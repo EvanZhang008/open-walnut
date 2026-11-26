@@ -1,10 +1,19 @@
 import Foundation
 
-/// Where this phone's Walnut answers, and its device token: the app's own pairing, mirrored into
-/// the app group for the AutoFill extension (VaultServerMirror).
+/// Where this phone's Walnut answers, and its device token: the app's own pairing, which the
+/// AutoFill extension reads from the app group's copy (ExtensionPairing).
 struct VaultServer: Equatable, Sendable {
     var baseURL: URL
     var token: String
+
+    init(baseURL: URL, token: String) {
+        self.baseURL = baseURL
+        self.token = token
+    }
+
+    init(_ link: ExtensionLink) {
+        self.init(baseURL: link.primary, token: link.token)
+    }
 
     /// This phone's own view of the link: https, this machine (a simulator's Mac), or Tailscale.
     /// The server's `privateLink` is its view; both must agree before a key derived from the
@@ -17,37 +26,6 @@ struct VaultServer: Equatable, Sendable {
         if host.hasPrefix("fd7a:115c:a1e0:") { return true }
         let parts = host.split(separator: ".").compactMap { Int($0) }
         return parts.count == 4 && parts[0] == 100 && (64...127).contains(parts[1])
-    }
-}
-
-/// The copy the app keeps for its extension: the address it last reached Walnut at, in the app
-/// group's defaults, and the token in the shared Keychain group.
-enum VaultServerMirror {
-    private static let urlKey = "walnut.vault.serverURL"
-
-    static func save(_ server: VaultServer) {
-        VaultShared.defaults.set(server.baseURL.absoluteString, forKey: urlKey)
-        if VaultKeychain.getPlain(account: VaultKeychain.tokenAccount) != Data(server.token.utf8) {
-            try? VaultKeychain.setPlain(Data(server.token.utf8), account: VaultKeychain.tokenAccount, accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
-        }
-    }
-
-    /// A new pairing: the extension's copy follows it at once, when Passwords keeps one.
-    static func updateIfKept(_ server: VaultServer) {
-        guard VaultShared.defaults.string(forKey: urlKey) != nil else { return }
-        save(server)
-    }
-
-    static func load() -> VaultServer? {
-        guard let raw = VaultShared.defaults.string(forKey: urlKey), let url = URL(string: raw),
-              let t = VaultKeychain.getPlain(account: VaultKeychain.tokenAccount), let token = String(data: t, encoding: .utf8), !token.isEmpty
-        else { return nil }
-        return VaultServer(baseURL: url, token: token)
-    }
-
-    static func clear() {
-        VaultShared.defaults.removeObject(forKey: urlKey)
-        VaultKeychain.delete(account: VaultKeychain.tokenAccount)
     }
 }
 

@@ -299,6 +299,7 @@ extension AppConfig {
     static func setActiveRoute(_ route: ServerRoute) {
         if routesArePinned { return }
         setActiveRoute(route, in: .standard)
+        mirrorPairingForExtensions()
     }
 
     static func setActiveRoute(_ route: ServerRoute, in defaults: UserDefaults) {
@@ -321,6 +322,7 @@ extension AppConfig {
         let merged = mergeRoutes(existing, server: usable, dropUnlisted: connectOff ? [.connect] : [])
         guard merged != existing else { return false }
         storeRoutes(merged, anchor: current)
+        mirrorPairingForExtensions()
         return true
     }
 

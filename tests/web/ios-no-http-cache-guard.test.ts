@@ -11,11 +11,12 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { iosTargetDirs } from './ios-target-dirs'
 
 const ROOT = path.resolve(__dirname, '../..')
 const IOS = path.join(ROOT, 'ios-native')
-/** Every target's sources; the test bundles may use anything. */
-const DIRS = ['Walnut', 'Shared', 'WalnutWidgets', 'WalnutAutoFill']
+/** Every target's sources (ios-target-dirs.ts); the test bundles may use anything. */
+const DIRS = iosTargetDirs()
 
 function swiftFiles(dir: string): string[] {
   if (!fs.existsSync(dir)) return []

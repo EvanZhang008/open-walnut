@@ -255,10 +255,17 @@ enum LocalDataReset {
         // copy is only removed by "Delete Places on Mac").
         PlacesRecorder.shared.eraseLocalState()
 
-        // 8. Passwords: the vault's ciphertext in the app group, its keys in the Keychain, the
-        // token copy the AutoFill extension fetches with, and iOS's suggestion list. The folder
-        // sweep above never reaches the app group, and the vault on the Mac is untouched.
+        // 8. Passwords: the vault's ciphertext in the app group, its keys in the Keychain, and
+        // iOS's suggestion list. The folder sweep above never reaches the app group, and the vault on the Mac is untouched.
         if scope == .real { PasswordsStore.shared.pairingRemoved() }
+
+        // 8b. Shares the Share extension kept for this Walnut (pictures in the app group) and its
+        // list of who a share can go to; the extensions' copy of the pairing went with
+        // `AppConfig.clear`.
+        if scope == .real {
+            ShareOutbox.shared.removeAll()
+            PeopleCache.clear()
+        }
 
         // 9. The demo's own preferences, last, so the values the resets above
         // wrote back go too.

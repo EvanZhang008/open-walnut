@@ -84,7 +84,7 @@ const ALLOWED: Record<string, string> = {
     'the silent player: it has no item until a picture-only composition (no audio track at all) goes in',
   'ios-native/Walnut/Views/Chat/Camera/LiveCameraSource.swift takePhoto .capturePhoto(':
     'while silent its settings suppress the shutter sound (isShutterSoundSuppressionEnabled, iOS 18) wherever iOS allows it; where the law of the place forbids that, iOS plays it whatever the app asks; the Simulator has no camera (UI tests use FakeCameraSource)',
-  'ios-native/Walnut/App/WalnutApp.swift body .setActive(true':
+  'ios-native/Walnut/App/WalnutApp.swift startForegroundWork .setActive(true':
     'TimeHeartbeatReporter.setActive, not the audio session',
 };
 
@@ -335,6 +335,7 @@ const AUDIO_IMPORTERS = [
   'ios-native/Walnut/Views/Sessions/SessionMediaView.swift',
   'ios-native/Walnut/Views/Settings/VoiceHistoryDetailView.swift',
   'ios-native/Walnut/Views/Shared/ReplyPictures.swift',
+  'ios-native/WalnutShare/ShareDictation.swift',
 ];
 const AUDIO_IMPORT = /^import\s+(?:AVFoundation|AVFAudio|AudioToolbox|AVKit|CoreHaptics|MediaPlayer|CoreAudio|Speech|AVRouting)\b/m;
 

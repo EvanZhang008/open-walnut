@@ -34,9 +34,8 @@ final class PasswordsStore {
         #endif
         model = VaultModel(server: {
             guard let url = AppConfig.serverURL, let token = AppConfig.token, !token.isEmpty else { return nil }
-            let server = VaultServer(baseURL: url, token: token)
-            VaultServerMirror.save(server)
-            return server
+            AppConfig.mirrorPairingForExtensions()
+            return VaultServer(baseURL: url, token: token)
         })
         model.onItemsOpened = { items in Task { await CredentialIdentities.replace(with: items) } }
         model.load()
@@ -92,9 +91,9 @@ final class PasswordsStore {
         await CredentialIdentities.removeAll()
     }
 
-    /// This phone left its Walnut (Disconnect): the vault copy and its keys go with the pairing.
+    /// This phone left its Walnut (Disconnect): the vault copy and its keys go with the pairing
+    /// (the extensions' copy of the pairing goes in `AppConfig.clear`).
     func pairingRemoved() {
-        VaultServerMirror.clear()
         Task { await removeFromThisPhone() }
     }
 }

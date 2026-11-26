@@ -44,10 +44,12 @@ enum VaultKeychain {
         case unavailable(OSStatus)
     }
 
-    private static func base(_ account: String) -> [String: Any] {
+    /// `service`: the vault's own unless named (the extensions' pairing copy keeps its own,
+    /// ExtensionPairing, so Remove from this iPhone never takes it).
+    private static func base(_ account: String, service: String? = nil) -> [String: Any] {
         var q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: VaultShared.keychainService,
+            kSecAttrService as String: service ?? VaultShared.keychainService,
             kSecAttrAccount as String: account,
         ]
         if accessGroupWorks { q[kSecAttrAccessGroup as String] = VaultShared.appGroup }
@@ -85,18 +87,22 @@ enum VaultKeychain {
         return .devicePasscode
     }
 
-    static func setPlain(_ data: Data, account: String, accessible: CFString = kSecAttrAccessibleWhenUnlockedThisDeviceOnly) throws {
-        let q = base(account)
-        SecItemDelete(q as CFDictionary)
-        var a = q
-        a[kSecValueData as String] = data
-        a[kSecAttrAccessible as String] = accessible
-        let status = SecItemAdd(a as CFDictionary, nil)
+    /// Replaced in place when it exists, so a reader in another process never finds it missing.
+    static func setPlain(_ data: Data, account: String, service: String? = nil, accessible: CFString = kSecAttrAccessibleWhenUnlockedThisDeviceOnly) throws {
+        let q = base(account, service: service)
+        let update: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: accessible]
+        var status = SecItemUpdate(q as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            var a = q
+            a[kSecValueData as String] = data
+            a[kSecAttrAccessible as String] = accessible
+            status = SecItemAdd(a as CFDictionary, nil)
+        }
         guard status == errSecSuccess else { throw Failure.unavailable(status) }
     }
 
-    static func getPlain(account: String) -> Data? {
-        var q = base(account)
+    static func getPlain(account: String, service: String? = nil) -> Data? {
+        var q = base(account, service: service)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
@@ -160,8 +166,8 @@ enum VaultKeychain {
         return status == errSecSuccess || status == errSecInteractionNotAllowed
     }
 
-    static func delete(account: String) {
-        SecItemDelete(base(account) as CFDictionary)
+    static func delete(account: String, service: String? = nil) {
+        SecItemDelete(base(account, service: service) as CFDictionary)
     }
 
     /// Every key Passwords keeps on this iPhone, of any vault (one set up again on the Mac leaves

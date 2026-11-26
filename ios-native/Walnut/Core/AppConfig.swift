@@ -144,8 +144,8 @@ struct AppConfig {
         }
         KeychainHelper.set(token, forKey: tokenKey)
         cachedToken.withLock { $0 = .some(token) }
-        // The AutoFill extension fetches with its own copy of the pairing (VaultServerMirror).
-        if let url = URL(string: normalize(serverURL)) { VaultServerMirror.updateIfKept(VaultServer(baseURL: url, token: token)) }
+        // The AutoFill and Share extensions reach Walnut with their own copy of the pairing.
+        mirrorPairingForExtensions()
     }
 
     static func clear() {
@@ -154,6 +154,7 @@ struct AppConfig {
         UserDefaults.standard.removeObject(forKey: nameKey)
         KeychainHelper.delete(tokenKey)
         cachedToken.withLock { $0 = .some(nil) }
+        clearMirroredPairing()
     }
 
     /// A fresh install found a device token an earlier, deleted install left in

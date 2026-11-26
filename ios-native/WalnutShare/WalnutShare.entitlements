@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Walnut's Share extension: "Walnut" in another app's share sheet. It shares the app's app group,
+  which holds the app's copy of the pairing (Shared/ExtensionPairing.swift: the addresses in the
+  group's defaults, the device token in the group's Keychain) and the shares kept for later
+  (Shared/Share/ShareOutbox.swift). The App ID needs the App Groups capability.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.dev.openwalnut.ios</string>
+	</array>
+</dict>
+</plist>

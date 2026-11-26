@@ -9,7 +9,7 @@ import UIKit
 /// The vault key needs Face ID, so nothing is filled without the person: Face ID in this sheet,
 /// or in one a minute ago (a code right after its password).
 final class CredentialProviderViewController: ASCredentialProviderViewController {
-    private let model = VaultModel(server: { VaultServerMirror.load() })
+    private let model = VaultModel(server: { ExtensionPairing.load().map(VaultServer.init) })
     private var host: UIHostingController<AutoFillRootView>?
     /// The request on screen was answered: a second tap (a double tap on a row, Cancel right
     /// after a fill) must not complete it again.

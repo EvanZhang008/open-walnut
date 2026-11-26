@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# ShareExtensionUITests (ios-native/WalnutUITests/ShareExtensionUITests.swift) against its own
+# isolated server: ios-native/tests/ui/share-server.ts, a real Walnut in a throwaway home with
+# the mock daemon and the mock CLI, behind a proxy that records each share and stands in for
+# the speech engine (nothing listens or speaks on this Mac).
+#
+#   SIM_UDID=<simulator you hold> DD=<derived data built for testing> OUT=<dir> \
+#     ios-native/tests/ui/run-share-ui.sh
+#
+# The caller holds the simulator (a lane lease, sim-batch's run.sh) and has run
+# `xcodebuild build-for-testing` into DD. It adds two pictures to the simulator's Photos, runs
+# the share unit tests and the UI test with test-without-building, and stops the harness.
+set -uo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+: "${SIM_UDID:?the simulator you hold}" "${DD:?derived data built for testing}" "${OUT:?where results go}"
+PORT=38841
+mkdir -p "$OUT/harness" "$OUT/media"
+say() { printf '\n== %s\n' "$*"; }
+
+BUN=${BUN:-$(command -v bun || echo "$HOME/.bun/bin/bun")}
+SHARE_UI_MAX_MIN=40 "$BUN" "$ROOT/ios-native/tests/ui/share-server.ts" "$PORT" "$OUT/harness" > "$OUT/harness/server.log" 2>&1 &
+HPID=$!
+stop_harness() { kill -TERM "$HPID" 2>/dev/null; for _ in $(seq 1 40); do kill -0 "$HPID" 2>/dev/null || return 0; sleep 0.5; done; kill -KILL "$HPID" 2>/dev/null; return 0; }
+trap stop_harness EXIT INT TERM HUP
+for _ in $(seq 1 240); do [ -s "$OUT/harness/ready.json" ] && break; kill -0 "$HPID" 2>/dev/null || break; sleep 0.5; done
+[ -s "$OUT/harness/ready.json" ] || { tail -40 "$OUT/harness/server.log"; echo "the share harness did not start"; exit 1; }
+say "harness up on 127.0.0.1:$PORT"
+
+# Two pictures in Photos: a landscape and a plain sky, from macOS's own wallpapers.
+for name in Sonoma "Radial Sky Blue"; do
+  src="/System/Library/Desktop Pictures/$name.heic"
+  [ -f "$src" ] && sips -s format jpeg -Z 2400 "$src" --out "$OUT/media/${name// /-}.jpg" >/dev/null 2>&1
+done
+ls "$OUT"/media/*.jpg >/dev/null 2>&1 && xcrun simctl addmedia "$SIM_UDID" "$OUT"/media/*.jpg
+
+cd "$ROOT/ios-native" || exit 1
+X() { nice -n 10 /usr/sbin/taskpolicy -c utility xcodebuild test-without-building -project Walnut.xcodeproj -scheme Walnut -destination "platform=iOS Simulator,id=$SIM_UDID" -derivedDataPath "$DD" "$@"; }
+X -resultBundlePath "$OUT/Unit.xcresult" -only-testing:WalnutTests/ShareExtensionTests ${SHARE_UNIT_EXTRA:-}
+u=$?
+X -resultBundlePath "$OUT/UI.xcresult" -only-testing:WalnutUITests/ShareExtensionUITests
+i=$?
+cp "$OUT/harness/share-server.jsonl" "$OUT/share-server.jsonl" 2>/dev/null
+echo "unit=$u ui=$i"
+[ $u = 0 ] && [ $i = 0 ]

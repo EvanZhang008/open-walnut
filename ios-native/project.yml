@@ -44,10 +44,13 @@ targets:
     # take (both Live Activities); iOS keeps a recording an AudioRecordingIntent
     # started only while its activity shows.
     # The AutoFill extension is the password provider (Settings, General, AutoFill & Passwords).
+    # The Share extension is "Walnut" in another app's share sheet.
     dependencies:
       - target: WalnutWidgets
         embed: true
       - target: WalnutAutoFill
+        embed: true
+      - target: WalnutShare
         embed: true
     # Walnut Connect (docs/reference/walnut-connect.md): the Rust library that reaches the
     # user's Walnut over iroh, built for this platform before anything compiles. Without Rust's
@@ -200,6 +203,7 @@ targets:
       - path: WalnutAutoFill
       - path: Shared/Vault
       - path: Shared/VaultUI
+      - path: Shared/ExtensionPairing.swift
       - path: Shared/TestRunMark.swift
       - path: Walnut/Core/Theme.swift
     info:
@@ -240,6 +244,68 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         APPLICATION_EXTENSION_API_ONLY: "YES"
         # The script phase above edits the built Info.plist, outside the sandbox's declared files.
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+  # The Share extension: "Walnut" in another app's share sheet (Photos, Safari, a screenshot).
+  # Up to five pictures, a link or words go to the CEO, or to the VP or task the person picks,
+  # with words typed or dictated (docs/reference/ios-share.md). It reaches Walnut with the app's
+  # copy of the pairing in the app group, and keeps a share it cannot send in the group's outbox,
+  # which the app sends when it opens.
+  WalnutShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: WalnutShare
+      - path: Shared/Share
+      - path: Shared/ExtensionPairing.swift
+      - path: Shared/SelectedImage.swift
+      - path: Shared/TestRunMark.swift
+      - path: Shared/Vault/VaultKeychain.swift
+      - path: Walnut/Core/Theme.swift
+      - path: Walnut/Core/ThemeTokens.swift
+      - path: Walnut/Views/Shared/DesignSystem/WalnutButtonStyle.swift
+      - path: Walnut/Views/Shared/DesignSystem/WalnutTouchTarget.swift
+      - path: Walnut/Core/AudioSilence.swift
+    info:
+      path: WalnutShare/Info.plist
+      properties:
+        CFBundleDisplayName: Walnut
+        CFBundleShortVersionString: "1.0.3"
+        NSMicrophoneUsageDescription: Walnut uses the microphone when you dictate a message to go with what you share. Your recording goes only to your own Walnut server, which turns it into text.
+        # The app's own routes (its NSAppTransportSecurity says why): the Mac on this Wi-Fi over
+        # plain http, and its Tailscale *.ts.net name over http inside the tailnet's tunnel.
+        NSLocalNetworkUsageDescription: Walnut connects straight to your Walnut on this Wi-Fi network when it can, which is faster than going through the cloud.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 5
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+    # The version and build number are the app's (App Store Connect wants an extension's to match).
+    postBuildScripts:
+      - name: Match the app's version and build number
+        script: |
+          for k in CFBundleShortVersionString CFBundleVersion; do
+            v=$(/usr/libexec/PlistBuddy -c "Print :$k" "$SRCROOT/Walnut/Support/Info.plist")
+            /usr/libexec/PlistBuddy -c "Set :$k $v" "$TARGET_BUILD_DIR/$INFOPLIST_PATH" 2>/dev/null \
+              || /usr/libexec/PlistBuddy -c "Add :$k string $v" "$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          done
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.openwalnut.ios.share
+        CODE_SIGN_ENTITLEMENTS: WalnutShare/WalnutShare.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        APPLICATION_EXTENSION_API_ONLY: "YES"
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
   # The widget extension: the lock-screen work card and its Dynamic Island
   # (WalnutWidgets/WorkCardLiveActivity.swift). It draws what the app and the

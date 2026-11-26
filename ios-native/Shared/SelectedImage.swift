@@ -1,9 +1,8 @@
-import SwiftUI
 import UIKit
-import PhotosUI
 import ImageIO
 
-/// An image the user picked in the composer, ready to attach to a message.
+/// An image the user picked in the composer, or shared to Walnut from another app (the Share
+/// extension compiles this file too), ready to attach to a message.
 ///
 /// Holds two representations: `jpegData` (downscaled + JPEG-encoded bytes for
 /// upload) and `thumbnail` (a small UIImage for the on-device preview strip and
@@ -61,18 +60,22 @@ struct SelectedImage: Identifiable {
         case failed
     }
 
-    /// Load a picked item, downsample, and JPEG-encode without materializing the
-    /// source's full raster. Encodes at 0.8 first and falls back to 0.5.
-    static func load(from item: PhotosPickerItem) async -> LoadResult {
-        guard let data = try? await item.loadTransferable(type: Data.self) else { return .failed }
-        return await Task.detached(priority: .userInitiated) { make(from: data) }.value
-    }
-
     /// Also used by the note editor's photo batch uploader (raw provider
     /// bytes) — CGImageSource thumbnailing never materializes the full raster.
     static func make(from data: Data) -> LoadResult {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              withinPixelBudget(source),
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return .failed }
+        return make(from: source)
+    }
+
+    /// A picture in a file (the Share extension's photos): ImageIO reads only what the shrunk
+    /// copies need, so a 48 MP photo never sits whole in the extension's small memory.
+    static func make(fromFileAt url: URL) -> LoadResult {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return .failed }
+        return make(from: source)
+    }
+
+    private static func make(from source: CGImageSource) -> LoadResult {
+        guard withinPixelBudget(source),
               let upload = thumbnail(from: source, maxDimension: maxUploadDimension),
               let preview = thumbnail(from: source, maxDimension: thumbnailDimension)
         else { return .failed }
@@ -142,38 +145,6 @@ struct SelectedImage: Identifiable {
     /// Base64 length without allocating the encoded string: ceil(n/3) * 4.
     static func base64Length(_ data: Data) -> Int {
         (data.count + 2) / 3 * 4
-    }
-
-    /// Build the upload payloads for a message SEQUENTIALLY, off the MainActor,
-    /// under the aggregate byte budget.
-    ///
-    /// Two problems this fixes: `datas.map { $0.base64EncodedString() }` held
-    /// every encoded string alive simultaneously (peak = sum of all of them on
-    /// top of the source JPEGs), and nothing enforced a total. Encoding one at a
-    /// time keeps the peak at "the payloads kept so far + one in flight", and
-    /// the budget check drops the overflow rather than letting the OS kill the
-    /// process mid-send. Pick-time budgeting (ComposerBar) is the primary gate;
-    /// this is the backstop that also covers failed-bubble retries, which
-    /// rebuild from retained bytes and never pass through the picker.
-    nonisolated static func buildPayloads(_ datas: [Data]) async -> [ImagePayload] {
-        await Task.detached(priority: .userInitiated) {
-            var payloads: [ImagePayload] = []
-            var used = 0
-            for data in datas {
-                let cost = base64Length(data)
-                guard used + cost <= maxTotalBase64Length else {
-                    AppLog.error("chat", "image dropped — over total attachment budget", [
-                        "budgetBytes": String(maxTotalBase64Length),
-                        "usedBytes": String(used),
-                        "imageBytes": String(cost),
-                    ])
-                    continue
-                }
-                used += cost
-                payloads.append(ImagePayload(data: data.base64EncodedString(), mediaType: "image/jpeg"))
-            }
-            return payloads
-        }.value
     }
 }
 

@@ -16,9 +16,11 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { iosTargetDirs } from './ios-target-dirs'
 
 const ROOT = path.resolve(import.meta.dirname, '../../ios-native')
-const SOURCES = ['Walnut', 'Shared', 'WalnutWidgets', 'WalnutAutoFill']
+/** The app's and every extension's sources (ios-target-dirs.ts). */
+const SOURCES = iosTargetDirs()
 const HELPER = 'Shared/TestRunMark.swift'
 
 /** Files whose URLRequests outnumber their marks, and why the rest never reach Walnut. */

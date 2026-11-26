@@ -199,12 +199,7 @@ struct RootView: View {
             // the attention signal + the lifecycle fan-out; `setActive(true)`
             // opens the first window, since no scenePhase CHANGE fires for the
             // phase the app launched into.
-            LaunchGate.shared.whenActive {
-                TimeHeartbeatReporter.shared.start()
-                TimeHeartbeatReporter.shared.setActive(true)
-                // The lock-screen work card can only start while the app is in front.
-                WorkCardController.shared.appBecameActive()
-            }
+            LaunchGate.shared.whenActive { startForegroundWork() }
         }
         // `.background` is the ONLY suspend trigger. `willResignActive` also
         // fires for transient interruptions the app never leaves for — the
@@ -227,6 +222,7 @@ struct RootView: View {
             if phase == .active {
                 LifecycleHub.shared.resumeAll()
                 Task { await connection.refreshStatus() }
+                ShareOutboxSender.sendKept()
                 // The tag rules are read before any task is opened, so a first open
                 // draws its pills already decided instead of the raw tags for a moment.
                 Task { await TagDisplayStore.shared.refreshIfStale() }
@@ -259,6 +255,15 @@ struct RootView: View {
         case .background: return "background"
         @unknown default: return "unknown"
         }
+    }
+
+    /// The first activation's clocks and sends: the attention heartbeat, the lock-screen work card
+    /// (it can only start while the app is in front), and what the Share extension kept.
+    @MainActor private func startForegroundWork() {
+        TimeHeartbeatReporter.shared.start()
+        TimeHeartbeatReporter.shared.setActive(true)
+        WorkCardController.shared.appBecameActive()
+        ShareOutboxSender.sendKept()
     }
 }
 

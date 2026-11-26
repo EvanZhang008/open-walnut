@@ -27,10 +27,11 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { IOS_ROOT as TARGETS_ROOT, iosTargetDirs } from './ios-target-dirs'
 
-export const IOS_ROOT = path.resolve(import.meta.dirname, '../../ios-native')
+export const IOS_ROOT = TARGETS_ROOT
 /** The app and its extensions; tests and the UI tests are not views. */
-export const IOS_DIRS = ['Walnut', 'Shared', 'WalnutAutoFill', 'WalnutWidgets']
+export const IOS_DIRS = iosTargetDirs()
 
 export const IOS_KINDS = [
   'literalColour',
