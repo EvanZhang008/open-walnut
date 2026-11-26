@@ -1,0 +1,318 @@
+/**
+ * Main's CI runs to the end, one at a time, each on one commit (scripts/ci-start.mjs,
+ * .github/workflows/ci-start.yml).
+ *
+ * 2026-11-26: 24 of main's last 25 CI runs were cancelled before any job started. CI ran on
+ * every push to main in one concurrency group, GitHub keeps one pending run per group, and main
+ * took a push about every 10 minutes while a run took hours, so each push replaced the pending
+ * run before it. Now CI has no push trigger; ci-start.yml starts a run of main only when none is
+ * going and main's head has none, and each run of main has a concurrency group of its own.
+ */
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { parse as parseYaml } from 'yaml'
+import { GOING, decide, firstParentChain, startedRun } from '../../scripts/ci-start.mjs'
+import { MAIN_RUN_EVENTS, mainRunsOf } from '../../scripts/ci-gate.mjs'
+
+const ROOT = path.resolve(__dirname, '../..')
+const workflow = (file: string) => parseYaml(fs.readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8')) as {
+  on: Record<string, unknown>
+  concurrency?: { group: string; 'cancel-in-progress': boolean | string }
+  permissions?: Record<string, string>
+  jobs: Record<string, { steps?: Array<{ run?: string; uses?: string; with?: Record<string, string> }>; 'timeout-minutes'?: number }>
+}
+
+const HEAD = 'a'.repeat(40)
+const OLD = 'b'.repeat(40)
+type Run = { id: number; head_sha: string; status: string; conclusion?: string | null; event: string; head_branch?: string; created_at: string; updated_at?: string }
+const run = (id: number, sha: string, status: string, extra: Partial<Run> = {}): Run => ({
+  id, head_sha: sha, status, conclusion: status === 'completed' ? 'success' : null, event: 'workflow_dispatch', head_branch: 'main',
+  created_at: `2026-11-26T0${id % 10}:00:00Z`, ...extra,
+})
+
+describe('decide: start a run of main only when none is going and the head has none', () => {
+  it('starts one on a new head when the last run ended', () => {
+    expect(decide({ head: HEAD, runs: [run(1, OLD, 'completed')] })).toMatchObject({ start: true })
+  })
+
+  it('starts one when main has never had a run', () => {
+    expect(decide({ head: HEAD, runs: [] })).toMatchObject({ start: true })
+  })
+
+  it('waits while any run of main is going, whichever commit it is on, so nothing is ever replaced', () => {
+    for (const status of GOING) {
+      const v = decide({ head: HEAD, runs: [run(1, OLD, 'completed'), run(2, OLD, status)] })
+      expect(v, status).toMatchObject({ start: false, run: { id: 2 } })
+    }
+  })
+
+  it('waits for a run of main started by the old push trigger too', () => {
+    expect(decide({ head: HEAD, runs: [run(2, OLD, 'in_progress', { event: 'push' })] })).toMatchObject({ start: false })
+  })
+
+  it('never starts a second run on a head that has one, whatever it concluded', () => {
+    for (const conclusion of ['success', 'failure', 'timed_out', 'skipped']) {
+      expect(decide({ head: HEAD, runs: [run(3, HEAD, 'completed', { conclusion })] }), conclusion).toMatchObject({ start: false, run: { id: 3 } })
+    }
+  })
+
+  it('runs a head again whose every run was cancelled, and not one with a finished run beside it', () => {
+    expect(decide({ head: HEAD, runs: [run(3, HEAD, 'completed', { conclusion: 'cancelled' })] })).toMatchObject({ start: true })
+    const both = [run(3, HEAD, 'completed', { conclusion: 'cancelled' }), run(4, HEAD, 'completed', { conclusion: 'failure' })]
+    expect(decide({ head: HEAD, runs: both })).toMatchObject({ start: false, run: { id: 4 } })
+  })
+
+  it('leaves pull request runs and other branches out: they never hold main or answer for its head', () => {
+    const runs = [
+      run(1, OLD, 'completed'),
+      run(2, OLD, 'in_progress', { event: 'pull_request', head_branch: 'main' }),
+      run(3, HEAD, 'completed', { event: 'pull_request' }),
+      run(4, OLD, 'queued', { head_branch: 'topic' }),
+    ]
+    expect(decide({ head: HEAD, runs })).toMatchObject({ start: true })
+  })
+
+  it('reads the same run from two answers once', () => {
+    const r = run(5, HEAD, 'completed')
+    expect(decide({ head: HEAD, runs: [r, { ...r }] })).toMatchObject({ start: false, run: { id: 5 } })
+  })
+
+  it('reads a run listed twice by its latest copy: a stale going copy does not hold main', () => {
+    const ended = run(6, OLD, 'completed', { updated_at: '2026-11-26T05:00:00Z' })
+    const stale = { ...run(6, OLD, 'in_progress'), updated_at: '2026-11-26T04:00:00Z' }
+    expect(decide({ head: HEAD, runs: [ended, stale] })).toMatchObject({ start: true })
+    expect(decide({ head: HEAD, runs: [stale, ended] })).toMatchObject({ start: true })
+    // A rerun: the newer copy is going again, so main waits for it.
+    const rerun = { ...run(6, OLD, 'in_progress'), updated_at: '2026-11-26T06:00:00Z' }
+    expect(decide({ head: HEAD, runs: [ended, rerun] })).toMatchObject({ start: false })
+  })
+
+  it('starts nothing without a head commit', () => {
+    expect(decide({ head: '', runs: [] })).toMatchObject({ start: false })
+  })
+})
+
+describe('startedRun: the run a dispatch made', () => {
+  it('is the newest dispatched run of main created since the dispatch', () => {
+    const runs = [
+      run(1, OLD, 'completed', { created_at: '2026-11-26T01:00:00Z' }),
+      run(2, HEAD, 'queued', { created_at: '2026-11-26T02:00:05Z' }),
+      run(3, HEAD, 'queued', { created_at: '2026-11-26T02:00:09Z', event: 'pull_request' }),
+    ]
+    expect(startedRun(runs, '2026-11-26T02:00:00Z')).toMatchObject({ id: 2 })
+    expect(startedRun(runs, '2026-11-26T03:00:00Z')).toBeNull()
+  })
+})
+
+describe('firstParentChain: main from its head back', () => {
+  const c = (sha: string, ...parents: string[]) => ({ sha, parents: parents.map((p) => ({ sha: p })) })
+
+  it('follows first parents only, as far as the page of commits reaches', () => {
+    const commits = [c('d', 'c', 'x'), c('x', 'w'), c('c', 'b'), c('b', 'a')]
+    expect(firstParentChain('d', commits)).toEqual(['d', 'c', 'b', 'a'])
+    expect(firstParentChain('d', commits, 2)).toEqual(['d', 'c'])
+    expect(firstParentChain('d', [])).toEqual(['d'])
+  })
+})
+
+describe('the release gate reads the runs ci-start makes', () => {
+  it('counts dispatched and push runs of a commit, never a pull request run', () => {
+    expect(MAIN_RUN_EVENTS.sort()).toEqual(['push', 'workflow_dispatch'])
+    const runs = [run(1, HEAD, 'completed'), run(2, HEAD, 'completed', { event: 'push' }), run(3, HEAD, 'completed', { event: 'pull_request' })]
+    expect(mainRunsOf(runs).map((r: Run) => r.id)).toEqual([1, 2])
+  })
+})
+
+describe('ci.yml: no run of main is ever cancelled or replaced', () => {
+  const ci = workflow('ci.yml')
+
+  it('has no push trigger: a run of main starts only through ci-start.yml', () => {
+    // A push trigger brings back a run per push, each replacing the pending one before it.
+    expect(Object.keys(ci.on).sort()).toEqual(['pull_request', 'workflow_dispatch'])
+    expect(ci.on.pull_request).toEqual({ branches: ['main'] })
+  })
+
+  it('gives every run that is not a pull request\'s a group of its own, and cancels only pull requests', () => {
+    // One group per ref (ci-${{ github.ref }}) keeps one pending run and replaces it: never for main.
+    expect(ci.concurrency).toEqual({
+      group: "ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}",
+      'cancel-in-progress': "${{ github.event_name == 'pull_request' }}",
+    })
+  })
+
+  it('names no push event in any expression, so a dispatched run of main is treated as main', () => {
+    const raw = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8')
+    expect(raw).not.toMatch(/event_name\s*==\s*'push'/)
+  })
+
+  it('is still read by the workflows that follow a run of main', () => {
+    for (const file of ['release.yml', 'ci-runner-retry.yml', 'flake-hunt.yml', 'ci-start.yml']) {
+      const w = workflow(file)
+      expect(w.on.workflow_run, file).toMatchObject({ workflows: ['CI'], types: ['completed'], branches: ['main'] })
+      const raw = fs.readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8')
+      // A run of main is a workflow_dispatch now: a filter on push would never match again.
+      expect(raw, file).not.toMatch(/workflow_run\.event\s*==\s*'push'/)
+    }
+  })
+})
+
+describe('ci-start.yml', () => {
+  const start = workflow('ci-start.yml')
+
+  it('asks on every push to main, when a run of main ends, on a schedule and by hand', () => {
+    expect(Object.keys(start.on).sort()).toEqual(['push', 'schedule', 'workflow_dispatch', 'workflow_run'])
+    expect(start.on.push).toEqual({ branches: ['main'] })
+    expect((start.on.schedule as Array<{ cron: string }>).length).toBeGreaterThan(0)
+  })
+
+  it('asks one at a time and never cancels an ask going', () => {
+    expect(start.concurrency).toEqual({ group: 'ci-start', 'cancel-in-progress': false })
+  })
+
+  it('may dispatch a workflow and nothing more', () => {
+    expect(start.permissions).toEqual({ contents: 'read', actions: 'write' })
+  })
+
+  it('lets ci-runner-retry start its rerun of a failed run first, so two runs of main never go at once', () => {
+    const steps = start.jobs.start!.steps! as Array<{ run?: string; if?: string }>
+    const wait = steps.findIndex((x) => x.if?.includes("workflow_run.conclusion == 'failure'"))
+    expect(wait).toBeGreaterThan(-1)
+    expect(steps[wait]!.run).toMatch(/^sleep \d+$/)
+    expect(wait).toBeLessThan(steps.findIndex((x) => x.run === 'bun scripts/ci-start.mjs'))
+  })
+
+  it('runs scripts/ci-start.mjs with the files it imports checked out', () => {
+    const steps = start.jobs.start!.steps!
+    expect(steps.some((s) => s.run === 'bun scripts/ci-start.mjs')).toBe(true)
+    const sparse = steps.find((s) => s.uses?.startsWith('actions/checkout'))!.with!['sparse-checkout']!
+    const src = fs.readFileSync(path.join(ROOT, 'scripts/ci-start.mjs'), 'utf8')
+    for (const m of src.matchAll(/from '\.\/(lib\/[\w.-]+\.mjs)'/g)) expect(sparse).toContain(`scripts/${m[1]}`)
+    expect(sparse).toContain('scripts/ci-start.mjs')
+    expect(start.jobs.start!['timeout-minutes']).toBeLessThanOrEqual(10)
+  })
+})
+
+describe('scripts/ci-start.mjs against a fake gh', () => {
+  const MID = 'c'.repeat(40)
+  type State = {
+    head: string
+    /** main, newest first, each the first parent of the one before */
+    chain: string[]
+    /** what `runs?head_sha=` answers, per commit */
+    bySha: Record<string, Run[]>
+    /** what `actions/runs/<id>` answers, when it differs from the commit's list */
+    byId?: Record<string, Run>
+    /** the run a dispatch makes, listed on the head once dispatched (null: never listed) */
+    dispatched?: Run | null
+  }
+  /** A fake `gh` answering from `state.json` in `dir`, refusing every branch or status list. */
+  function fakeGh(dir: string) {
+    fs.mkdirSync(path.join(dir, 'bin'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'bin', 'gh'), `#!${process.execPath}
+const fs = require('fs'), path = require('path')
+const dir = ${JSON.stringify(dir)}
+const args = process.argv.slice(3)
+fs.appendFileSync(path.join(dir, 'calls.log'), args.join(' ') + '\\n')
+const file = path.join(dir, 'state.json')
+const state = JSON.parse(fs.readFileSync(file, 'utf8'))
+const out = (o) => process.stdout.write(JSON.stringify(o))
+const ep = args.find((a) => a.startsWith('repos/'))
+let m
+if (args.includes('POST')) {
+  if (state.dispatched) { (state.bySha[state.head] ??= []).push(state.dispatched); fs.writeFileSync(file, JSON.stringify(state)) }
+  process.exit(0)
+}
+// The branch and status lists come from the stale index: the script must never need them.
+if (/[?&](branch|status|event)=/.test(ep)) { process.stderr.write('a list from the runs index: ' + ep); process.exit(1) }
+if (/commits\\/main$/.test(ep)) out({ sha: state.head })
+else if (/commits\\?sha=main/.test(ep)) out(state.chain.map((sha, i) => ({ sha, parents: state.chain[i + 1] ? [{ sha: state.chain[i + 1] }] : [] })))
+else if ((m = /runs\\?head_sha=([0-9a-f]+)/.exec(ep))) out({ workflow_runs: state.bySha[m[1]] ?? [] })
+else if ((m = /actions\\/runs\\/(\\d+)$/.exec(ep))) {
+  const r = (state.byId ?? {})[m[1]] ?? Object.values(state.bySha).flat().find((x) => String(x.id) === m[1])
+  if (!r) { process.stderr.write('no run ' + m[1]); process.exit(1) }
+  out(r)
+}
+else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
+`, { mode: 0o755 })
+  }
+  function withState<T>(state: State, fn: (run: (args?: string[]) => { code: number; out: string }, calls: () => string[]) => T): T {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-ci-start-'))
+    try {
+      fs.writeFileSync(path.join(tmp, 'state.json'), JSON.stringify(state))
+      fakeGh(tmp)
+      const run = (args: string[] = []) => {
+        const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts/ci-start.mjs'), ...args], {
+          encoding: 'utf8', env: { ...process.env, PATH: `${path.join(tmp, 'bin')}${path.delimiter}${process.env.PATH}`, CI_START_POLL_MS: '5' },
+        })
+        return { code: r.status ?? -1, out: `${r.stdout}${r.stderr}` }
+      }
+      const calls = () => (fs.existsSync(path.join(tmp, 'calls.log')) ? fs.readFileSync(path.join(tmp, 'calls.log'), 'utf8').trim().split('\n') : [])
+      return fn(run, calls)
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  }
+  const dispatches = (calls: string[]) => calls.filter((c) => c.includes('POST'))
+  const fresh = () => run(9, HEAD, 'queued', { created_at: new Date(Date.now() + 60_000).toISOString() })
+
+  it('walks back to the last run, dispatches once when it ended, and waits until the head lists the new run', () => {
+    withState({ head: HEAD, chain: [HEAD, MID, OLD], bySha: { [OLD]: [run(1, OLD, 'completed')] }, dispatched: fresh() }, (go, calls) => {
+      const r = go()
+      expect(r.code, r.out).toBe(0)
+      expect(dispatches(calls())).toEqual(['-X POST repos/{owner}/{repo}/actions/workflows/ci.yml/dispatches -f ref=main'])
+      expect(r.out).toContain('started CI run 9')
+      // Every commit from the head to the last run, then that run read again by id.
+      for (const sha of [HEAD, MID, OLD]) expect(calls().some((c) => c.includes(`head_sha=${sha}`))).toBe(true)
+      expect(calls()).toContain('repos/{owner}/{repo}/actions/runs/1')
+    })
+  })
+
+  it('never dispatches again while the runs index lags behind the run it started', () => {
+    // The index would show main idle (2026-10-05: six hours stale); the fake refuses every list
+    // from it, so only the per-commit query and the run itself can answer.
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [run(1, OLD, 'completed')] }, dispatched: fresh() }, (go, calls) => {
+      expect(go().code).toBe(0)
+      expect(go().code).toBe(0)
+      expect(go().code).toBe(0)
+      expect(dispatches(calls())).toHaveLength(1)
+    })
+  })
+
+  it('waits for a run its commit\'s list shows ended but that is going again (a rerun)', () => {
+    const listed = run(1, OLD, 'completed')
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [OLD]: [listed] }, byId: { 1: { ...listed, status: 'in_progress', conclusion: null } } }, (go, calls) => {
+      expect(go().out).toContain('is in_progress')
+      expect(dispatches(calls())).toEqual([])
+    })
+  })
+
+  it('dispatches nothing when the head has a run, and again when its only run was cancelled', () => {
+    withState({ head: HEAD, chain: [HEAD, OLD], bySha: { [HEAD]: [run(3, HEAD, 'completed')] } }, (go, calls) => {
+      expect(go().code).toBe(0)
+      expect(dispatches(calls())).toEqual([])
+    })
+    withState({ head: HEAD, chain: [HEAD], bySha: { [HEAD]: [run(3, HEAD, 'completed', { conclusion: 'cancelled' })] }, dispatched: fresh() }, (go, calls) => {
+      expect(go().code).toBe(0)
+      expect(dispatches(calls())).toHaveLength(1)
+    })
+  })
+
+  it('fails its job when GitHub never lists the run it asked for', () => {
+    withState({ head: HEAD, chain: [HEAD], bySha: {}, dispatched: null }, (go, calls) => {
+      const r = go()
+      expect(r.code).toBe(1)
+      expect(r.out).toContain('listed no run')
+      expect(dispatches(calls())).toHaveLength(1)
+    })
+  })
+
+  it('--dry-run says what it would do and dispatches nothing', () => {
+    withState({ head: HEAD, chain: [HEAD], bySha: {} }, (go, calls) => {
+      expect(go(['--dry-run']).out).toContain('starting one')
+      expect(dispatches(calls())).toEqual([])
+    })
+  })
+})

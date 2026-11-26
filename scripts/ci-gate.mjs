@@ -4,7 +4,7 @@
  * anything reaches npm, because every install updates itself on restart: a red
  * build published once is a red build installed everywhere.
  *
- * "Passed" means the newest push run of CI (ci.yml) for that commit passed: its
+ * "Passed" means the newest run of main's CI (ci.yml) for that commit passed: its
  * `CI OK` gate job (the job that aggregates build, test, onboarding, remote-host
  * and the rest; report-only jobs do not count), and every row of the binary matrix
  * (binary-matrix.yml, the compiled file a release ships on every system it claims),
@@ -23,6 +23,7 @@ import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isTransientGhFailure } from './lib/gh-transient.mjs'
+import { MAIN_RUN_EVENTS, mainRunsOf } from './lib/main-runs.mjs'
 import { allJobs, jobsPage } from './lib/run-jobs.mjs'
 
 export const CI_WORKFLOW = 'ci.yml'
@@ -81,8 +82,13 @@ export function releaseGateRev(changedFiles) {
   return onlyRelease ? 'parent' : 'self'
 }
 
-/** How many commits back on the branch the nightly looks for one CI passed. */
-export const LAST_GREEN_DEPTH = 40
+/**
+ * How many commits back on the branch the nightly looks for one CI passed. Since 2026-11-26 CI
+ * runs only main's head when the run before ends (ci-start.yml): a run of one to three hours
+ * covers 6 to 18 commits, so 40 commits held two to six runs, and a few red runs in a row left
+ * the nightly nothing. A commit with no run costs one call.
+ */
+export const LAST_GREEN_DEPTH = 150
 
 /**
  * The newest of `shas` (the branch's commits, newest first, from git) whose own
@@ -145,7 +151,8 @@ export function combinedVerdict(ci, files) {
   return { ...matrix, verdict: matrix.verdict, workflow: FILES_WORKFLOW }
 }
 
-const runsOf = (workflow, sha) => gh(`repos/{owner}/{repo}/actions/workflows/${workflow}/runs?head_sha=${sha}&event=push&per_page=20`).workflow_runs
+export { MAIN_RUN_EVENTS, mainRunsOf }
+const runsOf = (workflow, sha) => mainRunsOf(gh(`repos/{owner}/{repo}/actions/workflows/${workflow}/runs?head_sha=${sha}&per_page=30`).workflow_runs)
 
 /** Ask GitHub about one commit. Throws when `gh` is missing, signed out or the API fails. */
 export function commitVerdict(sha) {

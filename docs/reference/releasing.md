@@ -139,7 +139,7 @@ after 20 minutes without one mailed a failure. A release also calls it (`workflo
 build and checks out the built commit. It has no concurrency group: each call runs inside its
 caller's run, whose own queue decides.
 
-One more suite runs on every push and reports without blocking: the Playwright browser
+One more suite runs on every run of main and reports without blocking: the Playwright browser
 suite (eight shards, summary per shard in the run page).
 
 The jobs that install the published package or a packed tarball resolve its dependencies
@@ -208,7 +208,7 @@ release time: 0.6.4's darwin-x64 archive was (2026-10-06), and failed.
 
 ### The field rehearsal
 
-The update every existing npm install takes, rehearsed on every push (CI job `field`,
+The update every existing npm install takes, rehearsed on every run of main (CI job `field`,
 `scripts/release-rehearsal/field.mjs`). Its start points are the versions on npm today:
 `latest`, `nightly` (the nightly channel follows that tag), and the newest stable still in the
 Node form (a full package with `dist/` and `node_modules`) once `latest` is no longer one. Each
@@ -486,8 +486,9 @@ stable release.
 
 ## What "CI passed" means
 
-`scripts/ci-gate.mjs` reads CI (`ci.yml`) through `gh api`: the newest push run for the commit
-and in it the `CI OK` job, which aggregates the blocking jobs (build, quick tests, fresh-machine
+`scripts/ci-gate.mjs` reads CI (`ci.yml`) through `gh api`: the newest run of main for the commit
+(started by `ci-start.yml` as `workflow_dispatch` since 2026-11-26, by a push before; never a pull
+request's run), and in it the `CI OK` job, which aggregates the blocking jobs (build, quick tests, fresh-machine
 onboarding, remote host, the binary matrix; report-only jobs do not count); then, only for a
 commit CI passed, the binary matrix's rows in that same run (`Binary matrix / <row>`), every one
 of which must have passed. Both must be green. A CI run from before 2026-11-24, when the matrix

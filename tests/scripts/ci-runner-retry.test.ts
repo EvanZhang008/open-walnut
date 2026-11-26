@@ -179,7 +179,7 @@ describe('the workflow', () => {
     expect(Object.keys(WORKFLOWS)).toEqual(['CI'])
     expect(wf.on.workflow_run).toMatchObject({ workflows: ['CI'], branches: ['main'] })
     expect(wf.permissions.actions).toBe('write')
-    expect(wf.jobs.retry.if).toContain("workflow_run.event == 'push'")
+    expect(wf.jobs.retry.if).toContain("workflow_run.event != 'pull_request'")
     const sparse = wf.jobs.retry.steps.find((s) => s.with?.['sparse-checkout'])!.with!['sparse-checkout']!
     expect(sparse).toContain('scripts/ci-runner-retry.mjs')
     expect(sparse).toContain('.github/workflows/ci.yml')

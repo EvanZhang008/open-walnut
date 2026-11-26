@@ -41,7 +41,7 @@ jobs:
     name: Hunt (${{ matrix.leg }})
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event != 'pull_request')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # A setup step that breaks (an install, a runner) is not this commit's fault either.

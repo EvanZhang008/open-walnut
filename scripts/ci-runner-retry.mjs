@@ -6,7 +6,7 @@
  * a macOS runner, GitHub gave up ("The job was not acquired by Runner of type hosted even after
  * multiple attempts", with a note on macOS arm64 capacity) and cancelled it with no step run, and
  * CI OK went red on a commit nothing had tested. Such a leg says nothing about the commit, so after a
- * push run on main whose CI OK failed only on legs like that, this asks GitHub to run them again
+ * run of main whose CI OK failed only on legs like that, this asks GitHub to run them again
  * (the job and CI OK, which needs it), at most four more attempts per run. A leg that ran and failed,
  * or a red report-only job, is left alone: the commit stays red and the release watch reads why.
  *

@@ -70,7 +70,8 @@ const row = { name: 'Binary matrix / macos-15 (walnut-darwin-arm64)', status: ma
   conclusion: matrixVerdict === 'pending' ? null : (matrixVerdict === 'green' ? 'success' : 'failure') }
 if (endpoint.includes('/jobs')) out({ jobs: [{ name: 'CI OK', conclusion: ci === 'green' ? 'success' : 'failure' }, row] })
 else if (ci === 'none') out({ workflow_runs: [] })
-else out({ workflow_runs: [{ id: 1, head_sha: 'x', created_at: '2026-10-01T00:00:00Z', html_url: 'https://example.test/runs/1',
+// A run of main, as ci-start.yml starts them (workflow_dispatch).
+else out({ workflow_runs: [{ id: 1, head_sha: 'x', event: 'workflow_dispatch', created_at: '2026-10-01T00:00:00Z', html_url: 'https://example.test/runs/1',
   status: ci === 'pending' ? 'in_progress' : 'completed', conclusion: ci === 'pending' ? null : (ci === 'green' ? 'success' : 'failure') }] })
 `
 

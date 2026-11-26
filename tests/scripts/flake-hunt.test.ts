@@ -133,10 +133,10 @@ describe('flake-hunt.yml', () => {
   const job = hunt.jobs.hunt
   const legs = job.strategy.matrix.include
 
-  it('runs after CI on main, only for a green push, and never cancels itself', () => {
+  it('runs after CI on main, only for a green run of main, and never cancels itself', () => {
     expect(hunt.on.workflow_run).toEqual({ workflows: ['CI'], types: ['completed'], branches: ['main'] })
     expect(job.if).toContain("github.event.workflow_run.conclusion == 'success'")
-    expect(job.if).toContain("github.event.workflow_run.event == 'push'")
+    expect(job.if).toContain("github.event.workflow_run.event != 'pull_request'")
     expect(hunt.concurrency).toBeUndefined()
     expect(hunt.permissions).toEqual({ contents: 'read' })
     const checkout = job.steps.find((s) => s.uses?.startsWith('actions/checkout'))!

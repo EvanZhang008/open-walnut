@@ -138,7 +138,7 @@ function checkCi(sha) {
   switch (result.verdict) {
     case 'green': return
     case 'pending': fail(`${what} is still running on ${sha.slice(0, 8)}${where}; release once it passes`)
-    case 'none': fail(`no ${what} run found for ${sha.slice(0, 8)}; push main and wait for it to pass`)
+    case 'none': fail(`no ${what} run found for ${sha.slice(0, 8)}: CI runs main's head each time its last run ends (ci-start.yml), not every commit, so this one runs only if nothing lands before then. A stable is promoted from a nightly CI passed (release.yml); to cut one by hand, wait for a run on main's head`)
     default: fail(`${what} did not pass on ${sha.slice(0, 8)}${where}. Every install updates itself on restart, so releases are cut from a green commit`)
   }
 }

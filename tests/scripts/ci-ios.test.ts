@@ -440,9 +440,9 @@ describe('the UI shards of the iOS job', () => {
     expect(placed.filter((c) => timed.has(c)).length / placed.length).toBeGreaterThan(0.6)
   })
 
-  it('holds two macOS runners on a push, as one UI leg did, and every leg on a pull request', () => {
+  it('holds two macOS runners on main, as one UI leg did, and every leg on a pull request', () => {
     // The pull request's number is every leg: the unit leg and each UI shard.
-    expect(job.strategy?.['max-parallel']).toBe(`\${{ github.event_name == 'push' && 2 || ${job.strategy!.matrix.include.length} }}`)
+    expect(job.strategy?.['max-parallel']).toBe(`\${{ github.event_name != 'pull_request' && 2 || ${job.strategy!.matrix.include.length} }}`)
     expect(job.strategy!.matrix.include).toHaveLength(1 + uiShards())
   })
 })

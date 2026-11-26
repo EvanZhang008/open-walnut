@@ -25,6 +25,7 @@ const VETTED: Record<string, string> = {
   'live-logs-${{ matrix.os }}': 'the live update logs (isolated homes, a mock claude, test tasks only)',
   'archive-logs-${{ matrix.target }}': 'the archive build logs',
   'browser-report-${{ matrix.shard }}': 'the Playwright JSON report the browser baseline reads',
+  'browser-spec-times': 'seconds per browser spec file, from those reports (scripts/browser-legs.mjs record)',
   // Never the result bundle: ios-native/tests/ui-failure-evidence.py copies out only PNG/JPEG
   // and screened plain text of the failed tests, 25 MB at most (tests/scripts/ci-ios.test.ts).
   'ios-ui-failure-evidence-${{ matrix.shard }}-attempt-${{ github.run_attempt }}': 'a failed iOS UI test\'s screenshots, element tree and step log, screened',

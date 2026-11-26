@@ -2,7 +2,7 @@ name: CI runner retry
 
 # A required CI leg GitHub cancels before any machine ran it (no runner free, 2026-11-10: a macOS
 # leg of run 42851742614 waited 21 minutes and was dropped) turns CI OK red on a commit nothing
-# tested. After a push run on main whose CI OK failed only on such legs, this runs them again
+# tested. After a run of main whose CI OK failed only on such legs, this runs them again
 # (scripts/ci-runner-retry.mjs). The Binary matrix's rows are among them (2026-11-11, run
 # 43036597217: macos-15 got no runner): CI calls the matrix and CI OK needs it, so they are jobs of
 # CI's run since 2026-11-24. A leg that ran and failed is never run again here.
@@ -20,7 +20,7 @@ permissions:
 jobs:
   retry:
     name: Run again a leg that got no runner
-    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'push'
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:

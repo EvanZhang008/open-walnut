@@ -416,15 +416,19 @@ describe('ci-gate', () => {
       // The local branch moved on (unpushed work): origin's tip is the one that counts.
       commit('local only')
       const runsFor: Record<string, unknown[]> = {
-        [old]: [{ id: 1, head_sha: old, created_at: '2026-09-28T00:00:00Z', status: 'completed', conclusion: 'success', html_url: 'u1' }],
-        [green]: [{ id: 2, head_sha: green, created_at: '2026-10-05T01:00:00Z', status: 'completed', conclusion: 'success', html_url: 'u2' }],
-        [red]: [{ id: 3, head_sha: red, created_at: '2026-10-05T02:00:00Z', status: 'completed', conclusion: 'failure', html_url: 'u3' }],
-        [filesRed]: [{ id: 4, head_sha: filesRed, created_at: '2026-10-05T01:30:00Z', status: 'completed', conclusion: 'success', html_url: 'u4' }],
-        [rowRed]: [{ id: 6, head_sha: rowRed, created_at: '2026-10-05T01:40:00Z', status: 'completed', conclusion: 'failure', html_url: 'u6' }],
+        [old]: [{ id: 1, head_sha: old, created_at: '2026-09-28T00:00:00Z', event: 'push', status: 'completed', conclusion: 'success', html_url: 'u1' }],
+        [green]: [{ id: 2, head_sha: green, created_at: '2026-10-05T01:00:00Z', event: 'push', status: 'completed', conclusion: 'success', html_url: 'u2' }],
+        // A pull request's green run on the same sha, newer: never the commit's verdict on main.
+        [red]: [
+          { id: 3, head_sha: red, created_at: '2026-10-05T02:00:00Z', event: 'push', status: 'completed', conclusion: 'failure', html_url: 'u3' },
+          { id: 8, head_sha: red, created_at: '2026-10-05T02:30:00Z', event: 'pull_request', status: 'completed', conclusion: 'success', html_url: 'u8' },
+        ],
+        [filesRed]: [{ id: 4, head_sha: filesRed, created_at: '2026-10-05T01:30:00Z', event: 'push', status: 'completed', conclusion: 'success', html_url: 'u4' }],
+        [rowRed]: [{ id: 6, head_sha: rowRed, created_at: '2026-10-05T01:40:00Z', event: 'push', status: 'completed', conclusion: 'failure', html_url: 'u6' }],
       }
       // The binary matrix's runs: the same as CI's but where a commit has its own.
       const filesRunsFor: Record<string, unknown[]> = {
-        [filesRed]: [{ id: 5, head_sha: filesRed, created_at: '2026-10-05T01:31:00Z', status: 'completed', conclusion: 'failure', html_url: 'u5' }],
+        [filesRed]: [{ id: 5, head_sha: filesRed, created_at: '2026-10-05T01:31:00Z', event: 'push', status: 'completed', conclusion: 'failure', html_url: 'u5' }],
       }
       const row = (name: string, conclusion: string) => ({ name: `Binary matrix / ${name}`, status: 'completed', conclusion })
       const jobsFor: Record<string, unknown[]> = {
@@ -448,8 +452,9 @@ if (process.env.GH_FLAKY) {
 }
 const { runsFor, filesRunsFor, jobsFor } = JSON.parse(fs.readFileSync(path.join(dir, 'fixture.json'), 'utf8'))
 let m
-// Only push runs judge a commit: a run by hand (workflow_dispatch) never does.
-if (/\\/runs\\?head_sha=/.test(endpoint) && !endpoint.includes('&event=push&')) { process.stderr.write('not a push run query ' + endpoint); process.exit(1) }
+// Every run of the commit is listed (main's runs are workflow_dispatch since 2026-11-26, push
+// before): ci-gate.mjs leaves out the pull request runs itself.
+if (/\\/runs\\?head_sha=/.test(endpoint) && endpoint.includes('event=')) { process.stderr.write('a run query filtered by event ' + endpoint); process.exit(1) }
 if ((m = /binary-matrix\\.yml\\/runs\\?head_sha=([0-9a-f]+)/.exec(endpoint))) process.stdout.write(JSON.stringify({ workflow_runs: filesRunsFor[m[1]] ?? runsFor[m[1]] ?? [] }))
 else if ((m = /runs\\?head_sha=([0-9a-f]+)/.exec(endpoint))) process.stdout.write(JSON.stringify({ workflow_runs: runsFor[m[1]] ?? [] }))
 else if ((m = /runs\\/(\\d+)\\/jobs/.exec(endpoint))) process.stdout.write(JSON.stringify({ jobs: jobsFor[m[1]] ?? [] }))
@@ -486,7 +491,8 @@ else { process.stderr.write('unexpected endpoint ' + endpoint); process.exit(1) 
       const rowsGreen = commit('CI OK and every matrix row of the same run green')
       git('update-ref', 'refs/remotes/origin/main', rowsGreen)
       const fixture = JSON.parse(fs.readFileSync(path.join(tmp, 'fixture.json'), 'utf8'))
-      fixture.runsFor[rowsGreen] = [{ id: 7, head_sha: rowsGreen, created_at: '2026-10-05T03:00:00Z', status: 'completed', conclusion: 'success', html_url: 'u7' }]
+      // Started by ci-start.yml (workflow_dispatch), as every run of main is since 2026-11-26.
+      fixture.runsFor[rowsGreen] = [{ id: 7, head_sha: rowsGreen, created_at: '2026-10-05T03:00:00Z', event: 'workflow_dispatch', status: 'completed', conclusion: 'success', html_url: 'u7' }]
       fs.writeFileSync(path.join(tmp, 'fixture.json'), JSON.stringify(fixture))
       fs.rmSync(path.join(tmp, 'calls.log'))
       const newest = execFileSync(process.execPath, [path.resolve(__dirname, '../../scripts/ci-gate.mjs'), 'last-green', 'main'], {
@@ -947,9 +953,9 @@ describe('ci.yml', () => {
     const call = ciDoc.jobs['binary-matrix']!
     // ci-gate.mjs finds the rows in CI's run by this name ("Binary matrix / <row>").
     expect(call.name).toBe(MATRIX_JOB)
-    // On a push to main and a pull request alike, never only some of the commits CI runs,
-    // and never with a release's files.
-    expect(Object.keys(ciDoc.on)).toEqual(expect.arrayContaining(['push', 'pull_request']))
+    // On a run of main (ci-start.yml dispatches them) and a pull request alike, never only some
+    // of the commits CI runs, and never with a release's files.
+    expect(Object.keys(ciDoc.on)).toEqual(expect.arrayContaining(['workflow_dispatch', 'pull_request']))
     expect(call.if).toBeUndefined()
     expect(call.with).toBeUndefined()
     expect(call.needs).toBe('build')
@@ -964,11 +970,13 @@ describe('ci.yml', () => {
     expect((gate as { if?: string }).if).toBe('${{ !cancelled() }}')
   })
 
-  it('a newer push cancels only a pull request\'s run, never one on main', () => {
+  it('a newer push cancels only a pull request\'s run, and nothing replaces one on main', () => {
     // 2026-10-31: a run takes about an hour and main took a push every 13 minutes,
-    // so 40 of 40 runs on main were cancelled and no commit could be released.
+    // so 40 of 40 runs on main were cancelled and no commit could be released. 2026-11-26: with
+    // one group per ref, each push replaced the pending run (24 of 25 never started), so a run
+    // of main has a group of its own (tests/scripts/ci-start.test.ts).
     expect((parseYaml(text) as { concurrency: { group: string; 'cancel-in-progress': string } }).concurrency)
-      .toEqual({ group: 'ci-${{ github.ref }}', 'cancel-in-progress': "${{ github.event_name == 'pull_request' }}" })
+      .toEqual({ group: "ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}", 'cancel-in-progress': "${{ github.event_name == 'pull_request' }}" })
   })
 
   it('the rehearsal packs this commit and installs it with npm 12 on Linux and macOS', () => {
@@ -1053,11 +1061,13 @@ describe('ci.yml', () => {
     expect(text).toContain('name: known-failures-e2e-${{ matrix.shard }}')
   })
 
-  it('the browser suite runs in shards and reports through the tested summary script', () => {
-    expect(doc.jobs.browser!.strategy!.matrix.shard).toEqual(Array.from({ length: 16 }, (_, i) => i + 1))
+  it('the browser suite runs in legs and reports through the tested summary script', () => {
+    expect(doc.jobs.browser!.strategy!.matrix.shard).toEqual(Array.from({ length: 20 }, (_, i) => i + 1))
     // `bun x` starts the runner on the job's Node (playwright's own shebang); its servers run on bun.
-    // Both projects run: specs that swap the host fixture go one at a time in their own.
-    expect(runs('browser')).toContain('bun x playwright test --project=chromium --project=chromium-host-fixture --shard=${{ matrix.shard }}/16')
+    // Both projects run: specs that swap the host fixture go one at a time in their own. Each leg
+    // runs the files scripts/browser-legs.mjs deals it (tests/scripts/browser-legs.test.ts).
+    expect(runs('browser')).toContain('bun x playwright test --project=chromium --project=chromium-host-fixture --retries=1')
+    expect(runs('browser')).toContain('"${files[@]}"')
     // The run ends itself before the job timeout, so its report is always uploaded.
     // Its budget is counted from the job's first step (2026-10-23: a 14 min browser
     // install left a fixed 45 min run still going when the job's 60 ran out).
