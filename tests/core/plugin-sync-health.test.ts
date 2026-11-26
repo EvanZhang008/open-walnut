@@ -71,6 +71,22 @@ describe('decideSyncFailureNotice', () => {
     expect(n.code).toBe('invalid_grant');
   });
 
+  it('sign-in-required with an authHint: the card says how to sign in (a command only the person can run)', () => {
+    const err = Object.assign(new AuthErr('sign-in-required', 'auth expired (HTTP 302 redirect)', 'sso_lapsed'), {
+      authHint: "  Run 'sso-login' in a terminal to sign in again.  ",
+    });
+    const n = decideSyncFailureNotice('Acme', 'acme', err, { consecutiveFailures: 2 });
+    expect(n.level).toBe('sign-in');
+    expect(n.needsYou).toBe('sign-in');
+    expect(n.body).toBe(
+      "Acme could not renew its credential (sso_lapsed). Sync is paused until you sign in; retrying will not fix this. Run 'sso-login' in a terminal to sign in again.",
+    );
+    // A non-string hint is ignored, never printed.
+    const odd = Object.assign(new AuthErr('sign-in-required', 'x'), { authHint: 42 });
+    expect(decideSyncFailureNotice('Acme', 'acme', odd, { consecutiveFailures: 1 }).body)
+      .toBe('Acme could not renew its credential. Sync is paused until you sign in; retrying will not fix this.');
+  });
+
   it('unreachable: quiet below the threshold, then an outage card that says the sign-in is fine', () => {
     const err = new AuthErr('unreachable', 'token endpoint 503', 'service_unavailable');
     for (let i = 1; i < REPEATING_THRESHOLD; i++) {

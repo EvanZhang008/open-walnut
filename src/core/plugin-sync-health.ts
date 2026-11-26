@@ -120,7 +120,8 @@ export function decideSyncFailureNotice(
       level: 'sign-in',
       title: `${pluginName} needs you to sign in again`,
       body: `${pluginName} could not renew its credential${auth.authCode ? ` (${auth.authCode})` : ''}. `
-        + 'Sync is paused until you sign in; retrying will not fix this.',
+        + 'Sync is paused until you sign in; retrying will not fix this.'
+        + (auth.authHint ? ` ${auth.authHint}` : ''),
       action: { label: 'Sign in', to },
       needsYou: 'sign-in',
       ...(auth.authCode ? { code: auth.authCode } : {}),

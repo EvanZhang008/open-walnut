@@ -285,6 +285,11 @@ export interface PluginAuthFailure {
   authKind: PluginAuthFailureKind;
   /** The provider's own error code (`invalid_grant`, `ECONNRESET`…), for the log line. */
   authCode?: string;
+  /**
+   * One sentence on how the person signs in again, for a plugin whose sign-in Walnut
+   * cannot run itself (a command in their terminal). Shown on the sign-in card.
+   */
+  authHint?: string;
 }
 
 const AUTH_FAILURE_KINDS = new Set<string>(['sign-in-required', 'unreachable', 'not-configured']);
@@ -295,10 +300,12 @@ export function pluginAuthFailureOf(err: unknown): (PluginAuthFailure & { messag
   const kind = (err as { authKind?: unknown }).authKind;
   if (typeof kind !== 'string' || !AUTH_FAILURE_KINDS.has(kind)) return null;
   const code = (err as { authCode?: unknown }).authCode;
+  const hint = (err as { authHint?: unknown }).authHint;
   const message = err instanceof Error ? err.message : String((err as { message?: unknown }).message ?? kind);
   return {
     authKind: kind as PluginAuthFailureKind,
     ...(typeof code === 'string' && code ? { authCode: code } : {}),
+    ...(typeof hint === 'string' && hint.trim() ? { authHint: hint.trim().slice(0, 300) } : {}),
     message,
   };
 }
