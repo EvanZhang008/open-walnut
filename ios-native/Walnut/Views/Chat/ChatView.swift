@@ -221,13 +221,19 @@ struct ChatView: View {
         NavigationStack(path: $chatPath) {
             VStack(spacing: 0) {
                 if !connection.online {
-                    OfflineBanner(text: "Offline: showing cached data")
+                    ClosableNotice(key: "offline") { close in
+                        OfflineBanner(text: "Offline: showing cached data", accessibilityID: "chat.offlineBanner", onClose: close)
+                    }
                 }
                 if let error = chat.errorMessage {
-                    ErrorBanner(text: error) { chat.errorMessage = nil }
+                    ErrorBanner(text: error, accessibilityID: "chat.errorBanner") { chat.errorMessage = nil }
                 }
                 if chat.pendingQuestion {
-                    questionBanner
+                    // Its X hides the line for this chat's question; the question still waits and
+                    // the box below still answers it.
+                    ClosableNotice(key: "\(chat.activeID ?? "new")|\(chat.activeAgentID)") { close in
+                        questionBanner(close: close)
+                    }
                 }
                 MessageListView()
             }
@@ -1253,7 +1259,7 @@ struct ChatView: View {
     /// Banner shown while the agent is blocked on a user_ask question. The
     /// composer doubles as the answer field (send routes to POST /answer);
     /// this banner explains the state and offers a one-tap skip.
-    private var questionBanner: some View {
+    private func questionBanner(close: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "questionmark.bubble.fill")
                 .font(.subheadline)
@@ -1262,11 +1268,13 @@ struct ChatView: View {
                 .font(.footnote)
                 .lineLimit(2)
             Spacer()
+            NoticeCloseButton("chat.questionBanner.close", label: "Hide: the question still waits", action: close)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(Theme.tint.opacity(0.10)) // chat-palette-ok: an ask that waits on the person keeps the brown
         .walnutPalette(.app)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.questionBanner")
     }
 

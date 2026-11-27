@@ -270,18 +270,7 @@ struct OrgThreadsView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button { withAnimation(reduceMotion ? nil : .snappy) { close() } } label: {
-                Image(systemName: "xmark")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: OrgOpenNotice.closeSide, height: OrgOpenNotice.closeSide)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.top, -12)
-            .padding(.trailing, -10)
-            .accessibilityLabel("Dismiss")
-            .accessibilityIdentifier("\(id).close")
+            NoticeCloseButton("\(id).close") { withAnimation(reduceMotion ? nil : .snappy) { close() } }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)

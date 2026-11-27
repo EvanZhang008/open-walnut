@@ -290,7 +290,16 @@ struct VoiceNoticeRows: View {
         Self.errorHome(message, showsPending: showsPending, showsFailed: showsFailed)
     }
 
-    private var hasNotice: Bool { voice.errorMessage != nil || showsPending || showsFailed }
+    /// The plain rows' X: hidden while the count is the one it closed (a new take, or one taken
+    /// away, shows the row again). Only the row goes: the takes stay saved, and the row is back the
+    /// next time this box opens (audio is never lost).
+    @State private var closedPending: Int?
+    @State private var closedFailed: Int?
+
+    private var pendingRowShown: Bool { showsPending && voice.pendingCount != closedPending }
+    private var failedRowShown: Bool { showsFailed && voice.failedCount != closedFailed }
+
+    private var hasNotice: Bool { voice.errorMessage != nil || pendingRowShown || failedRowShown }
 
     var body: some View {
         if hasNotice {
@@ -320,7 +329,7 @@ struct VoiceNoticeRows: View {
                 let copy = VoiceNoticeCopy.savedTake(error: message, count: voice.pendingCount)
                 notice(
                     symbol: "waveform.badge.exclamationmark", copy: copy, textId: "\(idPrefix).voiceError",
-                    dismissible: true
+                    closeID: "\(idPrefix).voiceErrorDismiss", onClose: dismissError
                 ) {
                     retryPendingButton
                     discardPendingButton
@@ -329,7 +338,7 @@ struct VoiceNoticeRows: View {
                 if let message = voice.errorMessage, home(of: message) == .alone {
                     notice(
                         symbol: "mic.slash", copy: VoiceNoticeCopy.error(message), textId: "\(idPrefix).voiceError",
-                        dismissible: true
+                        closeID: "\(idPrefix).voiceErrorDismiss", onClose: dismissError
                     ) {
                         if message == VoiceRecorder.microphoneDeniedMessage,
                            let settings = URL(string: UIApplication.openSettingsURLString) {
@@ -339,11 +348,13 @@ struct VoiceNoticeRows: View {
                         }
                     }
                 }
-                if showsPending {
+                if pendingRowShown {
                     notice(
                         symbol: "waveform.badge.exclamationmark",
                         copy: VoiceNoticeCopy.pending(count: voice.pendingCount),
-                        textId: "\(idPrefix).voicePendingRow"
+                        textId: "\(idPrefix).voicePendingRow",
+                        closeID: "\(idPrefix).voicePendingDismiss", closeLabel: "Hide: the recording stays saved",
+                        onClose: { closedPending = voice.pendingCount }
                     ) {
                         retryPendingButton
                         discardPendingButton
@@ -355,15 +366,18 @@ struct VoiceNoticeRows: View {
                     // Dismiss leaves the plain row below, so the takes are still offered.
                     let copy = VoiceNoticeCopy.retiredTake(error: message, count: voice.failedCount)
                     notice(
-                        symbol: "waveform.slash", copy: copy, textId: "\(idPrefix).voiceError", dismissible: true
+                        symbol: "waveform.slash", copy: copy, textId: "\(idPrefix).voiceError",
+                        closeID: "\(idPrefix).voiceErrorDismiss", onClose: dismissError
                     ) {
                         failedButtons
                     }
-                } else {
+                } else if failedRowShown {
                     notice(
                         symbol: "waveform.slash",
                         copy: VoiceNoticeCopy.failed(count: voice.failedCount),
-                        textId: "\(idPrefix).voiceFailedRow"
+                        textId: "\(idPrefix).voiceFailedRow",
+                        closeID: "\(idPrefix).voiceFailedDismiss", closeLabel: "Hide: the recordings stay saved",
+                        onClose: { closedFailed = voice.failedCount }
                     ) {
                         failedButtons
                     }
@@ -407,37 +421,24 @@ struct VoiceNoticeRows: View {
         .accessibilityIdentifier("\(idPrefix).voiceDiscardPending")
     }
 
-    private var dismissErrorButton: some View {
-        Button {
-            voice.errorMessage = nil
-        } label: {
-            Image(systemName: "xmark").font(.callout.weight(.semibold)).foregroundStyle(Color(.label))
-                .modifier(VoiceTarget())
-        }
-        .accessibilityLabel("Dismiss")
-        .accessibilityIdentifier("\(idPrefix).voiceErrorDismiss")
-    }
+    private func dismissError() { voice.errorMessage = nil }
 
-    /// Holds the dismiss button's place on a notice that has none, so every
-    /// notice's actions end at the same column: a Discard next to the screen edge
-    /// jumped 50pt when the dismiss beside it took its sentence away (build 84 gate).
-    private var dismissSlot: some View {
-        Image(systemName: "xmark").font(.callout.weight(.semibold)).modifier(VoiceTarget())
-            .hidden()
-            .accessibilityHidden(true)
-    }
-
-    /// One notice: glyph and sentence, then its buttons, then the dismiss when
-    /// the sentence can be put away. Side by side at the usual sizes; at the
+    /// One notice: glyph and sentence, then its buttons, then its X (`NoticeCloseButton`, standing
+    /// in the row like the keys beside it, so every notice's actions end at the same column: a
+    /// Discard next to the screen edge jumped 50pt when an X beside it came and went, build 84
+    /// gate). The error's X puts the sentence away; a plain row's X hides that row while its count
+    /// holds, and the takes stay saved. Side by side at the usual sizes; at the
     /// accessibility sizes the short sentence, with the buttons on rows of their
     /// own right under it, because beside a sentence that large they are squeezed
     /// into a column of single letters. The rows wrap: an "Open Settings" capsule
     /// and a dismiss side by side were wider than the screen (build 84 gate, P2).
     @ViewBuilder
     private func notice<Buttons: View>(
-        symbol: String, copy: VoiceNoticeCopy, textId: String, dismissible: Bool = false,
+        symbol: String, copy: VoiceNoticeCopy, textId: String,
+        closeID: String, closeLabel: String = "Dismiss", onClose: @escaping () -> Void,
         @ViewBuilder buttons: () -> Buttons
     ) -> some View {
+        let close = NoticeCloseButton(closeID, label: closeLabel, reach: 0, action: onClose)
         let sentence = HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: symbol).font(.caption2).foregroundStyle(.secondary)
                 .accessibilityHidden(true)
@@ -454,7 +455,7 @@ struct VoiceNoticeRows: View {
                 sentence.padding(.top, 6)
                 WrappingRow(spacing: 8, lineSpacing: 2) {
                     buttons()
-                    if dismissible { dismissErrorButton }
+                    close
                 }
             }
             .padding(.horizontal, 16)
@@ -462,7 +463,7 @@ struct VoiceNoticeRows: View {
             HStack(spacing: 6) {
                 sentence
                 buttons()
-                if dismissible { dismissErrorButton } else { dismissSlot }
+                close
             }
             .padding(.leading, 16)
             .padding(.trailing, 6)

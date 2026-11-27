@@ -290,25 +290,35 @@ struct CalendarMonthView: View {
     }
 }
 
-/// EventKit-denied hint shared by the month agenda and the container's banner.
+/// EventKit-denied hint shared by the month agenda and the container's banner. Its X hides it
+/// while this view lives (a calendar shown again, or access asked again, brings it back); the
+/// events stay hidden until access is allowed.
 struct CalendarAccessDeniedHint: View {
+    /// Space the caller keeps around it, inside the notice, so a closed hint leaves none.
+    var margins = EdgeInsets()
+
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "calendar.badge.exclamationmark")
-                .foregroundStyle(.secondary)
-            Text("Calendar events hidden. Allow access in Settings.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button("Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    UIApplication.shared.open(url)
+        ClosableNotice(key: "denied") { close in
+            HStack(spacing: 8) {
+                Image(systemName: "calendar.badge.exclamationmark")
+                    .foregroundStyle(.secondary)
+                Text("Calendar events hidden. Allow access in Settings.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
                 }
+                .font(.caption.weight(.semibold))
+                NoticeCloseButton("calendar.deniedHint.close", reach: 10, action: close)
             }
-            .font(.caption.weight(.semibold))
+            .padding(10)
+            .background(Color(.secondarySystemGroupedBackground), in: Theme.Radius.shape(Theme.Radius.md))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("calendar.deniedHint")
+            .padding(margins)
         }
-        .padding(10)
-        .background(Color(.secondarySystemGroupedBackground), in: Theme.Radius.shape(Theme.Radius.md))
-        .accessibilityIdentifier("calendar.deniedHint")
     }
 }

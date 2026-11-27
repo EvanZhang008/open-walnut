@@ -324,8 +324,22 @@ struct PermissionRequestCard: View {
     /// A choice that writes a lasting rule, tapped once: the next tap within 5 s sends it.
     @State private var armed: String?
     @State private var armedAt = Date.distantPast
+    /// Folded by its X to one line: the request still waits, the session stays blocked on it,
+    /// and a tap on the line opens it again with whatever was picked or typed.
+    @State private var folded = false
 
     var body: some View {
+        AskFold(
+            folded: $folded,
+            accessibilityID: request.askQuestions == nil ? "session.permissionCard.folded" : "session.askQuestionCard.folded",
+            lineInsets: EdgeInsets(top: 6, leading: 12, bottom: 0, trailing: 12)
+        ) {
+            card
+        }
+    }
+
+    @ViewBuilder
+    private var card: some View {
         if let questions = request.askQuestions {
             AskUserQuestionCard(
                 questions: questions,
@@ -341,7 +355,8 @@ struct PermissionRequestCard: View {
                 },
                 onDismiss: {
                     if let onDismissQuestions { onDismissQuestions() } else { onRespond(PermissionReply(allow: false)) }
-                }
+                },
+                onFold: { folded = true }
             )
         } else {
             genericCard
@@ -402,6 +417,10 @@ struct PermissionRequestCard: View {
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 if answering { ProgressView().controlSize(.small) }
+                // Folds the card; never an answer (Deny is one of the choices below).
+                NoticeCloseButton("session.permissionCard.close", label: "Hide: the request still waits") {
+                    folded = true
+                }
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(request.toolName ?? "Tool")
@@ -550,6 +569,9 @@ struct AskUserQuestionCard: View {
     /// (`core/answer-pictures.ts` withAnswerPictures).
     var onSubmit: ([String: String], [SelectedImage]) -> Void
     var onDismiss: () -> Void
+    /// The X: folds the card to one line, the question still waiting (`AskFold`). Dismiss, at the
+    /// bottom, is the answer that declines.
+    var onFold: (() -> Void)? = nil
 
     /// question text → picked option labels (multi-select keeps several).
     @State private var selections: [String: [String]] = [:]
@@ -586,6 +608,9 @@ struct AskUserQuestionCard: View {
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 if answering { ProgressView().controlSize(.small) }
+                if let onFold {
+                    NoticeCloseButton("session.askQuestionCard.close", label: "Hide: the question still waits", action: onFold)
+                }
             }
             ForEach(questions) { question in
                 questionBlock(question)

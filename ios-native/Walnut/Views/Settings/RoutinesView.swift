@@ -253,7 +253,10 @@ struct RoutinesView: View {
         // A failed refresh says so once, at the foot, over the list: a banner put into the
         // list moved every row under it (and left a seam across a card).
         .safeAreaInset(edge: .bottom) {
-            if let refreshError { refreshBanner(refreshError) }
+            if let refreshError {
+                // Its X hides this failure; the next read that fails says so again.
+                ClosableNotice(key: refreshError) { close in refreshBanner(refreshError, close: close) }
+            }
         }
         .refreshable { await load() }
         .task {
@@ -340,7 +343,7 @@ struct RoutinesView: View {
         scrollRequest = ScrollRequest(id: job.id, bringFirst: true)
     }
 
-    private func refreshBanner(_ message: String) -> some View {
+    private func refreshBanner(_ message: String, close: @escaping () -> Void) -> some View {
         HStack(alignment: .center, spacing: 8) {
             Label("Couldn't refresh. \(message)", systemImage: "arrow.clockwise.circle")
                 .font(.footnote)
@@ -355,6 +358,7 @@ struct RoutinesView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("routines.refreshRetry")
+            NoticeCloseButton("routines.refreshError.close", reach: 0, action: close)
         }
         .padding(.leading, 14)
         .padding(.trailing, 6)
@@ -482,18 +486,7 @@ struct RoutinesView: View {
                 .accessibilityLabel(text)
                 .accessibilityIdentifier("routines.rowError.\(job.id)")
             Spacer(minLength: 0)
-            Button {
-                rowErrors[job.id] = nil
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.secondaryOnCard)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Dismiss")
-            .accessibilityIdentifier("routines.rowErrorDismiss.\(job.id)")
+            NoticeCloseButton("routines.rowErrorDismiss.\(job.id)", reach: 0) { rowErrors[job.id] = nil }
         }
         .padding(.leading, nameInset)
         // A little room under the timing; the dismiss target's own margin below.

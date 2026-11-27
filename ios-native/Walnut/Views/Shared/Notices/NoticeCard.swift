@@ -23,8 +23,9 @@ struct NoticeCard: View {
     @State private var expanded = false
 
     static let radius: CGFloat = 14
-    /// The X's tap area, the platform minimum (its glyph stays small).
-    static let closeSide: CGFloat = 44
+    /// The X's tap area, the platform minimum (its glyph stays small): `NoticeCloseButton`'s square,
+    /// the one size of every card's and notice's X.
+    static let closeSide: CGFloat = Theme.Control.target
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -33,20 +34,7 @@ struct NoticeCard: View {
                 // Every notice can be closed (2026-11-22, the user: "why there is no x so that i cna close"):
                 // a live one (an upload, a reconnect) only leaves the screen; its work goes on.
                 if let onClose {
-                    Button(action: onClose) {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: Self.closeSide, height: Self.closeSide)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    // The 44 pt square reaches past the card's padding instead of growing it.
-                    .padding(.top, -12)
-                    .padding(.trailing, -12)
-                    .padding(.bottom, -12)
-                    .accessibilityLabel("Dismiss")
-                    .accessibilityIdentifier("\(identifier).close")
+                    NoticeCloseButton("\(identifier).close", action: onClose)
                 }
             }
             if !item.actions.isEmpty {

@@ -260,9 +260,10 @@ final class OrgThreadFocusTests: XCTestCase {
         XCTAssertTrue(code.contains("OrgThreadRevealModel.highlightTint"), "the tint is drawn (behind the content)")
     }
 
-    /// The error notice's close button takes a full 44 pt square.
+    /// The error notice's close button (the shared `NoticeCloseButton`) takes a full 44 pt square.
+    @MainActor
     func testTheNoticeCloseButtonIsBigEnoughToTap() {
-        XCTAssertGreaterThanOrEqual(OrgOpenNotice.closeSide, 44)
+        XCTAssertGreaterThanOrEqual(NoticeCard.closeSide, 44)
     }
 
     // MARK: - Holding the cards for an arrival

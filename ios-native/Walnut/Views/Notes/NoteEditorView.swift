@@ -174,7 +174,9 @@ struct NoteDetailView: View {
     private var editor: some View {
         VStack(spacing: 0) {
             if !connection.online {
-                OfflineBanner(text: "Offline: edits may not save")
+                ClosableNotice(key: "offline") { close in
+                    OfflineBanner(text: "Offline: edits may not save", accessibilityID: "note.offlineBanner", onClose: close)
+                }
             }
             WysiwygEditor(
                 attributedText: $attributedText,

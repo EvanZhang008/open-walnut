@@ -34,6 +34,12 @@ struct TasksView: View {
 
     /// The task whose details sheet is up (a row's long-press `Details`).
     @State private var selected: WalnutTask?
+    /// The offline row's X: hidden until the connection is back. Kept here, not in the banner:
+    /// the row itself must go, and the chip row's pin point counts it.
+    @State private var offlineClosed = false
+    /// The focus banner's X: the focus it hid (`FocusSpaceBanner.closeKey`). The focus stays on;
+    /// a new one shows its banner again.
+    @State private var closedFocus: String?
     /// The drawer's own pages (Recently opened).
     @State private var navPath: [TasksDrawerRoute] = []
     /// Local search — filters tasks (title/project) and sessions
@@ -150,6 +156,15 @@ struct TasksView: View {
     /// ScrollViewReader id of the first scrollable row, so a chip tap can land at the top
     /// of what it just asked for.
     static let topAnchorId = "tasks.top"
+
+    /// The offline row, unless its X hid it for this outage.
+    private var showsOfflineBanner: Bool { !connection.online && !offlineClosed }
+
+    /// The focus on now, unless its banner's X hid it.
+    private var shownFocus: ActiveFocusSpace? {
+        guard let focus = focusSpaces.active, FocusSpaceBanner.closeKey(focus) != closedFocus else { return nil }
+        return focus
+    }
 
     var body: some View {
         NavigationStack(path: $navPath) {
@@ -414,15 +429,17 @@ struct TasksView: View {
                     for task in section.tasks { ids.insert(task.id) }
                 }
             List {
-                if !connection.online {
-                    OfflineBanner(text: "Offline: tasks are read-only from cache")
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
+                if showsOfflineBanner {
+                    OfflineBanner(text: "Offline: tasks are read-only from cache", accessibilityID: "tasks.offlineBanner") {
+                        offlineClosed = true
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
                 // In a focus space: its name, its end and what waits outside, with Leave. A bare
                 // row like the offline banner, counted by the chip row's pin point.
-                if let focus = focusSpaces.active {
-                    FocusSpaceBanner(focus: focus)
+                if let focus = shownFocus {
+                    FocusSpaceBanner(focus: focus) { closedFocus = FocusSpaceBanner.closeKey(focus) }
                         .frame(height: TasksChromeMetrics.focusBanner)
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
@@ -570,8 +587,8 @@ struct TasksView: View {
                 let pinned = TasksChromeMetrics.areChipsPinned(
                     scrolled: scrolled,
                     wasPinned: chipsPinLatch.isPinned,
-                    offline: !connection.online,
-                    focusBanner: focusSpaces.active != nil
+                    offline: showsOfflineBanner,
+                    focusBanner: shownFocus != nil
                 )
                 chipsPinTracker.request(pinned, current: chipsPinLatch.isPinned) { value in
                     chipsPinLatch.isPinned = value
@@ -580,6 +597,7 @@ struct TasksView: View {
             .onChange(of: query, initial: true) { _, query in
                 globalSearch.schedule(query)
             }
+            .onChange(of: connection.online) { _, online in if online { offlineClosed = false } }
             // The PINNED copy of row 1, and the only floating row on the board.
             //
             // An OVERLAY because anything in the layout flow that appears or resizes while

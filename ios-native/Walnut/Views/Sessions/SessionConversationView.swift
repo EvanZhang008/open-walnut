@@ -153,17 +153,21 @@ struct SessionConversationView: View {
             // Only after 10 s of continuous absence (SessionConnectionNotice):
             // a ~1.3 s bridge redial never reaches the reader.
             if store.connectionNotice == .unreachable {
-                OfflineBanner(text: "\(store.hostLabel) unreachable. Showing the last synced transcript.")
-                    .accessibilityIdentifier("session.offlineBanner")
+                let text = "\(store.hostLabel) unreachable. Showing the last synced transcript."
+                ClosableNotice(key: text) { close in
+                    OfflineBanner(text: text, accessibilityID: "session.offlineBanner", onClose: close)
+                }
             }
             if let error = store.errorMessage {
-                ErrorBanner(text: error) { store.errorMessage = nil }
+                ErrorBanner(text: error, accessibilityID: "session.errorBanner") { store.errorMessage = nil }
             }
             if let error = lifecycle.errorMessage {
-                ErrorBanner(text: error) { lifecycle.errorMessage = nil }
+                ErrorBanner(text: error, accessibilityID: "session.lifecycleError") { lifecycle.errorMessage = nil }
             }
             if let confirmation = lifecycle.confirmation {
-                ConfirmationBanner(text: confirmation) { lifecycle.confirmation = nil }
+                ConfirmationBanner(text: confirmation, accessibilityID: "session.lifecycleConfirmation") {
+                    lifecycle.confirmation = nil
+                }
             }
             PendingPermissionStack(
                 requests: lifecycle.pendingPermissions,

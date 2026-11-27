@@ -531,15 +531,20 @@ struct TalkUnsentList: View {
             // the list moved every row under the thumb when it went.
             .overlay(alignment: .bottom) {
                 if let words = talk.lastResent {
-                    Label(
-                        talk.lastResentCopied
-                            ? "Copied: \u{201C}\(TalkSession.preview(words))\u{201D}"
-                            : "Sent to your CEO chat: \u{201C}\(TalkSession.preview(words))\u{201D}",
-                        systemImage: talk.lastResentCopied ? "doc.on.doc.fill" : "checkmark.circle.fill"
-                    )
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(TalkTone.green)
-                    .padding(.horizontal, 16)
+                    HStack(spacing: 4) {
+                        Label(
+                            talk.lastResentCopied
+                                ? "Copied: \u{201C}\(TalkSession.preview(words))\u{201D}"
+                                : "Sent to your CEO chat: \u{201C}\(TalkSession.preview(words))\u{201D}",
+                            systemImage: talk.lastResentCopied ? "doc.on.doc.fill" : "checkmark.circle.fill"
+                        )
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(TalkTone.green)
+                        // The receipt goes now; what was sent stays sent.
+                        NoticeCloseButton("talk.unsent.sent.close") { talk.clearResentNotice() }
+                    }
+                    .padding(.leading, 16)
+                    .padding(.trailing, 12)
                     .padding(.vertical, 10)
                     .background(
                         Theme.Radius.shape(Theme.Radius.md)
@@ -548,6 +553,7 @@ struct TalkUnsentList: View {
                     )
                     .padding(.horizontal, 20)
                     .padding(.bottom, 12)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("talk.unsent.sent")
                     .task(id: words) {
                         try? await Task.sleep(for: .seconds(NoticeTiming.seconds(6)))

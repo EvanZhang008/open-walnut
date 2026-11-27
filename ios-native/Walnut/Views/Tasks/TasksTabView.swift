@@ -297,9 +297,12 @@ struct TasksCalendarPage: View {
     var body: some View {
         VStack(spacing: 0) {
             if !connection.online {
-                OfflineBanner(text: "Offline: tasks are read-only from cache")
-                    .padding(.horizontal, 12)
-                    .padding(.top, 4)
+                ClosableNotice(key: "offline") { close in
+                    OfflineBanner(text: "Offline: tasks are read-only from cache", accessibilityID: "calendar.offlineBanner",
+                                  onClose: close)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 4)
+                }
             }
             CalendarTabView(onOpenTask: openTask)
         }

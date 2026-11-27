@@ -25,9 +25,12 @@ private struct HoldsNavigation: ViewModifier {
     func body(content: Content) -> some View {
         VStack(spacing: 0) {
             if holds, let waiting = link.held {
-                NavigationHeldLine(title: waiting.title, until: until)
-                    // Its tint reaches up under the status bar or the sheet's grabber.
-                    .background(Theme.tintSoft.opacity(0.7).ignoresSafeArea(edges: .top))
+                // Its X hides the line for this push; the push still waits for the sheet.
+                ClosableNotice(key: "\(waiting.taskId)|\(waiting.threadId ?? "")|\(waiting.requestedAt.timeIntervalSince1970)") { close in
+                    NavigationHeldLine(title: waiting.title, until: until, onClose: close)
+                        // Its tint reaches up under the status bar or the sheet's grabber.
+                        .background(Theme.tintSoft.opacity(0.7).ignoresSafeArea(edges: .top))
+                }
             }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -55,6 +58,7 @@ struct NavigationHeldLine: View {
 
     let title: String?
     var until: Until = .saved
+    var onClose: (() -> Void)? = nil
 
     static func text(_ title: String?, until: Until = .saved) -> String {
         if let title, !title.isEmpty {
@@ -64,19 +68,24 @@ struct NavigationHeldLine: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "bell.badge")
-                .foregroundStyle(Theme.tint)
-                .accessibilityHidden(true)
-            Text(Self.text(title, until: until))
-                .font(.footnote)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+        HStack(alignment: .center, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "bell.badge")
+                    .foregroundStyle(Theme.tint)
+                    .accessibilityHidden(true)
+                Text(Self.text(title, until: until))
+                    .font(.footnote)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("nav.held")
+            if let onClose {
+                NoticeCloseButton("nav.held.close", label: "Hide: the notification still waits", action: onClose)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("nav.held")
     }
 }

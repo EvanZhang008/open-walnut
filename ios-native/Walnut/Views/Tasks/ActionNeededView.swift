@@ -233,6 +233,9 @@ struct ActionNeededView: View {
     @State private var replyIDs: [String: String] = [:]
     /// The asks whose why is opened whole (Expand).
     @State private var wholeDetail: Set<String> = []
+    /// What the open asks were when the X folded the card (`foldSignature`): it stays one line while
+    /// they are the same, and opens by itself for a new ask. The asks stay open and the task's.
+    @State private var foldedAt: String?
 
     /// The marks that still hold: the same id asked again with new words is a new, open ask.
     private var marks: [String: ActionNeededModel.Answered] { ActionNeededModel.liveMarks(items, answered: answered) }
@@ -244,24 +247,40 @@ struct ActionNeededView: View {
         let marks = self.marks
         if pages.contains(where: { marks[$0.id] == nil }) {
             let item = pages[index]
-            VStack(alignment: .leading, spacing: 8) {
-                line(item, index: index, count: pages.count)
-                if let error {
-                    Text(error).font(.caption2).foregroundStyle(Theme.decideText)
+            let signature = Self.foldSignature(pages, marks: marks)
+            AskFold(
+                folded: Binding(get: { foldedAt == signature }, set: { foldedAt = $0 ? signature : nil }),
+                accessibilityID: "action.folded.\(task.id)"
+            ) {
+                VStack(alignment: .leading, spacing: 8) {
+                    line(item, index: index, count: pages.count)
+                    if let error {
+                        Text(error).font(.caption2).foregroundStyle(Theme.decideText)
+                    }
                 }
+                // The family's card that asks: frosted, `Theme.Radius.card` corners, a hairline.
+                .walnutCard(frosted: true)
+                // What waits on the person keeps the app's colour, in a chat too (the web's
+                // `.action-needed.is-strip` in chat-palette.css).
+                .walnutPalette(.app)
+                // Paged by its two arrows only for now. A sideways swipe (the web's) waits until it is
+                // proven on the simulator not to set off the row's own swipe actions (a full swipe right
+                // marks the task Done, BoardRowGestures) or the Tasks drawer's leftward close.
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(pages.count > 1 ? ActionNeededModel.placeText(index, of: pages.count) : "Action needed")
+                .accessibilityIdentifier("board.row.actions.\(task.id)")
             }
-            // The family's card that asks: frosted, `Theme.Radius.card` corners, a hairline.
-            .walnutCard(frosted: true)
-            // What waits on the person keeps the app's colour, in a chat too (the web's
-            // `.action-needed.is-strip` in chat-palette.css).
-            .walnutPalette(.app)
-            // Paged by its two arrows only for now. A sideways swipe (the web's) waits until it is
-            // proven on the simulator not to set off the row's own swipe actions (a full swipe right
-            // marks the task Done, BoardRowGestures) or the Tasks drawer's leftward close.
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel(pages.count > 1 ? ActionNeededModel.placeText(index, of: pages.count) : "Action needed")
-            .accessibilityIdentifier("board.row.actions.\(task.id)")
         }
+    }
+
+    /// The open asks, by id and words: a new or reworded one opens a folded card again.
+    private static func foldSignature(_ pages: [WalnutActionItem], marks: [String: ActionNeededModel.Answered]) -> String {
+        pages.filter { marks[$0.id] == nil }.map { "\($0.id)|\($0.summary)" }.joined(separator: "\n")
+    }
+
+    /// The X: folds the card to one line while these asks are the open ones.
+    private func foldCard() {
+        foldedAt = Self.foldSignature(pages, marks: marks)
     }
 
     /// One page on (+1) or back (-1), said to a screen reader.
@@ -340,6 +359,8 @@ struct ActionNeededView: View {
                     }
                 }
                 Spacer(minLength: 0)
+                // Folds the card to one line; never an answer, never a snooze.
+                NoticeCloseButton("action.fold.\(item.id)", label: "Hide: the ask still waits", action: foldCard)
             }
             if let done {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {

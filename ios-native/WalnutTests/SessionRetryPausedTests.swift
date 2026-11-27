@@ -27,7 +27,8 @@ final class SessionRetryPausedTests: XCTestCase {
     }
 
     func testAnOfflineBannerKeepsItsFullHeightUnderVerticalCompression() {
-        let banner = OfflineBanner(text: "Mac unreachable. Showing the last synced transcript.")
+        let banner = OfflineBanner(text: "Mac unreachable. Showing the last synced transcript.",
+                                   accessibilityID: "session.offlineBanner") {}
             .environment(\.dynamicTypeSize, .accessibility5)
         let host = UIHostingController(rootView: banner)
         let width: CGFloat = 402

@@ -47,9 +47,6 @@ struct OrgOpenNotice: Equatable, Identifiable {
     }
 
     static let missingChat = "That chat is no longer available."
-
-    /// The side of the close button's tap area, the platform minimum.
-    static let closeSide: CGFloat = 44
 }
 
 /// The last time a read of an Org node's threads answered: an offline notice ("You're offline",

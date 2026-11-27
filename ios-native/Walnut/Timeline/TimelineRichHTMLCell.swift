@@ -1292,6 +1292,11 @@ extension TimelineRichHTMLCell {
         } else {
             strip = IslandResultStripView()
             strip.onReview = { [weak self] in self?.presentResultSheet() }
+            // The X: the offer goes, as the sheet's Dismiss result; the cell follows the store.
+            strip.onClose = { [weak self] in
+                guard let self, !self.islandStoreKey.isEmpty else { return }
+                IslandStateStore.shared.dismissResult(key: self.islandStoreKey)
+            }
             contentView.addSubview(strip)
             resultStrip = strip
         }

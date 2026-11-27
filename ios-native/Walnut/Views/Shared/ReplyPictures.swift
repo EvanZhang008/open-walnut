@@ -172,11 +172,11 @@ struct ReplyPictureStrip: View {
                         Image(systemName: ComposerBar.Symbol.imageNotice)
                         Text(notice).fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 4)
-                        Button { self.notice = nil } label: { Image(systemName: "xmark") }
-                            .accessibilityLabel("Dismiss")
+                        NoticeCloseButton("\(idPrefix).pictureNotice.close", reach: 10) { self.notice = nil }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("\(idPrefix).pictureNotice")
                 }
             }

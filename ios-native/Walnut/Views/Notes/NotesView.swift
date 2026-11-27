@@ -62,6 +62,9 @@ struct FolderContentView: View {
     @State private var showCreate = false
     @State private var newNoteName = ""
     @State private var deleteCandidate: String?
+    /// The offline row's X: hidden until the connection is back (a row of the list, so the row
+    /// itself goes, kept here).
+    @State private var offlineClosed = false
 
     private var isRoot: Bool { folderPath.isEmpty }
 
@@ -144,9 +147,11 @@ struct FolderContentView: View {
 
     private var list: some View {
         List {
-            if !connection.online {
-                OfflineBanner(text: "Offline: notes are read-only from cache")
-                    .listRowInsets(EdgeInsets())
+            if !connection.online && !offlineClosed {
+                OfflineBanner(text: "Offline: notes are read-only from cache", accessibilityID: "notes.offlineBanner") {
+                    offlineClosed = true
+                }
+                .listRowInsets(EdgeInsets())
             }
             if isRoot && !notes.pinned.isEmpty {
                 pinnedSection
@@ -171,6 +176,7 @@ struct FolderContentView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .onChange(of: connection.online) { _, online in if online { offlineClosed = false } }
         .refreshable {
             await notes.refreshTree()
             await notes.refreshPinned()

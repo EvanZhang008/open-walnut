@@ -117,7 +117,7 @@ struct NewSessionChatView: View {
     var body: some View {
         VStack(spacing: 0) {
             if let createError, !dynamicTypeSize.isAccessibilitySize {
-                ErrorBanner(text: createError) { self.createError = nil }
+                ErrorBanner(text: createError, accessibilityID: "newSessionChat.errorBanner") { self.createError = nil }
             }
             if let launchingMessage {
                 ScrollView {
@@ -274,16 +274,17 @@ struct NewSessionChatView: View {
             VStack(alignment: .leading, spacing: 14) {
                 if dynamicTypeSize.isAccessibilitySize {
                     if let createError {
-                        VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 8) {
                             Text(createError)
                                 .font(.footnote)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Button("Dismiss") { self.createError = nil }
-                                .font(.footnote)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            NoticeCloseButton("newSessionChat.createError.close") { self.createError = nil }
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.danger.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("newSessionChat.createError")
                     }
                     launchBar

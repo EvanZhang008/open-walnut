@@ -346,8 +346,23 @@ struct LetterReplyStatusLine: View {
     let onOpenSession: (String) -> Void
     let onRetry: () -> Void
     let onEdit: () -> Void
+    /// The X: the words it hid. The reply stays where it is; a new status (sent, refused) shows
+    /// the line again.
+    @State private var closedText: String?
 
     var body: some View {
+        if status.text != closedText {
+            HStack(alignment: .top, spacing: 0) {
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                NoticeCloseButton("inbox.letter.replyStatus.close", label: "Hide this status") {
+                    closedText = status.text
+                }
+            }
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
             // The label is the sentence alone: the glyphs are decoration, and a
             // symbol's own spoken name ("checkmark") must not lead the line.

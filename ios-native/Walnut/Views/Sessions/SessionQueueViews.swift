@@ -27,6 +27,9 @@ struct SessionQueueStrip: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The chat's greys above a chat's composer (`WalnutPalette`).
     @Environment(\.walnutPalette) private var palette
+    /// The tray's X: the queued rows it hid. The messages still go out; a row added or gone shows
+    /// the tray again.
+    @State private var closedTray: [String]?
 
     /// The tray shares the screen with the composer and the keyboard: at the accessibility
     /// sizes it lists one message and the rest are behind "Show all".
@@ -43,6 +46,7 @@ struct SessionQueueStrip: View {
     /// while the person types, and is back when the keyboard goes.
     private var trayShown: Bool {
         !queue.trayRows.isEmpty && !(dynamicTypeSize.isAccessibilitySize && keyboardUp)
+            && queue.trayRows.map(\.id) != closedTray
     }
 
     var body: some View {
@@ -104,12 +108,16 @@ struct SessionQueueStrip: View {
                 }
             }
             if let notice = queue.notice {
-                Text(notice)
-                    .font(.caption)
-                    .foregroundStyle(Theme.danger)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 8)
-                    .accessibilityIdentifier("session.queue.notice")
+                HStack(alignment: .center, spacing: 4) {
+                    Text(notice)
+                        .font(.caption)
+                        .foregroundStyle(Theme.danger)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("session.queue.notice")
+                    NoticeCloseButton("session.queue.notice.close") { queue.notice = nil }
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 8)
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -147,9 +155,14 @@ struct SessionQueueStrip: View {
                 Spacer(minLength: 8)
                 headline.lineLimit(1)
                 sendAllButton
+                trayClose
             }
             VStack(alignment: .leading, spacing: 2) {
-                titleGroup
+                HStack(spacing: 6) {
+                    titleGroup
+                    Spacer(minLength: 8)
+                    trayClose
+                }
                 HStack(spacing: 8) {
                     headline
                     Spacer(minLength: 8)
@@ -161,6 +174,13 @@ struct SessionQueueStrip: View {
         .padding(.horizontal, 14)
         .padding(.top, 9)
         .padding(.bottom, 3)
+    }
+
+    /// Hides the tray while its rows are these; the messages still go out.
+    private var trayClose: some View {
+        NoticeCloseButton("session.queue.close", label: "Hide: the messages still go out") {
+            closedTray = queue.trayRows.map(\.id)
+        }
     }
 
     /// The icon, the word and the count read as one; the status and the Send all button stay their own
@@ -387,6 +407,8 @@ struct QueueUndoLine: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier(identifier)
+            // The line goes now; the message stays withdrawn.
+            NoticeCloseButton("\(identifier).close", reach: 4) { queue.clearUndo() }
         }
         .padding(.horizontal, 14)
     }

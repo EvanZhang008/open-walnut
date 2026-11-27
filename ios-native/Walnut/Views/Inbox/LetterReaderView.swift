@@ -29,6 +29,11 @@ struct LetterReaderView: View {
     @State private var decisionPictureNotice: String?
     @State private var replyPictureNotice: String?
     @State private var busyActionId: String?
+    /// The decision card folded by its X to one line: the letter still asks, and its options open
+    /// again with a tap (the note and pictures kept).
+    @State private var decisionFolded = false
+    /// The answered card's X: the record went from this page; the answer stands.
+    @State private var answeredClosed = false
     /// A problem that belongs to no single reply (a decision the server refused),
     /// shown non-blocking under the thread. A reply's own outcome is on its
     /// status line instead (`LetterReplyStatus`).
@@ -333,8 +338,10 @@ struct LetterReaderView: View {
     private func documentContent(_ letter: Letter) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             header(letter)
-            if !letter.openActions.isEmpty { decisionCard(letter) }
-            if let answer = letter.answered { answeredCard(letter, answer) }
+            if !letter.openActions.isEmpty {
+                AskFold(folded: $decisionFolded, accessibilityID: "inbox.letter.decision.folded") { decisionCard(letter) }
+            }
+            if let answer = letter.answered, !answeredClosed { answeredCard(letter, answer) }
             bodySection(letter)
             EmailItemsView(letterId: letterId, items: letter.items ?? [], linkSource: letter.linkSource, onOpenTask: openTask)
             taskRefs(letter)
@@ -445,9 +452,16 @@ struct LetterReaderView: View {
     /// "option B, but only after the tests pass" doesn't need a second message.
     private func decisionCard(_ letter: Letter) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Ask AI decision", systemImage: "hand.raised")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.warning)
+            HStack(alignment: .center, spacing: 6) {
+                Label("Ask AI decision", systemImage: "hand.raised")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.warning)
+                Spacer(minLength: 0)
+                // Folds the card; never a choice.
+                NoticeCloseButton("inbox.letter.decision.close", label: "Hide: the decision still waits") {
+                    decisionFolded = true
+                }
+            }
             Text("These buttons send a request to the letter's AI. They do not directly change email or tasks.")
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(letter.openActions) { action in
@@ -513,9 +527,13 @@ struct LetterReaderView: View {
 
     private func answeredCard(_ letter: Letter, _ answer: LetterAnswer) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Answered", systemImage: "checkmark.circle.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.success)
+            HStack(alignment: .center, spacing: 6) {
+                Label("Answered", systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.success)
+                Spacer(minLength: 0)
+                NoticeCloseButton("inbox.letter.answered.close") { answeredClosed = true }
+            }
             Text(answer.label ?? answer.actionId)
                 .font(.callout.weight(.medium))
             if let by = answer.by {

@@ -34,6 +34,10 @@ struct InboxView: View {
     /// Mark bar. Live inbox only: on the Archived shelf a read flag counts nowhere.
     @State private var editMode: EditMode = .inactive
     @State private var selection: Set<String> = []
+    /// The two notices' X (rows of the list, so the row itself goes): hidden while what they say is
+    /// what was closed. The reads still retry and the filter stays on.
+    @State private var closedReadRetry: Set<String>?
+    @State private var closedFilterNotice: String?
 
     private var isSelecting: Bool { editMode.isEditing }
 
@@ -233,16 +237,19 @@ struct InboxView: View {
 
     @ViewBuilder
     private var listRows: some View {
-        if !showArchived, !inbox.readRetryIds.isEmpty {
-            InboxReadRetryNotice(count: inbox.readRetryIds.count)
+        if !showArchived, !inbox.readRetryIds.isEmpty, inbox.readRetryIds != closedReadRetry {
+            InboxReadRetryNotice(count: inbox.readRetryIds.count) { closedReadRetry = inbox.readRetryIds }
                 .listRowSeparator(.hidden)
                 .selectionDisabled()
         }
-        if !showArchived, inbox.filter != .all, !rows.isEmpty {
-            InboxFilterOnNotice(filter: inbox.filter, total: inbox.letters.count) {
+        if !showArchived, inbox.filter != .all, !rows.isEmpty,
+           InboxFilterOnNotice.text(filter: inbox.filter, total: inbox.letters.count) != closedFilterNotice {
+            InboxFilterOnNotice(filter: inbox.filter, total: inbox.letters.count, showAll: {
                 inbox.filter = .all
                 graceNowMs = InboxListing.nowMs()
-            }
+            }, onClose: {
+                closedFilterNotice = InboxFilterOnNotice.text(filter: inbox.filter, total: inbox.letters.count)
+            })
             .listRowSeparator(.hidden)
             .selectionDisabled()
         }

@@ -106,11 +106,12 @@ struct RailFade: View {
 /// The line under the filter row while a filter other than All is on (a pick
 /// remembered from last launch included): which filter hides letters, how many
 /// letters there are in all, and the way back, so the list never silently shows
-/// less than the inbox holds.
+/// less than the inbox holds. Its X hides the line while its words hold; the filter stays on.
 struct InboxFilterOnNotice: View {
     let filter: InboxFilter
     let total: Int
     let showAll: () -> Void
+    let onClose: () -> Void
 
     static func text(filter: InboxFilter, total: Int) -> String {
         "Showing \(filter.title) only (\(total) \(total == 1 ? "letter" : "letters") in all)"
@@ -129,6 +130,7 @@ struct InboxFilterOnNotice: View {
             Button("Show all", action: showAll)
                 .buttonStyle(.walnut(.secondary, size: .small))
                 .accessibilityIdentifier("inbox.filterOn.showAll")
+            NoticeCloseButton("inbox.filterOn.close", label: "Hide: the filter stays on", action: onClose)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inbox.filterOn")
@@ -174,9 +176,10 @@ struct InboxEmptyCopy: Equatable {
 
 /// One line above the list while a read the server did not take is waiting to
 /// be sent again, so a row that went back to unread after being opened is
-/// explained rather than looking like a glitch.
+/// explained rather than looking like a glitch. Its X hides it; the reads still retry.
 struct InboxReadRetryNotice: View {
     let count: Int
+    let onClose: () -> Void
 
     static func text(count: Int) -> String {
         count == 1
@@ -185,9 +188,13 @@ struct InboxReadRetryNotice: View {
     }
 
     var body: some View {
-        Label(Self.text(count: count), systemImage: "arrow.triangle.2.circlepath")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .accessibilityIdentifier("inbox.readRetryNotice")
+        HStack(spacing: Theme.Space.sm) {
+            Label(Self.text(count: count), systemImage: "arrow.triangle.2.circlepath")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("inbox.readRetryNotice")
+            NoticeCloseButton("inbox.readRetryNotice.close", action: onClose)
+        }
     }
 }

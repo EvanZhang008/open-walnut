@@ -21,6 +21,11 @@ enum IslandResultStrip {
     static let lineGap: CGFloat = 4
     /// The header row holds the button, so it is never shorter than a tap target.
     static let headerMinHeight: CGFloat = 44
+    /// The X (`NoticeCloseButton.uiButton`) in the strip's top-right corner: its square
+    /// (`NoticeCard.closeSide`, the least touch target) starts at the strip's edges, and the
+    /// header keeps clear of it.
+    static let closeSide: CGFloat = Theme.Control.target
+    static var closeReserve: CGFloat { closeSide - padding + 4 }
     static let previewLines = 2
 
     static var titleFont: UIFont {
@@ -81,7 +86,8 @@ enum IslandResultStrip {
     static func titleText(sent: Bool) -> String { (sent ? "\u{2713} " : "") + title(sent: sent) }
 
     static func header(_ result: IslandStateStore.Result, width: CGFloat) -> Header {
-        let inner = max(40, width - padding * 2)
+        // The title and the button keep clear of the X in the corner.
+        let inner = max(40, width - padding * 2 - closeReserve)
         let pad = buttonInsets.leading + buttonInsets.trailing
         let vpad = buttonInsets.top + buttonInsets.bottom
         let title = titleText(sent: result.sent)
@@ -157,6 +163,12 @@ final class IslandResultStripView: UIView {
     private let button = UIButton(type: .system)
     private(set) var result: IslandStateStore.Result?
     var onReview: (() -> Void)?
+    /// The X: the offer goes from under the island (the record keeps it as dismissed, as the
+    /// sheet's Dismiss result does); nothing is sent, and the island keeps working.
+    var onClose: (() -> Void)?
+    private lazy var closeButton: UIButton = NoticeCloseButton.uiButton("chat.islandResult.close") { [weak self] in
+        self?.onClose?()
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -185,6 +197,7 @@ final class IslandResultStripView: UIView {
         addSubview(titleLabel)
         addSubview(previewLabel)
         addSubview(button)
+        addSubview(closeButton)
     }
 
     @available(*, unavailable)
@@ -215,6 +228,8 @@ final class IslandResultStripView: UIView {
         titleLabel.numberOfLines = header.stacked ? 0 : 1
         titleLabel.frame = header.title.offsetBy(dx: pad, dy: pad)
         button.frame = header.button.offsetBy(dx: pad, dy: pad)
+        let side = IslandResultStrip.closeSide
+        closeButton.frame = CGRect(x: bounds.width - side, y: 0, width: side, height: side)
         let previewY = pad + header.height + IslandResultStrip.lineGap
         previewLabel.frame = CGRect(
             x: pad, y: previewY, width: inner,

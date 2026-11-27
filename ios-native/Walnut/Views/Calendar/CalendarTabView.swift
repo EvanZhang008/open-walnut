@@ -77,9 +77,7 @@ struct CalendarTabView: View {
         VStack(spacing: 0) {
             header
             if deviceCalendar.access == .denied, mode != .month {
-                CalendarAccessDeniedHint()
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 6)
+                CalendarAccessDeniedHint(margins: EdgeInsets(top: 0, leading: 12, bottom: 6, trailing: 12))
             }
             if mode.showsWeekStrip {
                 CalendarWeekStrip(

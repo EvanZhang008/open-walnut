@@ -328,7 +328,7 @@ final class ComposerCameraTests: XCTestCase {
             "cameraAvailable: cameraCaptureOn ? CameraSources.isAvailable : CameraPicker.isAvailable",
             "icon: Symbol.camera",
             "action: openCamera",
-            "noticeRow(cameraNotice, icon: Symbol.cameraDeniedNotice)",
+            "noticeRow(cameraNotice, icon: Symbol.cameraDeniedNotice, id: \"chat.cameraNotice\")",
             "Self.loadUntilFull(photos, onto: selectedImages)",
             // Files ride beside the photos: their row, their picker, their cards.
             "case Self.filesItemID:",

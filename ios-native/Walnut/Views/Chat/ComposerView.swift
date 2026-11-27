@@ -267,6 +267,10 @@ struct ComposerBar: View {
     /// (not owner-supplied) because the owner that refused may have nothing to say
     /// about it — see `send()`.
     @State private var refusedNotice: String?
+    /// The owner's sentence and the disabled line as their X closed them: hidden while the words
+    /// are the same, forgotten when the owner's sentence goes or the box is on again.
+    @State private var closedOwnerNotice: String?
+    @State private var closedDisabledNotice: String?
 
     /// Not private: `attach` is the shared rule and its tests assert against the
     /// real ceiling rather than re-declaring a 5.
@@ -482,22 +486,7 @@ struct ComposerBar: View {
     var body: some View {
         VStack(spacing: 0) {
             if let topAccessory { topAccessory }
-            if disabled, let notice = disabledNotice {
-                noticeRow(notice, icon: Symbol.offlineNotice)
-            }
-            // The owner's sentence when it has one (it names the actual ceiling), the
-            // generic refusal otherwise. Never both: two rows about one refused tap
-            // is noise, and the specific one is always the more useful.
-            if let notice = ownerNotice ?? (showsRefusedNotice ? refusedNotice : nil) {
-                noticeRow(notice, icon: Symbol.queueFullNotice) {
-                    refusedNotice = nil
-                }
-            }
-            if let imageNotice {
-                noticeRow(imageNotice, icon: Symbol.imageNotice) {
-                    self.imageNotice = nil
-                }
-            }
+            noticeRows
             // The other way to send while a turn runs: stop it first. On its own row above
             // the card, with its whole name: the bottom row has no width to spare for a
             // fourth control (the pills shrank to a few letters when it sat there), and
@@ -533,16 +522,7 @@ struct ComposerBar: View {
             // symbol name fails silently, which is why `ComposerCameraTests` now
             // resolves every icon this file names. The padlock is also the honest
             // subject: the camera works, the permission is off.
-            if let cameraNotice {
-                noticeRow(cameraNotice, icon: Symbol.cameraDeniedNotice) {
-                    self.cameraNotice = nil
-                }
-            }
-            if let fileNotice {
-                noticeRow(fileNotice, icon: Symbol.fileNotice) {
-                    self.fileNotice = nil
-                }
-            }
+            mediaNoticeRows
             // What the recorder has to say, right above the input: its error
             // (a denied microphone, a failed transcription), then preserved takes
             // (failed upload / interruption / crash / view dismissal) offered back
@@ -813,6 +793,8 @@ struct ComposerBar: View {
             // the network coming back is exactly when preserved audio becomes
             // transcribable.
             if !isDisabled { voice.drainPending(trigger: "reconnected") }
+            // The disabled line its X closed comes back the next time the box is off.
+            if !isDisabled { closedDisabledNotice = nil }
             consumeVoiceQuickActionIfPending()
         }
         .onChange(of: voice.state) { _, _ in
@@ -2468,6 +2450,63 @@ struct ComposerBar: View {
         if useLongDraftEditor { longDraftFocused = true } else { focused = true }
     }
 
+    /// The rows above the card: why the box is off, a refused send or a full queue, skipped
+    /// images. Out of `body`, which is long enough already for the type checker (11-29: two more
+    /// modifiers on it gave "unable to type-check this expression in reasonable time").
+    private var noticeRows: some View {
+        Group { noticeRowsContent }
+            // The owner's sentence its X closed comes back once that sentence went and returns.
+            .onChange(of: ownerNotice) { _, now in if now == nil { closedOwnerNotice = nil } }
+    }
+
+    /// Camera access off, a file that could not be added: the rows under the stop-and-send row.
+    @ViewBuilder
+    private var mediaNoticeRows: some View {
+        if let cameraNotice {
+            noticeRow(cameraNotice, icon: Symbol.cameraDeniedNotice, id: "chat.cameraNotice") {
+                self.cameraNotice = nil
+            }
+        }
+        if let fileNotice {
+            noticeRow(fileNotice, icon: Symbol.fileNotice, id: "chat.fileNotice") {
+                self.fileNotice = nil
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var noticeRowsContent: some View {
+        // Why the box is off. Its X hides the line until the words change or the box is on
+        // again (`closedDisabledNotice` is forgotten then); the box stays off.
+        if disabled, let notice = disabledNotice, notice != closedDisabledNotice {
+            noticeRow(notice, icon: Symbol.offlineNotice, id: "chat.disabledNotice") {
+                closedDisabledNotice = notice
+            }
+        }
+        // The owner's sentence when it has one (it names the actual ceiling), the
+        // generic refusal otherwise. Never both: two rows about one refused tap
+        // is noise, and the specific one is always the more useful. The X closes the
+        // row that is shown: the owner's sentence stays closed until it changes or
+        // goes (it is derived from the owner's state, so clearing `refusedNotice`
+        // alone left it on screen, an X that did nothing).
+        if let notice = shownOwnerNotice ?? (showsRefusedNotice ? refusedNotice : nil) {
+            noticeRow(notice, icon: Symbol.queueFullNotice, id: "chat.queueNotice") {
+                if let owner = shownOwnerNotice { closedOwnerNotice = owner }
+                refusedNotice = nil
+            }
+        }
+        if let imageNotice {
+            noticeRow(imageNotice, icon: Symbol.imageNotice, id: "chat.imageNotice") {
+                self.imageNotice = nil
+            }
+        }
+    }
+
+    /// The owner's sentence unless its X closed these same words.
+    private var shownOwnerNotice: String? {
+        ownerNotice.flatMap { $0 == closedOwnerNotice ? nil : $0 }
+    }
+
     /// The shared one-line explanation row (offline, a refused send, skipped images,
     /// camera denied). Voice has its own rows, `VoiceNoticeRows`.
     ///
@@ -2482,7 +2521,8 @@ struct ComposerBar: View {
     /// the trailing dismiss button can never take width the sentence needs.
     /// `fixedSize(vertical:)` is what lets the wrapped lines claim their own height
     /// instead of being squeezed to one line's worth.
-    private func noticeRow(_ text: String, icon: String, onDismiss: (() -> Void)? = nil) -> some View {
+    /// Every row has the one X (`NoticeCloseButton`); what it closes is the caller's.
+    private func noticeRow(_ text: String, icon: String, id: String, onDismiss: @escaping () -> Void) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon)
                 .font(.caption2)
@@ -2491,20 +2531,16 @@ struct ComposerBar: View {
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
-            if let onDismiss {
-                Spacer(minLength: 0)
-                Button(action: onDismiss) {
-                    Image(systemName: Symbol.cancel)
-                        .font(.caption2)
-                }
-                .accessibilityLabel("Dismiss")
-            }
+            Spacer(minLength: 0)
+            NoticeCloseButton("\(id).close", reach: 10, action: onDismiss)
         }
         // 4.5:1 or more in light: the system's secondary grey read 3.5:1 here.
         .foregroundStyle(Theme.secondaryOnCard)
         .padding(.horizontal, 16)
         .padding(.top, 6)
-        .frame(maxWidth: .infinity, alignment: onDismiss == nil ? .center : .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(id)
     }
 }
 
@@ -2787,21 +2823,31 @@ extension View {
 
 // MARK: - Banners
 
+/// The offline band. Its X hides it until the connection is back (the site drops it then, which
+/// forgets the close) or its words change; the state it tells is untouched.
 struct OfflineBanner: View {
     let text: String
+    let accessibilityID: String
+    let onClose: () -> Void
 
     var body: some View {
-        Label(text, systemImage: "wifi.slash")
-            .font(.footnote)
-            .fixedSize(horizontal: false, vertical: true)
-            // Wrapped at a large text size the line otherwise ran about 4pt
-            // from the screen edge.
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(Theme.warning.opacity(0.15))
-            .foregroundStyle(.primary)
-            .modifier(BannerTypeCap(text: text))
+        HStack(spacing: 4) {
+            Label(text, systemImage: "wifi.slash")
+                .font(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+            NoticeCloseButton("\(accessibilityID).close", label: "Hide this banner", action: onClose)
+        }
+        // Wrapped at a large text size the line otherwise ran about 4pt
+        // from the screen edge.
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .background(Theme.warning.opacity(0.15))
+        .foregroundStyle(.primary)
+        .modifier(BannerTypeCap(text: text))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(accessibilityID)
     }
 }
 
@@ -2821,6 +2867,7 @@ struct BannerTypeCap: ViewModifier {
 
 struct ErrorBanner: View {
     let text: String
+    let accessibilityID: String
     let onDismiss: () -> Void
 
     var body: some View {
@@ -2829,22 +2876,22 @@ struct ErrorBanner: View {
                 .font(.footnote)
                 .lineLimit(2)
             Spacer()
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.caption)
-            }
+            NoticeCloseButton("\(accessibilityID).close", action: onDismiss)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(Theme.danger.opacity(0.12))
         .foregroundStyle(.primary)
         .modifier(BannerTypeCap(text: text))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(accessibilityID)
     }
 }
 
 /// Green success line for lifecycle confirmations ("Session restarted").
 struct ConfirmationBanner: View {
     let text: String
+    let accessibilityID: String
     let onDismiss: () -> Void
 
     var body: some View {
@@ -2853,16 +2900,15 @@ struct ConfirmationBanner: View {
                 .font(.footnote)
                 .lineLimit(2)
             Spacer()
-            Button(action: onDismiss) {
-                Image(systemName: "xmark")
-                    .font(.caption)
-            }
+            NoticeCloseButton("\(accessibilityID).close", action: onDismiss)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
         .background(Theme.success.opacity(0.12))
         .foregroundStyle(.primary)
         .modifier(BannerTypeCap(text: text))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(accessibilityID)
         .task {
             // Self-dismiss: success lines are transient by nature (held longer for a UI test's slow find).
             try? await Task.sleep(for: .seconds(NoticeTiming.seconds(5)))

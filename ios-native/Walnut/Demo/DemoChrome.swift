@@ -82,8 +82,12 @@ struct DemoBanner: View {
 
 private struct DemoModeChrome: ViewModifier {
     @Environment(ConnectionStore.self) private var connection
+    /// The label's X: hidden (and its band given back) until the demo is left and entered again.
+    @State private var closed = false
 
-    private var showsBanner: Bool {
+    private var showsBanner: Bool { inDemo && !closed }
+
+    private var inDemo: Bool {
         guard connection.isConfigured, DemoMode.isDemoURL(connection.serverURL) else { return false }
         #if DEBUG
         // Screenshot runs can hide the label: `-walnutDemoHideBadge YES`.
@@ -101,12 +105,19 @@ private struct DemoModeChrome: ViewModifier {
                     // The overlay starts where the safe area does, which is now
                     // the band's bottom edge: lift the label up into the band.
                     DemoBanner()
+                        .allowsHitTesting(false)
                         .frame(maxWidth: .infinity)
+                        .overlay(alignment: .trailing) {
+                            // Only as tall as the band, so its touch never reaches the bar under it.
+                            NoticeCloseButton("demo.banner.close", label: "Hide the demo label", reach: 0,
+                                              height: DemoBanner.bandHeight) { closed = true }
+                                .padding(.trailing, 4)
+                        }
                         .frame(height: band)
                         .offset(y: -band)
-                        .allowsHitTesting(false)
                 }
             }
+            .onChange(of: inDemo) { _, now in if !now { closed = false } }
     }
 }
 

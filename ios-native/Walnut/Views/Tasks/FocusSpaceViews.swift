@@ -90,12 +90,17 @@ private struct FocusSpaceGlyph: View {
 }
 
 /// "Deep work · until 3:40 PM · 12 waiting outside", with Leave: the board's first row while a
-/// focus is on. Drawn at `TasksChromeMetrics.focusBanner` height by the caller.
+/// focus is on. Drawn at `TasksChromeMetrics.focusBanner` height by the caller. Its X hides the
+/// banner for this focus (the caller keeps `closeKey`); the focus stays on, Leave ends it.
 struct FocusSpaceBanner: View {
     @Environment(TasksStore.self) private var tasks
     @Environment(\.leadingDrawer) private var drawer
     @Environment(\.colorScheme) private var colorScheme
     let focus: ActiveFocusSpace
+    let onClose: () -> Void
+
+    /// One focus: a new one (or the same space entered again) shows its banner again.
+    static func closeKey(_ focus: ActiveFocusSpace) -> String { "\(focus.spaceId ?? focus.name)|\(focus.since)" }
 
     /// One whole line: the name, then `detail`, neither cut (ViewThatFits picks one that fits).
     private func bannerLine(_ detail: String) -> some View {
@@ -180,6 +185,10 @@ struct FocusSpaceBanner: View {
             }
             .buttonStyle(.walnut(.tool, size: .small))
             .accessibilityIdentifier("tasks.focus.banner.leave")
+            NoticeCloseButton("tasks.focus.banner.close", label: "Hide: the focus stays on") {
+                guard drawer?.suppressTaps != true else { return }
+                onClose()
+            }
         }
         .font(.footnote)
         .padding(.horizontal, 12)
