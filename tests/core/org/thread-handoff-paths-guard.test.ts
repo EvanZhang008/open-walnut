@@ -154,3 +154,51 @@ describe('every hand-off goes through the one-id decision (threads_one_id, src/c
     }
   })
 })
+
+describe('work handed on with no thread named still puts the task on his card (thread-handoff.ts awaitingThreads)', () => {
+  /** Hand-off routes that guess no thread, with why. */
+  const NAMED_ONLY: Record<string, string> = {
+    'src/web/routes/api-v1.ts': 'a create starts no work by itself: the start that follows it goes through the start route, which links',
+  }
+  const callOf = (rel: string): string => {
+    const src = code(read(rel))
+    const i = at(src, 'handOffThread(', rel)
+    return src.slice(i, i + 360).split('\n')[0]
+  }
+
+  it('each send or start route tells handOffThread whether it asks for work; a new hand-off route fails here until it does', () => {
+    for (const r of HANDOFF_ROUTES) {
+      if (NAMED_ONLY[r.file]) expect(callOf(r.file), `${r.file} is listed as naming only: drop it from NAMED_ONLY once it passes asks`).not.toMatch(/\basks:/)
+      else expect(callOf(r.file), `${r.file}: pass asks to handOffThread (core/org/thread-follow.ts linkAwaiting)`).toMatch(/\basks:/)
+    }
+    for (const rel of Object.keys(NAMED_ONLY)) expect(HANDOFF_ROUTES.map((r) => r.file), rel).toContain(rel)
+  })
+
+  it('the guess runs only when no thread was named, lists the task on one thread, and never moves one or lists a node', () => {
+    const src = code(read('src/core/org/thread-follow.ts'))
+    const hand = src.slice(at(src, 'export async function handOffThread(', 'handOffThread'), at(src, 'async function linkAwaiting(', 'linkAwaiting'))
+    expect(hand).toMatch(/if \(!input\.threadId && input\.asks\) await linkAwaiting\(/)
+    const link = src.slice(at(src, 'async function linkAwaiting(', 'linkAwaiting'), at(src, 'export async function moveThreadTo(', 'the function after linkAwaiting'))
+    expect(link).toContain('awaitingThreads(')
+    expect(link).toContain('add_tasks')
+    expect(link, 'a guess never moves his card').not.toMatch(/runMove\(|moveThread/)
+    // A lead's thread goes where its listed tasks work: a task outside its own team is not listed on a guess.
+    expect(link).toMatch(/const ownTeam = from\.org_role !== 'lead' \|\| orgNodesAbove\(target, p\)\.has\(from\.id\)/)
+    // One thread waiting, never an Org node (it never completes: thread-ended.ts), the sender's own team: else nothing is listed.
+    expect(link).toMatch(/const why = isNode\(target\) \? 'node' : awaiting\.length > 1 \? 'several' : ownTeam \? '' : 'other_team'/)
+    expect(link.indexOf('if (why) {'), 'the refusal comes before the write').toBeLessThan(link.indexOf('add_tasks'))
+    expect(link.match(/add_tasks/g)?.length, 'one write, for one thread').toBe(1)
+    expect(callersOf('awaitingThreads').sort()).toEqual(['src/core/org/thread-follow.ts', 'src/core/org/thread-handoff.ts'])
+  })
+
+  it('task_create naming a thread marks its start, so the start guesses none beside the thread it handed on', () => {
+    // Only when the create did hand one on: a thread it refused leaves the start free to list the waiting one.
+    expect(code(read('src/ops/tasks.ts'))).toMatch(/if \(handoff && \(handoff\.moved\.length \|\| handoff\.linked\.length\)\) launch\.thread_handed = true/)
+    expect(callOf('src/web/routes/task-v1.ts')).toContain('b.thread_handed !== true')
+    // A start still waiting for a host slot hands work on too, and its outcome carries the hand-off's line.
+    expect(callOf('src/web/routes/task-v1.ts')).toContain('!!started.queued')
+    const exec = code(read('src/ops/task-execution.ts'))
+    const queuedAt = at(exec, 'const [said, next] = queuedOutcome(', 'the queued start\'s outcome')
+    expect(exec.slice(queuedAt, queuedAt + 400)).toContain('handOffLine(started.thread_handoff')
+  })
+})

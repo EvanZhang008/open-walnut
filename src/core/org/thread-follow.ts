@@ -18,7 +18,11 @@
  *      hands every open thread to that VP;
  *   3. the node hands it on: task_send, org_send, task_start or task_create naming `thread` (and a
  *      task_send or task_start with `hands_on` to another team, for the threads that list that
- *      task): `handOffThread`, called by each route in HANDOFF_ROUTES once the send succeeded;
+ *      task): `handOffThread`, called by each route in HANDOFF_ROUTES once the send succeeded. A
+ *      send or start that asks for work and names no thread lists the task on the one thread his
+ *      waiting message is on (`asks`; thread-handoff.ts awaitingThreads), so his card carries the
+ *      task either way. Listing it moves nothing then (only a task of the lead's own team is
+ *      listed); a later hand-off or a task that changes teams still takes the thread along;
  *   4. by hand: thread_move (POST /tasks/:id/threads/:thread/move).
  *
  * Main's threads never move by themselves (every team is under Main); Main moves one by handing it
@@ -34,7 +38,7 @@ import { isOpen, threadIdNow, type MoveEnd, type OrgThread, type ThreadMoveKind,
 import { keepsThreads } from './keeps-threads.js';
 import { oneIdNow, oneIdOn, sameIdTaskLine, stayWords } from './thread-one-id.js';
 import { holdsHanded } from './thread-one-id-view.js';
-import { handOffParties, sameIdDecision, type HandOffResult } from './thread-handoff.js';
+import { AWAITING_NAMED_MAX, awaitingThreads, handOffParties, sameIdDecision, type HandOffResult } from './thread-handoff.js';
 
 export { handOffLine, type HandOffResult } from './thread-handoff.js';
 
@@ -361,10 +365,12 @@ export async function runThreadFollowPass(opts: { now?: number } = {}): Promise<
  * the caller's goes with it: to the target's node when that is another node, else it only lists the
  * target. With `handsOn` (a request handed on), the caller's open threads that list the target go to
  * its node when that is another lead. `told`: threads whose line the handing message carried
- * (thread-handoff.ts). Null when nothing was asked of a thread. Never throws.
+ * (thread-handoff.ts). `asks`: the send or start asks the target for work (it expects a reply, or
+ * starts its session); with no thread named, the threads his waiting messages are on list the
+ * target (linkAwaiting). Null when nothing was asked of a thread. Never throws.
  */
-export async function handOffThread(input: { callerSid?: string; target: string; threadId?: string; handsOn?: boolean; told?: readonly string[] }): Promise<HandOffResult | null> {
-  if (!input.threadId && !input.handsOn) return null;
+export async function handOffThread(input: { callerSid?: string; target: string; threadId?: string; handsOn?: boolean; told?: readonly string[]; asks?: boolean }): Promise<HandOffResult | null> {
+  if (!input.threadId && !input.handsOn && !input.asks) return null;
   try {
     const refuse = (why: string): HandOffResult | null => (input.threadId ? { moved: [], linked: [], refused: why } : null);
     const parties = await handOffParties(input.callerSid, input.target);
@@ -379,7 +385,7 @@ export async function handOffThread(input: { callerSid?: string; target: string;
     const told = input.told?.map(now);
     const picked = named
       ? open.filter((t) => t.id === named)
-      : open.filter((t) => (t.tasks ?? []).includes(target.id));
+      : input.handsOn ? open.filter((t) => (t.tasks ?? []).includes(target.id)) : [];
     const gone = named && !picked.length ? mine.find((t) => t.id === named)?.movedTo : undefined;
     if (input.threadId && !picked.length) return refuse(gone ? `Thread ${input.threadId} is on ${gone.title}'s Threads already (${gone.task}): it was handed on before, so it stays there.` : `No open thread ${input.threadId} on your Threads: none was handed on.`);
     const to = handOffTo(from, target, p);
@@ -408,11 +414,45 @@ export async function handOffThread(input: { callerSid?: string; target: string;
       const moved = await runMove({ from, to, threadId: t.id, title: t.title, why }, writer, { tellFrom: false, owners: ownersKey(tasks, p) }, 'hand');
       if (moved) out.moved.push({ id: t.id, title: t.title, to: end(to) });
     }
-    return out.moved.length || out.linked.length ? out : null;
+    if (!input.threadId && input.asks) await linkAwaiting({ from, target, p, mine, writer, out });
+    return out.moved.length || out.linked.length || out.unnamed ? out : null;
   } catch (err) {
     log.task.warn('org threads: hand-off failed', { target: input.target, threadId: input.threadId, error: err instanceof Error ? err.message : String(err) });
     return input.threadId ? { moved: [], linked: [], refused: `The thread was not handed on: ${err instanceof Error ? err.message : String(err)}` } : null;
   }
+}
+
+/**
+ * Work handed on with no thread named: the thread the node is answering him on now (awaitingThreads)
+ * lists the task it went to, so his card carries who has it. Only the plain case is listed by
+ * itself: one thread waiting (with two, each would list the other's task), a task that is no Org
+ * node (a node never completes, so a thread listing one would never end: thread-ended.ts; a thread
+ * goes to a node whole), and, for a lead, a task of its own team (a lead's thread goes where its
+ * listed tasks work, planThreadFollows: listing one moves nothing then). Anything else is named in
+ * the outcome with the call that does it (`unnamed`).
+ */
+async function linkAwaiting(input: { from: FollowTask; target: FollowTask; p: OrgPlaces; mine: readonly OrgThread[]; writer: ThreadWriter; out: HandOffResult }): Promise<void> {
+  const { from, target, p, out } = input;
+  const done = new Set([...out.moved, ...out.linked].map((x) => x.id));
+  const awaiting = awaitingThreads(input.mine, Date.now()).filter((t) => !done.has(t.id) && !(t.tasks ?? []).includes(target.id));
+  if (!awaiting.length) return;
+  const ownTeam = from.org_role !== 'lead' || orgNodesAbove(target, p).has(from.id);
+  const why = isNode(target) ? 'node' : awaiting.length > 1 ? 'several' : ownTeam ? '' : 'other_team';
+  if (why) {
+    const shown = awaiting.slice(0, AWAITING_NAMED_MAX);
+    out.unnamed = {
+      task: target.id, threads: shown.map((t) => ({ id: t.id, title: t.title })),
+      ...(awaiting.length > shown.length ? { more: awaiting.length - shown.length } : {}), ...(why === 'node' ? { node: true as const } : {}),
+    };
+    log.task.info('org threads: work handed on, no thread named, none listed', { taskId: from.id, target: target.id, awaiting: awaiting.map((t) => t.id), why });
+    return;
+  }
+  const [t] = awaiting;
+  const store = await import('./threads-store.js');
+  const listed = await store.patchThread(from.id, t.id, { add_tasks: [target.id] }, input.writer).then(() => true).catch(() => false);
+  if (!listed) return;
+  out.linked.push({ id: t.id, title: t.title, guessed: { was: t.tasks ?? [] } });
+  log.task.info('org threads: work handed on, no thread named, listed', { taskId: from.id, target: target.id, thread: t.id });
 }
 
 /**

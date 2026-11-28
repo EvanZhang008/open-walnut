@@ -729,6 +729,8 @@ defineOp({
     }
     const extra = placement ? { placement } : {}
     const handoff = (created as { thread_handoff?: HandOffResult } | undefined)?.thread_handoff
+    // The create handed the named thread on: the start that follows guesses none beside it (core/org/thread-follow.ts linkAwaiting).
+    if (handoff && (handoff.moved.length || handoff.linked.length)) launch.thread_handed = true
     // threads_one_id: the thread went to the new task before it had a session, so its first message says which it is.
     const sameId = sameIdLineFor(handoff, id)
     if (sameId && typeof launch.message === 'string') launch.message = `${launch.message}\n\n${sameId}`

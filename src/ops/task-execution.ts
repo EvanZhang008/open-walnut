@@ -179,7 +179,11 @@ export async function startTask(id: string, body: Record<string, unknown>, call:
     throw new Error(`Start response was incomplete. Read task_get for ${id} before retrying; do not create another task.`)
   }
   const queued = started.queued as Parameters<typeof queuedOutcome>[1] | undefined
-  if (queued && typeof queued === 'object') return withOutcome({ ...started, execution: { state: 'queued' } }, ...queuedOutcome(String(started.taskId), queued))
+  if (queued && typeof queued === 'object') {
+    // A start waiting for a host slot handed its thread on all the same: its outcome says so too.
+    const [said, next] = queuedOutcome(String(started.taskId), queued)
+    return withOutcome({ ...started, execution: { state: 'queued' } }, said + (started.thread_handoff ? ` ${handOffLine(started.thread_handoff as HandOffResult)}` : ''), next)
+  }
   // Old servers only confirm that the request was accepted; a pre-assigned id does not prove the process has started.
   const state = started.started === true ? 'running' : 'starting'
   return withOutcome(
