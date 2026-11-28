@@ -20,6 +20,7 @@ breaking changes).
 
 ### Fixed
 
+- Arming a real-use watch on a target used too rarely to judge (a route called a few times a week) now says so at once, with its uses of the last week, instead of the watch ending "No use" days later; a "Too little use" verdict no longer asks the task to fix and ship again, since nothing failed
 - A real-use watch on a route a Walnut tool calls (`POST /api/v1/hosts/:host/exec` for host_exec) counts the tool's calls as the route's uses, so it no longer ends "No use"; the tool's own waiting time stays out of the route's latency
 - The server no longer stands still for about three seconds a minute after each start: judging the ended real-use watches again reads only each target's own rows, and the server answers between two watches
 - A trigger check's Walnut call that Walnut refuses as written (arguments the tool does not take, a tool name that does not exist, bad JSON, a step only a person may take) is told to the task that wrote the check, for every tool and from every host, and `trigger_test` names it, so a check that drops the error no longer stays quiet and blind. A check on the Mac can now call a plugin's tool

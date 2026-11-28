@@ -76,7 +76,15 @@ route timing out, which was also a slow read).
 A task that ships (a land, deploy, push to main or publish its session ran, or `usage_watch`
 `ship`) names what real use should show: `usage_watch {"action":"set","targets":[...],"checks":{...}}`.
 At its check time each target is judged (Passed, Failed, Too little use, Unknown) and the verdict
-goes to the task, or to its lead when it is complete. A tool's failure rate and its new error codes
+goes to the task, or to its lead when it is complete. A target real use is too quiet to judge is
+named when the watch is armed: `set` answers with each one whose recorded part of the last week, at
+that rate, gives fewer uses by the watch's last check than a verdict needs (`quiet`, `watches.ts`
+`quietTargets`; the watch is still armed, since a target new in the ship has no week behind it). A
+Too little use verdict says nothing failed and asks for a new watch only where the change still needs
+a verdict (`runtime.ts` `nextOfVerdict`). 2026-11-28, replayed on the Mac's 90 ended watches of
+11-22 to 11-27: it would have named 27 of the 33 that ended Too little use when they were armed,
+and a target of 3 of the 21 that passed (two of them routes first recorded under their public name in
+that ship). A tool's failure rate and its new error codes
 count only Walnut's own faults (errors and timeouts). The caller's side (bad arguments, and a rule's
 refusal by design: `same_ask`, `reply_language`, `user_kind`, a conflict, a stopped trigger) is
 reported apart: `caller_side` on each target and report row, a "not failures" line in the verdict,

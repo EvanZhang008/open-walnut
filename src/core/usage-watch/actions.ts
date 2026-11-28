@@ -12,8 +12,8 @@ import { readHourNames, readPageUseKeys } from './store.js'
 import { routeShape, servedRouteName } from './route-target.js'
 import { visitKeyOfTarget } from '../page-places.js'
 import {
-  EXEMPT_KINDS, MAX_CHECK_AFTER_MS, MIN_CHECK_AFTER_MS, getWatch, listWatches, newWatch, putWatch, targetProblem,
-  type ExemptKind, type Watch, type WatchChecks,
+  EXEMPT_KINDS, MAX_CHECK_AFTER_MS, MIN_CHECK_AFTER_MS, getWatch, listWatches, newWatch, putWatch, quietTargets, targetProblem,
+  type ExemptKind, type QuietTarget, type Watch, type WatchChecks,
 } from './watches.js'
 
 export class UsageWatchError extends Error {
@@ -180,10 +180,16 @@ export async function runUsageWatchAction(body: Record<string, unknown>, ctx: Ac
       const ship = lastShipOf(task)
       const w = newWatch({ taskId: task, targets, checks, who, ...(trigger ? { triggerId: trigger } : {}), ...(ship ? { shipAt: ship.at } : {}), checkAt: now + span, createdAt: now, by: ctx.callerTask ? `task:${ctx.callerTask}` : 'human' })
       putWatch(w)
+      // Armed all the same: a target new in this ship has no week behind it. A read that fails names none.
+      let quiet: QuietTarget[] = []
+      try { quiet = quietTargets(targets, checks, span, now) } catch { /* the watch stands */ }
       return {
         watch: watchView(w),
-        outcome: `Watch ${w.id} armed on ${[...targets, ...(trigger ? [`trigger ${trigger}`] : [])].join(', ')} until ${new Date(w.checkAt).toISOString().slice(0, 16)} UTC.${renamed.length ? ` Named as their server records them: ${renamed.join('; ')}.` : ''}`,
-        next: 'An alarm on these targets comes to this task until then; at the check time each target is judged and the result comes here.',
+        outcome: `Watch ${w.id} armed on ${[...targets, ...(trigger ? [`trigger ${trigger}`] : [])].join(', ')} until ${new Date(w.checkAt).toISOString().slice(0, 16)} UTC.${renamed.length ? ` Named as their server records them: ${renamed.join('; ')}.` : ''}${quiet.length ? ` ${quietWords(quiet)}` : ''}`,
+        ...(quiet.length ? { quiet: quiet.map((q) => ({ target: q.target, uses: q.uses, days: q.days, expected: q.expected, needs: q.needs })) } : {}),
+        next: quiet.length
+          ? `Too quiet to judge, unless new in this ship: watch where its use goes instead (the op:<tool> that runs the change, the page that calls it), or drop it (usage_watch {"action":"drop","id":"${w.id}"}) and arm again with a longer check_after or a lower min_uses. An alarm on these targets comes to this task until the check time.`
+          : 'An alarm on these targets comes to this task until then; at the check time each target is judged and the result comes here.',
       }
     }
     case 'exempt': {
@@ -268,6 +274,12 @@ export async function runUsageWatchAction(body: Record<string, unknown>, ctx: Ac
     default:
       throw new UsageWatchError(400, 'bad_action', 'action is one of set, exempt, get, drop, list, report, errors, ship, probe, help.')
   }
+}
+
+/** A watch's targets too quiet to judge, in the answer's words. */
+function quietWords(quiet: QuietTarget[]): string {
+  const one = (q: QuietTarget) => `${q.target} had ${q.uses} use${q.uses === 1 ? '' : 's'} in the last ${q.days} day${q.days === 1 ? '' : 's'}, about ${q.expected} by its last check (it needs ${q.needs})`
+  return `Too quiet to judge: ${quiet.map(one).join('; ')}; at that rate the watch ends "No use" or "Too little use", with nothing judged.`
 }
 
 /**

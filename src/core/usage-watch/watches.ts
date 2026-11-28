@@ -347,6 +347,35 @@ export function leastUses(checks: WatchChecks, target: string): number {
   return Math.max(1, set)
 }
 
+/** A target that, at last week's rate, gets fewer uses by its watch's last check than a verdict needs. */
+export interface QuietTarget { target: string; uses: number; days: number; expected: number; needs: number }
+
+/**
+ * The targets of a watch about to be armed that real use is too quiet to judge: at the rate of the
+ * week before `now`, each gets fewer uses by the watch's last check (its check time, then once more as
+ * long again: runtime.ts) than a verdict needs (leastUses), so the watch would end "No use" or "Too
+ * little use" with nothing judged (2026-11-28: four watches of one task ended so, days after they were
+ * armed, on routes the phone or a sign-in page calls a few times a week). The rate is of the part of the
+ * week this store recorded, and none with less than a day behind it. A target new in this ship has no
+ * week behind it and reads quiet too: the setter knows which it is.
+ */
+export function quietTargets(targets: string[], checks: WatchChecks, span: number, now: number): QuietTarget[] {
+  // The week, or the part of it this store recorded (a new install, a store begun this week).
+  const recorded = [...readAlive(Math.floor((now - 7 * 24 * HOUR_MS) / HOUR_MS) * HOUR_MS).keys()]
+  const from = recorded.length ? Math.max(now - 7 * 24 * HOUR_MS, Math.min(...recorded)) : now
+  // Less than a day behind it says nothing of a rate.
+  if (now - from < 24 * HOUR_MS) return []
+  const out: QuietTarget[] = []
+  for (const target of targets) {
+    const needs = leastUses(checks, target)
+    // Its uses only: no check is judged, so no week before it is read.
+    const used = judgeTarget(target, { ...checks, no_new_codes: false }, from, now).uses
+    const expected = Math.floor((used * 2 * span) / (now - from))
+    if (expected < needs) out.push({ target, uses: used, days: Math.round((now - from) / (24 * HOUR_MS)), expected, needs })
+  }
+  return out
+}
+
 /** The verdict on a watch at its check time. */
 export function judgeWatch(w: Watch, now = Date.now(), inputs: JudgeInputs = {}): WatchVerdict {
   const until = Math.min(now, w.checkAt)
