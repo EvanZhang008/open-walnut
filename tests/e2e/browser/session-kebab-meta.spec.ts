@@ -67,14 +67,15 @@ async function closeMenu(page: Page): Promise<void> {
   await expect(page.locator('.task-kebab-menu')).toHaveCount(0)
 }
 
-/** The hover form (`Mon, Sep 28, 2026, 3:02:05 PM`) in the BROWSER's timezone. */
+/** The hover form (`Mon, Sep 28, 2026, 3:02 PM`: utils/time.ts fullTime, to the minute since
+ *  the one way to write a time) in the BROWSER's timezone. */
 function exactOf(page: Page, iso: string): Promise<string> {
   // Date and time joined with ", " in every engine: toLocaleString joins them with
   // " at " in JavaScriptCore, which the menu deliberately does not copy.
   return page.evaluate((v) => {
     const d = new Date(v)
     const date = d.toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })
-    const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' })
+    const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
     return `${date}, ${time}`.replace(/[\u202f\u00a0]/g, ' ')
   }, iso)
 }

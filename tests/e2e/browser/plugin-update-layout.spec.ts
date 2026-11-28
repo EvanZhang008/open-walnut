@@ -329,7 +329,9 @@ test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update is dimmed in both themes; hover,
     expect(live.opacity, `${theme}: enabled is drawn at full strength`).toBe('1')
     expect(alphaOf(dead.border), `${theme}: disabled has no border (${dead.border})`).toBe(0)
     expect(alphaOf(live.border), `${theme}: enabled has no border either (${live.border})`).toBe(0)
-    expect(alphaOf(live.background), `${theme}: enabled has the key's solid fill (${live.background})`).toBe(1)
+    // Since keys show their box on every surface, a plain key's fill is a tint of the text colour over the surface under it
+    // (buttons.css --btn-fill, --btn-strength 8% light, 18% dark), no longer a solid mix into --bg.
+    expect(alphaOf(live.background), `${theme}: enabled has the key's tint (${live.background})`).toBeCloseTo(theme === 'Light' ? 0.08 : 0.18, 3)
     expect(dead.background, `${theme}: disabled keeps the plain key's fill`).toBe(live.background)
     await page.getByTestId('plugin-version-acme-tracker').screenshot({ path: path.join(SHOT_DIR, `disabled-update-${theme.toLowerCase()}.png`) })
     await backToApps(page)

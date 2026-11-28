@@ -319,19 +319,37 @@ test('Tasks: Add to Focus from the row; a reply leaves the row in place with wha
   // Dark: the warm grey of Ask and of the extension's bar over it, never the app's pure black (R2-8).
   await panel.emulateMedia({ colorScheme: 'dark' })
   await expect.poll(() => t.getByTestId('ext-tasks').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(31, 29, 27)')
-  // Its buttons are the button family's key mixed from the panel's warm page colour (standard.md,
-  // "The button family": the text colour mixed into the page colour), never the app's black one:
-  // the same key outside the panel reads another fill. Compared once the colour transition ends.
+  // Its buttons are the button family's key over the panel's warm page colour, never the app's
+  // black one: the same key outside the panel reads another colour. Since keys show their box on every surface, a key's fill
+  // is a tint of the text colour over the surface under it (standard.md, "The button family"), so
+  // the colour a key shows is its fill laid over the first opaque background behind it.
+  // Compared once the colour transition ends.
   const fills = () => t.getByTestId('ext-tasks-save-page').evaluate((e) => {
+    // The browser lays the fill over the first opaque background behind it (a canvas pixel), so
+    // any colour syntax a computed fill uses (rgb, color(srgb), oklab) is composited the same way.
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+    const paint = (...colours: string[]) => {
+      ctx.clearRect(0, 0, 1, 1)
+      for (const c of colours) { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1) }
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data)
+    }
+    const opaque = (el: Element | null): string => {
+      for (let at = el; at; at = at.parentElement) {
+        const c = getComputedStyle(at).backgroundColor
+        if (paint(c)[3] === 255) return c
+      }
+      return 'rgb(255, 255, 255)'
+    }
+    const shown = (fill: string, parent: Element) => paint(opaque(parent), fill).slice(0, 3).join(',')
     const fillOf = (parent: Element) => {
       const probe = e.cloneNode(false) as HTMLElement
       probe.removeAttribute('data-testid')
       parent.appendChild(probe)
       const fill = getComputedStyle(probe).backgroundColor
       probe.remove()
-      return fill
+      return shown(fill, parent)
     }
-    return { key: getComputedStyle(e).backgroundColor, panel: fillOf(e.parentElement!), app: fillOf(document.body) }
+    return { key: shown(getComputedStyle(e).backgroundColor, e.parentElement!), panel: fillOf(e.parentElement!), app: fillOf(document.body) }
   })
   await expect.poll(async () => { const f = await fills(); return f.key === f.panel }).toBe(true)
   const dark = await fills()

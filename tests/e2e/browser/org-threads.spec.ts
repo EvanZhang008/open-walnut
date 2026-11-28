@@ -769,7 +769,7 @@ test('Snooze puts a thread aside in its Snoozed section until its time; it comes
   await toggle.click()
   const section = page.getByTestId('org-thread-list-snoozed')
   const s1 = section.locator('[data-thread-id="th-00000000c001"]')
-  await expect(s1.getByTestId('org-thread-snoozed-until')).toHaveText(/^Snoozed until (today|tomorrow), /)
+  await expect(s1.getByTestId('org-thread-snoozed-until')).toHaveText(/^Snoozed until (today|tomorrow) \d{1,2}:\d{2} [AP]M$/)
   await shot(page, 'snoozed')
   // Unsnooze brings it back at once.
   await s1.getByTestId('org-thread-unsnooze').click()

@@ -405,7 +405,9 @@ test('acceptance 1, 6, 7: the mailto rung sends one mail as a console click, and
   await expect(statusLine(page)).toHaveAttribute('data-state', 'done', { timeout: 60_000 })
   const sibling = await unsubState(page, WRITER, SIBLING)
   expect(sibling.label).toBe('Unsubscribed ✓')
-  expect(sibling.title).toMatch(/^You unsubscribed from this list on .+/)
+  // A day said in words takes no "on" (the one way to write a time, mail-unsubscribe-state.ts unsubscribeDoneTitle):
+  // "You unsubscribed from this list today", "... on Sep 21" on an older day.
+  expect(sibling.title).toMatch(/^You unsubscribed from this list (today|yesterday|on [A-Z][a-z]{2} \d{1,2}(, \d{4})?)$/)
   expect(sibling.title, 'the coarser noun would overstate what was left').not.toContain('sender')
   expect(sibling.disabled).toBe(false)
 

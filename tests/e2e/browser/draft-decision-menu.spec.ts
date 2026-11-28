@@ -478,12 +478,14 @@ for (const reduced of [false, true]) {
 }
 
 // C64: exactly one week ahead reads as a date, never as a weekday.
-test('a due exactly seven days ahead reads M/D on the chip and in the menu', async ({ page }) => {
+test('a due exactly seven days ahead reads its date, never a weekday, on the chip and in the menu', async ({ page }) => {
   const mock = await boot(page, { due_date: isoDay(7) })
   const panel = await openDraft(page)
   await typeAndSettle(page, mock, 'send the marina invoice a week from today')
   expect(await chipLabel(draftDecisionChip(panel, 'dueDate'))).toBe(`Due ${dayWords(7)}`)
-  expect(dayWords(7)).toMatch(/^\d{1,2}\/\d{1,2}$/)
+  // C64: a week out says its date, never a weekday that could mean today. Since the one way to write a time, every
+  // screen writes a day as "Dec 5" ("Dec 5, 2027" in another year), no longer "12/5".
+  expect(dayWords(7)).toMatch(/^[A-Z][a-z]{2} \d{1,2}(, \d{4})?$/)
   const menu = await openDraftSettings(panel, 'dueDate')
   await expect(menu.locator('.task-kebab-date-label').filter({ hasText: /^Due/ })).toHaveText(`Due: ${dayWords(7)}`)
 })

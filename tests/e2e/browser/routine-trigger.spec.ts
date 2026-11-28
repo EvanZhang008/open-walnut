@@ -342,7 +342,8 @@ test('the flyout audits the trigger: never-fired, then the checks, then what a f
     await expect(list.locator('.trigger-audit-row')).not.toHaveCount(0)
     const fired = list.locator('.trigger-audit-row[data-outcome="fired"]').first()
     await expect(fired).toContainText('fired')
-    await expect(fired.locator('.trigger-audit-clock')).toHaveText(/\d{2}:\d{2}/)
+    // The 12-hour clock every screen writes (the one way to write a time, routine-format.ts auditClock).
+    await expect(fired.locator('.trigger-audit-clock')).toHaveText(/\d{1,2}:\d{2} [AP]M/)
 
     // Opening the fire shows the exact text the session received — the answer to
     // "what is the injected context".
@@ -494,7 +495,8 @@ test('a replayed backlog lands as ONE delivery in ONE session, and History says 
     await expect(fired).toHaveCount(1)
     await expect(fired.locator('.trigger-audit-what')).toHaveText(/^7 fires, 7 new items → restarted session on task .+, 43h late$/)
     // 37 hours ago is another day: the clock carries its date.
-    await expect(fired.locator('.trigger-audit-clock')).toHaveText(/[A-Za-z]{3}\s+\d{1,2}\s+\d{2}:\d{2}/)
+    // (The one way to write a time: pointInTime, "Yesterday 2:53 PM" or "Nov 26, 2:53 AM", never the clock alone.)
+    await expect(fired.locator('.trigger-audit-clock')).toHaveText(/^(Yesterday|[A-Z][a-z]{2} \d{1,2}(, \d{4})?,) \d{1,2}:\d{2} [AP]M$/)
     // Newest first by the rows' own time: the quiet checks after the re-arm sit above.
     const outcomes = await list.locator('.trigger-audit-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-outcome')))
     expect(outcomes[outcomes.length - 1]).toBe('fired')

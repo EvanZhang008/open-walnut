@@ -187,7 +187,8 @@ test('the mailto rung sends exactly one mail here too, filed as the click that a
 
   // The other issue of the same list, which nobody clicked, says so in the list's own words.
   await openMessage(page, SIBLING)
-  await expect(statusLine(page)).toContainText('You unsubscribed from this list on', { timeout: 90_000 })
+  // A day said in words takes no "on" (the one way to write a time, mail-unsubscribe-state.ts unsubscribeDoneTitle).
+  await expect(statusLine(page)).toContainText(/You unsubscribed from this list (today|yesterday|on [A-Z][a-z]{2} \d{1,2}(, \d{4})?)$/, { timeout: 90_000 })
   console.log(`shot: ${await shoot(page.getByTestId('mail-reader'), SHOT_DIR, 'reader-done-list')}`)
 })
 

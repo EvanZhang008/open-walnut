@@ -14,6 +14,7 @@
  */
 import { expect, test } from './shortcut-test-fixture'
 import { type Locator, type Page } from '@playwright/test'
+import { dayDate } from '../../../web/src/utils/time'
 
 /** The spec's own task, made for the run. The fixture's store-sync task belongs to
  *  task-store-same-browser-instant, which renames and completes it mid-run (CI 2026-11-07:
@@ -27,6 +28,9 @@ const HOLD_MS = 10_000
 /** How long a same-frame update may take to reach the other surface. Far below
  *  HOLD_MS, so passing proves the update did not wait for the server. */
 const INSTANT_MS = 700
+/** A due pill's hover for a date-only due: its day as every screen writes it ("Due: tomorrow",
+ *  "Due: Dec 3"; TaskDatePills.tsx hoverOf, since the change that writes every time one way), at the day's local midnight. */
+const dueHover = (ymd: string | null) => `Due: ${dayDate(new Date(`${ymd}T00:00:00`))}`
 
 /** Real UI route to the popup: the board row's menu, then Details. */
 async function openDetails(page: Page, row: Locator): Promise<Locator> {
@@ -93,7 +97,7 @@ test('an edit in the task details popup reaches the board row before the server 
   const patchesBefore = patchesAnswered
   await dayPill.click()
   // The row's git glance wears the pill class too (a branch with commits of its own shows one).
-  await expect(boardRow.locator('.todo-item-due-pill:not(.git-glance)')).toHaveAttribute('title', `Due: ${picked}`, { timeout: INSTANT_MS })
+  await expect(boardRow.locator('.todo-item-due-pill:not(.git-glance)')).toHaveAttribute('title', dueHover(picked), { timeout: INSTANT_MS })
   await expect(due.locator('.dp-trigger')).not.toHaveText('Set date', { timeout: INSTANT_MS })
   expect(patchesAnswered).toBe(patchesBefore)
 
@@ -125,14 +129,14 @@ test('an edit in the task details popup reaches the board row before the server 
   await expect(page.locator('.task-detail-modal')).toHaveCount(0)
   await expect(boardRow).toBeVisible()
   await expect(rowPhase).toHaveAttribute('title', 'Click to complete')
-  await expect(boardRow.locator('.todo-item-due-pill:not(.git-glance)')).toHaveAttribute('title', `Due: ${picked}`)
+  await expect(boardRow.locator('.todo-item-due-pill:not(.git-glance)')).toHaveAttribute('title', dueHover(picked))
   expect(togglesAnswered).toBe(reopenBefore)
 
   // 5. Let the held writes land. The echoes must not undo what the user did.
   await expect.poll(() => patchesAnswered + togglesAnswered, { timeout: HOLD_MS * 4 })
     .toBeGreaterThanOrEqual(3)
   await page.waitForTimeout(1000)
-  await expect(boardRow.locator('.todo-item-due-pill:not(.git-glance)')).toHaveAttribute('title', `Due: ${picked}`)
+  await expect(boardRow.locator('.todo-item-due-pill:not(.git-glance)')).toHaveAttribute('title', dueHover(picked))
   await expect(rowPhase).toHaveAttribute('title', 'Click to complete')
 
   const server = await request.get(`/api/tasks/${TASK_ID}`)

@@ -268,7 +268,8 @@ test('Snooze until picks a day at an hour of your own', async ({ page, browserNa
   menu = await openRowKebab(page, task)
   row = await snoozeRow(menu)
   await row.getByLabel('Snooze time').fill('15:30')
-  await expect(row.locator('.dp-time-set')).toHaveText(/^Set \w{3} \w{3} \d{1,2}, 3:30 PM$/)
+  // The day and its clock as every screen writes them (the one way to write a time, utils/time.ts pointInTime): no weekday.
+  await expect(row.locator('.dp-time-set')).toHaveText(/^Set (today|tomorrow|[A-Z][a-z]{2} \d{1,2}(, \d{4})?,) 3:30 PM$/)
   await shot(menu, 'snooze-custom-hour', browserName)
   const later = await row.locator('.dp-pills > [data-date]').nth(4).getAttribute('data-date')
   await row.locator(`.dp-pills > [data-date="${later}"]`).click()
@@ -277,7 +278,7 @@ test('Snooze until picks a day at an hour of your own', async ({ page, browserNa
 
   // The closed row says the hour it was snoozed to, never "4d".
   menu = await openRowKebab(page, task)
-  await expect(toggleOf(menu, 'task-snooze-row')).toHaveText(/^Snoozed until: (Today|Tomorrow|\w{3}|\w{3} \d{1,2},) 3:30 PM$/)
+  await expect(toggleOf(menu, 'task-snooze-row')).toHaveText(/^Snoozed until: (today|tomorrow|[A-Z][a-z]{2} \d{1,2}(, \d{4})?,) 3:30 PM$/)
   await page.keyboard.press('Escape')
   await expect(page.locator('.task-kebab-menu')).toHaveCount(0)
 

@@ -290,7 +290,7 @@ test('a card that leaves Needs you or Done for a fold leaves a line; Show opens 
   await expect(group(page, 'waiting')).toHaveAttribute('data-open', 'true')
   const back = cardIn(page, 'waiting', ids.read)
   await expect(back).toHaveAttribute('data-focused', 'true', { timeout: 10_000 })
-  await expect(back.getByTestId('org-thread-snoozed-until')).toHaveText(/^Snoozed until (today|tomorrow), /)
+  await expect(back.getByTestId('org-thread-snoozed-until')).toHaveText(/^Snoozed until (today|tomorrow) \d{1,2}:\d{2} [AP]M$/)
   await expect.poll(() => focusAt(page)).toEqual({ testId: 'org-thread-group-head', moved: null, group: 'waiting' })
   // Unsnooze: back to Done, a line in Waiting (open) saying so.
   await back.getByTestId('org-thread-snooze').click()

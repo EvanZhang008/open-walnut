@@ -320,7 +320,9 @@ for (const theme of ['light', 'dark'] as const) {
     const off = await bg(needs)
     await needs.click()
     await expect(needs).toHaveAttribute('aria-pressed', 'true')
-    expect(channelGap(await bg(needs), off)).toBeGreaterThanOrEqual(60)
+    // Read once the fill settles: a Chip fades background-color over 120 ms (choice-controls.css
+    // .wn-chip, since the shared choice controls), and a read right after the click can land on its first frame.
+    await expect.poll(async () => channelGap(await bg(needs), off)).toBeGreaterThanOrEqual(60)
     await page.screenshot({ path: `${SHOTS}/${engine}-${theme}-needs-pressed.png` })
     await needs.click()
     await letGo(page)

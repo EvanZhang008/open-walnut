@@ -176,7 +176,9 @@ test.describe('subscription limit window', () => {
 
     // 1. Warning: the pill carries the amber dot without opening anything.
     await expect(hintOf(col)).toHaveAttribute('data-level', 'warning', { timeout: 30_000 })
-    await expect(hintOf(col)).toHaveAttribute('aria-label', /^5-hour limit 92% used · resets \d{1,2}:\d{2}\s[AP]M$/)
+    // A reset reads as every screen writes a time (the one way to write a time, subscription-limit-format.ts
+    // formatResetTime = pointInTime): "today 7:36 AM", "Dec 2, 7:36 AM".
+    await expect(hintOf(col)).toHaveAttribute('aria-label', /^5-hour limit 92% used · resets (today|tomorrow) \d{1,2}:\d{2}\s[AP]M$/)
     await shot(page, pillOf(col), '1-warning-pill', 40)
     // The line is a known type: no "unknown event" block in the chat.
     await expect(col.getByText(/rate_limit_event/)).toHaveCount(0)
@@ -185,9 +187,9 @@ test.describe('subscription limit window', () => {
     await expect(readout(page)).toBeVisible()
     await expect(readout(page)).toHaveAttribute('data-host', '__local__')
     expect(await rowText(page, 'five_hour')).toMatchObject({ state: 'warning', label: '5-hour limit', value: '92%', age: null })
-    expect((await rowText(page, 'five_hour')).when).toMatch(/^resets \d{1,2}:\d{2}\s[AP]M$/)
+    expect((await rowText(page, 'five_hour')).when).toMatch(/^resets (today|tomorrow) \d{1,2}:\d{2}\s[AP]M$/)
     expect(await rowText(page, 'seven_day')).toMatchObject({ state: 'ok', label: 'Weekly limit', value: '31%' })
-    expect((await rowText(page, 'seven_day')).when).toMatch(/^resets (Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/)
+    expect((await rowText(page, 'seven_day')).when).toMatch(/^resets [A-Z][a-z]{2} \d{1,2}(, \d{4})?, \d{1,2}:\d{2}\s[AP]M$/)
     expect(await rowText(page, 'seven_day_overage_included')).toMatchObject({ state: 'ok', label: 'Weekly Fable limit', value: '18%' })
     // Window order: 5-hour, weekly, then the per-model weekly bucket.
     await expect(readout(page).getByTestId('limit-label')).toHaveText(['5-hour limit', 'Weekly limit', 'Weekly Fable limit'])
@@ -226,7 +228,7 @@ test.describe('subscription limit window', () => {
     await openPicker(page, colAfter)
     await expect(row(page, 'five_hour')).toHaveAttribute('data-state', 'rejected', { timeout: 10_000 })
     expect(await rowText(page, 'five_hour')).toMatchObject({ value: '100%' })
-    await expect(readout(page).getByTestId('limit-overage')).toHaveText(/^Using extra usage · resets \w{3} \d{1,2}$/)
+    await expect(readout(page).getByTestId('limit-overage')).toHaveText(/^Using extra usage · resets [A-Z][a-z]{2} \d{1,2}(, \d{4})?, \d{1,2}:\d{2}\s[AP]M$/)
     await shot(page, picker(page), '5-extra-usage-popover', 8)
     await closeModelPicker(page)
 

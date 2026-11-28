@@ -317,7 +317,8 @@ test('N15 N16: a suggestion is one line with both buttons and is not repeated in
   expect(res.status).toBe(409)
   const body = await res.json() as { error: { message: string }; lane_at: string }
   expect(body.error.message).not.toContain(body.lane_at)
-  expect(body.error.message).toMatch(/placed this card in "Waiting on others" (today|yesterday) at \d{2}:\d{2}\./)
+  // The clock every screen writes (the server writing times in the same words, src/core/time-words.ts): "today at 5:34 AM".
+  expect(body.error.message).toMatch(/placed this card in "Waiting on others" (today|yesterday) at \d{1,2}:\d{2} [AP]M\./)
   const pane = await openBoard(page)
   const c = card(pane, id)
   await c.scrollIntoViewIfNeeded()
