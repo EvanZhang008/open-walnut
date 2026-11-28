@@ -3,10 +3,12 @@
  *
  *   GET   /org/nodes/:id/pains           → { file, markdown, entries, guardRun }   entries carry `shown`, the status as read
  *   POST  /org/nodes/:id/pains { entries } → { added, kept, refused }   pains written elsewhere added; an id already there is kept
- *   PATCH /org/nodes/:id/pains/:painId { title?, rootCause?, rule?, test?, owner?, status?, scope?, note? } → { entry }
+ *   PATCH /org/nodes/:id/pains/:painId { title?, rootCause?, rule?, test?, owner?, guard?, status?, scope?, note? } → { entry }
  *                                          (409 registry_unreadable: pains.json does not parse; it is never written over)
  *                                          the task that fixes a pain writes its rule, its guard test and itself here;
- *                                          rule/test/owner null clears it
+ *                                          rule/test/owner/guard null clears it; guard says a test lives outside
+ *                                          this repo ({ kind: 'external', host?, repo?, how? }) or that the daily
+ *                                          audit guards a rule no code can ({ kind: 'audit', by? })
  *   GET   /org/nodes/:id/pains-tests       → { guardRun }   the last guard run (null before the first)
  *   PUT   /org/nodes/:id/pains-tests { at, commit?, results } → { results }   a guard run's results (scripts/pain-guards.mjs)
  *
@@ -96,6 +98,13 @@ orgPainsV1Router.patch('/org/nodes/:id/pains/:painId', async (req: Request, res:
       set('rule', b.rule, (o) => (textOr(o.where, 400) ? { where: textOr(o.where, 400)!, text: textOr(o.text, 1000) ?? '' } : undefined))
       set('test', b.test, (o) => (textOr(o.file, 300) && textOr(o.name, 300) ? { file: textOr(o.file, 300)!, name: textOr(o.name, 300)! } : undefined))
       set('owner', b.owner, (o) => (textOr(o.taskId, 128) ? { taskId: textOr(o.taskId, 128)!, title: textOr(o.title, 200) ?? '' } : undefined))
+      // Where a guard outside this repo lives, or that the daily audit guards a rule no code can (pains.ts PainGuard).
+      if (b.guard === null) delete next.guard
+      else if (b.guard !== undefined) {
+        const g = p.guardOf(b.guard)
+        if (!g) throw new OrgError('bad_input', 400, 'guard is { kind: "external", host?, repo?, how? } or { kind: "audit", by? }')
+        next.guard = g
+      }
       next.changedBy = writer.by
       found = next
       return next

@@ -69,6 +69,13 @@ describe('the pain registry routes', () => {
     expect((await api('PATCH', `/org/nodes/${id}/pains/pn-01`, { status: 'done' })).status).toBe(400)
     expect((await api('PATCH', `/org/nodes/${id}/pains/pn-01`, { test: { file: 'tests/x.ts' } })).status).toBe(400)
     expect((await api('PATCH', `/org/nodes/${id}/pains/pn-99`, { note: 'x' })).status).toBe(404)
+    // A guard outside this repo, and a rule only the daily audit guards (2026-11-28, Walnut VP).
+    const external = await api<{ entry: Entry & { guard?: unknown } }>('PATCH', `/org/nodes/${id}/pains/pn-01`, { test: { file: '~/skills/x/tests/test_x.py', name: 'test_x' }, guard: { kind: 'external', host: 'devbox', how: 'pytest' } })
+    expect(external.json.entry).toMatchObject({ shown: 'live', guard: { kind: 'external', host: 'devbox', how: 'pytest' } })
+    const audit = await api<{ entry: Entry & { guard?: unknown } }>('PATCH', `/org/nodes/${id}/pains/pn-01`, { test: null, guard: { kind: 'audit', by: 'Reflection VP' } })
+    expect(audit.json.entry).toMatchObject({ shown: 'rule_only', guard: { kind: 'audit', by: 'Reflection VP' } })
+    expect((await api('PATCH', `/org/nodes/${id}/pains/pn-01`, { guard: { kind: 'maybe' } })).status).toBe(400)
+    expect((await api<{ entry: Entry & { guard?: unknown } }>('PATCH', `/org/nodes/${id}/pains/pn-01`, { guard: null, test: { file: 'tests/core/x.test.ts', name: 'keeps the reply' } })).json.entry.guard).toBeUndefined()
 
     expect((await api('PUT', `/org/nodes/${id}/pains-tests`, { results: {} })).status).toBe(400)
     const run = await api('PUT', `/org/nodes/${id}/pains-tests`, { at: new Date().toISOString(), commit: 'abc123', results: { 'pn-01': { result: 'failed', detail: 'expected 1' } } })

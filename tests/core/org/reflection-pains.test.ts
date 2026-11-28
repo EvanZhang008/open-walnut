@@ -100,6 +100,27 @@ describe('the registry', () => {
     expect(statusOf({ ...base, rule: { where: 'docs/x.md', text: '' }, test: { file: 'tests/x.test.ts', name: 'x' } })).toBe('live')
   })
 
+  it('a guard outside this repo counts as the test, and a rule no code can guard is rule only (2026-11-28, Walnut VP)', () => {
+    const rule = { where: '~/.claude/skills/x/SKILL.md', text: 'r' }
+    expect(statusOf({ status: 'live', rule, test: { file: '~/.claude/skills/x/tests/test_x.py', name: 'test_x' }, guard: { kind: 'external', host: 'devbox' } })).toBe('live')
+    expect(statusOf({ status: 'live', rule, guard: { kind: 'audit', by: 'the daily reflection audit' } })).toBe('rule_only')
+    // No rule is unowned, audit or not; rule_only written with a test of its own reads live.
+    expect(statusOf({ status: 'live', guard: { kind: 'audit' } })).toBe('unowned')
+    expect(statusOf({ status: 'rule_only', rule, test: { file: 'tests/x.test.ts', name: 'x' } })).toBe('live')
+    const e = normalizePain({ id: 'pn-g', title: 'T', rule, test: { file: '/w/plugin/tests/a.test.ts', name: 'a' }, guard: { kind: 'external', host: 'devbox', repo: '/w/plugin', how: 'bun x vitest run', extra: 1 } })!
+    expect(e.guard).toEqual({ kind: 'external', host: 'devbox', repo: '/w/plugin', how: 'bun x vitest run' })
+    expect(normalizePain({ id: 'pn-h', title: 'T', guard: { kind: 'other' } })!.guard).toBeUndefined()
+    const md = renderPains('Marina VP', [{ ...e, status: 'live' }, { ...e, id: 'pn-a', test: undefined, guard: { kind: 'audit', by: 'Reflection VP' }, status: 'live' }],
+      { schemaVersion: 1, at: iso(1), results: { 'pn-g': { result: 'external', detail: 'found on devbox, not run' } } })
+    expect(md).toContain('/w/plugin/tests/a.test.ts "a" (outside this repo, on devbox, in /w/plugin; run: bun x vitest run) (last run: external, found on devbox, not run)')
+    expect(md).toContain('## Rule only')
+    expect(md).toContain('- Guard: the daily reflection audit (Reflection VP); no code can test it')
+    // An external guard found where it lives is no problem for the nightly note; one not found there is.
+    const r = painsReport([{ ...e, status: 'live' }], { schemaVersion: 1, at: new Date().toISOString(), results: { 'pn-g': { result: 'external' } } }, Date.now())
+    expect(r.guards).toEqual([])
+    expect(guardRunOf({ at: iso(1), results: { 'pn-g': { result: 'external' } } })!.results['pn-g'].result).toBe('external')
+  })
+
   it('a hand-edited entry reads back with what is malformed left out', () => {
     expect(normalizePain({ title: 'no id' })).toBeNull()
     const e = normalizePain({ id: 'pn-1', title: 'T', status: 'done', scope: 'everyone', test: { file: 'tests/x.ts' }, quotes: [{ at: iso(1), text: 'w' }, { text: 'no time' }] })!

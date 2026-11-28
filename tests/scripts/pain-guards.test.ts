@@ -53,4 +53,44 @@ describe('pain-guards', () => {
     expect(results['pn-spec-gone'].result).toBe('no_test')
     fs.rmSync(dir, { recursive: true, force: true })
   }, 90_000)
+
+  it('checks a guard outside this repo where it lives (2026-11-28: a skill\'s Python test, a Swift test, a private plugin)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pain-guards-ext-'))
+    fs.writeFileSync(path.join(dir, 'test_close.py'), 'def test_alarm_ok_only_fails():\n    assert True\n')
+    fs.writeFileSync(path.join(dir, 'FoldTests.swift'), 'final class FoldTests { func testFoldListsOneLevel() {} }\n')
+    fs.mkdirSync(path.join(dir, 'plugin', 'tests'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'plugin', 'tests', 'theme.test.ts'), "it('keeps the composer inside the host theme', () => {})\n")
+    const registry = path.join(dir, 'pains.json')
+    const out = path.join(dir, 'out.json')
+    const ext = (id: string, file: string, name: string, guard: Record<string, string> = {}) => ({ id, title: id, test: { file, name }, guard: { kind: 'external', ...guard } })
+    fs.writeFileSync(registry, JSON.stringify({ schemaVersion: 1, entries: [
+      ext('pn-py', path.join(dir, 'test_close.py'), 'test_alarm_ok_only_fails'),
+      ext('pn-swift', path.join(dir, 'FoldTests.swift'), 'testFoldListsOneLevel'),
+      ext('pn-plugin', 'plugin/tests/theme.test.ts', 'keeps the composer inside the host theme', { repo: dir, how: 'bun x vitest run plugin/tests' }),
+      ext('pn-gone', path.join(dir, 'missing.py'), 'test_x'),
+      ext('pn-renamed', path.join(dir, 'FoldTests.swift'), 'testNobodyWrote'),
+      ext('pn-there', '/elsewhere/Tests.swift', 'testX', { host: 'another-machine' }),
+      // An absolute path is outside this repo with no guard field too (an older entry).
+      { id: 'pn-abs', title: 'x', test: { file: path.join(dir, 'FoldTests.swift'), name: 'testFoldListsOneLevel' } },
+      { id: 'pn-audit', title: 'x', rule: { where: 'a skill', text: 'r' }, guard: { kind: 'audit' } },
+    ] }))
+    const runOf = (...extra: string[]) => {
+      const run = spawnSync('bun', ['scripts/pain-guards.mjs', '--registry', registry, '--out', out, '--root', dir, '--host', 'this-machine', ...extra], { cwd: root, encoding: 'utf-8', timeout: 60_000 })
+      expect(run.status, run.stderr).toBe(0)
+      return JSON.parse(fs.readFileSync(out, 'utf-8')).results as Record<string, { result: string; detail?: string }>
+    }
+    const checked = runOf('--no-run')
+    expect(Object.fromEntries(Object.entries(checked).map(([k, v]) => [k, v.result]))).toEqual({
+      'pn-py': 'external', 'pn-swift': 'external', 'pn-plugin': 'external', 'pn-gone': 'no_file', 'pn-renamed': 'no_test', 'pn-there': 'not_run', 'pn-abs': 'external',
+    })
+    expect(checked['pn-there'].detail).toContain('another-machine')
+    // Run: a Python test runs where pytest is installed, and says so where it is not.
+    const ran = runOf()
+    expect(['passed', 'external']).toContain(ran['pn-py'].result)
+    expect(ran['pn-py'].detail).toMatch(/ran on this-machine|pytest is not installed/)
+    // A run in a container that sees only the checkout leaves them out; --external-only runs only them.
+    expect(Object.keys(runOf('--skip-external', '--no-run'))).toEqual([])
+    expect(Object.keys(runOf('--external-only', '--no-run')).sort()).toEqual(['pn-abs', 'pn-gone', 'pn-plugin', 'pn-py', 'pn-renamed', 'pn-swift', 'pn-there'])
+    fs.rmSync(dir, { recursive: true, force: true })
+  }, 120_000)
 })

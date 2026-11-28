@@ -15,13 +15,20 @@
  * A pain with no rule or no test is unowned, whatever status was written: its node hands it on. The
  * nightly note lists what is unowned, and every guard test the last run did not pass, missed, or that
  * has not run for GUARD_RUN_STALE_MS.
+ *
+ * A guard may live outside this repo (2026-11-28, Walnut VP: a skill's Python test, another repo, a
+ * Swift test, a private plugin): `guard: { kind: 'external' }` says where (host, checkout) and how it
+ * runs, and the guard run checks its file and test name there and runs it where it can. A pain no code
+ * can guard (another app's data, a rule in a skill) is `guard: { kind: 'audit' }`: rule only, the daily
+ * reflection audit checks it. `guard` is a field of its own so an older release keeps it as written.
  */
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { nodeArtifactsDir } from '../../artifacts/paths.js';
 
 export const PAIN_SCHEMA_VERSION = 1;
-export const PAIN_STATUSES = ['live', 'in_progress', 'unowned'] as const;
+/** Shown in this order from the end: unowned first (renderPains). rule_only: a rule no code can guard, the audit checks it. */
+export const PAIN_STATUSES = ['live', 'rule_only', 'in_progress', 'unowned'] as const;
 export type PainStatus = typeof PAIN_STATUSES[number];
 export type PainScope = 'all_users' | 'only_him';
 /** His words kept for one pain: the newest, each cut to QUOTE_MAX. */
@@ -31,6 +38,9 @@ const QUOTE_MAX = 600;
 export const PAIN_TITLES_FOR_JUDGE = 80;
 /** A guard run older than this is reported as not run. */
 export const GUARD_RUN_STALE_MS = 36 * 3600_000;
+
+const str = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
+const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null);
 
 export interface PainQuote { at: string; text: string; taskId?: string; threadId?: string; images?: string[] }
 export interface PainEntry {
@@ -50,17 +60,27 @@ export interface PainEntry {
   /** The test that fails when it comes back. */
   test?: { file: string; name: string };
   owner?: { taskId: string; title: string };
+  /** Where the guard lives when it is not a test of this repo (PainGuard). */
+  guard?: PainGuard;
   /** As written; statusOf gives the one shown (no rule or no test: unowned). */
   status: PainStatus;
   note?: string;
   /** Who last changed it by hand (the route's writer: 'human' or 'task:<id>'). */
   changedBy?: string;
 }
+/**
+ * external: `test` names a test outside this repo: `file` absolute, under ~, or relative to `repo` (a checkout
+ * path); `host` the machine it is on (a Walnut host name; left out, the machine the guard run runs on); `how`
+ * the command that runs it, shown, never executed. audit: no test, the rule is checked by the daily
+ * reflection audit (`by`: who runs it).
+ */
+export type PainGuard = { kind: 'external'; host?: string; repo?: string; how?: string } | { kind: 'audit'; by?: string };
 export interface PainFile { schemaVersion: 1; nodeId: string; nodeName: string; updatedAt: string; entries: PainEntry[] }
 
 /** One guard test's last run (scripts/pain-guards.mjs). */
 /** ci_only: a browser spec, which only CI's browser jobs run. */
-export type GuardResult = 'passed' | 'ci_only' | 'failed' | 'no_file' | 'no_test' | 'not_run';
+/** external: an external guard whose file and test were found where it lives, not run there (no runner for it). */
+export type GuardResult = 'passed' | 'ci_only' | 'external' | 'failed' | 'no_file' | 'no_test' | 'not_run';
 export interface GuardRun { schemaVersion: 1; at: string; commit?: string; results: Record<string, { result: GuardResult; detail?: string }> }
 
 export const painsFileOf = (nodeId: string): string => path.join(nodeArtifactsDir(nodeId), 'pains.json');
@@ -80,16 +100,27 @@ export function lacksGenericDefault(e: Pick<PainEntry, 'scope' | 'rule'>): boole
   return e.scope === 'all_users' && !!e.rule && !/(?:^|[\s(;,'/])(?:src|web\/src)\/(?![\w/.-]*AGENTS\.md)/.test(e.rule.where);
 }
 
-/** The status shown: what was written, unless no rule or no test covers it yet. Pure. */
-export function statusOf(e: Pick<PainEntry, 'status' | 'rule' | 'test'>): PainStatus {
-  return !e.rule?.where || !e.test?.file || !e.test?.name ? 'unowned' : e.status;
+/** The status shown: what was written, unless no rule or no test covers it yet; a rule the audit guards is rule only. Pure. */
+export function statusOf(e: Pick<PainEntry, 'status' | 'rule' | 'test' | 'guard'>): PainStatus {
+  if (!e.rule?.where) return 'unowned';
+  if (e.guard?.kind === 'audit') return 'rule_only';
+  if (!e.test?.file || !e.test?.name) return 'unowned';
+  return e.status === 'rule_only' ? 'live' : e.status;
+}
+
+/** The guard of an entry read back: what is malformed is left out. Pure. */
+export function guardOf(raw: unknown): PainGuard | undefined {
+  const g = obj(raw);
+  const t = (v: unknown, max: number) => (str(v) ? v.trim().slice(0, max) : undefined);
+  if (g?.kind === 'audit') return { kind: 'audit', ...(t(g.by, 200) ? { by: t(g.by, 200) } : {}) };
+  if (g?.kind !== 'external') return undefined;
+  const host = t(g.host, 120); const repo = t(g.repo, 400); const how = t(g.how, 600);
+  return { kind: 'external', ...(host ? { host } : {}), ...(repo ? { repo } : {}), ...(how ? { how } : {}) };
 }
 
 /** The fields this release reads; any other field of an entry is kept as written (pains-store.ts). */
-export const PAIN_KNOWN_KEYS: ReadonlySet<string> = new Set(['id', 'title', 'kind', 'scope', 'scopeWhy', 'firstAt', 'lastAt', 'count', 'quotes', 'rootCause', 'rule', 'test', 'owner', 'status', 'note', 'changedBy']);
+export const PAIN_KNOWN_KEYS: ReadonlySet<string> = new Set(['id', 'title', 'kind', 'scope', 'scopeWhy', 'firstAt', 'lastAt', 'count', 'quotes', 'rootCause', 'rule', 'test', 'owner', 'guard', 'status', 'note', 'changedBy']);
 
-const str = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
-const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null);
 
 /** One entry read back, hand-edited ones included: what is malformed is left out. Pure. */
 export function normalizePain(raw: unknown): PainEntry | null {
@@ -114,13 +145,20 @@ export function normalizePain(raw: unknown): PainEntry | null {
     ...(rule && str(rule.where) ? { rule: { where: rule.where, text: str(rule.text) ? rule.text : '' } } : {}),
     ...(test && str(test.file) && str(test.name) ? { test: { file: test.file, name: test.name } } : {}),
     ...(owner && str(owner.taskId) ? { owner: { taskId: owner.taskId, title: str(owner.title) ? owner.title : '' } } : {}),
+    ...(guardOf(e.guard) ? { guard: guardOf(e.guard) } : {}),
     status: (PAIN_STATUSES as readonly unknown[]).includes(e.status) ? e.status as PainStatus : 'unowned',
     ...(str(e.note) ? { note: e.note } : {}), ...(str(e.changedBy) ? { changedBy: e.changedBy } : {}),
   };
 }
 
 
-const STATUS_LABEL: Record<PainStatus, string> = { unowned: 'Unowned (no rule or no test yet)', in_progress: 'In progress', live: 'Live (rule and test in place)' };
+const STATUS_LABEL: Record<PainStatus, string> = { unowned: 'Unowned (no rule or no test yet)', in_progress: 'In progress', rule_only: 'Rule only (no code to guard: the daily reflection audit checks it)', live: 'Live (rule and test in place)' };
+
+/** Where an external guard lives, as pains.md says it ("outside this repo, on clouddev, in ~/x; run: pytest ..."). Pure. */
+function externalWhere(g: PainGuard | undefined): string {
+  if (g?.kind !== 'external') return '';
+  return ` (outside this repo${g.host ? `, on ${g.host}` : ''}${g.repo ? `, in ${g.repo}` : ''}${g.how ? `; run: ${oneLine(g.how)}` : ''})`;
+}
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 /** One entry as pains.md shows it. Pure. */
@@ -133,7 +171,8 @@ export function renderPain(e: PainEntry, run?: GuardRun | null, resolve: (p: str
     `- Root cause: ${e.rootCause ?? 'not found yet'}`,
     `- Rule: ${e.rule ? `${e.rule.where}${e.rule.text ? `: ${oneLine(e.rule.text)}` : ''}` : 'none yet'}`,
     ...(lacksGenericDefault(e) ? ['- Generic default: missing (the rule is not in the product\'s code or default instructions, so other users do not get it)'] : []),
-    `- Guard test: ${e.test ? `${e.test.file} "${e.test.name}"${g ? ` (last run: ${g.result}${g.detail ? `, ${oneLine(g.detail)}` : ''})` : run ? ' (not in the last run)' : ''}` : 'none yet'}`,
+    e.guard?.kind === 'audit' ? `- Guard: the daily reflection audit${e.guard.by ? ` (${e.guard.by})` : ''}; no code can test it` :
+    `- Guard test: ${e.test ? `${e.test.file} "${e.test.name}"${externalWhere(e.guard)}${g ? ` (last run: ${g.result}${g.detail ? `, ${oneLine(g.detail)}` : ''})` : run ? ' (not in the last run)' : ''}` : 'none yet'}`,
     `- Owner: ${e.owner ? `${e.owner.title} (${e.owner.taskId})` : 'nobody yet'}`,
     ...(e.note ? [`- Note: ${e.note}`] : []),
     '',
@@ -158,7 +197,7 @@ export function renderPains(nodeName: string, entries: readonly PainEntry[], run
   return [...head, ...body].join('\n');
 }
 
-const GUARD_RESULTS: readonly GuardResult[] = ['passed', 'ci_only', 'failed', 'no_file', 'no_test', 'not_run'];
+const GUARD_RESULTS: readonly GuardResult[] = ['passed', 'ci_only', 'external', 'failed', 'no_file', 'no_test', 'not_run'];
 
 /** A run's results counted, in GUARD_RESULTS order ("31 passed, 5 ci only, 2 no test"): a run that passed is seen too. Pure. */
 export function guardCountsLine(run: GuardRun): string {
@@ -231,7 +270,7 @@ export function painsReport(entries: readonly PainEntry[], run: GuardRun | null,
     if (stale) return [{ entry, result: 'stale' }];
     const g = run!.results[entry.id];
     if (!g) return [{ entry, result: 'not_run' }];
-    return g.result === 'passed' || g.result === 'ci_only' ? [] : [{ entry, result: g.result, ...(g.detail ? { detail: g.detail } : {}) }];
+    return g.result === 'passed' || g.result === 'ci_only' || g.result === 'external' ? [] : [{ entry, result: g.result, ...(g.detail ? { detail: g.detail } : {}) }];
   });
   return { total: entries.length, unowned: entries.filter((e) => statusOf(e) === 'unowned'), guards };
 }
