@@ -3293,6 +3293,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const { answeredTemplates } = await import('../core/usage-watch/record.js')
     const { routeTemplateOf, routeTemplatesOf } = await import('./route-template-of.js')
     answeredTemplates.resolveWith((method, url) => routeTemplateOf(app.router, method, url), (method, url) => routeTemplatesOf(app.router, method, url))
+    // The route each tool calls (its op's bind, under /api/v1 unless it names /api/ itself): a route
+    // watch counts the tool's calls, which real use keeps under the tool (usage-watch/route-target.ts).
+    const { setToolRoutes } = await import('../core/usage-watch/route-target.js')
+    const { listOps } = await import('../ops/index.js')
+    setToolRoutes(() => listOps().flatMap((o) => (o.bind ? [{ op: o.name, route: `${o.bind.method} ${o.bind.path.startsWith('/api/') ? '' : '/api/v1'}${o.bind.path}` }] : [])))
   }
   // Every plugin's settings for an AI: the plugin_settings ops.
   app.use('/api/v1', (await import('./routes/plugin-settings-v1.js')).pluginSettingsV1Router)

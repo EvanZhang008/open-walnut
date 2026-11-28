@@ -16,7 +16,7 @@ import { RECORDED_NON_OPS } from './counters.js'
 import { sleptBetween } from '../../lib/sleep-ledger.js'
 import { PAGE_ALIASES, pageOfPart, targetOfVisitKey, visitKeyOfTarget } from '../page-places.js'
 import { isCountedPlace, placeUseOf } from './page-uses.js'
-import { routeTargetCovers } from './route-target.js'
+import { routeTargetCovers, toolsCallingRoute } from './route-target.js'
 
 const HOUR_MS = 3_600_000
 export const MIN_CHECK_AFTER_MS = HOUR_MS
@@ -113,7 +113,8 @@ export function targetCovers(target: string, kind: UsageKind, name: string): boo
   if (target.startsWith('op:')) return kind === 'op' && name === target.slice(3)
   // A route target is the route its server records the requests under, whatever its parameters
   // are named (route-target.ts).
-  if (target.startsWith('route:')) return kind === 'http' && routeTargetCovers(target.slice(6), name)
+  // A tool's call to the route counts under its op, and is a use of the route all the same (route-target.ts).
+  if (target.startsWith('route:')) return kind === 'http' ? routeTargetCovers(target.slice(6), name) : kind === 'op' && toolsCallingRoute(target.slice(6)).has(name)
   // A page Walnut counts visits of is judged by its own rows (page-uses.ts); an older target's words
   // name page errors, as before.
   const key = visitKeyOfTarget(target)
@@ -183,7 +184,8 @@ export function armedWatchesFor(kind: UsageKind, name: string, now = Date.now())
 }
 
 function mergedFor(target: string, since: number, until: number): Agg {
-  const kind: UsageKind = target.startsWith('op:') ? 'op' : target.startsWith('route:') ? 'http' : 'page'
+  // A route target reads its tools' op rows too (targetCovers).
+  const kind: UsageKind | undefined = target.startsWith('op:') ? 'op' : target.startsWith('route:') ? undefined : 'page'
   let out = emptyAgg()
   // Use is kept by the hour. The hour a window starts in holds calls from before it (a watch armed
   // at 02:57 was failed for an answer of 02:10, before its fix was live), so a window starts at its
@@ -192,7 +194,11 @@ function mergedFor(target: string, since: number, until: number): Agg {
   const from = next + HOUR_MS <= until ? next : Math.floor(since / HOUR_MS) * HOUR_MS
   // Only this target's rows are read (store.ts readHours): an op target names its one row a hour.
   const only = target.startsWith('op:') ? { name: target.slice(3) } : { covers: (k: UsageKind, name: string) => targetCovers(target, k, name) }
-  for (const r of readHours(from, { kind, untilHour: until, ...only })) out = mergeAgg(out, r.agg)
+  for (const r of readHours(from, { ...(kind ? { kind } : {}), untilHour: until, ...only })) {
+    // A tool's call held for its own reasons (a read that waits for output, the relay to a host): its
+    // time is the tool's, never the route's, so only its count, faults and codes are the route's.
+    out = mergeAgg(out, kind === undefined && r.kind === 'op' ? { ...r.agg, msSum: 0, msMax: 0, slow: 0, msHist: {} } : r.agg)
+  }
   return out
 }
 
@@ -259,6 +265,11 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
     if (callerFresh.length && out.callerSide) out.callerSide.newCodes = callerFresh.slice(0, 10)
   }
   out.ok = notes.length === 0
+  // Whose calls a route's uses hold besides its own requests: the tools that call it.
+  if (target.startsWith('route:')) {
+    const tools = [...toolsCallingRoute(target.slice(6))]
+    if (tools.length) notes.push(`counts the calls of ${tools.slice(0, 5).map((t) => `op:${t}`).join(', ')}, which call this route`)
+  }
   return out
 }
 
@@ -348,7 +359,8 @@ export function judgeWatch(w: Watch, now = Date.now(), inputs: JudgeInputs = {})
     // A target nobody used verified nothing: never a pass (2026-11-25: 31 watches passed on page targets of 0 uses).
     const none = short.some((r) => r.uses === 0)
     // A route no client called may be one only Walnut's tools call: those calls count under the tool's op.
-    const opHint = (r: TargetResult) => (r.uses === 0 && r.target.startsWith('route:') ? ' (calls a Walnut tool makes count under its op:<tool>, not its route)' : '')
+    // (A tool whose op calls the route counts here; one that reaches it through steps of its own does not.)
+    const opHint = (r: TargetResult) => (r.uses === 0 && r.target.startsWith('route:') && toolsCallingRoute(r.target.slice(6)).size === 0 ? ' (a Walnut tool that reaches this route through steps of its own counts under its op:<tool>, not here)' : '')
     const words = short.map((r) => `${r.target}: ${r.uses} use${r.uses === 1 ? '' : 's'} (needs ${leastUses(w.checks, r.target)})${r.uses === 0 && r.notes.length ? `, ${r.notes.join('; ')}` : ''}${opHint(r)}`).join(' · ')
     const head = none ? 'No use, cannot judge' : 'Too little use'
     return w.extended ? { state: 'too_little_use', results, summary: `${head}: ${words}` } : { state: 'extended', results, summary: `${head} so far, checked again: ${words}` }

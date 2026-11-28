@@ -15,7 +15,11 @@
  *     does (`DELETE /api/v1/notes/attachment/*path` is served, and recorded, as `DELETE /api/v1/notes/*path`);
  *   - a target with no method is a route if any method of its path is served;
  *   - with no router to ask (a replica's test, a bare test), parameter names are left out;
- *   - set refuses a target no route serves, and keeps the name the server records (actions.ts).
+ *   - set refuses a target no route serves, and keeps the name the server records (actions.ts);
+ *   - a route a Walnut tool calls (its op's bind) counts that tool's calls too: a tool's own request is
+ *     counted under its op, never its route (web/middleware/request-logger.ts), so a route only tools
+ *     reach read "No use" (2026-11-28: 113 of 224 route targets judged read 0 uses, most of them routes
+ *     like `POST /api/v1/hosts/:host/exec` that sessions call only through host_exec).
  */
 import { answeredTemplates } from './record.js'
 import { registerMemoryHolder } from '../observability/memory-ledger.js'
@@ -67,12 +71,50 @@ function sameRoute(wanted: string, served: string): boolean {
 }
 
 const cache = new Map<string, { name: string | null; at: number }>()
-// At most MAX_CACHED targets, each two route names of about 80 characters (memory-ledger.test.ts:
-// every module cache is on the ledger).
+/** The tools that call each route target asked about (toolsCallingRoute), asked again after NONE_KEPT_MS: a plugin's tools may load later. */
+const toolsCache = new Map<string, { tools: ReadonlySet<string>; at: number }>()
+// At most MAX_CACHED targets in each, a target two route names of about 80 characters, or a few tool
+// names (memory-ledger.test.ts: every module cache is on the ledger).
 registerMemoryHolder({
-  name: 'usage-watch.route-targets', budgetBytes: MAX_CACHED * 4 * 200,
-  read: () => { let chars = 0; for (const [k, v] of cache) chars += k.length + (v.name?.length ?? 0); return { entries: cache.size, chars } },
+  name: 'usage-watch.route-targets', budgetBytes: MAX_CACHED * 4 * 200 * 2,
+  read: () => {
+    let chars = 0
+    for (const [k, v] of cache) chars += k.length + (v.name?.length ?? 0)
+    for (const [k, v] of toolsCache) { chars += k.length; for (const t of v.tools) chars += t.length }
+    return { entries: cache.size + toolsCache.size, chars }
+  },
 })
+
+/** Each Walnut tool that calls one route of this server (its op's bind): `{op, route}`. */
+export type ToolRoute = { op: string; route: string }
+let toolRoutes: () => readonly ToolRoute[] = () => []
+
+/** The tools' routes, handed in at the server's start (server.ts); none in a bare test. */
+export function setToolRoutes(read: () => readonly ToolRoute[]): void {
+  toolRoutes = read
+  toolsCache.clear()
+}
+
+/**
+ * The tools whose calls go to the route a target (after `route:`) names: one route by its served name
+ * (or its shape with no router to ask), a target with no method any method of its path.
+ */
+export function toolsCallingRoute(want: string): ReadonlySet<string> {
+  const kept = toolsCache.get(want)
+  if (kept && Date.now() - kept.at < NONE_KEPT_MS) return kept.tools
+  const nameOf = (route: string) => servedRouteName(route) ?? route
+  const out = new Set<string>()
+  try {
+    const target = want.includes(' ') ? routeShape(nameOf(want)) : null
+    for (const t of toolRoutes()) {
+      const theirs = routeShape(nameOf(t.route))
+      if (target ? theirs === target : theirs.endsWith(` ${routeShape(want)}`)) out.add(t.op)
+    }
+  } catch { /* no tools named: the route's own requests only */ }
+  if (toolsCache.size >= MAX_CACHED) toolsCache.clear()
+  toolsCache.set(want, { tools: out, at: Date.now() })
+  return out
+}
 
 /**
  * The name real use records a route target's requests under (`GET /api/sessions/:sessionId/history`
@@ -112,4 +154,6 @@ export function routeTargetCovers(want: string, name: string): boolean {
 
 export function _resetRouteTargetsForTesting(): void {
   cache.clear()
+  toolsCache.clear()
+  toolRoutes = () => []
 }

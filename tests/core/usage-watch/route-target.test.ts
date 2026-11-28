@@ -18,10 +18,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { _resetUsageRecorderForTesting, answeredTemplates, flushUsage, recordHttp } from '../../../src/core/usage-watch/record.js'
+import { _resetUsageRecorderForTesting, answeredTemplates, flushUsage, recordHttp, recordOpCall } from '../../../src/core/usage-watch/record.js'
 import { closeUsageWatchStore, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
 import { getWatch, judgeWatch, newWatch, putWatch, rejudgeEnded, targetCovers, type Watch } from '../../../src/core/usage-watch/watches.js'
-import { _resetRouteTargetsForTesting, routeShape, servedRouteName } from '../../../src/core/usage-watch/route-target.js'
+import { _resetRouteTargetsForTesting, routeShape, servedRouteName, setToolRoutes, toolsCallingRoute } from '../../../src/core/usage-watch/route-target.js'
 import { runUsageWatchAction } from '../../../src/core/usage-watch/actions.js'
 import { rejudgeEndedWatches, routeDeps, stopRealUse } from '../../../src/core/usage-watch/runtime.js'
 
@@ -133,6 +133,48 @@ describe('a route target is the route its server records', () => {
   })
 })
 
+describe('a route a Walnut tool calls counts the tool\'s calls', () => {
+  // 2026-11-28: 113 of 224 route targets judged read 0 uses, most of them routes sessions call only
+  // through a tool (a tool's own request counts under its op, never its route).
+  const toolCalls = (op: string, n: number, cls: 'ok' | 'error' = 'ok') => {
+    for (let i = 0; i < n; i++) recordOpCall({ op, client: 'cli', cls, size: 100, overLimit: false, ms: 50, now: T0 + 2 * H + i * 60_000 })
+    flushUsage(T0 + 3 * H)
+  }
+
+  it('a route a tool\'s op calls is used by every call of the tool, and says so; one no tool calls is as before', () => {
+    setToolRoutes(() => [{ op: 'host_exec', route: 'POST /api/v1/hosts/:host/exec' }, { op: 'task_list', route: 'GET /api/v1/tasks' }])
+    toolCalls('host_exec', 25)
+    toolCalls('task_list', 3)
+    // Named with other parameter names than the tool's bind: the same route.
+    const r = judgeWatch(watchOf(['route:POST /api/v1/hosts/:h/exec', 'route:GET /api/v1/routines']), T0 + 5 * H)
+    expect(r.results[0]).toMatchObject({ target: 'route:POST /api/v1/hosts/:h/exec', uses: 25, ok: true, notes: ['counts the calls of op:host_exec, which call this route'] })
+    expect(r.results[1]).toMatchObject({ target: 'route:GET /api/v1/routines', uses: 0 })
+    // A tool's time is its own (a read that waits for output, the relay to a host), never the route's.
+    for (let i = 0; i < 25; i++) recordOpCall({ op: 'host_exec', client: 'cli', cls: 'ok', size: 100, overLimit: false, ms: 12_000, now: T0 + 3 * H + i * 60_000 })
+    flushUsage(T0 + 4 * H)
+    const slow = judgeWatch(watchOf(['route:POST /api/v1/hosts/:host/exec']), T0 + 5 * H)
+    expect(slow.results[0]).toMatchObject({ uses: 50, ok: true })
+    expect(slow.results[0]!.p95Ms).toBeUndefined()
+    // A tool's failures of its own are the route's too.
+    toolCalls('host_exec', 25, 'error')
+    const failed = judgeWatch(watchOf(['route:POST /api/v1/hosts/:host/exec']), T0 + 5 * H)
+    expect(failed.results[0]!.ok).toBe(false)
+    expect(failed.results[0]!.notes.join(' ')).toMatch(/failures/)
+  })
+
+  it('every tool the server knows maps to the route it calls', async () => {
+    const { listOps } = await import('../../../src/ops/index.js')
+    const routes = listOps().flatMap((o) => (o.bind ? [{ op: o.name, route: `${o.bind.method} ${o.bind.path.startsWith('/api/') ? '' : '/api/v1'}${o.bind.path}` }] : []))
+    expect(routes.length).toBeGreaterThan(50)
+    setToolRoutes(() => routes)
+    const missed = routes.filter((t) => !toolsCallingRoute(t.route).has(t.op)).map((t) => `${t.op}: ${t.route}`)
+    expect(missed).toEqual([])
+    // The server hands its tools' routes in the same way (server.ts).
+    const server = fs.readFileSync(path.resolve(__dirname, '../../../src/web/server.ts'), 'utf8')
+    expect(server).toContain("setToolRoutes(() => listOps().flatMap((o) => (o.bind ? [{ op: o.name, route: `${o.bind.method} ${o.bind.path.startsWith('/api/') ? '' : '/api/v1'}${o.bind.path}` }] : [])))")
+  })
+})
+
 describe('a watch that ended short on a route target of no use', () => {
   const short = (targets: string[]): Watch => ({
     ...watchOf(targets), state: 'too_little_use', checkedAt: T0 + 5 * H + 60_000,
@@ -145,8 +187,8 @@ describe('a watch that ended short on a route target of no use', () => {
     expect(again).toMatchObject({ state: 'passed', results: [expect.objectContaining({ uses: 30 })] })
     // Still short where it was: none is kept.
     expect(rejudgeEnded(short(['route:GET /api/nothing/here']))).toMatchObject({ state: 'too_little_use' })
-    // A route no client called may be one only Walnut's tools call: the verdict says where those count.
-    expect(rejudgeEnded(short(['route:GET /api/nothing/here']))?.summary).toContain('calls a Walnut tool makes count under its op:<tool>')
+    // A route no client called and no tool's op calls may be one a tool reaches through steps of its own.
+    expect(rejudgeEnded(short(['route:GET /api/nothing/here']))?.summary).toContain('a Walnut tool that reaches this route through steps of its own counts under its op:<tool>')
     const told: string[] = []
     const saved = { ...routeDeps }
     Object.assign(routeDeps, { enabled: async () => true, deliver: async (to: string) => { told.push(to); return { ok: true } } })
