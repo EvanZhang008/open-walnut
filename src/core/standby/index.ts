@@ -26,7 +26,7 @@ export async function localTransport(dir: string): Promise<StandbyTarget & Stand
   return target
 }
 
-export { carryTargetDir, checkTargetPlace } from './target-files.js'
+export { carryOrgTargetDir, carryTargetDir, checkTargetPlace } from './target-files.js'
 export { HOME_PLACE, type CarrySource, type CopyPlace } from './scan.js'
 
 /** One batch from `home` to the local target `dir`. */

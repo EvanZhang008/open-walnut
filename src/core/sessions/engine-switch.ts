@@ -63,7 +63,7 @@ import { MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } from '../transfer/link-wa
 import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import {
-  CARRY_WINDOW_SHARE, ENGINE_SWITCH_HINT, estimateTokens, readActiveContext, readCachedContext, renderCarriedContext, targetWindowTokens,
+  CARRY_WINDOW_SHARE, ENGINE_SWITCH_HINT, estimateTokens, readActiveContext, readCachedContext, renderCarriedContext, renderResumedMoveContext, targetWindowTokens,
   owedLine, unansweredPersonWords,
 } from './engine-switch-context.js';
 
@@ -801,7 +801,7 @@ async function handOver(
       taskIdPrefix: taskId, message: prepared.message, cwd: prepared.cwd, host: host === LOCAL_HOST ? '__local__' : host,
       engine, ...(prepared.model ? { model: prepared.model } : {}), ...(prepared.effort ? { effort: prepared.effort } : {}),
       ...(prepared.mode ? { mode: prepared.mode } : {}), expectReply: false, source: 'engine-switch', ownMove: true, awaitStart: true,
-      ...(prepared.message ? {} : { idle: true }),
+      ...(prepared.message ? {} : { idle: true }), ...(prepared.fork ? { forkedFromSessionId: prepared.fork } : {}),
     });
     sessionId = started.sessionId;
     if (!sessionId || started.started === false) throw new Error('the new session did not confirm its start');
@@ -994,7 +994,14 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   // A move that carries the engine's records never goes without the whole transcript: the new session is told
   // to read it for what the text leaves out (design, section 11: a transcript that failed must stop the move).
   let records: import('../transfer/engine-records.js').EngineRecordsCarry | undefined;
-  if (carriesRecords(state, old.engine, engine) && moveMeta && !cwd) {
+  // A lost old host: an org node's records come from this machine's standby copy of them, when it holds one.
+  const lostCopy = state.move && state.from_host_lost && state.carry_records && resolveEngine(old.engine) === 'claude' && resolveEngine(engine) === 'claude'
+    ? await (await import('../leader/switch/session-carry.js')).orgCarryCopy().catch(() => null) : null;
+  if (lostCopy && moveMeta && cwd) {
+    const carried = await carryForMove({ old, state, host, cwd, messages: ctx.messages, copy: { host: LOCAL_HOST, engineDir: lostCopy } });
+    records = carried.carry;
+    moveMeta.records = carried.lines;
+  } else if (carriesRecords(state, old.engine, engine) && moveMeta && !cwd) {
     // Said to the new session, never skipped in silence.
     moveMeta.records = ['Not carried:\n- Claude Code\'s own records of the old folder (its memory, task list, scheduled tasks): the new folder is not known.'];
   } else if (carriesRecords(state, old.engine, engine) && moveMeta && cwd) {
@@ -1018,7 +1025,10 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     ...('plan' in planned && planned.plan ? { sessionId: planned.plan.prev.claudeSessionId, missedTurns: planned.plan.missedTurns, tokens: planned.plan.tokens } : {}),
   });
   const resume = 'plan' in planned ? planned.plan : undefined;
-  const carried = await renderCarriedContext(ctx.messages, {
+  // The second tier: the new session forks the old transcript placed under its folder, so the context says only
+  // where it is now and what came along (engine-records.ts placeForResume); else the conversation goes as text.
+  const fork = records?.resumed && moveMeta ? old.claudeSessionId : undefined;
+  const carried = fork && moveMeta ? renderResumedMoveContext(ctx.messages, moveMeta, transcriptPath ? { transcriptPath } : {}) : await renderCarriedContext(ctx.messages, {
     fromEngine: resolveEngine(old.engine), fromModel: old.cliModel || old.model || old.acpModel || undefined,
     toEngine: engine, ...(transcriptPath ? { transcriptPath } : {}),
     ...(ctx.rawTranscriptPath ? { rawTranscriptPath: hostPath(ctx.rawTranscriptPath, oldHost, host) } : {}), compacted: ctx.compacted,
@@ -1065,6 +1075,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const { model, effort } = kept;
   return {
     message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, model, effort, left, moved, clearable, leftCopies, records,
+    ...(fork ? { fork } : {}),
     ...(resume && resumeBlock ? { resume: { ...resume, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };
 }

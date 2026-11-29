@@ -596,6 +596,18 @@ experiment on). The server runs from `promoted` on and the commit may land after
   Not carried pieces are named, never silent; this server's stop ends the carry and pauses the move for the next boot. The
   move's transcript that cannot be written stops the move. The new session starts with no message: the node's next
   message reads the carried context (a new session id, the conversation as text: tier 1 of the design).
+- **The second tier:** with the `move_resumes_transcript` experiment on, the new session continues the old
+  conversation itself. The archived transcript is also placed under the new folder's engine name
+  (`projects/<F(new)>/<old id>.jsonl` on the target: never over a file there unless it holds the same bytes, which only
+  an earlier try of the move leaves) and checked by sha256, and the new session starts as
+  `--resume <old id> --fork-session --session-id <new id>` (`startSessionForTask` `forkedFromSessionId`). Its context
+  says only where it runs now and what came along, never the turns again (`renderResumedMoveContext`). Only on a
+  Claude Code version checked to do it (`MOVE_RESUME_VERSIONS`: 2.1.322, read from the target host's engine probe),
+  through the CLI start path (not a host that judges its own starts, nor the SDK session server: both would start a
+  fresh session), and never for a scoped conversation; any other case, or a copy that could not be placed, moves as
+  the first tier and the log says why. Checked on the real CLI with fake data: an idle fork of a placed copy, started
+  the way the runner starts it, answers from the old conversation under the new id; with no copy in place the CLI ends
+  at once ("No conversation found"), which is why the copy is checked before the start.
 - **Order:** one new move at a time, never beside one that runs; an idle node before one in a turn, whose move waits
   for the turn's end (the engine switch's own wait), never cuts it, and holds no other node up meanwhile (so once that
   turn ends, its move may run beside a later node's). A trial server never runs it. The old machine's link is waited for first: never a move
@@ -626,9 +638,14 @@ still on A,
 and the switch back. That the new session reads the placed memory and the carried conversation was checked once by
 hand on the real Claude Code (2.1.322), with fake data.
 
-Not built: the second tier (the new session continues the old transcript itself, `--resume` of a placed copy) and a
-copy of the org nodes' Claude Code records kept with the standby between switches (if the old machine is lost, a
-node's conversation comes only from Walnut's own copy, `task_move` from a lost host).
+Between switches, the org nodes' records are kept with the standby (`session-carry.ts orgCarrySource`): a third place
+rides each standby batch, after the carry, into `<standby dir>/carry-org` (`carryOrgTargetDir`), with the engine folder
+of each lead's session on the leader's own daemon (transcripts, subagents, memory) and its task list, by the carry's
+place rules. Its own target, manifest and batch numbers: the switch stop's final carry and its mark never name it
+(those sessions keep running across the switch, so their transcripts may never stop changing), the promotion's
+`carryRefusal` reads `carry/` only, and the preflight only logs its state. A node that left the machine leaves the copy
+with the next batch. Not built on it: starting a node from that copy when its machine is lost (that needs the
+automatic takeover); today the follow moves a node only from its own machine while it answers.
 
 ### Switch notes
 
@@ -2228,9 +2245,10 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
 
 ## Not built yet
 
-- **Org nodes: the first tier only** ([Org nodes follow the leader](#org-nodes-follow-the-leader)): each moves as a new
-  session with its conversation as text and Claude Code's records beside it; no continuation of the original transcript,
-  and no standby copy of their records between switches.
+- **Org nodes** ([Org nodes follow the leader](#org-nodes-follow-the-leader)): the second tier only on Claude Code
+  2.1.322; a node is never started from the standby's copy of its records (no automatic takeover). A fork start whose
+  answer is lost while the target's own daemon restarts may leave an idle CLI that nobody sends to: the daemon's
+  one-CLI-per-id records and its process scan leave fork command lines out (`cli-owner-core.ts`).
 
 - **Sessions in the data home: no check of the new machine's Claude Code version.** A session moves to the new
   leader's Claude Code whatever its version ([Sessions in the data home](#sessions-in-the-data-home)).

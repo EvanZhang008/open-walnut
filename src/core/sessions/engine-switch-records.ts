@@ -36,6 +36,42 @@ export function carriesRecords(state: Pick<EngineSwitchState, 'move' | 'carry_re
   return !!state.move && !!state.carry_records && !state.from_host_lost && resolveEngine(from) === 'claude' && resolveEngine(to) === 'claude';
 }
 
+/**
+ * Claude Code versions checked to continue a moved session's own transcript (the second tier, design: leader
+ * switch, section 11): a copy of `<old id>.jsonl` placed under the new folder's engine name, then
+ * `--resume <old id> --fork-session --session-id <new id>` in the new folder (evidence: the move's real-CLI proof
+ * with fake data, and b6fd2d93's home-cwd resume proof, both on 2.1.322). Not the transfer's file resume
+ * (transfer/planner.ts CLI_RESUME_FILE_VERSIONS, `--resume <path>`), which no version passed yet.
+ */
+export const MOVE_RESUME_VERSIONS: readonly string[] = ['2.1.322'];
+
+/**
+ * Whether a move to `host` continues the old transcript itself: the experiment on, the start goes through the CLI path
+ * that forks (not a host that judges its own starts, nor the SDK session server: both start a fresh session, which
+ * would lose the conversation), and that host's Claude Code is a checked version.
+ */
+export async function resumeTranscriptOn(host: string, o: {
+  version?: (host: string) => Promise<string | null>; enabled?: () => Promise<boolean>; forkPath?: (host: string) => Promise<string | null>;
+} = {}): Promise<{ ok: boolean; why: string }> {
+  const enabled = o.enabled ?? (async () => {
+    const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')]);
+    return experimentalEnabled((await getConfig()).experimental, 'move_resumes_transcript');
+  });
+  if (!await enabled().catch(() => false)) return { ok: false, why: 'the move_resumes_transcript experiment is off' };
+  const forkPath = o.forkPath ?? (async (h: string) => {
+    const [{ startGoesToHost }, { startsThroughSessionServer }] = await Promise.all([import('../../providers/host-judged-runner.js'), import('./session-server-state.js')]);
+    if (startGoesToHost(h === '__local__' ? undefined : h)) return `${h} starts its sessions itself, which does not fork`;
+    return startsThroughSessionServer() ? 'sessions start through the session server, which does not fork' : null;
+  });
+  const noFork = await forkPath(host).catch((e: unknown) => `the start path could not be checked (${e instanceof Error ? e.message : String(e)})`);
+  if (noFork) return { ok: false, why: noFork };
+  const version = o.version ?? (async (h: string) => (await (await import('../agents/host-engines.js')).hostEngineAvailability(h, 'claude'))?.version ?? null);
+  const said = await version(host).catch(() => null);
+  const v = said?.match(/\d+\.\d+\.\d+/)?.[0];
+  if (!v) return { ok: false, why: `the Claude Code version on ${host} is not known` };
+  return MOVE_RESUME_VERSIONS.includes(v) ? { ok: true, why: `Claude Code ${v} is checked` } : { ok: false, why: `Claude Code ${v} on ${host} is not a version checked to continue a copied transcript` };
+}
+
 let FIRST_WAIT_MS = 5_000;
 /** Tests: the first wait between checks of a start in doubt. */
 export function __setInDoubtWaitForTesting(ms: number | null): void { FIRST_WAIT_MS = ms ?? 5_000; }
@@ -84,12 +120,21 @@ async function noteInDoubt(taskId: string, state: EngineSwitchState, why: string
 export async function carryForMove(o: {
   old: SessionRecord; state: EngineSwitchState; host: string; cwd: string; sourceTaskDir?: string;
   messages: Parameters<typeof import('../transfer/engine-records.js').carryEngineRecords>[0]['messages'];
+  /** The old host is lost: its records come from this copy (session-carry.ts orgCarryCopy). */
+  copy?: { host: string; engineDir: string };
 }) {
   const { carryEngineRecords } = await import('../transfer/engine-records.js');
   const { normalizeHost } = await import('../transfer/planner.js');
+  // The second tier, decided at this run (the target's CLI may have changed since the move was asked for).
+  let resume = await resumeTranscriptOn(o.host);
+  // A scoped conversation is never forked (the runner refuses it: assertStartRouting), so it goes as text.
+  if (resume.ok && (o.old.profile?.areaId || (o.old.taskId && !await (await import('../router/context-sharing.js')).mayShareTaskContext(o.old.taskId, undefined).catch(() => false)))) {
+    resume = { ok: false, why: 'a scoped conversation is not forked' };
+  }
+  if (!resume.ok) log.session.info('task move: the conversation goes as text (first tier)', { sessionId: o.old.claudeSessionId, switchId: o.state.id, why: resume.why });
   return carryEngineRecords({
     sessionId: o.old.claudeSessionId, sourceHost: normalizeHost(o.old.host), targetHost: o.host,
     sourceCwd: o.old.cwd ?? o.state.from_cwd ?? '', targetCwd: o.cwd, ...(o.sourceTaskDir ? { sourceTaskDir: o.sourceTaskDir } : {}),
-    moveId: `xf-${o.state.id.replace(/^es-/, '')}`, messages: o.messages,
+    moveId: `xf-${o.state.id.replace(/^es-/, '')}`, messages: o.messages, ...(resume.ok ? { resume: true } : {}), ...(o.copy ? { copy: o.copy } : {}),
   });
 }

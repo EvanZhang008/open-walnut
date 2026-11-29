@@ -399,6 +399,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'move_resumes_transcript',
+    name: 'Moves continue the conversation itself',
+    description: 'When a task that carries Claude Code\'s own data moves to another machine, the new session continues the old conversation itself instead of reading it as text: a copy of the old transcript is placed under the new folder and Claude Code forks a new session from it. Only on a Claude Code version checked to do this; any other version, or a copy that could not be placed, moves the conversation as text, as before. Off: always as text.',
+    summary: 'A moved Claude Code session continues the old conversation itself, not a text copy (checked versions only).',
+    default: false,
+  },
+  {
     id: 'reply_language_gate',
     name: 'Hold sends that are not in your reply language',
     summary: 'An agent\'s sends to you that are not in your Reply language are held until it writes them in it. Chat replies are not.',

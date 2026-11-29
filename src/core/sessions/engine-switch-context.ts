@@ -322,6 +322,8 @@ export async function renderCarriedContext(
         ? 'The conversation below is Walnut\'s own copy, as it last read it: the newest turns may be missing. '
         : `Walnut holds no copy of the earlier conversation.${lost.recorded ? ` What it recorded of the task: ${lost.recorded}` : ''} `)
       + `Work in ${meta.move.cwd}. Check what the task needs from the old host before redoing it, and tell the user what stayed there.`);
+    // An org node's records from this machine's standby copy of them (engine-switch.ts lostCopy).
+    if (meta.move.records?.length) lines.push(...meta.move.records);
   } else if (meta.move) {
     lines.push(meta.move.work.length
       ? `Its own work came along and is set up here: ${meta.move.work.join(' ')}`
@@ -340,6 +342,32 @@ export async function renderCarriedContext(
     .filter((p) => p.trim());
   const text = `${lines.join(' ')}\n\n${body.length ? body.join('\n\n') : '[The earlier session held no conversation yet.]'}`;
   return { text, carriedTurns: kept.length, trimmedTurns, tokens: estimateTokens(text), budgetTokens };
+}
+
+/**
+ * The second tier's context (a move whose new session forks the old transcript, engine-records.ts `resumed`): the
+ * conversation is the session's own, so only where it is now and what came along is said, never the turns again.
+ */
+export function renderResumedMoveContext(messages: readonly SessionHistoryMessage[], move: NonNullable<CarryMeta['move']>, o: { transcriptPath?: string } = {}): CarriedContext {
+  const lines = [
+    `This task moved from ${move.fromHost} to ${move.toHost}: same task, and the conversation above is its own, continued from a copy of the earlier session's transcript. `
+      + `You are its session now, on ${move.toHost} in ${move.cwd}.${move.fromCwd ? ` The earlier session ran in ${move.fromCwd} there.` : ''}`,
+    ...(move.lost
+      ? [`${move.fromHost} could not be reached (${move.lost.error}), so nothing of its work was copied: its task directory, commits and uncommitted changes stay on it. `
+        + 'The conversation above is the standby\'s copy of the earlier session\'s transcript, as of its last batch: its newest turns may be missing. '
+        + `Work in ${move.cwd}. Check what the task needs from the old host before redoing it, and tell the user what stayed there.`]
+      : [move.work.length
+        ? `Its own work came along and is set up here: ${move.work.join(' ')}`
+        : 'It had no work of its own to carry (no repository in its task directory with anything a remote lacks).',
+      'Paths in the conversation above name the old host; the same work lives at the places above now. Work only there: the old host\'s copies stay as a backup, never edit them.']),
+    ...(move.steps.length ? [`Set up what the move could not, first:\n${move.steps.join('\n\n')}`] : []),
+    ...(move.records ?? []),
+    ...(o.transcriptPath ? [`The task's whole transcript as text is at ${o.transcriptPath}.`] : []),
+    'Check live state before relying on what the conversation says of files, branches or processes.',
+  ];
+  const text = lines.join(' ');
+  const tokens = estimateTokens(text);
+  return { text, carriedTurns: splitTurns(messages).turns.length, trimmedTurns: 0, tokens, budgetTokens: tokens };
 }
 
 // Antigravity runs Gemini 4 (a 1,048,576-token window).

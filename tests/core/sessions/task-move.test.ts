@@ -58,6 +58,9 @@ const W = vi.hoisted(() => {
     changesFail: false,
     /** Every transfer.pack the daemons ran: where, and with which of the base options. */
     packs: [] as Array<{ cwd: string; haves: boolean; noBundle: boolean }>,
+    /** The Claude Code version every host's probe reports (null: no answer), and the experiments the config holds. */
+    claudeVersion: null as string | null,
+    experimental: {} as Record<string, boolean>,
     /** fs.writePart of the move's transcript.md fails (a full disk on the target). */
     failTranscript: false,
   };
@@ -67,11 +70,11 @@ vi.mock('../../../src/constants.js', () => createMockConstants('task-move'));
 vi.mock('../../../src/utils/process.js', () => ({ isProcessAlive: () => true, isProcessAliveAsync: async () => true }));
 vi.mock('../../../src/core/agents/host-engines.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/agents/host-engines.js')>()),
-  hostEngineAvailability: async () => null,
+  hostEngineAvailability: async (_h: unknown, engine: string) => (engine === 'claude' && W.claudeVersion ? { installed: true, version: W.claudeVersion, reason: null } : null),
 }));
 vi.mock('../../../src/core/config-manager.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/config-manager.js')>();
-  return { ...real, getConfig: async () => ({ ...(await real.getConfig()), hosts: { cloud: { hostname: 'cloud', enabled: true } } }) };
+  return { ...real, getConfig: async () => ({ ...(await real.getConfig()), hosts: { cloud: { hostname: 'cloud', enabled: true } }, experimental: { ...W.experimental } }) };
 });
 vi.mock('../../../src/core/sessions/task-dir-place.js', () => ({
   taskDirForHost: async (taskId: string, host?: string | null) => `${W.homes[host && host !== 'local' ? host : '__local__']}/tasks/${taskId}`,
@@ -167,7 +170,7 @@ import { WALNUT_HOME } from '../../../src/constants.js';
 import { addTask, getTask, updateTaskRaw, _resetForTesting } from '../../../src/core/task-manager.js';
 import { closeDb as closeTaskDb } from '../../../src/core/task-db.js';
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js';
-import { createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
+import { createSessionRecord, getSessionByClaudeId, getSessionsForTask, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { requestEngineSwitch } from '../../../src/core/sessions/engine-switch.js';
 import { taskConversation } from '../../../src/core/sessions/task-session-claim.js';
 import { createSessionRequest, getSessionRequest } from '../../../src/core/session-requests.js';
@@ -197,6 +200,7 @@ import { markServerStopping, noteServerStopReason, resetServerStopping } from '.
 import { __setLinkWaitPollForTesting } from '../../../src/core/transfer/link-wait.js';
 import { markLinkFailure } from '../../../src/providers/link-failure.js';
 import { __setRecordsIoForTesting } from '../../../src/core/transfer/engine-records.js';
+import { __setOrgCarryCopyForTesting } from '../../../src/core/leader/switch/session-carry.js';
 import { __setInDoubtWaitForTesting } from '../../../src/core/sessions/engine-switch-records.js';
 import { folderRecordsIo, type FolderHosts } from '../../helpers/records-io.js';
 
@@ -300,6 +304,7 @@ beforeEach(async () => {
   W.owner.clear(); W.stopRefused.clear(); W.stopsAtStart.length = 0;
   __setOwnerViewForTesting(async (rec) => W.owner.get(rec.claudeSessionId) ?? null);
   W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
+  W.claudeVersion = null; W.experimental = {};
   await mutateStore((st) => { st.queues = {}; }, false, true);
   __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
   // Each host's daemon answers fs.stat for its own folders only (both live on this machine).
@@ -1056,7 +1061,53 @@ describe('task_move from a host that cannot be reached', () => {
     __setHostProbeForTesting(async (host) => (host === 'cloud' ? { reachable: false, error: 'ssh: connect to host cloud: Operation timed out' } : { reachable: true }));
     return { taskId: task.id, sid };
   }
-  afterEach(() => { __setHostProbeForTesting(null); });
+  afterEach(() => { __setHostProbeForTesting(null); __setOrgCarryCopyForTesting(undefined); __setRecordsIoForTesting(null); });
+
+  /** This machine's standby copy of the lost host's org records (carry-org/copy), holding the session's transcript, memory and task list. */
+  function lostHostCopy(taskId: string, sid: string): string {
+    const copy = path.join(W.root, 'standby', 'carry-org', 'copy');
+    fs.rmSync(copy, { recursive: true, force: true });
+    const f = `${W.homes.cloud}/tasks/${taskId}`.replace(/[^a-zA-Z0-9]/g, '-');
+    write(path.join(copy, 'projects', f, `${sid}.jsonl`), '{"type":"user","uuid":"standby-u1"}\n');
+    write(path.join(copy, 'projects', f, 'memory', 'MEMORY.md'), '- [Codename](codename.md)\n');
+    write(path.join(copy, 'projects', f, 'memory', 'codename.md'), 'The codename is OSPREY.\n');
+    write(path.join(copy, 'tasks', sid, '1.json'), JSON.stringify({ id: '1', subject: 'Finish the fast path', status: 'in_progress' }));
+    fs.mkdirSync(path.join(W.homes.__local__, '.claude'), { recursive: true });
+    __setOrgCarryCopyForTesting(copy);
+    __setRecordsIoForTesting(folderRecordsIo({ homes: W.homes, writes: [] }));
+    return copy;
+  }
+
+  it('an org node\'s records come from this machine\'s standby copy of them: memory placed, transcript kept, open items named', async () => {
+    const { taskId, sid } = await taskOnLostCloud();
+    lostHostCopy(taskId, sid);
+    const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
+    expect(res.state).toBe('done');
+    const sw = (await getTask(taskId)).engine_switch!;
+    expect(sw.records?.memory).toMatchObject({ files: 2, placed: 2, verified: true });
+    expect(fs.readFileSync(sw.records!.transcript!.path, 'utf8')).toContain('standby-u1');
+    expect(sw.records?.missed.join(' ')).toContain('scheduled tasks');
+    const destTaskDir = `${W.homes.__local__}/tasks/${taskId}`;
+    const mem = path.join(W.homes.__local__, '.claude', 'projects', destTaskDir.replace(/[^a-zA-Z0-9]/g, '-'), 'memory', 'codename.md');
+    expect(fs.readFileSync(mem, 'utf8')).toBe('The codename is OSPREY.\n');
+    const ctx = (await getSessionByClaudeId(res.sessionId!))?.switchContext?.text ?? '';
+    expect(ctx).toContain('cloud could not be reached');
+    expect(ctx).toContain('#1 [in_progress] Finish the fast path');
+    expect(W.starts.at(-1)?.forkedFromSessionId).toBeUndefined();
+  }, 60_000);
+
+  it('with the second tier on, it continues the standby\'s copy of the transcript itself, and says the newest turns may be missing', async () => {
+    W.experimental = { move_resumes_transcript: true };
+    W.claudeVersion = '2.1.322 (Claude Code)';
+    const { taskId, sid } = await taskOnLostCloud();
+    lostHostCopy(taskId, sid);
+    const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
+    expect(res.state).toBe('done');
+    expect(W.starts.at(-1)?.forkedFromSessionId).toBe(sid);
+    const ctx = (await getSessionByClaudeId(res.sessionId!))?.switchContext?.text ?? '';
+    expect(ctx).toContain('the standby\'s copy of the earlier session\'s transcript');
+    expect(ctx).toContain('newest turns may be missing');
+  }, 60_000);
 
   it('moves at once with Walnut\'s copy of the conversation, nothing copied, the old session stopped and told apart', async () => {
     const { taskId, sid } = await taskOnLostCloud();
@@ -1617,6 +1668,37 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     expect(fs.existsSync(path.join(W.homes.__local__, '.claude', 'projects', enc(taskDir), 'memory', 'codename.md'))).toBe(true);
   }, 120_000);
 
+  it('the second tier: the new session forks the old transcript placed under its folder, and its context says only what came', async () => {
+    W.experimental = { move_resumes_transcript: true };
+    W.claudeVersion = '2.1.322 (Claude Code)';
+    const { taskId } = await vpInTaskDir();
+    const r = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'leader-follow', carryRecords: true });
+    expect(r.state).toBe('done');
+    expect(W.starts.at(-1)?.forkedFromSessionId).toBe(SID);
+    const cloudDir = `${W.homes.cloud}/tasks/${taskId}`;
+    const placed = path.join(W.homes.cloud, '.claude', 'projects', enc(cloudDir), `${SID}.jsonl`);
+    expect(fs.readFileSync(placed, 'utf8')).toContain('"u1"');
+    const sw = (await getTask(taskId)).engine_switch!;
+    expect(sw.records?.resumed?.path).toBe(placed);
+    const ctx = (await getSessionByClaudeId(r.sessionId!))?.switchContext?.text ?? '';
+    expect(ctx).toContain('the conversation above is its own');
+    expect(ctx).toContain('#1 [pending] Reply to the lead');
+    expect(ctx).toContain('watch CI');
+    // The turns are the forked session's own: never repeated as text.
+    expect(ctx).not.toContain('Noted: LARCH.');
+  }, 120_000);
+
+  it('a version not checked: the first tier, the conversation as text and no fork', async () => {
+    W.experimental = { move_resumes_transcript: true };
+    W.claudeVersion = '2.1.999 (Claude Code)';
+    const { taskId } = await vpInTaskDir();
+    const r = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'leader-follow', carryRecords: true });
+    expect(r.state).toBe('done');
+    expect(W.starts.at(-1)?.forkedFromSessionId).toBeUndefined();
+    expect((await getTask(taskId)).engine_switch!.records?.resumed).toBeUndefined();
+    expect((await getSessionByClaudeId(r.sessionId!))?.switchContext?.text ?? '').toContain('Noted: LARCH.');
+  }, 120_000);
+
   it('neither asked nor the experiment on: the move carries none of it, as before', async () => {
     const { taskId } = await vpInTaskDir();
     const r = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'test' });
@@ -1648,9 +1730,11 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     run.catch(() => {});
     for (let i = 0; i < 200 && W.stops.filter((s) => s === next).length < 2; i++) await new Promise((r) => setTimeout(r, 25));
     expect(W.stops.filter((s) => s === next).length).toBeGreaterThanOrEqual(2);
-    // Meanwhile: the old session is not the task's again, and the move is still in flight.
+    // Meanwhile: the old session is not the task's again, and the move is still in flight. It is still listed among the
+    // task's sessions (its conversation stays readable there), only archived.
     expect((await getSessionByClaudeId(SID))?.archived).toBe(true);
     expect((await getTask(taskId)).engine_switch?.state).toBe('switching');
+    expect((await getSessionsForTask(taskId)).map((r) => r.claudeSessionId)).toContain(SID);
     W.stopRefused.delete(next);
     await expect(run).rejects.toMatchObject({ code: 'start_failed' });
     expect((await getSessionByClaudeId(SID))?.archived).toBeFalsy();

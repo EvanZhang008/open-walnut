@@ -25,11 +25,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { CarrySource, CopyPlace } from '../../standby/scan.js'
-import { carryTargetDir } from '../../standby/target-files.js'
+import { carryOrgTargetDir, carryTargetDir } from '../../standby/target-files.js'
 import type { SessionRecord } from '../../types.js'
 import { encodeProjectPath } from '../../session-file-reader.js'
 import { ARCHIVE_SUFFIX, MANIFEST_SUFFIX } from '../../../providers/transcript-archive-names.js'
 import { engineFolderName, homeSessionRows, moveRefusal, realPath } from './home-sessions.js'
+import { cliHostOf } from '../../sessions/session-row-owner.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const UUID_JSONL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/i
@@ -138,6 +139,65 @@ export async function carrySource(home: string, o: { records?: readonly SessionR
   const empty = path.join(home, 'tmp', 'standby-carry-empty')
   fs.mkdirSync(empty, { recursive: true, mode: 0o700 })
   return { root: empty, place, stagingDir: path.join(home, 'tmp', 'standby-carry-staging') }
+}
+
+/**
+ * The org nodes' records, kept with the standby between switches (design: leader switch, "持续存原文"). A VP or lead runs
+ * in its own task folder on this machine's own daemon, outside the home, so neither the copy nor the carry above holds
+ * its conversation. The selection: the engine folder of each such session not archived (its transcripts, subagents,
+ * memory, by carryPlace's rules) and its task list. A folder inside the home is the carry's, never taken twice. Only
+ * Claude Code keeps its records there.
+ */
+export function orgCarrySelection(records: readonly SessionRecord[], leadIds: ReadonlySet<string>, home: string): CarrySelection {
+  const folders = new Set<string>()
+  const sids = new Set<string>()
+  const realHome = realPath(home)
+  for (const rec of records) {
+    if (!rec.taskId || !leadIds.has(rec.taskId) || !rec.cwd || rec.archived) continue
+    if (cliHostOf(rec) !== '__local__') continue
+    if (rec.engine && rec.engine !== 'claude') continue
+    const real = realPath(rec.cwd)
+    if (real === realHome || real.startsWith(`${realHome}${path.sep}`)) continue
+    const f = engineFolderName(rec.cwd)
+    if (!f) continue
+    folders.add(f)
+    sids.add(rec.claudeSessionId)
+  }
+  return { folders, sids }
+}
+
+/**
+ * The standby runner's third place (runner.ts carryOrg): the org nodes' records, into `<standby dir>/carry-org`
+ * (carryOrgTargetDir). Its own target, batches and manifest: the switch stop's final carry and its mark never name it
+ * (those sessions keep running across a switch, so their transcripts may never stop changing) and the switch's preflight
+ * never counts it. A selection with nothing in it still runs a batch, so a node that left this machine leaves the copy too.
+ * Null when this machine keeps no engine dir.
+ */
+export async function orgCarrySource(home: string, o: { records?: readonly SessionRecord[]; leadIds?: ReadonlySet<string>; engineDir?: string } = {}): Promise<CarrySource | null> {
+  const engineDir = o.engineDir ?? await localEngineDir()
+  if (!fs.existsSync(engineDir)) return null
+  const records = o.records ?? await (await import('../../session-tracker.js')).sessionStoreView()
+  const leadIds = o.leadIds ?? new Set((await (await import('../../org/org-store.js')).orgTasks()).filter((t) => t.org_role === 'lead').map((t) => t.id))
+  return { root: engineDir, place: carryPlace(orgCarrySelection(records, leadIds, home)), stagingDir: `${carryStagingDir(home, engineDir)}-org` }
+}
+
+let testOrgCopy: string | null | undefined
+/** Tests: the copy orgCarryCopy answers (null: none; undefined: read the home's settings again). */
+export function __setOrgCarryCopyForTesting(dir: string | null | undefined): void { testOrgCopy = dir }
+
+/**
+ * This machine's copy of the org nodes' records another leader sent here (`<its standby dir>/carry-org/copy`, the
+ * layout of an engine dir), or null. A move from a lost old host takes a node's records from it (engine-switch.ts).
+ */
+export async function orgCarryCopy(home?: string): Promise<string | null> {
+  if (testOrgCopy !== undefined) return testOrgCopy
+  const h = home ?? (await import('../../../constants.js')).WALNUT_HOME
+  const { machineByHome, readHomeSwitchConfig } = await import('./settings.js')
+  const cfg = readHomeSwitchConfig(h)
+  const me = cfg.flag && cfg.settings ? machineByHome(cfg.settings, h) : undefined
+  if (!me?.standbyDir) return null
+  const copy = path.join(carryOrgTargetDir(me.standbyDir), 'copy')
+  return fs.existsSync(copy) ? copy : null
 }
 
 /** At most this many files are counted for the size a refusal names (a real home keeps thousands of subagent files). */

@@ -193,6 +193,54 @@ describe('carryEngineRecords', () => {
   });
 });
 
+describe('carryEngineRecords: the second tier (the new session forks a placed copy)', () => {
+  const placedAt = () => path.join(projects(B, dstCwd), `${SID}.jsonl`);
+
+  it('places the transcript under the new folder\'s engine name, checked against the archived copy, and the context names only the kept copy', async () => {
+    seedSource();
+    const { carry, lines } = await carryEngineRecords({ ...input(), resume: true });
+    expect(carry.resumed).toEqual({ path: placedAt() });
+    expect(carry.resumeRefused).toBeUndefined();
+    expect(fs.readFileSync(placedAt())).toEqual(fs.readFileSync(path.join(projects(A, srcCwd), `${SID}.jsonl`)));
+    expect(carry.transcript?.sha256).toMatch(/^[0-9a-f]{64}$/);
+    const text = lines.join('\n');
+    expect(text).toContain('A copy of the old session\'s raw transcript is kept at');
+    expect(text).not.toContain('the text below lacks');
+  });
+
+  it('without the ask, nothing is placed in the target\'s engine dir beside the memory', async () => {
+    seedSource();
+    const { carry } = await carryEngineRecords(input());
+    expect(carry.resumed).toBeUndefined();
+    expect(fs.existsSync(placedAt())).toBe(false);
+  });
+
+  it('a copy an earlier try placed (the same bytes) is used again; a different file of that id is never written over', async () => {
+    seedSource();
+    await carryEngineRecords({ ...input(), resume: true });
+    hosts.writes.length = 0;
+    const again = await carryEngineRecords({ ...input(), resume: true });
+    expect(again.carry.resumed).toEqual({ path: placedAt() });
+    expect(hosts.writes.filter((w) => w === `cloud:${placedAt()}`)).toEqual([]);
+    put(placedAt(), '{"type":"user","uuid":"other"}\n');
+    const other = await carryEngineRecords({ ...input(), resume: true });
+    expect(other.carry.resumed).toBeUndefined();
+    expect(other.carry.resumeRefused).toContain('another transcript of this session is already at');
+    expect(fs.readFileSync(placedAt(), 'utf8')).toContain('"other"');
+  });
+
+  it('a transcript that did not come, or a copy that cannot be placed, leaves the move to the first tier with why', async () => {
+    seedSource();
+    hosts.failWrite!.add(placedAt());
+    const failed = await carryEngineRecords({ ...input(), resume: true });
+    expect(failed.carry.resumed).toBeUndefined();
+    expect(failed.carry.resumeRefused).toContain('could not be placed');
+    expect(failed.lines.join('\n')).toContain('the text below lacks');
+    const none = await carryEngineRecords({ ...input(), resume: true, io: { ...folderRecordsIo(hosts), find: async () => ({ kind: 'none' as const }) } });
+    expect(none.carry.resumeRefused).toBe('the raw transcript did not come');
+  });
+});
+
 describe('engine records: the small rules', () => {
   it('session crons: CronCreate calls that are not durable, with a note when deletes followed', () => {
     const lines = sessionCronLines([

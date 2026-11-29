@@ -21,6 +21,9 @@
  *                                          bring it), then set aside on the old host once the new session
  *                                          holds the task (finishEngineRecords), so its crons run on one host
  *   session crons (CronCreate, not durable) the conversation made: named for the new session to recreate
+ *   <move dir>/claude/<sid>.jsonl       -> CD/projects/F(new)/<sid>.jsonl on the target, only for the second tier
+ *                                          (`resume`: the new session forks it, engine-switch-records.ts): never over
+ *                                          a file already there unless it is the same bytes (an earlier try of the move)
  *
  * The move's other pieces carry the task's work (task-work.ts); this adds only the engine's records. A piece
  * that did not come is said, never silent (`missed`), and the memory is checked on the target by sha256.
@@ -43,7 +46,11 @@ export interface EngineRecordsCarry {
   /** The archive on the target: the raw transcript, its sidecar, the task list, pictures. */
   archive?: string;
   memory?: { dir: string; files: number; placed: number; same: number; setAside: string[]; verified: boolean };
-  transcript?: { path: string; bytes: number };
+  transcript?: { path: string; bytes: number; sha256?: string };
+  /** The second tier: the copy of the transcript the new session forks, under the new folder's engine name. */
+  resumed?: { path: string };
+  /** Why the second tier was asked for and did not happen (the move goes on as text). */
+  resumeRefused?: string;
   sidecar?: { files: number; bytes: number };
   tasks?: { files: number; open: string[] };
   plans?: string[];
@@ -81,6 +88,14 @@ export interface CarryRecordsInput {
   moveId: string;
   /** The old session's context as read for the move (plans, pictures and crons it names). */
   messages: readonly SessionHistoryMessage[];
+  /** The second tier: also place the transcript where the target's CLI resumes it (resumed, else resumeRefused). */
+  resume?: boolean;
+  /**
+   * The old host is lost: the records come from a copy of its engine dir kept on `host` (the org nodes' standby copy,
+   * session-carry.ts orgCarryCopy). Only what that copy holds comes (the transcript, its sidecar, the folder's memory,
+   * the task list); what lives only on the old host (plans, pictures, the folder's scheduled tasks) is said as missed.
+   */
+  copy?: { host: string; engineDir: string };
   io?: RecordsIo;
 }
 
@@ -319,6 +334,40 @@ async function carryDurableCrons(io: RecordsIo, i: CarryRecordsInput, out: Engin
   } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`The folder's scheduled tasks (${from}) did not come: ${errClause(e)}. They stay on the old host.`); }
 }
 
+/** A session's transcript in a copy of an engine dir (`<dir>/projects/<F>/<sid>.jsonl`), looked for in each folder. */
+async function findIn(io: RecordsIo, host: string, engineDir: string, sid: string): Promise<{ kind: 'one'; path: string } | { kind: 'none' | 'many' }> {
+  const folders = await io.list(host, join(engineDir, 'projects'));
+  const hits: string[] = [];
+  for (const f of folders ?? []) {
+    if (f.type !== 'directory' && f.type !== 'dir') continue;
+    const p = join(engineDir, 'projects', f.name, `${sid}.jsonl`);
+    if (await io.exists(host, p)) hits.push(p);
+  }
+  return hits.length === 1 ? { kind: 'one', path: hits[0]! } : { kind: hits.length ? 'many' : 'none' };
+}
+
+/**
+ * The second tier's copy: the archived transcript placed where the target's CLI resumes it by id. A file already there is
+ * kept and used only when it holds the same bytes (only an earlier try of this move puts this id in the new folder); any
+ * other leaves the move to the first tier, as does a copy that does not check out.
+ */
+async function placeForResume(io: RecordsIo, i: CarryRecordsInput, from: { path: string; bytes: number; sha256?: string }, to: string, out: EngineRecordsCarry): Promise<void> {
+  try {
+    if (!from.sha256) { out.resumeRefused = 'the raw transcript\'s checksum is not known'; return; }
+    if (await io.exists(i.targetHost, to)) {
+      const there = await io.read(i.targetHost, to, from.bytes + 1);
+      if (!there || there.length !== from.bytes || sha(there) !== from.sha256) { out.resumeRefused = `another transcript of this session is already at ${to}`; return; }
+    } else {
+      const r = await io.relay(i.targetHost, from.path, i.targetHost, to);
+      if (r.sha256 !== from.sha256) { out.resumeRefused = `the copy at ${to} did not check out`; return; }
+    }
+    out.resumed = { path: to };
+  } catch (e) {
+    if (interruptedByShutdown(e)) throw e;
+    out.resumeRefused = `the transcript could not be placed at ${to} (${errClause(e)})`;
+  }
+}
+
 /**
  * Carry the engine's records of a Claude Code session moving from `sourceHost` to `targetHost` (both its
  * engine). Throws only this server's stop (the move pauses for the next boot): what did not come is in `missed`. Its `lines` go into the new session's context.
@@ -328,8 +377,14 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
   const out: EngineRecordsCarry = { missed: [] };
   const t0 = Date.now();
   try {
-    const found = await io.find(i.sourceHost, i.sessionId);
+    // From a copy, every read goes to the copy's host: `src` is the input as its reads see it.
+    const src: CarryRecordsInput = i.copy ? { ...i, sourceHost: i.copy.host } : i;
+    const found = i.copy ? await findIn(io, i.copy.host, i.copy.engineDir, i.sessionId) : await io.find(i.sourceHost, i.sessionId);
     const srcFile = found.kind === 'one' ? found.path : null;
+    if (i.copy && !srcFile) {
+      out.missed.push(`The standby's copy of the old host's records holds no transcript of this session (${found.kind}): only Walnut's own copy of the conversation came.`);
+      return { carry: out, lines: recordsLines(out) };
+    }
     if (!srcFile) out.missed.push(`The old session's own transcript was not found on the old host (${found.kind}${'error' in found && found.error ? `: ${found.error}` : ''}): only the text below came.`);
     // The engine dir the old CLI wrote in, from its transcript's place; its folder name, from that place too.
     const srcDir = srcFile ? path.posix.dirname(path.posix.dirname(path.posix.dirname(srcFile))) : await io.engineDirOn(i.sourceHost);
@@ -340,18 +395,31 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
     const by = t0 + ARCHIVE_MS_MAX;
     out.archive = archive;
     if (!i.targetCwd || !i.sourceCwd) out.missed.push('The folder\'s memory and scheduled tasks could not be placed: the old or the new folder is not known.');
-    else if (srcFolder && dstFolder) await carryMemory(io, i, join(srcDir, 'projects', srcFolder, 'memory'), join(dstDir, 'projects', dstFolder, 'memory'), out);
+    else if (srcFolder && dstFolder) await carryMemory(io, src, join(srcDir, 'projects', srcFolder, 'memory'), join(dstDir, 'projects', dstFolder, 'memory'), out);
     else out.missed.push('The folder\'s memory could not be placed: a folder name is longer than Claude Code names a folder by.');
     if (srcFile) {
-      try { out.transcript = { path: join(archive, `${i.sessionId}.jsonl`), bytes: (await io.relay(i.sourceHost, srcFile, i.targetHost, join(archive, `${i.sessionId}.jsonl`))).bytes }; }
-      catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`The raw transcript did not come (${errClause(e)}); it stays at ${srcFile} on the old host.`); }
-      await carrySidecar(io, i, join(path.posix.dirname(srcFile), i.sessionId), join(archive, i.sessionId), out, by);
+      try {
+        const r = await io.relay(src.sourceHost, srcFile, i.targetHost, join(archive, `${i.sessionId}.jsonl`));
+        out.transcript = { path: join(archive, `${i.sessionId}.jsonl`), bytes: r.bytes, ...(r.sha256 ? { sha256: r.sha256 } : {}) };
+      } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`The raw transcript did not come (${errClause(e)}); it stays at ${srcFile} on the old host.`); }
+      await carrySidecar(io, src, join(path.posix.dirname(srcFile), i.sessionId), join(archive, i.sessionId), out, by);
     }
-    await carryTasks(io, i, join(srcDir, 'tasks', i.sessionId), join(archive, 'tasks'), out);
+    if (i.resume) {
+      if (!out.transcript) out.resumeRefused = 'the raw transcript did not come';
+      else if (!dstFolder) out.resumeRefused = 'the new folder\'s engine name is not known';
+      else await placeForResume(io, i, out.transcript, join(dstDir, 'projects', dstFolder, `${i.sessionId}.jsonl`), out);
+    }
+    await carryTasks(io, src, join(srcDir, 'tasks', i.sessionId), join(archive, 'tasks'), out);
     const named = namedPaths(i.messages);
-    await carryPlans(io, i, named.plans, dstDir, out);
-    await carryImages(io, i, named.images, join(archive, 'images'), out, by);
-    await carryDurableCrons(io, i, out);
+    if (i.copy) {
+      // The copy holds only the engine dir's records: these live on the old host, which is lost.
+      if (named.plans.length || named.images.length) out.missed.push('Plans and pictures the conversation names stayed on the old host, which could not be reached.');
+      out.missed.push(`The folder's scheduled tasks (${CRON_FILE}), if it had any, stayed on the old host: recreate those still needed.`);
+    } else {
+      await carryPlans(io, i, named.plans, dstDir, out);
+      await carryImages(io, i, named.images, join(archive, 'images'), out, by);
+      await carryDurableCrons(io, i, out);
+    }
     const session = sessionCronLines(i.messages);
     if (session.length) out.crons = { ...(out.crons ?? {}), session };
   } catch (e) {
@@ -360,7 +428,7 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
   }
   log.session.info('task move: Claude Code records carried', {
     sessionId: i.sessionId, from: i.sourceHost, to: i.targetHost, ms: Date.now() - t0, memory: out.memory?.placed ?? 0,
-    memorySame: out.memory?.same ?? 0, setAside: out.memory?.setAside.length ?? 0, sidecar: out.sidecar?.files ?? 0,
+    memorySame: out.memory?.same ?? 0, resumed: !!out.resumed, ...(out.resumeRefused ? { resumeRefused: out.resumeRefused } : {}), setAside: out.memory?.setAside.length ?? 0, sidecar: out.sidecar?.files ?? 0,
     tasks: out.tasks?.files ?? 0, plans: out.plans?.length ?? 0, images: out.images?.length ?? 0, missed: out.missed.length,
   });
   return { carry: out, lines: recordsLines(out) };
@@ -373,7 +441,12 @@ export function recordsLines(c: EngineRecordsCarry): string[] {
     lines.push(`Claude Code's memory of the old folder (${c.memory.files} file(s)) is in place for this folder at ${c.memory.dir}`
       + `${c.memory.setAside.length ? `; what this host held there before is kept beside it (${c.memory.setAside.map((p) => path.posix.basename(p)).join(', ')})` : ''}.`);
   }
-  if (c.transcript) lines.push(`The old session's raw transcript is at ${c.transcript.path}${c.sidecar?.files ? `, with its subagents' transcripts and tool results beside it (${c.sidecar.files} file(s))` : ''}: read it for any detail the text below lacks.`);
+  if (c.transcript) {
+    const beside = c.sidecar?.files ? `, with its subagents' transcripts and tool results beside it (${c.sidecar.files} file(s))` : '';
+    lines.push(c.resumed
+      ? `A copy of the old session's raw transcript is kept at ${c.transcript.path}${beside}.`
+      : `The old session's raw transcript is at ${c.transcript.path}${beside}: read it for any detail the text below lacks.`);
+  }
   if (c.tasks?.open.length) lines.push(`Its task list had these open items (it is a new session, so recreate those still to do):\n${c.tasks.open.map((l) => `- ${l}`).join('\n')}`);
   if (c.plans?.length) lines.push(`Plan files it named, now on this host: ${c.plans.join('; ')}.`);
   if (c.images?.length) lines.push(`Pictures it named, copied here: ${c.images.map((x) => `${x.from} -> ${x.to}`).join('; ')}.`);

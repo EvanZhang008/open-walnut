@@ -31,6 +31,10 @@
  * scripts/bench-host-judged-sessions.mts): "echo: streamed <what it wrote, by kind>". "...then hold
  * until <path>" holds the turn after that output, as above: "echo: streamed <...> then released".
  *
+ * `--version` prints MOCK_CLI_VERSION (default 2.1.322, the version a move's second tier is checked on).
+ * `--resume <id> --fork-session --session-id <new>` starts <new>'s transcript as a copy of <id>'s from the same folder,
+ * as the real CLI does, and ends with "No conversation found" when there is none.
+ *
  * "please plan <text>" answers "echo: planned" with an ExitPlanMode call whose plan is "# Plan" and
  * the text, as a plan turn files it in the transcript.
  *
@@ -45,6 +49,8 @@ const path = require('path')
 const gateAt = (p) => (p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p)
 
 const argv = process.argv.slice(2)
+// The version an engine probe reads: the one the move's second tier is checked on, unless a test names another.
+if (argv.includes('--version')) { process.stdout.write(`${process.env.MOCK_CLI_VERSION || '2.1.322'} (Claude Code)\n`); process.exit(0) }
 const flag = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : null }
 const sid = flag('--session-id') || flag('--resume') || crypto.randomUUID()
 const THINK_MS = Math.max(0, Number(process.env.MOCK_THINK_MS || 300))
@@ -57,6 +63,18 @@ process.on('exit', (code) => runLog(`exit ${code}`))
 
 const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
 const transcript = path.join(configDir, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'), `${sid}.jsonl`)
+// `--resume <id> --fork-session --session-id <new>`: the new transcript starts as a copy of <id>'s from this folder's
+// own place, under the new id, as the real CLI does; with no such transcript it ends as the real one does.
+if (argv.includes('--fork-session') && flag('--resume') && !fs.existsSync(transcript)) {
+  const from = path.join(path.dirname(transcript), `${flag('--resume')}.jsonl`)
+  let lines
+  try { lines = fs.readFileSync(from, 'utf8').split('\n').filter(Boolean) } catch {
+    process.stderr.write(`No conversation found with session ID: ${flag('--resume')}\n`)
+    process.exit(1)
+  }
+  fs.mkdirSync(path.dirname(transcript), { recursive: true })
+  fs.writeFileSync(transcript, lines.map((l) => { try { return JSON.stringify(Object.assign(JSON.parse(l), { sessionId: sid })) } catch { return l } }).join('\n') + '\n')
+}
 let parent = null
 try {
   const lines = fs.readFileSync(transcript, 'utf8').trim().split('\n')

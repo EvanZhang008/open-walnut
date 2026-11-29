@@ -59,6 +59,14 @@ export function carryTargetDir(dir: string): string {
   return path.join(dir, 'carry')
 }
 
+/**
+ * The target of the org nodes' engine records (session-carry.ts orgCarrySource), beside the carry: its own manifest and
+ * batch numbers, so the switch stop's final carry and its mark (which name `carry/` only) never touch it.
+ */
+export function carryOrgTargetDir(dir: string): string {
+  return path.join(dir, 'carry-org')
+}
+
 export function chunkPath(t: TargetPaths, id: string): string {
   if (!CHUNK_ID.test(id)) throw new Error(`not a chunk id: ${id}`)
   return path.join(t.chunks, id.slice(0, 2), id)

@@ -214,6 +214,9 @@ async function stopSessionsInHome(home: string, sw: import('../../core/leader/sw
 async function carryBehindNow(runner: import('../../core/standby/runner.js').StandbyRunner | null, batches: ReadonlyArray<{ ms: number; sentBytes: number }>): Promise<string | null> {
   if (!runner) return null
   const [{ carryBehind }, { WALNUT_HOME }] = await Promise.all([import('../../core/leader/switch/session-carry.js'), import('../../constants.js')])
+  // The org nodes' records (carry-org) are only said: those sessions keep running across the switch, never its refusal.
+  const org = runner.orgCarryState()
+  log.web.info('leader switch: the org nodes\' records with the standby', { lastAt: org.last?.at ?? null, lastOk: org.last?.ok ?? null, reason: org.last?.reason ?? null, underWaySince: org.underWaySince ?? null })
   return carryBehind(WALNUT_HOME, runner.carryState(), batches)
 }
 

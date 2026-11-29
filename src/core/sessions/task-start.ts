@@ -75,6 +75,11 @@ export interface SessionStartParams {
   answerWithinMs?: number;
   /** Walnut's own move of the task's work (an engine switch): never waits for a host slot. */
   ownMove?: boolean;
+  /**
+   * A move's second tier (engine-switch.ts, source 'engine-switch' only): the new session forks this Claude Code
+   * session's transcript, which the move placed under the new folder (`--resume <it> --fork-session`).
+   */
+  forkedFromSessionId?: string;
   /** A person's click through an automatic path (the Org page's Retry, Start now on a queued start): never waits. */
   byPerson?: boolean;
   /**
@@ -785,7 +790,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
         const { pendingAppState } = await import('./app-state.js');
         const appState = !area && firstMessage.trim() ? await pendingAppState(runtimeId, firstMessage, Date.now(), { taskId: task.id }) : null;
         if (appState) firstMessage = `${appState.text}\n\n${firstMessage}`;
-        const starting = spawnStill = sessionRunner.startSession({ ...launch, message: firstMessage, namingMessage: startBody, attributed: true, attributionSource: params.source, preassignedSessionId: sid, runtimeId: sid ? undefined : runtimeId, waitForSpawn: true, ...(params.firstLineUuid && firstMessage.trim() ? { firstLineUuid: params.firstLineUuid } : {}) }).then(async (ready) => {
+        const starting = spawnStill = sessionRunner.startSession({ ...launch, message: firstMessage, namingMessage: startBody, attributed: true, attributionSource: params.source, preassignedSessionId: sid, runtimeId: sid ? undefined : runtimeId, waitForSpawn: true, ...(params.firstLineUuid && firstMessage.trim() ? { firstLineUuid: params.firstLineUuid } : {}), ...(params.forkedFromSessionId && params.source === 'engine-switch' ? { forkedFromSessionId: params.forkedFromSessionId } : {}) }).then(async (ready) => {
           appState?.markTold(ready.claudeSessionId);
           await settle({ state: 'started', session_id: ready.claudeSessionId });
           return { ...result, sessionId: ready.claudeSessionId, started: true };

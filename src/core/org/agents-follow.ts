@@ -66,6 +66,18 @@ export function readFollow(home: string): FollowRecord | null {
   try { return JSON.parse(fs.readFileSync(followFile(home), 'utf8')) as FollowRecord; } catch { return null; }
 }
 
+/** The record for a reader that must tell "none yet" from "one that could not be read" (the route, a status card). */
+export async function readFollowState(home: string): Promise<{ follow: FollowRecord | null; error?: string }> {
+  let text: string;
+  try { text = await fs.promises.readFile(followFile(home), 'utf8'); } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { follow: null };
+    return { follow: null, error: `the record could not be read: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  try { return { follow: JSON.parse(text) as FollowRecord }; } catch (err) {
+    return { follow: null, error: `the record could not be parsed: ${err instanceof Error ? err.message : String(err)}` };
+  }
+}
+
 function writeFollow(home: string, r: FollowRecord): void {
   const file = followFile(home);
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -100,6 +112,19 @@ const POLL_MS = 5_000;
 const COMMIT_POLL_MS = 5_000;
 
 const running = new Map<string, Promise<FollowRecord | null>>();
+
+/**
+ * A node's conversation, read again on a failed read (a failed read is never "no conversation"): undefined when it has
+ * none, or `{ error }` when it still could not be read after MAX_TRIES looks.
+ */
+async function readConversation(d: FollowDeps, taskId: string): Promise<Awaited<ReturnType<FollowDeps['conversation']>> | { error: string }> {
+  for (let n = 1; ; n++) {
+    try { return await d.conversation(taskId); } catch (err) {
+      if (n >= MAX_TRIES || d.stopping()) return { error: err instanceof Error ? err.message : String(err) };
+      await d.sleep(POLL_MS);
+    }
+  }
+}
 
 /** Start the job for `home` in the background when a switch committed here and its nodes have not all settled. */
 export function startAgentsFollow(home: string, deps?: Partial<FollowDeps>): Promise<FollowRecord | null> {
@@ -138,7 +163,12 @@ export async function followAgents(home: string, partial: Partial<FollowDeps> = 
     // Chosen once per switch: the nodes whose conversation is on the old machine now.
     const nodes: FollowNode[] = [];
     for (const t of await d.leads()) {
-      const conv = await d.conversation(t.id).catch(() => undefined);
+      const conv = await readConversation(d, t.id);
+      // One that could not be read is listed, never left out unseen: it is not moved, and says why.
+      if (conv && 'error' in conv) {
+        nodes.push({ taskId: t.id, title: t.title, state: 'stayed', at: new Date().toISOString(), tries: 0, why: `Its conversation could not be read (${conv.error}), so it was not moved; it is not known where it runs.` });
+        continue;
+      }
       if (!conv || norm(conv.host) !== oldMachine) continue;
       nodes.push({ taskId: t.id, title: t.title, state: 'queued', at: new Date().toISOString(), fromSession: conv.claudeSessionId, tries: 0 });
     }
@@ -182,7 +212,8 @@ async function followOne(n: FollowNode, oldMachine: string, d: FollowDeps, save:
   const setN = set(n, save);
   for (;;) {
     if (d.stopping()) return;
-    const conv = await d.conversation(n.taskId).catch(() => undefined);
+    const conv = await readConversation(d, n.taskId);
+    if (conv && 'error' in conv) return setN('stayed', { why: `Its conversation could not be read (${conv.error}), so it was not moved; it is not known where it runs.` });
     if (!conv) return setN('stayed', { why: 'it has no conversation any more' });
     if (norm(conv.host) !== oldMachine) {
       return conv.claudeSessionId !== n.fromSession && norm(conv.host) === '__local__'

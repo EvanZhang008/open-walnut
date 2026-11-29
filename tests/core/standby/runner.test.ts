@@ -151,6 +151,50 @@ describe('standby runner', () => {
     expect((await standbyStatus(path.join(target, 'carry'))).batch).toBeGreaterThanOrEqual(1)
   }, 60_000)
 
+  it('the org nodes\' carry rides each batch into <dir>/carry-org, beside the carry and never in it, here and on a standby host', async () => {
+    sb = await sandbox('carry-org')
+    dbs.push(...seedHome(sb.home).dbs)
+    const eng = path.join(sb.root, 'claude')
+    fs.mkdirSync(path.join(eng, 'projects', '-f'), { recursive: true })
+    fs.mkdirSync(path.join(eng, 'projects', '-vp'), { recursive: true })
+    fs.writeFileSync(path.join(eng, 'projects', '-f', '00000000-0000-4000-8000-000000000001.jsonl'), '{"t":1}\n')
+    fs.writeFileSync(path.join(eng, 'projects', '-vp', '00000000-0000-4000-8000-000000000002.jsonl'), '{"vp":1}\n')
+    const placeOf = (folder: string) => ({
+      dirMayHold: (rel: string) => rel === 'projects' || rel === `projects/${folder}`,
+      fileTest: () => (dir: string) => dir === `projects/${folder}`,
+      appendOnly: (rel: string) => rel.endsWith('.jsonl'),
+      holdsDir: (rel: string) => rel === `projects/${folder}`,
+    })
+    let orgFails = false
+    const carry = async () => ({ root: eng, place: placeOf('-f'), stagingDir: path.join(sb.root, 'carry-staging') })
+    const carryOrg = async () => { if (orgFails) throw new Error('no org records now'); return { root: eng, place: placeOf('-vp'), stagingDir: path.join(sb.root, 'carry-staging-org') } }
+    runner = startStandbyRunner({ settings: async () => ({ on: true, home: sb.home, dir: sb.target, intervalSeconds: 3600 }), notify: async () => true, carry, carryOrg })
+    await runner.reconcile()
+    const first = await runner.runOnce()
+    expect(first?.carry?.ok).toBe(true)
+    expect(first?.carryOrg?.ok).toBe(true)
+    expect(fs.readFileSync(path.join(sb.target, 'carry-org', 'copy', 'projects', '-vp', '00000000-0000-4000-8000-000000000002.jsonl'), 'utf8')).toBe('{"vp":1}\n')
+    expect(fs.existsSync(path.join(sb.target, 'carry', 'copy', 'projects', '-vp'))).toBe(false)
+    expect(fs.existsSync(path.join(sb.target, 'carry-org', 'copy', 'projects', '-f'))).toBe(false)
+    // The switch's preflight reads the carry's state only; the org carry's is its own.
+    expect(runner.orgCarryState().last).toMatchObject({ ok: true })
+    orgFails = true
+    const second = await runner.runOnce()
+    expect(second?.carry?.ok).toBe(true)
+    expect(second?.carryOrg).toMatchObject({ ok: false, reason: 'no org records now' })
+    expect(runner.carryState().last).toMatchObject({ ok: true })
+    runner.stop()
+
+    const host = fakeStandbyHost(sb.root)
+    const target = path.join(sb.root, 'remote-target')
+    orgFails = false
+    runner = startStandbyRunner({ settings: async () => ({ on: true, home: sb.home, dir: target, host: 'standby-box', intervalSeconds: 3600 }), notify: async () => true, connect: async () => host.link, carry, carryOrg })
+    await runner.reconcile()
+    expect((await runner.runOnce())?.carryOrg?.ok).toBe(true)
+    expect((await standbyStatus(path.join(target, 'carry-org'))).batch).toBeGreaterThanOrEqual(1)
+    expect((await standbyStatus(path.join(target, 'carry'))).batch).toBeGreaterThanOrEqual(1)
+  }, 60_000)
+
   it('stopped with chunks still waiting to go to a standby host, it sends nothing more there', async () => {
     sb = await sandbox('remote-stop')
     dbs.push(...seedHome(sb.home).dbs)

@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { followAgents, readFollow, followFile, type FollowDeps } from '../../../src/core/org/agents-follow.js';
+import { followAgents, readFollow, readFollowState, followFile, type FollowDeps } from '../../../src/core/org/agents-follow.js';
 import type { Task } from '../../../src/core/types.js';
 
 let home: string;
@@ -191,6 +191,37 @@ describe('followAgents', () => {
     expect(vp).toMatchObject({ state: 'stayed', tries: 1 });
     expect(vp.why).toContain('transcript_not_written');
     expect(lead).toMatchObject({ state: 'moved', tries: 2 });
+  });
+
+  it('a conversation that cannot be read is read again, never taken for none; one that stays unreadable is listed as not moved, with why', async () => {
+    const w = world();
+    const first = w.deps.conversation!;
+    let fails = 0;
+    // vp-1's read fails twice, then answers; lead-2's never answers.
+    w.deps.conversation = async (id) => {
+      if (id === 'vp-1' && fails++ < 2) throw new Error('the session store is busy');
+      if (id === 'lead-2') throw new Error('the session store is gone');
+      return first(id);
+    };
+    const rec = await followAgents(home, w.deps);
+    expect(w.log).toEqual(['move vp-1']);
+    const [vp, lead] = rec!.nodes;
+    expect(vp).toMatchObject({ taskId: 'vp-1', state: 'moved' });
+    expect(lead).toMatchObject({ taskId: 'lead-2', state: 'stayed', tries: 0 });
+    expect(lead.why).toContain('could not be read (the session store is gone)');
+    expect(lead.why).not.toContain('no conversation');
+  });
+
+  it('a reader tells no record yet from a record that could not be read', async () => {
+    expect(await readFollowState(home)).toEqual({ follow: null });
+    fs.mkdirSync(path.dirname(followFile(home)), { recursive: true });
+    fs.writeFileSync(followFile(home), '{"switchId": "sw-1", "nod');
+    const broken = await readFollowState(home);
+    expect(broken.follow).toBeNull();
+    expect(broken.error).toContain('could not be parsed');
+    const w = world();
+    await followAgents(home, w.deps);
+    expect((await readFollowState(home)).follow?.switchId).toBe('sw-1');
   });
 
   it('a node moved by hand meanwhile is recorded as moved; one moved elsewhere stays where it is', async () => {
