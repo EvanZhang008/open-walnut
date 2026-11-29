@@ -63,8 +63,23 @@ final class DirectorsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["chat.drawer.org.project:walnut"].waitForExistence(timeout: 20), "no Walnut VP row")
     }
 
+    /// When the last long press started (`pressRow`), for `afterPress`'s request list.
+    private var pressedAt = Date.distantPast
+
+    /// A long press that `afterPress` can explain: its time is taken once the row holds still, just
+    /// before the press is sent (XCTest's own wait for the app to idle comes after it).
+    private func pressRow(_ row: XCUIElement) {
+        waitStill(row)
+        pressedAt = Date()
+        longPress(row)
+    }
+
     /// Where a long press that brought no menu left the app: still on the drawer (the press was
-    /// lost, or the menu torn down), or on the row's chat (the press acted as a tap).
+    /// lost, or the menu torn down), or on the row's chat (the press acted as a tap), and what the
+    /// app asked the server from 2 s before the press on. Why a 1 s press ends as a tap is not
+    /// known yet (CI run 46105099856: the first press, before any write, opened the row's chat);
+    /// a read answered during the press (a list redrawn under the finger) shows here, and no
+    /// request at all points at the app itself.
     private func afterPress(_ app: XCUIApplication, _ id: String) -> String {
         let drawer = app.segmentedControls["chat.drawer.viewSwitch"].exists
         let row = element(app, "chat.drawer.director.\(id)").exists
@@ -74,6 +89,7 @@ final class DirectorsUITests: XCTestCase {
         let opened = gone || element(app, "chat.orgFirstMessage.field").exists || element(app, "org.node.page").exists
         return "after the press the drawer is \(drawer ? "out" : "gone"), the row \(row ? "shown" : "gone"), "
             + (opened ? "and the row's chat opened: the press acted as a tap" : "and no chat opened")
+            + "; requests from 2 s before the press (s after its start): \(org.requests(since: pressedAt, before: 2))"
     }
 
     func testFoldRemoveAndNewDirectorFromTheDrawer() throws {
@@ -101,7 +117,7 @@ final class DirectorsUITests: XCTestCase {
         attach(app, "ios-directors-fold-open")
 
         // Long press: Remove from Directors, then it is gone and the server got `no`.
-        longPress(element(app, "chat.drawer.director.d3"))
+        pressRow(element(app, "chat.drawer.director.d3"))
         let remove = app.buttons["Remove from Directors"]
         XCTAssertTrue(remove.waitForExistence(timeout: 5), "no Remove from Directors on a long press; \(afterPress(app, "d3"))")
         attach(app, "ios-directors-longpress")
@@ -116,7 +132,7 @@ final class DirectorsUITests: XCTestCase {
         XCTAssertTrue(waitFor { [org] in org.readOrgSinceLastWrite }, "the drawer never read the org again after the Remove")
 
         // Long press on the VP: New Director… asks a name and (it leads two) a project.
-        longPress(app.buttons["chat.drawer.org.project:walnut"])
+        pressRow(app.buttons["chat.drawer.org.project:walnut"])
         let new = app.buttons["New Director…"]
         XCTAssertTrue(new.waitForExistence(timeout: 5), "no New Director on a VP's long press; \(afterPress(app, "d3"))")
         attach(app, "ios-directors-vp-longpress")
@@ -187,6 +203,17 @@ final class DirectorsFixture: @unchecked Sendable {
     private var log: [(Write, [String: Any])] = []
     private(set) var patchedIds: [String] = []
     private var orgReadAfterWrite = false
+    private var seen: [(at: Date, what: String)] = []
+
+    /// Every request the app sent from `before` seconds ahead of `start` on, each with its time
+    /// after `start`, the first 24: "GET /api/v1/org +0.42", or "none".
+    func requests(since start: Date, before: TimeInterval) -> String {
+        lock.lock(); defer { lock.unlock() }
+        let from = start.addingTimeInterval(-before)
+        let list = seen.filter { $0.at >= from }
+            .map { "\($0.what) \(String(format: "%+.2f", $0.at.timeIntervalSince(start)))" }
+        return list.isEmpty ? "none" : list.prefix(24).joined(separator: ", ")
+    }
 
     /// True once the app read the org tree after the last write it sent (its reload after a Remove).
     var readOrgSinceLastWrite: Bool {
@@ -202,6 +229,7 @@ final class DirectorsFixture: @unchecked Sendable {
     func answer(_ method: String, _ target: String, _ body: Data) -> (Int, Any)? {
         lock.lock(); defer { lock.unlock() }
         let path = target.split(separator: "?").first.map(String.init) ?? target
+        seen.append((Date(), "\(method) \(path)"))
         let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
         switch (method, path) {
         case ("GET", "/api/v1/org"):
