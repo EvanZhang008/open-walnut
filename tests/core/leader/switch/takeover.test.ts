@@ -21,7 +21,7 @@ import { judgeTakeover, judgeTakeoverWaiting, readForTakeover } from '../../../.
 import { startTakeoverWatch } from '../../../../src/core/leader/switch/takeover-watch.js'
 import { checkTakeoverAgain, promoteFenced, readTakeoverBase, readTakeovers, recordTakeover } from '../../../../src/core/leader/switch/takeover-job.js'
 import { dropFence, readFence, writeFence } from '../../../../src/core/standby/fence.js'
-import { switchFolder, ticketName } from '../../../../src/core/leader/switch/ticket.js'
+import { switchFolder, ticketName, writeSwitchClaim } from '../../../../src/core/leader/switch/ticket.js'
 import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
@@ -91,7 +91,10 @@ describe('leader_switch.takeover', () => {
   it('caps after_s and max_behind_s inside the hour the witnesses keep a settled op (no slot runs twice)', () => {
     expect(parseSwitchSettings({ ...base, takeover: { enabled: true, after_s: 99_999, max_behind_s: 99_999 } }).settings?.takeover).toEqual({ afterMs: MAX_TAKEOVER_AFTER_S * 1000, maxBehindMs: MAX_TAKEOVER_MAX_BEHIND_S * 1000 })
     // A slot the old leader ran is reached by the new one at most max_behind + after + a lease + its job (minutes) later.
-    expect((MAX_TAKEOVER_AFTER_S + MAX_TAKEOVER_MAX_BEHIND_S) * 1000 + holderLeaseMs(DEFAULT_PERMIT_PARAMS) + 120_000).toBeLessThan(DEFAULT_PERMIT_PARAMS.opRetainMs)
+    // The re-check waits up to a witness hold, the job up to the commit window, and the clocks drift.
+    const p = DEFAULT_PERMIT_PARAMS
+    const worst = (MAX_TAKEOVER_AFTER_S + MAX_TAKEOVER_MAX_BEHIND_S) * 1000 + holderLeaseMs(p) + 70_000 + 300_000 + p.maxDriftRate * p.opRetainMs
+    expect(worst).toBeLessThan(p.opRetainMs)
   })
 })
 
@@ -354,7 +357,7 @@ describe('the standby\'s watch', () => {
     await crashedLeader('machine-b', { seq: 9, writtenAt: t0 })
     const folder = switchFolder(standby('machine-a'))
     fs.mkdirSync(folder, { recursive: true })
-    const state = (id: string, step: string, rollbackWhy?: string) => fs.writeFileSync(path.join(folder, `${id}.state.json`), JSON.stringify({ id, from: 'machine-b', to: 'machine-a', handover: 1, step, ...(rollbackWhy ? { rollbackWhy } : {}), takeover: { record: 1 } }))
+    const state = (id: string, step: string, rollbackWhy?: string) => fs.writeFileSync(path.join(folder, `${id}.state.json`), JSON.stringify({ id, from: 'machine-b', to: 'machine-a', handover: 1, step, targetHome: home('machine-a'), ...(rollbackWhy ? { rollbackWhy, rollbackKind: 'not-now' } : {}), takeover: { record: 1 } }))
     const watchFor = (started: string[]) => startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
     // One "not now": a new takeover begins.
     state('takeover-n1', 'rolled-back', 'no takeover: no record has a majority among the witnesses that answered (1 of 3)')
@@ -381,7 +384,52 @@ describe('the standby\'s watch', () => {
     watch.stop()
     expect(after).toEqual([])
     expect(watch.status().why).toMatch(/3 takeovers of record 1 rolled back on their re-check/)
+    // A rollback of another kind (the trial failed) is final at once.
+    fs.rmSync(path.join(folder, 'takeover-n3.state.json'))
+    fs.writeFileSync(path.join(folder, `${first[0]}.state.json`), JSON.stringify({ id: first[0], from: 'machine-b', to: 'machine-a', handover: 1, step: 'rolled-back', rollbackWhy: 'the trial server\'s self-check: no', takeover: { record: 1 } }))
+    const final: string[] = []
+    watch = watchFor(final)
+    await until('the watch to give up on the trial', () => /trial server/.test(watch.status().why ?? ''), 20_000, () => watch.status())
+    watch.stop()
+    expect(final).toEqual([])
   }, 40_000)
+
+  it('a takeover whose job ended after the promotion (the copy is the home now) is started again from the home\'s config, a few times at most', async () => {
+    await leaderCopied(true)
+    // The copy became machine-a's home: no copy, the switch's config in the home.
+    fs.writeFileSync(path.join(home('machine-a'), 'config.yaml'), configText(true))
+    await removeTree(path.join(standby('machine-a'), 'copy'))
+    const folder = switchFolder(standby('machine-a'))
+    fs.mkdirSync(folder, { recursive: true })
+    fs.writeFileSync(path.join(folder, 'takeover-p1.state.json'), JSON.stringify({ id: 'takeover-p1', from: 'machine-b', to: 'machine-a', handover: 1, step: 'trial', targetHome: home('machine-a'), takeover: { record: 1 } }))
+    const started: Array<{ id: string; home: string }> = []
+    const start = async ({ switchId, me }: { switchId: string; me: { home: string } }) => { started.push({ id: switchId, home: me.home }); return { ok: true } }
+    const { takeoverUnderWay, resumeTakeoverOfHome } = await import('../../../../src/core/leader/switch/takeover-watch.js')
+    const env = idEnv()
+    const first = await takeoverUnderWay({ standbyDir: standby('machine-a'), me: 'machine-a', env, start })
+    expect(first).toMatchObject({ id: 'takeover-p1', alive: true, resumed: true })
+    expect(started).toEqual([{ id: 'takeover-p1', home: home('machine-a') }])
+    // Not again at once (one start a minute), and the waiting server of the home finds it too.
+    expect(await takeoverUnderWay({ standbyDir: standby('machine-a'), me: 'machine-a', env, start })).toMatchObject({ id: 'takeover-p1', alive: false, why: expect.stringMatching(/a moment ago/) })
+    expect(await resumeTakeoverOfHome(home('machine-a'), env)).toMatchObject({ id: 'takeover-p1', alive: false })
+    expect(started).toHaveLength(1)
+  }, 30_000)
+
+  it('a takeover\'s claim on the home for another record holds the watch: one takeover at a time on a home', async () => {
+    const t0 = Date.now()
+    await leaderCopied(true, { seq: 9, writtenAt: t0 })
+    await crashedLeader('machine-b', { seq: 9, writtenAt: t0 })
+    fs.mkdirSync(switchFolder(standby('machine-a')), { recursive: true })
+    fs.writeFileSync(path.join(switchFolder(standby('machine-a')), 'takeover-old.json'), JSON.stringify({ takeover: { record: 99 } }))
+    const env = idEnv()
+    writeSwitchClaim(home('machine-a'), 'takeover-old', env)
+    const started: string[] = []
+    const watch = startTakeoverWatch({ home: home('machine-a'), env, everyMs: 250, now: fast, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
+    await until('the watch to see the claim', () => watch.status().switchId === 'takeover-old', 20_000, () => watch.status())
+    await new Promise((r) => setTimeout(r, 1_000))
+    watch.stop()
+    expect(started).toEqual([])
+  }, 30_000)
 })
 
 describe('the takeover job\'s own steps', () => {

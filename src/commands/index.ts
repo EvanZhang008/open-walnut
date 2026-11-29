@@ -270,6 +270,7 @@ export function registerCommands(program: Command): void {
     });
   leader.command('takeover').description('Take the lead with this machine\'s standby copy now: the leader is gone (its permission ran out at the witnesses)')
     .option('--accept-behind', 'Take over even when the copy is not provably close enough: what the old leader wrote after it is kept on that machine, for a person to check')
+    .option('--gone-for-good', 'With --accept-behind: also from a leader that ran without the takeover on (its records carry no stamp); never start Walnut on its home again')
     .option('--home <dir>', 'This machine\'s handed-over home (default: this Walnut\'s)')
     .option('--standby-dir <dir>', 'This machine\'s standby folder, on a machine with no home of this Walnut (it never led)')
     .action(async (options: Record<string, unknown>) => {

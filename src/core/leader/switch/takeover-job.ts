@@ -37,6 +37,7 @@ export interface TakeoverRecord {
   takenAt: string
   behindAtMostMs?: number
   acceptedBehind?: true
+  acceptedNoStamp?: true
   goneForMs: number
   by: 'watch' | 'cli'
   promotedAt: string
@@ -74,13 +75,13 @@ export function readTakeoverBase(home: string, id: string): { batch: number; tak
 export async function checkTakeoverAgain(o: { st: TargetState; settings: LeaderSwitchSettings; standbyDir: string; read?: (s: LeaderSwitchSettings, me: string) => Promise<TakeoverReading>; waitMs?: number }): Promise<{ batch: number; takenAt: string; why: string }> {
   const t = o.st.takeover!
   // This job's own first read: the gone record may read live to it for one witness hold (judgeTakeoverWaiting).
-  const v = await judgeTakeoverWaiting({ me: o.st.to, settings: o.settings, maxBehindMs: o.settings.takeover?.maxBehindMs ?? 0, copy: copyProgress(o.standbyDir), acceptBehind: !!t.acceptedBehind, record: o.st.handover, ...(o.read ? { read: o.read } : {}), ...(o.waitMs !== undefined ? { waitMs: o.waitMs } : {}) })
-  if (!v.ok) throw new StepFailed(`no takeover: ${v.why}`)
-  if (v.record.number !== o.st.handover) throw new StepFailed(`no takeover: the witnesses hold record ${v.record.number} now, not record ${o.st.handover} that the takeover began on`)
-  if (!o.settings.takeover && !t.acceptedBehind) throw new StepFailed('no takeover: leader_switch.takeover is off in the copy\'s config')
+  const v = await judgeTakeoverWaiting({ me: o.st.to, settings: o.settings, maxBehindMs: o.settings.takeover?.maxBehindMs ?? 0, copy: copyProgress(o.standbyDir), acceptBehind: !!t.acceptedBehind, acceptNoStamp: !!t.acceptedNoStamp, record: o.st.handover, ...(o.read ? { read: o.read } : {}), ...(o.waitMs !== undefined ? { waitMs: o.waitMs } : {}) })
+  if (!v.ok) throw new StepFailed(`no takeover: ${v.why}`, 'not-now')
+  if (v.record.number !== o.st.handover) throw new StepFailed(`no takeover: the witnesses hold record ${v.record.number} now, not record ${o.st.handover} that the takeover began on`, 'not-now')
+  if (!o.settings.takeover && !t.acceptedBehind) throw new StepFailed('no takeover: leader_switch.takeover is off in the copy\'s config', 'not-now')
   const verified = await verifyStandby(o.standbyDir)
   const st = await standbyStatus(o.standbyDir)
-  if (st.batch === null || st.takenAt === null) throw new StepFailed(`no takeover: the standby copy ${o.standbyDir} holds no complete batch`)
+  if (st.batch === null || st.takenAt === null) throw new StepFailed(`no takeover: the standby copy ${o.standbyDir} holds no complete batch`, 'not-now')
   return { batch: st.batch, takenAt: st.takenAt, why: `${v.why}; copy batch ${st.batch} of ${st.takenAt}${verified.drift.length ? ` (${verified.drift.length} changed file(s) in it put back first)` : ''}` }
 }
 
@@ -124,7 +125,7 @@ export async function recordTakeover(o: { home: string; st: TargetState; standby
   const r: TakeoverRecord = {
     v: 1, id: o.st.id, from: o.st.from, to: o.st.to, record: o.st.handover,
     batch: o.st.finalBatch ?? t.batch ?? 0, takenAt: t.takenAt ?? '',
-    ...(t.behindAtMostMs !== undefined ? { behindAtMostMs: t.behindAtMostMs } : {}), ...(t.acceptedBehind ? { acceptedBehind: true as const } : {}),
+    ...(t.behindAtMostMs !== undefined ? { behindAtMostMs: t.behindAtMostMs } : {}), ...(t.acceptedBehind ? { acceptedBehind: true as const } : {}), ...(t.acceptedNoStamp ? { acceptedNoStamp: true as const } : {}),
     goneForMs: t.goneForMs, by: t.by, promotedAt: had?.promotedAt ?? new Date().toISOString(),
     ...(o.led ? { commit: o.led.commit, ledAt: new Date().toISOString() } : had?.commit ? { commit: had.commit, ledAt: had.ledAt } : {}),
   }

@@ -264,7 +264,11 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
   })
   const readStanding = async (): Promise<PermitRecord | null | undefined> => (await read().catch(() => ({ standing: undefined, answered: 0 }))).standing
   const fail = (why: string): never => { throw new StepFailed(why) }
+  const notNow = (why: string): never => { throw new StepFailed(why, 'not-now') }
   const cancelAsked = () => !!readSwitchFile(o.standbyDir, targetCancelName(s.id))
+  // A takeover's window protects nothing (no old leader waits to take the lead back; the witnesses decide the grant):
+  // fresh at each start of its job before the commit, so a reboot part way through does not end it.
+  if (s.takeover && PRE_COMMIT.has(s.step)) s.commitDeadline = new Date(Date.now() + settings.commitWindowMs).toISOString()
   const deadline = Date.parse(s.commitDeadline)
   if (!readTargetState(o.standbyDir, s.id)) save('wait-mark', s.takeover ? `takeover from ${s.from}: its record ${s.handover} ran out, commit before ${s.commitDeadline}` : `ticket of ${s.from}: handover ${s.handover}, commit before ${s.commitDeadline}`)
   // An automatic takeover: the record it goes over still stands (no later record of anyone); a switch: its handover.
@@ -277,7 +281,9 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
         case 'wait-mark': {
           if (s.takeover) {
             // No final mark comes from a machine that is gone: what the watch decided is checked again, now.
+            // Anything that fails here (a verdict, a witness out of reach, the copy's verify) may pass: tried again.
             const c = await checkTakeoverAgain({ st: s, settings, standbyDir: o.standbyDir })
+              .catch((err: unknown) => notNow(err instanceof StepFailed ? err.message : `no takeover: the re-check failed: ${(err as Error)?.message ?? String(err)}`))
             s.finalBatch = c.batch
             save('promote', c.why)
             await note('promote')
@@ -397,7 +403,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
             if (side.runningServer()) await side.stopServer()
             const after = await readStanding()
             if (committedRecord(after, s)) committed = after!
-            else fail(`the commit window ended at ${s.commitDeadline} before the new leader committed`)
+            else (s.takeover ? notNow : fail)(`the commit window ended at ${s.commitDeadline} before the new leader committed`)
           }
           if (!committed && cancelAsked()) {
             // A cancel by hand: the commit start stops first, so what the witnesses hold next is final.
@@ -478,9 +484,9 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           const d = await demoteTrialHome({ switchId: s.id, home: s.targetHome })
           // A kill just before the copy's rename left the promotion mark in the copy itself: the switch's own, not drift.
           dropPromotionMark(path.join(o.standbyDir, 'copy'), s.id)
-          // The copy is built again and the old leader's batches may come again (it leads on).
-          dropFence(o.standbyDir, s.id)
           if (fs.existsSync(o.standbyDir)) await verifyStandby(o.standbyDir).catch(() => null)
+          // The copy is built again: the old leader's batches may come again (it leads on).
+          dropFence(o.standbyDir, s.id)
           removeSwitchClaim(s.targetHome, s.id, env)
           // This machine's home handed the leader over before (a switch back that rolled back): it runs as its
           // standby again, as its launcher would start it. The stop above stopped that standby, and with it what
@@ -502,6 +508,8 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
       if (!(caught instanceof StepFailed) && !preCommit) throw caught
       if (!preCommit) throw new SwitchRefused(`${s.step}: ${(caught as Error).message}; rerun with --resume`)
       s.rollbackWhy = caught instanceof StepFailed ? caught.message : `${s.step}: ${(caught as Error)?.message ?? String(caught)}`
+      if (caught instanceof StepFailed && caught.kind) s.rollbackKind = caught.kind
+      else delete s.rollbackKind
       save('cancel', s.rollbackWhy)
     }
   }

@@ -2075,13 +2075,14 @@ leader's tail when it comes back).
 leader_switch:
   takeover:
     enabled: true       # anything else, or no section: off
-    after_s: 600        # gone this long in a row before the standby acts (10 to 2400)
+    after_s: 600        # gone this long in a row before the standby acts (10 to 1800)
     max_behind_s: 300   # the most the copy may provably lag; past it a person decides (at most 900)
 ```
 
 The ceilings keep every routine slot inside the hour the witnesses keep a settled op (`opRetainMs`): the new
-leader reaches a slot of the copy at most `max_behind_s` + `after_s` + a lease + its job after the old leader ran it.
-A larger value counts as the ceiling.
+leader reaches a slot of the copy at most `max_behind_s` + `after_s` + a lease + its re-check (a witness hold) + its
+job (the commit window) after the old leader ran it, on clocks that drift 2%: about 54 minutes at the ceilings. A
+larger value counts as the ceiling.
 
 **What "gone" covers.** Every way the leader stops answering for `after_s`: a crash, a cut, a machine asleep that
 long (a laptop lid closed for more than about 11 minutes with the defaults), and a planned stop too (quitting
@@ -2108,22 +2109,28 @@ What the standby adds is when it asks (`judgeTakeover`):
   leader (one later started with the takeover off) would otherwise "prove" a copy days old one lease behind.
   No proof, or too far behind: the watch waits and says so, and a person may take over anyway
   (`walnut leader takeover --accept-behind`), except from a leader whose record carries no stamp of its own:
-  it ran without the takeover's machinery and would lead on when it comes back.
+  it ran without the takeover's machinery and would not learn it was taken over. For one gone for good,
+  `--accept-behind --gone-for-good` takes over anyway; Walnut must then never start on its home again.
 
 **Where the watch runs.** In the standby of a handed-over home (`serveHandedOverHome`, by itself), and on a
 machine that holds the copy and no home of this Walnut as `walnut leader watch [--standby-dir <dir>]` (a
 service runs it; it ends once its takeover made the machine the leader). It reads the witnesses read only,
-and writes only its standby folder: the ticket and the job's files. One takeover at a time per gone record: one
-whose job ended part way (a reboot, a kill) goes on from its state. One that rolled back on the copy or the trial
-is not tried again on that record (`given-up`, a person decides); one whose own re-check said "not now" (a witness
-out of reach for a moment) is, up to three times, so a failing takeover never loops. With the takeover off in the
-leader's config the watch looks once a minute.
+and writes only its standby folder: the ticket and the job's files. One takeover at a time per standby folder and
+per home: a takeover under way is looked for first, before the copy's config (after its promotion the copy is the
+home), and one whose job ended part way (a reboot, a kill) is started again on its state, once a minute and three
+times a process at most; past that a person finishes it (`walnut leader switch --resume`). A server started on the
+home while it is being promoted waits (`promotion-wait.ts`) and starts such a job again too, since no watch runs
+there. A takeover that rolled back on the copy or the trial is not tried again on that record (`given-up`, a person
+decides); one that rolled back on what may pass (`rollbackKind: not-now`: its re-check, a witness out of reach, its
+commit window) is, up to three times, so a failing takeover never loops. With the takeover off in the leader's
+config the watch looks once a minute.
 Its state is in the standby's `/api/leader/status` (`takeover`).
 
 **The job.** The switch's own target job (`target-job.ts`) on a takeover ticket: in place of the wait for the
 old leader's final mark it checks everything again now (the same record, run out, the copy close enough,
 `checkTakeoverAgain`) and verifies the copy, then the promotion, the trial, the commit (the grant), the
-service role and the real start, as a switch. The takeover's record goes into the new home,
+service role and the real start, as a switch. Its commit window starts again at each start of the job before the
+commit: no old leader waits to take the lead back, and the witnesses decide the grant. The takeover's record goes into the new home,
 `cache/leader-takeover/<id>/takeover.json` and `base.json.gz` (the batch's file list, by hash and stat), and
 Walnut Health on the new leader says once that the lead moved, from which machine and from which moment.
 Sessions of the data home do not follow a takeover (no carry: the old machine is gone).
@@ -2151,7 +2158,8 @@ leader ran after the copy is set aside, never run twice.
    (added, changed, deleted), read only. Each added or changed file is saved apart in its standby folder
    (`switch/<id>.tail/files/`, up to 512 MB; past it listed, the home still holds them), and the list goes to
    `switch/<id>.tail.json` with the sends its data proves (outcomes it recorded, mail rows that say sent) and
-   the sends it began and never saw end.
+   the sends it began and never saw end, of those its door lines show begun from an hour before the copy on (a
+   send begun before the copy may have ended after it).
 2. The new leader reads that file over its copy link (`peer.ts readFile`) and settles by op id each op the
    witnesses hold as outcome unknown that the tail proves sent or surely not sent (`settleUnknownOp`: it rides
    the next renew). Every other op stays unknown and is never sent again.

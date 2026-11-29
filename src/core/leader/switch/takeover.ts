@@ -44,10 +44,11 @@ export interface TakeoverInfo {
   by: 'watch' | 'cli'
   /** A person took over past the behind limit, or without a proof of it. */
   acceptedBehind?: true
+  /** And from a leader whose record carries no stamp of its own, said gone for good (`--gone-for-good`). */
+  acceptedNoStamp?: true
 }
 
-/** A takeover's switch id: when it began and 6 random hex, as a switch's (ticket.ts newSwitchId). */
-export const TAKEOVER_ID_PREFIX = 'takeover-'
+export { TAKEOVER_ID_PREFIX } from './ticket.js'
 
 export interface TakeoverReading {
   /** The record a majority holds; undefined: none has a majority among the answers. */
@@ -86,7 +87,7 @@ export function holderOf(r: PermitRecord): string {
  * Whether this machine may take over now, by one reading (pure). `acceptBehind`: a person's takeover, which needs the
  * old permission run out at a majority and nothing about the copy.
  */
-export function judgeTakeover(o: { reading: TakeoverReading; me: string; settings: LeaderSwitchSettings; maxBehindMs: number; copy: ProgressStamp | null; acceptBehind?: boolean }): TakeoverVerdict {
+export function judgeTakeover(o: { reading: TakeoverReading; me: string; settings: LeaderSwitchSettings; maxBehindMs: number; copy: ProgressStamp | null; acceptBehind?: boolean; acceptNoStamp?: boolean }): TakeoverVerdict {
   const s = o.reading.standing
   if (s === undefined) return { ok: false, gone: false, unread: true, why: `no record has a majority among the witnesses that answered (${o.reading.answered} of ${o.reading.of})` }
   if (s === null) return { ok: false, gone: false, why: 'no machine ever held the write permission: there is no leader to take over from' }
@@ -99,8 +100,8 @@ export function judgeTakeover(o: { reading: TakeoverReading; me: string; setting
   // registered slots, the stand-down when it is back). A witness keeps the highest stamp it ever took, so without this
   // a stamp from an earlier run of the leader would "prove" a copy days old one lease behind. A person's takeover too:
   // a leader without that machinery would lead on when it comes back.
-  if (s.progress?.by !== from) {
-    return { ok: false, gone: true, record: s, from, why: `machine ${from}'s record ${s.number} carries no progress stamp of its own: it did not run with leader_switch.takeover on, so neither how far behind the copy is nor that it stands down when it is back is proven; switch by hand once it is back` }
+  if (s.progress?.by !== from && !(o.acceptBehind && o.acceptNoStamp)) {
+    return { ok: false, gone: true, record: s, from, why: `machine ${from}'s record ${s.number} carries no progress stamp of its own: it did not run with leader_switch.takeover on, so neither how far behind the copy is nor that it stands down when it is back is proven; switch by hand once it is back, or, if it is gone for good, \`walnut leader takeover --accept-behind --gone-for-good\` (never start Walnut on its home again: it would not know it was taken over)` }
   }
   if (o.acceptBehind) return { ok: true, gone: true, record: s, from, why: `machine ${from}'s record ${s.number} ran out at a majority; taken over by hand, past the copy's proof` }
   const rule = mayAskForTakeover({

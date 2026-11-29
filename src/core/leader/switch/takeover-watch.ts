@@ -77,53 +77,50 @@ const OFF_EVERY_MS = 60_000
 const NOT_NOW_TRIES = 3
 /** A ticket whose job has written no state yet counts as starting this long. */
 const STARTING_MS = 120_000
+/** A takeover whose job ended part way is started again at most this often, this many times per process. */
+const RESUME_EVERY_MS = 60_000
+const RESUME_TRIES = 3
 
-/** The takeovers this machine began on record `record` (their target states in its standby folder). */
-function takeoversOn(standbyDir: string, record: number): TargetState[] {
+/** The takeovers this machine began (on record `record`, or any): their target states in its standby folder. */
+function takeoversOn(standbyDir: string, record?: number): TargetState[] {
   let names: string[] = []
   try { names = fs.readdirSync(switchFolder(standbyDir)) } catch { return [] }
   const out: TargetState[] = []
   for (const n of names) {
     if (!n.startsWith(TAKEOVER_ID_PREFIX) || !n.endsWith('.state.json')) continue
     const st = readTargetState(standbyDir, n.slice(0, -'.state.json'.length))
-    if (st?.takeover && st.handover === record) out.push(st)
+    if (st?.takeover && (record === undefined || st.handover === record)) out.push(st)
   }
   return out
 }
 
 /**
- * Why the watch tries no more on this record, or null. A rollback of the copy or the trial: a person looks. One whose
- * re-check said "no takeover" (a witness out of reach for a moment, the leader back for a moment): tried again, up to
+ * Why the watch tries no more on this record, or null. A rollback of the copy or the trial: a person looks. One that may
+ * pass (`rollbackKind` not-now: its re-check, a witness out of reach, its commit window): tried again, up to
  * NOT_NOW_TRIES, so a failing takeover never loops.
  */
 function rolledBackOn(standbyDir: string, record: number): string | null {
   const back = takeoversOn(standbyDir, record).filter((st) => st.step === 'rolled-back')
-  const final = back.find((st) => !(st.rollbackWhy ?? '').startsWith('no takeover:'))
+  const final = back.find((st) => st.rollbackKind !== 'not-now')
   if (final) return `takeover ${final.id} of record ${record} rolled back: ${final.rollbackWhy ?? 'no reason kept'}`
   if (back.length >= NOT_NOW_TRIES) return `${back.length} takeovers of record ${record} rolled back on their re-check, the last: ${back[back.length - 1]!.rollbackWhy}`
   return null
 }
 
 /**
- * A takeover of this record still under way (its state not final, or a ticket whose job has not written one yet): the
- * watch starts none beside it. `alive` false: its job is gone (a reboot, a kill), and is started again on its state.
+ * A takeover of this record whose ticket is written and whose job has not written its state yet (it is starting): the
+ * watch starts none beside it. Past STARTING_MS with no job and no state, it never started: a new one may begin.
  */
-function runningOn(standbyDir: string, record: number, nowMs = Date.now()): { id: string; alive: boolean } | null {
-  for (const st of takeoversOn(standbyDir, record)) {
-    if (st.step === 'rolled-back' || st.step === 'done') continue
-    return { id: st.id, alive: !!targetJobRunning(standbyDir, st.id) }
-  }
+function startingOn(standbyDir: string, record: number, nowMs = Date.now()): string | null {
   let names: string[] = []
   try { names = fs.readdirSync(switchFolder(standbyDir)) } catch { return null }
   for (const n of names) {
     // A ticket is `<id>.json` (ticket.ts ticketName), and an id has no dot.
     if (!n.startsWith(TAKEOVER_ID_PREFIX) || !n.endsWith('.json') || n.indexOf('.') !== n.length - 5) continue
     const id = n.slice(0, -'.json'.length)
-    if (readTargetState(standbyDir, id)) continue
-    const t = readSwitchFile<{ takeover?: TakeoverInfo }>(standbyDir, ticketName(id))
-    if (t?.takeover?.record !== record) continue
+    if (readTargetState(standbyDir, id) || ticketRecord(standbyDir, id) !== record) continue
     const age = nowMs - (fs.statSync(path.join(switchFolder(standbyDir), n), { throwIfNoEntry: false })?.mtimeMs ?? 0)
-    return { id, alive: age < STARTING_MS || !!targetJobRunning(standbyDir, id) }
+    if (age < STARTING_MS || targetJobRunning(standbyDir, id)) return id
   }
   return null
 }
@@ -131,6 +128,53 @@ function runningOn(standbyDir: string, record: number, nowMs = Date.now()): { id
 async function startJob(o: { me: MachinePlace; standbyDir: string; switchId: string; env: NodeJS.ProcessEnv }): Promise<{ ok: boolean; pid?: number; why?: string }> {
   const { LocalPeer } = await import('./peer.js')
   return new LocalPeer(o.me, o.standbyDir, o.env).startTargetJob(o.switchId, { check: false })
+}
+
+/** The record a takeover's ticket names, or null. */
+function ticketRecord(standbyDir: string, id: string): number | null {
+  return readSwitchFile<{ takeover?: TakeoverInfo }>(standbyDir, ticketName(id))?.takeover?.record ?? null
+}
+
+export interface UnderWay { id: string; alive: boolean; resumed?: boolean; why?: string }
+
+/** Starts of takeover jobs this process made again, by switch id (RESUME_TRIES, RESUME_EVERY_MS). */
+const resumes = new Map<string, { n: number; at: number }>()
+
+/**
+ * A takeover of this standby folder under way (its state not final), whatever the copy holds now: after its promotion
+ * the copy is gone, so the watch would read no config there. One whose job ended part way (a reboot, a kill) is
+ * started again on its state, at most RESUME_TRIES times a process; past that a person finishes it
+ * (`walnut leader switch --resume`). Its place: the copy's config, or the home's once promoted.
+ */
+export async function takeoverUnderWay(o: { standbyDir: string; me: string; env: NodeJS.ProcessEnv; start?: TakeoverWatchOptions['start']; log?: TakeoverWatchOptions['log'] }): Promise<UnderWay | null> {
+  for (const st of takeoversOn(o.standbyDir)) {
+    if (st.step === 'rolled-back' || st.step === 'done') continue
+    if (targetJobRunning(o.standbyDir, st.id)) return { id: st.id, alive: true }
+    const r = resumes.get(st.id) ?? { n: 0, at: 0 }
+    if (r.n >= RESUME_TRIES) return { id: st.id, alive: false, why: `takeover ${st.id} ended part way ${r.n} times (at ${st.step}): \`walnut leader switch --resume\` finishes it` }
+    if (Date.now() - r.at < RESUME_EVERY_MS) return { id: st.id, alive: false, why: `takeover ${st.id} ended part way (at ${st.step}); started again a moment ago` }
+    const copy = await readCopySwitchConfig(copyHomeOf(o.standbyDir)).catch(() => null)
+    const settings = copy?.settings ?? readHomeSwitchConfig(st.targetHome).settings
+    const place = settings ? machineById(settings, o.me) : undefined
+    if (!place) return { id: st.id, alive: false, why: `takeover ${st.id} ended part way, and no config names this machine (${o.me}) to start it again` }
+    resumes.set(st.id, { n: r.n + 1, at: Date.now() })
+    const job = await (o.start ?? startJob)({ me: place, standbyDir: o.standbyDir, switchId: st.id, env: o.env }).catch((err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) }))
+    o.log?.('warn', 'leader takeover: its job had ended part way; started again on its state', { switchId: st.id, step: st.step, try: r.n + 1, ok: job.ok, ...(job.ok ? {} : { why: job.why }) })
+    return { id: st.id, alive: job.ok, resumed: job.ok, ...(job.ok ? {} : { why: `takeover ${st.id} ended part way and did not start again: ${job.why ?? 'no reason'}` }) }
+  }
+  return null
+}
+
+/**
+ * A server that waits on a home a takeover is making the leader's (promotion-wait.ts): a takeover's job that ended part
+ * way (a reboot) is started again from there, as the watch would, since no watch runs on a home being promoted.
+ */
+export async function resumeTakeoverOfHome(home: string, env: NodeJS.ProcessEnv = process.env): Promise<UnderWay | null> {
+  const me = permitHolderId(env)
+  const cfg = readHomeSwitchConfig(home)
+  const place = me && cfg.settings ? machineById(cfg.settings, me) : undefined
+  if (!me || !place || path.resolve(place.home) !== path.resolve(home)) return null
+  return takeoverUnderWay({ standbyDir: path.resolve(place.standbyDir), me, env })
 }
 
 /**
@@ -142,13 +186,11 @@ export async function beginTakeover(o: {
   info: Omit<TakeoverInfo, 'batch' | 'takenAt'>
   start?: TakeoverWatchOptions['start']; verify?: TakeoverWatchOptions['verify']
 }): Promise<{ ok: true; switchId: string; pid?: number; drift?: number; resumed?: true } | { ok: false; why: string }> {
-  const running = runningOn(o.standbyDir, o.info.record)
-  if (running?.alive) return { ok: true, switchId: running.id }
-  if (running) {
-    // Its job ended part way (a reboot, a kill): it goes on from its own state, never a second takeover beside it.
-    const job = await (o.start ?? startJob)({ me: o.me, standbyDir: o.standbyDir, switchId: running.id, env: o.env }).catch((err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) }))
-    return job.ok ? { ok: true, switchId: running.id, ...(job.pid ? { pid: job.pid } : {}), resumed: true } : { ok: false, why: `the takeover job ${running.id} ended part way and did not start again: ${job.why ?? 'no reason'}` }
-  }
+  // One takeover at a time on this standby folder: one under way (or ended part way: started again on its state).
+  const under = await takeoverUnderWay({ standbyDir: o.standbyDir, me: o.me.id, env: o.env, ...(o.start ? { start: o.start } : {}) })
+  if (under) return under.alive ? { ok: true, switchId: under.id, ...(under.resumed ? { resumed: true as const } : {}) } : { ok: false, why: under.why ?? `takeover ${under.id} is under way` }
+  const starting = startingOn(o.standbyDir, o.info.record)
+  if (starting) return { ok: true, switchId: starting }
   const v = await (o.verify ?? (async (d: string) => ({ drift: (await (await import('../../standby/index.js')).verifyStandby(d)).drift.length })))(o.standbyDir)
   const { standbyStatus } = await import('../../standby/index.js')
   const st = await standbyStatus(o.standbyDir).catch(() => null)
@@ -191,6 +233,13 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
     // A home another machine took over: what it wrote after the copy that machine started from is saved apart once
     // that copy's record reached this standby's copy (takeover-tail.ts), whatever the setting says now.
     if (o.home && readMarker(o.home)?.takeover) await captureTails({ home: o.home, standbyDir, me, log })
+    // A takeover under way first: after its promotion the copy (and its config) is the home.
+    const under = await takeoverUnderWay({ standbyDir, me, env, ...(o.start ? { start: o.start } : {}), log })
+    if (under) {
+      if (under.why) say('warn', 'leader takeover: a takeover is under way here', { switchId: under.id, why: under.why })
+      set({ state: under.alive ? 'started' : 'given-up', switchId: under.id, why: under.why ?? `takeover ${under.id} runs` })
+      return DEFAULT_EVERY_MS
+    }
     // The leader's data as it is now (the copy), not this home's: the takeover setting is the leader's to change.
     const copyCfg = await readCopySwitchConfig(copyHomeOf(standbyDir))
     const settings = copyCfg.flag ? copyCfg.settings : null
@@ -226,7 +275,7 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
     // One takeover at a time on this home: a switch's claim stands already (a takeover's own is beginTakeover's to judge:
     // under way, or ended part way and started again).
     const claim = readSwitchClaim(target.home, env)
-    if (claim && !claim.switchId.startsWith(TAKEOVER_ID_PREFIX)) { set({ state: 'started', ...base, switchId: claim.switchId, why: `switch ${claim.switchId} is making this home the leader's` }); return every }
+    if (claim && !(claim.switchId.startsWith(TAKEOVER_ID_PREFIX) && ticketRecord(standbyDir, claim.switchId) === v.record.number)) { set({ state: 'started', ...base, switchId: claim.switchId, why: `switch ${claim.switchId} is making this home the leader's` }); return every }
     const began = await beginTakeover({
       me: target, settings, copyConfig: copyCfg, standbyDir, env,
       info: { record: v.record.number, from: v.from!, ...(v.behindAtMostMs !== undefined ? { behindAtMostMs: v.behindAtMostMs } : {}), goneForMs, by: 'watch' },

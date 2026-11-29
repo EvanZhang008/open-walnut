@@ -12,7 +12,7 @@
  *   leader status                  the switch under way, the marker, the witnesses' record, and
  *                                  the outward ops an earlier holder left with no known outcome
  *   leader witnesses init          set up the witness directories of leader_switch.witnesses
- *   leader takeover [--accept-behind]  take the lead with this machine's standby copy now, the leader gone
+ *   leader takeover [--accept-behind [--gone-for-good]]  take the lead with this machine's standby copy now, the leader gone
  *                                  (its permission ran out at a majority of the witnesses); the standby's
  *                                  watch does the same by itself with leader_switch.takeover on
  *   leader watch [--standby-dir <dir>]  that watch in the foreground, for a machine that holds the leader's
@@ -154,17 +154,20 @@ export async function runLeaderTakeover(options: Record<string, unknown>): Promi
     const { me, self, standbyDir, copyConfig } = place
     const [t, w, { copyProgress }] = await Promise.all([import('../core/leader/switch/takeover.js'), import('../core/leader/switch/takeover-watch.js'), import('../core/leader/switch/progress.js')])
     const acceptBehind = options.acceptBehind === true
+    const acceptNoStamp = options.goneForGood === true
+    if (acceptNoStamp && !acceptBehind) return fail('--gone-for-good goes with --accept-behind')
     // A first read here may see the gone record live for one witness hold: read again until it says (judgeTakeoverWaiting).
-    const v = await t.judgeTakeoverWaiting({ me, settings: copyConfig.settings, maxBehindMs: copyConfig.settings.takeover?.maxBehindMs ?? 300_000, copy: copyProgress(standbyDir), acceptBehind })
+    const v = await t.judgeTakeoverWaiting({ me, settings: copyConfig.settings, maxBehindMs: copyConfig.settings.takeover?.maxBehindMs ?? 300_000, copy: copyProgress(standbyDir), acceptBehind, acceptNoStamp })
     if (!v.ok) return fail(`no takeover: ${v.why}${v.gone ? ' (--accept-behind takes over anyway; what the old leader wrote after the copy is kept on that machine)' : ''}`)
     const began = await w.beginTakeover({
       me: self, settings: copyConfig.settings, copyConfig, standbyDir, env: process.env,
-      info: { record: v.record.number, from: v.from, ...(v.behindAtMostMs !== undefined ? { behindAtMostMs: v.behindAtMostMs } : {}), goneForMs: 0, by: 'cli', ...(acceptBehind ? { acceptedBehind: true as const } : {}) },
+      info: { record: v.record.number, from: v.from, ...(v.behindAtMostMs !== undefined ? { behindAtMostMs: v.behindAtMostMs } : {}), goneForMs: 0, by: 'cli', ...(acceptBehind ? { acceptedBehind: true as const } : {}), ...(acceptNoStamp ? { acceptedNoStamp: true as const } : {}) },
     })
     if (!began.ok) return fail(began.why)
     console.log(`Taking over from ${v.from} (its record ${v.record.number}): ${v.why}. Takeover ${began.switchId} runs on this machine; \`walnut leader switch --status\` follows it.`)
     // The witnesses keep a settled op an hour (permit opRetainMs): past the proof, a slot the old leader ran before that is unknown to them.
     if (acceptBehind) console.log('Past the copy\'s proof: a routine slot the old leader ran more than an hour before it stopped, and after this copy, may run once more here. Its sends of unknown outcome are never sent again.')
+    if (acceptNoStamp) console.log(`From a leader without the takeover's machinery: ${v.from} will not learn it was taken over. Never start Walnut on its home again; replace that home (a switch back copies this one there).`)
   } catch (err) {
     fail(err)
   }

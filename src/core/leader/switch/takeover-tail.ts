@@ -28,6 +28,9 @@ import { readTakeoverBase, readTakeovers } from './takeover-job.js'
 import { copyHomeOf } from './takeover.js'
 
 /** The most bytes of the tail saved apart (the rest is listed: the home still holds it). */
+/** How far before the copy's moment the tail looks for the old leader's sends (the witnesses' op retention). */
+export const TAIL_OPS_BEFORE_MS = 3_600_000
+
 export const TAIL_COPY_MAX_BYTES = 512 * 1024 * 1024
 
 export const tailName = (id: string) => `${id}.tail.json`
@@ -126,8 +129,9 @@ export async function captureTail(o: { home: string; standbyDir: string; me: str
       f.saved = true
     } catch { notSaved.files++; notSaved.bytes += f.size }
   }
-  // Only ops the old leader began after the copy (its door lines from then on): the new leader holds every earlier one.
-  const since = Date.parse(base.takenAt)
+  // Ops the old leader began from an hour before the copy (its door lines): a send begun before the copy may have ended
+  // after it, unknown at the witnesses; one older than the witnesses keep a settled op is settled or kept unknown there.
+  const since = Date.parse(base.takenAt) - TAIL_OPS_BEFORE_MS
   const after = new Set<string>()
   for (const l of readMayAct(o.home)) if (l.event === 'door' && l.why === 'send' && l.opId && l.t >= since) after.add(l.opId)
   const sent = new Set<string>()

@@ -22,7 +22,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { readPromoted } from './records.js'
-import { readSwitchClaim } from './ticket.js'
+import { readSwitchClaim, TAKEOVER_ID_PREFIX } from './ticket.js'
 import type { StandbyListener } from './handed-over.js'
 import { clause } from '../../../utils/format.js'
 
@@ -57,13 +57,23 @@ export function promotionSettled(home: string, env: NodeJS.ProcessEnv = process.
   return !serverHolds(home)
 }
 
+const RESUME_LOOK_MS = 15_000
+
 /** The wait: no listener (a server object that never listens, for its caller's shape), ends when the switch settled. */
 export function waitForPromotion(w: PromotionWait, o: { env?: NodeJS.ProcessEnv; lookMs?: number } = {}): StandbyListener {
   const env = o.env ?? process.env
   let endWith: (line: string) => void = () => {}
   const ended = new Promise<string>((resolve) => { endWith = resolve })
   let closed = false
+  // An automatic takeover's job that ended part way (a reboot): no watch runs on a home being promoted, so this waiting
+  // server starts it again on its state (takeover-watch.ts resumeTakeoverOfHome, throttled there).
+  const takeover = w.switchId.startsWith(TAKEOVER_ID_PREFIX)
+  let lastResume = 0
   const look = setInterval(() => {
+    if (!closed && takeover && Date.now() - lastResume >= RESUME_LOOK_MS) {
+      lastResume = Date.now()
+      void import('./takeover-watch.js').then((m) => m.resumeTakeoverOfHome(w.home, env)).catch(() => { /* the next look */ })
+    }
     if (closed || !promotionSettled(w.home, env)) return
     closed = true
     clearInterval(look)

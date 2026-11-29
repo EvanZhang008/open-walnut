@@ -40,6 +40,9 @@ export function isSwitchId(v: unknown): v is string {
 }
 
 /** A new switch's id: its start (UTC, to the second) and 6 random hex. Made where the command runs, on either machine. */
+/** A takeover's switch id: this prefix, then when it began and 6 random hex, as a switch's (newSwitchId). */
+export const TAKEOVER_ID_PREFIX = 'takeover-'
+
 export function newSwitchId(now = new Date()): string {
   return `${now.toISOString().replace(/[-:]/g, '').slice(0, 15)}-${randomBytes(3).toString('hex')}`
 }

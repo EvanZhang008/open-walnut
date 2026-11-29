@@ -80,7 +80,7 @@ async function wroteAfter(): Promise<void> {
   put(home('machine-b'), 'notes/d.md', 'd, new after the copy\n')
   fs.mkdirSync(path.join(home('machine-b'), 'plugins', 'mail'), { recursive: true })
   const db = new Database(path.join(home('machine-b'), 'plugins', 'mail', 'mail.sqlite'))
-  db.exec("CREATE TABLE sends (idempotency_key TEXT PRIMARY KEY, state TEXT); INSERT INTO sends VALUES ('k1', 'sent'), ('k2', 'sending')")
+  db.exec("CREATE TABLE sends (idempotency_key TEXT PRIMARY KEY, state TEXT); INSERT INTO sends VALUES ('k0', 'sent'), ('k1', 'sent'), ('k2', 'sending')")
   db.close()
   fs.mkdirSync(path.dirname(opOutcomesFile(home('machine-b'))), { recursive: true })
   // op-old ended before the copy (no door line after it): the new leader's data holds it, the tail lists it not.
@@ -92,6 +92,9 @@ async function wroteAfter(): Promise<void> {
 
 describe('the old home\'s tail, on the old machine', () => {
   it('saves apart what the home wrote after the batch, lists it with the sends its data proves, and never writes the home', async () => {
+    // mail:k0 began before the copy and ended after it (its row says sent): the witnesses may hold it unknown.
+    appendMayAct(home('machine-b'), { machine: 'machine-b', event: 'door', mayAct: true, kind: 'mail-send', opId: 'mail:k0', why: 'send' })
+    await new Promise((r) => setTimeout(r, 5))
     await tookOver()
     await wroteAfter()
     const before = treeHash(home('machine-b'))
@@ -109,7 +112,7 @@ describe('the old home\'s tail, on the old machine', () => {
     expect(fs.readFileSync(path.join(t.savedIn, 'notes', 'a.md'), 'utf8')).toBe('a, edited after the copy\n')
     expect(fs.readFileSync(path.join(t.savedIn, 'notes', 'd.md'), 'utf8')).toBe('d, new after the copy\n')
     // The mail row that left and the outcomes the data holds: provable; the send it began and never saw end: unknown.
-    expect(t.ops.sent).toEqual(['mail:k1', 'op-x'])
+    expect(t.ops.sent).toEqual(['mail:k0', 'mail:k1', 'op-x'])
     expect(t.ops.notSent).toEqual(['op-y'])
     expect(t.ops.begun).toEqual(['mail:k2'])
     // Once: a later round finds it captured.

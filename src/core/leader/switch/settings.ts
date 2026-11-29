@@ -33,7 +33,7 @@
  *   stop_wait_s: 120           # the old leader cancels its own handover when no switch stop came this long after it
  *   takeover:                  # the automatic takeover (takeover-watch.ts); absent or enabled false: off (the default)
  *     enabled: true
- *     after_s: 600             # the old permission ran out at a majority this long, as the standby reads it, before it takes over (at most 2400)
+ *     after_s: 600             # the old permission ran out at a majority this long, as the standby reads it, before it takes over (at most 1800)
  *     max_behind_s: 300        # and its standby copy is provably no further behind (permit/takeover-rule.ts; at most 900)
  * ```
  */
@@ -133,9 +133,10 @@ export const DEFAULT_TAKEOVER_MAX_BEHIND_S = 300
 /**
  * Ceilings (a larger value counts as these): a routine slot the old leader ran is registered at the witnesses, which
  * keep a settled op for an hour (permit opRetainMs). The new leader reaches a slot of the copy at most max_behind_s +
- * after_s + a lease + its job after the old leader ran it: 900 + 2400 + 60 s and the job stay inside that hour.
+ * after_s + a lease + its re-check (a witness hold) + its job (the commit window) after the old leader ran it, on clocks
+ * that drift: 900 + 1800 + 60 + 70 + 300 s and 2% of the hour stay inside it with about 6 minutes to spare.
  */
-export const MAX_TAKEOVER_AFTER_S = 2_400
+export const MAX_TAKEOVER_AFTER_S = 1_800
 export const MAX_TAKEOVER_MAX_BEHIND_S = 900
 
 export const DEFAULT_COMMIT_WINDOW_S = 300
