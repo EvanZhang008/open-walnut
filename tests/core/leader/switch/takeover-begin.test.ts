@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import os from 'node:os'
 import path from 'node:path'
 import { beginTakeover, BEGIN_CLAIM_NAME, BEGIN_CLAIM_STALE_MS, claimTakeoverBegin } from '../../../../src/core/leader/switch/takeover-watch.js'
@@ -28,6 +29,26 @@ describe('claimTakeoverBegin', () => {
     const file = path.join(switchFolder(standby()), BEGIN_CLAIM_NAME)
     expect(claimTakeoverBegin(standby(), Date.now() + BEGIN_CLAIM_STALE_MS - 60_000)).toBeNull()
     expect(claimTakeoverBegin(standby(), fs.statSync(file).mtimeMs + BEGIN_CLAIM_STALE_MS)).toBeTypeOf('function')
+  })
+
+  it('a claim whose process ended is taken at once; one of another host name waits for its age; a release removes only its own', () => {
+    const file = path.join(switchFolder(standby()), BEGIN_CLAIM_NAME)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    // A process of this machine that has ended (its pid is free now).
+    const dead = spawnSync(process.execPath, ['-e', '0']).pid!
+    fs.writeFileSync(file, JSON.stringify({ pid: dead, host: os.hostname(), at: new Date().toISOString(), token: 'gone' }))
+    const mine = claimTakeoverBegin(standby())
+    expect(mine).toBeTypeOf('function')
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).pid).toBe(process.pid)
+    // Mine was taken as stale by another and replaced (past the bound): my release leaves theirs.
+    fs.writeFileSync(file, JSON.stringify({ pid: process.pid, host: os.hostname(), at: new Date().toISOString(), token: 'theirs' }))
+    mine!()
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).token).toBe('theirs')
+    // A container's claim (another host name, its pid not this machine's): only its age makes it stale.
+    fs.writeFileSync(file, JSON.stringify({ pid: dead, host: `${os.hostname()}-other`, at: new Date().toISOString(), token: 'box' }))
+    expect(claimTakeoverBegin(standby())).toBeNull()
+    expect(claimTakeoverBegin(standby(), fs.statSync(file).mtimeMs + BEGIN_CLAIM_STALE_MS)).toBeTypeOf('function')
+    expect(fs.readdirSync(path.dirname(file)).filter((n) => n.endsWith('.stale'))).toEqual([])
   })
 })
 

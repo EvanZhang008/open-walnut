@@ -8,8 +8,9 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createDaemonStandbyWatch, STANDBY_FOLDER_NAMES, type DaemonStandbyWatchDeps } from '../../src/providers/daemon-standby-watch.js'
+import { createDaemonStandbyWatch, HOME_SERVER_LOCK, STANDBY_FOLDER_NAMES, type DaemonStandbyWatchDeps } from '../../src/providers/daemon-standby-watch.js'
 import { HANDED_OVER_STANDBY_FILE, handedOverStandbyDir, machineStateDir, standbyWatchFiles } from '../../src/providers/standby-watch-files.js'
+import { instanceLockFileOf } from '../../src/core/instance-lock.js'
 import { heldServerAt } from '../../src/providers/host-server-core.js'
 import { switchFolder, TAKEOVER_ID_PREFIX, targetStateName, writeSwitchFile } from '../../src/core/leader/switch/ticket.js'
 import { copyHomeOf } from '../../src/core/leader/switch/takeover.js'
@@ -325,6 +326,26 @@ describe('the standby watch clock', () => {
     expect(spawned).toHaveLength(1)
   })
 
+  it('a newer copy while the server the takeover started still runs on its home (a late batch of the old leader) is no switch back: no watch beside the leader', async () => {
+    pointTo(standby)
+    const id = `${TAKEOVER_ID_PREFIX}20261129T000000-fedcba`
+    const leaderHome = path.join(root, 'leader-home')
+    fs.mkdirSync(leaderHome)
+    writeSwitchFile(standby, targetStateName(id), { id, step: 'done', targetHome: leaderHome, takeover: { record: 7, from: 'mac', by: 'watch' }, handover: 7, log: [{ step: 'done', at: '2026-11-29T10:00:00.000Z' }] })
+    fs.writeFileSync(path.join(standby, STANDBY_FOLDER_NAMES.stateFile), JSON.stringify({ current: { batch: 9, committedAt: '2026-11-29T10:01:00.000Z' } }))
+    // That home's server, as its instance lock names it.
+    fs.writeFileSync(path.join(leaderHome, HOME_SERVER_LOCK), JSON.stringify({ pid: 4555, port: 3456 }))
+    procs.set(4555, 'st-server')
+    const w = createDaemonStandbyWatch(deps())
+    await w.lookNow()
+    expect(spawned).toHaveLength(0)
+    expect(w.status()).toMatchObject({ state: 'off', why: expect.stringMatching(/made this machine the leader/) })
+    // That server ended (the lead went back, and nothing serves that home here): the newer copy is watched.
+    procs.delete(4555)
+    await w.lookNow()
+    expect(spawned).toHaveLength(1)
+  })
+
   it('a machine whose handed-over home\'s standby runs (its own watch) gets no second one; a stale standby file is no reason', async () => {
     pointTo(standby)
     // The leader switch's own path for that standby's pid file.
@@ -422,6 +443,7 @@ describe('the names it reads are the ones the leader switch writes', () => {
     expect(TAKEOVER_ID_PREFIX).toBe(STANDBY_FOLDER_NAMES.takeoverPrefix)
     expect(targetStateName('x')).toBe(`x${STANDBY_FOLDER_NAMES.stateSuffix}`)
     expect(targetPaths('/s').state).toBe(path.join('/s', STANDBY_FOLDER_NAMES.stateFile))
+    expect(instanceLockFileOf('/h')).toBe(path.join('/h', HOME_SERVER_LOCK))
   })
 
   it('its files sit beside the machine id, as the leader switch\'s pointer does, one set per WALNUT_MACHINE_ID_FILE', () => {

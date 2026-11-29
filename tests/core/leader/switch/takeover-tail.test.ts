@@ -11,10 +11,11 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from '../../../../src/lib/sqlite.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
-import { removeTree } from '../../../../src/core/standby/target-files.js'
+import { carryTargetDir, removeTree } from '../../../../src/core/standby/target-files.js'
+import { dropFence, readFence, writeFence } from '../../../../src/core/standby/fence.js'
 import { readTakeovers, recordTakeover } from '../../../../src/core/leader/switch/takeover-job.js'
 import { captureTails, tailName, type TakeoverTail } from '../../../../src/core/leader/switch/takeover-tail.js'
-import { followTakeoversOnce, readSettledTail, settleTail } from '../../../../src/core/leader/switch/takeover-settle.js'
+import { CARRY_FENCE_HOLD_MS, followTakeoversOnce, readSettledTail, settleTail } from '../../../../src/core/leader/switch/takeover-settle.js'
 import { LocalPeer } from '../../../../src/core/leader/switch/peer.js'
 import { readSwitchFile } from '../../../../src/core/leader/switch/ticket.js'
 import { appendMayAct, opOutcomesFile, readOpOutcomes } from '../../../../src/core/leader/switch/records.js'
@@ -179,6 +180,31 @@ describe('the settle, on the new leader', () => {
     await recordTakeover({ home: home('machine-a'), st, standbyDir: standby('machine-a'), led: { commit: 5 } })
     expect(await followTakeoversOnce(o)).toBe(false)
     expect([asked, told]).toEqual([['machine-b'], ['takeover-t2']])
+  }, 30_000)
+
+  it('the carry\'s fence is dropped in the folder the takeover ran on, which the home\'s config need not name (a person\'s --standby-dir)', async () => {
+    // A folder of its own: this home's config names no standby folder at all (none is written here).
+    const ran = path.join(root, 'machine-a', 'typed-standby')
+    put(home('machine-b'), 'notes/a.md', 'a\n')
+    expect((await snapshotTo(home('machine-b'), ran)).ok).toBe(true)
+    fs.mkdirSync(carryTargetDir(ran), { recursive: true })
+    writeFence(ran, { id: 'takeover-t3', from: 'machine-b', why: 'test' })
+    dropFence(ran, 'takeover-t3', 'copy')
+    const st = { id: 'takeover-t3', from: 'machine-b', to: 'machine-a', handover: 4, finalBatch: 1, takeover: { record: 4, from: 'machine-b', batch: 1, takenAt: new Date().toISOString(), goneForMs: 12_000, by: 'cli' } } as unknown as TargetState
+    await recordTakeover({ home: home('machine-a'), st, standbyDir: ran, led: { commit: 5 } })
+    expect(readTakeovers(home('machine-a')).find((r) => r.id === 'takeover-t3')?.standbyDir).toBe(path.resolve(ran))
+    const o = {
+      home: home('machine-a'), me: 'machine-a', runtime: () => ({ mayAct: () => false, settleUnknownOp: () => false }) as unknown as PermitRuntime,
+      peerOf: async () => ({ refused: 'not asked' }), tellPerson: async () => {},
+    }
+    await followTakeoversOnce(o)
+    expect(readFence(carryTargetDir(ran))?.id).toBe('takeover-t3')
+    // Led past the hold: the next round drops it there.
+    const file = path.join(home('machine-a'), 'cache', 'leader-takeover', 'takeover-t3', 'takeover.json')
+    const r = JSON.parse(fs.readFileSync(file, 'utf8'))
+    fs.writeFileSync(file, JSON.stringify({ ...r, ledAt: new Date(Date.now() - CARRY_FENCE_HOLD_MS - 1_000).toISOString() }))
+    await followTakeoversOnce(o)
+    expect(readFence(carryTargetDir(ran))).toBeNull()
   }, 30_000)
 
   it('over a real permit: an op the gone leader registered is unknown to its successor, never sent, and settled sent by the tail', async () => {

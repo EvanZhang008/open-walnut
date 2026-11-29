@@ -38,6 +38,8 @@ import { HANDED_OVER_STANDBY_FILE, handedOverStandbyDir, parseStandbyWatchPointe
  * nothing of the switch. tests/providers/daemon-standby-watch.test.ts holds them equal.
  */
 export const STANDBY_FOLDER_NAMES = { copy: 'copy', stateFile: 'standby.json', switchFolder: 'switch', takeoverPrefix: 'takeover-', stateSuffix: '.state.json' } as const
+/** The server lock a home's running server holds (core/instance-lock.ts instanceLockFileOf), its pid in it. */
+export const HOME_SERVER_LOCK = 'server.lock.json'
 
 interface WatchChild {
   pid?: number
@@ -158,7 +160,9 @@ export function createDaemonStandbyWatch(deps: DaemonStandbyWatchDeps) {
 
   /**
    * The id of a takeover of `dir` that made this machine the leader, or null. One older than the copy's current batch
-   * (a leader sends here again: the lead was switched back) no longer counts.
+   * (a leader sends here again: the lead was switched back) no longer counts, unless a server still runs on the home it
+   * made the leader's: a late batch of the old leader (one in flight from before its lease ran out, after the copy's
+   * fence went at the commit) is no switch back, and no watch runs beside the leader.
    */
   async function takeoverDone(dir: string): Promise<string | null> {
     const folder = path.join(dir, STANDBY_FOLDER_NAMES.switchFolder)
@@ -166,16 +170,25 @@ export function createDaemonStandbyWatch(deps: DaemonStandbyWatchDeps) {
     let copyAt: number | null | undefined
     for (const n of names) {
       if (!n.startsWith(STANDBY_FOLDER_NAMES.takeoverPrefix) || !n.endsWith(STANDBY_FOLDER_NAMES.stateSuffix)) continue
-      let st: { step?: unknown; takeover?: unknown; log?: unknown } | null
+      let st: { step?: unknown; takeover?: unknown; log?: unknown; targetHome?: unknown } | null
       try { st = JSON.parse(await fsp.readFile(path.join(folder, n), 'utf8')) as typeof st } catch { continue }
       if (!st?.takeover || st.step !== 'done') continue
       const steps = Array.isArray(st.log) ? st.log as Array<{ at?: unknown }> : []
       const doneAt = Date.parse(String(steps[steps.length - 1]?.at ?? ''))
       copyAt ??= await copyCommittedAt(dir)
-      if (Number.isFinite(doneAt) && copyAt !== null && copyAt > doneAt) continue
+      if (Number.isFinite(doneAt) && copyAt !== null && copyAt > doneAt && !(await serverRunsOn(st.targetHome))) continue
       return n.slice(0, -STANDBY_FOLDER_NAMES.stateSuffix.length)
     }
     return null
+  }
+
+  /** Whether a live process holds `home`'s server lock (its server runs). */
+  async function serverRunsOn(home: unknown): Promise<boolean> {
+    if (typeof home !== 'string' || !home) return false
+    try {
+      const pid = Number((JSON.parse(await fsp.readFile(path.join(home, HOME_SERVER_LOCK), 'utf8')) as { pid?: unknown }).pid)
+      return Number.isSafeInteger(pid) && pid > 1 && deps.exists(pid)
+    } catch { return false }
   }
 
   /** When the folder's current batch was committed (its state file), or null. */

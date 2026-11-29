@@ -2287,7 +2287,8 @@ once its takeover made the machine the leader). There the machine's own daemon s
 (`src/providers/daemon-standby-watch.ts`; on today's machines inside the one Walnut service, so it comes back after
 a reboot): each `walnut standby receive init` keeps a pointer beside the machine id (`standby-watch.json`), and
 while that folder holds a copy and no takeover of it is `done` (one older than the copy's current batch no longer
-counts: the lead was switched back and a leader sends here again), the daemon runs the `walnut` on its PATH (the one
+counts: the lead was switched back and a leader sends here again; while the server that takeover started still
+runs on its home it counts whatever the copy says, since a newer copy then is a late batch of the old leader), the daemon runs the `walnut` on its PATH (the one
 `walnut standby receive` runs as) as `walnut leader watch --standby-dir <dir>`, with its pid, start time and log
 beside the pointer (a target inside the folder, the carry, leaves the pointer on the folder). A watch whose copy does
 not name this machine yet (no `leader_switch` section, this machine not in it, another standby folder) waits and looks
@@ -2297,7 +2298,8 @@ a service set, a trial or a test's daemon, nor while a handed-over home's standb
 `walnut daemon uninstall` stops one left running. It reads the witnesses read only,
 and writes only its standby folder: the ticket and the job's files. One takeover at a time per standby folder and
 per home (one begins at a time, whichever process asks: the daemon's watch, one a person runs, `walnut leader
-takeover`, through an exclusive claim, `switch/takeover-begin.claim`, held until its job started): a takeover under way is looked for first, before the copy's config (after its promotion the copy is the
+takeover`, through an exclusive claim, `switch/takeover-begin.claim`, held until its job started; one whose process ended on
+this machine, or older than 30 minutes, is taken aside by a rename that one process wins): a takeover under way is looked for first, before the copy's config (after its promotion the copy is the
 home), and one whose job ended part way (a reboot, a kill) is started again on its state, once a minute and three
 times at most (counted in its state); past that a person finishes it (`walnut leader switch --resume`). A server started on the
 home while it is being promoted waits (`promotion-wait.ts`) and starts such a job again too, since no watch runs
@@ -2335,8 +2337,11 @@ a session the carry never held (one begun after its last batch) is ended with wh
 stay on the old machine: its CLI would write into a home that never leads again). The carry stays fenced past the
 commit, for ten minutes after the takeover led (`takeover-settle.ts`), so no late batch of the old leader changes what
 the new leader places. No carry here, none complete, one more than five minutes older than the copy (its batches
-stopped), or one that does not show the home's folder: those sessions stay on the old machine's host key, as before,
-and the new leader's log says why. The org nodes (a
+stopped), or one that does not show the home's folder: those sessions stay on the old machine's host key, and the new
+leader's log says why. They do not run there again either (the old home is handed over, and its guards refuse a
+session start): their transcripts stay on the old machine, in its engine folder of the home, for a person to read.
+The carry's fence is dropped in the standby folder the takeover ran on, which its record names (`standbyDir`), so a
+folder a person typed (`--standby-dir`) is not left fenced. The org nodes (a
 VP, a lead) follow as after a switch ([Org nodes follow the leader](#org-nodes-follow-the-leader)), with one change: a
 switch's old machine is waited for (a Mac asleep comes back), a takeover's may never come back, so once it is known
 gone (`host-lost.ts hostGone`: its link down two minutes, this machine online, the connect refused for a reason that is
@@ -2512,7 +2517,12 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
   follow with the last periodic carry, so their turns after it are lost, and the org nodes come without Claude Code's
   own records (only Walnut's copy of the conversation); the old home's writes after the copy are saved apart and listed,
   never merged; a trigger's fire the old leader claimed and did not ack is replayed by its daemon to the new
-  leader as after any crash (at least once); no Settings screen for it.
+  leader as after any crash (at least once); no Settings screen for it. After a cut that heals (the old machine was
+  alive all along), the data home's CLIs that still ran there are not stopped by the takeover: the old home only
+  refuses new starts. The new leader places the carried records from the carry as it is then, without checking its
+  batch against the one the promotion took: inside the ten-minute fence hold nothing can change it; a placement
+  retried after that (the new leader crashed before its rows read placed) could read a later carry. The rehearsals
+  cover the lead itself (kill, cut, sleep), not the data home's sessions following it nor a watch the daemon started.
 - **The standby takes no data**: it answers who leads and nothing else. The old machine's
   console is served by its host replica of the new leader instead
   ([The old leader's console](./leader-switch-console.md), whose own list of what is not built

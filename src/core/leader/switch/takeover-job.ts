@@ -44,6 +44,8 @@ export interface TakeoverRecord {
   by: 'watch' | 'cli'
   promotedAt: string
   ledAt?: string
+  /** The standby folder the takeover ran on (and fenced), on this machine: its carry's fence is dropped there. */
+  standbyDir?: string
 }
 
 export function takeoverDir(home: string, id: string): string {
@@ -157,7 +159,7 @@ export async function recordTakeover(o: { home: string; st: TargetState; standby
     v: 1, id: o.st.id, from: o.st.from, to: o.st.to, record: o.st.handover,
     batch: o.st.finalBatch ?? t.batch ?? 0, takenAt: t.takenAt ?? '',
     ...(t.behindAtMostMs !== undefined ? { behindAtMostMs: t.behindAtMostMs } : {}), ...(t.acceptedBehind ? { acceptedBehind: true as const } : {}), ...(t.acceptedNoStamp ? { acceptedNoStamp: true as const } : {}),
-    goneForMs: t.goneForMs, by: t.by, promotedAt: had?.promotedAt ?? new Date().toISOString(),
+    goneForMs: t.goneForMs, by: t.by, promotedAt: had?.promotedAt ?? new Date().toISOString(), standbyDir: path.resolve(o.standbyDir),
     ...(o.led ? { commit: o.led.commit, ledAt: new Date().toISOString() } : had?.commit ? { commit: had.commit, ledAt: had.ledAt } : {}),
   }
   writeDurableJson(file, r)

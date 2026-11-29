@@ -26,7 +26,7 @@ import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitRecord } from '../../../../src/core/leader/permit/types.js'
-import { holderLeaseMs } from '../../../../src/core/leader/permit/rules.js'
+import { holderLeaseMs, witnessHoldMs } from '../../../../src/core/leader/permit/rules.js'
 
 let root = ''
 let settings: LeaderSwitchSettings & { witnesses: LocalWitnessPlace[] }
@@ -227,6 +227,51 @@ describe('the takeover\'s grant (commit kind takeover)', () => {
     const b = await start('machine-b', { commitHandover: rec.number, commitKind: 'takeover', net: { placeOf: (id) => (id === 'w3' ? undefined : place(id)) } })
     await until('the takeover to lead on w1 and w2', () => b.mayAct(), 15_000, () => b.status())
     expect(b.mayAct()).toBe(true)
+  }, 30_000)
+
+  // The negative controls of the case above: the grant asked again is the witnesses' to take, never the asker's.
+  it('the same split while the gone record is still live at w2: the grant asked again is refused there, and the takeover leads only once w2\'s hold of it ended', async () => {
+    const rec = await crashedLeader('machine-a', { seq: 7, writtenAt: Date.now() })
+    const place = (id: string) => settings.witnesses.find((w) => w.id === id)
+    await new Promise((r) => setTimeout(r, params.validMs + 2_000))
+    const part = openPermitClient('machine-b', settings.witnesses, params, undefined, { placeOf: (id) => (id === 'w1' ? place(id) : undefined) })
+    await proposeAndWait(part, (c) => c.requestGrant(), 2_000)
+    part.client.stop('split')
+    // w2 opened again (a restarted witness, or a new process opening it): it counts the gone record it loads as live
+    // for one witness hold from now (local-witnesses.ts), whatever w1 holds.
+    forgetLocalWitnesses([place('w2')!.dir])
+    const reopened = Date.now()
+    const b = await start('machine-b', { commitHandover: rec.number, commitKind: 'takeover', net: { placeOf: (id) => (id === 'w3' ? undefined : place(id)) } })
+    await until('the takeover to lead on w1 and w2', () => b.mayAct(), 20_000, () => b.status())
+    await until('its may-act line', () => readMayAct(home('machine-b')).some((l) => l.mayAct && l.event === 'lease'))
+    const first = readMayAct(home('machine-b')).find((l) => l.mayAct && l.event === 'lease')!
+    expect(first.t - reopened).toBeGreaterThanOrEqual(witnessHoldMs(params))
+  }, 40_000)
+
+  it('the old leader only cut from B and w1, still renewing at w2 and w3: B\'s takeover never acts, and the old leader keeps leading', async () => {
+    const place = (id: string) => settings.witnesses.find((w) => w.id === id)
+    // machine-a reaches w2 and w3 only, and leads there (a majority).
+    const a = await start('machine-a', { net: { placeOf: (id) => (id === 'w1' ? undefined : place(id)) } })
+    expect(a.mayAct()).toBe(true)
+    const taken = (await a.readWitnesses()).standing!.number
+    // A grant of machine-b stood at w1, which holds nothing of machine-a: the same split as above, by answers.
+    const part = openPermitClient('machine-b', settings.witnesses, params, undefined, { placeOf: (id) => (id === 'w1' ? place(id) : undefined) })
+    await proposeAndWait(part, (c) => c.requestGrant(), 2_000)
+    part.client.stop('split')
+    const b = await start('machine-b', { commitHandover: taken, commitKind: 'takeover', net: { placeOf: (id) => (id === 'w3' ? undefined : place(id)) } })
+    // Over several of machine-a's renews at w2 and w3 (each a record of its own), sampled all along: B never acts,
+    // A never stops.
+    let bActed = false
+    let aStopped = false
+    let held: PermitRecord | null = null
+    await until('three renews of machine-a past the split', async () => {
+      if (b.mayAct()) bActed = true
+      if (!a.mayAct()) aStopped = true
+      held = (await a.readWitnesses()).standing
+      return !!held && held.holder === 'machine-a' && held.number >= taken + 3
+    }, 20_000, () => held)
+    expect({ bActed, aStopped }).toEqual({ bActed: false, aStopped: false })
+    expect(readMayAct(home('machine-b')).some((l) => l.mayAct)).toBe(false)
   }, 30_000)
 
   it('a record newer than the one it was told (the old leader came back): refused, never a grant over it', () => {

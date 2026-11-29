@@ -128,7 +128,10 @@ async function tellPerson(r: TakeoverRecord): Promise<void> {
  */
 export const CARRY_FENCE_HOLD_MS = 10 * 60_000
 
-/** The carry's fence of takeover `r` in `standbyDir` is dropped once it led CARRY_FENCE_HOLD_MS ago; true while it still stands. */
+/**
+ * The carry's fence of takeover `r` in `standbyDir` (the folder the takeover ran on: its record names it) is dropped
+ * once it led CARRY_FENCE_HOLD_MS ago; true while it still stands.
+ */
 export function carryFenceHeld(standbyDir: string | undefined, r: Pick<TakeoverRecord, 'id' | 'ledAt'>, now = Date.now()): boolean {
   if (!standbyDir || readFence(carryTargetDir(standbyDir))?.id !== r.id) return false
   if (now - Date.parse(r.ledAt ?? '') < CARRY_FENCE_HOLD_MS) return true
@@ -136,8 +139,12 @@ export function carryFenceHeld(standbyDir: string | undefined, r: Pick<TakeoverR
   return false
 }
 
-/** This machine's standby folder as the home's config names it, or undefined. */
-function ownStandbyDir(home: string, me: string): string | undefined {
+/**
+ * The standby folder takeover `r` fenced: the one its record names (the watch's `--standby-dir`, or the folder a
+ * person typed), else, for a record written before it named one, this machine's as the home's config names it.
+ */
+function fencedStandbyDir(home: string, me: string, r: Pick<TakeoverRecord, 'standbyDir'>): string | undefined {
+  if (r.standbyDir) return r.standbyDir
   const cfg = readHomeSwitchConfig(home)
   return cfg.settings ? machineById(cfg.settings, me)?.standbyDir : undefined
 }
@@ -154,7 +161,7 @@ export async function followTakeoversOnce(o: { home: string; me: string; runtime
     if (!r.ledAt) { left = true; continue }
     await raise(`leader-takeover:${r.id}`, tookOverLine(r)).catch(() => {})
     await (o.tellPerson ?? tellPerson)(r).catch((err: unknown) => { left = true; log('warn', 'leader takeover: the letter to the person could not be sent; tried again next round', { id: r.id, error: err instanceof Error ? err.message : String(err) }) })
-    if (carryFenceHeld(ownStandbyDir(o.home, o.me), r)) left = true
+    if (carryFenceHeld(fencedStandbyDir(o.home, o.me, r), r)) left = true
     const had = readSettledTail(o.home, r.id)
     const rt = o.runtime()
     if (had) {

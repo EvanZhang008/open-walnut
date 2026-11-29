@@ -20,7 +20,9 @@
  * standby folder, as a switch's do.
  */
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { newSwitchId, readSwitchClaim, readSwitchFile, switchFolder, targetStateName, ticketName, writeSwitchFile } from './ticket.js'
 import { readTargetState, type TargetState } from './flow.js'
@@ -31,6 +33,7 @@ import { machineById, readCopySwitchConfig, readHomeSwitchConfig, type LeaderSwi
 import { permitHolderId } from './machine-id.js'
 import { readMarker } from './records.js'
 import { captureTails } from './takeover-tail.js'
+import { processAlive } from '../permit/instance-lock.js'
 
 export type TakeoverWatchState = 'off' | 'watching' | 'gone' | 'waiting-for-person' | 'started' | 'given-up'
 
@@ -177,38 +180,62 @@ export async function resumeTakeoverOfHome(home: string, env: NodeJS.ProcessEnv 
   return takeoverUnderWay({ standbyDir: path.resolve(place.standbyDir), me, env })
 }
 
-/**
- * Begin a takeover now on this reading's verdict: verify the copy, write the ticket, start the job. Shared by the watch
- * and `walnut leader takeover` (a person's). Returns the switch id, or why not.
- */
 /** The claim one beginning of a takeover holds on a standby folder, from its first look until its job started. */
 export const BEGIN_CLAIM_NAME = 'takeover-begin.claim'
 /** A claim older than this was left by a process that died while it began (a verify of a large copy takes minutes). */
 export const BEGIN_CLAIM_STALE_MS = 30 * 60_000
 
+interface BeginClaim { pid: number; host: string; at: string; token: string }
+
+function readBeginClaim(file: string): BeginClaim | null {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')) as BeginClaim } catch { return null }
+}
+
+/**
+ * Left by a process that ended while it began: past the bound, or its process is gone (named by pid on this machine:
+ * a claim of another host name, a container's, is judged by its age alone). One still being written reads as held.
+ */
+function beginClaimStale(file: string, now: number): boolean {
+  const st = fs.statSync(file, { throwIfNoEntry: false })
+  if (!st) return true
+  if (now - st.mtimeMs >= BEGIN_CLAIM_STALE_MS) return true
+  const c = readBeginClaim(file)
+  return !!c && c.host === os.hostname() && !processAlive(c.pid)
+}
+
 /**
  * One beginning at a time on a standby folder, whichever process asks (the daemon's watch, one a person runs, a
  * handed-over home's standby, `walnut leader takeover`): an exclusive create, released once the job started, when its
  * ticket and job say it is under way to the next one (startingOn, takeoverUnderWay). Null: another one begins now.
+ * A stale claim is taken aside by a rename, which one process wins; a claim made meanwhile by another that found the
+ * same stale one first is put back, never removed. The release removes only this claim.
  */
 export function claimTakeoverBegin(standbyDir: string, now = Date.now()): (() => void) | null {
   const file = path.join(switchFolder(standbyDir), BEGIN_CLAIM_NAME)
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-  for (let i = 0; i < 2; i++) {
+  const token = randomUUID()
+  for (let i = 0; i < 3; i++) {
     try {
       const fd = fs.openSync(file, 'wx', 0o600)
-      try { fs.writeSync(fd, `${JSON.stringify({ pid: process.pid, at: new Date(now).toISOString() })}\n`) } finally { fs.closeSync(fd) }
-      return () => { try { fs.unlinkSync(file) } catch { /* gone */ } }
+      try { fs.writeSync(fd, `${JSON.stringify({ pid: process.pid, host: os.hostname(), at: new Date(now).toISOString(), token } satisfies BeginClaim)}\n`) } finally { fs.closeSync(fd) }
+      return () => { if (readBeginClaim(file)?.token === token) fs.rmSync(file, { force: true }) }
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
-      const st = fs.statSync(file, { throwIfNoEntry: false })
-      if (st && now - st.mtimeMs < BEGIN_CLAIM_STALE_MS) return null
-      fs.rmSync(file, { force: true })
+      if (!beginClaimStale(file, now)) return null
+      const aside = `${file}.${process.pid}.${token}.stale`
+      try { fs.renameSync(file, aside) } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue; throw e }
+      // What this rename took is another's fresh claim (it took the stale one first): back where it was.
+      if (!beginClaimStale(aside, now)) { try { fs.linkSync(aside, file) } catch { /* a newer one stands */ } fs.rmSync(aside, { force: true }); return null }
+      fs.rmSync(aside, { force: true })
     }
   }
   return null
 }
 
+/**
+ * Begin a takeover now on this reading's verdict: verify the copy, write the ticket, start the job. Shared by the watch
+ * and `walnut leader takeover` (a person's). Returns the switch id, or why not.
+ */
 export async function beginTakeover(o: {
   me: MachinePlace; settings: LeaderSwitchSettings; copyConfig: import('./settings.js').HomeSwitchConfig; standbyDir: string; env: NodeJS.ProcessEnv
   info: Omit<TakeoverInfo, 'batch' | 'takenAt'>

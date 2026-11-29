@@ -45,7 +45,8 @@ export const CARRY_MAX_BEHIND_MS = 5 * 60_000
  * The carry this takeover promotes with (TargetState.carry), read once the fence stands; kept from a run before (the
  * fence stood since, so no batch came). Null, with why in the log: no carry here, none complete, one older than the
  * copy by more than CARRY_MAX_BEHIND_MS, or one whose home folder does not show: the sessions in the data home then
- * stay on the old machine's host key, as before the carry existed.
+ * stay on the old machine's host key. They never run there again either (the old home is handed over): their
+ * transcripts stay in the old machine's engine folder of the home.
  */
 export async function takeoverCarry(standbyDir: string, st: Pick<TargetState, 'carry' | 'sourceHome'> & { id?: string }): Promise<TargetState['carry'] | null> {
   if (st.carry) return st.carry
