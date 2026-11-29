@@ -147,6 +147,12 @@ export interface BPlacement {
   basePath: string
   /** More env of B's machine (rehearsal (b): TMPDIR and the XDG places inside B's root). */
   envExtra: Record<string, string>
+  /**
+   * More env of A's server (rehearsal (b): WALNUT_BIND_ADDRESS=127.0.0.1). A server binds every interface by
+   * default (web/bind-address.ts), and in (b) the reverse tunnel of A's door for hosts holds A's port on the dev
+   * container's bridge address: A on every interface would find its own port taken there.
+   */
+  envExtraA: Record<string, string>
   /** B's copy of the loopback certificate, a path on B (made there now). */
   certOnB(cert: LoopbackCert): Promise<string>
   /** On B, the HOME a route's probe of host `id` runs with (daemon-routes.ts runRemoteScript). */
@@ -217,7 +223,7 @@ export async function makeRemoteWorld(root: string, opts: WorldOptions): Promise
   const b = makeMachine(path.join(root, 'machines'), 'b', opts.portB)
   const place: BPlacement = {
     kind: 'one-box', label: 'this computer', wayC: true, b, io: LOCAL,
-    basePath: process.env.PATH ?? '', envExtra: {},
+    basePath: process.env.PATH ?? '', envExtra: {}, envExtraA: {},
     certOnB: async (cert) => cert.certFile,
     routeHomeOnB: (id) => path.join(root, 'machines', id.replace(/^machine-/, '')),
     routeHomeOfB: b.dir,
@@ -335,7 +341,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       // stop), and the next process adopts them; an isolated dir's would be ended with it (daemon-standalone.ts
       // shouldReapOnExit). A daemon program of its own outlives every server either way.
       ...(inProcessDaemon === 'off' ? {} : { WALNUT_DAEMON_PERSISTENT: '1' }),
-      ...(k === 'b' ? place.envExtra : {}),
+      ...(k === 'b' ? place.envExtra : place.envExtraA),
       ...windowEnv(), ...extra,
     })
     // Each machine's server runs from its own checkout (B's: the code staged on B).
