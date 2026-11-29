@@ -202,23 +202,57 @@ describe('the token cache keeps every host\'s token', () => {
     expect(box.seen.filter((s) => s.url === '/api/devices' || s.method === 'DELETE')).toEqual([])
   })
 
-  it('a cache an older Walnut left cut short or damaged heals with no hand: set aside, its host minted again, and the next push finds the new token', async () => {
+  it('eight hosts answered at the same moment: their writes meet at the lock, and every token is kept', async () => {
+    const hosts = Array.from({ length: 8 }, (_, i) => `box-${i}`)
+    box.delay = () => 0
+    const got = await Promise.all(hosts.map((h) => getBridgeConfigForHost(h)))
+    const cache = JSON.parse(await fs.readFile(cacheFile(), 'utf8')) as Record<string, string>
+    expect(Object.keys(cache).sort()).toEqual(hosts.map((h) => `bridge-${h}`).sort())
+    for (const [i, h] of hosts.entries()) expect(cache[`bridge-${h}`]).toBe((got[i] as { token?: string }).token)
+  })
+
+  it('a cache an older Walnut left cut short or damaged heals with no hand: removed, its host minted again, and the next push finds the new token', async () => {
     for (const damaged of ['{"bridge-machine-h": "tok', '[]']) {
-      await fs.rm(path.dirname(cacheFile()), { recursive: true, force: true })
       await fs.mkdir(path.dirname(cacheFile()), { recursive: true })
       await fs.writeFile(cacheFile(), damaged)
       const got = await getBridgeConfigForHost('machine-h')
       expect(got).toMatchObject({ enabled: true, token: expect.stringMatching(/^minted-/) })
-      const cache = JSON.parse(await fs.readFile(cacheFile(), 'utf8')) as Record<string, string>
-      expect(cache['bridge-machine-h']).toBe((got as { token?: string }).token)
-      // Kept for a person beside it, under a name git sync ignores (*.corrupt-*).
-      const aside = (await fs.readdir(path.dirname(cacheFile()))).filter((n) => n.startsWith('bridge-tokens.json.corrupt-'))
-      expect(aside).toHaveLength(1)
-      expect(await fs.readFile(path.join(path.dirname(cacheFile()), aside[0]!), 'utf8')).toBe(damaged)
+      expect(JSON.parse(await fs.readFile(cacheFile(), 'utf8'))).toEqual({ 'bridge-machine-h': (got as { token?: string }).token })
+      // No copy of the old tokens is left where the credential rules do not look.
+      expect((await fs.readdir(path.dirname(cacheFile()))).filter((n) => n !== 'bridge-tokens.json' && !n.endsWith('.lock'))).toEqual([])
       box.seen = []
       expect(await getBridgeConfigForHost('machine-h')).toMatchObject({ token: (got as { token?: string }).token })
       expect(box.seen.filter((s) => s.url === '/api/devices' || s.method === 'DELETE')).toEqual([])
     }
+  })
+
+  it('a read of the cache that fails for a passing reason (EMFILE) is never taken for an empty or damaged cache: no token dropped, no live one revoked', async () => {
+    await writeCache({ 'bridge-machine-a': 'tok-a', 'bridge-machine-b': 'tok-b' })
+    // The n-th read of the cache file fails with EMFILE, once.
+    const failRead = (n: number) => {
+      const real = fs.readFile.bind(fs)
+      let seen = 0
+      const spy = vi.spyOn(fs, 'readFile').mockImplementation((async (p: unknown, ...rest: unknown[]) => {
+        if (String(p) === cacheFile() && ++seen === n) {
+          spy.mockRestore()
+          throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE' })
+        }
+        return (real as (...a: unknown[]) => Promise<unknown>)(p, ...rest)
+      }) as typeof fs.readFile)
+      return spy
+    }
+    // Inside the write's lock (a mint of machine-z): nothing is written, a and b stay.
+    failRead(2)
+    expect(await getBridgeConfigForHost('machine-z')).toMatchObject({ enabled: true, token: expect.stringMatching(/^minted-/) })
+    vi.restoreAllMocks()
+    expect(JSON.parse(await fs.readFile(cacheFile(), 'utf8'))).toMatchObject({ 'bridge-machine-a': 'tok-a', 'bridge-machine-b': 'tok-b' })
+    // The first read of a push (machine-a): no mint, so no DELETE of a's live credential; the next push finds it.
+    box.seen = []
+    failRead(1)
+    await expect(getBridgeConfigForHost('machine-a')).rejects.toThrow('Bridge credential unavailable')
+    vi.restoreAllMocks()
+    expect(await getBridgeConfigForHost('machine-a')).toMatchObject({ token: 'tok-a' })
+    expect(box.seen.filter((s) => s.url === '/api/devices' || s.method === 'DELETE')).toEqual([])
   })
 
   it('every write of the cache goes through its one queue (a read-modify-write of the file as it is now)', async () => {
