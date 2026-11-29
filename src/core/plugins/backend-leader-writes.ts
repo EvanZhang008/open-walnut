@@ -10,11 +10,16 @@
  * or are checked here too.
  *
  * A repeated op id (the replica's resend after a lost answer) is answered from what was done, never
- * run twice. The answer is kept in memory for a while; a create is also idempotent on its own key.
+ * run twice. The answer is kept in memory for a while, and every write that went through is also kept
+ * in the applied-ops ledger (offline-merge/ledger.ts, 30 days), so a resend after this leader
+ * restarted is answered from there too (an answer too large or too secret to keep says that it went
+ * through, and is never run again); a create is also idempotent on its own key.
  * Route `write/status` says what became of an op id (`running`, `done` with its answer, or
  * `unknown`): the replica asks it before any resend, and while a long write runs past its wait.
  */
-import { registerBackendLeaderRoute, type BackendLeaderAnswer, type BackendLeaderRoute } from './backend-leader-door.js'
+import { WALNUT_HOME } from '../../constants.js'
+import { lookupApplied, recordApplied, type LedgerKey } from '../offline-merge/ledger.js'
+import { registerBackendLeaderRoute, type BackendCaller, type BackendLeaderAnswer, type BackendLeaderRoute } from './backend-leader-door.js'
 import { PLUGIN_WRITES, type PluginWriteScope } from './plugin-walnut-writes.js'
 import { SYNC_WRITES } from './plugin-sync-writes.js'
 import { NOTICE_WRITES } from './plugin-notice-writes.js'
@@ -48,6 +53,26 @@ function remember(key: string, answer: Promise<BackendLeaderAnswer>): void {
 }
 
 const opKey = (pluginId: string, call: string, opId: string) => `${pluginId}\u0000${call}\u0000${opId}`
+
+/** The applied-ops ledger's row of a plugin write: by the host it came from, under its own op id. */
+const ledgerKey = (from: BackendCaller, pluginId: string, call: string, opId: string): LedgerKey =>
+  ({ hostKey: from.hostKey, home: WALNUT_HOME, opId: `plugin-backend:${pluginId}:${call}:${opId}` })
+
+/** What the ledger says a write that went through answered (after a restart of this leader), or null. */
+function fromLedger(key: LedgerKey): BackendLeaderAnswer | null {
+  const row = lookupApplied(key)
+  if (!row || row.outcome !== 'applied') return null
+  if (row.body !== undefined) {
+    try { return { status: 200, json: JSON.parse(row.body) as Record<string, unknown> } } catch { /* below */ }
+  }
+  return { status: 409, json: { error: 'this write went through on the leader already; its answer was not kept, and it is never run again', code: 'applied_answer_not_kept' } }
+}
+
+/** Keep a write that went through in the ledger, so a resend after a restart is never run again. */
+function keepApplied(key: LedgerKey, call: string, answer: BackendLeaderAnswer): void {
+  if (answer.status !== 200) return
+  recordApplied(key, { outcome: 'applied', status: 200, body: JSON.stringify(answer.json), source: 'http', route: `plugin-backend ${call}` })
+}
 const opIdOf = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 && v.length <= 200 ? v : null)
 
 /** The error as the plugin's own call would have thrown it: message, name, code and its plain fields. */
@@ -141,7 +166,7 @@ function argsOf(pluginId: string, opId: string | null, body: Record<string, unkn
   return Array.isArray(args) ? args : 'bad'
 }
 
-export const backendWriteRoute: BackendLeaderRoute = async ({ pluginId, body }) => {
+export const backendWriteRoute: BackendLeaderRoute = async ({ from, pluginId, body }) => {
   const call = body.call
   if (typeof call !== 'string' || !implOf(call)) {
     return { status: 404, json: { error: `no such plugin write: ${String(call).slice(0, 80)}` } }
@@ -153,21 +178,29 @@ export const backendWriteRoute: BackendLeaderRoute = async ({ pluginId, body }) 
   // Running or done: answered from it, never run twice. A failure (nothing written) runs again:
   // the same call after what failed is fixed; its status still reads until then.
   if (seen && (!seen.settled || seen.settled.status === 200)) return seen.answer
+  // Not in memory (this leader restarted since): the ledger has every write that went through.
+  const ledger = opId ? ledgerKey(from, pluginId, call, opId) : null
+  const kept = !seen && ledger ? fromLedger(ledger) : null
+  if (kept) return kept
   let args: ReturnType<typeof argsOf>
   try { args = argsOf(pluginId, opId, body) } catch { args = 'bad' }
   if (args === 'bad') return { status: 400, json: { error: 'args must be a list' } }
   if (args === null) return { status: 409, json: { error: 'some of this write\'s staged parts are not here (sent too long ago, or the leader restarted)', code: 'parts_missing' } }
   const answer = execute(pluginId, call, decodeArgs(call, args), claim)
   if (key) remember(key, answer)
+  if (ledger) void answer.then((a) => keepApplied(ledger, call, a))
   return answer
 }
 
 /** What became of an op id: `running`, `done` (with the answer the write had), or `unknown`. */
-export const backendWriteStatusRoute: BackendLeaderRoute = async ({ pluginId, body }) => {
+export const backendWriteStatusRoute: BackendLeaderRoute = async ({ from, pluginId, body }) => {
   const opId = opIdOf(body.opId)
   if (!opId || typeof body.call !== 'string') return { status: 400, json: { error: 'a status read names the call and its op id' } }
   const seen = done.get(opKey(pluginId, body.call, opId))
-  if (!seen) return { status: 200, json: { state: 'unknown' } }
+  if (!seen) {
+    const kept = fromLedger(ledgerKey(from, pluginId, body.call, opId))
+    return { status: 200, json: kept ? { state: 'done', answer: kept } : { state: 'unknown' } }
+  }
   if (!seen.settled) return { status: 200, json: { state: 'running' } }
   return { status: 200, json: { state: 'done', answer: seen.settled } }
 }

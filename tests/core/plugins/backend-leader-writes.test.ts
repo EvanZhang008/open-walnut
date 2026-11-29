@@ -152,6 +152,25 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
     expect((await getTask(task.id)).note).toContain('Sent to Marina')
   })
 
+  it('a resend after the leader restarted is answered from the applied-ops ledger: a note is appended once', async () => {
+    const { task } = await addTask({ title: 'Invoice 7', project: 'Mail' })
+    const body = { pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Paid by card'], opId: 'op-restart' }
+    const first = await door(body)
+    expect(first.status).toBe(200)
+    await vi.waitFor(async () => {
+      const { lookupApplied } = await import('../../../src/core/offline-merge/ledger.js')
+      expect(lookupApplied({ hostKey: HOST.hostKey, home: WALNUT_HOME, opId: `plugin-backend:${PLUGIN}:tasks.appendNote:op-restart` })).not.toBeNull()
+    })
+    // The leader restarts: its memory of the op is gone.
+    _resetBackendWritesForTesting()
+    const again = await door(body)
+    expect(again).toEqual(first)
+    expect(((await getTask(task.id)).note ?? '').split('Paid by card').length - 1).toBe(1)
+    // Its status reads as done from the ledger too.
+    const status = await answerBackendLeader(HOST, 'POST', '/plugin-backend/write/status', async () => ({ pluginId: PLUGIN, call: 'tasks.appendNote', opId: 'op-restart' }))
+    expect(status.json).toMatchObject({ state: 'done' })
+  })
+
   it('config.patch writes the plugin\'s section of the leader\'s config and tells the windows', async () => {
     const heard: unknown[] = []
     bus.subscribe('test-observer', (e) => { heard.push(e.source) }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
