@@ -29,6 +29,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
+// The companion's leader is a Mac, as a companion's startServer says until the leader names another
+// platform (core/own-machine.ts ownPlatform), on any machine the test runs on.
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-cloud-hop-r2', { CLOUD_MODE: true }))
 
 const bridgeRequestMock = vi.fn()

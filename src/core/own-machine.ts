@@ -68,6 +68,15 @@ export function thisMachineLabel(platform: string = ownPlatform()): Capitalize<M
   return (words.charAt(0).toUpperCase() + words.slice(1)) as Capitalize<MachineWords>
 }
 
+/**
+ * The server's own machine where a lower layer's error named its daemon key (`__local__`):
+ * "your Mac" on macOS, as those sentences always said there, "this computer" anywhere else
+ * (hosts/host-display-name.ts inHostTerms).
+ */
+export function yourMachine(platform: string = ownPlatform()): string {
+  return platform === 'darwin' ? 'your Mac' : thisMachine(platform)
+}
+
 /** No host, `local` and `__local__` all name the server's own machine. */
 export function isOwnMachineHost(host: string | null | undefined): boolean {
   return !host || host === '__local__' || host === 'local'

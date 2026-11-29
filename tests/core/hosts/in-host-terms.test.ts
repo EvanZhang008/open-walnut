@@ -4,8 +4,9 @@
  * named the host ("Can't reach New big New big clouddev right now", the @ panel, 2026-11-23).
  * The class: turning a sentence into host terms twice must read the same as once.
  */
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { inHostTerms } from '../../../src/core/hosts/host-display-name';
+import { setFollowerLeaderPlatform } from '../../../src/core/own-machine';
 
 const CASES: Array<{ host: string; label?: string }> = [
   { host: 'clouddev', label: 'New big clouddev' },
@@ -35,5 +36,30 @@ describe('inHostTerms', () => {
   it('still leaves a path and a hostname alone', () => {
     expect(inHostTerms('/srv/clouddev/x on clouddev.example.test', 'clouddev', 'New big clouddev'))
       .toBe('/srv/clouddev/x on clouddev.example.test');
+  });
+});
+
+describe('inHostTerms names the server\'s own daemon key by the server\'s machine', () => {
+  afterEach(() => { vi.unstubAllEnvs(); setFollowerLeaderPlatform(null); });
+  const err = 'relay failed: __local__ is not connected; devbox answered';
+
+  it('"your Mac" on a Mac, byte for byte as before', () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'darwin');
+    expect(inHostTerms(err, 'devbox', 'Dev box')).toBe('relay failed: your Mac is not connected; Dev box answered');
+    expect(inHostTerms('Cannot reach __local__.', '__local__')).toBe('Cannot reach your Mac.');
+  });
+
+  it('"this computer" on a leader that is no Mac', () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux');
+    expect(inHostTerms(err, 'devbox', 'Dev box')).toBe('relay failed: this computer is not connected; Dev box answered');
+    expect(inHostTerms('Cannot reach __local__.', '__local__')).toBe('Cannot reach this computer.');
+  });
+
+  it('a follower reads its leader\'s machine, never the box it runs on', () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', '');
+    setFollowerLeaderPlatform('darwin');
+    expect(inHostTerms('Cannot reach __local__.', '__local__')).toBe('Cannot reach your Mac.');
+    setFollowerLeaderPlatform('linux');
+    expect(inHostTerms('Cannot reach __local__.', '__local__')).toBe('Cannot reach this computer.');
   });
 });

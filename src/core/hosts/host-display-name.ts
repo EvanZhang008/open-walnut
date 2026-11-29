@@ -14,10 +14,11 @@
  * the key a recovery is matched by. `inHostTerms` turns such a sentence into the
  * host's own name at the edge where a person reads it.
  *
- * No runtime imports beyond the leaf cloud-box-host.ts, so any layer may use it.
+ * No runtime imports beyond the leaves cloud-box-host.ts and own-machine.ts, so any layer may use it.
  */
 
 import { CLOUD_BOX_HOST_ALIAS, CLOUD_BOX_HOST_LABEL } from './cloud-box-host.js'
+import { yourMachine } from '../own-machine.js'
 
 /** `host`'s name in a sentence: its label, else its alias (the cloud box is "Cloud"). */
 export function hostDisplayName(host: string, label?: unknown): string {
@@ -25,8 +26,8 @@ export function hostDisplayName(host: string, label?: unknown): string {
   return host === CLOUD_BOX_HOST_ALIAS ? CLOUD_BOX_HOST_LABEL : host
 }
 
-/** The bridge alias of the Mac's own daemon. */
-const MAC_DAEMON_ALIAS = '__local__'
+/** The bridge alias of the server's own daemon (the leader's machine, on a follower too). */
+const OWN_DAEMON_ALIAS = '__local__'
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -36,9 +37,10 @@ const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
  * of a word, a hostname or a path is left alone.
  */
 export function inHostTerms(text: string, host: string, label?: unknown): string {
-  // The Mac's own daemon key is never a name a person reads, whichever host the
-  // sentence is about (a relay error can mention the Mac's link).
-  if (text.includes(MAC_DAEMON_ALIAS)) text = text.split(MAC_DAEMON_ALIAS).join('your Mac')
+  // The server's own daemon key is never a name a person reads, whichever host the sentence is
+  // about (a relay error can mention the leader's link): "your Mac" on a Mac, "this computer" on a
+  // leader that is no Mac (core/own-machine.ts yourMachine, which a follower reads as its leader's).
+  if (text.includes(OWN_DAEMON_ALIAS)) text = text.split(OWN_DAEMON_ALIAS).join(yourMachine())
   const name = hostDisplayName(host, label)
   if (!host || name === host || !text.includes(host)) return text
   // Not inside a word, a hostname (`box.example.test`) or a path (`/srv/box/x`);
