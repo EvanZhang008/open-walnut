@@ -59,7 +59,7 @@ afterAll(async () => {
 })
 
 beforeEach(() => {
-  for (const k of ['OPEN_WALNUT_API_URL', 'WALNUT_AGENT_SOCKET', 'WALNUT_SESSION_ID', 'WALNUT_CHECK_TOKEN', 'WALNUT_CHECK_SOCKET', 'WALNUT_SERVICE_SET']) saved[k] = process.env[k]
+  for (const k of ['OPEN_WALNUT_API_URL', 'WALNUT_AGENT_SOCKET', 'WALNUT_SESSION_ID', 'WALNUT_CHECK_TOKEN', 'WALNUT_CHECK_SOCKET', 'WALNUT_SERVICE_SET', 'WALNUT_DAEMON_DIR']) saved[k] = process.env[k]
   process.env.OPEN_WALNUT_API_URL = `http://127.0.0.1:${deadPort}`
   received = []
   answer = { ok: true, result: {} }
@@ -182,6 +182,40 @@ describe('walnut tools call with the server down', () => {
     expect(fetches).toEqual([])
     expect(received).toEqual([])
     expect((JSON.parse(out) as { error: string }).error).toContain('no OPEN_WALNUT_API_URL')
+  })
+
+  it('any other process of a service set with no address (a trigger test, a host_exec run) asks its daemon, never the default port', async () => {
+    // 2026-11-29, the leader-away e2e: the set's CLI called by its own path from a trigger test's
+    // check (no check token) and from a host_exec run asked the other Walnut's :3456.
+    delete process.env.OPEN_WALNUT_API_URL
+    delete process.env.WALNUT_CHECK_TOKEN
+    delete process.env.WALNUT_CHECK_SOCKET
+    delete process.env.WALNUT_AGENT_SOCKET
+    delete process.env.WALNUT_SESSION_ID
+    process.env.WALNUT_SERVICE_SET = '708e2f1ea6083132'
+    // Every set's service env pins its daemon dir (daemon-service-config.ts); its gateway is there,
+    // owner-only as a daemon makes it (the shim refuses any other).
+    process.env.WALNUT_DAEMON_DIR = dir
+    fs.chmodSync(sock, 0o600)
+    const fetches: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation((async (url: string | URL | Request) => {
+      fetches.push(String(url))
+      throw new Error('no fetch expected')
+    }) as typeof fetch)
+    answer = { ok: true, result: { mode: 'REPLICA' } }
+    await runTools(['call', 'walnut_status', '{}'], {})
+    expect(fetches).toEqual([])
+    expect(received.filter((r) => (r.args as { name?: string })?.name === 'walnut_status')).toHaveLength(1)
+    expect(JSON.parse(out)).toEqual({ mode: 'REPLICA' })
+    // With no daemon dir named, nothing is sent anywhere: not to the default port, not to the default daemon's socket.
+    received = []
+    out = ''
+    delete process.env.WALNUT_DAEMON_DIR
+    await runTools(['call', 'walnut_status', '{}'], { json: true })
+    expect(fetches).toEqual([])
+    expect(received).toEqual([])
+    expect(process.exitCode).toBe(1)
+    expect(out + err).toContain('no OPEN_WALNUT_API_URL')
   })
 
   it('a check of the default set keeps its HTTP call: there the default address is its own Walnut', async () => {

@@ -47,8 +47,7 @@ export async function callThroughCheckDaemon(
   opts: { json?: boolean } = {},
 ): Promise<number | null> {
   if (!hasCheckDaemon(env)) return null
-  const { runWalnutCli } = await import('../providers/wn-cli.js')
-  return runWalnutCli(['tools', 'call', name, JSON.stringify(args ?? {}), ...(opts.json ? ['--json'] : [])])
+  return relayToDaemon([name, JSON.stringify(args ?? {}), ...(opts.json ? ['--json'] : [])])
 }
 
 /** Inside a trigger check whose daemon is listening (never inside a session: its own id always wins). */
@@ -74,8 +73,7 @@ export async function callServerOpThroughCheckDaemon(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<number | null> {
   if (!hasCheckDaemon(env)) return null
-  const { runWalnutCli } = await import('../providers/wn-cli.js')
-  return runWalnutCli(['tools', 'call', ...argv])
+  return relayToDaemon(argv)
 }
 
 /**
@@ -101,9 +99,44 @@ export function checkWithoutAddress(env: NodeJS.ProcessEnv = process.env): boole
   return hasCheckDaemon(env) && isServiceSetId(env.WALNUT_SERVICE_SET) && walnutApiTarget({ env, ownServer: false }).source === 'default'
 }
 
+/**
+ * Any process of a service set's Walnut given no address: a trigger test's check (no check token),
+ * a host_exec run, a script either started, the set's CLI called by its own path. The default
+ * address is the other Walnut's there too, so nothing goes to it; the set's daemon is the way to
+ * its Walnut, through the gateway its service env names (WALNUT_DAEMON_DIR, which every set's
+ * service config pins: daemon-service-config.ts). 2026-11-29: with the leader away, the set's CLI
+ * called by its path from a trigger test's check and from a host_exec run asked the other
+ * Walnut's :3456 (tests/e2e/service-set-leader-away-own-walnut-e2e.test.ts).
+ */
+export function setProcessWithoutAddress(env: NodeJS.ProcessEnv = process.env): boolean {
+  return isServiceSetId(env.WALNUT_SERVICE_SET) && walnutApiTarget({ env, ownServer: false }).source === 'default'
+}
+
+/** The set's daemon gateway, named by WALNUT_DAEMON_DIR; null when the env names none (then nothing is sent anywhere). */
+export async function callThroughSetDaemon(
+  name: string,
+  args: unknown,
+  env: NodeJS.ProcessEnv = process.env,
+  opts: { json?: boolean } = {},
+): Promise<number | null> {
+  return callServerOpThroughSetDaemon([name, JSON.stringify(args ?? {}), ...(opts.json ? ['--json'] : [])], env)
+}
+
+/** A plugin op (raw argv: name, then its arguments) from a set's process with no address: its daemon relays it, as a session's or a check's does. */
+export async function callServerOpThroughSetDaemon(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number | null> {
+  if (!setProcessWithoutAddress(env) || !(env.WALNUT_DAEMON_DIR ?? '').trim()) return null
+  return relayToDaemon(argv)
+}
+
+/** The one way these helpers hand a call to a daemon: Walnut's gateway client, with the socket the env names. */
+async function relayToDaemon(argv: string[]): Promise<number> {
+  const { runWalnutCli } = await import('../providers/wn-cli.js')
+  return runWalnutCli(['tools', 'call', ...argv])
+}
+
 /** The one gate every HTTP path of this CLI asks (api-client.ts, ops/executor.ts): the default address may be another Walnut's, so nothing goes there. */
 export function defaultAddressNotOurs(env: NodeJS.ProcessEnv = process.env): boolean {
-  return sessionWithoutAddress(env) || checkWithoutAddress(env)
+  return sessionWithoutAddress(env) || checkWithoutAddress(env) || setProcessWithoutAddress(env)
 }
 
 /**
@@ -123,8 +156,7 @@ export async function callThroughHostDaemon(
   if (!opts.json && !opts.first && process.stderr.isTTY === true) {
     process.stderr.write('walnut: the Walnut server is not reachable; asking this host\'s daemon instead.\n')
   }
-  const { runWalnutCli } = await import('../providers/wn-cli.js')
-  return runWalnutCli(['tools', 'call', name, JSON.stringify(args ?? {}), ...(opts.json ? ['--json'] : [])])
+  return relayToDaemon([name, JSON.stringify(args ?? {}), ...(opts.json ? ['--json'] : [])])
 }
 
 /**
@@ -139,8 +171,7 @@ export async function callServerOpThroughHostDaemon(
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<number | null> {
   if (!hasHostDaemon(env)) return null
-  const { runWalnutCli } = await import('../providers/wn-cli.js')
-  return runWalnutCli(['tools', 'call', ...argv])
+  return relayToDaemon(argv)
 }
 
 /**

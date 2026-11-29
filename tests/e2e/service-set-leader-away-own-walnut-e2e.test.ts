@@ -20,7 +20,7 @@
  *           walnut_status` (the set's own follower: REPLICA, leader away); `walnut tools call
  *           host_list` (an op that needs the leader: refused by the set's own Walnut, needs_leader
  *           from its follower or hub_unreachable from its daemon). Where the CLI's no-address gate
- *           applies (tools-daemon-fallback.ts: a session, an armed trigger's check), also the set's
+ *           applies (tools-daemon-fallback.ts: a session, any check of the set), also the set's
  *           own CLI named by its path with no address: its call goes to the set's daemon too.
  *   then    the listener got no request and the fake `walnut` never ran, from boot to the end.
  *
@@ -58,6 +58,8 @@ const BOUND = ISOLATED && !!BUN && await new Promise<boolean>((resolve) => {
   otherServer.once('error', () => resolve(false))
   otherServer.listen(Number(DEFAULT.port), DEFAULT.hostname, () => resolve(true))
 })
+// On GitHub's runners the guard must run: a taken :3456 there fails loudly instead of skipping.
+if (process.env.GITHUB_ACTIONS && !BOUND) throw new Error(`${DEFAULT_WALNUT_API_ROOT} could not be bound on this runner, so the leader-away guard cannot run`)
 
 /** The other Walnut's CLI: records each run, then sends the call to the default address and prints the answer. */
 function writeOtherCli(dir: string, ran: string): string {
@@ -189,7 +191,7 @@ describe.skipIf(!BOUND)('a service set\'s host with its leader away reaches only
     if (Date.now() < quietAt) await sleep(quietAt - Date.now())
     awayFrom = Date.now()
     // (b) A trigger_test of the probe, asked by the session while the Mac is away.
-    const tested = await gatewayCall(c, sid, 'trigger_test', { run: `/bin/sh ${probe} ${out.test}`, timeoutSeconds: 120 }, undefined, { waitMs: 150_000 })
+    const tested = await gatewayCall(c, sid, 'trigger_test', { run: `/bin/sh ${probe} ${out.test} hub`, timeoutSeconds: 120 }, undefined, { waitMs: 150_000 })
     show('trigger_test away', tested)
     fs.writeFileSync(gates.exec, '')
     fs.writeFileSync(gates.session, '')
@@ -203,7 +205,11 @@ describe.skipIf(!BOUND)('a service set\'s host with its leader away reaches only
     expect(c.asleep()).toBe(true)
   }, 600_000)
 
-  const kinds = [['sched', 'an armed trigger\'s check on its schedule', true], ['test', 'a trigger_test check', false], ['exec', 'a host_exec run', false], ['session', 'a session the daemon started', true]] as const
+  // The CLI named by its path: in every kind whose env carries the set (WALNUT_SERVICE_SET). A host_exec
+  // run's env carries none of the daemon's WALNUT_*; there the set's CLI knows its set by where it sits
+  // (<set runtime dir>/bin/walnut-core, own-walnut-first.ts pinOwnSet, its own test), which this
+  // cluster's dev CLI (app/dist/cli.js) does not.
+  const kinds = [['sched', 'an armed trigger\'s check on its schedule', true], ['test', 'a trigger_test check', true], ['exec', 'a host_exec run', false], ['session', 'a session the daemon started', true]] as const
   for (const [kind, what, hub] of kinds) {
     it(`${what}: its walnut is the set's shim, walnut_status is the set's follower with the leader away, an op that needs the leader is refused there`, () => {
       const p = away[kind]
@@ -214,7 +220,8 @@ describe.skipIf(!BOUND)('a service set\'s host with its leader away reaches only
       expect(JSON.parse(p!.status), p!.status).toMatchObject(ownAway)
       expect(JSON.parse(p!.needs), p!.needs).toMatchObject({ ok: false, error: { code: expect.stringMatching(/^(needs_leader|hub_unreachable)$/) } })
       // The set's own CLI, named by its path and given no address: answered by the set's own Walnut too.
-      if (hub) expect(JSON.parse(p!.hub), p!.hub).toMatchObject(ownAway)
+      // A trigger test's check may name no daemon dir: then it sends nothing at all (the gate's refusal).
+      if (hub && !(kind === 'test' && p!.hub.includes('no OPEN_WALNUT_API_URL'))) expect(JSON.parse(p!.hub || 'null'), p!.hub).toMatchObject(ownAway)
     })
   }
 

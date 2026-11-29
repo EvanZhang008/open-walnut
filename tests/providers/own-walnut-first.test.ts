@@ -24,6 +24,7 @@ import { guardedPath } from '../setup/exec-guard.js'
 import { DAEMON_SOURCE_FILES } from '../../src/providers/daemon-version-check.js'
 import {
   HOST_EXEC_PATH_FIRST_ENV, execLineWithPathFirst, namesDefaultWalnutData, otherWalnutDataRefusal, ownWalnutFirst, pathFirstScript, pathWithShim,
+  pinOwnSet, setOfExecutable,
 } from '../../src/providers/own-walnut-first.js'
 import { runCheckProcess, templateCheckEnv } from '../../src/providers/trigger-check-core.js'
 import { createHostExec, shellPlan } from '../../src/providers/host-exec-core.js'
@@ -154,6 +155,67 @@ describe('the gateway shim', () => {
     expect(wellKnownGatewaySocketPaths({ WALNUT_DAEMON_DIR: dir, HOME: root })).toEqual([path.join(dir, 'agent-gateway.sock')])
   })
 
+})
+
+describe('a set\'s CLI called by its own path', () => {
+  // 2026-11-29: a host_exec run's env carries none of the daemon's WALNUT_*, so the set's
+  // walnut-core called by its path would ask the default places (/tmp/open-walnut's gateway, :3456),
+  // which are the other Walnut's on a shared host.
+  const HOME = '/Users/fixture'
+  const ID = '708e2f1ea6083132'
+  const RT = `${HOME}/.open-walnut-host/walnuts/${ID}/rt`
+  it('knows its set by where it sits: the set\'s runtime dir, or its /tmp fallback of this uid', () => {
+    expect(setOfExecutable(`${RT}/bin/walnut-core`, HOME, 501)).toEqual({ id: ID, daemonDir: RT })
+    expect(setOfExecutable(`/tmp/open-walnut-set-501-${ID}/bin/walnut-core`, HOME, 501, 'linux')).toEqual({ id: ID, daemonDir: `/tmp/open-walnut-set-501-${ID}` })
+    expect(setOfExecutable(`/private/tmp/open-walnut-set-501-${ID}/bin/walnut-core`, HOME, 501, 'darwin')).toEqual({ id: ID, daemonDir: `/private/tmp/open-walnut-set-501-${ID}` })
+    // Not a set's: the default daemon's shim, another uid's fallback, another home's set, anywhere else.
+    for (const p of ['/tmp/open-walnut/bin/walnut-core', `/tmp/open-walnut-set-502-${ID}/bin/walnut-core`, `/Users/other/.open-walnut-host/walnuts/${ID}/rt/bin/walnut-core`, '/opt/homebrew/bin/walnut', 'walnut-core']) {
+      expect(setOfExecutable(p, HOME, 501, 'darwin'), p).toBeNull()
+    }
+  })
+  it('a home reached through a link is the same home (HOME /home/x, the binary under /local/home/x)', () => {
+    const realHome = fs.mkdtempSync(path.join(os.tmpdir(), 'owf-home-'))
+    const linkHome = `${realHome}-link`
+    fs.symlinkSync(realHome, linkHome)
+    try {
+      const rt = path.join(realHome, '.open-walnut-host', 'walnuts', ID, 'rt')
+      fs.mkdirSync(path.join(rt, 'bin'), { recursive: true })
+      fs.writeFileSync(path.join(rt, 'bin', 'walnut-core'), '')
+      // The binary's path is the real one (/proc/self/exe), HOME the link: still the set's.
+      expect(setOfExecutable(path.join(rt, 'bin', 'walnut-core'), linkHome, 501, 'linux', fs.realpathSync)).toEqual({ id: ID, daemonDir: rt })
+      // And the other way round.
+      expect(setOfExecutable(path.join(linkHome, '.open-walnut-host', 'walnuts', ID, 'rt', 'bin', 'walnut-core'), realHome, 501, 'linux', fs.realpathSync)?.id).toBe(ID)
+    } finally {
+      fs.rmSync(linkHome, { force: true })
+      fs.rmSync(realHome, { recursive: true, force: true })
+    }
+  })
+  it('pins its own daemon and set when none is named, and keeps one a session or the shim named', () => {
+    const env: NodeJS.ProcessEnv = {}
+    pinOwnSet(env, `${RT}/bin/walnut-core`, HOME, 501)
+    expect(env).toEqual({ WALNUT_SERVICE_SET: ID, WALNUT_DAEMON_DIR: RT })
+    expect(wellKnownGatewaySocketPaths(env as Record<string, string>)).toEqual([`${RT}/agent-gateway.sock`])
+    const named: NodeJS.ProcessEnv = { WALNUT_DAEMON_DIR: '/x/isolated' }
+    pinOwnSet(named, `${RT}/bin/walnut-core`, HOME, 501)
+    expect(named).toEqual({ WALNUT_DAEMON_DIR: '/x/isolated', WALNUT_SERVICE_SET: ID })
+    // The binary's own set wins over another one the env names.
+    const otherSet: NodeJS.ProcessEnv = { WALNUT_SERVICE_SET: 'aaaaaaaaaaaaaaaa' }
+    pinOwnSet(otherSet, `${RT}/bin/walnut-core`, HOME, 501)
+    expect(otherSet.WALNUT_SERVICE_SET).toBe(ID)
+    const session: NodeJS.ProcessEnv = { WALNUT_AGENT_SOCKET: '/s/agent.sock' }
+    pinOwnSet(session, `${RT}/bin/walnut-core`, HOME, 501)
+    expect(session.WALNUT_DAEMON_DIR).toBeUndefined()
+    // The default set's CLI changes nothing.
+    const other: NodeJS.ProcessEnv = {}
+    pinOwnSet(other, '/tmp/open-walnut/bin/walnut-core', HOME, 501)
+    expect(other).toEqual({})
+  })
+  it('the CLI binary\'s one entry pins its set before anything else', () => {
+    const text = fs.readFileSync(path.resolve(__dirname, '../../src/providers/wn-cli.ts'), 'utf8')
+    const body = text.slice(text.indexOf('export async function runWalnutCli(argv: string[]): Promise<number> {'))
+    const first = body.split('\n').slice(1).map((l) => l.trim()).find((l) => l && !l.startsWith('//'))
+    expect(first).toBe('pinOwnSet(process.env, process.execPath, os.homedir(), process.getuid?.(), process.platform, fs.realpathSync)')
+  })
 })
 
 describe('a check script never goes into the other Walnut\'s data', () => {

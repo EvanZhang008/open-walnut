@@ -35,6 +35,7 @@ import {
 import { withFileLock } from '../utils/file-lock.js'
 import { waitThroughRestart } from '../lib/wait-through-restart.js'
 import { createHostCallClient } from './host-call-client-core.js'
+import { pinOwnSet } from './own-walnut-first.js'
 import { GATEWAY_INLINE_ARGS_MAX_BYTES, classifyArgsSource, parseToolArgs, strippedShellText, strippedShellTextMessage, trailingArgsMessage } from './tool-args-source.js'
 import {
   classifyTemplateGateway, templateCheckGap, templateCheckInput, templateCheckReplyMs, templateCheckRequestInput,
@@ -894,6 +895,8 @@ function readStdin(): Promise<string> {
 }
 
 export async function runWalnutCli(argv: string[]): Promise<number> {
+  // A set's CLI asks only its own Walnut, wherever it was called from (own-walnut-first.ts).
+  pinOwnSet(process.env, process.execPath, os.homedir(), process.getuid?.(), process.platform, fs.realpathSync)
   if (argv[0] === 'daemon') {
     const { runDaemonServiceArgs } = await import('./daemon-service-cli.js')
     return runDaemonServiceArgs(argv.slice(1))

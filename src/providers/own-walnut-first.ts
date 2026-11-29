@@ -18,6 +18,7 @@
  * CLI first, which talks to that same server).
  */
 import path from 'node:path'
+import { SERVICE_SET_ENV, isServiceSetRuntimeDir } from './service-set.js'
 
 /** Whether this daemon's processes must find its own `walnut` before any other: a service set's (`setId` its id16, '' for the default set). */
 export function ownWalnutFirst(setId: string): boolean {
@@ -75,4 +76,44 @@ export function execLineWithPathFirst(argvQuoted: string, pathFirst: string | un
 export function pathFirstScript(command: string, pathFirst: string | undefined): { command: string; env: Record<string, string> } {
   if (!pathFirst) return { command, env: {} }
   return { command: HOST_EXEC_PATH_FIRST_PREFIX + command, env: { [HOST_EXEC_PATH_FIRST_ENV]: pathFirst } }
+}
+
+/**
+ * The service set a Walnut CLI binary belongs to, by where it sits: `<set's runtime dir>/bin/<file>`
+ * (the gateway shim's walnut-core, service-set.ts serviceSetRuntimeDir), or null for any other place.
+ * `realpath`: a home reached through a link (HOME /home/x, the binary at /local/home/x/...) is the
+ * same home; each spelling of both sides is tried.
+ */
+export function setOfExecutable(
+  execPath: string, home: string | undefined, uid: number | undefined,
+  platform: NodeJS.Platform = process.platform, realpath?: (p: string) => string,
+): { id: string; daemonDir: string } | null {
+  if (!execPath || !path.isAbsolute(execPath)) return null
+  const real = (p: string): string => { try { return realpath ? realpath(p) : p } catch { return p } }
+  const dirs = [...new Set([path.dirname(path.dirname(path.resolve(execPath))), path.dirname(path.dirname(real(execPath)))])]
+  const homes = [...new Set([home, home ? real(home) : undefined])]
+  for (const dir of dirs) {
+    if (!homes.some((h) => isServiceSetRuntimeDir(dir, h, uid, platform))) continue
+    const tmp = /open-walnut-set-\d+-([0-9a-f]{16})$/.exec(dir)
+    return { id: tmp ? tmp[1] : path.basename(path.dirname(dir)), daemonDir: dir }
+  }
+  return null
+}
+
+/**
+ * A set's CLI run with no daemon named (its walnut-core called by its path from a host_exec run,
+ * whose env never carries the daemon's WALNUT_*): it carries its own set, so it asks its own daemon's
+ * gateway and never the default places, which are the other Walnut's (/tmp/open-walnut's gateway,
+ * :3456). 2026-11-29: the leader-away e2e and a host_exec run's env on a shared Mac. The binary's own
+ * set wins over one the env names; a session's own socket, or a daemon dir already named (the shim
+ * pins its own), is kept as it is.
+ */
+export function pinOwnSet(
+  env: NodeJS.ProcessEnv, execPath: string, home: string | undefined, uid: number | undefined,
+  platform: NodeJS.Platform = process.platform, realpath?: (p: string) => string,
+): void {
+  const set = setOfExecutable(execPath, home, uid, platform, realpath)
+  if (!set) return
+  env[SERVICE_SET_ENV] = set.id
+  if (!(env.WALNUT_DAEMON_DIR ?? '').trim() && !(env.WALNUT_AGENT_SOCKET ?? '').trim()) env.WALNUT_DAEMON_DIR = set.daemonDir
 }

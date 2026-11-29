@@ -266,9 +266,9 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
     // daemon does, as the check's call (the server tells a name no op has).
     // Outside both, the usual unknown-op error.
     if (!op && !rest[0]?.startsWith('--')) {
-      const { callServerOpThroughHostDaemon, callServerOpThroughCheckDaemon } = await import('./tools-daemon-fallback.js')
+      const { callServerOpThroughHostDaemon, callServerOpThroughCheckDaemon, callServerOpThroughSetDaemon } = await import('./tools-daemon-fallback.js')
       const argv = [name, ...rest, ...(output.json ? ['--json'] : [])]
-      const code = await callServerOpThroughHostDaemon(argv) ?? await callServerOpThroughCheckDaemon(argv)
+      const code = await callServerOpThroughHostDaemon(argv) ?? await callServerOpThroughCheckDaemon(argv) ?? await callServerOpThroughSetDaemon(argv)
       if (code !== null) { process.exitCode = code; return }
     }
 
@@ -399,7 +399,7 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
     // over HTTP to the default port, where another Walnut may answer (tools-daemon-fallback.ts).
     // So the daemon's answer is final here, hub_unreachable included: unlike task_send above, which
     // has an address to try over HTTP next, this call has none.
-    const { callThroughHostDaemon, sessionWithoutAddress, checkWithoutAddress, callThroughCheckDaemon } = await import('./tools-daemon-fallback.js')
+    const { callThroughHostDaemon, sessionWithoutAddress, checkWithoutAddress, callThroughCheckDaemon, callThroughSetDaemon } = await import('./tools-daemon-fallback.js')
     if (sessionWithoutAddress(process.env)) {
       const code = await callThroughHostDaemon(name, { ...parsed, ...(callId ? { _call_id: callId } : {}) }, process.env, { json: output.json, first: true })
       if (code !== null) { answered(); process.exitCode = code; return }
@@ -407,6 +407,12 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
     // The same for a check of a service set's Walnut: the default port is the other Walnut's.
     if (checkWithoutAddress(process.env)) {
       const code = await callThroughCheckDaemon(name, { ...parsed, ...(callId ? { _call_id: callId } : {}) }, process.env, { json: output.json })
+      if (code !== null) { answered(); process.exitCode = code; return }
+    }
+    // And for any other process of a set given no address (a trigger test's check, a host_exec run):
+    // its daemon's gateway; with none named, executeOp below refuses the default address.
+    {
+      const code = await callThroughSetDaemon(name, { ...parsed, ...(callId ? { _call_id: callId } : {}) }, process.env, { json: output.json })
       if (code !== null) { answered(); process.exitCode = code; return }
     }
     // A separate process: the server re-judges its socket, and can only lower this.
