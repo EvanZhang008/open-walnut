@@ -149,9 +149,9 @@
 .board-kanban .kanban-card.is-key-lifted { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .board-kanban .kanban-add-task {
   display: inline-flex; align-items: center; gap: 6px; align-self: stretch; padding: 5px 6px; border: 0; border-radius: var(--radius-sm); /* shape: the lane's add-a-task line, a row not a key */
-  background: none; color: var(--kb-grey); font: inherit; font-size: var(--font-size-sm); cursor: pointer; text-align: left;
+  background: none; color: var(--fg-secondary); font: inherit; font-size: var(--font-size-sm); cursor: pointer; text-align: left;
 }
-.board-kanban .kanban-add-task:hover { background: var(--bg-hover); color: var(--fg); }
+.board-kanban .kanban-add-task:hover:not([aria-disabled="true"]) { background: var(--bg-hover); color: var(--fg); }
 .board-kanban .kanban-add-task:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .board-kanban .kanban-add-task[aria-disabled="true"] { cursor: default; color: var(--btn-off-text); }
 .board-kanban .kanban-add-icon { display: inline-flex; }
@@ -318,7 +318,7 @@ button.kanban-card-status { padding: 0; border: 0; background: none; font-family
 .board-kanban .kanban-lanes.is-dragging .kanban-card:not(.is-placeholder):not(.kanban-card-pending):hover {
   border-color: var(--border); box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04); background: var(--bg-elevated);
 }
-.board-kanban .kanban-lanes.is-dragging .kanban-add-task:hover { background: none; color: var(--kb-muted); }
+.board-kanban .kanban-lanes.is-dragging .kanban-add-task:hover:not([aria-disabled="true"]) { background: none; color: var(--fg-secondary); }
 .board-kanban .kanban-card-actions .kanban-icon-btn { position: relative; }
 /* A 28px hit area around each 24px button. */
 .board-kanban .kanban-card-actions .kanban-icon-btn::after { content: ''; position: absolute; inset: -2px; }

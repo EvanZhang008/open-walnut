@@ -92,3 +92,54 @@ test('dark theme keeps the same opacity floor', async ({ page }) => {
   const background = await card.evaluate(el => getComputedStyle(el).backgroundColor)
   expect(parseColor(background)[3], background).toBeGreaterThanOrEqual(MIN_ALPHA)
 })
+
+// 2026-11-29, the user: a key that cannot be pressed is never translucent. With nothing typed the
+// send key is off: the off key's fill and words (styles/buttons.css), at full strength, its arrow at
+// 4.5:1 or more on the box, in both themes.
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme}: an empty composer's send key reads off at full strength`, async ({ page }) => {
+    if (theme === 'dark') {
+      await page.emulateMedia({ colorScheme: 'dark' })
+      await page.addInitScript(() => {
+        try { localStorage.setItem('open-walnut-theme', 'dark') } catch { /* storage disabled */ }
+        document.documentElement.setAttribute('data-theme', 'dark')
+      })
+    }
+    await openSeededSession(page)
+    const box = composer(page).locator('.chat-input-box')
+    await expect(box).toBeVisible({ timeout: 15_000 })
+    const send = composer(page).locator('.wn-input-send').first()
+    await expect(send).toBeDisabled()
+    await send.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
+    const look = await send.evaluate((el) => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--btn-off-text)'
+      probe.style.backgroundColor = 'var(--btn-off-fill)'
+      el.parentElement!.append(probe)
+      const p = getComputedStyle(probe)
+      const want = { color: p.color, fill: p.backgroundColor }
+      probe.remove()
+      // What lies under the key, outermost first: the page, then each painted box up to the key's parent.
+      const under: string[] = []
+      for (let n: Element | null = el.parentElement; n; n = n.parentElement) under.unshift(getComputedStyle(n).backgroundColor)
+      const cs = getComputedStyle(el)
+      let chain = 1
+      for (let n: Element | null = el; n; n = n.parentElement) chain *= Number(getComputedStyle(n).opacity)
+      return { color: cs.color, fill: cs.backgroundColor, filter: cs.filter, chain, want, under }
+    })
+    expect(look.color).toBe(look.want.color)
+    expect(look.fill).toBe(look.want.fill)
+    expect(look.filter).toBe('none')
+    expect(look.chain).toBe(1)
+    // Its words against the fill as composited over the box: at least 4.5:1.
+    const over = (top: number[], bottom: number[]) => top.slice(0, 3).map((c, i) => c * top[3] + bottom[i] * (1 - top[3]))
+    let ground = [255, 255, 255]
+    for (const c of [...look.under, look.fill]) ground = over(parseColor(c), ground)
+    const lum = (rgb: number[]) => {
+      const [r, g, b] = rgb.map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const [a, b] = [lum(parseColor(look.color)), lum(ground)]
+    expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)).toBeGreaterThanOrEqual(4.5)
+  })
+}

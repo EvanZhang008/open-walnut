@@ -132,7 +132,7 @@
   width: 1px;
   background: var(--thread-guide);
 }
-.thread-map-row:hover { background: var(--thread-row-hover); color: var(--fg); }
+.thread-map-row:hover:not([aria-disabled="true"]) { background: var(--thread-row-hover); color: var(--fg); }
 .thread-map-row[data-on-path="true"] { color: var(--fg); }
 .thread-map-row[data-current="true"] {
   background: var(--accent-subtle);
@@ -208,7 +208,7 @@
   flex: none;
 }
 .thread-map-item:hover > .thread-map-row:not([aria-disabled="true"]) { background: var(--thread-row-hover); color: var(--fg); }
-.thread-map-item:hover > .thread-map-row[data-current="true"] { background: var(--accent-subtle); }
+.thread-map-item:hover > .thread-map-row[data-current="true"]:not([aria-disabled="true"]) { background: var(--accent-subtle); }
 .thread-map-archive {
   position: absolute;
   top: 3px;

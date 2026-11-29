@@ -258,6 +258,21 @@ test('C44: a board that cannot be written (501): every write control is off with
   }
   await expect(card(pane, id).getByTestId('kanban-card-complete')).toHaveAttribute('title', 'Boards are edited on the Mac')
   await expect(pane.getByTestId('kanban-add-task').first()).toHaveAttribute('aria-disabled', 'true')
+  // Off, Add task reads off and stays off under the pointer (2026-11-29 review: it lit up on hover).
+  const addTask = pane.getByTestId('kanban-add-task').first()
+  await addTask.hover()
+  const addLook = await addTask.evaluate((el) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--btn-off-text)'
+    document.body.append(probe)
+    const offText = getComputedStyle(probe).color
+    probe.remove()
+    const cs = getComputedStyle(el)
+    return { color: cs.color, bg: cs.backgroundColor, opacity: cs.opacity, offText }
+  })
+  expect(addLook.color).toBe(addLook.offText)
+  expect(addLook.bg).toBe('rgba(0, 0, 0, 0)')
+  expect(addLook.opacity).toBe('1')
   const cursor = await card(pane, id).evaluate((el) => getComputedStyle(el).cursor)
   expect(cursor).toBe('default')
   await drag(page, card(pane, id), await pointOn(card(pane, team.idle[0]), 'top'))

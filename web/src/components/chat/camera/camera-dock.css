@@ -47,7 +47,7 @@
   font-weight: 500;
 }
 .camera-hud.is-rec { background: var(--error); font-variant-numeric: tabular-nums; }
-.camera-sound[aria-pressed='false'] { opacity: 0.7; }
+.camera-sound[aria-pressed='false']:not(:disabled) { opacity: 0.7; }
 .camera-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); display: inline-block; }
 .camera-rec-dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; display: inline-block; animation: camera-blink 1s steps(2, start) infinite; }
 @keyframes camera-blink { to { opacity: 0; } }
@@ -95,7 +95,7 @@
 .camera-shutter.is-stop::after { content: ''; width: 14px; height: 14px; border-radius: var(--radius-full); background: var(--error); }
 /* Off: a grey shutter at full strength (the off key, styles/buttons.css); the stage is dark in both
    themes, where the plain key's tint would vanish. */
-.camera-shutter:disabled { background: var(--fg-muted); cursor: default; }
+.camera-shutter:disabled { border-color: var(--fg-muted); background: var(--fg-muted); box-shadow: none; cursor: default; }
 .camera-dock-refused {
   display: flex;
   flex-direction: column;

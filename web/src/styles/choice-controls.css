@@ -420,7 +420,7 @@
 /* A disabled control's pick still reads (its thumb's fill stays), but nothing about it stands out:
    no lift, muted words. The same in a ControlGroup that is off (its controls are disabled). */
 .wn-seg[aria-disabled='true'] .wn-seg-item[aria-checked='true'] {
-  color: var(--fg-muted);
+  color: var(--btn-off-text);
   /* A hairline instead of the lift: the pick is still found, nothing about it pops. */
   box-shadow: 0 0 0 1px var(--border);
 }
@@ -753,7 +753,7 @@
 .wn-check-row[aria-disabled='true'],
 fieldset:disabled .wn-check-row.wn-check-row {
   cursor: default;
-  color: var(--fg-muted);
+  color: var(--btn-off-text);
 }
 
 /* A Settings checklist row (SettingsCheckbox) in a ControlGroup that is off reads off too. */
@@ -762,7 +762,7 @@ fieldset:disabled .settings-checkbox-row {
 }
 
 fieldset:disabled .settings-checkbox-row .settings-checkbox-label {
-  color: var(--fg-muted);
+  color: var(--btn-off-text);
 }
 
 .wn-check-text {

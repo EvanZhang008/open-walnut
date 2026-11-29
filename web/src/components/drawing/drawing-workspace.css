@@ -51,7 +51,7 @@
   background: transparent;
   color: var(--fg);
 }
-.drawing-quiet-button:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+.drawing-quiet-button:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--border-strong); }
 /* The one primary action (Attach PNG in the composer, Make diagram): the accent as ink on its own tint. */
 .drawing-primary-button {
   border: 1px solid transparent;
@@ -59,7 +59,7 @@
   color: var(--accent-text);
   font-weight: 500;
 }
-.drawing-primary-button:hover { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
+.drawing-primary-button:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 :is(.drawing-quiet-button, .drawing-primary-button):disabled { color: var(--btn-off-text); cursor: default; }
 .drawing-primary-button:disabled { background: var(--btn-off-fill); }
 :is(.drawing-quiet-button, .drawing-primary-button, .drawing-workspace-file):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -84,8 +84,9 @@
   font-size: var(--font-size-sm);
   font-weight: 500;
 }
-.drawing-workspace .drawing-workspace-new { border-color: transparent; color: var(--fg-secondary); padding: 0 8px; }
-.drawing-workspace .drawing-workspace-new:hover { color: var(--fg); }
+.drawing-workspace .drawing-workspace-new { border-color: transparent; padding: 0 8px; }
+.drawing-workspace .drawing-workspace-new:not(:disabled) { color: var(--fg-secondary); }
+.drawing-workspace .drawing-workspace-new:hover:not(:disabled) { color: var(--fg); }
 .drawing-workspace-files-note { margin: 4px 16px; color: var(--fg-muted); font-size: var(--font-size-sm); }
 .drawing-workspace-files-heading { margin: 14px 16px 4px; color: var(--fg-muted); font-size: var(--font-size-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .drawing-workspace-files-note[role="alert"] { color: var(--error); }

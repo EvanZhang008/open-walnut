@@ -59,12 +59,13 @@
 .voice-key:disabled {
   border-color: transparent;
   background: var(--btn-off-fill);
+  box-shadow: none;
   color: var(--btn-off-text);
   cursor: default;
 }
 
 /* Paused: the mic is off, so the key waits in the quiet grey of an action. */
-.voice-keys.is-paused .voice-key {
+.voice-keys.is-paused .voice-key:not(:disabled) {
   color: var(--fg);
   background: var(--bg-secondary);
   box-shadow: 0 0 0 1px var(--border);

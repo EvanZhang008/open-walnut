@@ -404,7 +404,39 @@ test('the flyout\'s Delete asks once, then removes the trigger; an outside click
     await flyout.getByRole('button', { name: 'Delete', exact: true }).click()
     // Two-step: nothing is gone until the confirm.
     expect(await getRoutine(created.id)).toBeTruthy()
-    await flyout.getByRole('button', { name: 'Confirm delete' }).click()
+    const confirm = flyout.getByRole('button', { name: 'Confirm delete' })
+    // While another of its actions runs (its answer held back here, nothing runs), Confirm delete
+    // cannot be pressed: the off key's words at full strength, never its red (2026-11-29 review: the
+    // off confirm stayed red). The running key says so and is busy, not off.
+    const red = await confirm.evaluate((el) => getComputedStyle(el).color)
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    await page.route(`**/api/routines/${created.id}/run`, async (route) => {
+      await held
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ result: { fired: false } }) })
+    })
+    await flyout.getByRole('button', { name: /^Run (check )?now$/ }).click()
+    await expect(flyout.getByRole('button', { name: 'Running…' })).toHaveAttribute('aria-busy', 'true')
+    await expect(confirm).toBeDisabled()
+    await page.mouse.move(2, 2)
+    const off = await confirm.evaluate((el) => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--btn-off-text)'
+      document.body.append(probe)
+      const offText = getComputedStyle(probe).color
+      probe.remove()
+      const cs = getComputedStyle(el)
+      return { color: cs.color, border: cs.borderTopColor, opacity: cs.opacity, offText }
+    })
+    expect(off.color).toBe(off.offText)
+    expect(off.color).not.toBe(red)
+    expect(off.border).not.toBe(red)
+    expect(off.opacity).toBe('1')
+    release()
+    await expect(confirm).toBeEnabled()
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    expect(await confirm.evaluate((el) => getComputedStyle(el).color)).toBe(red)
+    await confirm.click()
     await expect(flyout).toBeHidden()
     await expect(row.getByTestId('task-trigger-pill')).toHaveCount(0)
     await expect.poll(async () => await getRoutine(created.id)).toBeNull()

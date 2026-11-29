@@ -129,7 +129,7 @@ function ThoughtControlPill({ control, setControl }: Pick<SessionControlPillsPro
       onPointerDown={(event) => event.stopPropagation()}
       style={{ position: 'fixed', bottom: 'auto', left: 'auto', width: 'min(280px, calc(100vw - 24px))', zIndex: 'var(--z-menu)', ...placement, visibility: placement ? 'visible' : 'hidden' }}>
       <div className="session-control-menu-title">{control.name}</div>
-      {control.options.map((option) => <button key={option.value} type="button" role="option" className="session-control-option wn-pick-row" aria-selected={option.value === control.currentValue} disabled={busy}
+      {control.options.map((option) => <button key={option.value} type="button" role="option" className="session-control-option wn-pick-row" aria-selected={option.value === control.currentValue} disabled={busy} aria-busy={busy || undefined}
         onClick={() => {
           setBusy(true);
           void setControl(control.id, option.value).catch(() => {}).finally(() => { setBusy(false); setOpen(false); });
@@ -198,6 +198,7 @@ function ApprovalControlPills({
                   className={`session-control-option wn-pick-row${danger ? ' session-control-option-danger' : ''}`}
                   key={option.value}
                   disabled={busy}
+                  aria-busy={busy || undefined}
                   onClick={() => {
                     if (active) { setOpen(false); return; }
                     apply(mode.id, option.value);

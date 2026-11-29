@@ -159,7 +159,8 @@ function render(): void {
   carryTyped(root, view)
   root.replaceChildren(view)
   for (const b of root.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input')) b.disabled = busy
-  if (busy) { const main = root.querySelector<HTMLElement>('.pk-main'); if (main) main.textContent = 'Checking\u2026' }
+  // The main key waits for its answer: busy, so it keeps its colour (ui.css), never the off look.
+  if (busy) { const main = root.querySelector<HTMLElement>('.pk-main'); if (main) { main.textContent = 'Checking\u2026'; main.setAttribute('aria-busy', 'true') } }
   // The picked account keeps the keyboard focus across a redraw.
   if (focusChoice) { root.querySelector<HTMLInputElement>('.pk-list input:checked')?.focus(); focusChoice = false }
   fitWindow()

@@ -415,7 +415,7 @@ html .tp-cols-head.wn-menu-heading {
   user-select: none;
 }
 .tp-cols-opt:hover { background: var(--bg-hover); }
-.tp-cols-opt.disabled { color: var(--fg-muted); cursor: not-allowed; }
+.tp-cols-opt.disabled { color: var(--btn-off-text); cursor: not-allowed; }
 .tp-cols-reset {
   margin: 4px 6px 2px;
   border: none;
@@ -428,7 +428,7 @@ html .tp-cols-head.wn-menu-heading {
   cursor: pointer;
   text-align: left;
 }
-.tp-cols-reset:disabled { color: var(--fg-muted); cursor: default; }
+.tp-cols-reset:disabled { color: var(--btn-off-text); cursor: default; }
 
 /* session cell hosts the shared .task-session-pill — just clip it to the column */
 .tp-cell-session {

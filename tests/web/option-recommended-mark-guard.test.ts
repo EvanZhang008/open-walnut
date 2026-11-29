@@ -107,7 +107,8 @@ describe('a question option row says Recommended once, at its right end', () => 
     ])
     for (const f of rows) expect(fs.readFileSync(f, 'utf8'), path.relative(ROOT, f)).toMatch(/shownOptionLabel\(opt\.label\)\.recommended \? \{ 'data-recommended': 'true' \}/)
     const css = fs.readFileSync(path.join(WEB_SRC, 'components/common/option-label.css'), 'utf8')
-    const fill = /:is\(\.qp-option, \.nfc-answer-opt\)\[data-recommended\] \{([^}]*)\}/.exec(css)
+    // Off, a recommended option is the off key (no blue fill); the answer picked keeps it (2026-11-29 review).
+    const fill = /:is\(\.qp-option, \.nfc-answer-opt\)\[data-recommended\]:is\(:not\(:disabled\), \.qp-option-selected, \.nfc-picked\) \{([^}]*)\}/.exec(css)
     expect(fill?.[1]).toMatch(/background: color-mix\(in srgb, var\(--accent\)/)
     expect(fill?.[1]).toMatch(/color: var\(--on-accent\)/)
   })

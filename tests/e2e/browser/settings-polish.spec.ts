@@ -93,7 +93,28 @@ test('N01: a named claude-cli provider reads as Claude Code in Tasks, Sessions a
   await expect(page.locator('.settings-pane')).not.toContainText('Unknown provider')
 })
 
-test('N02 N07: a disabled row is dimmed once, to 45%, inside disclosures too', async ({ page }) => {
+/**
+ * An off row's words and keys, as drawn: the label's colour and each family key's colour, fill and
+ * opacity, beside the off look's own tokens resolved in the same page.
+ */
+async function offRowLooks(page: Page, selector: string) {
+  return page.evaluate((sel) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--btn-off-text)'
+    document.body.append(probe)
+    const offText = getComputedStyle(probe).color
+    probe.remove()
+    return { offText, rows: Array.from(document.querySelectorAll<HTMLElement>(sel)).filter((r) => r.getBoundingClientRect().height > 0).map((r) => ({
+      text: (r.textContent ?? '').trim().slice(0, 40),
+      label: r.querySelector('.settings-row-label') ? getComputedStyle(r.querySelector('.settings-row-label')!).color : null,
+      keys: Array.from(r.querySelectorAll<HTMLElement>('.btn')).map((b) => ({ color: getComputedStyle(b).color, opacity: getComputedStyle(b).opacity })),
+    })) }
+  }, selector)
+}
+
+// 2026-11-29, the user: a key that cannot be pressed is never translucent. A row that is off reads
+// off at full strength: its label in the off words, its keys the off key, nothing faded (N07: once).
+test('N02 N07: a disabled row reads off at full strength, inside disclosures too', async ({ page }) => {
   await recordWrites(page)
   await openSettings(page)
   await clickNav(page, 'advanced')
@@ -101,7 +122,12 @@ test('N02 N07: a disabled row is dimmed once, to 45%, inside disclosures too', a
   await page.waitForTimeout(400)
   const adv = await effectiveOpacity(page, '.settings-pane .settings-row[aria-disabled="true"]')
   expect(adv.length).toBeGreaterThan(0)
-  for (const r of adv) expect(r.op, r.text).toBeCloseTo(0.45, 2)
+  for (const r of adv) expect(r.op, r.text).toBe(1)
+  const looks = await offRowLooks(page, '.settings-pane .settings-row[aria-disabled="true"]')
+  for (const r of looks.rows) {
+    if (r.label) expect(r.label, `${r.text}: its label in the off words`).toBe(looks.offText)
+    for (const k of r.keys) { expect(k.color, `${r.text}: its key in the off words`).toBe(looks.offText); expect(k.opacity).toBe('1') }
+  }
   await clickNav(page, 'triage')
   await page.waitForTimeout(300)
   for (const pane of ['triage', 'backup']) {
@@ -114,7 +140,7 @@ test('N02 N07: a disabled row is dimmed once, to 45%, inside disclosures too', a
     for (const g of groups) expect(g.op, `${pane} ${g.text}`).toBe(1)
   }
   const dimmed = await effectiveOpacity(page, '.settings-pane .settings-row[aria-disabled="true"]')
-  for (const r of dimmed) expect(r.op, r.text).toBeCloseTo(0.45, 2)
+  for (const r of dimmed) expect(r.op, r.text).toBe(1)
 })
 
 // A plugin's parts (a mail account of Mail, an MCP server of its app) have no card of their

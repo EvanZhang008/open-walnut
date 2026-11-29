@@ -145,7 +145,7 @@
 }
 .kanban-add-lane.is-wide { width: 100%; min-height: 40px; justify-content: center; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); /* shape: a lane-wide add bar, a row not a key */ }
 .kanban-add-lane:hover { color: var(--fg); background: var(--bg-hover); }
-.kanban-add-lane[aria-disabled="true"] { color: var(--fg-muted); cursor: default; background: none; }
+.kanban-add-lane[aria-disabled="true"] { color: var(--btn-off-text); cursor: default; background: none; }
 .kanban-add-icon { display: inline-flex; }
 .kanban-add-lane-form {
   display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -167,7 +167,7 @@
   font: inherit; color: inherit; text-align: left; cursor: pointer;
 }
 .kanban-menu-row:hover:not([aria-disabled="true"]), .kanban-changes-row:hover, .kanban-changes-row:focus-visible { background: var(--bg-hover); }
-.kanban-menu-row[aria-disabled="true"] { color: var(--fg-muted); cursor: default; }
+.kanban-menu-row[aria-disabled="true"] { color: var(--btn-off-text); cursor: default; }
 .kanban-menu-row.is-danger:not([aria-disabled="true"]) { color: var(--kc-red); }
 .kanban-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 /* The shared .wn-menu-heading, its words over the rows' words (past the check column). */

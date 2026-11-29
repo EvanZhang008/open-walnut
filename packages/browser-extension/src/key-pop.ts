@@ -105,9 +105,11 @@ export function keyPopover(o: {
     const fill = h('button', { class: 'btn btn-sm key-pop-fill', type: 'button', 'data-testid': 'key-pop-fill', 'aria-label': `Fill ${it.title}` }, 'Fill') as HTMLButtonElement
     fill.onclick = async () => {
       fill.disabled = true
+      fill.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
       if (said) said.textContent = ''
       const ok = await fillTab(it, ctx())
       fill.disabled = false
+      fill.removeAttribute('aria-busy')
       // Filled: the popover closes, as Fill does everywhere else, so the page under it shows its
       // filled form (review R3-9: in the popup's own window it stayed open with no word).
       if (ok) { close(); o.onEscape() }
@@ -141,11 +143,13 @@ export function keyPopover(o: {
       e.preventDefault()
       if (!pw.value) { pw.focus(); return }
       go.disabled = true
+      go.setAttribute('aria-busy', 'true') // waits for its answer: busy, not off
       go.textContent = 'Unlocking…'
       line.textContent = ''
       // Walnut checking another unlock: this one waits its turn, never an error meanwhile.
       const r = await sendUnlock(pw.value, sk.value.trim(), { onWait: () => { go.textContent = 'Checking…' } })
       go.disabled = false
+      go.removeAttribute('aria-busy')
       go.textContent = 'Unlock'
       if (r.ok) { o.onVault(); void render(); return }
       if (r.code && DISCONNECTED.has(r.code)) { line.textContent = 'This browser is no longer connected to Walnut.'; return }

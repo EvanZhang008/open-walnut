@@ -173,16 +173,17 @@ function TriggerRow({ routine, onOpenSession }: { routine: Routine; onOpenSessio
             type="button"
             className="trigger-jobs-resume"
             disabled={busy !== null}
+            aria-busy={busy === 'resume' || undefined}
             onClick={() => void act('resume', () => setRoutineEnabled(routine.id, true))}
           >
             {busy === 'resume' ? 'Resuming…' : 'Resume'}
           </button>
         ) : (
           <>
-            <button type="button" disabled={busy !== null} onClick={() => void act('run', () => runRoutineNow(routine.id))}>
+            <button type="button" disabled={busy !== null} aria-busy={busy === 'run' || undefined} onClick={() => void act('run', () => runRoutineNow(routine.id))}>
               {busy === 'run' ? 'Running…' : clock ? 'Run now' : 'Run check now'}
             </button>
-            <button type="button" disabled={busy !== null} onClick={() => void act('pause', () => setRoutineEnabled(routine.id, false))}>
+            <button type="button" disabled={busy !== null} aria-busy={busy === 'pause' || undefined} onClick={() => void act('pause', () => setRoutineEnabled(routine.id, false))}>
               {busy === 'pause' ? 'Pausing…' : 'Pause'}
             </button>
           </>
@@ -192,6 +193,7 @@ function TriggerRow({ routine, onOpenSession }: { routine: Routine; onOpenSessio
             type="button"
             className="trigger-jobs-danger"
             disabled={busy !== null}
+            aria-busy={busy === 'delete' || undefined}
             onClick={() => void act('delete', () => removeRoutine(routine.id))}
           >
             {busy === 'delete' ? 'Deleting…' : 'Confirm delete'}

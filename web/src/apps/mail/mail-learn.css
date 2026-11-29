@@ -58,7 +58,7 @@
   cursor: pointer;
 }
 .mail-correct-link:hover { text-decoration: underline; }
-.mail-correct-link:disabled { color: var(--fg-muted); cursor: default; text-decoration: none; }
+.mail-correct-link:disabled { color: var(--btn-off-text); cursor: default; text-decoration: none; }
 
 .mail-correct :focus-visible,
 .mail-learn-dialog :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }

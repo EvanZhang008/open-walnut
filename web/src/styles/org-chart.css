@@ -322,7 +322,7 @@
 .oc-field-count { align-self: flex-end; font-size: var(--font-size-xs); font-weight: 400; color: var(--fg-muted); }
 .oc-link { align-self: flex-start; margin-top: -4px; border: none; background: none; padding: 0; font: inherit; font-size: var(--font-size-sm); color: var(--accent); cursor: pointer; }
 .oc-link:hover:not(:disabled) { text-decoration: underline; }
-.oc-link:disabled { color: var(--fg-muted); cursor: default; }
+.oc-link:disabled { color: var(--btn-off-text); cursor: default; }
 
 /* The last place in the VP row: make a VP or a project, two family keys (buttons.css). No dashed
    box: a dashed outline on this chart means a drop zone, and these are not one. */

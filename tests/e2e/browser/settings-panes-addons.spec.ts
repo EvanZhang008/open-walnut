@@ -266,20 +266,32 @@ test('C67: checking the last of 40 calendars shows Saved inside the viewport on 
 })
 
 /**
- * aria-disabled and not interactive (inert), yet still on screen. N07: the card
- * surface stays solid (the group itself is at 1) and its heading and rows fade
- * to 45%, once.
+ * aria-disabled and not interactive (inert), yet still on screen. 2026-11-29, the user: nothing that
+ * cannot be pressed is translucent. The group, its heading and its rows stay at full strength; its
+ * title and row labels take the off words, its family keys the off key.
  */
 async function expectDimmed(page: Page, selector: string) {
   const el = page.locator(selector).first()
   await expect(el).toBeVisible()
   await expect(el).toHaveAttribute('aria-disabled', 'true')
   expect(Number(await el.evaluate((n) => getComputedStyle(n).opacity))).toBe(1)
-  const inner = await el.evaluate((n) => Array.from(n.querySelectorAll<HTMLElement>('.settings-group-heading, .settings-row'))
-    .filter((c) => c.getBoundingClientRect().height > 0)
-    .map((c) => { let op = 1; for (let x: HTMLElement | null = c; x && x !== n.parentElement; x = x.parentElement) op *= parseFloat(getComputedStyle(x).opacity); return op }))
-  expect(inner.length).toBeGreaterThan(0)
-  for (const op of inner) expect(op).toBeCloseTo(0.45, 2)
+  const look = await el.evaluate((n) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--btn-off-text)'
+    document.body.append(probe)
+    const offText = getComputedStyle(probe).color
+    probe.remove()
+    const shown = (sel: string) => Array.from(n.querySelectorAll<HTMLElement>(sel)).filter((c) => c.getBoundingClientRect().height > 0)
+    return {
+      offText,
+      opacities: shown('.settings-group-heading, .settings-row').map((c) => { let op = 1; for (let x: HTMLElement | null = c; x && x !== n.parentElement; x = x.parentElement) op *= parseFloat(getComputedStyle(x).opacity); return op }),
+      words: shown('.settings-group-title, .settings-row-label').map((c) => getComputedStyle(c).color),
+      keys: shown('.btn').map((c) => getComputedStyle(c).color),
+    }
+  })
+  expect(look.opacities.length).toBeGreaterThan(0)
+  for (const op of look.opacities) expect(op).toBe(1)
+  for (const c of [...look.words, ...look.keys]) expect(c).toBe(look.offText)
   expect(await el.evaluate((n) => (n as HTMLElement).inert === true || n.hasAttribute('inert'))).toBe(true)
 }
 

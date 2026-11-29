@@ -32,7 +32,7 @@
 }
 
 .wn-context-menu-item.setting:disabled .wn-context-menu-value {
-  color: var(--fg-muted);
+  color: var(--btn-off-text);
   border-color: var(--border);
 }
 
@@ -110,7 +110,7 @@
 }
 
 .wn-context-menu-pill:disabled {
-  color: var(--fg-muted) !important;
+  color: var(--btn-off-text) !important;
   cursor: default;
   background: none;
 }

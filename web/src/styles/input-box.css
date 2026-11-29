@@ -149,14 +149,14 @@
 }
 .wn-input-send svg { width: 15px; height: 15px; }
 .wn-input-send:hover:not(:disabled) { filter: brightness(0.94); }
-/* Nothing to send yet: a quiet grey key, never a faded blue one, still plain to see on the
-   box's own grey (its arrow at least 3:1). */
+/* Nothing to send yet: the off key (buttons.css), never a faded blue one: its grey fill over the
+   box's own grey, its arrow in the off words (at least 4.5:1 there, in both themes). */
 .wn-input-send:is(:disabled, [aria-disabled='true']),
 .wn-input-send:is(:disabled, [aria-disabled='true']):hover {
   opacity: 1;
   filter: none;
-  background-color: color-mix(in srgb, var(--fg) 10%, var(--bg-secondary));
-  color: var(--fg-notice);
+  background-color: var(--btn-off-fill);
+  color: var(--btn-off-text);
   cursor: default;
 }
 /* A running turn's stop takes the send's place: the same key, in grey. */

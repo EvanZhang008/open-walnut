@@ -1755,14 +1755,16 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   cursor: pointer;
 }
 
-.session-control-option:hover {
+.session-control-option:hover:not(:disabled) {
   background: var(--bg-hover);
 }
 
 .session-control-option:disabled {
-  cursor: wait;
+  cursor: default;
   color: var(--btn-off-text);
 }
+/* While the pick is applied the options are busy (aria-busy), not off: the busy pointer says so. */
+.session-control-option[aria-busy='true'] { cursor: progress; }
 
 .session-control-option-icon {
   display: inline-flex;
@@ -6242,7 +6244,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   transition: color 0.15s, background 0.15s;
 }
 .chat-plus-btn:hover:not(:disabled),
-.chat-plus-btn.active {
+.chat-plus-btn.active:not(:disabled) {
   color: var(--accent);
   background: var(--accent-subtle);
 }
@@ -6309,7 +6311,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 .chat-plus-menu-item.is-off-said { color: var(--btn-off-text); cursor: default; }
 .chat-plus-menu-item.is-off-said:hover { background: transparent; }
 .chat-plus-menu-item svg { color: var(--fg-muted); flex-shrink: 0; }
-.chat-send-menu-item.danger { color: var(--error); }
+.chat-send-menu-item.danger:not(:disabled) { color: var(--error); }
 
 /* "+" menu on/off row (role=menuitemcheckbox). The switch is ToggleSwitch's
    drawn-only `decorative` span (size sm), not a native checkbox: a native control
@@ -6547,7 +6549,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   height: 14px;
 }
 
-.mic-recording {
+.mic-recording:not(:disabled) {
   color: var(--error) !important;
   border-color: var(--error) !important;
 }
@@ -6603,7 +6605,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 /* Pressed, but the mic has sent no sound yet (the browser still opening it, or a
    Bluetooth headset, which takes up to 2 s): grey and dashed, no pulse, until the
    first sound turns it red. Words said before then are not in the recording. */
-.mic-btn.mic-starting {
+.mic-btn.mic-starting:not(:disabled) {
   color: var(--fg-muted) !important;
   /* An outline, not a border: the button keeps its size, so the row never jumps. */
   outline: 1.5px dashed var(--fg-muted);
@@ -6613,7 +6615,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 
 /* Recording but the mic looks dead — amber tint replaces the red pulse as a hint,
    without interrupting the recording. Clears automatically when sound returns. */
-.mic-recording-silent {
+.mic-recording-silent:not(:disabled) {
   color: var(--warning) !important;
   border-color: var(--warning) !important;
   animation: none;
@@ -6681,8 +6683,9 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   color: var(--fg);
 }
 
-/* Not configured — dimmed but still clickable (click routes to Settings → Speech-to-Text) */
-.mic-unconfigured {
+/* Not configured: dimmed but still clickable (click routes to Settings > Speech-to-Text). Off, it is
+   the off key at full strength like every other. */
+.mic-unconfigured:not(:disabled) {
   opacity: 0.55;
 }
 
@@ -7043,9 +7046,10 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   border-radius: var(--radius-xs);
   cursor: pointer;
 }
-.mic-history-menu-item:hover { background: var(--bg-hover); }
+.mic-history-menu-item:hover:not(:disabled) { background: var(--bg-hover); }
 .mic-history-menu-item:disabled { color: var(--btn-off-text); cursor: default; }
-.mic-transcribing {
+/* Transcribing: the mic is busy (aria-busy), not off, so it keeps the accent while it works. */
+.mic-btn.mic-transcribing[aria-busy='true'] {
   color: var(--accent);
   border-color: var(--accent);
 }
@@ -12495,9 +12499,10 @@ body.walnut-dragging {
 }
 
 /* A row that names what to do first ("Quote in session" with no session open)
-   stays readable but plainly inert. */
+   stays readable but plainly inert: the off key's words (buttons.css), in every menu of this row,
+   the session header's More menu too. */
 .task-kebab-item:disabled {
-  color: var(--fg-muted);
+  color: var(--btn-off-text);
   cursor: default;
 }
 .task-kebab-item:disabled:hover {
@@ -12884,9 +12889,11 @@ html .task-kebab-section-label.wn-menu-heading {
 .dp-month-day.is-blank { display: block; height: 26px; }
 .dp-month-day:hover { background: var(--accent-subtle); color: var(--fg); }
 .dp-month-day.is-past { color: var(--fg-muted); }
-.dp-month-day:disabled { color: var(--btn-off-text); cursor: default; background: none; }
 .dp-month-day.is-today { border-color: var(--border); font-weight: 600; color: var(--fg); }
 .dp-month-day.is-selected, .dp-month-day.is-selected:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+/* Off last, at the weight of every state above: an off day (today, picked) never reads pressable. */
+.dp-month-day:disabled, .dp-month-day:disabled:is(.is-today, .is-selected, :hover) { color: var(--btn-off-text); cursor: default; background: none; }
+.dp-month-day.is-selected:disabled { border-color: transparent; }
 
 /* Info badges in title row — keep compact */
 .todo-item-title-row .todo-item-due-pill,
@@ -14572,11 +14579,11 @@ html .task-kebab-section-label.wn-menu-heading {
   white-space: nowrap;
   transition: background 0.1s, filter 0.1s;
 }
-.sps-status-btn:hover { filter: brightness(1.08); }
+.sps-status-btn:hover:not(:disabled) { filter: brightness(1.08); }
 .sps-status-valid { background: var(--success); color: var(--on-accent); }
 .sps-status-missing { background: var(--warning); color: var(--on-accent); font-size: var(--font-size-xs); }
 .sps-status-unknown { background: var(--accent); color: var(--on-accent); }
-.sps-status-btn:disabled { color: var(--btn-off-text); cursor: default; }
+.sps-status-btn:disabled { background: var(--btn-off-fill); color: var(--btn-off-text); cursor: default; }
 
 .sps-host-filter {
   display: flex;
@@ -23016,7 +23023,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   font-weight: 600;
 }
 .session-diff-comment-sendnow:disabled,
-.session-diff-comment-add:disabled { color: var(--btn-off-text); cursor: not-allowed; }
+.session-diff-comment-add:disabled { border-color: transparent; background: var(--btn-off-fill); color: var(--btn-off-text); cursor: not-allowed; }
 
 /* Recorded (pending) comment card, rendered read-only under its line. */
 .session-diff-pending-card {
@@ -23486,8 +23493,10 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   cursor: pointer;
 }
 .trigger-jobs-actions button:hover:not(:disabled) { border-color: var(--accent); }
-.trigger-jobs-actions button:disabled { color: var(--btn-off-text); cursor: default; }
-.trigger-jobs-actions button.trigger-jobs-danger { border-color: var(--error); color: var(--error); }
+/* The key whose action runs ("Deleting…") waits for its answer: busy, so it keeps its look. */
+.trigger-jobs-actions button:disabled:not([aria-busy='true']) { color: var(--btn-off-text); cursor: default; }
+.trigger-jobs-actions button[aria-busy='true'] { cursor: progress; }
+.trigger-jobs-actions button.trigger-jobs-danger:is(:not(:disabled), [aria-busy='true']) { border-color: var(--error); color: var(--error); }
 .trigger-jobs-foot { margin-top: 8px; font-size: var(--font-size-xs); color: var(--fg-secondary); }
 
 /* ── The audit trail inside the flyout ── */
@@ -25176,7 +25185,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-form-row:disabled {
-  color: var(--fg-muted);
+  color: var(--btn-off-text);
   cursor: default;
 }
 
@@ -26880,7 +26889,8 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border-color: var(--accent);
 }
-.agent-search-open-session:disabled { color: var(--btn-off-text); cursor: progress; }
+.agent-search-open-session:disabled { color: var(--btn-off-text); cursor: default; }
+.agent-search-open-session[aria-busy='true'] { cursor: progress; }
 .agent-search-open-session-icon { display: inline-flex; flex: 0 0 auto; }
 .agent-search-open-session-icon svg { width: 12px; height: 12px; }
 /* At the task panel's 10%-of-viewport minimum the chip is WIDER than the card, and
@@ -27525,7 +27535,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 }
 
 .wn-context-menu-item:disabled {
-  color: var(--fg-muted);
+  color: var(--btn-off-text);
   cursor: default;
   background: none;
 }
@@ -27558,10 +27568,10 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   border-radius: var(--radius-xs);
 }
 
-.wn-context-menu-item.danger { color: var(--error); }
+.wn-context-menu-item.danger:not(:disabled) { color: var(--error); }
 
-.wn-context-menu-item.danger:hover,
-.wn-context-menu-item.danger.focused {
+.wn-context-menu-item.danger:hover:not(:disabled),
+.wn-context-menu-item.danger.focused:not(:disabled) {
   background: color-mix(in srgb, var(--error) 12%, transparent);
 }
 

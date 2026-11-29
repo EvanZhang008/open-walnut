@@ -210,7 +210,7 @@
 
 .mail-group-icon:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
 .mail-group-icon:disabled { color: var(--btn-off-text); cursor: default; }
-.mail-group-icon[aria-expanded='true'] { color: var(--accent); border-color: var(--accent); }
+.mail-group-icon[aria-expanded='true']:not(:disabled) { color: var(--accent); border-color: var(--accent); }
 
 .mail-group-progress {
   flex: 0 0 auto;

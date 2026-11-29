@@ -148,7 +148,7 @@
   cursor: default;
 }
 
-.engine-settings-about:disabled:hover { background: transparent; color: var(--fg-muted); }
+.engine-settings-about:disabled:hover { background: transparent; color: var(--btn-off-text); }
 
 .engine-settings-about-scope,
 .engine-settings-about-body {

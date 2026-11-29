@@ -524,6 +524,8 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
         onContextMenu={handleContextMenu}
         type="button"
         disabled={isDisabled}
+        // Transcribing is busy, not off: the key keeps its accent while it works (globals.css).
+        aria-busy={isTranscribing || undefined}
         aria-label={title}
         title={title}
       >

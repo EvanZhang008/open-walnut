@@ -282,7 +282,7 @@
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
-.change-card .change-card-refresh:hover { background: var(--bg-hover); color: var(--fg); }
+.change-card .change-card-refresh:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
 .change-card .change-card-refresh:disabled { color: var(--btn-off-text); cursor: default; }
 .change-card .change-card-refresh:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
 

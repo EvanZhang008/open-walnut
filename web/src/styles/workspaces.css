@@ -21,7 +21,7 @@
 .draft-workspace-hint { margin: 4px 0 0 36px; font-size: var(--font-size-xs); line-height: 1.4; color: var(--fg-muted); }
 .draft-workspace-toggle:hover { color: var(--fg); }
 /* A new draft's switch is a row of its More menu (DraftWorkspaceMenuItem): the row is its label. */
-.draft-workspace-menu-item[aria-disabled='true'] { color: var(--fg-muted); cursor: default; }
+.draft-workspace-menu-item[aria-disabled='true'] { color: var(--btn-off-text); cursor: default; }
 .draft-workspace-menu-item[aria-disabled='true']:hover { background: none; }
 .draft-workspace-menu-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .draft-workspace-menu-hint { font-size: var(--font-size-xs); color: var(--fg-muted); }
@@ -273,7 +273,7 @@
 .script-run-action:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .script-run-action:disabled { color: var(--btn-off-text); cursor: default; }
 .script-run-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.script-run-action.is-primary { border-color: var(--accent); color: var(--accent); }
+.script-run-action.is-primary:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 
 /* ── Project scripts: the editor dialog ── */
 /* Pinned near the top, not centered: the form opening or closing grows the dialog downward
@@ -429,7 +429,7 @@
 
 .project-scripts-allow-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 
-.workspace-preparing-fix .project-scripts-link { color: var(--accent); }
+.workspace-preparing-fix .project-scripts-link:not(:disabled) { color: var(--accent); }
 .workspace-preparing-fix { margin-top: 10px; font-size: var(--font-size-sm); color: var(--fg-muted); text-align: center; max-width: 420px; }
 
 /* A long command folded to one line (ScriptCommand, a disclosure button): a click shows all of it. */

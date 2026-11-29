@@ -73,7 +73,7 @@
 }
 .draft-v6-ws-item:hover { background: var(--bg-hover); }
 .draft-v6-ws-item .where-icon { flex: none; color: var(--fg-muted); }
-.draft-v6-ws-item.is-off { cursor: default; color: var(--fg-muted); }
+.draft-v6-ws-item.is-off { cursor: default; color: var(--btn-off-text); }
 .draft-v6-ws-item.is-off:hover { background: none; }
 .draft-v6-ws-name { flex: 1 1 auto; min-width: 0; }
 .draft-v6-ws-name.is-host { font-weight: 600; }

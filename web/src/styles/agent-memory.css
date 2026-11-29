@@ -36,7 +36,7 @@
 .am-doc-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); }
 .am-link { border: none; background: none; padding: 0; font-size: var(--font-size-sm); color: var(--accent); cursor: pointer; }
 .am-link:hover:not(:disabled) { text-decoration: underline; }
-.am-link:disabled { color: var(--fg-muted); cursor: default; }
+.am-link:disabled { color: var(--btn-off-text); cursor: default; }
 .am-restore { display: block; margin-top: 6px; }
 
 /* The node's duty switches (NodeDuties.tsx): one row per duty, switch on the right. */

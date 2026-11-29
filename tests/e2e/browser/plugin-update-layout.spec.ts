@@ -334,7 +334,10 @@ test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update reads off in both themes; hover,
     // Since keys show their box on every surface, a plain key's fill is a tint of the text colour over the surface under it
     // (buttons.css --btn-fill, --btn-strength 8% light, 18% dark), no longer a solid mix into --bg.
     expect(alphaOf(live.background), `${theme}: enabled has the key's tint (${live.background})`).toBeCloseTo(theme === 'Light' ? 0.08 : 0.18, 3)
-    expect(dead.background, `${theme}: disabled keeps the plain key's fill`).toBe(live.background)
+    // Off, the off grey (--btn-off-fill): a tint of the same text colour, 8% in both themes, so in dark
+    // it sits under the live key's 18% and the off words keep 4.5:1 on it (2026-11-29 review).
+    expect(alphaOf(dead.background), `${theme}: disabled has the off key's tint (${dead.background})`).toBeCloseTo(0.08, 3)
+    expect(dead.background.replace(/\/ [\d.]+\)$/, ''), `${theme}: the same text colour as the live tint`).toBe(live.background.replace(/\/ [\d.]+\)$/, ''))
     await page.getByTestId('plugin-version-acme-tracker').screenshot({ path: path.join(SHOT_DIR, `disabled-update-${theme.toLowerCase()}.png`) })
     await backToApps(page)
   }
@@ -352,7 +355,7 @@ test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update reads off in both themes; hover,
   await expect(status).toHaveText('Checking for updates...')
   await expect(checkNow).toBeDisabled()
   const [statusStyle, verbStyle] = [await styleOf(status), await styleOf(checkNow)]
-  // The off key's words are the status line's grey (--btn-off-text is --fg-muted): what keeps it a key,
+  // The off key's words are a grey near the status line's (--btn-off-text): what keeps it a key,
   // not the sentence's tail, is the plain key's fill, at full strength.
   expect(verbStyle.opacity, 'busy Check now is drawn at full strength').toBe('1')
   expect(alphaOf(verbStyle.background), 'busy Check now keeps the plain key\'s fill').toBeGreaterThan(0)
