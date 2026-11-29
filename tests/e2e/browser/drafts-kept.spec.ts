@@ -211,7 +211,7 @@ test.describe('Every input box keeps its unsent draft', () => {
     const sent = await request.post('/api/v1/human-inbox', {
       data: {
         subject, type: 'action_required', user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes', html: `<p>Pick one (${NONCE}).</p>`, text: `Pick one (${NONCE}).`,
-        actions: [{ id: 'a', label: 'Option A' }, { id: 'b', label: 'Option B' }],
+        actions: [{ id: 'a', label: 'Larch' }, { id: 'b', label: 'Oak' }],
       },
       headers: { 'x-walnut-caller-sid': sessionId },
     })
@@ -250,7 +250,7 @@ test.describe('Every input box keeps its unsent draft', () => {
     // The note is kept: it goes with a choice, and none was picked.
     await expect(reader.locator('.hib-freetext')).toHaveValue(note)
     // A choice sends the note, and the note's draft goes with it.
-    await reader.locator('.hib-action-btn').filter({ hasText: 'Option A' }).click()
+    await reader.locator('.hib-action-btn').filter({ hasText: 'Larch' }).click()
     await expect(reader.locator('.hib-answered-note')).toContainText(note, { timeout: 20_000 })
     await expect.poll(async () => (await serverDrafts(request))[`draft:letter-note:${letterId}`]?.v ?? null, { timeout: 15_000 }).toBeNull()
   })

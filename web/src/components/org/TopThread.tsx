@@ -47,7 +47,10 @@ const WORD_BLOCKS = '.org-thread-summary, .org-thread-unread, .org-thread-conver
 /**
  * Is any of the card's words cut off? Each block that has more below its end is marked
  * data-clipped (it fades there, top-thread.css), read again as the room, the words or the scroll
- * change. `key` names the card on show.
+ * change. A block a short room hides whole (lean, SessionActionStrip ROOM_LEVELS) is cut off too:
+ * the bar then offers "Show all" for words the card holds and does not show (2026-11-29, his data
+ * at 1280 x 800: a decision's summary was hidden with no way named to read it). `key` names the
+ * card on show.
  */
 function useClippedWords(root: RefObject<HTMLElement | null>, key: string | undefined): boolean {
   const [clipped, setClipped] = useState(false);
@@ -59,7 +62,7 @@ function useClippedWords(root: RefObject<HTMLElement | null>, key: string | unde
       let any = false;
       for (const b of blocks()) {
         const more = b.scrollHeight - b.clientHeight > 1;
-        if (more) any = true;
+        if (more || (!b.getClientRects().length && !!b.textContent?.trim())) any = true;
         if (more && b.scrollTop + b.clientHeight < b.scrollHeight - 1) b.dataset.clipped = 'true';
         else delete b.dataset.clipped;
       }

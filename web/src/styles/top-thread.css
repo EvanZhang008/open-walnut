@@ -62,6 +62,11 @@
 .session-top:is([data-room="min"], [data-room="box"]) :is(.top-thread-bar > :not(.top-thread-close), .top-thread-list .org-answer-options),
 .session-top[data-room="box"] .top-thread-list .org-thread-head { display: none; }
 .session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread-title { grid-row: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A card of a task below has no title of its own: its question is its title line there, on one line
+   above its choices (2026-11-29, his data at 1280 x 800: a decision of a task below showed its
+   buttons and its box and no question, since lean kept only a title the card does not have). */
+.session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-top:is([data-room="lean"], [data-room="min"]) .top-thread-list .org-thread.is-popped .ask-card > .ask-card-question * { display: inline; white-space: nowrap; }
 .session-top:is([data-room="min"], [data-room="box"]) { max-height: none; }
 /* Everything folded to its line (the strip's, the top's): the lines take what they need, a line each,
    never a share smaller than them (2026-11-27, a phone with its keyboard up: a third of a few lines was

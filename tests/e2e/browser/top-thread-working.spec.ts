@@ -66,8 +66,8 @@ async function removeTask(request: APIRequestContext, id: string): Promise<void>
 /** A decision the node asks him (as its session does with thread_create). */
 async function needsThread(request: APIRequestContext, title: string): Promise<string> {
   const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is a decision of its own.' }
-  const { thread } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title, text: `${title}?`, state: 'needs', from: 'node', ...why }, ids.sid)
-  await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${thread.id}`, { reply: `${title}: pick one.`, state: 'needs', ...why }, ids.sid)
+  const { thread } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title, text: `${title}? Both were priced this week: the first costs less, the second lasts twice as long.`, state: 'needs', from: 'node', ...why }, ids.sid)
+  await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${thread.id}`, { reply: `${title}: pick one. Both were priced this week: the first costs less, the second lasts twice as long.`, state: 'needs', ...why }, ids.sid)
   return thread.id
 }
 

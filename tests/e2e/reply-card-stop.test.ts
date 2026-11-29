@@ -414,4 +414,37 @@ describe('the card lines at a turn\'s end', () => {
     // The call it names settles it.
     expect(await patchThread(taskId, GATE, { state: 'answered', reply: 'You chose inward; the gate is hung.' }, `task:${taskId}`)).toMatchObject({ state: 'answered' })
   })
+
+  // Review 2026-11-29 (round 2): the close a line asks for is written by the check itself, once.
+  it('a close line the store refuses comes back in the line\'s own words; one that quotes him closes right then, and not again when the turn ends', async () => {
+    fresh()
+    const record = await getSessionByClaudeId(SID)
+    // A question of his nobody answered yet: nothing he reacted to, so only his own words close its thread.
+    const asked = await prepareHintedSend(SID, record, 'Is the bench paint dry enough to sit on yet?', { sentBy: 'person' })
+    await asked.commit()
+    const paint = /th-[0-9a-f]{6,32}/.exec(asked.enqueueText)![0]
+    const others = [FENCE, bench].filter((id) => id !== paint).map((id) => cardTagLine(id, 'working')).join('\n')
+    const held = await stop(`x\n${others}\n<walnut-card thread="${paint}" state="done" words="please close the bench thread now"/>`)
+    expect(held.decision).toBe('block')
+    expect(held.reason).toContain(`${paint} was not closed.`)
+    expect(held.reason).toContain('words="..." quoting him exactly')
+    expect((await threadOf(paint)).closed).toBeUndefined()
+    // He says it, in the chat; the line quotes him.
+    fresh()
+    const HIS = 'Never mind the paint, it is dry, close that one.'
+    const said = await prepareHintedSend(SID, record, HIS, { sentBy: 'person' })
+    await said.commit()
+    const filed = /th-[0-9a-f]{6,32}/.exec(said.enqueueText)![0]
+    const line = `<walnut-card thread="${paint}" state="done" words="${HIS}" summary="The paint is dry; closed as he asked."/>`
+    const out = await stop(`x\n${others}\n${[paint, FENCE, bench].includes(filed) ? '' : `${cardTagLine(filed, 'working')}\n`}${line}`)
+    expect(JSON.stringify(out)).not.toContain('was not closed')
+    const closed = await threadOf(paint)
+    expect(closed.closed).toBeDefined()
+    expect(closed.reply).toBe('The paint is dry; closed as he asked.')
+    expect(closed.messages.some((m) => m.text === HIS)).toBe(true)
+    // The turn ends with the same line: nothing is refused, and the close stands as the check wrote it.
+    const end = await applyReplyCards({ task: await getTask(taskId) as Task, sessionId: SID, reply: `Closed.\n\n${line}` })
+    expect(end.refused).toEqual([])
+    expect((await threadOf(paint)).closed).toEqual(closed.closed)
+  })
 })

@@ -102,6 +102,10 @@ describe('a choice named by a letter says what it is', () => {
   it('a name on a line of its own is explained only by his text under it, never by the next choice', () => {
     expect(un('Pick one', '', ['Option A', 'Keep the picker where it is today'])?.key).toBe('A')
     expect(un('Pick one', 'Option A\n\nOption B', ['Option A', 'Option B'])?.key).toBe('A')
+    // Review 2026-11-29 (round 2): the line under a bare name is the next choice with its own meaning.
+    expect(un('Pick one', '- A\n- B: one card per machine, with its own chart', ['Option A', 'Option B'])?.key).toBe('A')
+    expect(un('Pick one', 'A:\nB: one card per machine, with its own chart', ['Option A', 'Option B'])?.key).toBe('A')
+    expect(un('Pick one', 'Option A\nOption B: one card per machine, with its own chart', ['Option A', 'Option B'])?.key).toBe('A')
   })
 
   it('words that only look like one are left alone', () => {

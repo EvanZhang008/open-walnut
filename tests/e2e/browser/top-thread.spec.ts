@@ -84,8 +84,8 @@ async function startSession(request: APIRequestContext, taskId: string, message 
 async function needsThread(request: APIRequestContext, node: string, sid: string, title: string): Promise<string> {
   // The spec opens several asks on one node: each says it is a decision of its own (thread-supersede.ts).
   const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is a decision of its own.' }
-  const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${node}/threads/open`, { title, text: `${title}?`, state: 'needs', from: 'node', ...why }, sid)
-  await patch(request, `/api/v1/tasks/${node}/threads/${thread.id}`, { reply: `${title}: pick one.`, state: 'needs', ...why }, sid)
+  const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${node}/threads/open`, { title, text: `${title}? Both were priced this week: the first costs less, the second lasts twice as long.`, state: 'needs', from: 'node', ...why }, sid)
+  await patch(request, `/api/v1/tasks/${node}/threads/${thread.id}`, { reply: `${title}: pick one. Both were priced this week: the first costs less, the second lasts twice as long.`, state: 'needs', ...why }, sid)
   return thread.id
 }
 
@@ -302,7 +302,7 @@ test('a card cut off in the top fades at its end, and Show all opens it whole in
   // The spec opens several asks on one node: each says it is a decision of its own (thread-supersede.ts).
   const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is a decision of its own.' }
   const title = `Long field notes ${STAMP}`
-  const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`, { title, text: `${title}?`, state: 'needs', from: 'node', ...why }, ids.leadSid)
+  const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`, { title, text: `${title}? Both were priced this week: the first costs less, the second lasts twice as long.`, state: 'needs', from: 'node', ...why }, ids.leadSid)
   // Well under the summary's cap (THREAD_REPLY_MAX), so the Threads view holds every word of it.
   const long = Array.from({ length: 30 }, (_, i) => `Bed ${i + 1}: soil turned, seedlings up.`).join('\n\n')
   await patch(request, `/api/v1/tasks/${ids.lead}/threads/${thread.id}`, { reply: `${long}\n\nWhich bed gets the beans?`, state: 'needs', ...why }, ids.leadSid)

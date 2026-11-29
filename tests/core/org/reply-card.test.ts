@@ -16,7 +16,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-car
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { cardLines, seenUpTo, tagsReplies, type ReplySaw } from '../../../src/core/org/reply-card.js'
-import { askedAlready, CardLineLacks, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, needsPatch, notOpenReason, upAlready } from '../../../src/core/org/reply-card-decision.js'
+import { askedAlready, CardLineLacks, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, needsPatch, notOpenReason, summaryIsTheDecisions, upAlready } from '../../../src/core/org/reply-card-decision.js'
 import { CARD_STOP_LINES, cardStopReason, owedMessage } from '../../../src/core/org/reply-card-stop.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { listForQuestion, planThreadWrites, PROGRESS_MAX, readThreadLines, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
@@ -248,6 +248,53 @@ describe('a decision line is the thread_update it stands for', () => {
     // Choices named again keep their stored lines only while the pick is still first.
     const second = updateThread(f, fence.id, { state: 'needs', ask: 'Which wood for the fence?', reply: result, options: [{ label: 'Larch' }, { label: 'Oak', recommended: true }], user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'human', at(6)).file
     expect(needsPatch(second.threads[0], { ...card, thread: fence.id }).options).toEqual([{ label: 'Larch', recommended: true }, { label: 'Oak' }])
+  })
+
+  // Review 2026-11-29 (round 2): his words on a decision card move it out of needs, and the node
+  // asks again with what it did since. The summary there is still that decision's, not a result.
+  it('a decision he wrote on, asked again with no summary, keeps its own summary and says what was done since under it', () => {
+    const f = twoThreads()
+    const fence = f.threads[0]
+    const full = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much. I recommend larch.'
+    const options = [{ label: 'Larch', recommended: true }, { label: 'Oak' }]
+    const asked = updateThread(f, fence.id, { state: 'needs', ask: 'Which wood for the fence?', reply: full, options, user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'task:lead-1', at(6)).file
+    const wrote = fileMessage(asked, { text: 'what about cedar, did you price it?', via: 'chat', at: at(8), threadId: fence.id }).file
+    const cur = wrote.threads.find((t) => t.id === fence.id)!
+    expect(cur.state).not.toBe('needs')
+    expect(summaryIsTheDecisions(cur)).toBe(true)
+    const again = { ...card, thread: fence.id, since: 'Priced cedar too: it costs the same as oak.', decision: 'same' as const }
+    const patch = needsPatch(cur, again)
+    expect(patch).not.toHaveProperty('reply')
+    const back = updateThread(wrote, fence.id, patch, 'task:lead-1', at(9))
+    expect(back.thread).toMatchObject({ state: 'needs', reply: `${full}\n\n**Since your message at 20:08 UTC:** Priced cedar too: it costs the same as oak.` })
+    // He writes once more: the next return replaces the note of the one before, never stacks it.
+    const wrote2 = fileMessage(back.file, { text: 'and how long does cedar last?', via: 'chat', at: at(11), threadId: fence.id }).file
+    const cur2 = wrote2.threads.find((t) => t.id === fence.id)!
+    expect(summaryIsTheDecisions(cur2)).toBe(true)
+    const back2 = updateThread(wrote2, fence.id, needsPatch(cur2, { ...again, since: 'Cedar lasts about 20 years.' }), 'task:lead-1', at(12)).thread
+    expect(back2.reply).toBe(`${full}\n\n**Since your message at 20:11 UTC:** Cedar lasts about 20 years.`)
+  })
+
+  it('a summary written after his words is not the decision\'s: what was done since is no background for the next question', () => {
+    const f = twoThreads()
+    const fence = f.threads[0]
+    const full = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much. I recommend larch.'
+    const options = [{ label: 'Larch', recommended: true }, { label: 'Oak' }]
+    const asked = updateThread(f, fence.id, { state: 'needs', ask: 'Which wood for the fence?', reply: full, options, user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'task:lead-1', at(6)).file
+    // He wrote, and the node answered with a result: the summary is that result now.
+    const wrote = fileMessage(asked, { text: 'just build it in larch then', via: 'chat', at: at(8), threadId: fence.id }).file
+    const built = updateThread(wrote, fence.id, { state: 'answered', reply: 'The larch fence is up along the north side.' }, 'task:lead-1', at(9)).file
+    const cur = built.threads.find((t) => t.id === fence.id)!
+    expect(summaryIsTheDecisions(cur)).toBe(false)
+    const next = { thread: fence.id, state: 'needs' as const, ask: 'Stain it now?', options: ['Stain it', 'Leave it bare'], kind: 'spending', why: 'the stain costs extra', since: 'Built it in larch, as he said, along the north side of the plot.', decision: 'same' as const }
+    const patch = needsPatch(cur, next)
+    expect(patch.reply).toBe('')
+    let why = ''
+    try { updateThread(built, fence.id, patch, 'task:lead-1', at(10)) } catch (err) { why = (err as Error).message }
+    expect(why).toMatch(/says too little to decide on/)
+    // A thread that never waited on him, and a closed one.
+    expect(summaryIsTheDecisions({ title: 'Orchard fence', state: 'answered', replyAt: at(1) })).toBe(false)
+    expect(summaryIsTheDecisions({ title: 'Orchard fence', state: 'needs', closed: { how: 'acked', at: at(7), by: 'user' } })).toBe(false)
   })
 
   it('a line with no summary on a thread that has none is refused: the card would show its question and nothing more', () => {

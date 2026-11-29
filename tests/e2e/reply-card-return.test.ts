@@ -105,6 +105,20 @@ describe('a decision line after his words on its thread', () => {
     expect((await waitingOnHim()).map((x) => x.id)).toEqual([basil])
   }, 60_000)
 
+  // Review 2026-11-29 (round 2): the same decision asked again with no summary in its line keeps the
+  // decision's own summary; what was done since replaces the note of the return before.
+  it('the decision asked again with no summary in its line keeps the summary it has', async () => {
+    await say('And does the big pot fit on the sill?', basil)
+    const rows = await cliTakes()
+    const line = `<walnut-card thread="${basil}" state="needs" ask="${POT}" options="One big pot (recommended); Three small pots" ${KIND} since="Measured the sill: the big pot fits." decision="same"/>`
+    expect((await stopHook(`x\n\n${line}`)).decision).toBeUndefined()
+    await questionAfter(await turnEnds(rows, line))
+    const t = of(await threads(), basil)!
+    expect(t).toMatchObject({ state: 'needs', ask: POT })
+    expect(t.reply).toMatch(/^Both were priced this week: the first costs less, the second lasts twice as long\.\n\n\*\*Since your message at \d\d:\d\d UTC:\*\* Measured the sill: the big pot fits\.$/)
+    expect((await waitingOnHim()).map((x) => x.id)).toEqual([basil])
+  }, 60_000)
+
   it('decision="new" the store refuses leaves his message unanswered on its thread: no answered card with no decision behind it', async () => {
     await say('Or should I think about where it stands first?', basil)
     const rows = await cliTakes()

@@ -126,5 +126,8 @@ export function returnedReply(cur: Pick<OrgThread, 'messages'>, since: string, r
   const head = zh
     ? `**\u4f60 ${at} \u7559\u8a00\u4e4b\u540e\uff1a**`
     : `**Since your message at ${at} UTC:**`;
-  return `${reply.trim()}\n\n${head} ${since.trim()}`;
+  return `${reply.replace(SINCE_NOTE, '').trim()}\n\n${head} ${since.trim()}`;
 }
+
+/** The note an earlier return left at the summary's end: the next one replaces it (a card is no log of its thread). */
+const SINCE_NOTE = /\n\n\*\*(?:Since your message at (?:\d\d:\d\d)? UTC:|\u4f60 (?:\d\d:\d\d)? \u7559\u8a00\u4e4b\u540e\uff1a)\*\* [\s\S]*$/;

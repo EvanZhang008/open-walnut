@@ -254,6 +254,8 @@ const SAME_THING = 'Several asks about the same thing are one thread: put a new 
 const SAME_THING_KEPT = 'Several asks about the same thing are one thread; '
 const EACH_QUESTION = 'Each question he asks is its own thread, even on a subject another holds: title it by what it asks, answer it there; merge it only once answered, with a thread on the same matter (or when he asks to combine: merge_into with user_words), so no two cards say the same; a remark that asks nothing goes under its thread (merge_into). '
 const EACH_QUESTION_KEPT = 'Each question he asks is its own thread, even on a subject another holds: title it by what it asks, answer it there; merge it only once answered, with a thread on the same matter (or when he asks to combine: merge_into with user_words), so no two cards say the same; a remark that asks nothing goes with its thread; '
+/** The same where a card line keeps the threads: its merge line carries his words (thread-rules.ts THREADS_TAG_RULE), so no op is named. */
+const EACH_QUESTION_TAG = 'Each question he asks is its own thread, even on a subject another holds: title it by what it asks, answer it there; merge it only once answered, with a thread on the same matter (or when he asks to combine), so no two cards say the same; a remark that asks nothing goes with its thread; '
 
 /** The Threads rules (core/org/threads-model.ts): the user's own requests, one thread per subject; `where` he reads them. */
 const threadsLine = (where: string, last: string, each = false): string =>
@@ -267,7 +269,7 @@ const threadsLine = (where: string, last: string, each = false): string =>
 /** The Threads rules with threads_kept_by_walnut on (org/threads-kept.ts): the status answer keeps them, not a call each turn. */
 const threadsKeptLine = (where: string, last: string, rule = THREADS_KEPT_RULE, each = false): string =>
   `Your Threads (${where}) are the user's own requests to you, one thread per subject: Walnut files every message he sends `
-  + 'you, says in it which thread it went to, and puts your chat reply under it. ' + (each ? EACH_QUESTION_KEPT : SAME_THING_KEPT)
+  + 'you, says in it which thread it went to, and puts your chat reply under it. ' + (each ? (rule === THREADS_TAG_RULE ? EACH_QUESTION_TAG : EACH_QUESTION_KEPT) : SAME_THING_KEPT)
   + 'a new ask about a closed subject is a new thread. '
   + rule + ' ' + PROOF_IN_PLACE_RULE + ' ' + THREADS_OPEN_RULE + ' ' + last + '\n\n'
 

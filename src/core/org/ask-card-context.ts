@@ -143,6 +143,9 @@ const LEAD_MARKS = /^[\s*_`|"\u201c\u300c\u300e]+/;
 /** What may stand before a name that opens its line: a list mark, a quote, a heading's hashes, a table's bar. */
 const LINE_OPENS = /(?:^|\n)[ \t>*\u2022|#-]*$/;
 
+/** A line that opens with a choice's name: "B: ...", "Option 2. ...", "C) ...". */
+const OTHER_CHOICE_OPENS = new RegExp(`^(?:(?:${NOUN_ZH}|${NOUN_EN})\\s*)?(?:[A-Ha-h]|\\d{1,2})[*_\`"\\u201d\\u300d]*\\s*[.)\\uff09\\u3001:\\uff1a|]`, 'u');
+
 /**
  * Whether `text` says what the choice named `key` is: its name (after an option noun, or the capital
  * letter alone), then what it is in the same sentence, a few words at least. "By plan A?", "A or B"
@@ -174,7 +177,11 @@ function explains(text: string, key: string, nextLine = false): boolean {
     else if (!m[1] && tail.trim() && !/^\s*[\u3400-\u9fff]/.test(tail)) continue;
     tail = tail.replace(LEAD_MARKS, '');
     // The name stands on a line of its own (a heading, "A:"): its meaning is the line under it.
-    if (!tail.trim() && nextLine && (inList || means)) tail = (rest.slice(1).find((l) => l.trim()) ?? '').replace(LEAD_MARKS, '').replace(/^[-\u2022>#\s]+/, '');
+    if (!tail.trim() && nextLine && (inList || means)) {
+      tail = (rest.slice(1).find((l) => l.trim()) ?? '').replace(LEAD_MARKS, '').replace(/^[-\u2022>#\s]+/, '').replace(LEAD_MARKS, '');
+      // The line under it opens with another choice's name ("- A" then "- B: one card per machine"): that is B's meaning, not A's.
+      if (OTHER_CHOICE_OPENS.test(tail)) continue;
+    }
     if (!/^[\p{L}\p{N}]/u.test(tail) || NO_MEANING.test(tail)) continue;
     const said = tail.split(/[\u3002;\uff1b\n?\uff1f!\uff01]|\.(?:\s|$)/u)[0].replace(PICK_WORDS, '');
     if (weight(plain(said)) >= 8) return true;

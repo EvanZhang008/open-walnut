@@ -1351,20 +1351,23 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const handing = patchHandsToUser(cur, patch);
   const back = returnRefusal(cur, patch, by, handing);
   if (back) throw new ThreadError('returned_ask', 409, back);
+  // The summary the decision stands on, before what was done since his words goes under it: that
+  // note is no background for the question, so the card's checks below read the summary without it.
+  const decisionSummary = isStr(patch.reply) ? patch.reply : cur.reply ?? '';
   if (handing && by !== 'human' && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim()) {
-    patch = { ...patch, reply: returnedReply(cur, patch.since_you_wrote, isStr(patch.reply) ? patch.reply : cur.reply ?? '') };
+    patch = { ...patch, reply: returnedReply(cur, patch.since_you_wrote, decisionSummary) };
   }
   // Handed to the user: needs, from a state it was not in, or a closed thread reopened into it.
   if (handing) {
     // The card's shape first (no summary hides all below the first line), then the question's words.
     if (by !== 'human') {
-      const own = (isStr(patch.reply) ? patch.reply : cur.reply) || '';
+      const own = decisionSummary;
       const card = needsCardRefusal({ title: patch.title ?? cur.title, summary: own || cur.opener?.text || '', hasSummary: !!own.trim(), opener: cur.opener?.text, options: choiceLabels(patch.options ?? cur.options) });
       if (card) throw new ThreadError('user_kind', 409, card);
     }
     // The ask's own words only: never older context, where a sender names its source (user-kind.ts).
     checkHandedToUser(by, { ...patch, options: patch.options ?? cur.options, ...(cur.opener ? {} : { own_words: [patch.ask, patch.reply ?? cur.reply].filter(isStr).join('\n') }) }, [patch.title ?? cur.title, patch.ask, patch.reply].filter(isStr).join('\n'), [cur.reply, cur.opener?.text].filter(isStr).join('\n'),
-      threadCardShown({ title: patch.title ?? cur.title, ask: patch.ask ?? cur.ask, summary: patch.reply ?? cur.reply, opener: cur.opener?.text, options: patch.options ?? cur.options }));
+      threadCardShown({ title: patch.title ?? cur.title, ask: patch.ask ?? cur.ask, summary: decisionSummary, opener: cur.opener?.text, options: patch.options ?? cur.options }));
   } else if (by !== 'human' && cur.state === 'needs' && !cur.closed && !patch.close && (patch.state === undefined || patch.state === 'needs')
     && (patch.title !== undefined || patch.ask !== undefined || patch.reply !== undefined || patch.options !== undefined)) {
     // Leaving needs or closing is never held to it. A question already waiting on him, reworded: it

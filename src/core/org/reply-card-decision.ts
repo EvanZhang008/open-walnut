@@ -18,7 +18,7 @@ import { cutEnd } from '../text-cut.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { staleAskTitle } from '../sessions/status-threads.js';
-import { returnLacks, wroteSinceNeeds, type ReturnLack } from './thread-return.js';
+import { lastHisMessage, returnLacks, wroteSinceNeeds, type ReturnLack } from './thread-return.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
 
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
@@ -56,26 +56,47 @@ export function notOpenReason(file: ThreadsFile, id: string): string | null {
   return null;
 }
 
+/** What a decision line reads of its thread. */
+type DecisionThread = Pick<OrgThread, 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter'>>;
+
+const ms = (iso: string | undefined): number => { const n = Date.parse(iso ?? ''); return Number.isFinite(n) ? n : 0; };
+
+/**
+ * The thread's summary was written for the decision it asks: it waits on him now, or it did, he
+ * wrote on it since (his words moved it out of needs) and no summary was written after his words.
+ * A summary older than the ask, or one written after his words, is another matter's: an earlier
+ * result. Pure.
+ */
+export function summaryIsTheDecisions(t: DecisionThread): boolean {
+  if (t.closed) return false;
+  if (t.state === 'needs') return true;
+  if (!t.needsAt || !t.replyAt || ms(t.replyAt) < ms(t.needsAt)) return false;
+  const his = lastHisMessage({ messages: t.messages ?? [], options: t.options, letter: t.letter });
+  return !!his && ms(his.at) > ms(t.needsAt) && ms(t.replyAt) <= ms(his.at);
+}
+
 /**
  * A decision line as the thread_update it stands for. Its question is never the card's summary
  * (2026-11-29, the user, on two cards that showed their question twice and nothing else: a line
  * with no summary had written its question over the full summary a thread_update or thread_create
  * of the same turn gave): a line with no summary of its own leaves the summary of a thread that
  * already waits on him as it stands (it was written for that decision), and the store judges what he
- * then reads under the question (ask-clarity.ts). On a thread that does not wait on him the summary
- * is an earlier result's: it never stands under the new question (review 2026-11-29: a decision read
- * with the last result under it), so such a line carries no summary into the store's check, which
- * refuses a card with nothing but its question. Choices the line names again as the thread keeps
+ * then reads under the question (ask-clarity.ts). So does the summary of a decision he wrote on and
+ * the node asks again (his words moved it out of needs; the summary is still that decision's:
+ * summaryIsTheDecisions). Any other summary is an earlier result's: it never stands under the new
+ * question (review 2026-11-29: a decision read with the last result under it), so such a line
+ * carries no summary into the store's check, which refuses a card with nothing but its question,
+ * what was done since his words included. Choices the line names again as the thread keeps
  * them, its pick still first, stay as stored, with the line each has under it. Every
  * field the store's refusal of a return reads is carried here or named in
  * tests/core/org/reply-card-carries-guard.test.ts. Pure.
  */
-export function needsPatch(t: Pick<OrgThread, 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'options'>>, c: CardTag): ThreadPatch {
+export function needsPatch(t: DecisionThread, c: CardTag): ThreadPatch {
   const ask = cut(c.ask ?? '', THREAD_ASK_MAX);
   const stored = t.options ?? [];
   const kept = JSON.stringify(stored.map((o) => o.label)) === JSON.stringify(c.options ?? []) && stored.findIndex((o) => o.recommended) <= 0;
   return {
-    state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : t.state === 'needs' && !t.closed ? {} : { reply: '' }),
+    state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : summaryIsTheDecisions(t) ? {} : { reply: '' }),
     ...(c.options?.length && !kept ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
     ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision ? { decision: c.decision } : {}),

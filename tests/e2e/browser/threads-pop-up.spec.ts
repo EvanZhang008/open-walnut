@@ -464,7 +464,7 @@ test('on, top of the chat: his reply on a card below leaves the top and every co
   // Two asks of one task at once: each says it is a decision of its own (thread-supersede.ts).
   const why = { user_kind: 'user_own', user_kind_why: 'It spends his own garden budget.', separate_reason: 'Each card here is a decision of its own.' }
   const open = async (title: string) => (await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.owner}/threads/open`, {
-    title: `${title} ${STAMP}`, text: `${title}? ${STAMP}`, state: 'needs', from: 'node', ...why,
+    title: `${title} ${STAMP}`, text: `${title}? Both choices were priced this week and differ by a few dollars. ${STAMP}`, state: 'needs', from: 'node', ...why,
   }, ids.ownerSid)).thread.id
   // Decisions in words: a question about where a button goes, with no picture, is refused by the
   // server's clarity gate (core/org/ask-clarity.ts), so the invented ones ask nothing about a screen.
@@ -525,6 +525,82 @@ test('on, top of the chat: his reply on a card below leaves the top and every co
     await expect(page.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-thread-id="${second}"]`)).toHaveCount(0)
     await expect(page.locator(`[data-testid="org-thread-group"][data-group="needs"] [data-thread-id="${first}"]`)).toBeVisible()
     await shot(page, '8-top-after')
+    expect(pageErrors).toEqual([])
+  } finally {
+    await request.put('/api/config', { data: { experimental: { brief_off: was.brief_off === true, top_thread: was.top_thread === true } } })
+  }
+})
+
+// 2026-11-29, his data in a 1280 x 800 window: a decision of a task below, at the top of the chat,
+// showed its buttons and its reply box and no question. A short room keeps a card's title line, its
+// choices and its box (lean, SessionActionStrip ROOM_LEVELS), and a card of a task below has no
+// title of its own: its question is that line.
+test('on, top of the chat in a short window: a decision of a task below keeps its question above its choices', async ({ page, request }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  const ASKS = `Which hedge goes along the north fence ${STAMP}`
+  const summary = `Pick the hedge for the north fence; I recommend hornbeam. ${'Hornbeam keeps its leaves through winter and takes hard pruning; beech is slower and dearer; privet is the cheapest and needs cutting three times a year. '.repeat(4)}`
+  const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.owner}/threads/open`, {
+    title: ASKS, text: `${ASKS}?`, state: 'needs', from: 'node', reply: summary,
+    options: [{ label: 'Hornbeam', detail: 'Keeps its leaves in winter', recommended: true }, { label: 'Beech', detail: 'Slower, dearer' }, { label: 'Privet', detail: 'Cheapest, three cuts a year' }],
+    user_kind: 'user_own', user_kind_why: 'It spends his own garden budget.', separate_reason: 'Each card here is a decision of its own.',
+  }, ids.ownerSid)
+  await flag(request, true)
+  const was = (await (await request.get('/api/config')).json() as { config?: { experimental?: Record<string, boolean> } }).config?.experimental ?? {}
+  const put = await request.put('/api/config', { data: { experimental: { brief_off: true, top_thread: true } } })
+  expect(put.ok(), await put.text()).toBe(true)
+  try {
+    await isolateUiPrefs(page)
+    await loadHome(page)
+    await openLead(page)
+    await page.getByTestId('org-detail').getByTestId('org-rail-toggle').click()
+    await expect(page.getByTestId('org-rail')).toHaveCount(0)
+    const top = page.getByTestId('org-chat').getByTestId('top-thread')
+    const pos = top.getByTestId('top-thread-pos')
+    await expect(pos).toHaveText(/^\d+ \/ \d+$/, { timeout: 20_000 })
+    const n = Number((await pos.textContent())!.split('/')[1])
+    for (let i = 0; i < n && (await top.getAttribute('data-thread-id')) !== thread.id; i++) await top.getByTestId('top-thread-next').click()
+    await expect(top).toHaveAttribute('data-thread-id', thread.id)
+    const card = top.locator(`[data-testid="org-thread"][data-thread-id="${thread.id}"]`)
+    const question = card.getByTestId('org-thread-popped-ask')
+    const room = page.getByTestId('org-chat').getByTestId('session-top')
+    // Room for all of it: the question, its summary and the three choices.
+    await page.setViewportSize({ width: 1280, height: 1400 })
+    await expect(room).toHaveAttribute('data-room', 'full', { timeout: 10_000 })
+    await expect(question).toBeVisible()
+    await expect(card.getByTestId('org-thread-popped-summary')).toBeVisible()
+    // A shorter window folds the card by steps (SessionActionStrip ROOM_LEVELS). At each folded
+    // level the question stays, on one line above what is left of the card.
+    const levelAt = async (want: 'lean' | 'min') => {
+      for (const height of [1000, 900, 840, 800, 760, 720, 680, 640, 600, 560, 520]) {
+        await page.setViewportSize({ width: 1280, height })
+        await expect.poll(() => room.getAttribute('data-room'), { timeout: 5_000 }).toMatch(/^(full|snug|lean|min|box)$/)
+        await page.waitForTimeout(250)
+        if ((await room.getAttribute('data-room')) === want) return height
+      }
+      throw new Error(`the top of the chat never reached the ${want} room`)
+    }
+    // lean: the summary gives way; the question, the three choices and the box stay.
+    await levelAt('lean')
+    await expect(question).toBeVisible()
+    await expect(question).toContainText('Which hedge goes along the north fence')
+    await expect(card.getByTestId('org-thread-popped-summary')).toBeHidden()
+    const q = (await question.boundingBox())!
+    const first = (await card.getByTestId('org-answer-option').first().boundingBox())!
+    expect(q.height).toBeLessThan(32)
+    expect(q.y + q.height).toBeLessThanOrEqual(first.y + 1)
+    await expect(card.getByTestId('org-answer-option')).toHaveCount(3)
+    // The words it holds and does not show are a click away.
+    await expect(top.getByTestId('top-thread-whole')).toBeVisible()
+    // min: the choices give way too; the question still stands above the box.
+    await levelAt('min')
+    await expect(question).toBeVisible()
+    const q2 = (await question.boundingBox())!
+    await expect(card.getByTestId('org-thread-popped-input')).toBeVisible()
+    const box = (await card.getByTestId('org-thread-popped-input').boundingBox())!
+    expect(q2.height).toBeLessThan(32)
+    expect(q2.y + q2.height).toBeLessThanOrEqual(box.y + 1)
+    await shot(page, '9-top-short-window', page.getByTestId('org-detail'))
     expect(pageErrors).toEqual([])
   } finally {
     await request.put('/api/config', { data: { experimental: { brief_off: was.brief_off === true, top_thread: was.top_thread === true } } })
