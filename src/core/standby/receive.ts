@@ -30,10 +30,11 @@ import { probeJob, refuseWhileApplying, withStatus } from './apply-status.js'
 import { CHUNK_ID, sha256 } from './chunks.js'
 import { reportPendingDrift, type DriftReport } from './drift.js'
 import { StandbyTarget, type CommitHooks } from './target.js'
-import { checkTargetPlace, currentFiles, isNestedTarget, manifestPath, readState, writeDurable, type TargetPaths } from './target-files.js'
+import { checkTargetPlace, currentFiles, isNestedTarget, manifestPath, readState, targetPaths, writeDurable, type TargetPaths } from './target-files.js'
 import { compareBatchPaths, type BatchFile, type BatchManifest, type BatchUpload, type CommitResult, type StandbyState } from './types.js'
 import { verifyStandby, type VerifyResult } from './verify.js'
 import { parseStandbyWatchPointer, standbyPointerFresh, standbyWatchFiles, type StandbyWatchPointer } from '../../providers/standby-watch-files.js'
+import { log } from '../../logging/index.js'
 
 const gzip = promisify(zlib.gzip)
 const gunzip = promisify(zlib.gunzip)
@@ -146,7 +147,7 @@ async function keepStandbyPointer(dir: string, env: NodeJS.ProcessEnv, now: numb
 /** Whether the leader's config in this folder's copy has the switchable_leader experiment on (its config read whole). */
 async function leaderTurnsTakeoverOn(standbyDir: string): Promise<boolean> {
   const { readCopySwitchConfig } = await import('../leader/switch/settings.js')
-  return (await readCopySwitchConfig(path.join(standbyDir, 'copy'), 1_000)).flag
+  return (await readCopySwitchConfig(targetPaths(standbyDir).copy, 1_000)).flag
 }
 
 /**
@@ -160,7 +161,9 @@ export async function receiveInit(dir: string, opts: { exportTo?: string; chunks
   const t = target.t
   // The target exists: the pointer may name it. A pointer that cannot be written fails no batch (the watch then
   // keeps the folder it knew, or none).
-  await keepStandbyPointer(t.root, opts.env ?? process.env, opts.now ?? Date.now()).catch(() => {})
+  await keepStandbyPointer(t.root, opts.env ?? process.env, opts.now ?? Date.now()).catch((err: unknown) => {
+    log.session.warn('standby receive: the takeover watch\'s pointer was not kept', { dir: t.root, error: err instanceof Error ? err.message : String(err) })
+  })
   const incoming = path.join(t.root, INCOMING)
   await fs.mkdir(incoming, { recursive: true, mode: 0o700 })
   await sweepIncoming(incoming, opts.now ?? Date.now())
