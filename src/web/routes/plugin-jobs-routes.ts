@@ -62,12 +62,13 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   const former = formerLeaderHost()
   const check = checkBackendPlacement({ pluginName: name, host: runOn, ...(label ? { hostLabel: label } : {}), formerLeader: former })
   if (!check.ok) return check
-  // Automatic (no pick) for a plugin that belongs on the machine that led before by what it needs:
-  // it goes there, as a pick of it would (backend-placement.ts backendPlaceOf).
+  // Automatic (no pick, or a pick of this machine, which counts as one) for a plugin that belongs on
+  // the machine that led before by what it needs: it goes there, as a pick of it would
+  // (backend-placement.ts backendPlaceOf), and the words say so.
   if (check.where === 'leader' && !refusal) {
     const { automaticBackendHosts } = await import('../../core/plugins/backend-runner.js')
     const auto = (await automaticBackendHosts(config, former)).get(pluginId)
-    if (auto) return { ok: true, words: formerLeaderPlacementWords(name, config.hosts?.[auto]?.label?.trim() || auto) }
+    if (auto) return { ok: true, words: formerLeaderPlacementWords(name, config.hosts?.[auto]?.label?.trim() || auto, { automatic: runOn === '__local__' ? 'this-machine' : 'none' }) }
   }
   if (check.where === 'former-leader' && refusal) {
     return { ok: false, why: `${name} cannot run on ${label?.trim() || check.host}: ${refusal.replace(/\.$/, '')}. Nothing was copied.` }

@@ -47,6 +47,10 @@ describe('placement check', () => {
     expect(checkBackendPlacement({ pluginName: 'Calendar', host: 'oldmac', formerLeader: null }).ok).toBe(false)
     // At placement the person is told what a sign-in there does (review round 2, N1).
     expect(formerLeaderPlacementWords('Calendar', 'Old Mac')).toBe('Calendar moves to Old Mac once that machine says its handed-over home holds the plugin\'s settings; until then it runs here. Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on Old Mac, and Calendar then runs only there until you sign it in here again.')
+    // Placed there by Automatic: it says so; a pick of this machine counts as Automatic, and the way
+    // to keep it here is named (design 1b; review of the Automatic commit, A2).
+    expect(formerLeaderPlacementWords('Calendar', 'Old Mac', { automatic: 'none' })).toMatch(/^Automatic: Calendar needs what this machine lacks, so it runs on Old Mac \(automatic\), where Walnut ran before the switch\. Calendar moves to Old Mac once /)
+    expect(formerLeaderPlacementWords('Calendar', 'Old Mac', { automatic: 'this-machine' })).toMatch(/^Calendar needs what this machine lacks, so choosing this machine counts as Automatic while plugin backends run on hosts: it runs on Old Mac \(automatic\), where Walnut ran before the switch\. To keep it off Old Mac, turn Calendar off\. Calendar moves to Old Mac once /)
   })
 })
 

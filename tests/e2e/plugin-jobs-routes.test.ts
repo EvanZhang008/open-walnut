@@ -134,6 +134,31 @@ describe('plugin jobs routes', () => {
     }
   });
 
+  // Review of the Automatic commit, A2: with plugin backends on hosts, a plugin that needs what this
+  // machine lacks goes to the machine that led before with no pick, and a pick of this machine counts
+  // as Automatic too (design 1b). The answer says so. A Mac leader has macOS: nothing moves there.
+  it.skipIf(process.platform === 'darwin')('Automatic, and a pick of this machine, place Calendar on the machine that led before, and the answer says so', async () => {
+    const hosts = 'hosts:\n  oldmac:\n    hostname: oldmac.example.test\n    label: Old Mac\n'
+    const facts = path.join(WALNUT_HOME, 'local', 'leader-switch', 'machine-facts-sw-1.json')
+    await fs.mkdir(path.dirname(facts), { recursive: true })
+    await fs.writeFile(facts, JSON.stringify({ done: true, oldMachine: 'old-machine-id', oldHost: 'oldmac', at: '2026-11-29T00:00:00Z' }))
+    const { recordProbedFacts, HOST_PROFILES_DIR } = await import('../../src/core/hosts/host-profile.js')
+    await recordProbedFacts('oldmac', { os: { platform: 'darwin', release: '25.0.0' }, arch: 'arm64', cpus: 8, memBytes: 16e9, home: '/Users/tester' }, 'old-machine-id')
+    try {
+      await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
+      const automatic = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '' })
+      expect(automatic.status).toBe(200)
+      expect(automatic.data.backend).toMatch(/^Automatic: \S.* needs what this machine lacks, so it runs on Old Mac \(automatic\), where Walnut ran before the switch\. .* moves to Old Mac once that machine says/)
+      const here = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '__local__' })
+      expect(here.status).toBe(200)
+      expect(here.data).toMatchObject({ pluginId: 'calendar', runOn: '__local__' })
+      expect(here.data.backend).toMatch(/needs what this machine lacks, so choosing this machine counts as Automatic while plugin backends run on hosts: it runs on Old Mac \(automatic\).* To keep it off Old Mac, turn \S.* off\./)
+    } finally {
+      await fs.rm(facts, { force: true })
+      await fs.rm(path.join(HOST_PROFILES_DIR, 'oldmac.json'), { force: true })
+    }
+  });
+
   // Review round 1, H1 (its rest): a credential saved here for a plugin that runs on another machine
   // does not reach it, and the save's own answer says so.
   it('a credential saved for a plugin held on another machine: the save answers that it does not reach it', async () => {

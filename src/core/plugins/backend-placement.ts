@@ -108,9 +108,20 @@ export function signedInHereWords(pluginName: string, host: string, o: { stays?:
   return `${pluginName} runs here again with this machine's own sign-in, which is older than the one on ${host}; if it no longer works, ${pluginName} asks you to sign in here. Nothing was copied.`
 }
 
-/** The words a placement on the machine that led before says until that machine reports it live. */
-export function formerLeaderPlacementWords(pluginName: string, host: string): string {
-  return `${pluginName} moves to ${host} once that machine says its handed-over home holds the plugin's settings; until then it runs here. ${placedSignInWords(host, pluginName)}`
+/**
+ * The words a placement on the machine that led before says until that machine reports it live.
+ * `automatic`: placed there with no pick, since it needs what this machine lacks (backendPlaceOf):
+ * `'none'` for Automatic, `'this-machine'` for a pick of this machine, which then counts as Automatic
+ * (design 1b; review of the Automatic commit, A2): the only way to keep it off that machine is to
+ * turn it off.
+ */
+export function formerLeaderPlacementWords(pluginName: string, host: string, o: { automatic?: 'none' | 'this-machine' } = {}): string {
+  const why = o.automatic === 'this-machine'
+    ? `${pluginName} needs what this machine lacks, so choosing this machine counts as Automatic while plugin backends run on hosts: it runs on ${host} (automatic), where Walnut ran before the switch. To keep it off ${host}, turn ${pluginName} off. `
+    : o.automatic === 'none'
+      ? `Automatic: ${pluginName} needs what this machine lacks, so it runs on ${host} (automatic), where Walnut ran before the switch. `
+      : ''
+  return `${why}${pluginName} moves to ${host} once that machine says its handed-over home holds the plugin's settings; until then it runs here. ${placedSignInWords(host, pluginName)}`
 }
 
 /** A plugin id list as a spec carries it: valid ids only, sorted, deduplicated. */
