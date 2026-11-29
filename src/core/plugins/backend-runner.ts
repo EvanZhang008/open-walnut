@@ -160,6 +160,10 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
       const was = away.get(id)
       if (next && was) {
         away.set(id, next)
+        // Still held, in other words (its boot hold became the host's report): its record says them.
+        if (next.why !== was.why) {
+          try { await deps.settle(id) } catch (err) { deps.log('warn', 'plugin backend: its reason could not be updated', { pluginId: id, error: err instanceof Error ? err.message : String(err) }) }
+        }
         await forward(id, next.host, view)
         continue
       }

@@ -213,6 +213,19 @@ export class PluginManager implements Disposable {
     return Array.from(this.plugins.values(), (plugin) => this.toRecord(plugin))
   }
 
+  /**
+   * A plugin held for another machine whose reason changed (its boot hold became that machine's
+   * report): its record says the new words, nothing is loaded again. False when it is not held so.
+   */
+  rewordHeld(id: string, reason: string): boolean {
+    const plugin = this.plugins.get(id)
+    if (!plugin || plugin.state !== 'disabled' || !plugin.definition.heldElsewhere || plugin.definition.enabled === false || plugin.reason === reason) return false
+    plugin.definition.heldElsewhere = reason
+    plugin.reason = reason
+    this.notify(plugin)
+    return true
+  }
+
   activate(id: string): Promise<PluginLifecycleRecord> {
     return this.runExclusive(id, () => this.activateManaged(this.require(id)))
   }

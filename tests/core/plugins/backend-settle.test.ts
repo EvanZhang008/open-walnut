@@ -63,6 +63,24 @@ describe('a plugin backend held here while another machine runs it', () => {
     expect(fs.readFileSync(CONFIG_FILE).equals(config)).toBe(true)
   })
 
+  it('held already, in other words now (the boot hold became the host\'s report): the record says them, nothing loads', async () => {
+    let why = 'Placed on oldmac, the machine that led before the switch: it waits for that machine to say whether it runs it there.'
+    setPluginBackendAnswers({ elsewhere: (id) => (id === 'jira' ? why : null), heldOn: () => null })
+    const registry = await loaded()
+    expect(await settlePluginBackend(registry, 'jira')).toMatchObject({ state: 'disabled', reason: why })
+    why = AWAY
+    const changes: unknown[] = []
+    const { bus } = await import('../../../src/core/event-bus.js')
+    bus.subscribe('test-reword', (e) => { if (e.name === 'plugin:runtime-changed') changes.push(e.data) }, { global: true })
+    try {
+      expect(await settlePluginBackend(registry, 'jira')).toMatchObject({ state: 'disabled', reason: AWAY })
+      expect(registry.get('jira')).toBeUndefined()
+      // The same words again: nothing happens.
+      expect(await settlePluginBackend(registry, 'jira')).toMatchObject({ state: 'disabled', reason: AWAY })
+    } finally { bus.unsubscribe('test-reword') }
+    expect(changes).toHaveLength(1)
+  })
+
   it('a load while it runs elsewhere discovers it held; `local` is never held', async () => {
     away = new Set(['jira', 'local'])
     const registry = await loaded()

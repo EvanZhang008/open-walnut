@@ -247,11 +247,16 @@ describe('one runner: the leader runs it until the host reports it live there', 
     // No report yet, within the grace: both stay held, nothing settled.
     await runner.look()
     expect(settled).toEqual([])
-    // The first report: jira live there (stays held, no settle), calendar not named (runs here).
+    // The first report: jira live there (stays held; settled once so its record says why now, not
+    // the boot hold's words), calendar not named (runs here).
     view = live()
     await runner.look()
     expect(runner.heldOn('jira')).toBe('oldmac')
-    expect(settled).toEqual(['calendar here'])
+    expect(runner.elsewhere('jira')).toBe('Its backend runs on oldmac, the machine that led before the switch.')
+    expect(settled).toEqual(['jira held', 'calendar here'])
+    // Nothing changed: nothing settled again.
+    await runner.look()
+    expect(settled).toEqual(['jira held', 'calendar here'])
   })
 
   it('a boot hold whose host never reports runs here once the grace is over', async () => {

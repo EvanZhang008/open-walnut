@@ -87,6 +87,7 @@ import { bus } from './event-bus.js';
 import { createServerPluginApi } from './plugins/server-api.js';
 import { parseTaskVisibility } from './plugins/plugin-task-visibility.js';
 import { credentialPlacesKnown, parseManifestCredentials } from './plugins/credential-places.js';
+import { pluginBackendElsewhere } from './plugins/backend-elsewhere.js';
 import { forgetBackendLoadState, holdsHere, loadSourceOf, pluginConfigsOf, releaseHeld, setLoadSource, settleStep, sourceCodeDirs, sourceTakes, type PluginLoadSource } from './plugins/backend-load.js';
 import type {
   PluginManifest,
@@ -2493,7 +2494,15 @@ export function settlePluginBackend(registry: IntegrationRegistry, pluginId: str
     const record = manager?.get(pluginId);
     if (!manager || !source || !manifest || !record) return record;
     const step = settleStep(registry, pluginId, record.state);
-    if (!step) return record;
+    if (!step) {
+      // Still held, in other words now (its boot hold became that machine's report): only the reason.
+      const why = pluginBackendElsewhere(pluginId);
+      if (why && manager.rewordHeld(pluginId, why)) {
+        bus.emit('plugin:runtime-changed', { pluginId, action: 'reloaded' }, ['web-ui'], { source: 'plugin-loader' });
+        return manager.get(pluginId);
+      }
+      return record;
+    }
     const away = step === 'hold';
     if (manager.isStopping(pluginId)) throw new Error(`Plugin "${pluginId}" cannot move yet: a previous instance is still stopping`);
     const pluginConfigs = await pluginConfigsOf(registry);
