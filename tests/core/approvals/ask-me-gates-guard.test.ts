@@ -39,6 +39,7 @@ const GATES: Record<string, Gate> = {
   'src/core/browser-control/fresh-sign-in.ts': { asks: 1, readBy: 'src/web/routes/browser-v1.ts', why: 'the fill_login route asks with unasked:true when the switch is off' },
   'src/core/vault/agent.ts': { asks: 1, reads: 'self' },
   'src/core/vault/agent-trash.ts': { asks: 1, reads: 'self' },
+  'src/core/vault/bitwarden-switch-ask.ts': { asks: 1, kept: 'a permission the person grants agents (Bitwarden sign-in while locked, 2026-11-29): permissions stay theirs whatever the switch says, so it always asks' },
   'src/web/routes/vault-notes-v1.ts': { asks: 1, kept: 'an agent\'s ask to read or change a note the person locked: "only human can edit it, or ai can also do it with my password" (2026-11-24), so it always asks, and a yes needs the master password' },
   'src/core/hosts/host-exec-grant.ts': { asks: 1, reads: 'self' },
   'src/integrations/mail/approvals.ts': { asks: 1, reads: 'self' },

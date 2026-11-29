@@ -816,6 +816,17 @@ off: it goes ahead, listed under what went ahead unasked); Lock all or a move of
 the ask withdraws it. A task has at most 3 such asks waiting and moves at most 20 items in ten
 minutes. Each move is in Agent Activity as `trashed`.
 
+### An agent asks to turn on Bitwarden sign-in while locked
+
+"Sign in with Bitwarden while locked" is the person's switch (Settings, Passwords, Agents), set only
+through their own route. When they already said they want it on, an agent asks with one tap
+instead of sending them to Settings: `password_bitwarden_ask` (POST
+/api/v1/vault/agent/bitwarden-while-locked, `src/core/vault/bitwarden-switch-ask.ts`) puts the
+question on an approval card, and the same call made again with that approval turns the switch on
+(only on, never off or anything else), while Passwords is open. It always asks, approvals on or
+off, since it is a permission. Lock all withdraws an ask still waiting and cancels its card. The
+change is in Agent Activity as `switched`.
+
 ## Sync from Bitwarden
 
 Code: `src/core/vault/sources/bitwarden/sync.ts` (the merge), `run.ts` (running `bw`, the daily

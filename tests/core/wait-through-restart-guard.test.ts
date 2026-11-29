@@ -43,6 +43,8 @@ const ASK_HOLDERS: Record<string, string[]> = {
   'src/core/vault/agent.ts': ['src/core/vault/agent.ts'],
   // password_trash: its approvals and its brake (agent-trash.ts).
   'src/core/vault/agent-trash.ts': ['src/core/vault/agent-trash.ts'],
+  // password_bitwarden_ask: its approvals (bitwarden-switch-ask.ts).
+  'src/core/vault/bitwarden-switch-ask.ts': ['src/core/vault/bitwarden-switch-ask.ts'],
   // password_use / password_wait (only its header names the answer).
   'src/web/routes/vault-agent-v1.ts': ['src/core/vault/agent.ts'],
   // locked_note_ask / locked_note_wait (docs/reference/locked-notes.md).

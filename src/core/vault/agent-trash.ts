@@ -68,7 +68,8 @@ function logBase(item: { id: string; title: string }, purpose: string, r: AgentR
 }
 
 function sweep(now: number): void {
-  for (const [id, a] of asked) if (now > a.expiresAt + 60_000) asked.delete(id)
+  // Kept as long as an approval record (store.ts APPROVAL_KEEP_MS): a yes given late still moves it.
+  for (const [id, a] of asked) if (now > a.expiresAt + 30 * 24 * 3_600_000) asked.delete(id)
   for (const [k, ts] of [...recent]) if (!ts.some((t) => now - t < TRASH_WINDOW_MS)) recent.delete(k)
 }
 
@@ -115,7 +116,7 @@ export async function agentTrash(input: TrashInput, deps: { createApproval: Appr
   } else if (item.trashedAt) {
     return { status: 'trashed', item: view, via }
   } else if (await deps.asksPerson()) {
-    const waiting = [...asked.values()].filter((a) => a.asker === asker).length
+    const waiting = [...asked.values()].filter((a) => a.asker === asker && now < a.expiresAt).length
     if (waiting >= ASK_MAX) throw new VaultError(`${waiting} moves of this task already wait for the person; wait for those first.`, 429, 'too_many_asks')
     const text = {
       what: `Move “${item.title}” to the trash: ${purpose}`.slice(0, 300),

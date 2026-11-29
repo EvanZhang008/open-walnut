@@ -31,7 +31,7 @@ export async function fillFromBitwarden(input: FillInput & { what: 'login' | 'co
   const { readAgentHolds } = await import('../vault/sources/bitwarden/agent-holds.js')
   const holds = await readAgentHolds()
   if (!holds.ok) throw lockedBecause(holds.why)
-  if (!holds.bitwarden) throw lockedBecause('signing in with Bitwarden while locked is off (Settings, Passwords, Agents)')
+  if (!holds.bitwarden) throw lockedBecause('signing in with Bitwarden while locked is off (Settings, Passwords, Agents); the person turns it on with one tap on password_bitwarden_ask')
   const { agentEpoch, decideAgentUse, takeOutsideRelease } = await import('../vault/agent.js')
   const { asksPerson } = await import('../approvals/ask-me.js')
   const since = agentEpoch()

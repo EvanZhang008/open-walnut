@@ -6,6 +6,7 @@
  *                                                  → { status: 'released', values, ... } | { status: 'pending', requestId, waitToken, ... }
  *   POST /api/v1/vault/agent/use/:id/wait          { token, wait_ms? } → released | pending | expired | canceled (403 denied)
  *   POST /api/v1/vault/agent/use/:id/cancel        { token }
+ *   POST /api/v1/vault/agent/bitwarden-while-locked { approval?: { id, token } } → on | pending (bitwarden-switch-ask.ts)
  *   POST /api/v1/vault/agent/trash                 { item: <id>, purpose, approval?: { id, token } } → trashed | pending (agent-trash.ts)
  *
  * and the person's own view of it (a vault session, vault-v1.ts's gate):
@@ -175,6 +176,29 @@ vaultAgentV1Router.post('/vault/agent/trash', async (req, res, next) => {
   })
 })
 
+vaultAgentV1Router.post('/vault/agent/bitwarden-while-locked', async (req, res, next) => {
+  if (!here(res)) return
+  await run(res, next, async () => {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const a = body.approval as { id?: unknown; token?: unknown } | undefined
+    const { closeIfNobody } = await import('./vault-v1.js')
+    await closeIfNobody()
+    const { askBitwardenWhileLocked } = await import('../../core/vault/bitwarden-switch-ask.js')
+    const { requesterOf } = await import('./approvals-v1.js')
+    return askBitwardenWhileLocked({
+      requester: await requesterOf(req, body),
+      ...(a && typeof a.id === 'string' && typeof a.token === 'string' ? { approval: { id: a.id, token: a.token } } : {}),
+    }, {
+      createApproval, waitApproval,
+      approvalState: async (id) => {
+        const { getApproval } = await import('../../core/approvals/store.js')
+        const rec = await getApproval(id)
+        return rec ? { status: rec.status, used: !!rec.consumedAt } : null
+      },
+    })
+  })
+})
+
 vaultAgentV1Router.post('/vault/agent/use/:id/wait', async (req, res, next) => {
   if (!here(res)) return
   await run(res, next, async () => {
@@ -232,6 +256,12 @@ vaultAgentV1Router.put('/vault/agent/policy', async (req, res, next) => {
     const out = await writePolicy(patch)
     // Any move of a switch stops releases still running under the old one.
     if (out.agents !== prior.agents || out.bitwardenWhileLocked !== prior.bitwardenWhileLocked) bumpAgentEpoch()
+    // The person set it by hand: an agent's ask to turn it on, approved or not, says nothing more (bitwarden-switch-ask.ts).
+    if (body.bitwardenWhileLocked !== undefined) {
+      const { endAllBitwardenSwitchAsks } = await import('../../core/vault/bitwarden-switch-ask.js')
+      const { cancelInternal } = await import('../../core/approvals/store.js')
+      for (const id of endAllBitwardenSwitchAsks()) await cancelInternal(id, 'the person set the switch themselves').catch(() => undefined)
+    }
     // The copy a locked Bitwarden fill reads (agent-holds.ts) follows at once.
     // In line with the debounced writes; one that fails leaves the copy stale, which refuses.
     await (await import('../../core/vault/sources/bitwarden/agent-holds.js')).refreshAgentHolds()
@@ -247,6 +277,8 @@ export async function endAgentAccess(ended: { grants: number; asks: string[] }):
   // On disk before the caller may close the vault (Lock all): an ended grant never comes back after a restart.
   const { flushGrants } = await import('../../core/vault/agent-grants.js')
   await flushGrants()
+  // The asks it withdrew (password_trash, password_bitwarden_ask) are on disk too before the vault closes.
+  await (await import('../../core/kept-asks.js')).flushKept()
   return { grants: ended.grants, asks: ended.asks.length }
 }
 

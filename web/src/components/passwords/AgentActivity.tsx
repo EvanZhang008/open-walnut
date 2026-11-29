@@ -43,10 +43,11 @@ function line(e: AgentLogEntry): { verb: string; tone: 'ok' | 'ask' | 'bad' } {
     case 'listed': return { verb: `read the list (${e.count ?? 0} item${e.count === 1 ? '' : 's'})`, tone: 'ask' }
     case 'revoked': return { verb: 'lost its grant (you ended it)', tone: 'bad' }
     case 'synced': return { verb: e.summary ?? 'synced from Bitwarden', tone: 'ok' }
+    case 'switched': return { verb: e.summary ?? 'turned a switch on with your approval', tone: 'ask' }
     case 'trashed': return { verb: `moved it to the trash${e.via === 'approvals-off' ? ' (Approvals are off)' : ' (you approved)'}`, tone: 'ask' }
     case 'fill': return { verb: `had the login filled into a browser page without seeing it${e.via === 'allow' ? ' (allowed without asking)' : e.via === 'grant' ? ' (task grant)' : ' (you approved)'}`, tone: 'ok' }
-    case 'asked': return { verb: `asked for ${what}`, tone: 'ask' }
-    case 'denied': return { verb: `was denied ${what}`, tone: 'bad' }
+    case 'asked': return { verb: e.summary ? `asked you to turn on ${e.summary}` : `asked for ${what}`, tone: 'ask' }
+    case 'denied': return { verb: e.summary ? `was denied turning on ${e.summary}` : `was denied ${what}`, tone: 'bad' }
     case 'expired': return { verb: 'asked; nobody answered in time', tone: 'bad' }
     default: return { verb: `was refused: ${REASON[e.reason ?? ''] ?? e.reason ?? 'refused'}`, tone: 'bad' }
   }

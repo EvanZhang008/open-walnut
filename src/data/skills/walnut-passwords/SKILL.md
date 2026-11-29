@@ -85,7 +85,8 @@ the id.
   allowed agents while away). Ask the user to unlock it once, arm
   `trigger_create {"template":"passwords:open"}` (it fires within a minute of the unlock) and end
   your turn; on its fire, do the step at once. Never write your own watcher around
-  `password_list` (2026-11-28: one read a timeout as an unlock) and never retry in a loop.
+  `password_list` (2026-11-28: one read a timeout as an unlock) and never retry in a loop. When
+  the user wants agents to sign in while locked, `password_bitwarden_ask` turns that on with one tap.
 - **Never** (`agent_never`), a denial, or a sync refused while access is Off (`agents_off`):
   the user decided. Ask them to do the step, or to change the setting if they want you to.
 - Never ask the user to paste a password into the chat when the vault can hold it: suggest

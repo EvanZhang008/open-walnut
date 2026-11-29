@@ -127,6 +127,29 @@ defineOp({
 });
 
 defineOp({
+  name: 'password_bitwarden_ask',
+  title: 'Ask the user to turn on Bitwarden sign-in while locked',
+  description:
+    'When a sign-in needs Passwords and it is locked (vault_locked: "Sign in with Bitwarden while locked is off"), and the user said they want '
+    + 'agents to sign in by themselves: put the question on an approval card. Their one tap turns the switch on (it lets agents fill their '
+    + 'Bitwarden logins while Walnut Passwords is locked, never showing them). It always asks, approvals on or off: the switch is theirs. '
+    + '`status: "pending"` with requestId and waitToken; call again with `approval: {id, token}` once they approved (Walnut tells you): '
+    + '`status: "on"`. Needs Passwords open when it turns on (vault_locked: wait with trigger_create {"template":"passwords:open"}, then call '
+    + 'again with the approval). Refusals: denied (do not ask again unless they say so), agents_off, withdrawn (Lock all since), too_many_asks.',
+  input: {
+    approval: z.object({ id: z.string().min(1), token: z.string().min(1) }).optional().describe('The pending answer\'s requestId and waitToken, once the user approved'),
+  },
+  bind: { method: 'POST', path: '/vault/agent/bitwarden-while-locked' },
+  mapResult: ({ body }) => {
+    const b = (body ?? {}) as { status?: string }
+    return b.status === 'on'
+      ? withOutcome(body as Record<string, unknown>, 'Sign in with Bitwarden while locked is on.', 'Go on with the sign-in (walnut browser fill-login), locked or not.')
+      : withOutcome(body as Record<string, unknown>, 'Waiting for the user to approve turning on Bitwarden sign-in while locked.', 'Call password_bitwarden_ask again with approval {id: requestId, token: waitToken} once they approved.')
+  },
+  tags: { readonly: false, remote: 'allow', primaryOnly: true },
+});
+
+defineOp({
   name: 'password_trash',
   title: 'Move a password to the trash',
   description:
