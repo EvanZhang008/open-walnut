@@ -19,7 +19,7 @@ export function NoticeClose({ onClose, label = 'Dismiss', testId, className, dis
   testId?: string;
   className?: string;
   /** While the notice's own work runs (a switch, an install): it stays in the Tab order and says it
-   *  is off (aria-disabled, the family's dimmed look), and a click does nothing. */
+   *  is off (aria-disabled, the family's off look: the off grey at full strength), and a click does nothing. */
   disabled?: boolean;
 }) {
   return (

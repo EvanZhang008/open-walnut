@@ -40,7 +40,8 @@
 }
 .bg-tasks-detail-head .bg-task-stop--armed:hover:not(:disabled) { color: var(--on-accent); }
 /* Stopping: it cannot be pressed again, so it is the off key (its words at full strength, never faded). */
-.bg-tasks-detail-head .bg-task-stop--stopping {
+.bg-tasks-detail-head .bg-task-stop--stopping,
+.bg-tasks-detail-head .bg-task-stop:disabled {
   cursor: default;
   color: var(--btn-off-text);
 }
