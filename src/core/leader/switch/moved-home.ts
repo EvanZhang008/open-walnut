@@ -26,7 +26,7 @@
  * commit start. Not the `leader_switch.machines` entry (a person's spelling, resolved: a host keys
  * the exact string), and not the handover record at the witnesses (the next renew replaces it).
  */
-import type { SwitchCommitGate } from './doors.js'
+import { leaderPermitActive, type SwitchCommitGate } from './doors.js'
 import { readMarker, readPromoted, type PromotedRecord } from './records.js'
 import { HomeMoveHeld, isHomeMoveHeld, type SwitchedFrom } from '../../home-move.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitParams } from '../permit/types.js'
@@ -67,6 +67,19 @@ export function judgeSwitchedHere(input: { promoted: PromotedRecord | null; hand
   const above = typeof p.handover === 'number' ? p.handover : Infinity
   if (st.state === 'leading' && st.record && st.record.holder === permit.machine && st.record.number > above) return { kind: 'declare', switched }
   return { kind: 'wait', why: `switch ${p.switchId} has not committed in this process yet (${st.state})` }
+}
+
+/**
+ * This process's permit as the rule reads it (boot.ts currentLeaderPermit), looked up at each call:
+ * 'booting' while its runtime runs but boot.ts has not named it yet.
+ */
+export async function permitSeenNow(): Promise<() => PermitSeen> {
+  const { currentLeaderPermit } = await import('./boot.js')
+  return () => {
+    const p = currentLeaderPermit()
+    if (p) return { machine: p.machine, trial: p.trial, status: () => p.runtime.status() }
+    return leaderPermitActive() ? 'booting' : null
+  }
 }
 
 /** The rule above for `home` as it is on disk now. */
@@ -131,7 +144,7 @@ export function commitWaitMs(params: Pick<PermitParams, 'validMs' | 'witnessMarg
  * HomeMoveHeld, and the asking connection fails without a frame.
  */
 export async function switchedHereAfterCommit(home: string, permitOf?: () => PermitSeen, deadlineMs?: number): Promise<SwitchedFrom | null> {
-  const view = permitOf ?? (await import('./boot.js')).permitSeenNow
+  const view = permitOf ?? await permitSeenNow()
   const look = () => judgeHome(home, view)
   let v = look()
   if (v.kind === 'wait') {
