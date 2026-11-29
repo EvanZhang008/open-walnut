@@ -28,6 +28,7 @@
  * with jobs keeps its "Runs on" meaning of today (where its background jobs run, plugin-jobs/).
  */
 import { validatePluginId } from './ids.js'
+import { HOST_SERVER_POLL_MS } from '../host-server/manager-types.js'
 
 export const LEADER_HOST = '__local__'
 
@@ -147,12 +148,20 @@ export interface BackendHostView {
 
 /**
  * How long a report stays the replica's own while the leader looks at the host again ('checking',
- * 'starting': a settings change of its spec, a reconnect's reconcile). Past it, or in any other
+ * 'starting': a settings change of its spec, a reconnect's reconcile): two polls and a half, one
+ * missed and the next one slow (75 s at the 30 s poll). Past it, or in any other
  * phase, the report is gone. 2026-11-29, the plugin backend rehearsal: a settings change on the
  * leader set the phase to 'checking' for a moment, the leader ran both placed plugins itself for a
  * fifth of a second while the machine that led before still ran them.
  */
-export const BACKEND_REPORT_FRESH_MS = 75_000
+export const BACKEND_REPORT_FRESH_MS = 2.5 * HOST_SERVER_POLL_MS
+
+/**
+ * How long a plugin held at boot (placed on the machine that led before) waits for that host's first
+ * report before it runs here: three polls, so one slow or missed poll does not run it twice. After
+ * the leader held it once, a flap no longer sends anything twice (the same op ids count it).
+ */
+export const BACKEND_BOOT_GRACE_MS = 3 * HOST_SERVER_POLL_MS
 
 /** Whether `view` holds a report of its replica that still stands at `now`. */
 export function backendReportStands(view: BackendHostView | undefined, now: number = Date.now()): boolean {

@@ -12,6 +12,12 @@ import type { FollowerFloors, FollowerGateReason } from './eligibility.js'
 import type { TryLaterKind } from './try-later.js'
 import type { PluginBackendReport } from '../plugins/backend-placement.js'
 
+/**
+ * How often the leader reads each host's server status, its replica's report with it (manager.ts
+ * startPoll). The plugin backends' times follow from it (plugins/backend-placement.ts).
+ */
+export const HOST_SERVER_POLL_MS = 30_000
+
 /** What the manager needs of a host's daemon connection (DaemonConnection has it). */
 export interface HostServerHost {
   hostKey: string

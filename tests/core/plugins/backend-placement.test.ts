@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import {
-  BACKEND_REPORT_FRESH_MS, backendIdList, backendsPlacedOn, checkBackendPlacement, formerLeaderPlacementWords, leaderRunsBackend, type BackendHostView,
+  BACKEND_BOOT_GRACE_MS, BACKEND_REPORT_FRESH_MS, backendIdList, backendsPlacedOn, checkBackendPlacement, formerLeaderPlacementWords, leaderRunsBackend, type BackendHostView,
 } from '../../../src/core/plugins/backend-placement.js'
 import { createLeaderBackendRunner, placedBackends, pluginBackendSettingsFor } from '../../../src/core/plugins/backend-runner.js'
 import { backendRecordFile, backendRecordOf, noteBackendSignedInHere, _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
@@ -23,6 +23,15 @@ const on = { experimental: { plugin_backend_on_host: true } }
 
 /** What a plugin running on the machine that led before says on this leader, its sign-in's rule with it. */
 const AWAY_WORDS = 'Its backend runs on oldmac, the machine that led before the switch. Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on oldmac, and it then runs only there until you sign it in here again.'
+
+describe('the times follow the host poll, defined once', () => {
+  it('a report stands two polls and a half, a boot hold waits three', async () => {
+    const { HOST_SERVER_POLL_MS } = await import('../../../src/core/host-server/manager-types.js')
+    expect(HOST_SERVER_POLL_MS).toBe(30_000)
+    expect(BACKEND_REPORT_FRESH_MS).toBe(2.5 * HOST_SERVER_POLL_MS)
+    expect(BACKEND_BOOT_GRACE_MS).toBe(3 * HOST_SERVER_POLL_MS)
+  })
+})
 
 describe('placement check', () => {
   it('takes the leader itself and the machine that led before, and refuses any other machine at once, copying nothing', () => {

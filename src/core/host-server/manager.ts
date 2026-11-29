@@ -81,6 +81,7 @@ export type {
 import type {
   HostServerHost, HostServerSettings, HostServerPhase, HostServerView, HostCopyTarget, ManagerDeps, WorkingProgram, HostRecord, HostProgram,
 } from './manager-types.js'
+import { HOST_SERVER_POLL_MS } from './manager-types.js'
 import { HOST_SERVICE_PORT_BASE, HOST_SERVICE_PORT_SPAN } from './service-ports.js'
 import { clause } from '../../utils/format.js'
 
@@ -886,7 +887,7 @@ export function createHostServerManager(deps: ManagerDeps) {
 
   function startPoll(hostKey: string): void {
     if (polls.has(hostKey)) return
-    const t = setInterval(() => { void poll(hostKey) }, deps.pollMs ?? 30_000)
+    const t = setInterval(() => { void poll(hostKey) }, deps.pollMs ?? HOST_SERVER_POLL_MS)
     t.unref?.()
     polls.set(hostKey, t)
   }

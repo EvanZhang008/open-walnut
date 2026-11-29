@@ -13,7 +13,7 @@
  */
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
 import { formerLeaderHost } from './plugins-on-hosts.js'
-import { backendReportStands, backendsPlacedOn, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
+import { BACKEND_BOOT_GRACE_MS, backendReportStands, backendsPlacedOn, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
 import { backendRecordNamesAny, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
 import { withoutConfigKeys } from './credential-places.js'
 
@@ -110,7 +110,7 @@ function reported(view: BackendHostView | undefined, now: number): boolean {
 export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): LeaderBackendRunner {
   const now = () => deps.now?.() ?? Date.now()
   const started = now()
-  const grace = deps.bootGraceMs ?? 90_000
+  const grace = deps.bootGraceMs ?? BACKEND_BOOT_GRACE_MS
   /** Held here now: why, and the host that runs it (null when none does: a boot hold, the record's). */
   const away = new Map<string, { why: string; host: string | null }>()
   for (const [id, host] of deps.bootHeld ?? []) away.set(id, { why: bootHoldWords(host), host: null })
@@ -205,8 +205,6 @@ function bootHoldWords(host: string): string {
   return `Placed on ${host}, the machine that led before the switch: it waits for that machine to say whether it runs it there.`
 }
 
-/** How long a plugin held at boot waits for its host's first report before it runs here. */
-const BOOT_GRACE_MS = 90_000
 
 /** The plugins the loader holds from the start of this server (holdPlacedBackendsAtBoot), by host. */
 let bootHeld = new Map<string, string>()
@@ -323,10 +321,10 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
     ...(o.released ? { released: o.released } : {}),
     log: o.log,
     bootHeld,
-    bootGraceMs: BOOT_GRACE_MS,
+    bootGraceMs: BACKEND_BOOT_GRACE_MS,
   })
   // A boot hold whose host never reports ends at its grace: one look then (the minute clock may be later).
-  const graceEnd = bootHeld.size ? setTimeout(() => { void runner.look() }, BOOT_GRACE_MS + 1_000) : null
+  const graceEnd = bootHeld.size ? setTimeout(() => { void runner.look() }, BACKEND_BOOT_GRACE_MS + 1_000) : null
   graceEnd?.unref?.()
   bootHeld = new Map()
   setPluginBackendAnswers(runner)
