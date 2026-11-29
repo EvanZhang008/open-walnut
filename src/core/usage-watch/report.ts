@@ -6,6 +6,7 @@
 import { emptyAgg, mergeAgg, msPercentile, ownFaults, sizePercentile, type Agg, type UsageKind } from './agg.js'
 import { readAlive, readEvents, readHours, type UsageEvent } from './store.js'
 import { recordedShare, targetCovers } from './watches.js'
+import { toolsCallingRoute } from './route-target.js'
 
 const HOUR_MS = 3_600_000
 export type ReportRange = '24h' | '48h' | '7d'
@@ -102,5 +103,10 @@ export function usageReport(range: ReportRange, opts: { now?: number; target?: s
 /** The latest problem calls of one target (no content: name, problem, code, size, time). */
 export function targetEvents(target: string, limit = 20): UsageEvent[] {
   const kind: UsageKind = target.startsWith('op:') ? 'op' : target.startsWith('route:') ? 'http' : 'page'
-  return readEvents({ kind, limit: 500 }).filter((e) => targetCovers(target, e.kind, e.name)).slice(0, limit)
+  const own = readEvents({ kind, limit: 500 }).filter((e) => targetCovers(target, e.kind, e.name))
+  if (kind !== 'http') return own.slice(0, limit)
+  // A route's uses hold the calls of the tools that call it (watches.ts), so its problems hold their
+  // failures (never their sizes: a route judges none).
+  const tools = [...toolsCallingRoute(target.slice(6))].flatMap((op) => readEvents({ kind: 'op', name: op, limit: 500 }).filter((e) => e.problem === 'error' || e.problem === 'timeout').slice(0, limit))
+  return [...own, ...tools].sort((a, b) => b.at - a.at).slice(0, limit)
 }

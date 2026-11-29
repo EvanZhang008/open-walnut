@@ -87,6 +87,15 @@ registerMemoryHolder({
 
 /** Each Walnut tool that calls one route of this server (its op's bind): `{op, route}`. */
 export type ToolRoute = { op: string; route: string }
+
+/**
+ * The route each op calls by its bind, under /api/v1 unless it names /api/ itself (as the executor
+ * builds it). An op with a handler of its own runs that instead and may call other routes
+ * (approval_list by id, trigger_list for a task), so it names none (2026-11-29 review).
+ */
+export function toolRoutesOf(ops: ReadonlyArray<{ name: string; bind?: { method: string; path: string }; handler?: unknown }>): ToolRoute[] {
+  return ops.flatMap((o) => (o.bind && !o.handler ? [{ op: o.name, route: `${o.bind.method} ${o.bind.path.startsWith('/api/') ? '' : '/api/v1'}${o.bind.path}` }] : []))
+}
 let toolRoutes: () => readonly ToolRoute[] = () => []
 
 /** The tools' routes, handed in at the server's start (server.ts); none in a bare test. */

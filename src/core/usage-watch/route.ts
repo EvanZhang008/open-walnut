@@ -113,7 +113,7 @@ function enqueue(recipient: string, item: NoteItem, now: number): SendRow {
 async function ownerOf(a: UsageAlarm, deps: RouteDeps, now: number): Promise<{ recipient: string; item: NoteItem } | null> {
   const target = targetOf(a.kind, a.name)
   const base: NoteItem = { key: `${a.alarmId}@${a.since}`, title: a.title, name: a.name, target, line: a.line, at: now }
-  const watches = armedWatchesFor(a.kind, a.name, now)
+  const watches = armedWatchesFor(a.kind, a.name, now, a.alarmId)
   const w: Watch | undefined = watches[0]
   if (w) {
     const named = w.who !== 'this task' ? await deps.taskInfo(w.who) : null

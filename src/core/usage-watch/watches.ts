@@ -176,17 +176,42 @@ export function listWatches(filter: { taskId?: string; states?: WatchState[]; li
   })
 }
 
-/** Armed watches (state watching, inside their window) covering a recorded name, newest ship first. */
-export function armedWatchesFor(kind: UsageKind, name: string, now = Date.now()): Watch[] {
-  return listWatches({ states: ['watching'] })
-    .filter((w) => w.createdAt <= now && now <= w.checkAt && w.targets.some((t) => targetCovers(t, kind, name)))
+/** The kinds of an op's alarm a route watch counting the op's calls hears: its failures (a route judges no size). */
+const ROUTE_HEARS_OP_ALARMS: ReadonlySet<string> = new Set(['usage.op.errors', 'usage.op.watched_errors'])
+
+/**
+ * Armed watches (state watching, inside their window) covering a recorded name, newest ship first. An
+ * op's alarm goes to the watches naming the op itself; only with none, a failure alarm (`alarm`, its
+ * Health id) goes to a route watch that counts the op's calls (route-target.ts), and its size alarms
+ * never do: a route judges no answer size (2026-11-29 review).
+ */
+export function armedWatchesFor(kind: UsageKind, name: string, now = Date.now(), alarm?: string): Watch[] {
+  const armed = listWatches({ states: ['watching'] })
+    .filter((w) => w.createdAt <= now && now <= w.checkAt)
     .sort((a, b) => (b.shipAt ?? b.createdAt) - (a.shipAt ?? a.createdAt))
+  const direct = armed.filter((w) => w.targets.some((t) => targetCovers(t, kind, name) && !(kind === 'op' && t.startsWith('route:'))))
+  if (direct.length || kind !== 'op' || alarm === undefined || !ROUTE_HEARS_OP_ALARMS.has(alarm.split('{')[0]!)) return direct
+  return armed.filter((w) => w.targets.some((t) => targetCovers(t, kind, name)))
 }
 
-function mergedFor(target: string, since: number, until: number): Agg {
+/**
+ * A tool's hour as the route it calls sees it. Its calls that never reached the route are none of
+ * the route's: a host or the Mac away (`unreachable`) and arguments refused before any request
+ * (`bad_args`). Its time is the tool's (a read that waits for output, the relay to a host), never the
+ * route's. Its faults stay the route's: the route's own error answers reach the tool as its errors,
+ * and a tool's own throw (a result it cannot read) is rare enough to take with them (2026-11-29 review).
+ */
+function asRouteUse(a: Agg): Agg {
+  const never = (a.unreachable ?? 0) + (a.badArgs ?? 0)
+  return { ...a, calls: Math.max(0, a.calls - never), unreachable: 0, badArgs: 0, msSum: 0, msMax: 0, slow: 0, msHist: {} }
+}
+
+/** A target's merged use over [since, until), with how many of its uses were its tools' calls. */
+function mergedWithTools(target: string, since: number, until: number): { agg: Agg; toolCalls: number } {
   // A route target reads its tools' op rows too (targetCovers).
   const kind: UsageKind | undefined = target.startsWith('op:') ? 'op' : target.startsWith('route:') ? undefined : 'page'
   let out = emptyAgg()
+  let toolCalls = 0
   // Use is kept by the hour. The hour a window starts in holds calls from before it (a watch armed
   // at 02:57 was failed for an answer of 02:10, before its fix was live), so a window starts at its
   // first whole hour; only one too short to hold a whole hour counts the hour it starts in.
@@ -195,11 +220,16 @@ function mergedFor(target: string, since: number, until: number): Agg {
   // Only this target's rows are read (store.ts readHours): an op target names its one row a hour.
   const only = target.startsWith('op:') ? { name: target.slice(3) } : { covers: (k: UsageKind, name: string) => targetCovers(target, k, name) }
   for (const r of readHours(from, { ...(kind ? { kind } : {}), untilHour: until, ...only })) {
-    // A tool's call held for its own reasons (a read that waits for output, the relay to a host): its
-    // time is the tool's, never the route's, so only its count, faults and codes are the route's.
-    out = mergeAgg(out, kind === undefined && r.kind === 'op' ? { ...r.agg, msSum: 0, msMax: 0, slow: 0, msHist: {} } : r.agg)
+    const tool = kind === undefined && r.kind === 'op'
+    const agg = tool ? asRouteUse(r.agg) : r.agg
+    if (tool) toolCalls += agg.calls
+    out = mergeAgg(out, agg)
   }
-  return out
+  return { agg: out, toolCalls }
+}
+
+function mergedFor(target: string, since: number, until: number): Agg {
+  return mergedWithTools(target, since, until).agg
 }
 
 /**
@@ -234,7 +264,7 @@ function judgePageTarget(target: string, since: number, until: number, inputs: J
 export function judgeTarget(target: string, checks: WatchChecks, since: number, until: number, inputs: JudgeInputs = {}): TargetResult {
   if (target.startsWith('page:')) return judgePageTarget(target, since, until, inputs)
   const c = { ...DEFAULT_CHECKS, ...checks }
-  const agg = mergedFor(target, since, until)
+  const { agg, toolCalls } = mergedWithTools(target, since, until)
   const notes: string[] = []
   // Only Walnut's own faults make the failure rate; the caller's side is reported apart (agg.ts).
   const pct = (n: number) => (agg.calls ? Math.round((n / agg.calls) * 1000) / 10 : 0)
@@ -251,7 +281,9 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
   } else {
     const p95 = msPercentile(agg, 95)
     if (p95 !== null) out.p95Ms = p95
-    if (p95 !== null && agg.calls >= c.min_uses && p95 > c.max_p95_ms) notes.push(`p95 ${p95} ms over ${c.max_p95_ms} ms`)
+    // Judged on the requests that were timed alone: a tool's calls count as uses with no time of the route's.
+    const timed = Object.values(agg.msHist).reduce((n, v) => n + v, 0)
+    if (p95 !== null && timed >= c.min_uses && p95 > c.max_p95_ms) notes.push(`p95 ${p95} ms over ${c.max_p95_ms} ms`)
   }
   if (agg.calls > 0 && failPct > c.max_fail_pct) notes.push(`failures ${failPct}% over ${c.max_fail_pct}%`)
   if (c.no_new_codes) {
@@ -265,10 +297,10 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
     if (callerFresh.length && out.callerSide) out.callerSide.newCodes = callerFresh.slice(0, 10)
   }
   out.ok = notes.length === 0
-  // Whose calls a route's uses hold besides its own requests: the tools that call it.
-  if (target.startsWith('route:')) {
+  // Whose calls a route's uses hold besides its own requests: the tools that call it, when they did.
+  if (target.startsWith('route:') && toolCalls > 0) {
     const tools = [...toolsCallingRoute(target.slice(6))]
-    if (tools.length) notes.push(`counts the calls of ${tools.slice(0, 5).map((t) => `op:${t}`).join(', ')}, which call this route`)
+    if (tools.length) notes.push(`${toolCalls} of its uses are calls of ${tools.slice(0, 5).map((t) => `op:${t}`).join(', ')}, which call this route`)
   }
   return out
 }
@@ -359,7 +391,7 @@ export interface QuietTarget { target: string; uses: number; days: number; expec
  * week this store recorded, and none with less than a day behind it. A target new in this ship has no
  * week behind it and reads quiet too: the setter knows which it is.
  */
-export function quietTargets(targets: string[], checks: WatchChecks, span: number, now: number): QuietTarget[] {
+export async function quietTargets(targets: string[], checks: WatchChecks, span: number, now: number, inputs: JudgeInputs = {}): Promise<QuietTarget[]> {
   // The week, or the part of it this store recorded (a new install, a store begun this week).
   const recorded = [...readAlive(Math.floor((now - 7 * 24 * HOUR_MS) / HOUR_MS) * HOUR_MS).keys()]
   const from = recorded.length ? Math.max(now - 7 * 24 * HOUR_MS, Math.min(...recorded)) : now
@@ -367,9 +399,11 @@ export function quietTargets(targets: string[], checks: WatchChecks, span: numbe
   if (now - from < 24 * HOUR_MS) return []
   const out: QuietTarget[] = []
   for (const target of targets) {
+    // The server answers between two targets, as between two watches (runtime.ts nextWatch).
+    await new Promise((r) => setImmediate(r))
     const needs = leastUses(checks, target)
-    // Its uses only: no check is judged, so no week before it is read.
-    const used = judgeTarget(target, { ...checks, no_new_codes: false }, from, now).uses
+    // Its uses only: no check is judged, so no week before it is read. A page's days come with `inputs`.
+    const used = judgeTarget(target, { ...checks, no_new_codes: false }, from, now, inputs).uses
     const expected = Math.floor((used * 2 * span) / (now - from))
     if (expected < needs) out.push({ target, uses: used, days: Math.round((now - from) / (24 * HOUR_MS)), expected, needs })
   }

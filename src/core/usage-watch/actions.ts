@@ -182,13 +182,17 @@ export async function runUsageWatchAction(body: Record<string, unknown>, ctx: Ac
       putWatch(w)
       // Armed all the same: a target new in this ship has no week behind it. A read that fails names none.
       let quiet: QuietTarget[] = []
-      try { quiet = quietTargets(targets, checks, span, now) } catch { /* the watch stands */ }
+      try {
+        // A page target's visits by the day, as its verdict reads them.
+        const inputs = targets.some((t) => t.startsWith('page:')) ? await (await import('./runtime.js')).judgeInputs() : {}
+        quiet = await quietTargets(targets, checks, span, now, inputs)
+      } catch { /* the watch stands */ }
       return {
         watch: watchView(w),
         outcome: `Watch ${w.id} armed on ${[...targets, ...(trigger ? [`trigger ${trigger}`] : [])].join(', ')} until ${new Date(w.checkAt).toISOString().slice(0, 16)} UTC.${renamed.length ? ` Named as their server records them: ${renamed.join('; ')}.` : ''}${quiet.length ? ` ${quietWords(quiet)}` : ''}`,
         ...(quiet.length ? { quiet: quiet.map((q) => ({ target: q.target, uses: q.uses, days: q.days, expected: q.expected, needs: q.needs })) } : {}),
         next: quiet.length
-          ? `Too quiet to judge, unless new in this ship: watch where its use goes instead (the op:<tool> that runs the change, the page that calls it), or drop it (usage_watch {"action":"drop","id":"${w.id}"}) and arm again with a longer check_after or a lower min_uses. An alarm on these targets comes to this task until the check time.`
+          ? `Too quiet to judge, unless new in this ship: watch where its use goes instead (the op:<tool> that runs the change, the page that calls it), or drop it (usage_watch {"action":"drop","id":"${w.id}"}) and arm again with a longer check_after. An alarm on these targets comes to this task until the check time.`
           : 'An alarm on these targets comes to this task until then; at the check time each target is judged and the result comes here.',
       }
     }

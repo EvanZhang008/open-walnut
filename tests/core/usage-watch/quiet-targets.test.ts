@@ -10,7 +10,8 @@
  *     (its check time and once more as long again) than a verdict needs, of every target kind;
  *   - a busy target, or a quiet one given a long enough check_after or a low enough min_uses, is not named;
  *   - the watch is armed all the same (a target new in this ship has no week behind it);
- *   - a Too little use verdict says nothing failed; every other verdict keeps its words.
+ *   - a page target reads its visits by the day too, as its verdict does;
+ *   - a Too little use verdict says no failure was seen; every other verdict keeps its words.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -79,14 +80,14 @@ describe('a target too quiet to judge is named when the watch is armed', () => {
     await week(30)
     const targets = Object.values(EXAMPLES).flatMap((e) => [e.busy, e.quiet])
     // A day's watch is judged on up to two days: 30 a day is plenty, one a day is 0 by then (2 / 7 of 7).
-    const quiet = quietTargets(targets, {}, DAY, NOW)
+    const quiet = await quietTargets(targets, {}, DAY, NOW)
     expect(quiet.map((q) => q.target).sort()).toEqual(Object.values(EXAMPLES).map((e) => e.quiet).sort())
     expect(quiet.find((q) => q.target === 'op:skill_read')).toEqual({ target: 'op:skill_read', uses: 7, days: 7, expected: 2, needs: 20 })
     // A page needs one visit: page:org was never opened.
     expect(quiet.find((q) => q.target === 'page:org')).toMatchObject({ uses: 0, expected: 0, needs: 1 })
     // Long enough, or a low enough bar: judged, so not named.
-    expect(quietTargets(['op:skill_read'], {}, 14 * DAY, NOW)).toEqual([])
-    expect(quietTargets(['op:skill_read'], { min_uses: 2 }, DAY, NOW)).toEqual([])
+    expect(await quietTargets(['op:skill_read'], {}, 14 * DAY, NOW)).toEqual([])
+    expect(await quietTargets(['op:skill_read'], { min_uses: 2 }, DAY, NOW)).toEqual([])
   })
 
   it('reads the part of the week the store recorded, and nothing with less than a day behind it', async () => {
@@ -97,9 +98,13 @@ describe('a target too quiet to judge is named when the watch is armed', () => {
       recordOpCall({ op: 'skill_read', client: 'mcp', cls: 'ok', size: 200, overLimit: false, ms: 20, now: at })
       flushUsage(at + H)
     }
-    expect(quietTargets(['op:skill_read'], {}, DAY, NOW)).toEqual([{ target: 'op:skill_read', uses: 3, days: 3, expected: 2, needs: 20 }])
+    expect(await quietTargets(['op:skill_read'], {}, DAY, NOW)).toEqual([{ target: 'op:skill_read', uses: 3, days: 3, expected: 2, needs: 20 }])
     // Less than a day recorded (a new install): no rate to read, nothing named.
-    expect(quietTargets(['op:skill_read'], {}, DAY, NOW - 3 * DAY + 20 * H)).toEqual([])
+    expect(await quietTargets(['op:skill_read'], {}, DAY, NOW - 3 * DAY + 20 * H)).toEqual([])
+    // A page known only by its days (before page rows were kept by the hour) reads them, as its verdict does.
+    const days = { visitDays: (key: string) => (key === 'page:home' ? { '2026-11-26': 5 } : undefined) }
+    expect(await quietTargets(['page:home'], {}, DAY, NOW, days)).toEqual([])
+    expect(await quietTargets(['page:home'], {}, DAY, NOW)).toMatchObject([{ target: 'page:home', uses: 0 }])
   })
 
   it('set arms the watch all the same, names the quiet targets with their numbers and what to do', async () => {
@@ -110,6 +115,8 @@ describe('a target too quiet to judge is named when the watch is armed', () => {
     expect(quiet.outcome).not.toContain('op:task_get had')
     expect(quiet.quiet).toEqual([{ target: 'route:GET /api/v1/skills', uses: 7, days: 7, expected: 2, needs: 20 }])
     expect(quiet.next).toContain(`"action":"drop","id":"${quiet.watch.id}"`)
+    // Never a lower bar: a watch that passes on one use judged nothing either.
+    expect(quiet.next).not.toMatch(/min_uses/)
     const busy = await runUsageWatchAction({ action: 'set', targets: ['op:task_get'], check_after: '24h' }, ctx) as Record<string, any>
     expect(busy.quiet).toBeUndefined()
     expect(busy.outcome).not.toContain('Too quiet')
@@ -119,7 +126,7 @@ describe('a target too quiet to judge is named when the watch is armed', () => {
 
 describe('a verdict asks what it found', () => {
   it('too little use names nothing to fix; every other verdict keeps its words', () => {
-    expect(nextOfVerdict('too_little_use')).toMatch(/^Nothing failed and nothing was judged/)
+    expect(nextOfVerdict('too_little_use')).toMatch(/^No failure was seen and nothing was judged/)
     expect(nextOfVerdict('too_little_use')).not.toMatch(/fix what it names/)
     expect(nextOfVerdict('passed')).toBe('Nothing to do.')
     for (const state of ['failed', 'unknown'] as const) expect(nextOfVerdict(state)).toMatch(/fix what it names, ship, and arm a new watch/)

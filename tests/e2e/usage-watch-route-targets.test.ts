@@ -22,7 +22,8 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-usage-watch-
 
 import { _getAppForTesting, startServer, stopServer } from '../../src/web/server.js'
 import { addTask } from '../../src/core/task-manager.js'
-import { servedRouteName } from '../../src/core/usage-watch/route-target.js'
+import { servedRouteName, toolRoutesOf, toolsCallingRoute } from '../../src/core/usage-watch/route-target.js'
+import { listOps } from '../../src/ops/index.js'
 import { installMountRecorder, walkRoutes } from '../helpers/express-route-walk.js'
 
 // Mount paths are recorded only for routers built after this line.
@@ -102,5 +103,20 @@ describe('a route watch target on the real app', () => {
       if (served === null) refused.push(n)
     }
     expect(refused).toEqual([])
+  })
+
+  it('every route a tool calls is one the app serves, and the server counts the tool under it', () => {
+    // 2026-11-29 review: a bind whose path no route serves would count its tool under no target.
+    // A bind no one route serves, with why: its calls count under its op alone.
+    const UNSERVED: Record<string, string> = {
+      memory_read: 'its :doc is global or user, two literal routes (/memory/global, /memory/user): no one route holds its calls',
+    }
+    const routes = toolRoutesOf(listOps())
+    expect(routes.length).toBeGreaterThan(50)
+    const unserved = routes.filter((t) => servedRouteName(t.route) === null).map((t) => t.op)
+    expect(unserved.sort()).toEqual(Object.keys(UNSERVED).sort())
+    // As the server handed them in at its start (server.ts setToolRoutes), named by the served route.
+    const missed = routes.filter((t) => !UNSERVED[t.op] && !toolsCallingRoute(servedRouteName(t.route)!).has(t.op)).map((t) => `${t.op}: ${t.route}`)
+    expect(missed).toEqual([])
   })
 })

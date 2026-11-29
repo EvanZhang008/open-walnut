@@ -76,15 +76,22 @@ route timing out, which was also a slow read).
 A task that ships (a land, deploy, push to main or publish its session ran, or `usage_watch`
 `ship`) names what real use should show: `usage_watch {"action":"set","targets":[...],"checks":{...}}`.
 At its check time each target is judged (Passed, Failed, Too little use, Unknown) and the verdict
-goes to the task, or to its lead when it is complete. A target real use is too quiet to judge is
+goes to the task, or to its lead when it is complete. A route target counts the calls of the tools
+whose op binds it (an op with a handler of its own names none, since it may call other routes), a
+tool's own request being kept under its op (`usage-watch/route-target.ts` `toolRoutesOf`): their
+count, faults and codes, never their time (its p95 is judged on the route's timed requests alone),
+and never a call that did not reach the route (a host away, arguments refused before any request).
+An op's alarm goes to a watch on the op itself; only with none does its failure alarm reach a route
+watch counting it, and its size alarms never do (`watches.ts` `armedWatchesFor`). A target real use is too quiet to judge is
 named when the watch is armed: `set` answers with each one whose recorded part of the last week, at
 that rate, gives fewer uses by the watch's last check than a verdict needs (`quiet`, `watches.ts`
 `quietTargets`; the watch is still armed, since a target new in the ship has no week behind it). A
 Too little use verdict says nothing failed and asks for a new watch only where the change still needs
-a verdict (`runtime.ts` `nextOfVerdict`). 2026-11-28, replayed on the Mac's 90 ended watches of
-11-22 to 11-27: it would have named 27 of the 33 that ended Too little use when they were armed,
-and a target of 3 of the 21 that passed (two of them routes first recorded under their public name in
-that ship). A tool's failure rate and its new error codes
+a verdict (`runtime.ts` `nextOfVerdict`). 2026-11-29, replayed on a copy of the Mac's store, its 90
+watches of 11-22 to 11-27 judged again by the same code (tools' calls counted under their routes):
+it would have named, when they were armed, 31 of the 40 that end Too little use, and a target of 3
+of the 27 that pass (two of them new in that ship: a route first recorded under its public name, a
+new tool). A tool's failure rate and its new error codes
 count only Walnut's own faults (errors and timeouts). The caller's side (bad arguments, and a rule's
 refusal by design: `same_ask`, `reply_language`, `user_kind`, a conflict, a stopped trigger) is
 reported apart: `caller_side` on each target and report row, a "not failures" line in the verdict,

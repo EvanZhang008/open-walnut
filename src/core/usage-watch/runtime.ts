@@ -80,7 +80,7 @@ export async function routeHealthAlarm(input: RouteAlarmInput): Promise<RouteAla
 }
 
 /** Page use's visits by the day (core/page-visits.ts), for a page target's hours before its rows were kept. */
-async function judgeInputs(): Promise<JudgeInputs> {
+export async function judgeInputs(): Promise<JudgeInputs> {
   try {
     const { readVisits } = await import('../page-visits.js')
     const visits = await readVisits()
@@ -163,7 +163,7 @@ export async function rejudgeEndedWatches(now = Date.now()): Promise<void> {
  */
 export function nextOfVerdict(state: Watch['state']): string {
   if (state === 'passed') return 'Nothing to do.'
-  if (state === 'too_little_use') return 'Nothing failed and nothing was judged: real use was too quiet. If the change still needs a verdict, arm a new watch on where its use goes (the op:<tool> that runs it, the page that calls it): usage_watch set says how much use each target had last week. Else nothing to do.'
+  if (state === 'too_little_use') return 'No failure was seen and nothing was judged: real use was too quiet. If the change still needs a verdict, arm a new watch on where its use goes (the op:<tool> that runs it, the page that calls it): usage_watch set says how much use each target had last week. Else nothing to do.'
   return 'Next: look at Settings › Diagnostics › Real Use (or usage_watch {"action":"report","target":"<target>"}), fix what it names, ship, and arm a new watch.'
 }
 
