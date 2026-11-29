@@ -23,6 +23,9 @@ import type { SessionRecord } from '../types.js';
 import { threadsPopUpNow } from './thread-popup-rules.js';
 import { oneIdNow } from './thread-one-id.js';
 import { deliveryOpen, type FileMessageResult, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadWriter } from './threads-model.js';
+import { backToPending, carries, ledgerTrailsOf, placeUnplaced, rowsOf, takeBackRow, withdrawOnHost } from './thread-reply-rows.js';
+import type { QueuedMessage } from '../session-queue-store.js';
+import type { DeliveryTrail } from '../sessions/delivery-ledger.js';
 
 const GATHER_MS = 1_500;
 const SWEEP_MS = 5 * 60_000;
@@ -33,8 +36,6 @@ function gatherMs(): number {
 }
 
 const q = (s: string) => JSON.stringify(s);
-/** A claim this young whose row left the queue is waiting for its delivered event, never sent again. */
-const CLAIM_SETTLES_MS = 10 * 60_000;
 
 /** Owner → its one pending wake. */
 const wakes = new Map<string, ReturnType<typeof setTimeout>>();
@@ -107,10 +108,6 @@ async function sessionOf(owner: string): Promise<SessionRecord | null> {
   return task ? (await import('./thread-popup.js')).ownerSession(task) : null;
 }
 
-function backToPending(d: ThreadDelivery, at: string): ThreadDelivery {
-  return { state: 'pending', at, ...(d.via ? { via: d.via } : {}), ...(d.by ? { by: d.by } : {}) };
-}
-
 const humanOf = (m: ThreadMessage) => !m.delivery?.by || m.delivery.by === 'human';
 
 async function deliverPending(owner: string): Promise<void> {
@@ -181,10 +178,52 @@ async function sendReplies(s: SessionRecord, owner: string, going: Array<{ threa
 }
 
 async function markWithdrawn(owner: string, qm: string): Promise<void> {
+  await settleByRow(owner, qm, (d, at) => ({ ...d, state: 'dropped', at, withdrawn: true }));
+}
+
+/**
+ * Row `qm` went to the owner's session, or he took it back: every reply sent under it, now or before
+ * (`earlierRows`), is settled so. A newer row such a reply went under since would carry his words a
+ * second time, and is taken back (takeBackSpent).
+ */
+async function settleByRow(owner: string, qm: string, settle: (d: ThreadDelivery, at: string) => ThreadDelivery): Promise<Array<{ thread: OrgThread; message: ThreadMessage }>> {
   const store = await import('./threads-store.js');
   const at = new Date().toISOString();
-  await store.updateReplyDeliveries(owner, (_t, m) => (m.delivery?.queued === qm && m.delivery.state === 'claimed' ? { ...m.delivery, state: 'dropped', at, withdrawn: true } : undefined));
+  const done = await store.updateReplyDeliveries(owner, (_t, m) => (deliveryOpen(m) && carries(m.delivery, qm) ? settle(m.delivery!, at) : undefined));
   queuedRows.delete(qm);
+  const newer = new Set(done.flatMap((d) => { const rows = rowsOf(d.message.delivery); return rows.slice(rows.indexOf(qm) + 1); }));
+  if (newer.size) await takeBackSpent(owner, done, newer);
+  return done;
+}
+
+/**
+ * Rows of replies just settled (read in Threads, or settled by another row of theirs): each that
+ * carries no reply still on its way is taken back, here or in the queue of the host that runs the
+ * session, so his words reach the task once. A host that could not be asked marks those replies
+ * `hostRow`: the sweep asks again until it answers (withdrawHostRows).
+ */
+async function takeBackSpent(owner: string, settled: ReadonlyArray<{ message: ThreadMessage }>, rows: ReadonlySet<string>): Promise<{ taken: Map<string, QueuedMessage | null>; sid?: string }> {
+  const store = await import('./threads-store.js');
+  // A row that also carries a reply still on its way keeps going.
+  const still = new Set((await store.readThreads(owner)).threads.flatMap((t) => t.messages.filter(deliveryOpen).flatMap((m) => rowsOf(m.delivery))));
+  const sid = (await sessionOf(owner).catch(() => null))?.claudeSessionId;
+  const taken = new Map<string, QueuedMessage | null>();
+  const unasked = new Set<string>();
+  for (const qm of rows) {
+    queuedRows.delete(qm);
+    if (still.has(qm)) continue;
+    // Not here: the host that runs the session holds it (a row handed with its hold). Taken back
+    // there too, or it goes at that turn's end and his words reach the task twice (2026-11-25: one
+    // waited 8 hours in a host's queue after the task had read it in its Threads).
+    const { row, asked } = await takeBackRow(qm, sid);
+    taken.set(qm, row);
+    if (!asked) unasked.add(qm);
+  }
+  if (unasked.size) {
+    const ids = new Set(settled.map((x) => x.message.id));
+    await store.updateReplyDeliveries(owner, (_t, m) => (ids.has(m.id) && rowsOf(m.delivery).some((r) => unasked.has(r)) ? { ...m.delivery!, hostRow: true } : undefined));
+  }
+  return { taken, ...(sid ? { sid } : {}) };
 }
 
 /**
@@ -192,9 +231,8 @@ async function markWithdrawn(owner: string, qm: string): Promise<void> {
  * replies on them still on its way are in its hands now (2026-11-20: a reply held behind a stuck
  * queue row stayed "on its way" after the task had read it there, and every thread_update of the
  * task was refused with reply_pending while its stop hook asked for that very update). Each is
- * marked delivered (`read: 'threads'`); a queue row that carries only such replies and still waits
- * is withdrawn, here or in the queue of the host that runs the session (asked again at the sweep
- * while that host cannot be asked: `hostRow`), so his words reach the task once. The leaders are told as for any delivery.
+ * marked delivered (`read: 'threads'`); every queue row it went under that carries only such replies
+ * and still waits is withdrawn (takeBackSpent), so his words reach the task once. The leaders are told as for any delivery.
  */
 export async function repliesReadByOwner(owner: string, threadIds: readonly string[]): Promise<number> {
   const store = await import('./threads-store.js');
@@ -202,31 +240,18 @@ export async function repliesReadByOwner(owner: string, threadIds: readonly stri
   if (!(await store.readThreads(owner)).threads.some((t) => ids.has(t.id) && t.messages.some(deliveryOpen))) return 0;
   const at = new Date().toISOString();
   const read = await store.updateReplyDeliveries(owner, (t, m) => (ids.has(t.id) && deliveryOpen(m) ? { ...m.delivery!, state: 'delivered', at, read: 'threads' } : undefined));
-  const rows = new Set(read.map((r) => r.message.delivery?.queued).filter((qm): qm is string => !!qm));
+  const rows = new Set(read.flatMap((r) => rowsOf(r.message.delivery)));
   if (rows.size) {
-    const { deleteMessage, findQueuedMessage } = await import('../session-message-queue.js');
-    // A row that also carries a reply on a thread the task did not read keeps going.
-    const still = new Set((await store.readThreads(owner)).threads.flatMap((t) => t.messages.filter(deliveryOpen).map((m) => m.delivery?.queued)));
-    const sid = (await sessionOf(owner).catch(() => null))?.claudeSessionId;
-    const unasked = new Set<string>();
-    for (const qm of rows) {
-      queuedRows.delete(qm);
-      const row = still.has(qm) ? null : await findQueuedMessage(qm);
-      if (row && row.status !== 'processing') await deleteMessage(row.sessionId, qm).catch(() => false);
-      // Not here: the host that runs the session holds it (a row handed with its hold). Taken back
-      // there too, or it goes at that turn's end and his words reach the task twice (2026-11-25: one
-      // waited 8 hours in clouddev's queue after the task had read it in its Threads).
-      else if (!row && !still.has(qm) && sid && !(await withdrawOnHost(sid, qm))) unasked.add(qm);
+    const current = new Set(read.map((r) => r.message.delivery?.queued));
+    const { taken, sid } = await takeBackSpent(owner, read, rows);
+    for (const [qm, row] of taken) {
       // Read by pull: its row reads `read` in the delivery ledger, not `queued` for ever (2026-11-24
-      // audit). A row that also carries a reply not read here, or one already in the CLI, reads as the CLI reads it.
-      if (!still.has(qm) && row?.status !== 'processing') {
-        void import('../sessions/delivery-ledger.js').then((l) => l.recordDelivery({
-          step: 'read', ids: [qm], via: 'threads', taskId: owner, ...(row?.sessionId ?? sid ? { sessionId: row?.sessionId ?? sid } : {}),
-        })).catch(() => {});
-      }
-    }
-    if (unasked.size) {
-      await store.updateReplyDeliveries(owner, (_t, m) => (m.delivery?.read === 'threads' && unasked.has(m.delivery.queued ?? '') ? { ...m.delivery, hostRow: true } : undefined));
+      // audit). A row that also carries a reply not read here, or one already in the CLI, reads as
+      // the CLI reads it; an earlier row of a reply sent again left unsent, and its trail says so.
+      if (!current.has(qm) || row?.status === 'processing') continue;
+      void import('../sessions/delivery-ledger.js').then((l) => l.recordDelivery({
+        step: 'read', ids: [qm], via: 'threads', taskId: owner, ...(row?.sessionId ?? sid ? { sessionId: row?.sessionId ?? sid } : {}),
+      })).catch(() => {});
     }
   }
   if (!(await store.hasOpenDeliveries(owner))) pendingOwners.delete(owner);
@@ -235,34 +260,17 @@ export async function repliesReadByOwner(owner: string, threadIds: readonly stri
   return read.length;
 }
 
-/**
- * Take back row `qm` from the queue of the host that runs session `sid` (sessions/host-queue-rows.ts
- * discardOnHost). True when that is settled: taken back, not there (already gone, or in its CLI's
- * hands), or no host holds the session's queue; false when the host could not be asked (try again).
- */
-async function withdrawOnHost(sid: string, qm: string): Promise<boolean> {
-  try {
-    const { discardOnHost } = await import('../sessions/host-queue-rows.js');
-    const out = await discardOnHost(sid, qm);
-    if (out === true) log.task.info('org thread reply: its row was taken back from the host that runs the session, read in Threads', { sessionId: sid, messageId: qm });
-    return true;
-  } catch (err) {
-    log.task.warn('org thread reply: the host could not take back a row read in Threads; asked again at the sweep', { sessionId: sid, messageId: qm, error: err instanceof Error ? err.message : String(err) });
-    return false;
-  }
-}
-
-/** Replies read in Threads whose row the host could not be asked to take back: asked again. */
+/** Replies settled whose row the host could not be asked to take back: asked again. */
 async function withdrawHostRows(node: string): Promise<void> {
   const store = await import('./threads-store.js');
-  const left = (await store.readThreads(node)).threads.flatMap((t) => t.messages.filter((m) => m.delivery?.hostRow && m.delivery.queued));
+  const left = (await store.readThreads(node)).threads.flatMap((t) => t.messages.filter((m) => m.delivery?.hostRow && rowsOf(m.delivery).length));
   if (!left.length) return;
   const sid = (await sessionOf(node).catch(() => null))?.claudeSessionId;
   const done = new Set<string>();
-  for (const qm of new Set(left.map((m) => m.delivery!.queued!))) if (!sid || await withdrawOnHost(sid, qm)) done.add(qm);
+  for (const qm of new Set(left.flatMap((m) => rowsOf(m.delivery)))) if (!sid || await withdrawOnHost(sid, qm)) done.add(qm);
   if (!done.size) return;
   await store.updateReplyDeliveries(node, (_t, m) => {
-    if (!m.delivery?.hostRow || !done.has(m.delivery.queued ?? '')) return undefined;
+    if (!m.delivery?.hostRow || !rowsOf(m.delivery).every((r) => done.has(r))) return undefined;
     const { hostRow: _h, ...rest } = m.delivery;
     return rest;
   });
@@ -298,12 +306,9 @@ function noteOwnerChanged(owner: string): void {
   viewersTimer.unref?.();
 }
 
-/** The owner's session read the replies in row `qm`: delivered, then the leaders above hear it once. */
+/** The owner's session read the replies in row `qm` (or an earlier row of theirs): delivered, then the leaders above hear it once. */
 export async function markDelivered(owner: string, qm: string): Promise<void> {
-  const store = await import('./threads-store.js');
-  const at = new Date().toISOString();
-  const done = await store.updateReplyDeliveries(owner, (_t, m) => (m.delivery?.queued === qm && m.delivery.state === 'claimed' ? { ...m.delivery, state: 'delivered', at } : undefined));
-  queuedRows.delete(qm);
+  const done = await settleByRow(owner, qm, (d, at) => ({ ...d, state: 'delivered', at }));
   if (done.length) await tellAbove(owner);
 }
 
@@ -339,19 +344,29 @@ async function tellAbove(owner: string): Promise<void> {
 
 /**
  * Every node's replies on their way, read again (a boot, every SWEEP_MS): pending ones get their
- * wake when the owner can take them; a claimed one whose row went out as a line is delivered (its
- * event came before this server mapped the row); one whose queue row is gone with no line (a
- * crash before it was queued) goes back to pending: sent again rather than lost, and the leaders
- * are never told of a reply that did not arrive. Delivered
- * ones the leaders were not told of are told.
+ * wake when the owner can take them; a claimed one whose row is not in this server's queue is placed
+ * by thread-reply-rows.ts (the queue's settled lines, then the delivery ledger): delivered when it
+ * went, left claimed while it waits in the queue of the host that runs the session, dropped when a
+ * Stop handed it back, and back to pending (sent again rather than lost, every row of it taken back
+ * first) only when it left unsent; the leaders are never told of a reply that did not arrive.
+ * Delivered ones the leaders were not told of are told. One sweep at a time: a call while one runs
+ * runs once after it.
  */
-export async function sweepThreadReplies(): Promise<void> {
+let sweeping: Promise<void> | null = null;
+let sweepAgain: Promise<void> | null = null;
+export function sweepThreadReplies(): Promise<void> {
+  if (!sweeping) return (sweeping = sweepOnce().finally(() => { sweeping = null; }));
+  return (sweepAgain ??= sweeping.catch(() => {}).then(() => { sweepAgain = null; return sweepThreadReplies(); }));
+}
+
+async function sweepOnce(): Promise<void> {
   const { threadsPopUpOn } = await import('./thread-popup-rules.js');
   // threads_one_id: a handed thread's card takes his replies the same way (thread-one-id.ts).
   if (!(await threadsPopUpOn()) && !(await (await import('./thread-one-id.js')).oneIdOn())) return;
   const store = await import('./threads-store.js');
   const { findQueuedMessage } = await import('../session-message-queue.js');
   const { wentOutAsLine } = await import('../session-queue-lines.js');
+  const unplaced: Array<{ node: string; m: ThreadMessage }> = [];
   for (const node of await store.threadTaskIds()) {
     const msgs = (await store.readThreads(node)).threads.flatMap((t) => t.messages.filter((m) => m.delivery));
     if (!msgs.length) continue;
@@ -362,17 +377,36 @@ export async function sweepThreadReplies(): Promise<void> {
       // Its row went out as a line and left the queue (its delivered event fell before this
       // server mapped the row, at a restart): delivered, never sent a second time.
       if (qm && await wentOutAsLine(qm)) { await markDelivered(node, qm); continue; }
-      // Its delivered event may still be on its way.
-      if (qm && queuedRows.has(qm) && Date.now() - Date.parse(m.delivery!.at) < CLAIM_SETTLES_MS) continue;
-      if (qm) queuedRows.delete(qm);
-      const at = new Date().toISOString();
-      await store.updateReplyDeliveries(node, (_t, x) => (x.id === m.id && x.delivery?.state === 'claimed' ? backToPending(x.delivery, at) : undefined));
-      pendingOwners.add(node);
-      scheduleWake(node);
+      unplaced.push({ node, m });
     }
     if (msgs.some((m) => m.delivery!.state === 'delivered' && !m.delivery!.told)) await tellAbove(node);
     if (msgs.some((m) => m.delivery!.hostRow)) await withdrawHostRows(node);
   }
+  if (!unplaced.length) return;
+  // The ledger, read once for every reply not placed here, from the day of the oldest claim.
+  const since = unplaced.map((u) => u.m.delivery!.at).sort()[0]!;
+  const trails = await ledgerTrailsOf(new Set(unplaced.flatMap((u) => rowsOf(u.m.delivery))), since)
+    .catch((err) => { log.task.warn('org thread replies: the delivery ledger was not read; replies are placed without it', { error: err instanceof Error ? err.message : String(err) }); return new Map<string, DeliveryTrail>(); });
+  for (const { node, m } of unplaced) await placeClaimed(node, m, trails);
+}
+
+/** A claimed reply whose row is not in this server's queue: where it is decides (thread-reply-rows.ts). */
+async function placeClaimed(node: string, m: ThreadMessage, trails: Map<string, DeliveryTrail>): Promise<void> {
+  const qm = m.delivery!.queued;
+  const out = await placeUnplaced(m, trails, !!qm && queuedRows.has(qm), async () => (await sessionOf(node).catch(() => null))?.claudeSessionId);
+  if (out.place === 'delivered') return markDelivered(node, out.row!);
+  if (out.place === 'taken-back') return markWithdrawn(node, qm!);
+  // Waits on the host: its delivered event comes over the host's channel, heard here again after a restart.
+  if (out.place === 'waits-on-host') { queuedRows.set(qm!, node); return; }
+  if (!out.ready) return;
+  // Its late delivered event still finds the reply (settleByRow covers its earlier rows).
+  if (qm) queuedRows.set(qm, node);
+  const at = new Date().toISOString();
+  const moved = await (await import('./threads-store.js')).updateReplyDeliveries(node, (_t, x) => (x.id === m.id && x.delivery?.state === 'claimed' && x.delivery.queued === qm ? backToPending(x.delivery, at) : undefined));
+  if (!moved.length) return;
+  log.task.info('org thread reply: sent again, its row left unsent', { owner: node, messageId: qm, reply: m.id, place: out.place });
+  pendingOwners.add(node);
+  scheduleWake(node);
 }
 
 /** Primary only (server.ts): the delivered events, a session coming back for an owner, the sweep. */

@@ -23,6 +23,9 @@
  * `read` via `threads`). Each line carries its task (the session's, when the step did not name one).
  * Ratchet: tests/core/sessions/delivery-ledger-paths-ratchet.test.ts.
  *
+ * Read back by the delivery route, the undelivered tell, and the thread reply sweep, which asks it where
+ * a claimed reply's row is before it sends the reply again (org/thread-reply-rows.ts, 2026-11-29).
+ *
  * Only ids, sessions, tasks, sources and a title: never a message's text. Best effort: a write that
  * fails is logged and never fails a send; one append chain keeps the order.
  */

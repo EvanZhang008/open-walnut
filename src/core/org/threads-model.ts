@@ -167,6 +167,12 @@ export interface ThreadDelivery {
    * could not be asked to take it back: the sweep asks again until it answers (thread-reply.ts).
    */
   hostRow?: true;
+  /**
+   * The queue rows it was sent under before `queued`, oldest first: a reply whose row left unsent goes
+   * again under a new row (thread-reply-rows.ts), and a read, a withdrawal or a delivered event of any
+   * of them settles it. Additive: absent on data an older version wrote, which kept only `queued`.
+   */
+  earlierRows?: string[];
 }
 
 /** His reply has not reached the owner's session yet. */
@@ -536,6 +542,10 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   const next = { ...x, via: isStr(x.via) ? x.via : 'chat', ...(Array.isArray(x.images) ? { images: x.images.filter(isStr) } : {}) } as ThreadMessage;
   if (next.readAt !== undefined && !(isStr(next.readAt) && Number.isFinite(Date.parse(next.readAt)))) delete next.readAt;
   if (next.joined !== undefined && next.joined !== 'recent') delete next.joined;
+  if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
+    const { earlierRows: _bad, ...delivery } = next.delivery;
+    next.delivery = delivery;
+  }
   if (next.answer && !(typeof next.answer === 'object' && isStr(next.answer.text) && isStr(next.answer.at))) delete next.answer;
   else if (next.answer) next.answer = withSource(next.answer, false);
   return next;

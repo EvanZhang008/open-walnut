@@ -84,7 +84,13 @@ describe('every way into a session records its row in the delivery ledger', () =
     expect(body).toMatch(/recordDelivery\(\{\s*step: 'read', ids: \[qm\], via: 'threads', taskId: owner/)
     // ...and leaves every queue: one the host that runs the session holds too, asked again at the
     // sweep while that host cannot be asked (2026-11-25: a read reply waited 8 hours on clouddev).
-    expect(body).toMatch(/else if \(!row && !still\.has\(qm\) && sid && !\(await withdrawOnHost\(sid, qm\)\)\) unasked\.add\(qm\)/)
-    expect(reply.slice(reply.indexOf('export async function sweepThreadReplies('))).toContain('await withdrawHostRows(node)')
+    // Every row the reply went under (rowsOf: a reply sent again keeps its earlier ids, 2026-11-29).
+    expect(body).toMatch(/const rows = new Set\(read\.flatMap\(\(r\) => rowsOf\(r\.message\.delivery\)\)\)/)
+    expect(body).toMatch(/await takeBackSpent\(owner, read, rows\)/)
+    const spent = reply.slice(reply.indexOf('async function takeBackSpent('))
+    expect(spent).toMatch(/const \{ row, asked \} = await takeBackRow\(qm, sid\);\s*taken\.set\(qm, row\);\s*if \(!asked\) unasked\.add\(qm\)/)
+    const rows = read('src/core/org/thread-reply-rows.ts')
+    expect(rows.slice(rows.indexOf('export async function takeBackRow('))).toMatch(/return \{ row: null, asked: !sid \|\| await withdrawOnHost\(sid, qm\) \}/)
+    expect(reply.slice(reply.indexOf('async function sweepOnce('))).toContain('await withdrawHostRows(node)')
   })
 })
