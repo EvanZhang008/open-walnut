@@ -31,8 +31,12 @@ export interface PasswordsOpenDeps {
 /** This server process, so an open after a restart is a new open. */
 const PROCESS = Date.now().toString(36)
 
+let registered: Disposable | null = null
+
+/** Registers the template; a second call (another server started in the same process) replaces the first. */
 export function registerPasswordsOpenTemplate(deps: PasswordsOpenDeps): Disposable {
-  return registerTriggerTemplate(PASSWORDS_OPEN_OWNER, 'Passwords', {
+  void registered?.dispose()
+  const template = registerTriggerTemplate(PASSWORDS_OPEN_OWNER, 'Passwords', {
     id: 'open',
     title: 'Walnut Passwords opens',
     description: 'Fires once when the person unlocks Walnut Passwords (within a minute), so a step that got vault_locked goes on.',
@@ -54,4 +58,12 @@ export function registerPasswordsOpenTemplate(deps: PasswordsOpenDeps): Disposab
       }
     },
   })
+  const handle: Disposable = {
+    dispose() {
+      if (registered === handle) registered = null
+      return template.dispose()
+    },
+  }
+  registered = handle
+  return handle
 }

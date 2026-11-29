@@ -36,6 +36,12 @@ describe('passwords:open', () => {
     expect((await t.check({}, input)).items![0].id).not.toBe(first.items![0].id)
   })
 
+  it('a second registration (another server in the same process) replaces the first, never throws', () => {
+    template()
+    expect(() => template()).not.toThrow()
+    expect(listTriggerTemplates().filter((x) => x.id === PASSWORDS_OPEN_TEMPLATE)).toHaveLength(1)
+  })
+
   it('a state it cannot read is a check error, never a fire', async () => {
     registerPasswordsOpenTemplate({ openForAgents: async () => { throw new Error('server slow') }, openGen: () => 0 })
     await expect(getTriggerTemplate(PASSWORDS_OPEN_TEMPLATE)!.check({}, input)).rejects.toThrow('server slow')
