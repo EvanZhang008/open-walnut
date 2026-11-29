@@ -53,8 +53,10 @@ async function readIfThere(file: string): Promise<string | null> {
 }
 
 /**
- * `pluginId`'s settings (`plugins.<id>` of the home's config.yaml, `enabled` taken out) and its
- * credentials (`secrets/plugins/<id>.json`), read as they are, or why they cannot be used.
+ * `pluginId`'s settings (`plugins.<id>` of the home's config.yaml, `enabled` taken out: the leader
+ * says whether it is on) and its credentials (`secrets/plugins/<id>.json`), read as they are, or why
+ * they cannot be used. Settings the home does not hold read as none, so long as it holds a credential
+ * of the plugin; with neither, the plugin never ran there.
  */
 export async function readHandedOverPlugin(home: string, pluginId: string): Promise<HandedOverPlugin> {
   let id: string
@@ -69,9 +71,9 @@ export async function readHandedOverPlugin(home: string, pluginId: string): Prom
   }
   const plugins = doc && typeof doc === 'object' ? (doc as { plugins?: unknown }).plugins : undefined
   const entry = plugins && typeof plugins === 'object' && !Array.isArray(plugins) ? (plugins as Record<string, unknown>)[id] : undefined
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return { why: 'no settings for it in the handed-over home' }
-  const { enabled, ...config } = entry as Record<string, unknown>
-  if (enabled === false) return { why: 'it is turned off in the handed-over home' }
+  const hasEntry = !!entry && typeof entry === 'object' && !Array.isArray(entry)
+  // Whether it is on is the leader's to say (it places a plugin turned off there nowhere).
+  const { enabled: _enabled, ...config } = hasEntry ? entry as Record<string, unknown> : {}
   let secrets: Record<string, string> = {}
   try {
     const text = await readIfThere(path.join(home, 'secrets', 'plugins', `${id}.json`))
@@ -83,6 +85,8 @@ export async function readHandedOverPlugin(home: string, pluginId: string): Prom
   } catch {
     return { why: 'its credentials in the handed-over home do not read' }
   }
+  // Neither settings nor a credential here: it never ran on this machine.
+  if (!hasEntry && Object.keys(secrets).length === 0) return { why: 'no settings for it in the handed-over home' }
   return { config, secrets }
 }
 

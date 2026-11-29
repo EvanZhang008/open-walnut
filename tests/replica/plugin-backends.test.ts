@@ -71,11 +71,18 @@ describe('a plugin\'s settings and credentials, read raw from the home', () => {
     expect(await readHandedOverPlugin(home, 'other')).toEqual({ config: { x: 1 }, secrets: {} })
   })
 
-  it('says why it cannot be used: no settings, turned off there, no config, a config or credentials that do not read, a bad id', async () => {
-    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ why: 'the handed-over home has no config.yaml' })
-    fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins:\n  acme:\n    enabled: false\n')
-    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ why: 'it is turned off in the handed-over home' })
+  it('the leader says whether it is on: turned off in the home still reads; with no settings, a credential there is enough', async () => {
+    fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins:\n  acme:\n    enabled: false\n    a: 1\n')
+    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ config: { a: 1 }, secrets: {} })
+    fs.mkdirSync(path.join(home, 'secrets', 'plugins'), { recursive: true })
+    fs.writeFileSync(path.join(home, 'secrets', 'plugins', 'beta.json'), JSON.stringify({ token: 'fake-token' }))
+    expect(await readHandedOverPlugin(home, 'beta')).toEqual({ config: {}, secrets: { token: 'fake-token' } })
+    // Neither settings nor a credential: it never ran there.
     expect(await readHandedOverPlugin(home, 'zeta')).toEqual({ why: 'no settings for it in the handed-over home' })
+  })
+
+  it('says why it cannot be used: no config, a config or credentials that do not read, a bad id', async () => {
+    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ why: 'the handed-over home has no config.yaml' })
     fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins: [unclosed')
     expect(await readHandedOverPlugin(home, 'acme')).toMatchObject({ why: expect.stringContaining('config.yaml does not read') })
     fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins:\n  acme:\n    a: 1\n')
