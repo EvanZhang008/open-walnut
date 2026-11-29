@@ -6,7 +6,7 @@
  * Every visibility write goes through ONE queue with at most one request in
  * flight; quick successive checks resend the latest full hidden list.
  */
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { SectionCard } from '../inputs/SectionCard';
 import { SettingsGroup, SettingsRow, SettingsNotice, SettingsTag } from '../SettingsSection';
 import { EmptyState, LoadingState, UnavailableState } from '../../common/EmptyState';
@@ -36,6 +36,8 @@ import {
 } from './addons-format';
 import { CalendarMailAccounts } from './CalendarMailAccounts';
 import { useExperimental } from '@/hooks/useExperimental';
+import { usePluginRunsOn } from '@/hooks/usePluginRunsOn';
+import { installHoverTip } from '@/components/common/hover-tip';
 import '@/styles/settings-sections-addons.css';
 
 /** Row error for one calendar (`cal:<id>`) or one account (`acct:<name>`). */
@@ -76,6 +78,12 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
   // Permission Doctor handoff: when the source is permission-denied we fetch
   // the live permission report and open the guided fix dialog.
   const [fixReport, setFixReport] = useState<PermissionsReport | null>(null);
+  // Where the calendar plugin runs (experiment plugin_backend_on_host; null when off): the rows name
+  // that machine, and while it is away the rows that must reach it rest and say why.
+  const runsOn = usePluginRunsOn('calendar');
+  const away = runsOn?.away ?? null;
+  const awayId = useId();
+  useEffect(installHoverTip, []);
 
   const openFix = async () => {
     try {
@@ -206,7 +214,11 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
   const unsupported = !!status && !status.available && (status.reason === 'cloud' || status.reason === 'unsupported-platform');
   const unsupportedWhy = status?.reason === 'cloud'
     ? "macOS calendars can't be reached from the cloud companion; open Walnut on the Mac to see them."
-    : 'Needs a Mac: Walnut reads these calendars through macOS, and this machine runs another system.';
+    : runsOn?.needs ?? 'Needs a Mac: Walnut reads these calendars through macOS, and this machine runs another system.';
+  // Read on another machine (a Mac Walnut places the plugin on): its accounts are that Mac's.
+  const accountsHelp = runsOn?.elsewhere && runsOn.runsOnLabel
+    ? `Events from every account in macOS Internet Accounts on ${runsOn.runsOnLabel}.`
+    : 'Events from every account added in macOS Internet Accounts.';
 
   const rowError = (key: string) => (writeError?.key === key ? couldntSave(writeError.message) : undefined);
 
@@ -223,17 +235,20 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
       ) : (
         <>
           <SettingsGroup heading={heading}>
+            {away && <span id={awayId} hidden>{away.needs}</span>}
             <SettingsRow
               label="Show external calendar events"
               htmlFor="calendar-enabled"
-              help={unsupported ? unsupportedWhy : 'Events from every account added in macOS Internet Accounts.'}
-              state={unsupported ? 'warning' : undefined}
+              // Its machine away: this one's own platform is beside the point, the row names that
+              // machine, and the switch keeps showing the choice while it rests (calendar-away.tsx).
+              help={unsupported && !away ? unsupportedWhy : accountsHelp}
+              state={unsupported && !away ? 'warning' : undefined}
               error={enabled.error ?? undefined}
               data-testid="calendar-enabled-row"
               control={
                 <ToggleSwitch
                   id="calendar-enabled"
-                  checked={on && !unsupported}
+                  checked={on && (!unsupported || !!away)}
                   disabled={unsupported}
                   busy={enabled.busy}
                   onChange={enabled.set}
@@ -260,7 +275,12 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
                     onClick={refresh}
                     busy={refreshing}
                     busyLabel="Refreshing..."
-                    disabled={!on}
+                    disabled={!on || !!away}
+                    // Resting while its machine is away: Tab still reaches it, and it says why.
+                    holdFocus={!!away}
+                    data-tip={away?.needs}
+                    data-tip-side="below"
+                    aria-describedby={away ? awayId : undefined}
                     data-testid="calendar-refresh-now"
                   >
                     Refresh now
@@ -282,11 +302,15 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
                 disabled={!on}
                 data-testid="calendar-default-row"
                 control={
+                  // Picking another needs the machine's live list: while it is away the pick rests
+                  // (its value still shows) and the box says why.
+                  <span className="settings-addons-inline" data-tip={away?.needs} data-tip-side="below">
                   <select
                     id="calendar-default"
                     className="settings-select"
                     value={defaultChoice.value}
-                    disabled={!on || defaultChoice.busy}
+                    disabled={!on || defaultChoice.busy || !!away}
+                    aria-describedby={away ? awayId : undefined}
                     onChange={(e) => defaultChoice.set(e.target.value)}
                     data-testid="calendar-default-select"
                   >
@@ -303,6 +327,7 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
                       </optgroup>
                     ))}
                   </select>
+                  </span>
                 }
               />
             )}

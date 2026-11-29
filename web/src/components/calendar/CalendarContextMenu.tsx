@@ -16,6 +16,7 @@ import './visibility.css';
 import type { CreateSeed } from './QuickCreatePopover';
 import { openTaskHere } from '@/utils/open-session';
 import { useNavigate } from 'react-router-dom';
+import { useCalendarAway } from './calendar-away';
 
 export interface CalendarContextTarget {
   point: { x: number; y: number };
@@ -72,6 +73,10 @@ export function CalendarContextMenu({
   const isTask = item && item.kind !== 'event';
   const isEvent = item?.kind === 'event';
   const eventWritable = isEvent && !item.event.readonly;
+  // The calendar's machine is away (calendar-away.tsx): Delete event and New event rest and say why
+  // at their right; Hide event, Hide calendar and the task rows stay, they change only Walnut.
+  const away = useCalendarAway();
+  const resting = (why: string | undefined) => (why ? { 'aria-disabled': true, 'data-tip': why, 'data-tip-side': 'right' } as const : {});
 
   const run = (fn: () => void) => () => {
     fn();
@@ -133,13 +138,16 @@ export function CalendarContextMenu({
               </button>
             )}
             {eventWritable && calendarEventNeedsApproval(item.event) && (
-              <div className="cal-item-warning">{item.event.recurring ? 'Recurring series. ' : ''}Delete may notify the organizer{item.event.recurring ? ' and affect the whole series' : ''}. Hide leaves the source unchanged.</div>
+              // While away only what still holds stays: Hide leaves the source unchanged.
+              <div className="cal-item-warning">{away ? 'Hide leaves the source unchanged.' : <>{item.event.recurring ? 'Recurring series. ' : ''}Delete may notify the organizer{item.event.recurring ? ' and affect the whole series' : ''}. Hide leaves the source unchanged.</>}</div>
             )}
             {eventWritable && onDeleteEvent && (
               <button
                 role="menuitem"
                 className="cal-ctx-danger"
-                onClick={confirmDelete ? run(() => onDeleteEvent(item)) : () => setConfirmDelete(true)}
+                data-testid="cal-ctx-delete-event"
+                {...resting(away?.needs)}
+                onClick={away ? undefined : confirmDelete ? run(() => onDeleteEvent(item)) : () => setConfirmDelete(true)}
               >
                 {confirmDelete ? 'Delete — are you sure?' : 'Delete event'}
               </button>
@@ -152,7 +160,7 @@ export function CalendarContextMenu({
               New task…
             </button>
             {canCreateEvent && (
-              <button role="menuitem" onClick={run(() => onCreate(seed, 'event'))}>
+              <button role="menuitem" data-testid="cal-ctx-new-event" {...resting(away?.needs)} onClick={away ? undefined : run(() => onCreate(seed, 'event'))}>
                 New event…
               </button>
             )}

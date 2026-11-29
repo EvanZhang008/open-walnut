@@ -7,7 +7,7 @@
  *            toggle for the date this chip represents, Unschedule, Open task
  * Saves go through the same optimistic paths as drags (moveEvent / update).
  */
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
@@ -24,6 +24,8 @@ import { useNavigate } from 'react-router-dom';
 import { MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import { Checkbox } from '@/components/controls';
+import { NoticeStatus } from '@/components/common/NoticeCard';
+import { useCalendarAway } from './calendar-away';
 
 interface Props {
   item: CalendarItem;
@@ -51,6 +53,12 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
 
   const isEvent = item.kind === 'event';
   const readonly = isEvent && !!item.event.readonly;
+  // The calendar's machine is away (calendar-away.tsx): the event reads as it was read, its fields
+  // rest, Save and Delete rest and say why; Hide event still works (it changes only Walnut).
+  const away = useCalendarAway();
+  const locked = isEvent && !readonly && !!away;
+  const frozen = readonly || locked;
+  const whyId = useId();
 
   // An event's new title is a draft of that event until Save (or Delete); closing
   // the popover keeps it. A task's title is not edited here.
@@ -103,7 +111,7 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
 
   const save = () => {
     // invalid gates tasks too (Enter bypasses the button's disabled attribute).
-    if (readonly || invalid) return;
+    if (frozen || invalid) return;
     if (isEvent) {
       if (!title.trim()) return;
       const sentKey = titleDraft.key;
@@ -244,9 +252,9 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
             data-draft-key={titleDraft.key ?? undefined}
             className="cal-item-title"
             value={title}
-            disabled={readonly}
+            disabled={frozen}
             maxLength={200}
-            autoFocus={!readonly}
+            autoFocus={!frozen}
             setText={setTitle}
             micRef={titleMic}
           />
@@ -264,7 +272,11 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
         </div>
         {isEvent && item.event.location && <div className="cal-item-location">{item.event.location}</div>}
         {isEvent && readonly && item.event.readonlyReason && <div className="cal-item-warning" data-testid="cal-item-readonly-reason">{item.event.readonlyReason}</div>}
-        {isEvent && !readonly && calendarEventNeedsApproval(item.event) && (
+        {locked && away && (
+          <div className="cal-item-away" data-testid="cal-item-away"><NoticeStatus tone="warn" whole>{away.words}</NoticeStatus></div>
+        )}
+        {locked && away && <span id={whyId} hidden>{away.needs}</span>}
+        {isEvent && !frozen && calendarEventNeedsApproval(item.event) && (
           <div className="cal-item-warning">{item.event.recurring ? 'Recurring series. ' : ''}Editing or deleting may notify the organizer{item.event.organizerName ? ` (${item.event.organizerName})` : ''}{item.event.recurring ? ' and affect the whole series' : ''}. Use Hide event to skip it locally.</div>
         )}
 
@@ -274,7 +286,7 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
               overflow-x hidden the browser's focus auto-scroll shoved the Save
               button clean out of the clickable area (edit silently lost). */}
           <div className="cal-item-row">
-            <input type="date" value={startDate} min="1900-01-01" max="2999-12-31" disabled={readonly} onChange={(e) => setEventDate(e.target.value)} />
+            <input type="date" value={startDate} min="1900-01-01" max="2999-12-31" disabled={frozen} onChange={(e) => setEventDate(e.target.value)} />
             {!allDay && !isEvent && (
               <input type="time" value={startTime} disabled={readonly} onChange={(e) => setStartTime(e.target.value)} />
             )}
@@ -288,9 +300,9 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
           )}
           {isEvent && !allDay && (
             <div className="cal-item-row">
-              <input type="time" value={startTime} disabled={readonly} onChange={(e) => setEventStartTime(e.target.value)} />
+              <input type="time" value={startTime} disabled={frozen} onChange={(e) => setEventStartTime(e.target.value)} />
               <span className="cal-item-dash">–</span>
-              <input type="time" value={endTime} disabled={readonly} onChange={(e) => setEventEndTime(e.target.value)} />
+              <input type="time" value={endTime} disabled={frozen} onChange={(e) => setEventEndTime(e.target.value)} />
             </div>
           )}
           {isEvent && (allDay ? endDate !== startDate || !!item.event.end : endDate !== startDate || misordered) && (
@@ -301,7 +313,7 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
             // no way to say "tomorrow" (permanent dead-end, verifier round 5).
             <div className="cal-item-row">
               <span className="cal-item-dash">to</span>
-              <input type="date" value={endDate || startDate} min="1900-01-01" max="2999-12-31" disabled={readonly} onChange={(e) => setEventEndDate(e.target.value)} />
+              <input type="date" value={endDate || startDate} min="1900-01-01" max="2999-12-31" disabled={frozen} onChange={(e) => setEventEndDate(e.target.value)} />
             </div>
           )}
           {!isEvent && (
@@ -318,7 +330,19 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
           )}
           {!readonly && (
             // While Delete is armed, "Really delete?" is the one main action: Save steps down to a plain key.
-            <button type="button" className={`btn btn-sm${confirmDelete ? '' : ' btn-primary'} cal-item-save`} disabled={invalid || (isEvent && !title.trim() && !saveGate.micBusy && !saveGate.waiting)} onClick={saveGate.send} {...dictationWaitProps(saveGate)}>
+            // While its machine is away Save rests and says why (aria-disabled: Tab still reaches it).
+            <button
+              type="button"
+              className={`btn btn-sm${confirmDelete ? '' : ' btn-primary'} cal-item-save`}
+              disabled={!locked && (invalid || (isEvent && !title.trim() && !saveGate.micBusy && !saveGate.waiting))}
+              aria-disabled={locked || undefined}
+              aria-describedby={locked ? whyId : undefined}
+              data-tip={locked ? away?.needs : undefined}
+              data-tip-side="below"
+              data-testid="cal-item-save"
+              onClick={locked ? undefined : saveGate.send}
+              {...(locked ? {} : dictationWaitProps(saveGate))}
+            >
               Save
             </button>
           )}
@@ -327,7 +351,13 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
               type="button"
               // Delete is the red-worded key; its second press, "Really delete?", the solid red confirm.
               className={confirmDelete ? 'btn btn-sm btn-primary btn-danger' : 'btn btn-sm btn-danger'}
+              aria-disabled={locked || undefined}
+              aria-describedby={locked ? whyId : undefined}
+              data-tip={locked ? away?.needs : undefined}
+              data-tip-side="below"
+              data-testid="cal-item-delete"
               onClick={() => {
+                if (locked) return;
                 if (!confirmDelete) {
                   setConfirmDelete(true);
                   return;

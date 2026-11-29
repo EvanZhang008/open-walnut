@@ -9,6 +9,7 @@ import { memo, type CSSProperties, type PointerEvent as ReactPointerEvent } from
 import { clockLabel, clockRange } from '@/utils/calendar-date';
 import type { CalendarItem } from './calendar-items';
 import { chipTint } from './item-tint';
+import { useCalendarAway } from './calendar-away';
 
 export interface CalendarChipProps {
   item: CalendarItem;
@@ -44,7 +45,11 @@ export const CalendarChip = memo(function CalendarChip({
 }: CalendarChipProps) {
   const isEvent = item.kind === 'event';
   const isDue = item.kind === 'task-due';
-  const readonly = isEvent && (item.event.readonly || !onMovePointerDown);
+  // While the calendar's machine is away an event stays where it is: no move, resize or copy, and
+  // the pointer on it says why (calendar-away.tsx).
+  const away = useCalendarAway();
+  const locked = isEvent && !!away && !item.event.readonly;
+  const readonly = isEvent && (item.event.readonly || !onMovePointerDown || locked);
   const title = isEvent ? item.event.title : item.task.title;
 
   const cls = [
@@ -77,6 +82,7 @@ export const CalendarChip = memo(function CalendarChip({
       data-item-id={item.id}
       data-day={item.day}
       aria-label={isDue ? `Due: ${title}` : title}
+      data-tip={locked ? away!.needs : undefined}
       onPointerDown={readonly ? undefined : (e) => {
         if (e.button !== 0) return; // right/middle button must not arm a drag
         onMovePointerDown?.(e, item);

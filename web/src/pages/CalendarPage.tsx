@@ -45,6 +45,7 @@ import { CalendarItemPopover } from '@/components/calendar/CalendarItemPopover';
 import { useCalendarItemActions } from '@/components/calendar/calendar-item-actions';
 import { gridLocalIso, gridSnappedMinuteAt } from '@/components/calendar/calendar-grid-settings';
 import { CalendarAlert, calendarAlertOf, canCreateEventOf } from '@/components/calendar/CalendarAlert';
+import { CalendarAwayNothingRead, CalendarAwayStatus, awayWithNothingRead, eventsReadAt, useCalendarAway } from '@/components/calendar/calendar-away';
 import { emptyDayLine, isDayEmpty } from '@/components/calendar/phone-empty-day';
 
 const VALID_VIEWS = new Set<CalendarViewKind>(['day', 'week', 'month']);
@@ -241,7 +242,10 @@ export function CalendarPage() {
   const openCreate = useCallback((seed: CreateSeed) => setCreateSeed(seed), []);
 
   const canCreateEvent = canCreateEventOf(calendar);
-  const calendarAlert = calendarAlertOf(calendar);
+  // The machine the calendar plugin runs on is away: the status says so and its writes rest.
+  const away = useCalendarAway();
+  const readAt = eventsReadAt(calendar.sources);
+  const calendarAlert = away ? null : calendarAlertOf(calendar);
 
   const openContextMenu = useCallback(
     (point: { x: number; y: number }, target: { item?: CalendarItem; seed?: CreateSeed }) =>
@@ -296,11 +300,13 @@ export function CalendarPage() {
           railOpen={railShown}
           onToggleRail={phoneLayout ? togglePhoneRail : toggleRail}
           onOpenCalendars={setCalsAnchor}
+          status={away ? <CalendarAwayStatus away={away} readAt={readAt} /> : undefined}
+          statusKey={away ? `${away.words}|${readAt ?? ''}` : undefined}
         />
         {dayEmpty && (
           <EmptyState size="row" testId="cal-empty-day" title={emptyDayLine(from, formatDateOnly(new Date())).replace(/\.$/, '')} />
         )}
-        <CalendarAlert calendar={calendar} onRetry={calendar.refetch} />
+        {away ? awayWithNothingRead(away, calendar) && <CalendarAwayNothingRead away={away} /> : <CalendarAlert calendar={calendar} onRetry={calendar.refetch} />}
         <div className="cal-body">
           {railShown && <CalendarTaskList tasks={tasks} />}
           <div className="cal-view">
@@ -331,7 +337,7 @@ export function CalendarPage() {
                 onCreate={openCreate}
                 onContextMenu={openContextMenu}
                 onItemClick={openItemPopover}
-                canCreateEvent={canCreateEvent}
+                canCreateEvent={canCreateEvent && !away}
               />
             )}
           </div>

@@ -27,6 +27,7 @@ import { SegmentedControl, type SegmentedOption } from '@/components/controls';
 import { EventCreateForm, type CreateEventInput, type EventPreview } from './EventCreateForm';
 import { CreatePlaceholderBlock } from './CalendarGridGhosts';
 import { isInboxProject } from '@open-walnut/core';
+import { useCalendarAway } from './calendar-away';
 
 export type CreateKind = 'event' | 'task';
 export { ONE_LINE_BELOW_PX } from './CalendarGridGhosts';
@@ -88,7 +89,12 @@ export function QuickCreatePopover({ seed, onClose, onCreateTask, onCreateEvent 
   };
   // The page's canCreateEvent gate is OPTIMISTIC while calendar sources load; if
   // it settles to "no writable source", the Task side shows (the kept choice stays).
-  const shown: CreateKind = onCreateEvent ? (openedAs ?? kind) : 'task';
+  // The calendar's machine is away (calendar-away.tsx): Event rests and says why, Task works.
+  const away = useCalendarAway();
+  const shown: CreateKind = onCreateEvent && !away ? (openedAs ?? kind) : 'task';
+  const kindOptions = useMemo<ReadonlyArray<SegmentedOption<CreateKind>>>(() => (away
+    ? KIND_OPTIONS.map((o) => (o.value === 'event' ? { ...o, disabled: true, data: { 'data-tip': away.needs, 'data-tip-side': 'below' } } : o))
+    : KIND_OPTIONS), [away]);
 
   const blockRef = useRef<HTMLDivElement | null>(null);
   const anchorRef = useRef<HTMLElement | null>(seed.anchorEl ?? null);
@@ -192,12 +198,12 @@ export function QuickCreatePopover({ seed, onClose, onCreateTask, onCreateEvent 
             // The side shown can be a one-off (a context menu's, or Task with no calendar): a click
             // on it makes it the kept choice.
             reselect
-            options={KIND_OPTIONS}
+            options={kindOptions}
           />
         )}
         {/* The event form stays mounted while Task shows, so a switch there and
             back keeps the times and calendar the user set. */}
-        {onCreateEvent && (
+        {onCreateEvent && !away && (
           <div className="cal-create-side" hidden={shown !== 'event'}>
             <EventCreateForm seed={seed} onClose={onClose} onCreateEvent={onCreateEvent} onPreview={onPreview} onNoCalendar={onNoCalendar} active={shown === 'event'} />
           </div>

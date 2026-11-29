@@ -1,0 +1,44 @@
+/* The calendar while its machine is away (calendar-away.tsx): the status on the toolbar's line, or
+   on its own line under the toolbar when the line has no room, whole. The status's own look is
+   NoticeStatus's (notice-card.css). */
+
+.cal-toolbar-status-slot {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+}
+
+.cal-away-status {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-sm);
+}
+.cal-away-status:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Under the toolbar: its start under the first key (the toolbar's own 12 px), 8 px of air above. */
+.cal-toolbar-status-line {
+  padding: 8px 12px 0;
+}
+.cal-toolbar-status-line .cal-away-status .wn-notice-status { white-space: normal; }
+
+/* The Agenda's status line, under its header, as its other state lines. */
+.cal-side-away {
+  padding: 6px 12px;
+}
+.cal-side-away .cal-away-status .wn-notice-status { white-space: normal; }
+
+/* The popover's status, where the organizer line sits while the machine answers. */
+.cal-item-away {
+  margin: 4px 0;
+}
+
+/* A right-click row that rests while the machine is away: the menu's standard unavailable row
+   (ContextMenu's `.wn-context-menu-item:disabled`): muted words, no fill under the pointer. The
+   keyboard still reaches it, and its reason shows at its right (hover-tip). */
+.cal-ctx-menu button[aria-disabled='true'],
+.cal-ctx-menu button.cal-ctx-danger[aria-disabled='true'] {
+  color: var(--fg-muted);
+  cursor: default;
+  background: none;
+}

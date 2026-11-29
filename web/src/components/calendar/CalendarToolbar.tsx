@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { addDays, formatDateOnly } from '@/utils/calendar-date';
 import { calendarTitle } from '@/utils/calendar-grid-labels';
 import { CalendarGridControls } from './CalendarGridControls';
@@ -22,6 +22,48 @@ interface Props {
   onToggleRail: () => void;
   /** Opens the in-view calendar visibility popover, anchored to the button. */
   onOpenCalendars?: (anchorEl: HTMLElement) => void;
+  /**
+   * A status that rides the toolbar (the calendar's machine away, calendar-away.tsx): after the
+   * date while the whole line fits, else on a line of its own under the toolbar, whole, its start
+   * under the first key. The date and the keys never move for it, and the toolbar never wraps.
+   */
+  status?: ReactNode;
+  /** Changes when the status's words change (it is measured again). */
+  statusKey?: string;
+}
+
+/** Toolbar gaps (globals.css .cal-toolbar, .cal-toolbar-left): the room the status needs beside its neighbours. */
+const LEFT_GAP = 10;
+const BAR_GAP = 12;
+
+/**
+ * Whether the status fits on the toolbar's line: the left group's own parts (the date at its whole
+ * width), the status, and the right group, with their gaps, inside the toolbar's room.
+ */
+function useStatusInline(barRef: RefObject<HTMLDivElement | null>, leftRef: RefObject<HTMLDivElement | null>, rightRef: RefObject<HTMLDivElement | null>, statusRef: RefObject<HTMLSpanElement | null>, on: boolean, key: string | undefined): boolean {
+  const [inline, setInline] = useState(true);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!on || !bar) return;
+    const decide = () => {
+      const left = leftRef.current;
+      const right = rightRef.current;
+      const status = statusRef.current;
+      if (!left || !right || !status) return;
+      const parts = [...left.children].filter((c) => !c.classList.contains('cal-toolbar-status-slot')) as HTMLElement[];
+      const own = parts.reduce((w, c) => w + (c.classList.contains('cal-title') ? c.scrollWidth : c.getBoundingClientRect().width), 0) + LEFT_GAP * Math.max(0, parts.length - 1);
+      const style = getComputedStyle(bar);
+      const room = bar.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const need = own + LEFT_GAP + status.scrollWidth + BAR_GAP + right.getBoundingClientRect().width;
+      setInline(need <= room);
+    };
+    decide();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(decide);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [barRef, leftRef, rightRef, statusRef, on, key]);
+  return inline;
 }
 
 const STEP: Record<CalendarViewKind, number> = { day: 1, week: 7, month: 0 };
@@ -34,7 +76,14 @@ export const CalendarToolbar = memo(function CalendarToolbar({
   railOpen,
   onToggleRail,
   onOpenCalendars,
+  status,
+  statusKey,
 }: Props) {
+  const barRef = useRef<HTMLDivElement>(null);
+  const leftRef = useRef<HTMLDivElement>(null);
+  const rightRef = useRef<HTMLDivElement>(null);
+  const statusRef = useRef<HTMLSpanElement>(null);
+  const inline = useStatusInline(barRef, leftRef, rightRef, statusRef, !!status, statusKey);
   const step = (dir: 1 | -1) => {
     const next =
       view === 'month'
@@ -43,9 +92,11 @@ export const CalendarToolbar = memo(function CalendarToolbar({
     onAnchorChange(formatDateOnly(next));
   };
 
+  const statusEl = status ? <span ref={statusRef} className="cal-toolbar-status-slot">{status}</span> : null;
   return (
-    <div className="cal-toolbar" data-fit-header="">
-      <div className="cal-toolbar-left">
+    <>
+    <div ref={barRef} className="cal-toolbar" data-fit-header="">
+      <div ref={leftRef} className="cal-toolbar-left">
         <button
           className={`cal-rail-toggle${railOpen ? ' active' : ''}`}
           onClick={onToggleRail}
@@ -71,8 +122,9 @@ export const CalendarToolbar = memo(function CalendarToolbar({
           </button>
         </div>
         <h2 className="pane-title cal-title" data-fit-title="">{calendarTitle(view, anchor)}</h2>
+        {inline && statusEl}
       </div>
-      <div className="cal-toolbar-right">
+      <div ref={rightRef} className="cal-toolbar-right">
         {view !== 'month' && <CalendarGridControls />}
         {onOpenCalendars && (
           <button
@@ -103,5 +155,7 @@ export const CalendarToolbar = memo(function CalendarToolbar({
         />
       </div>
     </div>
+    {!inline && statusEl && <div className="cal-toolbar-status-line" data-testid="cal-toolbar-status-line">{statusEl}</div>}
+    </>
   );
 });

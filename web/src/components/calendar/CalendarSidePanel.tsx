@@ -27,6 +27,7 @@ import { CalendarGridControls } from './CalendarGridControls';
 import { useCalendarItemActions } from './calendar-item-actions';
 import { gridLocalIso, gridSnappedMinuteAt } from './calendar-grid-settings';
 import { CalendarAlert, calendarAlertOf, canCreateEventOf } from './CalendarAlert';
+import { CalendarAwayNothingRead, CalendarAwayStatus, awayWithNothingRead, eventsReadAt, useCalendarAway } from './calendar-away';
 import { emptyDayLine, isDayEmpty } from './phone-empty-day';
 import { EmptyState, LoadingState, UnavailableState } from '../common/EmptyState';
 import '@/styles/header-fit.css';
@@ -121,10 +122,16 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
   // audit), on its own line under the header: the events still loading (tasks of the day may
   // already be on the grid), calendars that were not read (why, and Retry when a read failed),
   // or nothing on the day. A load that failed, or access lost, is the alert's to say.
-  const alerted = calendarAlertOf(calendar) !== null;
+  // The machine the calendar plugin runs on is away: the same status and resting writes as the page.
+  const away = useCalendarAway();
+  const alerted = !away && calendarAlertOf(calendar) !== null;
   const unread = calendar.sources.length > 0 && !calendar.sources.some((s) => s.available && s.enabled);
   const why = calendar.sources.find((s) => s.enabled && !s.available) ?? calendar.sources.find((s) => s.message);
-  const status = alerted
+  const status = away
+    ? (awayWithNothingRead(away, calendar)
+      ? <CalendarAwayNothingRead away={away} />
+      : <div className="cal-side-away"><CalendarAwayStatus away={away} readAt={eventsReadAt(calendar.sources)} testId="cal-side-away-status" /></div>)
+    : alerted
     ? null
     : calendar.loading
       ? <LoadingState size="row" testId="cal-side-status" title="Loading events…" />
@@ -203,7 +210,7 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
           </button>
         </div>
       </div>
-      <CalendarAlert calendar={calendar} onRetry={calendar.refetch} />
+      {!away && <CalendarAlert calendar={calendar} onRetry={calendar.refetch} />}
       {status}
       <div className="cal-side-body">
       <DndContext>
@@ -221,7 +228,7 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
           onContextMenu={(point, target) => setCtxTarget({ point, ...target })}
           onItemClick={(item, anchorEl) => setOpenItem({ item, anchorEl })}
           resizableAllDay
-          canCreateEvent={canCreateEvent}
+          canCreateEvent={canCreateEvent && !away}
         />
       </DndContext>
     </div>
