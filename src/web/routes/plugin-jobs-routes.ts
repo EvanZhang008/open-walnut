@@ -47,15 +47,21 @@ function answerError(req: Request, res: Response, error: unknown): void {
 async function backendPlacement(pluginId: string, runOn: string, config: { hosts?: Record<string, { label?: string }> } & BackendPlacementConfig): Promise<{ ok: true; words?: string } | { ok: false; why: string } | null> {
   const { backendExperimentOn } = await import('../../core/plugins/backend-runner.js')
   if (!backendExperimentOn(config) || pluginId === 'local') return null
-  const [{ registry }, { pluginBackendPlaceable, getPluginLifecycleRecords }, { checkBackendPlacement, formerLeaderPlacementWords, moveBackRefusal }, { formerLeaderHost }, { pluginBackendWroteSecretOn }] = await Promise.all([
+  const [{ registry }, { pluginBackendPlaceable, pluginBackendPlacementRefusal, getPluginLifecycleRecords }, { checkBackendPlacement, formerLeaderPlacementWords, moveBackRefusal }, { formerLeaderHost }, { pluginBackendWroteSecretOn }] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'),
     import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'), import('../../core/plugins/backend-elsewhere.js'),
   ])
-  if (!pluginBackendPlaceable(registry, pluginId)) return null
+  // A plugin whose choice is about its backend but that cannot run elsewhere yet (a credential place
+  // Walnut does not know, a write to an account the leader does not count): refused with why.
+  const refusal = pluginBackendPlacementRefusal(registry, pluginId)
+  if (!refusal && !pluginBackendPlaceable(registry, pluginId)) return null
   const name = getPluginLifecycleRecords(registry).find((r) => r.id === pluginId)?.name ?? pluginId
   const label = runOn ? config.hosts?.[runOn]?.label : undefined
   const check = checkBackendPlacement({ pluginName: name, host: runOn, ...(label ? { hostLabel: label } : {}), formerLeader: formerLeaderHost() })
   if (!check.ok) return check
+  if (check.where === 'former-leader' && refusal) {
+    return { ok: false, why: `${name} cannot run on ${label?.trim() || check.host}: ${refusal.replace(/\.$/, '')}. Nothing was copied.` }
+  }
   // Back to the leader, after it wrote a credential of its own there: refused, nothing copied.
   const wroteOn = check.where === 'leader' ? pluginBackendWroteSecretOn(pluginId) : null
   if (wroteOn) return { ok: false, why: moveBackRefusal(name, config.hosts?.[wroteOn]?.label?.trim() || wroteOn) }

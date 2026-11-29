@@ -42,6 +42,7 @@ import { getConfig, migrateStoredConfig, updatePluginConfig } from './config-man
 import { validateConfigValue } from './plugins/plugin-config-schema.js';
 import { isHostReplicaProgram } from './server-role.js';
 import { hasCapability } from './capabilities.js';
+import { placedSendsWired } from './plugins/placed-sends.js';
 import { bulkMigrateTasks } from './task-manager.js';
 import { ensureExtIndexes } from './task-db.js';
 import { setExtIndexes } from './ext-index-registry.js';
@@ -85,7 +86,7 @@ import { CORE_SERVICE_OWNER, removeServicesOf } from './plugins/service-registry
 import { bus } from './event-bus.js';
 import { createServerPluginApi } from './plugins/server-api.js';
 import { parseTaskVisibility } from './plugins/plugin-task-visibility.js';
-import { parseManifestCredentials } from './plugins/credential-places.js';
+import { credentialPlacesKnown, parseManifestCredentials } from './plugins/credential-places.js';
 import { forgetBackendLoadState, holdsHere, loadSourceOf, pluginConfigsOf, releaseHeld, setLoadSource, settleStep, sourceCodeDirs, sourceTakes, type PluginLoadSource } from './plugins/backend-load.js';
 import type {
   PluginManifest,
@@ -2444,14 +2445,33 @@ export function loadPluginsFrom(registry: IntegrationRegistry, source: PluginLoa
 /**
  * Whether `pluginId`'s backend may be placed on another machine (plugins/backend-placement.ts): a
  * plugin this server found, built in, or not built in and declaring no jobs (for such a plugin,
- * `plugin_jobs.<id>.run_on` already says where its jobs run, and keeps that meaning).
+ * `plugin_jobs.<id>.run_on` already says where its jobs run, and keeps that meaning), with nothing
+ * refusing it (pluginBackendPlacementRefusal).
  */
 export function pluginBackendPlaceable(registry: IntegrationRegistry, pluginId: string): boolean {
+  return placementCandidate(registry, pluginId) && pluginBackendPlacementRefusal(registry, pluginId) === null;
+}
+
+/** A plugin whose "Runs on" choice is about its backend: found here, built in or installed with no jobs. */
+function placementCandidate(registry: IntegrationRegistry, pluginId: string): boolean {
   const source = pluginSources.get(registry)?.get(pluginId);
   if (!source) return false;
   if (source.isBuiltin) return true;
   const jobs = manifestMap(registry).get(pluginId)?.jobs;
   return !jobs || Object.keys(jobs).length === 0;
+}
+
+/**
+ * Why a plugin whose "Runs on" choice is about its backend may still not run on another machine, in
+ * words for the person, or null: every place it keeps a credential must be known, so each is read
+ * there and each write of it counted (plugins/credential-places.ts), and every write to the person's
+ * accounts must go through the leader's count (plugins/placed-sends.ts). Null for any other plugin.
+ */
+export function pluginBackendPlacementRefusal(registry: IntegrationRegistry, pluginId: string): string | null {
+  if (!placementCandidate(registry, pluginId)) return null;
+  const builtin = pluginSources.get(registry)?.get(pluginId)?.isBuiltin === true;
+  const declared = (manifestMap(registry).get(pluginId) as { credentials?: unknown } | undefined)?.credentials;
+  return credentialPlacesKnown(pluginId, { builtin, declared }) ?? (builtin ? placedSendsWired(pluginId) : null);
 }
 
 /** Whether this build ships a plugin of that id (its folder in the built-in plugins). */

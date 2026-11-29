@@ -87,6 +87,11 @@ describe('plugin jobs routes', () => {
         code: 'backend_placement_refused',
         error: 'Jira cannot run on Dev box (devbox): its settings and credentials are not on that machine, and putting them there means copying them, which is your own decision. Nothing was copied.',
       })
+      // A built-in whose writes to the person's accounts the leader does not count yet stays here.
+      const mail = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'oldmac' })
+      expect(mail.status).toBe(400)
+      expect(mail.data).toEqual({ code: 'backend_placement_refused', error: expect.stringMatching(/ cannot run on oldmac: Its writes to your accounts cannot run on another machine yet: .*\. Nothing was copied\.$/) })
+      expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toMatch(/mail:\s*\n\s*run_on: oldmac/)
       const taken = await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: 'oldmac' })
       expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: expect.stringMatching(/^Jira moves to oldmac once that machine says/) } })
       // It wrote a credential of its own on the old machine (that machine's report said so): moving it
