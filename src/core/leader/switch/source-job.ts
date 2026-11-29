@@ -14,7 +14,7 @@ import { readFinalStopResult, readHistory, readMarker, removeMarker, summarize, 
 import { olderVersion } from './self-check.js'
 import { LocalSide, type SwitchSide } from './side.js'
 import { isRemoteWitness, machineByHome, machineById, readHomeSwitchConfig, type LeaderSwitchSettings } from './settings.js'
-import { makeWitnessReader, type WitnessReading } from './witness-reader.js'
+import { majorityAnswered, makeWitnessReader, type WitnessReading } from './witness-reader.js'
 import { alive, processStartMark, sameProcess } from '../../trial-start/process.js'
 import {
   SOURCE_FINAL, StepFailed, SwitchRefused, committedRecord, handoverStanding, killPoint, readSwitchState, sourceCancelFile, stepLogger, switchStateFile, takeBackMs, waitDoorsOpen,
@@ -353,8 +353,14 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
             save('restore', 'the old leader cancelled the handover and leads again')
             break
           }
-          const standing = await readStanding()
-          if (standing === undefined) throw new SwitchRefused('no majority of the witnesses answers, so it is not known whether the new leader committed: this side stays stopped; rerun with --cancel (no witness majority, no leader)')
+          const now = await read().catch(() => ({ standing: undefined, answered: 0 }))
+          const standing = now.standing
+          if (standing === undefined) {
+            // A majority answering with no one record among them: the new leader's commit may have stood and its renews
+            // stopped part way (its records on some, the handover on others). The old leader never leads over it.
+            if (majorityAnswered(settings, now.answered)) throw new SwitchRefused(`the witnesses answer (${now.answered} of ${settings.witnesses.length}) but no record stands at a majority of them, so it is not known whether ${s.to} committed: this side stays stopped and does not lead over it. On ${s.to}, \`walnut leader switch --status\` shows its job, and \`--resume\` there finishes a commit that stood (no witness majority, no leader)`)
+            throw new SwitchRefused('no majority of the witnesses answers, so it is not known whether the new leader committed: this side stays stopped; rerun with --cancel (no witness majority, no leader)')
+          }
           save('restore', handoverStanding(standing, s)
             ? `the old leader's server stopped, so nobody can cancel its handover (record ${standing!.number}): the old leader takes the permission back once it runs out at the witnesses`
             : 'no handover stands')

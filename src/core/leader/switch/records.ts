@@ -295,6 +295,22 @@ export function readMayAct(home: string): MayActLine[] {
   return lines
 }
 
+/**
+ * The first time `machine`'s server in `home` held the write permission at or after `sinceMs` (wall clock, this
+ * machine's): its boot or lease line (the record a majority took, its doors open from then on), or a door it passed
+ * with no such line kept. Null: it never did, as far as this home's log says.
+ */
+export function actedSince(home: string, machine: string, sinceMs: number): { record?: number; at: string } | null {
+  let door: { at: string } | null = null
+  for (const l of readMayAct(home)) {
+    if (l.machine !== machine || !l.mayAct || !(l.t >= sinceMs)) continue
+    // Its boot that led at once, or a later round that took it: the record a majority took.
+    if ((l.event === 'lease' || l.event === 'boot') && typeof l.record === 'number') return { record: l.record, at: l.at }
+    if (l.event === 'door' && !door) door = { at: l.at }
+  }
+  return door
+}
+
 export type RecordSummary = Pick<PermitRecord, 'number' | 'kind' | 'holder' | 'by' | 'from' | 'to'>
 
 export function summarize(r: PermitRecord | null | undefined): RecordSummary | null {

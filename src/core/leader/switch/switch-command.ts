@@ -20,7 +20,7 @@ import { machineIdFile, permitHolderId } from './machine-id.js'
 import { serverCommand } from '../../trial-start/process.js'
 import { homeKey, switchFolder, ticketName, readSwitchFile, writeSwitchFile } from './ticket.js'
 import {
-  SOURCE_FINAL, SwitchRefused, TARGET_FINAL, readSwitchState, readTargetState, sourceCancelFile, targetCancelName,
+  SOURCE_FINAL, SwitchRefused, TARGET_FINAL, heldMessage, readSwitchState, readTargetState, sourceCancelFile, targetCancelName,
   type SwitchState, type TargetState,
 } from './flow.js'
 import { targetJobLog, targetJobArgs } from './peer.js'
@@ -241,6 +241,7 @@ export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOu
       return { code: 4, source: mine, target: tgt, message: `the source job died at step ${mine.step}${exited?.signal ? ` (${exited.signal})` : ''}: rerun \`walnut leader switch --resume\`` }
     }
     if (t && !tgtRunning && tgt && !TARGET_FINAL.has(tgt.step) && Date.now() - started > 3_000) {
+      if (tgt.held) return { code: 1, source: mine, target: tgt, message: heldMessage(tgt) }
       return { code: 4, source: mine, target: tgt, message: `the target job on ${tgt.to} died at step ${tgt.step}: rerun \`walnut leader switch --resume\`` }
     }
     if (srcEnded && mine && SOURCE_FINAL.has(mine.step) && (!t || !tgtRunning)) {
@@ -271,7 +272,7 @@ export async function switchStatus(o: { home: string; env?: NodeJS.ProcessEnv })
       const id = /^(.+)\.state\.json$/.exec(n)?.[1]
       if (!id) continue
       const t = readTargetState(m.standbyDir, id)
-      if (t) targets.push({ id, machine: t.to, step: t.step, running: targetJobRunning(m.standbyDir, id), handover: t.handover, commit: t.commit ?? null, downtimeMs: t.downtimeMs ?? null, rollbackWhy: t.rollbackWhy ?? null, last: t.log.at(-1) ?? null })
+      if (t) targets.push({ id, machine: t.to, step: t.step, running: targetJobRunning(m.standbyDir, id), handover: t.handover, commit: t.commit ?? null, downtimeMs: t.downtimeMs ?? null, rollbackWhy: t.rollbackWhy ?? null, held: t.held ?? null, commitSeen: t.commitSeen ?? null, last: t.log.at(-1) ?? null })
     }
   }
   const switchId = source?.id ?? (targets.at(-1)?.id as string | undefined)

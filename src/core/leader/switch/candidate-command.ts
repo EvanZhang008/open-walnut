@@ -19,7 +19,7 @@ import { machineById, readCopySwitchConfig, readHomeSwitchConfig } from './setti
 import { readMarker } from './records.js'
 import { permitHolderId } from './machine-id.js'
 import { newSwitchId, type CheckReport } from './ticket.js'
-import { SwitchRefused, TARGET_FINAL, readTargetState } from './flow.js'
+import { SwitchRefused, TARGET_FINAL, heldMessage, readTargetState } from './flow.js'
 import { targetJobLog } from './peer.js'
 import { RELAY_BEGIN_PATH, RELAY_JOB_PATH, leaderRelaySocketPath, relayAbsent, relayDaemonDir, relayRequest, relaySocketOpener, type RelayAnswer } from './leader-relay.js'
 import { readFrom, type SwitchOutcome } from './switch-command.js'
@@ -151,6 +151,7 @@ export async function runCandidateSwitch(o: CandidateSwitchOptions): Promise<Swi
     // A target job here that stopped part way.
     if (tgt && !TARGET_FINAL.has(tgt.step) && !targetJobRunning(standbyDir, switchId)) {
       stoppedRunningAt ||= Date.now()
+      if (Date.now() - stoppedRunningAt > 3_000 && tgt.held) return { code: 1, source: null, target: tgt, message: heldMessage(tgt) }
       if (Date.now() - stoppedRunningAt > 3_000) return { code: 4, source: null, target: tgt, message: `the target job on ${self.id} died at step ${tgt.step}: rerun \`walnut leader switch --resume\` here` }
     } else stoppedRunningAt = 0
     if (Date.now() > until && !tgt) return { code: 4, source: null, target: null, message: `no target job started on ${self.id} within the commit window; \`walnut leader switch --status\` on ${leaderId} shows where its job stands` }

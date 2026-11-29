@@ -235,7 +235,29 @@ they show its commit the switch goes forward instead. Otherwise it demotes the t
 (`<home>.trial-failed-<switch>`, the folder it displaced comes back), builds the standby copy again
 from its chunks, removes its claim and writes a `gave-up` note. The source job, when the old
 leader's server still runs, has it cancel its handover and lead at once (a handover and a cancel
-never both stand). Once it stopped no process can cancel (the record was its process's): the
+never both stand).
+
+Once the commit's server ran (`commitStartedAt`), the new home may hold what that server wrote and sent: it is
+moved aside only on a read that shows the commit never stood (`flow.ts` `commitOutcome`). The target job stops the
+server first, then reads the witnesses and the server's own log of its permission (`may-act.jsonl` in the new home,
+its boot or lease lines since the commit's server started):
+
+| The witnesses show | Its server held the permission | The target job |
+|---|---|---|
+| its commit (a record of the new leader above the handover) | either | goes forward |
+| no record at a majority (none answers, or they disagree) | yes, record N | goes forward on record N (`commitSeen`): the commit stood, its renews were cut part way |
+| no record at a majority | no | stops with the new home in place (`held`, a `held` note, exit 1): not known whether it committed |
+| the handover, or another record, at a majority | yes | stops with the new home in place: a person decides |
+| the handover, or another record, at a majority | no | rolls back: its commit never stood (a record that stood at a majority is above anything a majority shows later) |
+
+Before the commit's server ran, any failure rolls back as before. `--resume` on a held job decides again from what
+the witnesses hold then. The restore step never moves the home aside once the log shows the permission held. The
+remote rehearsal of 2026-11-29 (mac-shaped) is the case it covers: the new leader's first renew stood on two of three
+witnesses and its doors opened for a minute, then one way went down and its permission ran out; the job read no
+majority and moved the home aside, while the witnesses (the handover on one, its records on two) kept the old
+leader from leading again. `tests/core/leader/switch/commit-unseen.test.ts` walks every history of the commit's
+records over three witnesses with the witnesses' rules: neither this rule nor the old leader's cancel ever gives up
+a commit that stood. Once it stopped no process can cancel (the record was its process's): the
 marker is removed and the old leader starts again, **with its doors closed until its handover
 runs out at the witnesses (up to a minute)**, then grants itself, within 113.3 s of its boot (its first
 read of the witnesses) with the default clocks ([Restarts](#restarts)). Nothing was lost: the old home was never changed.
@@ -1426,7 +1448,8 @@ nobody allowed did before. Either way every tool answers as it did (`link(host)`
 | the handover does not reach a majority | the old leader's server cancels what part stood and leads on | `Rolled back: ...`, exit 3, old leader running |
 | a void final batch six times, a home that still changes, a copy that fails its self-check, a trial start that fails, a version too old | rolled back, old leader started again; it acts once its handover ran out (up to a minute) | `Rolled back: <the step and why>`, exit 3 |
 | the command killed anywhere | the next `--resume` finishes or rolls back | the step it resumes at, then the outcome |
-| the cancel cannot reach a majority, or no majority answers whether the new leader committed | both sides stay stopped | "rerun with --cancel (no witness majority, no leader)", exit 1 |
+| the cancel cannot reach a majority, or no majority answers whether the new leader committed | both sides stay stopped; the new leader's job keeps its new home in place (never moved aside once its commit's server ran) | "rerun with --cancel (no witness majority, no leader)", exit 1; on the new leader "stopped with its new home in place ... `--resume` decides again" |
+| the witnesses answer but disagree (the new leader's commit stood, then its renews reached only some) | the new leader's job goes forward on its server's own record of the commit; the old leader's `--cancel` stays stopped and never leads over it | on the old leader "the witnesses answer (3 of 3) but no record stands at a majority ...", exit 1 |
 | a second switch command on the same home | refused | "another `walnut leader switch` runs on this home" |
 | the new leader does not start after the commit | it cannot roll back; the old home stays handed over | "committed, but the new leader did not start ... rerun with --resume", exit 1 |
 | someone starts the old home by hand | it runs as a standby, experiment on or off, witnesses reachable or not: leads nothing, opens nothing in the home | `/api/leader/status` says who leads; every other request 409 `handed_over` |

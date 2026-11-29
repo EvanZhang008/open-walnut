@@ -21,7 +21,9 @@
  * Each job writes its step before it runs it and takes `--resume`. Before the commit any failure
  * rolls back, each side on its own: the target job demotes and leaves a `gave-up` note; the source
  * job takes the handover back while the old server runs, else starts it again (it leads once its
- * handover ran out). The witnesses' record decides; a note only says it sooner.
+ * handover ran out). The witnesses' record decides; a note only says it sooner. Once the commit's
+ * server started, the target job demotes only on a read that shows its commit never stood
+ * (commitOutcome): a commit its own server saw stand goes forward, and one nobody can read stays put.
  *
  * This file: what both jobs and the command share. The command: switch-command.ts.
  */
@@ -122,6 +124,18 @@ export interface TargetState {
   readyAt?: string
   downtimeMs?: number
   rollbackWhy?: string
+  /** When the commit's server was first started: from then on this machine may have held the permission and acted. */
+  commitStartedAt?: string
+  /**
+   * The commit the cancel step found standing (commitOutcome 'forward'): at the witnesses, or by this machine's own
+   * server (its lease in the home's may-act.jsonl) when the job's read missed it. The commit step goes on from it.
+   */
+  commitSeen?: { record: number; at: string }
+  /**
+   * The job stopped with the promoted home in place instead of rolling back (commitOutcome 'hold'): whether the commit
+   * stood is not known, or this machine acted under a record the witnesses no longer show. `--resume` decides again.
+   */
+  held?: { at: string; why: string }
   /** A takeover rolled back on something that may pass (its re-check, a witness out of reach): the watch tries again. */
   rollbackKind?: 'not-now'
   /** A takeover's job started again after it ended part way (takeover-watch.ts takeoverUnderWay): how often, the last when. */
@@ -139,6 +153,14 @@ export interface TargetState {
 
 export class SwitchRefused extends Error {
   constructor(message: string) { super(message); this.name = 'SwitchRefused' }
+}
+
+/**
+ * The target job stopped with its promoted home in place (TargetState.held): not a rollback, and not a failure a
+ * step's catch turns into one. The job ends; `--resume` decides again.
+ */
+export class StayPut extends SwitchRefused {
+  constructor(message: string) { super(message); this.name = 'StayPut' }
 }
 
 /**
@@ -180,6 +202,53 @@ export function committedRecord(standing: PermitRecord | null | undefined, st: {
   if (!standing || standing.number <= (st.handover ?? 0)) return false
   if (standing.kind === 'release') return standing.by === st.to
   return standing.holder === st.to && standing.kind !== 'handover'
+}
+
+/**
+ * What the target job does when it would give up on its commit once the commit's server started (that server stopped
+ * first, so what the witnesses hold next is final). Rolling back moves the promoted home aside: whatever this machine
+ * wrote and sent under its commit would then exist only in the moved-aside folder, while every witness that took its
+ * record keeps the old leader from leading again. So:
+ *
+ *   the read shows its commit (committedRecord)                    forward
+ *   its own server held a record at a majority (`acted`, its       forward on that record when no record stands at a
+ *   lease in the home's may-act.jsonl) and the read shows none     majority now (a renew cut off part way leaves the
+ *                                                                  witnesses on different records)
+ *   it acted, but the read shows another record at a majority      hold: a person decides
+ *   or acted with no record number (a door line, no lease line)
+ *   nothing stands at a majority, or no majority answers, and the   hold: whether it committed is not known
+ *   commit's server ran
+ *   otherwise (a read that shows the handover, or another record,  roll back: its commit never stood (numbers only grow
+ *   and it never acted; or no commit server ran)                   at a witness, so a record of this machine that stood
+ *                                                                  at a majority is above anything a majority shows)
+ *
+ * tests/core/leader/switch/commit-unseen.test.ts walks every history of the commit's records over three witnesses and
+ * checks that neither this rule nor the old leader's cancel ever gives up a commit that stood.
+ */
+export function commitOutcome(o: {
+  standing: PermitRecord | null | undefined
+  st: { handover?: number; from: string; to: string }
+  acted: { record?: number; at: string } | null
+  commitStarted: boolean
+}): { decision: 'forward'; record: number; why: string } | { decision: 'hold' | 'roll-back'; why: string } {
+  const { standing, st, acted } = o
+  if (committedRecord(standing, st)) return { decision: 'forward', record: standing!.number, why: `record ${standing!.number} of ${st.to} stands at a majority` }
+  const shown = standing === undefined ? 'no record at a majority of the witnesses' : standing === null ? 'no record at all' : `record ${standing.number} (${standing.kind} by ${standing.by}) at a majority`
+  if (acted) {
+    if (acted.record !== undefined && standing === undefined) {
+      return { decision: 'forward', record: acted.record, why: `${st.to}'s server held record ${acted.record} at a majority of the witnesses from ${acted.at} (its outward doors opened), so the commit stood; the witnesses now show ${shown}` }
+    }
+    return { decision: 'hold', why: `${st.to}'s server held the write permission from ${acted.at}${acted.record !== undefined ? ` (record ${acted.record})` : ''} and its outward doors opened, but the witnesses now show ${shown}: what it wrote is only in its home, so the home stays in place and a person decides` }
+  }
+  if (o.commitStarted && standing === undefined) return { decision: 'hold', why: `the commit's server ran and the witnesses show ${shown}, so it is not known whether ${st.to} committed: the home stays in place` }
+  return { decision: 'roll-back', why: shown }
+}
+
+/**
+ * What a target job that stopped with its home in place says (the command's last line, `--status`).
+ */
+export function heldMessage(t: Pick<TargetState, 'to' | 'targetHome' | 'held'>): string {
+  return `${t.to} stopped with its new home in place (${t.targetHome}), not rolled back: ${t.held?.why ?? 'its commit is not known'}. \`walnut leader switch --resume\` on ${t.to} decides again from what the witnesses hold then: forward once they show its commit, rolled back only once they show it never stood (the old leader takes the lead back only once they show its handover)`
 }
 
 /** The handover of this switch is what the witnesses hold. */
