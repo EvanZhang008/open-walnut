@@ -120,8 +120,10 @@ export interface TargetState {
   readyAt?: string
   downtimeMs?: number
   rollbackWhy?: string
-  /** A takeover rolled back on something that may pass (its re-check, its commit window): the watch tries again. */
+  /** A takeover rolled back on something that may pass (its re-check, a witness out of reach): the watch tries again. */
   rollbackKind?: 'not-now'
+  /** A takeover's job started again after it ended part way (takeover-watch.ts takeoverUnderWay): how often, the last when. */
+  resumes?: { n: number; at: string }
   offlineChecked?: boolean
   /** What the copy held as it became the home (self-check.ts readCopyFacts): the trial compares with it, never with the old home. */
   copyFacts?: import('./self-check.js').CopyFacts
@@ -137,8 +139,10 @@ export class SwitchRefused extends Error {
   constructor(message: string) { super(message); this.name = 'SwitchRefused' }
 }
 
-/** A step that failed: before the commit the job rolls back, after it it stops and says how to go on. */
-/** A step that cannot go on: the job rolls back. `not-now`: a takeover that may be tried again (takeover-watch.ts). */
+/**
+ * A step that failed: before the commit the job rolls back, after it it stops and says how to go on. `not-now`: a
+ * takeover's rollback that may pass, which its watch tries again (takeover-watch.ts).
+ */
 export class StepFailed extends Error {
   constructor(message: string, readonly kind?: 'not-now') { super(message); this.name = 'StepFailed' }
 }

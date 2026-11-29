@@ -27,10 +27,10 @@ import { readSwitchFile, switchFolder, writeSwitchFile } from './ticket.js'
 import { readTakeoverBase, readTakeovers } from './takeover-job.js'
 import { copyHomeOf } from './takeover.js'
 
-/** The most bytes of the tail saved apart (the rest is listed: the home still holds it). */
 /** How far before the copy's moment the tail looks for the old leader's sends (the witnesses' op retention). */
 export const TAIL_OPS_BEFORE_MS = 3_600_000
 
+/** The most bytes of the tail saved apart (the rest is listed: the home still holds it). */
 export const TAIL_COPY_MAX_BYTES = 512 * 1024 * 1024
 
 export const tailName = (id: string) => `${id}.tail.json`

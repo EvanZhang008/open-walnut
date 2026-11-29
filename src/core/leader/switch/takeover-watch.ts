@@ -22,7 +22,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { newSwitchId, readSwitchClaim, readSwitchFile, switchFolder, ticketName, writeSwitchFile } from './ticket.js'
+import { newSwitchId, readSwitchClaim, readSwitchFile, switchFolder, targetStateName, ticketName, writeSwitchFile } from './ticket.js'
 import { readTargetState, type TargetState } from './flow.js'
 import { targetJobRunning } from './target-job.js'
 import { copyProgress } from './progress.js'
@@ -77,7 +77,7 @@ const OFF_EVERY_MS = 60_000
 const NOT_NOW_TRIES = 3
 /** A ticket whose job has written no state yet counts as starting this long. */
 const STARTING_MS = 120_000
-/** A takeover whose job ended part way is started again at most this often, this many times per process. */
+/** A takeover whose job ended part way is started again at most this often, this many times in all. */
 const RESUME_EVERY_MS = 60_000
 const RESUME_TRIES = 3
 
@@ -137,27 +137,25 @@ function ticketRecord(standbyDir: string, id: string): number | null {
 
 export interface UnderWay { id: string; alive: boolean; resumed?: boolean; why?: string }
 
-/** Starts of takeover jobs this process made again, by switch id (RESUME_TRIES, RESUME_EVERY_MS). */
-const resumes = new Map<string, { n: number; at: number }>()
-
 /**
  * A takeover of this standby folder under way (its state not final), whatever the copy holds now: after its promotion
  * the copy is gone, so the watch would read no config there. One whose job ended part way (a reboot, a kill) is
- * started again on its state, at most RESUME_TRIES times a process; past that a person finishes it
+ * started again on its state, at most RESUME_TRIES times (counted in its state); past that a person finishes it
  * (`walnut leader switch --resume`). Its place: the copy's config, or the home's once promoted.
  */
 export async function takeoverUnderWay(o: { standbyDir: string; me: string; env: NodeJS.ProcessEnv; start?: TakeoverWatchOptions['start']; log?: TakeoverWatchOptions['log'] }): Promise<UnderWay | null> {
   for (const st of takeoversOn(o.standbyDir)) {
     if (st.step === 'rolled-back' || st.step === 'done') continue
     if (targetJobRunning(o.standbyDir, st.id)) return { id: st.id, alive: true }
-    const r = resumes.get(st.id) ?? { n: 0, at: 0 }
-    if (r.n >= RESUME_TRIES) return { id: st.id, alive: false, why: `takeover ${st.id} ended part way ${r.n} times (at ${st.step}): \`walnut leader switch --resume\` finishes it` }
-    if (Date.now() - r.at < RESUME_EVERY_MS) return { id: st.id, alive: false, why: `takeover ${st.id} ended part way (at ${st.step}); started again a moment ago` }
+    // Counted in its state (every process that starts it again, the watch's and a waiting server's, spends one budget).
+    const r = st.resumes ?? { n: 0, at: '' }
+    if (r.n >= RESUME_TRIES) return { id: st.id, alive: false, why: `takeover ${st.id} ended part way ${r.n + 1} times (at ${st.step}): \`walnut leader switch --resume\` finishes it` }
+    if (r.at && Date.now() - Date.parse(r.at) < RESUME_EVERY_MS) return { id: st.id, alive: false, why: `takeover ${st.id} ended part way (at ${st.step}); started again a moment ago` }
     const copy = await readCopySwitchConfig(copyHomeOf(o.standbyDir)).catch(() => null)
     const settings = copy?.settings ?? readHomeSwitchConfig(st.targetHome).settings
     const place = settings ? machineById(settings, o.me) : undefined
     if (!place) return { id: st.id, alive: false, why: `takeover ${st.id} ended part way, and no config names this machine (${o.me}) to start it again` }
-    resumes.set(st.id, { n: r.n + 1, at: Date.now() })
+    writeSwitchFile(o.standbyDir, targetStateName(st.id), { ...st, resumes: { n: r.n + 1, at: new Date().toISOString() } })
     const job = await (o.start ?? startJob)({ me: place, standbyDir: o.standbyDir, switchId: st.id, env: o.env }).catch((err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) }))
     o.log?.('warn', 'leader takeover: its job had ended part way; started again on its state', { switchId: st.id, step: st.step, try: r.n + 1, ok: job.ok, ...(job.ok ? {} : { why: job.why }) })
     return { id: st.id, alive: job.ok, resumed: job.ok, ...(job.ok ? {} : { why: `takeover ${st.id} ended part way and did not start again: ${job.why ?? 'no reason'}` }) }

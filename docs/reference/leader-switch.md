@@ -2118,19 +2118,24 @@ service runs it; it ends once its takeover made the machine the leader). It read
 and writes only its standby folder: the ticket and the job's files. One takeover at a time per standby folder and
 per home: a takeover under way is looked for first, before the copy's config (after its promotion the copy is the
 home), and one whose job ended part way (a reboot, a kill) is started again on its state, once a minute and three
-times a process at most; past that a person finishes it (`walnut leader switch --resume`). A server started on the
+times at most (counted in its state); past that a person finishes it (`walnut leader switch --resume`). A server started on the
 home while it is being promoted waits (`promotion-wait.ts`) and starts such a job again too, since no watch runs
 there. A takeover that rolled back on the copy or the trial is not tried again on that record (`given-up`, a person
-decides); one that rolled back on what may pass (`rollbackKind: not-now`: its re-check, a witness out of reach, its
-commit window) is, up to three times, so a failing takeover never loops. With the takeover off in the leader's
+decides); one that rolled back on what may pass (`rollbackKind: not-now`: its re-check, a witness out of reach) is,
+up to three times, so a failing takeover never loops. With the takeover off in the leader's
 config the watch looks once a minute.
 Its state is in the standby's `/api/leader/status` (`takeover`).
 
 **The job.** The switch's own target job (`target-job.ts`) on a takeover ticket: in place of the wait for the
 old leader's final mark it checks everything again now (the same record, run out, the copy close enough,
 `checkTakeoverAgain`) and verifies the copy, then the promotion, the trial, the commit (the grant), the
-service role and the real start, as a switch. Its commit window starts again at each start of the job before the
-commit: no old leader waits to take the lead back, and the witnesses decide the grant. The takeover's record goes into the new home,
+service role and the real start, as a switch. Its commit window is long (20 minutes, or `commit_window_s` when
+longer) and starts again at each start of the job before the commit: no old leader waits to take the lead back,
+and the witnesses decide the grant. What bounds a takeover is the hour the witnesses keep a routine slot the old
+leader ran: before the promotion and again right before the commit, the job adds how far behind the copy was
+proven, a lease, how long the record had been gone when the ticket was written, and the time since then on this
+machine's clock (retries, resumes, a slow trial); past the hour less 5 minutes and the drift it rolls back for
+good and a person decides (`takeover-job.ts takeoverTooLate`). The takeover's record goes into the new home,
 `cache/leader-takeover/<id>/takeover.json` and `base.json.gz` (the batch's file list, by hash and stat), and
 Walnut Health on the new leader says once that the lead moved, from which machine and from which moment.
 Sessions of the data home do not follow a takeover (no carry: the old machine is gone).

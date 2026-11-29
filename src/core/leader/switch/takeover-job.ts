@@ -20,6 +20,7 @@ import { StepFailed, type TargetState } from './flow.js'
 import { copyProgress } from './progress.js'
 import { judgeTakeoverWaiting, type TakeoverReading } from './takeover.js'
 import { writeDurableJson } from './records.js'
+import { holderLeaseMs } from '../permit/rules.js'
 import type { LeaderSwitchSettings } from './settings.js'
 
 export const TAKEOVER_DIR_REL = 'cache/leader-takeover'
@@ -79,10 +80,36 @@ export async function checkTakeoverAgain(o: { st: TargetState; settings: LeaderS
   if (!v.ok) throw new StepFailed(`no takeover: ${v.why}`, 'not-now')
   if (v.record.number !== o.st.handover) throw new StepFailed(`no takeover: the witnesses hold record ${v.record.number} now, not record ${o.st.handover} that the takeover began on`, 'not-now')
   if (!o.settings.takeover && !t.acceptedBehind) throw new StepFailed('no takeover: leader_switch.takeover is off in the copy\'s config', 'not-now')
+  // Final: past the witnesses' hour nothing gets better by waiting (checked again right before the commit).
+  const late = takeoverTooLate(o.st, o.settings)
+  if (late) throw new StepFailed(`no takeover: ${late}`)
   const verified = await verifyStandby(o.standbyDir)
   const st = await standbyStatus(o.standbyDir)
   if (st.batch === null || st.takenAt === null) throw new StepFailed(`no takeover: the standby copy ${o.standbyDir} holds no complete batch`, 'not-now')
   return { batch: st.batch, takenAt: st.takenAt, why: `${v.why}; copy batch ${st.batch} of ${st.takenAt}${verified.drift.length ? ` (${verified.drift.length} changed file(s) in it put back first)` : ''}` }
+}
+
+/** A takeover's commit window (target-job.ts): long, since takeoverTooLate bounds it. */
+export const TAKEOVER_COMMIT_WINDOW_MS = 20 * 60_000
+/** Kept from the witnesses' hour for the clocks and the commit itself. */
+const TOO_LATE_MARGIN_MS = 5 * 60_000
+
+/**
+ * Why a takeover must not lead now, or null: the witnesses keep a settled op `opRetainMs` (an hour), and a routine slot
+ * the old leader ran after the copy is set aside by the new leader only while they still hold it. Since the copy's
+ * moment, at most: how far behind it was proven (behindAtMostMs), the lease, how long the record had been gone when
+ * the ticket was written (goneForMs), and the time since then on this machine's clock (retries, resumes, a slow trial).
+ * Past the hour less a margin a person decides (`walnut leader takeover --accept-behind`, which is told so). A person's
+ * takeover past the proof has no bound to keep.
+ */
+export function takeoverTooLate(st: TargetState, settings: LeaderSwitchSettings, now = Date.now()): string | null {
+  const t = st.takeover
+  if (!t || t.acceptedBehind || !t.begunAt) return null
+  const p = settings.params
+  const since = (t.behindAtMostMs ?? 0) + holderLeaseMs(p) + t.goneForMs + Math.max(0, now - Date.parse(t.begunAt))
+  const limit = p.opRetainMs * (1 - p.maxDriftRate) - TOO_LATE_MARGIN_MS
+  if (since <= limit) return null
+  return `the takeover would lead about ${Math.round(since / 60_000)} min after the copy's moment, past the ${Math.round(limit / 60_000)} min the witnesses keep a routine slot the old leader ran: a slot could run twice; a person decides (walnut leader takeover --accept-behind)`
 }
 
 /**

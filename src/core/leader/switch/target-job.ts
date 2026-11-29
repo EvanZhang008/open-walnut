@@ -39,7 +39,7 @@ import { instanceIdAt } from '../../device-store.js'
 import { clause } from '../../../utils/format.js'
 import { serviceInstallRoot } from '../../server-role.js'
 import { SESSION_STORE_FORMATS } from '../../session-prompts.js'
-import { checkTakeoverAgain, promoteFenced, recordTakeover } from './takeover-job.js'
+import { checkTakeoverAgain, promoteFenced, recordTakeover, takeoverTooLate, TAKEOVER_COMMIT_WINDOW_MS } from './takeover-job.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -267,8 +267,9 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
   const notNow = (why: string): never => { throw new StepFailed(why, 'not-now') }
   const cancelAsked = () => !!readSwitchFile(o.standbyDir, targetCancelName(s.id))
   // A takeover's window protects nothing (no old leader waits to take the lead back; the witnesses decide the grant):
-  // fresh at each start of its job before the commit, so a reboot part way through does not end it.
-  if (s.takeover && PRE_COMMIT.has(s.step)) s.commitDeadline = new Date(Date.now() + settings.commitWindowMs).toISOString()
+  // a long one, fresh at each start of its job before the commit, so a reboot or a large home's trial does not end it.
+  // What bounds a takeover is the witnesses' hour for the old leader's slots (takeoverTooLate, before the commit).
+  if (s.takeover && PRE_COMMIT.has(s.step)) s.commitDeadline = new Date(Date.now() + Math.max(settings.commitWindowMs, TAKEOVER_COMMIT_WINDOW_MS)).toISOString()
   const deadline = Date.parse(s.commitDeadline)
   if (!readTargetState(o.standbyDir, s.id)) save('wait-mark', s.takeover ? `takeover from ${s.from}: its record ${s.handover} ran out, commit before ${s.commitDeadline}` : `ticket of ${s.from}: handover ${s.handover}, commit before ${s.commitDeadline}`)
   // An automatic takeover: the record it goes over still stands (no later record of anyone); a switch: its handover.
@@ -281,9 +282,10 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
         case 'wait-mark': {
           if (s.takeover) {
             // No final mark comes from a machine that is gone: what the watch decided is checked again, now.
-            // Anything that fails here (a verdict, a witness out of reach, the copy's verify) may pass: tried again.
+            // What fails here may pass (a verdict, a witness out of reach, the copy's verify): tried again; what the
+            // re-check says is final (past the witnesses' hour) stays final.
             const c = await checkTakeoverAgain({ st: s, settings, standbyDir: o.standbyDir })
-              .catch((err: unknown) => notNow(err instanceof StepFailed ? err.message : `no takeover: the re-check failed: ${(err as Error)?.message ?? String(err)}`))
+              .catch((err: unknown) => { if (err instanceof StepFailed && !err.kind) throw err; return notNow(err instanceof StepFailed ? err.message : `no takeover: the re-check failed: ${(err as Error)?.message ?? String(err)}`) })
             s.finalBatch = c.batch
             save('promote', c.why)
             await note('promote')
@@ -403,7 +405,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
             if (side.runningServer()) await side.stopServer()
             const after = await readStanding()
             if (committedRecord(after, s)) committed = after!
-            else (s.takeover ? notNow : fail)(`the commit window ended at ${s.commitDeadline} before the new leader committed`)
+            else fail(`the commit window ended at ${s.commitDeadline} before the new leader committed`)
           }
           if (!committed && cancelAsked()) {
             // A cancel by hand: the commit start stops first, so what the witnesses hold next is final.
@@ -412,6 +414,8 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
             if (committedRecord(after, s)) committed = after!
             else fail('cancelled by hand')
           }
+          // A takeover leads only while the witnesses still hold every slot the old leader may have run after the copy.
+          if (!committed && s.takeover) { const late = takeoverTooLate(s, settings); if (late) fail(late) }
           // Again right before the commit (the preflight asked it first): a Walnut service here must be able to lead.
           if (!committed) {
             const refusal = await (o.serviceLeadRefusal ?? serviceLeadRefusalHere)()

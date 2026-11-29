@@ -19,7 +19,7 @@ import { MAX_TAKEOVER_AFTER_S, MAX_TAKEOVER_MAX_BEHIND_S, parseSwitchSettings, t
 import { readProgress, progressFile } from '../../../../src/core/leader/switch/progress.js'
 import { judgeTakeover, judgeTakeoverWaiting, readForTakeover } from '../../../../src/core/leader/switch/takeover.js'
 import { startTakeoverWatch } from '../../../../src/core/leader/switch/takeover-watch.js'
-import { checkTakeoverAgain, promoteFenced, readTakeoverBase, readTakeovers, recordTakeover } from '../../../../src/core/leader/switch/takeover-job.js'
+import { checkTakeoverAgain, promoteFenced, readTakeoverBase, readTakeovers, recordTakeover, takeoverTooLate } from '../../../../src/core/leader/switch/takeover-job.js'
 import { dropFence, readFence, writeFence } from '../../../../src/core/standby/fence.js'
 import { switchFolder, ticketName, writeSwitchClaim } from '../../../../src/core/leader/switch/ticket.js'
 import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
@@ -465,6 +465,18 @@ describe('the takeover job\'s own steps', () => {
     expect(base.batch).toBe(1)
     expect(base.files.map((f) => f.p)).toContain('notes/a.md')
   }, 30_000)
+
+  it('leads only while the witnesses still hold the old leader\'s slots: retries and resumes that run past the hour wait for a person', () => {
+    const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
+    const st = (t: Record<string, unknown>) => ({ id: 'takeover-h', takeover: { record: 1, from: 'machine-b', batch: 1, takenAt: null, by: 'watch', goneForMs: 600_000, behindAtMostMs: 300_000, ...t } }) as unknown as TargetState
+    // Gone 10 min and 5 min behind when it began; begun just now: well inside the hour.
+    expect(takeoverTooLate(st({ begunAt: at(0) }), settings)).toBeNull()
+    // Retried and resumed for 45 min since: past it.
+    expect(takeoverTooLate(st({ begunAt: at(45) }), settings)).toMatch(/a slot could run twice; a person decides/)
+    // A person's takeover past the proof keeps no bound; a ticket without the moment it began, none either.
+    expect(takeoverTooLate(st({ begunAt: at(45), acceptedBehind: true }), settings)).toBeNull()
+    expect(takeoverTooLate(st({}), settings)).toBeNull()
+  })
 
   it('the promotion runs behind the receiving side\'s fence: no batch of the old leader commits into the copy meanwhile', async () => {
     fs.mkdirSync(path.join(home('machine-b'), 'notes'), { recursive: true })

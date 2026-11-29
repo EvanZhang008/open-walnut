@@ -46,6 +46,8 @@ export interface TakeoverInfo {
   acceptedBehind?: true
   /** And from a leader whose record carries no stamp of its own, said gone for good (`--gone-for-good`). */
   acceptedNoStamp?: true
+  /** When this machine wrote the ticket, on its own clock (the bound of takeoverTooLate). */
+  begunAt?: string
 }
 
 export { TAKEOVER_ID_PREFIX } from './ticket.js'
@@ -149,7 +151,7 @@ export function takeoverTicket(o: { switchId: string; settings: LeaderSwitchSett
     // The program that wrote the data cannot be asked: it is gone. This machine's own version stands for it.
     sourceVersion: process.env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion(),
     commitDeadline: new Date(now + o.settings.commitWindowMs).toISOString(), issuedAt: new Date(now).toISOString(),
-    takeover: o.info,
+    takeover: { ...o.info, begunAt: new Date(now).toISOString() },
   }
 }
 

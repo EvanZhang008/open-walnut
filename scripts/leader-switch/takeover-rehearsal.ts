@@ -141,9 +141,10 @@ export async function rehearseTakeover(root: string, fault: TakeoverFault, print
     const led = await waitFor('B to lead', async () => (await status(w, w.b))?.mayAct === true, 240_000, 500).then(() => true, () => false)
     const tookMs = Date.now() - t0
     times[`${fault}: fault -> B leads`] = `${(tookMs / 1000).toFixed(1)} s`
-    const rec = readTakeovers(w.b.home)[0]
-    // B may act a moment before its job writes its last step.
-    const job = rec ? await waitFor('the takeover job to end', async () => { const j = readTargetState(w.b.standbyDir, rec.id); return j && (j.step === 'done' || j.step === 'rolled-back') ? j : null }, 60_000).catch(() => readTargetState(w.b.standbyDir, rec.id)) : null
+    const first = readTakeovers(w.b.home)[0]
+    // B may act a moment before its job records the lead and writes its last step: both are read once the job ended.
+    const job = first ? await waitFor('the takeover job to end', async () => { const j = readTargetState(w.b.standbyDir, first.id); return j && (j.step === 'done' || j.step === 'rolled-back') ? j : null }, 60_000).catch(() => readTargetState(w.b.standbyDir, first.id)) : null
+    const rec = readTakeovers(w.b.home).find((r) => r.id === first?.id) ?? first
     c.add(`${label}: B takes the lead by itself, within after_s + the lease + the job`, led && job?.step === 'done',
       `${(tookMs / 1000).toFixed(1)} s; job ${job?.step ?? 'none'}${job?.rollbackWhy ? ` (${job.rollbackWhy})` : ''}; watch: ${watch.text().trim().split('\n').slice(-3).join(' | ')}`)
     if (!led) return { checks: c, times }
