@@ -69,6 +69,7 @@ const STOPS: Record<string, [Kind, string]> = {
   'letterThreadsHandle.stop': ['short', 'a sweep in flight writes letters (human-inbox/)'],
   'choiceThreadsHandle.stop': ['short', 'a sweep in flight writes threads (org/)'],
   'threadAnswersHandle.stop': ['short', 'a sweep in flight writes threads (org/)'],
+  'mergedIdsHandle.stop': ['short', 'its one pass, when in flight, writes threads (org/); it asks homeWritesStopped() before it starts and before each task'],
   'threadAuditHandle.stop': ['short', 'a pass in flight writes org/ audit counts and sends a note; it checks homeWritesStopped() before each node'],
   'topicsHandle.stop': ['short', 'its live loop stops; a round in flight may write its topics store'],
   'budgetLettersHandle.stop': ['short', 'a runPeriodic sweep in flight writes letters'],

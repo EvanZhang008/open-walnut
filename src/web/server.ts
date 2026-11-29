@@ -791,6 +791,7 @@ let foreignWriterWatchdog: { stop: () => void } | null = null
 let sessionProjectionHandle: { stop: () => void } | null = null
 let threadAnswersHandle: { stop: () => void } | null = null
 let threadAuditHandle: { stop: () => void } | null = null
+let mergedIdsHandle: { stop: () => void } | null = null
 let topicsHandle: { stop: () => void } | null = null
 let standbyHandle: { stop: () => void } | null = null
 /** The forked history rewrite (git-compaction worker) while it runs: a leader switch's stop waits for it. */
@@ -4562,6 +4563,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // Awaited, as the jobs beside it are: a start left to a promise could land after stopServer and keep its clock.
       threadAuditHandle?.stop()
       threadAuditHandle = (await import('../core/org/thread-audit.js')).startThreadAudit({ ephemeral: IS_EPHEMERAL })
+      // Ids of threads merged on another task before a merge kept them go onto the threads they joined, once after the start (core/org/thread-merged-ids.ts).
+      const { startKeepMergedIds } = await import('../core/org/thread-merged-ids.js')
+      mergedIdsHandle?.stop()
+      mergedIdsHandle = startKeepMergedIds()
 
       // The session's current turn (sessions/turn-run.ts): every reader of "is Walnut retrying this
       // turn" asks it; its attempts start over at any send that is not a retrier's. Primary only.
@@ -8515,6 +8520,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   }
   threadAuditHandle?.stop()
   threadAuditHandle = null
+  mergedIdsHandle?.stop()
+  mergedIdsHandle = null
   if (topicsHandle) {
     topicsHandle.stop()
     topicsHandle = null

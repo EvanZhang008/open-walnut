@@ -84,6 +84,30 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
     expect(bodyOf('src/core/sessions/status-threads.ts', 'applyThreadLines')).toContain('linesNow(')
   })
 
+  // A thread merged on another task: the merge there keeps its id (mergeThreads), then the pointer
+  // it left says what it joined. 2026-11-29, real use: pointers from before the id was kept named
+  // threads with no record of them, and a card line with such an id was refused.
+  it('a pointer says its thread was merged elsewhere only after the merge that keeps its id, and older pointers are read at every start', () => {
+    const writers = tsFiles('src').filter((f) => /movedTo: \{[^}]*\bmerged\b/.test(read(f)))
+    expect(writers).toEqual(['src/core/org/threads-store.ts'])
+    expect(bodyOf('src/core/org/threads-store.ts', 'markMergedThere')).toContain('merged: intoId')
+    const callers = tsFiles('src').filter((f) => f !== 'src/core/org/threads-store.ts' && read(f).includes('markMergedThere(')).sort()
+    expect(callers).toEqual(['src/core/org/thread-tree-merge.ts'])
+    for (const f of callers) {
+      const src = read(f)
+      const merge = src.indexOf('store.mergeThread(')
+      expect(merge, f).toBeGreaterThan(-1)
+      expect(src.indexOf('markMergedThere('), f).toBeGreaterThan(merge)
+    }
+    expect(bodyOf('src/core/org/threads-model.ts', 'mergeThreads')).toMatch(/was: \[\.\.\.new Set\(\[fromId/)
+    // The pointers an older build left: one pass after every start, through the store's own write.
+    expect(read('src/web/server.ts')).toMatch(/const \{ startKeepMergedIds \} = await import\('\.\.\/core\/org\/thread-merged-ids\.js'\)[\s\S]{0,120}mergedIdsHandle = startKeepMergedIds\(\)/)
+    const pass = bodyOf('src/core/org/thread-merged-ids.ts', 'keepOldMergedIds')
+    expect(pass).toContain('movedTo')
+    expect(pass).toContain('keepMergedIdsOn(')
+    expect(bodyOf('src/core/org/threads-store.ts', 'keepMergedIdsOn')).toContain('mutateThreads(')
+  })
+
   // Every file that reads a thread id from a request or an op's arguments, and the door it hands
   // it to (a string the file must hold). A new file that takes one is listed here with its door.
   const TAKES_AN_ID: Record<string, string> = {

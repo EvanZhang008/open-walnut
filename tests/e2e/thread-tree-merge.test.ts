@@ -77,9 +77,16 @@ beforeAll(async () => {
     asked('th-c0000a', 'which base image?', { state: 'needs' }),
     asked('th-c0000b', 'ship the image Friday?', { state: 'needs' }),
     asked('th-c0000c', 'is the image build fixed yet?'),
+    // As an older build left it: moved to the subtask and merged there, before a merge kept the id.
+    {
+      id: 'th-c0000d', title: 'image cache size', titled: true, state: 'pending', messages: [], createdAt: iso(300), updatedAt: iso(200),
+      closed: { how: 'dropped', at: iso(200), by: 'agent', told: true },
+      movedTo: { task: child, title: 'Image build', at: iso(200), by: 'agent', kind: 'hand', why: 'merged there', merged: 'th-c0000e' },
+    } as unknown as OrgThread,
   ])
   await writeThreads(child, [
     asked('th-c00003', 'image build red on main'),
+    asked('th-c0000e', 'how big is the image cache?'),
     asked('th-c00005', 'launch blocked on the image'),
     // The node's own post: his ask never goes under another thread.
     { id: 'th-c00006', title: 'Mail: the vendor asks', titled: true, state: 'answered', messages: [], opener: { text: 'The vendor asks for the image date.', at: iso(80), from: 'mail', by: `task:${child}` }, createdAt: iso(80), updatedAt: iso(80) } as OrgThread,
@@ -160,6 +167,27 @@ describe('merge_into a thread on another task of the same tree', () => {
     expect(r.json.error?.code).toBe('no_thread')
     expect(r.json.error?.message).toMatch(/above or below yours/)
     expect((await stored(parent, 'th-c00007'))?.closed).toBeUndefined()
+  })
+})
+
+// 2026-11-29, real use: a task wrote a card line with the id of a thread its lead had moved to it
+// and merged four days before, when a merge left no record on the thread it joined.
+describe('a thread merged on another task before merges kept its id', () => {
+  it('its id names the thread it joined once the pointers are read: read, write, his follow-up', async () => {
+    const { keepOldMergedIds } = await import('../../src/core/org/thread-merged-ids.js')
+    await keepOldMergedIds()
+    expect((await stored(child, 'th-c0000e'))?.was).toEqual(['th-c0000d'])
+    const got = await api<{ thread: OrgThread }>('GET', `/tasks/${child}/threads/th-c0000d`)
+    expect(got.status).toBe(200)
+    expect(got.json.thread.id).toBe('th-c0000e')
+    const put = await api<{ thread: OrgThread }>('PATCH', `/tasks/${child}/threads/th-c0000d`, { title: 'Image cache size' })
+    expect(put.status).toBe(200)
+    expect(put.json.thread).toMatchObject({ id: 'th-c0000e', title: 'Image cache size' })
+    const filed = await fileThreadMessage(child, { text: 'did the cache shrink?', via: 'follow-up', threadId: 'th-c0000d', at: new Date().toISOString() })
+    expect(filed).toMatchObject({ node: child, thread: { id: 'th-c0000e' }, created: false })
+    // The pointer on the task it left is as it was, and a second pass writes nothing.
+    expect((await stored(parent, 'th-c0000d'))?.movedTo).toMatchObject({ task: child, merged: 'th-c0000e' })
+    expect(await keepOldMergedIds()).toEqual({ tasks: 0, added: 0 })
   })
 })
 

@@ -20,7 +20,7 @@ import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 import { isFollower } from '../server-role.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  addMovedMessages, carryHisWords, closeAskOf, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread,
+  addMovedMessages, carryHisWords, closeAskOf, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread,
   type FileMessageInput, type FileMessageResult, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
@@ -486,6 +486,14 @@ export async function markMergedThere(taskId: string, threadId: string, intoId: 
     const t = cur.threads.find((x) => x.id === threadId);
     if (!t?.movedTo || t.movedTo.merged === intoId) return { file: cur, out: null };
     return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? { ...t, movedTo: { ...t.movedTo!, merged: intoId } } : x)) }, out: null };
+  });
+}
+
+/** Ids of threads merged into this node's threads before a merge kept them, written into those threads (threads-model.ts keepMergedIds). */
+export async function keepMergedIdsOn(taskId: string, joined: ReadonlyArray<{ id: string; into: string }>): Promise<Array<{ id: string; into: string }>> {
+  return mutateThreads(taskId, (cur) => {
+    const r = keepMergedIds(cur, joined);
+    return { file: r.file, out: r.added };
   });
 }
 

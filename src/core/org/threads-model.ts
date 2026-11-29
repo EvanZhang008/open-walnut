@@ -707,6 +707,31 @@ export function threadIdNow(file: Pick<ThreadsFile, 'threads'>, id: string): str
 }
 
 /**
+ * Ids of threads that moved to this node and were merged into a thread here, written into the
+ * thread each joined (`was`), for the merges made before a merge kept the id (2026-11-27): their
+ * only record is the pointer on the node each left (movedTo.merged), which the caller reads
+ * (thread-merged-ids.ts). Left alone: an id a thread here still has (it moved in and was never
+ * merged, or came back), one already kept, a thread it joined that is not here, and a list
+ * already full. `into` is read as it names a thread now, so a thread merged on since still takes
+ * it. Nothing else of the thread changes: this is a record, not news. Pure.
+ */
+export function keepMergedIds(file: ThreadsFile, joined: ReadonlyArray<{ id: string; into: string }>): { file: ThreadsFile; added: Array<{ id: string; into: string }> } {
+  let threads = file.threads;
+  const added: Array<{ id: string; into: string }> = [];
+  for (const j of joined) {
+    if (threads.some((t) => t.id === j.id || (Array.isArray(t.was) && t.was.includes(j.id)))) continue;
+    const into = threadIdNow({ threads }, j.into);
+    const t = threads.find((x) => x.id === into);
+    if (!t || (t.was?.length ?? 0) >= THREAD_WAS_MAX) continue;
+    // Older than any merge that kept its id: after them.
+    const next: OrgThread = { ...t, was: [...(t.was ?? []), j.id] };
+    threads = threads.map((x) => (x === t ? next : x));
+    added.push({ id: j.id, into });
+  }
+  return added.length ? { file: { ...file, threads }, added } : { file, added };
+}
+
+/**
  * Lines that each name a thread, as they name it now (threadIdNow), one line per thread. Where two
  * name one thread now, the one with the higher `weight` stays (a decision before a state), then
  * the one that wrote the thread's own id, then the last written. `dropped`: the lines left out,

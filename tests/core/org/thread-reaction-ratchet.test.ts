@@ -200,7 +200,8 @@ describe('a reaction is durable news provenance, not a state', () => {
         && /ThreadsFile|OrgThread\[\]/.test([...fn.parameters.map((p) => p.type?.getText(parsed) ?? ''), fn.type?.getText(parsed) ?? ''].join(' ')))
       .map((fn) => fn.name!.text);
     expect(writes.sort()).toEqual([
-      'addMovedMessages', 'carryHisWords', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'lastUserAt', 'linesNow', 'markClosesTold',
+      // keepMergedIds writes `was` alone (thread-merged-ids.test.ts: nothing else of the thread moves).
+      'addMovedMessages', 'carryHisWords', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastUserAt', 'linesNow', 'markClosesTold',
       'markRechecked', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread',
       'reactedSince', 'recentConversation', 'relocateThreadOut', 'setAnswers', 'sortedThreads', 'splitMessageInto', 'splitThreadMessage',
       'stampLegacyReplyAt', 'sweepClosed', 'threadIdNow', 'updateThread',
