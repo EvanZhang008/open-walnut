@@ -114,3 +114,28 @@ function bodySpanFrom(text: string, from: number): [number, number] | null {
   }
   return null
 }
+
+/**
+ * A file's code without its comments, read line by line (a comment naming a call is not a call):
+ * whole comment lines, and a `//` comment at the end of a line of code (outside a string on that
+ * line). Unlike stripComments it never takes a `/*` inside a string ('/api/*') for a comment's start.
+ */
+export function lineCode(text: string): string {
+  return text.replace(/^\s*(\/\/|\*|\/\*).*$/gm, '').split('\n').map(withoutEndComment).join('\n')
+}
+
+/** `line` up to a `//` that is not inside a quoted string on it. */
+export function withoutEndComment(line: string): string {
+  let quote: string | null = null
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i]
+    if (quote) {
+      if (c === '\\') i++
+      else if (c === quote) quote = null
+      continue
+    }
+    if (c === "'" || c === '"' || c === '`') quote = c
+    else if (c === '/' && line[i + 1] === '/' && (i === 0 || /[\s;,)}\]]/.test(line[i - 1]!))) return line.slice(0, i)
+  }
+  return line
+}

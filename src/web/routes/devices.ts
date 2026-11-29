@@ -32,7 +32,8 @@ import {
   MACHINE_PROOF_HEADER, MachineCredentialRefused, adoptMachineCredential, mintMachineCredential, revokeMachineCredential,
 } from '../../core/machine-credentials.js'
 import { machineProofHeaders } from '../../integrations/cloud-bridge-config.js'
-import { accountDoorsGuarded, linkCutDoorRefusal } from '../../core/leader/switch/doors.js'
+import { SWITCH_COMMIT_PENDING, accountDoorsGuarded, linkCutDoorHeld } from '../../core/leader/switch/doors.js'
+import { markHandledFailure } from '../middleware/handled-failure.js'
 import { cloudListGeneration, dropCloudList, forgetCloudDevice, keepCloudList, keepTailscale, lastCloudList, lastTailscale } from '../../core/devices/last-known.js'
 
 export const devicesRouter = Router()
@@ -293,20 +294,37 @@ async function pairingConnect(name: string): Promise<string | null> {
 }
 
 /**
+ * Why a change to `name` must wait now, or null: a `bridge-*` name is a host's machine credential
+ * at the companion (cloud-bridge-config.ts bridgeDeviceName), and deleting it cuts that host's
+ * bridge, so a server without the write permission, or a new leader whose switch has not committed
+ * yet, changes none (doors.ts cutsLinks). Any other name (a phone, a browser) never waits here.
+ * Asked before either record of a removal goes: the console removes this Mac's row and the cloud's
+ * one after the other, so a refusal of the second would leave half a removal.
+ */
+type HeldAnswer = { code: string; message: string }
+
+function bridgeCredentialHeld(name: string): HeldAnswer | null {
+  if (!name.startsWith('bridge-') || !accountDoorsGuarded()) return null
+  return linkCutDoorHeld('companion-upload', `device-delete:${name}`)
+}
+
+/** A request bridgeCredentialHeld holds: 503 with its code; a commit that is coming is no failure of the route. */
+function answerHeld(res: Response, held: HeldAnswer): void {
+  if (held.code === SWITCH_COMMIT_PENDING) markHandledFailure(res)
+  res.status(503).json({ error: held.message, code: held.code })
+}
+
+/**
  * Remove a device's record on the companion: a re-pair's first step, a removal from the console.
- * Behind the door of an act that can cut a link (doors.ts cutsLinks): a `bridge-*` name is a host's
- * machine credential, so a server without the write permission, or a new leader whose switch has
- * not committed yet, deletes nothing. `refused`: that door's sentence; `failure`: the companion did
- * not answer (why, in plain words).
+ * `held`: bridgeCredentialHeld's answer (nothing was deleted); `failure`: the companion did not
+ * answer (why, in plain words).
  */
 async function deleteOnCloud(
   cloud: { origin: string; token: string },
   name: string,
-): Promise<{ res: globalThis.Response } | { refused: string } | { failure: string; error: string }> {
-  if (accountDoorsGuarded()) {
-    const refused = linkCutDoorRefusal('companion-upload', `device-delete:${name}`)
-    if (refused) return { refused }
-  }
+): Promise<{ res: globalThis.Response } | { held: HeldAnswer } | { failure: string; error: string }> {
+  const held = bridgeCredentialHeld(name)
+  if (held) return { held }
   try {
     const res = await fetch(`${cloud.origin}/api/devices/${encodeURIComponent(name)}`, {
       method: 'DELETE',
@@ -329,7 +347,7 @@ async function mintOnCloud(
   replace = false,
 ): Promise<
   { name: string; token: string; pairingURI: string; createdAt: string; server: string }
-  | { error: string; status: number }
+  | { error: string; status: number; code?: string }
 > {
   const cloud = getCloudPairingEndpoint()
   if (!cloud) {
@@ -341,7 +359,7 @@ async function mintOnCloud(
     if (replace) {
       // Rotate: the old hash must go before the cloud will accept the name.
       const out = await deleteOnCloud(cloud, name)
-      if ('refused' in out) return { error: out.refused, status: 503 }
+      if ('held' in out) return { error: out.held.message, status: 503, code: out.held.code }
       const del = 'res' in out ? out.res : null
       // The companion's own rules said no (this Mac may not re-pair that device): say its words.
       if (del && (del.status === 403 || del.status === 409)) {
@@ -493,7 +511,8 @@ devicesRouter.post('/', async (req: Request, res: Response, next: NextFunction) 
       if (!await cloudRelayAllowed(req, res, replace ? 'rotate' : 'create')) return
       const created = await mintOnCloud(name, replace)
       if ('error' in created) {
-        res.status(created.status).json({ error: created.error })
+        if (created.code === SWITCH_COMMIT_PENDING) markHandledFailure(res)
+        res.status(created.status).json({ error: created.error, ...(created.code ? { code: created.code } : {}) })
         return
       }
       log.web.info('devices: created on cloud via console', { name, target: 'cloud' })
@@ -568,6 +587,12 @@ devicesRouter.post('/:name/adopt', async (req: Request, res: Response, next: Nex
 devicesRouter.delete('/:name', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const name = String(req.params.name ?? '')
+    // Before either record goes (bridgeCredentialHeld): never this Mac's row removed and the cloud's refused.
+    const held = isFollower() ? null : bridgeCredentialHeld(name)
+    if (held) {
+      answerHeld(res, held)
+      return
+    }
     if (req.query.target === 'cloud' && !isFollower()) {
       if (!await cloudRelayAllowed(req, res, 'revoke')) return
       const cloud = getCloudPairingEndpoint()
@@ -580,8 +605,8 @@ devicesRouter.delete('/:name', async (req: Request, res: Response, next: NextFun
         return
       }
       const out = await deleteOnCloud(cloud, name)
-      if ('refused' in out) {
-        res.status(503).json({ error: out.refused })
+      if ('held' in out) {
+        answerHeld(res, out.held)
         return
       }
       if ('failure' in out) {

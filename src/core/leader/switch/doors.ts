@@ -62,7 +62,8 @@ export interface OutwardDoor {
   opIds?: true
   /**
    * The act can cut a host's or a witness's link (a companion credential deleted or created over
-   * an existing one, a host's door credential rotated). Its door also waits for a leader switch's
+   * an existing one, a machine taken off walnut-net's companion list, a host's door credential
+   * rotated: a conservative hold, the old key stays good for 10 minutes). Its door also waits for a leader switch's
    * commit to be confirmed (assertLinkCutDoor, linkCutDoorRefusal): a new leader whose commit has
    * not stood may hold the permission, but a witness its commit needs may be reached over that
    * very link (the witness relay rides the host's bridge).
@@ -127,8 +128,11 @@ export const OUTWARD_DOORS: readonly OutwardDoor[] = [
   { kind: 'companion-upload', file: 'integrations/cloud-bridge-config.ts', fn: 'mintMachineToken', cutsLinks: true, onRefusal: 'creates and revokes no companion device: answers null like any failed mint (the bridge config is not changed), the re-mint window not spent; the next bridge push of a server that may send mints it. Held for the commit, the host is recorded and its bridge pushed again (so minted) once the commit is confirmed' },
   { kind: 'companion-upload', file: 'integrations/cloud-bridge-config.ts', fn: 'adoptOnce', onRefusal: 'offers nothing and keeps the offer for the next mint or start' },
   { kind: 'companion-upload', file: 'integrations/cloud-bridge-config.ts', fn: 'deleteMachineTokens', cutsLinks: true, onRefusal: 'deletes no companion device and answers every name as failed: a ban (revokeBridgeTokens) tries them again at its next ban read (session-channel/leader-issue.ts), a re-mint answers null, and a rotation (rotateBridgeToken) is refused before it with nothing deleted' },
-  { kind: 'companion-upload', file: 'web/routes/devices.ts', fn: 'deleteOnCloud', cutsLinks: true, onRefusal: 'deletes nothing on the companion: a re-pair or a removal from the console answers 503 with the reason, and the person tries again' },
-  { kind: 'host-credential', file: 'core/session-channel/leader-issue.ts', fn: 'issueOnce', cutsLinks: true, onRefusal: 'throws before the credential is minted or sent: the host keeps what it holds, and the check runs again at its next link. Held for the commit, it runs again once the commit is confirmed' },
+  { kind: 'companion-upload', file: 'web/routes/devices.ts', fn: 'bridgeCredentialHeld', cutsLinks: true, onRefusal: 'a `bridge-*` name only: deleteOnCloud deletes nothing, the console\'s re-pair and removal answer 503 (switch_commit_pending, marked handled: it goes through in a moment; or not_permitted) before either record goes, and the person tries again. A phone\'s name never waits' },
+  { kind: 'companion-upload', file: 'core/net/net-mac.ts', fn: 'finishRemovals', cutsLinks: true, onRefusal: 'the removal cut short stays pending (marked in config): the next sync finishes it' },
+  { kind: 'companion-upload', file: 'core/net/net-mac.ts', fn: 'removeMachine', cutsLinks: true, onRefusal: 'throws NetError 503 before anything is marked: the machine stays on the list and the person tries again' },
+  { kind: 'companion-upload', file: 'core/net/net-service-sets.ts', fn: 'unregisterSetEndpoint', cutsLinks: true, onRefusal: 'throws NetError 503 before the companion is asked: the set keeps its endpoint on the list, and the caller takes it as a companion that kept the endpoint (its own failure path)' },
+  { kind: 'host-credential', file: 'core/session-channel/leader-issue.ts', fn: 'issueOnce', cutsLinks: true, onRefusal: 'throws before the credential is minted or sent: the host keeps what it holds, and the check runs again at its next link. Held for the commit (a conservative hold: a rotation leaves the old key good for 10 minutes), it runs again once the commit is confirmed' },
   { kind: 'host-credential', file: 'core/leader/switch/host-follow.ts', fn: 'prepareOldMachineAsHost', onRefusal: 'answers not ok before the credential is minted: the handover is refused with that reason and this server leads on' },
   { kind: 'mcp-write', file: 'core/hosts/host-mcp.ts', fn: 'hostMcpCall', onRefusal: "throws HostExecError 503 not_permitted before the host is dialed: no tool of that host's MCP servers runs, read-only ones included (the host lists no hints)" },
   { kind: 'mcp-write', file: 'core/mcp-servers/connection.ts', fn: 'call', onRefusal: "throws McpCallError 'refused' (stage before-call) before the server is asked: a plugin's post, reaction or mark through walnut.mcp (Slack) is not sent; tools the server marks readOnlyHint still go" },
@@ -351,12 +355,26 @@ export function assertLinkCutDoor(kind: OutwardDoorKind, opId: string): void {
 
 /** assertLinkCutDoor for a door that must never throw: the refusal's message, or null. */
 export function linkCutDoorRefusal(kind: OutwardDoorKind, opId: string): string | null {
+  return linkCutDoorHeld(kind, opId)?.message ?? null
+}
+
+/** The code a person's request answers (503) while a leader switch's commit holds it: it goes through in a moment. */
+export const SWITCH_COMMIT_PENDING = 'switch_commit_pending'
+export const SWITCH_COMMIT_PENDING_MESSAGE = 'Walnut is finishing the switch to this machine; try again in a minute.'
+
+/**
+ * linkCutDoorRefusal with what held it, for an answer to a person: `switch_commit_pending` (the
+ * switch's commit, SWITCH_COMMIT_PENDING_MESSAGE) or `not_permitted` (the permit's sentence). Null
+ * when the act may go.
+ */
+export function linkCutDoorHeld(kind: OutwardDoorKind, opId: string): { code: 'switch_commit_pending' | 'not_permitted'; message: string } | null {
   try {
     assertLinkCutDoor(kind, opId)
     return null
   } catch (err) {
     if (!isPermitRefusal(err)) throw err
-    return (err as Error).message || 'this machine does not hold the write permission'
+    if (isSwitchCommitHeld(err)) return { code: SWITCH_COMMIT_PENDING, message: SWITCH_COMMIT_PENDING_MESSAGE }
+    return { code: 'not_permitted', message: (err as Error).message || 'this machine does not hold the write permission' }
   }
 }
 

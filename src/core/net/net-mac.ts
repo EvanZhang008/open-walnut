@@ -19,6 +19,7 @@
 import os from 'node:os'
 import { log } from '../../logging/index.js'
 import { NetError } from './net-error.js'
+import { accountDoorsGuarded, linkCutDoorHeld, linkCutDoorRefusal } from '../leader/switch/doors.js'
 import { joinedOf, localMembers, markRemoving, netRows, reconcileHosts, removalsPending, setJoined, type HostRows } from './net-rows.js'
 import { clearLeftovers, leftoverJoins, type Daemon } from './net-local.js'
 import { cutOffByNoRelay, relayChoice, relaysOfChoice, type RelayChoice } from './net-relay.js'
@@ -225,6 +226,9 @@ async function finishRemovals(companion: boolean): Promise<void> {
   for (const endpoint of await removalsPending()) {
     if (removing.has(endpoint)) continue
     if (companion) {
+      // Not before a leader switch's commit stands (doors.ts cutsLinks): a machine off the list loses its walnut-net
+      // link, which a witness may be reached over (way c). The next sync finishes it.
+      if (accountDoorsGuarded() && linkCutDoorRefusal('companion-upload', `net-member-remove:${endpoint}`)) continue
       const r = await companionCall(`/net/members/${endpoint}`, { method: 'DELETE' })
       if (r.status !== 200 && r.status !== 404) continue
     }
@@ -621,6 +625,9 @@ export async function removeMachine(host: string): Promise<{ removed: string; se
     // Read before anything is marked: a pairing that cannot be read fails Remove with nothing
     // changed (marked first, the next sync would finish half of it, never telling the machine).
     const paired = await companionPaired()
+    // Nor before a leader switch's commit stands (doors.ts cutsLinks): nothing is marked, the person tries again.
+    const held = paired && accountDoorsGuarded() ? linkCutDoorHeld('companion-upload', `net-member-remove:${endpoint}`) : null
+    if (held) throw new NetError(503, held.code, held.message)
     // Kept in config first, so a restart halfway finishes the removal, never undoes it.
     await markRemoving(endpoint, true)
     // The companion forgets it first: if that fails, nothing else has changed, and the

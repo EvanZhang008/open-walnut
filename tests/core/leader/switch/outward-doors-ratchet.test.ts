@@ -19,7 +19,7 @@ import path from 'node:path'
 import { DOOR_REACH, OUTWARD_DOORS, setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
 import { guardSync, SYNC_METHOD_DOORS } from '../../../../src/core/private-tasks/sync-guard.js'
 import type { IntegrationSync } from '../../../../src/core/integration-types.js'
-import { functionBody as bodyOf } from '../../../helpers/source-files.js'
+import { functionBody as bodyOf, lineCode, withoutEndComment } from '../../../helpers/source-files.js'
 
 const ROOT = path.resolve(__dirname, '../../../..')
 const SRC = path.join(ROOT, 'src')
@@ -33,30 +33,9 @@ function sources(dir: string, out: string[] = []): string[] {
   return out
 }
 
-/**
- * A file's code without its comments (a comment naming a call is not a call): whole comment lines,
- * and a `//` comment at the end of a line of code (outside a string on that line).
- */
+/** A file's code without its comments (tests/helpers/source-files.ts lineCode). */
 function code(file: string): string {
-  return fs.readFileSync(file, 'utf-8')
-    .replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')
-    .split('\n').map(withoutEndComment).join('\n')
-}
-
-/** `line` up to a `//` that is not inside a quoted string on it. */
-function withoutEndComment(line: string): string {
-  let quote: string | null = null
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i]
-    if (quote) {
-      if (c === '\\') i++
-      else if (c === quote) quote = null
-      continue
-    }
-    if (c === "'" || c === '"' || c === '`') quote = c
-    else if (c === '/' && line[i + 1] === '/' && (i === 0 || /[\s;,)}\]]/.test(line[i - 1]!))) return line.slice(0, i)
-  }
-  return line
+  return lineCode(fs.readFileSync(file, 'utf-8'))
 }
 
 const ALL = sources(SRC).map((file) => ({ rel: path.relative(SRC, file), text: code(file) }))
@@ -363,7 +342,10 @@ const PRIMITIVE_OF: Record<string, RegExp | null> = {
   'integrations/cloud-bridge-config.ts#mintMachineToken': /\bfetch\(/,
   'integrations/cloud-bridge-config.ts#adoptOnce': /\bfetch\(/,
   'integrations/cloud-bridge-config.ts#deleteMachineTokens': /\bfetch\(/,
-  'web/routes/devices.ts#deleteOnCloud': /\bfetch\(/,
+  'web/routes/devices.ts#bridgeCredentialHeld': null,
+  'core/net/net-mac.ts#finishRemovals': /companionCall\(`\/net\/members\/\$\{endpoint\}`, \{ method: 'DELETE'/,
+  'core/net/net-mac.ts#removeMachine': /companionCall\(`\/net\/members\/\$\{endpoint\}`, \{ method: 'DELETE'/,
+  'core/net/net-service-sets.ts#unregisterSetEndpoint': /companionCall\(`\/net\/members\/\$\{endpoint\}`, \{ method: 'DELETE'/,
   'core/session-channel/leader-issue.ts#issueOnce': /mintHostCredential\(/,
   'core/leader/switch/host-follow.ts#prepareOldMachineAsHost': /mintHostCredential\(/,
   'core/mcp-servers/connection.ts#call': /client\.request\(/,
@@ -371,9 +353,9 @@ const PRIMITIVE_OF: Record<string, RegExp | null> = {
 }
 
 /** A door call that acts: it asks the permission under a kind, and refuses. */
-const ACT_CALL = /assertOutwardDoor\(|outwardDoorRefusal\(|beginOutwardSend\(|assertLinkCutDoor\(|linkCutDoorRefusal\(/
+const ACT_CALL = /assertOutwardDoor\(|outwardDoorRefusal\(|beginOutwardSend\(|assertLinkCutDoor\(|linkCutDoorRefusal\(|linkCutDoorHeld\(/
 /** The door of an act that can cut a link (OutwardDoor.cutsLinks): the permit, then a leader switch's commit. */
-const LINK_CUT_CALL = /assertLinkCutDoor\(|linkCutDoorRefusal\(/
+const LINK_CUT_CALL = /assertLinkCutDoor\(|linkCutDoorRefusal\(|linkCutDoorHeld\(/
 /**
  * A query a timer asks (whether the doors are open): it refuses nothing, so it counts only for a
  * door whose PRIMITIVE_OF is null, never as the door before an act.

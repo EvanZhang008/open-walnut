@@ -11,6 +11,7 @@
 import { log } from '../../logging/index.js'
 import { companionCall, companionPaired, errorOf, hostListNow, netState, syncNet } from './net-mac.js'
 import { NetError } from './net-error.js'
+import { accountDoorsGuarded, linkCutDoorHeld } from '../leader/switch/doors.js'
 import { mergeAddrs, withWhere } from './net-where.js'
 import type { SetNetMembers } from '../../providers/service-set-leader.js'
 
@@ -91,6 +92,9 @@ export async function registerSetEndpoint(endpoint: string, name: string): Promi
  */
 export async function unregisterSetEndpoint(endpoint: string): Promise<void> {
   if (!(await companionPaired())) return
+  // Not before a leader switch's commit stands (doors.ts cutsLinks): the set's walnut-net would lose its relay.
+  const held = accountDoorsGuarded() ? linkCutDoorHeld('companion-upload', `net-member-remove:${endpoint}`) : null
+  if (held) throw new NetError(503, held.code, held.message)
   const r = await companionCall(`/net/members/${endpoint}`, { method: 'DELETE' })
   if (r.status !== 200 && r.status !== 404) throw new NetError(r.status, errorOf(r.body).code, `the cloud companion kept this Walnut's own endpoint: ${errorOf(r.body).message}`)
 }

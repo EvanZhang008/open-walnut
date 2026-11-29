@@ -45,7 +45,7 @@ vi.mock('../../src/providers/daemon-connection.js', () => ({
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import {
-  getBridgeConfigForHost, machineTokensHeldForCommit, resetMachineTokenStateForTest, revokeBridgeTokens,
+  _setHeldMintRetryForTesting, getBridgeConfigForHost, machineTokensHeldForCommit, resetMachineTokenStateForTest, revokeBridgeTokens,
 } from '../../src/integrations/cloud-bridge-config.js'
 import { setOutwardDoorChecker, setSwitchCommitGate, switchCommitUnconfirmed } from '../../src/core/leader/switch/doors.js'
 import { switchCommitGate, type PermitView } from '../../src/core/leader/switch/moved-home.js'
@@ -53,7 +53,7 @@ import { promotedFile, writePromoted } from '../../src/core/leader/switch/record
 import type { RuntimeState } from '../../src/core/leader/switch/runtime.js'
 
 type Seen = { method: string; url: string }
-const box = { seen: [] as Seen[], minted: 0, exists: new Set<string>() }
+const box = { seen: [] as Seen[], minted: 0, exists: new Set<string>(), failCreates: 0 }
 const companion = http.createServer((req, res) => {
   let raw = ''
   req.on('data', (c) => { raw += c })
@@ -63,6 +63,8 @@ const companion = http.createServer((req, res) => {
     const body = raw ? JSON.parse(raw) as { name?: string } : {}
     const send = (status: number, b: Record<string, unknown>) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(b))
     if (s.method === 'POST' && s.url === '/api/devices') {
+      // A create that fails after the delete went through: the host has no credential until one lands.
+      if (box.failCreates > 0 && body.name && !box.exists.has(body.name)) { box.failCreates--; return send(503, { error: 'busy' }) }
       if (body.name && box.exists.has(body.name)) return send(400, { error: `Device "${body.name}" already exists` })
       if (body.name) box.exists.add(body.name)
       return send(201, { name: body.name, token: `minted-${++box.minted}`, createdAt: 'now' })
@@ -122,6 +124,8 @@ beforeEach(async () => {
   box.minted = 0
   // The host's credential exists at the companion; this leader's cache lost it (another cache, another path).
   box.exists = new Set(['bridge-machine-h'])
+  box.failCreates = 0
+  _setHeldMintRetryForTesting(null)
   pushes.hosts = []
   await fs.rm(cacheFile(), { force: true })
   await fs.rm(promotedFile(WALNUT_HOME), { force: true })
@@ -151,6 +155,30 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     // The re-mint the switch held back, only now: POST, "already exists", DELETE, POST.
     expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices'])
     expect(await getBridgeConfigForHost('machine-h')).toMatchObject({ enabled: true, token: 'minted-1' })
+  })
+
+  it('an automatic takeover\'s promotion (no fromHomeOnHosts: it declares no move) holds the mint the same way', async () => {
+    newLeaderBeforeCommit()
+    writePromoted(WALNUT_HOME, { switchId: 'takeover-1', state: 'promoted', to: 'machine-b', handover: 7, at: new Date().toISOString() })
+    expect(switchCommitUnconfirmed()).toMatch(/takeover-1 has not committed/)
+    await expect(getBridgeConfigForHost('machine-h')).rejects.toThrow('Bridge credential unavailable')
+    expect(writes()).toEqual([])
+    commitStands()
+    await until(async () => !!(await readCache())['bridge-machine-h'])
+    expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices'])
+  })
+
+  it('a re-mint after the commit whose create fails (the delete went through) is tried again within seconds', async () => {
+    _setHeldMintRetryForTesting([200, 200])
+    newLeaderBeforeCommit()
+    await expect(getBridgeConfigForHost('machine-h')).rejects.toThrow('Bridge credential unavailable')
+    box.failCreates = 1
+    const at = Date.now()
+    commitStands()
+    await until(async () => !!(await readCache())['bridge-machine-h'])
+    expect(Date.now() - at).toBeLessThan(4_000)
+    expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices', 'POST /api/devices'])
+    expect(pushes.hosts).toEqual(['machine-h'])
   })
 
   it('a damaged token cache (deleted when read, its hosts minted again) waits for the commit the same way', async () => {

@@ -28,7 +28,7 @@
  */
 import { leaderPermitActive, type SwitchCommitGate } from './doors.js'
 import { readMarker, readPromoted, type PromotedRecord } from './records.js'
-import { HomeMoveHeld, isHomeMoveHeld, type SwitchedFrom } from '../../home-move.js'
+import { HomeMoveHeld, type SwitchedFrom } from '../../home-move.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitParams } from '../permit/types.js'
 import type { RuntimeState } from './runtime.js'
 
@@ -88,34 +88,50 @@ function judgeHome(home: string, view: () => PermitSeen): SwitchedVerdict {
 }
 
 /**
- * The commit as an act that can cut a host's or a witness's link asks it (doors.ts
- * SwitchCommitGate, registered by boot.ts): the same verdict a host connect waits on. Unconfirmed
- * while it is 'wait' (a switch made this home the Walnut's and its commit has not stood in this
- * process, or the permit is still booting); once it stood here it stays confirmed for the life of
- * the process (a renew missed later does not undo a commit). A home no switch made has nothing to
- * wait for. `confirmed` waits as a host connect does, again after each HomeMoveHeld.
+ * Where a leader switch into this home stands for an act that can cut a host's or a witness's link
+ * (doors.ts SwitchCommitGate), pure. Not the declare verdict above: a switch that does not say where
+ * the previous holder was on its hosts (an automatic takeover's promotion record has no
+ * fromHomeOnHosts) declares nothing, yet its commit is just as unconfirmed. 'none': no switch into
+ * this home names this machine (no record, a torn one, `led`, a handed-over home, another
+ * machine's, a trial start, no permit); 'stood': this process's own record above the handover
+ * stands (state `leading`); else why it waits (the permit still booting counts as waiting).
+ */
+export function switchCommitStanding(input: { promoted: PromotedRecord | null; handedOver: boolean; permit: PermitSeen }): 'none' | 'stood' | { why: string } {
+  const { promoted: p, permit } = input
+  if (input.handedOver || !p || p.torn || !p.switchId || p.state === 'led' || !permit) return 'none'
+  if (permit === 'booting') return { why: `switch ${p.switchId}: the permit is still booting` }
+  if (permit.trial) return 'none'
+  if (p.to !== undefined && p.to !== permit.machine) return 'none'
+  const st = permit.status()
+  const above = typeof p.handover === 'number' ? p.handover : Infinity
+  if (st.state === 'leading' && st.record && st.record.holder === permit.machine && st.record.number > above) return 'stood'
+  return { why: `switch ${p.switchId} has not committed in this process yet (${st.state})` }
+}
+
+/**
+ * The gate doors.ts asks (registered by boot.ts): switchCommitStanding on `home` as it is on disk.
+ * Once it stood in this process it stays confirmed (a renew missed later does not undo a commit).
+ * `confirmed` looks again from every 250 ms up to every 5 s, with no deadline (it waits on no host),
+ * and settles false once the permit stopped before the commit stood.
  */
 export function switchCommitGate(home: string, view: () => PermitSeen): SwitchCommitGate {
   let stood = false
   const unconfirmed = (): string | null => {
     if (stood) return null
-    const v = judgeHome(home, view)
-    if (v.kind === 'declare') stood = true
-    return v.kind === 'wait' ? v.why : null
+    const v = switchCommitStanding({ promoted: readPromoted(home), handedOver: readMarker(home) !== null, permit: view() })
+    if (v === 'stood') stood = true
+    return typeof v === 'object' ? v.why : null
   }
   return {
     unconfirmed,
     async confirmed() {
+      let every = COMMIT_LOOK_MS
       for (;;) {
         if (unconfirmed() === null) return true
-        try {
-          await switchedHereAfterCommit(home, view)
-        } catch (err) {
-          if (!isHomeMoveHeld(err)) throw err
-          continue
-        }
-        // Settled without a commit: the permit stopped before it stood (still 'wait'), or none was due.
-        return unconfirmed() === null
+        const seen = view()
+        if (seen && seen !== 'booting' && seen.status().state === 'stopped') return false
+        await new Promise<void>((r) => { setTimeout(r, every).unref?.() })
+        every = Math.min(COMMIT_LOOK_MAX_MS, Math.round(every * 1.5))
       }
     },
   }

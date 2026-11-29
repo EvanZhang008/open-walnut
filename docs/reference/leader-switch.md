@@ -1629,7 +1629,7 @@ registers it before the permit's first round). The doors:
 | `mintMachineToken` (a host's companion credential: a create, and on "already exists" a delete and a re-create) | mints nothing; the host is recorded (`machineTokensHeldForCommit`) | its bridge is pushed again, which mints it on the normal path |
 | `revokeBridgeTokens` (a banned host's tokens) | deletes nothing; every name answered failed | the next ban read (every minute) deletes them |
 | `deleteOnCloud` (`web/routes/devices.ts`: the console's re-pair and removal) | 503 with the reason | the person tries again |
-| `issueOnce` (a host's door credential: a rotation kills the key it dials with) | mints and sends nothing | checked again if the host is still on its link |
+| `issueOnce` (a host's door credential; a conservative hold, since a rotation leaves the old key good for 10 minutes) | mints and sends nothing | checked again if the host is still on its link |
 
 2026-11-29, a lead rehearsal: the new leader's cache had no token for host H, its mint got
 "already exists", deleted and re-created the device, the companion revoked H's credential (4001),

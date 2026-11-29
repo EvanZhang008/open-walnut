@@ -29,7 +29,7 @@ import { getConfig } from '../core/config-manager.js'
 import { MACHINE_PROOF_HEADER } from '../core/device-actor.js'
 import { log } from '../logging/index.js'
 import { isFollower } from '../core/server-role.js'
-import { accountDoorsGuarded, assertLinkCutDoor, isPermitRefusal, isSwitchCommitHeld, linkCutDoorRefusal, onceSwitchCommitConfirmed, outwardDoorRefusal } from '../core/leader/switch/doors.js'
+import { accountDoorsGuarded, assertLinkCutDoor, isPermitRefusal, isSwitchCommitHeld, linkCutDoorHeld, linkCutDoorRefusal, onceSwitchCommitConfirmed, outwardDoorRefusal } from '../core/leader/switch/doors.js'
 import { writeJsonFile } from '../utils/fs.js'
 import { withFileLock } from '../utils/file-lock.js'
 import { BridgeCredentialUnavailable, forgetCompanionEndpoint } from '../core/companion-endpoint.js'
@@ -330,7 +330,7 @@ const heldForCommit = new Set<string>()
 
 /**
  * Record that `hostAlias` has no machine token yet because the switch's commit has not stood, and
- * push its bridge again once it does: that push mints (or re-mints) it on the normal path.
+ * mint it once it does (releaseHeldMint), then push its bridge.
  */
 function holdMintForCommit(hostAlias: string, deviceName: string): void {
   if (!heldForCommit.has(hostAlias)) {
@@ -341,10 +341,43 @@ function holdMintForCommit(hostAlias: string, deviceName: string): void {
     const hosts = [...heldForCommit]
     heldForCommit.clear()
     log.session.info('bridge: the leader switch\'s commit is confirmed; minting the machine tokens it held back', { hosts })
-    void import('../providers/daemon-connection.js')
-      .then((m) => { for (const h of hosts) m.pushBridgeConfigToHost(h) })
-      .catch(() => { /* the periodic re-push still mints them */ })
+    for (const h of hosts) void releaseHeldMint(h, 0)
   })
+}
+
+/**
+ * How soon a held mint is tried again when it fails after the commit. Its re-mint may already
+ * have deleted the host's credential at the companion ("already exists", then a create that
+ * failed), so the host is cut until one lands: the bridge push's own backoff was spent by the
+ * pushes held before the commit, and its next tick is up to 5 minutes away, past the permit's lease.
+ */
+export const HELD_MINT_RETRY_MS: readonly number[] = [2_000, 5_000, 10_000, 20_000]
+let heldMintRetryMs: readonly number[] = HELD_MINT_RETRY_MS
+
+/** Tests only: shorter delays (null: the real ones). */
+export function _setHeldMintRetryForTesting(d: readonly number[] | null): void {
+  heldMintRetryMs = d ?? HELD_MINT_RETRY_MS
+}
+
+/**
+ * Mint a host's token the switch's commit held, then push its bridge (DaemonConnection's push,
+ * which reads the token from the cache). A mint that fails is tried again after
+ * HELD_MINT_RETRY_MS, never one the companion refused by its ownership rules (the host card says
+ * that one); after the last, the periodic push carries it.
+ */
+async function releaseHeldMint(hostAlias: string, attempt: number): Promise<void> {
+  const cloud = await getCloudRemoteCredentialsAsync({ strict: true }).catch(() => null)
+  const token = cloud ? await ensureMachineToken(hostAlias, cloud).catch(() => null) : null
+  if (token) {
+    void import('../providers/daemon-connection.js')
+      .then((m) => m.pushBridgeConfigToHost(hostAlias))
+      .catch(() => { /* the periodic re-push still carries it */ })
+    return
+  }
+  if (!cloud || mintRefusals.has(bridgeDeviceName(hostAlias)) || attempt >= heldMintRetryMs.length) return
+  const ms = heldMintRetryMs[attempt]!
+  log.session.warn('bridge: a machine token held for the leader switch\'s commit did not mint; tried again soon', { hostAlias, attempt: attempt + 1, inMs: ms })
+  setTimeout(() => { void releaseHeldMint(hostAlias, attempt + 1) }, ms).unref?.()
 }
 
 /** The hosts whose machine token waits for a leader switch's commit now. */
@@ -601,9 +634,10 @@ async function rotateOnce(hostAlias: string, deviceName: string): Promise<Bridge
   const cloud = await getCloudRemoteCredentialsAsync({ strict: true }).catch(() => null)
   if (!cloud) return no(409, 'no_companion', 'This Walnut has no cloud companion, so there is no bridge token to rotate.')
   if ((await getConfig()).cloud_bridge?.enabled === false) return no(409, 'bridge_off', 'The cloud bridge is turned off in config.yaml (cloud_bridge.enabled: false); no token was changed.')
-  if (accountDoorsGuarded() && outwardDoorRefusal('companion-upload', `bridge-token:rotate:${deviceName}`)) {
-    return no(503, 'not_permitted', 'This server does not hold the write permission, so it could not mint a new token; the old one was kept.')
-  }
+  // Before a leader switch's commit stands too (doors.ts cutsLinks): the delete would cut the host's bridge.
+  const held = accountDoorsGuarded() ? linkCutDoorHeld('companion-upload', `bridge-token:rotate:${deviceName}`) : null
+  if (held?.code === 'switch_commit_pending') return no(503, held.code, `${held.message} No token was changed.`)
+  if (held) return no(503, 'not_permitted', 'This server does not hold the write permission, so it could not mint a new token; the old one was kept.')
   // A cache that does not read mints nothing (mintMachineToken): refused before the delete, so the old token stays.
   const cached = await tokensNow().catch((err: Error) => err)
   if (cached instanceof Error) return no(503, 'token_cache_unreadable', `The bridge token cache did not read (${cached.message}), so no new token could be kept; nothing was changed.`)

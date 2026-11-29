@@ -11,7 +11,8 @@
  * machine, the record is older than 30 days (a rotation: the old token stays good 10 minutes),
  * the host holds none or another token, or the doors changed. With the write permission's system
  * on, an issue is an outward configure of a host: it passes its door (assertLinkCutDoor, which
- * also waits for a leader switch's commit to stand, then checks the host again). After an issue or a revoke, one standby batch runs before it reports done (standby/runner.ts), so a
+ * also holds it until a leader switch's commit stands, then checks the host again: conservative, as
+ * a rotation leaves the old key good for 10 minutes). After an issue or a revoke, one standby batch runs before it reports done (standby/runner.ts), so a
  * standby that takes over knows the credential its hosts hold.
  *
  * A host whose door was revoked (revokeHostDoorNow) is issued nothing until it is allowed again
@@ -102,7 +103,7 @@ export async function issueOnce(d: IssuerDeps, hostKey: string, machineId: strin
     || !sameDoors(held.doors, doors) || rec.walnutId !== walnutId
   if (!due) return 'held'
   // A configure of a host: only the machine that holds the write permission sends it, and not before a leader
-  // switch's commit stands (a rotation kills the key the host dials this leader's door with: doors.ts cutsLinks).
+  // switch's commit stands: a conservative hold (a rotation leaves the old key good for 10 minutes; doors.ts cutsLinks).
   if (leaderPermitActive()) assertLinkCutDoor('host-credential', `host-credential:${machineId}`)
   let minted: Awaited<ReturnType<typeof mintHostCredential>>
   try {
