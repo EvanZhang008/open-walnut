@@ -156,6 +156,19 @@ describe('the ssh transport: only the master\'s socket, the same port on both ma
     expect(r.calls.filter((c) => c.includes('cancel')).length).toBe(1)
     await new Promise<void>((res) => echo.close(() => res()))
   })
+  it('a reverse relay holds its port on the bridge address: a server on every interface cannot take that port, one on loopback can (why A listens on 127.0.0.1 in (b))', async () => {
+    const r = recorder()
+    const t = new SshTransport({ host: 'olddev', socket: '/s/m', bridge: { host: '127.0.0.2', container: '127.0.0.3' }, spawnSsh: r.spawnSsh })
+    const probe = net.createServer()
+    await new Promise<void>((res) => probe.listen(0, '127.0.0.1', () => res()))
+    const P = (probe.address() as net.AddressInfo).port
+    await new Promise<void>((res) => probe.close(() => res()))
+    await t.reverse(P)
+    const bind = (host?: string) => new Promise<string>((res) => { const s = net.createServer(); s.once('error', (e: NodeJS.ErrnoException) => res(e.code ?? 'error')); s.listen(P, ...(host ? [host] : []), () => s.close(() => res('bound'))) })
+    expect(await bind()).toBe('EADDRINUSE')
+    expect(await bind('127.0.0.1')).toBe('bound')
+    await t.close()
+  })
   it('a forward the master refuses is an error naming it', async () => {
     const t = new SshTransport({ host: 'olddev', socket: '/s/m', bridge: { host: '127.0.0.2', container: '127.0.0.3' }, spawnSsh: () => spawn('/bin/sh', ['-c', 'echo "Port forwarding failed" >&2; exit 255'], { stdio: ['pipe', 'pipe', 'pipe'] }) })
     await expect(t.forward(45999)).rejects.toThrow(/ssh -O forward -L 127.0.0.2:45999:127.0.0.1:45999 olddev: Port forwarding failed/)
