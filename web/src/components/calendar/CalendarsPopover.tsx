@@ -9,7 +9,7 @@
  * "Hide calendar" patched the grid, so the same action felt instant one way and
  * laggy the other.
  */
-import { useRef, useState, type RefObject } from 'react';
+import { useId, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
@@ -19,6 +19,7 @@ import type { CalendarEvent, CalendarInfo } from '@/api/calendar';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { dayDate, lineStart, pointInTime } from '@/utils/time';
 import './visibility.css';
+import { useCalendarAway } from './calendar-away';
 
 interface Props {
   anchorEl: HTMLElement;
@@ -77,6 +78,8 @@ export function CalendarsPopover({ anchorEl, onClose, hiddenEvents = [], onShowE
   const menuRef = useRef<HTMLDivElement | null>(null);
   const hiddenBtnRef = useRef<HTMLButtonElement | null>(null);
   const [hiddenOpen, setHiddenOpen] = useState(false);
+  const away = useCalendarAway();
+  const awayId = useId();
   const placement = useMenuPlacement(true, anchorRef, menuRef);
   const { calendars, unavailable, setHidden } = useCalendarVisibility();
 
@@ -110,6 +113,7 @@ export function CalendarsPopover({ anchorEl, onClose, hiddenEvents = [], onShowE
             hint={<>Check <Link to="/settings#calendar" onClick={onClose}>Settings → Calendar Accounts</Link>.</>}
           />
         )}
+        {away && <span id={awayId} hidden>{away.needs}</span>}
         {[...byAccount.entries()].map(([account, list]) => (
           <div key={account} className="cal-cals-group">
             <div className="cal-cals-account">{account}</div>
@@ -121,7 +125,12 @@ export function CalendarsPopover({ anchorEl, onClose, hiddenEvents = [], onShowE
                 title={c.readonly ? `${c.title} (read-only)` : c.title}
                 role="menuitemcheckbox"
                 aria-checked={!c.hidden}
-                onClick={() => setHidden(c.id, !c.hidden)}
+                // Showing or hiding a calendar is the plugin's write: it rests while its machine is away.
+                aria-disabled={away ? true : undefined}
+                aria-describedby={away ? awayId : undefined}
+                data-hover-tip={away?.needs}
+                data-hover-tip-side="right"
+                onClick={() => { if (!away) setHidden(c.id, !c.hidden); }}
               >
                 <span className="cal-cals-check" aria-hidden="true" />
                 <span className="cal-settings-dot" style={{ background: c.color }} />

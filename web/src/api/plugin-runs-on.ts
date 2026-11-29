@@ -5,6 +5,7 @@
  * a sign-in changed on another machine puts on it.
  */
 import { apiGet, apiPost, apiPut } from './client';
+import { ApiError } from './api-error';
 import type { RunsOnOption, RunsOnView } from '../../../src/core/plugins/runs-on-view';
 
 export type { RunsOnOption, RunsOnView };
@@ -41,28 +42,50 @@ export function readRunsOnView(raw: unknown): RunsOnView | null {
     runsOn: str(r.runsOn),
     runsOnLabel: str(r.runsOnLabel),
     elsewhere: r.elsewhere === true,
+    placedElsewhere: r.placedElsewhere === true,
     button: { label: str(button.label) ?? '', disabled: button.disabled === true },
     help: { text: str(help.text) ?? '', tone: help.tone === 'warning' ? 'warning' : null },
     options,
     away: away && str(away.host) ? { host: str(away.host)!, label: str(away.label) ?? str(away.host)!, words: str(away.words) ?? '', needs: str(away.needs) ?? '' } : null,
     hold: hold && str(hold.host) ? {
-      host: str(hold.host)!, label: str(hold.label) ?? str(hold.host)!, words: str(hold.words) ?? '', action: str(hold.action) ?? 'Sign in here', actionTitle: str(hold.actionTitle) ?? '',
+      host: str(hold.host)!, label: str(hold.label) ?? str(hold.host)!, words: str(hold.words) ?? '', action: str(hold.action), actionTitle: str(hold.actionTitle) ?? '',
     } : null,
+    menuNote: str(r.menuNote),
     needs: str(r.needs),
   };
 }
 
-export async function fetchRunsOn(pluginId: string): Promise<RunsOnView | null> {
-  const raw = await apiGet<unknown>(`${base(pluginId)}/runs-on`, undefined, { quietStatuses: [404, 503], priority: 'low' });
-  return readRunsOnView(raw);
+/**
+ * One read of the row: a view; `none`, the server answered that the row does not apply (a replica, a
+ * plugin with nothing to place); `absent`, an older server with no such read (a 404, or a page where
+ * JSON was due), so the page keeps the control it had. Anything else throws: a deadline (the
+ * route's 4 s 503), a server restarting, a lost link.
+ */
+export type RunsOnRead = { kind: 'view'; view: RunsOnView } | { kind: 'none' } | { kind: 'absent' };
+
+export async function fetchRunsOn(pluginId: string): Promise<RunsOnRead> {
+  let raw: unknown;
+  try {
+    raw = await apiGet<unknown>(`${base(pluginId)}/runs-on`, undefined, { quietStatuses: [404, 503], priority: 'low' });
+  } catch (err) {
+    const status = err instanceof ApiError ? err.status : null;
+    // 404: no such route. A 200 that is no JSON: an older server's page fallback.
+    if (status === 404 || (status !== null && status >= 200 && status < 300)) return { kind: 'absent' };
+    throw err;
+  }
+  const view = readRunsOnView(raw);
+  return view ? { kind: 'view', view } : { kind: 'none' };
 }
 
-/** Pick where it runs: '' is Automatic. Answers the words the server has for a placement, if any. */
-export async function putRunsOn(pluginId: string, runOn: string): Promise<{ backend?: string }> {
-  return apiPut<{ backend?: string }>(`${base(pluginId)}/jobs/run-on`, { runOn });
+/** A write's receipt: one short line (`backend`) and the detail behind it (`backendMore`). */
+export interface RunsOnReceipt { backend?: string; backendMore?: string }
+
+/** Pick where it runs: '' is Automatic. Answers the receipt the server has for a placement, if any. */
+export async function putRunsOn(pluginId: string, runOn: string): Promise<RunsOnReceipt> {
+  return apiPut<RunsOnReceipt>(`${base(pluginId)}/jobs/run-on`, { runOn });
 }
 
 /** Run it here again with this machine's own sign-in (the hold's way out). Answers what happened. */
-export async function signInHere(pluginId: string): Promise<{ backend?: string }> {
-  return apiPost<{ backend?: string }>(`${base(pluginId)}/backend/sign-in-here`, {});
+export async function signInHere(pluginId: string): Promise<RunsOnReceipt> {
+  return apiPost<RunsOnReceipt>(`${base(pluginId)}/backend/sign-in-here`, {});
 }

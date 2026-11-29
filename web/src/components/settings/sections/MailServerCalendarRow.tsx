@@ -24,9 +24,11 @@ interface Props {
   busy: string | null
   onRemove: () => void
   extra?: ReactNode
+  /** Its machine away: the props that rest Remove and say why (calendar-away.tsx useCalendarRestKey). */
+  restKey?: Record<string, unknown>
 }
 
-export function MailServerCalendarRow({ accountId, label, own, calendarCount, said, provider, keepsGrant, busy, onRemove, extra }: Props) {
+export function MailServerCalendarRow({ accountId, label, own, calendarCount, said, provider, keepsGrant, busy, onRemove, extra, restKey }: Props) {
   return (
     <SettingsRow
       data-testid={`calendar-mail-account-${accountId}`}
@@ -45,6 +47,7 @@ export function MailServerCalendarRow({ accountId, label, own, calendarCount, sa
             disabled={busy !== null && busy !== accountId}
             onClick={onRemove}
             data-testid={`calendar-mail-remove-${accountId}`}
+            {...restKey}
           >
             Remove its calendar
           </SettingsButton>

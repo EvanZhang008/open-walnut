@@ -29,6 +29,7 @@ import {
 } from './calendar-mail-accounts'
 import { CalendarSignInRow } from './CalendarSignInRow'
 import { MailServerCalendarRow } from './MailServerCalendarRow'
+import { useCalendarRestKey } from '@/components/calendar/calendar-away'
 
 function hostOf(url: string): string {
   try {
@@ -63,6 +64,8 @@ export function CalendarMailAccounts({ calendars, sources = [], onChanged }: Pro
   const [found, setFound] = useState<Record<string, string>>({})
   // Bumped when a sign-in client was kept: every sign-in row reads where it stands again.
   const [signInVersion, setSignInVersion] = useState(0)
+  // While the machine the calendar runs on is away, every key here reaches it: they rest and say why.
+  const rest = useCalendarRestKey()
   const changed = useLeanCallback(() => {
     void ensureCalendarsLoaded(true)
     onChanged?.()
@@ -130,6 +133,7 @@ export function CalendarMailAccounts({ calendars, sources = [], onChanged }: Pro
         : 'Walnut reads calendars through this Mac, so a mail account\'s calendar comes in once the Mac has that account too. Mail set up only in Walnut (IMAP) carries no calendar.'}
       data-testid="calendar-mail-accounts"
     >
+      {rest.reason}
       {accounts.map((account) => {
         const label = account.displayName && account.displayName !== account.address ? `${account.displayName} (${account.address})` : account.address
         const own = ownOf(account)
@@ -167,6 +171,7 @@ export function CalendarMailAccounts({ calendars, sources = [], onChanged }: Pro
               calendarCount={count}
               said={said[account.accountId]}
               busy={busy}
+              restKey={rest.keyProps}
               onRemove={() => void remove(account)}
             />
           )
@@ -193,6 +198,7 @@ export function CalendarMailAccounts({ calendars, sources = [], onChanged }: Pro
                       disabled={busy !== null && busy !== account.accountId}
                       onClick={() => void add(account, found[account.accountId])}
                       data-testid={`calendar-mail-use-server-${account.accountId}`}
+                      {...rest.keyProps}
                     >
                       {`Use ${hostOf(found[account.accountId])}`}
                     </SettingsButton>
@@ -203,6 +209,7 @@ export function CalendarMailAccounts({ calendars, sources = [], onChanged }: Pro
                       disabled={busy !== null && busy !== account.accountId}
                       onClick={() => void add(account)}
                       data-testid={`calendar-mail-add-${account.accountId}`}
+                      {...rest.keyProps}
                     >
                       Add its calendar
                     </SettingsButton>

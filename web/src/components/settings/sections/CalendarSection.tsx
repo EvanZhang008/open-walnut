@@ -278,8 +278,8 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
                     disabled={!on || !!away}
                     // Resting while its machine is away: Tab still reaches it, and it says why.
                     holdFocus={!!away}
-                    data-tip={away?.needs}
-                    data-tip-side="below"
+                    data-hover-tip={away?.needs}
+                    data-hover-tip-side="below"
                     aria-describedby={away ? awayId : undefined}
                     data-testid="calendar-refresh-now"
                   >
@@ -302,16 +302,21 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
                 disabled={!on}
                 data-testid="calendar-default-row"
                 control={
-                  // Picking another needs the machine's live list: while it is away the pick rests
-                  // (its value still shows) and the box says why.
-                  <span className="settings-addons-inline" data-tip={away?.needs} data-tip-side="below">
+                  // Picking another needs the machine's live list: while it is away the pick rests (its
+                  // value still shows). It stays focusable, so Tab reaches it and the reason is read with it
+                  // (aria-describedby) and shown on focus and hover; a press, a key or a change does nothing.
                   <select
                     id="calendar-default"
                     className="settings-select"
                     value={defaultChoice.value}
-                    disabled={!on || defaultChoice.busy || !!away}
+                    disabled={!on || defaultChoice.busy}
+                    aria-disabled={away ? true : undefined}
                     aria-describedby={away ? awayId : undefined}
-                    onChange={(e) => defaultChoice.set(e.target.value)}
+                    data-hover-tip={away?.needs}
+                    data-hover-tip-side="below"
+                    onMouseDown={away ? (e) => e.preventDefault() : undefined}
+                    onKeyDown={away ? (e) => { if (e.key !== 'Tab' && e.key !== 'Escape') e.preventDefault(); } : undefined}
+                    onChange={(e) => { if (!away) defaultChoice.set(e.target.value); }}
                     data-testid="calendar-default-select"
                   >
                     <option value="">None</option>
@@ -327,7 +332,6 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
                       </optgroup>
                     ))}
                   </select>
-                  </span>
                 }
               />
             )}

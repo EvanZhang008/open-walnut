@@ -32,13 +32,3 @@
 .cal-item-away {
   margin: 4px 0;
 }
-
-/* A right-click row that rests while the machine is away: the menu's standard unavailable row
-   (ContextMenu's `.wn-context-menu-item:disabled`): muted words, no fill under the pointer. The
-   keyboard still reaches it, and its reason shows at its right (hover-tip). */
-.cal-ctx-menu button[aria-disabled='true'],
-.cal-ctx-menu button.cal-ctx-danger[aria-disabled='true'] {
-  color: var(--fg-muted);
-  cursor: default;
-  background: none;
-}

@@ -9,7 +9,7 @@ import { memo, type CSSProperties, type PointerEvent as ReactPointerEvent } from
 import { clockLabel, clockRange } from '@/utils/calendar-date';
 import type { CalendarItem } from './calendar-items';
 import { chipTint } from './item-tint';
-import { useCalendarAway } from './calendar-away';
+import { CAL_AWAY_NEEDS_ID, useCalendarAway } from './calendar-away';
 
 export interface CalendarChipProps {
   item: CalendarItem;
@@ -82,7 +82,8 @@ export const CalendarChip = memo(function CalendarChip({
       data-item-id={item.id}
       data-day={item.day}
       aria-label={isDue ? `Due: ${title}` : title}
-      data-tip={locked ? away!.needs : undefined}
+      data-hover-tip={locked ? away!.needs : undefined}
+      aria-describedby={locked ? CAL_AWAY_NEEDS_ID : undefined}
       onPointerDown={readonly ? undefined : (e) => {
         if (e.button !== 0) return; // right/middle button must not arm a drag
         onMovePointerDown?.(e, item);

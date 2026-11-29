@@ -27,7 +27,8 @@ import { CalendarGridControls } from './CalendarGridControls';
 import { useCalendarItemActions } from './calendar-item-actions';
 import { gridLocalIso, gridSnappedMinuteAt } from './calendar-grid-settings';
 import { CalendarAlert, calendarAlertOf, canCreateEventOf } from './CalendarAlert';
-import { CalendarAwayNothingRead, CalendarAwayStatus, awayWithNothingRead, eventsReadAt, useCalendarAway } from './calendar-away';
+import { CalendarAwayNeeds, CalendarAwayNothingRead, CalendarAwayStatus, awayWithNothingRead, eventsReadAt, useCalendarAway } from './calendar-away';
+import { refreshPluginRunsOn } from '@/hooks/usePluginRunsOn';
 import { emptyDayLine, isDayEmpty } from './phone-empty-day';
 import { EmptyState, LoadingState, UnavailableState } from '../common/EmptyState';
 import '@/styles/header-fit.css';
@@ -129,7 +130,7 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
   const why = calendar.sources.find((s) => s.enabled && !s.available) ?? calendar.sources.find((s) => s.message);
   const status = away
     ? (awayWithNothingRead(away, calendar)
-      ? <CalendarAwayNothingRead away={away} />
+      ? <CalendarAwayNothingRead away={away} onRetry={() => { void refreshPluginRunsOn('calendar'); calendar.refetch(); }} />
       : <div className="cal-side-away"><CalendarAwayStatus away={away} readAt={eventsReadAt(calendar.sources)} testId="cal-side-away-status" /></div>)
     : alerted
     ? null
@@ -211,6 +212,7 @@ export function CalendarSidePanel({ onClose, active = true, width, panelRef: ext
         </div>
       </div>
       {!away && <CalendarAlert calendar={calendar} onRetry={calendar.refetch} />}
+      {away && <CalendarAwayNeeds away={away} />}
       {status}
       <div className="cal-side-body">
       <DndContext>

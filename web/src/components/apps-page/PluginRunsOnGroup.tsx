@@ -6,42 +6,51 @@
  * (hosts/MachinePicker.tsx). Every word comes from the server (src/core/plugins/runs-on-view.ts);
  * a pick is the jobs' own write (PUT .../jobs/run-on, which also places the backend).
  *
- * Two answers of the server show here as the page's notices do (SettingsNotice): the words a pick
- * on the machine that led before carries, and those of "Sign in here", the one key a hold offers
- * (its sign-in changed on another machine, so it runs only there until it is signed in here again).
+ * Two answers of the server show here as the page's notices do (SettingsNotice), each one short line
+ * by where the plugin stands now with its detail on request: a pick's receipt, and that of the one key
+ * a hold offers ("Use this machine's sign-in": its sign-in changed on another machine, so it runs only
+ * there until this machine's own sign-in is used again). A read that keeps failing keeps the row,
+ * says so, and offers Try again.
  * A plugin with jobs adds where its jobs stand when that is not "running" (the jobs view's line).
  */
 import { useEffect, useId, useState } from 'react';
 import { SettingsGroup, SettingsNotice, SettingsRow } from '@/components/settings/SettingsSection';
 import { SettingsButton } from '@/components/settings/inputs/SettingsButton';
 import { MachinePicker } from '@/components/hosts/MachinePicker';
-import { putRunsOn, signInHere } from '@/api/plugin-runs-on';
-import { refreshPluginRunsOn, usePluginRunsOn } from '@/hooks/usePluginRunsOn';
+import { putRunsOn, signInHere, type RunsOnReceipt } from '@/api/plugin-runs-on';
+import { refreshPluginRunsOn, usePluginRunsOnRead } from '@/hooks/usePluginRunsOn';
 import { saveErrorMessage } from '@/components/settings/settings-pane-context';
 import { installHoverTip } from '@/components/common/hover-tip';
 
-export function PluginRunsOnGroup({ pluginId, jobsLine }: {
+const timeOf = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
   pluginId: string;
+  pluginName: string;
   /** Where its jobs stand, when it has jobs and they do not run as asked (PluginJobsControls). */
   jobsLine?: string | null;
 }) {
-  const view = usePluginRunsOn(pluginId);
-  const [busy, setBusy] = useState<'pick' | 'sign-in' | null>(null);
+  const { view, status, stale, readAt } = usePluginRunsOnRead(pluginId);
+  const [busy, setBusy] = useState<'pick' | 'sign-in' | 'read' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [said, setSaid] = useState<{ kind: 'info' | 'success'; words: string } | null>(null);
+  const [said, setSaid] = useState<{ kind: 'info' | 'success'; words: string; more: string | null } | null>(null);
+  const [details, setDetails] = useState(false);
   const helpId = useId();
   const signInWhyId = useId();
-  // Sign in here says what it does the moment the pointer or the focus is on it (hover-tip.ts).
-  useEffect(() => { if (view?.hold) installHoverTip(); }, [view?.hold]);
-  if (!view) return null;
+  // The key of the hold says what it does the moment the pointer or the focus is on it (hover-tip.ts).
+  useEffect(() => { if (view?.hold?.action) installHoverTip(); }, [view?.hold?.action]);
+  if (!view && status !== 'failed') return null;
 
-  const pick = async (key: string) => {
-    setBusy('pick');
+  const receive = (kind: 'info' | 'success', answer: RunsOnReceipt) => {
+    if (answer.backend) setSaid({ kind, words: answer.backend, more: answer.backendMore ?? null });
+  };
+  const write = async (what: 'pick' | 'sign-in', run: () => Promise<RunsOnReceipt>, kind: 'info' | 'success') => {
+    setBusy(what);
     setError(null);
     setSaid(null);
+    setDetails(false);
     try {
-      const answer = await putRunsOn(pluginId, key);
-      if (answer.backend) setSaid({ kind: 'info', words: answer.backend });
+      receive(kind, await run());
     } catch (err) {
       setError(saveErrorMessage(err));
     } finally {
@@ -49,67 +58,78 @@ export function PluginRunsOnGroup({ pluginId, jobsLine }: {
       setBusy(null);
     }
   };
-  const signIn = async () => {
-    setBusy('sign-in');
-    setError(null);
-    setSaid(null);
-    try {
-      const answer = await signInHere(pluginId);
-      if (answer.backend) setSaid({ kind: 'success', words: answer.backend });
-    } catch (err) {
-      setError(saveErrorMessage(err));
-    } finally {
-      await refreshPluginRunsOn(pluginId);
-      setBusy(null);
-    }
+  const readAgain = async () => {
+    setBusy('read');
+    try { await refreshPluginRunsOn(pluginId); } finally { setBusy(null); }
   };
 
-  const help = jobsLine ? `${view.help.text} ${jobsLine}` : view.help.text;
+  // Every read so far failed: the row stays, says so and tries again (it is the way back to a machine).
+  const failed = !view;
+  const staleLine = stale && readAt ? ` Could not check just now; as of ${timeOf(readAt)}.` : '';
+  const help = failed ? `Walnut could not read where ${pluginName} runs. It tries again.`
+    : `${view.help.text}${jobsLine ? ` ${jobsLine}` : ''}${staleLine}`;
   return (
     <SettingsGroup heading="Machine" className="apps-detail-group" data-testid={`plugin-machine-${pluginId}`}>
       <SettingsRow
         label="Runs on"
         help={<span id={helpId} data-testid={`plugin-runs-on-help-${pluginId}`}>{help}</span>}
-        state={view.help.tone === 'warning' ? 'warning' : undefined}
+        state={failed || view.help.tone === 'warning' ? 'warning' : undefined}
         error={error ?? undefined}
         data-testid={`plugin-runs-on-${pluginId}`}
-        data-state-of={view.state}
-        data-away={view.away ? 'true' : undefined}
-        data-hold={view.hold ? 'true' : undefined}
-        control={
+        data-state-of={failed ? 'failed' : view.state}
+        data-away={view?.away ? 'true' : undefined}
+        data-hold={view?.hold ? 'true' : undefined}
+        data-stale={stale ? 'true' : undefined}
+        control={failed ? (
+          <SettingsButton data-testid={`plugin-runs-on-retry-${pluginId}`} busy={busy === 'read'} busyLabel="Reading..." onClick={() => void readAgain()} aria-describedby={helpId}>
+            Try again
+          </SettingsButton>
+        ) : (
           <>
-            {view.hold && (
+            {view.hold?.action && (
               <SettingsButton
                 data-testid={`plugin-runs-on-sign-in-${pluginId}`}
-                data-tip={view.hold.actionTitle}
-                data-tip-side="below"
+                data-hover-tip={view.hold.actionTitle}
+                data-hover-tip-side="below"
                 aria-describedby={signInWhyId}
                 busy={busy === 'sign-in'}
-                busyLabel="Signing in..."
+                busyLabel="Working..."
                 holdFocus
-                onClick={() => void signIn()}
+                onClick={() => void write('sign-in', () => signInHere(pluginId), 'success')}
               >
                 {view.hold.action}
               </SettingsButton>
             )}
-            {view.hold && <span id={signInWhyId} hidden>{view.hold.actionTitle}</span>}
+            {view.hold?.action && <span id={signInWhyId} hidden>{view.hold.actionTitle}</span>}
             <MachinePicker
               label={view.button.label}
               heading="Runs on"
               ariaLabel="Runs on"
               options={view.options}
+              note={view.menuNote}
               disabled={view.button.disabled}
               busy={busy === 'pick'}
               describedBy={helpId}
               testId={`plugin-runs-on-key-${pluginId}`}
-              onPick={(key) => void pick(key)}
+              onPick={(key) => void write('pick', () => putRunsOn(pluginId, key), 'info')}
             />
           </>
-        }
+        )}
       />
       {said && (
-        <SettingsNotice kind={said.kind} onClose={() => setSaid(null)}>
+        // One short line by where it stands now; the rest opens on request. Announced as it lands.
+        <SettingsNotice
+          kind={said.kind}
+          role="status"
+          onClose={() => setSaid(null)}
+          action={said.more ? (
+            <SettingsButton variant="text" aria-expanded={details} data-testid={`plugin-runs-on-said-more-${pluginId}`} onClick={() => setDetails((d) => !d)}>
+              {details ? 'Hide details' : 'Details'}
+            </SettingsButton>
+          ) : undefined}
+        >
           <span data-testid={`plugin-runs-on-said-${pluginId}`}>{said.words}</span>
+          {details && said.more && <span className="plugin-runs-on-said-more" data-testid={`plugin-runs-on-said-detail-${pluginId}`}>{said.more}</span>}
         </SettingsNotice>
       )}
     </SettingsGroup>

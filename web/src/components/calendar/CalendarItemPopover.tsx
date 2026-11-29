@@ -272,10 +272,10 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
         </div>
         {isEvent && item.event.location && <div className="cal-item-location">{item.event.location}</div>}
         {isEvent && readonly && item.event.readonlyReason && <div className="cal-item-warning" data-testid="cal-item-readonly-reason">{item.event.readonlyReason}</div>}
-        {locked && away && (
+        {isEvent && away && (
           <div className="cal-item-away" data-testid="cal-item-away"><NoticeStatus tone="warn" whole>{away.words}</NoticeStatus></div>
         )}
-        {locked && away && <span id={whyId} hidden>{away.needs}</span>}
+        {isEvent && away && <span id={whyId} hidden>{away.needs}</span>}
         {isEvent && !frozen && calendarEventNeedsApproval(item.event) && (
           <div className="cal-item-warning">{item.event.recurring ? 'Recurring series. ' : ''}Editing or deleting may notify the organizer{item.event.organizerName ? ` (${item.event.organizerName})` : ''}{item.event.recurring ? ' and affect the whole series' : ''}. Use Hide event to skip it locally.</div>
         )}
@@ -326,7 +326,17 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
 
         <div className="cal-item-footer">
           {isEvent && onHideEvent && (
-            <button type="button" className="btn btn-sm" onClick={() => { onHideEvent(item.event.id); onClose(); }}>Hide event</button>
+            // Hiding is the calendar plugin's write too: while its machine is away it rests with the rest.
+            <button type="button" className="btn btn-sm"
+              aria-disabled={away ? true : undefined}
+              aria-describedby={away ? whyId : undefined}
+              data-hover-tip={away?.needs}
+              data-hover-tip-side="below"
+              data-testid="cal-item-hide"
+              onClick={() => { if (away) return; onHideEvent(item.event.id); onClose(); }}
+            >
+              Hide event
+            </button>
           )}
           {!readonly && (
             // While Delete is armed, "Really delete?" is the one main action: Save steps down to a plain key.
@@ -337,8 +347,8 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
               disabled={!locked && (invalid || (isEvent && !title.trim() && !saveGate.micBusy && !saveGate.waiting))}
               aria-disabled={locked || undefined}
               aria-describedby={locked ? whyId : undefined}
-              data-tip={locked ? away?.needs : undefined}
-              data-tip-side="below"
+              data-hover-tip={locked ? away?.needs : undefined}
+              data-hover-tip-side="below"
               data-testid="cal-item-save"
               onClick={locked ? undefined : saveGate.send}
               {...(locked ? {} : dictationWaitProps(saveGate))}
@@ -353,8 +363,8 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
               className={confirmDelete ? 'btn btn-sm btn-primary btn-danger' : 'btn btn-sm btn-danger'}
               aria-disabled={locked || undefined}
               aria-describedby={locked ? whyId : undefined}
-              data-tip={locked ? away?.needs : undefined}
-              data-tip-side="below"
+              data-hover-tip={locked ? away?.needs : undefined}
+              data-hover-tip-side="below"
               data-testid="cal-item-delete"
               onClick={() => {
                 if (locked) return;

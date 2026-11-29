@@ -11,6 +11,7 @@ import { SettingsDisclosure, SettingsRow } from '../SettingsSection'
 import { SettingsButton } from '../inputs/SettingsButton'
 import { SecretInput } from '../inputs/SecretInput'
 import { saveErrorMessage } from '../settings-pane-context'
+import { useCalendarRestKey } from '@/components/calendar/calendar-away'
 
 function GoogleSteps() {
   return (
@@ -48,6 +49,8 @@ export function CalendarSignInClient({ provider, accountId, client, onSaved }: P
   const [clientId, setClientId] = useState('')
   const [secret, setSecret] = useState('')
   const [saving, setSaving] = useState(false)
+  // Its check reaches the machine the calendar runs on: while it is away, it rests and says why.
+  const rest = useCalendarRestKey()
   const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null)
   const google = provider === 'Google'
   const ready = !!client?.ready
@@ -99,13 +102,14 @@ export function CalendarSignInClient({ provider, accountId, client, onSaved }: P
         label="Check and keep it"
         help={said?.ok ? said.text : `Walnut asks ${provider} whether it knows this client first.`}
         error={said && !said.ok ? said.text : undefined}
-        control={
+        control={<>
           <SettingsButton onClick={() => void save()} busy={saving} busyLabel="Checking..." disabled={!complete}
             title={complete ? undefined : google ? 'Fill in the client ID and the client secret.' : 'Fill in the application (client) ID.'}
-            data-testid={`calendar-client-save-${accountId}`}>
+            data-testid={`calendar-client-save-${accountId}`} {...rest.keyProps}>
             Check and save
           </SettingsButton>
-        }
+          {rest.reason}
+        </>}
       />
     </SettingsDisclosure>
   )

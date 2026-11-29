@@ -1,14 +1,16 @@
 /**
  * The calendar while the machine its plugin runs on is away (experiment `plugin_backend_on_host`,
- * the plugin's "Runs on" view, hooks/usePluginRunsOn.ts). One rule for every calendar surface (the
- * page, the homepage's Agenda, the event popover, the menus, the quick create): what was read still
- * shows, what stays inside Walnut still works (hiding an event or a calendar, the tasks on the
- * grid), and what must reach that machine (a new event, a move, a resize, a copy, a save, a delete)
- * rests and says why on hover and on keyboard focus. The status is the standard one, a dot and one
+ * the plugin's "Runs on" view, hooks/usePluginRunsOn.ts). Away means nothing runs the plugin now
+ * (this machine lacks what it needs), so every calendar write reaches only that machine. One rule
+ * for every calendar surface (the page, the homepage's Agenda, the event popover, the menus, the
+ * quick create, its settings): what was read still shows, the tasks on the grid still work, and
+ * every write of the calendar's own (a new event, a move, a resize, a copy, a save, a delete, hiding
+ * an event or a calendar, a mail calendar added or removed, a sign-in, an Undo or Redo of any of
+ * them) rests and says why on hover, on keyboard focus and to a screen reader. The status is the standard one, a dot and one
  * sentence (NoticeStatus), never the yellow box of a fault the person must fix (CalendarAlert).
  * It all goes by itself once the machine answers again: the view is read every 10 s.
  */
-import { useEffect } from 'react';
+import { useEffect, useId, type ReactNode } from 'react';
 import type { CalendarSourceStatus } from '@/api/calendar';
 import { installHoverTip } from '@/components/common/hover-tip';
 import { UnavailableState } from '@/components/common/EmptyState';
@@ -35,6 +37,21 @@ export function useCalendarAway(): CalendarAway | null {
   return away ? { label: away.label, words: away.words, needs: away.needs } : null;
 }
 
+/**
+ * A key of the calendar's own that rests while its machine is away: the props a SettingsButton
+ * spreads last (focusable but not pressable, its reason on hover and focus and read with it), and the
+ * hidden line the reason is read from. Nothing while it answers.
+ */
+export function useCalendarRestKey(): { keyProps: Record<string, unknown>; reason: ReactNode } {
+  const away = useCalendarAway();
+  const id = useId();
+  if (!away) return { keyProps: {}, reason: null };
+  return {
+    keyProps: { disabled: true, holdFocus: true, 'data-hover-tip': away.needs, 'data-hover-tip-side': 'below', 'aria-describedby': id },
+    reason: <span id={id} hidden>{away.needs}</span>,
+  };
+}
+
 /** When the events shown were read: the newest read of a calendar source, or null. */
 export function eventsReadAt(sources: readonly CalendarSourceStatus[]): string | null {
   let best: string | null = null;
@@ -52,8 +69,16 @@ export function awayStatusWords(away: CalendarAway, readAt: string | null, now =
   const when = readAt ? readWhen(readAt, now) : null;
   return {
     line: `${away.words}${when ? ` Events as of ${when}.` : ''}`,
-    tip: `${away.words.replace(/\.$/, '')}${when ? `: these are the events Walnut read ${dayDate(readAt!, { now }) === 'today' ? 'at ' : 'on '}${when}` : ''}. Adding, moving and deleting events wait until it answers; hiding events still works.`,
+    tip: `${away.words.replace(/\.$/, '')}${when ? `: these are the events Walnut read ${dayDate(readAt!, { now }) === 'today' ? 'at ' : 'on '}${when}` : ''}. Adding, moving, hiding and deleting events wait until it answers.`,
   };
+}
+
+/** The id of the page's one hidden line that says why a calendar write rests (its chips point at it). */
+export const CAL_AWAY_NEEDS_ID = 'cal-away-needs';
+
+/** That line, once per calendar surface (the page, the Agenda). */
+export function CalendarAwayNeeds({ away }: { away: CalendarAway }) {
+  return <span id={CAL_AWAY_NEEDS_ID} hidden>{away.needs}</span>;
 }
 
 /** The status itself: a dot and one sentence; Tab reaches it and its hover says more. */
@@ -66,7 +91,7 @@ export function CalendarAwayStatus({ away, readAt, className, testId = 'cal-away
   const { line, tip } = awayStatusWords(away, readAt);
   useEffect(installHoverTip, []);
   return (
-    <span className={`cal-away-status${className ? ` ${className}` : ''}`} role="status" tabIndex={0} data-tip={tip} data-tip-side="below" aria-label={tip} data-testid={testId}>
+    <span className={`cal-away-status${className ? ` ${className}` : ''}`} role="status" tabIndex={0} data-hover-tip={tip} data-hover-tip-side="below" aria-label={tip} data-testid={testId}>
       <NoticeStatus tone="warn" whole>{line}</NoticeStatus>
     </span>
   );
@@ -80,6 +105,10 @@ export function awayWithNothingRead(away: CalendarAway | null, calendar: { event
   return !!away && calendar.events.length === 0 && !calendar.loading && (!!calendar.loadError || !calendar.sources.some((s) => s.available));
 }
 
-export function CalendarAwayNothingRead({ away }: { away: CalendarAway }) {
-  return <UnavailableState size="row" testId="cal-away-nothing" title={`Couldn't read ${away.label}'s calendars`} />;
+/**
+ * The one line, in place of the status (never both: two notices of one fact), with its reason and a
+ * Retry that reads again at once (the view itself is read every 10 s).
+ */
+export function CalendarAwayNothingRead({ away, onRetry }: { away: CalendarAway; onRetry: () => void }) {
+  return <UnavailableState size="row" testId="cal-away-nothing" title={`Couldn't read ${away.label}'s calendars`} hint={away.words} onRetry={onRetry} />;
 }

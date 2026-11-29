@@ -45,7 +45,8 @@ import { CalendarItemPopover } from '@/components/calendar/CalendarItemPopover';
 import { useCalendarItemActions } from '@/components/calendar/calendar-item-actions';
 import { gridLocalIso, gridSnappedMinuteAt } from '@/components/calendar/calendar-grid-settings';
 import { CalendarAlert, calendarAlertOf, canCreateEventOf } from '@/components/calendar/CalendarAlert';
-import { CalendarAwayNothingRead, CalendarAwayStatus, awayWithNothingRead, eventsReadAt, useCalendarAway } from '@/components/calendar/calendar-away';
+import { CalendarAwayNeeds, CalendarAwayNothingRead, CalendarAwayStatus, awayWithNothingRead, eventsReadAt, useCalendarAway } from '@/components/calendar/calendar-away';
+import { refreshPluginRunsOn } from '@/hooks/usePluginRunsOn';
 import { emptyDayLine, isDayEmpty } from '@/components/calendar/phone-empty-day';
 
 const VALID_VIEWS = new Set<CalendarViewKind>(['day', 'week', 'month']);
@@ -246,6 +247,9 @@ export function CalendarPage() {
   const away = useCalendarAway();
   const readAt = eventsReadAt(calendar.sources);
   const calendarAlert = away ? null : calendarAlertOf(calendar);
+  // Away with nothing read: one unavailable line, never the status too, and never "no events".
+  const nothingRead = awayWithNothingRead(away, calendar);
+  const retryAway = useCallback(() => { void refreshPluginRunsOn('calendar'); calendar.refetch(); }, [calendar]);
 
   const openContextMenu = useCallback(
     (point: { x: number; y: number }, target: { item?: CalendarItem; seed?: CreateSeed }) =>
@@ -280,7 +284,7 @@ export function CalendarPage() {
   );
 
   // N27: a phone's empty day says so (only once its events are in and no calendar problem is up).
-  const dayEmpty = phoneLayout && view === 'day' && !calendar.loading && !calendarAlert && isDayEmpty(items, from);
+  const dayEmpty = phoneLayout && view === 'day' && !calendar.loading && !calendarAlert && !nothingRead && isDayEmpty(items, from);
 
   return (
     <div className="cal-page" data-view={view}>
@@ -300,13 +304,14 @@ export function CalendarPage() {
           railOpen={railShown}
           onToggleRail={phoneLayout ? togglePhoneRail : toggleRail}
           onOpenCalendars={setCalsAnchor}
-          status={away ? <CalendarAwayStatus away={away} readAt={readAt} /> : undefined}
-          statusKey={away ? `${away.words}|${readAt ?? ''}` : undefined}
+          status={away && !nothingRead ? <CalendarAwayStatus away={away} readAt={readAt} /> : undefined}
+          statusKey={away && !nothingRead ? `${away.words}|${readAt ?? ''}` : undefined}
         />
         {dayEmpty && (
           <EmptyState size="row" testId="cal-empty-day" title={emptyDayLine(from, formatDateOnly(new Date())).replace(/\.$/, '')} />
         )}
-        {away ? awayWithNothingRead(away, calendar) && <CalendarAwayNothingRead away={away} /> : <CalendarAlert calendar={calendar} onRetry={calendar.refetch} />}
+        {away && <CalendarAwayNeeds away={away} />}
+        {away ? nothingRead && <CalendarAwayNothingRead away={away} onRetry={retryAway} /> : <CalendarAlert calendar={calendar} onRetry={calendar.refetch} />}
         <div className="cal-body">
           {railShown && <CalendarTaskList tasks={tasks} />}
           <div className="cal-view">

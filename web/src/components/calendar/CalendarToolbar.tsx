@@ -42,6 +42,9 @@ const BAR_GAP = 12;
  */
 function useStatusInline(barRef: RefObject<HTMLDivElement | null>, leftRef: RefObject<HTMLDivElement | null>, rightRef: RefObject<HTMLDivElement | null>, statusRef: RefObject<HTMLSpanElement | null>, on: boolean, key: string | undefined): boolean {
   const [inline, setInline] = useState(true);
+  const decideRef = useRef<() => void>(() => {});
+  // Every render may change what the bar holds (the title's dates, the view keys): measure again.
+  useLayoutEffect(() => { decideRef.current(); });
   useLayoutEffect(() => {
     const bar = barRef.current;
     if (!on || !bar) return;
@@ -57,11 +60,16 @@ function useStatusInline(barRef: RefObject<HTMLDivElement | null>, leftRef: RefO
       const need = own + LEFT_GAP + status.scrollWidth + BAR_GAP + right.getBoundingClientRect().width;
       setInline(need <= room);
     };
+    decideRef.current = decide;
     decide();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(decide);
-    ro.observe(bar);
-    return () => ro.disconnect();
+    // The bar's width, and each part's: the title (its words change with the dates), the view keys,
+    // the status; and any change of their words, which an ellipsised title shows in no box.
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(decide);
+    const watched = [bar, rightRef.current, statusRef.current, ...(leftRef.current ? [...leftRef.current.children] : [])];
+    for (const el of watched) if (el) ro?.observe(el);
+    const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(decide);
+    for (const el of [leftRef.current, rightRef.current]) if (el) mo?.observe(el, { subtree: true, childList: true, characterData: true });
+    return () => { ro?.disconnect(); mo?.disconnect(); decideRef.current = () => {}; };
   }, [barRef, leftRef, rightRef, statusRef, on, key]);
   return inline;
 }

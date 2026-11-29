@@ -32,6 +32,7 @@ import { log } from '@/utils/log';
 import { calendarSourceOf } from '../../../src/integrations/calendar/event-rules';
 import { createEventVisibility } from './calendar-event-visibility';
 import { createLoadRetry } from './calendar-load-retry';
+import { calendarRestsWhy } from './calendar-rest';
 
 /** A newly mounted surface reuses a range list this fresh instead of re-fetching. */
 const STALE_MS = 15_000;
@@ -355,6 +356,8 @@ function insertEvent(event: CalendarEvent): void {
 /** Optimistic move/resize/retitle; rolls back to the exact previous record on failure.
  *  Resolves true once the source took it, false when it was refused (and rolled back). */
 export function moveCalendarEvent(id: string, patch: { start: string; end: string; title?: string; human_confirm?: boolean }): Promise<boolean> {
+  const rests = calendarRestsWhy();
+  if (rests) { reportWriteFailure(id, 'update', new Error(rests)); return Promise.resolve(false); }
   const before = captureEvent(id);
   const optimistic = !patch.human_confirm;
   if (optimistic) { patchEvent(id, { start: patch.start, end: patch.end, ...(patch.title ? { title: patch.title } : {}) }); startWrite(); }
@@ -393,6 +396,8 @@ function provisionalEvent(input: { calendarId: string; title: string; start: str
 export async function createCalendarEventOptimistic(
   input: { calendarId: string; title: string; start: string; end: string; allDay?: boolean },
 ): Promise<CalendarEvent> {
+  const rests = calendarRestsWhy();
+  if (rests) throw new Error(rests);
   const pending = provisionalEvent(input);
   insertEvent(pending);
   startWrite();
@@ -410,6 +415,8 @@ export async function createCalendarEventOptimistic(
 }
 
 export function removeCalendarEvent(id: string, humanConfirm = false): Promise<boolean> {
+  const rests = calendarRestsWhy();
+  if (rests) { reportWriteFailure(id, 'delete', new Error(rests)); return Promise.resolve(false); }
   const before = captureEvent(id);
   if (!humanConfirm) { dropEvent(id); startWrite(); }
   return deleteCalendarEvent(id, humanConfirm)
@@ -468,6 +475,12 @@ const visibility = createEventVisibility({
 
 /** Hide or show one event in every range at once; resolves when its writes settle. */
 export function setCalendarEventHidden(id: string, hidden: boolean): Promise<void> {
+  const rests = calendarRestsWhy();
+  if (rests) {
+    const failure = { id, hidden, title: currentCalendarEvent(id)?.title ?? '', message: rests };
+    for (const fn of visibilityFailureSubs) fn(failure);
+    return Promise.resolve();
+  }
   return visibility.set(id, hidden, !!currentCalendarEvent(id)?.hidden);
 }
 
@@ -499,6 +512,8 @@ export function ensureCalendarsLoaded(force = false): Promise<CalendarInfo[]> {
  * un-hiding has to ask the server for the events it never sent.
  */
 export async function setCalendarHidden(calendarId: string, hidden: boolean): Promise<void> {
+  // Its machine away: nothing is sent and nothing on the grid changes (the menus rest this row).
+  if (calendarRestsWhy()) return;
   const beforeEvents = hidden ? snapshotByCalendar(calendarId) : new Map<string, CalendarEvent[]>();
   const beforeCalendars = sourcesEntry.calendars;
   if (hidden) dropCalendarEvents(calendarId);

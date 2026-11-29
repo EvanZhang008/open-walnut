@@ -4,12 +4,11 @@
  *   task chip   → Open task · Complete · Unschedule (clear that date) · Delete
  *   event chip  → Hide event · Hide its calendar · Delete event (writable calendars only)
  *   empty slot  → New task… · New event… (seeds the quick-create popover)
- * Anchored at the pointer via useMenuPlacement's anchorPoint mode.
+ * The shared right-click menu (common/ContextMenu.tsx): its rows, focus look, unavailable rows and
+ * the reason under them, its placement at the pointer and its dismissal.
  */
-import { useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
-import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { useState } from 'react';
+import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import type { CalendarItem } from './calendar-items';
 import { calendarEventNeedsApproval } from '@/api/calendar';
 import './visibility.css';
@@ -59,115 +58,54 @@ export function CalendarContextMenu({
   canCreateEvent,
 }: Props) {
   const navigate = useNavigate();
-  const anchorRef = useRef<HTMLElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const placement = useMenuPlacement(true, anchorRef, menuRef, { anchorPoint: target.point });
   // Deleting an event writes through to the REAL external calendar with no
   // undo, so a single stray right-click+click must not be enough.
   const [confirmDelete, setConfirmDelete] = useState(false);
-
-  // Escape through the shared layer; an outside press is the backdrop's.
-  useOverlayLayer({ passOutsideClick: true, open: true, refs: [menuRef], closeOnOutside: false, trapFocus: false, onClose: (reason) => { if (reason === 'escape') onClose(); } });
+  // The calendar's machine is away (calendar-away.tsx): every row that writes the calendar rests
+  // (the shared menu's unavailable row, its reason under it); the task rows stay, they are Walnut's.
+  const away = useCalendarAway();
+  const rest = away ? { disabled: true, title: away.needs } : {};
 
   const { item, seed } = target;
-  const isTask = item && item.kind !== 'event';
-  const isEvent = item?.kind === 'event';
-  const eventWritable = isEvent && !item.event.readonly;
-  // The calendar's machine is away (calendar-away.tsx): Delete event and New event rest and say why
-  // at their right; Hide event, Hide calendar and the task rows stay, they change only Walnut.
-  const away = useCalendarAway();
-  const resting = (why: string | undefined) => (why ? { 'aria-disabled': true, 'data-tip': why, 'data-tip-side': 'right' } as const : {});
+  const items: ContextMenuItem[] = [];
+  if (item && item.kind !== 'event') {
+    items.push(
+      { key: 'open-task', label: 'Open task', onSelect: () => openTaskHere(item.task.id, navigate) },
+      { key: 'complete-task', label: 'Complete task', onSelect: () => onCompleteTask?.(item), when: !!onCompleteTask },
+      { key: 'unschedule', label: item.kind === 'task-due' ? 'Clear due date' : 'Unschedule', onSelect: () => onUnscheduleTask?.(item), when: !!onUnscheduleTask },
+      {
+        key: 'delete-task', danger: true, when: !!onDeleteTask, keepOpen: !confirmDelete,
+        label: confirmDelete ? 'Delete — are you sure?' : 'Delete task',
+        onSelect: confirmDelete ? () => onDeleteTask?.(item) : () => setConfirmDelete(true),
+      },
+    );
+  }
+  if (item?.kind === 'event') {
+    const ev = item.event;
+    const writable = !ev.readonly;
+    items.push({ key: 'calendar', info: true, title: ev.calendarName, label: `${ev.calendarName} · ${ev.accountName}${ev.readonly ? ' (read-only)' : ''}` });
+    if (ev.readonly && ev.readonlyReason) items.push({ key: 'readonly', info: true, label: ev.readonlyReason });
+    items.push(
+      // Hiding is the calendar plugin's own write too: it rests with the rest while its machine is away.
+      { key: 'hide-event', label: 'Hide event', onSelect: () => onHideEvent?.(ev.id), when: !!onHideEvent, ...rest },
+      { key: 'hide-calendar', label: 'Hide calendar', onSelect: () => onHideCalendar?.(ev.calendarId), when: !!onHideCalendar, ...rest },
+    );
+    if (writable && calendarEventNeedsApproval(ev) && !away) {
+      items.push({ key: 'delete-warning', info: true, label: `${ev.recurring ? 'Recurring series. ' : ''}Delete may notify the organizer${ev.recurring ? ' and affect the whole series' : ''}. Hide leaves the source unchanged.` });
+    }
+    items.push({
+      key: 'delete-event', danger: true, when: writable && !!onDeleteEvent, keepOpen: !confirmDelete,
+      label: confirmDelete ? 'Delete — are you sure?' : 'Delete event',
+      onSelect: confirmDelete ? () => onDeleteEvent?.(item) : () => setConfirmDelete(true),
+      ...rest,
+    });
+  }
+  if (seed && onCreate) {
+    items.push(
+      { key: 'new-task', label: 'New task…', onSelect: () => onCreate(seed, 'task') },
+      { key: 'new-event', label: 'New event…', onSelect: () => onCreate(seed, 'event'), when: !!canCreateEvent, ...rest },
+    );
+  }
 
-  const run = (fn: () => void) => () => {
-    fn();
-    onClose();
-  };
-
-  return createPortal(
-    <>
-      <div className="cal-popover-backdrop" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
-      <div
-        className="cal-ctx-menu wn-overlay wn-menu wn-glass"
-        ref={menuRef}
-        style={menuPlacementStyle(placement)}
-        role="menu"
-        data-testid="cal-ctx-menu"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        {isTask && (
-          <>
-            <button role="menuitem" onClick={run(() => openTaskHere(item.task.id, navigate))}>
-              Open task
-            </button>
-            {onCompleteTask && (
-              <button role="menuitem" onClick={run(() => onCompleteTask(item))}>
-                Complete task
-              </button>
-            )}
-            {onUnscheduleTask && (
-              <button role="menuitem" onClick={run(() => onUnscheduleTask(item))}>
-                {item.kind === 'task-due' ? 'Clear due date' : 'Unschedule'}
-              </button>
-            )}
-            {onDeleteTask && (
-              <button
-                role="menuitem"
-                className="cal-ctx-danger"
-                onClick={confirmDelete ? run(() => onDeleteTask(item)) : () => setConfirmDelete(true)}
-              >
-                {confirmDelete ? 'Delete — are you sure?' : 'Delete task'}
-              </button>
-            )}
-          </>
-        )}
-        {isEvent && (
-          <>
-            <div className="cal-ctx-label" title={item.event.calendarName}>
-              {item.event.calendarName} · {item.event.accountName}
-              {item.event.readonly ? ' (read-only)' : ''}
-            </div>
-            {item.event.readonly && item.event.readonlyReason && <div className="cal-item-warning">{item.event.readonlyReason}</div>}
-            {onHideEvent && (
-              <button role="menuitem" onClick={run(() => onHideEvent(item.event.id))}>
-                Hide event
-              </button>
-            )}
-            {onHideCalendar && (
-              <button role="menuitem" onClick={run(() => onHideCalendar(item.event.calendarId))}>
-                Hide calendar
-              </button>
-            )}
-            {eventWritable && calendarEventNeedsApproval(item.event) && (
-              // While away only what still holds stays: Hide leaves the source unchanged.
-              <div className="cal-item-warning">{away ? 'Hide leaves the source unchanged.' : <>{item.event.recurring ? 'Recurring series. ' : ''}Delete may notify the organizer{item.event.recurring ? ' and affect the whole series' : ''}. Hide leaves the source unchanged.</>}</div>
-            )}
-            {eventWritable && onDeleteEvent && (
-              <button
-                role="menuitem"
-                className="cal-ctx-danger"
-                data-testid="cal-ctx-delete-event"
-                {...resting(away?.needs)}
-                onClick={away ? undefined : confirmDelete ? run(() => onDeleteEvent(item)) : () => setConfirmDelete(true)}
-              >
-                {confirmDelete ? 'Delete — are you sure?' : 'Delete event'}
-              </button>
-            )}
-          </>
-        )}
-        {seed && onCreate && (
-          <>
-            <button role="menuitem" onClick={run(() => onCreate(seed, 'task'))}>
-              New task…
-            </button>
-            {canCreateEvent && (
-              <button role="menuitem" data-testid="cal-ctx-new-event" {...resting(away?.needs)} onClick={away ? undefined : run(() => onCreate(seed, 'event'))}>
-                New event…
-              </button>
-            )}
-          </>
-        )}
-      </div>
-    </>,
-    document.body
-  );
+  return <ContextMenu point={target.point} items={items} onClose={onClose} testId="cal-ctx-menu" ariaLabel="Calendar" />;
 }

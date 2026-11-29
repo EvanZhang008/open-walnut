@@ -13,6 +13,7 @@ import { useMemo, useRef } from 'react';
 import type { Task } from '@open-walnut/core';
 import { useTaskStoreActions } from '@/contexts/TasksContext';
 import { useTaskUndo, type UndoablePush } from '@/undo/TaskUndoContext';
+import { calendarRestsWhy } from '@/stores/calendar-rest';
 import { useNotifications } from '@/contexts/notifications';
 import { parseDateLocal } from '@/components/common/DatePicker';
 import { calendarEventNeedsApproval, type CalendarEvent } from '@/api/calendar';
@@ -178,6 +179,9 @@ export function useCalendarItemActions(): CalendarItemActions {
             title,
             body: ev.title,
             undo: () => {
+              // Its machine away: the Undo waits for it and says why (calendar-rest.ts).
+              const rests = calendarRestsWhy();
+              if (rests) { sayStale(title, rests); return; }
               void serial(EVENTS, async () => {
                 if (!(await write)) return; // refused: it never moved
                 const cur = currentCalendarEvent(resolve(id));
@@ -186,7 +190,11 @@ export function useCalendarItemActions(): CalendarItemActions {
                 await moveCalendarEvent(cur.id, { ...before, human_confirm: calendarEventNeedsApproval(cur) });
               });
             },
-            redo: () => writeEvent(id, next, title, before),
+            redo: () => {
+              const rests = calendarRestsWhy();
+              if (rests) { sayStale(title, rests); return undefined; }
+              return writeEvent(id, next, title, before);
+            },
           });
           void write.then((ok) => { if (!ok) withdraw(); });
         }
@@ -214,8 +222,16 @@ export function useCalendarItemActions(): CalendarItemActions {
         title,
         body: input.title,
         // An Undo before the event is written waits for it, then removes it.
-        undo: () => { void serial(EVENTS, async () => { const ev = await created.catch(() => null); if (ev) await removeCreated(ev); }); },
-        redo: () => serial(EVENTS, () => { void createUndoable(input, key, title, true, created).catch(() => {}); }),
+        undo: () => {
+          const rests = calendarRestsWhy();
+          if (rests) { sayStale(title, rests); return; }
+          void serial(EVENTS, async () => { const ev = await created.catch(() => null); if (ev) await removeCreated(ev); });
+        },
+        redo: () => {
+          const rests = calendarRestsWhy();
+          if (rests) { sayStale(title, rests); return; }
+          return serial(EVENTS, () => { void createUndoable(input, key, title, true, created).catch(() => {}); });
+        },
       });
       void serial(EVENTS, () => created.catch(() => null));
       created.catch((err: unknown) => {

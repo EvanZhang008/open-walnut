@@ -24,6 +24,7 @@ import { SettingsButton } from '../inputs/SettingsButton'
 import { saveErrorMessage } from '../settings-pane-context'
 import { CalendarSignInClient } from './CalendarSignInClient'
 import { MailServerCalendarRow } from './MailServerCalendarRow'
+import { useCalendarRestKey } from '@/components/calendar/calendar-away'
 import { signInRowHelp } from './calendar-mail-accounts'
 
 const POLL_MS = 1500
@@ -55,6 +56,8 @@ export function CalendarSignInRow({ account, label, provider, tag, own, calendar
   const id = account.accountId
   const [status, setStatus] = useState<CalendarSignInStatus | null>(null)
   const [waiting, setWaiting] = useState(false)
+  // A sign-in reaches the machine the calendar runs on: while it is away, these keys rest and say why.
+  const rest = useCalendarRestKey()
   const [starting, setStarting] = useState(false)
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -170,14 +173,16 @@ export function CalendarSignInRow({ account, label, provider, tag, own, calendar
   const signInButton = (again: boolean) => waiting ? (
     <>
       <SettingsButton busy busyLabel={`Waiting for ${provider}...`} data-testid={`calendar-mail-sign-in-${id}`}>{`Sign in with ${provider}`}</SettingsButton>
-      <SettingsButton onClick={cancel} data-testid={`calendar-mail-sign-in-cancel-${id}`}>Cancel</SettingsButton>
+      <SettingsButton onClick={cancel} data-testid={`calendar-mail-sign-in-cancel-${id}`} {...rest.keyProps}>Cancel</SettingsButton>{rest.reason}
     </>
   ) : (
-    <SettingsButton variant={again || !status?.signedIn ? 'primary' : undefined} onClick={() => void start()} busy={starting} busyLabel="Opening..."
-      disabled={!ready || (busy !== null && busy !== id)} title={ready ? undefined : `Set up a ${provider} client first (the steps are below).`}
-      data-testid={`calendar-mail-sign-in-${id}`}>
-      {again ? 'Sign in again' : `Sign in with ${provider}`}
-    </SettingsButton>
+    <>
+      <SettingsButton variant={again || !status?.signedIn ? 'primary' : undefined} onClick={() => void start()} busy={starting} busyLabel="Opening..."
+        disabled={!ready || (busy !== null && busy !== id)} title={ready ? undefined : `Set up a ${provider} client first (the steps are below).`}
+        data-testid={`calendar-mail-sign-in-${id}`} {...rest.keyProps}>
+        {again ? 'Sign in again' : `Sign in with ${provider}`}
+      </SettingsButton>{rest.reason}
+    </>
   )
   const waitingHelp = (
     <>{`Finish signing in on the ${provider} page that opened. This row updates by itself.`}{status?.authUrl
@@ -194,7 +199,7 @@ export function CalendarSignInRow({ account, label, provider, tag, own, calendar
             <input id={`calendar-sign-in-paste-${id}-input`} type="text" data-no-draft="autosave" className="settings-input"
               value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder="http://127.0.0.1..." data-testid={`calendar-mail-sign-in-paste-${id}`} />
             <SettingsButton onClick={() => void finish()} busy={finishing} busyLabel="Finishing..." disabled={!pasted.trim()}
-              title={pasted.trim() ? undefined : 'Paste the address it ended on first.'} data-testid={`calendar-mail-sign-in-finish-${id}`}>
+              title={pasted.trim() ? undefined : 'Paste the address it ended on first.'} data-testid={`calendar-mail-sign-in-finish-${id}`} {...rest.keyProps}>
               Finish
             </SettingsButton>
           </span>
@@ -217,11 +222,11 @@ export function CalendarSignInRow({ account, label, provider, tag, own, calendar
         control={
           <span className="settings-addons-inline">
             <SettingsButton variant="primary" onClick={() => void decide(true)} busy={deciding === 'use'} busyLabel="Adding..." disabled={deciding !== null}
-              data-testid={`calendar-mail-sign-in-use-${id}`}>
+              data-testid={`calendar-mail-sign-in-use-${id}`} {...rest.keyProps}>
               Use this calendar
             </SettingsButton>
             <SettingsButton onClick={() => void decide(false)} busy={deciding === 'discard'} busyLabel="Discarding..." disabled={deciding !== null}
-              data-testid={`calendar-mail-sign-in-discard-${id}`}>
+              data-testid={`calendar-mail-sign-in-discard-${id}`} {...rest.keyProps}>
               Discard sign-in
             </SettingsButton>
           </span>
@@ -234,7 +239,7 @@ export function CalendarSignInRow({ account, label, provider, tag, own, calendar
     const expired = own.reason === 'needs-sign-in'
     return (
       <>
-        <MailServerCalendarRow accountId={id} label={label} own={own} calendarCount={calendarCount} provider={provider} keepsGrant={status?.keepsGrant} busy={busy} onRemove={onRemove}
+        <MailServerCalendarRow accountId={id} label={label} own={own} calendarCount={calendarCount} provider={provider} keepsGrant={status?.keepsGrant} busy={busy} onRemove={onRemove} restKey={rest.keyProps}
           said={waiting ? undefined : error ?? said} extra={expired || waiting ? signInButton(true) : undefined} />
         {pasteRow}
       </>
@@ -257,7 +262,7 @@ export function CalendarSignInRow({ account, label, provider, tag, own, calendar
           <span className="settings-addons-inline">
             <SettingsTag tone="neutral">{tag}</SettingsTag>
             {status?.signedIn && !waiting && (
-              <SettingsButton variant="primary" onClick={() => void addAgain()} busy={adding} busyLabel="Looking..." data-testid={`calendar-mail-add-${id}`}>
+              <SettingsButton variant="primary" onClick={() => void addAgain()} busy={adding} busyLabel="Looking..." data-testid={`calendar-mail-add-${id}`} {...rest.keyProps}>
                 Add its calendar
               </SettingsButton>
             )}

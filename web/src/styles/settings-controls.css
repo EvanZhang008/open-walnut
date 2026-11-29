@@ -156,6 +156,9 @@ textarea.settings-input {
 
 /* Default engine, "When it is out of usage" and its Model (DefaultEngineRow, FallbackEngineRow):
    one width, so the right column lines up whatever the longest engine or model name is. */
+/* A select that rests but stays focusable (aria-disabled: its reason is read with it): its value
+   muted, no pointer, the same box. */
+.settings-select[aria-disabled='true'] { color: var(--fg-muted); cursor: default; }
 .settings-select.engine-row-control { width: 15rem; }
 
 /* A select in a column of short inputs (the remote history Profile row): the inputs' width, so a

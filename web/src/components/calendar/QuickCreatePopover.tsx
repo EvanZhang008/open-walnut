@@ -10,7 +10,7 @@
  * The Event side is EventCreateForm; the Task side is QuickTaskComposer with the
  * slot's dates pre-seeded. Event shows only while a writable calendar exists.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
@@ -90,11 +90,14 @@ export function QuickCreatePopover({ seed, onClose, onCreateTask, onCreateEvent 
   // The page's canCreateEvent gate is OPTIMISTIC while calendar sources load; if
   // it settles to "no writable source", the Task side shows (the kept choice stays).
   // The calendar's machine is away (calendar-away.tsx): Event rests and says why, Task works.
+  // With its machine away and nothing read, no calendar can be written, yet the Event side still
+  // shows, resting with its reason (the design, 2): never a popover that hides that events exist.
   const away = useCalendarAway();
+  const awayId = useId();
   const shown: CreateKind = onCreateEvent && !away ? (openedAs ?? kind) : 'task';
   const kindOptions = useMemo<ReadonlyArray<SegmentedOption<CreateKind>>>(() => (away
-    ? KIND_OPTIONS.map((o) => (o.value === 'event' ? { ...o, disabled: true, data: { 'data-tip': away.needs, 'data-tip-side': 'below' } } : o))
-    : KIND_OPTIONS), [away]);
+    ? KIND_OPTIONS.map((o) => (o.value === 'event' ? { ...o, disabled: true, describedBy: awayId, data: { 'data-hover-tip': away.needs, 'data-hover-tip-side': 'below' } } : o))
+    : KIND_OPTIONS), [away, awayId]);
 
   const blockRef = useRef<HTMLDivElement | null>(null);
   const anchorRef = useRef<HTMLElement | null>(seed.anchorEl ?? null);
@@ -188,7 +191,8 @@ export function QuickCreatePopover({ seed, onClose, onCreateTask, onCreateEvent 
         // popover's own padding, gaps and scrollbar are not outside.
         onMouseDown={(e) => e.stopPropagation()}
       >
-        {onCreateEvent && (
+        {away && <span id={awayId} hidden>{away.needs}</span>}
+        {(onCreateEvent || away) && (
           <SegmentedControl size="sm"
             className="cal-create-tabs"
             aria-label="New item kind"
@@ -201,9 +205,9 @@ export function QuickCreatePopover({ seed, onClose, onCreateTask, onCreateEvent 
             options={kindOptions}
           />
         )}
-        {/* The event form stays mounted while Task shows, so a switch there and
-            back keeps the times and calendar the user set. */}
-        {onCreateEvent && !away && (
+        {/* The event form stays mounted while Task shows (and while its machine is away), so a
+            switch there and back keeps the times, the calendar and all-day the user set. */}
+        {onCreateEvent && (
           <div className="cal-create-side" hidden={shown !== 'event'}>
             <EventCreateForm seed={seed} onClose={onClose} onCreateEvent={onCreateEvent} onPreview={onPreview} onNoCalendar={onNoCalendar} active={shown === 'event'} />
           </div>
