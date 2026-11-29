@@ -122,7 +122,7 @@ export const OUTWARD_DOORS: readonly OutwardDoor[] = [
   { kind: 'task-sync', file: 'core/private-tasks/sync-guard.ts', fn: 'guardSync', onRefusal: 'every write method (SYNC_METHOD_DOORS) throws: a push stamps sync_error for the sync loop (no card), a create is not an attempt, a remote delete, a list rename and a moved copy run once the doors open (held on disk, cache/leader-deferred-work.json: a restart keeps them; a delete of a source with confirmRemoteDeleted is also retried by the sync loop from its tombstone)' },
   { kind: 'plugin-fetch', file: 'core/plugins/server-api.ts', fn: 'fetch', onRefusal: 'a write method throws to the plugin; reads still go' },
   { kind: 'plugin-fetch', file: 'core/plugins/copy-network-guard.ts', fn: 'pluginNetworkRefusal', onRefusal: "a plugin's own fetch or node:http(s) write (installed on a copy only, guardPluginNetworkOnCopy) rejects or throws before anything leaves; reads and local hosts still go" },
-  { kind: 'plugin-fetch', file: 'core/plugins/outward-send.ts', fn: 'withOutwardSend', opIds: true, onRefusal: "throws to the plugin before its write leaves (only on a host replica that runs the plugin for its leader, replica/leader-sends.ts): the leader counts each send under the plugin's send id, so one that is counted already, or reached while the leader is away, sends nothing; everywhere else it runs the send as it is" },
+  { kind: 'plugin-fetch', file: 'core/plugins/outward-send.ts', fn: 'withOutwardSend', opIds: true, onRefusal: "throws to the plugin before its write leaves, under the plugin-fetch kind or the one the caller names (the calendar's calendar-write): on a host replica that runs the plugin for its leader (replica/leader-sends.ts) the leader counts each send under the plugin's send id, so one that is counted already, or reached while the leader is away, sends nothing; on a leader that once held the plugin for that machine (backend-record.ts) its own permission counts the same ids; everywhere else it runs the send as it is" },
   { kind: 'git-push', file: 'integrations/git-sync.ts', fn: 'syncInner', onRefusal: 'the push is skipped, the pull still runs' },
   { kind: 'git-push', file: 'integrations/git-compaction.ts', fn: 'compactionDoorRefusal', onRefusal: 'asked by the server before it forks the compaction worker (which ends in a force push): the run is skipped and the daily timer tries again' },
   { kind: 'companion-upload', file: 'core/cloud-ingest.ts', fn: 'postToCloudIngest', onRefusal: "answers 'failed' (never 'unsupported', which would take the bridge): the periodic sweep of a server that may send heals it" },
@@ -480,6 +480,11 @@ export function reportOutwardSend(opId: string, outcome: 'sent' | 'not-sent' | '
   const viaLeader = replicaSender()
   if (viaLeader) { viaLeader.report(opId, outcome); return }
   if (checker) sender?.report(opId, outcome)
+}
+
+/** Whether a send begun here is counted by this server's own write permission (its checker and sender). */
+export function permitCountsSends(): boolean {
+  return checker !== null && sender !== null
 }
 
 const onceListeners = new Map<string, () => void>()

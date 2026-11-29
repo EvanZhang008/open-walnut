@@ -4,8 +4,11 @@
  * `walnut.http.fetch`, or a request its own code makes, the built-in tracker's included) goes out
  * only inside `withOutwardSend`: the leader counts the send under a stable send id the plugin names,
  * so one send goes once across a retry, a handover and a restart, and the plugin sends nothing while
- * the leader is away. Anywhere else (the leader, a companion, a copy, the experiment off) this is
- * `send()` itself and nothing else changes.
+ * the leader is away. On the leader, a plugin it ever held for another machine (backend-record.ts)
+ * counts its sends against the leader's own write permission under the same op ids, so a send counted
+ * on one machine is never made on the other, after the placement ended too. Anywhere else (a plugin
+ * never placed, no permit, a companion, a copy, the experiment off) this is `send()` itself and
+ * nothing else changes.
  *
  * Two pieces:
  *   - the plugin scope (an AsyncLocalStorage): which plugin the running code belongs to, and whether
@@ -21,8 +24,10 @@
  * good. Any other known state ('sent', 'unknown', 'sending') ends it: never sent again.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { createHash } from 'node:crypto'
 import { pluginSendIdProblem, pluginSendOpId } from '../../lib/plugin-backend-names.js'
-import { beginOutwardSend, doorRefusal, knownOpState, replicaSendPathInstalled, reportOutwardSend } from '../leader/switch/doors.js'
+import { beginOutwardSend, doorRefusal, knownOpState, permitCountsSends, replicaSendPathInstalled, reportOutwardSend, type OutwardDoorKind } from '../leader/switch/doors.js'
+import { backendPlacedEver } from './backend-record.js'
 
 type Outcome = 'sent' | 'not-sent' | 'unknown'
 
@@ -89,14 +94,34 @@ function errorOutcome(err: unknown): Outcome {
   return 'unknown'
 }
 
+/**
+ * A send id of one logical write named by what it writes: `name` and a short hash of `parts` (the
+ * same write gives the same id, so a retry of it is the same send; a personal text never sits in a
+ * ledger in the clear).
+ */
+export function stableSendId(name: string, ...parts: unknown[]): string {
+  return `${name}:${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24)}`
+}
+
 /** The most attempts under one send id (each after a 'not-sent' one). */
 const MAX_ATTEMPTS = 5
 
 export interface OutwardSendOptions<T> {
   /** The plugin the send is for: its own id, or the running scope's. Unknown: refused. */
   pluginId?: string
+  /** The door the send passes (an account-reach kind of doors.ts): default a plugin's own request. */
+  kind?: OutwardDoorKind
+  /**
+   * What tells how the send ended: 'writes' (the default on a host replica), the writes the network
+   * guard let through in its scope, none meaning nothing left; 'result', the send's own result or error
+   * (a write the guard cannot see, a local program's: the calendar; and every send on the leader,
+   * where no guard counts).
+   */
+  outcomeBy?: 'writes' | 'result'
   /** How the send ended, from its result (a service's answer): default 'sent', or 'not-sent' when no write left. */
   settle?: (result: T, writes: number) => Outcome
+  /** How a send that threw ended, when its error says more than a status code (undefined: the usual reading). */
+  failed?: (err: unknown) => Outcome | undefined
 }
 
 /**
@@ -105,18 +130,21 @@ export interface OutwardSendOptions<T> {
  * the running scope (a nested call) runs as it is.
  */
 export async function withOutwardSend<T>(sendId: string, send: () => Promise<T>, o: OutwardSendOptions<T> = {}): Promise<T> {
-  if (!replicaSendPathInstalled()) return send()
   const outer = scopes.getStore()?.walnut ? undefined : scopes.getStore()
   const pluginId = o.pluginId ?? outer?.pluginId
+  const onReplica = replicaSendPathInstalled()
+  // The leader counts a plugin's sends itself only once it held that plugin for another machine.
+  if (!onReplica && !(pluginId && permitCountsSends() && backendPlacedEver(pluginId))) return send()
   if (!pluginId) throw doorRefusal('A plugin write has no plugin named: Walnut cannot tell which plugin it is for, so it did not act.')
   if (outer?.approved && outer.pluginId === pluginId) return send()
   const problem = pluginSendIdProblem(sendId)
   if (problem) throw doorRefusal(`${pluginId} wrote to an account but ${problem}: it did not act.`)
+  const byResult = (o.outcomeBy ?? (onReplica ? 'writes' : 'result')) === 'result'
 
   for (let attempt = 1; ; attempt++) {
     const opId = pluginSendOpId(pluginId, attempt === 1 ? sendId : `${sendId}#${attempt}`)
     try {
-      await beginOutwardSend('plugin-fetch', opId)
+      await beginOutwardSend(o.kind ?? 'plugin-fetch', opId)
     } catch (err) {
       if (knownOpState(err) === 'not-sent' && attempt < MAX_ATTEMPTS) continue
       throw err
@@ -126,12 +154,15 @@ export async function withOutwardSend<T>(sendId: string, send: () => Promise<T>,
     try {
       result = await scopes.run(scope, send)
     } catch (err) {
-      reportOutwardSend(opId, scope.writes === 0 ? 'not-sent' : errorOutcome(err))
+      let failedAs: Outcome | undefined
+      try { failedAs = o.failed?.(err) } catch { failedAs = 'unknown' }
+      reportOutwardSend(opId, !byResult && scope.writes === 0 ? 'not-sent' : failedAs ?? errorOutcome(err))
       throw err
     }
-    let outcome: Outcome = scope.writes === 0 ? 'not-sent' : 'sent'
+    const left = byResult || scope.writes > 0
+    let outcome: Outcome = left ? 'sent' : 'not-sent'
     // A settle that throws is the plugin's bug: the send is left as it is, never counted twice.
-    if (scope.writes > 0 && o.settle) { try { outcome = o.settle(result, scope.writes) } catch { outcome = 'unknown' } }
+    if (left && o.settle) { try { outcome = o.settle(result, scope.writes) } catch { outcome = 'unknown' } }
     reportOutwardSend(opId, outcome)
     return result
   }
