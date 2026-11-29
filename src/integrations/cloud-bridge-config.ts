@@ -30,6 +30,9 @@ import { MACHINE_PROOF_HEADER } from '../core/device-actor.js'
 import { log } from '../logging/index.js'
 import { isFollower } from '../core/server-role.js'
 import { accountDoorsGuarded, outwardDoorRefusal } from '../core/leader/switch/doors.js'
+import { readJsonFile, writeJsonFile } from '../utils/fs.js'
+import { withFileLock } from '../utils/file-lock.js'
+import { sidecarPath } from '../utils/json-conflict-recovery.js'
 
 export interface BridgeConfigPayload {
   enabled: boolean
@@ -46,47 +49,44 @@ function bridgeDeviceName(hostAlias: string): string {
 }
 
 /**
- * The token cache: empty when there is no file yet. A file that is there but does not read (an older Walnut's write
- * cut short, a disk error) throws: read as empty it would send every host to a mint, whose "already exists" path
- * revokes the credential that host still dials with. Its writes are whole (updateTokenCache), so a reader outside the
- * queue sees the file before or after a write, never half of one.
+ * The token cache: empty with no file yet (or an empty one). A file there that does not read throws; a caller that
+ * only reads takes it as empty (tokensNow), and the next write sets it aside (updateTokenCache).
  */
 async function readTokenCache(): Promise<Record<string, string>> {
-  let raw: string
-  try {
-    raw = await fs.readFile(TOKEN_CACHE_FILE(), 'utf-8')
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {}
-    throw new Error(`the bridge token cache ${TOKEN_CACHE_FILE()} does not read: ${(err as Error).message}`)
-  }
-  let parsed: unknown
-  try { parsed = JSON.parse(raw) } catch { parsed = null }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`the bridge token cache ${TOKEN_CACHE_FILE()} is not a token list (cut short or damaged): no token is minted until it is mended or removed`)
-  return parsed as Record<string, string>
+  const c = await readJsonFile<unknown>(TOKEN_CACHE_FILE(), {}, { readErrors: 'throw' })
+  if (!c || typeof c !== 'object' || Array.isArray(c)) throw new Error(`the bridge token cache ${TOKEN_CACHE_FILE()} is not a token list`)
+  return c as Record<string, string>
 }
 
-let cacheWrites: Promise<unknown> = Promise.resolve()
+/** The cache as a reader takes it: one that does not read holds no token (its hosts are minted again). */
+const tokensNow = (): Promise<Record<string, string>> => readTokenCache().catch(() => ({}))
 
 /**
- * The one way the token cache is written: `change` runs on the file as it is NOW, one change at a time in this
- * process, and the result replaces the file whole (a temp file renamed over it). The mints of several hosts run at
- * once (a server that just got the write permission pushes every host's bridge): each read the cache before its
- * own minutes-long call, so a write of what it read then dropped the token another one had written meanwhile; the
- * next leader, with no token for that host, revoked the host's live one to mint again (2026-11-29, the leader
- * switch's Mac-shaped rehearsal: H's bridge, and the witness relay on it, gone mid-commit).
+ * The one way the token cache is written: `change` runs on the file as it is NOW, under its lock, and the result
+ * replaces it whole (writeJsonFile: a `.open-walnut-<hex>.tmp` renamed over it, which git sync ignores and the tmp
+ * sweep removes when a crash leaves it). The mints of several hosts run at once (a server that just got the write
+ * permission pushes every host's bridge): each read the cache before its own call to the companion, so a write of
+ * what it read then dropped the token another one had written meanwhile; the next leader, with no token for that
+ * host, revoked the host's live one to mint again (2026-11-29, the leader switch's Mac-shaped rehearsal: H's bridge,
+ * and the witness relay on it, gone mid-commit).
+ * A file that does not read (an older Walnut's write cut short) is set aside beside it (`.corrupt-<time>`, which git
+ * sync ignores) and the cache starts again: its hosts get new tokens, as a lost cache always did, with no hand needed.
  */
 function updateTokenCache(change: (cache: Record<string, string>) => void): Promise<void> {
-  const run = cacheWrites.then(async () => {
-    const cache = await readTokenCache()
+  const file = TOKEN_CACHE_FILE()
+  return fs.mkdir(path.dirname(file), { recursive: true }).then(() => withFileLock(file, async () => {
+    let cache: Record<string, string>
+    try {
+      cache = await readTokenCache()
+    } catch (err) {
+      const parked = sidecarPath(file, 'corrupt')
+      await fs.rename(file, parked).catch(() => {})
+      log.session.warn('bridge: the token cache did not read: set aside, its hosts get new tokens', { parked, error: err instanceof Error ? err.message : String(err) })
+      cache = {}
+    }
     change(cache)
-    const file = TOKEN_CACHE_FILE()
-    await fs.mkdir(path.dirname(file), { recursive: true })
-    const tmp = `${file}.${process.pid}.tmp`
-    await fs.writeFile(tmp, JSON.stringify(cache, null, 2), { mode: 0o600 })
-    await fs.rename(tmp, file)
-  })
-  cacheWrites = run.catch(() => {})
-  return run
+    await writeJsonFile(file, cache, { mode: 0o600 })
+  }))
 }
 
 const PRIMARY_DEVICE_NAME = bridgeDeviceName('__local__')
@@ -97,7 +97,7 @@ const PRIMARY_DEVICE_NAME = bridgeDeviceName('__local__')
  * removal). Empty when this Mac has none cached.
  */
 export async function machineProofHeaders(): Promise<Record<string, string>> {
-  const local = (await readTokenCache().catch(() => ({} as Record<string, string>)))[PRIMARY_DEVICE_NAME]
+  const local = (await tokensNow())[PRIMARY_DEVICE_NAME]
   return local ? { [MACHINE_PROOF_HEADER]: local } : {}
 }
 
@@ -184,11 +184,7 @@ async function mintMachineToken(
   cloud: { domain: string; token: string; secure: boolean },
   opts: { remint?: boolean } = {},
 ): Promise<string | null> {
-  const cache = await readTokenCache().catch((err: Error) => err)
-  if (cache instanceof Error) {
-    log.session.warn('bridge: no machine token minted: the token cache does not read', { hostAlias, deviceName, error: cache.message })
-    return null
-  }
+  const cache = await tokensNow()
   if (cache[deviceName]) {
     adoptOnce(cache[PRIMARY_DEVICE_NAME], cloud)
     return cache[deviceName]
@@ -303,8 +299,7 @@ export async function recoverMachineToken(
 ): Promise<'reminted' | 'conflict' | 'failed'> {
   if (isFollower()) return 'failed'
   const deviceName = bridgeDeviceName(hostAlias)
-  const cache = await readTokenCache().catch(() => null)
-  if (!cache) return 'failed'
+  const cache = await tokensNow()
   if (cache[deviceName] && cache[deviceName] !== deadToken) return 'reminted'
   if (cache[deviceName] === deadToken) {
     await updateTokenCache((now) => { if (now[deviceName] === deadToken) delete now[deviceName] })
@@ -378,7 +373,7 @@ export async function revalidateBridgeToken(hostAlias: string): Promise<boolean>
   const { getCloudRemoteCredentialsAsync } = await import('./git-sync.js')
   const cloud = await getCloudRemoteCredentialsAsync()
   if (!cloud) return false
-  const token = (await readTokenCache().catch(() => ({} as Record<string, string>)))[deviceName]
+  const token = (await tokensNow())[deviceName]
   if (!token) return false
   if (await probeMachineToken(cloud, token) !== 'refused') return false
   return (await recoverMachineToken(hostAlias, token, cloud)) === 'reminted'
@@ -419,8 +414,7 @@ export async function revokeBridgeTokens(hostAliases: readonly string[]): Promis
   const cloud = await getCloudRemoteCredentialsAsync({ strict: true }).catch(() => null)
   if (!cloud) return { revoked: [], failed: [] }
   if (accountDoorsGuarded() && outwardDoorRefusal('companion-upload', 'bridge-token:revoke')) return { revoked: [], failed: keys }
-  // A cache that does not read leaves the proof out (a revoke goes on: its tokens must go at the companion).
-  const cache = await readTokenCache().catch(() => ({} as Record<string, string>))
+  const cache = await tokensNow()
   const proof = cache[PRIMARY_DEVICE_NAME]
   const headers: Record<string, string> = { Authorization: `Bearer ${cloud.token}`, ...(proof ? { [MACHINE_PROOF_HEADER]: proof } : {}) }
   const base = `${cloud.secure ? 'https' : 'http'}://${cloud.domain}`

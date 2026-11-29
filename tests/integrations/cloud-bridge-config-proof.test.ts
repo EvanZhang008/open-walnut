@@ -202,27 +202,32 @@ describe('the token cache keeps every host\'s token', () => {
     expect(box.seen.filter((s) => s.url === '/api/devices' || s.method === 'DELETE')).toEqual([])
   })
 
-  it('a cache that is there but does not read (cut short, damaged) mints nothing, so no live token is revoked', async () => {
+  it('a cache an older Walnut left cut short or damaged heals with no hand: set aside, its host minted again, and the next push finds the new token', async () => {
     for (const damaged of ['{"bridge-machine-h": "tok', '[]']) {
+      await fs.rm(path.dirname(cacheFile()), { recursive: true, force: true })
       await fs.mkdir(path.dirname(cacheFile()), { recursive: true })
       await fs.writeFile(cacheFile(), damaged)
+      const got = await getBridgeConfigForHost('machine-h')
+      expect(got).toMatchObject({ enabled: true, token: expect.stringMatching(/^minted-/) })
+      const cache = JSON.parse(await fs.readFile(cacheFile(), 'utf8')) as Record<string, string>
+      expect(cache['bridge-machine-h']).toBe((got as { token?: string }).token)
+      // Kept for a person beside it, under a name git sync ignores (*.corrupt-*).
+      const aside = (await fs.readdir(path.dirname(cacheFile()))).filter((n) => n.startsWith('bridge-tokens.json.corrupt-'))
+      expect(aside).toHaveLength(1)
+      expect(await fs.readFile(path.join(path.dirname(cacheFile()), aside[0]!), 'utf8')).toBe(damaged)
       box.seen = []
-      await expect(getBridgeConfigForHost('machine-h')).rejects.toThrow('Bridge credential unavailable')
+      expect(await getBridgeConfigForHost('machine-h')).toMatchObject({ token: (got as { token?: string }).token })
       expect(box.seen.filter((s) => s.url === '/api/devices' || s.method === 'DELETE')).toEqual([])
-      // Left as it was: a person mends or removes it.
-      expect(await fs.readFile(cacheFile(), 'utf8')).toBe(damaged)
     }
-    // No file at all is a cache with nothing in it yet: a mint.
-    await fs.rm(cacheFile(), { force: true })
-    expect(await getBridgeConfigForHost('machine-h')).toMatchObject({ enabled: true, token: expect.stringMatching(/^minted-/) })
   })
 
   it('every write of the cache goes through its one queue (a read-modify-write of the file as it is now)', async () => {
     const src = await fs.readFile(path.join(process.cwd(), 'src/integrations/cloud-bridge-config.ts'), 'utf8')
     const body = src.slice(src.indexOf('function updateTokenCache('), src.indexOf('\n}\n', src.indexOf('function updateTokenCache(')))
-    // Writes of files in this module: only inside updateTokenCache.
-    const writes = [...src.matchAll(/fs\.(writeFile|rename|appendFile|rm|unlink)\(/g)].length
-    expect(writes).toBe([...body.matchAll(/fs\.(writeFile|rename|appendFile|rm|unlink)\(/g)].length)
+    // Writes of files in this module: only inside updateTokenCache (its whole write and its set-aside).
+    const WRITE = /\bfs\.(writeFile|rename|appendFile|rm|unlink|copyFile)\(|\bwrite(Json|Text)File\(|\bupdateJsonFile\(/g
+    expect([...src.matchAll(WRITE)].length).toBe([...body.matchAll(WRITE)].length)
+    expect([...body.matchAll(WRITE)].length).toBeGreaterThan(0)
     expect(src).not.toMatch(/writeTokenCache/)
   })
 })
