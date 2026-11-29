@@ -137,7 +137,10 @@ export async function activate(walnut) {
     })
     return r.status
   }
+  let changes = 0
+  walnut.config.onChange(() => { changes++ })
   walnut.http.route('GET', '/whoami', async () => ({ json: { pid: process.pid } }))
+  walnut.http.route('GET', '/settings', async () => ({ json: { settings: await walnut.config.get(), changes, pid: process.pid } }))
   walnut.http.route('POST', '/note', async (req) => {
     const { title } = await req.json()
     const task = await walnut.tasks.create({ title, project: 'Relay' })
@@ -197,7 +200,7 @@ export function seedPluginHome(home: string, s: StandIns): void {
   fs.writeFileSync(path.join(home, 'secrets', 'plugins', `${RELAY_ID}.json`), JSON.stringify({ token: 'fake-relay-token' }), { mode: 0o600 })
   const code = path.join(home, 'plugins', RELAY_ID)
   fs.mkdirSync(path.join(code, 'dist'), { recursive: true })
-  fs.writeFileSync(path.join(code, 'manifest.json'), JSON.stringify({ id: RELAY_ID, name: 'Acme Relay', version: '1.0.0', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs' }, null, 2))
+  fs.writeFileSync(path.join(code, 'manifest.json'), JSON.stringify({ id: RELAY_ID, name: 'Acme Relay', version: '1.0.0', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs', credentials: 'secrets' }, null, 2))
   fs.writeFileSync(path.join(code, 'dist', 'server.mjs'), RELAY_SERVER)
   fs.mkdirSync(path.join(home, 'plugin-data', RELAY_ID), { recursive: true })
   fs.writeFileSync(path.join(home, 'plugin-data', RELAY_ID, 'state.json'), JSON.stringify({ cursor: 'from-the-old-leader' }))

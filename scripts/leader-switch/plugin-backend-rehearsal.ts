@@ -8,12 +8,16 @@
  *   flag off      a "Runs on" choice moves nothing: B runs both, A's replica loads none;
  *   placed        A's replica runs both from the handed-over home, B holds them (discovered, not run);
  *   routes, tool  B forwards the relay's route and its agent tool to A and answers with A's answer;
+ *   settings      a change on B reaches the relay on A live (its config.onChange fires there), nothing
+ *                 loaded again;
  *   writes        the relay's task write and the tracker's pulled issue land on B;
  *   sends         one send reaches the stand-in once, also asked again, and again after B restarts;
+ *   B restarts    the relay is held from B's boot and never runs on B before A reports it live;
  *   A cut off     B answers 503 naming A within the deadline, and A sends nothing while it cannot
  *                 reach B (the queued send says the leader is away), then sends it once;
  *   moving back   refused after the plugin wrote a credential on A, nothing copied;
- *   flag off      both run on B again, nothing is sent twice;
+ *   flag off      the tracker runs on B again; the relay, which wrote a credential of its own on A,
+ *                 stays off on B with words that say so; nothing is sent twice;
  *   A's home      byte for byte as handed over (its plugin parts), and by the manifest's classes.
  *
  * Only the Claude CLI is a stand-in for the servers; the outside services are stand-ins on this
@@ -142,6 +146,18 @@ export async function rehearsePluginBackend(root: string, print: (c: Check) => v
     const toolPid = deepFind(tool.json?.result, 'pid')
     c.add('tool: B runs the relay\'s agent tool on A and answers with A\'s answer', tool.status === 200 && tool.json?.ok === true && toolPid === replica(), `${tool.status} ${JSON.stringify(tool.json).slice(0, 300)}`)
 
+    // Settings: the leader is their source; a change on B reaches the relay on A live, nothing loads again.
+    const pidBefore = replica()
+    const settingsBefore = await relay('GET', '/settings')
+    const put = await cw.api(cw.b, 'PUT', '/api/config', { plugins: { [RELAY_ID]: { enabled: true, service_url: s.relayUrl, greeting: 'from-the-leader' } } })
+    const changed = await until(async () => {
+      const r = await relay('GET', '/settings')
+      return r.json?.settings?.greeting === 'from-the-leader' && (r.json?.changes ?? 0) > (settingsBefore.json?.changes ?? 0) ? r : null
+    }, 120_000)
+    c.add('settings: a change on B reaches the relay on A live and fires its config.onChange there, with nothing loaded again',
+      put.status < 300 && !!changed && changed.json?.pid === pidBefore && replica() === pidBefore && !('greeting' in (settingsBefore.json?.settings ?? {})),
+      `put ${put.status}; before ${JSON.stringify(settingsBefore.json).slice(0, 160)}; after ${JSON.stringify(changed?.json ?? null).slice(0, 200)}; replica ${pidBefore} -> ${replica()}`)
+
     // Writes: they land on B.
     const title = `Relay note ${randomBytes(3).toString('hex')}`
     const note = await relay('POST', '/note', { title })
@@ -179,11 +195,16 @@ export async function rehearsePluginBackend(root: string, print: (c: Check) => v
     const bSide = cw.side(cw.b)
     await bSide.stopServer()
     const restarted = await bSide.startServer('leader', 300_000)
+    // Held from boot: B never runs the relay itself before A's report (it would send from both).
+    const statesAfterBoot = new Set<string>()
     const acting = await until(async () => (await status(cw, cw.b))?.mayAct === true, 180_000)
     const liveAgain = await until(async () => {
+      const rec = await recordOnB(cw, RELAY_ID)
+      if (rec?.state) statesAfterBoot.add(rec.state)
       const r = await reportOnB(cw)
-      return r?.[RELAY_ID]?.state === 'live' && heldOnB(await recordOnB(cw, RELAY_ID)) ? r : null
-    }, 300_000)
+      return r?.[RELAY_ID]?.state === 'live' && heldOnB(rec) ? r : null
+    }, 300_000, 250)
+    c.add('B restart: the relay is held from boot and never runs on B before A reports it live', restarted.ok && !!liveAgain && !statesAfterBoot.has('active'), `states seen on B after its start: ${[...statesAfterBoot].join(', ') || 'none'}`)
     const third = await relay('POST', '/send', { id: 'relay-send-1' })
     const second = await relay('POST', '/send', { id: 'relay-send-2' })
     c.add('sends: after B restarts the same send is still refused, a new one goes once', restarted.ok && !!acting && !!liveAgain && third.json?.ok === false && s.sent('relay-send-1') === 1 && second.json?.ok === true && s.sent('relay-send-2') === 1,
@@ -227,19 +248,22 @@ export async function rehearsePluginBackend(root: string, print: (c: Check) => v
       rotated.json?.rotated === true && !!wrote && back.status === 400 && back.json?.code === 'backend_placement_refused' && /cannot move back/.test(back.json?.error ?? '') && /Nothing was copied/.test(back.json?.error ?? '') && Buffer.compare(secretBefore ?? Buffer.alloc(0), secretAfter ?? Buffer.alloc(0)) === 0,
       `rotate ${JSON.stringify(rotated.json)}; report wroteSecret ${!!wrote}; back ${back.status} ${JSON.stringify(back.json).slice(0, 300)}; B's credential ${secretBefore && secretAfter && secretBefore.equals(secretAfter) ? 'unchanged' : 'CHANGED'}`)
 
-    // Flag off again: both run on B, nothing sent twice.
+    // Flag off again: the tracker runs on B; the relay, which wrote a credential on A, stays off on B
+    // with the words (running it here means copying that credential); nothing is sent twice.
     const sendsBefore = s.sends().length
     const off = await experiment(false)
+    let relayOnB: { state?: string; reason?: string } | null = null
     const home = await until(async () => {
-      const r = await recordOnB(cw, RELAY_ID)
+      relayOnB = await recordOnB(cw, RELAY_ID)
       const j = await recordOnB(cw, 'jira')
-      const w = await relay('GET', '/whoami')
-      return r?.state === 'active' && j?.state === 'active' && w.json?.pid === pidB() && !(await reportOnB(cw)) ? w : null
+      return relayOnB?.state === 'disabled' && /wrote a newer credential of its own on machine-a/.test(relayOnB.reason ?? '') && j?.state === 'active' && !(await reportOnB(cw)) ? j : null
     }, 300_000)
     await sleep(15_000)
+    const stillOff = await recordOnB(cw, RELAY_ID)
     const twice = ['relay-send-1', 'relay-send-2', 'relay-send-3'].filter((id) => s.sent(id) > 1)
-    c.add('flag off: both run on B again, A\'s replica runs none, and nothing is sent twice', off.status < 300 && !!home && twice.length === 0 && s.sends().length === sendsBefore,
-      `config ${off.status}; on B ${!!home}; sent twice ${twice.join(',') || 'none'}; sends ${sendsBefore} -> ${s.sends().length}`)
+    c.add('flag off: the tracker runs on B again, the relay stays off on B with the words (its credential on A is newer), A\'s replica runs none, nothing is sent twice',
+      off.status < 300 && !!home && stillOff?.state === 'disabled' && twice.length === 0 && s.sends().length === sendsBefore,
+      `config ${off.status}; relay on B ${JSON.stringify(relayOnB).slice(0, 260)}; sent twice ${twice.join(',') || 'none'}; sends ${sendsBefore} -> ${s.sends().length}`)
 
     // A's handed-over home: its plugin parts byte for byte, the rest by the manifest's classes.
     const diff = snapshotDiff(partsAtSwitch, snapshotPluginParts(cw.a.home))
