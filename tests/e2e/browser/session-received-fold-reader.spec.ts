@@ -16,6 +16,7 @@
  * History and the WS are mocked (mock-session-harness.ts).
  */
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { quotedStrings } from '../../helpers/source-literals';
 import { readFileSync } from 'node:fs';
 import { createEnvelopeKit, type EnvelopeKind } from '../../../src/core/peers/envelope-kit';
 import { MOCK_SESSION_ID as SID, injectEvent, takeLine, waitForWs } from './mock-session-harness';
@@ -35,7 +36,7 @@ const ENVELOPES: Record<EnvelopeKind, (n: string) => string> = {
 test('every envelope kind is listed here', () => {
   const src = readFileSync(new URL('../../../src/core/peers/envelope-kit.ts', import.meta.url), 'utf8');
   const union = /export type EnvelopeKind = ([^;]+);/.exec(src)?.[1] ?? '';
-  const kinds = [...union.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort();
+  const kinds = quotedStrings(union).sort();
   expect(kinds.length).toBeGreaterThan(0);
   expect(Object.keys(ENVELOPES).sort()).toEqual(kinds);
 });

@@ -9,6 +9,7 @@
  * there and missing from SIDE fails until someone writes down which side it is on.
  */
 import { describe, it, expect } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { ROOT, SRC, callSites, walk } from '../helpers/send-call-sites.js'
@@ -66,7 +67,7 @@ function foundSources(): Map<string, string[]> {
   const note = (source: string, where: string) => found.set(source, [...(found.get(source) ?? []), where])
   // The literals and named constants in an expression that gives a source (`a ? 'x' : 'y'`, `r.source ?? 'z'`).
   const read = (expr: string, where: string) => {
-    for (const m of expr.matchAll(/'([^']+)'/g)) note(m[1], where)
+    for (const s of quotedStrings(expr)) note(s, where)
     for (const m of expr.matchAll(/\b([A-Z_]*SOURCE[A-Z_]*)\b/g)) if (consts.has(m[1])) note(consts.get(m[1])!, where)
   }
   for (const s of callSites()) for (const x of s.sources) if (!x.startsWith('<') && !x.includes('${')) note(x, `${s.file}:${s.line}`)

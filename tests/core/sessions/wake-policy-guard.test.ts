@@ -9,6 +9,7 @@
  *  - a wake reason, a person's words, an unknown outcome or a notice with a `request` always wake.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { quotedStrings } from '../../helpers/source-literals.js';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -149,14 +150,14 @@ describe('every notice kind is classified', () => {
   it('the outcomes held in constants are classified too', () => {
     const known = new Set(classifiedOutcomes());
     const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8');
-    const kinds = /export type SubtaskNoticeKind = ([^;]+);/.exec(read('src/core/peers/envelope-kit.ts'))![1].match(/'([^']+)'/g)!.map((k) => k.slice(1, -1));
+    const kinds = quotedStrings(/export type SubtaskNoticeKind = ([^;]+);/.exec(read('src/core/peers/envelope-kit.ts'))![1]);
     expect(kinds.sort()).toEqual([...DYNAMIC_OUTCOMES.kind].sort());
-    const adopt = /export type AdoptNoticeKind = ([^;]+);/.exec(read('src/core/sessions/adopt-notice.ts'))![1].match(/'([^']+)'/g)!.map((k) => k.slice(1, -1));
+    const adopt = quotedStrings(/export type AdoptNoticeKind = ([^;]+);/.exec(read('src/core/sessions/adopt-notice.ts'))![1]);
     expect(adopt.sort()).toEqual([...DYNAMIC_OUTCOMES['n.kind']].sort());
     const routing = /const OUTCOME = '([^']+)'/.exec(read('src/core/sessions/instruction-notice.ts'))?.[1];
     expect(routing && known.has(routing)).toBe(true);
     expect(known.has(/HANDED_OVER = '([^']+)'/.exec(read('src/core/org/retired-lead.ts'))?.[1] ?? '')).toBe(true);
-    const tells = /export const TELL_OUTCOME[^=]*= \{([^}]+)\}/.exec(read('src/core/sessions/held-notices.ts'))![1].match(/'([^']+)'/g)!.map((k) => k.slice(1, -1));
+    const tells = quotedStrings(/export const TELL_OUTCOME[^=]*= \{([^}]+)\}/.exec(read('src/core/sessions/held-notices.ts'))![1]);
     expect(tells.sort()).toEqual([...DYNAMIC_OUTCOMES['TELL_OUTCOME[kind]']].sort());
     for (const v of Object.values(DYNAMIC_OUTCOMES).flat()) expect(known.has(v), v).toBe(true);
   });

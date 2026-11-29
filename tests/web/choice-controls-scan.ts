@@ -27,6 +27,7 @@
  * tinted by hand) outside styles/choice-controls.css.
  */
 import fs from 'node:fs';
+import { sourceLiterals } from '../helpers/source-literals';
 import path from 'node:path';
 import { walk, scanCss, type Decl } from './css-scan';
 import { PLUGIN_SRCS, pluginStyles } from './ui-standard-scan';
@@ -93,7 +94,7 @@ const isHome = (rel: string) => HOMES.some((h) => rel.startsWith(h));
  */
 function writtenClasses(cls: string): string {
   const parts: string[] = [];
-  for (const m of cls.matchAll(/'([^']*)'|"([^"]*)"/g)) parts.push(m[1] ?? m[2] ?? '');
+  for (const l of sourceLiterals(cls)) if (l.quote === "'" || l.quote === '"') parts.push(l.body);
   for (const m of cls.matchAll(/`((?:[^`\\]|\\.)*)`/g)) parts.push(m[1].replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, ' '));
   return parts.length ? parts.join(' ') : cls;
 }

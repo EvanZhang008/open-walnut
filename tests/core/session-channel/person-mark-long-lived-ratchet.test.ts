@@ -26,6 +26,7 @@
  * A new one turns this red until someone classifies it; a class of 'leak' is never allowed.
  */
 import { describe, expect, it } from 'vitest'
+import { quotedStrings } from '../../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { daemonAreaModules } from '../../helpers/daemon-runtime-text.js'
@@ -192,7 +193,7 @@ function personOnlyCommands(): string[] {
   const src = read('src/providers/ephemeral-session-gate.ts')
   const m = src.match(/export const REVOKED_PERSON_ONLY_COMMANDS[^=]*= new Set\(\[([\s\S]*?)\]\)/)
   if (!m) throw new Error('REVOKED_PERSON_ONLY_COMMANDS not found in the gate')
-  return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1])
+  return quotedStrings(m[1])
 }
 
 const MARK_READERS = /\b(?:inPersonCall|asPersonCall|outsidePersonCall|assertPersonOnlyReach)\(/

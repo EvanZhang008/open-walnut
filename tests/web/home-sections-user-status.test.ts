@@ -10,6 +10,7 @@
  * waits; the source of the panel decides a section only through stateSectionOf.
  */
 import { describe, it, expect } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Task } from '@open-walnut/core'
@@ -25,7 +26,7 @@ function waitKinds(): WaitKind[] {
   const src = fs.readFileSync(path.join(ROOT, 'src/core/user-status.ts'), 'utf8')
   const m = /export type WaitKind = ([^;]+);/.exec(src)
   expect(m, 'WaitKind is declared in src/core/user-status.ts').not.toBeNull()
-  return [...m![1].matchAll(/'([^']+)'/g)].map((x) => x[1] as WaitKind)
+  return quotedStrings(m![1]) as WaitKind[]
 }
 
 let n = 0

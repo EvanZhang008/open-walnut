@@ -16,6 +16,7 @@
  * nothing in them is open.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, normalize, relative } from 'node:path'
 import { parseHTML } from 'linkedom'
@@ -140,7 +141,7 @@ describe('timeline disclosures start closed', () => {
     // The variants a history row can carry, read from the type itself.
     const types = readFileSync(join(WEB, 'types/session.ts'), 'utf8')
     const union = types.match(/systemVariant\?:\s*([^;]+);/)![1]
-    const variants = [...union.matchAll(/'([^']+)'/g)].map((m) => m[1]).concat(CLI_ERROR_VARIANT)
+    const variants = quotedStrings(union).concat(CLI_ERROR_VARIANT)
     expect(variants).toEqual(expect.arrayContaining(['compact', 'error', 'info']))
     const messages = [
       prompt.IDLE_COMPACT_HISTORY_TEXT,

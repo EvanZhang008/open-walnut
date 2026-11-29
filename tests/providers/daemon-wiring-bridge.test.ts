@@ -6,6 +6,7 @@
  * compares two copies.
  */
 import { describe, it, expect } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals.js'
 import ts from 'typescript'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -45,9 +46,7 @@ describe('daemon wiring: bridge-reachable commands and what stays off the bridge
     const allowed = (src: string, label: string): string[] => {
       const start = src.indexOf('BRIDGE_ALLOWED_COMMANDS = new Set([')
       expect(start, `${label}: no BRIDGE_ALLOWED_COMMANDS list`).toBeGreaterThan(-1)
-      const body = src.slice(start, src.indexOf('])', start))
-        .split('\n').map((line) => line.replace(/\/\/.*$/, '')).join('\n')
-      const names = [...body.matchAll(/'([^']+)'/g)].map((m) => m[1])
+      const names = quotedStrings(src.slice(start, src.indexOf('])', start)))
       expect(new Set(names).size, `${label}: a command listed twice`).toBe(names.length)
       return names.sort()
     }

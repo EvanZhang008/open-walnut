@@ -10,6 +10,7 @@
  * and no alarm that opens a fix task watches a stall metric the machine drives.
  */
 import fs from 'node:fs'
+import { quotedStrings } from '../helpers/source-literals.js'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -29,7 +30,7 @@ function verdictsInSource(): string[] {
   const src = fs.readFileSync(path.join(ROOT, 'src/core/stall-recorder-hold.ts'), 'utf8')
   const m = src.match(/export type HoldVerdict\s*=([^;]+);/)
   if (!m) throw new Error('HoldVerdict union not found in stall-recorder-hold.ts')
-  return [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]).sort()
+  return quotedStrings(m[1]).sort()
 }
 
 describe('stall cause classification', () => {

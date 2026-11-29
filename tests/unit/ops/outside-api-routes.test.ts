@@ -11,6 +11,7 @@
  * user's or Walnut's own. A new route of such a family fails here until it is classified.
  */
 import { describe, expect, it } from 'vitest'
+import { quotedStrings } from '../../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { OUTSIDE_API_ROUTES, SELF_FRAMING_API_ROUTES, agentReadsFramed, frameApiAnswer, outsideApiRouteOf, routedPath } from '../../../src/ops/outside-api-routes.js'
@@ -78,7 +79,7 @@ function mountsOf(name: string, file: string): string[] {
   const server = read('src/web/server.ts')
   const base = path.basename(file, '.ts')
   const use = new RegExp(String.raw`app\.use\(\s*('[^']+'|\[[^\]]*\])\s*,\s*(?:\(await import\('\./routes/${base}\.js'\)\)\.)?${name}\b`, 'g')
-  for (const m of server.matchAll(use)) out.push(...[...m[1]!.matchAll(/'([^']+)'/g)].map((p) => p[1]!))
+  for (const m of server.matchAll(use)) out.push(...quotedStrings(m[1]!))
   if (new RegExp(String.raw`apiV1Router\.use\(${name}\)`).test(read('src/web/routes/api-v1.ts'))) out.push('/api/v1')
   return out
 }

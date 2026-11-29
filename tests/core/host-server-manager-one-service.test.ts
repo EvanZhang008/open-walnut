@@ -10,6 +10,7 @@
  *   - each settled reconcile tells the connection, so a switch that is due runs then.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals.js'
 import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
@@ -225,7 +226,7 @@ describe('another name of a daemon kept under another name', () => {
     // read the keeper's follower in followerFact, or the machine's one service is switched back.
     const src = fs.readFileSync(path.join(__dirname, '../../src/core/host-server/eligibility.ts'), 'utf8')
     const union = /export type FollowerGateReason = ([^\n]+)/.exec(src)![1]!
-    const reasons = [...union.matchAll(/'([^']+)'/g)].map((x) => x[1]).sort()
+    const reasons = quotedStrings(union).sort()
     const classified: Record<string, 'machine' | 'name'> = {
       'no-build': 'machine', memory: 'machine', disk: 'machine', 'this-computer': 'machine', 'another-name': 'name',
     }

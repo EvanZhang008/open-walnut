@@ -16,6 +16,7 @@
  * - every file that asks for a capability is listed in its manifest.
  */
 import { describe, expect, it } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { BOOT_POLICY } from '../../src/core/boot-policy.js'
@@ -161,7 +162,7 @@ function mountArgs(text: string): string[] {
 /** The paths a mount argument names: a literal, an array of literals, or a constant. */
 function argPaths(arg: string): string[] | null {
   if (/^'[^']*'$/.test(arg)) return [arg.slice(1, -1)]
-  if (/^\[('[^']*'(, )?)+\]$/.test(arg)) return [...arg.matchAll(/'([^']*)'/g)].map((m) => m[1]!)
+  if (/^\[('[^']*'(, )?)+\]$/.test(arg)) return quotedStrings(arg)
   if (/^[A-Z_][A-Z0-9_]*$/.test(arg)) return [constantPath(arg) ?? `unresolved ${arg}`]
   return null
 }
@@ -316,7 +317,7 @@ describe('capability manifests', () => {
 
   it('every path the auth middleware lets in without a token is a declared route or named here', () => {
     const auth = read('src/web/middleware/auth.ts')
-    const list = (name: string) => [...(new RegExp(`const ${name} = (?:new Set\\()?\\[([^\\]]*)\\]`).exec(auth)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => `/api${m[1]}`)
+    const list = (name: string) => quotedStrings(new RegExp(`const ${name} = (?:new Set\\()?\\[([^\\]]*)\\]`).exec(auth)?.[1] ?? '').map((p) => `/api${p}`)
     const exempt = [...list('CLOUD_EXEMPT_PREFIXES'), ...list('CLOUD_EXEMPT_PATHS'), ...list('PUBLIC_GET_PATHS'), ...list('PUBLIC_POST_PATHS')]
     expect(exempt.length).toBeGreaterThan(0)
     const routes = new Set(MANIFESTS.flatMap((m) => m.routes.map((r) => r.path)))

@@ -9,6 +9,7 @@
  * back at the turn end with no trigger to hold it.
  */
 import { describe, expect, it, vi } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -23,8 +24,7 @@ const SRC = fs.readFileSync(path.resolve(import.meta.dirname, '../../src/core/ta
 function setMembers(name: string): string[] {
   const m = new RegExp(`const ${name}[^=]*=\\s*new Set\\(\\[([\\s\\S]*?)\\]\\)`).exec(SRC)
   if (!m) throw new Error(`${name} not found in task-wait-resume.ts`)
-  const body = m[1].replace(/\/\/[^\n]*/g, '')
-  return [...body.matchAll(/'([^']+)'/g)].map((x) => x[1])
+  return quotedStrings(m[1])
 }
 
 describe('a words-only send is an interruption, so the wait it interrupts comes back', () => {

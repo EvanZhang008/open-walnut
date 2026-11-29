@@ -23,6 +23,7 @@
  * (2026-11-24); where a write lands is the home manifest's (src/core/home-manifest/home-entries.ts).
  */
 import { describe, it, expect } from 'vitest'
+import { blankComments, sourceLiterals } from '../../../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { clockFiles, clocksIn, codeOf, rearmingFiles, rearmingIn, sourcesUnder } from './clock-scan.js'
@@ -512,12 +513,31 @@ describe('git writes into a data home under a leader switch', () => {
     'src/core/plugins/update-status.ts': ['not-argv', 'a list of file suffixes'],
   }
 
+  /**
+   * The items of an argv literal's text, read with tests/helpers/source-literals.ts: a quoted
+   * string's value (an empty one dropped), `?` for any other item (a variable, a spread).
+   */
+  function argvItems(text: string): string[] {
+    const s = blankComments(text)
+    const strings = new Map(sourceLiterals(s).filter((l) => l.quote === "'" || l.quote === '"').map((l) => [l.start, l]))
+    const out: string[] = []
+    for (let i = 0; i < s.length;) {
+      const lit = strings.get(i)
+      if (lit) { if (lit.value !== '') out.push(lit.value); i = lit.end; continue }
+      if (/[,\s]/.test(s[i]!)) { i++; continue }
+      out.push('?')
+      const comma = s.indexOf(',', i)
+      i = comma < 0 ? s.length : comma
+    }
+    return out
+  }
+
   /** Every git argv literal of a file's code: `['git', 'x', ...]`, `git(['x', ...])`, `git(cwd, ['x', ...])`, `run('git', ['x', ...])`. */
   function gitArgvLiterals(src: string): string[][] {
     const out: string[][] = []
     const re = /(?:\[\s*(['"])git\1\s*,|\bgit\(\s*(?:[\w.]+\s*,\s*)?\[|\(\s*(['"])git\2\s*,\s*\[)([^\]]*)\]/g
     for (const m of src.matchAll(re)) {
-      const argv = [...m[3]!.matchAll(/'([^']*)'|"([^"]*)"|([^,\s][^,]*)/g)].map((t) => t[1] ?? t[2] ?? '?').filter((t) => t !== '')
+      const argv = argvItems(m[3]!)
       if (argv.length) out.push(argv)
     }
     return out

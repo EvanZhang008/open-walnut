@@ -13,6 +13,7 @@
  * has a sample that renders folded with that head, and lands in a fold.
  */
 import fs from 'node:fs'
+import { quotedStrings } from '../helpers/source-literals.js'
 import path from 'node:path'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createElement } from '../../web/node_modules/react/index.js'
@@ -43,7 +44,7 @@ function envelopeKinds(): SessionEnvelopeKind[] {
   const src = fs.readFileSync(path.join(ROOT, 'src/lib/history-session-envelope.ts'), 'utf8')
   const m = src.match(/export type SessionEnvelopeKind = ([^;]+);/)
   expect(m, 'history-session-envelope.ts declares SessionEnvelopeKind').toBeTruthy()
-  return [...m![1].matchAll(/'([^']+)'/g)].map((x) => x[1] as SessionEnvelopeKind)
+  return quotedStrings(m![1]) as SessionEnvelopeKind[]
 }
 
 const env = (attrs: string, body: string) => `<walnut-message ${attrs}>\n${body}\n</walnut-message>`

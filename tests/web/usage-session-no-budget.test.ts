@@ -8,6 +8,7 @@
  * a budget it already showed (tests/web/session-usage-store.test.ts).
  */
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals'
 import express from 'express'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -58,7 +59,7 @@ describe('a session with no budget', () => {
     const source = fs.readFileSync(fileURLToPath(new URL('../../src/web/routes/usage.ts', import.meta.url)), 'utf8')
     const codes = /const NO_BUDGET_CODES = new Set\(\[([^\]]*)\]\)/.exec(source)?.[1]
     expect(codes).toBeDefined()
-    expect([...codes!.matchAll(/'([^']+)'/g)].map(match => match[1]).sort()).toEqual(
+    expect(quotedStrings(codes!).sort()).toEqual(
       Object.values(failures).filter(failure => failure.status === 400 || failure.status === 404).map(failure => failure.code).sort(),
     )
   })

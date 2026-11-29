@@ -17,6 +17,7 @@
  *    one host's daemon in 24 hours, and an SSH host could not be asked for its update at all).
  */
 import fs from 'node:fs'
+import { quotedStrings } from '../helpers/source-literals.js'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DAEMON_LINK_KINDS, DAEMON_UPDATE_PATHS, daemonLinkKind } from '../../src/providers/daemon-update-paths.js'
@@ -80,7 +81,7 @@ describe('every daemon link kind has an update path or a reasoned exemption', ()
     const src = read('src/providers/session-io.ts')
     const decl = /export interface SshTarget \{[\s\S]*?\n\}/.exec(src)?.[0] ?? ''
     const via = /\bvia\?:\s*([^\n]+)/.exec(decl)?.[1] ?? ''
-    const literals = [...via.matchAll(/'([^']+)'/g)].map((m) => m[1])
+    const literals = quotedStrings(via)
     expect(literals.length, 'SshTarget.via names its values as string literals').toBeGreaterThan(0)
     for (const v of literals) {
       const kind = daemonLinkKind({ hostKey: 'some-host', via: v as never, dialledDirect: false }, '__cloudbox__')

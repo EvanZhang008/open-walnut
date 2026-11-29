@@ -16,6 +16,7 @@
  * from the told line (end to end: tests/providers/attach-judged-replay.test.ts).
  */
 import { describe, expect, it } from 'vitest'
+import { quotedStrings } from '../../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { startOwnAttach } from '../../../src/core/session-channel/host-judged-lines.js'
@@ -102,7 +103,7 @@ describe('every host path that writes into a session\'s CLI past its runner lets
     const daemon = code('src/providers/daemon-standalone.ts')
     const set = /const FOLLOWER_ALLOWED_COMMANDS = new Set\(\[([\s\S]*?)\]\)/.exec(daemon)
     expect(set, 'FOLLOWER_ALLOWED_COMMANDS in daemon-standalone.ts').toBeTruthy()
-    const cmds = [...set![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!)
+    const cmds = quotedStrings(set![1]!)
     expect(cmds.length).toBeGreaterThan(10)
     expect(cmds.filter((c) => !FOLLOWER_COMMANDS[c]), 'a new follower command: say whether it writes into a CLI').toEqual([])
   })

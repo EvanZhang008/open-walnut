@@ -17,6 +17,7 @@
  *   "Design 9 (recommended)" on its card and as its button's name, which no longer existed.
  */
 import fs from 'node:fs'
+import { sourceLiterals } from '../helpers/source-literals'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -36,8 +37,9 @@ const BUILT_NAMES: Record<string, string> = {
 
 // `getByRole('menuitem', { name: ... })`: the name expression, up to the object's end.
 const MENUITEM = /getByRole\(\s*['"]menuitem['"]\s*,\s*\{\s*name:\s*([^}]*)\}/g
-// Quoted strings in it, never a template with a placeholder.
-const QUOTED = /'((?:[^'\\\n]|\\.)+)'|"((?:[^"\\\n]|\\.)+)"|`([^`$\n]+)`/g
+// Quoted strings in it (tests/helpers/source-literals.ts), never a template with a placeholder.
+const quotedNames = (expr: string): string[] =>
+  sourceLiterals(expr).filter((l) => l.quote !== '/' && l.body !== '' && !(l.quote === '`' && l.body.includes('$'))).map((l) => l.body)
 
 // A `\u2026` in either source reads as the character it names.
 const decodeU = (s: string): string => s.replace(/\\u([0-9a-fA-F]{4})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
@@ -45,7 +47,7 @@ const unescape = (s: string): string => decodeU(s).replace(/\\(.)/g, '$1')
 
 // A line that checks a name is gone (`toHaveCount(0)`) asks for no control, so it is left out.
 export function menuItemNames(text: string): string[] {
-  return text.split('\n').filter((line) => !line.includes('toHaveCount(0)')).flatMap((line) => [...line.matchAll(MENUITEM)]).flatMap((m) => [...m[1].matchAll(QUOTED)].map((q) => unescape(q[1] ?? q[2] ?? q[3])))
+  return text.split('\n').filter((line) => !line.includes('toHaveCount(0)')).flatMap((line) => [...line.matchAll(MENUITEM)]).flatMap((m) => quotedNames(m[1]).map(unescape))
 }
 
 // The name as the UI writes it: a whole quoted string or a whole JSX text, never inside a comment.

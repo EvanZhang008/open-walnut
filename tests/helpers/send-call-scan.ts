@@ -3,8 +3,11 @@
  * dictation-ids guard (tests/web/dictation-ids-send-guard.test.ts): comments are blanked (strings
  * kept), a call is the name followed by `(` however it is reached (`x.name(`,
  * `(await import('...')).name(`, a destructured name), and its arguments are split at the top
- * level. A function's own declaration is no call.
+ * level. A function's own declaration is no call. Strings, templates and patterns are read by the
+ * shared walker (tests/helpers/source-literals.ts).
  */
+
+import { blankComments, literalEnd } from './source-literals'
 
 export interface SendCall {
   file: string
@@ -15,80 +18,6 @@ export interface SendCall {
   args: string[]
   /** The function the call is written in (nearest declaration before it), when one is named. */
   inside?: string
-}
-
-/** A `/` here starts a regular expression, not a division (judged by what comes before it). */
-function regexAt(src: string, i: number): boolean {
-  let k = i - 1
-  while (k >= 0 && /\s/.test(src[k]!)) k--
-  if (k < 0) return true
-  if (/[(,=:[!&|?{};+\-*%>~^]/.test(src[k]!)) return true
-  return /\b(?:return|typeof|case|in|of|void|delete|throw|yield|await)$/.test(src.slice(Math.max(0, k - 7), k + 1))
-}
-
-/**
- * The end (exclusive) of the string, template or regular expression starting at `i`, or -1 when
- * none starts there. A template's `${...}` is skipped whole, literals inside it included.
- */
-function literalEnd(src: string, i: number): number {
-  const c = src[i]
-  if (c === '"' || c === "'") {
-    let j = i + 1
-    while (j < src.length && src[j] !== c && src[j] !== '\n') j += src[j] === '\\' ? 2 : 1
-    return j + 1
-  }
-  if (c === '`') {
-    let j = i + 1
-    while (j < src.length && src[j] !== '`') {
-      if (src[j] === '\\') { j += 2; continue }
-      if (src[j] === '$' && src[j + 1] === '{') { j = closing(src, j + 1) + 1; continue }
-      j++
-    }
-    return j + 1
-  }
-  if (c === '/' && src[i + 1] !== '/' && src[i + 1] !== '*' && regexAt(src, i)) {
-    let j = i + 1
-    let inClass = false
-    while (j < src.length && src[j] !== '\n') {
-      const d = src[j]!
-      if (d === '\\') { j += 2; continue }
-      if (inClass) { if (d === ']') inClass = false }
-      else if (d === '[') inClass = true
-      else if (d === '/') break
-      j++
-    }
-    return j + 1
-  }
-  return -1
-}
-
-/** Comments become spaces, so every index still points at the same place; strings and patterns stay. */
-export function blankComments(src: string): string {
-  const out: string[] = []
-  let i = 0
-  while (i < src.length) {
-    const c = src[i]!
-    const n = src[i + 1]
-    if (c === '/' && n === '/') {
-      const end = src.indexOf('\n', i)
-      const stop = end < 0 ? src.length : end
-      out.push(' '.repeat(stop - i))
-      i = stop
-      continue
-    }
-    if (c === '/' && n === '*') {
-      const end = src.indexOf('*/', i + 2)
-      const stop = end < 0 ? src.length : end + 2
-      out.push(src.slice(i, stop).replace(/[^\n]/g, ' '))
-      i = stop
-      continue
-    }
-    const lit = literalEnd(src, i)
-    if (lit > 0) { out.push(src.slice(i, lit)); i = lit; continue }
-    out.push(c)
-    i++
-  }
-  return out.join('')
 }
 
 /** The index of the bracket that closes the one at `open`, literals skipped. */

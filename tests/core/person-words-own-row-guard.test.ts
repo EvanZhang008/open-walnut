@@ -22,6 +22,7 @@
  * A new envelope kind or native peer tag without a sample here fails the first test.
  */
 import fs from 'node:fs';
+import { quotedStrings } from '../helpers/source-literals.js';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseSessionMessages } from '../../src/core/session-history.js';
@@ -63,7 +64,7 @@ describe('every non-person send has a sample', () => {
     const tagKinds = src.match(/const TAG_KINDS = new Set\(\[([^\]]+)\]\)/);
     expect(union, 'SessionEnvelopeKind is declared as a string union').toBeTruthy();
     expect(tagKinds, 'the tag kinds are declared as `const TAG_KINDS = new Set([...])`').toBeTruthy();
-    const kinds = new Set([...union![1].matchAll(/'([^']+)'/g), ...tagKinds![1].matchAll(/'([^']+)'/g)].map((m) => m[1]));
+    const kinds = new Set([...quotedStrings(union![1]), ...quotedStrings(tagKinds![1])]);
     // A new kind or tag: add a sample above, so its rows are checked below.
     expect(Object.keys(SAMPLES).sort()).toEqual([...kinds, ...NATIVE_PEER_TAGS].sort());
   });

@@ -10,6 +10,7 @@
  * The Org list's fold of six Directors is guarded in org-leaders.test.ts.
  */
 import { describe, expect, it } from 'vitest'
+import { sourceLiterals } from '../helpers/source-literals'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -29,8 +30,10 @@ function helpStrings(src: string): { text: string; line: number }[] {
     // The prop runs until the next prop of the row (a line starting `name=`) or the row's end.
     let body = lines[i].slice(at + 5)
     for (let j = i + 1; j < lines.length && !/^\s*(?:[a-zA-Z-]+=|\/?>|\{\.\.\.)/.test(lines[j]); j++) body += `\n${lines[j]}`
-    for (const m of body.matchAll(/'([^'\n]*)'|"([^"\n]*)"|`([^`\n]*)`/g)) {
-      const text = (m[1] ?? m[2] ?? m[3]).replace(/\$\{[^}]*\}/g, '')
+    for (const l of sourceLiterals(body)) {
+      if (l.quote === '/') continue
+      // A template's text around its ${...}: the words it shows whatever goes in.
+      const text = (l.parts ? l.parts.join('') : l.body).replace(/\$\{[^}]*\}/g, '')
       if (/[a-z]{3,} /i.test(text)) out.push({ text, line: i + 1 })
     }
   }

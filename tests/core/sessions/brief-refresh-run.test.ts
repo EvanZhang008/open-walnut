@@ -6,6 +6,7 @@
  * Brief is covered (the guard below fails on a new one).
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { quotedStrings } from '../../helpers/source-literals.js'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SessionRecord, Task } from '../../../src/core/types.js'
@@ -194,7 +195,7 @@ describe('briefRefreshDue', () => {
   it('covers every org role that keeps a Brief', () => {
     // The roles, read from the source: a new OrgRole member joins this check by itself.
     const src = readFileSync(join(process.cwd(), 'src/core/types.ts'), 'utf8')
-    const roles = [...(src.match(/export type OrgRole = ([^;]+);/)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]!)
+    const roles = quotedStrings(src.match(/export type OrgRole = ([^;]+);/)?.[1] ?? '')
     expect(roles.length).toBeGreaterThanOrEqual(2)
     for (const role of roles) {
       if (!keepsBrief({ org_role: role as Task['org_role'] })) continue

@@ -12,6 +12,7 @@
  *     byte and skips, and lists, the rebuildable and daemon state changes.
  */
 import { afterEach, describe, expect, it } from 'vitest'
+import { quotedStrings } from '../../helpers/source-literals.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -40,7 +41,7 @@ function definition(src: string, name: string): string {
 }
 
 const HOME_JOIN = /path\.join\(\s*(?:HOME_DIR|daemonEnv\.HOME \|\| HOME_DIR|process\.env\.HOME \|\| HOME_DIR)\s*,\s*'\.open-walnut'((?:\s*,\s*'[^']*')*)/g
-const segments = (args: string) => [...args.matchAll(/'([^']*)'/g)].map((m) => m[1]!)
+const segments = (args: string) => quotedStrings(args)
 
 /** Every data home path a daemon source names, relative to the home ('' = the home itself). */
 function daemonHomePaths(src: string): Set<string> {

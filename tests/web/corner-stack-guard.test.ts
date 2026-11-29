@@ -16,6 +16,7 @@
  * and when one of the known notices stops rendering through the stack.
  */
 import { describe, expect, it } from 'vitest';
+import { sourceLiterals } from '../helpers/source-literals';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -423,7 +424,7 @@ describe('one corner for every notice', () => {
       '.org-answer-menu': 'a menu the person opens, placed by its trigger',
     };
     const room = read('web/src/components/common/corner-stack-room.ts');
-    const given = new Set([...room.matchAll(/'([^']+)',?\n/g)].map((m) => subjects(m[1]!)).flat());
+    const given = new Set(sourceLiterals(room).filter((l) => l.quote === "'" && l.value !== '' && /^,?\n/.test(room.slice(l.end))).map((l) => subjects(l.value)).flat());
     const asked: string[] = [];
     for (const file of Object.values(PAGE_SHEETS).flat()) {
       for (const r of cssRules(file)) {

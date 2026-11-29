@@ -4,6 +4,7 @@
  * access. FIFO writes, registry persistence and snapshot pushes are stubs.
  */
 import { describe, it, expect, vi } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals.js'
 import vm from 'node:vm'
 import ts from 'typescript'
 import { createLiveSettings } from '../../src/providers/live-settings-core.js'
@@ -32,7 +33,7 @@ function functionText(src: string, name: string): string {
 function literals(src: string, name: string): string[] {
   const match = src.match(new RegExp(name + ' = (?:new Set\\()?\\[([\\s\\S]*?)\\]'))
   expect(match, name).not.toBeNull()
-  return [...match![1]!.replace(/\/\/[^\n]*/g, '').matchAll(/'([^']+)'/g)].map((m) => m[1]!)
+  return quotedStrings(match![1]!)
 }
 
 function pending(input: Record<string, unknown> = { command: 'read fixture.txt' }, tool = 'Bash', reqId = REQUEST): Pending {

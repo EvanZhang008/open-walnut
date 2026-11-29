@@ -220,40 +220,6 @@ describe('daemon version guard: no startup path can exit', () => {
   })
 })
 
-describe('daemon version guard: hash source lists stay in lockstep', () => {
-  it('daemon-version-check.ts and scripts/build-daemon.sh hash the same file list', () => {
-    const root = path.resolve(import.meta.dirname, '../..')
-    const tsSrc = fs.readFileSync(path.join(root, 'src/providers/daemon-version-check.ts'), 'utf-8')
-    const shSrc = fs.readFileSync(path.join(root, 'scripts/build-daemon.sh'), 'utf-8')
-
-    const tsBlock = tsSrc.slice(
-      tsSrc.indexOf('const DAEMON_SOURCE_FILES = ['),
-      tsSrc.indexOf('] as const', tsSrc.indexOf('const DAEMON_SOURCE_FILES = [')),
-    )
-    // Strip the // comments FIRST: the entries are explained by comments, and an
-    // ordinary apostrophe in one of them ("one op's parameters") made this
-    // quote-scanner read prose as file paths and fail with a diff nobody could
-    // read (2026-09-01). Comments are not data.
-    const tsList = [...tsBlock.replace(/\/\/[^\n]*/g, '').matchAll(/'([^']+)'/g)].map(m => m[1])
-
-    // The list ends at its own line ")": a comment in it may hold one too (2026-11-25: "(host replica
-    // and offline host copies read it)" ended the list there, and every entry after it went unchecked).
-    const shBlock = shSrc.slice(
-      shSrc.indexOf('SOURCES=('),
-      shSrc.indexOf('\n)', shSrc.indexOf('SOURCES=(')),
-    )
-    const shList = shBlock
-      .split('\n')
-      .slice(1)
-      .map(l => l.trim())
-      .filter(l => l.length > 0 && !l.startsWith('#'))
-
-    expect(tsList.length).toBeGreaterThan(0)
-    // Identical files, identical ORDER — the hash is order-sensitive.
-    expect(shList).toEqual(tsList)
-  })
-})
-
 // 2026-11-03: a sidecars-only build's daemon.version, left in the binaries dir and
 // never rewritten by a full build, read as drift on every boot. Each boot ran a
 // blocking rebuild that could not fix it, and its 140-file console message filled

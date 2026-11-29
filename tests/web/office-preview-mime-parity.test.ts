@@ -10,6 +10,7 @@
  * jsdom tier renders the component), so pin it at the source level.
  */
 import { describe, it, expect } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -19,7 +20,7 @@ const ROOT = path.resolve(import.meta.dirname, '../..')
 function extSet(source: string, name: string): string[] {
   const m = new RegExp(`const ${name} = new Set\\(\\[([^\\]]*)\\]`).exec(source)
   if (!m) throw new Error(`${name} not found — was it renamed?`)
-  return [...m[1]!.matchAll(/'([^']+)'/g)].map((x) => x[1]!)
+  return quotedStrings(m[1]!)
 }
 
 describe('office preview MIME parity', () => {

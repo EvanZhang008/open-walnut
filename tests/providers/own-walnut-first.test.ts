@@ -21,6 +21,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
+import { DAEMON_SOURCE_FILES } from '../../src/providers/daemon-version-check.js'
 import {
   HOST_EXEC_PATH_FIRST_ENV, execLineWithPathFirst, namesDefaultWalnutData, otherWalnutDataRefusal, ownWalnutFirst, pathFirstScript, pathWithShim,
 } from '../../src/providers/own-walnut-first.js'
@@ -176,9 +177,8 @@ describe('a check script never goes into the other Walnut\'s data', () => {
 // ── The class guard: every PATH a daemon hands a process takes a side ──
 
 const read = (f: string) => fs.readFileSync(path.join(process.cwd(), f), 'utf8')
-/** Every source file bundled into the daemon (daemon-version-check.ts DAEMON_SOURCE_FILES). */
-const DAEMON_FILES = [...read('src/providers/daemon-version-check.ts').matchAll(/'(src\/[^']+\.ts)'/g)].map((m) => m[1])
-  .filter((f, i, all) => all.indexOf(f) === i && fs.existsSync(path.join(process.cwd(), f)))
+/** Every TypeScript source file bundled into the daemon: daemon-version-check.ts's DAEMON_SOURCE_FILES, imported. */
+const DAEMON_FILES = DAEMON_SOURCE_FILES.filter((f, i, all) => /^src\/.+\.ts$/.test(f) && all.indexOf(f) === i && fs.existsSync(path.join(process.cwd(), f)))
 
 /**
  * Each place that sets a child's PATH, and why it is right. `own`: it runs the rule

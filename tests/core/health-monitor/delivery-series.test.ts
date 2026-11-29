@@ -19,6 +19,7 @@
  * records when it did.
  */
 import fs from 'node:fs'
+import { quotedStrings } from '../../helpers/source-literals.js'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { deliverySeries } from '../../../src/providers/delivery-latency.js'
@@ -173,11 +174,11 @@ describe('the class: every logged delivery path is judged by the series rule', (
   it('every path logDeliveryLatency takes is one deliverySeries knows, and its sites name only those', () => {
     const sig = src.match(/private logDeliveryLatency\(sessionId: string, path: ([^,]+),/)
     expect(sig, 'logDeliveryLatency signature moved').not.toBeNull()
-    const paths = [...sig![1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort()
+    const paths = quotedStrings(sig![1]).sort()
     // A new path joins DeliverySeries (and the collector's mapping) before it can be logged.
     const series = read('src/providers/delivery-latency.ts').match(/export type DeliverySeries = ([^\n]+)/)
     expect(series).not.toBeNull()
-    expect([...series![1].matchAll(/'([^']+)'/g)].map((m) => m[1]).sort()).toEqual(paths)
+    expect(quotedStrings(series![1]).sort()).toEqual(paths)
     for (const call of src.match(/this\.logDeliveryLatency\([^)]*\)/g) ?? []) {
       const p = call.match(/this\.logDeliveryLatency\(sessionId, '([^']+)'/)
       expect(p, `a delivery site passes a literal path: ${call}`).not.toBeNull()

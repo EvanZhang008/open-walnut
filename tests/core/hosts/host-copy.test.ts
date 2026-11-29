@@ -8,6 +8,7 @@
  * Settings. Also the CLI's caller-chosen copy_id (src/providers/host-exec-run-id.ts).
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { quotedStrings } from '../../helpers/source-literals.js'
 import * as crypto from 'node:crypto'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
@@ -549,7 +550,7 @@ describe('places macOS guards, on a Mac', () => {
   it('the list is host_exec\'s list (src/providers/host-exec-guards.ts)', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../../src/providers/host-exec-guards.ts'), 'utf8')
     const literal = /const PROTECTED_IN_HOME = \[([\s\S]*?)\]/.exec(src)?.[1] ?? ''
-    const theirs = [...literal.matchAll(/'([^']+)'/g)].map((m) => m[1])
+    const theirs = quotedStrings(literal)
     expect(theirs.length).toBeGreaterThan(5)
     expect([...MAC_PROTECTED_IN_HOME].sort()).toEqual([...theirs].sort())
   })

@@ -19,6 +19,7 @@
  * or a check is its program's), where a regular task's wait on NEED_ACTION is theirs whatever it is.
  */
 import { describe, it, expect } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
@@ -89,7 +90,7 @@ describe('a program\'s run that asks nothing is never the user\'s to read', () =
   it('lists every kind of wait (ratchet)', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../src/core/user-status.ts'), 'utf-8')
     const union = /export type WaitKind = ([^;]+);/.exec(src)?.[1] ?? ''
-    const kinds = [...union.matchAll(/'([^']+)'/g)].map((m) => m[1]!)
+    const kinds = quotedStrings(union)
     expect(kinds.length).toBeGreaterThan(5)
     expect(Object.keys(WAITS).sort()).toEqual(kinds.sort())
   })

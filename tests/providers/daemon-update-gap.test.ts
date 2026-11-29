@@ -14,6 +14,7 @@
  * All SSH is stubbed at sshExec; no process, socket or tunnel is created.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals.js'
 import { DaemonConnection, remoteServiceProbePaths } from '../../src/providers/daemon-connection.js'
 import { decideNetUpdate, type NetUpdateFacts } from '../../src/providers/daemon-net-update.js'
 import fs from 'node:fs'
@@ -135,7 +136,7 @@ describe('the gap rule', () => {
   it('knows every capability the daemon says by where it runs', () => {
     const src = fs.readFileSync(path.resolve(import.meta.dirname, '../../src/providers/daemon-standalone.ts'), 'utf8')
     const line = /const DOOR_CAPABILITIES = new Set\(\[([^\]]*)\]\)/.exec(src)?.[1] ?? ''
-    const door = [...line.matchAll(/'([^']+)'/g)].map((m) => m[1])
+    const door = quotedStrings(line)
     expect(door.length).toBeGreaterThan(0)
     expect([...DOOR_CAPABILITIES].sort()).toEqual(door.sort())
     for (const cap of [...door, ...HOST_DEPENDENT_CAPABILITIES]) expect(capabilityByBuild(cap), cap).toBe(false)

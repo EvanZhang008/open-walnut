@@ -7,6 +7,7 @@
  * the outcome each producer writes, and the list on both surfaces.
  */
 import fs from 'node:fs';
+import { quotedStrings } from '../helpers/source-literals';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RIDER_NOTICE_OUTCOMES, splitLeadingRiders } from '@open-walnut/history-walnut-riders';
@@ -58,7 +59,7 @@ describe('the rider list names every note Walnut puts in front of a message', ()
     const union = (file: string, name: string) => {
       const m = read(file).match(new RegExp(`export type ${name} = ([^;]+);`));
       expect(m, `${file} declares ${name}`).toBeTruthy();
-      return [...m![1].matchAll(/'([^']+)'/g)].map((x) => x[1]);
+      return quotedStrings(m![1]);
     };
     for (const kind of [...union('src/core/sessions/status-riding.ts', 'RideNoticeKind'), ...union('src/core/peers/envelope-kit.ts', 'SubtaskNoticeKind')]) {
       expect(RIDER_NOTICE_OUTCOMES, `followed-task notice ${kind}`).toContain(kind);
@@ -84,7 +85,7 @@ describe('the rider list names every note Walnut puts in front of a message', ()
     const KNOWN_GAPS = ['applied', 'noop', 'switch-expired', 'move-expired', 'adopted', 'released', 'check_machine_fault', 'workspace-remade'];
     const block = read('src/core/sessions/wake-policy.ts').match(/export const NOTICE_RIDES: readonly string\[\] = \[([\s\S]*?)\n\];/);
     expect(block, 'wake-policy.ts declares NOTICE_RIDES').toBeTruthy();
-    const rides = [...block![1].replace(/\/\/.*$/gm, '').matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    const rides = quotedStrings(block![1]);
     expect(rides).toContain('note-dropped');
     expect(rides.filter((o) => !RIDER_NOTICE_OUTCOMES.includes(o) && !KNOWN_GAPS.includes(o))).toEqual([]);
     expect(KNOWN_GAPS.filter((o) => RIDER_NOTICE_OUTCOMES.includes(o) || !rides.includes(o)), 'a known gap closed or gone: remove it').toEqual([]);

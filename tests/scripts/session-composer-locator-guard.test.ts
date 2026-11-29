@@ -9,6 +9,7 @@
  * day it ships.
  */
 import fs from 'node:fs'
+import { quotedStrings } from '../helpers/source-literals'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -23,7 +24,7 @@ function composerPlaceholders(): string[] {
   expect(start, 'SessionPanel.tsx still sets the composer placeholder in one expression').toBeGreaterThan(-1)
   const end = lines.findIndex((l, i) => i > start && /^\s*onValueChange=/.test(l))
   expect(end, 'the placeholder expression ends before onValueChange').toBeGreaterThan(start)
-  return [...lines.slice(start, end).join('\n').matchAll(/'([^']+)'/g)].map((m) => m[1])
+  return quotedStrings(lines.slice(start, end).join('\n'))
 }
 
 /** The words a locator would need to match a placeholder; short ones ("Message") name too much to flag. */

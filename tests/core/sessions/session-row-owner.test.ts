@@ -6,6 +6,7 @@
  * only leader fields.
  */
 import { describe, expect, it } from 'vitest'
+import { quotedStrings } from '../../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
@@ -52,7 +53,7 @@ describe('every field of SessionRecord has an owner', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/core/offline-merge/apply-session-meta.ts'), 'utf8')
     const m = src.match(/const FIELDS = new Set\(\[([^\]]+)\]\)/)
     expect(m).not.toBeNull()
-    const wire = [...m![1].matchAll(/'([^']+)'/g)].map((x) => x[1])
+    const wire = quotedStrings(m![1])
     // The v1 API names two of them in snake case.
     const toRecord: Record<string, string> = { thread_anchors: 'threadAnchors', thread_meta: 'threadMeta' }
     for (const f of wire) expect(SESSION_FIELD_OWNER[(toRecord[f] ?? f) as keyof SessionRecord], f).toBe('leader')

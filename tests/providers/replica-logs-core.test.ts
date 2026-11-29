@@ -205,6 +205,7 @@ describe('the supervisor caps a running server\'s stdout log by size', () => {
 
 describe('logs.tail and the log cap are in the daemon, behind replica-logs-v1', async () => {
   const { ADVERTISED_DAEMON_CAPABILITIES, REQUIRED_DAEMON_CAPABILITIES } = await import('../../src/providers/daemon-capabilities.js')
+  const { DAEMON_SOURCE_FILES } = await import('../../src/providers/daemon-version-check.js')
   const read = (rel: string) => twinText(rel, fs.readFileSync(path.join(ROOT, rel), 'utf8'))
   const standalone = read('src/providers/daemon-standalone.ts')
 
@@ -215,7 +216,7 @@ describe('logs.tail and the log cap are in the daemon, behind replica-logs-v1', 
     const sh = read('scripts/build-daemon.sh')
     expect(ts).toContain("'src/providers/replica-logs-core.ts'")
     expect(sh).toContain('src/providers/replica-logs-core.ts')
-    const orderTs = [...ts.matchAll(/'(src\/[^']+\.ts)'/g)].map((m) => m[1])
+    const orderTs = DAEMON_SOURCE_FILES.filter((f) => /^src\/.+\.ts$/.test(f))
     const orderSh = [...sh.matchAll(/^\s+(src\/\S+\.ts)\s*$/gm)].map((m) => m[1])
     expect(orderTs.indexOf('src/providers/replica-logs-core.ts') - orderTs.indexOf('src/providers/marker-find-core.ts')).toBe(1)
     expect(orderSh.indexOf('src/providers/replica-logs-core.ts') - orderSh.indexOf('src/providers/marker-find-core.ts')).toBe(1)

@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { quotedStrings } from '../helpers/source-literals.js'
 import path from 'node:path'
 import ts from 'typescript'
 import { describe, expect, it, vi } from 'vitest'
@@ -75,7 +76,7 @@ function compile<T>(source: string, environment: Record<string, unknown>): T {
 function literalSet(source: string, name: string): Set<string> {
   const match = source.match(new RegExp(name + ' = new Set\\(\\[([\\s\\S]*?)\\]'))
   if (!match) throw new Error(`Missing ${name}`)
-  return new Set([...match[1]!.replace(/\/\/[^\n]*/g, '').matchAll(/'([^']+)'/g)].map((m) => m[1]!))
+  return new Set(quotedStrings(match[1]!))
 }
 
 /**

@@ -5,6 +5,7 @@
  * code they mirror so they cannot drift.
  */
 import { afterEach, describe, expect, it } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { BUNDLED_MODULES } from '../../src/binary/bundled-modules.js'
@@ -64,7 +65,7 @@ describe('compiled entry routing', () => {
   const setOf = (src: string, marker: RegExp): string[] => {
     const m = src.match(marker)
     expect(m, String(marker)).toBeTruthy()
-    return [...m![1].matchAll(/'([^']+)'/g)].map((x) => x[1]).sort()
+    return quotedStrings(m![1]).sort()
   }
 
   it('routes the same data commands to cli-fast as the npm launcher', () => {

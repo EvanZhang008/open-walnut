@@ -18,6 +18,7 @@
  *   the RFC 2606 `.invalid` space and no mail-provider domain may appear at all.
  */
 import { describe, it, expect } from 'vitest';
+import { quotedStrings } from '../helpers/source-literals';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -140,7 +141,7 @@ describe('fixture data cannot look real (C41)', () => {
     const source = read(path.join(REPO, FIXTURE_TREE, 'server.mjs'));
     const declared = /const LABELS = \[([\s\S]*?)\];/.exec(source);
     expect(declared, 'the dense fixture must declare its labels in one list').not.toBeNull();
-    const labels = [...declared![1]!.matchAll(/'([^']+)'/g)].map((one) => one[1]!);
+    const labels = quotedStrings(declared![1]!);
     expect(labels).toHaveLength(58);
     // Neutral shape: letters and spaces only, so nothing carries a person, a company or a project.
     for (const label of labels) expect(label, label).toMatch(/^[A-Za-z][A-Za-z ]{2,19}$/);

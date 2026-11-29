@@ -15,6 +15,7 @@
  * one fails until it is one of those.
  */
 import { describe, it, expect } from 'vitest'
+import { quotedStrings } from '../helpers/source-literals'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -24,7 +25,7 @@ const CONN = fs.readFileSync(path.join(SRC, 'providers/daemon-connection.ts'), '
 function setOf(name: string): Set<string> {
   const m = CONN.match(new RegExp(`${name} = new Set\\(\\[([^\\]]*)\\]`))
   if (!m) throw new Error(`${name} not found in daemon-connection.ts`)
-  return new Set([...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]))
+  return new Set(quotedStrings(m[1]))
 }
 
 /** Commands that ask for bytes back: the big frame is the answer, which the relay path carries fine. */
