@@ -22,6 +22,7 @@
  * switchable_leader; off, every subcommand refuses and changes nothing.
  */
 import path from 'node:path'
+import { clause } from '../utils/format.js'
 import { WALNUT_HOME } from '../constants.js'
 
 const fail = (err: unknown) => {
@@ -164,7 +165,7 @@ export async function runLeaderTakeover(options: Record<string, unknown>): Promi
       info: { record: v.record.number, from: v.from, ...(v.behindAtMostMs !== undefined ? { behindAtMostMs: v.behindAtMostMs } : {}), goneForMs: 0, by: 'cli', ...(acceptBehind ? { acceptedBehind: true as const } : {}), ...(acceptNoStamp ? { acceptedNoStamp: true as const } : {}) },
     })
     if (!began.ok) return fail(began.why)
-    console.log(`Taking over from ${v.from} (its record ${v.record.number}): ${v.why}. Takeover ${began.switchId} runs on this machine; \`walnut leader switch --status\` follows it.`)
+    console.log(`Taking over from ${v.from} (its record ${v.record.number}): ${clause(v.why)}. Takeover ${began.switchId} runs on this machine; \`walnut leader switch --status\` follows it.`)
     // The witnesses keep a settled op an hour (permit opRetainMs): past the proof, a slot the old leader ran before that is unknown to them.
     if (acceptBehind) console.log('Past the copy\'s proof: a routine slot the old leader ran more than an hour before it stopped, and after this copy, may run once more here. Its sends of unknown outcome are never sent again.')
     if (acceptNoStamp) console.log(`From a leader without the takeover's machinery: ${v.from} will not learn it was taken over. Never start Walnut on its home again; replace that home (a switch back copies this one there).`)

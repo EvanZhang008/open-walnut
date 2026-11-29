@@ -115,7 +115,8 @@ describe('progress stamps', () => {
     const { takeover: _off, ...rest } = settings
     settings = rest as typeof settings
     const a = await start('machine-a')
-    await new Promise((r) => setTimeout(r, 1_800))
+    // Renews that would have carried stamps: three of them, then the home has none.
+    await until('three renews', () => readMayAct(home('machine-a')).filter((l) => l.event === 'lease').length >= 3, 15_000)
     expect(a.mayAct()).toBe(true)
     expect(fs.existsSync(progressFile(home('machine-a')))).toBe(false)
   })
@@ -294,6 +295,10 @@ describe('the standby\'s watch', () => {
   const idEnv = () => { const f = path.join(root, 'a.id'); fs.writeFileSync(f, 'machine-a\n'); return { WALNUT_MACHINE_ID_FILE: f } }
   /** Twenty times the monotonic clock: after_s 10 counts in half a second. */
   const fast = () => performance.now() * 20
+  /** The watch's reads of the witnesses, counted: "nothing more happens" is checked over rounds, not over a clock. */
+  let reads = 0
+  const read = async (s: LeaderSwitchSettings, me: string) => { reads++; return readForTakeover(s, me) }
+  const moreRounds = async (n = 3) => { const at = reads; await until(`${n} more rounds of the watch`, () => reads >= at + n, 20_000) }
 
   it('counts the leader gone for after_s on its own clock, then begins exactly one takeover with a ticket for this machine', async () => {
     const t0 = Date.now()
@@ -302,13 +307,13 @@ describe('the standby\'s watch', () => {
     const started: string[] = []
     const seen: string[] = []
     const watch = startTakeoverWatch({
-      home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast,
+      home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read,
       start: async ({ switchId }) => { started.push(switchId); return { ok: true, pid: 1 } },
     })!
     // Gone first (counting), then started.
     await until('the takeover to begin', () => { seen.push(watch.status().state); return watch.status().state === 'started' }, 20_000, () => watch.status())
     expect(seen).toContain('gone')
-    await new Promise((r) => setTimeout(r, 1_000))
+    await moreRounds()
     watch.stop()
     expect(started).toHaveLength(1)
     const ticket = JSON.parse(fs.readFileSync(path.join(switchFolder(standby('machine-a')), ticketName(started[0]!)), 'utf8'))
@@ -325,12 +330,12 @@ describe('the standby\'s watch', () => {
     const b = await start('machine-b')
     expect(b.mayAct()).toBe(true)
     const started: string[] = []
-    const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
+    const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
     await until('a round', () => watch.status().state === 'off', 15_000, () => watch.status())
     await leaderCopied(true)
     await until('the watch to watch', () => watch.status().state === 'watching', 15_000, () => watch.status())
     expect(watch.status().why).toMatch(/machine-b still holds the write permission/)
-    await new Promise((r) => setTimeout(r, 1_500))
+    await moreRounds()
     expect(watch.status().state).toBe('watching')
     expect(started).toEqual([])
     watch.stop()
@@ -358,13 +363,13 @@ describe('the standby\'s watch', () => {
     const folder = switchFolder(standby('machine-a'))
     fs.mkdirSync(folder, { recursive: true })
     const state = (id: string, step: string, rollbackWhy?: string) => fs.writeFileSync(path.join(folder, `${id}.state.json`), JSON.stringify({ id, from: 'machine-b', to: 'machine-a', handover: 1, step, targetHome: home('machine-a'), ...(rollbackWhy ? { rollbackWhy, rollbackKind: 'not-now' } : {}), takeover: { record: 1 } }))
-    const watchFor = (started: string[]) => startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
+    const watchFor = (started: string[]) => startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
     // One "not now": a new takeover begins.
     state('takeover-n1', 'rolled-back', 'no takeover: no record has a majority among the witnesses that answered (1 of 3)')
     const first: string[] = []
     let watch = watchFor(first)
     await until('a new takeover', () => first.length > 0, 20_000, () => watch.status())
-    await new Promise((r) => setTimeout(r, 1_000))
+    await moreRounds()
     watch.stop()
     expect(first).toHaveLength(1)
     expect(first[0]).not.toBe('takeover-n1')
@@ -424,9 +429,9 @@ describe('the standby\'s watch', () => {
     const env = idEnv()
     writeSwitchClaim(home('machine-a'), 'takeover-old', env)
     const started: string[] = []
-    const watch = startTakeoverWatch({ home: home('machine-a'), env, everyMs: 250, now: fast, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
+    const watch = startTakeoverWatch({ home: home('machine-a'), env, everyMs: 250, now: fast, read, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
     await until('the watch to see the claim', () => watch.status().switchId === 'takeover-old', 20_000, () => watch.status())
-    await new Promise((r) => setTimeout(r, 1_000))
+    await moreRounds()
     watch.stop()
     expect(started).toEqual([])
   }, 30_000)
