@@ -205,6 +205,8 @@ export async function followAgents(home: string, partial: Partial<FollowDeps> = 
 }
 
 type SetNode = (state: FollowState, extra?: Partial<FollowNode>) => void;
+/** A refusal's words, then where the node works now, as two sentences (a refusal may end without its period). */
+const staysOn = (why: string, where: string): string => `${why.trim().replace(/[.!?]*$/, '.')} It works on ${where} as before.`;
 const set = (n: FollowNode, save: () => void): SetNode => (state, extra = {}) => { Object.assign(n, { state, at: new Date().toISOString(), ...extra }); save(); };
 
 /** Start one node's move (or settle why it does not move); a move that waits for its turn is left to the loop. */
@@ -238,7 +240,7 @@ async function followOne(n: FollowNode, oldMachine: string, d: FollowDeps, save:
       const code = (err as { code?: unknown }).code;
       const why = err instanceof Error ? err.message : String(err);
       if (typeof code === 'string' && RETRY_CODES.has(code)) { setN('moving', { why }); await d.sleep(60_000); continue; }
-      return setN('stayed', { why: `${why} It works on ${oldMachine} as before.` });
+      return setN('stayed', { why: staysOn(why, oldMachine) });
     }
   }
 }
@@ -264,7 +266,7 @@ async function settled(n: FollowNode, d: FollowDeps, setN: SetNode): Promise<'se
   if (sw.state === 'failed') {
     n.moveId = undefined;
     const why = sw.error ?? 'the move failed';
-    if (sw.error_code && !RETRY_CODES.has(sw.error_code)) setN('stayed', { why: `${why} It works on the old machine as before.` });
+    if (sw.error_code && !RETRY_CODES.has(sw.error_code)) setN('stayed', { why: staysOn(why, 'the old machine') });
     else setN('queued', { why });
     return 'settled';
   }

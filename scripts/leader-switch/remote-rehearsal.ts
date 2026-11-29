@@ -1580,6 +1580,7 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['kills', kills],
   ['home-sessions', homeSessions],
   ['org-nodes', (x) => orgNodes(orgKit(x))],
+  ['org-nodes-resume', (x) => orgNodes(orgKit(x), { resume: true })],
   ['org-nodes-faults', (x) => orgNodesFaults(orgKit(x))],
   ['standby-behind', standbyBehind],
   ['measure', measure],

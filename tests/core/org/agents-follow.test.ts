@@ -65,7 +65,8 @@ function world() {
           else setTimeout(() => switches.set(taskId, { ...switches.get(taskId)!, state: 'failed', error: `Refused: ${step.slice(5)}.`, error_code: step.slice(5) } as Sw), 5);
           return { state: 'pending', switchId: id };
         }
-        throw Object.assign(new Error(`refused: ${step}.`), { code: step });
+        // One refusal ends without its period, as engine-switch's own messages may: the reason still reads as two sentences.
+        throw Object.assign(new Error(step === 'no_period' ? 'refused: no_period' : `refused: ${step}.`), { code: step });
       } finally { active--; }
     },
   };
@@ -122,10 +123,17 @@ describe('followAgents', () => {
     const [vp, lead] = rec!.nodes;
     expect(vp.state).toBe('stayed');
     expect(vp.why).toContain('refused: engine_not_on_host.');
-    expect(vp.why).toContain('works on mac as before');
+    expect(vp.why).toBe('refused: engine_not_on_host. It works on mac as before.');
     expect(lead.state).toBe('stayed');
     expect(lead.tries).toBe(3);
     expect(w.log.filter((l) => l === 'move lead-2')).toHaveLength(3);
+  });
+
+  it('a refusal without its period still reads as two sentences', async () => {
+    const w = world();
+    w.plan.set('vp-1', ['no_period']);
+    const rec = await followAgents(home, w.deps);
+    expect(rec!.nodes[0].why).toBe('refused: no_period. It works on mac as before.');
   });
 
   it('a restart in the middle goes on from the record: a move under way is read from its own record, never asked twice', async () => {

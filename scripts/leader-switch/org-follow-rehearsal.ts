@@ -80,12 +80,18 @@ export async function startOrgNode(k: OrgKit, m: Machine, taskId: string | null,
 const enc = (p: string) => p.replace(/[^a-zA-Z0-9]/g, '-')
 const LOCAL = (h: unknown) => !h || h === '__local__'
 
-export async function orgNodes(k: OrgKit): Promise<void> {
+export async function orgNodes(k: OrgKit, o: { resume?: boolean } = {}): Promise<void> {
   const { c, w, roles } = k
   const L = roles.leader
   const O = roles.other
-  const label = 'org nodes'
+  const label = o.resume ? 'org nodes (second tier)' : 'org nodes'
   const tag = randomBytes(3).toString('hex')
+  // The second tier: the moves continue the old transcript itself (the mock CLI says it is 2.1.322 and forks as the
+  // real one does). The config travels with the home, so the new leader runs its moves with it on too.
+  if (o.resume) {
+    const on = await w.api(L, 'PUT', '/api/config', { experimental: { move_resumes_transcript: true } })
+    if (!c.add(`${label}: the move_resumes_transcript experiment is on`, on.status < 300, `PUT /api/config ${on.status}`)) return
+  }
 
   // ---- before: a VP (idle) and a lead (mid-turn at the switch) on L's own daemon, and a plain task there ----
   const vp = await startOrgNode(k, L, null, `ROUND vp ${tag} on A`, { name: `Rehearsal VP ${tag}` })
@@ -175,6 +181,18 @@ export async function orgNodes(k: OrgKit): Promise<void> {
   const asideA = ((await k.ls(path.join(vp.cwd, '.claude'))) ?? []).filter((n) => n.startsWith('scheduled_tasks.json.moved-'))
   c.add(`${label}: the folder's cron file is on ${O.id} and set aside on ${L.id} (it runs on one machine)`, !!(await k.text(cronO))?.includes(`c-${tag}`) && !(await k.exists(cronA)) && asideA.length === 1, `${cronO}; ${L.id}: ${asideA.join(', ') || 'still there'}`)
   c.add(`${label}: the old copy stays on ${L.id} (its task folder and Claude Code's records)`, await k.exists(path.join(projA, 'memory', 'codename.md')) && await k.exists(vp.cwd))
+  if (o.resume) {
+    // The old transcript placed where O's CLI resumes it, the original's bytes, and the new CLI started as a fork of it.
+    const { ioAt } = await import('./machine-io.js')
+    const placed = path.join(projO, `${vp.sid}.jsonl`)
+    const resumed = (await w.api(O, 'GET', `/api/tasks/${vp.taskId}`)).json?.task?.engine_switch?.records?.resumed?.path as string | undefined
+    const [shaA, shaP] = await Promise.all([ioAt(L.dir).op('sha256', path.join(projA, `${vp.sid}.jsonl`)), ioAt(O.dir).op('sha256', placed)])
+    c.add(`${label}: the old transcript is placed under the new folder on ${O.id}, the original's bytes (sha256)`, resumed === placed && !!shaA && shaA === shaP, `${resumed ?? 'not placed'}; ${String(shaP).slice(0, 16)} vs ${L.id}'s ${String(shaA).slice(0, 16)}`)
+    const runs = (await ioAt(O.dir).op('mockRuns', O.dir)) as Array<{ sid: string; what: string; argv?: string[] }>
+    const argv = runs.find((r) => r.sid === newSid && r.what === 'start')?.argv ?? []
+    const after = (f: string) => argv[argv.indexOf(f) + 1]
+    c.add(`${label}: the new session's CLI forks the old one (--resume <old> --fork-session --session-id <new>)`, argv.includes('--fork-session') && after('--resume') === vp.sid && after('--session-id') === newSid, JSON.stringify(argv.filter((a) => a.startsWith('--'))))
+  }
   // (5) The cron fires on O from the moved session, none on L since, and no occurrence ran twice.
   const cronMoved = await cronOnOneMachine(k, { id: cronId, from: L, to: O, toSid: newSid, since: Date.parse(vpMoved.at ?? '') || Date.now() })
   c.add(`${label}: after the move its folder cron fires on ${O.id} only, and no occurrence ran on both (the mock CLI's emulation)`, cronMoved.ok, cronMoved.detail)
@@ -184,6 +202,12 @@ export async function orgNodes(k: OrgKit): Promise<void> {
   c.add(`${label}: a message to the VP is answered once on ${O.id}`, next.ok, next.why)
   const carried = await Promise.all([`ROUND vp ${tag} on A`, projO, `Reply to the board ${tag}`].map((t) => k.transcriptHas(O, newSid, t)))
   c.add(`${label}: the new session got the earlier conversation, the memory's place and the open task item`, carried.every(Boolean), `old turn ${carried[0]}, memory dir ${carried[1]}, task item ${carried[2]}`)
+  if (o.resume) {
+    // Its context says only where it runs now and what came along: the turns are its own (the fork's copy), never again as text.
+    const short = await k.transcriptHas(O, newSid, 'continued from a copy of the earlier session')
+    const asText = await k.transcriptHas(O, newSid, 'Below is everything the earlier session had')
+    c.add(`${label}: the new session's context is the short one (no turns repeated as text)`, short && !asText, `short ${short}; as text ${asText}`)
+  }
 
   // (9) The old machine's console: talking to the VP, in its Thread, and to Main lands on O.
   await consoleLandsOnLeader(k, L, O, { vp: { taskId: vp.taskId, sid: newSid, thread: seeded.threads[0] ?? '' }, main: main?.sid ? { taskId: main.taskId, sid: main.sid } : null, walnutId: w.walnutId, tag })
