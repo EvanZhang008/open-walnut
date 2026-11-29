@@ -225,9 +225,8 @@ describe('the credential places of every built-in plugin, from the source', () =
 })
 
 describe('the registry\'s answers', () => {
-  it('a listed plugin is known; a built-in not listed and a plugin the person installed are not, with why', () => {
+  it('a listed plugin is known; one not listed is not, with why (a plugin the person installed is refused before: integration-loader.ts)', () => {
     expect(credentialPlacesKnown('jira')).toBeNull()
-    expect(credentialPlacesKnown('acme-notes', { builtin: false })).toMatch(/a plugin you installed may keep one in its own files/)
     expect(credentialPlacesKnown('acme-future')).toMatch(/does not list every place acme-future keeps a credential/)
   })
 
