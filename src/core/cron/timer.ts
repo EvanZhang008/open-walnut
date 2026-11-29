@@ -20,7 +20,7 @@ import {
   appendRun, catchUpNote, HELD_RECHECK_MS, judgesSlots, runEntry, runFailed, runSlots, SLOT_RETRIES,
 } from './run-log.js';
 import { amendAsSent, asSentResult, sentRunOutcome, unrecordedSentRun } from './sent-run.js';
-import { doorsClosed, leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal } from '../leader/switch/doors.js';
+import { beginOutwardSend, doorRefusalMessage, doorsClosed, knownOpState, leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal, registersOps, reportOutwardSend } from '../leader/switch/doors.js';
 
 const MAX_TIMER_DELAY_MS = 60_000;
 
@@ -764,6 +764,19 @@ export async function executeJob(
   if (leaderPermitActive()) {
     const refused = outwardDoorRefusal('cron-fire', cronFireOpId(job));
     if (refused) return await releaseRefusedRun(state, job, refused);
+  }
+  // The leader switch's automatic takeover on (doors.ts registersOps): a scheduled slot's op id goes to the witnesses
+  // first, so a slot the old leader ran after the copy this server started from is set aside here, never run twice.
+  if (!options.forced && registersOps('cron-fire')) {
+    const opId = cronFireOpId(job);
+    try {
+      await beginOutwardSend('cron-fire', opId);
+    } catch (err) {
+      if (knownOpState(err)) return await settleSetAside(state, job, state.deps.nowMs());
+      return await releaseRefusedRun(state, job, doorRefusalMessage(err));
+    }
+    // Begun is run: the outcome is "sent" whatever the run does (at most once, never again under this id).
+    reportOutwardSend(opId, 'sent');
   }
   const startedAt = state.deps.nowMs();
   // A run the schedule asked for (a tick, a boot catch-up, a due run) stands for its slots, every

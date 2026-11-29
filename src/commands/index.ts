@@ -268,6 +268,21 @@ export function registerCommands(program: Command): void {
       const { runLeaderStatus } = await import('./leader.js');
       await runLeaderStatus(options);
     });
+  leader.command('takeover').description('Take the lead with this machine\'s standby copy now: the leader is gone (its permission ran out at the witnesses)')
+    .option('--accept-behind', 'Take over even when the copy is not provably close enough: what the old leader wrote after it is kept on that machine, for a person to check')
+    .option('--home <dir>', 'This machine\'s handed-over home (default: this Walnut\'s)')
+    .option('--standby-dir <dir>', 'This machine\'s standby folder, on a machine with no home of this Walnut (it never led)')
+    .action(async (options: Record<string, unknown>) => {
+      const { runLeaderTakeover } = await import('./leader.js');
+      await runLeaderTakeover(options);
+    });
+  leader.command('watch').description('Watch the leader from this machine\'s standby copy, and take the lead when it is gone past leader_switch.takeover.after_s (a machine that never led runs this as a service)')
+    .option('--standby-dir <dir>', 'This machine\'s standby folder (default: the one this Walnut\'s config names for this machine)')
+    .option('--home <dir>', 'The home whose config names it (default: this Walnut\'s)')
+    .action(async (options: Record<string, unknown>) => {
+      const { runLeaderWatch } = await import('./leader.js');
+      await runLeaderWatch(options);
+    });
   leader.command('witnesses').description('The witnesses of the write permission').command('init')
     .description('Set up the witness directories leader_switch.witnesses names (each once)')
     .option('--home <dir>', 'The home whose config names them (default: this Walnut\'s)')

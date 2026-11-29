@@ -471,7 +471,8 @@ describe('every door function checks the door (source)', () => {
     const begun = callSites('beginOutwardSend')
     delete begun['core/leader/switch/doors.ts']
     expect(Object.keys(begun).filter((f) => !files.has(f)), 'a new op-id send: list its door with opIds: true').toEqual([])
-    expect(begun).toEqual({ 'integrations/mail/sends.ts': 1 })
+    // A routine's scheduled slot begins its op only with the automatic takeover on (doors.ts registersOps).
+    expect(begun).toEqual({ 'integrations/mail/sends.ts': 1, 'core/cron/timer.ts': 1 })
   })
 
   it('reads code the way the checks above need it', () => {

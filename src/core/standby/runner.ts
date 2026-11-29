@@ -53,6 +53,12 @@ export interface StandbyRunnerDeps {
   /** After each complete batch (`takenAt`: its moment): the leader switch's cleanup (default: afterSwitchCleanup). */
   afterBatch?(home: string, takenAt: string): Promise<void>
   /**
+   * Why this server sends no batch now, or null (default: always sends). The leader switch's automatic takeover: a
+   * server whose write permission ran out while another machine may be taking over with this copy sends none into it
+   * (core/leader/switch/boot.ts batchRefusal), so a leader back from a sleep never writes into a copy being promoted.
+   */
+  mayBatch?(): string | null
+  /**
    * A second place whose batches ride each complete batch of the home, into `<dir>/carry` (default: the engine records
    * of the sessions in the data home, core/leader/switch/session-carry.ts carrySource), or null for none now. Its
    * failure is only logged: the leader switch's final batch takes it again, and fails the switch stop if it cannot.
@@ -255,7 +261,15 @@ export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
         recoveryKey: 'standby',
       })
     }
+    let refusedSaid = ''
     const once = async (): Promise<BatchOutcome | null> => {
+      const no = d.mayBatch?.() ?? null
+      if (no) {
+        if (no !== refusedSaid) log.session.warn('standby: no batch while this server may not send one', { why: no })
+        refusedSaid = no
+        return null
+      }
+      refusedSaid = ''
       const since = Date.now()
       const tick = setInterval(() => { void tellWhileRunning(since).catch(() => {}) }, behindMs)
       tick.unref?.()

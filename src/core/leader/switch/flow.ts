@@ -127,6 +127,8 @@ export interface TargetState {
   serviceRole?: RoleStep
   /** Tests only, from the ticket. */
   test?: { killAt?: string; skipLedgerRewrite?: boolean }
+  /** An automatic takeover, not a switch (takeover.ts): `handover` is then the gone machine's record its grant goes over. */
+  takeover?: import('./takeover.js').TakeoverInfo
 }
 
 export class SwitchRefused extends Error {
@@ -224,7 +226,16 @@ export function stepLogger<S extends { step: string; log: StepLog[] }>(st: S, wr
  * is ever sent again. Listed for a person to check.
  */
 export function listUnsettledSends(home: string): string[] {
-  const out: string[] = []
+  return mailSendRows(home, ['sending', 'unknown']).map((r) => `mail ${r.key} (${r.state})`)
+}
+
+/**
+ * The mail send rows of a home in these states, from every mail database under its plugins (read only): their
+ * idempotency key is the op id's tail (`mail:<key>`, doors.ts mail-send). Also how an automatic takeover's tail
+ * tells which sends the old leader saw leave (takeover-tail.ts).
+ */
+export function mailSendRows(home: string, states: readonly string[]): Array<{ key: string; state: string; file: string }> {
+  const out: Array<{ key: string; state: string; file: string }> = []
   const root = path.join(home, 'plugins')
   const walk = (dir: string, depth: number) => {
     if (depth > 4) return
@@ -233,20 +244,22 @@ export function listUnsettledSends(home: string): string[] {
     for (const e of entries) {
       const p = path.join(dir, e.name)
       if (e.isDirectory()) walk(p, depth + 1)
-      else if (e.isFile() && e.name.endsWith('.sqlite')) out.push(...unsettledIn(p))
+      else if (e.isFile() && e.name.endsWith('.sqlite')) out.push(...sendRowsIn(p, states))
     }
   }
   walk(root, 0)
   return out
 }
 
-function unsettledIn(file: string): string[] {
+function sendRowsIn(file: string, states: readonly string[]): Array<{ key: string; state: string; file: string }> {
+  if (!states.length) return []
   try {
     const db = new Database(file, { readonly: true })
     try {
       const cols = (db.prepare("SELECT name FROM pragma_table_info('sends')").all() as { name: string }[]).map((c) => c.name)
       if (!cols.includes('idempotency_key') || !cols.includes('state')) return []
-      return (db.prepare("SELECT idempotency_key AS k, state FROM sends WHERE state IN ('sending', 'unknown')").all() as { k: string; state: string }[]).map((r) => `mail ${r.k} (${r.state})`)
+      const rows = db.prepare(`SELECT idempotency_key AS k, state FROM sends WHERE state IN (${states.map(() => '?').join(', ')})`).all(...states) as { k: string; state: string }[]
+      return rows.map((r) => ({ key: r.k, state: r.state, file }))
     } finally { db.close() }
   } catch { return [] }
 }

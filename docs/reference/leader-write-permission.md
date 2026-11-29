@@ -276,9 +276,11 @@ whether they answer. Two different changes started from the same list at once le
 witnesses of the one that lost in its pair for good: set such a witness up again
 (`prepareJoiningWitness` at the current generation) and bring it back through a later change.
 
-## Automatic takeover (rule only)
+## Automatic takeover: the rule
 
-`mayAskForTakeover` is a pure function of one read round, unused for now. A candidate may ask
+`mayAskForTakeover` is a pure function of one read round; the automatic takeover asks it
+(`src/core/leader/switch/takeover.ts judgeTakeover`, docs/reference/leader-switch.md "Automatic
+takeover"), with `oldPermissionRanOut` split from it for a person's takeover past the proof. A candidate may ask
 for the permission only when a majority of the fixed list says the old one ran out, and its
 standby copy is provably no further behind than `maxBehindMs` (design: 5 minutes). The proof is
 the highest progress stamp (`progress: { seq, writtenAt }`, carried on the holder's records)

@@ -195,6 +195,8 @@ export async function serveHandedOver(s: HandedOverStandby, o: {
    * status: the runtime the server before it held in process (`held`), or none and why.
    */
   sessionRuntime?: () => unknown
+  /** The automatic takeover's watch on this machine (takeover-watch.ts), for its status; absent when it does not run. */
+  takeover?: () => unknown
 }): Promise<StandbyListener> {
   const env = o.env ?? process.env
   // One standby per home: a second process (a launcher's restart beside a live one) starts none.
@@ -234,6 +236,7 @@ export async function serveHandedOver(s: HandedOverStandby, o: {
       message: s.message,
       permit: { state: 'standby', mayAct: false, remainingMs: 0, record, why: s.why },
       ...(o.sessionRuntime ? { sessionRuntime: o.sessionRuntime() ?? null } : {}),
+      ...(o.takeover ? { takeover: o.takeover() ?? null } : {}),
     }
   }
   const refusal = () => JSON.stringify({ error: s.message, code: 'handed_over', leader: s.leader, leaderDoors: s.leaderDoors, switchId: s.switchId })

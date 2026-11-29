@@ -12,10 +12,16 @@
  *   leader status                  the switch under way, the marker, the witnesses' record, and
  *                                  the outward ops an earlier holder left with no known outcome
  *   leader witnesses init          set up the witness directories of leader_switch.witnesses
+ *   leader takeover [--accept-behind]  take the lead with this machine's standby copy now, the leader gone
+ *                                  (its permission ran out at a majority of the witnesses); the standby's
+ *                                  watch does the same by itself with leader_switch.takeover on
+ *   leader watch [--standby-dir <dir>]  that watch in the foreground, for a machine that holds the leader's
+ *                                  standby copy and no home of this Walnut (it never led); a service runs it
  *
  * Run it with the leader's home (OPEN_WALNUT_HOME, default this Walnut's). Experiment
  * switchable_leader; off, every subcommand refuses and changes nothing.
  */
+import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
 
 const fail = (err: unknown) => {
@@ -107,6 +113,92 @@ export async function runLeaderStatus(options: Record<string, unknown>): Promise
       }
     } else out.problem = cfg.problem
     console.log(JSON.stringify(out, null, 2))
+  } catch (err) {
+    fail(err)
+  }
+}
+
+/** `walnut leader takeover`: a person's takeover, on the same rule as the standby's watch less its wait (takeover.ts). */
+/**
+ * This machine's place in the switch for a takeover or its watch: by `--standby-dir` (a machine with no home of this
+ * Walnut: the leader's config is read from the copy there), else by the home's config. The copy's config decides.
+ */
+async function takeoverPlace(options: Record<string, unknown>): Promise<{ me: string; self: import('../core/leader/switch/settings.js').MachinePlace; standbyDir: string; copyConfig: import('../core/leader/switch/settings.js').HomeSwitchConfig & { settings: import('../core/leader/switch/settings.js').LeaderSwitchSettings } } | string> {
+  const m = await import('../core/leader/switch/index.js')
+  const t = await import('../core/leader/switch/takeover.js')
+  const me = m.permitHolderId()
+  if (!me) return 'this machine has no machine id'
+  let standbyDir = typeof options.standbyDir === 'string' ? path.resolve(options.standbyDir) : undefined
+  if (!standbyDir) {
+    const home = typeof options.home === 'string' ? options.home : WALNUT_HOME
+    const cfg = m.readHomeSwitchConfig(home)
+    if (!cfg.flag) return 'the experiment switchable_leader is off (on a machine with no home of this Walnut, name its standby folder: --standby-dir)'
+    if (!cfg.settings) return cfg.problem ?? 'no leader_switch section'
+    const here = m.machineById(cfg.settings, me)
+    if (!here) return `this machine (${me}) is not one of leader_switch.machines`
+    standbyDir = here.standbyDir
+  }
+  const copy = t.copyHomeOf(standbyDir)
+  const copyConfig = await m.readCopySwitchConfig(copy)
+  if (!copyConfig.flag || !copyConfig.settings) return `the standby copy ${copy} has no leader_switch section the new leader would read`
+  const self = m.machineById(copyConfig.settings, me)
+  if (!self) return `this machine (${me}) is not one of leader_switch.machines in the leader's config`
+  if (path.resolve(self.standbyDir) !== standbyDir) return `the leader's config names ${self.standbyDir} as this machine's standby_dir, not ${standbyDir}`
+  return { me, self, standbyDir, copyConfig: copyConfig as typeof copyConfig & { settings: NonNullable<typeof copyConfig.settings> } }
+}
+
+export async function runLeaderTakeover(options: Record<string, unknown>): Promise<void> {
+  try {
+    const place = await takeoverPlace(options)
+    if (typeof place === 'string') return fail(place)
+    const { me, self, standbyDir, copyConfig } = place
+    const [t, w, { copyProgress }] = await Promise.all([import('../core/leader/switch/takeover.js'), import('../core/leader/switch/takeover-watch.js'), import('../core/leader/switch/progress.js')])
+    const acceptBehind = options.acceptBehind === true
+    // A first read here may see the gone record live for one witness hold: read again until it says (judgeTakeoverWaiting).
+    const v = await t.judgeTakeoverWaiting({ me, settings: copyConfig.settings, maxBehindMs: copyConfig.settings.takeover?.maxBehindMs ?? 300_000, copy: copyProgress(standbyDir), acceptBehind })
+    if (!v.ok) return fail(`no takeover: ${v.why}${v.gone ? ' (--accept-behind takes over anyway; what the old leader wrote after the copy is kept on that machine)' : ''}`)
+    const began = await w.beginTakeover({
+      me: self, settings: copyConfig.settings, copyConfig, standbyDir, env: process.env,
+      info: { record: v.record.number, from: v.from, ...(v.behindAtMostMs !== undefined ? { behindAtMostMs: v.behindAtMostMs } : {}), goneForMs: 0, by: 'cli', ...(acceptBehind ? { acceptedBehind: true as const } : {}) },
+    })
+    if (!began.ok) return fail(began.why)
+    console.log(`Taking over from ${v.from} (its record ${v.record.number}): ${v.why}. Takeover ${began.switchId} runs on this machine; \`walnut leader switch --status\` follows it.`)
+  } catch (err) {
+    fail(err)
+  }
+}
+
+/**
+ * The standby's watch in the foreground (takeover-watch.ts), for a machine that holds the leader's standby copy and no
+ * home of this Walnut. Prints each change of its state; ends once a takeover it began made this machine the leader.
+ * A takeover that rolled back is not tried again on that record: the watch goes on, a person decides.
+ */
+export async function runLeaderWatch(options: Record<string, unknown>): Promise<void> {
+  try {
+    const place = await takeoverPlace(options)
+    if (typeof place === 'string') return fail(place)
+    const [{ startTakeoverWatch }, { readTargetState }] = await Promise.all([import('../core/leader/switch/takeover-watch.js'), import('../core/leader/switch/flow.js')])
+    const say = (line: string) => console.log(`${new Date().toISOString()}  ${line}`)
+    say(`watching for ${place.me} over ${place.standbyDir}`)
+    for (;;) {
+      const watch = startTakeoverWatch({ standbyDir: place.standbyDir, log: (level, msg, data) => say(`${level}: ${msg}${data ? ` ${JSON.stringify(data)}` : ''}`) })
+      if (!watch) return fail('this machine has no machine id')
+      let last = ''
+      let id = ''
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 1_000))
+        const st = watch.status()
+        const line = `${st.state}${st.why ? `: ${st.why}` : ''}`
+        if (line !== last) { say(line); last = line }
+        if (st.state !== 'started' || !st.switchId) continue
+        id = st.switchId
+        const job = readTargetState(place.standbyDir, id)
+        if (job?.step === 'done') { watch.stop(); say(`takeover ${id} is done: this machine leads`); return }
+        if (job?.step === 'rolled-back') break
+      }
+      watch.stop()
+      say(`takeover ${id} rolled back: watching again`)
+    }
   } catch (err) {
     fail(err)
   }

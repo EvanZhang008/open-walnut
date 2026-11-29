@@ -1,0 +1,141 @@
+/**
+ * On the leader an automatic takeover made (docs/reference/leader-switch.md, "When the old leader comes back"), for
+ * each takeover its home records (`cache/leader-takeover/<id>/takeover.json`, takeover-job.ts) once it leads:
+ *
+ *   - Walnut Health says once that the lead moved, from which machine, and from which moment the copy was;
+ *   - while the old machine is gone, nothing more. Once it is back, its standby captured its tail (takeover-tail.ts) in
+ *     its own standby folder, where this leader's batches go: read over the same copy link (peer.ts readFile);
+ *   - each op the witnesses hold as outcome unknown (the old leader registered it, never reported) that the tail
+ *     proves sent or surely not sent is settled by its op id (runtime settleUnknownOp: rides the next renew). Every
+ *     other op stays unknown: never sent again;
+ *   - the tail's summary goes into this home (`cache/leader-takeover/<id>/tail.json`, leader data), and Walnut Health
+ *     lists what a person must look at: the files the old home wrote after the copy (saved apart there, never merged
+ *     here: this data is newer) and the sends left unknown.
+ * It runs in the leader's server from its first lead (boot.ts), every SETTLE_EVERY_MS while a takeover is unsettled.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { readTakeovers, takeoverDir, type TakeoverRecord } from './takeover-job.js'
+import { tailName, type TakeoverTail } from './takeover-tail.js'
+import { writeDurableJson } from './records.js'
+import { machineById, readHomeConfigRaw, readHomeSwitchConfig } from './settings.js'
+import type { PermitRuntime } from './runtime.js'
+import type { SwitchPeer } from './peer.js'
+
+export const SETTLE_EVERY_MS = 60_000
+
+export interface SettledTail {
+  v: 1
+  id: string
+  from: string
+  capturedAt: string
+  settledAt: string
+  /** On the old machine: its home as kept, and the folder its tail's copies are in. */
+  home: string
+  savedIn: string
+  files: { added: number; changed: number; deleted: number; notSaved: number }
+  /** Settled here by op id, and left unknown (never sent again: a person checks). */
+  settled: Array<{ id: string; state: 'sent' | 'not-sent' }>
+  leftUnknown: string[]
+}
+
+type Log = (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
+
+const settledFile = (home: string, id: string) => path.join(takeoverDir(home, id), 'tail.json')
+
+export function readSettledTail(home: string, id: string): SettledTail | null {
+  try { return JSON.parse(fs.readFileSync(settledFile(home, id), 'utf8')) as SettledTail } catch { return null }
+}
+
+/** Settle one tail now (pure over the runtime: the tests drive it). */
+export function settleTail(o: { home: string; tail: TakeoverTail; runtime: Pick<PermitRuntime, 'settleUnknownOp'>; unknownBefore: string[] }): SettledTail {
+  const settled: SettledTail['settled'] = []
+  for (const id of o.tail.ops.sent) if (o.runtime.settleUnknownOp(id, true)) settled.push({ id, state: 'sent' })
+  for (const id of o.tail.ops.notSent) if (!o.tail.ops.sent.includes(id) && o.runtime.settleUnknownOp(id, false)) settled.push({ id, state: 'not-sent' })
+  const done = new Set(settled.map((s) => s.id))
+  const leftUnknown = [...new Set([...o.unknownBefore, ...o.tail.ops.begun])].filter((id) => !done.has(id)).sort()
+  const count = (how: string) => o.tail.files.filter((f) => f.how === how).length
+  const out: SettledTail = {
+    v: 1, id: o.tail.id, from: o.tail.from, capturedAt: o.tail.capturedAt, settledAt: new Date().toISOString(),
+    home: o.tail.home, savedIn: o.tail.savedIn,
+    files: { added: count('added'), changed: count('changed'), deleted: count('deleted'), notSaved: o.tail.notSaved?.files ?? 0 },
+    settled, leftUnknown,
+  }
+  writeDurableJson(settledFile(o.home, o.tail.id), out)
+  return out
+}
+
+function tookOverLine(r: TakeoverRecord): { title: string; body: string } {
+  const behind = r.acceptedBehind ? 'taken over by hand past the copy\'s proof' : `at most ${Math.round((r.behindAtMostMs ?? 0) / 1000)} s behind`
+  return {
+    title: `Machine ${r.to} took over the lead from ${r.from}`,
+    body: `${r.from} stopped answering (its write permission ran out ${Math.round(r.goneForMs / 1000)} s before). ${r.to} leads with its standby copy of ${r.takenAt} (${behind}). What ${r.from} wrote after that is kept there and listed here once it is back; sends it may have begun are never sent again.`,
+  }
+}
+
+function tailLine(r: TakeoverRecord, s: SettledTail): { title: string; body: string; severity: 'info' | 'warning' } {
+  const f = s.files
+  const files = f.added + f.changed + f.deleted
+  const parts = [
+    files ? `${files} file(s) it wrote after the copy (${f.added} added, ${f.changed} changed, ${f.deleted} deleted) are saved apart on ${r.from} in ${s.savedIn}${f.notSaved ? ` (${f.notSaved} too large to save apart: still in ${s.home})` : ''}; none is merged here, where the data is newer` : 'its home wrote nothing after the copy',
+    s.settled.length ? `${s.settled.length} send(s) settled by op id (${s.settled.map((x) => `${x.id} ${x.state}`).join(', ')})` : '',
+    s.leftUnknown.length ? `${s.leftUnknown.length} send(s) of unknown outcome, never sent again: check ${s.leftUnknown.join(', ')}` : '',
+  ].filter(Boolean)
+  return { title: `${r.from} is back after the takeover`, body: `${parts.join('. ')}.`, severity: files || s.leftUnknown.length ? 'warning' : 'info' }
+}
+
+async function raise(key: string, line: { title: string; body: string; severity?: 'info' | 'warning' }): Promise<void> {
+  const { raiseHealthItem } = await import('../../notifications/health-items.js')
+  await raiseHealthItem({ kind: 'operation-error', severity: line.severity ?? 'info', title: line.title, body: line.body, dedupKey: key, category: 'Leader switch' }, 'leader-switch', { once: true })
+}
+
+/** The copy link from this leader to `machine` (the one its standby batches go to), or why none. */
+async function peerTo(home: string, machine: string): Promise<SwitchPeer | { refused: string }> {
+  const cfg = readHomeSwitchConfig(home)
+  const to = cfg.settings ? machineById(cfg.settings, machine) : undefined
+  if (!to) return { refused: `machine ${machine} is not in leader_switch.machines` }
+  const raw = (readHomeConfigRaw(home).standby ?? {}) as Record<string, unknown>
+  const walnut = typeof raw.walnut === 'string' ? [raw.walnut] : Array.isArray(raw.walnut) ? raw.walnut.map(String) : undefined
+  const { peerFor } = await import('./peer.js')
+  return peerFor({ to, standby: { ...(cfg.standbyDir ? { dir: cfg.standbyDir } : {}), ...(cfg.standbyHost ? { host: cfg.standbyHost } : {}), ...(walnut ? { walnut } : {}) }, home })
+}
+
+/** One round: what is left to tell and settle. True when nothing is left (the loop ends). */
+export async function followTakeoversOnce(o: { home: string; me: string; runtime: () => PermitRuntime | null | undefined; log?: Log; peerOf?: (machine: string) => Promise<SwitchPeer | { refused: string }> }): Promise<boolean> {
+  const log = o.log ?? (() => {})
+  let left = false
+  for (const r of readTakeovers(o.home)) {
+    if (r.to !== o.me || !r.ledAt) continue
+    await raise(`leader-takeover:${r.id}`, tookOverLine(r)).catch(() => {})
+    if (readSettledTail(o.home, r.id)) continue
+    const rt = o.runtime()
+    if (!rt?.mayAct()) { left = true; continue }
+    const peer = await (o.peerOf ?? ((m) => peerTo(o.home, m)))(r.from).catch((err: unknown) => ({ refused: err instanceof Error ? err.message : String(err) }))
+    if ('refused' in peer) { left = true; log('info', 'leader takeover: no copy link to the old leader to read its tail over', { id: r.id, from: r.from, why: peer.refused }); continue }
+    const tail = await peer.readFile<TakeoverTail>(tailName(r.id)).catch(() => null)
+    if (!tail || tail.v !== 1 || tail.id !== r.id) { left = true; continue }
+    const { readUnresolvedOps } = await import('./records.js')
+    const s = settleTail({ home: o.home, tail, runtime: rt, unknownBefore: readUnresolvedOps(o.home).map((e) => e.id) })
+    log('warn', 'leader takeover: the old leader is back; its tail is read and its sends settled by op id', { id: r.id, from: r.from, files: s.files, settled: s.settled.length, leftUnknown: s.leftUnknown.length })
+    await raise(`leader-takeover-tail:${r.id}`, tailLine(r, s)).catch(() => {})
+  }
+  return !left
+}
+
+/** From this server's first lead: rounds every SETTLE_EVERY_MS until every takeover of this home is settled. */
+export function followTakeovers(o: Parameters<typeof followTakeoversOnce>[0] & { everyMs?: number }): { stop(): void } {
+  let stopped = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  const round = async () => {
+    if (stopped) return
+    const done = await followTakeoversOnce(o).catch((err: unknown) => { o.log?.('warn', 'leader takeover: a round of the follow-up failed', { error: err instanceof Error ? err.message : String(err) }); return false })
+    if (done || stopped) return
+    timer = setTimeout(() => { void round() }, o.everyMs ?? SETTLE_EVERY_MS)
+    timer.unref?.()
+  }
+  // Nothing to follow: no takeover recorded (every home that never was taken over).
+  if (!fs.existsSync(path.join(o.home, 'cache', 'leader-takeover'))) return { stop: () => {} }
+  timer = setTimeout(() => { void round() }, 1_000)
+  timer.unref?.()
+  return { stop: () => { stopped = true; if (timer) clearTimeout(timer) } }
+}

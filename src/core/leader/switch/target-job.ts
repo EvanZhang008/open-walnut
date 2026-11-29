@@ -38,6 +38,7 @@ import { instanceIdAt } from '../../device-store.js'
 import { clause } from '../../../utils/format.js'
 import { serviceInstallRoot } from '../../server-role.js'
 import { SESSION_STORE_FORMATS } from '../../session-prompts.js'
+import { checkTakeoverAgain, recordTakeover } from './takeover-job.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -221,6 +222,7 @@ function newTargetState(standbyDir: string, t: SwitchTicket): TargetState {
     ...(t.sourceAccountHome ? { sourceAccountHome: t.sourceAccountHome } : {}), ...(t.targetAccountHome ? { targetAccountHome: t.targetAccountHome } : {}),
     sourceVersion: t.sourceVersion, ...(t.sourceHomeOnHosts ? { sourceHomeOnHosts: t.sourceHomeOnHosts } : {}),
     handover: t.handover, commitDeadline: t.commitDeadline, step: 'wait-mark', log: [], ...(t.test ? { test: t.test } : {}),
+    ...(t.takeover ? { takeover: t.takeover } : {}),
   }
 }
 
@@ -263,13 +265,23 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
   const fail = (why: string): never => { throw new StepFailed(why) }
   const cancelAsked = () => !!readSwitchFile(o.standbyDir, targetCancelName(s.id))
   const deadline = Date.parse(s.commitDeadline)
-  if (!readTargetState(o.standbyDir, s.id)) save('wait-mark', `ticket of ${s.from}: handover ${s.handover}, commit before ${s.commitDeadline}`)
+  if (!readTargetState(o.standbyDir, s.id)) save('wait-mark', s.takeover ? `takeover from ${s.from}: its record ${s.handover} ran out, commit before ${s.commitDeadline}` : `ticket of ${s.from}: handover ${s.handover}, commit before ${s.commitDeadline}`)
+  // An automatic takeover: the record it goes over still stands (no later record of anyone); a switch: its handover.
+  const ours = (standing: PermitRecord | null | undefined) => (s.takeover ? !!standing && standing.number === s.handover : handoverStanding(standing, s))
 
   for (;;) {
     try {
       if (cancelAsked() && PRE_COMMIT.has(s.step) && s.step !== 'commit') { s.rollbackWhy ??= 'cancelled by hand'; save('cancel', 'cancelled by hand'); continue }
       switch (s.step) {
         case 'wait-mark': {
+          if (s.takeover) {
+            // No final mark comes from a machine that is gone: what the watch decided is checked again, now.
+            const c = await checkTakeoverAgain({ st: s, settings, standbyDir: o.standbyDir })
+            s.finalBatch = c.batch
+            save('promote', c.why)
+            await note('promote')
+            break
+          }
           if (!s.handoverSeen) {
             // The new leader commits only at witnesses that hold the handover, by its own ways: it must stand at a
             // majority THIS machine reaches (a witness out of reach a moment ago may have missed it).
@@ -300,7 +312,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
               lastLook = Date.now()
               const standing = await readStanding()
               // The old leader took the handover back (its cancel, its own after the stop wait): nothing to wait for.
-              if (standing && !handoverStanding(standing, s) && !committedRecord(standing, s)) fail(`${s.from} took the lead back (${JSON.stringify(summarize(standing))})`)
+              if (standing && !ours(standing) && !committedRecord(standing, s)) fail(`${s.from} took the lead back (${JSON.stringify(summarize(standing))})`)
             }
             await sleep(250)
           }
@@ -314,7 +326,8 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
         case 'promote': {
           // The records of the sessions in the data home came beside the copy (session-carry.ts): the promotion moves
           // those sessions here only when the carry holds what the mark names, else it refuses (nothing promoted yet).
-          const carryWhy = await carryRefusal(o.standbyDir, s.carry)
+          // A takeover has no mark naming a carry: the sessions in the data home stay where the old leader ran them.
+          const carryWhy = s.takeover ? null : await carryRefusal(o.standbyDir, s.carry)
           if (carryWhy) fail(carryWhy)
           // From here no server but the switch's own may start on this home (promotion-wait.ts).
           writeSwitchClaim(s.targetHome, s.id, env)
@@ -324,7 +337,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           const r = await promoteCopy({
             switchId: s.id, standbyDir: o.standbyDir, home: s.targetHome, previousHome: s.sourceHome, reverseStandbyDir: s.reverseStandbyDir,
             ...(s.reverseStandbyHost ? { reverseStandbyHost: s.reverseStandbyHost } : {}), ...(s.targetHostKey ? { ownHostKey: s.targetHostKey } : {}), ...accountHomes(s), skipLedgerRewrite: skipLedger, afterRename: () => diesAt('during-promote'),
-            homeSessions: { fromMachine: s.from, toMachine: s.to, homeFolder: s.carry!.homeFolder },
+            ...(s.carry ? { homeSessions: { fromMachine: s.from, toMachine: s.to, homeFolder: s.carry.homeFolder } } : {}),
             // What the copy held, read on this machine before any rewrite: the trial compares with it (never the old home).
             beforeRewrite: async (home) => {
               if (s.copyFacts) return
@@ -332,6 +345,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
               writeSwitchFile(o.standbyDir, targetStateName(s.id), s)
             },
           })
+          if (s.takeover) await recordTakeover({ home: s.targetHome, st: s, standbyDir: o.standbyDir })
           s.outcomeUnknown = listUnsettledSends(s.targetHome)
           const moved = r.rewritten.reduce((n, d) => n + d.values, 0)
           save('trial', `copy is the new home${r.movedAside ? ` (what was there is kept at ${r.movedAside})` : ''}; ${r.ledgerRows} ledger rows moved to it; ${moved} old-machine paths rewritten in ${r.rewritten.length} files${r.sessionHosts && !r.sessionHosts.alreadyDone ? `; ${r.sessionHosts.toOldMachine} session(s) of the old leader's own daemon now on host ${s.reverseStandbyHost}, ${r.sessionHosts.toOwnDaemon} of this machine's now on its own daemon` : ''}`)
@@ -400,10 +414,10 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           while (!committed && Date.now() < until) {
             const standing = await readStanding()
             if (committedRecord(standing, s)) { committed = standing!; break }
-            if (standing && !handoverStanding(standing, s)) fail(`the handover is not standing at the witnesses any more (${JSON.stringify(summarize(standing))})`)
+            if (standing && !ours(standing)) fail(`${s.takeover ? `the record ${s.handover} the takeover goes over` : 'the handover'} is not standing at the witnesses any more (${JSON.stringify(summarize(standing))})`)
             if (!side.runningServer()) {
               if (Date.now() > deadline) break
-              const started = await side.startServer('leader', 120_000, s.handover, s.id, deadline)
+              const started = await side.startServer('leader', 120_000, s.handover, s.id, deadline, s.takeover ? 'takeover' : undefined)
               if (!started.ok) fail(`the new leader did not start to commit: ${started.why}${started.logTail ? `\n${started.logTail.split('\n').slice(-8).join('\n')}` : ''}`)
             }
             await sleep(250)
@@ -417,6 +431,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           }
           s.commit = committed!.number
           diesAt('after-commit-majority')
+          if (s.takeover) await recordTakeover({ home: s.targetHome, st: s, standbyDir: o.standbyDir, led: { commit: s.commit } })
           writePromoted(s.targetHome, { switchId: s.id, state: 'led', from: s.sourceHome, ...onHosts, ...(s.reverseStandbyHost ? { oldMachineHost: s.reverseStandbyHost } : {}), at: new Date().toISOString() })
           appendHistory(s.targetHome, { switchId: s.id, from: s.from, to: s.to, committedAt: new Date().toISOString(), record: s.commit })
           save('role', `record ${s.commit} at a majority: ${s.to} holds the write permission, ${s.from} never acts again`)

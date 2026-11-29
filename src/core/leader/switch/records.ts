@@ -4,7 +4,9 @@
  *
  *   switch-state.json the switch this home started: its steps, so a rerun resumes (state.ts shape)
  *   handed-over.json the marker: this home is being or was handed over; it never leads again
- *                    (written before the handover record, removed only by a cancel that stood)
+ *                    (written before the handover record, removed only by a cancel that stood). Also
+ *                    written, with `takeover`, on a home another machine took the lead from while
+ *                    this one was gone (an automatic takeover): every guard of a handed-over home holds
  *   promoted.json    this home is a standby copy a switch made into the new leader's home:
  *                    'promoting' (written into the copy before its rename), 'promoted' (ready
  *                    for the trial), 'led' (the commit stood). Before 'led' only the switch's
@@ -68,8 +70,23 @@ export interface HandedOverMarker {
   commit?: number
   /** Where the new leader is reached (leader_switch.machines[to].doors), for whoever asks this machine. */
   leaderDoors?: string[]
+  /**
+   * Not a switch: machine `to` took the lead over while this home's server was gone (an automatic takeover, takeover-job.ts),
+   * and this home's server learned it from the witnesses (`commit`: the record that named `to`). Its writes after its
+   * last standby batch are the tail (takeover-tail.ts).
+   */
+  takeover?: true
   at: string
   torn?: true
+}
+
+/** The marker of a home another machine took over (`switchId` names the record that told it, for the standby's own checks). */
+export function supersededMarker(o: { to: string; record?: number; leaderDoors?: string[] }): HandedOverMarker {
+  return {
+    switchId: `takeover-r${o.record ?? 0}`, to: o.to, state: 'handed-over', takeover: true,
+    ...(o.record !== undefined ? { commit: o.record } : {}), ...(o.leaderDoors?.length ? { leaderDoors: o.leaderDoors } : {}),
+    at: new Date().toISOString(),
+  }
 }
 
 export function markerFile(home: string): string {
@@ -96,6 +113,7 @@ export function removeMarker(home: string): void {
 /** The one line a refused boot prints. */
 export function markerRefusal(m: HandedOverMarker): string {
   if (m.torn) return 'this data home holds a leader-switch marker that cannot be read (local/leader-switch/handed-over.json): it was being handed over or was handed over, so it does not lead'
+  if (m.takeover) return `machine ${m.to} took over the lead of this Walnut while this machine's server was gone (permit record ${m.commit ?? '?'}); this data home never leads again, and what it wrote after its last standby copy is kept for a person to check. Switch back with \`walnut leader switch --to\` this machine, from the leader`
   return m.state === 'handed-over'
     ? `this data home was handed over to machine ${m.to} (permit record ${m.commit ?? m.handover ?? '?'}, switch ${m.switchId}); it never leads again. Switch back with \`walnut leader switch --back\` from the leader`
     : `a leader switch from this data home to machine ${m.to} is under way (switch ${m.switchId}); finish or cancel it with \`walnut leader switch --resume\` or \`--cancel\``

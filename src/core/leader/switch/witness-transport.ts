@@ -40,6 +40,7 @@
  * candidate) reaches its witnesses by ways a and b; the host-dialed door is a registered reach
  * (reachDialedHosts: the host allowed WITNESS_PREFIX on it), tried before the daemon link.
  */
+import fs from 'node:fs'
 import { DEFAULT_PERMIT_PARAMS, type PermitParams, type PermitReply, type PermitRequest, type PermitTransport } from '../permit/types.js'
 import { serveLocalWitness, witnessDirEmpty } from './local-witnesses.js'
 import { isRemoteWitness, type RemoteWitnessPlace, type WitnessPlace } from './settings.js'
@@ -47,6 +48,16 @@ import { witnessDir } from './witness-route.js'
 import {
   NO_WITNESS_HERE_CODE, WITNESS_REQUEST_PATH, WITNESS_SETUP_PATH, acceptReply, type NoteCall, type WitnessCall, type WitnessEvidence, type WitnessSetup,
 } from './witness-wire.js'
+
+/**
+ * The leader-switch rehearsal's network cut (scripts/leader-switch/takeover-rehearsal.ts): with the rehearsal's test
+ * knobs on (WALNUT_LEADER_SWITCH_TEST_KNOBS, set only by its server) and the file WALNUT_LEADER_SWITCH_CUT_FILE there,
+ * this process's local witnesses do not answer it, as witnesses behind a cut link would not. Never on a real machine.
+ */
+function rehearsalCut(): boolean {
+  const f = process.env.WALNUT_LEADER_SWITCH_TEST_KNOBS === '1' ? process.env.WALNUT_LEADER_SWITCH_CUT_FILE : undefined
+  return !!f && fs.existsSync(f)
+}
 
 /**
  * The longest a witness is waited for: the renew period. A reply is counted only while its record is
@@ -229,6 +240,7 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
       if (!place) return
       if (isRemoteWitness(place)) { sendRemote(place, req); return }
       // A local witness: served here, its answer on a later tick, as a network's would be.
+      if (rehearsalCut()) return
       defer(() => {
         void serveLocalWitness(place, req, opts.params).catch(() => null).then((reply) => { if (reply) opts.deliver(reply) })
       })

@@ -870,6 +870,13 @@ let plainStopHook: (() => void) | null = null
 /** routes/leader-switch.ts, once it handed over: what an ordinary stop (not the switch's) ends first. */
 export function onPlainStop(fn: (() => void) | null): void { plainStopHook = fn }
 export function switchStopAvailable(): boolean { return !!switchStopper && !serverStopping && !switchStop }
+let supersededRestarter: ((why: string) => void) | null = null
+/**
+ * commands/web.ts: how this process restarts once another machine took the lead over from it (the automatic takeover,
+ * core/leader/switch/boot.ts onSuperseded): the usual teardown, then exit 75, which its supervisor or launcher starts
+ * again; the marked home then boots as the standby. Null (a test's in-process server): it stays up with its doors closed.
+ */
+export function onSupersededRestart(fn: ((why: string) => void) | null): void { supersededRestarter = fn }
 /** Stop this server for a switch: false when it cannot (stopping already, or no stopper registered). */
 export function requestSwitchStop(stop: SwitchStop): boolean {
   if (!switchStopAvailable()) return false
@@ -1383,7 +1390,12 @@ async function serveHandedOverHome(standby: import('../core/leader/switch/handed
   // It shares the port with this machine's console replica (handed-over.ts): it listens only while
   // that replica does not serve the console there, and the process stays either way.
   const standbyService = await import('./standby-service.js')
-  handedOverServer = await serveHandedOver(standby, { port, host: serverBindAddress({ replica: false, requested: options.bindAddress }) ?? '127.0.0.1', sessionRuntime: standbyService.standbyRuntimeState })
+  // The automatic takeover's watch (core/leader/switch/takeover-watch.ts): none unless this home's config has the experiment
+  // and a leader_switch section naming this machine; it then reads the leader's config from the standby copy each round,
+  // and does nothing while leader_switch.takeover is off there.
+  const watch = (await import('../core/leader/switch/takeover-watch.js')).startTakeoverWatch({ home: standby.home, log: (level, msg, data) => log.web[level](msg, data) })
+  handedOverServer = await serveHandedOver(standby, { port, host: serverBindAddress({ replica: false, requested: options.bindAddress }) ?? '127.0.0.1', sessionRuntime: standbyService.standbyRuntimeState, ...(watch ? { takeover: () => watch.status() } : {}) })
+  void handedOverServer.ended.then(() => watch?.stop())
   // The line the Mac app waits for before it loads the page (desktop/main.swift: it stops a
   // started server that never says it, after 180 s): the standby's, or the console's at this port.
   console.log(handedOverServer.line)
@@ -1711,6 +1723,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           leaderPermitHandle = await leaderPermitAtBoot({
             home: WALNUT_HOME, flagOn, isLeaderRole: role() === 'leader', ephemeral: IS_EPHEMERAL, trial: switchTrial,
             log: (level, msg, data) => log.web[level](msg, data),
+            onSuperseded: ({ leader, why }) => {
+              log.web.warn('leader switch: another machine took over the lead; this server restarts as the standby of its home', { leader, why, restarts: !!supersededRestarter })
+              supersededRestarter?.(`machine ${leader} took over the lead`)
+            },
           })
           // The session channel reads the permit's record number through this reader only; with no
           // permit booted it reads 0 and loads none of the switch's modules (leader-permit.ts).
@@ -4432,10 +4448,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // target), unless a test of the standby asks for it.
   if (!IS_EPHEMERAL || process.env.WALNUT_EPHEMERAL_STANDBY === '1') {
     const { startStandbyRunner, defaultStandbyDeps } = await import('../core/standby/runner.js')
+    // A server under the write permission whose permission ran out, with the automatic takeover on, sends no batch
+    // (core/leader/switch/boot.ts batchRefusal); without the permit nothing of the switch is loaded here.
+    const batchRefusal = leaderPermitHandle ? (await import('../core/leader/switch/boot.js')).batchRefusal : null
     standbyHandle = startStandbyRunner({
       ...(await defaultStandbyDeps()),
       notify: (n) => publishErrorNotification(n),
       onRecovered: () => { void publishRecovery(['standby']) },
+      ...(batchRefusal ? { mayBatch: batchRefusal } : {}),
     })
   }
 

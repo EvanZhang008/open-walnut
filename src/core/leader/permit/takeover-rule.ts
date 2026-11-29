@@ -1,6 +1,6 @@
 /**
- * The automatic takeover rule (design section 7), as a pure function of data. Nothing
- * calls it yet; it has no timers. A candidate may ask for the permission only when:
+ * The automatic takeover rule (design section 7), as a pure function of data, with no timers:
+ * the automatic takeover (switch/takeover.ts) asks it before it takes over. A candidate may ask for the permission only when:
  *   1. a majority of the FIXED witness list answered that the old permission ran out
  *      on its own clock (grantable), never a majority of whoever answered; and
  *   2. its standby copy is provably no further behind than maxBehindMs. Proof is the
@@ -37,10 +37,9 @@ export interface TakeoverRuleInput {
 
 export type TakeoverRuleAnswer = { ok: true; behindAtMostMs: number; reason: string } | { ok: false; reason: string }
 
-export function mayAskForTakeover(input: TakeoverRuleInput): TakeoverRuleAnswer {
+/** Only a witness that serves this very configuration counts: one that moved to another list, or stands in the middle of a change, would refuse the grant anyway. */
+function countedReads(input: Pick<TakeoverRuleInput, 'list' | 'cfg' | 'joint' | 'reads'>): { byWitness: Map<string, PermitReply>; lists: string[][] } {
   const byWitness = new Map<string, PermitReply>()
-  // Only a witness that serves this very configuration counts: one that moved to another
-  // list, or stands in the middle of a change, would refuse the grant anyway.
   const cfg = input.cfg ?? genesisConfigId(input.list)
   const joint = input.joint ?? null
   const lists = joint ? [input.list, joint] : [input.list]
@@ -48,6 +47,12 @@ export function mayAskForTakeover(input: TakeoverRuleInput): TakeoverRuleAnswer 
     const sameJoint = joint ? sameList(r.joint, joint) : !r.joint
     if (lists.some((l) => l.includes(r.witness)) && r.cfg === cfg && sameList(r.list, input.list) && sameJoint) byWitness.set(r.witness, r)
   }
+  return { byWitness, lists }
+}
+
+/** Part 1 of the rule alone: a majority of the fixed list (of each list, during a change) answered that the old permission ran out. */
+export function oldPermissionRanOut(input: Pick<TakeoverRuleInput, 'list' | 'cfg' | 'joint' | 'reads'>): { ok: boolean; reason: string } {
+  const { byWitness, lists } = countedReads(input)
   for (const l of lists) {
     const need = majorityOf(l)
     const ranOut = l.filter((w) => byWitness.get(w)?.grantable).length
@@ -55,6 +60,13 @@ export function mayAskForTakeover(input: TakeoverRuleInput): TakeoverRuleAnswer 
       return { ok: false, reason: `the old permission ran out on ${ranOut} of ${l.length} witnesses (${l.join(', ')}), ${need} needed` }
     }
   }
+  return { ok: true, reason: 'the old permission ran out on a majority of the witnesses' }
+}
+
+export function mayAskForTakeover(input: TakeoverRuleInput): TakeoverRuleAnswer {
+  const ran = oldPermissionRanOut(input)
+  if (!ran.ok) return { ok: false, reason: ran.reason }
+  const { byWitness } = countedReads(input)
   // Any record a majority accepted is held (or a later one) by one of these answers, and each
   // witness keeps the highest stamp it ever took, so the highest stamp here is at least the
   // last real holder's, even under a contending grant that carries none or an older one.

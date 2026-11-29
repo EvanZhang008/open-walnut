@@ -1,0 +1,147 @@
+/**
+ * The automatic takeover (docs/reference/leader-switch.md, "Automatic takeover"): the leader of a Walnut is gone, and
+ * the machine that holds its standby copy takes the lead with that copy. Off unless `leader_switch.takeover.enabled`.
+ *
+ * Who decides: the witnesses. A takeover is a grant over the gone machine's record (runtime.ts wantFor, commit kind
+ * 'takeover'), and a witness takes a grant only once the record it holds ran out on its own clock; a majority of the
+ * fixed list must take it. So the old leader and its successor never act at once, whatever this module believes; what
+ * this module adds is WHEN a standby asks (judgeTakeover):
+ *   - a majority of the witnesses holds one record of another machine (never a handover: a switch is settling), and
+ *     that record ran out at a majority (permit/takeover-rule.ts oldPermissionRanOut);
+ *   - it has been so for `after_s` in a row, as this machine counts (takeover-watch.ts);
+ *   - its standby copy is provably no further behind than `max_behind_s` (mayAskForTakeover, with the progress stamps
+ *     of progress.ts); a person may take over past that by hand (`walnut leader takeover --accept-behind`).
+ * Then the switch's own target job runs on this machine with a takeover ticket (target-job.ts): the promotion, the
+ * trial, the commit (that grant), the service role, the real start. Its first step checks all of it again.
+ *
+ * Here: one read of the witnesses as a standby makes it (no leader link), the judgement (pure), the ticket.
+ */
+import path from 'node:path'
+import { getVersion } from '../../version.js'
+import { mayAskForTakeover, oldPermissionRanOut } from '../permit/takeover-rule.js'
+import { witnessHoldMs } from '../permit/rules.js'
+import type { PermitRecord, PermitReply } from '../permit/types.js'
+import { openPermitClient, READ_WAIT_MS, readStanding } from './permit-ops.js'
+import { permitWays } from './witness-transport.js'
+import { machineById, type HomeSwitchConfig, type LeaderSwitchSettings, type MachinePlace } from './settings.js'
+import type { ProgressStamp } from './progress.js'
+import type { SwitchTicket } from './ticket.js'
+
+/** What a takeover ticket (and the target job's state) carries beside a switch's. */
+export interface TakeoverInfo {
+  /** The gone machine's record the grant goes over. */
+  record: number
+  /** The gone machine. */
+  from: string
+  /** How far behind the copy may be, as the rule proved it (ms); absent when a person took over past the proof. */
+  behindAtMostMs?: number
+  /** The copy's batch and its moment (the old leader's clock) when the takeover began. */
+  batch: number | null
+  takenAt: string | null
+  /** How long the old permission had stood run out, as this machine counted it, when the takeover began. */
+  goneForMs: number
+  /** Who began it: the standby's watch, or a person (`walnut leader takeover`). */
+  by: 'watch' | 'cli'
+  /** A person took over past the behind limit, or without a proof of it. */
+  acceptedBehind?: true
+}
+
+/** A takeover's switch id: when it began and 6 random hex, as a switch's (ticket.ts newSwitchId). */
+export const TAKEOVER_ID_PREFIX = 'takeover-'
+
+export interface TakeoverReading {
+  /** The record a majority holds; undefined: none has a majority among the answers. */
+  standing: PermitRecord | null | undefined
+  replies: PermitReply[]
+  config: { list: string[]; joint: string[] | null; cfg: string }
+  answered: number
+  of: number
+}
+
+/** One read of the witnesses as this machine reaches them with no leader link (read only: it proposes nothing). */
+export async function readForTakeover(settings: LeaderSwitchSettings, me: string): Promise<TakeoverReading> {
+  // The same ways a lead of this machine would take (the relay only with relay_commit), never a host link.
+  const h = openPermitClient(`${me}-takeover-reader`, settings.witnesses, settings.params, undefined, { ways: permitWays(settings.relayCommit) })
+  try {
+    const r = await readStanding(h)
+    const c = h.client.config()
+    return { standing: r.standing, replies: r.replies, config: { list: c.list, joint: c.joint, cfg: c.cfg }, answered: r.answered, of: h.places.length }
+  } finally {
+    h.client.stop('read once')
+  }
+}
+
+export type TakeoverVerdict =
+  /** `gone`: the record of another machine ran out at a majority (the watch counts how long); `ok`: take over now. */
+  | { ok: true; gone: true; record: PermitRecord; from: string; behindAtMostMs?: number; why: string }
+  | { ok: false; gone: boolean; record?: PermitRecord; from?: string; why: string }
+
+/** The holder a record names (a release's writer gave it back, and still is the one to take over from). */
+export function holderOf(r: PermitRecord): string {
+  return r.kind === 'release' ? r.by : r.holder
+}
+
+/**
+ * Whether this machine may take over now, by one reading (pure). `acceptBehind`: a person's takeover, which needs the
+ * old permission run out at a majority and nothing about the copy.
+ */
+export function judgeTakeover(o: { reading: TakeoverReading; me: string; settings: LeaderSwitchSettings; maxBehindMs: number; copy: ProgressStamp | null; acceptBehind?: boolean }): TakeoverVerdict {
+  const s = o.reading.standing
+  if (s === undefined) return { ok: false, gone: false, why: `no record has a majority among the witnesses that answered (${o.reading.answered} of ${o.reading.of})` }
+  if (s === null) return { ok: false, gone: false, why: 'no machine ever held the write permission: there is no leader to take over from' }
+  if (s.kind === 'handover') return { ok: false, gone: false, record: s, why: `the witnesses hold a handover from ${s.from} to ${s.to} (record ${s.number}): a switch is settling, never taken over` }
+  const from = holderOf(s)
+  if (from === o.me) return { ok: false, gone: false, record: s, from, why: `the witnesses name this machine (record ${s.number})` }
+  const ran = oldPermissionRanOut({ list: o.reading.config.list, cfg: o.reading.config.cfg, joint: o.reading.config.joint, reads: o.reading.replies })
+  if (!ran.ok) return { ok: false, gone: false, record: s, from, why: `machine ${from} still holds the write permission: ${ran.reason}` }
+  if (o.acceptBehind) return { ok: true, gone: true, record: s, from, why: `machine ${from}'s record ${s.number} ran out at a majority; taken over by hand, past the copy's proof` }
+  const rule = mayAskForTakeover({
+    list: o.reading.config.list, cfg: o.reading.config.cfg, joint: o.reading.config.joint, reads: o.reading.replies,
+    standby: o.copy ? { seq: o.copy.seq, writtenAt: o.copy.writtenAt, writtenBy: o.copy.by } : { seq: 0 },
+    params: o.settings.params, maxBehindMs: o.maxBehindMs,
+  })
+  if (!rule.ok) return { ok: false, gone: true, record: s, from, why: rule.reason }
+  return { ok: true, gone: true, record: s, from, behindAtMostMs: rule.behindAtMostMs, why: `machine ${from}'s record ${s.number} ran out at a majority; the copy is at most ${Math.round(rule.behindAtMostMs / 1000)} s behind` }
+}
+
+/**
+ * Read and judge until the takeover may go, or `waitMs` passed: a process that reads the witnesses for the first time
+ * may still see the gone record live (a witness in a directory counts a record it loads as taken at that load, so a
+ * fresh reader waits one hold, local-witnesses.ts). Only that verdict is read again (the record `record`, or any when
+ * none is named, held at a majority and not run out yet); any other answer, ok or not, returns at once.
+ */
+export async function judgeTakeoverWaiting(o: Omit<Parameters<typeof judgeTakeover>[0], 'reading'> & { record?: number; waitMs?: number; read?: (s: LeaderSwitchSettings, me: string) => Promise<TakeoverReading>; copyNow?: () => ProgressStamp | null }): Promise<TakeoverVerdict> {
+  const p = o.settings.params
+  const until = Date.now() + (o.waitMs ?? Math.ceil(witnessHoldMs(p) / (1 - p.maxDriftRate)) + 2 * READ_WAIT_MS)
+  for (;;) {
+    const v = judgeTakeover({ ...o, reading: await (o.read ?? readForTakeover)(o.settings, o.me), copy: o.copyNow ? o.copyNow() : o.copy })
+    const stillLive = !v.ok && !v.gone && !!v.record && v.record.kind !== 'handover' && v.from !== o.me && (o.record === undefined || v.record.number === o.record)
+    if (!stillLive || Date.now() >= until) return v
+    await new Promise((r) => setTimeout(r, Math.min(1_000, Math.max(100, Math.floor(p.renewEveryMs / 2)))))
+  }
+}
+
+/**
+ * The ticket the target job of a takeover runs on, written by this machine for itself: the old machine is gone, so it
+ * names what that machine's switch would have (its home, its standby folder, how the copy came: over a daemon link
+ * when the copy's config has `standby.host`, and then the new leader's batches go back over it).
+ */
+export function takeoverTicket(o: { switchId: string; settings: LeaderSwitchSettings; copyConfig: HomeSwitchConfig; me: MachinePlace; info: TakeoverInfo; now?: number }): SwitchTicket & { takeover: TakeoverInfo } {
+  const old = machineById(o.settings, o.info.from)
+  if (!old) throw new Error(`machine ${o.info.from} is not in leader_switch.machines: there is no home to take over from`)
+  const now = o.now ?? Date.now()
+  const daemon = !!o.copyConfig.standbyHost
+  return {
+    v: 1, switchId: o.switchId, from: old.id, to: o.me.id, handover: o.info.record,
+    sourceHome: old.home, targetHome: o.me.home, reverseStandbyDir: old.standbyDir,
+    ...(daemon && old.hostKey ? { reverseStandbyHost: old.hostKey, ...((o.me.hostKey ?? o.copyConfig.standbyHost) ? { targetHostKey: o.me.hostKey ?? o.copyConfig.standbyHost } : {}) } : {}),
+    ...(old.accountHome ? { sourceAccountHome: old.accountHome } : {}), ...(o.me.accountHome ? { targetAccountHome: o.me.accountHome } : {}),
+    // The program that wrote the data cannot be asked: it is gone. This machine's own version stands for it.
+    sourceVersion: process.env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion(),
+    commitDeadline: new Date(now + o.settings.commitWindowMs).toISOString(), issuedAt: new Date(now).toISOString(),
+    takeover: o.info,
+  }
+}
+
+/** The copy the takeover promotes, where the standby folder keeps it. */
+export const copyHomeOf = (standbyDir: string) => path.join(standbyDir, 'copy')

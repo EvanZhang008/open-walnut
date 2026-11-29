@@ -85,7 +85,7 @@ export const OUTWARD_DOORS: readonly OutwardDoor[] = [
   { kind: 'cron-fire', file: 'core/cron/jobs.ts', fn: 'wakeAtMsOf', onRefusal: 'no refused slot wakes the timer' },
   { kind: 'cron-fire', file: 'core/cron/timer.ts', fn: 'armTimer', onRefusal: 'polls once a minute, and ticks the moment the doors open' },
   { kind: 'cron-fire', file: 'core/cron/ops.ts', fn: 'run', onRefusal: "returns { ok: true, ran: false, reason: 'not-permitted' } before the slot is marked running" },
-  { kind: 'cron-fire', file: 'core/cron/timer.ts', fn: 'executeJob', onRefusal: "backstop: releases the running marker, the slot stays due; a Run answers ran: false, 'not-permitted'" },
+  { kind: 'cron-fire', file: 'core/cron/timer.ts', fn: 'executeJob', opIds: true, onRefusal: "backstop: releases the running marker, the slot stays due; a Run answers ran: false, 'not-permitted'. With the automatic takeover on (registersOps) a scheduled slot begins op <job>:<slot> first: a known op (the old leader ran it, or may have) sets the slot aside, never run twice" },
   { kind: 'trigger-fire', file: 'core/cron/ops.ts', fn: 'relayCheckRun', onRefusal: "a Run of a check asks no daemon: { ok: true, ran: false, reason: 'not-permitted' }" },
   { kind: 'trigger-fire', file: 'core/routines/trigger-events.ts', fn: 'claimFire', onRefusal: "returns a 'wait' verdict: not claimed, not acked, the daemon replays it" },
   { kind: 'trigger-fire', file: 'core/routines/trigger-events.ts', fn: 'deliverFires', onRefusal: 'nothing runs and nothing is acked: the daemon replays it' },
@@ -172,6 +172,22 @@ function accountDoorClosed(kind: OutwardDoorKind): boolean {
 /** Whether the write permission guards the outward doors in this process. */
 export function leaderPermitActive(): boolean {
   return checker !== null
+}
+
+let opKinds: ReadonlySet<OutwardDoorKind> = new Set()
+
+/**
+ * Door kinds whose op id this server also registers with the witnesses before it acts, beside the mail sends that
+ * always do: with the automatic takeover on (boot.ts), a routine's scheduled slot, so a slot the old leader ran after
+ * the copy its successor started from is set aside there, never run twice. Empty: as before.
+ */
+export function setRegisteredOpKinds(kinds: readonly OutwardDoorKind[]): void {
+  opKinds = new Set(kinds)
+}
+
+/** Whether `kind` registers its op id here now (setRegisteredOpKinds), with a permit that can register it. */
+export function registersOps(kind: OutwardDoorKind): boolean {
+  return checker !== null && sender !== null && opKinds.has(kind)
 }
 
 /**

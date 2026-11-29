@@ -180,7 +180,7 @@ export async function runWeb(options: {
     )
   }
 
-  const { startServer, stopServer, armGracefulSignalExit, exitTraceFile, shutdownStepSuffix, onSwitchStopRequest } = await import('../web/server.js')
+  const { startServer, stopServer, armGracefulSignalExit, exitTraceFile, shutdownStepSuffix, onSwitchStopRequest, onSupersededRestart } = await import('../web/server.js')
 
   const port = options.port ? parseInt(options.port, 10) : undefined
 
@@ -216,6 +216,7 @@ export async function runWeb(options: {
     }, ms)
   }
   // `signal`: the name Node passes a signal listener; it becomes the stop's reason (stopServer).
+  let exitCode = 0
   const shutdown = async (signal?: unknown, switchArg?: unknown) => {
     // A signal listener is called with (name, number): only onSwitchStopRequest passes a stop.
     const forSwitch = switchArg && typeof switchArg === 'object' && 'run' in switchArg ? switchArg as import('../web/server.js').SwitchStop : undefined
@@ -239,13 +240,22 @@ export async function runWeb(options: {
     } finally {
       if (bail) clearTimeout(bail)
     }
-    process.exit(0)
+    process.exit(exitCode)
   }
   // The switch stop is an API call to this server (routes/leader-switch.ts), never a signal.
   onSwitchStopRequest((stop) => {
     if (shuttingDown) return false
     void shutdown(undefined, stop)
     return true
+  })
+
+  // Another machine took the lead over (the automatic takeover): exit 75 after the teardown, as a live restart does,
+  // so a supervisor or launcher starts it again; the marked home then boots as the standby.
+  onSupersededRestart((why) => {
+    if (shuttingDown) return
+    try { fs.appendFileSync(exitTraceFile(), `[${new Date().toISOString()}] SERVER EXIT: ${why}; restarting as the standby pid=${process.pid}\n`) } catch { /* best-effort */ }
+    exitCode = 75
+    void shutdown('superseded')
   })
 
   process.on('SIGINT', shutdown)

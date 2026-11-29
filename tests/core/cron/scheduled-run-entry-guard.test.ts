@@ -23,7 +23,7 @@ import * as ops from '../../../src/core/cron/ops.js'
 import { onTimer, stopTimer } from '../../../src/core/cron/timer.js'
 import { missedRuns } from '../../../src/core/cron/run-log.js'
 import type { CronJob, CronJobCreate, CronServiceState } from '../../../src/core/cron/types.js'
-import { notifyOutwardDoorsOpened, setOutwardDoorChecker } from '../../../src/core/leader/switch/doors.js'
+import { notifyOutwardDoorsOpened, setOutwardDoorChecker, setOutwardSender, setRegisteredOpKinds } from '../../../src/core/leader/switch/doors.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const SRC = path.join(ROOT, 'src')
@@ -168,6 +168,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   setOutwardDoorChecker(null)
+  setOutwardSender(null)
+  setRegisteredOpKinds([])
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
 })
 
@@ -305,5 +307,55 @@ describe('the timer of a machine without the write permission', () => {
     await new Promise((r) => setTimeout(r, 30))
     expect(state.timer).toBeNull()
     expect(executed).toEqual([])
+  })
+})
+
+describe('with the automatic takeover on (a slot registers its op id with the witnesses first)', () => {
+  /** The permit's op ids as the runtime keeps them: `known` ops refuse as the witnesses would. */
+  function ops_(known: Record<string, 'sent' | 'unknown'>): { begun: string[]; reported: string[] } {
+    const out = { begun: [] as string[], reported: [] as string[] }
+    permit()
+    setOutwardSender({
+      begin: async (_kind, opId) => {
+        if (known[opId]) throw Object.assign(new Error(`op ${opId} is ${known[opId]} already`), { name: 'PermitNotHeld', opKnown: true, opState: known[opId] })
+        out.begun.push(opId)
+      },
+      report: (opId, outcome) => { out.reported.push(`${opId} ${outcome}`) },
+    })
+    setRegisteredOpKinds(['cron-fire'])
+    return out
+  }
+
+  it.each(ENTRIES)('$name: a slot nobody ran is registered, run once and reported sent', async ({ drive }) => {
+    const { storePath, id } = await routineDueSince()
+    const o = ops_({})
+    const at = D1 + 3 * HOUR
+    await drive(storePath, id, at)
+    expect(executed).toEqual([at])
+    expect(o.begun).toEqual([`${id}:${D1}`])
+    expect(o.reported).toEqual([`${id}:${D1} sent`])
+  })
+
+  it.each(ENTRIES)('$name: a slot the old leader ran (or may have) is set aside, never run twice', async ({ drive }) => {
+    for (const state of ['sent', 'unknown'] as const) {
+      executed = []
+      const { storePath, id } = await routineDueSince()
+      ops_({ [`${id}:${D1}`]: state })
+      const at = D1 + 3 * HOUR
+      const s = await drive(storePath, id, at)
+      expect(executed, state).toEqual([])
+      const j = await stored(s, id)
+      expect(j.state.runningAtMs).toBeUndefined()
+      expect(j.state.nextRunAtMs, state).toBeGreaterThan(at)
+    }
+  })
+
+  it('a Run now registers nothing (its op id is the next slot\'s, which it must not take)', async () => {
+    const { storePath, id } = await routineDueSince()
+    const o = ops_({})
+    now.value = BASE + HOUR
+    await ops.run(makeState(storePath), id, 'force')
+    expect(executed).toHaveLength(1)
+    expect(o.begun).toEqual([])
   })
 })

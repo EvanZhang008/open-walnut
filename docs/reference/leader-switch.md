@@ -2062,6 +2062,94 @@ The renew round trip over three direct https doors on loopback (TLS, a challenge
 outcome adds up to 20 ms). Way c on loopback measured median 102 ms the same day. Both are far inside the 15 s renew period (A slow
 witness, above).
 
+## Automatic takeover
+
+Off unless the leader's config says so (`leader_switch.takeover.enabled: true`; with the experiment
+`switchable_leader` on, as everything here). The machine that holds the leader's standby copy takes the lead
+with that copy when the leader is gone: killed, cut off, asleep. Code: `src/core/leader/switch/takeover.ts`
+(the judgement and the ticket), `takeover-watch.ts` (the watch), `takeover-job.ts` (the target job's own
+steps), `progress.ts` (the proof of how far behind), `takeover-tail.ts` and `takeover-settle.ts` (the old
+leader's tail when it comes back).
+
+```yaml
+leader_switch:
+  takeover:
+    enabled: true       # anything else, or no section: off
+    after_s: 600        # gone this long in a row before the standby acts (at least 10)
+    max_behind_s: 300   # the most the copy may provably lag; past it a person decides
+```
+
+**Who decides.** The witnesses. A takeover is a grant over the gone machine's record (`runtime.ts wantFor`,
+commit kind `takeover`), and a witness takes a grant only once the record it holds ran out on its own clock;
+a majority of the fixed list must take it. So the two machines never act at once whatever either believes.
+What the standby adds is when it asks (`judgeTakeover`):
+
+- a majority holds one record of another machine (never a handover: a switch is settling), and that record
+  ran out at a majority (`permit/takeover-rule.ts oldPermissionRanOut`);
+- it stayed so for `after_s` in a row, counted on this machine's monotonic clock (a read that says otherwise,
+  or a record of another number, starts the count again);
+- the copy is provably no further behind than `max_behind_s` (`mayAskForTakeover`). The proof: with the
+  takeover on, every renew of the leader carries a progress stamp `{ seq, writtenAt }` (seq continues from
+  the highest any witness took, so it is one sequence for the Walnut), and the leader writes the stamp it sent
+  into `cache/leader-progress.json` (leader data: it rides the batches). The copy's stamp against the highest
+  at the witnesses, plus one lease for what the leader wrote after its last stamp, bounds what the copy lacks.
+  Two stamps are subtracted only when the same machine made both. No proof, or too far behind: the watch
+  waits and says so, and a person may take over anyway (`walnut leader takeover --accept-behind`).
+
+**Where the watch runs.** In the standby of a handed-over home (`serveHandedOverHome`, by itself), and on a
+machine that holds the copy and no home of this Walnut as `walnut leader watch [--standby-dir <dir>]` (a
+service runs it; it ends once its takeover made the machine the leader). It reads the witnesses read only,
+and writes only its standby folder: the ticket and the job's files. One takeover per gone record: one that
+rolled back is not tried again on that record (`given-up`, a person decides), so a failing takeover never loops.
+Its state is in the standby's `/api/leader/status` (`takeover`).
+
+**The job.** The switch's own target job (`target-job.ts`) on a takeover ticket: in place of the wait for the
+old leader's final mark it checks everything again now (the same record, run out, the copy close enough,
+`checkTakeoverAgain`) and verifies the copy, then the promotion, the trial, the commit (the grant), the
+service role and the real start, as a switch. The takeover's record goes into the new home,
+`cache/leader-takeover/<id>/takeover.json` and `base.json.gz` (the batch's file list, by hash and stat), and
+Walnut Health on the new leader says once that the lead moved, from which machine and from which moment.
+Sessions of the data home do not follow a takeover (no carry: the old machine is gone).
+
+**The old leader.** It never leads again. A running one whose witnesses name another machine (a cut that
+heals, a sleep that ends) marks its home (`handed-over.json` with `takeover: true`: every guard of a
+handed-over home holds, git and daemon starts included) and ends with exit 75 for its launcher; one that
+boots to find another machine took over marks it the same way. Either then runs as that marker's standby,
+which stays one when the witnesses cannot be reached later. While its permission has run out it sends no
+standby batch (`boot.ts batchRefusal`), so a leader back from a sleep never writes into a copy being promoted.
+
+**No send twice.** A mail send's op id is registered at a majority before it leaves (as always); with the
+takeover on, a routine's scheduled slot is too (`<job>:<slot>`, `cron/timer.ts executeJob`). The new leader
+sees an op the old one registered as sent, or as outcome unknown, and never runs it again: a slot the old
+leader ran after the copy is set aside, never run twice.
+
+**When the old leader comes back: its tail.** What its home wrote after the batch the takeover started from:
+
+1. On the old machine its standby captures it once the takeover's record reached its copy (the new leader's
+   batches go back to the old machine's standby folder): its home's leader files against `base.json.gz`
+   (added, changed, deleted), read only. Each added or changed file is saved apart in its standby folder
+   (`switch/<id>.tail/files/`, up to 512 MB; past it listed, the home still holds them), and the list goes to
+   `switch/<id>.tail.json` with the sends its data proves (outcomes it recorded, mail rows that say sent) and
+   the sends it began and never saw end.
+2. The new leader reads that file over its copy link (`peer.ts readFile`) and settles by op id each op the
+   witnesses hold as outcome unknown that the tail proves sent or surely not sent (`settleUnknownOp`: it rides
+   the next renew). Every other op stays unknown and is never sent again.
+3. It records the summary in its home (`cache/leader-takeover/<id>/tail.json`) and Walnut Health lists what a
+   person must look at: the files the old home wrote after the copy, where they are saved, and the sends left
+   unknown. Nothing of the old home is merged into the new leader's data, which is newer, and nothing of it
+   is deleted.
+
+**Rehearsed** on one computer (`bun scripts/leader-switch-rehearsal.ts <dir> --takeover [kill,cut,sleep,off]`,
+`scripts/leader-switch/takeover-rehearsal.ts`): real servers, three local witnesses, the permit's clocks
+scaled to a 6 s record and `after_s` 10. Each fault once: SIGKILL of the leader's server; a cut of its
+witnesses for it alone (the rehearsal's cut file, which only a rehearsal server honours) while it runs on;
+SIGSTOP for as long as the takeover takes, then SIGCONT. Each checks that the standby takes the lead by
+itself, that the old leader's last lease ended before the new one's first, that no routine slot or send
+passed a door on both machines, that the old leader comes back as the marker's standby, and that its tail is
+saved and read. `off` is the control: with the takeover off nobody takes over and nothing is written.
+Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
+`tests/core/cron/scheduled-run-entry-guard.test.ts` (the routine slots).
+
 ## Not built yet
 
 - **Org nodes: the first tier only** ([Org nodes follow the leader](#org-nodes-follow-the-leader)): each moves as a new
@@ -2133,12 +2221,12 @@ witness, above).
   walnut-net network: the rehearsal's net host that misses the lists is a seam of its machine server. The new leader gets
   no host row for the old Mac from the member list (a `mac` member becomes no host row, `net-rows.ts`), so the
   leader-dialed case needs that row in the promoted config.
-- **Operation ids registered at the witnesses before an outward send**: the permit core has
-  them (`registerOps`, `beginSend`, `reportOutcome`), no send path calls them yet. For this
-  manual switch they add nothing the data does not carry: the old leader is stopped and its
-  final batch is complete, so a send claimed and not settled at the stop is in the copy's
-  ledger and listed as "outcome unknown" (mail; its reaper never sends a `sending` row again).
-  They matter for an automatic takeover, where the copy may lag.
+- **The automatic takeover, as built** ([Automatic takeover](#automatic-takeover)): rehearsed on one computer
+  only, not between two machines, and a sleep only as SIGSTOP (a real suspend stops the monotonic clock too);
+  nothing starts `walnut leader watch` by itself on a machine that never led (a service must run it); the data
+  home's sessions do not follow a takeover; the old home's writes after the copy are saved apart and listed,
+  never merged; a trigger's fire the old leader claimed and did not ack is replayed by its daemon to the new
+  leader as after any crash (at least once); no Settings screen for it.
 - **The standby takes no data**: it answers who leads and nothing else. The old machine's
   console is served by its host replica of the new leader instead
   ([The old leader's console](./leader-switch-console.md), whose own list of what is not built

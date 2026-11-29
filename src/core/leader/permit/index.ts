@@ -12,4 +12,4 @@ export { loadSystemClocks, systemClocks, type SystemClocks, type Ffi } from './s
 export { OpBook, applyOps, laterState, registrationConflict, MAX_OPS_PER_RECORD, MAX_OP_ID_LENGTH, MAX_LEDGER_ENTRIES, type HeldOp, type OpStatus } from './ops.js'
 export { PairEvidence, planRepair, type PairView, type RepairPlan, type RepairInput } from './repair.js'
 export { acquireInstanceLock, processAlive, sharedLockClock, InstanceLock, type LockOwner, type LockFs, type InstanceLockOptions, type AcquireResult } from './instance-lock.js'
-export { mayAskForTakeover, type TakeoverRuleInput, type TakeoverRuleAnswer } from './takeover-rule.js'
+export { mayAskForTakeover, oldPermissionRanOut, type TakeoverRuleInput, type TakeoverRuleAnswer } from './takeover-rule.js'

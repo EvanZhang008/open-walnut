@@ -31,6 +31,10 @@
  *   back_window_hours: 168     # `--back` is offered this long after a switch
  *   commit_window_s: 300       # from the handover to the new leader's commit start, at most
  *   stop_wait_s: 120           # the old leader cancels its own handover when no switch stop came this long after it
+ *   takeover:                  # the automatic takeover (takeover-watch.ts); absent or enabled false: off (the default)
+ *     enabled: true
+ *     after_s: 600             # the old permission ran out at a majority this long, as the standby reads it, before it takes over
+ *     max_behind_s: 300        # and its standby copy is provably no further behind (permit/takeover-rule.ts)
  * ```
  */
 import fs from 'node:fs'
@@ -109,7 +113,23 @@ export interface LeaderSwitchSettings {
    * this phase such a switch (a Mac with no witness of its own as the new leader) is refused by the preflight, which names it.
    */
   relayCommit: boolean
+  /** leader_switch.takeover with `enabled: true`; absent: no automatic takeover (the default). */
+  takeover?: TakeoverSettings
 }
+
+/**
+ * The automatic takeover (docs/reference/leader-switch.md, "Automatic takeover"): a standby whose leader is gone takes the
+ * lead with its standby copy. Both machines read the same table (config.yaml is leader data).
+ */
+export interface TakeoverSettings {
+  /** How long the old permission must have run out at a majority, every read in a row on the standby's own clock (after_s, default 600 s). */
+  afterMs: number
+  /** How far behind the standby copy may provably be (max_behind_s, default 300 s): a copy further behind, or one it cannot tell, waits for a person. */
+  maxBehindMs: number
+}
+
+export const DEFAULT_TAKEOVER_AFTER_S = 600
+export const DEFAULT_TAKEOVER_MAX_BEHIND_S = 300
 
 export const DEFAULT_COMMIT_WINDOW_S = 300
 export const DEFAULT_STOP_WAIT_S = 120
@@ -254,6 +274,11 @@ export function parseSwitchSettings(raw: unknown): { settings: LeaderSwitchSetti
   if (new Set(machines.map((m) => m.id)).size !== machines.length) return { settings: null, problem: 'leader_switch.machines: ids must be unique' }
   const hours = Number(o.back_window_hours)
   const seconds = (v: unknown, dflt: number, min: number) => { const n = Number(v); return (Number.isFinite(n) && n >= min ? n : dflt) * 1000 }
+  const t = o.takeover && typeof o.takeover === 'object' ? o.takeover as Record<string, unknown> : null
+  // Only an explicit `enabled: true` turns it on: a section with anything else (or none) is off.
+  const takeover: TakeoverSettings | undefined = t?.enabled === true
+    ? { afterMs: seconds(t.after_s, DEFAULT_TAKEOVER_AFTER_S, 10), maxBehindMs: seconds(t.max_behind_s, DEFAULT_TAKEOVER_MAX_BEHIND_S, 0) }
+    : undefined
   return {
     settings: {
       witnesses,
@@ -263,6 +288,7 @@ export function parseSwitchSettings(raw: unknown): { settings: LeaderSwitchSetti
       commitWindowMs: seconds(o.commit_window_s, DEFAULT_COMMIT_WINDOW_S, 30),
       stopWaitMs: seconds(o.stop_wait_s, DEFAULT_STOP_WAIT_S, 10),
       relayCommit: o.relay_commit === true,
+      ...(takeover ? { takeover } : {}),
     },
   }
 }

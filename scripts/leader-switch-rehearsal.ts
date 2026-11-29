@@ -3,7 +3,7 @@
  * "Rehearsal"): real servers on synthetic homes, three local witnesses, the real
  * `walnut leader switch` command. Prints one line per check; exits 1 when one fails.
  *
- *   bun scripts/leader-switch-rehearsal.ts <work dir> [--gb N] [--kills] [--stops] [--trials] [--flag-off (also: on with no witnesses)] [--restarts] [--paths] [--console [--as-installed] [--away-seconds N]] [--all] [--keep]
+ *   bun scripts/leader-switch-rehearsal.ts <work dir> [--gb N] [--kills] [--stops] [--trials] [--flag-off (also: on with no witnesses)] [--restarts] [--paths] [--console [--as-installed] [--away-seconds N]] [--takeover [kill,cut,sleep,off]] [--all] [--keep]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote [--only <scenario,...>] [--gb N [--filler tracked|ignored]] [--in-process-daemon default|off] [--git-watch <log>] [--keep]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real <host> --real-socket <ssh control socket> --real-root <folder there> [--real-known-written <file>] [--real-production-update <file>] [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-fake <folder here> [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
@@ -311,7 +311,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   }
 }
 
-const main = !has('--kills') && !has('--stops') && !has('--trials') && !has('--flag-off') && !has('--restarts') && !has('--paths') && !has('--console')
+const main = !has('--kills') && !has('--stops') && !has('--trials') && !has('--flag-off') && !has('--restarts') && !has('--paths') && !has('--console') && !has('--takeover')
 if (main || all) {
   await rehearseLedgerControl(path.join(work, 'ledger-control'), print, ports())
   const r = await rehearseSwitchAndBack(path.join(work, 'main'), print, { ...ports(), fillerGb: gb, filler, noBack: has('--no-back'), log })
@@ -343,6 +343,17 @@ if (has('--console') || all) {
 if (has('--flag-off') || all) {
   await rehearseFlagOff(path.join(work, 'flag-off'), print, ports())
   await rehearseNoWitnesses(path.join(work, 'no-witnesses'), print, ports())
+}
+// `--takeover [kill,cut,sleep]`: the automatic takeover (leader-switch/takeover-rehearsal.ts), each fault once, and its control.
+if (has('--takeover') || all) {
+  const { TAKEOVER_FAULTS, rehearseTakeover, rehearseTakeoverOff } = await import('./leader-switch/takeover-rehearsal.js')
+  const pick = args[args.indexOf('--takeover') + 1]
+  const faults = pick && !pick.startsWith('--') ? pick.split(',').filter((f): f is typeof TAKEOVER_FAULTS[number] => (TAKEOVER_FAULTS as readonly string[]).includes(f)) : [...TAKEOVER_FAULTS]
+  for (const f of faults) {
+    const r = await rehearseTakeover(path.join(work, `takeover-${f}`), f, print, ports(), log)
+    for (const [k, v] of Object.entries(r.times)) console.log(`TIME  takeover ${k}: ${v}`)
+  }
+  if (!pick || pick.startsWith('--') || pick.includes('off')) await rehearseTakeoverOff(path.join(work, 'takeover-off'), print, ports())
 }
 // The standby copies and the promoted homes are read-only on purpose (src/core/standby/), so a
 // plain `rm -rf` of the work dir fails and leaves gigabytes behind: make the tree writable again,

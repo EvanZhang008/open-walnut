@@ -72,6 +72,8 @@ export interface SwitchTicket {
   issuedAt: string
   /** Tests only: where the target job dies (WALNUT_LEADER_SWITCH_KILL_AT of the source job), and the ledger control. */
   test?: { killAt?: string; skipLedgerRewrite?: boolean }
+  /** An automatic takeover's ticket, which this machine wrote for itself (takeover.ts): no final mark comes, `handover` is the gone machine's record. */
+  takeover?: import('./takeover.js').TakeoverInfo
 }
 
 export interface FinalMark {

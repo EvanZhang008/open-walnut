@@ -23,11 +23,26 @@
 import type { PermitRuntime } from './runtime.js'
 import type { HandedOverStandby } from './handed-over.js'
 
-let current: { runtime: PermitRuntime; machine: string; trial: boolean } | null = null
+let current: { runtime: PermitRuntime; machine: string; trial: boolean; takeover?: boolean } | null = null
 
 /** The running permit of this server (for its status route); null with the experiment off. */
 export function currentLeaderPermit(): { runtime: PermitRuntime; machine: string; trial: boolean } | null {
   return current
+}
+
+/**
+ * Why this server sends no standby batch now (standby/runner.ts mayBatch), or null. Only with the automatic takeover
+ * on: a server that led and whose permission ran out ('lost': a sleep, a cut) may have been taken over with that very
+ * copy, so it sends none until it holds again (or learns it was taken over). With the takeover off, nothing changes.
+ */
+export function batchRefusal(): string | null {
+  if (!current?.takeover) return null
+  const rt = current.runtime
+  const st = rt.status().state
+  // A switch's own final batch (handing over) and a trial are the switch's; a server that never led sends as before.
+  if (st === 'handing-over' || st === 'handed-over' || st === 'trial' || !rt.hasLed()) return null
+  // By the permission's own clock, not the state a tick last set: a server back from a sleep asks before its first tick.
+  return rt.mayAct() ? null : 'this server\'s write permission ran out: another machine may be taking over with the standby copy'
 }
 
 export class LeaderBootRefused extends Error {
@@ -48,6 +63,30 @@ export interface LeaderBootInput {
   log?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
   /** Tests: this machine's own daemon for the first lead's take-back (default the server's link to it). */
   ownDaemon?: import('./host-follow.js').OwnDaemon
+  /**
+   * The automatic takeover is on and another machine took the lead from this running server (runtime.ts onSuperseded):
+   * its home is marked by now, and the server restarts as the standby (server.ts). Not called at boot: a boot that finds
+   * another machine leading marks its home and refuses with its standby.
+   */
+  onSuperseded?: (o: { leader: string; why: string }) => void
+}
+
+/**
+ * With the automatic takeover on, a home whose witnesses name another machine is a data home another machine took over
+ * (no switch handed it over: that would have marked it first). It gets the handed-over marker, `takeover` set, so it
+ * never leads again on its own and every guard of a handed-over home holds (git, the daemon's starts, the standby).
+ * Only this machine's own leader home of leader_switch.machines, and never a switch's trial or commit start.
+ */
+async function markSuperseded(home: string, settings: import('./settings.js').LeaderSwitchSettings, me: string, leader: string, record: number | undefined, log: LeaderBootInput['log']): Promise<boolean> {
+  const path = await import('node:path')
+  const self = settings.machines.find((m) => m.id === me)
+  if (!self || self.home !== path.resolve(home)) return false
+  const { readMarker, writeMarker, supersededMarker } = await import('./records.js')
+  if (readMarker(home)) return false
+  const doors = settings.machines.find((m) => m.id === leader)?.doors
+  writeMarker(home, supersededMarker({ to: leader, ...(record !== undefined ? { record } : {}), ...(doors ? { leaderDoors: doors } : {}) }))
+  log?.('warn', 'leader switch: another machine took over the lead of this Walnut while this server was gone; this home is marked and runs as its standby', { leader, record })
+  return true
 }
 
 async function takeBackLeftovers(input: LeaderBootInput, machine: string): Promise<void> {
@@ -68,6 +107,8 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   if (input.ephemeral && env.WALNUT_EPHEMERAL_LEADER_SWITCH !== '1') return null
   const commit = Number(env.WALNUT_LEADER_SWITCH_COMMIT)
   const commitHandover = Number.isInteger(commit) && commit > 0 ? commit : undefined
+  // Set only by the takeover job with the record it takes over (takeover-job.ts): a grant over it, not a renew on a handover.
+  const commitKind = commitHandover !== undefined && env.WALNUT_LEADER_SWITCH_COMMIT_KIND === 'takeover' ? 'takeover' as const : undefined
   const until = Number(env.WALNUT_LEADER_SWITCH_COMMIT_UNTIL)
   const commitUntil = commitHandover !== undefined && Number.isSafeInteger(until) && until > 0 ? until : undefined
   const trial = input.trial === true
@@ -102,9 +143,12 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   if (!id) throw new LeaderBootRefused(`leader_switch is set up but this machine has no id (${machineIdFile(env)}): without one it cannot hold the write permission`)
   if (!cfg.settings.machines.some((m) => m.id === id)) throw new LeaderBootRefused(`this machine (${id}) is not one of leader_switch.machines`)
   const { startPermitRuntime } = await import('./runtime.js')
+  let rt: import('./runtime.js').PermitRuntime | undefined
+  let follow: { stop(): void } | null = null
+  let followStopped = false
   // WALNUT_LEADER_SWITCH_COMMIT: set only by `walnut leader switch` when it starts the new
   // leader after the trial; the number of the handover to this machine it may renew on.
-  const rt = await startPermitRuntime({
+  rt = await startPermitRuntime({
     home: input.home,
     holderId: id,
     settings: cfg.settings,
@@ -112,26 +156,55 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
     lockPath: leaderInstanceLockPath(env),
     ...(commitHandover !== undefined ? { commitHandover } : {}),
     ...(commitUntil !== undefined ? { commitUntil } : {}),
+    ...(commitKind ? { commitKind } : {}),
+    ...(cfg.settings.takeover ? {
+      onSuperseded: ({ leader, why }: { leader: string; why: string }) => {
+        const record = rt?.status().record?.number
+        void markSuperseded(input.home, cfg.settings!, id, leader, record, input.log)
+          .catch((err: unknown) => input.log?.('warn', 'leader switch: the home another machine took over could not be marked', { error: err instanceof Error ? err.message : String(err) }))
+          .finally(() => input.onSuperseded?.({ leader, why }))
+      },
+    } : {}),
     log: input.log,
     // The first time this server leads (at boot, or later from waiting): what a switch left on this
     // machine goes (host-follow.ts takeBackSwitchLeftovers). In the background: it waits for this
     // server's link to its own daemon, and nothing waits for it.
-    onFirstLead: () => { void takeBackLeftovers(input, id) },
+    onFirstLead: () => {
+      void takeBackLeftovers(input, id)
+      // An automatic takeover made this home the leader's: say so, and settle the old leader's tail once it is back.
+      if (!follow && !trial) {
+        follow = { stop: () => { followStopped = true } }
+        void import('./takeover-settle.js').then((m) => {
+          if (followStopped) return
+          follow = m.followTakeovers({ home: input.home, me: id, runtime: () => rt, ...(input.log ? { log: input.log } : {}) })
+        })
+      }
+    },
   })
   if (rt.decision.kind === 'refuse') {
     await rt.stop()
     // The standby this becomes holds no link to a host (witness-transport.ts: none is opened before the runtime leads).
     await (await import('./witness-transport.js')).closeWitnessLinks()
     const d = rt.decision
+    // Taken over while this server was gone (the automatic takeover on, not a switch's start): marked, then the
+    // marker's standby, which stays one when the witnesses cannot be reached at a later boot.
+    if (d.leader && cfg.settings.takeover && !switchStart && await markSuperseded(input.home, cfg.settings, id, d.leader, d.record?.number, input.log)) {
+      const marked = readMarker(input.home)
+      throw new LeaderBootRefused(marked ? markerRefusal(marked) : d.why, (await import('./handed-over.js')).handedOverAtBoot({ home: input.home, env }) ?? undefined)
+    }
     throw new LeaderBootRefused(d.why, d.leader ? (await import('./handed-over.js')).standbyForRecord({ home: input.home, env, leader: d.leader, record: d.record, why: d.why }) : undefined)
   }
-  current = { runtime: rt, machine: id, trial: rt.decision.kind === 'trial' }
+  const started = rt
+  current = { runtime: started, machine: id, trial: started.decision.kind === 'trial', ...(cfg.settings.takeover ? { takeover: true } : {}) }
+  // With the automatic takeover a routine's slot is registered too (doors.ts setRegisteredOpKinds): never run twice.
+  const doors = await import('./doors.js')
+  doors.setRegisteredOpKinds(cfg.settings.takeover ? ['cron-fire'] : [])
   // A leader's handovers take its hosts along (host-follow-steps.ts); a trial start hands nothing over.
   if (!current.trial) (await import('./handover-host-steps.js')).setHandoverHostSteps((await import('./host-follow-steps.js')).hostFollowSteps)
   // Way c over this server's door too: a host that dialed it answers its witness on that socket.
   const unreach = await (await import('./witness-transport.js')).reachDialedHosts()
   const stop = rt.stop
-  rt.stop = () => { current = null; unreach(); void import('./handover-host-steps.js').then((m) => m.setHandoverHostSteps(null)); return stop() }
+  rt.stop = () => { current = null; unreach(); follow?.stop(); doors.setRegisteredOpKinds([]); void import('./handover-host-steps.js').then((m) => m.setHandoverHostSteps(null)); return stop() }
   input.log?.('info', 'leader permit at boot', { decision: rt.decision.kind, ...(rt.decision.kind === 'waiting' ? { why: rt.decision.why } : {}) })
   return rt
 }
