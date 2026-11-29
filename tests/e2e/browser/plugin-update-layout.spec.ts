@@ -449,7 +449,12 @@ test('(C30) a row the registry scan skipped still checks on click: the chip goes
   await expect(chip).toHaveAttribute('data-update-kind', 'unchecked', { timeout: 30_000 })
   await expect(chip).toHaveAttribute('title', /The checkout scan ran out of time\. Click to check\./)
   const posts: string[] = []
-  page.on('request', (req) => { if (req.method() === 'POST') posts.push(new URL(req.url()).pathname) })
+  // The plugin system's writes only: the page's own visit beacon (/api/page-visits) posts on its
+  // own clock and once landed inside this click (2026-11-29), which says nothing about the check.
+  page.on('request', (req) => {
+    const at = new URL(req.url()).pathname
+    if (req.method() === 'POST' && at.startsWith('/api/plugin')) posts.push(at)
+  })
   await chip.click()
   await expect(chip).toHaveAttribute('data-update-kind', 'current', { timeout: 30_000 })
   expect(posts).toEqual(['/api/plugin-runtime/acme-tracker/linked/check'])
