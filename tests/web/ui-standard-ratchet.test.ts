@@ -38,9 +38,13 @@
  *     one label in styles/badge.css (standard.md, "Status labels"); and a `*-count` / `*-state` /
  *     `*-role` / `*kind` / `*-type` / `*-new` / `*-status` class that draws a box of its own (a label under
  *     another name; plain text and round dots are free).
- *   - the off key (ui-off-key-scan.ts): fadedKey, a key that cannot be pressed drawn translucent (0 in
- *     every file); mutedKey, a key that can be off resting at the off key's grey (0 in every file);
- *     scopedButton, a scope drawing the bare `button` element (the calendar's event dialog drew its own keys so).
+ *   - the off key (ui-off-key-scan.ts): fadedKey, a key that cannot be pressed drawn translucent, or a
+ *     row or group that is off fading what it holds (0 in every file); mutedKey, a key that can be off
+ *     resting at the off key's grey, or off in a grey fainter than the off words (0 in every file);
+ *     scopedButton, a scope drawing the bare `button` element (the calendar's event dialog drew its own
+ *     keys so); offOverridden, a rule that still draws an off key and beats its off look: a hover that
+ *     lights it, a red or blue drawn after the off rule, a variant's fill it leaves set (0 in every file).
+ *     The browser extension's pages (packages/browser-extension/src) are scanned for these too.
  * The counts that exist today are in ui-standard-baseline.json and may only go down. A new file or
  * a higher count fails: use the family the standard names. A lower count fails too until the
  * baseline is lowered with `UI_STANDARD_RECORD=1` on this file, so the ratchet stays tight.
@@ -48,10 +52,10 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fadesOffKey, fadesInline, restsMuted, OFF_KEY_KINDS } from './ui-off-key-scan';
+import { fadesOffKey, fadesInline, restsMuted, offWordsFaint, offOverrides, keyClasses, OFF_KEY_KINDS } from './ui-off-key-scan';
 import { pluginCss, pluginStyles, countAll, isSquareKey, isRoundRow, restylesBtn, ownBehaviour, isOwnControl, TOKEN_KINDS, buttonTags, isBareButton, FAMILY_CSS, inputParts, restylesInput, cutsTitle, fieldClasses, restylesField, isOwnLabel, paintsLabel, isBoxedLabelName, drawsBox, LABEL_HOME, isCard, offCardFill, META_MARK, SIZE_MARK, WEB_SRC, type Counts } from './ui-standard-scan';
 import { tokenBreaks } from './ui-token-scan';
-import type { Decl } from './css-scan';
+import { scanCss, type Decl } from './css-scan';
 
 const BASELINE = path.join(__dirname, 'ui-standard-baseline.json');
 /** The one home of the card button family (standard.md, "The button family"). */
@@ -166,6 +170,43 @@ describe('UI standard: one look per kind of control', () => {
     expect(fadesOffKey('.cron-job-card.cron-job-disabled', [d('opacity', '.6')], keys)).toBe(false);
     expect(fadesInline('<button style={{ opacity: off ? 0.5 : 1 }}>')).toBe(true);
     expect(fadesInline('<button style={{ opacity: 1 }}>')).toBe(false);
+    // 2026-11-29 code review's probe: every way to fade, every name of an off state and of a key.
+    const none = new Set<string>();
+    expect(fadesOffKey('.foo-btn:disabled', [d('opacity', '50%')], none)).toBe(true);
+    expect(fadesOffKey('.foo-btn:disabled', [d('opacity', 'var(--dim)')], none)).toBe(true);
+    expect(fadesOffKey('.foo-btn:disabled', [d('color', 'color-mix(in srgb, var(--fg) 40%, transparent)')], none)).toBe(true);
+    expect(fadesOffKey('.foo-btn:disabled', [d('color', 'rgba(0, 0, 0, .4)')], none)).toBe(true);
+    expect(fadesOffKey('.foo-btn:disabled', [d('filter', 'saturate(0) brightness(1.4)')], none)).toBe(true);
+    expect(fadesOffKey('.foo-link[aria-disabled="true"]', [d('opacity', '.5')], none)).toBe(true);
+    expect(fadesOffKey('.menu .foo-item.is-disabled', [d('opacity', '.5')], none)).toBe(true);
+    expect(fadesOffKey('.foo-option:disabled', [d('opacity', '.5')], none)).toBe(true);
+    expect(fadesOffKey('.foo-btn.is-off', [d('opacity', '.5')], none)).toBe(true);
+    expect(fadesOffKey('.foo-btn:disabled .foo-icon', [d('opacity', '.5')], none)).toBe(true);
+    // A row or a group that is off fades every key it holds, which no rule inside can undo.
+    expect(fadesOffKey(".settings-row[aria-disabled='true']", [d('opacity', '.45')], none)).toBe(true);
+    expect(fadesOffKey('.foo-group[inert] > :not(.foo-head)', [d('opacity', '.45')], none)).toBe(true);
+    expect(fadesOffKey('.foo-row[data-disabled]', [d('opacity', '.5')], none)).toBe(true);
+    // Its switches and boxes keep their own fade, as on macOS.
+    expect(fadesOffKey(".foo-row[aria-disabled='true'] :is(.toggle-switch, .settings-checkbox-input)", [d('opacity', '.55')], none)).toBe(false);
+    expect(fadesInline('<button style={{ ...base, opacity: off ? .5 : 1 }}>')).toBe(true);
+    expect(fadesInline('<button style={{ width: `${w}px`, opacity: off ? .5 : 1 }}>')).toBe(true);
+    expect(fadesInline('<button style={{ opacity: 1 - 0.5 }}>')).toBe(true);
+    expect(fadesInline('<div role="button" style={{ opacity: off ? 0.5 : 1 }}>')).toBe(true);
+  });
+
+  // A key that can be off is one a component turns off. A key turned off only while it waits for its
+  // own answer (`disabled={x}` beside `aria-busy={x}`) is busy, not off: it keeps its look.
+  it('a key can be off when a component writes its off state, not when only a dead rule names one', () => {
+    const { canBeOff } = keyClasses([
+      '<button className="btn wait-btn" disabled={saving} aria-busy={saving || undefined}>Save</button>',
+      '<button className="btn real-btn" disabled={!ready}>Go</button>',
+      '<div role="button" className="row-link" aria-disabled={locked}>Open</div>',
+      '<button className="never-btn" onClick={go}>+</button>',
+    ], new Set());
+    expect(canBeOff.has('real-btn')).toBe(true);
+    expect(canBeOff.has('row-link')).toBe(true);
+    expect(canBeOff.has('wait-btn')).toBe(false);
+    expect(canBeOff.has('never-btn')).toBe(false);
   });
 
   // The same pick: a quiet key rests at the quiet key's colour (--fg-secondary, as .btn-ghost and
@@ -186,6 +227,36 @@ describe('UI standard: one look per kind of control', () => {
     expect(restsMuted('.org-ask-tool.is-past', [d('color', 'var(--fg-muted)')], keys, off)).toBe(false);
     expect(restsMuted('.other-btn', [d('color', 'var(--fg-muted)')], keys, off)).toBe(false);
     expect(restsMuted('.my-thing-btn .my-thing-hint', [d('color', 'var(--fg-muted)')], keys, off)).toBe(false);
+    expect(restsMuted('.my-thing-btn', [d('color', 'var(--fg-tertiary)')], keys, off)).toBe(true);
+    expect(restsMuted('.my-thing-btn', [d('color', 'color-mix(in srgb, var(--fg-muted) 100%, transparent)')], keys, off)).toBe(true);
+    // Off, its words are the off words (4.5:1 or more), never a fainter grey.
+    expect(offWordsFaint('.oc-link:disabled', [d('color', 'var(--fg-muted)')], keys)).toBe(true);
+    expect(offWordsFaint('.kanban-menu-row[aria-disabled="true"]', [d('color', 'var(--fg-notice)')], keys)).toBe(true);
+    expect(offWordsFaint('.oc-link:disabled', [d('color', 'var(--btn-off-text)')], keys)).toBe(false);
+    expect(offWordsFaint('.wd-button:disabled', [d('color', 'var(--btn-off-text, var(--fg-muted))')], keys)).toBe(false);
+    expect(offWordsFaint('.oc-link:not(:disabled)', [d('color', 'var(--fg-muted)')], keys)).toBe(false);
+  });
+
+  // 2026-11-29 review: the off look must win wherever the key renders. A read-only event's mic kept its
+  // unconfigured fade, the routine's red confirm stayed red, a read-only board's Add task lit up under
+  // the pointer, a recommended option kept its blue fill. Each was a rule drawn after the off rule.
+  it('offOverridden: nothing beats an off key\'s off look', () => {
+    const files = Object.entries(now.offOverridden).map(([f, n]) => `web/src/${f}: ${n}`);
+    expect(files, `Leave the off state out of the rule (:not(:disabled):not([aria-disabled='true'])), or mark a busy key aria-busy\n${files.join('\n')}`).toEqual([]);
+    const keys = new Set(['x-btn', 'x-opt']);
+    const off = new Set(['x-btn', 'x-opt']);
+    const hits = (css: string) => offOverrides([scanCss('styles/x.css', css)], keys, off).map((h) => `${h.kind}: ${h.hit.why}`);
+    const base = '.x-btn:disabled { color: var(--btn-off-text); background: var(--btn-off-fill); }\n';
+    expect(hits(`${base}.x-btn:hover { background: var(--bg-hover); }`)).toEqual(['offOverridden: lights an off key up under the pointer']);
+    expect(hits(`${base}.x-btn:hover:not(:disabled) { background: var(--bg-hover); }`)).toEqual([]);
+    expect(hits(`${base}.x-btn.danger { color: var(--error); }`)).toEqual(['offOverridden: its colour wins over the off words']);
+    expect(hits(`.x-btn.danger { color: var(--error); }\n${base}`)).toEqual([]);
+    expect(hits(`${base}.x-btn.danger:not(:disabled) { color: var(--error); }`)).toEqual([]);
+    expect(hits(`.x-opt.is-rec { background: var(--accent); }\n.x-opt:disabled { color: var(--btn-off-text); }`)).toEqual(['offOverridden: leaves its coloured fill or edge on an off key']);
+    expect(hits(`${base}.x-btn.is-unset { opacity: .5; }`)).toEqual(['fadedKey: fades a key that can be off, in its off state too']);
+    expect(hits(`${base}.x-btn[aria-busy='true'] { color: var(--accent); }`)).toEqual([]);
+    // A state every off rule leaves out on purpose keeps its look (the answer picked stays readable).
+    expect(hits(`.x-opt:disabled:not(.is-picked) { color: var(--btn-off-text); }\n.x-opt.is-picked { color: var(--accent); }`)).toEqual([]);
   });
 
   it('roundRow: no row, menu row or option row is drawn as a capsule', () => {

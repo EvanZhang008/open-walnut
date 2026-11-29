@@ -83,19 +83,28 @@ beside `btn` carries only layout (margin, flex, width).
 
 **The off key** (a key that cannot be pressed: `disabled` or `aria-disabled="true"`) is one look for
 every key, the family's and any other, and it is never translucent: its words (and icon) at full
-strength in `--btn-off-text` (`--fg-muted`); a key with a fill (plain, main, red confirm, a key of its
-own with a colour fill) on the plain key's grey, `--btn-off-fill`, so a main action loses its blue; a
-quiet key (ghost, icon, link) keeps no fill, which on it would only mean the pointer; no hover. A main
-action at work (`aria-busy`, Saving...) keeps its blue. Both tokens are in `buttons.css` `:root`; a key
-drawn outside the family writes them in its own off rule. A switch and a box to tick have no words to
-grey and fade as on macOS; a field, a row or a card that is off is not a key. Source: the user's pick
-on 2026-11-29 of the design card's look changes (half strength read about 2.2:1, this about 4.3:1;
-67 rules in 36 files drew their own faded look). `tests/web/ui-standard-ratchet.test.ts` fails on an
-off key drawn faded in any file (`fadedKey`, `tests/web/ui-off-key-scan.ts`), on a new scope drawing
-the bare `button` element (`scopedButton`), and on a key that can be off resting at the off grey
-in any file (`mutedKey`): a quiet key rests at `--fg-secondary`, as `.btn-ghost` and `.btn-icon` do,
-so its off state still reads off (19 rules in 10 files rested at the off grey: the card's tool row,
-the composer's + and mic, the box's attach).
+strength in `--btn-off-text` (#5E5E62, dark #AEAEB2); a key with a fill (plain, main, red confirm, a
+key of its own with a colour fill) on the off grey, `--btn-off-fill` (8 % of the text colour in both
+themes, under the live key's 18 % in dark), so a main action loses its blue; a quiet key (ghost, icon,
+link) keeps no fill, which on it would only mean the pointer; no hover. Measured from pixels, its words
+reach 4.5:1 or more on every surface a key sits on, in both themes. A main action at work
+(`aria-busy`, Saving...) keeps its blue (a red confirm its red): it is busy, not off; another key at
+work says so in its label (Updating..., Checking...). The off look wins
+over every other state of the key: a rule for a variant, a state of its own (unconfigured, danger,
+recommended) or the pointer leaves the off state out (`:not(:disabled):not([aria-disabled='true'])`).
+Both tokens are in `buttons.css` `:root`; a key drawn outside the family writes them in its own off
+rule, and so does the browser extension (`packages/browser-extension/src/ui.css`). A row or a group
+that is off (Settings) is never faded either: its words take the off words, its keys the off key, its
+switches and boxes their own fade. A switch and a box to tick have no words to grey and fade as on
+macOS; a field or a card that is off is not a key. Source: the user's pick on 2026-11-29 of the design
+card's look changes (half strength read about 2.2:1; 67 rules in 36 files drew their own faded look).
+`tests/web/ui-standard-ratchet.test.ts` fails, in any file, on an off key drawn faded or a row or
+group that is off fading what it holds (`fadedKey`, `tests/web/ui-off-key-scan.ts`); on a key that a
+component can turn off resting at the off grey, or off in a grey fainter than the off words
+(`mutedKey`): a quiet key that can be off rests at `--fg-secondary`, as `.btn-ghost` and `.btn-icon`
+do, so its off state still reads off (one that is never off keeps its quieter grey); on a rule that
+beats an off key's off look (`offOverridden`); and on a new scope drawing the bare `button` element
+(`scopedButton`).
 
 Slots inside a key: `.btn-value` (a bold value) and `.btn-caret` (▾, turns over when
 `aria-expanded`) make a compound trigger such as "Cost $2,077 ▾"; `.btn-reserve` with `data-r1` and

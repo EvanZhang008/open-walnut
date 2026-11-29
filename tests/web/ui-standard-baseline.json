@@ -574,6 +574,7 @@
   "fadedKey": {},
   "mutedKey": {},
   "scopedButton": {
+    "../../packages/browser-extension/src/ui.css": 2,
     "components/approvals/approvals.css": 3,
     "components/calendar/grid-controls.css": 4,
     "components/chat/drawing-pad.css": 3,
@@ -593,6 +594,7 @@
     "styles/settings-shell.css": 1,
     "styles/task-detail-pane.css": 1
   },
+  "offOverridden": {},
   "bareButton": {
     "../../examples/plugins/walnut-demo/src/web/lifecycle-section.tsx": 1,
     "../../examples/plugins/walnut-demo/src/web/registry-section.tsx": 1,
