@@ -2386,6 +2386,7 @@ export class DaemonConnection {
         const { getBridgeConfigForHost } = await import('../integrations/cloud-bridge-config.js')
         // One bridge per daemon, under one name from every link to it (daemonKeeperAlias).
         const { keeper } = await this.daemonNames()
+        this.lastBridgeName = keeper
         // A daemon this Walnut left for its own set there gets the bridge off, never its token (daemon-leave.ts).
         const cfg = off || await this.leftDaemonSet() ? { enabled: false as const } : await getBridgeConfigForHost(keeper)
         // Push disabled too — an operator turning the bridge off must reach
@@ -2765,22 +2766,17 @@ export class DaemonConnection {
     // A config that cannot be read keeps the name last worked out for these aliases: a guess
     // would rename the daemon's bridge until the next push.
     const last = this.lastKeeper && aliases.includes(this.lastKeeper) ? this.lastKeeper : null
-    try {
-      const [{ getConfig, isFallbackConfig }, { daemonKeeperAlias }] = await Promise.all([
-        import('../core/config-manager.js'),
-        import('../core/hosts/daemon-twins.js'),
-      ])
-      const cfg = await getConfig()
-      if (isFallbackConfig(cfg)) return { keeper: last ?? this.hostKey, aliases }
-      this.lastKeeper = daemonKeeperAlias(aliases, (cfg.hosts ?? {}) as never, (cfg.net ?? null) as never)
-      return { keeper: this.lastKeeper, aliases }
-    } catch {
-      return { keeper: last ?? this.hostKey, aliases }
-    }
+    const keeper = await keeperAmong(aliases)
+    if (keeper) this.lastKeeper = keeper
+    return { keeper: keeper ?? last ?? this.hostKey, aliases }
   }
 
   /** The name daemonNames last worked out from a readable config. */
   private lastKeeper: string | null = null
+
+  /** The name this link last pushed the bridge config under (its daemon's bridge goes by it), null before its first push. */
+  get bridgeNamePushed(): string | null { return this.lastBridgeName }
+  private lastBridgeName: string | null = null
 
   /**
    * The defs that differ from the set the daemon took last on this connection (new ones included),
@@ -11195,14 +11191,22 @@ export function pushTriggersToHost(hostKey: string): void {
   }))
 }
 
-/** Push one host's bridge config now ('__local__' for this machine): its machine credential was minted anew. */
-export function pushBridgeConfigToHost(hostKey: string): void {
+/**
+ * Push one host's bridge config now ('__local__' for this machine): its machine credential was minted
+ * anew. Answers the host names of the links it pushed to (each link once). The daemon process each
+ * link reaches is logged here only: its instance id never leaves this server.
+ */
+export async function pushBridgeConfigToHost(hostKey: string): Promise<string[]> {
   // The credential is the one name's (daemonNames): every link to that daemon pushes it.
-  void sameDaemonHosts(hostKey).catch(() => [hostKey]).then((hosts) => {
-    for (const conn of connectionPool.values()) {
-      if (conn.connected && hosts.includes(conn.host)) conn.pushBridgeConfig()
-    }
-  })
+  const hosts = await sameDaemonHosts(hostKey).catch(() => [hostKey])
+  const pushed: Array<{ host: string; instanceId: string | null }> = []
+  for (const conn of new Set(connectionPool.values())) {
+    if (!conn.connected || !hosts.includes(conn.host)) continue
+    conn.pushBridgeConfig()
+    pushed.push({ host: conn.host, instanceId: conn.liveInstanceId })
+  }
+  if (pushed.length) log.session.info('DaemonConnection: bridge config pushed to every link of the daemon (a new machine token)', { host: hostKey, links: pushed })
+  return pushed.map((p) => p.host)
 }
 
 /** Re-push every connected host's read copy (host-slice.ts debounces the callers). */
@@ -11255,6 +11259,38 @@ export function pushTriggersToAllHosts(): void {
   for (const conn of new Set(connectionPool.values())) {
     if (conn.connected) conn.pushTriggers()
   }
+}
+
+/**
+ * The one name, among aliases of one daemon, that daemon goes by outward (core/hosts/daemon-twins.ts
+ * daemonKeeperAlias), from a readable config; null when the config cannot be read.
+ */
+async function keeperAmong(aliases: string[]): Promise<string | null> {
+  try {
+    const [{ getConfig, isFallbackConfig }, { daemonKeeperAlias }] = await Promise.all([
+      import('../core/config-manager.js'),
+      import('../core/hosts/daemon-twins.js'),
+    ])
+    const cfg = await getConfig()
+    if (isFallbackConfig(cfg)) return null
+    return daemonKeeperAlias(aliases, (cfg.hosts ?? {}) as never, (cfg.net ?? null) as never)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The name `host`'s daemon's bridge goes by (its machine token is `bridge-<name>`), or null when
+ * Walnut cannot tell: with the link up, the name it works out now (daemonNames); with it down, the
+ * name that link last pushed the bridge under, else a pair of aliases recorded as one daemon; with
+ * neither, null (never a guess: the host's own name could be the wrong token).
+ */
+export async function bridgeNameOf(host: string): Promise<string | null> {
+  const conn = pooledFor(host)
+  if (conn?.connected) return (await conn.daemonNames()).keeper
+  if (conn?.bridgeNamePushed) return conn.bridgeNamePushed
+  const aliases = await sameDaemonHosts(host).catch(() => [host])
+  return aliases.length >= 2 ? keeperAmong(aliases) : null
 }
 
 /** Push every connected host's bridge config: this server just got the write permission, so its machine tokens can be minted. */

@@ -2491,6 +2491,23 @@ A task's session runs one command on ANOTHER host (ops `host_exec`, `host_exec_r
   `docs/reference/session-daemon.md`). A session needs the same grant as `host_exec`; without a
   session id only the person at this computer may ask (`403 human_only`). `409 updates_itself`
   for this Mac and the cloud box (before 2026-11-25 also for an SSH host), `503 host_offline`.
+- `POST /api/v1/hosts/:host/bridge-token/rotate` (op `host_bridge_token_rotate`), no body → revokes
+  the host's cloud bridge machine token (`bridge-<host>`, or the name its daemon's bridge goes by,
+  `bridgeAlias`) at the companion and mints a new one, pushed only to this Walnut's links to that
+  daemon: `{ host, bridgeAlias?, deviceName, by, phase: "rotated" | "revoked_only" | "running",
+  links: [host], message, repeated?, endedAt? }`. Not a ban: the host stays allowed
+  and no other name's token changes. A daemon still dialing with the old token gets 401 and backs
+  off. `revoked_only`: the companion minted no new token after the delete; every bridge push of the
+  host mints again (10 to 80 s, then every 5 minutes). `running`: the companion was slow and the
+  rotation goes on (answered within the caller's deadline, at most 15 s); a call while it runs, or
+  within a minute after, answers that rotation (`repeated: true`). No grant: a session and a person
+  alike, recorded as `by`. Refusals, nothing changed: `404 unknown_host` (not in the config),
+  `409 own_credential` (`bridge-local`, this Mac's own token, whatever alias names it, or the cloud
+  box's), `409 host_revoked`, `409 bridge_name_unknown` (the link is down and neither its last push nor
+  a recorded twin says which name the daemon's bridge goes by), `409 no_companion`,
+  `409 bridge_off`, `409 not_companion_owner` (or the companion's own 403/409 code), `503
+  not_permitted` (no write permission), `503 token_cache_unreadable`, `503 companion_unreachable` (if the companion did take the delete and the answer was lost, call it
+  again); `404 leader_only` on a follower.
 - `GET /api/v1/host-exec/grants` (`?all=1` adds revoked) → `{ grants: [{ id, taskId,
   taskTitle, host, grantedAt, via: "letter" | "settings", revokedAt?, runs, lastRunAt?,
   lastCommand? }] }`. `POST /api/v1/host-exec/grants { task_id, host }` and

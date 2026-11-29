@@ -143,6 +143,13 @@ sessions stay talkable while the Mac sleeps.
 - Machine tokens are scoped: valid ONLY for the `/bridge` upgrade, rejected
   on every REST route, `/ws`, and git-http. Revoke like any device
   (`walnut device revoke bridge-<host>`); the Mac re-mints on next connect.
+- **Rotate one host's token** with `host_bridge_token_rotate <host>` (POST
+  `/api/v1/hosts/:host/bridge-token/rotate`) when a daemon that is not ours dials with a copy of it
+  (two daemons replacing each other on one alias, the companion logging `replaced` every second or
+  two): the companion deletes the old token, the Mac mints a new one and pushes it only to its own
+  links, and the other daemon gets 401 from then on. No ban and no other alias touched; refused up
+  front when a new token could not be minted now. Code: `rotateBridgeToken` in
+  `src/integrations/cloud-bridge-config.ts`, `src/core/hosts/host-bridge-token.ts`.
 - Opt out / override in `config.yaml`:
 
 ```yaml

@@ -12,6 +12,7 @@
  * A bad one is 400 bad_request before anything runs (core/hosts/host-exec-wait.ts).
  *   POST   /api/v1/hosts/:host/exec/:jobId/stop      → stops it
  *   POST   /api/v1/hosts/:host/daemon-update         → the host's daemon updated to this build (same grant)
+ *   POST   /api/v1/hosts/:host/bridge-token/rotate   → its cloud bridge machine token rotated (no grant, no ban)
  *   GET    /api/v1/host-exec/grants                  → { grants, denied } (live grants, ?all=1 adds revoked; the user's Denies)
  *   POST   /api/v1/host-exec/grants                  { task_id, host } → a grant (a person only)
  *   DELETE /api/v1/host-exec/grants/:id              → revoked (a person only)
@@ -190,6 +191,19 @@ hostExecV1Router.post('/hosts/:host/daemon-update', (req: Request, res: Response
     return
   }
   void answer(req, res, next, async () => (await import('../../core/hosts/host-daemon-update.js')).requestHostDaemonUpdate(param(req.params.host), sid, { overBusy: overBusy === true }))
+})
+
+/**
+ * POST /api/v1/hosts/:host/bridge-token/rotate → the host's cloud bridge machine token revoked at the
+ * companion and a new one pushed to this Walnut's links to it (core/hosts/host-bridge-token.ts). No
+ * ban, no grant: a session and a person alike, recorded as `by`. Answers within the caller's deadline.
+ */
+hostExecV1Router.post('/hosts/:host/bridge-token/rotate', (req: Request, res: Response, next: NextFunction) => {
+  if (leaderOnly(res)) return
+  void answer(req, res, next, async () => {
+    const [{ changedBy }, { rotateHostBridgeToken }] = await Promise.all([import('./changed-by.js'), import('../../core/hosts/host-bridge-token.js')])
+    return rotateHostBridgeToken(param(req.params.host), await changedBy(req))
+  })
 })
 
 hostExecV1Router.get('/host-exec/grants', async (req: Request, res: Response, next: NextFunction) => {

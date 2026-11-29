@@ -278,6 +278,11 @@ async function mintMachineToken(
     body: JSON.stringify({ name: deviceName, kind: 'machine' }),
     signal: AbortSignal.timeout(10_000),
   })
+  const refusedMint = (refused: MintRefusal): null => {
+    mintRefusals.set(deviceName, refused)
+    log.session.warn('bridge: the companion refused a machine token for this Mac', { hostAlias, deviceName, status: refused.status, code: refused.code, error: refused.error })
+    return null
+  }
   try {
     let res = await create()
     if (res.status === 400) {
@@ -286,18 +291,13 @@ async function mintMachineToken(
         // Cloud has the device but we lost the plaintext (cache wiped / new
         // Mac). Tokens are unrecoverable by design, so revoke and re-mint. The
         // companion allows that only to its owner, so a refusal ends it here.
-        const del = await fetch(`${base}/api/devices/${encodeURIComponent(deviceName)}`, {
-          method: 'DELETE', headers, signal: AbortSignal.timeout(10_000),
-        })
-        res = await ownershipRefusal(del) ? del : await create()
+        const del = await deleteMachineTokens([hostAlias], cloud, deviceName, { ownProof: true })
+        if (del.refused) return refusedMint(del.refused)
+        res = await create()
       }
     }
     const refused = await ownershipRefusal(res)
-    if (refused) {
-      mintRefusals.set(deviceName, refused)
-      log.session.warn('bridge: the companion refused a machine token for this Mac', { hostAlias, deviceName, status: refused.status, code: refused.code, error: refused.error })
-      return null
-    }
+    if (refused) return refusedMint(refused)
     if (res.status !== 201) {
       log.session.warn('bridge: machine token mint failed', { hostAlias, status: res.status })
       return null
@@ -467,6 +467,46 @@ export async function getPrimaryMachineToken(
 }
 
 /**
+ * The one revoke step: delete these hosts' machine tokens at the companion (DELETE
+ * /api/devices/bridge-<alias>, the Mac's device token as the bearer and its bridge-local token as the
+ * owner's proof) and drop each deleted one from the cache, so the next mint makes a fresh one. A 404
+ * counts as deleted. `refused`: the companion's ownership rules said no to one (nothing deleted for
+ * it). The outward door comes first: without the write permission nothing is deleted and every name
+ * answers failed. Shared by a ban (revokeBridgeTokens) and a rotation (rotateBridgeToken).
+ *
+ * `bridge-local`, this Mac's own token and its proof of owning the companion, is never deleted here
+ * (whatever alias maps to it: `__local__`, or a host named `local`), except by the one re-mint of a
+ * lost bridge-local itself (`ownProof`). The cache is changed only for the names deleted, under its lock
+ * (updateTokenCache); a cache that cannot be read or written throws after the companion's deletes.
+ */
+async function deleteMachineTokens(
+  keys: readonly string[],
+  cloud: { domain: string; token: string; secure: boolean },
+  opId: string,
+  opts: { ownProof?: boolean } = {},
+): Promise<{ revoked: string[]; failed: string[]; refused?: MintRefusal }> {
+  if (!opts.ownProof) keys = keys.filter((k) => bridgeDeviceName(k) !== PRIMARY_DEVICE_NAME)
+  if (keys.length === 0) return { revoked: [], failed: [] }
+  if (accountDoorsGuarded() && outwardDoorRefusal('companion-upload', `bridge-token:${opId}`)) return { revoked: [], failed: [...keys] }
+  // Only the proof is read here: a cache that does not read leaves it out, and the delete goes on (a ban must happen).
+  const proof = (await tokensNow().catch(() => ({} as Record<string, string>)))[PRIMARY_DEVICE_NAME]
+  const headers: Record<string, string> = { Authorization: `Bearer ${cloud.token}`, ...(proof ? { [MACHINE_PROOF_HEADER]: proof } : {}) }
+  const base = `${cloud.secure ? 'https' : 'http'}://${cloud.domain}`
+  const revoked: string[] = []
+  const failed: string[] = []
+  let refused: MintRefusal | undefined
+  await Promise.all(keys.map(async (k) => {
+    const name = bridgeDeviceName(k)
+    const res = await fetch(`${base}/api/devices/${encodeURIComponent(name)}`, { method: 'DELETE', headers, signal: AbortSignal.timeout(10_000) }).catch(() => null)
+    if (res && (res.ok || res.status === 404)) { revoked.push(k); return }
+    failed.push(k)
+    if (res) refused ??= await ownershipRefusal(res) ?? undefined
+  }))
+  if (revoked.length) await updateTokenCache((c) => { for (const k of revoked) delete c[bridgeDeviceName(k)] })
+  return { revoked, failed, ...(refused ? { refused } : {}) }
+}
+
+/**
  * Delete the companion's machine tokens of these host keys (a revoke: session-channel/leader-issue.ts,
  * R2-S2 of the C7 review). A revoked host ignores the bridge pushed turned off; with its token gone
  * at the companion it can no longer dial it under any of these names, whoever leads. The cached
@@ -474,26 +514,94 @@ export async function getPrimaryMachineToken(
  * did not answer for these (the leader retries them at its next ban read). No companion: nothing to do.
  */
 export async function revokeBridgeTokens(hostAliases: readonly string[]): Promise<{ revoked: string[]; failed: string[] }> {
-  const keys = [...new Set(hostAliases.filter((k) => k && k !== '__local__'))]
+  const keys = [...new Set(hostAliases.filter((k) => k && bridgeDeviceName(k) !== PRIMARY_DEVICE_NAME))]
   if (keys.length === 0 || isFollower()) return { revoked: [], failed: [] }
   const cloud = await getCloudRemoteCredentialsAsync({ strict: true }).catch(() => null)
   if (!cloud) return { revoked: [], failed: [] }
-  if (accountDoorsGuarded() && outwardDoorRefusal('companion-upload', 'bridge-token:revoke')) return { revoked: [], failed: keys }
-  // Only the proof is read here: a cache that does not read leaves it out, and the revoke goes on.
-  const cache = await tokensNow().catch(() => ({} as Record<string, string>))
-  const proof = cache[PRIMARY_DEVICE_NAME]
-  const headers: Record<string, string> = { Authorization: `Bearer ${cloud.token}`, ...(proof ? { [MACHINE_PROOF_HEADER]: proof } : {}) }
-  const base = `${cloud.secure ? 'https' : 'http'}://${cloud.domain}`
-  const revoked: string[] = []
-  const failed: string[] = []
-  await Promise.all(keys.map(async (k) => {
-    const name = bridgeDeviceName(k)
-    const res = await fetch(`${base}/api/devices/${encodeURIComponent(name)}`, { method: 'DELETE', headers, signal: AbortSignal.timeout(10_000) }).catch(() => null)
-    if (res && (res.ok || res.status === 404)) revoked.push(k); else failed.push(k)
-  }))
-  if (revoked.length) await updateTokenCache((now) => { for (const k of revoked) delete now[bridgeDeviceName(k)] })
+  const { revoked, failed } = await deleteMachineTokens(keys, cloud, 'revoke')
   log.session.info('bridge: machine tokens of a revoked host deleted at the companion', { revoked, failed })
   return { revoked, failed }
+}
+
+/**
+ * What a rotation did. `rotated`: the old token is deleted at the companion and a new one is cached
+ * (the caller pushes it). `revoked_only`: the old one is deleted but the companion minted no new one
+ * (`why`); the host has no bridge until a mint succeeds, which every bridge push of the host tries
+ * again (DaemonConnection's retry at 10 to 80 s, then its 5-minute tick). `refused`: nothing changed.
+ */
+export type BridgeRotation =
+  | { outcome: 'rotated'; deviceName: string }
+  | { outcome: 'revoked_only'; deviceName: string; why: string }
+  | { outcome: 'refused'; deviceName: string; status: number; code: string; error: string }
+
+const rotationsInFlight = new Map<string, Promise<BridgeRotation>>()
+
+/**
+ * Revoke one host's machine token at the companion and mint it a new one, with no ban: only
+ * `bridge-<hostAlias>` changes, the host stays allowed, every other name keeps its token. For a
+ * daemon that is not ours dialing with a copy of our token (2026-11-29: two daemons on one machine
+ * took the bridge from each other every 1.5 s): once the old token is gone, only a daemon the new
+ * one is pushed to dials in. Refused up front, with nothing deleted, when a mint would be refused
+ * now (no companion, the bridge turned off, no write permission, a token cache that does not
+ * read, a companion that belongs to another Mac). Runs once per name at a time; a mint asked for meanwhile waits for it and gets the
+ * new token. Never `bridge-local` (this Mac's own token is the owner's proof, whatever alias names it). The caller pushes the
+ * bridge config to the host's links (core/hosts/host-bridge-token.ts).
+ */
+export function rotateBridgeToken(hostAlias: string): Promise<BridgeRotation> {
+  const deviceName = bridgeDeviceName(hostAlias)
+  const running = rotationsInFlight.get(deviceName)
+  if (running) return running
+  const work = rotateOnce(hostAlias, deviceName).finally(() => rotationsInFlight.delete(deviceName))
+  rotationsInFlight.set(deviceName, work)
+  return work
+}
+
+async function rotateOnce(hostAlias: string, deviceName: string): Promise<BridgeRotation> {
+  const no = (status: number, code: string, error: string): BridgeRotation => ({ outcome: 'refused', deviceName, status, code, error })
+  if (isFollower()) return no(404, 'leader_only', 'Machine tokens are minted by the leader.')
+  if (deviceName === PRIMARY_DEVICE_NAME) return no(409, 'own_credential', 'This Mac\'s own machine token is its proof of owning the companion; it is not rotated this way.')
+  const cloud = await getCloudRemoteCredentialsAsync({ strict: true }).catch(() => null)
+  if (!cloud) return no(409, 'no_companion', 'This Walnut has no cloud companion, so there is no bridge token to rotate.')
+  if ((await getConfig()).cloud_bridge?.enabled === false) return no(409, 'bridge_off', 'The cloud bridge is turned off in config.yaml (cloud_bridge.enabled: false); no token was changed.')
+  if (accountDoorsGuarded() && outwardDoorRefusal('companion-upload', `bridge-token:rotate:${deviceName}`)) {
+    return no(503, 'not_permitted', 'This server does not hold the write permission, so it could not mint a new token; the old one was kept.')
+  }
+  // A cache that does not read mints nothing (mintMachineToken): refused before the delete, so the old token stays.
+  const cached = await tokensNow().catch((err: Error) => err)
+  if (cached instanceof Error) return no(503, 'token_cache_unreadable', `The bridge token cache did not read (${cached.message}), so no new token could be kept; nothing was changed.`)
+  if (machineTokenConflict(hostAlias)) return no(409, 'not_companion_owner', machineTokenRefusal(hostAlias)?.error ?? 'The companion belongs to another Mac; no token was changed.')
+  // Take the name's mint slot: a mint already out finishes first, and one asked for while this runs waits for its token.
+  for (let p = mintsInFlight.get(deviceName); p; p = mintsInFlight.get(deviceName)) await p.catch(() => null)
+  let settle!: (token: string | null) => void
+  mintsInFlight.set(deviceName, new Promise<string | null>((resolve) => { settle = resolve }))
+  let token: string | null = null
+  try {
+    const del = await deleteMachineTokens([hostAlias], cloud, `rotate:${deviceName}`).catch((err: Error) => err)
+    if (del instanceof Error) {
+      // The companion took the delete but the cache kept the dead token: no mint now (it would hand that one out). The
+      // host's next push finds it refused and drops it through the cache again (recoverMachineToken), then mints.
+      const why = `the token cache did not take the change (${del.message})`
+      log.session.warn('bridge: machine token revoked but the cache still holds it; the next bridge push drops it and mints', { hostAlias, deviceName, why })
+      return { outcome: 'revoked_only', deviceName, why }
+    }
+    if (del.refused) return no(del.refused.status, del.refused.code ?? 'companion_refused', del.refused.error ?? 'The companion refused to delete the token; nothing was changed.')
+    if (!del.revoked.length) {
+      return no(503, 'companion_unreachable', 'The companion did not answer the delete (unreachable or an error), so no new token was minted and the cached one was kept. If the companion did take the delete, this host has no bridge until a new token is minted: call host_bridge_token_rotate again.')
+    }
+    // An explicit ask, as a person's Retry: the automatic re-mint window does not hold it, and it spends none.
+    lastRemintAt.delete(deviceName)
+    token = await mintMachineToken(deviceName, hostAlias, cloud)
+    if (token) {
+      log.session.info('bridge: machine token rotated at the companion', { hostAlias, deviceName })
+      return { outcome: 'rotated', deviceName }
+    }
+    const why = machineTokenRefusal(hostAlias)?.error ?? 'the companion did not mint a new token'
+    log.session.warn('bridge: machine token revoked but no new one minted; the next bridge push mints it', { hostAlias, deviceName, why })
+    return { outcome: 'revoked_only', deviceName, why }
+  } finally {
+    mintsInFlight.delete(deviceName)
+    settle(token)
+  }
 }
 
 /**

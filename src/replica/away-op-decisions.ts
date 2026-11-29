@@ -244,6 +244,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   host_copy: leader('a copy between hosts goes through the leader: host_copy_needs_mac'),
   host_copy_result: leader('a copy between hosts goes through the leader: host_copy_needs_mac'),
   host_daemon_update: leader('a daemon update goes through the leader: host_exec_needs_mac'),
+  host_bridge_token_rotate: leader('a machine token is minted by the leader: its route answers leader_only on every follower', 'src/web/routes/host-exec-v1.ts'),
 
   // ── secrets, approvals, vault, browser ──
   secret_list: leader('secrets are the leader\'s: secrets_need_mac'),
