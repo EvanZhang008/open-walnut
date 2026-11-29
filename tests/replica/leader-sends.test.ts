@@ -117,6 +117,27 @@ describe('the doors before and after the sender is installed', () => {
     expect(doors.accountDoorsClosedWhy()).toBeNull()
   })
 
+  it('removing the sender fails closed: the hold comes back, every account kind refuses at both doors, walnut kinds still go', async () => {
+    install()
+    replica!.uninstall(); replica = null
+    expect(doors.replicaSendPathInstalled()).toBe(false)
+    expect(doors.accountDoorsGuarded()).toBe(true)
+    for (const [kind, reach] of Object.entries(doors.DOOR_REACH)) {
+      const call = () => doors.assertOutwardDoor(kind as never, 'op')
+      if (reach === 'account') {
+        expect(call, kind).toThrow(/does not change your accounts yet \(its path to the leader's write permission was removed\)/)
+        await expect(doors.beginOutwardSend(kind as never, 'op'), kind).rejects.toThrow(/does not change your accounts yet/)
+      } else expect(call, kind).not.toThrow()
+    }
+    expect(calls).toEqual([])
+    // Removed again after a hold was set: still closed, and only an explicit null opens the doors.
+    doors.holdAccountDoorsUntilLeader('its plugins run here for the leader')
+    install(); replica!.uninstall(); replica = null
+    expect(() => doors.assertOutwardDoor('mail-send', 'k')).toThrow(/its path to the leader's write permission was removed/)
+    doors.holdAccountDoorsUntilLeader(null)
+    expect(() => doors.assertOutwardDoor('mail-send', 'k')).not.toThrow()
+  })
+
   it('accountDoorsClosedWhy stays null under the hold and under the sender (it picks CLI arguments)', () => {
     doors.holdAccountDoorsUntilLeader('why')
     expect(doors.accountDoorsClosedWhy()).toBeNull()

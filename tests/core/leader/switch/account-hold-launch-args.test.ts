@@ -51,8 +51,8 @@ const LAUNCHERS = [
 const OTHER_READERS = ['core/integration-loader.ts']
 
 afterEach(() => {
-  doors.holdAccountDoorsUntilLeader(null)
   doors.installReplicaOutwardSender(null)
+  doors.holdAccountDoorsUntilLeader(null)
   doors.closeAccountDoors(null)
 })
 

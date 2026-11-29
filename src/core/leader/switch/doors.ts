@@ -268,12 +268,20 @@ export function holdAccountDoorsUntilLeader(why: string | null): void {
  * sends to an account only through beginOutwardSend, which asks the leader to count the send under
  * its op id first (and refuses, with nothing sent, while the leader is away). The sync door
  * (assertOutwardDoor) cannot ask the leader, so it refuses every account-reach kind on such a
- * replica: a send there needs an op id. Null removes the path (tests); the hold is not put back.
+ * replica: a send there needs an op id. Null removes the path and fails closed: the hold comes
+ * back (a hold set meanwhile keeps its reason), so a replica whose path is gone never sends without its leader. A
+ * test that wants the doors open after it calls holdAccountDoorsUntilLeader(null) itself.
  */
 export function installReplicaOutwardSender(s: OutwardSender | null): void {
+  const had = replicaSend !== null
   replicaSend = s
   if (s) accountHold = null
+  else if (had && accountHold === null) accountHold = SENDER_REMOVED
 }
+
+/** The hold's reason once a replica's path to its leader is removed (installReplicaOutwardSender(null)). */
+const SENDER_REMOVED = "its path to the leader's write permission was removed"
+
 
 /** Whether this process sends to accounts only through its leader's write permission (installReplicaOutwardSender). */
 export function replicaSendPathInstalled(): boolean {
