@@ -224,4 +224,33 @@ describe('from the plugin\'s call on the replica to the leader\'s store', () => 
     await expect(getTask(created.id)).rejects.toThrow()
     expect(heard).toEqual([EventNames.TASK_CREATED, EventNames.TASK_UPDATED, EventNames.TASK_UPDATED, EventNames.TASK_DELETED])
   })
+
+  it('a bulk pull leaves a task kept local untouched as a single write does, and changes the others in order', async () => {
+    const { task: kept } = await addTask({ title: 'Kept private', project: 'Mail' })
+    const { task: open } = await addTask({ title: 'Open one', project: 'Mail' })
+    const { updateTaskRaw } = await import('../../../src/core/task-manager.js')
+    await updateTaskRaw(kept.id, { sync_hold: { target: PLUGIN, state: 'chosen', by: 'user' } } as never)
+    replicaEnv()
+    setBackendLeaderClient(clientToDoor())
+    const writes = await syncTaskWrites(PLUGIN)
+    const bulk = await writes.updateTasksBulk([
+      { id: kept.id, patch: { description: 'pulled over the private one' } },
+      { id: open.id, patch: { description: 'pulled' } },
+    ])
+    expect(bulk.changed.map((t) => t.id)).toEqual([open.id])
+    leaderEnv()
+    expect((await getTask(kept.id)).description ?? '').toBe('')
+    expect((await getTask(open.id)).description).toBe('pulled')
+  })
+
+  it('an approval of outside text is the calling plugin\'s own: a target the replica names is not taken', async () => {
+    const push = await import('../../../src/core/private-tasks/push-check.js')
+    const seen: Array<string | undefined> = []
+    const spy = vi.spyOn(push, 'approveOutsideText').mockImplementation(async (_id, _fields, target) => { seen.push(target) })
+    try {
+      const r = await door({ pluginId: PLUGIN, call: 'sync.approveOutsideText', args: ['t-1', { title: 'Pulled' }, 'acme-other'], opId: 'op-approve' })
+      expect(r.status).toBe(200)
+      expect(seen).toEqual([PLUGIN])
+    } finally { spy.mockRestore() }
+  })
 })

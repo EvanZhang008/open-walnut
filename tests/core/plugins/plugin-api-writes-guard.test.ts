@@ -22,7 +22,8 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { IntegrationRegistry } from '../../../src/core/integration-registry.js'
 import { PluginContext, type PluginLogger } from '../../../src/core/plugins/plugin-context.js'
 import { createServerPluginApi } from '../../../src/core/plugins/server-api.js'
-import { PLUGIN_WRITES } from '../../../src/core/plugins/plugin-walnut-writes.js'
+import { PLUGIN_WRITES, type PluginWriteScope } from '../../../src/core/plugins/plugin-walnut-writes.js'
+import { SYNC_WRITES } from '../../../src/core/plugins/plugin-sync-writes.js'
 import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 import { answerBackendLeader, type BackendCaller } from '../../../src/core/plugins/backend-leader-door.js'
 import { _resetBackendWritesForTesting, installBackendLeaderWrites } from '../../../src/core/plugins/backend-leader-writes.js'
@@ -39,17 +40,6 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 const READS = ['get', 'list', 'query', 'children', 'folders', 'pinGroups']
 const READ_FNS = new Set(['getTask', 'listTasksSlim', 'queryTasksSlim', 'getChildTasks', 'listGroups', 'getCustomTiers'])
 
-/**
- * Write-table entries that do not ask the switch stop's gate, each with why. A new entry asks it (its first
- * statement) or is listed here with its reason.
- */
-const NOT_GATED: Record<string, string> = {
-  'notes.write': 'the notes vault is no store of the home the switch copies; it never asked the gate (as before this change)',
-  'notes.mkdir': 'the notes vault, as notes.write',
-  'notes.move': 'the notes vault, as notes.write',
-  'notes.remove': 'the notes vault, as notes.write',
-  'events.emit': 'an in-memory event to listeners: it writes no file',
-}
 
 /** `name -> body` of every method at the top level of an object literal's span (`{ ... }`). */
 function methodsOf(block: string, indent: number): Map<string, string> {
@@ -74,6 +64,9 @@ const serverApi = codeOf(read('src/core/plugins/server-api.ts'))
 const tasksBlock = blockAfter(serverApi, '\n    tasks: {')
 const taskMethods = methodsOf(tasksBlock, 6)
 const writeTable = methodsOf(blockAfter(codeOf(read('src/core/plugins/plugin-walnut-writes.ts')), 'export const PLUGIN_WRITES = {'), 2)
+const syncTable = methodsOf(blockAfter(codeOf(read('src/core/plugins/plugin-sync-writes.ts')), 'export const SYNC_WRITES = {'), 2)
+/** Every write the leader runs for a plugin: the plugin API's and the sync poll's. */
+const ALL_WRITES: Record<string, (scope: PluginWriteScope, ...args: unknown[]) => Promise<unknown>> = { ...PLUGIN_WRITES, ...SYNC_WRITES } as never
 const WRITES = [...taskMethods.keys()].filter((name) => !READS.includes(name))
 
 describe('every write of the plugin task API, from the source', () => {
@@ -119,14 +112,13 @@ describe('every write of the plugin task API, from the source', () => {
     for (const m of notes.matchAll(/own\.(\w+) = \([^)]*\) => writer\.run\('([\w.]+)'/g)) expect(m[2], `notes.${m[1]}`).toBe(`notes.${m[1]}`)
   })
 
-  it('each write-table entry asks the gate first, under its own name, or is listed with its reason', () => {
-    for (const [key, body] of writeTable) {
+  it('each write-table entry, the sync poll\'s too, asks the gate first under its own name', () => {
+    expect([...syncTable.keys()]).toEqual(Object.keys(SYNC_WRITES))
+    for (const [key, body] of [...writeTable, ...syncTable]) {
       const asked = [...body.matchAll(/\bmayWrite\('([\w.]+)'\)/g)].map((m) => m[1])
-      if (key in NOT_GATED) { expect(asked, `${key} is listed as not gated`).toEqual([]); continue }
       expect(body, `${key}: its first statement asks mayWrite('${key}')`).toMatch(new RegExp(`^\\{\\s*mayWrite\\('${key.replace('.', '\\.')}'\\)`))
       for (const name of asked) expect(name, `${key} asks under another name`).toBe(key)
     }
-    for (const key of Object.keys(NOT_GATED)) expect(writeTable.has(key), `${key} left the table: drop it here`).toBe(true)
   })
 })
 
@@ -227,6 +219,20 @@ async function expectStopHolds(api: Api): Promise<void> {
 }
 
 describe('a leader switch\'s stop, at run time', () => {
+  it('every entry of the write tables (the plugin API\'s and the sync poll\'s) is refused under its own name; folders() still answers', async () => {
+    const scope: PluginWriteScope = { pluginId: PLUGIN, keepsTasks: true, syncs: async () => true }
+    const names = Object.keys(ALL_WRITES)
+    expect(names.length).toBe(Object.keys(PLUGIN_WRITES).length + Object.keys(SYNC_WRITES).length)
+    const before = JSON.stringify(await listTasks())
+    stopLeaderClocks()
+    for (const name of names) {
+      await expect(ALL_WRITES[name]!(scope, taskId, { title: 'In the stop' }), name).rejects.toThrow(new RegExp(`^${name.replace('.', '\\.')}: this server is stopping for a leader switch`))
+    }
+    expect((await pluginApi().tasks.folders()).map((f) => f.id)).toContain(folderId)
+    resumeLeaderClocks()
+    expect(JSON.stringify(await listTasks())).toBe(before)
+  })
+
   it('on this server every task write is refused under its own name and writes nothing; folders() and the other reads answer', async () => {
     await expectStopHolds(pluginApi())
   })

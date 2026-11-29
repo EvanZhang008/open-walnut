@@ -285,15 +285,19 @@ export const PLUGIN_WRITES = {
   },
 
   async 'notes.write'(_scope: PluginWriteScope, notePath: string, content: string, options: { expectedHash?: string; createOnly?: boolean } = {}) {
+    mayWrite('notes.write')
     return createPluginNotes().write(notePath, content, options)
   },
   async 'notes.mkdir'(_scope: PluginWriteScope, folderPath: string) {
+    mayWrite('notes.mkdir')
     return createPluginNotes().mkdir(folderPath)
   },
   async 'notes.move'(_scope: PluginWriteScope, from: string, to: string) {
+    mayWrite('notes.move')
     return createPluginNotes().move(from, to)
   },
   async 'notes.remove'(_scope: PluginWriteScope, target: string) {
+    mayWrite('notes.remove')
     return createPluginNotes().remove(target)
   },
 
@@ -305,6 +309,7 @@ export const PLUGIN_WRITES = {
   },
 
   async 'events.emit'(scope: PluginWriteScope, name: string, data: unknown) {
+    mayWrite('events.emit')
     emitPluginEvent(scope.pluginId, name, data)
   },
 } satisfies Record<string, (scope: PluginWriteScope, ...args: never[]) => Promise<unknown>>

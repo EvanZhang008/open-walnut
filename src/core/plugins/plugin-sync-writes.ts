@@ -53,7 +53,8 @@ export async function syncTaskWrites(pluginId: string): Promise<SyncTaskWrites> 
     addTaskFull: (taskData) => send('sync.addTaskFull', taskData),
     deleteTask: (id) => send('sync.deleteTask', id),
     updateTasksBulk: (updates, opts) => send('sync.updateTasksBulk', updates, opts?.pulledTags ? { pulledTags: true } : {}),
-    approveOutsideText: (id, fields, target) => send('sync.approveOutsideText', id, fields, target),
+    // The leader takes the plugin from the caller (the door's check), never from the arguments.
+    approveOutsideText: (id, fields) => send('sync.approveOutsideText', id, fields),
   }
 }
 
@@ -98,11 +99,21 @@ function mayWrite(call: string): void {
   if (homeWritesStopped()) throw new Error(`${call}: this server is stopping for a leader switch; the next leader takes this write`)
 }
 
-async function keptLocal(id: string): Promise<boolean> {
+/** Which of `ids` name a task kept local (private-tasks/visibility.ts): not the plugin's to change. */
+async function keptLocalIds(ids: readonly string[]): Promise<Set<string>> {
   const { providerTaskFilter } = await import('../private-tasks/visibility.js')
   const { getTask } = await import('../task-manager.js')
-  const current = await getTask(id).catch(() => null)
-  return !!current && !(await providerTaskFilter())(current)
+  const visible = await providerTaskFilter()
+  const kept = new Set<string>()
+  for (const id of ids) {
+    const current = await getTask(id).catch(() => null)
+    if (current && !visible(current)) kept.add(id)
+  }
+  return kept
+}
+
+async function keptLocal(id: string): Promise<boolean> {
+  return (await keptLocalIds([id])).has(id)
 }
 
 /** What the leader runs for a poll write a placed plugin backend sends: the task manager's call, the kept-local screen, and the events. */
@@ -135,14 +146,19 @@ export const SYNC_WRITES = {
   async 'sync.updateTasksBulk'(scope: PluginWriteScope, updates: Parameters<TaskManager['updateTasksBulk']>[0], opts: { pulledTags?: boolean } = {}) {
     mayWrite('sync.updateTasksBulk')
     if (!Array.isArray(updates)) throw new TypeError('sync.updateTasksBulk takes a list of updates')
+    // A task kept local is not the plugin's to change, in a bulk as in one (sync.updateTaskRaw).
+    const kept = await keptLocalIds(updates.map((u) => String(u?.id)))
+    const mine = updates.filter((u) => !kept.has(String(u?.id)))
     const { updateTasksBulk } = await import('../task-manager.js')
-    const res = await updateTasksBulk(updates, { pulledTags: opts.pulledTags === true })
+    const res = await updateTasksBulk(mine, { pulledTags: opts.pulledTags === true })
     for (const task of res.changed) announce(scope.pluginId, EventNames.TASK_UPDATED, { task })
     return res
   },
-  async 'sync.approveOutsideText'(scope: PluginWriteScope, taskId: string, fields: Record<string, string>, target?: string) {
+  async 'sync.approveOutsideText'(scope: PluginWriteScope, taskId: string, fields: Record<string, string>) {
+    mayWrite('sync.approveOutsideText')
+    // The approval is the calling plugin's own: a target the replica names is never taken.
     const { approveOutsideText } = await import('../private-tasks/push-check.js')
-    await approveOutsideText(taskId, fields, target ?? scope.pluginId)
+    await approveOutsideText(taskId, fields, scope.pluginId)
   },
 } satisfies Record<string, (scope: PluginWriteScope, ...args: never[]) => Promise<unknown>>
 
