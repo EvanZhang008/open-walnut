@@ -521,6 +521,28 @@ describe('the standby\'s watch', () => {
     expect(final).toEqual([])
   }, 40_000)
 
+  it('a held takeover (its commit not known, its home in place) is never started again: the watch leaves it to a person, saying so', async () => {
+    await leaderCopied(true)
+    const folder = switchFolder(standby('machine-a'))
+    fs.mkdirSync(folder, { recursive: true })
+    const held = { at: new Date().toISOString(), why: 'the witnesses show no record at a majority' }
+    fs.writeFileSync(path.join(folder, 'takeover-h1.state.json'), JSON.stringify({ id: 'takeover-h1', from: 'machine-b', to: 'machine-a', handover: 1, step: 'commit', targetHome: home('machine-a'), held, takeover: { record: 1 } }))
+    const started: string[] = []
+    const start = async ({ switchId }: { switchId: string }) => { started.push(switchId); return { ok: true } }
+    const { takeoverUnderWay } = await import('../../../../src/core/leader/switch/takeover-watch.js')
+    for (let i = 0; i < 4; i++) {
+      expect(await takeoverUnderWay({ standbyDir: standby('machine-a'), me: 'machine-a', env: idEnv(), start })).toMatchObject({ id: 'takeover-h1', alive: false, why: expect.stringMatching(/not rolled back: the witnesses show no record at a majority.*walnut leader switch --resume/) })
+    }
+    expect(started).toEqual([])
+    const st = JSON.parse(fs.readFileSync(path.join(folder, 'takeover-h1.state.json'), 'utf8')) as { resumes?: unknown }
+    expect(st.resumes).toBeUndefined()
+    const watch = startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read, start })!
+    await until('the watch to leave it to a person', () => watch.status().state === 'given-up', 20_000, () => watch.status())
+    watch.stop()
+    expect(watch.status()).toMatchObject({ switchId: 'takeover-h1', why: expect.stringMatching(/stopped with its new home in place/) })
+    expect(started).toEqual([])
+  }, 30_000)
+
   it('a takeover whose job ended after the promotion (the copy is the home now) is started again from the home\'s config, a few times at most', async () => {
     await leaderCopied(true)
     // The copy became machine-a's home: no copy, the switch's config in the home.

@@ -2477,7 +2477,9 @@ per home (one begins at a time, whichever process asks: the daemon's watch, one 
 takeover`, through an exclusive claim, `switch/takeover-begin.claim`, held until its job started; one whose process ended on
 this machine, or older than 30 minutes, is taken aside by a rename that one process wins): a takeover under way is looked for first, before the copy's config (after its promotion the copy is the
 home), and one whose job ended part way (a reboot, a kill) is started again on its state, once a minute and three
-times at most (counted in its state); past that a person finishes it (`walnut leader switch --resume`). A server started on the
+times at most (counted in its state); past that a person finishes it (`walnut leader switch --resume`). One held (its job
+stopped with its home in place, its commit not known: `TargetState.held`) is never started again: the watch reads
+`given-up` with the hold's reason at once, and a person's `--resume` decides. A server started on the
 home while it is being promoted waits (`promotion-wait.ts`) and starts such a job again too, since no watch runs
 there. A takeover that rolled back on the copy or the trial is not tried again on that record (`given-up`, a person
 decides); one that rolled back on what may pass (`rollbackKind: not-now`: its re-check, a witness out of reach) is,

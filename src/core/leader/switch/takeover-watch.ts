@@ -25,7 +25,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { newSwitchId, readSwitchClaim, readSwitchFile, switchFolder, targetStateName, ticketName, writeSwitchFile } from './ticket.js'
-import { readTargetState, type TargetState } from './flow.js'
+import { heldMessage, readTargetState, type TargetState } from './flow.js'
 import { targetJobRunning } from './target-job.js'
 import { copyProgress } from './progress.js'
 import { copyHomeOf, copyWalnutId, judgeTakeover, readForTakeover, takeoverTicket, TAKEOVER_ID_PREFIX, type TakeoverInfo, type TakeoverRead } from './takeover.js'
@@ -144,12 +144,16 @@ export interface UnderWay { id: string; alive: boolean; resumed?: boolean; why?:
  * A takeover of this standby folder under way (its state not final), whatever the copy holds now: after its promotion
  * the copy is gone, so the watch would read no config there. One whose job ended part way (a reboot, a kill) is
  * started again on its state, at most RESUME_TRIES times (counted in its state); past that a person finishes it
- * (`walnut leader switch --resume`). Its place: the copy's config, or the home's once promoted.
+ * (`walnut leader switch --resume`). One held (its job stopped with its home in place, its commit not known) is left
+ * to a person at once. Its place: the copy's config, or the home's once promoted.
  */
 export async function takeoverUnderWay(o: { standbyDir: string; me: string; env: NodeJS.ProcessEnv; start?: TakeoverWatchOptions['start']; log?: TakeoverWatchOptions['log']; live?: () => boolean }): Promise<UnderWay | null> {
   for (const st of takeoversOn(o.standbyDir)) {
     if (st.step === 'rolled-back' || st.step === 'done') continue
     if (targetJobRunning(o.standbyDir, st.id)) return { id: st.id, alive: true }
+    // Held (its commit not known, its home in place: flow.ts TargetState.held): a person's --resume decides, never a
+    // restart here, which would only hold again.
+    if (st.held) return { id: st.id, alive: false, why: heldMessage(st) }
     // Counted in its state (every process that starts it again, the watch's and a waiting server's, spends one budget).
     const r = st.resumes ?? { n: 0, at: '' }
     if (r.n >= RESUME_TRIES) return { id: st.id, alive: false, why: `takeover ${st.id} ended part way ${r.n + 1} times (at ${st.step}): \`walnut leader switch --resume\` finishes it` }
