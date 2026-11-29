@@ -59,6 +59,8 @@ import type { ThreadDecision } from './thread-held-decision.js';
 
 /** The question kept on the place, for the record. */
 const ASK_KEPT_MAX = 400;
+/** The longest detail of a task's ask a thread carries under the question (the card reads it whole on the task). */
+const ASK_MORE_MAX = 1200;
 
 /** `since`: when this decision began to be asked (askBegan); absent when unknown. */
 export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; since?: string }
@@ -78,7 +80,7 @@ export function taskAskNow(t: Pick<Task, 'phase' | 'status' | 'user_status'> | n
   if (!item || item.snoozedUntil) return null;
   // Its choices are the thread's (ask-options.ts: one shape wherever a choice is shown).
   const options = item.options ?? item.form?.options;
-  return { id: item.id, ask: item.summary, ...(item.detail?.trim() ? { more: item.detail } : {}), ...(options?.length ? { options } : {}) };
+  return { id: item.id, ask: item.summary, ...(item.detail?.trim() ? { more: item.detail.trim().slice(0, ASK_MORE_MAX) } : {}), ...(options?.length ? { options } : {}) };
 }
 
 /** The decision a stored report asks him: its id and words; null for none, or one another task holds. Pure. */

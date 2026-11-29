@@ -26,6 +26,11 @@
  *   since    with needs, after his message there: what was done about it (thread_update since_you_wrote)
  *   decision with needs on a thread that asked before: "same" (that decision again) or "new" (another
  *            one: Walnut answers this thread and opens the new decision as its own, reply-card-decision.ts)
+ *   words    his own words, quoted: with state="done" he asked to close the thread (or said it is done
+ *            or no longer wanted) and it closes now; with merge he asked to combine the two. The store
+ *            reads them against what he wrote, as thread_update's user_words (2026-11-29, the user, on a
+ *            turn that called thread_update to close one thread and wrote a line for another: why two
+ *            ways when the line can update). A line carries them, so no call is needed for either.
  * The store's own field names are the same attributes (CARD_ALIASES: its refusals name them).
  *
  * Pure and shared with the web client. The patterns the phone mirrors (ios-native InternalLines.swift)
@@ -52,14 +57,14 @@ const OWN_START = '<walnut-c';
 const CARD_LEAD = /^ {0,3}\S/u;
 const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
-const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision'] as const;
+const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
 /**
  * The thread_update fields a decision line stands for, by the op's own name: the store's refusals
  * name these (2026-11-25, a live session told "Pass since_you_wrote" wrote since_you_wrote="..." in
  * its line, and the whole line was dropped), so each reads as the line's attribute.
  */
-export const CARD_ALIASES: Readonly<Record<string, Attribute>> = { since_you_wrote: 'since', user_kind: 'kind', user_kind_why: 'why' };
+export const CARD_ALIASES: Readonly<Record<string, Attribute>> = { since_you_wrote: 'since', user_kind: 'kind', user_kind_why: 'why', user_words: 'words' };
 /** What only a decision carries. */
 const NEEDS_ONLY: readonly Attribute[] = ['ask', 'options', 'kind', 'why', 'since', 'decision'];
 export const CARD_DECISIONS = ['same', 'new'] as const;
@@ -83,6 +88,8 @@ export interface CardTag {
   since?: string;
   /** With needs on a thread that asked before: the same decision again, or a new one. */
   decision?: (typeof CARD_DECISIONS)[number];
+  /** His own words, quoted: with done, his ask to close the thread; with merge, his ask to combine. */
+  words?: string;
 }
 
 /** A line that was not read, by the thread it names (when that much can be read) and whether it asked him to decide. */
@@ -161,14 +168,16 @@ function parseCardLine(raw: string): { card: CardTag } | { error: string; unname
   const merge = got.get('merge');
   if (merge !== undefined) {
     if (!THREAD_ID.test(merge) || merge === thread) return { error: `${thread}: merge names another open thread (th-...), not "${merge}"` };
-    if (got.size > 2) return { error: `${thread}: merge goes alone, as <walnut-card thread="${thread}" merge="${merge}"/> (the thread is gone after it)` };
-    return { card: { thread, merge } };
+    const asked = got.get('words');
+    if (got.size > (asked === undefined ? 2 : 3)) return { error: `${thread}: merge goes alone, as <walnut-card thread="${thread}" merge="${merge}"/> (the thread is gone after it; words="..." only when he asked to combine them)` };
+    return { card: { thread, merge, ...(asked ? { words: asked } : {}) } };
   }
   const state = got.get('state') ?? '';
   if (!(CARD_STATES as readonly string[]).includes(state)) return { error: `${thread}: state is ${CARD_STATES.join(', ')}, not "${state}"` };
   const seen = got.get('seen');
   if (seen !== undefined && seen !== 'yes') return { error: `${thread}: seen is "yes" or left out` };
   const needs = state === 'needs';
+  if (got.has('words') && state !== 'done') return { error: `${thread}: words="..." quotes him asking to close the thread, with state="done" (or to combine two, with merge)` };
   const stray = NEEDS_ONLY.filter((a) => got.has(a));
   if (!needs && stray.length) return { error: `${thread}: ${stray.join(', ')} go with state="needs" only` };
   if (needs && !got.get('ask')) return { error: `${thread}: state="needs" takes ask="what he decides"` };
@@ -182,7 +191,7 @@ function parseCardLine(raw: string): { card: CardTag } | { error: string; unname
   const best = choices.findIndex((o) => o.best);
   const options = (best > 0 ? [choices[best], ...choices.slice(0, best), ...choices.slice(best + 1)] : choices).map((o) => o.label);
   const card: CardTag = { thread, state: state as CardState };
-  for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since'] as const) {
+  for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words'] as const) {
     const v = got.get(name);
     if (v) card[name] = v;
   }

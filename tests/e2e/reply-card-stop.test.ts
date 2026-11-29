@@ -137,7 +137,7 @@ describe('the card lines at a turn\'s end', () => {
     const before = JSON.stringify(await readThreads(taskId))
     const without = await stop()
     expect(await stop('x\n\nx')).toEqual(without)
-    expect(await stop(`x\n<walnut-card thread="${FENCE}" state="needs" ask="Which wood?" options="Larch; Oak" kind="spending" why="oak is twice the budget"/>`)).toEqual(without)
+    expect(await stop(`x\n<walnut-card thread="${FENCE}" state="needs" ask="Which wood?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Larch; Oak" kind="spending" why="oak is twice the budget"/>`)).toEqual(without)
     expect(JSON.stringify(without)).not.toContain('card line')
     expect(JSON.stringify(await readThreads(taskId))).toBe(before)
   })
@@ -264,7 +264,7 @@ describe('the card lines at a turn\'s end', () => {
     fresh()
     const before = await threadOf(GATE)
     // No kind: the store hands him only what is his (user-kind.ts), and says so in its own words.
-    const held = await stop(`x\n${cardTagLine(FENCE, 'working')}\n<walnut-card thread="${GATE}" state="needs" ask="Which way should the gate swing?" options="Inward; Outward"/>`)
+    const held = await stop(`x\n${cardTagLine(FENCE, 'working')}\n<walnut-card thread="${GATE}" state="needs" ask="Which way should the gate swing?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Inward; Outward"/>`)
     expect(held.decision).toBe('block')
     expect(held.reason).toContain(`the decision on ${GATE} was not put to him.`)
     expect(held.reason).toContain('a question reaches the user only when it is theirs')
@@ -279,7 +279,7 @@ describe('the card lines at a turn\'s end', () => {
 
   it('a good decision is written right then, and not a second time when the turn ends', async () => {
     fresh()
-    const line = `<walnut-card thread="${GATE}" state="needs" ask="Which way should the gate swing?" options="Inward; Outward" kind="irreversible" why="the hinges are welded on, so changing the swing later means a new gate"/>`
+    const line = `<walnut-card thread="${GATE}" state="needs" ask="Which way should the gate swing?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Inward; Outward" kind="irreversible" why="the hinges are welded on, so changing the swing later means a new gate"/>`
     const out = await stop(`x\n${cardTagLine(FENCE, 'working')}\n${cardTagLine(bench, 'working')}\n${line}`)
     expect(JSON.stringify(out)).not.toContain('card line')
     const asked = await threadOf(GATE)
@@ -295,7 +295,7 @@ describe('the card lines at a turn\'s end', () => {
 
   it('a decision the check wrote is not written again when its hold was lost (a check that outlived its time, a restart)', async () => {
     fresh()
-    const line = `<walnut-card thread="${GATE}" state="needs" ask="Which way should the gate swing?" options="Inward; Outward" kind="irreversible" why="the hinges are welded on, so changing the swing later means a new gate"/>`
+    const line = `<walnut-card thread="${GATE}" state="needs" ask="Which way should the gate swing?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Inward; Outward" kind="irreversible" why="the hinges are welded on, so changing the swing later means a new gate"/>`
     const asked = await threadOf(GATE)
     expect(asked.state).toBe('needs')
     // The same line at a later turn's end: the decision is up already, so it is not sent back as refused.
@@ -375,11 +375,11 @@ describe('the card lines at a turn\'s end', () => {
   it('a decision refused once and written at the next turn leaves no mark; nor does a thread closed or gone since', async () => {
     fresh()
     const task = await getTask(taskId) as Task
-    const bare = `<walnut-card thread="${SEEDS}" state="needs" ask="Which supplier for the spring seeds?" options="Larch Seeds; Oak Seeds"/>`
+    const bare = `<walnut-card thread="${SEEDS}" state="needs" ask="Which supplier for the spring seeds?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Larch Seeds; Oak Seeds"/>`
     const refused = await applyReplyCards({ task, sessionId: SID, reply: `Two suppliers carry them.\n\n${bare}` })
     expect(refused.refused.map((r) => r.thread)).toContain(SEEDS)
     expect(linesThatAsked(taskId).has(SEEDS)).toBe(true)
-    const good = `<walnut-card thread="${SEEDS}" state="needs" ask="Which supplier for the spring seeds?" options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`
+    const good = `<walnut-card thread="${SEEDS}" state="needs" ask="Which supplier for the spring seeds?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`
     const done = await applyReplyCards({ task, sessionId: SID, reply: `Two suppliers carry them.\n\n${good}` })
     expect(done.refused).toEqual([])
     expect(await threadOf(SEEDS)).toMatchObject({ state: 'needs', ask: 'Which supplier for the spring seeds?' })

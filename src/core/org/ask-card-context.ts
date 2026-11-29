@@ -27,9 +27,12 @@ export function firstSentence(text: string): string {
  * What he reads under the question carries at least this much (letters and digits, a CJK character
  * counted as two; about three words): a clause of its own passes ("It takes 5 minutes."), the question
  * said again, "Please decide" or a bare "I recommend yes" does not. Whether it is enough to decide on
- * is the other checks' question; this one finds a card with nothing under its question.
+ * is the other checks' question; this one finds a card with nothing under its question. A sentence
+ * that carries a number is a fact and counts NUMBER_BONUS more (review 2026-11-29: a short Chinese
+ * reason with its number, six characters and "40", fell one short).
  */
 export const BACKGROUND_MIN = 15;
+const NUMBER_BONUS = 3;
 /** A question this long carries its own reason in its one sentence: nothing need stand under it. */
 export const SELF_CONTAINED_MIN = 100;
 
@@ -77,7 +80,7 @@ export function backgroundBeyond(shown: CardShown): number {
     for (const h of heads) p = p.split(h).join('');
     if (!p || seen.has(p) || heads.some((h) => h.includes(p) || pairsShared(p, h) >= 0.8)) continue;
     seen.add(p);
-    left += weight(p);
+    left += weight(p) + (/\d/.test(p) ? NUMBER_BONUS : 0);
   }
   return left + (shown.body.some((b) => PATH_OR_LINK.test(b.slice(0, SCAN_MAX))) ? BACKGROUND_MIN : 0);
 }
@@ -133,16 +136,23 @@ function keysOf(label: string): string[] {
 const NO_MEANING = /^(?:\u505a|\u5417|\u6765|\u529e|\u8fd8\u662f|\u6216|\u548c|\u4e0e|\u8ddf|\u5427|\u5462|\u4e5f|\u90fd|\u66f4|\u6700|\u6bd4\u8f83|\u56e0\u4e3a|\u6240\u4ee5|\u5c31\u884c|\u5c31\u597d|\u5373\u53ef|\u7684\u8bdd|(?:or|and|vs|because|since|so|but|as|for|too|then)\b)/i;
 const PICK_WORDS = /[(\uff08]?(?:recommended|my pick|\u6211\u7684\u63a8\u8350|\u63a8\u8350)[)\uff09]?/gi;
 /** What opens a choice's meaning after its name; a list line ("A. ...", "A) ...") also opens with a dot, a bracket or a pause mark. */
-const MEANS = /^\s*(?:[-:\uff1a=\u2014\u2013(\uff08]|\u5c31\u662f|\u662f(?![\u5426\u4e0d])|\u5373|\u6307|(?:is|means)\b)\s*/;
-const MEANS_IN_LIST = /^\s*(?:[-.:\uff1a=\u2014\u2013(\uff08)\uff09\u3001]|\u5c31\u662f|\u662f(?![\u5426\u4e0d])|\u5373|\u6307|(?:is|means)\b)\s*/;
+const MEANS = /^\s*(?:[-:\uff1a=\u2014\u2013(\uff08|]|\u5c31\u662f|\u662f(?![\u5426\u4e0d])|\u5373|\u6307|(?:is|means)\b)\s*/;
+const MEANS_IN_LIST = /^\s*(?:[-.:\uff1a=\u2014\u2013(\uff08)\uff09\u3001|]|\u5c31\u662f|\u662f(?![\u5426\u4e0d])|\u5373|\u6307|(?:is|means)\b)\s*/;
+/** Marks that open a meaning and say nothing: emphasis left open around the name ("**A:** one row"), a table's bar, a quote. */
+const LEAD_MARKS = /^[\s*_`|"\u201c\u300c\u300e]+/;
+/** What may stand before a name that opens its line: a list mark, a quote, a heading's hashes, a table's bar. */
+const LINE_OPENS = /(?:^|\n)[ \t>*\u2022|#-]*$/;
 
 /**
  * Whether `text` says what the choice named `key` is: its name (after an option noun, or the capital
  * letter alone), then what it is in the same sentence, a few words at least. "By plan A?", "A or B"
  * and "I recommend A, with the three changes" say nothing of it. Lenient on purpose: a refusal that
- * is wrong keeps a clear question from him.
+ * is wrong keeps a clear question from him. The ways a reply writes its choices all count (review
+ * 2026-11-29: each was refused): "**A:** one row", a table row "| A | one row |", a numbered list
+ * "1. one row" for "Option 1", and with `nextLine` a name on a line of its own ("### Option A",
+ * "A:") whose meaning is the line under it.
  */
-function explains(text: string, key: string): boolean {
+function explains(text: string, key: string, nextLine = false): boolean {
   const t = text.slice(0, SCAN_MAX * 2);
   const letter = /^[A-H]$/.test(key);
   const k = letter ? `[${key}${key.toLowerCase()}]` : key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -150,17 +160,21 @@ function explains(text: string, key: string): boolean {
   const open = '[*_`"\\u201c\\u300c]*';
   const close = '[*_`"\\u201d\\u300d]*';
   const named = `((?:${NOUN_ZH}|${NOUN_EN})\\s*${open}${k})`;
-  const alone = letter ? `|(?<![\\p{L}\\p{N}])${open}${key}` : '';
+  // A letter alone; a number only where it opens a list line ("1. one row", "2) a list").
+  const alone = letter ? `|(?<![\\p{L}\\p{N}])${open}${key}` : `|(?<=(?:^|\\n)[ \\t>*\\u2022|-]{0,8})${k}(?=[.)\\uff09\\u3001:\\uff1a])`;
   for (const m of t.matchAll(new RegExp(`(?:${named}${alone})${close}(?![A-Za-z0-9])`, 'gu'))) {
     const from = m.index + m[0].length;
+    const rest = t.slice(from, from + 400).split('\n');
     // What the same line says after the name: the next line is another choice's.
-    let tail = t.slice(from, from + 200).split('\n')[0]!;
-    const inList = /(?:^|\n)[ \t>*\u2022-]*$/.test(t.slice(Math.max(0, m.index - 12), m.index));
+    let tail = rest[0]!;
+    const inList = LINE_OPENS.test(t.slice(Math.max(0, m.index - 12), m.index));
     const means = (inList ? MEANS_IN_LIST : MEANS).exec(tail);
     if (means) tail = tail.slice(means[0].length);
     // "A good plan" is an article: a letter alone counts when a mark opens its meaning or CJK follows.
-    else if (!m[1] && !/^\s*[\u3400-\u9fff]/.test(tail)) continue;
-    tail = tail.replace(/^[\s"\u201c\u300c\u300e]+/, '');
+    else if (!m[1] && tail.trim() && !/^\s*[\u3400-\u9fff]/.test(tail)) continue;
+    tail = tail.replace(LEAD_MARKS, '');
+    // The name stands on a line of its own (a heading, "A:"): its meaning is the line under it.
+    if (!tail.trim() && nextLine && (inList || means)) tail = (rest.slice(1).find((l) => l.trim()) ?? '').replace(LEAD_MARKS, '').replace(/^[-\u2022>#\s]+/, '');
     if (!/^[\p{L}\p{N}]/u.test(tail) || NO_MEANING.test(tail)) continue;
     const said = tail.split(/[\u3002;\uff1b\n?\uff1f!\uff01]|\.(?:\s|$)/u)[0].replace(PICK_WORDS, '');
     if (weight(plain(said)) >= 8) return true;
@@ -174,14 +188,16 @@ function explains(text: string, key: string): boolean {
  * (the question, the rest, a choice's own line, or its own label: "B: list it per machine"). Pure.
  */
 export function unexplainedOption(question: string, detail: string, choices: readonly ChoiceShape[]): { label: string; key: string } | null {
-  const all = [question, detail, ...choices.map((c) => (c.detail?.trim() ? `${c.label}: ${c.detail}` : c.label))].join('\n');
+  const body = [question, detail].join('\n');
+  const all = [body, ...choices.map((c) => (c.detail?.trim() ? `${c.label}: ${c.detail}` : c.label))].join('\n');
   // A choice's own line says what a click does: the name on its label is explained there.
   const known = new Set(choices.filter((c) => weight(plain(c.detail ?? '')) >= 8).flatMap((c) => keysOf(c.label)));
   const names = [...choices.flatMap((c) => keysOf(c.label).map((key) => ({ label: c.label, key }))), ...letteredIn(question).map((key) => ({ label: firstSentence(question), key }))];
   for (const n of names) {
     if (known.has(n.key)) continue;
     known.add(n.key);
-    if (!explains(all, n.key)) return n;
+    // A name on a line of its own is explained by the line under it only in his text: under a label stands another choice.
+    if (!explains(body, n.key, true) && !explains(all, n.key)) return n;
   }
   return null;
 }

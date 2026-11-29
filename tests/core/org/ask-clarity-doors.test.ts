@@ -230,7 +230,7 @@ describe('class guard: every door that hands agent words to the user as an ask r
     const held = all.find((a) => a.f === 'core/org/thread-report-ask.ts')!.s
     expect(held).toMatch(/reply: \[ask\.ask, more, reply\]\.filter\(Boolean\)/)
     // A decision line writes a summary only when it brings one.
-    expect(all.find((a) => a.f === 'core/org/reply-card-decision.ts')!.s).toMatch(/c\.summary\?\.trim\(\) \? \{ reply: c\.summary \} : \{\}/)
+    expect(all.find((a) => a.f === 'core/org/reply-card-decision.ts')!.s).toMatch(/c\.summary\?\.trim\(\) \? \{ reply: c\.summary \} : t\.state === 'needs' && !t\.closed \? \{\} : \{ reply: '' \}/)
   })
 
   it('every AskUserQuestion for the user reaches the check after the worker route, and every Board write does', () => {

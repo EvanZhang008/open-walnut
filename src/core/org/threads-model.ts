@@ -1367,9 +1367,10 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       threadCardShown({ title: patch.title ?? cur.title, ask: patch.ask ?? cur.ask, summary: patch.reply ?? cur.reply, opener: cur.opener?.text, options: patch.options ?? cur.options }));
   } else if (by !== 'human' && cur.state === 'needs' && !cur.closed && !patch.close && (patch.state === undefined || patch.state === 'needs')
     && (patch.title !== undefined || patch.ask !== undefined || patch.reply !== undefined || patch.options !== undefined)) {
-    // Leaving needs or closing is never held to it; only choices this write gives are judged (a card
-    // stored before the bare-card check keeps taking its progress lines).
-    // A question already waiting on him, reworded: it must still read on its own (ask-clarity.ts).
+    // Leaving needs or closing is never held to it. A question already waiting on him, reworded: it
+    // must still read on its own (ask-clarity.ts), judged as the card he reads after this write (its
+    // stored summary and choices included), so a card stored before the bare-card check is rewritten
+    // whole or left as it is. Walnut's own writes on such a card all leave needs.
     const unclear = askClarityRefusal([patch.title ?? cur.title, patch.ask ?? cur.ask, patch.reply ?? cur.reply].filter(isStr).join('\n'), cur.opener?.text ?? '',
       choiceLabels(patch.options ?? cur.options),
       isStr(patch.design_review) ? patch.design_review : showsDesign([cur.title, cur.ask, cur.reply].filter(isStr).join('\n')) ? 'small: reviewed when it was handed over' : '',

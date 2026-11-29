@@ -109,7 +109,10 @@ describe('on: the rule says the line for a thread is the card line that ends the
     expect(THREADS_TAG_RULE).toContain('The thread id is one Walnut gave you (the note on his message, thread_create, thread_list): with none at hand, write no line, never a made-up id.')
     // A sample on a line of its own would be read as a real line (and sent back as no thread of the task).
     expect(THREADS_TAG_RULE).toContain('A card line shown as an example goes in backticks or a code block.')
-    expect(THREADS_TAG_RULE).toMatch(/Call thread_update yourself only for what the line cannot do: a close he asked for in his own words/)
+    // 2026-11-29: a close he asked for is the line's own (state done with his words), so a normal turn calls no thread op.
+    expect(THREADS_TAG_RULE).toContain('When he asks you to close a thread or says it is done or no longer wanted, its line is state="done" words="his words, exactly".')
+    expect(THREADS_TAG_RULE).toContain('Call thread_update yourself only for what the line cannot do: a split or a move.')
+    expect(THREADS_TAG_RULE).not.toMatch(/close with user_words/)
     // Every other rule that names "its line in Walnut's status question" is told where the line now goes.
     expect(THREADS_TAG_RULE).toContain(`Where these rules name a thread's line, this is it; ${STATUS_QUESTION} asks only about the open threads you gave none.`)
     // No report field is named, and nothing puts a line "at the turn's end" (tests/lib/internal-lines.test.ts).
@@ -260,8 +263,9 @@ describe('the always-loaded prompt stays within its caps with the rule in it', (
     // What the rule adds to every prompt of such a node (reported with the change): the two rules' difference.
     const grown = (await composeRolePrompt(role)).chars - kept.chars
     expect(grown).toBe(THREADS_TAG_RULE.length - THREADS_KEPT_RULE.length)
-    // 2026-11-29: the decision line names its summary (a line with none showed him the question twice), about 70 characters.
-    expect(grown).toBeLessThan(960)
+    // 2026-11-29: the decision line names its summary (a line with none showed him the question twice), about 70
+    // characters; the line closes or combines on his words (no thread_update for either), about 90 more: 1047 now.
+    expect(grown).toBeLessThan(1080)
   })
 
   it('the lines of the two views differ only by where the Threads are shown', () => {

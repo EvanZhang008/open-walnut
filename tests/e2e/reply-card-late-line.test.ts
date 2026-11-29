@@ -57,7 +57,7 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 const ASK = 'Pick where the tomatoes go: in a raised bed, or planted straight in the ground?'
-const LINE = '<walnut-card thread="TH" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the budget he set"/>'
+const LINE = '<walnut-card thread="TH" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the budget he set"/>'
 
 describe('a decision line later than the status answer\'s read', () => {
   it('lands between the read and the store: the stored answer stops asking it at once, one card is left', async () => {
@@ -99,7 +99,7 @@ describe('a decision line later than the status answer\'s read', () => {
     const bin = filedUnder(rows[0])
     flow.statusAnswer = 'FOR_USER_STATE: needs-you\nFOR_USER_NOW: The bin choice waits for him.\nFOR_USER_NEXT: He picks, then I order.'
     const ASK_BIN = 'Wood or plastic for the compost bin?'
-    const endedAt = await turnEnds(rows, `Both last.\n\n<walnut-card thread="${bin}" state="needs" title="Compost bin" ask="${ASK_BIN}" options="Wood (recommended); Plastic" kind="spending" why="the wooden bin costs twice the budget he set"/>`)
+    const endedAt = await turnEnds(rows, `Both last.\n\n<walnut-card thread="${bin}" state="needs" title="Compost bin" ask="${ASK_BIN}" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Wood (recommended); Plastic" kind="spending" why="the wooden bin costs twice the budget he set"/>`)
     await questionAfter(endedAt)
     // The thread stores the decision it carries; the report never asked it.
     const th = (await readThreads(flow.taskId)).threads.find((t) => t.id === bin)!

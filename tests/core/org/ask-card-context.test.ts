@@ -46,7 +46,9 @@ describe('what he reads beyond the question', () => {
     expect(showsOnlyItsQuestion({ headlines: [ZH_TOKEN], body: [`${ZH_TOKEN}\uff1f${ZH_REASON}`] })).toBe(false)
     expect(showsOnlyItsQuestion({ headlines: ['Restart the Mac now to finish the update?'], body: ['It takes 5 minutes.'] })).toBe(false)
     expect(showsOnlyItsQuestion({ headlines: ['Publish the release notes?'], body: ['https://example.com/notes'] })).toBe(false)
-    for (const few of ['Please decide', 'I recommend yes.', 'Where?', 'Thanks!']) expect(showsOnlyItsQuestion({ headlines: [EN_TOKEN], body: [few] }), few).toBe(true)
+    for (const few of ['Please decide', 'I recommend yes.', 'Where?', 'Thanks!', '\u6211\u63a8\u8350\u540c\u610f\u3002']) expect(showsOnlyItsQuestion({ headlines: [EN_TOKEN], body: [few] }), few).toBe(true)
+    // A short reason with its number is a fact (six Chinese characters and "40": I recommend moving, it saves 40 minutes).
+    expect(showsOnlyItsQuestion({ headlines: [ZH_TOKEN], body: ['\u63a8\u8350\u642c\uff1a\u7701 40 \u5206\u949f\u3002'] })).toBe(false)
     const twice = backgroundBeyond({ headlines: [EN_TOKEN], body: [EN_REASON, EN_REASON] })
     expect(twice).toBe(backgroundBeyond({ headlines: [EN_TOKEN], body: [EN_REASON] }))
   })
@@ -78,6 +80,28 @@ describe('a choice named by a letter says what it is', () => {
     expect(un('Where does the picker go?', '', ['A: one picker in each plugin row', 'B: a list per machine on the hosts page'])).toBeNull()
     expect(un('Which plan?', '', [{ label: 'Plan A', detail: 'Keep the picker in each plugin row' }, { label: 'Plan B', detail: 'Move it to the hosts page' }])).toBeNull()
     expect(un('\u7528\u65b9\u6848\u4e00\u8fd8\u662f\u65b9\u6848\u4e8c\uff1f', '\u65b9\u6848\u4e00\u662f\u6bcf\u665a\u5168\u91cf\u5907\u4efd\uff0c\u65b9\u6848\u4e8c\u662f\u6bcf\u5c0f\u65f6\u589e\u91cf\u5907\u4efd\u3002', ['\u65b9\u6848\u4e00', '\u65b9\u6848\u4e8c'])).toBeNull()
+  })
+
+  // Review 2026-11-29: each of these says what A and B are, and each was refused as naming nothing.
+  it.each([
+    ['bold around the name and its colon', '**A:** one picker in each plugin row\n**B:** a list per machine on the hosts page'],
+    ['a table', '| Plan | What it does |\n|---|---|\n| A | one picker in each plugin row |\n| B | a list per machine on the hosts page |'],
+    ['a heading with its meaning under it', '### Option A\nOne picker in each plugin row.\n\n### Option B\nA list per machine on the hosts page.'],
+    ['a name on a line of its own', 'A:\none picker in each plugin row\nB:\na list per machine on the hosts page'],
+    ['a bold list item', '- **A**: one picker in each plugin row\n- **B**: a list per machine on the hosts page'],
+  ])('the ways a reply lists its choices explain them: %s', (_name, detail) => {
+    expect(un('Where does the picker go?', detail, ['Option A', 'Option B'])).toBeNull()
+    expect(un('Where does the picker go?', detail, ['Do it by Plan A', 'Do it by Plan B'])).toBeNull()
+  })
+
+  it('a numbered list explains choices named by number; a number with no list line does not', () => {
+    expect(un('Which one?', '1. One picker in each plugin row\n2) A list per machine on the hosts page', ['Option 1', 'Option 2'])).toBeNull()
+    expect(un('Which one?', 'We looked at 1 host and 2 plugins.', ['Option 1', 'Option 2'])?.key).toBe('1')
+  })
+
+  it('a name on a line of its own is explained only by his text under it, never by the next choice', () => {
+    expect(un('Pick one', '', ['Option A', 'Keep the picker where it is today'])?.key).toBe('A')
+    expect(un('Pick one', 'Option A\n\nOption B', ['Option A', 'Option B'])?.key).toBe('A')
   })
 
   it('words that only look like one are left alone', () => {

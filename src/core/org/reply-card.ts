@@ -28,7 +28,7 @@ import { log } from '../../logging/index.js';
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
-import { applyNeedsCard, cardsNow, cardsNowRead, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
+import { applyCloseCard, applyNeedsCard, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, notOpenReason, upAlready } from './reply-card-decision.js';
 import type { StatusReport } from '../user-status.js';
 import {
   applyThreadLines, asksThreads, PROGRESS_MAX, staleAskTitle, wroteSinceAnswer,
@@ -139,7 +139,8 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
   let hisAt = '';
   for (const t of file.threads) for (const m of t.messages) if (sawMessage(t, m, saw) && m.at > hisAt) hisAt = m.at;
   for (const c of cards) {
-    if (!c.state || c.state === 'needs' || c.merge) continue;
+    // A close on his words is the store's own write (applyCloseCard), never a state line.
+    if (!c.state || c.state === 'needs' || c.merge || closesNow(c)) continue;
     const why = notOpenReason(file, c.thread);
     if (why) { refused.push({ thread: c.thread, reason: why }); continue; }
     const t = file.threads.find((x) => x.id === c.thread)!;
@@ -263,7 +264,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     for (const c of cards.filter((x) => x.merge)) {
       try {
         const { mergeAcrossTree } = await import('./thread-tree-merge.js');
-        if (!(await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by }))) await store.mergeThread(task.id, c.thread, c.merge!, by);
+        // `words`: he asked to combine them (thread_update's merge_into with user_words).
+        if (!(await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by }))) await store.mergeThread(task.id, c.thread, c.merge!, by, c.words ? { userWords: c.words } : {});
         applied.push(c.thread);
       } catch (err) { refused.push({ thread: c.thread, reason: why(err) }); }
     }
@@ -286,6 +288,15 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
         // A decision that was not written is named by the next status question (status-thread-asked.ts).
         noteLineAsks(task.id, [c.thread], []);
       }
+    }
+    // A thread he asked to close, in his own words on the line: closed as thread_update closes it.
+    for (const c of cards.filter(closesNow)) {
+      // Closed already by the check before the turn's end.
+      if (mine.asked.has(closeKey(c)) || (await store.readThreads(task.id)).threads.find((t) => t.id === c.thread)?.closed) { applied.push(c.thread); continue; }
+      try {
+        await applyCloseCard(task.id, sessionId, c);
+        applied.push(c.thread);
+      } catch (err) { refused.push({ thread: c.thread, reason: why(err) }); }
     }
     const lines = cardLines(await store.readThreads(task.id), cards, saw);
     refused.push(...lines.refused);

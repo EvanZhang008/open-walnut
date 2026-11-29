@@ -106,6 +106,12 @@ describe('class guard: what the refusal of a return reads, a card line carries',
 
   it('a field the store\'s texts name by the op\'s name reads in a line by that name too', () => {
     for (const [op, attr] of Object.entries(CARD_ALIASES)) {
+      // His words to close a thread ride a done line, never a decision (reply-card-decision.ts applyCloseCard carries them).
+      if (op === 'user_words') {
+        expect(readCardTags(`<walnut-card thread="th-aaaaaa01" state="done" ${op}="close it now"/>`).cards[0]?.words).toBe('close it now')
+        expect(fs.readFileSync(new URL('../../../src/core/org/reply-card-decision.ts', import.meta.url), 'utf8')).toMatch(/close: 'acked', user_words: card\.words/)
+        continue
+      }
       const line = `<walnut-card thread="th-aaaaaa01" state="needs" ask="Which wood?" ${op}="Measured the gap again."/>`
       expect(readCardTags(line).cards[0]?.[attr as keyof CardTag], op).toBe('Measured the gap again.')
       expect(carried.has(op), `${op} reaches the thread_update`).toBe(true)

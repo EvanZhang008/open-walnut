@@ -50,7 +50,7 @@ async function waitingOnHim(): Promise<OrgThread[]> {
 describe('a decision line after his words on its thread', () => {
   let basil = ''
   const POT = 'One big pot or three small ones for the basil?'
-  const POT_LINE = (more = '') => `<walnut-card thread="${basil}" state="needs" ask="${POT}" options="One big pot (recommended); Three small pots" ${KIND}${more}/>`
+  const POT_LINE = (more = '') => `<walnut-card thread="${basil}" state="needs" ask="${POT}" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="One big pot (recommended); Three small pots" ${KIND}${more}/>`
   const SINCE = 'Dropped the planter comparison, as he asked.'
 
   it('the first decision goes up on its thread', async () => {
@@ -59,7 +59,7 @@ describe('a decision line after his words on its thread', () => {
     const rows = await cliTakes()
     basil = filedUnder(rows[0])
     flow.statusAnswer = WORKING
-    const line = `<walnut-card thread="${basil}" state="needs" title="Basil planter" ask="Terracotta trough or self-watering planter for the basil?" options="Self-watering planter (recommended); Terracotta trough" ${KIND}/>`
+    const line = `<walnut-card thread="${basil}" state="needs" title="Basil planter" ask="Terracotta trough or self-watering planter for the basil?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Self-watering planter (recommended); Terracotta trough" ${KIND}/>`
     expect((await stopHook(`x\n\n${line}`)).decision).toBeUndefined()
     await questionAfter(await turnEnds(rows, `The self-watering one needs less care.\n\n${line}`))
     expect(of(await threads(), basil)).toMatchObject({ state: 'needs', ask: 'Terracotta trough or self-watering planter for the basil?' })
@@ -88,8 +88,8 @@ describe('a decision line after his words on its thread', () => {
     const t = of(await threads(), basil)!
     expect(t).toMatchObject({ state: 'needs', ask: POT })
     expect(t.options?.map((o) => o.label)).toEqual(['One big pot', 'Three small pots'])
-    // The card starts from the decision, then what was done since he wrote (the store's own order: thread-return.ts returnedReply).
-    expect(t.reply).toMatch(new RegExp(`^${POT.replace(/[?]/g, '\\?')}\\n\\n\\*\\*Since your message at \\d\\d:\\d\\d UTC:\\*\\* ${SINCE}$`))
+    // Under the question (the thread's ask) the card reads the decision's own summary, then what was done since he wrote: never the question again.
+    expect(t.reply).toMatch(/^Both were priced this week: the first costs less, the second lasts twice as long\.\n\n\*\*Since your message at \d\d:\d\d UTC:\*\* Dropped the planter comparison, as he asked\.$/)
     expect(linesThatAsked(flow.taskId).has(basil)).toBe(false)
     expect((await waitingOnHim()).map((x) => x.id)).toEqual([basil])
     expect(q.prompt).toContain(`"${POT}"`)
@@ -109,7 +109,7 @@ describe('a decision line after his words on its thread', () => {
     await say('Or should I think about where it stands first?', basil)
     const rows = await cliTakes()
     // No kind on the line: thread_create's own door refuses the new thread.
-    const line = `<walnut-card thread="${basil}" state="needs" title="Basil spot" ask="Windowsill or balcony rail for the basil?" options="Balcony rail (recommended); Windowsill" since="Noted that the spot may matter more." decision="new"/>`
+    const line = `<walnut-card thread="${basil}" state="needs" title="Basil spot" ask="Windowsill or balcony rail for the basil?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Balcony rail (recommended); Windowsill" since="Noted that the spot may matter more." decision="new"/>`
     expect((await stopHook(`x\n\n${line}`)).decision).toBe('block')
     const after = await threads()
     expect(of(after, basil)?.state).not.toBe('answered')
@@ -124,7 +124,7 @@ describe('a decision line after his words on its thread', () => {
     await say('Forget pots. Ask me whether to grow it on the windowsill or the balcony rail.', basil)
     const rows = await cliTakes()
     const SPOT = 'Windowsill or balcony rail for the basil?'
-    const line = `<walnut-card thread="${basil}" state="needs" title="Basil spot" ask="${SPOT}" options="Balcony rail (recommended); Windowsill" ${KIND} since="Set the pot question aside, as he asked." decision="new"/>`
+    const line = `<walnut-card thread="${basil}" state="needs" title="Basil spot" ask="${SPOT}" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Balcony rail (recommended); Windowsill" ${KIND} since="Set the pot question aside, as he asked." decision="new"/>`
     expect((await stopHook(`The rail gets more sun.\n\n${line}`)).decision).toBeUndefined()
     const after = await threads()
     expect(of(after, basil)).toMatchObject({ state: 'answered', reply: 'Set the pot question aside, as he asked.' })
@@ -150,7 +150,7 @@ describe('a decision line after his words on its thread', () => {
   it('decision="new" on a card still waiting on him, nothing of his since: the new card supersedes it, which leaves his Needs you', async () => {
     const [spot] = await waitingOnHim()
     const SOIL = 'Potting mix or garden soil for the basil?'
-    const line = `<walnut-card thread="${spot.id}" state="needs" title="Basil soil" ask="${SOIL}" options="Potting mix (recommended); Garden soil" ${KIND} decision="new"/>`
+    const line = `<walnut-card thread="${spot.id}" state="needs" title="Basil soil" ask="${SOIL}" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Potting mix (recommended); Garden soil" ${KIND} decision="new"/>`
     expect((await stopHook(`x\n\n${line}`)).decision).toBeUndefined()
     await questionAfter(await turnEnds([], `Potting mix drains better.\n\n${line}`))
     const cards = await waitingOnHim()
@@ -166,7 +166,7 @@ describe('a decision line after his words on its thread', () => {
     await say('What about the kitchen window instead?', spot.id)
     const rows = await cliTakes()
     // No stop check ran (a hook from before it sent the last lines): the line is read at the turn's end only.
-    const line = `<walnut-card thread="${spot.id}" state="needs" ask="Kitchen window or balcony rail?" options="Balcony rail; Kitchen window" ${KIND} colour="green"/>`
+    const line = `<walnut-card thread="${spot.id}" state="needs" ask="Kitchen window or balcony rail?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Balcony rail; Kitchen window" ${KIND} colour="green"/>`
     const q = await questionAfter(await turnEnds(rows, `The kitchen window is shaded after noon.\n\n${line}`))
     expect(linesThatAsked(flow.taskId).has(spot.id)).toBe(true)
     expect(q.prompt).toContain(ASKED_MARK)

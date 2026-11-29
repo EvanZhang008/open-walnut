@@ -60,17 +60,22 @@ export function notOpenReason(file: ThreadsFile, id: string): string | null {
  * A decision line as the thread_update it stands for. Its question is never the card's summary
  * (2026-11-29, the user, on two cards that showed their question twice and nothing else: a line
  * with no summary had written its question over the full summary a thread_update or thread_create
- * of the same turn gave): a line with no summary of its own leaves the thread's summary as it
- * stands, and the store judges what he then reads under the question (ask-clarity.ts). Choices the
- * line names again as the thread keeps them stay as stored, with the line each has under it. Every
+ * of the same turn gave): a line with no summary of its own leaves the summary of a thread that
+ * already waits on him as it stands (it was written for that decision), and the store judges what he
+ * then reads under the question (ask-clarity.ts). On a thread that does not wait on him the summary
+ * is an earlier result's: it never stands under the new question (review 2026-11-29: a decision read
+ * with the last result under it), so such a line carries no summary into the store's check, which
+ * refuses a card with nothing but its question. Choices the line names again as the thread keeps
+ * them, its pick still first, stay as stored, with the line each has under it. Every
  * field the store's refusal of a return reads is carried here or named in
  * tests/core/org/reply-card-carries-guard.test.ts. Pure.
  */
 export function needsPatch(t: Pick<OrgThread, 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'options'>>, c: CardTag): ThreadPatch {
   const ask = cut(c.ask ?? '', THREAD_ASK_MAX);
-  const kept = JSON.stringify((t.options ?? []).map((o) => o.label)) === JSON.stringify(c.options ?? []);
+  const stored = t.options ?? [];
+  const kept = JSON.stringify(stored.map((o) => o.label)) === JSON.stringify(c.options ?? []) && stored.findIndex((o) => o.recommended) <= 0;
   return {
-    state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : {}),
+    state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : t.state === 'needs' && !t.closed ? {} : { reply: '' }),
     ...(c.options?.length && !kept ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
     ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision ? { decision: c.decision } : {}),
@@ -97,6 +102,26 @@ export function upAlready(threads: readonly OrgThread[], c: CardTag): boolean {
   const own = threads.find((t) => t.id === c.thread);
   if (own && askedAlready(own, c)) return true;
   return c.decision === 'new' && threads.some((t) => askedAlready(t, c));
+}
+
+/** A line that closes its thread on his own words (state done with words): the close thread_update makes with user_words. */
+export const closesNow = (c: Pick<CardTag, 'state' | 'words' | 'merge'>): boolean => c.state === 'done' && !!c.words && !c.merge;
+
+/** One close line as its own words: the same line again is the same write. */
+export const closeKey = (c: CardTag): string => JSON.stringify(['close', c.thread, c.words ?? '', c.summary ?? '']);
+
+/**
+ * Write one close line the way thread_update does (close with user_words: the store reads his words
+ * against what he wrote, threads-store.ts patchThread), its summary on the closed card when it gives
+ * one. Throws the store's own refusal.
+ */
+export async function applyCloseCard(taskId: string, sessionId: string, card: CardTag): Promise<void> {
+  const store = await import('./threads-store.js');
+  const why = notOpenReason(await store.readThreads(taskId), card.thread);
+  if (why) throw new Error(why);
+  const { resolveThreadCaller } = await import('./thread-caller.js');
+  const { source } = await resolveThreadCaller(sessionId).catch(() => ({ source: undefined }));
+  await store.patchThread(taskId, card.thread, { close: 'acked', user_words: card.words, ...(card.summary?.trim() ? { reply: card.summary } : {}) }, `task:${taskId}`, source);
 }
 
 /** What a decision line lacks to pass the store's rules for a thread he wrote on or that asked before, in the line's own attributes. */

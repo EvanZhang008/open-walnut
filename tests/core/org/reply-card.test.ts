@@ -16,7 +16,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-car
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { cardLines, seenUpTo, tagsReplies, type ReplySaw } from '../../../src/core/org/reply-card.js'
-import { askedAlready, CardLineLacks, cardsNow, cardsNowRead, needsKey, needsPatch, notOpenReason, upAlready } from '../../../src/core/org/reply-card-decision.js'
+import { askedAlready, CardLineLacks, cardsNow, cardsNowRead, closeKey, closesNow, needsKey, needsPatch, notOpenReason, upAlready } from '../../../src/core/org/reply-card-decision.js'
 import { CARD_STOP_LINES, cardStopReason, owedMessage } from '../../../src/core/org/reply-card-stop.js'
 import { readCardTags, type CardTag } from '../../../src/lib/card-tag.js'
 import { listForQuestion, planThreadWrites, PROGRESS_MAX, readThreadLines, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
@@ -205,8 +205,9 @@ describe('a decision line is the thread_update it stands for', () => {
   const card: CardTag = { thread: 'th-aaaaaa02', state: 'needs', ask: 'Which wood for the fence?', options: ['Larch', 'Oak'], kind: 'spending', why: 'oak is twice the budget' }
 
   it('the ask, the choices with the first recommended, his kind and why; the summary only when the line gives one', () => {
+    // No summary on a thread that does not wait on him: none is carried (reply ''), so its earlier result never stands under the question.
     expect(needsPatch({ title: 'Orchard fence', titled: true, state: 'working' }, card)).toEqual({
-      state: 'needs', ask: 'Which wood for the fence?',
+      state: 'needs', ask: 'Which wood for the fence?', reply: '',
       options: [{ label: 'Larch', recommended: true }, { label: 'Oak' }], user_kind: 'spending', user_kind_why: 'oak is twice the budget',
     })
     expect(needsPatch({ title: 'Orchard fence', titled: true, state: 'working' }, { ...card, summary: 'Larch lasts 15 years, oak 30.' }).reply).toBe('Larch lasts 15 years, oak 30.')
@@ -214,17 +215,39 @@ describe('a decision line is the thread_update it stands for', () => {
 
   // 2026-11-29: two cards showed their question twice and nothing else. A line with no summary had
   // written its question as the summary, over the full one a thread_update of the same turn gave.
-  it('a line with no summary never writes its question as the summary: the thread keeps the one it has', () => {
+  it('a line with no summary never writes its question as the summary: a thread that already waits keeps the one it has', () => {
     const f = twoThreads()
     const fence = f.threads[0]
     const full = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much. I recommend larch.'
-    const withSummary = updateThread(f, fence.id, { reply: full }, 'task:lead-1', at(6)).file
-    const asked = updateThread(withSummary, fence.id, needsPatch(withSummary.threads[0], { ...card, thread: fence.id }), 'task:lead-1', at(7)).thread
-    expect(asked).toMatchObject({ state: 'needs', ask: 'Which wood for the fence?', reply: full })
+    // The thread_update of the same turn put it to him with the full summary; the line then says the decision again, reworded.
+    const withSummary = updateThread(f, fence.id, { state: 'needs', ask: 'Which wood for the fence?', reply: full, options: [{ label: 'Larch', recommended: true }, { label: 'Oak' }], user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'task:lead-1', at(6)).file
+    const patch = needsPatch(withSummary.threads[0], { ...card, thread: fence.id, ask: 'Larch or oak for the fence?', decision: 'same' })
+    expect(patch).not.toHaveProperty('reply')
+    const asked = updateThread(withSummary, fence.id, patch, 'task:lead-1', at(7)).thread
+    expect(asked).toMatchObject({ state: 'needs', ask: 'Larch or oak for the fence?', reply: full })
     // The same choices named again while it waits keep the line each has under it.
     const detailed = updateThread(withSummary, fence.id, { state: 'needs', ask: 'Which wood for the fence?', options: [{ label: 'Larch', detail: 'Lasts 15 years, within budget', recommended: true }, { label: 'Oak', detail: 'Lasts 30 years, twice the budget' }], user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'task:lead-1', at(7)).file
     expect(needsPatch(detailed.threads[0], { ...card, thread: fence.id, ask: 'Larch or oak for the fence?' })).not.toHaveProperty('options')
     expect(needsPatch(detailed.threads[0], { ...card, thread: fence.id, options: ['Larch', 'Oak', 'Pine'] }).options).toHaveLength(3)
+  })
+
+  // Review 2026-11-29: a decision read with the thread's last result under it. A summary written
+  // before the thread waited on him is an earlier result's, never the new question's background.
+  it('a line with no summary on a thread that does not wait on him never keeps its earlier result under the question', () => {
+    const f = twoThreads()
+    const fence = f.threads[0]
+    const result = 'Moved the deploy queue to the build host; lands now take 8 minutes.'
+    const answered = updateThread(f, fence.id, { state: 'answered', reply: result }, 'task:lead-1', at(6)).file
+    const patch = needsPatch(answered.threads[0], { ...card, thread: fence.id })
+    expect(patch.reply).toBe('')
+    let why = ''
+    try { updateThread(answered, fence.id, patch, 'task:lead-1', at(7)) } catch (err) { why = (err as Error).message }
+    expect(why).toMatch(/says too little to decide on/)
+    // Nothing was written: the thread still reads its result.
+    expect(answered.threads[0]).toMatchObject({ state: 'answered', reply: result })
+    // Choices named again keep their stored lines only while the pick is still first.
+    const second = updateThread(f, fence.id, { state: 'needs', ask: 'Which wood for the fence?', reply: result, options: [{ label: 'Larch' }, { label: 'Oak', recommended: true }], user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'human', at(6)).file
+    expect(needsPatch(second.threads[0], { ...card, thread: fence.id }).options).toEqual([{ label: 'Larch', recommended: true }, { label: 'Oak' }])
   })
 
   it('a line with no summary on a thread that has none is refused: the card would show its question and nothing more', () => {
@@ -302,6 +325,42 @@ describe('a decision line is the thread_update it stands for', () => {
     for (const attr of [...both.matchAll(/\b([a-z_]+)="/g)].map((m) => m[1])) expect(readCardTags(`<walnut-card thread="th-aaaaaa02" state="needs" ask="Which wood?" ${attr}="same"/>`).errors, attr).toEqual([])
     expect(both).not.toMatch(/thread_update|thread_create|since_you_wrote|walnut tools/)
     expect(new CardLineLacks('th-aaaaaa02', ['since', 'decision']).lacks).toEqual(['since', 'decision'])
+  })
+})
+
+// 2026-11-29, real use: one turn closed a thread with a thread_update call and wrote a card line for
+// another. A done line that quotes him is that close, written by the store's own rule for user_words.
+describe('a close he asked for is a line too', () => {
+  it('a done line with his words is a close, never a state line; the same line again is the same write', () => {
+    const file = twoThreads()
+    const fence = file.threads[0].id
+    const read = readCardTags(`Closed.\n\n<walnut-card thread="${fence}" state="done" words="the fence is done, close it" summary="Two metres; posts are in."/>`)
+    expect(read.errors).toEqual([])
+    const [c] = read.cards
+    expect(closesNow(c)).toBe(true)
+    // The status line's write (answered, or a close only once he reacted) is not made for it.
+    const lines = cardLines(file, read.cards, ALL)
+    expect(lines.fields).toEqual({})
+    expect(lines.spoke).toEqual([])
+    expect(lines.refused).toEqual([])
+    expect(closeKey(c)).toBe(closeKey({ ...c }))
+    expect(closeKey(c)).not.toBe(closeKey({ ...c, words: 'close it' }))
+    // The store closes it on those words as thread_update does: they are in a message of his written after all said.
+    let f = fileMessage(file, { text: 'the fence is done, close it', via: 'chat', at: at(9), threadId: fence }).file
+    f = updateThread(f, fence, { close: 'acked', user_words: c.words, reply: c.summary }, 'task:lead-1', at(10)).file
+    expect(f.threads.find((t) => t.id === fence)).toMatchObject({ closed: { how: 'acked' }, reply: 'Two metres; posts are in.' })
+    // Words he never wrote close nothing (a thread he has not reacted on): the store's refusal is what goes back.
+    let g = fileMessage(emptyThreads('lead-1'), { text: 'which hinge for the latch?', via: 'chat', at: at(0) }).file
+    const hinge = g.threads[0].id
+    g = setAnswers(g, new Map([[g.threads[0].messages[0].id, { text: 'A T-hinge.', at: at(1) }]])).file
+    g = updateThread(g, hinge, { title: 'Latch hinge', state: 'answered', reply: 'A T-hinge.' }, 'task:lead-1', at(1)).file
+    expect(() => updateThread(g, hinge, { close: 'acked', user_words: 'please close the hinge thread' }, 'task:lead-1', at(10))).toThrow(ThreadError)
+  })
+
+  it('a done line with no words, or words on a merge, is no close', () => {
+    expect(closesNow({ state: 'done' })).toBe(false)
+    expect(closesNow({ state: 'done', words: 'close it', merge: 'th-0000000000b2' })).toBe(false)
+    expect(closesNow({ state: 'answered', words: 'close it' })).toBe(false)
   })
 })
 

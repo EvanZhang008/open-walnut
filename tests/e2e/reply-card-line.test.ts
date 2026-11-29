@@ -197,7 +197,7 @@ describe('a reply is its thread\'s reply', () => {
 
   // 2026-11-29, real use: two cards showed him their question twice and nothing else. A decision
   // line with no summary had written its question over the full summary the thread had.
-  it('a decision line with no summary keeps the summary its thread has; on a thread with none it is not put to him', async () => {
+  it('a decision line with no summary is never put to him over an earlier result or over nothing; with one it is', async () => {
     const first = await typeIntoChat('What about a water butt by the shed?')
     const butt = filedUnder(first)
     const full = 'A 200 litre butt fits by the shed door and fills from its gutter; the oak one lasts longer and costs 40 more than the plastic one.'
@@ -208,9 +208,17 @@ describe('a reply is its thread\'s reply', () => {
     const order = filedUnder(second)
     const line = `<walnut-card thread="${butt}" state="needs" ask="Oak or plastic for the water butt?" options="Plastic butt; Oak butt" kind="spending" why="The oak one costs 40 more than the budget he set"/>`
     await turn(second, `One choice is yours.\n\n${line}${order === butt ? '' : `\n<walnut-card thread="${order}" state="working" title="Order the water butt"/>`}`)
-    await vi.waitFor(async () => { expect(await threadOf(butt)).toMatchObject({ state: 'needs', ask: 'Oak or plastic for the water butt?' }) }, { timeout: 20_000, interval: 300 })
-    // The card reads its question, then all the thread said before: never the question twice.
-    expect((await threadOf(butt)).reply).toBe(full)
+    // The turn's end was read (its reply is under his message), so the line had its chance.
+    await vi.waitFor(async () => { expect((await threadOf(order)).messages.at(-1)?.answer?.text).toBe('One choice is yours.') }, { timeout: 20_000, interval: 300 })
+    await new Promise((r) => setTimeout(r, 1500))
+    // Not put to him: what the thread says is its earlier result, not this decision's background. Nothing changed.
+    expect(await threadOf(butt)).toMatchObject({ state: 'answered', reply: full })
+    // The same decision with what it is about: put to him, its summary under the question.
+    const SUMMARY = 'The oak butt lasts longer and costs 40 more than the plastic one; both fit by the shed door.'
+    const again = await typeIntoChat('So which one do I pick?')
+    const pick = filedUnder(again)
+    await turn(again, `Here is the choice.\n\n${line.replace(' options=', ` summary="${SUMMARY}" options=`)}${pick === butt ? '' : `\n<walnut-card thread="${pick}" merge="${butt}"/>`}`)
+    await vi.waitFor(async () => { expect(await threadOf(butt)).toMatchObject({ state: 'needs', ask: 'Oak or plastic for the water butt?', reply: SUMMARY }) }, { timeout: 20_000, interval: 300 })
 
     const third = await typeIntoChat('And a lid for it?')
     const lid = filedUnder(third)
@@ -246,6 +254,37 @@ describe('a reply is its thread\'s reply', () => {
     const got = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/${gate}`)).json()) as { thread: OrgThread }
     expect(got.thread.id).toBe(fence)
   }, 60_000)
+
+  // 2026-11-29, real use: a turn closed one thread with a thread_update call and wrote a card line
+  // for another, and he asked why two ways. A done line that quotes him closes the thread itself.
+  it('a close he asked for is the line itself: done with his words closes it, words he never wrote close nothing', async () => {
+    const first = await typeIntoChat('Which hinge for the gate latch?')
+    const latch = filedUnder(first)
+    await turn(first, `A T-hinge.\n\n<walnut-card thread="${latch}" state="answered" title="Gate latch hinge" summary="A T-hinge carries it."/>`)
+    await vi.waitFor(async () => { expect(await threadOf(latch)).toMatchObject({ state: 'answered', title: 'Gate latch hinge' }) }, { timeout: 20_000, interval: 300 })
+    const one = async (id: string) => ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/${id}`)).json()) as { thread: OrgThread }).thread
+
+    // Words he never wrote: the store refuses the close, and the thread stays open.
+    const second = await typeIntoChat('And is that hinge rust proof?')
+    const rust = filedUnder(second)
+    const RUST_REPLY = 'It is galvanised.'
+    await turn(second, `${RUST_REPLY}\n\n<walnut-card thread="${latch}" state="done" words="please close the latch thread now"/>${rust === latch ? '' : `\n<walnut-card thread="${rust}" state="answered" title="Rust proof hinge" summary="Galvanised."/>`}`)
+    await vi.waitFor(async () => { expect((await one(rust)).messages.at(-1)?.answer?.text).toBe(RUST_REPLY) }, { timeout: 20_000, interval: 300 })
+    await new Promise((r) => setTimeout(r, 1500))
+    expect((await one(latch)).closed).toBeUndefined()
+
+    // His own words, quoted on the line: closed, with the line's summary on the closed card.
+    const HIS = 'Good, the latch is all done, close it.'
+    const third = await typeIntoChat(HIS)
+    await turn(third, `Closed.\n\n<walnut-card thread="${latch}" state="done" words="${HIS}" summary="A galvanised T-hinge; closed as he asked."/>`)
+    await vi.waitFor(async () => {
+      const t = await one(latch)
+      expect(t.id).toBe(latch)
+      expect(t.closed).toBeDefined()
+      expect(t.reply).toBe('A galvanised T-hinge; closed as he asked.')
+    }, { timeout: 20_000, interval: 300 })
+    expect((await webRows()).map((r) => r.text).join('\n')).not.toContain('walnut-card')
+  }, 90_000)
 
   // A quiet turn (Walnut's own upkeep, sessions/quiet-turn.ts) runs no turn-end hook, so its words
   // are no reply to him and their card lines are never written (session-hooks/derive/session.ts).

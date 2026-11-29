@@ -149,8 +149,27 @@ describe('a decision line carries what a write after his words needs', () => {
     expect(readCardTags(`<walnut-card ${NEEDS} decision="same"/>`).cards[0]?.decision).toBe('same')
   })
 
+  // 2026-11-29, real use: a turn closed one thread with a thread_update call and wrote a line for
+  // another; a line carries his words now, so neither a close he asked for nor a combine needs a call.
+  it('a line carries his own words: a close with done, a combine with merge, nowhere else', () => {
+    const close = readCardTags(`<walnut-card thread="${FENCE}" state="done" words="the fence is done, close it" summary="Posts are in."/>`)
+    expect(close.errors).toEqual([])
+    expect(close.cards).toEqual([{ thread: FENCE, state: 'done', words: 'the fence is done, close it', summary: 'Posts are in.' }])
+    // The op's own name for them reads the same.
+    expect(readCardTags(`<walnut-card thread="${FENCE}" state="done" user_words="close it"/>`).cards).toEqual([{ thread: FENCE, state: 'done', words: 'close it' }])
+    const other = 'th-0000000000b2'
+    expect(readCardTags(`<walnut-card thread="${FENCE}" merge="${other}" words="put these two together"/>`).cards).toEqual([{ thread: FENCE, merge: other, words: 'put these two together' }])
+    // A merge still goes alone otherwise, and words mean nothing on any other state.
+    expect(readCardTags(`<walnut-card thread="${FENCE}" merge="${other}" words="together" title="Fence"/>`).errors[0]).toMatch(/merge goes alone/)
+    for (const state of ['working', 'waiting', 'answered', 'needs']) {
+      const read = readCardTags(`<walnut-card thread="${FENCE}" state="${state}" ask="Which wood?" words="close it"/>`)
+      expect(read.cards, state).toEqual([])
+      expect(read.errors[0], state).toMatch(/words="\.\.\." quotes him asking to close the thread, with state="done"/)
+    }
+  })
+
   it('the op\'s own field names read as the same attributes, one table', () => {
-    expect(CARD_ALIASES).toEqual({ since_you_wrote: 'since', user_kind: 'kind', user_kind_why: 'why' })
+    expect(CARD_ALIASES).toEqual({ since_you_wrote: 'since', user_kind: 'kind', user_kind_why: 'why', user_words: 'words' })
     const read = readCardTags(`<walnut-card thread="${FENCE}" state="needs" ask="Which wood?" options="Larch; Oak" user_kind="spending" user_kind_why="oak costs twice the budget" since_you_wrote="Checked both suppliers."/>`)
     expect(read.errors).toEqual([])
     expect(read.cards).toEqual([{ thread: FENCE, state: 'needs', ask: 'Which wood?', options: ['Larch', 'Oak'], kind: 'spending', why: 'oak costs twice the budget', since: 'Checked both suppliers.' }])

@@ -155,6 +155,7 @@ describe('the card line check sends back only lines to write', () => {
       gone: CARD_STOP_LINES.gone(`${t.id} is closed: a new ask about it is a new thread, which Walnut files and names to you`),
       unnamed: CARD_STOP_LINES.unnamed('th-placeholder'),
       merge: CARD_STOP_LINES.merge(t.id, 'A thread cannot be merged into itself'),
+      close: CARD_STOP_LINES.close(t.id, 'The user_words you quoted are not in a message of his in this thread written after everything said in it'),
       needs: CARD_STOP_LINES.needs(t.id, 'A question reaches the user only when it is theirs: name its user_kind'),
       missing: CARD_STOP_LINES.missing(t),
       returned: CARD_STOP_LINES.returned(t.id, ['since', 'decision']),
@@ -163,6 +164,9 @@ describe('the card line check sends back only lines to write', () => {
     // The store's fields in a decision's refusal are given as the line's own attributes.
     expect(texts.needs).toContain('In a card line user_kind is kind="..." and user_kind_why is why="...".')
     expect(texts.missing).toContain(`<walnut-card thread="${t.id}" state="answered"/>`)
+    // A close the store refused comes back as a line to write again, with the store's field under the line's name.
+    expect(texts.close).toContain('In a card line user_words is words="...".')
+    expect(texts.close).toMatch(/its line again with words="\.\.\." quoting him exactly\.$/)
   })
 
   it('a line that names no open thread, or no thread at all, holds no turn by itself: there is nothing to write in its place', () => {

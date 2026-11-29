@@ -16,7 +16,9 @@
  *    second send-back to name the next one. A decision refused or not read here is also named by
  *    the next status question (status-thread-asked.ts), in case the session's corrected line fails
  *    too;
- *  - a merge the task's own Threads refuse.
+ *  - a merge the task's own Threads refuse;
+ *  - a close on his own words (state done with words) the store refuses: written here like a
+ *    decision line, so a session never needs a thread_update to close what he asked to close.
  * Once per turn (the hook says nothing on a stop it caused: `stop_hook_active`), and each thing is
  * named at most MAX_CARD_NUDGES times, so a session that cannot fix a line is not held again for it.
  * A session with no Stop hook, or spawned before the hook sent the last lines, is never held: its
@@ -37,7 +39,7 @@ import { cardTagLine, CARD_TAG_FORM, readCardTags, type CardTag } from '../../li
 import { asksThreads } from '../sessions/status-threads.js';
 import { clause } from '../../utils/format.js';
 import { endsDecision, holdCards, noteStopCheck, noteUnreadDecisions, queuedThreads, readBefore } from './reply-card.js';
-import { applyNeedsCard, CardLineLacks, cardsNow, needsKey, notOpenReason, upAlready, type CardLack } from './reply-card-decision.js';
+import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, closeKey, closesNow, needsKey, notOpenReason, upAlready, type CardLack } from './reply-card-decision.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { mergeThreads, type OrgThread, type ThreadMessage } from './threads-model.js';
@@ -98,7 +100,9 @@ export const CARD_STOP_LINES = {
   gone: (why: string) => `${clause(why)}. That line is not written; give no line for it.`,
   /** A state line with no thread id where one belongs (lib/card-tag.ts `unnamed`): a placeholder, "none", a made-up id. */
   unnamed: (value: string) => `a card line named no thread (thread=${JSON.stringify(value)}): a line is only for a thread whose id you were given, in the note on his message or here. That line is not written; give no line for it.`,
-  merge: (thread: string, why: string) => `${thread} was not merged: ${period(why)} Give it a line with its own state, or merge it into a thread that takes it.`,
+  merge: (thread: string, why: string) => `${thread} was not merged: ${period(why)}${/\buser_words\b/.test(why) ? ' In a merge line user_words is words="...".' : ''} Give it a line with its own state, or merge it into a thread that takes it.`,
+  /** A close on his words (state done with words) the store refused (reply-card-decision.ts applyCloseCard). */
+  close: (thread: string, why: string) => `${thread} was not closed. ${period(why)}${/\buser_words\b/.test(why) ? ' In a card line user_words is words="...".' : ''} Give it a line with its own state, or its line again with words="..." quoting him exactly.`,
   needs: (thread: string, why: string) => `the decision on ${thread} was not put to him. ${period(why)}${/\buser_kind\b/.test(why) ? ' In a card line user_kind is kind="..." and user_kind_why is why="...".' : ''} Its card line again, with that fixed.`,
   /** A decision the store would refuse because he wrote on the thread since it last waited, or it asked before (reply-card-decision.ts CardLineLacks): every attribute it lacks. */
   returned: (thread: string, lacks: readonly CardLack[]) => `the decision on ${thread} was not put to him: ${lacks.includes('since') ? 'he wrote on it since it last waited on him' : 'it asked him a decision before'}. Its line again with ${lacks.map((l) => RETURN_ATTRIBUTES[l]).join(' and ')}.`,
@@ -155,6 +159,18 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     named.add(c.thread);
     const gone = notOpenReason(file, c.thread);
     if (gone) { things.push({ key: `gone:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(gone) }); continue; }
+    // He asked to close it, in his own words on the line: closed here, by the store's own rules.
+    if (closesNow(c)) {
+      try {
+        await applyCloseCard(taskId, sid, c);
+        asked.push(closeKey(c));
+      } catch (err) {
+        things.push({ key: `close:${closeKey(c)}`, kind: 'close', thread: c.thread, line: CARD_STOP_LINES.close(c.thread, errorText(err)) });
+        continue;
+      }
+      good.push(c);
+      continue;
+    }
     // A line that says a decision still before him is over: never written, and never dropped unsaid.
     if (!c.merge && endsDecision(c.state) && file.threads.find((t) => t.id === c.thread)?.state === 'needs') {
       things.push({ key: `waits:${c.thread}`, kind: 'waits', thread: c.thread, line: CARD_STOP_LINES.waits(c.thread) });
@@ -162,7 +178,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     }
     // A merge inside the task's own Threads is tried on a copy; one across its tree is judged where it is written.
     if (c.merge && file.threads.some((t) => t.id === c.merge)) {
-      try { mergeThreads(file, c.thread, c.merge, `task:${taskId}`, new Date(nowMs).toISOString()); } catch (err) {
+      try { mergeThreads(file, c.thread, c.merge, `task:${taskId}`, new Date(nowMs).toISOString(), c.words ? { userWords: c.words } : {}); } catch (err) {
         things.push({ key: `merge:${c.thread}:${c.merge}`, kind: 'merge', thread: c.thread, line: CARD_STOP_LINES.merge(c.thread, errorText(err)) });
         continue;
       }
