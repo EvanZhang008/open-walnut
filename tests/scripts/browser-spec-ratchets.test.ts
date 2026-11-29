@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { testMatchNames } from '../e2e/browser/side-config-specs'
-import { HOST_FIXTURE_CALL, SIGN_IN_CALL } from '../e2e/browser/one-at-a-time-specs'
+import { HOST_FIXTURE_CALL, ENGINE_SETUP_CALL, SIGN_IN_CALL } from '../e2e/browser/one-at-a-time-specs'
 
 const DIR = path.resolve(__dirname, '../e2e/browser')
 const sources = fs.readdirSync(DIR)
@@ -279,12 +279,13 @@ describe('specs that change something the server has only one of', () => {
   const hostFixture = specsOf(HOST_FIXTURE_CALL)
   const groups: Record<string, string[]> = {
     'host fixture': hostFixture,
-    'sign-in': specsOf(SIGN_IN_CALL).filter((s) => !hostFixture.includes(s)),
+    // The engine setup specs (2026-11-29) share the sign-in specs' one-at-a-time project.
+    'sign-in': [...new Set([...specsOf(SIGN_IN_CALL), ...specsOf(ENGINE_SETUP_CALL)])].filter((s) => !hostFixture.includes(s)),
   }
   const globs = (v: unknown): string[] => (Array.isArray(v) ? v : v === undefined ? [] : [v]).map(String)
 
   it('no spec is in two groups', () => {
-    expect(specsOf(SIGN_IN_CALL).filter((s) => hostFixture.includes(s))).toEqual([])
+    expect([...specsOf(SIGN_IN_CALL), ...specsOf(ENGINE_SETUP_CALL)].filter((s) => hostFixture.includes(s))).toEqual([])
   })
 
   it('no project runs them beside other tests', async () => {

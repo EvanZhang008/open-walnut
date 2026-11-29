@@ -21,7 +21,8 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { startProofVideo, type ProofVideo } from './proof-video'
 import { notSignedInSentence } from '../../../src/core/agents/engine-sign-in-words'
-import { reinstallFakeAgy, uninstallFakeAgy } from './fake-agy-fixture'
+import fs from 'node:fs'
+import { fakeAgyPath, reinstallFakeAgy, uninstallFakeAgy } from './fake-agy-fixture'
 import { draftEngineButton, openDraft } from './draft-helpers'
 
 test.setTimeout(240_000)
@@ -215,8 +216,11 @@ test("the picker's locked Antigravity on a host without it: Install goes to that
   await video.caption("Install: Settings opens on this computer's row, and the install runs")
   const row = localRow(page)
   await expect(row).toBeVisible({ timeout: 20_000 })
-  await expect(row.locator('.wn-notice-status')).toHaveText('Installing', { timeout: 20_000 })
-  await video.hold(HOLD)
+  // The install itself runs: the fake installer writes the CLI back. Its "Installing" lasts only
+  // FAKE_AGY_INSTALL_SECONDS, which a loaded run can spend opening Settings (2026-11-29: the deep
+  // test missed it once), so this test waits for what the install leaves; the test above, which
+  // starts the install from the row, checks the "Installing" state.
+  await expect.poll(() => fs.existsSync(fakeAgyPath()), { timeout: 60_000 }).toBe(true)
   await expect(row.locator('.wn-notice-status')).toHaveText('Not signed in', { timeout: 60_000 })
   await expect(row.getByTestId('engine-sign-in-action')).toHaveText('Sign in with Google')
   await video.caption('Installed: the next step is its sign-in')

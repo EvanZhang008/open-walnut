@@ -9,7 +9,7 @@ import { VIDEO_USE, withVideoReporter } from './tests/e2e/browser/pw-video.js'
 // Linux WebKit paints on the CPU: its GL painting threads crash the page on software GL.
 import './tests/e2e/browser/pw-webkit-paint.js'
 import { sideConfigSpecs } from './tests/e2e/browser/side-config-specs.js'
-import { HOST_FIXTURE_CALL, SIGN_IN_CALL, specsCalling } from './tests/e2e/browser/one-at-a-time-specs.js'
+import { ENGINE_SETUP_CALL, HOST_FIXTURE_CALL, SIGN_IN_CALL, specsCalling } from './tests/e2e/browser/one-at-a-time-specs.js'
 import { returningVisitorStorage } from './tests/e2e/browser/pw-storage.js'
 import { bunCommand } from './tests/helpers/bun-runtime.js'
 
@@ -23,12 +23,14 @@ engageGate(testPort)
 
 // Specs that change something the fixture server has only one of race each other when
 // two workers run them at once (tests/e2e/browser/one-at-a-time-specs.ts): the specs that
-// swap its host fixture, and the specs that drive its tunnel or sign browsers in. Each
+// swap its host fixture, and the specs that drive its tunnel, sign browsers in or set up an
+// engine on its host (its one CLI and sign-in). Each
 // group runs in a project of its own, one at a time, while every other spec stays parallel.
 // Found by what they call, so a new one joins its group by itself.
 const browserDir = path.join(import.meta.dirname, 'tests/e2e/browser')
 const hostFixtureSpecs = specsCalling(browserDir, HOST_FIXTURE_CALL)
-const signInSpecs = specsCalling(browserDir, SIGN_IN_CALL).filter((s) => !hostFixtureSpecs.includes(s))
+const signInSpecs = [...new Set([...specsCalling(browserDir, SIGN_IN_CALL), ...specsCalling(browserDir, ENGINE_SETUP_CALL)])]
+  .filter((s) => !hostFixtureSpecs.includes(s))
 // Specs with their own config and fixture (replica, cloud host, host alone, ...).
 // Every project names them again: a project's testIgnore replaces the top-level one.
 // A `*.local.spec.ts` is a person's own walk-through (a demo video, a one-off check) and stays

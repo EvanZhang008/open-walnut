@@ -17,6 +17,11 @@
  *   links reads that state: the page makes a new link whenever any browser signs in on the
  *   server (2026-11-19: browser-access-addresses counted a third link, made when
  *   browser-access-tunnel signed a phone in beside it).
+ * - The engine setup on the server's own host (fake-agy-fixture.ts): its one Antigravity CLI,
+ *   which a spec removes to test the install, and the one sign-in it holds per host. Two tests of
+ *   one such spec in two workers ended each other's sign-in and found the CLI gone (2026-11-29:
+ *   the picker's Install test failed once in the deep test; a repeated run showed two workers
+ *   starting and finishing sign-ins on the same host at once).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -26,6 +31,9 @@ export const HOST_FIXTURE_CALL = /\b(?:loadFixture|hostFixture|resetServerHostFi
 
 /** A spec that drives the server's tunnel, signs a browser in, or serves its page's phone links (sign-in-state.ts). */
 export const SIGN_IN_CALL = /\b(?:useServerTunnel|startServerTunnel|mintBrowserCode|serveBrowserCodes)\(/
+
+/** A spec that removes or puts back the server host's engine CLI, or signs that engine in there. */
+export const ENGINE_SETUP_CALL = /\b(?:uninstallFakeAgy|reinstallFakeAgy)\(|\/api\/engines\/[a-z-]+\/sign-(?:in|out)/
 
 /** `**\/<spec>` globs of the specs in `dir` whose source matches `call`. */
 export function specsCalling(dir: string, call: RegExp): string[] {
