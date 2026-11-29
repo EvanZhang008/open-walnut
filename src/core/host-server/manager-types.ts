@@ -10,6 +10,7 @@ import type { HostFileSource } from './host-file.js'
 import type { InstallState } from './install.js'
 import type { FollowerFloors, FollowerGateReason } from './eligibility.js'
 import type { TryLaterKind } from './try-later.js'
+import type { PluginBackendReport } from '../plugins/backend-placement.js'
 
 /** What the manager needs of a host's daemon connection (DaemonConnection has it). */
 export interface HostServerHost {
@@ -97,6 +98,11 @@ export interface HostServerSettings {
   copies?: Record<string, boolean>
   /** `hosts.<key>.server.ask_bypass`: a new ask on the host while the Mac is away may start in bypass (WP12). */
   askBypass?: boolean
+  /**
+   * The built-in plugins whose backend this host's replica runs (experiment plugin_backend_on_host,
+   * plugins/backend-placement.ts backendsPlacedOn): sorted, deduplicated, absent when none.
+   */
+  pluginBackends?: string[]
 }
 
 export type HostServerPhase =
@@ -128,6 +134,8 @@ export interface HostServerView {
     journal?: Record<string, unknown> | null
     /** What the server itself can do (session-judge-v1: it runs and judges its sessions; session-channel/switch.ts). */
     capabilities?: string[]
+    /** Per placed plugin, whether its backend runs there (replica/plugin-backends.ts; capability plugin-backends only). */
+    pluginBackends?: Record<string, PluginBackendReport>
   } | null
   /**
    * The reported tunnel's `since` on this computer's clock (the host's clock may differ): its

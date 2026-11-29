@@ -150,6 +150,27 @@ function markOf(home: string, text: string | null): HandedOverHome {
   return { home, state, ...(to ? { to } : {}) }
 }
 
+/**
+ * The marker of the data home `home` itself, read the other way round from the guards here: for a
+ * reader that may use the home only once it was handed over (a host replica running a plugin from
+ * it, replica/handed-over-plugin-read.ts). `handed-over` only for a marker that reads, says the
+ * switch committed and names it; a torn or unreadable marker is `torn`, never a pass.
+ */
+export type HandOverRead = { state: 'none' | 'torn' } | { state: 'switching' | 'handed-over'; switchId: string }
+export function readHandOverStrict(home: string): HandOverRead {
+  let text: string
+  try { text = fs.readFileSync(path.join(home, LEADER_SWITCH_MARKER_REL), 'utf8') } catch (err) {
+    return { state: noMark(err) ? 'none' : 'torn' }
+  }
+  try {
+    const m = JSON.parse(text) as { state?: unknown; switchId?: unknown } | null
+    if ((m?.state === 'switching' || m?.state === 'handed-over') && typeof m.switchId === 'string' && m.switchId) {
+      return { state: m.state, switchId: m.switchId }
+    }
+  } catch { /* torn */ }
+  return { state: 'torn' }
+}
+
 /** The marker of the data home at `dir` or above it (a repo inside a home: plugins/<x>), or null. */
 export function leaderHomeMarkAt(dir: string): HandedOverHome | null {
   let at = path.resolve(dir)

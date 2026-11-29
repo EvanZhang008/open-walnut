@@ -32,9 +32,10 @@ import { backupLeader } from './capabilities/backup-leader.js'
 import { hostLocalCalls } from './capabilities/host-local-calls.js'
 import { LEADER_DOORS, openLeaderDoor } from './leader-doors.js'
 import { witnessDoor } from './capabilities/witness-door.js'
+import { pluginBackends } from './capabilities/plugin-backends.js'
 
 /** Every capability, in the order the boot policy line and serverCapabilities list them. */
-export const MANIFESTS = [publicDoor, bridgeDoor, cloudExec, backupLeader, hostLocalCalls, witnessDoor] as const
+export const MANIFESTS = [publicDoor, bridgeDoor, cloudExec, backupLeader, hostLocalCalls, witnessDoor, pluginBackends] as const
 export type Capability = (typeof MANIFESTS)[number]['name']
 export const CAPABILITIES: readonly Capability[] = MANIFESTS.map((m) => m.name)
 

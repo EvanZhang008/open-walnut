@@ -72,6 +72,13 @@ describe('resolveCapabilities', () => {
     expect(CAPABILITIES).toContain('host-local-calls')
   })
 
+  it('plugin-backends is a host replica\'s own: taken beside host-local-calls there, ignored on a leader, refused by the companion', () => {
+    expect(resolveCapabilities('host-local-calls,plugin-backends', false, true)).toEqual({ capabilities: new Set(['host-local-calls', 'plugin-backends']), ignored: null })
+    expect(resolveCapabilities('plugin-backends', false, false)).toEqual({ capabilities: new Set(), ignored: 'plugin-backends' })
+    expect(() => resolveCapabilities('plugin-backends', true)).toThrow(/is not a capability/)
+    for (const where of ['host', 'mac', 'cloud'] as const) expect(defaultCapabilities(where).has('plugin-backends')).toBe(false)
+  })
+
   it('every server opens the same witness door when its env names it, and only then: companion, host replica, leader (N1)', () => {
     expect(resolveCapabilities('witness-door', false, true)).toEqual({ capabilities: new Set(['witness-door']), ignored: null })
     expect(resolveCapabilities('host-local-calls,witness-door', false, true).capabilities).toEqual(new Set(['host-local-calls', 'witness-door']))

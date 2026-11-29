@@ -132,6 +132,42 @@ describe('a copy closes every account door, and only those', () => {
 })
 
 /**
+ * A host replica that runs plugin backends for its leader (capability plugin-backends) holds every
+ * account door shut until the leader's write permission reaches it: its plugins send nothing outward
+ * from there. It is no copy: what asks accountDoorsClosedWhy (the sessions' MCP config) is unchanged.
+ */
+describe('a host replica running plugin backends holds every account door, and only those', () => {
+  afterEach(() => { doors.holdAccountDoorsUntilLeader(null) })
+  const kinds = Object.keys(doors.DOOR_REACH) as Array<keyof typeof doors.DOOR_REACH>
+
+  it.each(kinds)('%s', async (kind) => {
+    doors.holdAccountDoorsUntilLeader('its plugins run here for the leader')
+    expect(doors.accountDoorsGuarded()).toBe(true)
+    expect(doors.accountDoorsClosedWhy()).toBeNull()
+    const thrown = (() => { try { doors.assertOutwardDoor(kind, 'op-1'); return null } catch (e) { return e } })()
+    const begun = await doors.beginOutwardSend(kind, 'op-1').then(() => null, (e: unknown) => e)
+    if (doors.DOOR_REACH[kind] === 'account') {
+      expect(doors.isPermitRefusal(thrown), kind).toBe(true)
+      expect(doors.isPermitRefusal(begun), kind).toBe(true)
+      expect(doors.doorRefusalMessage(thrown)).toBe(`This Walnut server does not change your accounts yet (its plugins run here for the leader): it did not act (${kind} op-1).`)
+    } else {
+      expect(thrown).toBeNull()
+      expect(begun).toBeNull()
+    }
+  })
+
+  it('a copy says its own sentence first; with neither, every door is as before', () => {
+    doors.holdAccountDoorsUntilLeader('its plugins run here for the leader')
+    doors.closeAccountDoors('an ephemeral server')
+    expect(() => doors.assertOutwardDoor('mail-write', 'x')).toThrow(/isolated test server/)
+    doors.closeAccountDoors(null)
+    doors.holdAccountDoorsUntilLeader(null)
+    expect(doors.accountDoorsGuarded()).toBe(false)
+    expect(() => doors.assertOutwardDoor('mail-write', 'x')).not.toThrow()
+  })
+})
+
+/**
  * Every built-in integration, by its directory (or file) under src/integrations/ with a
  * manifest.json, and the account doors its writes pass. A new integration fails here until it
  * is listed: name the door kinds its writes go through (and give it doors in OUTWARD_DOORS if it

@@ -234,7 +234,11 @@ export function getHostServerManager(): HostServerManager | null {
       const { getConfig } = await import('../config-manager.js')
       const config = await getConfig()
       const host = config.hosts?.[hostKey]
-      return host ? withThisWalnutTunnel(hostKey, hostServerSettingsFrom(host.server, host.server_program, followerOnByDefault(host)), config) : null
+      if (!host) return null
+      const settings = withThisWalnutTunnel(hostKey, hostServerSettingsFrom(host.server, host.server_program, followerOnByDefault(host)), config)
+      // The built-in plugins whose backend runs there (experiment plugin_backend_on_host): none, no field.
+      const backends = await (await import('../plugins/backend-runner.js')).pluginBackendsForHost(hostKey, config)
+      return backends.length ? { ...settings, pluginBackends: backends } : settings
     },
     label: async (hostKey) => {
       const { getConfig } = await import('../config-manager.js')

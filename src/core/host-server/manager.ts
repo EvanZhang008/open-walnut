@@ -67,7 +67,7 @@ import {
 } from './install.js'
 import { DEFAULT_UPDATE_MAX_BEHIND_MS, DEFAULT_UPDATE_QUIET_MS, heldNotice, updateHold } from './update-hold.js'
 import { requestOver } from './request-over.js'
-import { hostProgramRun, hostServerEnvOf } from './replica-run.js'
+import { hostProgramRun, hostServerEnvOf, withPluginBackends } from './replica-run.js'
 import { FOLLOWER_FLOORS, judgeFollowerRoom, roomProbeScript, type FollowerGateReason } from './eligibility.js'
 import { createTryLater, inWords, type TryLaterKind } from './try-later.js'
 import { FOLLOWER_GATEWAY_CAPABILITY } from '../../providers/follower-gateway-core.js'
@@ -642,16 +642,24 @@ export function createHostServerManager(deps: ManagerDeps) {
       // The full program as this host's replica wherever the daemon can (D13: the default since
       // the WP14 release gate); `server_program: 'host-server'` keeps the plain host server.
       const replica = settings!.program !== 'host-server' && host.hasCapability('replica-host-v1')
-      const specOf = async (p: WorkingProgram, port: number) => ({
-        v: 1, home: deps.home, walnutId: await deps.walnutId(),
-        command: p.command, args: p.args, cwd: p.cwd, env: p.env,
-        ...(p.fallback ? { fallback: p.fallback } : {}),
-        log: p.log, port,
-        // Read by the server while it runs: a change here restarts nothing. `pluginsKeepTasks`: the
-        // plugins that keep their tasks to their own view, which a follower that loads no plugin
-        // manifest stamps its away creates by (plugin-task-visibility.ts).
-        settings: { expose: copyless ? null : exposeSettings, exposeRetry: retryCount(hostKey), pluginsKeepTasks: pluginsKeepingTasks() },
-      })
+      // The built-in plugins whose backend this host's replica runs (experiment plugin_backend_on_host,
+      // plugins/backend-placement.ts): the capability in its env, the ids in its settings. None placed:
+      // the spec is the bytes it was before.
+      const backends = settings!.pluginBackends ?? []
+      const specOf = async (p: WorkingProgram, port: number) => {
+        const runs = withPluginBackends(p, backends)
+        const named = runs === p ? [] : backends
+        return {
+          v: 1, home: deps.home, walnutId: await deps.walnutId(),
+          command: p.command, args: p.args, cwd: p.cwd, env: runs.env,
+          ...(p.fallback ? { fallback: p.fallback } : {}),
+          log: p.log, port,
+          // Read by the server while it runs: a change here restarts nothing. `pluginsKeepTasks`: the
+          // plugins that keep their tasks to their own view, which a follower that loads no plugin
+          // manifest stamps its away creates by (plugin-task-visibility.ts).
+          settings: { expose: copyless ? null : exposeSettings, exposeRetry: retryCount(hostKey), pluginsKeepTasks: pluginsKeepingTasks(), ...(named.length ? { pluginBackends: named } : {}) },
+        }
+      }
       // A newer build of this Mac waits while the program that works there reports (update-hold.ts):
       // the host keeps it, with the settings of now, and nothing is sent.
       // A host on only by default, with nothing of this Walnut yet: one starts only where it runs

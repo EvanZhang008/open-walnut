@@ -411,16 +411,48 @@ export class PluginStorage implements Disposable {
   }
 }
 
+/**
+ * A plugin's credentials read from another home on this machine, held in memory only: a host
+ * replica that runs a plugin's backend reads them from its machine's handed-over home
+ * (replica/plugin-backends.ts) and never copies them. The plugin's own store (this server's
+ * secrets/plugins/<id>.json) is read first; a seeded key the plugin deleted is named, without its
+ * value, in secrets/plugins/<id>.removed.json beside it.
+ */
+const secretSeeds = new Map<string, Readonly<Record<string, string>>>()
+
+/** Seed (or with null, forget) `pluginId`'s credentials read elsewhere. */
+export function seedPluginSecrets(pluginId: string, values: Readonly<Record<string, string>> | null): void {
+  validatePluginId(pluginId)
+  if (values) secretSeeds.set(pluginId, { ...values })
+  else secretSeeds.delete(pluginId)
+}
+
+/** Whether `pluginId` wrote or removed a credential in this server's own store (its seeded copy is older now). */
+export async function pluginWroteSecret(pluginId: string, home = WALNUT_HOME): Promise<boolean> {
+  const dir = path.join(home, 'secrets', 'plugins')
+  const own = await readJsonFile<Record<string, string>>(path.join(dir, `${validatePluginId(pluginId)}.json`), {})
+  const removed = await readJsonFile<string[]>(path.join(dir, `${pluginId}.removed.json`), [])
+  return Object.keys(own).length > 0 || (Array.isArray(removed) && removed.length > 0)
+}
+
 export class PluginSecretStore {
   private readonly filePath: string
+  private readonly removedPath: string
+  private readonly pluginId: string
 
   constructor(pluginId: string) {
-    this.filePath = path.join(WALNUT_HOME, 'secrets', 'plugins', `${validatePluginId(pluginId)}.json`)
+    this.pluginId = validatePluginId(pluginId)
+    this.filePath = path.join(WALNUT_HOME, 'secrets', 'plugins', `${pluginId}.json`)
+    this.removedPath = path.join(WALNUT_HOME, 'secrets', 'plugins', `${pluginId}.removed.json`)
   }
 
   async get(name: string): Promise<string | undefined> {
     this.validateKey(name)
-    return (await readJsonFile<Record<string, string>>(this.filePath, {}))[name]
+    const own = (await readJsonFile<Record<string, string>>(this.filePath, {}))[name]
+    if (own !== undefined) return own
+    const seed = secretSeeds.get(this.pluginId)
+    if (!seed || !Object.prototype.hasOwnProperty.call(seed, name) || (await this.removed()).has(name)) return undefined
+    return seed[name]
   }
 
   async set(name: string, value: string): Promise<void> {
@@ -443,10 +475,28 @@ export class PluginSecretStore {
       delete current[name]
       return current
     }, { mode: 0o600 })
+    // A seeded key stays gone: its name (never its value) is kept beside the plugin's own store.
+    const seed = secretSeeds.get(this.pluginId)
+    if (seed && Object.prototype.hasOwnProperty.call(seed, name)) {
+      await updateJsonFile<string[]>(this.removedPath, [], (current) => {
+        const names = new Set(Array.isArray(current) ? current : [])
+        names.add(name)
+        return [...names].sort()
+      }, { mode: 0o600 })
+    }
   }
 
   async keys(): Promise<string[]> {
-    return Object.keys(await readJsonFile<Record<string, string>>(this.filePath, {})).sort()
+    const own = Object.keys(await readJsonFile<Record<string, string>>(this.filePath, {}))
+    const seed = secretSeeds.get(this.pluginId)
+    if (!seed) return own.sort()
+    const removed = await this.removed()
+    return [...new Set([...own, ...Object.keys(seed).filter((k) => !removed.has(k))])].sort()
+  }
+
+  private async removed(): Promise<Set<string>> {
+    const names = await readJsonFile<unknown>(this.removedPath, [])
+    return new Set(Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [])
   }
 
   private validateKey(name: string): void {

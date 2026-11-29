@@ -151,6 +151,12 @@ export interface ReplicaFrontOptions {
    * the report has no such field.
    */
   sessionSide?: () => Record<string, unknown> | null
+  /**
+   * The plugin backends this replica runs for its leader (capability plugin-backends,
+   * replica/plugin-backends.ts): per named plugin, live or why not. Null or absent: the report has
+   * no such field, as before.
+   */
+  pluginBackends?: () => Record<string, unknown> | null
 }
 
 export interface ReplicaFront {
@@ -460,7 +466,13 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
       ...(opts.localCalls ? { callSocket: callSocket(), offlineAnswers: view?.view.offlineAnswers ?? null } : {}),
       ...capabilitiesField(),
       ...sessionSideField(),
+      ...pluginBackendsField(),
     }
+  }
+
+  function pluginBackendsField(): { pluginBackends?: Record<string, unknown> } {
+    const backends = opts.pluginBackends?.() ?? null
+    return backends ? { pluginBackends: backends } : {}
   }
 
   function sessionSideField(): { sessionSide?: Record<string, unknown> } {

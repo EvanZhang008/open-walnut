@@ -106,7 +106,7 @@ import * as chatHistory from '../core/chat-history.js'
 import { gitPullWalnut, commitIfDirty, autoSync, isGitAvailable, isLockContention, checkRepoSize, getSyncGuardState, REPO_SIZE_RECOVERY_KEY, gitQuietAt, endGitQuiet, quietGitWriters, waitForSyncSettled } from '../integrations/git-sync.js'
 import { bootPull, dataRepoReady } from './data-repo-boot.js'
 import { registry } from '../core/integration-registry.js'
-import { clearPluginQuarantine, disableLoadedPlugin, disposeLoadedPlugins, forgetBundledPlugin, isStoreSourcePlugin, getPluginJobSources, getPluginLifecycleRecords, getPluginReloadIds, isPluginCatalogueLoading, loadNewPlugins, loadPlugins, migrateConfigToPlugins, pluginsDeclaringHubPorts, pluginsKeepingTasks, reloadLoadedPlugin, reloadLoadedPlugins, runPluginMigrations, settlePluginBackend, getUnconfiguredPlugins, pluginStarting } from '../core/integration-loader.js'
+import { clearPluginQuarantine, disableLoadedPlugin, disposeLoadedPlugins, forgetBundledPlugin, isStoreSourcePlugin, getPluginJobSources, getPluginLifecycleRecords, getPluginReloadIds, isPluginCatalogueLoading, loadNewPlugins, loadPlugins, loadPluginsFrom, migrateConfigToPlugins, pluginsDeclaringHubPorts, pluginsKeepingTasks, reloadLoadedPlugin, reloadLoadedPlugins, runPluginMigrations, settlePluginBackend, getUnconfiguredPlugins, pluginStarting } from '../core/integration-loader.js'
 import { disposeCoreServices, publishCalendarSource, publishFeatureNodes, publishMailCalendarCredentials } from '../core/platform-services.js'
 import type { SyncPollContext } from '../core/integration-types.js'
 import { recordSyncSuccess, recordSyncFailure, decideSyncFailureNotice, decideConnectionNotice, getSyncHealth, reconcileCardWanted, StreakWarnings, type ConnectionWatch } from '../core/plugin-sync-health.js'
@@ -719,6 +719,8 @@ let hostReplicaFront: import('../replica/front.js').ReplicaFront | null = null
 let hostReplicaAway: { stop(): void } | null = null
 /** A host replica's console door (replica/console-door.ts): the handed-over leader's address on its machine. Null elsewhere. */
 let hostConsoleDoor: import('../replica/console-door.js').ConsoleDoor | null = null
+/** A host replica's plugin backends (capability plugin-backends, replica/plugin-backends.ts). Null elsewhere. */
+let hostPluginBackends: import('../replica/plugin-backends.js').HostPluginBackends | null = null
 /** The leader's runner of plugin backends placed on another machine (plugins/backend-runner.ts): its stop. */
 let stopLeaderBackendRunner: (() => void) | null = null
 /** Walnut Connect's door (connect-door.ts): open while the experiment is on, on the leader only. */
@@ -1581,6 +1583,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // Whether it judges them now, or stood down for an older leader (old-leader-watch.ts): the leader's Walnut Health reads it.
       sessionSide: () => hostSessionsSide?.() ?? null,
       consoleServed: () => hostConsoleDoor?.status().state === 'serving',
+      // The plugin backends its leader placed here (capabilities/plugin-backends.ts): in each report.
+      ...(hasCapability('plugin-backends') ? { pluginBackends: () => hostPluginBackends?.report() ?? null } : {}),
     })
     const front = hostReplicaFront
     if (hasCapability('host-local-calls')) {
@@ -7162,6 +7166,33 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // This is what tells them the list is whole now, instead of waiting on their own retry.
   bus.emit('plugin:runtime-changed', { action: 'loaded' }, ['web-ui'], { source: 'plugin-loader' })
 
+  // A host replica on the machine that led before a switch: the plugin backends its leader placed
+  // here (capabilities/plugin-backends.ts). Never awaited and never thrown: a plugin that fails to
+  // load must not stop this server starting. Its account doors stay shut first: until the leader's
+  // write permission reaches it, a plugin here sends nothing to the person's accounts.
+  if (hasCapability('plugin-backends') && hostReplicaFront) {
+    const front = hostReplicaFront
+    try {
+      ;(await import('../core/leader/switch/doors.js')).holdAccountDoorsUntilLeader('its plugins run here for the leader, which has not given this machine its write permission')
+      const [{ startHostPluginBackends }, storage] = await Promise.all([import('../replica/plugin-backends.js'), import('../core/plugins/plugin-storage.js')])
+      const backends = startHostPluginBackends({
+        walnutId: (process.env.WALNUT_WALNUT_ID ?? '').trim(),
+        named: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackends,
+        load: (request) => loadPluginsFrom(registry, request),
+        unload: () => disposeLoadedPlugins(registry),
+        records: () => getPluginLifecycleRecords(registry),
+        seed: (id, secrets) => storage.seedPluginSecrets(id, secrets),
+        wroteSecret: (id) => storage.pluginWroteSecret(id),
+        log: (level, msg, data) => log.web[level](msg, data),
+      })
+      hostPluginBackends = backends
+      front.link.on('view', () => { void backends.look() })
+      void backends.look()
+    } catch (err) {
+      log.web.warn('plugin backends: did not start on this host', { error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
   // -- Run plugin data migrations (move legacy task fields to ext) --
   try {
     await runPluginMigrations(registry)
@@ -8260,6 +8291,10 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     try { stopLeaderBackendRunner() } catch { /* best-effort */ }
     stopLeaderBackendRunner = null
   }
+  // Before the front: it reads the follower view. The plugins it loaded go with the plugin step below.
+  const pluginBackends = hostPluginBackends
+  hostPluginBackends = null
+  await shutdownStep('host plugin backends', () => pluginBackends?.stop())
   // Before the front: its watch timer asks the link, and its copy watcher and RPC answer are module globals.
   if (hostReplicaAway) {
     try { hostReplicaAway.stop() } catch { /* best-effort */ }

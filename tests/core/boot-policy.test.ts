@@ -202,6 +202,8 @@ const CAPABILITY_JOBS: Record<Capability, BootJob[]> = {
   'host-local-calls': [],
   // Two routes outside /api (the witness's direct door and its setup), mounted in server.ts: no boot row.
   'witness-door': [],
+  // A host replica's own: it loads the plugins its leader placed on it, gated by the capability itself (no boot row).
+  'plugin-backends': [],
 }
 
 /** What the companion still runs on its own pipeline, and the stage that decides each. */

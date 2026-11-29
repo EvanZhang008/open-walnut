@@ -177,9 +177,25 @@ let accountIsolation: string | null = null
 /** The account kinds a closed process still opens on purpose (closeAccountDoors `open`). */
 let accountKindsOpen: ReadonlySet<OutwardDoorKind> = new Set()
 
+/**
+ * Why this process holds every door that reaches an account shut until its leader's write permission
+ * reaches it (holdAccountDoorsUntilLeader), or null. Not a copy: accountDoorsClosedWhy stays null.
+ */
+let accountHold: string | null = null
+
 /** A closed account door refuses `kind` now. */
 function accountDoorClosed(kind: OutwardDoorKind): boolean {
-  return accountIsolation !== null && DOOR_REACH[kind] === 'account' && !accountKindsOpen.has(kind)
+  if (DOOR_REACH[kind] !== 'account') return false
+  return (accountIsolation !== null && !accountKindsOpen.has(kind)) || accountHold !== null
+}
+
+/** The refusal of a closed account door: a copy's (closeAccountDoors) first, else a hold's. */
+function closedDoorRefusal(kind: OutwardDoorKind, opId: string): Error {
+  if (accountIsolation !== null && !accountKindsOpen.has(kind)) return isolationRefusal(kind, opId, accountIsolation)
+  const err = new Error(`This Walnut server does not change your accounts yet (${accountHold}): it did not act (${kind} ${opId}).`)
+  err.name = 'PermitNotHeld'
+  ;(err as Error & { isolated?: true }).isolated = true
+  return err
 }
 
 /** Whether the write permission guards the outward doors in this process. */
@@ -209,7 +225,17 @@ export function registersOps(kind: OutwardDoorKind): boolean {
  * makes before it acts, in place of `leaderPermitActive()`.
  */
 export function accountDoorsGuarded(): boolean {
-  return checker !== null || accountIsolation !== null
+  return checker !== null || accountIsolation !== null || accountHold !== null
+}
+
+/**
+ * A host replica that runs a plugin's backend before its leader's write permission reaches it
+ * (capabilities/plugin-backends.ts) holds every door that reaches an account shut for the life of
+ * the process: the plugin sends nothing outward from there. Unlike closeAccountDoors this is no copy
+ * of the person's data, so nothing that asks accountDoorsClosedWhy changes. Null opens them (tests).
+ */
+export function holdAccountDoorsUntilLeader(why: string | null): void {
+  accountHold = why
 }
 
 /**
@@ -231,7 +257,7 @@ export function accountDoorsClosedWhy(): string | null {
 
 /** Throws (the permit's PermitNotHeld) when this machine may not act now. */
 export function assertOutwardDoor(kind: OutwardDoorKind, opId: string): void {
-  if (accountDoorClosed(kind)) throw isolationRefusal(kind, opId, accountIsolation!)
+  if (accountDoorClosed(kind)) throw closedDoorRefusal(kind, opId)
   checker?.(kind, opId)
 }
 
@@ -441,7 +467,7 @@ export function setOutwardSender(s: OutwardSender | null): void {
  * it and begin it, then reportOutwardSend once it ends. No-op while no permit guards this process.
  */
 export async function beginOutwardSend(kind: OutwardDoorKind, opId: string): Promise<void> {
-  if (accountDoorClosed(kind)) throw isolationRefusal(kind, opId, accountIsolation!)
+  if (accountDoorClosed(kind)) throw closedDoorRefusal(kind, opId)
   if (!checker) return
   if (!sender) { assertOutwardDoor(kind, opId); return }
   await sender.begin(kind, opId)

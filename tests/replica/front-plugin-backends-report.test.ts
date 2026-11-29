@@ -1,0 +1,68 @@
+/**
+ * The report a host replica's front gives its leader (server.status) carries `pluginBackends` only
+ * while the replica runs plugin backends for it (capability plugin-backends) and names some:
+ * otherwise the report is what it was (src/replica/front.ts).
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { startReplicaFront, type ReplicaFront } from '../../src/replica/front.js'
+import { createLinkEvents } from '../../src/core/link/link.js'
+import type { FollowerLink } from '../../src/core/link/follower-link.js'
+import type { FollowerView } from '../../src/host-server/daemon-link.js'
+import type { DeviceCopy } from '../../src/host-server/device-copy.js'
+
+const fronts: ReplicaFront[] = []
+const dirs: string[] = []
+
+function fakeLink(): FollowerLink {
+  const events = createLinkEvents()
+  const view = {
+    walnutId: 'w-acme', home: '/acme', epoch: 1, holder: 'primary', backup: false,
+    primaryConnected: true, primaryHeardAgoMs: 0, takeoverMs: 30_000, quietMs: 30_000, drainablePending: 0,
+    bridge: { connected: false, companion: null }, settings: { pluginBackends: ['jira'] },
+  } as unknown as FollowerView
+  return {
+    peer: { host: 'marina', walnutId: 'w-acme' },
+    state: () => 'up', heard: () => 0,
+    request: async () => ({ ok: false }),
+    on: (event, cb) => events.on(event, cb),
+    openStream: () => Promise.reject(new Error('no leader stream in this test')),
+    start: () => {}, stop: () => {},
+    view: () => ({ view, at: Date.now() }),
+    linkState: () => 'following', lastError: () => null, report: () => {},
+    capabilities: () => ['replica-ops-v1'],
+  } as unknown as FollowerLink
+}
+
+function front(pluginBackends?: () => Record<string, unknown> | null): ReplicaFront {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'front-pb-'))
+  dirs.push(dir)
+  const f = startReplicaFront({
+    env: { publicPort: 0, daemonDir: dir, leaderHome: '/acme', walnutId: 'w-acme', followerToken: 'tok-acme', label: 'marina' },
+    devices: { hash: () => '' } as unknown as DeviceCopy,
+    acceptFromLeader: (stream) => { stream.destroy() },
+    link: fakeLink(),
+    ...(pluginBackends ? { pluginBackends } : {}),
+  })
+  fronts.push(f)
+  return f
+}
+
+afterEach(async () => {
+  for (const f of fronts.splice(0)) await f.stop()
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true })
+})
+
+describe('the replica report and plugin backends', () => {
+  it('has no such field without the capability, or while none is named', () => {
+    expect('pluginBackends' in front().status()).toBe(false)
+    expect('pluginBackends' in front(() => null).status()).toBe(false)
+  })
+
+  it('says per named plugin whether it runs here', () => {
+    const report = { jira: { state: 'live' }, calendar: { state: 'not-loaded', why: 'no settings for it in the handed-over home' } }
+    expect(front(() => report).status().pluginBackends).toEqual(report)
+  })
+})
