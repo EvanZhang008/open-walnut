@@ -226,11 +226,11 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
     for (const [i, [name, way]] of Object.entries(STAND_DOWN_SCENARIOS).entries()) {
       if (!want(name) || (opts.world && !only?.includes(name))) continue
       const { rehearseRemoteStandDown } = await import('./remote-takeover.js')
-      await rehearseRemoteStandDown(path.join(root, `sd-${i}`), c, way, { portA: opts.portA + 40 + 2 * i, portB: opts.portB + 40 + 2 * i, inProcessDaemon: setting, log, ...(opts.world ? { world: opts.world } : {}) }, times, notes)
+      await rehearseRemoteStandDown(path.join(root, `sd-${i}`), c, way, { portA: opts.portA + 50 + 2 * i, portB: opts.portB + 50 + 2 * i, inProcessDaemon: setting, log, ...(opts.world ? { world: opts.world } : {}) }, times, notes)
     }
   }
   // `--only` of worlds of their own (mac-shaped, door-host, the takeovers): those alone.
-  if (only?.length && only.every((n) =>  OWN_WORLDS.includes(n) || n in TAKEOVER_SCENARIOS || n in STAND_DOWN_SCENARIOS) && (!opts.world || !only.some((n) => OWN_WORLDS.includes(n)))) {
+  if (only?.length && only.every((n) => OWN_WORLDS.includes(n) || n in TAKEOVER_SCENARIOS || n in STAND_DOWN_SCENARIOS) && (!opts.world || !only.some((n) => OWN_WORLDS.includes(n)))) {
     await ownWorlds()
     return { checks: c, times, inProcessDaemon, notes }
   }
