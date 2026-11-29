@@ -62,9 +62,7 @@ describe('experimental choices', () => {
     const own = EXPERIMENTAL_FEATURES.filter((f) => keepsOwnSwitch(f.id)).map((f) => f.id);
     // Macs running one Walnut service changes what runs on machines that may be other people's.
     // The Antigravity engine (2026-11-29) can cost the person their Google account.
-    // The two parts of a task move that change what every move of a Claude Code task does (its records carried,
-    // its transcript continued) have not yet moved a real session on a deployed build (2026-11-29).
-    expect(own.sort()).toEqual(['antigravity_engine', 'door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'move_carries_engine_data', 'move_resumes_transcript', 'restore_drill', 'service_without_copy', 'switchable_leader', 'threads_audit', 'threads_one_id', 'threads_related', 'threads_reminder', 'threads_reply_tag']);
+    expect(own.sort()).toEqual(['antigravity_engine', 'door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'restore_drill', 'service_without_copy', 'switchable_leader', 'threads_audit', 'threads_one_id', 'threads_related', 'threads_reminder', 'threads_reply_tag']);
     for (const id of own) {
       // "Every experiment on" changes none of them: each stays at its own default (host_runs_sessions
       // graduated by its default, so it is on with or without it), and its own choice wins either way.
