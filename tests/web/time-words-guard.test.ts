@@ -75,6 +75,9 @@ function hasDateOptions(args: ts.NodeArray<ts.Expression>): boolean {
 }
 
 export function scanTimeFile(file: string, src: string): TimeHit[] {
+  // Every hit is a call named toLocale*String or Intl.DateTimeFormat, so a file without those words
+  // has none: it is not parsed (most of src/ and web/src/; the whole scan took 20 s on a dev host).
+  if (!src.includes('toLocale') && !src.includes('DateTimeFormat')) return [];
   const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, kindOf(file));
   const hits: TimeHit[] = [];
   const hit = (n: ts.CallExpression | ts.NewExpression) => hits.push({ line: sf.getLineAndCharacterOfPosition(n.getStart()).line + 1, text: n.getText().slice(0, 120), call: n });
@@ -143,6 +146,8 @@ function pluginSrcDirs(): string[] {
  * ALLOWED_CLOCKS with why, or carries a `T` right before the hours.
  */
 export function scanHandClocks(file: string, src: string): TimeHit[] {
+  // Every hit reads `.getHours()` (directly or through a name it initializes): without it, none.
+  if (!src.includes('.getHours()')) return [];
   const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, kindOf(file));
   const hits: TimeHit[] = [];
   // `const hh = String(d.getHours()).padStart(2, '0')`, then `${hh}:${mm}`: the name holds the hours.
