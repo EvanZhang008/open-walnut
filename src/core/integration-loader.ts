@@ -85,6 +85,7 @@ import { CORE_SERVICE_OWNER, removeServicesOf } from './plugins/service-registry
 import { bus } from './event-bus.js';
 import { createServerPluginApi } from './plugins/server-api.js';
 import { parseTaskVisibility } from './plugins/plugin-task-visibility.js';
+import { parseManifestCredentials } from './plugins/credential-places.js';
 import { forgetBackendLoadState, holdsHere, loadSourceOf, pluginConfigsOf, releaseHeld, setLoadSource, settleStep, sourceCodeDirs, sourceTakes, type PluginLoadSource } from './plugins/backend-load.js';
 import type {
   PluginManifest,
@@ -1618,6 +1619,8 @@ export function validateManifest(raw: unknown, filePath: string): PluginManifest
     ...(requiresParsed.requires ? { requires: requiresParsed.requires } : {}),
     // Closed set: only `"plugin"` changes anything; junk reads as the default.
     ...(parseTaskVisibility(obj.taskVisibility) ? { taskVisibility: 'plugin' as const } : {}),
+    // Where it keeps its credentials (plugins/credential-places.ts): only `"secrets"` says anything.
+    ...(parseManifestCredentials(obj.credentials) ? { credentials: 'secrets' as const } : {}),
     ...(jobs ? { jobs } : {}),
     ...(hubPortsParsed.hubPorts ? { hubPorts: hubPortsParsed.hubPorts } : {}),
   };

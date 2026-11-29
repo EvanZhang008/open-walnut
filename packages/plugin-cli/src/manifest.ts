@@ -45,6 +45,8 @@ export interface PluginManifest {
   storage?: { files?: boolean | { maxBytes?: number }; tmp?: boolean | { ttlHours?: number } }
   /** Where the tasks the plugin's agents run in show: `everywhere` (default) or only in its own view. */
   taskVisibility?: 'everywhere' | 'plugin'
+  /** `secrets`: every credential the plugin keeps is in `walnut.secrets`, none in its own files. */
+  credentials?: 'secrets'
   /** In a Plugin Store source: `auto` (default) comes with the source, `optional` waits for the user's Install. */
   install?: 'auto' | 'optional'
   /**
@@ -150,6 +152,9 @@ export async function validatePlugin(root = process.cwd()): Promise<ValidationRe
   }
   if (manifest.taskVisibility !== undefined && manifest.taskVisibility !== 'everywhere' && manifest.taskVisibility !== 'plugin') {
     errors.push("manifest.taskVisibility must be 'everywhere' or 'plugin'")
+  }
+  if (manifest.credentials !== undefined && manifest.credentials !== 'secrets') {
+    errors.push("manifest.credentials must be 'secrets'")
   }
   if (manifest.install !== undefined && manifest.install !== 'auto' && manifest.install !== 'optional') {
     errors.push("manifest.install must be 'auto' or 'optional'")

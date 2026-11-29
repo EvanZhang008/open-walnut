@@ -92,21 +92,35 @@ const PLACES: Readonly<Record<string, readonly CredentialPlace[]>> = {
 /** The built-in plugins whose credential places are all named here. */
 export const CREDENTIAL_PLACE_PLUGINS: readonly string[] = Object.keys(PLACES).sort()
 
-/** Every place `pluginId` keeps a credential, or null when this registry does not name it. */
-export function credentialPlacesOf(pluginId: string): readonly CredentialPlace[] | null {
-  return Object.prototype.hasOwnProperty.call(PLACES, pluginId) ? PLACES[pluginId]! : null
+/**
+ * A plugin manifest's `credentials`, when valid: `"secrets"` says every credential the plugin keeps
+ * is in its secret store (`walnut.secrets`) and none in its own files. Anything else is undeclared.
+ */
+export function parseManifestCredentials(raw: unknown): 'secrets' | undefined {
+  return raw === 'secrets' ? 'secrets' : undefined
+}
+
+/**
+ * Every place `pluginId` keeps a credential, or null when nothing names them: a built-in plugin by
+ * this registry, a plugin the person installed by its manifest's `credentials` (`declared`).
+ */
+export function credentialPlacesOf(pluginId: string, o: { declared?: unknown } = {}): readonly CredentialPlace[] | null {
+  if (Object.prototype.hasOwnProperty.call(PLACES, pluginId)) return PLACES[pluginId]!
+  return parseManifestCredentials(o.declared) ? [secretStorePlace(pluginId)] : null
 }
 
 /**
  * Null when every place `pluginId` keeps a credential is known, so it can run on another machine
  * with each of them read and each of its writes counted; else why not, in plain words. A plugin the
- * person installed (`builtin: false`) gets `walnut.secrets` and its own files alike, and nothing
- * tells which of its files holds a credential.
+ * person installed (`builtin: false`) is known only by its manifest's `credentials: "secrets"`
+ * (`declared`): it gets `walnut.secrets` and its own files alike, and nothing else tells which of
+ * its files holds a credential. A built-in plugin is known by this registry alone.
  */
-export function credentialPlacesKnown(pluginId: string, o: { builtin?: boolean } = {}): string | null {
-  if (credentialPlacesOf(pluginId)) return null
+export function credentialPlacesKnown(pluginId: string, o: { builtin?: boolean; declared?: unknown } = {}): string | null {
+  if (Object.prototype.hasOwnProperty.call(PLACES, pluginId)) return null
   if (o.builtin === false) {
-    return `Walnut cannot tell every place ${pluginId} keeps a credential: a plugin you installed may keep one in its own files as well as in its secret store, and one there would be neither read on another machine nor noticed when it changes`
+    if (parseManifestCredentials(o.declared)) return null
+    return `Walnut cannot tell every place ${pluginId} keeps a credential: a plugin you installed may keep one in its own files as well as in its secret store, and one there would be neither read on another machine nor noticed when it changes. A plugin that keeps every credential in walnut.secrets says so in its manifest with "credentials": "secrets"`
   }
   return `Walnut does not list every place ${pluginId} keeps a credential, so on another machine one could be missed`
 }
