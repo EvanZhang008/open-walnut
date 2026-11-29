@@ -588,6 +588,21 @@ configRouter.post('/test-provider', async (req: Request, res: Response, next: Ne
 })
 
 // PUT /api/config
+/** The words of plugins/backend-elsewhere.ts credentialsNotSentWords for one save (none with nothing placed). */
+async function credentialNotices(before: Awaited<ReturnType<typeof getConfig>>, after: Awaited<ReturnType<typeof getConfig>>): Promise<string[]> {
+  try {
+    const [{ credentialsNotSentWords }, { registry }, { getPluginLifecycleRecords }] = await Promise.all([
+      import('../../core/plugins/backend-elsewhere.js'), import('../../core/integration-registry.js'), import('../../core/integration-loader.js'),
+    ])
+    return credentialsNotSentWords(before.plugins as Record<string, unknown> | undefined, after.plugins as Record<string, unknown> | undefined, {
+      plugin: (id) => getPluginLifecycleRecords(registry).find((r) => r.id === id)?.name ?? id,
+      host: (key) => after.hosts?.[key]?.label?.trim() || key,
+    })
+  } catch {
+    return []
+  }
+}
+
 configRouter.put('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     // A host replica holds an allowlisted copy of the Mac's config (core/replication/kinds/config.ts):
@@ -881,7 +896,9 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
     const merged = shownHosts === read.hosts ? read : { ...read, hosts: shownHosts }
     // In the client view, like GET: `web-ui` broadcasts this event to every connected client.
     emitConfigChanged(merged, ['web-ui', 'setup-health', 'plugin-config-reload'], { source: 'api' })
-    res.json({ ok: true })
+    // A credential saved for a plugin that runs on another machine now does not reach it: said here.
+    const notices = body.plugins === undefined ? [] : await credentialNotices(storedConfig, read)
+    res.json({ ok: true, ...(notices.length ? { notices } : {}) })
   } catch (err) {
     if (err instanceof MaskedValueError) {
       res.status(400).json({ error: err.message, code: err.code, field: err.field, reason: err.reason })

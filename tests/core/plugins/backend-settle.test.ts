@@ -15,7 +15,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('plugin-backend-s
 import { WALNUT_HOME, CONFIG_FILE, TASKS_FILE } from '../../../src/constants.js'
 import { IntegrationRegistry } from '../../../src/core/integration-registry.js'
 import { disposeLoadedPlugins, loadPlugins, pluginBackendPlaceable, pluginBackendPlacementRefusal, settlePluginBackend } from '../../../src/core/integration-loader.js'
-import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
+import { credentialsNotSentWords, setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 
 const AWAY = 'Its backend runs on oldmac, the machine that led before the switch.'
 let away = new Set<string>()
@@ -132,5 +132,24 @@ describe('a plugin backend held here while another machine runs it', () => {
       delete process.env.WALNUT_PLUGIN_BACKEND_TEST_INSTALLED
       delete process.env.WALNUT_LEADER_SWITCH_TEST_KNOBS
     }
+  })
+})
+
+// Review round 1, H1 (its rest): a credential saved on the leader for a plugin that runs on another
+// machine does not reach it; the save's answer says so (PUT /api/config `notices`).
+describe('a credential saved here for a plugin that runs elsewhere', () => {
+  const names = { plugin: (id: string) => (id === 'jira' ? 'Jira' : id), host: (key: string) => (key === 'oldmac' ? 'Old Mac' : key) }
+  it('is said not to reach that machine, only when its credential changed and only while it runs there', () => {
+    const before = { jira: { base_url: 'https://tracker.example.test', auth: { type: 'pat', token: 'fake-token-a' } } }
+    const newToken = { jira: { ...before.jira, auth: { type: 'pat', token: 'fake-token-b' } } }
+    expect(credentialsNotSentWords(before, newToken, names)).toEqual([])
+    away.add('jira')
+    expect(credentialsNotSentWords(before, newToken, names)).toEqual([
+      'Jira runs on Old Mac now, which keeps using the credential it has there: the one you saved here does not reach that machine. Jira uses it once it runs here again.',
+    ])
+    // Another setting of it, or a plugin with no credential in its settings: nothing to say.
+    expect(credentialsNotSentWords(before, { jira: { ...before.jira, base_url: 'https://other.example.test' } }, names)).toEqual([])
+    away.add('calendar')
+    expect(credentialsNotSentWords({ calendar: { source_enabled: true } }, { calendar: { source_enabled: false } }, names)).toEqual([])
   })
 })

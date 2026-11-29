@@ -8,6 +8,8 @@
  * except a plugin the leader's record holds (backend-record.ts: it wrote a credential elsewhere).
  */
 import { backendWroteSecretOn, recordHold } from './backend-record.js'
+import { credentialConfigKeys } from './credential-places.js'
+import { getByPath } from '../hooks/settings.js'
 
 export interface PluginBackendAnswers {
   /** Why `pluginId`'s backend runs on another machine now, or null to run it here. */
@@ -57,4 +59,33 @@ export function pluginBackendHeldOn(pluginId: string): string | null {
  */
 export function pluginBackendWroteSecretOn(pluginId: string): string | null {
   try { return backendWroteSecretOn(pluginId) } catch { return null }
+}
+
+/**
+ * What the person is told when a save on the leader changed a credential in the settings of a
+ * plugin whose backend runs on another machine now (review round 1, H1): that machine runs it with
+ * the credential in its own home, and the leader never sends one, so the new value does not reach
+ * it. One sentence per such plugin; none when no such plugin's credential changed.
+ */
+export function credentialsNotSentWords(
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined,
+  names: { plugin(id: string): string; host(key: string): string },
+): string[] {
+  const out: string[] = []
+  const section = (all: Record<string, unknown> | undefined, id: string) => {
+    const v = all && Object.prototype.hasOwnProperty.call(all, id) ? all[id] : undefined
+    return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {}
+  }
+  for (const id of Object.keys(after ?? {})) {
+    const keys = credentialConfigKeys(id)
+    if (keys.length === 0) continue
+    const host = pluginBackendHeldOn(id)
+    if (!host) continue
+    const changed = keys.some((k) => JSON.stringify(getByPath(section(before, id), k)) !== JSON.stringify(getByPath(section(after, id), k)))
+    if (!changed) continue
+    const name = names.plugin(id)
+    out.push(`${name} runs on ${names.host(host)} now, which keeps using the credential it has there: the one you saved here does not reach that machine. ${name} uses it once it runs here again.`)
+  }
+  return out
 }

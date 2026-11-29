@@ -129,6 +129,23 @@ describe('plugin jobs routes', () => {
     }
   });
 
+  // Review round 1, H1 (its rest): a credential saved here for a plugin that runs on another machine
+  // does not reach it, and the save's own answer says so.
+  it('a credential saved for a plugin held on another machine: the save answers that it does not reach it', async () => {
+    const hosts = 'hosts:\n  oldmac:\n    hostname: oldmac.example.test\n    label: Old Mac\n'
+    await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\n${hosts}plugins:\n  jira:\n    base_url: https://tracker.example.test\n    auth:\n      type: pat\n      token: fake-token-a\n`)
+    const { setPluginBackendAnswers } = await import('../../src/core/plugins/backend-elsewhere.js')
+    setPluginBackendAnswers({ elsewhere: (id) => (id === 'jira' ? 'Its backend runs on oldmac.' : null), heldOn: (id) => (id === 'jira' ? 'oldmac' : null) })
+    try {
+      const saved = await api('PUT', '/api/config', { plugins: { jira: { base_url: 'https://tracker.example.test', auth: { type: 'pat', token: 'fake-token-b' } } } })
+      expect(saved).toEqual({ status: 200, data: { ok: true, notices: [expect.stringMatching(/^Jira runs on Old Mac now, which keeps using the credential it has there: the one you saved here does not reach that machine\./)] } })
+      const other = await api('PUT', '/api/config', { plugins: { jira: { base_url: 'https://other.example.test', auth: { type: 'pat', token: 'fake-token-b' } } } })
+      expect(other).toEqual({ status: 200, data: { ok: true } })
+    } finally {
+      setPluginBackendAnswers(null)
+    }
+  });
+
   it('an id that is not a plugin id is refused', async () => {
     const res = await api('GET', '/api/plugin-runtime/..%2Fx/jobs');
     expect(res.status).toBe(400);
