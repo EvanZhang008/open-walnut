@@ -1,0 +1,137 @@
+/**
+ * The plugin page's one "Runs on" row through a REAL server (src/web/routes/plugin-runs-on-route.ts,
+ * experiment plugin_backend_on_host). Fake machines only, as on the design page: this machine where
+ * Walnut runs, "Home Mac" (macOS, where Walnut ran before it moved) and home-pc (Windows); no host is
+ * dialled and no credential exists.
+ *
+ * The guard that matters: the menu never offers a pick the server refuses. Every row the view
+ * offers is taken by PUT /jobs/run-on, and every row it greys is refused (2026-11-29, the lead).
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import type { Server as HttpServer } from 'node:http'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import { WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import type { RunsOnView } from '../../src/core/plugins/runs-on-view.js'
+
+let server: HttpServer
+let port: number
+
+async function api(method: string, route: string, body?: unknown) {
+  const r = await fetch(`http://localhost:${port}${route}`, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  })
+  const text = await r.text()
+  return { status: r.status, data: text ? JSON.parse(text) : null }
+}
+
+const HOSTS = 'hosts:\n  home-mac:\n    hostname: home-mac.example.test\n    label: Home Mac\n    capabilities: [macos]\n  home-pc:\n    hostname: home-pc.example.test\n    capabilities: [windows]\n'
+const FACTS = () => path.join(WALNUT_HOME, 'local', 'leader-switch', 'machine-facts-sw-1.json')
+
+async function writeConfig(opts: { on: boolean; extra?: string }) {
+  const flag = opts.on ? 'experimental:\n  plugin_backend_on_host: true\n' : ''
+  await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\n${flag}${HOSTS}${opts.extra ?? ''}`)
+}
+
+async function view(pluginId: string): Promise<RunsOnView> {
+  const res = await api('GET', `/api/plugin-runtime/${pluginId}/runs-on`)
+  expect(res.status).toBe(200)
+  return res.data as RunsOnView
+}
+
+beforeAll(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  server = await startServer({ port: 0, dev: true })
+  const addr = server.address()
+  port = typeof addr === 'object' && addr ? addr.port : 0
+  await fs.mkdir(path.dirname(FACTS()), { recursive: true })
+  await fs.writeFile(FACTS(), JSON.stringify({ done: true, oldMachine: 'old-machine-id', oldHost: 'home-mac', at: '2026-11-29T00:00:00Z' }))
+}, 90_000)
+
+afterAll(async () => {
+  await stopServer()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+describe('GET /api/plugin-runtime/:id/runs-on', () => {
+  it('Calendar: Home Mac, where Walnut ran before, is offered; home-pc is greyed for lacking macOS', async () => {
+    await writeConfig({ on: true })
+    const v = await view('calendar')
+    expect(v.applies).toBe(true)
+    expect(v.options.map((o) => [o.key, o.enabled])).toEqual([['', true], ['home-mac', true], ['home-pc', false]])
+    expect(v.options.find((o) => o.key === 'home-pc')?.detail).toBe('Windows: needs macOS')
+    // This machine (Linux in the test container) lacks macOS, so Automatic waits for a choice until
+    // the backend places it on the machine that led before.
+    if (process.platform !== 'darwin') {
+      expect(v.button.label).toBe('Choose a machine')
+      expect(v.help.tone).toBe('warning')
+    }
+  })
+
+  it('every row the menu offers is one the server takes, and every greyed row one it refuses', async () => {
+    for (const pluginId of ['calendar', 'jira', 'mail', 'mail-imap']) {
+      await writeConfig({ on: true })
+      const v = await view(pluginId)
+      expect(v.applies, pluginId).toBe(true)
+      for (const option of v.options) {
+        const put = await api('PUT', `/api/plugin-runtime/${pluginId}/jobs/run-on`, { runOn: option.key })
+        expect(put.status, `${pluginId} -> ${option.key || 'Automatic'}: ${JSON.stringify(put.data)}`).toBe(option.enabled ? 200 : 400)
+        await writeConfig({ on: true })
+      }
+    }
+  })
+
+  it('IMAP Mail cannot be placed in this version: both other machines are greyed with that reason', async () => {
+    await writeConfig({ on: true })
+    const v = await view('mail-imap')
+    for (const key of ['home-mac', 'home-pc']) {
+      const o = v.options.find((x) => x.key === key)!
+      expect(o.enabled).toBe(false)
+      expect(o.detail).toMatch(/: IMAP Mail runs only where Walnut runs in this version$/)
+    }
+    expect(v.state).toBe('automatic')
+  })
+
+  it('chosen: Home Mac, which is not answering (no host here answers): the row and the writes say so', async () => {
+    await writeConfig({ on: true, extra: 'plugin_jobs:\n  calendar:\n    run_on: home-mac\n' })
+    const v = await view('calendar')
+    expect(v.state).toBe('chosen')
+    expect(v.button.label).toBe('Home Mac')
+    expect(v.away).toEqual({ host: 'home-mac', label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering' })
+    expect(v.help.text).toBe('Home Mac is not answering.')
+  })
+
+  it('the hold: its sign-in changed on Home Mac, the row offers Sign in here, and that route clears it', async () => {
+    await writeConfig({ on: true, extra: 'plugin_jobs:\n  jira:\n    run_on: home-mac\n' })
+    const record = await import('../../src/core/plugins/backend-record.js')
+    record.noteBackendWroteSecret('jira', 'home-mac')
+    try {
+      const v = await view('jira')
+      expect(v.hold?.action).toBe('Sign in here')
+      expect(v.help).toEqual({ text: v.hold!.words, tone: 'warning' })
+      expect(v.options.find((o) => o.key === '')?.enabled).toBe(false)
+      // The greyed Automatic is one the server refuses too.
+      expect((await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: '' })).status).toBe(400)
+      expect((await api('POST', '/api/plugin-runtime/jira/backend/sign-in-here')).status).toBe(200)
+      expect((await view('jira')).hold).toBeNull()
+    } finally {
+      await fs.rm(path.join(WALNUT_HOME, 'cache', 'plugin-backend-record.json'), { force: true })
+      record._forgetBackendRecordForTesting()
+    }
+  })
+
+  it('the experiment off: the row places no backend, so nothing is said to run on another machine', async () => {
+    await writeConfig({ on: false })
+    const v = await view('calendar')
+    expect(v.elsewhere).toBe(false)
+    expect(v.away).toBeNull()
+  })
+
+  it('a plugin this server did not find has no row; an id that is no plugin id is refused', async () => {
+    expect(await view('acme-none')).toMatchObject({ applies: false })
+    expect((await api('GET', '/api/plugin-runtime/..%2Fx/runs-on')).status).toBe(400)
+  })
+})

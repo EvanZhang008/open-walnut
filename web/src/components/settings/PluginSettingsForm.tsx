@@ -30,7 +30,7 @@ export function PluginSettingsForm({ pluginId }: { pluginId: string }) {
       <SettingsGroup>
         <PluginConfigCards
           config={config}
-          onSave={(partial: Partial<Config>) => saveSection(partial)}
+          onSave={async (partial: Partial<Config>) => { await saveSection(partial) }}
           onlyIds={[pluginId]}
           bare
           renderEmpty={(why) => why === 'loading'

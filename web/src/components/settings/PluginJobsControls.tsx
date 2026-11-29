@@ -48,7 +48,16 @@ function JobLog({ pluginId, job, host }: { pluginId: string; job: string; host: 
   )
 }
 
-export function PluginJobsControls({ pluginId }: { pluginId: string }) {
+export function PluginJobsControls({ pluginId, runsOnElsewhere, onRunsOnLine }: {
+  pluginId: string
+  /**
+   * The page's one "Runs on" row is drawn elsewhere (experiment plugin_backend_on_host,
+   * apps-page/PluginRunsOnGroup.tsx): no row of its own here, and where the jobs stand, when they
+   * do not run as asked, goes to that row (`onRunsOnLine`).
+   */
+  runsOnElsewhere?: boolean
+  onRunsOnLine?: (line: string | null) => void
+}) {
   const base = `/api/plugin-runtime/${encodeURIComponent(pluginId)}/jobs`
   const [view, setView] = useState<PluginJobsState | null>(null)
   const [busy, setBusy] = useState(false)
@@ -67,6 +76,10 @@ export function PluginJobsControls({ pluginId }: { pluginId: string }) {
     const t = setInterval(() => { if (document.visibilityState === 'visible') void refresh() }, REFRESH_MS)
     return () => clearInterval(t)
   }, [refresh])
+
+  // Where the jobs stand, for the page's one "Runs on" row: only when they do not run as asked.
+  const line = view && view.declared.length > 0 && view.placement.state !== 'running' ? placementHelp(view, now) : null
+  useEffect(() => { if (runsOnElsewhere) onRunsOnLine?.(line) }, [runsOnElsewhere, onRunsOnLine, line])
 
   if (!view || view.declared.length === 0) return null
 
@@ -89,7 +102,7 @@ export function PluginJobsControls({ pluginId }: { pluginId: string }) {
   const hostKnown = view.hosts.some((h) => h.key === view.runOn)
   return (
     <div className="settings-addons-rows plugin-app-controls" data-testid={`plugin-jobs-${pluginId}`} data-placement={view.placement.state}>
-      <SettingsRow
+      {!runsOnElsewhere && <SettingsRow
         indent
         className="plugin-app-controls-row"
         state={placementTone(view.placement.state) === 'error' ? 'error' : undefined}
@@ -109,7 +122,7 @@ export function PluginJobsControls({ pluginId }: { pluginId: string }) {
             {view.hosts.map((h) => <option key={h.key} value={h.key}>{hostOptionLabel(h)}</option>)}
           </select>
         }
-      />
+      />}
       {view.declared.map((decl) => {
         const row = view.jobs.find((j) => j.job === decl.name)
         const tag = jobTag(row, view.placement.state)

@@ -217,11 +217,17 @@ export function peekBuildInfo(): BuildInfo | null {
   return _facts?.build ?? null;
 }
 
+/**
+ * What a save answers: `notices`, words the person must read about it (a credential saved here for
+ * a plugin that runs on another machine does not reach it, src/web/routes/config.ts).
+ */
+export interface ConfigSaveAnswer { ok: boolean; notices?: string[] }
+
 /** A read started before or during the write may predate it: drop it both times. */
-export async function updateConfig(config: Partial<Config>): Promise<{ ok: boolean }> {
+export async function updateConfig(config: Partial<Config>): Promise<ConfigSaveAnswer> {
   invalidateSharedGet(CONFIG_URL);
   try {
-    return await apiPut<{ ok: boolean }>(CONFIG_URL, config);
+    return await apiPut<ConfigSaveAnswer>(CONFIG_URL, config);
   } finally {
     invalidateSharedGet(CONFIG_URL);
   }

@@ -139,7 +139,7 @@ html :is(.wn-menu, .wn-overlay) :is(
   .sfe-path-suggest-item, .sdc-item, .session-taskbar-more-row, .draft-v6-wm-row,
   .leader-sub-row, .tp-pri-opt, .tp-cols-opt, .fb-item, .dm-row,
   .cal-cal-option, .cal-cals-row, .kanban-menu-row, .kanban-changes-row, .mail-rules-picker-option,
-  .dm-view
+  .dm-view, .machine-pick-row
 ),
 html .wn-menu:is(.notes-context-menu, .cal-ctx-menu) > button {
   min-height: var(--overlay-row-height);

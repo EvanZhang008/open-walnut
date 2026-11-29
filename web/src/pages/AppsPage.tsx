@@ -61,9 +61,12 @@ export function AppsPage() {
 function AppsPageBody() {
   const { config, saveSection } = useSettingsConfig()
   const { notifySaved, notifySaveFailed } = useSettingsSaveNotifier()
+  // What the server said about the last save from a plugin's page, shown there as its notices.
+  const [saveNotices, setSaveNotices] = useState<string[]>([])
   const paneSave = useCallback(async (partial: Partial<Config>) => {
     try {
-      await saveSection(partial)
+      const answer = await saveSection(partial)
+      setSaveNotices(answer?.notices ?? [])
       notifySaved(APPS_PANE_ID)
     } catch (err) {
       notifySaveFailed(APPS_PANE_ID, saveErrorMessage(err))
@@ -143,6 +146,8 @@ function AppsPageBody() {
   // An app's old address (`?app=core:calendar`) opens its plugin's page, which holds its parts.
   const heldPlugin = appKey ? folded.get(builtins.find((entry) => entry.key === appKey || entry.parts.some((part) => part.key === appKey))?.key ?? '') : undefined
   const detailPlugin = pluginId ?? heldPlugin?.id ?? null
+  // A save's words belong to the page it was made on.
+  useEffect(() => { setSaveNotices([]) }, [detailPlugin])
   // ...and the address follows, so Back, `panel` and `ask` all read the one `?plugin=`.
   const heldPluginId = !pluginId ? heldPlugin?.id : undefined
   useEffect(() => {
@@ -177,7 +182,7 @@ function AppsPageBody() {
         <div className="apps-page-inner apps-page-inner--detail">
           <div className="apps-detail-saved"><SettingsSavedIndicator placement="header" /></div>
           {detailPlugin && config ? (
-            <PluginDetail store={store} pluginId={detailPlugin} config={config} onSave={paneSave} onBack={closeDetail} onOpen={openPlugin} focusPanel={params.get('panel')} onConfigureWithAi={aiConfigure ? () => setAsk(!askRow) : undefined} askOpen={!!askRow} />
+            <PluginDetail store={store} pluginId={detailPlugin} config={config} onSave={paneSave} saveNotices={saveNotices} onDismissSaveNotices={() => setSaveNotices([])} onBack={closeDetail} onOpen={openPlugin} focusPanel={params.get('panel')} onConfigureWithAi={aiConfigure ? () => setAsk(!askRow) : undefined} askOpen={!!askRow} />
           ) : detailPlugin ? (
             <LoadingState title="Loading plugin…" />
           ) : (

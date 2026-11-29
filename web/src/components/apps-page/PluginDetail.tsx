@@ -8,13 +8,13 @@
  * A plugin that is a part of another (`slack-mcp` of Slack) has a page too, reached from
  * its parent's Parts, and says whose part it is.
  */
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons'
 import { useNavigate } from 'react-router-dom'
 import type { Config } from '@open-walnut/core'
 import { useAppCatalog, useAppPagePins } from '@/apps/hooks'
 import { updateAppOnSidebar, updateAppPinned } from '@/apps/store'
-import { SettingsGroup, SettingsRow, SettingsTag } from '@/components/settings/SettingsSection'
+import { SettingsGroup, SettingsNotice, SettingsRow, SettingsTag } from '@/components/settings/SettingsSection'
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState'
 import { SettingsButton } from '@/components/settings/inputs/SettingsButton'
 import { ToggleSwitch } from '@/components/settings/inputs/ToggleSwitch'
@@ -25,6 +25,8 @@ import { PluginAppFailure } from '@/components/settings/PluginAppFailure'
 import { PluginMcpControls } from '@/components/settings/PluginMcpControls'
 import { PluginAiControls } from '@/components/settings/PluginAiControls'
 import { PluginJobsControls } from '@/components/settings/PluginJobsControls'
+import { PluginRunsOnGroup } from './PluginRunsOnGroup'
+import { usePluginRunsOnRowShown } from '@/hooks/usePluginRunsOn'
 import { PluginConnectionPanel, CONNECTION_BADGE } from '@/components/settings/PluginConnectionPanel'
 import { PluginConfigCards } from '@/components/settings/sections/PluginConfigCards'
 import { PluginAlsoNeeds, PluginCascadeConfirm, PluginDependencyNeeds, PluginPendingDependencies, dependencyBusyKey } from '@/components/settings/sections/PluginDependencyRows'
@@ -43,8 +45,11 @@ import { TaskProviderRulesGroup } from '@/components/settings/sections/TaskProvi
 import { PluginSettingsPanels, usePluginSettingsPanels } from './PluginSettingsPanels'
 import { CorePluginPanel, CorePluginSections, hasCorePluginPanel, hasCorePluginSections } from './core-plugin-panels'
 
-export function PluginDetail({ store, pluginId, config, onSave, onBack, onOpen, focusPanel, onConfigureWithAi, askOpen = false }: {
+export function PluginDetail({ store, pluginId, config, onSave, onBack, onOpen, focusPanel, onConfigureWithAi, askOpen = false, saveNotices = [], onDismissSaveNotices }: {
   store: PluginStore
+  /** What the server said about the last save of a setting here (PUT /api/config `notices`). */
+  saveNotices?: readonly string[]
+  onDismissSaveNotices?: () => void
   /** Opens or closes the chat about this plugin's settings beside the page (absent: the experiment is off). */
   onConfigureWithAi?: () => void
   /** That chat is open now. */
@@ -80,10 +85,12 @@ export function PluginDetail({ store, pluginId, config, onSave, onBack, onOpen, 
   }
   // Keyed by plugin: moving to another plugin's page (a part, a dependency) must never carry
   // this one's armed Remove along with it.
-  return <PluginDetailBody key={row.id} store={store} row={row} config={config} onSave={onSave} onBack={onBack} onOpen={onOpen} back={back} focusPanel={focusPanel} onConfigureWithAi={onConfigureWithAi} askOpen={askOpen} />
+  return <PluginDetailBody key={row.id} store={store} row={row} config={config} onSave={onSave} onBack={onBack} onOpen={onOpen} back={back} focusPanel={focusPanel} onConfigureWithAi={onConfigureWithAi} askOpen={askOpen} saveNotices={saveNotices} onDismissSaveNotices={onDismissSaveNotices} />
 }
 
-function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, focusPanel, onConfigureWithAi, askOpen }: {
+function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, focusPanel, onConfigureWithAi, askOpen, saveNotices, onDismissSaveNotices }: {
+  saveNotices: readonly string[]
+  onDismissSaveNotices?: () => void
   onConfigureWithAi?: () => void
   askOpen: boolean
   store: PluginStore
@@ -120,6 +127,10 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
   const settingsApp = row.settingsIn === 'app' ? apps[0] : undefined
   // The panels the plugin draws itself (`walnut.ui.settings`): registered while its web part runs.
   const panels = usePluginSettingsPanels(row.id)
+  // Experiment plugin_backend_on_host: the page's one "Runs on" row is the Machine group's, for
+  // its backend and its jobs alike; off (or a server with no such row), the jobs keep their own.
+  const runsOnShown = usePluginRunsOnRowShown(row.id)
+  const [jobsLine, setJobsLine] = useState<string | null>(null)
   // The home screen's Remove... opens this page at its Remove row (`?panel=remove`), lit once.
   useEffect(() => {
     if (focusPanel !== 'remove') return
@@ -241,7 +252,7 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
     <>
       <PluginMcpControls pluginId={row.id} />
       <PluginAiControls pluginId={row.id} />
-      <PluginJobsControls pluginId={row.id} />
+      <PluginJobsControls pluginId={row.id} {...(runsOnShown ? { runsOnElsewhere: true, onRunsOnLine: setJobsLine } : {})} />
       {connection && <PluginConnectionPanel pluginId={row.id} initial={connection} onReport={store.onConnectionReport} />}
     </>
   )
@@ -320,6 +331,10 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
     <div className="apps-detail" data-testid="plugin-detail" data-plugin-id={row.id}>
       {back}
       <StoreNotices store={store} />
+      {/* The last save's own words (a credential saved here that does not reach the machine it runs on). */}
+      {saveNotices.map((words) => (
+        <SettingsNotice key={words} kind="warn" onClose={onDismissSaveNotices}><span data-testid="plugin-save-notice">{words}</span></SettingsNotice>
+      ))}
       <header className="apps-detail-head plugin-store-row" data-testid={`plugin-row-${row.id}`} data-plugin-status={row.status}>
         {held ? <EntryIcon entry={held} size={72} /> : <PluginIcon name={row.name} iconUrl={row.iconUrl} tint={tints.get(row.id) ?? 'var(--fg-muted)'} size="xl" />}
         <div className="apps-detail-title">
@@ -431,6 +446,7 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
       {needsSetup && settings}
       {/* An app's parts lead its page; a plugin's own Apps follow what it is. */}
       {held && appsSection}
+      {runsOnShown && row.installed && on && <PluginRunsOnGroup pluginId={row.id} jobsLine={jobsLine} />}
       {coreSections && <CorePluginSections pluginId={row.id} />}
       {about}
       {!held && appsSection}

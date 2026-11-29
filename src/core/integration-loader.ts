@@ -2442,6 +2442,19 @@ export function loadPluginsFrom(registry: IntegrationRegistry, source: PluginLoa
 }
 
 /**
+ * What a found plugin's manifest says about where it runs, for its "Runs on" row
+ * (plugins/runs-on-view.ts): whether it has a backend, declares jobs, and what it needs of the
+ * machine. Read from the manifest, so a plugin held because it runs on another machine is
+ * answered too; undefined for a plugin this server did not find.
+ */
+export function pluginRunsOnFacts(registry: IntegrationRegistry, pluginId: string): { hasBackend: boolean; hasJobs: boolean; requires: string[]; movesBackend: boolean } | undefined {
+  const manifest = manifestMap(registry).get(pluginId);
+  if (!manifest || !pluginSources.get(registry)?.has(pluginId)) return undefined;
+  const requires = parseManifestRequires(manifest.requires).requires ?? [];
+  return { hasBackend: !!manifest.server, hasJobs: !!manifest.jobs && Object.keys(manifest.jobs).length > 0, requires, movesBackend: placementCandidate(registry, pluginId) };
+}
+
+/**
  * Whether `pluginId`'s backend may be placed on another machine (plugins/backend-placement.ts): a
  * built-in plugin this server found, with nothing refusing it (pluginBackendPlacementRefusal).
  */

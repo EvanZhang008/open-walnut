@@ -1,0 +1,44 @@
+/* The machine picker (components/hosts/MachinePicker.tsx): a menu of the family (overlay-family.css)
+   whose rows are picked rows (pick-and-nav.css). Only its size and its rows' layout live here. */
+
+.machine-picker-menu {
+  width: 340px;
+  max-width: calc(100vw - 16px);
+}
+
+.machine-pick-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 4px;
+  width: 100%;
+  padding-left: var(--overlay-row-pad-x);
+  padding-right: var(--overlay-row-pad-x);
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+.machine-pick-row:hover:not([aria-disabled='true']),
+.machine-pick-row:focus-visible { background: var(--bg-hover); }
+.machine-pick-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* The dot sits at the row's middle, between its name and its line (the design, 1c). */
+.machine-pick-dot { display: flex; align-items: center; align-self: center; }
+
+.machine-pick-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.machine-pick-name { overflow-wrap: anywhere; }
+/* The grey line keeps its weight and colour on the picked row too. */
+.machine-pick-detail {
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
+/* A row that cannot be picked: the menu's unavailable row, its words greyed and no hover fill. */
+.machine-pick-row[aria-disabled='true'] { cursor: default; }
+.machine-pick-row[aria-disabled='true'] .machine-pick-name { color: var(--fg-muted); }

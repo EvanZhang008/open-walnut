@@ -69,10 +69,12 @@ export function useSettingsConfig() {
       // measured against what the section saw plus this page's writes since it was painted.
       const seen = base ? own.current.seen(base, baseMark) : null;
       const payload = seen ? rebaseOnto(partial, seen, await fetchFreshConfig()) : partial;
-      await updateConfig(payload);
+      const answer = await updateConfig(payload);
       if (seen) own.current.wrote(partial, seen);
       const refreshed = await read();
       if (refreshed) paint(refreshed);
+      // The server's words about this save (a credential that does not reach a plugin's machine).
+      return { notices: Array.isArray(answer?.notices) ? answer.notices.filter((n): n is string => typeof n === 'string') : [] };
     };
     const done = queue.current.then(run, run);
     queue.current = done.catch(() => {});
