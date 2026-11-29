@@ -275,6 +275,8 @@ const PATH_SITES: Array<{ file: string; has: string; side: 'own' | 'walnut' | 'd
   { file: 'src/providers/host-fix-core.ts', has: "env: nodeDir ? { PATH: nodeDir + ':' + pathStr() } : undefined", side: 'daemon' },
   // A person's own terminal on the host: the account's own login, as ssh gives (SHELL_SITES 'person').
   { file: 'src/providers/pty-stream-core.ts', has: "PATH: deps.env.PATH || '/usr/local/bin:/usr/bin:/bin',", side: 'person' },
+  // An app or terminal server a session opens (appLaunchEnv) leaves the session: it gets the person's PATH, Walnut's shim dirs taken out.
+  { file: 'src/providers/session-env.ts', has: "out.PATH = out.PATH.split(':').filter((d) => !pathDirs.has(d)).join(':')", side: 'person' },
   // The wait_for matcher: this daemon's own program again.
   { file: 'src/providers/host-exec-matcher.ts', has: "PATH: env.PATH ?? '/usr/bin:/bin'", side: 'walnut' },
 ]
