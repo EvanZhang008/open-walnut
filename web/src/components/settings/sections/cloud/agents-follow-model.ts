@@ -28,13 +28,13 @@ const ROUNDS = 3;
 
 const NB = '\u00a0';
 /** A time never breaks from its AM/PM. */
-const keep = (s: string) => s.replace(/ (AM|PM)\b/g, `${NB}$1`);
+const keep = (s: string) => s.replace(/ (AM|PM)\b/g, (_m, half: string) => `${NB}${half}`);
 const at = (iso: string | undefined) => keep(pointInTime(iso));
 const clock = (t: string | number | undefined) => keep(clockTime(t));
 const upper = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
 const lower = (s: string) => (s ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 /** A count keeps its noun, the noun's own words included ("3 memory files" never breaks). */
-const plural = (n: number, one: string, many: string) => `${n}${NB}${(n === 1 ? one : many).replace(/ /g, NB)}`;
+const plural = (n: number, one: string, many: string) => `${n}${NB}${(n === 1 ? one : many).replace(/ /g, () => NB)}`;
 
 // ── Reading the record ──
 
