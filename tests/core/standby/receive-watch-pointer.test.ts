@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { receiveInit } from '../../../src/core/standby/receive.js'
-import { carryTargetDir } from '../../../src/core/standby/target-files.js'
+import * as targetFiles from '../../../src/core/standby/target-files.js'
 import { parseStandbyWatchPointer, standbyWatchFiles, STANDBY_POINTER_REFRESH_MS } from '../../../src/providers/standby-watch-files.js'
 
 let root = ''
@@ -32,11 +32,22 @@ describe('receive init keeps the standby pointer', () => {
     expect(fs.statSync(file).mode & 0o777).toBe(0o600)
   })
 
-  it('a target inside the standby folder (the carry) leaves the pointer on the folder', async () => {
+  it('a target inside the standby folder (the carry, the org records) leaves the pointer on the folder', async () => {
     const dir = path.join(root, 'standby')
     await receiveInit(dir, { env, now: T })
-    await receiveInit(carryTargetDir(dir), { env, now: T + STANDBY_POINTER_REFRESH_MS })
-    expect(pointer()).toEqual({ v: 1, standbyDir: dir, at: new Date(T).toISOString() })
+    for (const nested of targetFiles.nestedTargetDirs(dir)) {
+      await receiveInit(nested, { env, now: T + STANDBY_POINTER_REFRESH_MS })
+      expect(pointer()).toEqual({ v: 1, standbyDir: dir, at: new Date(T).toISOString() })
+    }
+  })
+
+  it('every target a standby folder holds inside it is in the one list the fence and the pointer read', () => {
+    // A new `<name>TargetDir(dir)` in target-files.ts is a target inside the folder: left out of nestedTargetDirs, a
+    // takeover would not fence it and its batches would move the pointer off the folder.
+    const dir = path.join(root, 'standby')
+    const makers = Object.entries(targetFiles).filter(([name, fn]) => /TargetDir$/.test(name) && typeof fn === 'function')
+    expect(makers.map(([name]) => name).sort()).toEqual(['carryOrgTargetDir', 'carryTargetDir'])
+    for (const [, fn] of makers) expect(targetFiles.nestedTargetDirs(dir)).toContain((fn as (d: string) => string)(dir))
   })
 
   it('is written again only when it names another folder, does not read, or is an hour old', async () => {

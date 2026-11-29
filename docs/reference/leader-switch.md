@@ -2328,7 +2328,7 @@ leader's tail once it is back.
 **Sessions follow a takeover too.** The sessions in the data home (Main, Ask Walnut and the rest,
 [Sessions in the data home](#sessions-in-the-data-home)) come with the carry of their records as its last periodic
 batch left it: the old leader is gone, so no final carry runs and no mark names one. Behind the same fence as the
-copy (`switch-fence.json` goes into every target of the standby dir, the carry's too, and a target inside the folder
+copy (`switch-fence.json` goes into every target of the standby dir, the carry's and the org records' (`carry-org`) too, and a target inside the folder
 honours the folder's fence, so one made after it is held as well) the job reads the carry's batch under its lock, and the old home's engine folder from it (the folder every other one in it starts with: the old
 machine's spelling of the home's real path, `takeover-carry.ts`); the promotion then moves those sessions here as a
 switch does, and the new leader places their records once it leads. What the carry lacks is lost to them: the turns
