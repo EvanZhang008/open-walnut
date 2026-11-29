@@ -300,6 +300,13 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_dup_record',
+    name: 'Duplicate checks under Threads',
+    description: 'At the end of a Threads list, one quiet line, "Duplicate checks", opens the pairs of cards the thread check judged in the last 7 days: both cards (a click opens either one), what the check read them as and why, what nominated the pair, and what came of it: made one card (by Walnut or by the agent), told to the agent, or left as two cards with the reason. It shows only while the thread check is on and has judged a pair there. Off: nothing shows and nothing is read.',
+    summary: 'A line at the end of Threads opens the pairs of cards the thread check judged, and what came of each.',
+    default: false,
+  },
+  {
     id: 'ack_means_known',
     name: 'Acknowledge means you know',
     description: 'Acknowledging a card that already holds the result closes it, as before. Acknowledging a thread whose work is still open (a task it went to not done, your reply still on its way, its letter still waiting) no longer closes it: it moves to a Known group that says what it waits on. When that work ends it comes back to To read only if there is something new for you; otherwise it closes (Walnut closes it 10 minutes later if its agent has not). Neither buzzes your phone.',

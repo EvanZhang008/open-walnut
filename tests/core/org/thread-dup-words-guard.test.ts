@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, DUP_WORDS } from '../../../src/core/org/thread-dup-words.js'
+import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, DUP_VERDICTS, DUP_WORDS } from '../../../src/core/org/thread-dup-words.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -49,7 +49,15 @@ describe('every duplicate pair has words for what nominated it and what came of 
     expect([...reasons].sort()).toEqual([...DUP_REASONS].sort())
   })
 
+  it('every verdict the judge gives is in the table', () => {
+    const m = code('src/core/org/thread-audit-rules.ts').match(/export type PairVerdict = ([^;]+);/)
+    expect(m).not.toBeNull()
+    expect(all(/'([a-z_]+)'/g, m![1]).sort()).toEqual([...DUP_VERDICTS].sort())
+  })
+
   it('each has words a person reads', () => {
+    expect(DUP_WORDS.judge.length).toBeGreaterThan(5)
+    for (const v of DUP_VERDICTS) expect(DUP_WORDS.verdicts[v].length, v).toBeGreaterThan(10)
     for (const s of DUP_SOURCES) expect(DUP_WORDS.sources[s].length, s).toBeGreaterThan(10)
     for (const h of DUP_HOWS) expect(DUP_WORDS.how[h].length, h).toBeGreaterThan(5)
     for (const r of DUP_REASONS) expect(DUP_WORDS.reasons[r].length, r).toBeGreaterThan(10)

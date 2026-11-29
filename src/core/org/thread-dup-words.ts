@@ -1,8 +1,10 @@
 /**
- * The words for every pair of cards the thread check judged (thread-audit.ts): what nominated the
- * pair, what came of it, and why Walnut left it as two cards. ONE table, read by the record's API
- * (thread-dup-record.ts: GET /api/v1/tasks/:id/threads/duplicates, op thread_audit) and by the
- * notes to the node (thread-audit-rules.ts findingLine, thread-audit-merge.ts), so what he reads and
+ * The words for every pair of cards the thread check judged (thread-audit.ts): who judged it and
+ * what it read, what nominated the pair, what came of it, and why Walnut left it as two cards. ONE
+ * table, read by the record's API (thread-dup-record.ts: GET /api/v1/tasks/:id/threads/duplicates,
+ * op thread_audit), by the notes to the node (thread-audit-rules.ts findingLine,
+ * thread-audit-merge.ts) and by the web's record under a node's Threads
+ * (@open-walnut/thread-dup-words, web/src/components/org/ThreadDupRecord.tsx), so what he reads and
  * what the node reads say the same. A new source or reason fails
  * tests/core/org/thread-dup-words-guard.test.ts until it has words here. Pure, no imports.
  */
@@ -15,6 +17,10 @@ export type DupSource = typeof DUP_SOURCES[number];
 export const DUP_HOWS = ['merged', 'told', 'left'] as const;
 export type DupHow = typeof DUP_HOWS[number];
 
+/** What the judge read a pair as (thread-audit-rules.ts PairVerdict, the same members). */
+export const DUP_VERDICTS = ['same', 'different', 'unsure'] as const;
+export type DupVerdict = typeof DUP_VERDICTS[number];
+
 /** Why Walnut did not make a judged pair one card itself. */
 export const DUP_REASONS = [
   'judged_different', 'judged_unsure', 'not_told', 'not_open', 'needs', 'snoozed', 'his_question', 'not_its_words',
@@ -23,12 +29,21 @@ export const DUP_REASONS = [
 export type DupReason = typeof DUP_REASONS[number];
 
 export const DUP_WORDS: {
+  /** Who judges every pair, as the record names it. */
+  judge: string;
+  verdicts: Record<DupVerdict, string>;
   sources: Record<DupSource, string>;
   how: Record<DupHow, string>;
   reasons: Record<DupReason, string>;
   /** The same reasons as the agent that keeps the cards reads them in its note (`your` there is the agent, never the user). */
   nodeReasons: Record<DupReason, string>;
 } = {
+  judge: 'Walnut\'s check',
+  verdicts: {
+    same: 'read them as one matter',
+    different: 'read them as two separate matters',
+    unsure: 'was not sure they are one matter',
+  },
   sources: {
     named: 'one card names the other',
     meaning: 'a small model read the cards as possibly one matter',

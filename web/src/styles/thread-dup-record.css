@@ -1,0 +1,16 @@
+/* The duplicate-check record at the end of a node's Threads (components/org/ThreadDupRecord.tsx):
+   the fold line is the list's own (.org-threads-closed-toggle, the shared Disclosure); opened, one
+   quiet row a pair, no card and no colour, a hairline between rows. Every line wraps whole. */
+.thread-dup-record { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.thread-dup-rows { list-style: none; margin: 0; padding: 0 0 0 8px; display: flex; flex-direction: column; min-width: 0; }
+.thread-dup-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 0; border-top: 1px solid var(--border); }
+.thread-dup-row:first-child { border-top: 0; padding-top: 2px; }
+.thread-dup-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.thread-dup-card { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; min-width: 0; font-size: var(--font-size-md); line-height: 1.4; }
+/* A title link wraps as a title does, at the left of its line, and takes only its words' width so
+   the task it came from follows it (layout only: the look is .btn-link's). */
+.thread-dup-card > .thread-dup-card-link { flex: 0 1 auto; justify-content: flex-start; text-align: left; }
+.thread-dup-card-gone { color: var(--fg-secondary); }
+.thread-dup-from { font-size: var(--font-size-xs); color: var(--fg-muted); overflow-wrap: anywhere; }
+.thread-dup-judged, .thread-dup-outcome { margin: 0; font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-secondary); overflow-wrap: anywhere; }
+.thread-dup-outcome { color: var(--fg-muted); }

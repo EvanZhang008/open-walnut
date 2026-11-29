@@ -92,6 +92,7 @@ import { waitingOn, waitingWords } from '@/components/approvals/thread-approvals
 import { KnownBlock } from './ThreadKnown';
 import { OrgThreadsByState, ThreadsEmpty } from './OrgThreadsByState';
 import { useThreadsHold } from './useThreadsHold';
+import { ThreadDupRecord } from './ThreadDupRecord';
 import '@/styles/org-threads.css';
 import '@/styles/notice-card.css';
 
@@ -563,6 +564,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
       )}
       {showClosed && closed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-closed" data-show="closed">{closed.map((t) => card(t))}</ul>}
       </>)}
+      <ThreadDupRecord node={owner?.id} name={name} threads={all} now={clock} />
     </div>
   );
 }
