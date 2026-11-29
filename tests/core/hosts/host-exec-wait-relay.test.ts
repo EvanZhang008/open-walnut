@@ -32,7 +32,8 @@ vi.mock('../../../src/core/hosts/exec-grants.js', async (importOriginal) => ({
   grantVanished: () => false,
 }))
 import { execWaitWindow, mergeLong, ranOut, shownWait, waitOnJob } from '../../../src/core/hosts/host-exec-wait.js'
-import { budgetLeft, type Caller } from '../../../src/core/hosts/host-exec.js'
+import { ANSWER_RETURN_MS, budgetLeft, RELAYED_HOLD_MS, type Caller } from '../../../src/core/hosts/host-exec.js'
+import { __resetSleepLedgerForTest } from '../../../src/lib/sleep-ledger.js'
 import { withAnswerBy } from '../../../src/lib/answer-by.js'
 
 const local = { taskId: 'task-1', host: '__local__' } as Caller
@@ -250,6 +251,33 @@ describe('a revoke while a wait reads', () => {
       expect(reads).toBe(2)
     } finally {
       grant.live = true
+    }
+  })
+})
+
+describe('a budget across a sleep', () => {
+  // 2026-11-28 review: the dial of a host call (host-mcp.ts, host-exec-jobs.ts, host-http.ts) takes
+  // its time from budgetLeft, on the wall clock; after a sleep longer than the call's deadline it got
+  // about 1 ms, although the session's daemon, which slept too, moves that deadline by the sleep.
+  it('a caller on this machine keeps the time it had before the sleep; one on another host does not', () => {
+    let wall = 1_700_000_000_000
+    let mono = 1_000
+    __resetSleepLedgerForTest({ now: () => wall, monoNow: () => mono })
+    try {
+      const remote = { taskId: 'task-1', host: 'clouddev' } as Caller
+      const since = wall
+      withAnswerBy(since + 30_000, () => {
+        wall += 2_000; mono += 2_000
+        expect(budgetLeft(local, since)).toBe(30_000 - 2_000 - ANSWER_RETURN_MS)
+        wall += 11 * 60_000
+        expect(budgetLeft(local, since)).toBe(30_000 - 2_000 - ANSWER_RETURN_MS)
+        wall += 1_000; mono += 1_000
+        expect(budgetLeft(local, since)).toBe(30_000 - 3_000 - ANSWER_RETURN_MS)
+        expect(budgetLeft(remote, since)).toBeLessThan(0)
+        expect(budgetLeft(remote, since)).toBe(Math.min(RELAYED_HOLD_MS - (wall - since), since + 30_000 - ANSWER_RETURN_MS - wall))
+      })
+    } finally {
+      __resetSleepLedgerForTest(null)
     }
   })
 })

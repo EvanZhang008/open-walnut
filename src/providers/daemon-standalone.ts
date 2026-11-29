@@ -73,7 +73,7 @@ import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { createFollowerGateway, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
-import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
+import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
 import { createHostCallTokens } from './host-call-token-core.js'
 import { createFollowerTriggerDelivery, type TriggerDeliveryResult, type TriggerFire } from './follower-trigger-delivery-core.js'
 import { pickHostTriggerTarget } from '../core/routines/host-trigger-target.js'
@@ -2302,7 +2302,7 @@ type GatewayRelayCall = {
    * When the relay began (armAwake) and the time it had then: a relay this machine slept through
    * keeps that time awake after the wake (relayAttemptEnded, lib/awake-deadline.ts).
    */
-  armedAt?: number
+  armedAt?: AwakeMark
   budgetMs?: number
 }
 const gatewayRelayPending = new Map<number, {
@@ -4524,7 +4524,7 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
     // A server that names no run (an older one) is never sent a relay twice: its call ends
     // when it always did, not at the end of the time the CLI gave it.
     if (!call.run && !call.readable) call.deadline = Math.min(call.deadline, Date.now() + gatewayHubTimeoutMs())
-    if (call.armedAt !== undefined) call.budgetMs = Math.max(0, call.deadline - call.armedAt)
+    if (call.armedAt !== undefined) call.budgetMs = Math.max(0, call.deadline - call.armedAt.wall)
   }
   call.sentOn = target
   call.sentAt = Date.now()

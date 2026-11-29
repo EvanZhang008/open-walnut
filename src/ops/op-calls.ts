@@ -44,6 +44,8 @@ export interface OpCallRecord {
   repeats: number
   /** A copy runs the call again: its answer was lost or may change (the ledger answers what applied). */
   rerun?: true
+  /** The op ids of the writes it sent to this server's API (executor.ts writeOpId), once it ended. */
+  sentWrites?: string[]
 }
 
 /** `done` is the running call's promise; once it settled, only `record.outcome` is held. */
@@ -51,6 +53,10 @@ interface Entry { record: OpCallRecord; done?: Promise<OpOutcome>; bytes: number
 
 const calls = new Map<string, Entry>()
 let heldBytes = 0
+/** When this process began keeping calls; a call started after it and not held never reached it. */
+let keptSince = Date.now()
+/** The latest start of a call no longer held (its time ran out, or the cap dropped it). */
+let droppedThrough = 0
 
 function drop(id: string, e: Entry): void {
   if (calls.get(id) === e) calls.delete(id)
@@ -75,16 +81,40 @@ export function argsHashOf(args: Record<string, unknown>): string {
   return createHash('sha256').update(JSON.stringify(canon(rest)) ?? '').digest('hex').slice(0, 16)
 }
 
+/** A call forgotten here: from then on, op_result can no longer say that a call this old never came. */
+function forget(id: string, e: Entry): void {
+  droppedThrough = Math.max(droppedThrough, e.record.startedAt)
+  drop(id, e)
+}
+
 function prune(now: number): void {
   for (const [id, e] of calls) {
-    if (e.record.endedAt !== undefined && now - e.record.endedAt > OP_CALL_TTL_MS) drop(id, e)
+    if (e.record.endedAt !== undefined && now - e.record.endedAt > OP_CALL_TTL_MS) forget(id, e)
   }
   if (calls.size <= MAX_CALLS && heldBytes <= MAX_BYTES) return
   // Oldest first: a Map iterates in insertion order.
   for (const [id, e] of calls) {
     if (calls.size <= MAX_CALLS && heldBytes <= MAX_BYTES) break
-    if (e.record.endedAt !== undefined) drop(id, e)
+    if (e.record.endedAt !== undefined) forget(id, e)
   }
+}
+
+/**
+ * From when every call that reached this server is still held: a call started later that op_result
+ * does not find never ran here (src/web/routes/op-calls-v1.ts `held_since`).
+ */
+export function callsHeldSince(): number {
+  return Math.max(keptSince, droppedThrough)
+}
+
+/**
+ * How many writes a call sent that the applied-ops ledger holds no answer for: still running, freed
+ * while its handler ran, or answered with a status a retry may change (5xx, 408, 429, never kept).
+ * 0 means every write it sent has its answer, so a copy under its id applies none of them again.
+ */
+export function unansweredWrites(sent: readonly string[], writes: ReadonlyArray<{ opId: string; state: string }>): number {
+  const answered = new Set(writes.filter((w) => w.state === 'recorded').map((w) => w.opId))
+  return sent.filter((id) => !answered.has(id)).length
 }
 
 /** A self-call that got no answer at all (executor.ts rawRequest): the write may have applied. */
@@ -117,6 +147,8 @@ export async function runOnce(
   callerSid: string | undefined,
   run: () => Promise<OpOutcome>,
   now: () => number = Date.now,
+  /** The op ids of the writes this run sent, read once it ended (unansweredWrites). */
+  sentWrites?: () => readonly string[],
 ): Promise<OpOutcome> {
   const at = now()
   prune(at)
@@ -149,6 +181,7 @@ export async function runOnce(
     outcome = { ok: false, message: err instanceof Error ? err.message : String(err) }
   }
   record.endedAt = now()
+  if (sentWrites) record.sentWrites = [...sentWrites()]
   let text = ''
   try { text = JSON.stringify(outcome) ?? '' } catch { text = '' }
   const bytes = Buffer.byteLength(text)
@@ -182,6 +215,8 @@ export function opCallOf(callId: string, now = Date.now()): OpCallRecord | null 
 export function _resetOpCallsForTesting(): void {
   calls.clear()
   heldBytes = 0
+  keptSince = Date.now()
+  droppedThrough = 0
 }
 
 /** Tests only: the bytes of answers held. */

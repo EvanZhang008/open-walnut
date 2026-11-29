@@ -7,13 +7,20 @@
  * the session's socket wait (`no_daemon`, wn-cli.ts), the daemon's relay to its server and to the
  * companion (`hub_timeout`, daemon-standalone.ts), the server's command to a host daemon
  * (daemon-connection.ts), a host dial (`dial timeout`, host-exec.ts), the server's call to its own
- * API (`Walnut request timed out`, executor.ts), a host's file read (remote-read-bound.ts).
+ * API (`Walnut request timed out`, executor.ts), a host's file read (remote-read-bound.ts), and the
+ * op id a write holds while its handler runs (op-id.ts: freed by a wall clock, a resend applied the
+ * write twice).
  *
- * The class, found from the source: a `setTimeout` whose callback fails with a timeout ("timed out",
- * "timeout", "no reply", "no answer"), or an `AbortSignal.timeout`. On the call path below there is
- * none: those waits use lib/awake-deadline.ts (setAwakeTimeout, awakeTimeoutSignal, or awakeLeftMs
- * where a timer re-arms itself). Anywhere else in src/ the count per file only falls: a new one fails
- * here (use the awake helpers), and one removed lowers awake-deadline-baseline.json.
+ * The class, found from the source (wallTimeouts): a `setTimeout` or `setInterval` whose callback
+ * fails with a timeout, deadline or orphan release (inline; by name, read in that function's body;
+ * or an arrow that only calls one function), or one assigned to a name that says so (`orphan =`,
+ * `deadline =`), an `AbortSignal.timeout`, a `timers/promises` import. A timer whose callback asks
+ * awakeLeftMs before it fails, and re-arms or moves its deadline on it, is awake. The awake helpers
+ * (setAwakeTimeout, awakeTimeoutSignal, lib/awake-deadline.ts) are not in the class.
+ *
+ * On the call path every one is awake or listed in WALL_ON_CALL_PATH with why. Anywhere in src/ the
+ * count per file only falls: it must equal awake-deadline-baseline.json, so a new one fails here and
+ * one removed lowers the baseline in the same change.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -21,32 +28,40 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
-const baseline = JSON.parse(fs.readFileSync(path.join(repoRoot, 'tests/lib/awake-deadline-baseline.json'), 'utf8')) as Record<string, number>
+const BASELINE = path.join(repoRoot, 'tests/lib/awake-deadline-baseline.json')
+const baseline = JSON.parse(fs.readFileSync(BASELINE, 'utf8')) as Record<string, number>
 
-/** The files a session's Walnut call goes through: no wall-clock timeout in them at all. */
+/** The files a session's Walnut call goes through that arm timers of their own. */
 const CALL_PATH = [
   'src/providers/wn-cli.ts',
   'src/providers/walnut-mcp-stdio.ts',
   'src/providers/lost-call-follow.ts',
-  'src/providers/host-call-client-core.ts',
-  'src/providers/gateway-core.ts',
-  'src/providers/follower-gateway-core.ts',
-  'src/core/peers/capability-router.ts',
-  'src/core/leader/backup-gateway.ts',
+  'src/providers/daemon-standalone.ts',
+  'src/providers/daemon-connection.ts',
   'src/ops/executor.ts',
+  'src/web/middleware/op-id.ts',
   'src/core/hosts/host-exec.ts',
+  'src/core/hosts/remote-read-bound.ts',
 ]
 
-/** Waits that re-arm their own timer: each must ask awakeLeftMs before it gives up. */
-const RE_ARMED: Array<{ file: string; from: string; to: string }> = [
-  { file: 'src/providers/daemon-connection.ts', from: 'let windowAt = armAwake()', to: 'daemon command timeout: ${cmd} (${timeoutMs}ms) [traceId=' },
-  { file: 'src/providers/daemon-standalone.ts', from: 'function relayAttemptEnded(', to: "entry.respond(gatewayError('hub_timeout', 'primary server timed out'))" },
-  { file: 'src/providers/daemon-standalone.ts', from: 'const relayId = ++gatewayRelayCounter\n  // Counted awake', to: 'the cloud companion, which leads while the Walnut server is away, did not answer in time' },
-  { file: 'src/core/hosts/remote-read-bound.ts', from: 'export async function boundByProgress', to: 'throw new Error(opts.message)' },
+/** Wall clock timeouts on the call path that stay so: [file, a fragment of the timer, how many, why]. */
+const WALL_ON_CALL_PATH: Array<[string, string, number, string]> = [
+  ['src/providers/daemon-connection.ts', 'daemon command timeout: ${cmd} (${DaemonConnection.COMMAND_TIMEOUT_MS}ms)', 1, 'the handshake of a link being opened: a timeout redials it'],
+  ['src/providers/daemon-connection.ts', 'WebSocket connection timeout', 1, 'the dial itself: the reconnect loop dials again'],
+  ['src/providers/daemon-connection.ts', 'bulk hello timeout', 1, 'the bulk channel handshake: commands fall back to the main socket'],
+  ['src/providers/daemon-connection.ts', 'status probe exceeded', 1, 'the argv probe of a live session: null on a timeout, the caller reads the record'],
+  ['src/providers/daemon-standalone.ts', 'Service preparation timed out', 1, 'a daemon handover at an update: the update tries again'],
+  ['src/providers/daemon-standalone.ts', 'AbortSignal.timeout(', 2, 'daemon boot reads (its boot id, the cron config), before any call is taken'],
 ]
 
-const FAILS = /\breject\s*\(|new Error\(|Error\(/
-const TIMEOUT_WORD = /timed?\s?out|no reply|no answer|did not answer/i
+/** Self re-arming waits that are no setTimeout: each asks awakeLeftMs before it gives up. */
+const POLL_LOOPS: Array<{ file: string; from: string; fails: string }> = [
+  { file: 'src/core/hosts/remote-read-bound.ts', from: 'export async function boundByProgress', fails: 'throw new Error(opts.message)' },
+]
+
+const WORD = /timed?\s?out|deadline|orphan|no reply|no answer|did not answer/i
+const FAILS = /\breject\s*\(|\bresolve\s*\(|new Error\(|\brespond\(|\bfinish\(|\.abort\(/
+const FAILS_AT = /\breject\s*\(|\brespond\(|throw new Error|\.finish\(null\)/
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -67,58 +82,165 @@ function closingParen(src: string, open: number): number {
   return src.length - 1
 }
 
-/** The wall-clock timeouts of one file, by line: what the class above names. */
-function wallTimeouts(text: string): number[] {
-  const lines: number[] = []
-  const lineOf = (at: number) => text.slice(0, at).split('\n').length
-  let at = 0
-  while ((at = text.indexOf('setTimeout(', at)) >= 0) {
-    const open = at + 'setTimeout'.length
-    const close = closingParen(text, open)
-    const callback = text.slice(open + 1, close)
-    if (FAILS.test(callback) && TIMEOUT_WORD.test(callback)) lines.push(lineOf(at))
-    at = close
+function braceSpan(src: string, from: number): string {
+  const b = src.indexOf('{', from)
+  if (b < 0) return ''
+  let depth = 0
+  for (let i = b; i < src.length; i++) {
+    if (src[i] === '{') depth++
+    else if (src[i] === '}' && --depth === 0) return src.slice(b, i + 1)
   }
-  for (const m of text.matchAll(/AbortSignal\.timeout\(/g)) lines.push(lineOf(m.index ?? 0))
-  return lines.sort((a, b) => a - b)
+  return src.slice(b)
 }
 
+/** The body of function `name` in `src`: the definition nearest before `at`, else the first. */
+function bodyOf(src: string, name: string, at: number): string {
+  const re = new RegExp(`(?:const|let)\\s+${name.replace(/\$/g, '\\$')}\\s*=\\s*(?:async\\s*)?(?:\\([^)]*\\)|[\\w$]+)\\s*(?::[^=]*)?=>|function\\s+${name.replace(/\$/g, '\\$')}\\s*\\(`, 'g')
+  let best = -1
+  for (const m of src.matchAll(re)) if (best < 0 || m.index! < at) best = m.index!
+  return best < 0 ? '' : braceSpan(src, best)
+}
+
+function firstArg(args: string): string {
+  let depth = 0
+  for (let i = 0; i < args.length; i++) {
+    const c = args[i]
+    if (c === '(' || c === '{' || c === '[') depth++
+    else if (c === ')' || c === '}' || c === ']') depth--
+    else if (c === ',' && depth === 0) return args.slice(0, i)
+  }
+  return args
+}
+
+/** The timer API's own names say nothing: `clearTimeout` is no timeout. */
+const plain = (t: string) => t.replace(/\b(?:clear|set|setAwake)Timeout\b|\bAbortSignal\.timeout\b/g, '')
+
+/** Asks awakeLeftMs before it fails, and re-arms or moves its deadline on the answer. */
+function asksAwake(text: string): boolean {
+  const ask = text.search(/awakeLeftMs\(/)
+  if (ask < 0 || FAILS_AT.test(text.slice(0, ask))) return false
+  const rest = text.slice(ask)
+  const fail = rest.search(FAILS_AT)
+  const before = fail < 0 ? rest : rest.slice(0, fail)
+  return /setTimeout\(|deadline\s*=/.test(before)
+}
+
+type Timer = { line: number; text: string; awake: boolean }
+
+/** Every timer of the class in one file (the header). */
+function timeoutTimers(src: string): Timer[] {
+  const out: Timer[] = []
+  const lineOf = (at: number) => src.slice(0, at).split('\n').length
+  for (const m of src.matchAll(/(?<![\w.$])(setTimeout|setInterval)\(/g)) {
+    const at = m.index!
+    const open = at + m[1]!.length
+    const close = closingParen(src, open)
+    const first = firstArg(src.slice(open + 1, close)).trim()
+    const callee = /^[A-Za-z_$][\w$]*$/.test(first) ? first : /^\(\)\s*=>\s*(?:void\s+)?([A-Za-z_$][\w$]*)\(/.exec(first)?.[1] ?? ''
+    const raw = first + (callee ? bodyOf(src, callee, at) : '')
+    const callback = plain(raw)
+    const assigned = /([\w$]+)\s*=\s*$/.exec(src.slice(Math.max(0, src.lastIndexOf('\n', at)), at))?.[1] ?? ''
+    if (!((FAILS.test(callback) && WORD.test(callback)) || WORD.test(assigned) || (!!callee && WORD.test(callee)))) continue
+    out.push({ line: lineOf(at), text: src.slice(at, Math.min(close + 1, at + 200)), awake: asksAwake(raw) })
+  }
+  for (const m of src.matchAll(/AbortSignal\.timeout\(/g)) out.push({ line: lineOf(m.index!), text: 'AbortSignal.timeout(', awake: false })
+  for (const m of src.matchAll(/from ['"](?:node:)?timers\/promises['"]/g)) out.push({ line: lineOf(m.index!), text: 'timers/promises', awake: false })
+  return out.sort((a, b) => a.line - b.line)
+}
+
+const wallTimeouts = (src: string) => timeoutTimers(src).filter((t) => !t.awake)
 const read = (rel: string) => fs.readFileSync(path.join(repoRoot, rel), 'utf8')
 
+describe('the scanner finds the forms of the class', () => {
+  it('inline, by name, through a one-call arrow, by the name it is kept in, an AbortSignal, timers/promises', () => {
+    const src = [
+      "setTimeout(() => reject(new Error('timed out')), 5)",
+      'const onTimeout = () => { respond(gatewayError(\'hub_timeout\', \'did not answer\')) }',
+      'setTimeout(onTimeout, 5)',
+      'function ended(id) { e.respond({ code: \'hub_timeout\', message: \'no answer in time\' }) }',
+      'setTimeout(() => ended(id), 5)',
+      'orphan = setTimeout(() => held.finish(null), 120_000)',
+      "setTimeout(() => resolve('timeout'), 5)",
+      'fetch(u, { signal: AbortSignal.timeout(5) })',
+      "import { setTimeout as sleep } from 'node:timers/promises'",
+      // Not the class: a pause, a clear, a notice.
+      'await new Promise((r) => setTimeout(r, 5)); clearTimeout(t)',
+      "setTimeout(() => log.info('still waiting'), 5)",
+    ].join('\n')
+    expect(wallTimeouts(src).map((t) => t.line)).toEqual([1, 3, 5, 6, 7, 8, 9])
+  })
+
+  it('a timer that asks awakeLeftMs and re-arms on it before it fails is awake; one that asks after it fails is not', () => {
+    const good = 'const onTimeout = () => { const more = awakeLeftMs(m, ms); if (more > 0) { t = setTimeout(onTimeout, more); return } reject(new Error(\'timed out\')) }\nsetTimeout(onTimeout, 5)'
+    const late = 'const onTimeout = () => { reject(new Error(\'timed out\')); awakeLeftMs(m, ms); setTimeout(onTimeout, 1) }\nsetTimeout(onTimeout, 5)'
+    const noRearm = 'const onTimeout = () => { awakeLeftMs(m, ms); reject(new Error(\'timed out\')) }\nsetTimeout(onTimeout, 5)'
+    expect(wallTimeouts(good)).toEqual([])
+    // Both its arm and its re-arm: neither asks before it fails.
+    expect(wallTimeouts(late)).toHaveLength(2)
+    expect(wallTimeouts(noRearm)).toHaveLength(1)
+  })
+})
+
 describe('timeouts count awake time, not sleep', () => {
-  it('the call path has no wall-clock timeout', () => {
-    const found = CALL_PATH.flatMap((rel) => wallTimeouts(read(rel)).map((line) => `${rel}:${line}`))
-    expect(found, 'use setAwakeTimeout / awakeTimeoutSignal (src/lib/awake-deadline.ts)').toEqual([])
+  it('every call path file arms timers (the list has no stale entry)', () => {
+    for (const rel of CALL_PATH) expect(read(rel), rel).toMatch(/\b(?:setTimeout|setInterval|setAwakeTimeout|awakeTimeoutSignal|awakeLeftMs)\(/)
   })
 
-  it('each wait that re-arms its own timer asks awakeLeftMs before it gives up', () => {
-    for (const site of RE_ARMED) {
-      const text = read(site.file)
-      const from = text.indexOf(site.from)
-      expect(from, `${site.file}: ${site.from}`).toBeGreaterThanOrEqual(0)
-      const to = text.indexOf(site.to, from)
-      expect(to, `${site.file}: ${site.to}`).toBeGreaterThan(from)
-      expect(text.slice(from, to), `${site.file}: ${site.from}`).toMatch(/awakeLeftMs\(/)
+  it('on the call path every timeout is awake, or listed with why', () => {
+    const unlisted: string[] = []
+    for (const rel of CALL_PATH) {
+      const wall = wallTimeouts(read(rel))
+      const used = new Map<number, number>()
+      for (const t of wall) {
+        const at = WALL_ON_CALL_PATH.findIndex(([file, fragment]) => file === rel && t.text.includes(fragment))
+        if (at < 0) { unlisted.push(`${rel}:${t.line}: ${t.text.replace(/\s+/g, ' ').slice(0, 120)}`); continue }
+        used.set(at, (used.get(at) ?? 0) + 1)
+      }
+      WALL_ON_CALL_PATH.forEach(([file, fragment, count], at) => {
+        if (file === rel) expect(used.get(at) ?? 0, `${rel}: ${fragment}`).toBe(count)
+      })
     }
+    expect(unlisted, 'use setAwakeTimeout / awakeTimeoutSignal / awakeLeftMs (src/lib/awake-deadline.ts)').toEqual([])
   })
 
-  it('the session socket wait, its call entry and the follower gateway use the awake timer', () => {
+  it('the waits this class was found in are awake ones', () => {
+    const awake = (rel: string, fragment: string) => {
+      const t = timeoutTimers(read(rel)).filter((x) => x.text.includes(fragment))
+      expect(t.length, `${rel}: ${fragment}`).toBeGreaterThan(0)
+      for (const x of t) expect(x.awake, `${rel}:${x.line}`).toBe(true)
+    }
+    awake('src/providers/daemon-connection.ts', 'setTimeout(onTimeout,')
+    awake('src/providers/daemon-standalone.ts', 'relayAttemptEnded(relayId)')
+    awake('src/providers/daemon-standalone.ts', 'setTimeout(onTimeout,')
     const cli = read('src/providers/wn-cli.ts')
     const socket = cli.slice(cli.indexOf('function requestOverSocketOnly('), cli.indexOf('/** What a call says once while it waits'))
-    expect(socket).toMatch(/setAwakeTimeout\(/)
+    expect(socket).toMatch(/const timer = setAwakeTimeout\(/)
     expect(cli).toMatch(/createHostCallClient\(\{ http, env, setTimer: \(fn, ms\) => setAwakeTimeout\(fn, ms, /)
     const daemon = read('src/providers/daemon-standalone.ts')
     const follower = daemon.slice(daemon.indexOf('attemptMs: (deadline) => relayAttemptMs('), daemon.indexOf('stopping: () => daemonCommands.closed'))
     expect(follower).toMatch(/setTimer: \(fn, ms\) => setAwakeTimeout\(fn, ms, /)
+    expect(read('src/web/middleware/op-id.ts')).toMatch(/orphan = setAwakeTimeout\(\(\) => held\.finish\(null\), ORPHAN_RELEASE_MS\)/)
+    expect(read('src/core/hosts/host-exec.ts')).toMatch(/timer = setAwakeTimeout\(\(\) => reject\(new Error\('dial timeout'\)\)/)
+    expect(read('src/ops/executor.ts')).toMatch(/signal: awakeTimeoutSignal\(timeoutMs, \{ graceMs: AFTER_WAKE_SELF_CALL_GRACE_MS \}\)/)
+    for (const loop of POLL_LOOPS) {
+      const text = read(loop.file)
+      const from = text.indexOf(loop.from)
+      const to = text.indexOf(loop.fails, from)
+      expect(from >= 0 && to > from, `${loop.file}: ${loop.from}`).toBe(true)
+      const ask = text.slice(from, to).search(/awakeLeftMs\(/)
+      expect(ask, `${loop.file}: asks awakeLeftMs before it fails`).toBeGreaterThanOrEqual(0)
+    }
   })
 
-  it('no file in src/ gains a wall-clock timeout (the count per file only falls)', () => {
-    const grew: string[] = []
-    for (const file of walk(path.join(repoRoot, 'src'))) {
-      const rel = path.relative(repoRoot, file).split(path.sep).join('/')
+  it('the count per file in src/ only falls: it equals the baseline (lower the baseline with the change that removes one)', () => {
+    const now: Record<string, number> = {}
+    for (const file of walk(path.join(repoRoot, 'src')).sort()) {
       const n = wallTimeouts(fs.readFileSync(file, 'utf8')).length
-      if (n > (baseline[rel] ?? 0)) grew.push(`${rel}: ${n} (was ${baseline[rel] ?? 0})`)
+      if (n) now[path.relative(repoRoot, file).split(path.sep).join('/')] = n
     }
-    expect(grew, 'a new timeout: use src/lib/awake-deadline.ts').toEqual([])
+    const grew = Object.entries(now).filter(([f, n]) => n > (baseline[f] ?? 0)).map(([f, n]) => `${f}: ${n} (was ${baseline[f] ?? 0})`)
+    expect(grew, 'a new wall clock timeout: use src/lib/awake-deadline.ts').toEqual([])
+    const fell = Object.entries(baseline).filter(([f, n]) => (now[f] ?? 0) < n).map(([f, n]) => `${f}: ${now[f] ?? 0} (was ${n})`)
+    expect(fell, `fewer than the baseline: lower ${path.relative(repoRoot, BASELINE)} to these`).toEqual([])
   })
 })

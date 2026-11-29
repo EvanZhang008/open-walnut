@@ -42,6 +42,7 @@ import { log } from '../../logging/index.js';
 import { LOCAL_HOST, lookupApplied, lookupDrained, opInFlight, recordApplied, reserveOp, type LedgerEntry, type LedgerKey, type LedgerOutcome } from '../../core/offline-merge/ledger.js';
 import { hostClockOffset } from '../../core/offline-merge/host-clock.js';
 import { forwardHostOfPeer } from '../../lib/forward-lane-ports.js';
+import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
 
 export const OP_ID_HEADER = 'x-walnut-op-id';
 export const FORWARDED_AT_HEADER = 'x-walnut-forwarded-at';
@@ -247,9 +248,9 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
       });
       return;
     }
-    let orphan: ReturnType<typeof setTimeout> | undefined;
+    let orphan: AwakeTimer | undefined;
     captureAnswer(res, (answer) => {
-      if (orphan) clearTimeout(orphan);
+      orphan?.clear();
       const status = answer.status ?? 0;
       const recorded: LedgerOutcome = { ...answer, source: 'http', route };
       if (settles(status, answer.body)) recordApplied(key, recorded, now());
@@ -258,8 +259,9 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
     });
     res.once('close', () => {
       if (res.writableEnded) return;
-      orphan = setTimeout(() => held.finish(null), ORPHAN_RELEASE_MS);
-      orphan.unref?.();
+      // Counted awake (lib/awake-deadline.ts): a sleep longer than this must not free the id of a
+      // handler that still runs, or a retry under the same op id would apply the write a second time.
+      orphan = setAwakeTimeout(() => held.finish(null), ORPHAN_RELEASE_MS).unref();
     });
     next();
   };

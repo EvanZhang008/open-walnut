@@ -100,6 +100,11 @@ export function sleepLedgerNow(): number {
   return clocks.now()
 }
 
+/** The monotonic clock the ledger reads (stops while the machine sleeps, where sleep is seen at all). */
+export function sleepLedgerMonoNow(): number {
+  return clocks.monoNow()
+}
+
 function clipTo(list: Slept[], from: number, to: number): Slept[] {
   const out: Slept[] = []
   for (const s of list) {

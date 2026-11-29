@@ -36,6 +36,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
+import { sleepLedgerNow, sleptBetween } from '../../lib/sleep-ledger.js'
 import { log } from '../../logging/index.js'
 import { ambientAnswerBy } from '../../lib/answer-by.js'
 import { JOB_ID_RE, shellQuote } from '../../providers/host-exec-core.js'
@@ -286,11 +287,14 @@ function holdBudget(caller: Caller, wanted: number, since: number): number {
  * directly from the server's own machine was held 10 s a read, as if a gateway stood between).
  */
 export function budgetLeft(caller: Caller, since: number): number {
-  const now = Date.now()
+  const now = sleepLedgerNow()
   const by = ambientAnswerBy()
   if (by === undefined) return Number.POSITIVE_INFINITY
-  const relayed = caller.host === LOCAL ? Number.POSITIVE_INFINITY : RELAYED_HOLD_MS - (now - since)
-  return Math.min(relayed, by - ANSWER_RETURN_MS - now)
+  // A caller on this machine slept with it, and its daemon moves the relay's deadline by that sleep
+  // (daemon-standalone.ts relayAttemptEnded): so does this budget, or every dial after a wake gets
+  // about 1 ms (lib/sleep-ledger.ts). A caller on another host did not sleep: its deadline stands.
+  if (caller.host === LOCAL) return by + sleptBetween(since, now) - ANSWER_RETURN_MS - now
+  return Math.min(RELAYED_HOLD_MS - (now - since), by - ANSWER_RETURN_MS - now)
 }
 
 /** Below this much time left, a relayed call starts nothing: its answer could not get back. */

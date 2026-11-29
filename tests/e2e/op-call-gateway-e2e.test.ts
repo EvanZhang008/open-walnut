@@ -90,6 +90,20 @@ describe('a gateway call under one id runs once', () => {
     expect(never.ok && (never.result as { next: string }).next).toMatch(/Run it again/)
   })
 
+  it('op_result says how many writes a call sent have no answer kept, and since when every call that came is held', async () => {
+    // What a client needs before it sends a lost call again by itself (lost-call-follow.ts).
+    const id = newCallId()
+    await call('task_note_write', { id: taskId, content: 'entry-count', mode: 'append' }, id)
+    const done = await call('op_result', { call_id: id })
+    expect(done.ok && done.result).toMatchObject({ writes_sent: 1, writes_unanswered: 0 })
+    const before = Date.now()
+    _resetOpCallsForTesting()
+    const never = await call('op_result', { call_id: newCallId() })
+    expect(never.ok && never.result).toMatchObject({ state: 'unknown' })
+    // A restart forgets every call: from then on only a call sent later reads as never run.
+    expect(Date.parse(never.ok ? String((never.result as { held_since?: string }).held_since) : '')).toBeGreaterThanOrEqual(before)
+  })
+
   it('the same id with other arguments is refused and changes nothing', async () => {
     const id = newCallId()
     await call('task_note_write', { id: taskId, content: 'entry-a', mode: 'append' }, id)

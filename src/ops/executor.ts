@@ -17,7 +17,7 @@
  */
 
 import { z } from 'zod'
-import { awakeTimeoutSignal } from '../lib/awake-deadline.js'
+import { AFTER_WAKE_SELF_CALL_GRACE_MS, awakeTimeoutSignal } from '../lib/awake-deadline.js'
 import { answerErrorCode, unconfirmedWrite } from '../lib/unconfirmed-write.js'
 import { CALLER_KIND_HEADER, SENDER_LABEL_HEADER } from '../lib/cli-sender.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -268,7 +268,8 @@ async function rawRequest(
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       // Counted awake (lib/awake-deadline.ts): a self-call in flight when the machine slept is not lost at the wake.
-      signal: awakeTimeoutSignal(timeoutMs),
+      // Its grace after a wake is more than the host dial's, command's and read's its routes make.
+      signal: awakeTimeoutSignal(timeoutMs, { graceMs: AFTER_WAKE_SELF_CALL_GRACE_MS }),
     })
   } catch (err) {
     const code = fetchErrorCode(err)
@@ -655,6 +656,8 @@ export async function executeOp(
   // Who prints the answer to an agent, capped or not: a person's and a plugin's call has no such reader.
   const agentSurface = surface && !human && !pluginId ? surface : undefined
   const fit = agentSurface && !full && !answersWhole(op, args) ? answerFit(op, agentSurface) : undefined
+  // The op ids of the writes the run sends, kept with the call (op-calls.ts unansweredWrites).
+  const sentWrites: string[] = []
   const run = async (): Promise<OpOutcome> => {
     // A session's words for the user in another language than his setting are not sent
     // (reply-language-gate.ts): only an agent's own tool call (forAgent), never a program's fixed
@@ -683,6 +686,7 @@ export async function executeOp(
       ...(options.answerReader ? { reader: options.answerReader } : {}),
       ...(unproven ? { unproven: true as const } : {}),
       ...(once ? { callId: once } : {}),
+      writtenIds: sentWrites,
     }
     const outcome = await humanCallerScope.run(human, () => explicitCallerScope.run({ sid: explicitSid, kind: callerKind, ...(pluginId ? { pluginId } : {}), ...(unproven ? { unproven: true as const } : {}) }, () => runOp(op, args, base, prov, fit, agentSurface)))
     // A handler that caught a lost or refused-for-now self-call and answered ok (a bulk op's
@@ -707,7 +711,7 @@ export async function executeOp(
     const o = await keepScope.run(keep, run)
     return keep.notKept ? { ...o, notKept: keep.notKept } : o
   }
-  const outcome = once ? await runOnce(once, op.name, args, explicitSid, runMarked) : await runMarked()
+  const outcome = once ? await runOnce(once, op.name, args, explicitSid, runMarked, Date.now, () => sentWrites) : await runMarked()
   // A key read under its right name, or a read-size count read as its most, says so (parseOpArgs), to every caller.
   const moved = parsed.renamed ? renameNote(op.name, parsed.renamed) : undefined
   // A refusal after a key was read under its right name says so too, or the caller cannot tell what it was told about.

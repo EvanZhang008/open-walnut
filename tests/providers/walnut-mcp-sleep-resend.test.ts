@@ -5,8 +5,10 @@
  * 2026-11-28, a Mac asleep on battery that dark-woke every 10 to 20 minutes: a task_update sent in a
  * dark wake came back `hub_timeout` at the next one, op_result said `lost`, and only the model's own
  * resend under the id (answered "applied" by the applied-ops ledger) got it through. The session's
- * MCP server now does that resend, and only that: after op_result said where the call stands (a
- * server that keeps call ids), and only across a sleep.
+ * MCP server now does that resend, and only that: across a sleep, and only when op_result says
+ * nothing of the call can apply twice (lost with no write unanswered, or unknown on a server that
+ * holds every call since before this one left). A write still running, freed while it ran, or
+ * answered 5xx has no answer in the ledger, and a copy would apply it a second time.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
@@ -16,8 +18,11 @@ import type { GatewayResponse } from '../../src/providers/gateway-core.js'
 const formatError = (e: { code: string; message: string }) => [`walnut: ${e.code}: ${e.message}`]
 const LOST: GatewayResponse = { ok: false, error: { code: 'hub_timeout', message: 'primary server timed out' } }
 
+const T0 = 1_700_000_000_000
+const iso = (ms: number) => new Date(ms).toISOString()
+
 function clocks() {
-  let wall = 1_700_000_000_000
+  let wall = T0
   let mono = 1_000
   __resetSleepLedgerForTest({ now: () => wall, monoNow: () => mono })
   return { sleep(ms: number) { wall += ms }, awake(ms: number) { wall += ms; mono += ms } }
@@ -47,9 +52,9 @@ async function taskUpdate(handle: ReturnType<typeof createWalnutMcpHandler>) {
 }
 
 describe('a call whose answer was lost across a sleep', () => {
-  it('is sent again under its own id once op_result says it ended unanswered, and succeeds', async () => {
+  it('is sent again under its own id once op_result says it ended with every write answered, and succeeds', async () => {
     const c = clocks()
-    const { sent, handle } = gateway(() => { c.awake(2_000); c.sleep(17 * 60_000); c.awake(500) }, { ok: true, result: { call_id: 'x', state: 'lost' } })
+    const { sent, handle } = gateway(() => { c.awake(2_000); c.sleep(17 * 60_000); c.awake(500) }, { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 0 } })
     const result = await taskUpdate(handle)
     expect(result.isError).toBeFalsy()
     expect(result.content[0].text).toContain('"phase":"WAITING"')
@@ -61,18 +66,32 @@ describe('a call whose answer was lost across a sleep', () => {
     expect(sent.filter((s) => s.name === 'op_result')[0].args).toEqual({ call_id: calls[0].callId })
   })
 
-  for (const state of ['unknown', 'applied']) {
-    it(`is sent again when op_result says "${state}"`, async () => {
+  it('is sent again when op_result says "unknown" on a server that holds every call since before it left', async () => {
+    const c = clocks()
+    const { sent, handle } = gateway(() => c.sleep(10 * 60_000), { ok: true, result: { call_id: 'x', state: 'unknown', held_since: iso(T0 - 3_600_000) } })
+    expect((await taskUpdate(handle)).isError).toBeFalsy()
+    expect(sent.filter((s) => s.name === 'task_update')).toHaveLength(2)
+  })
+
+  // Each of these could apply a write a second time, or the server does not say it cannot.
+  for (const [why, result] of [
+    ['a write it sent still runs or was freed while it ran, or answered 5xx', { call_id: 'x', state: 'lost', writes_sent: 2, writes_unanswered: 1 }],
+    ['an older server, which does not count its unanswered writes', { call_id: 'x', state: 'lost' }],
+    ['a restart forgot the call and which writes it sent', { call_id: 'x', state: 'applied', writes: [{ state: 'recorded', status: 200 }] }],
+    ['the server started after the call left: it may have run in the one before', { call_id: 'x', state: 'unknown', held_since: iso(T0 + 1_000) }],
+    ['an older server, which does not say since when it holds every call', { call_id: 'x', state: 'unknown' }],
+  ] as Array<[string, Record<string, unknown>]>) {
+    it(`is never sent again when ${why}`, async () => {
       const c = clocks()
-      const { sent, handle } = gateway(() => c.sleep(10 * 60_000), { ok: true, result: { call_id: 'x', state } })
-      expect((await taskUpdate(handle)).isError).toBeFalsy()
-      expect(sent.filter((s) => s.name === 'task_update')).toHaveLength(2)
+      const { sent, handle } = gateway(() => c.sleep(10 * 60_000), { ok: true, result })
+      expect((await taskUpdate(handle)).isError).toBe(true)
+      expect(sent.filter((s) => s.name === 'task_update')).toHaveLength(1)
     })
   }
 
   it('is never sent again with no sleep under it: the loss is told as before', async () => {
     const c = clocks()
-    const { sent, handle } = gateway(() => c.awake(20_000), { ok: true, result: { call_id: 'x', state: 'lost' } })
+    const { sent, handle } = gateway(() => c.awake(20_000), { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 0 } })
     const result = await taskUpdate(handle)
     expect(result.isError).toBe(true)
     expect(result.content[0].text).toContain('hub_timeout')

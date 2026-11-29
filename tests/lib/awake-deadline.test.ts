@@ -11,7 +11,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
 import {
-  AFTER_WAKE_CALLER_GRACE_MS, AFTER_WAKE_EXTRA_MAX_MS, AFTER_WAKE_GRACE_MS, AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, awakeTimeoutSignal, setAwakeTimeout, type AwakeOpts,
+  AFTER_WAKE_CALLER_GRACE_MS, AFTER_WAKE_GRACE_MS, AFTER_WAKE_RELAY_GRACE_MS, AFTER_WAKE_SELF_CALL_GRACE_MS,
+  AWAKE_WALL_CAP_MS, AWAKE_WALL_FACTOR, armAwake, awakeLeftMs, awakeTimeoutSignal, setAwakeTimeout, type AwakeOpts,
 } from '../../src/lib/awake-deadline.js'
 
 const MIN = 60_000
@@ -44,6 +45,9 @@ function machine() {
     timers,
     awake(ms: number) { for (let left = ms; left > 0;) { const step = Math.min(100, left); wall += step; mono += step; left -= step; run() } },
     sleep(ms: number, monoCountsSleep = false) { wall += ms; if (monoCountsSleep) mono += ms; run() },
+    /** The wall clock is set (NTP, a person): it moves by `ms`, the monotonic clock does not. */
+    step(ms: number) { wall += ms; run() },
+    get wall() { return wall },
     /** setTimeout as it was: due on the wall clock, nothing else. */
     plain(fn: () => void, ms: number) { const t = timers.setTimer!(fn, ms); return { clear: () => timers.clearTimer!(t) } },
     awakeTimer(fn: () => void, ms: number) { return setAwakeTimeout(fn, ms, timers) },
@@ -105,17 +109,31 @@ describe('a deadline armed, a sleep longer than it, and the call still answered 
     expect(fired).toBe(true)
   })
 
-  it('after a wake the inner wait still ends first: a server self-call, then the daemon relay, then the session socket', () => {
+  it('after a wake the inner wait still ends first: a host dial, the self-call around it, the daemon relay, the session socket', () => {
     const m = machine()
     const order: string[] = []
-    // As with no sleep: the self-call's 10 s inside the relay's 20 s inside the socket's 30 s.
-    setAwakeTimeout(() => order.push('self-call'), 10_000, m.timers)
+    // Nested as with no sleep (a 5 s dial in a 10 s self-call in the 20 s relay in the 30 s socket wait),
+    // and each with less of its own time left at the wake than its grace: only the graces order them.
+    setAwakeTimeout(() => order.push('dial'), 5_000, m.timers)
+    setAwakeTimeout(() => order.push('self-call'), 10_000, { ...m.timers, graceMs: AFTER_WAKE_SELF_CALL_GRACE_MS })
     setAwakeTimeout(() => order.push('relay'), 20_000, { ...m.timers, graceMs: AFTER_WAKE_RELAY_GRACE_MS })
     setAwakeTimeout(() => order.push('socket'), 30_000, { ...m.timers, graceMs: AFTER_WAKE_CALLER_GRACE_MS })
-    m.awake(9_000)
+    m.awake(4_000)
     m.sleep(15 * MIN)
-    m.awake(40_000)
-    expect(order).toEqual(['self-call', 'relay', 'socket'])
+    m.awake(AFTER_WAKE_GRACE_MS - 100)
+    expect(order).toEqual([])
+    m.awake(AFTER_WAKE_SELF_CALL_GRACE_MS - AFTER_WAKE_GRACE_MS)
+    expect(order).toEqual(['dial'])
+    m.awake(AFTER_WAKE_RELAY_GRACE_MS - AFTER_WAKE_SELF_CALL_GRACE_MS)
+    expect(order).toEqual(['dial', 'self-call'])
+    m.awake(AFTER_WAKE_CALLER_GRACE_MS - AFTER_WAKE_RELAY_GRACE_MS)
+    expect(order).toEqual(['dial', 'self-call', 'relay'])
+    m.awake(1_000)
+    expect(order).toEqual(['dial', 'self-call', 'relay', 'socket'])
+    // Strictly larger, layer by layer.
+    expect(AFTER_WAKE_GRACE_MS).toBeLessThan(AFTER_WAKE_SELF_CALL_GRACE_MS)
+    expect(AFTER_WAKE_SELF_CALL_GRACE_MS).toBeLessThan(AFTER_WAKE_RELAY_GRACE_MS)
+    expect(AFTER_WAKE_RELAY_GRACE_MS).toBeLessThan(AFTER_WAKE_CALLER_GRACE_MS)
   })
 
   it('with no sleep it fires at its time, as setTimeout does', () => {
@@ -136,17 +154,55 @@ describe('a deadline armed, a sleep longer than it, and the call still answered 
     expect(fired).toBe(true)
   })
 
-  it('a machine that dark-wakes for three seconds at a time still ends a wait nothing answers', () => {
+  for (const ms of [10_000, 70_000]) {
+    it(`a machine that dark-wakes for three seconds at a time ends a ${ms / 1000} s wait nothing answers within its wall ceiling`, () => {
+      const m = machine()
+      let firedAt = -1
+      m.awakeTimer(() => { firedAt = m.wall }, ms)
+      const armedAt = m.wall
+      let firstWake = -1
+      for (let wakes = 0; firedAt < 0 && wakes < 200; wakes++) {
+        m.sleep(12 * MIN)
+        if (firstWake < 0) firstWake = m.wall
+        m.awake(3_000)
+      }
+      expect(firedAt).toBeGreaterThan(0)
+      // Never past the ceiling after the first wake, but for the sleep it ended in (2026-11-28 review:
+      // without it, the 70 s wait stayed open about 10 hours of wall time).
+      expect(firedAt - firstWake).toBeLessThanOrEqual(AWAKE_WALL_FACTOR * ms + AWAKE_WALL_CAP_MS + 12 * MIN + 3_000)
+      expect(firedAt - armedAt).toBeLessThan(60 * MIN)
+    })
+  }
+
+  it('a steady machine after one long sleep still gives a wait its awake time: the ceiling counts from the wake', () => {
     const m = machine()
     let fired = false
-    let awakeAtFire = -1
-    let awake = 0
-    m.awakeTimer(() => { fired = true; awakeAtFire = awake }, 10_000)
-    for (let wakes = 0; !fired && wakes < 200; wakes++) { m.sleep(12 * MIN); m.awake(3_000); awake += 3_000 }
+    m.awakeTimer(() => { fired = true }, 70_000)
+    m.awake(10_000)
+    m.sleep(3 * 60 * MIN)
+    m.awake(59_000)
+    expect(fired).toBe(false)
+    m.awake(1_500)
     expect(fired).toBe(true)
-    // Bounded by its own time and the extra a wake may add, counted awake (it ends at the first wake past them).
-    expect(awakeAtFire).toBeGreaterThanOrEqual(10_000 + AFTER_WAKE_EXTRA_MAX_MS)
-    expect(awakeAtFire).toBeLessThanOrEqual(10_000 + AFTER_WAKE_EXTRA_MAX_MS + 3_000)
+  })
+
+  it('a wall clock step never moves the awake count: back, no sleep is read; forward, at most a grace', () => {
+    const m = machine()
+    // A sleep before the wait was armed, then the clock set back over it.
+    m.sleep(20 * MIN)
+    const mark = armAwake()
+    m.awake(5_000)
+    m.step(-30 * MIN)
+    expect(awakeLeftMs(mark, 10_000)).toBe(0)
+    let fired = false
+    const m2 = machine()
+    m2.awakeTimer(() => { fired = true }, 10_000)
+    m2.awake(9_000)
+    // Set forward an hour: it reads as a sleep, so a grace after it, but no awake time is lost or added.
+    m2.step(60 * MIN)
+    expect(fired).toBe(false)
+    m2.awake(AFTER_WAKE_GRACE_MS + 100)
+    expect(fired).toBe(true)
   })
 
   it('cleared, it never fires, across a sleep too', () => {

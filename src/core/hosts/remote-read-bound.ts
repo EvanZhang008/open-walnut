@@ -45,7 +45,7 @@
  */
 
 import { SessionControlError } from '../sessions/session-controls.js'
-import { awakeLeftMs } from '../../lib/awake-deadline.js'
+import { armAwake, awakeLeftMs } from '../../lib/awake-deadline.js'
 import { log } from '../../logging/index.js'
 import { hostDisplayNameFor } from './host-display-name.js'
 import { ReadProgress, currentReadProgress, runWithReadProgress } from './read-progress.js'
@@ -278,18 +278,21 @@ export async function boundByProgress<T>(
   const windowMs = Math.min(opts.windowMs ?? HOST_READ_QUIET_MS, opts.idleMs)
   const startedAt = Date.now()
   let lastProgressAt = startedAt
+  // The same two moments on both clocks (lib/awake-deadline.ts).
+  const started = armAwake()
+  let progressed = started
   let mark = heard(host)
   for (;;) {
     const step = await within(work, windowMs)
     if (step.done) return step.value
     const now = heard(host)
-    if (now >= 0 && mark >= 0 && now - mark >= HOST_READ_PROGRESS_BYTES) { mark = now; lastProgressAt = Date.now() }
+    if (now >= 0 && mark >= 0 && now - mark >= HOST_READ_PROGRESS_BYTES) { mark = now; lastProgressAt = Date.now(); progressed = armAwake() }
     else if (now < 0 || mark < 0 || now < mark) mark = now
     const at = Date.now()
     // Counted awake (lib/awake-deadline.ts): a read this machine slept through is not cut at the wake
     // (2026-11-28: "no data for 120s" 70 ms after a 679 s sleep ended).
-    const idle = at - lastProgressAt >= opts.idleMs && awakeLeftMs(lastProgressAt, opts.idleMs) === 0
-    if (idle || (at - startedAt >= opts.ceilingMs && awakeLeftMs(startedAt, opts.ceilingMs) === 0)) {
+    const idle = at - lastProgressAt >= opts.idleMs && awakeLeftMs(progressed, opts.idleMs) === 0
+    if (idle || (at - startedAt >= opts.ceilingMs && awakeLeftMs(started, opts.ceilingMs) === 0)) {
       abandon(work)
       throw new Error(opts.message)
     }

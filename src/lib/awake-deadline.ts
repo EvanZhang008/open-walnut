@@ -17,9 +17,12 @@
  * (Node on Apple Silicon) nothing reads as sleep and every wait ends as it did before.
  *
  * A wait the machine slept through ends only once it ran its whole time awake, and never sooner
- * than AFTER_WAKE_GRACE_MS after the latest wake (a remote link redials, a loaded server catches
- * up), up to AFTER_WAKE_EXTRA_MAX_MS awake past its own time: a machine that dark-wakes for three
- * seconds at a time still ends a wait nothing answers.
+ * than a grace after the latest wake (a remote link redials, a loaded server catches up), up to
+ * AFTER_WAKE_EXTRA_MAX_MS awake past its own time. Awake time is the monotonic clock's own
+ * difference: the ledger only says whether a sleep came and when the latest wake was, so a step of
+ * the wall clock never adds or removes awake time (a step forward reads as a sleep, which can only
+ * add a grace). A wall clock ceiling bounds a wait that dark wakes keep alive: it ends at the latest
+ * AWAKE_WALL_FACTOR times its own time plus AWAKE_WALL_CAP_MS after the first wake it saw.
  *
  * Use setAwakeTimeout for a new timeout, awakeTimeoutSignal for a fetch, and awakeLeftMs where a
  * timer of its own already re-arms (the daemon connection's command timeout). The class is pinned
@@ -27,48 +30,65 @@
  *
  * No Walnut imports: the CLI bundle and the daemon carry this file.
  */
-import { noteSleepSinceLastLook, sleepIntervals, sleepLedgerNow, sleptBetween } from './sleep-ledger.js'
+import { noteSleepSinceLastLook, sleepIntervals, sleepLedgerMonoNow, sleepLedgerNow, sleptBetween } from './sleep-ledger.js'
 
 /**
- * After a wake, a wait in flight has at least this much awake time left: the innermost waits (a
- * server's call to its own API, its command to a host daemon, a host dial). The waits around them
- * get more, so the inner one still answers first, as it does with no sleep: a daemon's relay to its
- * server AFTER_WAKE_RELAY_GRACE_MS, a session's call on its daemon socket AFTER_WAKE_CALLER_GRACE_MS
- * (the relay's, plus the slack the socket keeps past the relay, gateway-request.ts).
+ * After a wake, a wait in flight has at least this much awake time left. Each wait around another
+ * gets strictly more, so the inner one still ends first, as it does with no sleep:
+ *  - AFTER_WAKE_GRACE_MS, the innermost: a host dial, a command to a host daemon, a host's read;
+ *  - AFTER_WAKE_SELF_CALL_GRACE_MS: a server's call to its own API, whose routes make those;
+ *  - AFTER_WAKE_RELAY_GRACE_MS: a daemon's relay to its server, which makes that self-call;
+ *  - AFTER_WAKE_CALLER_GRACE_MS: a session's call on its daemon socket (the relay's, plus the
+ *    slack the socket keeps past the relay, gateway-request.ts).
  */
 export const AFTER_WAKE_GRACE_MS = 15_000
+export const AFTER_WAKE_SELF_CALL_GRACE_MS = 18_000
 export const AFTER_WAKE_RELAY_GRACE_MS = 20_000
 export const AFTER_WAKE_CALLER_GRACE_MS = 30_000
 /** The most awake time a wake adds past a wait's own time. */
 export const AFTER_WAKE_EXTRA_MAX_MS = 60_000
+/**
+ * The wall clock ceiling, from the first wake a wait saw: AWAKE_WALL_FACTOR times its own time plus
+ * AWAKE_WALL_CAP_MS. 2026-11-28 the Mac slept 7 to 17 minutes between dark wakes of a few seconds:
+ * 20 minutes takes a wait through the next dark wake as well, where a loopback answer lands in its
+ * first second, and twice its own time keeps a long wait (a 10 minute host run) its time on a steady
+ * machine. Past it a wait ends as a plain timer would; the caller's lost-call path takes over. Without
+ * it a 70 s wait that each dark wake grants a grace could stay open about 10 hours of wall time.
+ */
+export const AWAKE_WALL_FACTOR = 2
+export const AWAKE_WALL_CAP_MS = 20 * 60_000
 
-/** Arm a wait now: the clocks are looked at, so a sleep from here on is told from one before. Returns the wall time. */
-export function armAwake(): number {
+/** Where a wait began on both clocks (armAwake). */
+export interface AwakeMark { readonly wall: number; readonly mono: number }
+
+/** Arm a wait now: the clocks are looked at, so a sleep from here on is told from one before. */
+export function armAwake(): AwakeMark {
   noteSleepSinceLastLook()
-  return sleepLedgerNow()
+  return { wall: sleepLedgerNow(), mono: sleepLedgerMonoNow() }
 }
 
-/** Milliseconds this machine slept since `since` (wall clock), as far as this process saw. */
-export function sleptSince(since: number): number {
-  return sleptBetween(since, sleepLedgerNow())
+/** This machine slept since `mark`, as far as this process saw. */
+export function sleptSince(mark: AwakeMark): boolean {
+  return sleepIntervals(mark.wall, sleepLedgerNow()).length > 0
 }
 
 /**
- * How much longer a wait of `ms` armed at `armedAt` (armAwake) must run: 0 when it has had its
- * time, or when the machine never slept in it (the caller's own timer judges that wait, as before).
- * A wait slept through gets back the awake time it has not had, and at least `graceMs` after the
- * latest wake, while it has run less than AFTER_WAKE_EXTRA_MAX_MS awake past `ms`.
+ * How much longer a wait of `ms` armed at `mark` must run: 0 when it has had its time, or when the
+ * machine never slept in it (the caller's own timer judges that wait, as before). A wait slept
+ * through gets back the awake time it has not had, and at least `graceMs` after the latest wake,
+ * while it has run less than AFTER_WAKE_EXTRA_MAX_MS awake past `ms`, and never past its wall
+ * ceiling (AWAKE_WALL_FACTOR, AWAKE_WALL_CAP_MS).
  */
-export function awakeLeftMs(armedAt: number, ms: number, graceMs = AFTER_WAKE_GRACE_MS): number {
-  const now = sleepLedgerNow()
-  const slept = sleepIntervals(armedAt, now)
+export function awakeLeftMs(mark: AwakeMark, ms: number, graceMs = AFTER_WAKE_GRACE_MS): number {
+  const wall = sleepLedgerNow()
+  const slept = sleepIntervals(mark.wall, wall)
   if (slept.length === 0) return 0
-  let asleep = 0
-  for (const s of slept) asleep += s.end - s.start
-  const awake = Math.max(0, now - armedAt - asleep)
+  // Awake time on the monotonic clock alone: a step of the wall clock moves none of it.
+  const awake = Math.max(0, sleepLedgerMonoNow() - mark.mono)
+  const ceilingLeft = slept[0].end + AWAKE_WALL_FACTOR * ms + AWAKE_WALL_CAP_MS - wall
   let left = ms - awake
-  if (awake < ms + AFTER_WAKE_EXTRA_MAX_MS) left = Math.max(left, graceMs - (now - slept[slept.length - 1].end))
-  return Math.max(0, Math.ceil(left))
+  if (awake < ms + AFTER_WAKE_EXTRA_MAX_MS) left = Math.max(left, graceMs - (wall - slept[slept.length - 1].end))
+  return Math.max(0, Math.ceil(Math.min(left, ceilingLeft)))
 }
 
 export interface AwakeTimer {
@@ -89,7 +109,7 @@ export type AwakeOpts = {
 export function setAwakeTimeout(fn: () => void, ms: number, timers: AwakeOpts = {}): AwakeTimer {
   const set = timers.setTimer ?? ((f: () => void, d: number) => setTimeout(f, d))
   const clear = timers.clearTimer ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>))
-  const armedAt = armAwake()
+  const mark = armAwake()
   let handle: unknown
   let weak = false
   let cleared = false
@@ -99,7 +119,7 @@ export function setAwakeTimeout(fn: () => void, ms: number, timers: AwakeOpts = 
   }
   function fire(): void {
     if (cleared) return
-    const left = awakeLeftMs(armedAt, ms, timers.graceMs)
+    const left = awakeLeftMs(mark, ms, timers.graceMs)
     if (left > 0) return arm(left)
     cleared = true
     fn()

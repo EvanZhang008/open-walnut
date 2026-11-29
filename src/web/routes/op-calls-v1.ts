@@ -13,7 +13,13 @@
  *   applied  this server no longer holds the call (a restart, a day later) but holds its
  *            writes, each with its answer;
  *   unknown  nothing of it here: it never reached this server, or it only read, or it ran
- *            more than the ledger keeps. Nothing it would write was applied here.
+ *            more than the ledger keeps. Nothing it would write was applied here. `held_since`:
+ *            every call that reached this server since then is still held, so one sent later
+ *            never ran here.
+ *
+ * `writes_sent` / `writes_unanswered` (a call held here): the writes it sent to this server's API,
+ * and how many of them have no answer kept (running, freed while running, or a status a retry may
+ * change). A client sends a lost call again by itself only when none is unanswered.
  *
  * The answer (`result`, `message`, each write's `answer`) goes only to the session that made
  * the call; another reader sees where it stands. An answer holding a secret, or too large, was
@@ -62,7 +68,7 @@ opCallsV1Router.get('/op-calls/:id', async (req: Request, res: Response, next: N
       sendError(res, 400, 'bad_request', 'Invalid call id (oc-…, as a Walnut client printed it)')
       return
     }
-    const [{ opCallOf, answerLost }, { writesOfCall }] = await Promise.all([
+    const [{ opCallOf, answerLost, unansweredWrites, callsHeldSince }, { writesOfCall }] = await Promise.all([
       import('../../ops/op-calls.js'), import('../../core/offline-merge/ledger.js'),
     ])
     const call = opCallOf(id)
@@ -106,11 +112,16 @@ opCallsV1Router.get('/op-calls/:id', async (req: Request, res: Response, next: N
         ...(answers ? {} : { answer_withheld: 'the answer goes only to the session that made the call' }),
         repeats: call.repeats,
         writes,
+        // How many writes it sent have no answer kept (running, freed while running, or a status a
+        // retry may change): a client sends a lost call again on its own only at 0.
+        ...(call.sentWrites ? { writes_sent: call.sentWrites.length, writes_unanswered: unansweredWrites(call.sentWrites, ledgerWrites) } : {}),
         ...note,
       })
       return
     }
-    res.json({ call_id: id, state: writeRunning ? 'running' : writes.length ? 'applied' : 'unknown', writes, ...note })
+    // Nothing of it here: a call that left after `held_since` never reached this server.
+    const state = writeRunning ? 'running' : writes.length ? 'applied' : 'unknown'
+    res.json({ call_id: id, state, writes, ...(state === 'unknown' ? { held_since: new Date(callsHeldSince()).toISOString() } : {}), ...note })
   } catch (err) {
     next(err)
   }
