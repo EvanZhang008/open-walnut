@@ -37,6 +37,7 @@ import { selectWsProtocol } from '../../lib/ws-bearer-protocol.js'
 import { HostRequestNotSent, type ChannelSocket } from './leader-links.js'
 import { doorKeysOf, hostCredentialName, hostCredentialOf, MACHINE_ID_RE, type DoorKey } from './host-credentials.js'
 import { hostRevokedNow } from './revoked-hosts.js'
+import { setDoorDialedIn } from '../hosts/host-transports.js'
 import { DOOR_CLOSE, DOOR_SECRET_RE, doorSecret, hostDoorProof, isDoorFrame, leaderDoorProof, proofsEqual, type DoorFrame } from './door-wire.js'
 import type { LeaderStanding } from './leader-boot.js'
 
@@ -368,6 +369,13 @@ export function dialedHostCall(host: string): ((method: string, path: string, bo
   const sock = callable.get(host) ?? callable.get(`machine:${host}`)
   return sock?.call ? (method, path, body, timeoutMs) => sock.call!(method, path, body, timeoutMs) : null
 }
+
+/** Is a socket of host key `host` linked into this door now? A door host's status reads it (host-transports.ts doorDialedIn). */
+export function hostDialedIn(host: string): boolean {
+  for (const k of linkedSockets.values()) if (k === host) return true
+  return false
+}
+setDoorDialedIn(hostDialedIn)
 
 /** Send `doors` to every linked door socket now (a `doors` frame): the host keys told. */
 export function pushDoorsToDialed(doors: readonly string[]): string[] {

@@ -31,6 +31,7 @@ import { hostnameProblem, untouchedDraft } from './host-row-model';
 import { alsoReachedLabel, hostName, waitsForYes, type AlsoReached, type HostEntry } from './remote-hosts-model';
 import type { ActionState } from './useHostFleet';
 import { hostRowId } from '@/utils/host-settings-nav';
+import { DOOR_TRANSPORT_WORDS, isDoorRow } from '@/utils/host-display-label';
 
 type TextField = 'alias' | 'hostname' | 'user' | 'label';
 
@@ -96,7 +97,9 @@ export function RemoteHostSshRow(props: Props) {
   const name = host.label || host.alias || host.hostname ? hostName(host, idx) : 'New SSH host';
   // The row title is the label; the alias follows it in muted mono, then the hostname (the only part that truncates).
   const alias = host.label && host.alias && host.alias !== host.label ? host.alias : '';
-  const sub = host.hostname && host.hostname !== name && host.hostname !== host.alias ? host.hostname : '';
+  // A door row (the old leader's machine after a switch): it dials in, so its words say so, and its placeholder hostname is not shown.
+  const door = isDoorRow(host);
+  const sub = !door && host.hostname && host.hostname !== name && host.hostname !== host.alias ? host.hostname : '';
   // Its status and row id follow its alias once the alias is its own.
   const named = !!host.alias && (!refusal || !blocking);
   const saveable = named && !!host.hostname;
@@ -107,7 +110,7 @@ export function RemoteHostSshRow(props: Props) {
   const unsaved = host.savedAlias === undefined && !linked;
   const live = useLinkedHostRow({
     alias: named ? host.alias : `draft-${host._key}`, name, enabled: host.enabled, saved: linked, card, now,
-    boot: props.boot, onBootStart: props.onBootStart, via: 'ssh', connecting: props.connecting || props.answering === 'yes', pressedAt: props.pressedAt, askedAs: props.askedAs,
+    boot: props.boot, onBootStart: props.onBootStart, via: door ? 'door' : 'ssh', connecting: props.connecting || props.answering === 'yes', pressedAt: props.pressedAt, askedAs: props.askedAs,
   });
   const fresh = untouchedDraft(host);
   // The empty-alias refusal waits until the person left the field empty or pressed Save.
@@ -288,7 +291,9 @@ export function RemoteHostSshRow(props: Props) {
           {(props.also?.length ?? 0) > 0 && <span className="settings-addons-muted settings-addons-ellipsis" data-testid="host-also-reached">{alsoReachedLabel(props.also!)}</span>}
         </>
       }
-      tag={<SettingsTag title={host.discovered ? 'Found in ~/.ssh/config: Walnut reaches it with ssh' : 'Walnut reaches it with ssh'}>SSH</SettingsTag>}
+      tag={door
+        ? <SettingsTag title={`It is ${DOOR_TRANSPORT_WORDS.how}`}>{DOOR_TRANSPORT_WORDS.name}</SettingsTag>
+        : <SettingsTag title={host.discovered ? 'Found in ~/.ssh/config: Walnut reaches it with ssh' : 'Walnut reaches it with ssh'}>SSH</SettingsTag>}
       dot={live.dot}
       state={state}
       lines={[...live.lines, ...lines]}
@@ -304,10 +309,10 @@ export function RemoteHostSshRow(props: Props) {
         host: host.alias, counted: false, found: true, online: false, off: false, local: false, via: 'ssh',
         rttMs: null, sessions: null, spendUsd: null, sub: host.hostname,
       } : linked ? {
-        host: host.alias, counted: true, online: live.online, off: !host.enabled, local: false, via: 'ssh', phone: card?.server?.phone === 'connected', unstable: !!card?.connection.unstable,
+        host: host.alias, counted: true, online: live.online, off: !host.enabled, local: false, via: door ? 'door' : 'ssh', phone: card?.server?.phone === 'connected', unstable: !!card?.connection.unstable,
         rttMs: card?.connection.connected ? card.connection.rttMs ?? null : null,
         sessions: card?.sessions.running ?? null, spendUsd: card?.spend?.last30dUsd ?? null,
-        sub: card?.system?.os ?? host.hostname,
+        sub: card?.system?.os ?? (door ? DOOR_TRANSPORT_WORDS.name : host.hostname),
       } : undefined}
       data={{ 'data-found': found ?? undefined }}
       panel={

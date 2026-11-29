@@ -18,6 +18,8 @@ import { SESSION_STREAMS_DIR } from '../constants.js'
 import { log } from '../logging/index.js'
 import { streamJsonUserLine } from './stream-json-input.js'
 import { remoteCommandNone } from './ssh-client-options.js'
+import { DoorOnlyHostError, doorAliasOf } from '../core/hosts/host-transports.js'
+import { markLinkFailure } from './link-failure.js'
 
 // ── SessionIO interface ──
 
@@ -439,14 +441,17 @@ export interface SshTarget {
   sshAlias?: string
   /** Optional shell snippet run before claude (e.g. nvm/fnm/volta setup). */
   shell_setup?: string
-  /** How the daemon is reached: SSH (absent), or the host network (`net`: no SSH at all). */
-  via?: 'net'
+  /** How the daemon is reached: SSH (absent), the host network (`net`: no SSH at all), or nothing of
+   *  this Walnut's (`door`: the host dials in, core/hosts/host-transports.ts; never dialled). */
+  via?: 'net' | 'door'
   /** The machine's host network id (its public key), with `via: 'net'`. */
   endpoint?: string
 }
 
 /** The ssh destination: a found host's alias, else its hostname, with the user. */
 export function sshDestination(t: SshTarget): string {
+  // A door host has no SSH destination: its hostname is a placeholder no ssh may dial.
+  if (t.via === 'door') throw markLinkFailure(new DoorOnlyHostError(doorAliasOf(t.hostname)), 'no-link')
   const dest = t.sshAlias ?? t.hostname
   return t.user ? `${t.user}@${dest}` : dest
 }

@@ -30,39 +30,57 @@ export function hostDisplayLabel(
 }
 
 /**
- * How this machine reaches a host: itself, over SSH, through the host network, or (the
- * cloud box) through the cloud companion. From the host's status frame (`ssh: false` +
- * `via`, src/core/hosts/host-status.ts); a frame from an older server names no route, and
- * then a host-network machine is still known by its placeholder hostname.
+ * How this machine reaches a host: itself, over SSH, through the host network, (the cloud box)
+ * through the cloud companion, or only through the door the host dials in to this Walnut
+ * (core/hosts/host-transports.ts). From the host's status frame (`ssh: false` + `via`,
+ * src/core/hosts/host-status.ts); a frame from an older server names no route, and then a
+ * host-network machine or a door host is still known by its placeholder hostname.
  */
-export type HostRoute = 'local' | 'ssh' | 'host-network' | 'cloud';
+export type HostRoute = 'local' | 'ssh' | 'host-network' | 'cloud' | 'door';
 
-/** The placeholder hostname a host-network machine carries (core/net/net-mac.ts). */
+/** The placeholder hostnames a host-network machine (core/net/net-mac.ts) and a door host carry. */
 const NET_HOSTNAME_SUFFIX = '.walnut-net.invalid';
+const DOOR_HOSTNAME_SUFFIX = '.walnut-door.invalid';
 
 export function hostRoute(
   alias: string | null | undefined,
-  status?: { ssh?: false; via?: 'host-network' | 'cloud'; hostname?: string } | null,
+  status?: { ssh?: false; via?: 'host-network' | 'cloud' | 'door'; hostname?: string; transport?: string } | null,
 ): HostRoute {
   if (!alias || alias === '__local__') return 'local';
   if (alias === CLOUD_BOX_ALIAS) return 'cloud';
   if (status?.ssh === false) return status.via ?? 'host-network';
   if (status?.hostname?.endsWith(NET_HOSTNAME_SUFFIX)) return 'host-network';
+  if (isDoorRow(status)) return 'door';
   return 'ssh';
+}
+
+/** Is this hosts row (or frame) one reached only through its door? As the server reads it (host-transports.ts reachedOnlyThroughDoor). */
+export function isDoorRow(def: { transport?: string; hostname?: string; cloud_box?: boolean } | null | undefined): boolean {
+  return !!def && def.cloud_box !== true && (def.transport === 'door' || !!def.hostname?.endsWith(DOOR_HOSTNAME_SUFFIX));
+}
+
+/** The name and the line a door host's tag says (host-transports.ts HOST_TRANSPORT_WORDS.door). */
+export const DOOR_TRANSPORT_WORDS = { name: 'Dials in', how: 'reached only through its door: it dials in to this Walnut, and Walnut has no link of its own to it' } as const;
+
+/** The sentence for a door host, as the server says it (core/hosts/host-transports.ts doorOnlySentence). */
+export function doorOnlySentence(label: string, what?: string): string {
+  return `${label} is ${DOOR_TRANSPORT_WORDS.how}${what ? `, so ${what}` : ''}`;
 }
 
 /**
  * The small host tag beside a remote file, terminal or editor, by the real connection:
- * "SSH: Dev box" over SSH, "Host network: Studio" on the host network, just "Cloud" for
- * the cloud box.
+ * "SSH: Dev box" over SSH, "Host network: Studio" on the host network, "Dials in: Old Mac"
+ * for a door host, just "Cloud" for the cloud box.
  */
 export function remoteHostTag(alias: string, label: string, route: HostRoute = hostRoute(alias)): string {
   if (route === 'cloud' || route === 'local') return label;
+  if (route === 'door') return `Dials in: ${label}`;
   return route === 'host-network' ? `Host network: ${label}` : `SSH: ${label}`;
 }
 
 /** How a port of the host reaches this machine, in words ("over an SSH tunnel"). */
 export function hostRouteTunnelWords(route: HostRoute): string {
+  if (route === 'door') return 'nowhere: it is reached only through its door, which carries no ports';
   if (route === 'host-network') return 'through the host network';
   if (route === 'cloud') return 'through the cloud companion';
   if (route === 'local') return 'directly';

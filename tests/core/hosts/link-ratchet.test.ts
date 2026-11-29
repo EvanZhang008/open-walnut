@@ -27,6 +27,12 @@
  *
  * A new site fails with instructions. Removing one? Take it off the list: the
  * ratchet only tightens. A new route (the companion relay) goes inside link.ts.
+ *
+ * And a door row is never dialled (host-transports.ts: `<key>.walnut-door.invalid` names nothing):
+ * every file on the lists above, and every file that asks for a host's SSH route (`linkTarget`,
+ * `hostHasSshRoute`, `sshDestination`, `sshTargetOf`, `resolveTerminalRoute`, `hostRouteFields`),
+ * says in DOOR_STOP how a door row stops there, and the stop it names is read in its source. A new
+ * one fails until it says so. The behaviour itself: tests/core/hosts/door-row-never-dialed.test.ts.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -71,6 +77,61 @@ const EXEC_RUN_ALLOWED: Record<string, string> = {
 
 const EXEMPT = new Set(['src/providers/daemon-standalone.ts'])
 
+/** Where a door row stops, each read in its file's source. */
+const STOPS = {
+  link: ['src/core/hosts/link.ts', /if \(hit\.door\) throw markLinkFailure\(new DoorOnlyHostError\(/],
+  dial: ['src/providers/daemon-connection.ts', /if \(sshTarget\.via === 'door'\) throw markLinkFailure\(new DoorOnlyHostError\(/],
+  ssh: ['src/providers/session-io.ts', /if \(t\.via === 'door'\) throw markLinkFailure\(new DoorOnlyHostError\(/],
+  route: ['src/core/hosts/host-status.ts', /export function hostHasSshRoute[^]*?&& !reachedOnlyThroughDoor\(def\)/],
+  terminal: ['src/web/terminal/terminal-route.ts', /if \(reachedOnlyThroughDoor\(def\)\) throw markLinkFailure\(new DoorOnlyHostError\(/],
+} as const satisfies Record<string, readonly [string, RegExp]>
+
+type DoorStop = { stop: keyof typeof STOPS; why: string } | { own: RegExp; why: string } | { none: string }
+/** How a door row stops in each file that reaches a host's SSH route or dials: a STOP it rides, a check of its own, or why it dials nothing. */
+const DOOR_STOP: Record<string, DoorStop> = {
+  'src/core/hosts/link.ts': { own: /if \(reachedOnlyThroughDoor\(def\)\) return \{ hostname: doorHostname\(host\), via: 'door' \}/, why: 'linkTarget names a door target, and link() refuses it' },
+  'src/web/local-daemon-lane.ts': { none: 'loopback to this machine\'s own daemon: never a hosts row' },
+  'src/core/hosts/host-connect-action.ts': { own: /if \(reachedOnlyThroughDoor\(def\)\) return refuse\(409/, why: 'Connect refuses it before the dial' },
+  'src/providers/daemon-connection.ts': { stop: 'dial', why: 'the dial itself' },
+  'src/providers/stream-lane.ts': { stop: 'dial', why: 'the stream lane beside a tunnel the dial made' },
+  'src/web/terminal/spawn.ts': { stop: 'terminal', why: 'its pty takes the route resolveTerminalRoute gave' },
+  'src/providers/daemon-file-slot.ts': { stop: 'dial', why: 'the daemon deploy, inside the dial' },
+  'src/providers/daemon-file-fetch.ts': { stop: 'dial', why: 'the daemon deploy, inside the dial' },
+  'src/providers/remote-daemon-dir.ts': { stop: 'dial', why: 'the daemon dir, inside the dial' },
+  'src/providers/remote-fold-prewarm.ts': { stop: 'dial', why: 'the prewarm, inside the dial' },
+  'src/providers/remote-isolation.ts': { stop: 'dial', why: 'a test server\'s daemon scripts, inside the dial' },
+  'src/providers/ssh-control-master.ts': { stop: 'dial', why: 'the control master, inside the dial' },
+  'src/providers/upload-resume.ts': { stop: 'dial', why: 'the deploy upload, inside the dial' },
+  'src/providers/walnut-file-delta.ts': { stop: 'dial', why: 'the walnut file delta, inside the dial' },
+  'src/core/host-server/install.ts': { stop: 'link', why: 'its scripts ride the host\'s link' },
+  'src/providers/remote-sh.ts': { stop: 'ssh', why: 'its one-shots take the ssh destination' },
+  'src/providers/transfer-core.ts': { stop: 'route', why: 'a direct copy is offered only to a host with an SSH route (transfer/workspace.ts)' },
+  'src/web/terminal/host-shell.ts': { stop: 'terminal', why: 'its scripts take the route resolveTerminalRoute gave' },
+  'src/core/hosts/ssh-cert-expiry-alert.ts': { own: /&& !reachedOnlyThroughDoor\(def\)\)/, why: 'door rows are filtered out' },
+  'src/providers/ssh-client-options.ts': { none: '`ssh -G`: this computer\'s own ssh client, no connection' },
+  'src/providers/ssh-credential-evidence.ts': { none: '`ssh -G`: this computer\'s ssh config, no connection' },
+  'src/core/hosts/ssh-key-of.ts': { none: '`ssh -G`: this computer\'s ssh config, no connection' },
+  'src/core/hosts/ssh-resolve.ts': { none: '`ssh -G`: this computer\'s ssh config, no connection' },
+  'src/core/daemon-file-reader.ts': { stop: 'link', why: 'it reads through link(host)' },
+  'src/core/hosts/same-daemon-record.ts': { own: /if \(target\.via === 'door'\) return null/, why: 'no record names a door host' },
+  'src/core/net/net-adopt.ts': { none: 'compares a host-network member\'s targets over a link already up; a door row is no member' },
+  'src/core/session-vscode-uri.ts': { own: /reachedOnlyThroughDoor\(hostDef\) \? doorOnlySentence\(/, why: 'VS Code says the door sentence' },
+  'src/providers/claude-code-session.ts': { stop: 'dial', why: 'a session\'s target goes to its manager, whose dial refuses a door target' },
+  'src/providers/session-folder-prep.ts': { stop: 'link', why: 'the folder check asks link() (cwd-check.ts)' },
+  'src/web/server.ts': { own: /def\.hostname && !reachedOnlyThroughDoor\(def\) \? linkTarget\(/, why: 'the warmup skips a door row' },
+  'src/web/terminal/terminal-route.ts': { stop: 'terminal', why: 'the terminal route itself' },
+  'src/core/hosts/host-readiness.ts': { stop: 'route', why: 'what needs SSH asks hostHasSshRoute' },
+  'src/core/hosts/host-status.ts': { stop: 'route', why: 'hostHasSshRoute itself; its words say the door sentence' },
+  'src/core/transfer/workspace.ts': { stop: 'route', why: 'sshTargetOf asks hostHasSshRoute' },
+  'src/web/terminal/dtach-lifecycle.ts': { stop: 'route', why: 'its sweep asks hostHasSshRoute' },
+  'src/web/terminal/dtach-check.ts': { stop: 'terminal', why: 'it takes the route resolveTerminalRoute gave' },
+  'src/core/hosts/found-host-alert.ts': { none: 'hosts found in ~/.ssh/config, never a hosts row: words for a person' },
+  'src/core/hosts/host-fixture.ts': { none: 'a test fixture\'s own sshTargetOf: words, no connection' },
+  'src/core/session-service-preview.ts': { none: 'hostRouteFields: words (its `via` says door)' },
+}
+/** Calls that ask for a host's SSH route: every file that makes one is in DOOR_STOP. */
+const ROUTE_CALLS = new Set(['linkTarget', 'hostHasSshRoute', 'sshDestination', 'sshTargetOf', 'resolveTerminalRoute', 'hostRouteFields'])
+
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name)
@@ -80,7 +141,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out
 }
 
-interface Hits { dial: number; sshSpawn: number; remoteSh: number; sshProcess: number; execRun: number }
+interface Hits { dial: number; sshSpawn: number; remoteSh: number; sshProcess: number; execRun: number; route: number }
 
 const SSH_BIN_RE = /(^|\/)(ssh|scp)$/
 const PROCESS_FIELD_RE = /^(cmd|command|bin|binary|file|program|executable)$/i
@@ -92,8 +153,8 @@ const PROCESS_CALLS = new Set(['spawn', 'spawnSync', 'exec', 'execSync', 'execFi
 
 function scan(file: string): Hits {
   const text = fs.readFileSync(file, 'utf8')
-  const hits: Hits = { dial: 0, sshSpawn: 0, remoteSh: 0, sshProcess: 0, execRun: 0 }
-  if (!/getDaemonConnection|ssh|scp|remote-sh|exec\.run/.test(text)) return hits
+  const hits: Hits = { dial: 0, sshSpawn: 0, remoteSh: 0, sshProcess: 0, execRun: 0, route: 0 }
+  if (!/getDaemonConnection|ssh|Ssh|scp|remote-sh|exec\.run|linkTarget|resolveTerminalRoute|hostRouteFields/.test(text)) return hits
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const nameOf = (e: ts.Expression): string | null =>
     ts.isIdentifier(e) ? e.text : ts.isPropertyAccessExpression(e) ? e.name.text : null
@@ -139,6 +200,7 @@ function scan(file: string): Hits {
       const launches = !!name && PROCESS_CALLS.has(name)
       if (sshValue(n.arguments[0]) || (launches && n.arguments.some((a) => sshArgv(a) || lineIn(a)))) hits.sshProcess++
       if (n.arguments.some((a) => ts.isStringLiteralLike(a) && HOST_COMMANDS.has(a.text))) hits.execRun++
+      if (name && ROUTE_CALLS.has(name)) hits.route++
     }
     // A constant holding ssh, whatever its name; a field, a default or an assignment by a process name.
     if (ts.isVariableDeclaration(n) && n.initializer && sshValue(n.initializer)) hits.sshProcess++
@@ -202,6 +264,23 @@ describe('link ratchet', () => {
     expect(stale, 'Remove these from the allow lists: they no longer need it.').toEqual([])
   })
 
+  it('a door row is never dialled: every file that dials or asks for an SSH route says how a door row stops there', () => {
+    const touching = new Set([
+      ...Object.keys(DIAL_ALLOWED), ...Object.keys(SSH_SPAWN_ALLOWED), ...Object.keys(REMOTE_SH_ALLOWED), ...Object.keys(SSH_PROCESS_ALLOWED),
+      ...[...found].filter(([, h]) => h.route > 0).map(([f]) => f),
+    ])
+    expect([...touching].filter((f) => !(f in DOOR_STOP)).sort(), 'Say in DOOR_STOP how a door row (host-transports.ts reachedOnlyThroughDoor) stops '
+      + 'in these files: ask reachedOnlyThroughDoor or hostHasSshRoute before any dial, go through link(host), or say why nothing is dialled.').toEqual([])
+    expect(Object.keys(DOOR_STOP).filter((f) => !touching.has(f)).sort(), 'Remove these from DOOR_STOP: they no longer dial or ask for an SSH route.').toEqual([])
+    const read = (f: string) => fs.readFileSync(path.join(repoRoot, f), 'utf8')
+    const missing = Object.entries(DOOR_STOP).flatMap(([f, d]) => {
+      if ('none' in d) return d.none ? [] : [`${f}: no reason`]
+      const [file, re] = 'own' in d ? [f, d.own] : STOPS[d.stop]
+      return re.test(read(file)) ? [] : [`${f}: ${file} no longer has ${re}`]
+    })
+    expect(missing, 'The stop a door row rides is gone from the source: put it back, or say where it stops now.').toEqual([])
+  })
+
   it('sees a dial, an ssh spawn and a remote-sh import when they are there', () => {
     const tmp = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'link-ratchet-')), 'probe.ts')
     fs.writeFileSync(tmp, [
@@ -230,11 +309,13 @@ describe('link ratchet', () => {
       "function f(bin = 'ssh') { return bin }",
       "const hint = `Run ssh ${h} yourself`",
       "await conn.send({ cmd: 'exec.script', script })",
+      'const t = linkTarget(host, config)',
+      'if (!hostHasSshRoute(def)) return null',
     ].join('\n'))
     try {
       // spawn('ssh') counts in tiers 2 and 4; a comparison, a case label, a `link` field and words
       // for a person (not handed to a call) never do.
-      expect(scan(tmp)).toEqual({ dial: 2, sshSpawn: 2, remoteSh: 2, sshProcess: 13, execRun: 2 })
+      expect(scan(tmp)).toEqual({ dial: 2, sshSpawn: 2, remoteSh: 2, sshProcess: 13, execRun: 2, route: 2 })
     } finally {
       fs.rmSync(path.dirname(tmp), { recursive: true, force: true })
     }

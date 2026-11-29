@@ -2132,7 +2132,7 @@ daemon predates the capability has `now` and `history` null.
   probe over SSH failed, with its words).
 
 `FleetHost`: `{ host, label, local, line, checkedAt, connection: { kind: "local" |
-"ssh-tunnel" | "host-network" | "bridge", connected, phase, phaseLabel, since, rttMs, error },
+"ssh-tunnel" | "host-network" | "bridge" | "door", connected, phase, phaseLabel, since, rttMs, error },
 system: { os, arch, cpus, memBytes, diskFreeBytes, kind, probedAt } | null, now: {
 cpus, cpuUtil (0..1 | null), load: [1m, 5m, 15m] | null, memTotalBytes,
 memAvailBytes, uptimeSec, bootedAt, linked, gpuUtil (0..1 | null), disk: {
@@ -2172,7 +2172,11 @@ when its load is not known); `placement.longRunning` says whether a job that mus
 running fits there. `sessions.running`
 counts Claude Code sessions whose process is alive there, idle ones included. The spend is
 token counts at public list prices, not an invoice. On the companion only each
-host's bridge state is known; the rest is null.
+host's bridge state is known; the rest is null. `connection.kind: "door"` (additive,
+2026-11) is a host reached only through the door it dials in to this Walnut (the old
+leader's machine after a leader switch): `connected` is true while it is dialed in, and
+nothing of this Walnut dials it; an older client reads an unknown kind as another remote
+host.
 
 ### Engine switch inside a task (additive, 2026-10): `/tasks/:id/sessions`, `/tasks/:id/switch-engine`
 

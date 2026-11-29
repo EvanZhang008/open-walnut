@@ -48,7 +48,7 @@ export function FleetHostRow({ card, now, detailsOpen, onDetails, boot, onBootSt
         // The way its reading says this Mac reaches it (a host read with no SSH entry here may still
         // ride an SSH tunnel), so the map line says the same.
         host: card.host, counted: true, online: live, off: false, local: card.local, unstable: !!card.connection.unstable,
-        via: card.local ? 'local' : card.connection.kind === 'ssh-tunnel' ? 'ssh' : card.connection.kind === 'host-network' ? 'net' : 'bridge',
+        via: card.local ? 'local' : card.connection.kind === 'ssh-tunnel' ? 'ssh' : card.connection.kind === 'host-network' ? 'net' : card.connection.kind === 'door' ? 'door' : 'bridge',
         phone: card.server?.phone === 'connected',
         rttMs: card.connection.connected ? card.connection.rttMs : null,
         sessions: card.sessions.running, spendUsd: card.spend?.last30dUsd ?? null, sub: card.system?.os ?? '',

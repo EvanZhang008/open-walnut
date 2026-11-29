@@ -31,6 +31,7 @@ import type { Config } from '../types.js'
 import type { HostVitals } from '../../providers/host-vitals-core.js'
 import { hostStatusFrame } from './host-connect-action.js'
 import { listStatusHosts, type HostDef } from './host-status.js'
+import { reachedOnlyThroughDoor } from './host-transports.js'
 import { probeIsStale, readHostProfile, recordProbedFacts, type HostProfile } from './host-profile.js'
 import { buildFleetHost, fleetDaemonUpdate, withPlacement, type FleetBootStart, type FleetConnectionKind, type FleetHost, type FleetInputs } from './fleet-model.js'
 import type { DaemonUpdateWait } from '../../providers/daemon-update-wait.js'
@@ -310,7 +311,7 @@ export function fleetEntries(config: Config, opts: { withTwins?: boolean } = {})
   const twins = new Set(opts.withTwins ? [] : joinedTwins(config.hosts ?? {}, config.net).map((t) => t.alias))
   for (const { key, def } of listStatusHosts(config)) {
     if (twins.has(key)) continue
-    out.push({ host: key, def, label: def.label?.trim() || key, local: false, kind: def.cloud_box ? 'bridge' : def.transport === 'net' ? 'host-network' : 'ssh-tunnel', declared: def.capabilities })
+    out.push({ host: key, def, label: def.label?.trim() || key, local: false, kind: def.cloud_box ? 'bridge' : def.transport === 'net' ? 'host-network' : reachedOnlyThroughDoor(def) ? 'door' : 'ssh-tunnel', declared: def.capabilities })
   }
   return out
 }
@@ -367,7 +368,8 @@ export async function localParts(e: HostEntry, conn: VitalsConn | undefined): Pr
       : { connected: false, phase: 'idle', phaseLabel: 'The local daemon is not connected' }
   } else {
     const f = hostStatusFrame(e.host, e.def!)
-    status = { connected: f.connected, phase: f.phase, phaseLabel: f.phaseLabel, connectedAt: f.connectedAt, error: f.error ?? f.lastError ?? null, ...(f.drops?.length ? { drops: f.drops } : {}) }
+    // A door host is connected while it is dialed in: the card says so through its door (fleet-model.ts CONNECTION_KIND_WORDS).
+    status = { connected: f.connected || f.door?.linked === true, phase: f.phase, phaseLabel: f.phaseLabel, connectedAt: f.connectedAt, error: f.error ?? f.lastError ?? null, ...(f.drops?.length ? { drops: f.drops } : {}) }
   }
   const [profile, server, counts] = await Promise.all([
     readHostProfile(e.host).catch(() => null),

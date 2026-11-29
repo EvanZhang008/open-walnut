@@ -10,6 +10,9 @@
  *   servers   an offline host or a daemon too old for the list: the menu count says so
  *   VS Code   a host with no SSH route keeps "Open in VS Code", which says VS Code desktop
  *             needs SSH and opens Walnut's Code view instead
+ *   door      a host reached only through its door (core/hosts/host-transports.ts): its route,
+ *             tag and words name the door, in the server's own sentence, and "Open in VS Code"
+ *             says it and opens nothing (no link of Walnut's own reaches its folders)
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -54,7 +57,9 @@ vi.mock('@/hooks/useSessionPanelMode', () => ({
   useSessionPanelMode: () => ({ mode: 'auto', setMode: () => {} }), useLiveAutoPanelCount: () => null, MIN_PANELS: 1, MAX_PANELS: 4,
 }))
 
-const { hostRoute, remoteHostTag, hostRouteTunnelWords } = await import('../../web/src/utils/host-display-label')
+const { hostRoute, remoteHostTag, hostRouteTunnelWords, doorOnlySentence: webDoorSentence, DOOR_TRANSPORT_WORDS, isDoorRow } = await import('../../web/src/utils/host-display-label')
+const { mapLinkLabel } = await import('../../web/src/components/settings/sections/host-row-model')
+const { offlineRowConnects } = await import('../../web/src/components/settings/sections/HostFleetCard')
 const { HostFeatureUnavailable, TerminalUnavailableView, daemonUpdatePath } = await import('../../web/src/components/sessions/HostFeatureUnavailable')
 const { SessionKebabSection, SessionViewItems } = await import('../../web/src/components/sessions/SessionKebabSection')
 const { SessionWebView } = await import('../../web/src/components/sessions/SessionWebView')
@@ -67,6 +72,7 @@ const frame = (host: string, label: string, extra: Partial<HostStatus> = {}) => 
 const SSH = frame('devbox', 'Dev box')
 const NET = frame('studio', 'Studio', { ssh: false, via: 'host-network' })
 const CLOUD = frame('__cloudbox__', 'Cloud', { ssh: false, via: 'cloud' })
+const DOOR = frame('old-box', 'Old box', { ssh: false, via: 'door', connected: false, hostname: 'old-box.walnut-door.invalid' })
 const WHY = 'The Walnut daemon on Studio needs an update before it can open a terminal (it has no terminal streams: an older build, or one running on Node)'
 
 let doc: Document
@@ -83,7 +89,7 @@ beforeAll(() => {
   doc = dom.document as unknown as Document
 })
 beforeEach(() => {
-  state.hosts = new Map([[SSH.host, SSH], [NET.host, NET], [CLOUD.host, CLOUD]])
+  state.hosts = new Map([[SSH.host, SSH], [NET.host, NET], [CLOUD.host, CLOUD], [DOOR.host, DOOR]])
   state.all = [...state.hosts.values()]
   state.updates = []
   state.updateAnswer = null
@@ -124,6 +130,32 @@ describe('the route a host has, and the tag that names it', () => {
     expect(hostRouteTunnelWords('host-network')).not.toMatch(/ssh/i)
     expect(hostRouteTunnelWords('cloud')).not.toMatch(/ssh/i)
     expect(hostRouteTunnelWords('ssh')).toMatch(/SSH tunnel/)
+  })
+})
+
+describe('a host reached only through its door', () => {
+  it('its route, tag and words name the door, in the server\'s own sentence', async () => {
+    expect(hostRoute('old-box', DOOR)).toBe('door')
+    // A frame from an older server: known by the door's placeholder hostname.
+    expect(hostRoute('old-copy', { hostname: 'old-copy.walnut-door.invalid' })).toBe('door')
+    expect(remoteHostTag('old-box', 'Old box', 'door')).toBe('Dials in: Old box')
+    expect(hostRouteTunnelWords('door')).toMatch(/only through its door/)
+    expect(hostRouteTunnelWords('door')).not.toMatch(/ssh/i)
+    const server = await import('../../src/core/hosts/host-transports.js')
+    for (const what of [undefined, 'VS Code cannot open its folders', 'a terminal cannot open there']) {
+      expect(webDoorSentence('Old box', what)).toBe(server.doorOnlySentence('Old box', what))
+    }
+    expect(daemonUpdatePath('door', 'Old box')).toBe(`${server.doorOnlySentence('Old box', 'Walnut on Old box updates its daemon there itself')}.`)
+    // The tag's name and line, and which rows are door rows, as the server says them.
+    expect(DOOR_TRANSPORT_WORDS).toEqual(server.HOST_TRANSPORT_WORDS.door)
+    const rows = [{ transport: 'door' }, { hostname: 'a.walnut-door.invalid' }, { transport: 'door', cloud_box: true }, { hostname: 'dev.example.test' }, { transport: 'net', hostname: 'a.walnut-net.invalid' }, {}]
+    for (const r of rows) expect(isDoorRow(r), JSON.stringify(r)).toBe(server.reachedOnlyThroughDoor(r))
+    // The map line of Remote Hosts: through its door while dialed in, else not dialed in.
+    expect(mapLinkLabel({ off: false, online: true, via: 'door', rttMs: null, local: false })).toBe('Through its door')
+    expect(mapLinkLabel({ off: false, online: false, via: 'door', rttMs: null, local: false })).toBe('Not dialed in')
+    // Nothing here dials it: the overview's Not connected row offers no Connect.
+    expect(offlineRowConnects('door', false)).toBe(false)
+    expect(offlineRowConnects('ssh-tunnel', false)).toBe(true)
   })
 })
 
@@ -189,6 +221,21 @@ describe('Open in VS Code, by the host\'s route', () => {
       expect(open, host).toHaveBeenCalledTimes(1)
       expect(openSessionInVscode).not.toHaveBeenCalled()
     }
+  })
+
+  it('a door host keeps the row and says the door sentence; a click opens neither VS Code nor the Code view', async () => {
+    const open = vi.fn()
+    const after = vi.fn()
+    vi.mocked(openSessionInVscode).mockClear()
+    await render(kebab('old-box', open, after))
+    const row = q('[data-testid="session-kebab-vscode-desktop"]')
+    expect(row?.getAttribute('data-unavailable')).toBe('door')
+    expect(row?.textContent).toMatch(/Old box is reached only through its door: it dials in to this Walnut, and Walnut has no link of its own to it, so VS Code cannot open its folders\./)
+    expect(row?.textContent).not.toMatch(/SSH/)
+    await click(row)
+    expect(after).toHaveBeenCalledTimes(1)
+    expect(open).not.toHaveBeenCalled()
+    expect(openSessionInVscode).not.toHaveBeenCalled()
   })
 
   it('an SSH host and this machine open VS Code desktop as before', async () => {

@@ -1286,11 +1286,21 @@ link and keeps on disk with the spec (a daemon restart says them again):
   name by its network id, the switch's key for it (the one its credential is bound to,
   `src/core/leader/former-leader.ts`) is let in with that row, and only while that row is. The
   switch's record alone lets nothing in.
-- A door row is reached only through the door: `link()` refuses it before any dial
-  (`DoorOnlyHostError`, a `no-link` failure: no SSH, no connection) and the warmup skips it. The
-  features the door carries reach it while it is dialed in (below). Everything else reads it as an SSH
-  host whose hostname never resolves (as an older Walnut or a replica does), so the terminal, VS Code
-  and a copy fail at once there; the Hosts page shows it that way too, with no route of its own yet.
+- A door row is reached only through the door (`src/core/hosts/host-transports.ts`, its name "Dials
+  in"): nothing of this Walnut dials it. `linkTarget` gives a door target, and `link()`, the dial, the
+  SSH destination, the terminal route, Connect now and a copy's link refuse it before any dial with one
+  sentence, "<name> is reached only through its door: it dials in to this Walnut, and Walnut has no
+  link of its own to it" (`DoorOnlyHostError`, 409 `host_door_only`, a `no-link` failure), each saying
+  what that means for it ("so a terminal cannot open there", "so VS Code cannot open its folders").
+  It has no SSH route (`hostHasSshRoute`), the warmup skips it, and a row that lost its transport but
+  kept the `.walnut-door.invalid` hostname reads the same. The features the door carries reach it
+  while it is dialed in (below). Its status names the door and says "Connected through its door"
+  while its door socket is linked. On Remote Hosts its row's tag reads "Dials in", its line the
+  sentence or "Connected through its door", it offers no Connect (nor does the overview's list), it
+  needs a look only while it is not dialed in, its placeholder hostname is not shown, and an edit of
+  the row keeps `transport: door` (`tests/e2e/browser/door-host-row.spec.ts`). Every file that dials or asks for an SSH route says where a door
+  row stops (`tests/core/hosts/link-ratchet.test.ts` DOOR_STOP), and
+  `tests/core/hosts/door-row-never-dialed.test.ts` proves each stop.
 - Its sessions are judged once (`tests/core/leader/switch/old-machine-sessions-once.test.ts`): the
   rows the switch re-keyed to the old machine stay leader-judged (`session-hosts.ts` moves only those),
   and the old machine's service judges only rows marked `judge: 'host'` for its key

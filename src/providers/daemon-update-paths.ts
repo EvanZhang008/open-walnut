@@ -33,6 +33,8 @@ export function daemonLinkKind(c: DaemonLinkFacts, cloudBoxAlias: string): Daemo
   switch (c.via) {
     case undefined: break
     case 'net': return 'net'
+    // Never a connection: the pool refuses a door target before any dial (core/hosts/host-transports.ts).
+    case 'door': break
     default: {
       // A new `via` fails to compile here until it is named (and so given a row below).
       // At run time an unknown value keeps the old reading (ssh), as before this table.

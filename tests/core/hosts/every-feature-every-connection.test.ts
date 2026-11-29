@@ -41,6 +41,7 @@ vi.mock('../../../src/core/transfer/daemon-transfer-client.js', async (importOri
 import { DaemonConnection } from '../../../src/providers/daemon-connection.js'
 import { DAEMON_LINK_KINDS, type DaemonLinkKind } from '../../../src/providers/daemon-update-paths.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../../../src/core/hosts/cloud-box-host.js'
+import { HOST_TRANSPORT_WORDS, doorOnlySentence, reachedOnlyThroughDoor } from '../../../src/core/hosts/host-transports.js'
 import { TERMINAL_ROUTE_BY_TRANSPORT, hostHasSshRoute, hostRouteFields, hostTerminalNow, terminalRouteKind } from '../../../src/core/hosts/host-status.js'
 import { resolveServiceTarget } from '../../../src/core/session-service-preview.js'
 import { createLeaderSide } from '../../../src/core/session-channel/leader-side.js'
@@ -136,16 +137,31 @@ describe('every kind of configured host', () => {
   const kinds = [undefined, ...TRANSPORTS].flatMap((transport) => [false, true].map((cloud) => {
     const key = cloud ? CLOUD_BOX_HOST_ALIAS : `box-${transport ?? 'default'}`
     const hostname = transport === 'net' ? `${key}.walnut-net.invalid` : cloud ? 'companion.example.test' : 'dev.example.test'
-    return { key, def: { hostname, ...(transport ? { transport } : {}), ...(cloud ? { cloud_box: true } : {}) } as { hostname: string; transport?: 'ssh' | 'net'; cloud_box?: boolean } }
+    return { key, def: { hostname, ...(transport ? { transport } : {}), ...(cloud ? { cloud_box: true } : {}) } as { hostname: string; transport?: 'ssh' | 'net' | 'door'; cloud_box?: boolean } }
   }))
 
-  it('the kinds are read from the source', () => {
-    expect(TRANSPORTS).toEqual(expect.arrayContaining(['ssh', 'net']))
+  it('the kinds are read from the source, and each has its name and words', () => {
+    expect(TRANSPORTS).toEqual(expect.arrayContaining(['ssh', 'net', 'door']))
     expect(Object.keys(TERMINAL_ROUTE_BY_TRANSPORT).sort()).toEqual([...TRANSPORTS].sort())
+    // One name and one line on how this machine reaches it, per connection kind (host-transports.ts).
+    expect(Object.keys(HOST_TRANSPORT_WORDS).sort()).toEqual([...TRANSPORTS].sort())
+    for (const t of TRANSPORTS) {
+      const w = HOST_TRANSPORT_WORDS[t as keyof typeof HOST_TRANSPORT_WORDS]
+      expect(w.name.length, t).toBeGreaterThan(0)
+      expect(w.how, t).toMatch(/^reached /)
+    }
   })
 
   for (const { key, def } of kinds) {
     it(`${key} (${def.transport ?? 'unset'}${def.cloud_box ? ', cloud box' : ''}): a terminal, a preview target, and a frame naming its route`, () => {
+      // A door row: no link of this Walnut's reaches it, so what needs one says the door sentence
+      // (door-row-never-dialed.test.ts: the link, the dial, Connect, VS Code, a copy), and its frame names the door.
+      if (reachedOnlyThroughDoor(def)) {
+        expect(hostTerminalNow(def, {}, key)).toBe(doorOnlySentence(key, 'a terminal cannot open there'))
+        expect(hostRouteFields(def)).toEqual({ ssh: false, via: 'door' })
+        expect(hostHasSshRoute(def)).toBe(false)
+        return
+      }
       // Terminal: a route of either kind, available now (the spawn half: terminal-every-host-kind.test.ts).
       expect(['ssh', 'link']).toContain(terminalRouteKind(def))
       expect(hostTerminalNow(def, {}, key)).toBe(true)
@@ -176,7 +192,7 @@ describe('every kind of configured host', () => {
  * plugin jobs had dropped the cloud box by `key !== CLOUD_BOX_HOST_ALIAS`). Count = matching lines;
  * a new file or more lines fail.
  */
-const BRANCH = String.raw`hostHasSshRoute\(|transport (===|!==) '(ssh|net)'|\.cloud_box\b|\bisNetHost\b|\bisCloudTunnel\b|\bnoSsh\b|linkKind (===|!==)|\blink (===|!==) '(ssh|net|cloud-tunnel)'|(===|!==) CLOUD_BOX(_HOST)?_ALIAS\b|\bCLOUD_BOX(_HOST)?_ALIAS (===|!==)|(===|!==) '__cloudbox__'|'__cloudbox__' (===|!==)`
+const BRANCH = String.raw`hostHasSshRoute\(|reachedOnlyThroughDoor\(|\.via (===|!==) 'door'|route (===|!==) 'door'|(===|!==) DOOR_TRANSPORT\b|transport (===|!==) '(ssh|net|door)'|\.cloud_box\b|\bisNetHost\b|\bisCloudTunnel\b|\bnoSsh\b|linkKind (===|!==)|\blink (===|!==) '(ssh|net|cloud-tunnel)'|(===|!==) CLOUD_BOX(_HOST)?_ALIAS\b|\bCLOUD_BOX(_HOST)?_ALIAS (===|!==)|(===|!==) '__cloudbox__'|'__cloudbox__' (===|!==)`
 const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'src/commands/demo-ssh-masters.ts': { max: 1, why: 'the demo\'s ssh masters: demo only' },
   'src/core/expose/placement.ts': { max: 2, why: 'where a host server\'s page is exposed: the cloud box is itself public, so it is not a candidate' },
@@ -187,14 +203,14 @@ const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'src/core/hosts/fleet.ts': { max: 2, why: 'the fleet rows: display, and the cloud box\'s host-server note' },
   'src/core/hosts/found-host-alert.ts': { max: 1, why: 'an alert about a host found in ssh config: SSH only by nature' },
   'src/core/hosts/host-auth-alert.ts': { max: 1, why: 'SSH sign-in alerts: nothing to sign in to on the Mac or the cloud box' },
-  'src/core/hosts/host-connect-action.ts': { max: 2, why: 'a person\'s Retry on Cloud may mint a new credential: both kinds connect' },
+  'src/core/hosts/host-connect-action.ts': { max: 3, why: 'a person\'s Retry on Cloud may mint a new credential: both kinds connect; a door host is refused with the door sentence, since it connects when it dials in' },
   'src/core/hosts/host-display-name.ts': { max: 1, why: 'the cloud box reads Cloud: display' },
   'src/core/hosts/host-link-end.ts': { max: 1, why: 'ends a host\'s ssh masters: the Mac and the cloud box have none' },
   'src/core/hosts/host-readiness.ts': { max: 2, why: 'the sign-in hint names ssh only for an SSH host: wording' },
-  'src/core/hosts/host-status.ts': { max: 9, why: 'the route decision itself (terminalRouteKind, hostRouteFields) and the status frame' },
+  'src/core/hosts/host-status.ts': { max: 11, why: 'the route decision itself (terminalRouteKind, hostRouteFields) and the status frame; a door host says the door sentence, and that it is connected through its door while dialed in' },
   'src/core/hosts/joined-twins.ts': { max: 2, why: 'one machine joined twice: connection setup' },
   'src/core/hosts/daemon-twins.ts': { max: 1, why: 'which alias of one daemon carries the machine: a host-network row only while the host network is on; every alias keeps working' },
-  'src/core/hosts/link.ts': { max: 1, why: 'which connection a host gets: the connection machinery' },
+  'src/core/hosts/link.ts': { max: 3, why: 'which connection a host gets: the connection machinery; a door row gets a door target and link() refuses it with the door sentence' },
   'src/core/hosts/placement.ts': { max: 3, why: 'automatic picks leave the small, paid cloud box out; the Move to host menu lists it (hostLoads cloudBox)' },
   'src/core/hosts/ssh-cert-expiry-alert.ts': { max: 1, why: 'an alert about SSH certificates: SSH only by nature' },
   'src/core/leader/switch/host-follow-steps.ts': { max: 1, why: 'the new leader\'s host network id for the retell after a switch: only a host-network host has one; any other kind is told the new leader by its daemon link, and the switch waits and is taken back with the reason when the id is missing' },
@@ -209,7 +225,7 @@ const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'src/core/sessions/session-extras.ts': { max: 1, why: 'wording of a host in a session\'s extras: display' },
   'src/core/transfer/workspace.ts': { max: 1, why: 'host-to-host copy uses scp where both have ssh, else relays through this Mac: both move the workspace' },
   'src/lib/cloud-session-payload.ts': { max: 1, why: 'the cloud relay fallback for a host whose direct link is down: the cloud box is reached through the companion already' },
-  'src/providers/daemon-connection.ts': { max: 40, why: 'the connection: host_daemon_update asks the SSH path of an ssh link (requestDaemonUpdate), the net updater of a net link, and every other kind answers its own update sentence; one ssh branch and one link branch (noSsh) per feature, both working; the service mode of a host network host goes through its own updater (noSsh), and the cloud box is never offered the one-service switch (isCloudTunnel), neither in the mode decision nor in the offer the host-server manager reads (oneServiceWanted); a host network link also counts the other host network links\' bytes as its own path\'s in busySending (two branches: the kind of this link and of each other link; they share this Mac\'s walnut-net), while every kind keeps its own bytes; service sets (setLinkKind) are for an SSH or a host network host, each with its own path, and none for this machine, the cloud box or a direct URL (a set is a later Walnut\'s own service on a machine it shares)' },
+  'src/providers/daemon-connection.ts': { max: 41, why: 'the connection: host_daemon_update asks the SSH path of an ssh link (requestDaemonUpdate), the net updater of a net link, and every other kind answers its own update sentence; one ssh branch and one link branch (noSsh) per feature, both working; the service mode of a host network host goes through its own updater (noSsh), and the cloud box is never offered the one-service switch (isCloudTunnel), neither in the mode decision nor in the offer the host-server manager reads (oneServiceWanted); a host network link also counts the other host network links\' bytes as its own path\'s in busySending (two branches: the kind of this link and of each other link; they share this Mac\'s walnut-net), while every kind keeps its own bytes; service sets (setLinkKind) are for an SSH or a host network host, each with its own path, and none for this machine, the cloud box or a direct URL (a set is a later Walnut\'s own service on a machine it shares); a door target is refused before any dial, with the door sentence' },
   'src/providers/demo-remote-host.ts': { max: 1, why: 'the demo\'s own ssh host: demo only' },
   'src/providers/ephemeral-replica-host.ts': { max: 1, why: 'a test server\'s replica check: tests only' },
   'src/providers/remote-isolation.ts': { max: 2, why: 'a test server\'s own daemon needs ssh to place it: tests only' },
@@ -219,16 +235,23 @@ const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'src/web/routes/host-servers.ts': { max: 3, why: 'the cloud box refused with the sentence why (409 cloud_box_is_a_walnut_server)' },
   'src/web/routes/hosts-net.ts': { max: 1, why: 'host network setup routes: connection setup' },
   'src/web/routes/session-launch-v1.ts': { max: 1, why: 'whether the primary lists this box, for the phone\'s launcher: display' },
-  'src/web/server.ts': { max: 1, why: 'wiring' },
+  'src/web/server.ts': { max: 2, why: 'wiring; the warmup skips a door row (nothing of this Walnut dials it)' },
   'src/web/terminal/dtach-lifecycle.ts': { max: 1, why: 'the terminal lifecycle over its route (terminal-route.ts)' },
-  'src/web/terminal/terminal-route.ts': { max: 1, why: 'the terminal route: ssh or the link, both open a terminal' },
+  'src/web/terminal/terminal-route.ts': { max: 2, why: 'the terminal route: ssh or the link, both open a terminal; a door host has neither and says the door sentence' },
   'src/web/ws/bridge-session-stream.ts': { max: 1, why: 'the cloud relay fallback for a host whose direct link is down: the cloud box is reached through the companion already' },
   'web/src/components/first-run/first-run-model.ts': { max: 1, why: 'first-run wording per connection kind: display' },
   'web/src/components/sessions/DraftLaunchPills.tsx': { max: 1, why: 'names a host\'s alias beside its label, not the cloud box\'s internal one: display' },
   'web/src/components/settings/sections/RemoteHostsSection.tsx': { max: 3, why: 'Settings rows by connection kind, and how a machine is also reached: display' },
-  'web/src/components/settings/sections/remote-hosts-model.ts': { max: 2, why: 'Settings rows by connection kind: display' },
+  'web/src/components/settings/sections/remote-hosts-model.ts': { max: 4, why: 'Settings rows by connection kind: display; a door row keeps its transport through a save' },
   'web/src/components/settings/sections/useSshHostEditor.ts': { max: 1, why: 'editing an SSH host\'s ssh fields: SSH only by nature' },
-  'web/src/utils/host-display-label.ts': { max: 2, why: 'Cloud\'s label and route word: display' },
+  'web/src/utils/host-display-label.ts': { max: 4, why: 'Cloud\'s label and route word, and a door host\'s (Dials in): display' },
+  'src/core/hosts/host-transports.ts': { max: 2, why: 'which row is a door row (the cloud box never is): the connection machinery' },
+  'src/core/hosts/same-daemon-record.ts': { max: 1, why: 'a door host has no link of this Walnut\'s, so no record of a shared daemon names it' },
+  'src/core/leader/switch/machine-facts.ts': { max: 1, why: 'the old machine\'s row after a switch: a door row an earlier switch wrote becomes a network row once its network id is known' },
+  'src/core/leader/switch/old-machine-reach.ts': { max: 1, why: 'the preflight says when the old machine becomes a door host its service will not dial: words, before the handover' },
+  'src/providers/session-io.ts': { max: 1, why: 'a door target has no ssh destination: refused with the door sentence before any ssh' },
+  'web/src/components/sessions/HostFeatureUnavailable.tsx': { max: 1, why: 'a door host\'s daemon update is its own Walnut\'s: the door sentence says so' },
+  'web/src/components/sessions/SessionKebabSection.tsx': { max: 1, why: 'the session menu\'s SSH-only row says the door sentence on a door host: display' },
 }
 
 describe('every branch on the connection kind is a decided one', () => {

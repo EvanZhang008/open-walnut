@@ -15,7 +15,9 @@
  *     with an SSH route (a real hostname, never `.walnut-net.invalid` or the cloud
  *     box), and the daemon link (a terminal stream) for every other, with the SAME
  *     remote command an SSH host's ssh carries.
- * A new transport value fails here until it is given its terminal.
+ * A new transport value fails here until it is given its terminal. The one kind with none is a
+ * door row (`transport: door`, host-transports.ts): no link of this Walnut's reaches it, so it says the
+ * door sentence (hostTerminalNow, the route's refusal) and nothing spawns, neither ssh nor a stream.
  *
  * Also the regression half: an SSH host's ssh argv is exactly what it was.
  */
@@ -49,6 +51,7 @@ import { getConfig } from '../../../src/core/config-manager.js'
 import { getConnectedDaemonConnection } from '../../../src/providers/daemon-connection.js'
 import { PTY_STREAM_CAPABILITY } from '../../../src/core/hosts/terminal-link.js'
 import { HOST_SCRIPT_CAPABILITY } from '../../../src/core/hosts/host-script.js'
+import { DoorOnlyHostError, doorOnlySentence, reachedOnlyThroughDoor } from '../../../src/core/hosts/host-transports.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
@@ -115,6 +118,16 @@ describe('every kind of host opens a terminal', () => {
   for (const { key, def, why } of kinds) {
     it(`${why}: offers a terminal, and the spawn takes a path that works there`, async () => {
       ;(getConfig as unknown as Mock).mockResolvedValue({ hosts: { [key]: def } })
+      if (reachedOnlyThroughDoor(def)) {
+        // No terminal: the sentence, before anything spawns.
+        expect(hostHasSshRoute(def as never)).toBe(false)
+        expect(hostTerminalNow(def as never, {}, key)).toBe(doorOnlySentence(key, 'a terminal cannot open there'))
+        await expect(resolveTerminalRoute(key)).rejects.toBeInstanceOf(DoorOnlyHostError)
+        await expect(resolveSpawnForSession(record(key), 100, 30, { persistent: true })).rejects.toThrow(doorOnlySentence(key, 'a terminal cannot open there'))
+        expect(ptySpawn).not.toHaveBeenCalled()
+        expect(openLinkPty).not.toHaveBeenCalled()
+        return
+      }
       const via = terminalRouteKind(def as never)
       expect(['ssh', 'link']).toContain(via)
       expect(via === 'ssh').toBe(hostHasSshRoute(def as never))

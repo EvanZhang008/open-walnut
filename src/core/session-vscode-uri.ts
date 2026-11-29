@@ -5,6 +5,7 @@ import { promisify } from 'node:util'
 import { getConfig } from './config-manager.js'
 import { findGitRoot } from './session-changes.js'
 import { link, linkTarget } from './hosts/link.js'
+import { doorOnlySentence, reachedOnlyThroughDoor } from './hosts/host-transports.js'
 import type { SessionRecord } from './types.js'
 import type { SshTarget } from '../providers/session-io.js'
 import { readHostOf } from './sessions/session-row-owner.js'
@@ -147,7 +148,7 @@ export async function buildSessionVscodeUri(
   // VS Code opens a remote folder over SSH (Remote-SSH); a host with no SSH door has no such link.
   const { hostHasSshRoute } = await import('./hosts/host-status.js')
   if (!hostHasSshRoute(hostDef)) {
-    throw new SessionVscodeUriError(`VS Code opens a remote folder over SSH, and this Mac reaches ${hostDef.label ?? host} ${hostDef.transport === 'net' ? 'through the host network' : 'through the cloud companion'}, not SSH`, 400)
+    throw new SessionVscodeUriError(reachedOnlyThroughDoor(hostDef) ? doorOnlySentence(hostDef.label ?? host, 'VS Code cannot open its folders') : `VS Code opens a remote folder over SSH, and this Mac reaches ${hostDef.label ?? host} ${hostDef.transport === 'net' ? 'through the host network' : 'through the cloud companion'}, not SSH`, 400)
   }
 
   const target: SshTarget = linkTarget(host, config)

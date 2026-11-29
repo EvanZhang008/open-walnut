@@ -20,6 +20,7 @@ import { sessionKebabMetaRows, shellWord } from './session-kebab-meta';
 import { useBackgroundRunning } from '@/hooks/useBackgroundRunning';
 import { useSessionServers } from '@/hooks/useSessionServers';
 import { useHostDisplayLabel, useHostRoute } from '@/hooks/useHostDisplayLabel';
+import { doorOnlySentence } from '@/utils/host-display-label';
 import { serversSummary, serversUnavailableNote } from './session-server-label';
 import '@/styles/session-servers.css';
 import { openBackgroundPanel } from '@/stores/background-panel-store';
@@ -393,7 +394,9 @@ export function SessionKebabSection({
   // Walnut's own Code view there instead (the host's status frame names its route).
   const route = useHostRoute(host);
   const hostName = useHostDisplayLabel(host);
-  const noSshRoute = route === 'host-network' || route === 'cloud';
+  // A door host has no link of Walnut's own either, so the Code view cannot open its folders: the row only says why.
+  const doorOnly = route === 'door';
+  const noSshRoute = route === 'host-network' || route === 'cloud' || doorOnly;
   // Computed per render: the menu mounts when opened, so "2m ago" is fresh each time.
   const metaRows = sessionKebabMetaRows({ cwd, cwdGone, startedAt, lastActiveAt, host, hostname });
   const cdPrefix = cwd ? `cd ${shellWord(cwd)} && ` : '';
@@ -435,15 +438,17 @@ export function SessionKebabSection({
           <button
             className="task-kebab-item task-kebab-item-unavailable"
             data-testid="session-kebab-vscode-desktop"
-            data-unavailable="no-ssh"
-            onClick={(e) => { e.stopPropagation(); onAfterAction?.(); onOpenCodeView?.(); }}
-            title="Open Walnut's Code view (VS Code in this window) instead"
+            data-unavailable={doorOnly ? 'door' : 'no-ssh'}
+            onClick={(e) => { e.stopPropagation(); onAfterAction?.(); if (!doorOnly) onOpenCodeView?.(); }}
+            title={doorOnly ? doorOnlySentence(hostName) : "Open Walnut's Code view (VS Code in this window) instead"}
           >
             <span className="task-kebab-icon">{ICON_VSCODE}</span>
             <span className="task-kebab-item-lines">
               <span>Open in VS Code</span>
               <span className="task-kebab-item-note">
-                VS Code desktop opens remote folders over SSH, and {hostName} has no SSH. This opens the Code view here instead.
+                {doorOnly
+                  ? `${doorOnlySentence(hostName, 'VS Code cannot open its folders')}.`
+                  : <>VS Code desktop opens remote folders over SSH, and {hostName} has no SSH. This opens the Code view here instead.</>}
               </span>
             </span>
           </button>

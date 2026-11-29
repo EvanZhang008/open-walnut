@@ -33,6 +33,7 @@ import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
 import { sshAliasOptions, sshDestination, type SshTarget } from '../../providers/session-io.js'
 import { certificateWarningDue, certificateWarningCheckMs, watchCertificatePresence } from './cert-warning-time.js'
 import { trialDialRefusal } from '../../providers/daemon-dial-gate.js'
+import { reachedOnlyThroughDoor } from './host-transports.js'
 
 /** The first check after start. */
 export const FIRST_CHECK_MS = 2 * 60_000
@@ -451,7 +452,7 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
   const { execFile } = await import('node:child_process')
   const targetOf = async (host: string): Promise<SshTarget | null> => {
     const t = linkTarget(host, await getConfig())
-    return t.via === 'net' || !t.hostname ? null : t
+    return t.via || !t.hostname ? null : t
   }
   const { readCertificateWarning } = await import('../sign-in-ask.js')
   const { credentialHost } = await import('./credential-host.js')
@@ -464,7 +465,7 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
     hosts: async () => {
       const config = await getConfig()
       return Promise.all(Object.entries(config.hosts ?? {})
-        .filter(([key, def]) => key !== '__local__' && key !== CLOUD_BOX_HOST_ALIAS && def.enabled !== false && (def as { transport?: string }).transport !== 'net')
+        .filter(([key, def]) => key !== '__local__' && key !== CLOUD_BOX_HOST_ALIAS && def.enabled !== false && (def as { transport?: string }).transport !== 'net' && !reachedOnlyThroughDoor(def))
         .map(async ([key]) => ({ host: key, label: (await credentialHost(key, config)).label })))
     },
     certExpiry: async (host) => {

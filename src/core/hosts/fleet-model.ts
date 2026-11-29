@@ -15,7 +15,7 @@ import { daemonUpdateWaitSentence, type DaemonUpdateWait } from '../../providers
 import { hostFlapOf } from './host-problem.js'
 import { CLOUD_BOX_HOST_SERVER_NOTE } from './cloud-box-host.js'
 
-export type FleetConnectionKind = 'local' | 'ssh-tunnel' | 'host-network' | 'bridge'
+export type FleetConnectionKind = 'local' | 'ssh-tunnel' | 'host-network' | 'bridge' | 'door'
 
 export interface FleetHost {
   host: string
@@ -176,7 +176,7 @@ export const SERVER_PHASE_WORDS: Record<HostServerPhase, string> = {
 }
 
 /** Words for how a host connects. */
-export const CONNECTION_KIND_WORDS: Record<FleetConnectionKind, string> = { local: 'this computer', 'ssh-tunnel': 'SSH tunnel', 'host-network': 'the host network', bridge: 'bridge' }
+export const CONNECTION_KIND_WORDS: Record<FleetConnectionKind, string> = { local: 'this computer', 'ssh-tunnel': 'SSH tunnel', 'host-network': 'the host network', bridge: 'bridge', door: 'its door (it dials in)' }
 
 /** A span of recorded minutes in words: minutes under an hour, hours under a day, then days. */
 export function recordedSpan(minutes: number): string {

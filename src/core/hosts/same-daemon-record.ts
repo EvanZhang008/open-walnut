@@ -60,6 +60,8 @@ export async function linkIdentityOf(alias: string, row: HostRow): Promise<strin
 export async function targetIdentityOf(alias: string, target: SshTarget | null): Promise<string | null> {
   if (alias === '__local__') return 'local';
   if (!target) return null;
+  // A door host: Walnut has no link to it, so no record of a shared daemon names it (and its placeholder is never resolved).
+  if (target.via === 'door') return null;
   if (target.via === 'net') return target.endpoint ? `net:${target.endpoint.toLowerCase()}` : null;
   const resolved = await resolveSsh(target.sshAlias ?? target.hostname).catch(() => null);
   if (!resolved) return null;

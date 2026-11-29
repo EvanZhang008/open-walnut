@@ -30,6 +30,7 @@ import {
 import { maybeStartFixtureAutofix } from './host-fixture-autofix.js'
 import { CLOUD_BOX_HOST_ALIAS, cloudBoxRefusal } from './cloud-box-host.js'
 import { dialRefusal, forgetLinkTarget, linkTarget } from './link.js'
+import { doorOnlySentence, reachedOnlyThroughDoor } from './host-transports.js'
 import { isFollower } from '../server-role.js'
 
 export type ConfigHostDef = HostDef & { shell_setup?: string }
@@ -131,6 +132,8 @@ export async function connectHostNow(host: string, opts: { deadlineMs?: number; 
   const refusal = dialRefusal(def)
   if (refusal === 'waiting') return refuse(409, foundHostWaitingNote(def.label ?? host), 'host_found')
   if (refusal === 'off') return refuse(409, `${host} is disabled; enable it in Settings > Remote Hosts first`, 'host_disabled')
+  // A door host dials in by itself: a Connect here has nothing to dial (host-transports.ts).
+  if (reachedOnlyThroughDoor(def)) return refuse(409, doorOnlySentence(def.label ?? host, 'it connects when it dials in'), 'host_door_only')
   // A person's Connect reads the row as it is now: the link's few-second target cache may still hold a refusal from before a yes.
   forgetLinkTarget(host)
 

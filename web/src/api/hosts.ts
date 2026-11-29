@@ -86,6 +86,8 @@ export interface HostStatus {
   phaseLabel: string;
   /** The 6 user-visible steps, in order. */
   steps: HostConnectStep[];
+  /** A host reached only through its door: is it dialed in now (absent on other hosts and an older server)? */
+  door?: { linked: boolean };
   /** First-connect explainer shown during upload. */
   note?: string;
   /**
@@ -140,7 +142,7 @@ export interface HostStatus {
    * the route it has. Absent = an SSH host, and on an older server.
    */
   ssh?: false;
-  via?: 'host-network' | 'cloud';
+  via?: 'host-network' | 'cloud' | 'door';
   /** The name the host's machine calls itself (its daemon's hello); absent on an older server. */
   machineName?: string;
   /** Tombstone on the host:status event: the host left the config (or was disabled). */

@@ -164,6 +164,7 @@ import { FLAP_WINDOW_MS } from '../core/hosts/host-problem.js'
 import { CLOUD_BOX_HOST_ALIAS, CLOUD_BOX_HOST_LABEL, CLOUD_BOX_OTHER_MAC_SENTENCE, TUNNEL_REFUSAL_HEADER, getCloudBoxState } from '../core/hosts/cloud-box-host.js'
 import { creditCurrentRead } from '../core/hosts/read-progress.js'
 import { linkFailureKind, markLinkFailure } from './link-failure.js'
+import { DoorOnlyHostError } from '../core/hosts/host-transports.js'
 import { countLinkLost } from './link-lost-metric.js'
 import { DRAIN_SWAP_WINDOW_MS, daemonSwapExpected, resendThroughSwap, waitHostLink, wakeHostLink } from './daemon-drain-resend.js'
 import { parseServes, thisWalnutSharedVerdict, walnutKeyOf, REPLACE_BREAKER_MS, SERVES_FILE, type DaemonServes } from './daemon-shared.js'
@@ -11345,6 +11346,8 @@ export async function getDaemonConnection(hostKey: string, sshTarget: SshTarget)
   if (isHostReplicaProgram()) {
     throw markLinkFailure(new NeedsLeaderError('other_hosts_need_mac'), 'no-link')
   }
+  // A door host (core/hosts/host-transports.ts): nothing of this Walnut dials it, whoever asks.
+  if (sshTarget.via === 'door') throw markLinkFailure(new DoorOnlyHostError(hostKey), 'no-link')
   // Every failure here is the LINK's (no connection could be had), tagged so a
   // request path tells it from a command's own error by kind (link-failure.ts).
   return getDaemonConnectionOrThrow(hostKey, sshTarget).catch((err) => { throw markLinkFailure(err, 'no-link') })

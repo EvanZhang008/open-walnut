@@ -32,6 +32,8 @@ export interface HostEntry {
   connect?: FoundAnswer;
   /** Only `false` is ever written (config-only switch, no control here yet). */
   autofix?: boolean;
+  /** A door row's (core/hosts/host-transports.ts): kept through a save, so the row never turns into an SSH host. */
+  transport?: 'door';
   /** What the host keeps a read copy of (core/host-replica.ts); undefined = everything. */
   keep?: ReplicaKeep;
   /** The "Leave out folders or notes" text as typed (a trailing comma survives a save). */
@@ -88,6 +90,7 @@ export function entriesToHosts(hosts: HostEntry[], saved?: ReadonlySet<string>):
       // Kept through a save: the editor has no control for it, and dropping it
       // would silently turn a host's automatic fixes back on.
       ...(h.autofix === false ? { autofix: false } : {}),
+      ...(h.transport ? { transport: h.transport } : {}),
       ...(keep ? { keep } : {}),
     };
   }
@@ -114,6 +117,7 @@ export function normalizeHosts(h: Config['hosts']): NonNullable<Config['hosts']>
       discovered: v.discovered ?? false,
       ...(v.discovered && v.connect ? { connect: v.connect } : {}),
       ...(v.autofix === false ? { autofix: false } : {}),
+      ...(v.transport === 'door' ? { transport: 'door' as const } : {}),
       ...(keep ? { keep } : {}),
     };
   }
@@ -141,6 +145,7 @@ export function hostsFromConfig(config: Config): HostEntry[] {
     discovered: h.discovered ?? false,
     ...(h.discovered && h.connect ? { connect: h.connect } : {}),
     ...(h.autofix === false ? { autofix: false } : {}),
+    ...(h.transport === 'door' ? { transport: 'door' as const } : {}),
     ...(h.keep ? { keep: h.keep } : {}),
   }));
 }

@@ -15,6 +15,8 @@ import type { SshTarget } from '../../providers/session-io.js'
 import { getConfig } from '../../core/config-manager.js'
 import { terminalRouteKind } from '../../core/hosts/host-status.js'
 import { linkTarget } from '../../core/hosts/link.js'
+import { DoorOnlyHostError, reachedOnlyThroughDoor } from '../../core/hosts/host-transports.js'
+import { markLinkFailure } from '../../providers/link-failure.js'
 import { IS_DEMO, IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
 import { describeIsolationRefusal, isolationKey, remoteIsolationFor } from '../../providers/remote-isolation.js'
 import { demoIsolationInput } from '../../providers/demo-remote-host.js'
@@ -35,6 +37,8 @@ export async function resolveTerminalRoute(host: string): Promise<TerminalRoute>
   const config = await getConfig()
   const def = config.hosts?.[host]
   if (!def) throw new Error(`Unknown host: ${host}`)
+  // A door host: no link of this Walnut's own goes there, so no terminal either (host-transports.ts).
+  if (reachedOnlyThroughDoor(def)) throw markLinkFailure(new DoorOnlyHostError(host, 'a terminal cannot open there', def.label || host), 'no-link')
   // The daemon link it rides, or null for its SSH route.
   const overLink = terminalRouteKind(def) === 'link' ? (def.cloud_box === true ? 'cloud-tunnel' : 'net') : null
   // A test server reaches a remote host only with remote hosts on, and then only its own dirs there.

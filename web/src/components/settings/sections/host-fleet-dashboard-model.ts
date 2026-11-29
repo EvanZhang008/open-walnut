@@ -337,8 +337,8 @@ export function capabilityChips(h: FleetHost): Chip[] {
 /** How Walnut reaches the host, for the line in the diagram. */
 export function linkLabel(h: FleetHost): string {
   const c = h.connection;
-  if (!c.connected) return c.kind === 'bridge' ? 'Not connected in' : 'Not connected';
-  const kind = c.kind === 'bridge' ? 'Through your cloud companion' : c.kind === 'host-network' ? 'Host network' : 'SSH tunnel';
+  if (!c.connected) return c.kind === 'bridge' ? 'Not connected in' : c.kind === 'door' ? 'Not dialed in' : 'Not connected';
+  const kind = c.kind === 'bridge' ? 'Through your cloud companion' : c.kind === 'host-network' ? 'Host network' : c.kind === 'door' ? 'Through its door' : 'SSH tunnel';
   return c.rttMs ? `${kind}, ${c.rttMs} ms` : kind;
 }
 

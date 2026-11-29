@@ -56,7 +56,7 @@ export function localMachineName(h: Pick<FleetHost, 'system' | 'capabilities'>):
   return os && os !== 'macos' ? 'This computer' : THIS_MAC;
 }
 
-const KIND_LABEL: Record<FleetHost['connection']['kind'], string> = { local: THIS_MAC, 'ssh-tunnel': 'SSH tunnel', 'host-network': 'Host network', bridge: 'It connects in to this Mac' };
+const KIND_LABEL: Record<FleetHost['connection']['kind'], string> = { local: THIS_MAC, 'ssh-tunnel': 'SSH tunnel', 'host-network': 'Host network', bridge: 'It connects in to this Mac', door: 'It dials in to this Walnut' };
 
 /** One cell per day: how much of the minutes the ledger covered the host was up. */
 export function dayTone(b: FleetBucket): 'good' | 'warn' | 'bad' | 'none' {

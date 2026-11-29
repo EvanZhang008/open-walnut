@@ -22,6 +22,7 @@ import type { HostFacts, HostLoad, ModelEndpointProbe } from '../../providers/ho
 import { MAX_UPLOAD_FRAME_BYTES } from '../../providers/ssh-upload-budget.js'
 import { linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
+import { DoorOnlyHostError } from '../hosts/host-transports.js'
 import { DIAL_WAIT_MS, awaitLink, awakeStopwatch, currentLinkWait, linkPollMs } from './link-wait.js'
 import { partRetry } from './part-retry.js'
 import { interruptedByShutdown, isServerStopping } from '../server-stopping.js'
@@ -89,6 +90,8 @@ async function defaultResolver(host: string): Promise<TransferConn[]> {
   } catch (err) {
     // A dial this server's stop refused is that stop, never the host away.
     if (interruptedByShutdown(err)) throw new TransferServerStoppingError(host)
+    // A door host has no link of this Walnut's to come back: its sentence now, never a wait for one.
+    if (err instanceof DoorOnlyHostError) throw err
     return []
   } finally {
     clearTimeout(timer)

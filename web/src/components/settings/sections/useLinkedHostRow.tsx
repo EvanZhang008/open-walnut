@@ -24,6 +24,7 @@ import { useHostActions } from '@/hooks/useHostActions';
 import { useServerTick } from '@/hooks/useServerTick';
 import { useIsReplicaServer } from '@/hooks/useServerRole';
 import { formatElapsed, hostStatusText } from '@/utils/host-connect';
+import { doorOnlySentence } from '@/utils/host-display-label';
 import { FIX_NOTE_MS, hostReadinessProblems } from '@/utils/host-readiness';
 import { useFixNotes } from '@/hooks/useFixNotes';
 import { getHostDismissed, hostHiddenFromBanner, restoreHost, subscribeHostDismissed } from '@/utils/host-banner-dismiss';
@@ -85,7 +86,8 @@ export interface LinkedRowInput {
   boot?: ActionState;
   onBootStart?: () => void;
   /** How this Mac reaches it: an SSH host's retry says "Retry SSH". */
-  via?: 'ssh' | 'net';
+  /** How it is reached: a door host (`door`) is never dialled from here, so it has no Connect, only its words. */
+  via?: 'ssh' | 'net' | 'door';
   /** A Turn on or a found host's Connect whose dial has not started yet (it waits for its save). */
   connecting?: boolean;
   /** When this page last asked it to connect outside the Retry button (a found host's Connect). */
@@ -194,6 +196,11 @@ export function useLinkedHostRow({ alias, name, enabled, saved, card, now, boot,
     // status frame (2026-11-05 review: a new host read "Not connected" beside "Connecting...").
     state = busy ? `Connecting to ${label}...` : hydrating ? 'Checking...' : 'Not connected';
     if (!hydrating || busy) primary = connect(false, 'connectNow');
+  } else if (via === 'door' && problem?.type !== 'off') {
+    // It dials in by itself (core/hosts/host-transports.ts): connected while dialed in, else the door sentence; nothing to press.
+    const dialedIn = status?.door?.linked === true;
+    state = dialedIn ? `Connected through its door` : `${doorOnlySentence(label)}; it is not dialed in now.`;
+    dot = dialedIn ? { kind: 'connected', title: `${label}: Connected through its door` } : { kind: 'unknown', title: `${label}: Not dialed in` };
   } else if (problem?.type === 'off') {
     state = OFF_PHASE_LABEL;
     // The Demo's hosts are off only while it stops; the env switch is a developer's.
@@ -298,10 +305,13 @@ export function useLinkedHostRow({ alias, name, enabled, saved, card, now, boot,
   // Not while it connects, and never before anyone tried it (2026-11-05 review: a new host read
   // "Needs a look" and counted before the person had tried anything).
   const trying = busy || connecting || (asked && !status?.connected);
-  const look = !trying && (enabled && saved && (card ? cardNeedsLook(card, now) : !status?.connected) || (!!blocking && !justFixed));
+  // A door host has no daemon reading of this Walnut's to judge: it needs a look only while it is not dialed in.
+  const look = via === 'door'
+    ? enabled && saved && status?.door?.linked !== true
+    : !trying && (enabled && saved && (card ? cardNeedsLook(card, now) : !status?.connected) || (!!blocking && !justFixed));
   return {
     dot: <HostStatusDot dot={dot} host={alias} />,
-    online: enabled && saved && !!status?.connected,
+    online: enabled && saved && (via === 'door' ? status?.door?.linked === true : !!status?.connected),
     state,
     stateTitle,
     lines,

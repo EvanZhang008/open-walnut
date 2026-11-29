@@ -116,7 +116,8 @@ export function HostFleetCard({ host, now, action, onBootStart, onDetails }: {
  * a host that is not Linux (it never connects over SSH: its row offers the join link instead).
  */
 export function offlineRowConnects(kind: FleetHost['connection']['kind'], notLinux: boolean): boolean {
-  return kind !== 'local' && !notLinux;
+  // A door host dials in by itself: nothing here dials it, so no Connect (its line says the door sentence).
+  return kind !== 'local' && kind !== 'door' && !notLinux;
 }
 
 /** Connect is the list's own Retry (useHostActions): one attempt per host, whichever surface asked. */

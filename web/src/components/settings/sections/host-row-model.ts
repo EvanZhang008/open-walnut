@@ -32,7 +32,7 @@ export interface RowReport {
   unstable?: boolean;
   local: boolean;
   /** How this Mac reaches it. */
-  via: 'local' | 'ssh' | 'net' | 'bridge';
+  via: 'local' | 'ssh' | 'net' | 'bridge' | 'door';
   rttMs: number | null;
   sessions: number | null;
   spendUsd: number | null;
@@ -125,8 +125,8 @@ export function nextLook(count: number, at: number | null): number {
 export function mapLinkLabel(r: Pick<RowReport, 'off' | 'online' | 'via' | 'rttMs' | 'local'>): string {
   if (r.local) return 'This Mac';
   if (r.off) return 'Off';
-  if (!r.online) return r.via === 'bridge' ? 'Not connected in' : 'Not connected';
-  const way = r.via === 'bridge' ? 'Through your cloud companion' : r.via === 'net' ? 'Host network' : 'SSH tunnel';
+  if (!r.online) return r.via === 'bridge' ? 'Not connected in' : r.via === 'door' ? 'Not dialed in' : 'Not connected';
+  const way = r.via === 'bridge' ? 'Through your cloud companion' : r.via === 'net' ? 'Host network' : r.via === 'door' ? 'Through its door' : 'SSH tunnel';
   return typeof r.rttMs === 'number' && r.rttMs > 0 ? `${way}, ${Math.round(r.rttMs)} ms` : way;
 }
 
@@ -153,7 +153,7 @@ export function liveLine(card: FleetHost | undefined, online = 'Online'): string
  * host's retry says it is SSH (2026-11-04 review: the row's Retry and Walnut on that host's Retry
  * meant two different things).
  */
-export function connectAction(failed: boolean, busy: boolean, via: 'ssh' | 'net' = 'ssh'): { label: string; reserve: string[] } {
+export function connectAction(failed: boolean, busy: boolean, via: 'ssh' | 'net' | 'door' = 'ssh'): { label: string; reserve: string[] } {
   const retry = via === 'ssh' ? 'Retry SSH' : 'Retry';
   const label = failed ? (busy ? 'Retrying...' : retry) : busy ? 'Connecting...' : 'Connect now';
   return { label, reserve: failed ? [retry, 'Retrying...'] : ['Connect now', 'Connecting...'] };

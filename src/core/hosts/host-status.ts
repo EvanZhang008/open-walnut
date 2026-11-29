@@ -10,6 +10,7 @@ import { twinMachineLabelOf } from './daemon-twins.js'
 import type { DaemonConnectPhase, DaemonConnectState } from '../../providers/daemon-connection.js'
 import { ptyStreamMissingSentence } from './terminal-link.js'
 import { daemonUpdateHowSentence, type DaemonLinkKind } from '../../providers/daemon-update-paths.js'
+import { doorDialedIn, doorOnlySentence, reachedOnlyThroughDoor } from './host-transports.js'
 import { clockTime, daemonUpdateWaitSentence } from '../../providers/daemon-update-wait.js'
 import type { SeenRuntime } from '../../providers/remote-runtime.js'
 import { MIN_DAEMON_FREE_MB, daemonDirWarning, displayDaemonDir } from '../../providers/remote-daemon-dir.js'
@@ -43,19 +44,23 @@ export type { HostWarmupState }
  */
 export type HostStatusPhase = DaemonConnectPhase | 'queued' | 'off'
 
-/** How this machine reaches a host with no SSH route: a host-network machine, or the cloud box through the companion. */
-export type HostRouteVia = 'host-network' | 'cloud'
+/**
+ * How this machine reaches a host with no SSH route: a host-network machine, the cloud box through the
+ * companion, or a host that dials in to this Walnut's door and nothing here dials (host-transports.ts).
+ */
+export type HostRouteVia = 'host-network' | 'cloud' | 'door'
 
 /** The `ssh` and `via` fields of a host's frame: none for an SSH host. */
 export function hostRouteFields(def: Pick<HostDef, 'cloud_box' | 'transport'>): { ssh?: false; via?: HostRouteVia } {
   if (hostHasSshRoute(def)) return {}
-  return { ssh: false, via: def.cloud_box === true ? 'cloud' : 'host-network' }
+  return { ssh: false, via: def.cloud_box === true ? 'cloud' : reachedOnlyThroughDoor(def) ? 'door' : 'host-network' }
 }
 
-/** The daemon link kind of a configured host, from its route alone (no connection needed). */
-export function hostDaemonLinkKind(hostKey: string, def: Pick<HostDef, 'cloud_box' | 'transport'>): DaemonLinkKind {
+/** The daemon link kind of a configured host, from its route alone (no connection needed); null for a door host, which has none of this Walnut's. */
+export function hostDaemonLinkKind(hostKey: string, def: Pick<HostDef, 'cloud_box' | 'transport'>): DaemonLinkKind | null {
   if (hostKey === '__local__') return 'local'
   const via = hostRouteFields(def).via
+  if (via === 'door') return null
   return via === 'cloud' ? 'cloud-tunnel' : via === 'host-network' ? 'net' : 'ssh'
 }
 
@@ -72,8 +77,8 @@ export interface HostDef {
   /** The paired cloud box (core/hosts/cloud-box-host.ts): reached over the companion's tunnel, not SSH. */
   cloud_box?: boolean
   /** 'net': a machine on the host network (core/net/net-mac.ts), reached through walnut-net, not SSH.
-   *  'door': reached only through the door it dials (core/hosts/link.ts DOOR_TRANSPORT): link() refuses it;
-   *  here it reads as an SSH host whose hostname never resolves, so an SSH attempt fails at once. */
+   *  'door': reached only through the door it dials (core/hosts/host-transports.ts): no SSH route, no
+   *  daemon link of this Walnut's; what needs one says the door sentence (doorOnlySentence). */
   transport?: 'ssh' | 'net' | 'door'
   /** The user's capability tags for it (core/hosts/capabilities.ts). */
   capabilities?: string[]
@@ -89,6 +94,8 @@ export interface HostStatus {
   /** One sentence a first-time user can act on. */
   phaseLabel: string
   steps: ConnectStep[]
+  /** A host reached only through its door (host-transports.ts): is it dialed in now? `connected` stays the daemon link's. */
+  door?: { linked: boolean }
   /** Only on the slow first-connect steps. */
   note?: string
   /**
@@ -200,6 +207,8 @@ export interface HostStatusExtra {
   off?: boolean
   /** host-warmup's armed credential re-dial for this host (epoch ms). */
   credentialRetryAt?: number
+  /** A door host's dialed-in state when the caller knows it (the Playwright host fixture); else its door socket's. */
+  doorLinked?: boolean
 }
 
 export function buildHostStatus(
@@ -303,10 +312,19 @@ export function buildHostStatus(
     if (status.hint) status.hint = hint
     if (status.lastHint) status.lastHint = hint
   }
+  // A door host: Walnut dials nothing there, so no connect step is Walnut's to show; the frame says how it is
+  // reached, and whether it is dialed in now (its door socket linked). `connected` stays the daemon link's, which it has none of.
+  if (reachedOnlyThroughDoor(hostDef)) {
+    status.steps = []
+    const linked = extra.doorLinked ?? doorDialedIn(hostKey)
+    status.door = { linked }
+    status.phaseLabel = linked ? `Connected through its door: ${label} dialed in to this Walnut` : `${doorOnlySentence(label)}; it is not dialed in now`
+  }
   foldDaemonUpdate(status, state, label)
   const terminal = hostTerminalNow(hostDef, state, label)
   if (terminal !== true) { status.terminal = false; status.terminalWhy = terminal }
-  status.daemonUpdateHow = daemonUpdateHowSentence(hostDaemonLinkKind(hostKey, hostDef), label, { host: hostKey })
+  const linkKind = hostDaemonLinkKind(hostKey, hostDef)
+  status.daemonUpdateHow = linkKind ? daemonUpdateHowSentence(linkKind, label, { host: hostKey }) : doorOnlySentence(label, `Walnut on ${label} updates its daemon there itself`)
   // A readiness answer describes the daemon we are talking to now; while the
   // host is down the connect error is the thing to show.
   if (readiness && state.connected) {
@@ -388,9 +406,9 @@ function offHostStatus(hostKey: string, def: HostDef, now: number, label: string
  * terminal, and the class guard (tests/web/terminal/terminal-every-host-kind.test.ts)
  * reads every transport from the source and fails for one missing here.
  */
-// A door row (link.ts DOOR_TRANSPORT) reads as an SSH host here, as an older Walnut reads it: its hostname
-// never resolves, so its ssh fails at once; the leader has no daemon link to it either (link() refuses it).
-export const TERMINAL_ROUTE_BY_TRANSPORT = { ssh: 'ssh', net: 'link', door: 'ssh' } as const satisfies Record<NonNullable<HostDef['transport']>, 'ssh' | 'link'>
+// A door row (host-transports.ts) would ride the daemon link, which it has none of: hostTerminalNow says
+// the door sentence, and the route (terminal-route.ts) refuses it with the same words before any dial.
+export const TERMINAL_ROUTE_BY_TRANSPORT = { ssh: 'ssh', net: 'link', door: 'link' } as const satisfies Record<NonNullable<HostDef['transport']>, 'ssh' | 'link'>
 
 /** How a terminal reaches a host of this kind: ssh where it has an SSH route, else its daemon link (the cloud box always). */
 export function terminalRouteKind(def: Pick<HostDef, 'cloud_box' | 'transport'>): 'ssh' | 'link' {
@@ -404,17 +422,19 @@ export function terminalRouteKind(def: Pick<HostDef, 'cloud_box' | 'transport'>)
  * link terminal depends on the daemon: one connected without terminal streams cannot.
  */
 export function hostTerminalNow(def: HostDef, state: Pick<DaemonConnectState, 'noPtyStream'>, label: string): true | string {
+  if (reachedOnlyThroughDoor(def)) return doorOnlySentence(label, 'a terminal cannot open there')
   if (terminalRouteKind(def) === 'link' && state.noPtyStream) return ptyStreamMissingSentence(label)
   return true
 }
 
 /**
- * Whether this machine reaches the host over SSH at all. The cloud box (through the companion)
- * and a machine on the host network (its hostname a placeholder, `<alias>.walnut-net.invalid`)
- * have no SSH door: a command, a copy or a link for them goes through link(host), never ssh.
+ * Whether this machine reaches the host over SSH at all. The cloud box (through the companion),
+ * a machine on the host network (its hostname a placeholder, `<alias>.walnut-net.invalid`) and a
+ * door host (`<alias>.walnut-door.invalid`, host-transports.ts) have no SSH door: a command, a copy
+ * or a link for them goes through link(host), never ssh, and link() refuses a door host.
  */
 export function hostHasSshRoute(def: Pick<HostDef, 'cloud_box' | 'transport'> | undefined): boolean {
-  return !!def && def.cloud_box !== true && def.transport !== 'net'
+  return !!def && def.cloud_box !== true && def.transport !== 'net' && !reachedOnlyThroughDoor(def)
 }
 
 /**

@@ -16,7 +16,7 @@ import { requestHostDaemonUpdate } from '@/api/hosts';
 import { ApiError } from '@/api/api-error';
 import { useHostDisplayLabel, useHostRoute } from '@/hooks/useHostDisplayLabel';
 import { useHostStatus } from '@/hooks/useHostStatus';
-import type { HostRoute } from '@/utils/host-display-label';
+import { doorOnlySentence, type HostRoute } from '@/utils/host-display-label';
 import { log } from '@/utils/log';
 
 /**
@@ -25,6 +25,7 @@ import { log } from '@/utils/log';
  */
 export function daemonUpdatePath(route: HostRoute, name: string): string | null {
   if (route === 'host-network') return null;
+  if (route === 'door') return `${doorOnlySentence(name, `Walnut on ${name} updates its daemon there itself`)}.`;
   if (route === 'cloud') return 'Deploying the cloud companion updates the daemon there.';
   if (route === 'local') return 'Walnut updates this machine\'s daemon itself when it starts: restart Walnut to update it.';
   return `Walnut updates the daemon on ${name} itself the next time it connects there.`;
