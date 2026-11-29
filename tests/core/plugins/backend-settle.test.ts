@@ -99,21 +99,38 @@ describe('a plugin backend held here while another machine runs it', () => {
     expect(registry.get('jira')).toBeUndefined()
   })
 
-  it('an external plugin is placeable only with no jobs and every credential in walnut.secrets: a plugin with jobs keeps run_on for its jobs', async () => {
+  // Review round 2, N5: an installed plugin's word about where it keeps its credentials is all it
+  // would rest on, and on Bun the guards there cannot stop each way its code could write the home.
+  it('an installed plugin is never placeable, refused in plain words; one with jobs keeps run_on for its jobs', async () => {
     const external = (id: string, extra: Record<string, unknown> = {}) => {
       const dir = path.join(WALNUT_HOME, 'plugins', id)
       fs.mkdirSync(path.join(dir, 'dist'), { recursive: true })
       fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id, name: id, apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs', ...extra }))
       fs.writeFileSync(path.join(dir, 'dist', 'server.mjs'), 'export function activate() {}\nexport const jobs = { poll: async () => {} }\n')
     }
-    external('acme-plain', { credentials: 'secrets' })
-    external('acme-jobs', { credentials: 'secrets', jobs: { poll: { every: '5m' } } })
-    // Where it keeps its credentials is not said: Walnut cannot read them all there, nor see a write of one.
-    external('acme-unsaid')
+    external('acme-plain')
+    // What an older build of this branch took as its word: it says nothing now.
+    external('acme-said', { credentials: 'secrets' })
+    external('acme-jobs', { jobs: { poll: { every: '5m' } } })
     const registry = await loaded()
-    expect(pluginBackendPlaceable(registry, 'acme-plain')).toBe(true)
+    for (const id of ['acme-plain', 'acme-said']) {
+      expect(pluginBackendPlaceable(registry, id)).toBe(false)
+      expect(pluginBackendPlacementRefusal(registry, id)).toBe("it is a plugin you installed, and in this version only Walnut's built-in plugins can run on another machine, so it keeps running here")
+    }
+    // Its "Runs on" is about its jobs, as before: nothing to refuse.
     expect(pluginBackendPlaceable(registry, 'acme-jobs')).toBe(false)
-    expect(pluginBackendPlaceable(registry, 'acme-unsaid')).toBe(false)
-    expect(pluginBackendPlacementRefusal(registry, 'acme-unsaid')).toMatch(/credentials/)
+    expect(pluginBackendPlacementRefusal(registry, 'acme-jobs')).toBeNull()
+    expect(pluginBackendPlaceable(registry, 'jira')).toBe(true)
+    // Only the rehearsal's stand-in, with the switch's test knobs on, is placed.
+    process.env.WALNUT_PLUGIN_BACKEND_TEST_INSTALLED = 'acme-plain'
+    try {
+      expect(pluginBackendPlaceable(registry, 'acme-plain')).toBe(false)
+      process.env.WALNUT_LEADER_SWITCH_TEST_KNOBS = '1'
+      expect(pluginBackendPlaceable(registry, 'acme-plain')).toBe(true)
+      expect(pluginBackendPlaceable(registry, 'acme-said')).toBe(false)
+    } finally {
+      delete process.env.WALNUT_PLUGIN_BACKEND_TEST_INSTALLED
+      delete process.env.WALNUT_LEADER_SWITCH_TEST_KNOBS
+    }
   })
 })

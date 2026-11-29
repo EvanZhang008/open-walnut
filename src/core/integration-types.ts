@@ -637,11 +637,6 @@ export interface PluginManifest {
    *  on the board. `"plugin"`: only in the plugin's own view; every task the plugin creates is
    *  stamped `plugin_only` (src/core/plugins/plugin-task-visibility.ts). */
   taskVisibility?: 'plugin';
-  /** `"secrets"`: every credential this plugin keeps is in its secret store (`walnut.secrets`),
-   *  none in its own files, so its backend may run on the machine that led before (experiment
-   *  plugin_backend_on_host; src/core/plugins/credential-places.ts). A built-in plugin needs none:
-   *  its places are listed there. Anything else is dropped. */
-  credentials?: 'secrets';
   /** Ports of this Walnut's own loopback the plugin may open to a host's hub forward, with why
    *  (src/core/hosts/hub-port-manifest.ts). Declaring grants nothing: the plugin allows one
    *  host at a time (`walnut.hosts.allowHubPort`, src/core/hosts/hub-port-grants.ts). */

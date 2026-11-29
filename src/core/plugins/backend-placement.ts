@@ -23,8 +23,8 @@
  *                           credential of its own there) or its boot hold waits for the first report.
  *
  * Placeable (integration-loader.ts pluginBackendPlaceable): a built-in plugin whose every credential
- * place is listed (credential-places.ts) and whose account writes are counted (placed-sends.ts), and
- * an installed plugin with no jobs whose manifest says `"credentials": "secrets"`. An installed plugin
+ * place is listed (credential-places.ts) and whose account writes are counted (placed-sends.ts). A
+ * plugin the person installed is refused with the reason (phase 1 places built-in plugins only); one
  * with jobs keeps its "Runs on" meaning of today (where its background jobs run, plugin-jobs/).
  */
 import { validatePluginId } from './ids.js'

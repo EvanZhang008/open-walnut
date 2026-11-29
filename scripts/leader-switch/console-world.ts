@@ -58,7 +58,8 @@ function leaderEnv(w: World, bin: string, app: string, daemonPort: number, asIns
   }
 }
 
-export async function makeConsoleWorld(root: string, opts: { portA: number; portB: number; asInstalled?: boolean }): Promise<ConsoleWorld> {
+/** `env`: more environment for both machines' servers (written into the switch config as theirs). */
+export async function makeConsoleWorld(root: string, opts: { portA: number; portB: number; asInstalled?: boolean; env?: Record<string, string> }): Promise<ConsoleWorld> {
   const missing = builtAppMissing()
   if (missing) throw new Error(`the console rehearsal runs the built app (bun run build first): ${missing}`)
   const asInstalled = opts.asInstalled ?? false
@@ -79,7 +80,8 @@ export async function makeConsoleWorld(root: string, opts: { portA: number; port
     w.a.env = { ...w.a.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, WALNUT_LOCAL_CLAUDE_PROBE: '0', ...windowEnv(), VITEST: '', VITEST_WORKER_ID: '', VITEST_POOL_ID: '', NODE_ENV: '' }
   }
   w.b.start = realServer(w.b)
-  w.b.env = leaderEnv(w, bin, app, d.port, asInstalled)
+  w.b.env = { ...leaderEnv(w, bin, app, d.port, asInstalled), ...opts.env }
+  if (opts.env) w.a.env = { ...w.a.env, ...opts.env }
   // A's config names B as it now starts.
   fs.writeFileSync(path.join(w.a.home, 'config.yaml'), YAML.stringify(switchConfig(w, w.b.standbyDir)))
   const consoleDir = path.join(w.a.dir, '.local', 'state', 'open-walnut', 'console')

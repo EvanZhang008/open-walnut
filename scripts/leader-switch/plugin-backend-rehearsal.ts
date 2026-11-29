@@ -77,7 +77,9 @@ export async function rehearsePluginBackend(root: string, print: (c: Check) => v
   // The stand-ins are fakes on this computer: the servers may sync with them under a test runner.
   process.env.WALNUT_ALLOW_REMOTE_SYNC_IN_TEST = '1'
   const s = await startStandIns()
-  const cw = await makeConsoleWorld(root, { portA: opts.portA ?? 4761, portB: opts.portB ?? 4762 })
+  // The relay is a plugin installed in the home, which only the switch's test knobs let be placed
+  // (integration-loader.ts pluginBackendPlacementRefusal: phase 1 places built-in plugins only).
+  const cw = await makeConsoleWorld(root, { portA: opts.portA ?? 4761, portB: opts.portB ?? 4762, env: { WALNUT_LEADER_SWITCH_TEST_KNOBS: '1', WALNUT_PLUGIN_BACKEND_TEST_INSTALLED: RELAY_ID } })
   let stoppedDaemon: number | null = null
   const replica = () => cw.replicaPid()
   const relay = (method: string, p: string, body?: unknown) => cw.api(cw.b, method, `/api/plugins/${RELAY_ID}${p}`, body)

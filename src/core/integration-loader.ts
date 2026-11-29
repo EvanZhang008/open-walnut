@@ -86,7 +86,7 @@ import { CORE_SERVICE_OWNER, removeServicesOf } from './plugins/service-registry
 import { bus } from './event-bus.js';
 import { createServerPluginApi } from './plugins/server-api.js';
 import { parseTaskVisibility } from './plugins/plugin-task-visibility.js';
-import { credentialPlacesKnown, parseManifestCredentials } from './plugins/credential-places.js';
+import { credentialPlacesKnown } from './plugins/credential-places.js';
 import { pluginBackendElsewhere } from './plugins/backend-elsewhere.js';
 import { forgetBackendLoadState, holdsHere, loadSourceOf, pluginConfigsOf, releaseHeld, setLoadSource, settleStep, sourceCodeDirs, sourceTakes, type PluginLoadSource } from './plugins/backend-load.js';
 import type {
@@ -1621,8 +1621,6 @@ export function validateManifest(raw: unknown, filePath: string): PluginManifest
     ...(requiresParsed.requires ? { requires: requiresParsed.requires } : {}),
     // Closed set: only `"plugin"` changes anything; junk reads as the default.
     ...(parseTaskVisibility(obj.taskVisibility) ? { taskVisibility: 'plugin' as const } : {}),
-    // Where it keeps its credentials (plugins/credential-places.ts): only `"secrets"` says anything.
-    ...(parseManifestCredentials(obj.credentials) ? { credentials: 'secrets' as const } : {}),
     ...(jobs ? { jobs } : {}),
     ...(hubPortsParsed.hubPorts ? { hubPorts: hubPortsParsed.hubPorts } : {}),
   };
@@ -2445,15 +2443,16 @@ export function loadPluginsFrom(registry: IntegrationRegistry, source: PluginLoa
 
 /**
  * Whether `pluginId`'s backend may be placed on another machine (plugins/backend-placement.ts): a
- * plugin this server found, built in, or not built in and declaring no jobs (for such a plugin,
- * `plugin_jobs.<id>.run_on` already says where its jobs run, and keeps that meaning), with nothing
- * refusing it (pluginBackendPlacementRefusal).
+ * built-in plugin this server found, with nothing refusing it (pluginBackendPlacementRefusal).
  */
 export function pluginBackendPlaceable(registry: IntegrationRegistry, pluginId: string): boolean {
   return placementCandidate(registry, pluginId) && pluginBackendPlacementRefusal(registry, pluginId) === null;
 }
 
-/** A plugin whose "Runs on" choice is about its backend: found here, built in or installed with no jobs. */
+/**
+ * A plugin whose "Runs on" choice is about its backend: found here, built in or installed with no
+ * jobs (an installed plugin with jobs keeps the choice's meaning of today: where its jobs run).
+ */
 function placementCandidate(registry: IntegrationRegistry, pluginId: string): boolean {
   const source = pluginSources.get(registry)?.get(pluginId);
   if (!source) return false;
@@ -2463,16 +2462,31 @@ function placementCandidate(registry: IntegrationRegistry, pluginId: string): bo
 }
 
 /**
+ * Phase 1 places Walnut's built-in plugins only (review round 2, N5): a plugin the person installed
+ * would say where it keeps its credentials only on its own word, and on Bun the guards of the machine
+ * it runs on cannot stop every way its own code could write into the handed-over home. The
+ * rehearsal's stand-in relay is placed only with the switch's test knobs on
+ * (WALNUT_LEADER_SWITCH_TEST_KNOBS, set by scripts/leader-switch/rehearsal-server.ts alone) and its
+ * id in WALNUT_PLUGIN_BACKEND_TEST_INSTALLED.
+ */
+const INSTALLED_PLACEMENT_REFUSAL = "it is a plugin you installed, and in this version only Walnut's built-in plugins can run on another machine, so it keeps running here";
+
+function rehearsalPlacesInstalled(pluginId: string): boolean {
+  return process.env.WALNUT_LEADER_SWITCH_TEST_KNOBS === '1'
+    && (process.env.WALNUT_PLUGIN_BACKEND_TEST_INSTALLED ?? '').split(',').map((s) => s.trim()).includes(pluginId);
+}
+
+/**
  * Why a plugin whose "Runs on" choice is about its backend may still not run on another machine, in
- * words for the person, or null: every place it keeps a credential must be known, so each is read
- * there and each write of it counted (plugins/credential-places.ts), and every write to the person's
- * accounts must go through the leader's count (plugins/placed-sends.ts). Null for any other plugin.
+ * words for the person, or null: a plugin the person installed never does (above); a built-in one
+ * needs every place it keeps a credential known, so each is read there and each write of it counted
+ * (plugins/credential-places.ts), and every write to the person's accounts going through the
+ * leader's count (plugins/placed-sends.ts). Null for any other plugin.
  */
 export function pluginBackendPlacementRefusal(registry: IntegrationRegistry, pluginId: string): string | null {
   if (!placementCandidate(registry, pluginId)) return null;
-  const builtin = pluginSources.get(registry)?.get(pluginId)?.isBuiltin === true;
-  const declared = (manifestMap(registry).get(pluginId) as { credentials?: unknown } | undefined)?.credentials;
-  return credentialPlacesKnown(pluginId, { builtin, declared }) ?? (builtin ? placedSendsWired(pluginId) : null);
+  if (pluginSources.get(registry)?.get(pluginId)?.isBuiltin !== true) return rehearsalPlacesInstalled(pluginId) ? null : INSTALLED_PLACEMENT_REFUSAL;
+  return credentialPlacesKnown(pluginId) ?? placedSendsWired(pluginId);
 }
 
 /** Whether this build ships a plugin of that id (its folder in the built-in plugins). */
