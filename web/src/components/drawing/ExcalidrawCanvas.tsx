@@ -204,7 +204,7 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
   const initialData = useMemo(() => ({
     ...editorData(scene),
     ...(initialView
-      ? { appState: { ...scene.appState, scrollX: initialView.scrollX, scrollY: initialView.scrollY, zoom: { value: initialView.zoom } } }
+      ? { appState: { ...scene.appState, scrollX: initialView.scrollX, scrollY: initialView.scrollY, zoom: { value: initialView.zoom as never } } }
       : { scrollToContent: true }),
     ...(library.isLoaded() ? { libraryItems: library.items() as never } : {}),
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
