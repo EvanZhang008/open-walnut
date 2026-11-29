@@ -5,7 +5,7 @@
  * until then, and a standby reads that record as a stand-down and never takes over. The real servers are the
  * rehearsal's (scripts/leader-switch/stand-down-rehearsal.ts).
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,11 +17,21 @@ import { openPermitClient, proposeAndWait, readStanding } from '../../../../src/
 import { readMarker } from '../../../../src/core/leader/switch/records.js'
 import { progressFile, readProgress, readTakeoverRan, takeoverRanFile } from '../../../../src/core/leader/switch/progress.js'
 import { judgeTakeover, readForTakeover } from '../../../../src/core/leader/switch/takeover.js'
-import { ranTakeoverHere, resetStandDownForTest, standDownHere, standDownState } from '../../../../src/core/leader/switch/stand-down.js'
+import { ranTakeoverHere, resetStandDownForTest, standDownHere, standDownState, STAND_DOWN_HEALTH_KEY } from '../../../../src/core/leader/switch/stand-down.js'
+import { raiseHealthItem, recoverHealthItems } from '../../../../src/core/notifications/health-items.js'
 import type { LeaderSwitchSettings, LocalWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitRecord } from '../../../../src/core/leader/permit/types.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
 import { bus, EventNames } from '../../../../src/core/event-bus.js'
+
+// Walnut Health is seen, never written: the stand-down's items are asserted on these.
+vi.mock('../../../../src/core/notifications/health-items.js', async (orig) => ({
+  ...(await orig<typeof import('../../../../src/core/notifications/health-items.js')>()),
+  raiseHealthItem: vi.fn(async () => false as const),
+  recoverHealthItems: vi.fn(async () => true),
+}))
+const raised = () => vi.mocked(raiseHealthItem).mock.calls.filter(([item]) => item.dedupKey === STAND_DOWN_HEALTH_KEY)
+const recovered = () => vi.mocked(recoverHealthItems).mock.calls.filter(([keys]) => keys.includes(STAND_DOWN_HEALTH_KEY))
 
 let root = ''
 let settings: LeaderSwitchSettings & { witnesses: LocalWitnessPlace[] }
@@ -42,6 +52,8 @@ beforeEach(() => {
   }
   for (const m of settings.machines) fs.mkdirSync(m.home, { recursive: true })
   process.env[VALID_ENV] = String(params.validMs)
+  vi.mocked(raiseHealthItem).mockClear()
+  vi.mocked(recoverHealthItems).mockClear()
 })
 
 afterEach(async () => {
@@ -217,14 +229,15 @@ describe('runtime.standDown against what is already under way', () => {
     await until('a\'s permission to run out', () => a.status().state === 'waiting', 15_000)
     let settled: { ok: boolean; superseded?: true } | null = null
     void a.standDown().then((r) => { settled = r })
+    // b's takeover begins while no witness answers: both wait, then both ask in the same moment the witnesses come back.
+    const b = await start('machine-b', { commitHandover: gone.number, commitKind: 'takeover' })
+    expect(b.decision.kind).toBe('waiting')
     await sleep(params.validMs + 1_000)
-    // Both ask once the witnesses are back: a's stand-down grant, b's takeover grant over a's last record.
-    for (const w of all) fs.renameSync(`${w.dir}.off`, w.dir)
-    const bStart = start('machine-b', { commitHandover: (await (async () => gone.number)()), commitKind: 'takeover' })
     let both = 0
-    const watch = setInterval(() => { void bStart.then((b) => { if (a.mayAct() && b.mayAct()) both++ }) }, 20)
-    const b = await bStart
+    const watch = setInterval(() => { if (a.mayAct() && b.mayAct()) both++ }, 10)
+    for (const w of all) fs.renameSync(`${w.dir}.off`, w.dir)
     await until('the stand-down to end', () => settled !== null, 20_000)
+    await until('one of them to lead', () => a.mayAct() || b.mayAct(), 20_000)
     await sleep(2 * params.renewEveryMs)
     clearInterval(watch)
     expect(both).toBe(0)
@@ -282,6 +295,9 @@ describe('a boot with the experiment off', () => {
     expect(standDownState()).toMatchObject({ state: 'blocked' })
     expect(outwardDoorsOpen()).toBe(false)
     expect(fs.existsSync(takeoverRanFile(home('machine-a')))).toBe(true)
+    await until('the Health item', () => raised().length > 0, 5_000)
+    expect(raised()[0][0]).toMatchObject({ category: 'Leader switch', severity: 'warning' })
+    expect(raised()[0][0].detail).toMatch(/no usable leader_switch section/)
   }, 30_000)
 
   it('cannot reach a majority: the doors stay closed and Walnut Health says why past its wait', async () => {
@@ -293,11 +309,49 @@ describe('a boot with the experiment off', () => {
     await sleep(1_500)
     expect(standDownState()).toMatchObject({ state: 'standing-down' })
     expect(outwardDoorsOpen()).toBe(false)
+    await until('the Health item', () => raised().length > 0, 5_000)
+    expect(raised()).toHaveLength(1)
+    expect(raised()[0][0]).toMatchObject({ category: 'Leader switch', title: expect.stringMatching(/doors stay closed/) })
+    expect(recovered()).toHaveLength(0)
     for (const w of settings.witnesses.slice(1)) fs.renameSync(`${w.dir}.off`, w.dir)
     runtimes.splice(runtimes.indexOf(a), 1)
     await done
     expect(standDownState()).toMatchObject({ state: 'stood-down' })
     expect(outwardDoorsOpen()).toBe(true)
+    await until('the Health item to clear', () => recovered().length > 0, 5_000)
+  }, 40_000)
+
+  it('the experiment on again before it stood: it keeps the permit, and the next off ends the stand-down at once (review R2-S1)', async () => {
+    await ranWithTakeover()
+    writeConfig(false)
+    const off = settings.witnesses.slice(1)
+    for (const w of off) fs.renameSync(w.dir, `${w.dir}.off`)
+    const rt = await leaderPermitAtBoot({ home: home('machine-a'), flagOn: false, isLeaderRole: true, ephemeral: false, env: { WALNUT_MACHINE_ID_FILE: idFile('machine-a') } })
+    expect(rt?.decision.kind).toBe('waiting')
+    await until('the stand-down to begin', () => standDownState()?.state === 'standing-down', 5_000)
+    expect(outwardDoorsOpen()).toBe(false)
+    // Turned on again (Settings), then the witnesses answer: it stands, but keeps leading with the permit.
+    writeConfig(true)
+    bus.emit(EventNames.CONFIG_CHANGED, { config: {} }, ['web-ui'])
+    for (const w of off) fs.renameSync(`${w.dir}.off`, w.dir)
+    await until('the stand-down', () => standDownState()?.state === 'stood-down', 20_000)
+    expect(standDownState()).toMatchObject({ keptPermit: true })
+    expect(currentLeaderPermit()?.runtime.mayAct()).toBe(true)
+    expect(leaderPermitActive()).toBe(true)
+    expect((await standing())?.progress).toBeUndefined()
+    // Off again in Settings: it ends there, with no restart.
+    writeConfig(false)
+    bus.emit(EventNames.CONFIG_CHANGED, { config: {} }, ['web-ui'])
+    await until('the end of the stand-down', () => standDownState()?.state === 'stood-down' && !standDownState()?.keptPermit, 20_000)
+    expect(currentLeaderPermit()).toBeNull()
+    expect(leaderPermitActive()).toBe(false)
+    expect(outwardDoorsOpen()).toBe(true)
+    expect(fs.existsSync(takeoverRanFile(home('machine-a')))).toBe(false)
+    expect(fs.existsSync(progressFile(home('machine-a')))).toBe(false)
+    const s = await standing()
+    expect(s).toMatchObject({ kind: 'release', by: 'machine-a' })
+    expect(s?.progress).toBeUndefined()
+    expect(await judgeFromB()).toMatchObject({ ok: false, gone: false, stoodDown: true })
   }, 40_000)
 
   it('on a home whose stamp is another machine\'s, or with none: nothing of the permit, as before', async () => {

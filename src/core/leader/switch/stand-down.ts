@@ -70,7 +70,7 @@ type Log = (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>)
 const health = () => import('../../notifications/health-items.js')
 function sayClosed(why: string): void {
   void health().then((h) => h.raiseHealthItem({
-    kind: 'operation-error', severity: 'warning', category: 'Sessions',
+    kind: 'operation-error', severity: 'warning', category: 'Leader switch',
     title: 'Outward doors stay closed until the leader stands down',
     body: 'The experiment switchable_leader is off on a home that ran with the automatic takeover. Before it acts with no '
       + 'write permission, it must record that at a majority of its witnesses (else its standby could take over beside it), '
@@ -102,12 +102,30 @@ export async function standDownHere(o: { runtime: PermitRuntime; home: string; m
   }
   // A server that began its own stop meanwhile keeps its doors closed: it ends.
   if (o.runtime.status().state === 'stopped') return
-  // Back on before it stood: the permit stays (its records stay unstamped until the next start, still a stand-down).
+  // Back on before it stood: the permit stays (its records stay unstamped until the next start, still a stand-down),
+  // and the next time it goes off the stand-down ends at once (it stood already).
   if (readHomeSwitchConfig(o.home).flag) {
-    state = { state: 'stood-down', since, at: new Date().toISOString(), record: r.record, keptPermit: true, why: 'the experiment is on again: this server keeps the permit until its next start' }
-    log('info', 'leader switch: stood down, but the experiment is on again: this server keeps leading with the permit until its next start', { record: r.record })
+    state = { state: 'stood-down', since, at: new Date().toISOString(), record: r.record, keptPermit: true, why: 'the experiment is on again: this server keeps the permit until its next start, or until the experiment goes off again' }
+    log('info', 'leader switch: stood down, but the experiment is on again: this server keeps leading with the permit until its next start, or until the experiment goes off again', { record: r.record })
+    const again = standDownWhenExperimentOff(o.home, () => { void endStandDown(o, since, r.record) })
+    stopWithRuntime(o.runtime, again)
     return
   }
+  await endStandDown(o, since, r.record)
+}
+
+/** A runtime's stop also ends a watch tied to it (the stand-down's own wrapper of stop). */
+function stopWithRuntime(rt: PermitRuntime, w: { stop(): void }): void {
+  const stop = rt.stop
+  rt.stop = () => { w.stop(); return stop() }
+}
+
+/** The stand-down stood: the permission goes back, the doors open with no permit, the note and the stamp go. */
+async function endStandDown(o: { runtime: PermitRuntime; home: string; me: string; log?: Log }, since: string, record: number): Promise<void> {
+  const log = o.log ?? (() => {})
+  // Stopping, or another machine leads (a switch, a takeover from before the stand-down): the doors stay as they are.
+  const now = o.runtime.status().state
+  if (now === 'stopped' || now === 'lost' || now === 'handing-over' || now === 'handed-over') return
   await o.runtime.stop()
   const doors = await import('./doors.js')
   doors.setOutwardDoorChecker(null)
@@ -115,9 +133,9 @@ export async function standDownHere(o: { runtime: PermitRuntime; home: string; m
   await (await import('./witness-transport.js')).closeWitnessLinks().catch(() => {})
   await gated(async () => { fs.rmSync(takeoverRanFile(o.home), { force: true }); fs.rmSync(progressFile(o.home), { force: true }) })
     .catch((err: unknown) => log('warn', 'leader switch: the note that this home ran the takeover could not be removed after the stand-down (the next boot with the experiment off stands down again)', { error: err instanceof Error ? err.message : String(err) }))
-  appendMayAct(o.home, { machine: o.me, event: 'lost', mayAct: false, record: r.record, why: 'stood down (the experiment is off): this server runs with no permit from here' })
-  state = { state: 'stood-down', since, at: new Date().toISOString(), record: r.record }
-  log('info', 'leader switch: stood down; this server runs with no permit, as with the experiment off', { record: r.record })
+  appendMayAct(o.home, { machine: o.me, event: 'lost', mayAct: false, record, why: 'stood down (the experiment is off): this server runs with no permit from here' })
+  state = { state: 'stood-down', since, at: new Date().toISOString(), record }
+  log('info', 'leader switch: stood down; this server runs with no permit, as with the experiment off', { record })
 }
 
 /**

@@ -2305,9 +2305,11 @@ first, whether its standby can reach it or not:
 - the doors: as the permit has them until then (open while it leads, closed while it cannot reach a majority; past
   two minutes Walnut Health says so and why), then the permission goes back (the planned stop's release, unstamped
   too), the note and the stamp file go, and the server runs with no permit as with the experiment off; the next boot
-  with it off asks the witnesses nothing. The experiment back on before it stood: the server keeps the permit until
-  its next start. `walnut leader status` (`GET /api/leader/status`) shows `standDown` (`standing-down`, then
-  `stood-down`, or `blocked`);
+  with it off asks the witnesses nothing. The experiment back on before it stood: the server keeps the permit (its
+  records still unstamped) until its next start or until the experiment goes off again, which then ends the
+  stand-down at once. `walnut leader status` (`GET /api/leader/status`) shows `standDown` (`standing-down`, then
+  `stood-down`); a home that cannot stand down at all (`blocked`, below) wires no permit, so it shows in Walnut Health
+  and the log only;
 - another machine took over first: the leader learns it from the witnesses as with the takeover on (its home is
   marked, it runs as the standby).
 
@@ -2317,7 +2319,8 @@ and then crashed is never taken over automatically: its watch keeps watching; a 
 `--accept-behind --gone-for-good`). A config whose `leader_switch` section is gone or unusable cannot reach the
 witnesses: that home keeps its doors closed (`blocked`, said in Walnut Health with the way out: the section back, or
 the note and the stamp file removed by a person once the standby can no longer take over). Turn the experiment off
-first, let it stand down, then remove the section. Witnesses kept by host services (way c, the companion relay)
+first, let it stand down, then remove the section. Not covered either: a machine whose id file was made again reads
+its old note and stamp as another machine's, so it does not stand down for the old id. Witnesses kept by host services (way c, the companion relay)
 answer only while their copy of the config has the experiment on, so where they are the majority (the Mac-shaped
 layout) a boot that must stand down never reaches one: its doors stay closed, and Health says to turn the experiment
 on again, let Walnut lead, then turn it off in Settings while it runs (its renew, about half a second in the rehearsal, races the hosts' new
