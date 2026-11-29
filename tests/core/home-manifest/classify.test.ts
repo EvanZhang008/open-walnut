@@ -247,6 +247,7 @@ describe('the manifest against the backup\'s excluded dirs (src/core/backup/scan
     'cache.leader-permit-number': 'the highest permit number this Walnut told its hosts: in cache/ so git sync skips it',
     'cache.leader-progress': 'the leader\'s last write progress stamp, which a takeover\'s proof reads: in cache/ so git sync skips it',
     'cache.leader-takeover': 'each automatic takeover\'s record and the old leader\'s settled tail: in cache/ so git sync skips it',
+    'cache.plugin-backend-record': 'which plugins ran on the machine that led before and wrote a credential there: in cache/ so git sync skips it',
     'cache.leader-deferred-work': 'outward work a closed door held, done once the doors open: in cache/ so git sync skips it',
     'cache.status-riding': 'queue state of what rides the next message: in cache/ so git sync skips it',
     'cache.held-notices': 'queue state of the notes and notices that wait for the next message: in cache/ so git sync skips it',

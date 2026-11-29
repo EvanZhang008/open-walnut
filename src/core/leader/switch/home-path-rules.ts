@@ -155,6 +155,7 @@ const RULES: readonly PathRule[] = [
  * trial's scan still reads them: a path in one fails the trial until someone decides.
  */
 export const NO_PATH_STORES: Readonly<Record<string, string>> = {
+  'cache.plugin-backend-record': 'plugin ids, host keys and times',
   'hint-registry-since': 'a time',
   'source-task-claims': 'task ids per external item',
   'status-check-told': 'ids of mismatches told',

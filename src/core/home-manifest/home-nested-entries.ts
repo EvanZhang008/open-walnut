@@ -14,6 +14,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   lead('cache.leader-progress', 'cache/leader-progress.json', 'file', 'The leader\'s last write progress stamp, so a standby copy can prove how far behind it is (automatic takeover)'),
   lead('cache.leader-takeover', 'cache/leader-takeover', 'dir', 'Each automatic takeover of this Walnut: the copy it started from, and what the old leader wrote after it'),
   lead('cache.leader-permit-number','cache/leader-permit-number.json', 'file', 'The highest write-permission number this Walnut told its hosts, so a permit turned off after it was on never tells them 0'),
+  lead('cache.plugin-backend-record', 'cache/plugin-backend-record.json', 'file', 'Plugins whose backend ran on the machine that led before, and those that wrote a credential of their own there, so their sends are counted once and the leader never runs those itself'),
   lead('cache.leader-deferred-work', 'cache/leader-deferred-work.json', 'file', 'Outward work a closed door held back (a list rename, a moved copy, a remote delete, an unsubscribe answer), done once the doors open'),
   lead('cache.status-riding', 'cache/status-riding.json', 'file', 'Status lines and turn notices waiting to ride a session\'s next message'),
   lead('cache.held-notices', 'cache/held-notices.json', 'file', 'Notes and notices waiting to ride a session\'s next message, and what became of each note'),
