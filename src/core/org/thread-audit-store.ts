@@ -36,6 +36,8 @@ export interface NodeAudit {
   ride?: { sid: string; keys: string[] };
   /** Its last proposal by meaning (thread-audit-meaning.ts): no new call while its cards read the same. */
   proposal?: MeaningProposal;
+  /** When the check's note last started a turn of the node (thread-audit-tell.ts): at most one a WAKE_GAP_MS. */
+  wokeAt?: string;
 }
 
 /**

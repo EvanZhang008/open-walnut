@@ -15,6 +15,8 @@ import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-audit-e2e'))
+// Passes here run by hand: the buffer of new threads (thread-audit-buffer.ts) must not start one of its own.
+process.env.WALNUT_THREAD_BUFFER_COUNT = '100000'
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
@@ -39,7 +41,8 @@ let n = 0
 async function newLead(): Promise<Lead> {
   const lead = (await addTask({ title: `Orchard VP ${++n}`, project: `AuditProj${n}`, source: 'local', org_role: 'lead' } as never)).task
   const sid = `audit-lead-${n}`
-  await createSessionRecord(sid, lead.id, `AuditProj${n}`)
+  // Idle between turns: the check's note may start a turn (thread-audit-tell.ts).
+  await createSessionRecord(sid, lead.id, `AuditProj${n}`, undefined, { initialProcessStatus: 'idle' })
   return { id: lead.id, sid }
 }
 async function api<T = Record<string, any>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {

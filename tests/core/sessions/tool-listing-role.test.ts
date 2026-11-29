@@ -181,6 +181,7 @@ describe('every op a message hint names is listed for the roles that get it', ()
     closed: [{ id: 'th3', title: 'Done thing', how: 'acked', by: 'human' }],
   }
   const tidy = { items: (['reacted', 'untitled', 'state', 'summary'] as const).map((why, i) => ({ id: `th${i}`, title: `T${i}`, state: 'working', why })), key: 'k' }
+  const held = { node: 'n1', own: [{ id: 'th-aaaaaaaaaaaa', title: 'T1', state: 'needs', updatedAt: '2026-11-29T00:00:00Z' }], below: [], closedDay: 0, openedBy: {}, endedBy: {} }
   const guidance = { node: 'Walnut VP', lines: ['Keep changes small.'], file: 'team-guidance.md', skills: [{ name: 'deploy', description: 'How to deploy' }] }
   /** Each built-in kind: the inputs that make it speak (each branch), and the roles that get it. */
   const HINTS: Record<string, { roles: readonly ListingRole[]; inputs: HintContentInput[] }> = {
@@ -194,6 +195,7 @@ describe('every op a message hint names is listed for the roles that get it', ()
     'user-focus': { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, focus: { name: 'Launch', until: now + 3600_000 } }, { config: null, record: null, focus: null, toldHash: 'focus Launch|' }] },
     threads: { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, thread: thread as never }, { config: null, record: null, thread: { ...thread, created: false, followUp: true, follows: undefined, movedTo: undefined } as never }] },
     'threads-tidy': { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, threadsTidy: tidy as never }] },
+    'threads-held': { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, threadsHeld: held as never }] },
     brief: { roles: ORG, inputs: [{ config: null, record: null, brief: { at: null, stale: true, words: '2 lines moved since', key: 'k' } }] },
     'hand-on': { roles: ORG, inputs: [{ config: null, record: null, role: 'main' }, { config: null, record: null, role: 'lead' }] },
   }

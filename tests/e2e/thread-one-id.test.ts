@@ -13,7 +13,8 @@
  *      it answered (and again in needs), that read shows the task's one record in its place, never two;
  *      the VP's status counts it;
  *   4. his reply on that card reaches the task's session and its record;
- *   5. the task opening a thread on the same subject is refused: it is on its own Threads;
+ *   5. the task opening a thread on the same subject opens it (2026-11-29: no open is refused for its
+ *      words), its answer lists the one it holds, and the task joins them;
  *      with threads_pop_up on too, still one card;
  *   6. a thread waiting on him stays on the VP and says why; task_create hands it the same way;
  *   7. the switch off again: an ordinary moved thread.
@@ -251,10 +252,13 @@ describe('switch on: one request, one id', () => {
     expect((await readThreads(vp.taskId)).threads.filter((t) => !t.closed && t.messages.some((m) => m.text === 'Cedar posts, please.'))).toEqual([])
   }, 60_000)
 
-  it('the task opening a thread on the same subject is refused, and a status line names the one it holds', async () => {
-    const r = await api('POST', `/tasks/${fence.taskId}/threads/open`, { title: 'Mend the orchard fence before frost', text: 'Mending the north side.', from: 'node', state: 'working' }, fence.sid)
-    expect(r.status).toBe(409)
-    expect(JSON.stringify(r.json)).toContain('same_subject')
+  it('the task opening a thread on the same subject opens it, its answer lists the one it holds, and a status line names that one', async () => {
+    // 2026-11-29: no open is refused for its words; the node judges from the list (threads-held.ts).
+    const r = await api<{ thread: { id: string }; open_threads?: string[] }>('POST', `/tasks/${fence.taskId}/threads/open`, { title: 'Mend the orchard fence before frost', text: 'Mending the north side.', from: 'node', state: 'answered' }, fence.sid)
+    expect(r.status).toBe(201)
+    expect(r.json.open_threads?.some((l) => l.startsWith(`${filed.id} [`))).toBe(true)
+    // The node may join them (his ask goes under its post: thread_update on the held one); the test takes its copy away to keep the held one's id.
+    await writeThreadsFor(fence.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.filter((t) => t.id !== r.json.thread.id) }, out: undefined }))
     const sorted = await newSubjectsOnly(fence.taskId, [{ title: 'Mend the orchard fence before frost' }])
     expect(sorted.own.map((o) => o.id)).toEqual([filed.id])
     expect(sorted.fresh).toEqual([])

@@ -174,6 +174,19 @@ only when there is one): one line naming the open threads that need the node's d
 (did he react to your answer? needs a title; answered, still new). Not sent while Walnut keeps the
 node's threads itself and can ask it: from the status answer (`threads_kept_by_walnut`), or from
 its reply's card lines (`threads_reply_tag`, a session that writes them).
+`threads-held` (Main, the leads and a task with Threads on; at session start, after a compaction,
+every 10 messages, and when the set of its open threads changed through someone else): the ids and
+titles of the node's open threads, and of the tasks below shown on its Threads (each with its task),
+grouped as waiting on him, answered, working or waiting, newest first, with counts and the number
+closed in the last 24 hours; no summaries, the node reads one with `thread_get`
+(`src/core/org/threads-held.ts`; 2026-11-29, the user, paraphrased: the node must know which threads
+it holds, like a todo list it is reminded of, so it judges a new subject itself). A change the node
+made itself (its own open, close or merge) is no news; one by someone else (a task below opened or
+closed one shown here, his close, a merge Walnut made) sends it on the next message, never on two
+messages in a row for a change (`heldIdentity`, `HELD_MIN_GAP`), never as a wake, never with no open
+thread. At most 18 thread lines and 1,500 bytes (`THREADS_HELD_MAX_BYTES`), the rest a count that
+points to `thread_list`. Measured 2026-11-29: about 820 bytes for nine open threads (880 as a block),
+1,410 bytes at the line cap with long titles; so about one message in ten carries under 1 KB.
 
 `hand-on` (Main and the leads, by its default audience; at session start, after a compaction and
 every 3 messages): one line, at most 3 commands of your own in a turn, then hand the rest to the team (`src/core/org/core-instructions.ts` `orgHandOnHint`; 2026-11-03, the user: "it shudo

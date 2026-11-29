@@ -292,7 +292,7 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
   // Its answer is read in the chat of the node holding it (thread-answers.ts), never this node's.
   if (movedTo) { const { sid: _sid, ...rest } = input; return fileThreadMessage(movedTo, { ...rest, ...(mergedThere ? { threadId: mergedThere } : {}), lang }, hops + 1); }
   if (!res) throw new ThreadError('bad_input', 500, 'The message was not filed.');
-  if (!res.duplicate) emit({ taskId, kind: 'filed', threadId: res.thread.id });
+  if (!res.duplicate) emit({ taskId, kind: 'filed', threadId: res.thread.id, ...(res.created ? { opened: 1 } : {}) });
   // Joined only for its timing: its subject is checked now, and it leaves for a thread of its own unless it is that one (thread-join-check.ts).
   if (!res.duplicate && res.joined === 'recent' && !answeredAsk) void import('./thread-join-check.js').then((m) => m.checkJoinedMessage(taskId, res.thread.id, res.message.id));
   return { ...res, node: taskId };
@@ -319,7 +319,12 @@ async function refuseSameAskThread(taskId: string, text: string | undefined, by:
  * `source`: the writer's own session, verified by the caller (the route reads it from the caller's
  * session record, never from the body); absent = an unknown writer (or the user, by 'human').
  */
-/** `sameSubject`: thread_create's own door asks its one-subject check (thread-same-subject.ts); Walnut's own opens (a letter, a topic) do not. */
+/**
+ * `sameSubject`: thread_create's own door (and a card line opening a new decision) reads its first
+ * post and summary alone (thread-summary-content.ts); Walnut's own opens (a letter, a topic) do not.
+ * No open is refused for resembling another thread (2026-11-29, thread-same-subject.ts): the door's
+ * answer lists the node's other open threads instead (threads-held.ts).
+ */
 export async function openNodeThread(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: { sameSubject?: boolean } = {}): Promise<OrgThread> {
   const { replaced, elsewhere } = await openNodeThreadChecks(taskId, input, by, source, opts);
   const { applySupersedes, applyElsewhere } = await import('./thread-supersede.js');
@@ -328,7 +333,7 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
     const r = openThread(cur, input, by, at, source);
     return { file: r.file, out: r.thread };
   });
-  emit({ taskId, kind: 'opened', threadId: thread.id });
+  emit({ taskId, kind: 'opened', threadId: thread.id, opened: 1 });
   await applySupersedes(taskId, replaced, thread, by);
   await applyElsewhere(elsewhere, thread, by);
   return thread;
@@ -353,20 +358,15 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
   if (!needs && by !== 'human' && input.supersedes?.length) throw new ThreadError('bad_input', 409, namedRefusal(input.supersedes[0]!, 'no_ask'));
   const elsewhere = needs ? await namedElsewhere(taskId, by, input.supersedes, replaced) : [];
-  // One subject is one thread, checked after the refusals about one decision (same_ask, other_open_asks), which say more.
-  if (opts.sameSubject) {
-    const { refuseSameSubjectThread } = await import('./thread-same-subject.js');
-    await refuseSameSubjectThread(taskId, input.title, by, input);
-    // Its first post and summary read alone, as a thread_update summary must (thread-summary-content.ts).
-    if (by !== 'human') {
-      const { ASKS_OUTSIDE_NEEDS, asksHimNow, summaryPointsElsewhere } = await import('./thread-summary-content.js');
-      // Its summary waits on him when it opens in needs; its first post only says what reached the node.
-      const empty = [input.reply, input.text].map((x, i) => (typeof x === 'string' ? summaryPointsElsewhere(x, { needs: needs && i === 0 }) : null)).find(Boolean);
-      if (empty) throw new ThreadError('bad_input', 422, empty);
-      // Its summary, or with none its first post, which his card shows in its place.
-      const words = typeof input.reply === 'string' && input.reply.trim() ? input.reply : input.text;
-      if (!needs && typeof words === 'string' && asksHimNow(words)) throw new ThreadError('bad_input', 422, ASKS_OUTSIDE_NEEDS);
-    }
+  // Its first post and summary read alone, as a thread_update summary must (thread-summary-content.ts).
+  if (opts.sameSubject && by !== 'human') {
+    const { ASKS_OUTSIDE_NEEDS, asksHimNow, summaryPointsElsewhere } = await import('./thread-summary-content.js');
+    // Its summary waits on him when it opens in needs; its first post only says what reached the node.
+    const empty = [input.reply, input.text].map((x, i) => (typeof x === 'string' ? summaryPointsElsewhere(x, { needs: needs && i === 0 }) : null)).find(Boolean);
+    if (empty) throw new ThreadError('bad_input', 422, empty);
+    // Its summary, or with none its first post, which his card shows in its place.
+    const words = typeof input.reply === 'string' && input.reply.trim() ? input.reply : input.text;
+    if (!needs && typeof words === 'string' && asksHimNow(words)) throw new ThreadError('bad_input', 422, ASKS_OUTSIDE_NEEDS);
   }
   return { replaced, elsewhere };
 }
@@ -719,7 +719,9 @@ export async function writeOwnThreads(
   const at = new Date().toISOString();
   const handsToUser = (p: ThreadPatch) => p.state === 'needs' || !!p.reopen;
   let joined: OneReplyMerge[] = [];
+  let opened = 0;
   const changed = await mutateThreads(taskId, (cur) => {
+    opened = 0;
     const first = pre ? pre(cur) : { file: cur, out: [] };
     const own = writeOwn(first.file);
     // Cards these lines left saying one reply are one thread (thread-one-reply.ts).
@@ -754,12 +756,13 @@ export async function writeOwnThreads(
         file = o.state === 'answered' ? r.file : updateThread(r.file, r.thread.id, { state: o.state }, by, at, undefined, { line: true }).file;
         open.add(o.title.trim().toLowerCase());
         done.push(r.thread.id);
+        opened++;
       } catch (err) { if (!(err instanceof ThreadError)) throw err; }
     }
     return { file: done.length ? file : cur, out: done };
   }
   saidOneReply(taskId, joined, 'lines');
-  if (changed.length) emit({ taskId, kind: 'updated', ...(changed.length === 1 ? { threadId: changed[0] } : {}) });
+  if (changed.length) emit({ taskId, kind: 'updated', ...(changed.length === 1 ? { threadId: changed[0] } : {}), ...(opened ? { opened } : {}) });
   return changed;
 }
 

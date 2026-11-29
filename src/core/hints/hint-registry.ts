@@ -32,6 +32,7 @@ import { getHintContext, hintContextText } from './hint-context.js';
 import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js';
 import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
 import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidyState } from '../org/thread-capture.js';
+import { heldIdentity, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
 import { WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { orgHandOnHint } from '../org/core-instructions.js';
 import { teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../org/reflection/team-guidance-hint.js';
@@ -68,6 +69,10 @@ export interface HintContentInput {
   thread?: ThreadHintState | null;
   /** Main's or a lead's Threads that need its decision now (org/thread-capture.ts threadsTidyOf). */
   threadsTidy?: ThreadsTidyState | null;
+  /** What a node that keeps Threads holds on them (org/threads-held.ts). Absent elsewhere. */
+  threadsHeld?: ThreadsHeldState | null;
+  /** Messages since this hint was last told to the session; absent when never told. */
+  sinceTold?: number;
   /** The role of the session's task, as the audience rules see it (hint-send.ts hintTargetOf). */
   role?: MessageHintRole;
   /** The guidance of the node that manages the session's task (org/reflection/team-guidance-hint.ts). */
@@ -223,6 +228,16 @@ const BUILT_IN: readonly HintSpec[] = [
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns'], every_turns: 3, placement: 'after' },
     identity: (i) => (i.threadsTidy ? i.threadsTidy.key : null),
     render: (i) => (i.threadsTidy ? { text: threadsTidyText(i.threadsTidy) } : null),
+  },
+  {
+    kind: 'threads-held',
+    label: 'Threads you hold',
+    description: 'Main, the leads and a task with Threads on: the ids and titles of their open threads (and those of tasks below shown on them), grouped by what each waits on, with counts. At session start, after a compaction, every 10 messages, and when they changed through someone else; never on two messages in a row for a change, never with no open thread.',
+    allowed: SCHEDULED,
+    // 2026-11-29, the user, paraphrased: the node must know which threads it holds, after a compaction and every so many turns, like a todo list.
+    defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns', 'on_change'], every_turns: 10, placement: 'after' },
+    identity: (i) => heldIdentity(i.threadsHeld, i.toldHash, i.sinceTold),
+    render: (i) => { const text = i.threadsHeld ? threadsHeldText(i.threadsHeld) : null; return text ? { text } : null; },
   },
   {
     kind: 'hand-on',
@@ -382,7 +397,7 @@ export function hintApplies(hint: EffectiveHint, target: HintTarget): boolean {
 /** Does any enabled hint restrict by role or agent (so the send must read the task)? */
 export function needsTaskForAudience(hints: readonly EffectiveHint[]): boolean {
   // user-away reads the task to know it is Main or a lead (org/user-away.ts).
-  return hints.some((h) => h.enabled && (h.audience.roles.length > 0 || h.audience.agents.length > 0 || h.kind === 'user-away' || h.kind === 'user-focus' || h.kind === 'brief' || h.kind === 'threads' || h.kind === 'threads-tidy' || h.kind === 'hand-on' || h.kind === 'team-guidance'));
+  return hints.some((h) => h.enabled && (h.audience.roles.length > 0 || h.audience.agents.length > 0 || h.kind === 'user-away' || h.kind === 'user-focus' || h.kind === 'brief' || h.kind === 'threads' || h.kind === 'threads-tidy' || h.kind === 'threads-held' || h.kind === 'hand-on' || h.kind === 'team-guidance'));
 }
 
 export class HintSettingsError extends Error {

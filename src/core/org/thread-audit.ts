@@ -9,10 +9,10 @@
  * and fixes it itself; with threads_auto_merge on, a pair judged one subject that a second read
  * calls mergeable is merged by Walnut (thread-audit-merge.ts). Every judged pair is on record
  * (thread-dup-record.ts).
- * A repeat or an unasked decision changes what he sees, so that note wakes the node (into its
- * session under the source `thread-audit`, as the re-check sends: a wait it interrupts comes back);
- * stale and thin ones ride its next message (status-riding.ts), carried into the next such note
- * while unread. What it found,
+ * A repeat or an unasked decision changes what he sees, so that note wakes an idle node (into its
+ * session under the source `thread-audit`, as the re-check sends: a wait it interrupts comes back),
+ * at most once in 30 minutes, and otherwise rides its next message as stale and thin ones do
+ * (status-riding.ts, thread-audit-tell.ts), carried into the next such note while unread. What it found,
  * told and saw fixed is counted per day (thread-audit-store.ts): the measure of the other parts.
  *
  * A node is also read soon after its threads changed (SOON_MS after an answer landed, a line was
@@ -20,7 +20,8 @@
  * cards he can see: two cards on one matter then wait minutes for the node's merge, not the clock's
  * six hours (2026-11-26, real use: a second card on a matter he had just asked about stood 84
  * minutes until the clock came by). While he is in that node's chat the read waits, since its note
- * wakes the node. Before any read of a node, its cards that say one reply are
+ * wakes the node. New threads gather too: 5 opened that show on a node, or 30 minutes after the
+ * first, read it (thread-audit-buffer.ts). Before any read of a node, its cards that say one reply are
  * made one thread (thread-one-reply.ts): the one change the check makes itself, by rule, no model.
  *
  * Leader only, never on an ephemeral server, with the switch read at every pass (off stops it with
@@ -36,10 +37,9 @@ import type { OrgThread } from './threads-model.js';
 import { snoozedNow } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
-import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import {
-  AUDIT_JUDGE_SYSTEM, MAX_PAIRS, PASS_CALLS, auditNote, judgeInput, pairSig, pickToTell, readJudgement, repeatCandidates, repeatFinding,
-  ruleFindings, wakesNode, type AuditFinding, type PairVerdict, type RepeatCandidate,
+  AUDIT_JUDGE_SYSTEM, MAX_PAIRS, PASS_CALLS, judgeInput, pairSig, pickToTell, readJudgement, repeatCandidates, repeatFinding,
+  ruleFindings, type AuditFinding, type PairVerdict, type RepeatCandidate,
 } from './thread-audit-rules.js';
 import { emptyNode, readAudit, recordPass, settleTold, updateAudit, verdictHolds, zeroKinds, type KindCounts, type NodeAudit } from './thread-audit-store.js';
 import { THREAD_AUDIT_SOURCE, auditRead, auditSeamSet, newMarker, setAuditReadOverride } from './thread-audit-call.js';
@@ -47,9 +47,10 @@ import { proposeByMeaning } from './thread-audit-meaning.js';
 import { mergeSamePairs } from './thread-audit-merge.js';
 import { judgedEntry, settleOutcomes } from './thread-dup-record.js';
 import { reasonWords } from './thread-dup-words.js';
+import { RIDE_KEY, auditMessage, tell, tellMode, type Delivery } from './thread-audit-tell.js';
+import { bufferPassed, clearBuffers, gatherOpened } from './thread-audit-buffer.js';
 
-export { THREAD_AUDIT_SOURCE };
-const RIDE_KEY = 'thread-audit';
+export { THREAD_AUDIT_SOURCE, auditMessage };
 const HOUR = 3_600_000;
 /** How often one node is checked, how often the clock looks, and how many nodes one look checks. */
 export const AUDIT_EVERY_MS = 6 * HOUR;
@@ -91,7 +92,7 @@ export interface AuditResult {
   told: AuditFinding[];
   fixed: KindCounts;
   /** woke: the note started a turn; rode: it waits for the node's next message; failed: nothing told (tried next pass). */
-  delivery: 'woke' | 'rode' | 'none' | 'failed';
+  delivery: Delivery;
   pairs: number;
   /** Pairs Walnut made one card this pass (threads_auto_merge). */
   merged: number;
@@ -107,44 +108,6 @@ const sigOf = (c: RepeatCandidate): string => crypto.createHash('sha1').update(p
 async function judgePairs(pairs: readonly RepeatCandidate[], taskId: string): Promise<{ verdicts: Array<{ verdict: PairVerdict; reason: string } | null> | null; called: boolean; ms: number }> {
   const r = await auditRead('judge', { system: AUDIT_JUDGE_SYSTEM, input: judgeInput(pairs, newMarker()), taskId });
   return { verdicts: r.text === null ? null : readJudgement(r.text, pairs.length), called: r.called, ms: r.ms };
-}
-
-/** The waking note as it goes in: a notification (wake-policy.ts NOTICE_WAKES 'threads-audit'), not a trigger. */
-export function auditMessage(note: string, n: number): string {
-  return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut: thread check', outcome: 'threads-audit', note: `${n} thing(s) to fix on your threads, no reply needed` }, body: note });
-}
-
-/** Tells the node: a note that wakes it, or a line on its next message (`sid`: the session it rides). */
-async function tell(task: Task, findings: readonly AuditFinding[]): Promise<{ delivery: AuditResult['delivery']; sid?: string }> {
-  const { threadsKeptNow } = await import('./threads-kept.js');
-  const wakes = wakesNode(findings);
-  const note = auditNote(findings, threadsKeptNow(), !wakes);
-  try {
-    if (wakes) {
-      const { getTask } = await import('../task-manager.js');
-      // Read again: a task finished since the pass began is never reopened by a check.
-      if ((await getTask(task.id).catch(() => null))?.phase === 'COMPLETE') return { delivery: 'none' };
-      // Into the node's session under the check's own source, as the re-check sends (thread-recheck.ts):
-      // a wait it interrupts comes back at the turn end (task-wait-resume.ts WORDS_ONLY_SOURCES), and
-      // the org's off switch blocks it. A session the user stopped himself is not woken.
-      const [{ getSessionsForTask }, { pickDeliverySession }, { personStopped }] = await Promise.all([
-        import('../session-tracker.js'), import('../routines/session-target.js'), import('./thread-recheck.js'),
-      ]);
-      const target = pickDeliverySession(await getSessionsForTask(task.id).catch(() => [] as SessionRecord[]));
-      if (!target || personStopped(target)) return { delivery: 'none' };
-      const { sendMessageToSession } = await import('../session-message-queue.js');
-      await sendMessageToSession(target.claudeSessionId, auditMessage(note, findings.length), { source: THREAD_AUDIT_SOURCE, taskId: task.id });
-      return { delivery: 'woke' };
-    }
-    const { leadSession } = await import('./org-store.js');
-    const s = await leadSession(task.id);
-    if (!s) return { delivery: 'none' };
-    const { rideLine } = await import('../sessions/status-riding.js');
-    return rideLine(s.claudeSessionId, RIDE_KEY, note) ? { delivery: 'rode', sid: s.claudeSessionId } : { delivery: 'none' };
-  } catch (err) {
-    log.task.warn('thread audit: the note was not delivered', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
-    return { delivery: 'failed' };
-  }
 }
 
 /**
@@ -202,6 +165,8 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     const mine = (await readThreads(taskId)).threads;
     const own = mine.filter((t) => !t.closed && !t.movedTo);
     if (!own.length) return idle(taskId, 'no_threads');
+    // This pass reads what gathered since the last one (thread-audit-buffer.ts).
+    bufferPassed(taskId);
     const { treeOpenThreads } = await import('./thread-same-subject.js');
     // A tree that could not be read finds no repeat and fixes none (standingRepeats).
     const tree = await treeOpenThreads(taskId, [...new Set(own.flatMap((t) => t.tasks ?? []))]).catch(() => null);
@@ -253,17 +218,20 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     const found = [...repeats, ...rules];
     let toldBefore = state.told;
     let toTell = pickToTell(found, toldBefore, now);
+    // A repeat or an unasked decision wakes an idle node at most once in WAKE_GAP_MS; any other note rides (thread-audit-tell.ts).
+    const mode = toTell.length ? await tellMode(task, toTell, state, now) : 'ride';
     // A riding note replaces the last one: what of that one is unread and still found goes in it again.
-    const unread = toTell.length && !wakesNode(toTell) ? await unreadRide(state) : new Set<string>();
+    const unread = toTell.length && mode === 'ride' ? await unreadRide(state) : new Set<string>();
     if (unread.size) {
       const still = new Set(found.map((f) => f.key));
       toldBefore = Object.fromEntries(Object.entries(state.told).filter(([k]) => !(unread.has(k) && still.has(k))));
       toTell = pickToTell(found, toldBefore, now);
     }
-    const sent = toTell.length ? await tell(task, toTell) : { delivery: 'none' as const };
+    const sent = toTell.length ? await tell(task, toTell, mode) : { delivery: 'none' as const };
     const delivery = sent.delivery;
     const told = delivery === 'woke' || delivery === 'rode' ? toTell : [];
     const settled = settleTold({ ...state, told: toldBefore, judged }, found, standing, told, now);
+    if (delivery === 'woke') settled.node.wokeAt = at;
     if (delivery === 'rode' && sent.sid) settled.node.ride = { sid: sent.sid, keys: told.map((f) => f.key) };
     else if (state.ride && !(await unreadRide(state)).size) delete settled.node.ride;
     if (meaning?.proposal) settled.node.proposal = meaning.proposal;
@@ -364,9 +332,9 @@ export function soonWait(lastReadAt: number | undefined, now: number): number {
 }
 
 /** A read of `taskId` in `wait` ms; false when one already waits (its changes until then are read together). */
-function armSoon(taskId: string, wait: number): boolean {
+function armSoon(taskId: string, wait: number, opts: SoonOptions = {}): boolean {
   if (soon.has(taskId)) return false;
-  const timer = setTimeout(() => { soon.delete(taskId); void runThreadAuditSoon(taskId); }, wait);
+  const timer = setTimeout(() => { soon.delete(taskId); void runThreadAuditSoon(taskId, Date.now(), opts); }, wait);
   timer.unref?.();
   soon.set(taskId, timer);
   return true;
@@ -383,13 +351,16 @@ async function heIsInChat(taskId: string, now: number): Promise<boolean> {
   return userInTaskChat(taskId, await getSessionsForTask(taskId).catch(() => [] as SessionRecord[]), SOON_QUIET_MS, now);
 }
 
+/** `buffered`: the read of new threads that gathered (thread-audit-buffer.ts): it needs no two cards of the node's own he can see, one of a task below may repeat its one. */
+export interface SoonOptions { buffered?: boolean }
+
 /**
  * The soon read of one node: under the clock's own conditions (leader, switch, org and background AI
  * on, the node keeps Threads, is not complete and its team not stopped), its cards that say one reply
- * are joined, and with two or more cards he can see it gets one pass, once he is out of its chat.
- * Null when it was not read. Never throws.
+ * are joined, and with two or more cards he can see (or `buffered`) it gets one pass, once he is out
+ * of its chat. Null when it was not read. Never throws.
  */
-export async function runThreadAuditSoon(taskId: string, now: number = Date.now()): Promise<AuditResult | null> {
+export async function runThreadAuditSoon(taskId: string, now: number = Date.now(), opts: SoonOptions = {}): Promise<AuditResult | null> {
   try {
     const [{ isFollower }, { backgroundAiDisabled }, { isOrgEnabled }] = await Promise.all([
       import('../server-role.js'), import('../cheap-model.js'), import('./org-enabled.js'),
@@ -403,12 +374,12 @@ export async function runThreadAuditSoon(taskId: string, now: number = Date.now(
     const { teamOf } = await import('../sessions/team-stop.js');
     if (all.some((root) => root.team_stop && teamOf(root, all).some((m) => m.id === taskId))) return null;
     await joinOneReply(taskId);
-    if (!hasPairForHim((await (await import('./threads-store.js')).readThreads(taskId)).threads, now)) { heldSince.delete(taskId); return null; }
+    if (!opts.buffered && !hasPairForHim((await (await import('./threads-store.js')).readThreads(taskId)).threads, now)) { heldSince.delete(taskId); return null; }
     // He is in this chat: the note would wake the node ahead of his next words. Asked again shortly, for so long.
     const since = heldSince.get(taskId) ?? now;
     if (now - since < SOON_QUIET_MAX_MS && await heIsInChat(taskId, now)) {
       heldSince.set(taskId, since);
-      armSoon(taskId, SOON_QUIET_MS);
+      armSoon(taskId, SOON_QUIET_MS, opts);
       return null;
     }
     heldSince.delete(taskId);
@@ -431,6 +402,7 @@ function stopClock(): void {
   bus.unsubscribe(BUS_NAME);
   for (const t of soon.values()) clearTimeout(t);
   soon.clear();
+  clearBuffers();
 }
 
 /**
@@ -447,10 +419,11 @@ export function startThreadAudit(opts: { ephemeral?: boolean } = {}): { stop: ()
   mine.first.unref?.();
   mine.every.unref?.();
   clock = mine;
-  // A node whose threads changed is read soon, not at its next six hours.
+  // A node whose threads changed is read soon, not at its next six hours; new threads gather first.
   bus.subscribe(BUS_NAME, (event) => {
-    const d = event.data as { taskId?: string; kind?: string } | undefined;
+    const d = event.data as { taskId?: string; kind?: string; threadId?: string; opened?: number } | undefined;
     if (d?.taskId && d.kind && SOON_KINDS.has(d.kind)) auditSoon(d.taskId);
+    if (d?.taskId && typeof d.opened === 'number' && d.opened > 0) void gatherOpened(d.taskId, d.threadId, d.opened);
   }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] });
   return { stop: () => { if (clock === mine) stopClock(); } };
 }
@@ -462,6 +435,7 @@ export function threadAuditSoonWaiting(): string[] {
 export function resetThreadAuditSoonForTests(): void {
   for (const t of soon.values()) clearTimeout(t);
   soon.clear();
+  clearBuffers();
   readAt.clear();
   heldSince.clear();
 }

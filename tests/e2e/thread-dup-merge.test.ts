@@ -36,7 +36,8 @@ let n = 0
 async function newLead(): Promise<Lead> {
   const lead = (await addTask({ title: `Farm VP ${++n}`, project: `DupProj${n}`, source: 'local', org_role: 'lead' } as never)).task
   const sid = `dup-lead-${n}`
-  await createSessionRecord(sid, lead.id, `DupProj${n}`)
+  // Idle between turns: the check's note may start a turn (thread-audit-tell.ts).
+  await createSessionRecord(sid, lead.id, `DupProj${n}`, undefined, { initialProcessStatus: 'idle' })
   return { id: lead.id, sid }
 }
 async function api<T = Record<string, any>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {

@@ -305,7 +305,7 @@ export function pickToTell(found: readonly AuditFinding[], told: Readonly<Record
     .map((x) => x.f);
 }
 
-/** A repeat or an unasked decision changes what he sees: the note wakes the node. */
+/** A repeat or an unasked decision changes what he sees: the note may wake the node (thread-audit-tell.ts tellMode). */
 export const wakesNode = (findings: readonly AuditFinding[]): boolean => findings.some((f) => f.kind === 'repeat' || f.kind === 'unasked');
 
 /** A title as the note quotes it, and a reason as it says it: cut, so a full note stays a few KB. */

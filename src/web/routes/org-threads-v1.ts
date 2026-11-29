@@ -13,7 +13,7 @@
  *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, ask_owner?, reply?, options?, tasks?, add_tasks?, known?, close?, user_words?, reopen?, snooze?, watch?, watch_at?, merge_into? }
  *                                                          (merge_into a thread on a task above or below this one that keeps Threads: this
  *                                                          thread moves there and is merged there, `merged_on` names that task)
- *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself (409 same_subject while its tree has open threads, unless separate_reason)
+ *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself; never refused for resembling another thread: open_threads lists its other open ones and those of its tasks, same_matter says how to join one
  *                                                          (`options`: with needs, the choices he clicks, [{ id?, label, detail?, recommended? }], 2 to 5;
  *                                                          a needs write whose words list A:/B: or 1./2. choices with none answers 409 needs_options)
  *   POST  /api/v1/tasks/:id/threads/:thread/split          { message, keep_open?, merge_into? } -> that message becomes its own thread
@@ -421,7 +421,10 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     ...(str(b, 'separate_reason') ? { separate_reason: str(b, 'separate_reason') } : {}),
   }, by, source, { sameSubject: true })
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from })
-  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread) })
+  // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
+  const { createdAnswerFor } = await import('../../core/org/threads-held.js')
+  const held = by === 'human' ? null : await createdAnswerFor(task.id, thread, thread.tasks ?? [])
+  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}) })
 }))
 
 /** One thread just written, as the reads return it (with `askedIn` and `awaits`), so a client's copy stays the same. */

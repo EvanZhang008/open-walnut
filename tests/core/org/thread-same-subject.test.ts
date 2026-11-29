@@ -1,11 +1,13 @@
 /**
- * One subject is one thread (org/thread-same-subject.ts). The first pair is shaped like a duplicate
+ * The telling-word index of the threads around a task (org/thread-same-subject.ts), read by a status
+ * line's new subject and a thread_update that hands him a decision (never by thread_create since
+ * 2026-11-29: tests/core/org/thread-create-no-word-refusal-guard.test.ts). The first pair is shaped like a duplicate
  * across a task and its own subtask (invented garden data): each opened a thread on one spike, one
  * naming the place, the other its short code, sharing one word.
  * Chinese test data is written with \u escapes.
  */
 import { describe, expect, it } from 'vitest'
-import { copyRefusal, headWords, reasonCoversTask, sameSubjectCandidates, sameSubjectRefusal, strongMatch, subjectWords, type TreeThreads } from '../../../src/core/org/thread-same-subject.js'
+import { headWords, sameSubjectAskRefusal, sameSubjectCandidates, strongMatch, subjectWords, type TreeThreads } from '../../../src/core/org/thread-same-subject.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 
 const NOW = Date.parse('2026-11-23T08:00:00Z')
@@ -25,9 +27,10 @@ describe('one subject is one thread', () => {
     ]
     const found = sameSubjectCandidates(PARENT_TITLE, tree, NOW)
     expect(found.map((c) => c.id)).toEqual(['th-bbb222'])
-    const text = sameSubjectRefusal(found, 'parent-1')
-    expect(text).toContain('th-bbb222')
-    expect(text).toContain('on task "Ops review", child-1')
+    expect(found[0]).toMatchObject({ taskId: 'child-1', taskTitle: 'Ops review' })
+    // The one refusal it still backs: a decision handed to him that the task already asks.
+    const text = sameSubjectAskRefusal(found[0])
+    expect(text).toContain('"Ops review" (child-1) already asks him this subject on its thread th-bbb222')
     expect(text).toContain('separate_reason')
   })
 
@@ -72,23 +75,6 @@ describe('one subject is one thread', () => {
     const tree: TreeThreads[] = [{ task: { id: 'n', title: 'Node' }, threads: regions.map((r, i) => thread(`th-e${i}`, `Acme latency spike (11-18) in ${r}`)) }]
     const found = sameSubjectCandidates('Acme latency spike (11-18) in midtown', tree, NOW)
     expect(strongMatch(found)).toBeUndefined()
-  })
-
-  it('a thread naming a task below that keeps its own threads is told where the subject lives', () => {
-    const text = copyRefusal({ id: 'child-1', title: 'Ops review' }, [thread('th-f1', 'Delivery failed twice: a security test'), thread('th-f2', 'Leader change throttled')])
-    expect(text).toContain('"Ops review" (child-1) keeps its own Threads')
-    expect(text).toContain('th-f1')
-    expect(text).toContain('separate_reason that names child-1')
-  })
-
-  it('a separate_reason lets a thread naming a task below through only when it is about that task (11-23 [copy])', () => {
-    const id = 'f00dcafe-1234-5678-9abc-def012345678'
-    // The lead's reason was about another card of its own, not the subtask's threads.
-    expect(reasonCoversTask('A review of the gate change only; the latch decision is a separate card', id)).toBe(false)
-    expect(reasonCoversTask(`Not the subject of ${id}: it asks about the budget, which that task does not hold`, id)).toBe(true)
-    expect(reasonCoversTask('f00dcafe holds the build; this asks about the release date', id)).toBe(true)
-    expect(reasonCoversTask('f00dcafe', id)).toBe(false)
-    expect(reasonCoversTask(undefined, id)).toBe(false)
   })
 
   it('two titles that each name another item (a review id, a ticket number) are two matters, whatever else they share (the thread monitor, 2026-11-24)', () => {

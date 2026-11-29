@@ -1,18 +1,19 @@
 /**
  * One subject is one thread, kept by one task (2026-11-23, the user, after one issue got three
- * threads in a row on his task tree: "one thread is one issue, why does it repeat"; "not only the
- * instruction, change the code"; "it should be maintained by a single task ... so that it wouldn't
- * cause a single thread to appear in all different places, like in VP, in leaders, and in the
- * subtask"). What his data showed (64 threads on one task and its subtasks):
- *   - a leader task opened 12 threads in one second, each a copy of a subject its subtask already
- *     kept a thread on (each named that subtask in `tasks`): `copiesTaskBelow`;
- *   - a node opened a second thread on a subject it had opened one on the day before, in nearly
- *     the same words: `strongMatch`, over the open threads of its tree and team.
- * A refused thread_create names the open threads and takes `separate_reason` (the reason
- * thread-supersede.ts takes) when the subject really is another. A status line's new subject
- * (FOR_USER_THREAD_NEW) cannot be asked back: one that repeats an open title opens nothing.
- * Words alone miss a subject told in other words, so this is a brake, not a proof: the rule in
- * words is the status question's line format (sessions/status-threads.ts keptBlock), and merge_into joins what got through.
+ * threads in a row on his task tree: "one thread is one issue, why does it repeat"; "it should be
+ * maintained by a single task ... so that it wouldn't cause a single thread to appear in all
+ * different places, like in VP, in leaders, and in the subtask"). This file is the telling-word
+ * index of the threads around a task (`sameSubjectCandidates`, `strongMatch`, `treeOpenThreads`), read by:
+ *   - a status line's new subject (FOR_USER_THREAD_NEW, `newSubjectsOnly`): it cannot be asked back,
+ *     so one that repeats an open title opens nothing;
+ *   - a thread_update that hands him a decision a task around already asks (`refuseSameSubjectAsk`,
+ *     409 `same_subject` unless `separate_reason`): one decision, one card;
+ *   - the thread check's candidate pairs and the related threads (thread-audit-rules.ts, thread-related.ts).
+ * thread_create is never refused for resembling another thread (2026-11-29, the user, paraphrased:
+ * refusing by matching words feels wrong and keeps getting more complicated; let it in, then have a
+ * small model look). On his threads the copy rule refused 20 and 9 wrongly, the title rule refused 17
+ * with 2 wrong and missed most real repeats. Its answer lists the node's other open threads instead
+ * (threads-held.ts createdAnswer), and the thread check reads new threads soon (thread-audit-buffer.ts).
  */
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
@@ -22,9 +23,8 @@ export interface SubjectCandidate { id: string; title: string; taskId: string; t
 /** `below`: a task under the one asking (its subtask, however deep). */
 export interface TreeThreads { task: Pick<Task, 'id' | 'title'>; threads: readonly OrgThread[]; below?: boolean }
 
-/** At most this many tasks around it are read, and this many open threads named in a refusal. */
+/** At most this many tasks around it are read. */
 const TREE_TASKS_MAX = 40;
-const NAMED_MAX = 6;
 /** An open thread older than this is not asked about. */
 const RECENT_MS = 14 * 24 * 3_600_000;
 
@@ -225,15 +225,6 @@ export function strongMatch(candidates: readonly SubjectCandidate[]): SubjectCan
   return candidates.find((c) => !c.openingOnly && c.shared >= (Math.min(c.of, c.theirs) <= SHORT_TITLE ? 4 : 3) && c.shared * 2 >= c.of);
 }
 
-/** Why a new thread was refused, naming the open ones it may repeat. Pure. */
-export function sameSubjectRefusal(candidates: readonly SubjectCandidate[], ownTaskId: string): string {
-  const named = candidates.slice(0, NAMED_MAX).map((c) => `${c.id} "${c.title}"${c.taskId === ownTaskId ? '' : ` (on task "${c.taskTitle}", ${c.taskId})`}`);
-  const more = candidates.length > NAMED_MAX ? ` and ${candidates.length - NAMED_MAX} more (thread_list)` : '';
-  return `One subject is one thread, and yours reads like one open on this task or the tasks around it: ${named.join('; ')}${more}. `
-    + 'If yours is the subject of one of them, write there instead: thread_update on yours (merge_into joins two of yours), '
-    + 'or task_send the task that holds it. If it is another subject, call thread_create again with separate_reason saying how it differs.';
-}
-
 /**
  * The task's own threads and those of the tasks above, below and beside it (its team) that keep
  * threads: the ones `named` (a thread's tasks) always, then up to TREE_TASKS_MAX by relation and newest
@@ -297,28 +288,6 @@ export async function newSubjectsOnly<T extends { title: string }>(taskId: strin
   return out;
 }
 
-/** Why a thread that copies a subject of a task below was refused. Pure. */
-export function copyRefusal(below: Pick<Task, 'id' | 'title'>, theirs: readonly OrgThread[]): string {
-  const named = theirs.slice(0, NAMED_MAX).map((t) => `${t.id} "${t.title}"`);
-  const more = theirs.length > NAMED_MAX ? ` and ${theirs.length - NAMED_MAX} more` : '';
-  return `One subject is kept by one task: "${below.title}" (${below.id}) keeps its own Threads (${named.join('; ')}${more}). The user `
-    + 'reads them there, and each that waits on him also on your Threads, named by that task. Do not open a copy on yours: '
-    + `have that task write its thread (task_send ${below.id}), or say where it stands in your chat reply. If yours is a subject `
-    + `none of its threads covers, call thread_create again with a separate_reason that names ${below.id} and says how yours differs from its threads.`;
-}
-
-/**
- * A separate_reason lets a thread that names a task below through only when it is about that task:
- * it names the task (its id, or the first 8 characters of it) and says something (10 characters or
- * more). 2026-11-23, the thread monitor's [copy]: a lead opened a card asking him to review its
- * subtask's change, naming the subtask, which kept the subject in its own threads, with a
- * separate_reason about another card of its own ("the design-rule decision is a separate card"). Pure.
- */
-export function reasonCoversTask(reason: unknown, taskId: string): boolean {
-  if (typeof reason !== 'string' || reason.trim().length < 10) return false;
-  return reason.includes(taskId) || reason.includes(taskId.slice(0, 8));
-}
-
 /** Why handing him a thread was refused: a task around already asks its subject. Pure. */
 export function sameSubjectAskRefusal(c: SubjectCandidate): string {
   return `Not handed to the user: "${c.taskTitle}" (${c.taskId}) already asks him this subject on its thread ${c.id} "${c.title}", and he sees `
@@ -346,36 +315,4 @@ export async function refuseSameSubjectAsk(taskId: string, title: string, tasks:
   if (!hit) return;
   const { ThreadError } = await import('./threads-model.js');
   throw new ThreadError('same_subject', 409, sameSubjectAskRefusal(hit));
-}
-
-/**
- * thread_create by a node: 409 `same_subject` when it names a task below that keeps open threads of
- * its own (a copy of that task's subject), or when its title clearly repeats an open thread of its
- * tree or team; unless `separate_reason` says why its subject is another, or it names that thread
- * as replaced (`supersedes`). The user's own opens are never asked.
- */
-export async function refuseSameSubjectThread(taskId: string, title: string, by: ThreadWriter, input: { separate_reason?: unknown; supersedes?: readonly string[]; tasks?: readonly string[] }): Promise<void> {
-  if (by === 'human') return;
-  const reasoned = typeof input.separate_reason === 'string' && input.separate_reason.trim().length >= 10;
-  // Nothing named below and a reason given: no tree to read.
-  if (reasoned && !input.tasks?.length) return;
-  const tree = await treeOpenThreads(taskId, input.tasks ?? []);
-  const { ThreadError } = await import('./threads-model.js');
-  // It names a task below that keeps open threads: that task does the work, so it keeps the subject,
-  // its questions to him included (they show on this node's Threads from there). Not narrowed to titles
-  // that share a word: in his data 5 of the 12 copies shared none with the subtask's threads (the
-  // subtask's findings reported as the leader's own), review 2026-11-23. Its threads nearest the title first.
-  const named = new Set(input.tasks ?? []);
-  const below = tree.find((b) => b.task.id !== taskId && b.below && named.has(b.task.id) && !reasonCoversTask(input.separate_reason, b.task.id));
-  if (below) {
-    const near = sameSubjectCandidates(title, [below], Date.now()).map((c) => c.id);
-    const open = below.threads.filter((t) => !t.closed);
-    const rank = (t: OrgThread) => { const i = near.indexOf(t.id); return i < 0 ? near.length : i; };
-    throw new ThreadError('same_subject', 409, copyRefusal(below.task, [...open].sort((a, b) => rank(a) - rank(b))));
-  }
-  if (reasoned) return;
-  // A thread it says this one replaces (thread-supersede.ts) is that subject's end, not a repeat of it.
-  const replaced = new Set(input.supersedes ?? []);
-  const candidates = sameSubjectCandidates(title, tree, Date.now()).filter((c) => !replaced.has(c.id));
-  if (strongMatch(candidates)) throw new ThreadError('same_subject', 409, sameSubjectRefusal(candidates.filter((c) => c.shared >= 2), taskId));
 }

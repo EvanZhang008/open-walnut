@@ -30,6 +30,7 @@ import type { AwayState } from '../org/user-away.js';
 import type { BriefHintState } from '../sessions/brief-hint.js';
 import type { TeamGuidanceState } from '../org/reflection/team-guidance-hint.js';
 import type { ThreadCapture, ThreadHintState, ThreadsTidyState } from '../org/thread-capture.js';
+import type { ThreadsHeldState } from '../org/threads-held.js';
 import type { UserAskCapture } from '../sessions/user-asks.js';
 import { keepsThreads } from '../org/keeps-threads.js';
 
@@ -124,6 +125,8 @@ export function planHints(input: {
   thread?: ThreadHintState | null;
   /** Main's or a lead's Threads that need its decision (org/thread-capture.ts threadsTidyOf). */
   threadsTidy?: ThreadsTidyState | null;
+  /** What a node that keeps Threads holds on them (org/threads-held.ts). */
+  threadsHeld?: ThreadsHeldState | null;
   /** The guidance of the node that manages this task (org/reflection/team-guidance-hint.ts). */
   teamGuidance?: TeamGuidanceState | null;
 }): HintPlan {
@@ -143,6 +146,7 @@ export function planHints(input: {
       ...(away ? { away } : {}), ...(input.focus !== undefined ? { focus: input.focus } : {}), ...(input.brief ? { brief: input.brief } : {}),
       ...(input.thread ? { thread: input.thread } : {}),
       ...(input.threadsTidy ? { threadsTidy: input.threadsTidy } : {}),
+      ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send } : {}),
       ...(input.teamGuidance ? { teamGuidance: input.teamGuidance } : {}),
       ...(input.target.role ? { role: input.target.role } : {}),
     };
@@ -226,7 +230,7 @@ export async function writeHintState(
   }
 }
 
-async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[]): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; teamGuidance?: TeamGuidanceState | null; task?: Task }> {
+async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[]): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; threadsHeld?: ThreadsHeldState | null; teamGuidance?: TeamGuidanceState | null; task?: Task }> {
   if (!record?.taskId || !needsTaskForAudience(hints)) return { target: { sessionId }, away: null };
   try {
     const { listTasksByIds } = await import('../task-manager.js');
@@ -244,8 +248,9 @@ async function targetFor(sessionId: string, record: HintRecord | null | undefine
     const focus = await userFocusFor(target, hints);
     const brief = await briefFor(task, target, hints);
     const threadsTidy = await threadsTidyFor(task, target, hints);
+    const threadsHeld = await threadsHeldOf(task, hints);
     const teamGuidance = await teamGuidanceOf(task, hints);
-    return { target, away, ...(focus !== undefined ? { focus } : {}), brief, threadsTidy, teamGuidance, ...(task ? { task } : {}) };
+    return { target, away, ...(focus !== undefined ? { focus } : {}), brief, threadsTidy, threadsHeld, teamGuidance, ...(task ? { task } : {}) };
   } catch {
     return { target: { sessionId }, away: null };
   }
@@ -327,13 +332,19 @@ async function briefFor(task: Task | undefined | null, target: HintTarget, hints
   }
 }
 
-/** The Threads that need the node's decision (Main's, a lead's, a task with Threads on), for the `threads-tidy` hint; null elsewhere. */
 /** The team guidance its manager wrote, for the `team-guidance` hint; null when off or none. Never throws. */
 async function teamGuidanceOf(task: Task | undefined | null, hints: readonly EffectiveHint[]): Promise<TeamGuidanceState | null> {
   if (!task || !hints.some((h) => h.kind === 'team-guidance' && h.enabled)) return null;
   return import('../org/reflection/team-guidance-hint.js').then((m) => m.teamGuidanceFor(task)).catch(() => null);
 }
 
+/** What a node that keeps Threads holds on them, for the `threads-held` hint; null elsewhere or with none. Never throws. */
+async function threadsHeldOf(task: Task | undefined | null, hints: readonly EffectiveHint[]): Promise<ThreadsHeldState | null> {
+  if (!task || !keepsThreads(task) || !hints.some((h) => h.kind === 'threads-held' && h.enabled)) return null;
+  return import('../org/threads-held.js').then((m) => m.threadsHeldFor(task)).catch(() => null);
+}
+
+/** The Threads that need the node's decision (Main's, a lead's, a task with Threads on), for the `threads-tidy` hint; null elsewhere. */
 async function threadsTidyFor(task: Task | undefined | null, target: HintTarget, hints: readonly EffectiveHint[]): Promise<ThreadsTidyState | null> {
   if (!task || !keepsThreads(task) || !hints.some((h) => h.kind === 'threads-tidy' && h.enabled)) return null;
   try {
@@ -427,7 +438,7 @@ export async function prepareHintedSend(
   try {
     const config = opts.config !== undefined ? opts.config : await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null);
     const hints = effectiveHints(config);
-    const { target, away, focus, brief, threadsTidy, teamGuidance, task } = await targetFor(sessionId, record, hints);
+    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, task } = await targetFor(sessionId, record, hints);
     // A message composed upstream (the companion's voice hint) keeps those blocks.
     const upstream = opts.upstreamBlocks?.length ? splitHinted(message, opts.upstreamBlocks) : null;
     const words = upstream ? upstream.text : message;
@@ -440,7 +451,7 @@ export async function prepareHintedSend(
     const userAsk = usersWords ? await captureUserAsk(record, task, words, opts) : null;
     const plan = planHints({
       // His words just turned this task's Threads off (org/threads-word-switch.ts): no cleanup line rides with them.
-      hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, teamGuidance, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
+      hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
       ...(focus !== undefined ? { focus } : {}),
       ...(opts.requested ? { requested: opts.requested } : {}),
       ...(upstream ? { skip: new Set(upstream.kinds) } : {}),
@@ -533,9 +544,9 @@ export async function prepareStartHints<T extends StartHintData>(data: T, opts: 
     // A new conversation was told nothing, whatever a pre-seeded record holds.
     const record: HintRecord = { ...(data.taskId ? { taskId: data.taskId } : {}) } as HintRecord;
     const sid = data.preassignedSessionId ?? '';
-    const { target, away, focus, brief, threadsTidy, teamGuidance } = await targetFor(sid, record, hints);
+    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance } = await targetFor(sid, record, hints);
     const plan = planHints({
-      hints, target, record, config, away, brief, threadsTidy, teamGuidance, skip: carried,
+      hints, target, record, config, away, brief, threadsTidy, threadsHeld, teamGuidance, skip: carried,
       ...(focus !== undefined ? { focus } : {}),
       ...(personStart ? { sentBy: 'person' as const, inChat: true } : { sentBy: 'agent' as const }),
       message: parseHinted(data.message).text,
@@ -629,9 +640,10 @@ export async function stateHintsAfterCompaction(
       : null;
     const brief = owner ? await briefFor(owner, target, hints) : null;
     const threadsTidy = owner ? await threadsTidyFor(owner, target, hints) : null;
+    const threadsHeld = await threadsHeldOf(owner, hints);
     const teamGuidance = await teamGuidanceOf(owner, hints);
     const plan = planHints({
-      hints, target, record, config: cfg, afterCompaction: true, away, brief, threadsTidy, teamGuidance,
+      hints, target, record, config: cfg, afterCompaction: true, away, brief, threadsTidy, threadsHeld, teamGuidance,
     });
     if (!plan.carried.length) return '';
     await writeHintState(record.claudeSessionId, (cur) => ({

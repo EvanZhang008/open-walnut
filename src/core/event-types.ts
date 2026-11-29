@@ -1495,6 +1495,8 @@ export interface OrgThreadsChangedEvent {
   threadId?: string;
   /** kind `below`: the task below whose thread changed, listed on this node (org/thread-reply.ts). */
   owner?: string;
+  /** How many new threads this change opened (thread_create, his message filed as a new one, a status line's new subject). */
+  opened?: number;
 }
 
 /** A topic changed (core/topics/topics-store.ts): re-read it. */
