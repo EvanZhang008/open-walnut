@@ -3,7 +3,8 @@
  * driver over one ssh channel, it runs machine-ops.ts operations sent as JSON lines on its stdin and answers each
  * on its stdout (machine-io.ts AgentIO). It is that machine's local driver: the daemon, the host service, a server
  * started by hand, the switch command, the readers of the machine's records all run here, with this process's
- * environment, which keeps every place inside the rehearsal root (checked below before anything runs).
+ * environment, which keeps every place inside the rehearsal root (checked below before anything runs); an operation
+ * that would write outside it is refused (machine-ops.ts placesOutside).
  *
  *   cd <root>/code && env -i <the machine env> <root>/bin/bun scripts/leader-switch/machine-agent.ts
  *
@@ -28,7 +29,7 @@ if (!path.isAbsolute(root) || path.resolve(root).split(path.sep).filter(Boolean)
 const tick = (() => { try { const s = fs.readFileSync(`/proc/${process.pid}/stat`, 'utf8'); return Number(s.slice(s.lastIndexOf(')') + 2).split(' ')[19]) } catch { return null } })()
 fs.appendFileSync(process.env.WALNUT_REHEARSAL_PIDS!, `${JSON.stringify({ pid: process.pid, tick, what: 'agent', argv: process.argv, at: new Date().toISOString() })}\n`, { mode: 0o600 })
 
-const { runOp, OPS } = await import('./machine-ops.js')
+const { runOp, OPS, placesOutside } = await import('./machine-ops.js')
 
 let ending = false
 async function end(code: number): Promise<never> {
@@ -50,6 +51,9 @@ process.stdin.on('data', (d: string) => {
     if (!line.trim()) continue
     let req: { id: number; op: string; args: unknown[] }
     try { req = JSON.parse(line) } catch { console.error(`machine-agent: unreadable request ${line.slice(0, 200)}`); continue }
+    // A writing operation that names a place outside the root (a path of the other machine sent here) is refused.
+    const outsideRoot = placesOutside(req.op, req.args ?? [], root)
+    if (outsideRoot.length) { send({ id: req.id, ok: false, error: `machine-agent: refused, outside the rehearsal root ${root}: ${outsideRoot.join('; ')}` }); continue }
     void runOp(req.op as Parameters<typeof runOp>[0], (req.args ?? []) as never)
       .then((value) => send({ id: req.id, ok: true, value: value ?? null }))
       .catch((err: unknown) => send({ id: req.id, ok: false, error: err instanceof Error ? err.message : String(err) }))

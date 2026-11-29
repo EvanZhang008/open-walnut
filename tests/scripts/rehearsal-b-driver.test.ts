@@ -16,6 +16,7 @@ import { execFileSync, spawn, type ChildProcess, type ChildProcessWithoutNullStr
 import { FakeTransport, SshTransport, shq, startRelay } from '../../scripts/leader-switch/transport.js'
 import { AgentIO, LOCAL, ioAt, registerMachineRoot } from '../../scripts/leader-switch/machine-io.js'
 import { judgeFacts, parseFacts, watchLocalAccess } from '../../scripts/leader-switch/real-world.js'
+import { placesOutside } from '../../scripts/leader-switch/machine-ops.js'
 import { classifyProcs, compareSnapshots, judgeUpdate, knownWrittenPatterns, newNamesOf, parseSnapshot, productionKeys, sortWritten, updateShapePatterns, type UpdateCtx } from '../../scripts/leader-switch/production-watch.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -381,6 +382,33 @@ describe('the agent over the fake transport (machine-agent.ts, machine-io.ts Age
     await io.close(5_000)
     expect(io.endedWhy).toMatch(/exited/)
     await expect(io.op('now')).rejects.toThrow(/exited/)
+  })
+  it('refuses a writing operation that names a place outside its root (a path of the other machine), reads it as before', async () => {
+    const root = tmp('agent-out')
+    const elsewhere = tmp('agent-a')
+    const io = startAgent(root, agentEnv(root))
+    await io.hello
+    const gate = path.join(elsewhere, 'machines', 'a', 'gate-x')
+    await expect(io.op('write', gate, 'go')).rejects.toThrow(/refused, outside the rehearsal root .*write argument 0: .*gate-x/)
+    expect(fs.existsSync(path.dirname(gate))).toBe(false)
+    await expect(io.op('mkdir', path.join(elsewhere, 'd'))).rejects.toThrow(/outside the rehearsal root/)
+    await expect(io.op('rename', path.join(root, 'machine', 'a'), path.join(elsewhere, 'b'))).rejects.toThrow(/rename argument 1/)
+    fs.writeFileSync(path.join(elsewhere, 'r.txt'), 'read me')
+    expect(await io.op('text', path.join(elsewhere, 'r.txt'))).toBe('read me')
+    await io.op('write', path.join(root, 'machine', 'ok.txt'), 'inside')
+    expect(fs.readFileSync(path.join(root, 'machine', 'ok.txt'), 'utf8')).toBe('inside')
+    await io.close(5_000)
+  })
+  it('names each place of a writing operation outside the root (machine-ops.ts placesOutside), none for a read', () => {
+    const R = '/x/b2b-real'
+    expect(placesOutside('write', [`${R}/machine/f`, 'go'], R)).toEqual([])
+    expect(placesOutside('write', ['/tmp/rbr/machines/a/gate-1', 'go'], R)).toEqual(['write argument 0: /tmp/rbr/machines/a/gate-1'])
+    expect(placesOutside('write', [`${R}-other/f`, 'go'], R)).toEqual([`write argument 0: ${R}-other/f`])
+    expect(placesOutside('write', [`${R}/../elsewhere`, 'go'], R)).toHaveLength(1)
+    expect(placesOutside('startDaemon', [{ dir: `${R}/d`, home: '/home/u/.open-walnut', bin: `${R}/bin`, env: { X: '/anywhere' } }], R)).toEqual(['startDaemon home: /home/u/.open-walnut'])
+    expect(placesOutside('writeBin', [`${R}/bin`, { profileHome: '/home/u' }], R)).toEqual(['writeBin profileHome: /home/u'])
+    expect(placesOutside('text', ['/etc/passwd'], R)).toEqual([])
+    expect(placesOutside('processesIn', [['/tmp/rbr/machines/a/home']], R)).toEqual([])
   })
   it('keeps w-b\'s setup-only link there until it is stopped: a host service\'s leader door over the witness root, on loopback', async () => {
     const root = tmp('agent-setup')

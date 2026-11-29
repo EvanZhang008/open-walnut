@@ -21,7 +21,8 @@
  * person with AskUserQuestion (which the daemon never answers by itself, in any
  * mode): "echo: answered <their answer>" once the answer comes, else "echo: not answered".
  * "please hold until <absolute path>" keeps the turn running until that file exists (a
- * test reads the running turn, then releases it): "echo: released <path>"; "...writing <rel>" also appends a line
+ * test reads the running turn, then releases it): "echo: released <path>"; a gate written `~/<rel>` is that path
+ * under this CLI's HOME (a turn that may go on on another machine, each with its own HOME); "...writing <rel>" also appends a line
  * to <rel> under its cwd every 200 ms (or "...every <n> ms") while held (a tool at work in its folder). An interrupt
  * control request (Walnut's Stop) ends such a held turn at once: "echo: interrupted".
  * "...then exec <script> into <file>" runs the script as this CLI's child once released (a
@@ -40,6 +41,8 @@ const crypto = require('crypto')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
+// A gate path as written in the message: absolute, or `~/<rel>` under this CLI's HOME.
+const gateAt = (p) => (p.startsWith('~/') ? path.join(os.homedir(), p.slice(2)) : p)
 
 const argv = process.argv.slice(2)
 const flag = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : null }
@@ -146,7 +149,7 @@ function runNext() {
   }
   const holdUntil = (gatePath, reply) => {
     const gate = setInterval(() => {
-      if (!fs.existsSync(gatePath)) return
+      if (!fs.existsSync(gateAt(gatePath))) return
       clearInterval(gate)
       stopHeld = null
       finish(reply)
@@ -154,7 +157,7 @@ function runNext() {
     stopHeld = () => { clearInterval(gate); stopHeld = null; finish('echo: interrupted') }
   }
   // "please stream <n> lines at <r> per second then hold until <path>": a busy turn's output, then held.
-  const streamHold = /please stream (\d+) lines at (\d+) per second then hold until (\/\S+)/i.exec(words)
+  const streamHold = /please stream (\d+) lines at (\d+) per second then hold until (~?\/\S+)/i.exec(words)
   if (streamHold) {
     streamLines(Number(streamHold[1]), Number(streamHold[2]), (n) => holdUntil(streamHold[3], `echo: streamed ${JSON.stringify(n)} then released`))
     return
@@ -162,11 +165,11 @@ function runNext() {
   // "please hold until <path> then exec <script> into <file>": held as below, then `/bin/sh <script>` runs as
   // this CLI's child with its env (a model's Bash tool running `walnut ...` inside the session), and
   // {code, stdout, stderr, ms} goes to <file> (written aside, then renamed): "echo: executed <file>".
-  const holdExec = /please hold until (\/\S+) then exec (\/\S+) into (\/\S+)/i.exec(words)
+  const holdExec = /please hold until (~?\/\S+) then exec (\/\S+) into (\/\S+)/i.exec(words)
   if (holdExec) {
     const [, gatePath, script, into] = holdExec
     const gate = setInterval(() => {
-      if (!fs.existsSync(gatePath)) return
+      if (!fs.existsSync(gateAt(gatePath))) return
       clearInterval(gate)
       stopHeld = null
       const t0 = Date.now()
@@ -182,17 +185,17 @@ function runNext() {
   }
   // "please hold until <path> writing <rel>": held as below while it appends a line to <rel> under its cwd every
   // 200 ms (a tool at work in its folder), until released or interrupted: "echo: released <path>".
-  const holdWrite = /please hold until (\/\S+) writing (\S+)(?: every (\d+) ms)?/i.exec(words)
+  const holdWrite = /please hold until (~?\/\S+) writing (\S+)(?: every (\d+) ms)?/i.exec(words)
   if (holdWrite) {
     const target = path.join(process.cwd(), holdWrite[2])
     const writer = setInterval(() => { try { fs.mkdirSync(path.dirname(target), { recursive: true }); fs.appendFileSync(target, `${new Date().toISOString()} ${sid}\n`) } catch { /* gone */ } }, Number(holdWrite[3] ?? 200))
     holdUntil(holdWrite[1], `echo: released ${holdWrite[1]}`)
     const held = stopHeld
     stopHeld = () => { clearInterval(writer); held() }
-    const released = setInterval(() => { if (fs.existsSync(holdWrite[1])) { clearInterval(writer); clearInterval(released) } }, 50)
+    const released = setInterval(() => { if (fs.existsSync(gateAt(holdWrite[1]))) { clearInterval(writer); clearInterval(released) } }, 50)
     return
   }
-  const hold = /please hold until (\/\S+)/i.exec(words)
+  const hold = /please hold until (~?\/\S+)/i.exec(words)
   if (hold) {
     holdUntil(hold[1], `echo: released ${hold[1]}`)
     return

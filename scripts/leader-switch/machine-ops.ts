@@ -431,6 +431,34 @@ export type OpName = keyof Ops
 export type OpResult<K extends OpName> = Awaited<ReturnType<Ops[K]>>
 
 /** Run one operation here. */
+/**
+ * The operations that write on the machine, and which of their arguments name a place there: on another machine
+ * (rehearsal (b): machine-agent.ts) each such place must be inside the rehearsal root, else the operation is refused.
+ * A path built from the other machine's folders and sent here (a gate of A written on B) lands outside B's root: the
+ * class this refuses. Index: a top-level argument; key: a field of a top-level object argument.
+ */
+export const WRITES: Partial<Record<OpName, Array<number | `${number}.${string}`>>> = {
+  write: [0], mkdir: [0], rename: [0, 1], rm: [0], chmod: [0], corrupt: [0], randomFiles: [0],
+  git: [0], cli: [0], writeBin: [0, '1.profileHome'], byHandStart: ['0.dir', '0.home'],
+  startDaemon: ['0.dir', '0.home', '0.bin'], startService: ['0.base', '0.machineDir'], startSetupWitness: ['0.root'],
+}
+/** Each place a writing operation names outside `root` (none: it may run). */
+export function placesOutside(name: string, args: unknown[], root: string): string[] {
+  const at = WRITES[name as OpName]
+  if (!at) return []
+  const r = path.resolve(root)
+  const out: string[] = []
+  for (const a of at) {
+    const [i, key] = String(a).split('.') as [string, string | undefined]
+    const arg = args[Number(i)]
+    const v = key ? (arg && typeof arg === 'object' ? (arg as Record<string, unknown>)[key] : undefined) : arg
+    if (v === undefined || v === null) continue
+    const p = typeof v === 'string' ? path.resolve(v) : ''
+    if (!p || (p !== r && !p.startsWith(`${r}${path.sep}`))) out.push(`${name} ${key ?? `argument ${i}`}: ${String(v)}`)
+  }
+  return out
+}
+
 export async function runOp<K extends OpName>(name: K, args: Parameters<Ops[K]>): Promise<OpResult<K>> {
   const f = OPS[name] as (...a: unknown[]) => unknown
   if (typeof f !== 'function') throw new Error(`no operation ${String(name)}`)

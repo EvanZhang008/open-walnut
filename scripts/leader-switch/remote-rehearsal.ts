@@ -1400,12 +1400,15 @@ async function homeSessions(x: Ctx): Promise<void> {
   const idle = await sessionTurn(w, L, { taskId: tIdle, message: 'ROUND home idle on A', cwd: L.home })
   const idleOk = idle.ok && await waitFor('the idle home session to answer', async () => ((await answersOn(w, L, idle.sid)).get('echo: ROUND home idle on A') ?? 0) > 0, 120_000).then(() => true).catch(() => false)
   if (!c.add(`${label}: a session in ${L.id}'s data home answers there`, idleOk, idle.why ?? idle.sid)) return
-  // A held turn; `writing`: it appends to that file in its folder while held (a tool at work in the data home).
+  // A held turn; `writing`: it appends to that file in its folder while held (a tool at work in the data home). Its
+  // gate is `~/gate-<x>`, under the HOME of the CLI that runs it (the mock CLI): the turn may go on on the other
+  // machine, so the gate opens there, inside that machine's own folder (`open(m)`), never at a path of the first one.
   const heldTurn = async (m: Machine, sid: string | undefined, taskId: string, writing?: string) => {
-    const gate = path.join(m.dir, `gate-${randomBytes(3).toString('hex')}`)
+    const name = `gate-${randomBytes(3).toString('hex')}`
+    const gate = `~/${name}`
     const t = await sessionTurn(w, m, { taskId, ...(sid ? { sid } : { cwd: m.home }), message: `please hold until ${gate}${writing ? ` writing ${writing}` : ''}` })
     const running = t.ok && await waitFor('the held turn to run', async () => (await sessionOn(w, m, t.sid))?.process_status === 'running', 90_000, 500).then(() => true).catch(() => false)
-    return { sid: t.sid, running, why: t.why ?? '', gate }
+    return { sid: t.sid, running, why: t.why ?? '', gate, open: (on: Machine) => w.io(on).op('write', path.join(on.dir, name), 'go') }
   }
   const turn = await heldTurn(L, undefined, tTurn)
   if (!c.add(`${label}: a second session in the data home is mid-turn`, turn.running, turn.why || turn.sid)) return
@@ -1429,7 +1432,7 @@ async function homeSessions(x: Ctx): Promise<void> {
   c.add(`${label}: the rolled-back switch's stop ended both sessions' CLIs in the data home first (a turn and an idle one)`, (stopRb.stop?.stopped?.turn ?? 0) >= 1 && (stopRb.stop?.stopped?.idle ?? 0) >= 1, JSON.stringify(stopRb.stop ?? null)?.slice(0, 300))
   // The turn the stop interrupted goes on as after a restart: its line goes out once more, or a restart note rides
   // the next message. Its gate opens now, so a line sent again ends instead of holding the session.
-  await write(turn.gate, 'go')
+  await turn.open(L)
   for (const [sid, taskId, name] of [[idle.sid, tIdle, 'the idle one'], [turn.sid, tTurn, 'the one mid-turn']] as const) {
     const a = await turnAnswered(w, L, taskId, sid, `ROUND home after rollback ${name === 'the idle one' ? 'idle' : 'turn'}`)
     const row = await sessionOn(w, L, sid)
@@ -1493,7 +1496,7 @@ async function homeSessions(x: Ctx): Promise<void> {
   const kept0 = await snapshot(L.home)
   // The turn the stop interrupted goes on as after a restart (its line once more, or a restart note): its gate, on
   // that machine, opens now, so a line sent again ends there instead of holding the session.
-  await w.io(O).op('write', again.gate, 'go')
+  await again.open(O)
   const resentB = await waitFor(`the interrupted turn's line on ${O.id}`, async () => (await echoesWith(w, O, turn.sid, `released ${again.gate}`)).length > 0, 60_000).then(() => true).catch(() => false)
   x.times[`${label}: the turn the switch stop interrupted, on ${O.id}`] = resentB ? 'its line went out once more and ended' : 'its line did not go out again (a restart note rides the next message)'
   await sleep(3_000)
