@@ -803,6 +803,19 @@ same approval after one, and the command waits through the restart (`src/lib/wai
 a value is still released only while the vault is open, and Lock all still ends every ask. Exit codes before the command runs: 1 denied or refused, 2 nobody answered,
 3 error, 130 stopped; once it runs, the command's own code (128+n for signal n).
 
+### An agent moves an item to the trash
+
+`password_trash {item, purpose}` (POST /api/v1/vault/agent/trash, `src/core/vault/agent-trash.ts`)
+moves one item to the trash for a clean-up the person asked for, so it does not come back to them
+as clicks (2026-11-29: they picked "move one of each duplicate pair to the trash" and did not want
+to do it themselves). The item is named by its exact id only. The trash is the undo: the item stays
+there 30 days, where Restore puts it back, and is removed after. The same rules as a use: agent access Off refuses, a
+Never or sensitive item stays the person's to move, and the approvals switch decides whether the
+person is asked first (approvals on: `pending`, then the same call with `approval: {id, token}`;
+off: it goes ahead, listed under what went ahead unasked); Lock all or a move of the switch since
+the ask withdraws it. A task has at most 3 such asks waiting and moves at most 20 items in ten
+minutes. Each move is in Agent Activity as `trashed`.
+
 ## Sync from Bitwarden
 
 Code: `src/core/vault/sources/bitwarden/sync.ts` (the merge), `run.ts` (running `bw`, the daily

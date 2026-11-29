@@ -38,6 +38,7 @@ const GATES: Record<string, Gate> = {
   'src/core/browser-control/upload-grants.ts': { asks: 1, readBy: 'src/web/routes/browser-v1.ts', why: 'uploadGate reads the switch and goes ahead unasked (grantUnasked) before it calls askUpload (2026-11-17)' },
   'src/core/browser-control/fresh-sign-in.ts': { asks: 1, readBy: 'src/web/routes/browser-v1.ts', why: 'the fill_login route asks with unasked:true when the switch is off' },
   'src/core/vault/agent.ts': { asks: 1, reads: 'self' },
+  'src/core/vault/agent-trash.ts': { asks: 1, reads: 'self' },
   'src/web/routes/vault-notes-v1.ts': { asks: 1, kept: 'an agent\'s ask to read or change a note the person locked: "only human can edit it, or ai can also do it with my password" (2026-11-24), so it always asks, and a yes needs the master password' },
   'src/core/hosts/host-exec-grant.ts': { asks: 1, reads: 'self' },
   'src/integrations/mail/approvals.ts': { asks: 1, reads: 'self' },

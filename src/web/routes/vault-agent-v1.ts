@@ -6,6 +6,7 @@
  *                                                  → { status: 'released', values, ... } | { status: 'pending', requestId, waitToken, ... }
  *   POST /api/v1/vault/agent/use/:id/wait          { token, wait_ms? } → released | pending | expired | canceled (403 denied)
  *   POST /api/v1/vault/agent/use/:id/cancel        { token }
+ *   POST /api/v1/vault/agent/trash                 { item: <id>, purpose, approval?: { id, token } } → trashed | pending (agent-trash.ts)
  *
  * and the person's own view of it (a vault session, vault-v1.ts's gate):
  *
@@ -153,6 +154,24 @@ vaultAgentV1Router.post('/vault/agent/use', async (req, res, next) => {
       requester: await requesterOf(req, body),
       agents: await agentsSwitch(),
     }, createApproval)
+  })
+})
+
+vaultAgentV1Router.post('/vault/agent/trash', async (req, res, next) => {
+  if (!here(res)) return
+  await run(res, next, async () => {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const a = body.approval as { id?: unknown; token?: unknown } | undefined
+    const { agentTrash } = await import('../../core/vault/agent-trash.js')
+    const { requesterOf } = await import('./approvals-v1.js')
+    const { asksPerson } = await import('../../core/approvals/ask-me.js')
+    return agentTrash({
+      item: String(body.item ?? ''),
+      purpose: String(body.purpose ?? ''),
+      requester: await requesterOf(req, body),
+      agents: await agentsSwitch(),
+      ...(a && typeof a.id === 'string' && typeof a.token === 'string' ? { approval: { id: a.id, token: a.token } } : {}),
+    }, { createApproval, waitApproval, asksPerson: () => asksPerson() })
   })
 })
 

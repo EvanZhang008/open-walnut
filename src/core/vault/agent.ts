@@ -23,6 +23,7 @@
  * is released only while the vault is open, as before. Lock all ends every grant and ask.
  */
 import { endAllLockedNoteAsks } from '../notes/locked-note-ask.js'
+import { endAllTrashAsks } from './agent-trash.js'
 import { keptMap } from '../kept-asks.js'
 import { appendAgentLog, type AgentLogEntry, type AgentUseKind } from './agent-log.js'
 import {
@@ -622,5 +623,6 @@ export function endAllGrants(): { grants: number; asks: string[] } {
   // Released ones go too: their re-read window gives nothing after Lock all.
   pending.clear()
   // An agent's asks for locked notes end with it (core/notes/locked-note-ask.ts), approved edits too.
-  return { grants: n, asks: [...asks, ...endAllLockedNoteAsks()] }
+  // So do its moves to the trash still waiting on the person (agent-trash.ts).
+  return { grants: n, asks: [...asks, ...endAllLockedNoteAsks(), ...endAllTrashAsks()] }
 }

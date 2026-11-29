@@ -41,6 +41,7 @@ never open the vault yourself: you name an item and say why, and Walnut decides.
 | To see what you may ask for | `walnut pass list [words]` or `password_list` |
 | A value you must type yourself (a browser login, a form) | `password_use`, then `password_wait` while it is pending |
 | The current 2FA code | `password_use` with `fields: ["totp"]` |
+| To remove an item the user asked to remove (a duplicate) | `password_trash` with its id; it stays restorable in the trash |
 
 `walnut pass run` is the default for anything a command reads: the secret goes into the
 command's environment and every occurrence of it in the command's output (also URL-encoded,

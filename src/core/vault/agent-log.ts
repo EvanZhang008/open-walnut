@@ -13,9 +13,9 @@ const FILE = 'agent-log.json'
 /**
  * `fill`: a login Walnut put into a browser page for an agent (browser fill_login), the agent never seeing it.
  * `listed`: an agent read the list of items it may ask for. `revoked`: the person ended a grant.
- * `synced`: a Bitwarden sync changed the vault (counts only).
+ * `synced`: a Bitwarden sync changed the vault (counts only). `trashed`: an agent moved the item to the trash (agent-trash.ts).
  */
-export type AgentLogKind = 'released' | 'fill' | 'asked' | 'denied' | 'refused' | 'expired' | 'listed' | 'revoked' | 'synced'
+export type AgentLogKind = 'released' | 'fill' | 'asked' | 'denied' | 'refused' | 'expired' | 'listed' | 'revoked' | 'synced' | 'trashed'
 
 /**
  * How the value was used: `reveal` (the plaintext went back to the agent), `env` (into a

@@ -50,7 +50,7 @@ export function askerNoticeFor(rec: NoticeInput): { outcome: 'approved' | 'denie
       // One of Walnut's own asks (a browser step, a sign-in, an upload, a password, a locked note:
       // its detail is a summary, types.ts) goes on through the same call, soon after the tap.
       const held = rec.detailRole !== 'summary' ? ''
-        : ` The step Walnut held on it goes on when you make that same call again now: a browser action with request "${rec.id}" (a new sign-in's yes holds 10 minutes from the tap), a password with password_wait, a locked note with locked_note_wait.`
+        : ` The step Walnut held on it goes on when you make that same call again now: a browser action with request "${rec.id}" (a new sign-in's yes holds 10 minutes from the tap), a password with password_wait, a move to the trash with password_trash and approval {id: "${rec.id}", token}, a locked note with locked_note_wait.`
       return { outcome: 'approved', body: `Approved: "${what}". Your approval request ${rec.id} was approved by the person, with ${by}${where}${at}. Go ahead with that step now${step}, then report the result where you planned to.${held}${once}` }
     }
     return { outcome: 'denied', body: `Denied: "${what}". Your approval request ${rec.id} was denied by the person, with ${by}${where}${at}. Do not take that step${step}; carry on without it, or ask again only if something changed.` }
