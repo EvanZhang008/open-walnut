@@ -17,6 +17,7 @@
  * controller at all: such a server must never touch the music of the Mac it runs on.
  */
 import { execFile } from 'node:child_process'
+import { appLaunchEnv } from '../../providers/session-env.js'
 
 /** The app Walnut paused. bundle + pid name it exactly; name is for people. */
 export interface PausedPlayer {
@@ -111,7 +112,7 @@ export type ScriptRunner = (args: string[]) => Promise<string>
 /** Runs the script in osascript, off the event loop, with a deadline. */
 function osascriptRunner(): ScriptRunner {
   return (args) => new Promise((resolve, reject) => {
-    execFile('osascript', ['-l', 'JavaScript', '-e', MEDIA_REMOTE_JXA, ...args], { timeout: SCRIPT_TIMEOUT_MS }, (error, stdout, stderr) => {
+    execFile('osascript', ['-l', 'JavaScript', '-e', MEDIA_REMOTE_JXA, ...args], { timeout: SCRIPT_TIMEOUT_MS, env: appLaunchEnv(process.env) }, (error, stdout, stderr) => {
       if (error) reject(new Error((stderr || error.message).trim().slice(0, 300)))
       else resolve(stdout)
     })

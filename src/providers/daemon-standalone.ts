@@ -147,7 +147,7 @@ import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { createHostExec, runWaitMatcher } from './host-exec-core.js'
 import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
-import { LAUNCH_SHIM_DIRNAME, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
+import { LAUNCH_SHIM_DIRNAME, commandOnPath, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
 import { createHostMcp } from './host-mcp-core.js'
 import { createHostHttp } from './host-http-core.js'
 import { createBudgetPersistence } from './usage-budget-persistence.js'
@@ -5460,7 +5460,9 @@ function writeWalnutShim() {
   } catch (err) {
     logMsg('warn', 'walnut shim write failed', { error: (err as Error).message })
   }
-  if (!writeLaunchShims(fs, LAUNCH_SHIM_DIR, [GATEWAY_SHIM_DIR], path.join)) logMsg('warn', 'launch shims write failed', { dir: LAUNCH_SHIM_DIR })
+  // The editors' CLIs only where this host has them, found on this daemon's PATH (the user's login PATH).
+  const hasCommand = (c: string) => commandOnPath(fs, daemonEnv.PATH, c, path.join, [LAUNCH_SHIM_DIR, GATEWAY_SHIM_DIR])
+  if (!writeLaunchShims(fs, LAUNCH_SHIM_DIR, [GATEWAY_SHIM_DIR], path.join, hasCommand)) logMsg('warn', 'launch shims write failed', { dir: LAUNCH_SHIM_DIR })
   installUserWalnutShim()
 }
 

@@ -12,15 +12,18 @@
  *
  * Two rules, one per kind of process:
  *
- *  - An app (or a terminal server) the user then uses: the env a plain login gives, so every
- *    variable of the session is dropped (appLaunchEnv; the daemon's launch shims do the same in
- *    the session's shell, launchShimScript). `open`, `osascript`, `xdg-open` and `tmux` started
- *    from a session go through those shims, first on its PATH.
+ *  - An app the user then uses: the env a plain login gives, so every variable of the session is
+ *    dropped (appLaunchEnv; the daemon's launch shims do the same in the session's shell,
+ *    launchShimScript). `open`, `osascript`, `xdg-open` and the editors' CLIs (`code` and the
+ *    rest) started from a session go through those shims, first on its PATH.
  *  - A Walnut server or daemon, or a new session's CLI: the session's identity only
  *    (withoutSessionIdentity): its operator config (WALNUT_CAPABILITIES, a proxy) stays.
  *
  * Not reachable from here: a program the agent runs by its full path in the background
- * (`/Applications/X.app/Contents/MacOS/X &`) is a plain child of its shell and keeps the shell's env.
+ * (`/Applications/X.app/Contents/MacOS/X &`) is a plain child of its shell; a login shell on
+ * macOS (`zsh -lc`, an engine that runs every command so) puts /usr/bin ahead of the shims
+ * (path_helper); and the agent's own long-lived work (a tmux server, `nohup`) keeps its env on
+ * purpose (LAUNCH_SHIM_COMMANDS).
  */
 import { withoutPwSilence } from './pw-silence-core.js'
 
@@ -42,7 +45,7 @@ export const ENGINE_SESSION_KEYS = [
  */
 export const WALNUT_SESSION_KEYS = [
   'WALNUT_SESSION_ID', 'WALNUT_TASK_DIR', 'WALNUT_AGENT_SOCKET', 'WALNUT_CALL_SOCKET', 'WALNUT_CALL_TOKEN', 'WALNUT_SECRETS_DIR',
-  'WALNUT_TERMINAL_SESSION_ID', 'WALNUT_SESSION_ADDED_ENV', 'WALNUT_SESSION_PATH_DIRS',
+  'WALNUT_TERMINAL_SESSION_ID',
 ] as const
 
 /** A session's identity: what no server, daemon or other session started from it may inherit. */
@@ -51,7 +54,8 @@ export const SESSION_IDENTITY_KEYS: readonly string[] = [...ENGINE_SESSION_KEYS,
 /**
  * Set on every session by its daemon: the names of the variables the daemon added to the
  * session's env (its secrets, its engine knobs, the settings env Walnut passes), space-separated,
- * so a launch shim drops exactly those too. Named here, never in the shim.
+ * so a launch shim drops exactly those too. Named here, never in the shim. No identity: a server
+ * started in a session keeps it (and SESSION_PATH_DIRS), so what it opens drops them too.
  */
 export const SESSION_ADDED_ENV = 'WALNUT_SESSION_ADDED_ENV'
 /** Set on every session by its daemon: Walnut's own dirs on the session's PATH (its shims), colon-separated. */
@@ -104,7 +108,14 @@ export function isAppDropKey(key: string): boolean {
  */
 export function sessionAddedEnv(base: Env, env: Env): string {
   const names = Object.keys(env).filter((k) => typeof env[k] === 'string' && env[k] !== '' && env[k] !== base[k] && !NOT_ADDED.has(k) && ENV_NAME.test(k))
-  return [...new Set(names)].sort().join(' ')
+  // And what the session that started this daemon named, which this one still has.
+  const inherited = (base[SESSION_ADDED_ENV] ?? '').split(/\s+/).filter((k) => ENV_NAME.test(k) && typeof env[k] === 'string')
+  return [...new Set([...names, ...inherited])].sort().join(' ')
+}
+
+/** The value of SESSION_PATH_DIRS for a session: `own` (this daemon's shim dirs), then those the session that started this daemon named. */
+export function sessionPathDirsOf(base: Env, own: string[]): string {
+  return [...new Set([...own, ...(base[SESSION_PATH_DIRS] ?? '').split(':')].filter(Boolean))].join(':')
 }
 
 /**
@@ -129,10 +140,19 @@ export function appLaunchEnv(env: Env): Record<string, string> {
 
 /**
  * The commands a session reaches through a launch shim: each hands what it starts to the user
- * (macOS LaunchServices for `open` and `osascript`, the desktop for `xdg-open`, a tmux server that
- * outlives the session and opens his later windows).
+ * (macOS LaunchServices for `open` and `osascript`, the desktop for `xdg-open`).
+ *
+ * Not tmux or screen: a server an agent starts is its own work (its jobs, Claude Code's tmux
+ * teammates) and needs the session's env, and Claude Code 2.1.322 itself reads a marker it
+ * finds in tmux's global env (`tmux show-environment -g`) as ambient and keeps saving transcripts.
  */
-export const LAUNCH_SHIM_COMMANDS = ['open', 'osascript', 'xdg-open', 'tmux'] as const
+export const LAUNCH_SHIM_COMMANDS = ['open', 'osascript', 'xdg-open'] as const
+/**
+ * Editors' CLIs, which start their app themselves when it is not running (Electron's main
+ * process then keeps the session's env, and so does every terminal it opens). A shim only for
+ * one this host has, so `command -v code` stays true only where it was.
+ */
+export const OPTIONAL_LAUNCH_SHIM_COMMANDS = ['code', 'cursor', 'subl', 'zed'] as const
 
 /** The launch shims' dir beside the gateway socket's `bin` (daemon-standalone.ts). */
 export const LAUNCH_SHIM_DIRNAME = 'launch-bin'
@@ -141,69 +161,107 @@ const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
 /**
  * One launch shim, POSIX sh: drops the session's variables (appLaunchEnv's rule, in the shell),
- * takes Walnut's own dirs (`dropDirs`, and the shim's own dir) off PATH, and runs the first
- * `command` after them. A PATH with no other `command` answers 127, as the shell would.
+ * takes Walnut's own dirs (`dropDirs`, the shim's own dir and those SESSION_PATH_DIRS names) off
+ * PATH, and runs the first `command` after them. A PATH with no other `command` answers 127, as
+ * the shell would.
  */
 export function launchShimScript(command: string, dropDirs: string[]): string {
-  if (!ENV_NAME.test(command.replace(/-/g, '_'))) throw new Error(`launch shim: bad command name ${command}`)
+  if (!/^[a-z][a-z0-9-]*$/.test(command)) throw new Error(`launch shim: bad command name ${command}`)
   const byName = APP_DROP_KEYS.join('|')
   const byPrefix = APP_DROP_PREFIXES.join('|')
-  const dirTests = dropDirs.map((d) => `[ "$__walnut_d" -ef ${shq(d)} ]`).join(' || ')
+  const dirTests = dropDirs.map((d) => ` || [ "$__walnut_d" -ef ${shq(d)} ]`).join('')
   return [
     '#!/bin/sh',
     `# Written by Walnut's session daemon (src/providers/session-env.ts launchShimScript): ${command} started`,
     '# from an agent session gets the env a plain login has, without the session\'s own variables.',
+    `__walnut_drop=\${${SESSION_PATH_DIRS}:-}`,
     // env and awk from the system dirs too: a session's PATH may have neither.
     `for __walnut_k in \${${SESSION_ADDED_ENV}:-} $(PATH="$PATH:/usr/bin:/bin"; env | awk '/^(${byPrefix})[A-Za-z0-9_]*=/ || /^(${byName})=/ { sub(/=.*/, ""); print }'); do`,
     '  case "$__walnut_k" in [A-Za-z_]*) unset "$__walnut_k" 2>/dev/null ;; esac',
     'done',
-    // The page silencer is first in both when a daemon put it there (pw-silence-core.ts).
-    `case "\${NODE_OPTIONS:-}" in '--require "'*'/pw-silence-preload.cjs"'*)`,
-    '  NODE_OPTIONS=${NODE_OPTIONS#*/pw-silence-preload.cjs\\"}; NODE_OPTIONS=${NODE_OPTIONS# }',
+    // The page silencer (pw-silence-core.ts), wherever it sits: each `--require "<dir>/pw-silence-preload.cjs"`.
+    '__walnut_words() { printf %s "$*"; }',
+    'case "${NODE_OPTIONS:-}" in *pw-silence-preload.cjs*)',
+    '  __walnut_rest=$NODE_OPTIONS __walnut_out=',
+    '  while :; do',
+    '    case "$__walnut_rest" in',
+    `      *'--require "'*)`,
+    '        __walnut_pre=${__walnut_rest%%--require \\"*}',
+    '        __walnut_tail=${__walnut_rest#"$__walnut_pre"--require \\"}',
+    '        __walnut_file=${__walnut_tail%%\\"*}',
+    '        case "$__walnut_tail" in *\\"*) __walnut_rest=${__walnut_tail#*\\"} ;; *) __walnut_rest= ;; esac',
+    '        case "$__walnut_file" in',
+    '          */pw-silence-preload.cjs) __walnut_out="$__walnut_out$__walnut_pre " ;;',
+    '          *) __walnut_out="$__walnut_out$__walnut_pre--require \\"$__walnut_file\\"" ;;',
+    '        esac ;;',
+    '      *) __walnut_out=$__walnut_out$__walnut_rest; break ;;',
+    '    esac',
+    '  done',
+    '  NODE_OPTIONS=$(set -f; __walnut_words $__walnut_out)',
     '  if [ -n "$NODE_OPTIONS" ]; then export NODE_OPTIONS; else unset NODE_OPTIONS; fi ;;',
     'esac',
-    `case "\${BUN_OPTIONS:-}" in --preload=*/pw-silence-preload.cjs*)`,
-    '  BUN_OPTIONS=${BUN_OPTIONS#*/pw-silence-preload.cjs}; BUN_OPTIONS=${BUN_OPTIONS# }',
+    'case "${BUN_OPTIONS:-}" in *pw-silence-preload.cjs*)',
+    '  __walnut_out=; set -f',
+    '  for __walnut_w in $BUN_OPTIONS; do case "$__walnut_w" in --preload=*/pw-silence-preload.cjs) ;; *) __walnut_out=${__walnut_out:+$__walnut_out }$__walnut_w ;; esac; done',
+    '  set +f; BUN_OPTIONS=$__walnut_out',
     '  if [ -n "$BUN_OPTIONS" ]; then export BUN_OPTIONS; else unset BUN_OPTIONS; fi ;;',
     'esac',
     '__walnut_self_dir=${0%/*}',
     '__walnut_path= __walnut_real=',
-    '__walnut_ifs=$IFS; IFS=:',
+    '__walnut_ifs=$IFS; IFS=:; set -f',
     'for __walnut_d in $PATH; do',
-    `  if [ -z "$__walnut_d" ] || [ "$__walnut_d" -ef "$__walnut_self_dir" ]${dirTests ? ` || ${dirTests}` : ''}; then continue; fi`,
+    `  if [ -z "$__walnut_d" ] || [ "$__walnut_d" -ef "$__walnut_self_dir" ]${dirTests}; then continue; fi`,
+    '  __walnut_skip=',
+    '  for __walnut_x in $__walnut_drop; do if [ "$__walnut_d" = "$__walnut_x" ] || [ "$__walnut_d" -ef "$__walnut_x" ]; then __walnut_skip=1; fi; done',
+    '  [ -z "$__walnut_skip" ] || continue',
     '  __walnut_path=${__walnut_path:+$__walnut_path:}$__walnut_d',
     `  if [ -z "$__walnut_real" ] && [ -f "$__walnut_d/${command}" ] && [ -x "$__walnut_d/${command}" ] && ! [ "$__walnut_d/${command}" -ef "$0" ]; then __walnut_real=$__walnut_d/${command}; fi`,
     'done',
-    'IFS=$__walnut_ifs',
+    'IFS=$__walnut_ifs; set +f',
     'PATH=$__walnut_path; export PATH',
     `if [ -z "$__walnut_real" ]; then echo "${command}: command not found" >&2; exit 127; fi`,
-    'unset __walnut_k __walnut_d __walnut_path __walnut_ifs __walnut_self_dir',
+    'unset __walnut_k __walnut_d __walnut_x __walnut_skip __walnut_drop __walnut_path __walnut_ifs __walnut_self_dir __walnut_rest __walnut_out __walnut_pre __walnut_tail __walnut_file __walnut_w',
     'exec "$__walnut_real" "$@"',
     '',
   ].join('\n')
 }
 
-type ShimFs = Pick<typeof import('node:fs'), 'mkdirSync' | 'readFileSync' | 'writeFileSync' | 'renameSync' | 'chmodSync'>
+type ShimFs = Pick<typeof import('node:fs'), 'mkdirSync' | 'readFileSync' | 'writeFileSync' | 'renameSync' | 'chmodSync' | 'readdirSync' | 'unlinkSync'>
 
 /**
- * Write the launch shims into `dir` (0700), each only when its text changed, by rename so a
- * session never runs half a file. `dropDirs`: Walnut's other dirs on a session's PATH (the
- * gateway shim's). Answers whether every shim is in place; never throws.
+ * Write the launch shims into `dir` (0700): every LAUNCH_SHIM_COMMANDS one, and each
+ * OPTIONAL_LAUNCH_SHIM_COMMANDS one `has` finds on this host; each only when its text changed, by
+ * rename so a session never runs half a file; any other file there goes. `dropDirs`: Walnut's
+ * other dirs on a session's PATH (the gateway shim's). Answers whether every shim is in place;
+ * never throws.
  */
-export function writeLaunchShims(fs: ShimFs, dir: string, dropDirs: string[], join: (...p: string[]) => string): boolean {
+export function writeLaunchShims(fs: ShimFs, dir: string, dropDirs: string[], join: (...p: string[]) => string, has: (command: string) => boolean = () => false): boolean {
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-    for (const command of LAUNCH_SHIM_COMMANDS) {
+    const want = [...LAUNCH_SHIM_COMMANDS, ...OPTIONAL_LAUNCH_SHIM_COMMANDS.filter((c) => has(c))]
+    for (const command of want) {
       const file = join(dir, command)
-      const want = launchShimScript(command, dropDirs)
+      const text = launchShimScript(command, dropDirs)
       let have: string | null = null
       try { have = fs.readFileSync(file, 'utf8') } catch { /* none yet */ }
-      if (have === want) continue
+      if (have === text) continue
       const tmp = `${file}.tmp-${process.pid}`
-      fs.writeFileSync(tmp, want, { mode: 0o755 })
+      fs.writeFileSync(tmp, text, { mode: 0o755 })
       fs.chmodSync(tmp, 0o755)
       fs.renameSync(tmp, file)
     }
+    for (const name of fs.readdirSync(dir)) {
+      if (!(want as string[]).includes(name)) { try { fs.unlinkSync(join(dir, name)) } catch { /* gone */ } }
+    }
     return true
   } catch { return false }
+}
+
+/** Whether `command` is a program on `pathValue` (for OPTIONAL_LAUNCH_SHIM_COMMANDS), never one in `skip`. */
+export function commandOnPath(fs: Pick<typeof import('node:fs'), 'accessSync' | 'statSync' | 'constants'>, pathValue: string | undefined, command: string, join: (...p: string[]) => string, skip: string[] = []): boolean {
+  for (const d of (pathValue ?? '').split(':')) {
+    if (!d || !d.startsWith('/') || skip.includes(d)) continue
+    try { fs.accessSync(join(d, command), fs.constants.X_OK); if (fs.statSync(join(d, command)).isFile()) return true } catch { /* not here */ }
+  }
+  return false
 }

@@ -16,6 +16,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { installHomeBin } from './daemon-cli-path.js'
 import { pathWithShim } from './own-walnut-first.js'
+import { sessionPathDirsOf } from './session-env.js'
 import { knownAccount, primeAccount } from '../lib/account.js'
 import { buildSessionPreamble, createShellSetupStore, pickSessionShell, runsAsShell } from './session-shell.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
@@ -183,7 +184,7 @@ export function createDaemonSessionShell(deps: DaemonSessionShellDeps) {
 
   /** Walnut's own dirs on a session's PATH, colon-separated: what an app the session starts takes off its PATH (session-env.ts SESSION_PATH_DIRS). */
   function sessionPathDirs(): string {
-    return [LAUNCH_SHIM_DIR, GATEWAY_SHIM_DIR].join(':')
+    return sessionPathDirsOf(daemonEnv, [LAUNCH_SHIM_DIR, GATEWAY_SHIM_DIR])
   }
 
   /** The env of a CLI's inline `--settings` (claude-code-session.ts sends it inline), if any. */

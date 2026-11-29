@@ -15,8 +15,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import {
-  APP_DROP_KEYS, LAUNCH_SHIM_COMMANDS, SESSION_ADDED_ENV, SESSION_IDENTITY_KEYS, SESSION_PATH_DIRS,
-  appLaunchEnv, blankSessionIdentity, launchShimScript, sessionAddedEnv, withoutSessionIdentity, writeLaunchShims,
+  APP_DROP_KEYS, LAUNCH_SHIM_COMMANDS, OPTIONAL_LAUNCH_SHIM_COMMANDS, SESSION_ADDED_ENV, SESSION_IDENTITY_KEYS, SESSION_PATH_DIRS,
+  appLaunchEnv, blankSessionIdentity, commandOnPath, launchShimScript, sessionAddedEnv, sessionPathDirsOf, withoutSessionIdentity, writeLaunchShims,
 } from '../../src/providers/session-env.js'
 import { buildSessionPreamble } from '../../src/providers/session-shell.js'
 import { withoutPwSilence } from '../../src/providers/pw-silence-core.js'
@@ -122,6 +122,25 @@ describe('launch shims', () => {
     expect(withoutShellOwn(r.env)).toEqual(appLaunchEnv(sessionEnv()))
   })
 
+  it.each(SHELLS.map((s) => [s.join(' '), s]))('%s: the silencer goes wherever an rc file left it; a dir SESSION_PATH_DIRS names and a PATH entry with glob characters are handled', (_name, shell) => {
+    const globDir = path.join(root, 'glob[x]*')
+    fs.mkdirSync(globDir, { recursive: true })
+    const otherShim = path.join(root, 'outer-launch-bin')
+    fs.mkdirSync(otherShim, { recursive: true })
+    const env = sessionEnv({
+      PATH: guardedPath([shimDir, otherShim, globDir, realDir], '/usr/bin:/bin'),
+      [SESSION_PATH_DIRS]: `${shimDir}:${gatewayDir}:${otherShim}`,
+      NODE_OPTIONS: `--max-old-space-size=1 --require "${root}/state/pw-silence-preload.cjs" --require "/keep/other.cjs"  --enable-source-maps`,
+      BUN_OPTIONS: `--smol --preload=${root}/state/pw-silence-preload.cjs --hot`,
+    })
+    const r = runShim(shell as string[], 'open', [], env)
+    expect(r.status).toBe(7)
+    expect(r.env.NODE_OPTIONS).toBe('--max-old-space-size=1 --require "/keep/other.cjs" --enable-source-maps')
+    expect(r.env.BUN_OPTIONS).toBe('--smol --hot')
+    expect(r.env.PATH).toBe(guardedPath([globDir, realDir], '/usr/bin:/bin'))
+    expect(withoutShellOwn(r.env)).toEqual(appLaunchEnv(env))
+  })
+
   it('every launch command has its shim, which finds the real one past Walnut\'s dirs', () => {
     for (const c of LAUNCH_SHIM_COMMANDS) {
       const r = runShim(['/bin/sh'], c, ['x'], sessionEnv())
@@ -144,6 +163,19 @@ describe('launch shims', () => {
     const env = { HOME: root, PATH: guardedPath([shimDir, realDir], '/usr/bin:/bin'), NODE_OPTIONS: '--max-old-space-size=1', KEEP_ME: '1' }
     const r = runShim(['/bin/sh'], 'open', [], env)
     expect(withoutShellOwn(r.env)).toEqual({ ...env, PATH: guardedPath([realDir], '/usr/bin:/bin') })
+  })
+
+  it('an editor CLI gets a shim only where the host has it, and a shim no longer wanted goes', () => {
+    const dir = path.join(root, 'optional-bin')
+    expect(writeLaunchShims(fs, dir, [], path.join, (c) => c === 'code')).toBe(true)
+    expect(fs.readdirSync(dir).sort()).toEqual([...LAUNCH_SHIM_COMMANDS, 'code'].sort())
+    fs.writeFileSync(path.join(dir, 'tmux'), 'an older shim')
+    expect(writeLaunchShims(fs, dir, [], path.join)).toBe(true)
+    expect(fs.readdirSync(dir).sort()).toEqual([...LAUNCH_SHIM_COMMANDS].sort())
+    fs.writeFileSync(path.join(realDir, 'code'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    expect(commandOnPath(fs, `${dir}:${realDir}`, 'code', path.join, [dir])).toBe(true)
+    expect(commandOnPath(fs, `${dir}:${realDir}`, 'zed', path.join)).toBe(false)
+    for (const c of OPTIONAL_LAUNCH_SHIM_COMMANDS) expect(launchShimScript(c, [])).toContain(`"$__walnut_d/${c}"`)
   })
 
   it('the shims are rewritten only when their text changed', () => {
@@ -176,6 +208,9 @@ describe('session identity', () => {
     const base = { PATH: pathA, SHELL: '/bin/sh', KEEP: '1', SAME: 'v' }
     const env = { PATH: pathBA, SHELL: '/bin/zsh', KEEP: '1', SAME: 'v', NEW: 'n', CHANGED_ONE: 'c', EMPTY: '', NODE_OPTIONS: '--require x', 'bad name': 'x' }
     expect(sessionAddedEnv({ ...base, CHANGED_ONE: 'old' }, env)).toBe('CHANGED_ONE NEW')
+    // A daemon started in a session: what that session named, and still has, is named again.
+    expect(sessionAddedEnv({ ...base, [SESSION_ADDED_ENV]: 'GITHUB_TOKEN GONE', GITHUB_TOKEN: 't' }, { ...base, GITHUB_TOKEN: 't', NEW: 'n' })).toBe('GITHUB_TOKEN NEW')
+    expect(sessionPathDirsOf({ [SESSION_PATH_DIRS]: '/outer/launch-bin:/a' }, ['/a', '/b'])).toBe('/a:/b:/outer/launch-bin')
   })
 
   it('the silencer leaves NODE_OPTIONS and BUN_OPTIONS wherever it sits, the rest kept', () => {
@@ -220,15 +255,21 @@ function callText(src: string, open: number): string {
   return src.slice(open)
 }
 
-const LAUNCHER = String.raw`(?:/usr/bin/)?(?:open|xdg-open)`
+const LAUNCHER = String.raw`(?:/usr/bin/)?(?:open|xdg-open|osascript)`
 const SPAWNERS = new Set(['execFile', 'execFileSync', 'spawn', 'spawnSync', 'exec', 'execSync'])
+/** osascript runs that address no app (no `Application(` or `tell application`), so start none. */
+const OSASCRIPT_NO_APP = new Set([
+  'src/core/keep-awake.ts', // an administrator-privileges prompt and a display-sleep JXA call
+  'src/core/browser-control/screen-share.ts', // JXA over CoreGraphics, watching its own pid
+  'src/providers/host-fix-core.ts', // the keychain's lock status through Security.framework
+])
 
 /** Every launch of an app in `src`: a spawn of `open`/`xdg-open` (by literal or by a const holding one), or a local wrapper called with one. */
 function appLaunches(file: string, src: string): Array<{ where: string; ok: boolean }> {
   const out: Array<{ where: string; ok: boolean }> = []
   const lineOf = (i: number) => src.slice(0, i).split('\n').length
   const launcherConsts = new Set<string>()
-  for (const m of src.matchAll(new RegExp(String.raw`const\s+(\w+)\s*=[^\n]*['"]${LAUNCHER}['"]`, 'g'))) launcherConsts.add(m[1])
+  for (const m of src.matchAll(new RegExp(String.raw`(?:const|let|var)\s+(\w+)\s*=[^\n]*['"]${LAUNCHER}['"]`, 'g'))) launcherConsts.add(m[1])
   const call = new RegExp(String.raw`\b(\w+)\(\s*(?:['"]${LAUNCHER}['"]|(\w+)\s*,)`, 'g')
   for (const m of src.matchAll(call)) {
     const callee = m[1]
@@ -237,12 +278,12 @@ function appLaunches(file: string, src: string): Array<{ where: string; ok: bool
     if (m[2] && !(launcherConsts.has(m[2]) && SPAWNERS.has(callee))) continue
     const where = `${path.relative(REPO, file)}:${lineOf(m.index!)}`
     const text = callText(src, m.index! + callee.length)
-    if (SPAWNERS.has(callee)) { out.push({ where, ok: text.includes('appLaunchEnv(') }); continue }
+    if (SPAWNERS.has(callee) || callee === 'execImpl') { out.push({ where, ok: text.includes('appLaunchEnv(') || OSASCRIPT_NO_APP.has(where.replace(/:\d+$/, '')) }); continue }
     // A wrapper of this file (`function run(`, `const run = ... (`): its body must pass the env.
     // A name this file does not define is no launcher (an event name, a mode).
     const def = new RegExp(String.raw`(?:function\s+${callee}\s*\(|(?:const|let)\s+${callee}\s*=)`).exec(src)
     if (!def) continue
-    out.push({ where, ok: src.slice(def.index, def.index + 800).includes('appLaunchEnv(') })
+    out.push({ where, ok: src.slice(def.index, def.index + 800).includes('appLaunchEnv(') || OSASCRIPT_NO_APP.has(where.replace(/:\d+$/, '')) })
   }
   return out
 }
@@ -251,11 +292,19 @@ describe('class guard: every app Walnut opens gets appLaunchEnv', () => {
   it('finds the known launches and each passes appLaunchEnv (a new one without it fails here)', () => {
     const all = sourceFiles(path.join(REPO, 'src')).flatMap((f) => appLaunches(f, fs.readFileSync(f, 'utf8')))
     const files = new Set(all.map((l) => l.where.split(':')[0]))
-    for (const known of ['src/web/routes/files.ts', 'src/web/routes/notes-v2.ts', 'src/web/routes/permissions.ts', 'src/core/tailscale-install.ts',
+    for (const known of ['src/core/stt/media-control.ts', 'src/web/routes/files.ts', 'src/web/routes/notes-v2.ts', 'src/web/routes/permissions.ts', 'src/core/tailscale-install.ts',
       'src/core/browser-control/extension-install.ts', 'src/core/browser-control/browser-wake.ts', 'src/commands/demo.ts']) {
       expect(files, known).toContain(known)
     }
     expect(all.filter((l) => !l.ok).map((l) => l.where)).toEqual([])
+  })
+
+  it('the osascript runs left without it address no app', () => {
+    for (const f of OSASCRIPT_NO_APP) {
+      const src = fs.readFileSync(path.join(REPO, f), 'utf8')
+      expect(src, f).toMatch(/osascript/)
+      expect(src, f).not.toMatch(/\bApplication\(|tell application/i)
+    }
   })
 
   it('the scanner itself flags a launch without it', () => {
@@ -263,6 +312,7 @@ describe('class guard: every app Walnut opens gets appLaunchEnv', () => {
     expect(appLaunches('/x.ts', "const f = isMac ? '/usr/bin/open' : 'xdg-open'\nspawn(f, args, { stdio: 'ignore' })").map((l) => l.ok)).toEqual([false])
     expect(appLaunches('/x.ts', "function run(c, a) { return spawn(c, a) }\nrun('open', ['x'])").map((l) => l.ok)).toEqual([false])
     expect(appLaunches('/x.ts', "spawn('open', a, { env: appLaunchEnv(process.env) })").map((l) => l.ok)).toEqual([true])
+    expect(appLaunches('/x.ts', "let f = 'osascript'\nexecFile(f, ['-e', 'tell application \"X\" to activate'])").map((l) => l.ok)).toEqual([false])
   })
 })
 

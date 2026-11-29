@@ -412,12 +412,15 @@ window the user opened in it later too (2026-11-29: a terminal an agent opened w
 made the user's own `claude` say "Transcript saving is off: inherited
 CLAUDE_CODE_CHILD_SESSION marker"). One module owns the rule: `src/providers/session-env.ts`.
 
-- **Launch shims.** The daemon writes `open`, `osascript`, `xdg-open` and `tmux` into
+- **Launch shims.** The daemon writes `open`, `osascript`, `xdg-open`, and the editors' CLIs
+  this host has (`code`, `cursor`, `subl`, `zed`: they start their app themselves), into
   `launch-bin` beside the gateway socket's `bin` and puts that dir first on every session's
   PATH (the native preamble, an ACP worker's PATH, host_exec runs). Each drops the session's
   variables (engine and Walnut prefixes, the names the daemon lists in
   `WALNUT_SESSION_ADDED_ENV`, the silencer), takes Walnut's dirs off PATH and runs the real
-  command. A tmux server an agent starts opens the user's later windows, so it gets the same.
+  command. Not tmux or screen: a server an agent starts is its own work (its jobs, Claude
+  Code's tmux teammates) and needs the session's env, and Claude Code reads a marker it finds
+  in tmux's global env as ambient and keeps saving transcripts.
 - **Walnut's own launches.** Every `open` or `xdg-open` the server or CLI runs passes
   `env: appLaunchEnv(process.env)`; `tests/providers/session-env.test.ts` finds each one in
   `src/` and fails on one without it.
@@ -425,7 +428,9 @@ CLAUDE_CODE_CHILD_SESSION marker"). One module owns the rule: `src/providers/ses
   operator config kept): `web` forgets it at boot, and a daemon started inside a session never
   hands it to the CLIs, ACP workers, host_exec runs and plugin jobs it starts.
 - **Not covered:** a program an agent runs by its full path in the background
-  (`/Applications/X.app/Contents/MacOS/X &`) is a plain child of its shell and keeps its env.
+  (`/Applications/X.app/Contents/MacOS/X &`) is a plain child of its shell and keeps its env,
+  and a login shell on macOS (`zsh -lc ...`) puts /usr/bin ahead of the shims (path_helper).
+  Claude Code's Bash tool is not one: it sets its own PATH after its login-shell snapshot.
 
 ## A session's stdin FIFO is write-only (mode 0200), and nothing but its CLI may read it
 
