@@ -3,6 +3,10 @@
     "n": 1,
     "why": "machine: the cron schedule falls back to the system zone"
   },
+  "src/core/cron/trigger-timing.ts": {
+    "n": 1,
+    "why": "person and agent, on purpose: a routine's slot in its own zone with the date, named (\"Nov 28, 2026, 8:00 PM PST\"), for the scheduled-run line a session reads and the missed-run notice; time-words writes only the server's zone"
+  },
   "src/core/daily-log.ts": {
     "n": 1,
     "why": "agent: \"## 14:05\" headings of the daily log memory file that agents write and read"
@@ -40,7 +44,7 @@
     "why": "agent: the IANA zone name in the routine-drafting prompt"
   },
   "src/core/routines/missed-runs.ts": {
-    "n": 2,
+    "n": 1,
     "why": "person, on purpose: a routine on another zone than the server is said in its own zone, named (\"Nov 8, 8:00 AM PST\"); its own zone goes through time-words"
   },
   "src/core/sessions/promise-alarm.ts": {
