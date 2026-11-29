@@ -111,6 +111,11 @@ describe('pain-guards', () => {
     expect(merge.status, merge.stderr).toBe(0)
     const merged = JSON.parse(fs.readFileSync(out, 'utf-8')).results as Record<string, { result: string }>
     expect(Object.fromEntries(Object.entries(merged).map(([k, v]) => [k, v.result]))).toEqual({ 'pn-in-repo': 'passed', 'pn-py': 'passed', 'pn-there': 'external' })
+    // Its host gave no pass (the Mac asleep): the guard still reads, as not run there, never drops out.
+    const noHost = spawnSync('bun', ['scripts/pain-guards.mjs', '--merge', base, hereRun, '--registry', registry, '--out', out], { cwd: root, encoding: 'utf-8', timeout: 60_000 })
+    expect(noHost.status, noHost.stderr).toBe(0)
+    const left = JSON.parse(fs.readFileSync(out, 'utf-8')).results as Record<string, { result: string; detail?: string }>
+    expect(left['pn-there']).toMatchObject({ result: 'not_run', detail: expect.stringContaining('no pass came from another-machine') })
     fs.rmSync(dir, { recursive: true, force: true })
   }, 120_000)
 })

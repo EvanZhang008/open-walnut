@@ -55,6 +55,8 @@ const mergeAt = args.indexOf('--merge');
 if (mergeAt >= 0) {
   const hostOf = new Map(all.filter((e) => e?.id).map((e) => [e.id, e.guard?.host]));
   const results = {};
+  // A guard whose host gave no pass (the Mac asleep) keeps another pass's word for it (not_run there).
+  const elsewhere = {};
   let commit;
   const rest = args.slice(mergeAt + 1);
   const specs = rest.slice(0, rest.findIndex((a) => a.startsWith('--')) >>> 0);
@@ -68,8 +70,10 @@ if (mergeAt >= 0) {
     for (const [id, r] of Object.entries(pass.results ?? {})) {
       const h = hostOf.get(id);
       if (h ? h === passHost : !(id in results)) results[id] = r;
+      else if (h) elsewhere[id] ??= r;
     }
   }
+  for (const [id, r] of Object.entries(elsewhere)) results[id] ??= { ...r, detail: `no pass came from ${hostOf.get(id)}: ${r.detail ?? r.result}` };
   const merged = { schemaVersion: 1, at: new Date().toISOString(), ...(commit ? { commit } : {}), results };
   fs.writeFileSync(outFile, `${JSON.stringify(merged, null, 2)}\n`);
   process.stdout.write(`${JSON.stringify({ merged: Object.keys(results).length })}\n`);
