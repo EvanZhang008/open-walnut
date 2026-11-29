@@ -1317,6 +1317,23 @@ describe('an update whose answer never came back over the link', () => {
     u.stop()
   })
 
+  // 2026-11-29: a deploy restart stopped the updater while the host's runner worked; its wait
+  // ended as "nobody waits" and was logged as a failed update, keeping the sessions health alarm
+  // on, while the next server read the record back fine. Its own stop is no failure.
+  it('logs no failure when this updater is stopped while the host runs the update', async () => {
+    const error = vi.spyOn(log.session, 'error')
+    const files = new Map<string, string>()
+    const { u, base } = setup(files, { stay: true, waitMs: 60_000 })
+    u.schedule(0)
+    await vi.waitFor(() => expect(base.lines.some((line) => line.includes('update.go'))).toBe(true))
+    u.stop()
+    await vi.waitFor(() => expect(u.state.message).toContain('stopped waiting for the update'))
+    expect(u.state.phase).toBe('running')
+    expect(error.mock.calls.filter(([m]) => /network daemon update/.test(String(m)))).toEqual([])
+    // The record stays to be read back by whoever reaches the host next.
+    expect(base.lines.some((line) => line.endsWith(`rm -rf ${DIR}`))).toBe(false)
+  })
+
   // 2026-11-04 review: a late record that said the build stopped the daemon and did not stay
   // serving only fed the status, and the next try within the hour stopped the daemon again.
   it('a record read back late that says the build did not stay serving holds the build a day, on disk', async () => {

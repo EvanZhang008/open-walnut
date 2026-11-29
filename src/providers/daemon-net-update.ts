@@ -578,6 +578,17 @@ export class NetDaemonUpdater {
       if (!(err instanceof NetUpdateUnansweredError)) this.launched.answered()
       // The answer never came: the update may still run there, so the other names wait it out too.
       else claimKept = true
+      // This updater was stopped while the host's runner works (its link closed, or this server is
+      // stopping for a deploy): nothing failed here, and the record the runner leaves is read back
+      // once the host is back, which judges it (an error there if it did not go through).
+      // 2026-11-29: a deploy restart mid-update logged "update failed" and kept a health alarm on,
+      // while the next server read the record back as a busy daemon that changed nothing.
+      // Not a put-off: a stopped updater asks nothing again; whoever reaches the host next reads the record.
+      if (err instanceof NetUpdateUnansweredError && this.stopped) {
+        const why = 'this server stopped waiting for the update (its link closed or the server is stopping); the runner goes on on the host, and its record is read back once the host is back'
+        log.session.info('DaemonConnection: host network daemon update left to its runner on the host', { host: c.host, from, expected, why })
+        return this.set('running', why)
+      }
       // 2026-11-04: deferred on the host (launchd starting no jobs in a dark wake), so nothing changed there: no failure, asked again after the cooldown.
       if (deferredAt >= 0) {
         claimKept = 'held'

@@ -69,7 +69,8 @@ const SITES: Site[] = [
     ends: /\bclaimKept = '(held|own-path)'/,
     scope: { from: 'const claim = await claimDaemonUpdate(', to: 'claim.release(claimKept)' },
     // The claim another name holds (none taken), and the failure (claimKept false frees it, as it should).
-    plainReturns: [/^return this\.postpone\(peerUpdatingWhy\(claim\.heldBy\)\)/, /^return this\.set\('failed'/],
+    // The updater stopped while the host's runner works (claimKept true above: the other names wait it out, as on a failure).
+    plainReturns: [/^return this\.postpone\(peerUpdatingWhy\(claim\.heldBy\)\)/, /^return this\.set\('failed'/, /^return this\.set\('running', why\)/],
     endsBefore: /^return this\.postpone\(/,
     reasons: {
       // Host: another runner there, a probation, the install lock.
