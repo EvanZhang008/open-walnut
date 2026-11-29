@@ -32,11 +32,13 @@ const fake = {
     remove: async (id: number) => { fake.removed.push(id); fake.tabs.delete(id) },
     ungroup: async (id: number) => { fake.ungrouped.push(id); fake.tabs.get(id)!.groupId = -1 },
   },
+  tabGroups: { get: async (id: number) => ({ id, windowId: 3, title: 'walnut-task', color: 'orange' }) },
   windows: { get: async (id: number) => ({ id, focused: fake.focused.has(id) }), onRemoved: ev() },
 }
 
+const { closeTab } = await import('../../../packages/browser-extension/src/tab-close')
 const { tidyLeftovers, noteAgentMade, forgetAgentMade, LEFT_MS } = await import('../../../packages/browser-extension/src/agent-tidy')
-const { foldIdleGroup, noteGroupUse, setGroupBusy, ungroupBeforeClose, agentPageTab, FOLD_IDLE_MS, _resetGroupsForTesting } = await import('../../../packages/browser-extension/src/agent-groups')
+const { foldIdleGroup, noteGroupUse, setGroupBusy, agentPageTab, FOLD_IDLE_MS, _resetGroupsForTesting } = await import('../../../packages/browser-extension/src/agent-groups')
 
 beforeEach(() => {
   fake.session = { agentWindow: 3, agentTabs: {} }
@@ -115,10 +117,13 @@ describe('a task\'s group folds when quiet', () => {
     _resetGroupsForTesting()
   })
 
-  it('a tab leaves its group before it closes, so no saved group is left behind', async () => {
-    const w = groupApi()
-    await ungroupBeforeClose(w.api as never, 8)
-    expect(w.tabs.get(8)!.groupId).toBe(-1)
+  it('a tab leaves its group before it closes, so no saved group is left behind (closeTab, every close)', async () => {
+    fake.tabs.set(8, { id: 8, windowId: 3, groupId: 100 })
+    fake.tabs.set(9, { id: 9, windowId: 3 })
+    expect(await closeTab(8)).toBe(true)
+    expect(await closeTab(9)).toBe(true)
+    expect(fake.ungrouped).toEqual([8])
+    expect(fake.removed).toEqual([8, 9])
   })
 })
 

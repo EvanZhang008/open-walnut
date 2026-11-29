@@ -236,7 +236,7 @@ export function restoreLeftPersonTabs(api: GroupApi, held: (tabId: number) => Pr
 }
 
 /** Walnut's agent window, by its id this session and by its own page (a restored one after a restart). */
-async function agentWindowsNow(api: GroupApi): Promise<Set<number>> {
+export async function agentWindowsNow(api: GroupApi): Promise<Set<number>> {
   const out = new Set<number>()
   const id = await ownAgentWindow(api as unknown as OwnApi)
   if (typeof id === 'number') out.add(id)

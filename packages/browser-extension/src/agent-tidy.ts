@@ -11,7 +11,8 @@
  */
 import { ext } from './ext'
 import { agentTabs, agentWindowId } from './agent-shared'
-import { ungroupBeforeClose, type GroupApi } from './agent-groups'
+import { inGroupChain, isTaskGroup, type GroupApi } from './agent-groups'
+import { agentWindowsNow } from './agent-groups-person'
 import { keptReady } from './agent-keep'
 import { closeTab } from './tab-close'
 
@@ -45,9 +46,26 @@ export function noteAgentMade(tabId: number | undefined): Promise<void> {
   return change(async (made) => { made[String(tabId)] = 0 })
 }
 
-/** The person took the tab (Stop, the side panel, agents off): theirs now, never tidied away. */
-export function forgetAgentMade(tabId: number): Promise<void> {
-  return change(async (made) => { delete made[String(tabId)] })
+/**
+ * The person took the tab (Stop, the side panel, agents off): theirs now, never tidied away, and
+ * out of its task's group in the agent window, so the group's end (agent-group-sweep.ts) never
+ * takes a tab of theirs with it.
+ */
+export async function forgetAgentMade(tabId: number): Promise<void> {
+  await change(async (made) => { delete made[String(tabId)] })
+  await leaveTaskGroup(tabId).catch(() => undefined)
+}
+
+function leaveTaskGroup(tabId: number): Promise<void> {
+  const api = ext as unknown as GroupApi
+  // In the line of group changes: a grouping queued before the person took it has run (and found it let go).
+  return inGroupChain(async () => {
+    const tab = await api.tabs.get(tabId).catch(() => null)
+    if (!tab || typeof tab.groupId !== 'number' || tab.groupId < 0 || tab.windowId === undefined) return
+    // The person's own windows are agent-groups-person.ts's: a handed tab goes back where it was there.
+    if (!(await agentWindowsNow(api)).has(tab.windowId)) return
+    if (isTaskGroup(await api.tabGroups?.get(tab.groupId).catch(() => null))) await api.tabs.ungroup?.(tabId).catch(() => undefined)
+  }, undefined)
 }
 
 /** One pass (the agent alarm, once a minute): the tabs closed. */
@@ -65,7 +83,6 @@ export function tidyLeftovers(now = Date.now()): Promise<number[]> {
       // The person is on it right now: it stays until they leave it.
       const w = tab.active ? await ext.windows.get(tab.windowId!).catch(() => null) as { focused?: boolean } | null : null
       if (w?.focused) continue
-      await ungroupBeforeClose(ext as unknown as GroupApi, id)
       // Its page's "Leave site?" never holds the pass (nor every open behind it): no agent wanted what it holds.
       if (!(await closeTab(id, { orForce: true }))) { made[k] = now; continue }
       delete made[k]

@@ -43,6 +43,7 @@ import { NET_OPS, netAct, startRecording, stopRecording } from './agent-net'
 import { watchMedia } from './agent-media'
 import { noteGroupUse, setGroupBusy, type GroupApi } from './agent-groups'
 import { forgetAgentMade, noteAgentMade, tidyLeftovers } from './agent-tidy'
+import { sweepTaskGroups } from './agent-group-sweep'
 import { restoreLeftPersonTabs } from './agent-groups-person'
 import { keptReady, startKeep } from './agent-keep'
 import { refuseWhileDialog } from './agent-dialog'
@@ -676,8 +677,10 @@ export function initAgent(deps: { isWalnutPage: (url: string) => Promise<boolean
   ext.alarms.onAlarm.addListener((a) => {
     if (a.name !== 'walnut-agent') return
     void agentLoop()
-    // Tabs it opened that no agent holds any more are closed after a while (agent-tidy.ts).
+    // Tabs it opened that no agent holds any more are closed after a while (agent-tidy.ts), and a
+    // task's group no agent holds a tab of ends while still open (agent-group-sweep.ts).
     void tidyLeftovers().catch(() => undefined)
+    void sweepTaskGroups().catch(() => undefined)
   })
   ext.runtime.onStartup?.addListener(() => { void agentLoop(); restoreLeft() })
   // A browser start clears every holding, and so does a reload whose holding no longer names the
@@ -686,6 +689,7 @@ export function initAgent(deps: { isWalnutPage: (url: string) => Promise<boolean
   ext.runtime.onInstalled?.addListener(() => restoreLeft())
   watchGrantClose()
   restoreLeft()
+  void sweepTaskGroups().catch(() => undefined)
   void agentLoop()
 }
 

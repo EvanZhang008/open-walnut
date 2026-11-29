@@ -41,6 +41,13 @@ export const GROUP_TITLE_MAX = 32
 /** Chrome's group colours are a fixed few: orange is the nearest to the agent frame's brown. */
 export const GROUP_COLOR = 'orange'
 
+/** Every task group's title starts so (groupTitle), and the agent-group sweep ends only those. */
+export const TASK_GROUP_PREFIX = 'walnut-'
+/** The browser relay retired on 2026-11-17 named every group of its own so, in orange. */
+export const RELAY_GROUP_TITLE = 'Walnut'
+export const isTaskGroup = (g: { title?: string } | null | undefined): boolean => !!g?.title?.startsWith(TASK_GROUP_PREFIX)
+export const isRelayGroup = (g: { title?: string; color?: string } | null | undefined): boolean => g?.title === RELAY_GROUP_TITLE && g?.color === GROUP_COLOR
+
 /** `walnut-<task name>`: words joined by dashes, Latin letters lower case, cut to GROUP_TITLE_MAX at a word's end. */
 export function groupTitle(who: string | undefined): string {
   const name = (who ?? '').normalize('NFC').trim().toLowerCase()
@@ -48,12 +55,12 @@ export function groupTitle(who: string | undefined): string {
     .replace(/[\s_/\\|:;,.]+/g, '-')
     .replace(/[^\p{L}\p{N}-]/gu, '')
     .replace(/-+/g, '-').replace(/^-|-$/g, '')
-  const chars = [...`walnut-${name || 'agent'}`]
+  const chars = [...`${TASK_GROUP_PREFIX}${name || 'agent'}`]
   if (chars.length <= GROUP_TITLE_MAX) return chars.join('')
   let cut = chars.slice(0, GROUP_TITLE_MAX).join('')
   // Cut at a word's end when that keeps most of the name, never inside a word.
   const dash = cut.lastIndexOf('-')
-  if (chars[GROUP_TITLE_MAX] !== '-' && dash >= 'walnut-'.length + 8) cut = cut.slice(0, dash)
+  if (chars[GROUP_TITLE_MAX] !== '-' && dash >= TASK_GROUP_PREFIX.length + 8) cut = cut.slice(0, dash)
   return cut.replace(/-$/, '')
 }
 
@@ -72,9 +79,10 @@ export function inGroupChain<T>(work: () => Promise<T>, fallback: T): Promise<T>
  * Put an agent's tab into its task's group in the agent window, made (and named) the first time.
  * Best effort: a refusal leaves the tab where it is.
  */
-export function groupAgentTab(api: GroupApi, tabId: number, owner: string, who: string | undefined, agentWindow: number | undefined): Promise<void> {
+export function groupAgentTab(api: GroupApi, tabId: number, owner: string, who: string | undefined, agentWindow: number | undefined, held: () => Promise<boolean> = async () => true): Promise<void> {
   const run = chain.then(async () => {
-    if (!api.tabs.group || !api.tabGroups || agentWindow === undefined) return
+    // Let go while this waited its turn (Stop): the tab is the person's, never put in a task's group.
+    if (!api.tabs.group || !api.tabGroups || agentWindow === undefined || !(await held())) return
     const tab = await api.tabs.get(tabId).catch(() => null)
     if (!tab || tab.windowId !== agentWindow) return
     const groups = ((await api.storage.session.get(KEY))[KEY] ?? {}) as Record<string, number>
@@ -168,12 +176,6 @@ export function foldIdleGroup(api: GroupApi, owner: string, now = Date.now()): P
   }).catch(() => false)
   chain = run
   return run
-}
-
-/** Out of its group before it closes: Chrome keeps a closed group as a saved one, so none is left behind. */
-export async function ungroupBeforeClose(api: GroupApi, tabId: number): Promise<void> {
-  const t = await api.tabs.get(tabId).catch(() => null)
-  if (t && typeof t.groupId === 'number' && t.groupId >= 0) await api.tabs.ungroup?.(tabId).catch(() => undefined)
 }
 
 export function _resetGroupsForTesting(): void {

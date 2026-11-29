@@ -26,8 +26,7 @@ import { afterLeave, whenStarted } from './leave-end'
 import { stopRecording } from './agent-net'
 import { REAL_INPUT_SWITCH, trustedReady } from './agent-trusted'
 import { barCancelled, cdpDialog } from './cdp'
-import { closeTab } from './tab-close'
-import { ungroupBeforeClose, type GroupApi } from './agent-groups'
+import { closeTab, ungroupFirst } from './tab-close'
 import { forgetAgentMade } from './agent-tidy'
 import { personTabsIn, type OwnApi } from './agent-window-own'
 import { leaveAsks, quietLeave } from './page-leave-ask'
@@ -240,7 +239,7 @@ export async function closeAct(c: WireCommand): Promise<Record<string, unknown>>
   let r: LeaveResult
   try {
     r = await leave(c, tabId, rec, 'close', async () => {
-      await ungroupBeforeClose(ext as unknown as GroupApi, tabId)
+      await ungroupFirst(tabId)
       // Ends only once the tab is gone: a "Leave site?" holds it, and the watch answers with that.
       await ext.tabs.remove(tabId)
     }, await watchable(rec))
