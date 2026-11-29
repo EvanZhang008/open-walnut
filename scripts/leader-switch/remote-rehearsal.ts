@@ -20,7 +20,7 @@ import type { SwitchState, TargetState } from '../../src/core/leader/switch/flow
 import { witnessDir } from '../../src/core/leader/switch/witness-route.js'
 import { WITNESS_DOOR_CHALLENGE, WITNESS_DOOR_PATH, WITNESS_RELAY_SUB } from '../../src/core/leader/switch/witness-wire.js'
 import { instanceIdAt } from '../../src/core/device-store.js'
-import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, checkCarried, checkOneLeader, checkNoOldPaths, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type FillerPlace, type Seeded } from './rehearsal.js'
+import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, checkCarried, checkOneLeader, checkNoOldPaths, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
 import { inProcessDaemonLabel, makeRemoteWorld, type InProcessDaemonSetting, type RemoteWorld, type WorldOptions } from './remote-world.js'
 import { REPO, type Machine } from './world.js'
 import { parseSwitchSettings } from '../../src/core/leader/switch/settings.js'
@@ -1331,7 +1331,20 @@ async function macShaped(x: Ctx, walnutId: string): Promise<void> {
 
   // 3. The accept test: A's server stops, B commits by 2 of 3, nobody dials B.
   await editSwitch((ls) => { for (const e of ls.witnesses) if (e.id === 'w-h') e.relay = 'w-k' })
+  // The token cache B gets has no token for H (as A's did on 2026-11-29: two mints at once, one dropped the other's
+  // token, the race a4ff87a94b fixed): B's first push to H mints, the companion answers "already exists", and the mint
+  // deletes and re-creates H's device, which revokes the credential H dials with (and w-h's relay rides H's bridge).
+  // That mint waits for B's commit (doors.ts SwitchCommitGate); measured below: how long H's bridge is cut after it,
+  // and whether B missed a renewal. The cache is leader data: the standby copy carries A's file to B.
+  const tokenCache = path.join(A.home, 'sync', 'bridge-tokens.json')
+  const hDevice = `bridge-${w.h.id}`
+  const tokens = JSON.parse((await text(tokenCache)) ?? '{}') as Record<string, string>
+  const hadH = typeof tokens[hDevice] === 'string'
+  delete tokens[hDevice]
+  await write(tokenCache, `${JSON.stringify(tokens, null, 2)}\n`)
+  const cacheCutAt = Date.now()
   await writeAndBatch(x, 'mac-3')
+  const switchAt = Date.now()
   let aStoppedAt = 0
   let dialsAtStop = -1
   const r3 = await runSwitch(x, 'mac-shaped: the switch', {
@@ -1357,6 +1370,7 @@ async function macShaped(x: Ctx, walnutId: string): Promise<void> {
   c.add('mac-shaped: w-h and w-k hold B\'s record (B\'s own commit, through the relay and the door)', held.every((h) => h?.holder === B.id), held.map((h) => `${h?.kind} ${h?.number} of ${h?.holder}`).join('; '))
   c.add('mac-shaped: nobody dialed B after A\'s stop (the copy link, A\'s server\'s, is its only way in)', dialsAtStop >= 0 && w.links.copy.accepted() === dialsAtStop, `copy link connections: ${dialsAtStop} at A's stop, ${w.links.copy.accepted()} now`)
   if (!done) return
+  await tokenCut(x, { hadH, hDevice, cacheCutAt, switchAt, committedAt: stood ? Date.parse(stood) : NaN })
   x.roles.leader = B
   x.roles.other = A
   await checkCarried(c, w, B, A, x.carried, 'mac-shaped A -> B')
@@ -1367,6 +1381,85 @@ async function macShaped(x: Ctx, walnutId: string): Promise<void> {
   const r4 = await runSwitch(x, 'mac-shaped: back to A')
   c.add('mac-shaped: back to A (its own witness and the companion\'s door)', r4.code === 0 && r4.target?.step === 'done', `exit ${r4.code}: ${last(r4.out, 3)}`)
   if (r4.code === 0) await oneLeader(x, 'mac-shaped back', A)
+}
+
+/** H's daemon's bridge lines (its daemon-*.log files, JSON lines), oldest first. H's daemon runs on this computer. */
+function hBridgeLines(w: RemoteWorld): Array<{ t: number; msg: string; code?: number }> {
+  const dir = w.daemons.h.dir
+  const out: Array<{ t: number; msg: string; code?: number }> = []
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^daemon-.*\.log$/.test(n)) : []) {
+    for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split('\n')) {
+      if (!line.includes('bridge')) continue
+      try {
+        const o = JSON.parse(line) as { ts?: string; msg?: string; code?: number }
+        if (o.ts && (o.msg === 'bridge-conn-close' || o.msg === 'bridge: connected')) out.push({ t: Date.parse(o.ts), msg: o.msg, code: o.code })
+      } catch { /* a line cut short */ }
+    }
+  }
+  return out.sort((p, q) => p.t - q.t)
+}
+
+/**
+ * Step 3 of the mac-shaped scenario with no token for H in the cache B got: B's mint for H, whose "already exists"
+ * path revokes H's credential, waits for B's commit (doors.ts SwitchCommitGate); then H's bridge is cut until B
+ * pushes H the new token. Checked: the cut comes after the commit and nothing of H's bridge closed before it.
+ * Measured: how long the cut lasts (H's daemon: its bridge's close after B's mint, to its next connect), and B's
+ * renewals across it (B's may-act log: a gap longer than one renewal round is a missed renewal; w-h is one of the two
+ * witnesses B reaches, the relay on H's bridge).
+ */
+async function tokenCut(x: Ctx, o: { hadH: boolean; hDevice: string; cacheCutAt: number; switchAt: number; committedAt: number }): Promise<void> {
+  const { c, w } = x
+  const A = w.a
+  const B = w.b
+  const h = w.h.id
+  const at = (l: LogLine) => Date.parse(l.time)
+  const forH = (l: LogLine) => l.hostAlias === h || (Array.isArray(l.hosts) && (l.hosts as unknown[]).includes(h))
+  // A minted H's token again before the copy (its 5-minute re-push): B then got a cache with H and this step shows nothing.
+  const aMinted = (await serverLog(A, /bridge: machine token minted/)).filter((l) => forH(l) && at(l) >= o.cacheCutAt)
+  if (!o.hadH || aMinted.length) {
+    x.times['mac-shaped: H cut by the token mint'] = !o.hadH ? 'not measured: A\'s cache had no token for H before the step' : 'not measured: A minted H\'s token again before the copy'
+    return
+  }
+  const bLines = await serverLog(B, /bridge: (machine token minted|no machine token minted until|the leader switch's commit is confirmed)/)
+  const after = bLines.filter((l) => forH(l) && at(l) >= o.switchAt)
+  const heldLine = after.find((l) => /no machine token minted until/.test(String(l.message)))
+  const mintLine = after.find((l) => /^bridge: machine token minted$/.test(String(l.message)))
+  c.add('mac-shaped (no token for H in B\'s cache): B minted H\'s token only after its commit stood',
+    !!mintLine && Number.isFinite(o.committedAt) && at(mintLine) >= o.committedAt,
+    `held ${heldLine?.time ?? 'never (the push to H waited)'}; commit stood ${Number.isFinite(o.committedAt) ? new Date(o.committedAt).toISOString() : 'never'}; minted ${mintLine?.time ?? 'never'}`)
+  if (!mintLine) return
+  const mintAt = at(mintLine)
+  // H's bridge back after the mint (B pushes H its new token), within 2 min.
+  const back = await waitFor('H\'s bridge to connect after B\'s mint', async () => {
+    const lines = hBridgeLines(w)
+    const close = lines.find((l) => l.msg === 'bridge-conn-close' && l.t >= mintAt - 2_000)
+    if (!close) return lines.some((l) => l.msg === 'bridge: connected' && l.t >= mintAt) ? { close: null, open: null } : null
+    const open = lines.find((l) => l.msg === 'bridge: connected' && l.t > close.t)
+    return open ? { close, open } : null
+  }, 120_000, 1_000).catch(() => null)
+  const lines = hBridgeLines(w)
+  const early = lines.filter((l) => l.msg === 'bridge-conn-close' && l.t >= o.switchAt && l.t < mintAt - 2_000)
+  c.add('mac-shaped (no token for H in B\'s cache): H\'s bridge did not close between the switch\'s start and B\'s mint (the relayed witness stood through the commit)',
+    early.length === 0, early.map((l) => `${new Date(l.t).toISOString()} code ${l.code}`).join('; ') || 'no close')
+  const cutMs = back?.close && back.open ? back.open.t - back.close.t : null
+  c.add('mac-shaped (no token for H in B\'s cache): H\'s bridge is back after the mint', !!back, back ? (cutMs === null ? 'no close after the mint' : `closed (code ${back.close!.code}) then connected`) : 'not back within 2 min')
+  x.times['mac-shaped: H\'s bridge cut by B\'s mint after the commit'] = back
+    ? (cutMs === null ? 'no cut (H\'s bridge never closed)' : `${(cutMs / 1000).toFixed(1)} s (close code ${back.close!.code}; mint to close ${((back.close!.t - mintAt) / 1000).toFixed(1)} s)`)
+    : 'not back within 2 min'
+  // B's renewals across the cut: wait for two rounds after H is back, then read the gaps.
+  const params = await readPermitParams(B)
+  const until = (back?.open?.t ?? Date.now()) + 2 * params.renewEveryMs + 5_000
+  while (Date.now() < until) await new Promise((r) => setTimeout(r, 1_000))
+  const lease = (await mayAct(B.home)).filter((l) => l.machine === B.id && l.t >= o.committedAt && l.t <= until)
+  const leases = lease.filter((l) => l.event === 'lease' && l.mayAct).map((l) => l.t)
+  let gap = 0
+  for (let i = 1; i < leases.length; i++) gap = Math.max(gap, leases[i]! - leases[i - 1]!)
+  const lost = lease.filter((l) => !l.mayAct)
+  const lag = await serverLog(B, /a witness took none of this leader's renewals|another machine holds the permission/)
+  const lagged = lag.filter((l) => at(l) >= o.committedAt)
+  c.add('mac-shaped (no token for H in B\'s cache): B acted throughout the cut (mayAct never false, no lost permission)',
+    lost.length === 0 && !lagged.some((l) => /another machine/.test(String(l.message))), lost.map((l) => `${l.at} ${l.event}`).concat(lagged.map((l) => `${l.time} ${l.message}`)).join('; ') || `${leases.length} renewals`)
+  x.times['mac-shaped: B\'s renewals across the cut'] = `${leases.length} chosen, longest gap ${(gap / 1000).toFixed(1)} s (one round ${params.renewEveryMs / 1000} s: ${gap > params.renewEveryMs + 5_000 ? 'a renewal missed its majority' : 'none missed'}); lag alarm ${lagged.length ? 'raised' : 'not raised'}`
 }
 
 // ---- sessions working in the data home (core/leader/switch/home-sessions.ts) ----
