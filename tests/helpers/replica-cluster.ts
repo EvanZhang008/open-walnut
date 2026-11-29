@@ -467,8 +467,11 @@ export const SERVICE_RUNNER = path.join(ROOT, 'tests', 'providers', 'fixtures', 
 
 /** What a test adds to the host's launcher-run entry (see the header, `hostService`). */
 export interface HostServiceOptions {
-  /** More of the launcher's env (the daemon's and, in the service, the server's): the host's switches, an engine's stand-in. */
-  env?: (d: { hostDaemon: string }) => Record<string, string>
+  /**
+   * More of the launcher's env (the daemon's and, in the service, the server's): the host's switches, an engine's stand-in.
+   * It wins over the harness's own, PATH included: a PATH named here should keep `bin` (the cluster's stub `claude` and `ssh`).
+   */
+  env?: (d: { hostDaemon: string; hostHome: string; bin: string }) => Record<string, string>
   /** A module the service imports once its server answers (one-service-runner.ts WALNUT_TEST_SERVICE_AFTER). */
   after?: string
 }
@@ -501,7 +504,7 @@ async function startHostLauncher(o: { dir: string; state: string; home: string; 
     WALNUT_LEGACY_STREAMS_DIR: path.join(o.dir, 'no-legacy'), WALNUT_DAEMON_KEEP_SESSIONS: '1',
     WALNUT_DAEMON_STATE_DIR: o.state, WALNUT_DAEMON_SUPERVISOR: 'launcher', WALNUT_LAUNCHER_DIR: launcherDir,
     WALNUT_TEST_SERVICE_DAEMON: '1', ...(o.afterFile ? { WALNUT_TEST_SERVICE_AFTER: o.afterFile } : {}),
-    ...windowEnv(), ...(o.host.env?.({ hostDaemon: o.dir }) ?? {}),
+    ...windowEnv(), ...(o.host.env?.({ hostDaemon: o.dir, hostHome: o.home, bin: o.bin }) ?? {}),
   }
   let stopped = false
   let proc: ChildProcess
