@@ -845,12 +845,18 @@ jobs:
         # --global-timeout ends the run itself, so the JSON report is always written:
         # 45 min at most, and never past 55 min into the job, which leaves the
         # teardown, the summary and the upload 5 min before the job timeout.
+        # The leg's spec files come from scripts/ci/browser-shard.mjs, split by their measured
+        # time (tests/e2e/browser/spec-durations.json), not --shard's equal count: --shard put
+        # every one-at-a-time spec of a group in one leg on one worker, and legs 1, 6 and 16 ran
+        # out of time with 270 tests never run (2026-11-27, run 45945821701).
         run: |
+          mapfile -t specs < <(bun scripts/ci/browser-shard.mjs ${{ matrix.shard }} 16 --explain)
+          [ "${#specs[@]}" -gt 0 ] || { echo "::error::browser-shard.mjs gave leg ${{ matrix.shard }} no spec files"; exit 1; }
           left=$(( JOB_STARTED_AT + 55 * 60 - $(date +%s) ))
           budget=$(( left < 2700 ? left : 2700 ))
           [ "$budget" -ge 60 ] || budget=60
-          echo "test budget: ${budget}s"
-          bun x playwright test --project=chromium --project=chromium-host-fixture --shard=${{ matrix.shard }}/16 --retries=1 --global-timeout=$(( budget * 1000 )) --reporter=line,json
+          echo "test budget: ${budget}s, ${#specs[@]} spec files"
+          bun x playwright test --project=chromium --project=chromium-host-fixture --retries=1 --global-timeout=$(( budget * 1000 )) --reporter=line,json "${specs[@]}"
       - name: Summarize
         if: always()
         run: |
