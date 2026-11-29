@@ -12,6 +12,7 @@ import { markCriticalSection } from '../core/event-loop-monitor.js';
 import { safeKillProcessGroup } from '../core/process-group-kill.js';
 import { gitQuietAt, oldestOwnGitStart, refuseGitInQuiet, trackOwnGit } from './git-children.js';
 import { log } from '../logging/index.js';
+import { gitConfigMemo } from './git-config-memo.js';
 import { SYNCED_FILE_EXTENSIONS, SYNCED_FILE_MAX_BYTES, SYNCED_FILES_DIR } from '../core/plugins/plugin-file-rules.js';
 import {
   healJsonFileFromHistory,
@@ -683,6 +684,7 @@ export function invalidateSyncProbeCache(): void {
 /** Test hook: forget every probe answer, including git-availability. */
 export function resetSyncProbeCacheForTest(): void {
   invalidateSyncProbeCache();
+  forgetCloudRemoteCredentials();
   gitAvailableProbe.value = undefined;
   gitAvailableProbe.at = 0;
   gitAvailableProbe.inflight = null;
@@ -1889,6 +1891,8 @@ export function setRemote(url: string): void {
     git(`remote add origin ${url}`);
   }
   hardenGitConfigPerms(url);
+  // The pairing is kept per version of .git/config; a change made here is seen at once.
+  forgetCloudRemoteCredentials();
   // The async guard caches per-cwd; changing the remote is the one thing that
   // invalidates it (e.g. swapping a credentialed HTTPS URL for SSH).
   invalidateCredentialGuardCache();
@@ -4083,22 +4087,35 @@ const LAST_SYNC_CACHE_MS = 30_000;
  * caller that acts on "no companion" takes it (tests/core/pairing-read-strict.test.ts).
  */
 export function getCloudRemoteCredentials(options?: { strict?: boolean }): { domain: string; token: string; secure: boolean } | null {
-  if (options?.strict) {
-    if (!fs.existsSync(path.join(WALNUT_HOME, '.git'))) return null;
-    const remotes = new Set(git('remote').split('\n'));
-    for (const remote of ['cloud', 'origin']) {
-      if (!remotes.has(remote)) continue;
-      const parsed = parseCloudRemoteUrl(git(`remote get-url ${remote}`));
-      if (parsed) return parsed;
-    }
+  const { key, kept } = cloudRemoteMemo.peek();
+  if (kept) return kept.value;
+  // Every read is the strict one, kept only when git answered; a loose caller reads a failure as "none".
+  try {
+    const value = readCloudRemoteCredentialsSync();
+    cloudRemoteMemo.remember(key, value);
+    return value;
+  } catch (err) {
+    if (options?.strict) throw err;
     return null;
   }
+}
+
+function readCloudRemoteCredentialsSync(): { domain: string; token: string; secure: boolean } | null {
+  if (!fs.existsSync(path.join(WALNUT_HOME, '.git'))) return null;
+  const remotes = new Set(git('remote').split('\n'));
   for (const remote of ['cloud', 'origin']) {
-    const parsed = parseCloudRemoteUrl(gitSafe(`remote get-url ${remote}`));
+    if (!remotes.has(remote)) continue;
+    const parsed = parseCloudRemoteUrl(git(`remote get-url ${remote}`));
     if (parsed) return parsed;
   }
   return null;
 }
+
+/** The companion pairing, kept per version of the data repo's .git/config. */
+const cloudRemoteMemo = gitConfigMemo<{ domain: string; token: string; secure: boolean } | null>(WALNUT_HOME);
+
+/** Tests that rewrite the data repo's remotes between reads in one second. */
+export function forgetCloudRemoteCredentials(): void { cloudRemoteMemo.clear(); }
 
 /** A companion remote carries its device token as the URL password and serves /git/. */
 export function parseCloudRemoteUrl(url: string | null | undefined): { domain: string; token: string; secure: boolean } | null {
@@ -4123,13 +4140,20 @@ export function parseCloudRemoteUrl(url: string | null | undefined): { domain: s
  * A failed git read in a repo that exists still rejects.
  */
 export async function getCloudRemoteCredentialsAsync(options?: { strict?: boolean }): Promise<{ domain: string; token: string; secure: boolean } | null> {
-  if (options?.strict && !(await fs.promises.stat(path.join(WALNUT_HOME, '.git')).then(() => true, () => false))) return null;
-  const read = options?.strict ? gitAsync : gitSafeAsync;
-  const names = await read('remote');
-  const remotes = new Set(names?.split('\n'));
+  // Every host's bridge push, the cloud box probe and the pairing routes read this
+  // together: one read per version of .git/config (git-config-memo.ts, 2026-11-28).
+  // The shared read is always the strict one, so strict and loose callers that join
+  // it each get their own answer: a loose caller reads a failure as "none".
+  const read = cloudRemoteMemo.get(readCloudRemoteCredentialsAsync);
+  return options?.strict ? read : read.catch(() => null);
+}
+
+async function readCloudRemoteCredentialsAsync(): Promise<{ domain: string; token: string; secure: boolean } | null> {
+  if (!(await fs.promises.stat(path.join(WALNUT_HOME, '.git')).then(() => true, () => false))) return null;
+  const remotes = new Set((await gitAsync('remote')).split('\n'));
   for (const remote of ['cloud', 'origin']) {
     if (!remotes.has(remote)) continue;
-    const parsed = parseCloudRemoteUrl(await read(`remote get-url ${remote}`));
+    const parsed = parseCloudRemoteUrl(await gitAsync(`remote get-url ${remote}`));
     if (parsed) return parsed;
   }
   return null;

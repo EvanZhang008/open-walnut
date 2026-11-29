@@ -2343,9 +2343,14 @@ export class DaemonConnection {
           })
         }
       } catch (err) {
-        log.session.warn('DaemonConnection: bridge config push failed', {
-          host: this.hostKey, error: err instanceof Error ? err.message : String(err),
-        })
+        const error = err instanceof Error ? err.message : String(err)
+        // The link closed while the push was out: nothing failed on the daemon, and
+        // the reconnect pushes again (setConnected), so this is not a warning.
+        if (!this._connected || this._destroyed) {
+          log.session.info('DaemonConnection: bridge config push dropped, the link closed (pushed again on reconnect)', { host: this.hostKey, error })
+          return
+        }
+        log.session.warn('DaemonConnection: bridge config push failed', { host: this.hostKey, error })
         this.bridgePushFailed(off)
       } finally {
         this.bridgePushInFlight = false
