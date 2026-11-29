@@ -148,7 +148,8 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     expect(pushes.hosts).toEqual([])
 
     commitStands()
-    await until(async () => !!(await readCache())['bridge-machine-h'])
+    // The token is kept, then the push goes (a dynamic import): wait for both, so no push lands in the next test.
+    await until(async () => !!(await readCache())['bridge-machine-h'] && pushes.hosts.length > 0)
     expect(switchCommitUnconfirmed()).toBeNull()
     expect(pushes.hosts).toEqual(['machine-h'])
     expect(machineTokensHeldForCommit()).toEqual([])
@@ -164,7 +165,8 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     await expect(getBridgeConfigForHost('machine-h')).rejects.toThrow('Bridge credential unavailable')
     expect(writes()).toEqual([])
     commitStands()
-    await until(async () => !!(await readCache())['bridge-machine-h'])
+    // The token is kept, then the push goes (a dynamic import): wait for both, so no push lands in the next test.
+    await until(async () => !!(await readCache())['bridge-machine-h'] && pushes.hosts.length > 0)
     expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices'])
   })
 
@@ -175,7 +177,8 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     box.failCreates = 1
     const at = Date.now()
     commitStands()
-    await until(async () => !!(await readCache())['bridge-machine-h'])
+    // The token is kept, then the push goes (a dynamic import): wait for both, so no push lands in the next test.
+    await until(async () => !!(await readCache())['bridge-machine-h'] && pushes.hosts.length > 0)
     expect(Date.now() - at).toBeLessThan(4_000)
     expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices', 'POST /api/devices'])
     expect(pushes.hosts).toEqual(['machine-h'])
@@ -189,7 +192,8 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     expect(writes()).toEqual([])
     expect(machineTokensHeldForCommit()).toEqual(['machine-h'])
     commitStands()
-    await until(async () => !!(await readCache())['bridge-machine-h'])
+    // The token is kept, then the push goes (a dynamic import): wait for both, so no push lands in the next test.
+    await until(async () => !!(await readCache())['bridge-machine-h'] && pushes.hosts.length > 0)
     expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices'])
   })
 
