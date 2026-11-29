@@ -68,7 +68,8 @@ async function recordOnB(cw: ConsoleWorld, id: string): Promise<{ state?: string
   return ((r.json?.plugins ?? []) as Array<{ id: string; state?: string; reason?: string }>).find((p) => p.id === id) ?? null
 }
 
-const heldOnB = (rec: { state?: string; reason?: string } | null) => rec?.state === 'disabled' && /machine-a|machine that led before/i.test(rec.reason ?? '')
+// Held because A's report says it runs there (not a boot hold, which waits for that report).
+const heldOnB = (rec: { state?: string; reason?: string } | null) => rec?.state === 'disabled' && /^Its backend runs on machine-a/.test(rec.reason ?? '')
 
 export async function rehearsePluginBackend(root: string, print: (c: Check) => void, opts: { portA?: number; portB?: number; log?: (s: string) => void } = {}): Promise<Checks> {
   const log = opts.log ?? (() => {})
