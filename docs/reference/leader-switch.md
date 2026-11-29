@@ -2577,6 +2577,10 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
     kind `door` (not built). No real-data switch away from the Mac until one of them is rehearsed.
   Tests: `tests/core/leader/switch/witness-relay.test.ts` (the path, the red control, a hostile relay, the check's refusal and
   note), `tests/core/leader/switch/leader-relay.test.ts` ("the leader stopped", "the check refuses").
+- **An old leader behind NAT (a Mac) does not dial the new leader's host door after the switch.** The host service the
+  switch sets up there (`oldMachineHostServiceSpec`, `host-follow.ts`) runs no session end, so it never dials the door,
+  and the door credential is issued only to a host the manager sees running. The new leader reaches the old machine only
+  through its daemon link or walnut-net. The dial is being built (task 1ce43862, D3).
 - **The service role, as tested**: the two call sites and the start hook run against the real mode writer on a scratch install
   root (`tests/core/leader/switch/service-role.test.ts`). Not tested: a compiled leader run of a switched service, the boot
   time at real size, and the Mac half.
