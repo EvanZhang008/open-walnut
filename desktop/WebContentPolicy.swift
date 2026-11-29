@@ -168,9 +168,13 @@ struct WebContentPolicy {
         // Another reload would not help either, and a swap at this size costs more than it frees
         // (replacesProcess): the page stays as it is until it reaches forceBytes. A newer bundle
         // still loads, at the stale bundle's own break: that reload is not for memory.
+        // While the newer bundle waits for its break the hold stays this one, not the stale
+        // bundle's "user_active": that hold shows the memory notice after its quiet window, and
+        // here the notice's reload would not help (2026-11-29: shown at 2.3 to 2.6 GB this way).
         if reason == .footprint && state.reloadDidNotHelp {
-            guard sample.bundleStale else { return .suppressed(reason, why: "reload_did_not_help") }
-            if !(hidden || sample.userIdle >= idleForStaleBundle) { return .suppressed(.staleBundle, why: "user_active") }
+            guard sample.bundleStale, hidden || sample.userIdle >= idleForStaleBundle else {
+                return .suppressed(reason, why: "reload_did_not_help")
+            }
             return .recycle(.staleBundle)
         }
         if !gateOpen { return .suppressed(reason, why: "user_active") }
@@ -227,8 +231,8 @@ struct WebContentPolicy {
 /// (or for its process to come of age) shows nothing. The notice shows only when
 /// the swap needs the person (text a reload would lose, the hourly budget spent)
 /// or has waited `quietWindow` for a pause that never came, and at most ONCE per
-/// page load: Later means not again until the page is loaded again (a new process
-/// or a reload in place).
+/// page process: Later means not again until a new process. A reload in place
+/// keeps that (`pageLoadedAgain`).
 struct MemoryNoticeState {
     /// How long a critical page may wait for the quiet swap before the notice shows.
     static let quietWindow: TimeInterval = 300
@@ -272,7 +276,16 @@ struct MemoryNoticeState {
         spent = true
     }
 
+    /// A new page process: nothing it was told about the old one applies.
     mutating func reset() { self = MemoryNoticeState() }
+
+    /// The page loaded again in its own process (a newer bundle, a reload for memory). The
+    /// process and its memory are the same, so a notice already shown in it is not shown again
+    /// (2026-11-29, the user: "this keep showing"): only a new process makes it news again.
+    mutating func pageLoadedAgain() {
+        shown = false
+        criticalSince = nil
+    }
 }
 
 struct WebContentWatchdogState {

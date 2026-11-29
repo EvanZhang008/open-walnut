@@ -128,6 +128,30 @@ struct WebContentPolicyTests {
                      "the hourly budget spent: the notice at once")
         notice.reset()
 
+        // Once per page process: a reload in place (a newer bundle, a reload for memory) does not
+        // bring back a notice already shown; only a new process starts over (2026-11-29, "this keep showing").
+        do {
+            let held = WatchdogVerdict.suppressed(.footprint, why: "unsaved_work")
+            var once = MemoryNoticeState()
+            precondition(once.update(level: .critical, verdict: held, now: now), "shown the first time")
+            once.dismiss(at: now)
+            once.pageLoadedAgain()
+            for minutes in [0, 5, 30, 120] as [TimeInterval] {
+                precondition(!once.update(level: .critical, verdict: held, now: now.addingTimeInterval(minutes * 60)),
+                             "a reload in place brought the dismissed notice back after \(minutes) min")
+            }
+            var upNotDismissed = MemoryNoticeState()
+            precondition(upNotDismissed.update(level: .critical, verdict: held, now: now))
+            upNotDismissed.pageLoadedAgain()
+            precondition(!upNotDismissed.update(level: .critical, verdict: held, now: now.addingTimeInterval(600)),
+                         "a notice up when the page reloaded does not come back in the same process")
+            precondition(!once.update(level: .normal, verdict: .hold, now: now.addingTimeInterval(7_200)))
+            precondition(!once.update(level: .critical, verdict: held, now: now.addingTimeInterval(7_300)),
+                         "a reload, a normal size and a new climb in the same process: still not again")
+            once.reset()
+            precondition(once.update(level: .critical, verdict: held, now: now), "a new process starts fresh")
+        }
+
         // Guard for the whole class of holds: every reason a swap can be held for is
         // either one a pause or the process's age ends by itself (no notice), or one
         // only the person ends (the notice). A new reason must be put on one side.
@@ -216,9 +240,16 @@ struct WebContentPolicyTests {
                         let heldBy: String? = { if case let .suppressed(_, why) = verdict { return why }; return nil }()
                         if mbValue < 3_500 {
                             if stale {
-                                precondition(verdict == .recycle(.staleBundle) || verdict == .suppressed(.staleBundle, why: "user_active"),
+                                // A newer bundle still loads at its own break; until then the page is kept
+                                // with no notice, however long the person works (2026-11-29: the stale
+                                // bundle's own hold showed the notice at 2.3 to 2.6 GB).
+                                precondition(verdict == .recycle(.staleBundle) || verdict == .suppressed(.footprint, why: "reload_did_not_help"),
                                              "a newer bundle still loads: \(mbValue)MB idle \(idle) -> \(verdict)")
                                 if !visible || idle >= policy.idleForStaleBundle { precondition(verdict == .recycle(.staleBundle)) }
+                                if verdict != .recycle(.staleBundle) {
+                                    precondition(!shown && !n.update(level: .critical, verdict: verdict, now: now.addingTimeInterval(MemoryNoticeState.quietWindow * 4)),
+                                                 "no notice while the newer bundle waits: \(mbValue)MB idle \(idle)")
+                                }
                             } else {
                                 precondition(verdict == .suppressed(.footprint, why: "reload_did_not_help") && !shown,
                                              "kept, with no notice: \(mbValue)MB idle \(idle) -> \(verdict)")

@@ -92,7 +92,7 @@ final class WebContentWatchdog {
         state.recordReload(.staleBundle, at: Date())
         stopPauseCheck()
         lastSample = nil
-        notice.reset()
+        notice.pageLoadedAgain()
         removeNotice()
         breakdowns = BreakdownCadence()
         unsavedHoldUntil = nil
@@ -301,7 +301,7 @@ final class WebContentWatchdog {
         stopPauseCheck()
         lastSample = nil
         breakdowns = BreakdownCadence()
-        notice.reset()
+        notice.pageLoadedAgain()
         removeNotice()
         webView.reloadFromOrigin()
         // A process this bloated can hang on the reload, and no sample runs while the page
