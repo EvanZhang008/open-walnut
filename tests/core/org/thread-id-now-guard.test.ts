@@ -99,7 +99,9 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
       expect(merge, f).toBeGreaterThan(-1)
       expect(src.indexOf('markMergedThere('), f).toBeGreaterThan(merge)
     }
-    expect(bodyOf('src/core/org/threads-model.ts', 'mergeThreads')).toMatch(/was: \[\.\.\.new Set\(\[fromId/)
+    const merge = bodyOf('src/core/org/threads-model.ts', 'mergeThreads')
+    expect(merge).toMatch(/const wasIds = \[\.\.\.new Set\(\[fromId/)
+    expect(merge).toMatch(/\bwas: wasIds,/)
     // The pointers an older build left: one pass after every start, through the store's own write.
     expect(read('src/web/server.ts')).toMatch(/const \{ startKeepMergedIds \} = await import\('\.\.\/core\/org\/thread-merged-ids\.js'\)[\s\S]{0,120}mergedIdsHandle = startKeepMergedIds\(\)/)
     const pass = bodyOf('src/core/org/thread-merged-ids.ts', 'keepOldMergedIds')
