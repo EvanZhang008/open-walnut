@@ -101,6 +101,8 @@ export interface SessionPreambleOptions {
   shellSetupFile?: string
   /** The `export PATH=...` step that appends the common tool dirs and the shim dir (the daemon's own). */
   fallbackPathStep: string
+  /** The launch shims' dir (session-env.ts): first on PATH, so an app the session opens gets no session env. */
+  launchShimDir?: string
 }
 
 /**
@@ -131,6 +133,9 @@ export function buildSessionPreamble(o: SessionPreambleOptions): string {
     NODE_DISCOVERY_SHELL,
     // Last, so neither the node dir nor the node discovery above can put another `walnut` ahead.
     ...(o.gatewayFirst ? ['export PATH=' + shellQuote(o.shimDir) + ':"$PATH"'] : []),
+    // And the launch shims before all: `open`, `osascript`, `xdg-open` and `tmux` hand what they
+    // start to the user, who must not get this session's variables (session-env.ts).
+    ...(o.launchShimDir ? ['export PATH=' + shellQuote(o.launchShimDir) + ':"$PATH"'] : []),
   ].join('; ')
 }
 

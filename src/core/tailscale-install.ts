@@ -23,6 +23,7 @@ import { gitChildEnv } from '../lib/git-env.js'
 import { safeKillProcessGroup } from './process-group-kill.js'
 import { forgetTailscaleStatus, tailscaleDetail } from './tailnet.js'
 import { log } from '../logging/index.js'
+import { appLaunchEnv } from '../providers/session-env.js'
 
 export const TAILSCALE_CASK = 'tailscale-app'
 const INSTALL_TIMEOUT_MS = 15 * 60_000
@@ -93,7 +94,7 @@ async function realLocateBrew(): Promise<string | null> {
 }
 
 const realOpenApp = (): Promise<void> => new Promise((resolve, reject) => {
-  execFile('open', ['-a', 'Tailscale'], { timeout: OPEN_TIMEOUT_MS, encoding: 'utf8' }, (err, _stdout, stderr) => {
+  execFile('open', ['-a', 'Tailscale'], { timeout: OPEN_TIMEOUT_MS, encoding: 'utf8', env: appLaunchEnv(process.env) }, (err, _stdout, stderr) => {
     if (err) {
       const why = String(stderr ?? '').trim().split('\n')[0] || err.message
       reject(new Error(why))

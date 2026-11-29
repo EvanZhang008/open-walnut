@@ -371,10 +371,11 @@ describe('daemon wiring: host-local commands (transcript, grep, git, fs, externa
     expect(start).toBeGreaterThan(0)
     expect(end).toBeGreaterThan(at)
     const envObject = startSrc.slice(start, end)
-    // Built from the runtime's own env (daemonEnv, options.env: process.env in a daemon of its own).
+    // Built from the runtime's own env (daemonEnv, options.env: process.env in a daemon of its own),
+    // without a session's identity it may have inherited (session-env.ts).
     // Before the session start moved out, this window ran from an unrelated ps env over a thousand
     // lines of the runtime, so the old check did not read the CLI's env object at all.
-    expect(envObject).toMatch(/^env: \{\s*\.\.\.daemonEnv,/)
+    expect(envObject).toMatch(/^env: \{(?:\s*\/\/[^\n]*)*\s*\.\.\.withoutSessionIdentity\(daemonEnv\),/)
     // Unset, except a service set's own runtime place (service-set.ts setRuntimeTreesDirOf:
     // undefined unless the daemon is a set's and its dir is that set's), so a set's sessions
     // never unpack into the default Walnut's runtime.

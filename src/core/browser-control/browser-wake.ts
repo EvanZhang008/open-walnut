@@ -38,6 +38,7 @@ import path from 'node:path'
 import { IS_DEMO, IS_EPHEMERAL, TMP_DIR, WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { installRoot } from './extension-install.js'
+import { appLaunchEnv } from '../../providers/session-env.js'
 
 /** Chromium browsers on a Mac: the app and its data folder under ~/Library/Application Support. */
 export const MAC_BROWSERS: ReadonlyArray<{ app: string; dir: string }> = [
@@ -256,7 +257,7 @@ async function doWake(deps: WakeDeps): Promise<WakeResult> {
   local.set(c.device, { ...c.b, wokeAt: now })
   save(file, now, true)
   const run = deps.run ?? ((cmd, args) => new Promise<void>((resolve, reject) => {
-    execFile(cmd, args, { timeout: 15_000 }, (err) => (err ? reject(err) : resolve()))
+    execFile(cmd, args, { timeout: 15_000, env: appLaunchEnv(process.env) }, (err) => (err ? reject(err) : resolve()))
   }))
   const origin = deps.origin ?? process.env.WALNUT_SERVER_URL ?? 'http://localhost:3456'
   try {

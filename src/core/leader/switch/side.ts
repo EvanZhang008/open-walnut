@@ -19,6 +19,7 @@ import { confirmStandby, readStandbyServer, type StandbyServer } from './handed-
 import { standbyServerFile } from './machine-id.js'
 import { alive, serverCommand, stopPid, tail } from '../../trial-start/process.js'
 import { waitForConsolePort } from './console-port.js'
+import { SESSION_IDENTITY_KEYS } from '../../../providers/session-env.js'
 import { consoleDir, consoleDirOfAccount } from '../../handed-over-console.js'
 import type { WitnessReachReport } from './witness-reach.js'
 
@@ -37,8 +38,6 @@ const CLEAN_START_KEEP = ['HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'PATH', 
  * starts must count the same permit).
  */
 const CLEAN_START_KEEP_PREFIXES = ['WALNUT_DAEMON_', 'XDG_', 'WALNUT_LEADER_PERMIT_']
-/** The session identity of whoever ran the switch (an agent's): never on a server the switch starts. */
-const JOB_IDENTITY = ['WALNUT_SESSION_ID', 'WALNUT_TASK_DIR', 'CLAUDECODE']
 /**
  * Set by the test setup (tests/setup/exec-guard.ts), never on a real machine: this env is a test run's
  * isolation (its fake HOME, its exec guard, its knobs that keep servers off the real world), which every
@@ -58,7 +57,7 @@ export const TEST_ENV_PASSES_ON = 'WALNUT_TEST_ENV_PASSES_ON'
 export function cleanStartEnv(from: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   if (from[TEST_ENV_PASSES_ON] === '1') {
-    for (const [k, v] of Object.entries(from)) if (typeof v === 'string' && !JOB_IDENTITY.includes(k)) env[k] = v
+    for (const [k, v] of Object.entries(from)) if (typeof v === 'string' && !SESSION_IDENTITY_KEYS.includes(k)) env[k] = v
     return env
   }
   for (const [k, v] of Object.entries(from)) {

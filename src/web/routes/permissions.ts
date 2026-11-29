@@ -22,6 +22,7 @@ import { requestCalendarAccess } from '../../core/calendar/sources/eventkit.js';
 import { bus } from '../../core/event-bus.js';
 import type { PermissionGrantedEvent } from '../../core/event-types.js';
 import { log } from '../../logging/index.js';
+import { appLaunchEnv } from '../../providers/session-env.js';
 
 export const permissionsRouter = Router();
 
@@ -44,7 +45,7 @@ permissionsRouter.post('/:id/open-settings', async (req, res) => {
   }
   // `open` with a fixed, server-owned URL (never user input — the deep link
   // comes from our own registry, so this can't be turned into open-anything).
-  execFile('/usr/bin/open', [perm.settingsUrl], { timeout: 5_000 }, (err) => {
+  execFile('/usr/bin/open', [perm.settingsUrl], { timeout: 5_000, env: appLaunchEnv(process.env) }, (err) => {
     if (err) log.web.warn('open settings failed', { id: perm.id, error: String(err).slice(0, 200) });
   });
   // When the grant target is a PATH, put it on the Mac's clipboard in the same

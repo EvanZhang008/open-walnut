@@ -14,6 +14,7 @@ import path from 'node:path'
 import { BUDGET_CHECKING_TEXT, type BudgetGate } from './daemon-core.js'
 import type { AcpStartParams, createAcpDaemon } from './acp-daemon.js'
 import { ensureTaskDir } from './task-dir-core.js'
+import { SESSION_ADDED_ENV, SESSION_PATH_DIRS, blankSessionIdentity, sessionAddedEnv } from './session-env.js'
 import type { createUsageBudgetRuntime, BudgetVerdict } from './usage-budget-runtime.js'
 import type { createHostCallTokens } from './host-call-token-core.js'
 import type { SessionData, SessionGate } from './daemon-session-types.js'
@@ -42,6 +43,8 @@ export interface DaemonAcpSessionsDeps<W extends object> extends DaemonReplies<W
   isJournalSid: (sid: unknown) => sid is string
   walnutThroughGateway: (env: Record<string, unknown> | undefined, home: unknown) => boolean
   sessionPathWithShim: (base: string, throughGateway: boolean) => string
+  /** Walnut's own dirs on a session's PATH (session-env.ts SESSION_PATH_DIRS). */
+  sessionPathDirs: () => string
   sessionWalnutApiUrl: (env: Record<string, unknown> | undefined) => string | undefined
   /** The page silencer (pw-silence-core.ts). */
   pwSilenceFile: () => Promise<string | null>
@@ -51,7 +54,7 @@ export interface DaemonAcpSessionsDeps<W extends object> extends DaemonReplies<W
 }
 
 export function createDaemonAcpSessions<W extends object>(deps: DaemonAcpSessionsDeps<W>) {
-  const { daemonEnv, DAEMON_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, sessions, acp, usageBudget, budgetGate, sessionStartGate, demoQuiesce, hostCallTokens, recordAcpRuntime, isJournalSid, walnutThroughGateway, sessionPathWithShim, sessionWalnutApiUrl, secretsSessionEnv, pwSilenceFile, pwSilenceAcpOptions, logMsg, sendOk, sendError, sendFrame } = deps
+  const { daemonEnv, DAEMON_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, sessions, acp, usageBudget, budgetGate, sessionStartGate, demoQuiesce, hostCallTokens, recordAcpRuntime, isJournalSid, walnutThroughGateway, sessionPathWithShim, sessionPathDirs, sessionWalnutApiUrl, secretsSessionEnv, pwSilenceFile, pwSilenceAcpOptions, logMsg, sendOk, sendError, sendFrame } = deps
 
   async function cmdAcpStart(ws: W, id: number, cmd: Record<string, unknown>) {
     const params = cmd as unknown as AcpStartParams
@@ -72,6 +75,9 @@ export function createDaemonAcpSessions<W extends object>(deps: DaemonAcpSession
     const startHome = (cmd as { home?: unknown }).home
     const throughGateway = walnutThroughGateway(params.env, startHome)
     params.env = {
+      // '' unsets a session's identity this daemon inherited (started from inside a session),
+      // as the native spawn drops it (session-env.ts).
+      ...blankSessionIdentity(daemonEnv),
       ...secretsSessionEnv(),
       ...params.env,
       WALNUT_AGENT_SOCKET: GATEWAY_SOCK_PATH,
@@ -90,6 +96,9 @@ export function createDaemonAcpSessions<W extends object>(deps: DaemonAcpSession
       WALNUT_CALL_TOKEN: '',
       ...hostCallTokens.envFor(startHome, typeof params.env?.WALNUT_SESSION_ID === 'string' && params.env.WALNUT_SESSION_ID ? params.env.WALNUT_SESSION_ID : params.sid),
     }
+    // What an app the worker's session starts drops (session-env.ts appLaunchEnv, the launch shims).
+    params.env[SESSION_ADDED_ENV] = sessionAddedEnv(daemonEnv, params.env)
+    params.env[SESSION_PATH_DIRS] = sessionPathDirs()
     return sessionStartGate.run(params.sid, async () => {
       if (!params.providerSessionId && fs.existsSync(cancelledStartPath(params.sid))) throw new Error('Initial start was cancelled; retry task_start on the same task')
       if (demoQuiesce.fenced) throw new Error('acpStart: Demo is stopping; no new worker starts')

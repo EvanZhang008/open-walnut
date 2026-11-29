@@ -29,6 +29,8 @@ export interface DaemonSessionShellDeps {
   DAEMON_DIR: string
   /** The `walnut` shim dir of the agent gateway. */
   GATEWAY_SHIM_DIR: string
+  /** The launch shims' dir (session-env.ts writeLaunchShims), first on every session's PATH. */
+  LAUNCH_SHIM_DIR: string
   /** This daemon is a service set's, beside another Walnut (own-walnut-first.ts): every session finds its shim first. Default false. */
   walnutFirst?: boolean
   /** The install home's bin dir, when this daemon installed one (daemon-cli-path.ts). */
@@ -53,7 +55,7 @@ export interface DaemonSessionShellDeps {
 }
 
 export function createDaemonSessionShell(deps: DaemonSessionShellDeps) {
-  const { daemonEnv, SERVICE_MODE, DAEMON_STATE_DIR, DAEMON_DIR, GATEWAY_SHIM_DIR, walnutFirst = false, INSTALL_HOME_BIN, childUse, hostRuntime, walnutOfHome, followsHere, sessionHomeOf, spawnFallbackPath, setTimeout, clearTimeout, logMsg } = deps
+  const { daemonEnv, SERVICE_MODE, DAEMON_STATE_DIR, DAEMON_DIR, GATEWAY_SHIM_DIR, LAUNCH_SHIM_DIR, walnutFirst = false, INSTALL_HOME_BIN, childUse, hostRuntime, walnutOfHome, followsHere, sessionHomeOf, spawnFallbackPath, setTimeout, clearTimeout, logMsg } = deps
 
   /**
    * The user's login shell in passwd: a service a launcher starts has SHELL=/bin/sh, and the
@@ -128,7 +130,7 @@ export function createDaemonSessionShell(deps: DaemonSessionShellDeps) {
    * builder; host.preflight asks through it too, as hostRuntime's spawnPreamble).
    */
   function buildSpawnPreamble(o: { nodeDir?: string; gatewayFirst?: boolean; shellSetupFile?: string } = {}): string {
-    return buildSessionPreamble({ shimDir: GATEWAY_SHIM_DIR, installHomeBin: INSTALL_HOME_BIN, fallbackPathStep: spawnFallbackPath(), ...o })
+    return buildSessionPreamble({ shimDir: GATEWAY_SHIM_DIR, launchShimDir: LAUNCH_SHIM_DIR, installHomeBin: INSTALL_HOME_BIN, fallbackPathStep: spawnFallbackPath(), ...o })
   }
 
   /**
@@ -174,9 +176,14 @@ export function createDaemonSessionShell(deps: DaemonSessionShellDeps) {
     return typeof url === 'string' && url.trim() ? url.trim() : undefined
   }
 
-  /** A session PATH with the shim dir first or, for the hub's own sessions (walnutThroughGateway false), last. */
+  /** A session PATH with the shim dir first or, for the hub's own sessions (walnutThroughGateway false), last; the launch shims before all. */
   function sessionPathWithShim(base: string, throughGateway: boolean): string {
-    return pathWithShim(base, GATEWAY_SHIM_DIR, throughGateway)
+    return pathWithShim(pathWithShim(base, GATEWAY_SHIM_DIR, throughGateway), LAUNCH_SHIM_DIR, true)
+  }
+
+  /** Walnut's own dirs on a session's PATH, colon-separated: what an app the session starts takes off its PATH (session-env.ts SESSION_PATH_DIRS). */
+  function sessionPathDirs(): string {
+    return [LAUNCH_SHIM_DIR, GATEWAY_SHIM_DIR].join(':')
   }
 
   /** The env of a CLI's inline `--settings` (claude-code-session.ts sends it inline), if any. */
@@ -216,5 +223,5 @@ export function createDaemonSessionShell(deps: DaemonSessionShellDeps) {
     throw Object.assign(new Error(gate.message), { code: 'CLAUDE_RUNTIME', errorKind: gate.code })
   }
 
-  return { passwdReady, sessionShell, shellSetupStore, shellSetupOfStart, buildSpawnPreamble, walnutThroughGateway, sessionWalnutApiUrl, sessionPathWithShim, settingsEnvOf, gateClaudeLaunch }
+  return { passwdReady, sessionShell, shellSetupStore, shellSetupOfStart, buildSpawnPreamble, walnutThroughGateway, sessionWalnutApiUrl, sessionPathWithShim, sessionPathDirs, settingsEnvOf, gateClaudeLaunch }
 }

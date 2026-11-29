@@ -11,6 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { takeExitOnOrphanRequest, watchForOrphan } from '../lib/exit-on-orphan.js'
+import { SESSION_IDENTITY_KEYS } from '../providers/session-env.js'
 
 /** How long a SIGTERMed server may spend in stopServer() before it exits anyway. */
 export const SHUTDOWN_BAIL_MS = 7_000
@@ -27,14 +28,11 @@ export const SWITCH_ABORT_BAIL_MS = 30_000
  * into a new folder), its task_list narrowed to the deployer's folder.
  */
 export function forgetInheritedSessionIdentity(env: NodeJS.ProcessEnv = process.env): void {
-  delete env.WALNUT_SESSION_ID
-  delete env.WALNUT_AGENT_SOCKET
-  // That session's task directory too: the local daemon, the in-app terminal and
-  // every script a child runs would otherwise write into another task's.
-  delete env.WALNUT_TASK_DIR
-  // A server started in a session's terminal is not that terminal's job either: its
-  // daemon and helpers would be listed as that session's servers (port-scan-core.ts).
-  delete env.WALNUT_TERMINAL_SESSION_ID
+  // Its task directory too (the local daemon, the in-app terminal and every script a child runs
+  // would write into another task's), its terminal's id (its daemon and helpers would be listed as
+  // that terminal's servers, port-scan-core.ts), and its engine's markers (a Claude Code
+  // CLAUDE_CODE_CHILD_SESSION on every process it starts): session-env.ts names them all.
+  for (const k of SESSION_IDENTITY_KEYS) delete env[k]
 }
 
 /**

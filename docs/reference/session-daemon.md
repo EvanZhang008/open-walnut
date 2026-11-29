@@ -401,6 +401,32 @@ Tests: `tests/providers/host-exec-detach.test.ts`, `tests/providers/acp-survive.
 `tests/providers/acp-ask-once.test.ts`, `tests/providers/trigger-restart-once.test.ts`,
 `tests/providers/oneshot-mcp-restart.test.ts`, `tests/core/hosts/host-script-reask.test.ts`.
 
+## An app a session opens gets no session env
+
+An agent session's shell carries the session: Claude Code puts `CLAUDECODE`,
+`CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_SESSION_ID` and `CLAUDE_PID` on every Bash child,
+and the daemon adds `WALNUT_SESSION_ID`, `WALNUT_CALL_TOKEN`, the task dir, the secrets the
+user let sessions have and the page silencer in `NODE_OPTIONS`. macOS `open` hands the
+caller's env to the app it launches, so an app an agent opened kept all of it, and every
+window the user opened in it later too (2026-11-29: a terminal an agent opened with `open -a`
+made the user's own `claude` say "Transcript saving is off: inherited
+CLAUDE_CODE_CHILD_SESSION marker"). One module owns the rule: `src/providers/session-env.ts`.
+
+- **Launch shims.** The daemon writes `open`, `osascript`, `xdg-open` and `tmux` into
+  `launch-bin` beside the gateway socket's `bin` and puts that dir first on every session's
+  PATH (the native preamble, an ACP worker's PATH, host_exec runs). Each drops the session's
+  variables (engine and Walnut prefixes, the names the daemon lists in
+  `WALNUT_SESSION_ADDED_ENV`, the silencer), takes Walnut's dirs off PATH and runs the real
+  command. A tmux server an agent starts opens the user's later windows, so it gets the same.
+- **Walnut's own launches.** Every `open` or `xdg-open` the server or CLI runs passes
+  `env: appLaunchEnv(process.env)`; `tests/providers/session-env.test.ts` finds each one in
+  `src/` and fails on one without it.
+- **Servers, daemons and new CLIs** drop only the session's identity (`SESSION_IDENTITY_KEYS`,
+  operator config kept): `web` forgets it at boot, and a daemon started inside a session never
+  hands it to the CLIs, ACP workers, host_exec runs and plugin jobs it starts.
+- **Not covered:** a program an agent runs by its full path in the background
+  (`/Applications/X.app/Contents/MacOS/X &`) is a plain child of its shell and keeps its env.
+
 ## A session's stdin FIFO is write-only (mode 0200), and nothing but its CLI may read it
 
 **A session's stdin FIFO is write-only (mode 0200), and nothing but its CLI may read it.** A FIFO

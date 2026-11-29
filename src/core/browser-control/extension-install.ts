@@ -33,6 +33,7 @@ import { inflateRawSync } from 'node:zlib'
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
 import { isThrowawayDataDir } from '../helper-build.js'
 import { resolveStaticDir } from '../../web/static-dir.js'
+import { appLaunchEnv } from '../../providers/session-env.js'
 
 export type ExtBrowser = 'chrome' | 'firefox'
 export const EXT_BROWSERS: readonly ExtBrowser[] = ['chrome', 'firefox']
@@ -199,7 +200,7 @@ export async function refreshInstalled(root = installRoot(), from = downloads(),
 function run(cmd: string, args: string[], input?: string): Promise<boolean> {
   return new Promise((resolve) => {
     let child
-    try { child = spawn(cmd, args, { stdio: [input === undefined ? 'ignore' : 'pipe', 'ignore', 'ignore'] }) } catch { resolve(false); return }
+    try { child = spawn(cmd, args, { stdio: [input === undefined ? 'ignore' : 'pipe', 'ignore', 'ignore'], env: appLaunchEnv(process.env) }) } catch { resolve(false); return }
     const t = setTimeout(() => { child.kill(); resolve(false) }, 8000)
     child.on('error', () => { clearTimeout(t); resolve(false) })
     child.on('exit', (code) => { clearTimeout(t); resolve(code === 0) })

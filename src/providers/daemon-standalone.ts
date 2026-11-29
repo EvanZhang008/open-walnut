@@ -147,6 +147,7 @@ import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { createHostExec, runWaitMatcher } from './host-exec-core.js'
 import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
+import { LAUNCH_SHIM_DIRNAME, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
 import { createHostMcp } from './host-mcp-core.js'
 import { createHostHttp } from './host-http-core.js'
 import { createBudgetPersistence } from './usage-budget-persistence.js'
@@ -405,6 +406,8 @@ const GATEWAY_SOCK_PATH = (demoQuiesce.isDemo
   : null) || path.join(DAEMON_DIR, GATEWAY_SOCKET_FILENAME)
 const GATEWAY_SHIM_DIR = path.join(path.dirname(GATEWAY_SOCK_PATH), 'bin')
 const GATEWAY_SHIM_PATH = path.join(GATEWAY_SHIM_DIR, 'walnut')
+/** The launch shims (session-env.ts): `open` and the rest, first on every session's PATH, start what they open without the session's env. */
+const LAUNCH_SHIM_DIR = path.join(path.dirname(GATEWAY_SOCK_PATH), LAUNCH_SHIM_DIRNAME)
 /** The live trigger check runs' gateway tokens (trigger-check-core.ts checkCallers). */
 const checkCallers = createCheckCallers()
 // Where Walnut saves a session's pictures on this host (user-line-images-core.ts):
@@ -1121,10 +1124,10 @@ async function reapAllSessionGroups(): Promise<void> {
 }
 
 // ── Shell helpers: the session shell, shell_setup, the preamble, the launch gate (daemon-session-shell.ts) ──
-const sessionShellHelpers = createDaemonSessionShell({ daemonEnv, SERVICE_MODE, DAEMON_STATE_DIR, DAEMON_DIR, GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), INSTALL_HOME_BIN, childUse, hostRuntime,
+const sessionShellHelpers = createDaemonSessionShell({ daemonEnv, SERVICE_MODE, DAEMON_STATE_DIR, DAEMON_DIR, GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), INSTALL_HOME_BIN, LAUNCH_SHIM_DIR, childUse, hostRuntime,
   // Defined further down (the session owners, the followers), so asked on use.
   walnutOfHome, followsHere: (home) => followerHere(home).here, sessionHomeOf: (sid) => sessionHomeOf(sid), spawnFallbackPath, setTimeout, clearTimeout, logMsg })
-const { passwdReady, sessionShell, shellSetupStore, shellSetupOfStart, buildSpawnPreamble, walnutThroughGateway, sessionWalnutApiUrl, sessionPathWithShim, settingsEnvOf, gateClaudeLaunch } = sessionShellHelpers
+const { passwdReady, sessionShell, shellSetupStore, shellSetupOfStart, buildSpawnPreamble, walnutThroughGateway, sessionWalnutApiUrl, sessionPathWithShim, sessionPathDirs, settingsEnvOf, gateClaudeLaunch } = sessionShellHelpers
 
 /** The fallback tool dirs and the shim dir, read each time a preamble is built. */
 function spawnFallbackPath(): string {
@@ -3437,11 +3440,7 @@ const PLUGIN_JOBS_DIR = SERVICE_MODE && DAEMON_STATE_DIR
   : IS_PROD_DAEMON_DIR ? path.join(HOME_DIR, '.open-walnut', 'tmp', 'plugin-jobs') : path.join(DAEMON_DIR, 'plugin-jobs')
 /** A job's environment: this daemon's, minus Walnut's own variables, with the shim dir on PATH (first for a service set, own-walnut-first.ts). */
 function pluginJobBaseEnv(): Record<string, string> {
-  const env: Record<string, string> = {}
-  for (const [k, v] of Object.entries(daemonEnv)) {
-    if (typeof v !== 'string' || k.startsWith('WALNUT_') || k.startsWith('OPEN_WALNUT_') || k === 'BUN_BE_BUN') continue
-    env[k] = v
-  }
+  const env = plainChildEnv()
   env.PATH = pathWithShim(daemonEnv.PATH, GATEWAY_SHIM_DIR, ownWalnutFirst(SET_ID))
   env.HOME = daemonEnv.HOME || HOME_DIR
   return env
@@ -5461,6 +5460,7 @@ function writeWalnutShim() {
   } catch (err) {
     logMsg('warn', 'walnut shim write failed', { error: (err as Error).message })
   }
+  if (!writeLaunchShims(fs, LAUNCH_SHIM_DIR, [GATEWAY_SHIM_DIR], path.join)) logMsg('warn', 'launch shims write failed', { dir: LAUNCH_SHIM_DIR })
   installUserWalnutShim()
 }
 
@@ -5681,7 +5681,7 @@ async function cmdTaskDirPrune(ws: ServerWebSocket<WsData>, id: number, cmd: Rec
 // What is defined further down in the body is asked on use.
 const acpSessions = createDaemonAcpSessions({ daemonEnv, DAEMON_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT: () => SECRETS_ROOT,
   secretsSessionEnv: () => secretsSessionEnv(), sessions, acp, usageBudget, budgetGate, sessionStartGate, demoQuiesce, hostCallTokens, recordAcpRuntime, isJournalSid,
-  walnutThroughGateway, sessionPathWithShim, sessionWalnutApiUrl, pwSilenceFile, pwSilenceAcpOptions, logMsg, sendOk, sendError, sendFrame })
+  walnutThroughGateway, sessionPathWithShim, sessionPathDirs, sessionWalnutApiUrl, pwSilenceFile, pwSilenceAcpOptions, logMsg, sendOk, sendError, sendFrame })
 const { cmdAcpStart, cmdAcpOp, cmdAcpStop, cmdAcpSubscribe, cancelledStartPath, cmdCancelPendingStart } = acpSessions
 
 // ── Start a Claude session (daemon-session-start.ts) ──
@@ -5693,7 +5693,7 @@ const sessionStart = createDaemonSessionStart({ daemonEnv, SERVICE_MODE, STREAMS
   readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal,
   namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata,
   cronMetadataConfig: () => cronMetadataConfig, cronProcess, hostCallTokens, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf,
-  buildSpawnPreamble, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions,
+  buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions,
   turnSnapshots: { onTurnStart: (sid, cwd) => turnSnapshots.onTurnStart(sid, cwd) },
   ensureWatcher: (sid) => ensureWatcher(sid),
   addSubscriber: (ws, sid, fromOffset) => addSubscriber(ws, sid, fromOffset),
@@ -5793,12 +5793,21 @@ const { oneShot, replyOneShot, transferCore, transferPack, desktopUpdate, hostFa
 const HOST_EXEC_DIR = SERVICE_MODE && DAEMON_STATE_DIR
   ? path.join(DAEMON_STATE_DIR, 'host-exec')
   : IS_PROD_DAEMON_DIR ? path.join(HOME_DIR, '.open-walnut', 'tmp', 'host-exec') : path.join(DAEMON_DIR, 'host-exec')
-function hostExecEnv(): Record<string, string> {
+/**
+ * This daemon's env for a child that is no session (a host_exec run, a plugin job): without
+ * Walnut's own variables and without a session's identity, which a daemon started from inside
+ * a session would otherwise hand on (session-env.ts).
+ */
+function plainChildEnv(): Record<string, string> {
   const env: Record<string, string> = {}
-  for (const [k, v] of Object.entries(daemonEnv)) {
-    if (typeof v !== 'string' || k.startsWith('WALNUT_') || k.startsWith('OPEN_WALNUT_') || k === 'BUN_BE_BUN') continue
+  for (const [k, v] of Object.entries(withoutSessionIdentity(daemonEnv))) {
+    if (k.startsWith('WALNUT_') || k.startsWith('OPEN_WALNUT_') || k === 'BUN_BE_BUN') continue
     env[k] = v
   }
+  return env
+}
+function hostExecEnv(): Record<string, string> {
+  const env = plainChildEnv()
   env.HOME = daemonEnv.HOME || HOME_DIR
   return env
 }
@@ -5812,8 +5821,9 @@ const hostExec = createHostExec({
   // Detached runs are listed with the surviving ACP workers (detached-registry.ts): one dir for a rollback's stop.
   registryDir: DETACHED_RUNS_DIR,
   env: hostExecEnv(),
-  // A service set's runs find its own `walnut` first, never the other Walnut's (own-walnut-first.ts).
-  ...(ownWalnutFirst(SET_ID) ? { pathFirst: GATEWAY_SHIM_DIR } : {}),
+  // The launch shims first, as in a session (session-env.ts); and a service set's runs find its
+  // own `walnut` first, never the other Walnut's (own-walnut-first.ts).
+  pathFirst: ownWalnutFirst(SET_ID) ? `${LAUNCH_SHIM_DIR}:${GATEWAY_SHIM_DIR}` : LAUNCH_SHIM_DIR,
   // wait_for's matcher: this program again (the stable copy once the shim made one), as --wait-matcher.
   matcher: () => ({ command: walnutCliArgv[0]!, args: [...walnutCliArgv.slice(1), '--wait-matcher'] }),
   childProcess: childUse,
@@ -6814,7 +6824,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       { file: VERSION_FILE, text: DAEMON_VERSION }, { file: INSTANCE_ID_FILE, text: DAEMON_INSTANCE_ID },
       ...(SERVICE_MODE ? [{ file: SERVICE_FILE, text: DAEMON_INSTANCE_ID }] : []),
     ]
-    const restored = keepRuntimeFiles({ fs, pid: process.pid, pidFile: PID_FILE, files, touch: [path.join(DAEMON_DIR, 'daemon.owner'), STAMP_FILE, SERVES_FILE, BRIDGE_FILE, ...[...bridgeLinks.keys()].filter(Boolean).map(bridgeFileFor)], touchDirs: [{ dir: GATEWAY_SHIM_DIR, match: /^walnut/ }, { dir: DAEMON_DIR, match: /\.(cjs|mjs|js)$|^daemon-(darwin|linux)-[a-z0-9-]+$|^dtach-/ }], registryFile: REGISTRY_FILE, persistRegistry: () => persistRegistry(), now: new Date() })
+    const restored = keepRuntimeFiles({ fs, pid: process.pid, pidFile: PID_FILE, files, touch: [path.join(DAEMON_DIR, 'daemon.owner'), STAMP_FILE, SERVES_FILE, BRIDGE_FILE, ...[...bridgeLinks.keys()].filter(Boolean).map(bridgeFileFor)], touchDirs: [{ dir: GATEWAY_SHIM_DIR, match: /^walnut/ }, { dir: LAUNCH_SHIM_DIR, match: /^[a-z-]+$/ }, { dir: DAEMON_DIR, match: /\.(cjs|mjs|js)$|^daemon-(darwin|linux)-[a-z0-9-]+$|^dtach-/ }], registryFile: REGISTRY_FILE, persistRegistry: () => persistRegistry(), now: new Date() })
     if (restored.length > 0) logMsg('warn', 'runtime files written back', { restored })
     keepOlderReleaseLink()
     // The same clock ages this dir's own scratch: no temp cleanup does it in the home dir. Async, off the

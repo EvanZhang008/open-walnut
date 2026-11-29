@@ -200,6 +200,8 @@ const PATH_SITES: Array<{ file: string; has: string; side: 'own' | 'walnut' | 'd
   // The session preamble (session-shell.ts): the install bin, then the gateway shim first when the rule says so.
   { file: 'src/providers/session-shell.ts', has: "'export PATH=\"$PATH\":' + shellQuote(o.installHomeBin)", side: 'daemon' },
   { file: 'src/providers/session-shell.ts', has: "+ shellQuote(o.shimDir) + ':\"$PATH\"'", side: 'own' },
+  // And the launch shims before all (session-env.ts): `open` and the rest, never a `walnut`.
+  { file: 'src/providers/session-shell.ts', has: "+ shellQuote(o.launchShimDir) + ':\"$PATH\"'", side: 'own' },
   // A `ps` of the process groups, with a fixed system PATH.
   { file: 'src/providers/host-exec-group.ts', has: "'/bin:/usr/bin', LC_ALL: 'C' }", side: 'daemon' },
   // Fixed programs with a fixed or tool PATH: ps, the opencode usage reader, the runtime and claude probes.
@@ -310,7 +312,8 @@ describe('every PATH a daemon hands a process is classified', () => {
     expect(standalone).toContain('GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), INSTALL_HOME_BIN')
     const hostExecs = standalone.split('createHostExec({').slice(1)
     expect(hostExecs).toHaveLength(1)
-    expect(hostExecs[0].slice(0, 900)).toContain('...(ownWalnutFirst(SET_ID) ? { pathFirst: GATEWAY_SHIM_DIR } : {})')
+    // The launch shims first for every run (session-env.ts), the set's own shim dir after them.
+    expect(hostExecs[0].slice(0, 900)).toContain('pathFirst: ownWalnutFirst(SET_ID) ? `${LAUNCH_SHIM_DIR}:${GATEWAY_SHIM_DIR}` : LAUNCH_SHIM_DIR,')
     expect(standalone).toContain('gatewayShimScript(argv, path.dirname(GATEWAY_SOCK_PATH))')
     // Every shellPlan of a run passes the dir; only the probe of the login shell's PATH does not.
     for (const file of ['src/providers/host-exec-core.ts', 'src/providers/host-exec-script.ts']) {

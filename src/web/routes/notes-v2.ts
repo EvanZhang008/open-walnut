@@ -85,6 +85,7 @@ import { LockedNoteError, assertNotLocked, hasHiddenMark, looksProtectedNoteText
 import { isPersonInOwnWindow } from './person-caller.js'
 import { assertLockedNoteDelete, assertLockedNoteMove } from '../../core/notes/locked-note-moves.js'
 import { walnutWritesNote } from '../../core/notes/vault-files.js'
+import { appLaunchEnv } from '../../providers/session-env.js'
 
 export const MAX_NOTE_SIZE = 2_000_000 // 2 MB
 
@@ -470,7 +471,7 @@ notesV2Router.post('/reveal', async (req: Request, res: Response, next: NextFunc
         : [fullPath] // 'app' — default application (Word/Excel/Preview…)
       try {
         await new Promise<void>((resolve, reject) => {
-          execFile('open', args, { timeout: 5000 }, (err) => (err ? reject(err) : resolve()))
+          execFile('open', args, { timeout: 5000, env: appLaunchEnv(process.env) }, (err) => (err ? reject(err) : resolve()))
         })
       } catch (err) {
         log.memory.warn('notes reveal failed', { path: notePath, mode, error: String(err) })

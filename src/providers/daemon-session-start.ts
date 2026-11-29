@@ -34,6 +34,7 @@ import type { createCronMetadataTracker } from './daemon-cron-metadata.js'
 import type { readCronCliConfig } from './daemon-cron-runtime.js'
 import type { createHostCallTokens } from './host-call-token-core.js'
 import { claudeRetryEnv } from './engine-turn-watch.js'
+import { SESSION_ADDED_ENV, SESSION_PATH_DIRS, sessionAddedEnv, stringEnv, withoutSessionIdentity } from './session-env.js'
 import type { DaemonEnv, DaemonLog, DaemonReplies } from './daemon-module-deps.js'
 
 export interface DaemonSessionStartDeps<W extends object> extends DaemonReplies<W> {
@@ -100,6 +101,8 @@ export interface DaemonSessionStartDeps<W extends object> extends DaemonReplies<
   walnutThroughGateway: (env: Record<string, unknown> | undefined, home: unknown) => boolean
   settingsEnvOf: (args: string[]) => Record<string, unknown> | undefined
   buildSpawnPreamble: (o?: { nodeDir?: string; gatewayFirst?: boolean; shellSetupFile?: string }) => string
+  /** Walnut's own dirs on a session's PATH, colon-separated (session-env.ts SESSION_PATH_DIRS). */
+  sessionPathDirs: () => string
   sessionShell: () => string
   passwdReady: () => Promise<unknown>
   shellSetupOfStart: (cmd: Record<string, unknown>, sid: string) => string
@@ -117,7 +120,7 @@ export interface DaemonSessionStartDeps<W extends object> extends DaemonReplies<
 }
 
 export function createDaemonSessionStart<W extends object>(deps: DaemonSessionStartDeps<W>) {
-  const { daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers, clearInterval, sessionStopVersions, sessionStartGate, cronRuntime, daemonBootId, demoQuiesce, cliArgvFiles, cliOwner, hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTime, readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata, cronMetadataConfig, cronProcess, hostCallTokens, secretsSessionEnv, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf, buildSpawnPreamble, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, turnSnapshots, ensureWatcher, addSubscriber, stopSessionWatcher, logMsg, sendOk, sendError } = deps
+  const { daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers, clearInterval, sessionStopVersions, sessionStartGate, cronRuntime, daemonBootId, demoQuiesce, cliArgvFiles, cliOwner, hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTime, readStartTimeAsync, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata, cronMetadataConfig, cronProcess, hostCallTokens, secretsSessionEnv, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf, buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, turnSnapshots, ensureWatcher, addSubscriber, stopSessionWatcher, logMsg, sendOk, sendError } = deps
 
   async function cmdStart(ws: W, id: number, cmd: Record<string, unknown>) {
     const sid = cmd.sid as string
@@ -467,7 +470,10 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       // snapshots per session by the CLI, so the disk cost is bounded.
       // WALNUT_DISABLE_FILE_CHECKPOINTS=1 on the daemon opts a host out.
       env: {
-        ...daemonEnv,
+        // The daemon's own env without a session's identity: a daemon started from inside a
+        // session (a test server's, a sandbox's) must not make this CLI that session's child
+        // (CLAUDE_CODE_CHILD_SESSION turns its transcript off) or name it (session-env.ts).
+        ...withoutSessionIdentity(daemonEnv),
         // The secrets the user let this host's sessions have (secrets-core.ts), before
         // every Walnut variable so none of those can be replaced.
         ...secretsSessionEnv(),
@@ -537,6 +543,11 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
         WALNUT_RUNTIME_DIR: SESSION_RUNTIME_DIR,
       },
     }
+    // What an app the session starts drops (session-env.ts appLaunchEnv, the launch shims): every
+    // variable this start added, the settings env Walnut passes inline included, and the shim dirs.
+    const sessionEnvOut: Record<string, string | undefined> = spawnOptions.env
+    sessionEnvOut[SESSION_ADDED_ENV] = sessionAddedEnv(daemonEnv, { ...spawnOptions.env, ...stringEnv(settingsEnvOf(launch.args)) })
+    sessionEnvOut[SESSION_PATH_DIRS] = sessionPathDirs()
     let barrier: ReturnType<typeof spawnBehindRegistry> | null = null
     let proc: ReturnType<typeof spawn>
     try {

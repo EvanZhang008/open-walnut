@@ -8,6 +8,7 @@ import { withFileLock } from '../utils/file-lock.js'
 import { writeJsonFile } from '../utils/fs.js'
 import { demoProcessStart, demoServerGroupGone } from './demo-process.js'
 import { assertDemoPaths, clearDemoHome, demoChildEnv, demoPaths, DEMO_PORT, DEMO_URL, keptDemoGenerations, prepareDemoHome, type DemoKept, type DemoPaths } from './demo-home.js'
+import { appLaunchEnv } from '../providers/session-env.js'
 
 export interface DemoState {
   v: 1
@@ -119,7 +120,7 @@ async function openDemo(): Promise<void> {
   const file = process.platform === 'darwin' ? '/usr/bin/open' : process.platform === 'win32' ? 'rundll32.exe' : 'xdg-open'
   const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', DEMO_URL] : [demoApp ?? DEMO_URL]
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(file, args, { stdio: 'ignore' })
+    const child = spawn(file, args, { stdio: 'ignore', env: appLaunchEnv(process.env) })
     child.once('error', reject)
     child.once('exit', code => code === 0 ? resolve() : reject(new Error(`Could not open Demo; open ${DEMO_URL} in your browser.`)))
   })

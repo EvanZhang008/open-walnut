@@ -102,6 +102,7 @@ const FILES: Record<string, string> = {
   EXIT_BREADCRUMB_FILE: 'host: why this daemon last exited',
   GATEWAY_SHIM_DIR: 'host: the `walnut` shim, which routes each call by its session\'s Walnut',
   GATEWAY_SHIM_PATH: 'host: the `walnut` shim',
+  LAUNCH_SHIM_DIR: 'host: the launch shims (`open` and the rest), the same for every Walnut and session (session-env.ts)',
   GATEWAY_SOCK_PATH: 'host: the gateway socket, which routes each call by its session\'s Walnut',
   HOST_EXEC_DIR: 'host: commands run on this host, each answered to the socket that asked',
   HOST_VITALS_DIR: 'host: this machine\'s load and memory',

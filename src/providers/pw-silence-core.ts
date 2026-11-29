@@ -235,6 +235,18 @@ export function withPwSilenceBunOptions(current: string | undefined, file: strin
   return [`--preload=${file}`, ...rest].join(' ')
 }
 
+/**
+ * NODE_OPTIONS or BUN_OPTIONS with every load of the preload left out, undefined when nothing is
+ * left: for an app a session starts, which is no session (session-env.ts appLaunchEnv).
+ */
+export function withoutPwSilence(current: string | undefined, which: 'NODE_OPTIONS' | 'BUN_OPTIONS'): string | undefined {
+  if (current === undefined || !current.includes(PW_SILENCE_PRELOAD_NAME)) return current
+  const kept = which === 'NODE_OPTIONS'
+    ? withoutOtherPreloads(nodeOptionTokens(current), ['--require', '-r'])
+    : withoutOtherPreloads(current.split(/\s+/).filter(Boolean).map((t) => ({ raw: t, value: t })), ['--preload', '--require', '-r'])
+  return kept.length ? kept.join(' ') : undefined
+}
+
 /** Both for one session start: the preload of `file` first in NODE_OPTIONS and BUN_OPTIONS. */
 export function pwSilenceSessionEnv(node: string | undefined, bun: string | undefined, file: string | null): { NODE_OPTIONS: string | undefined; BUN_OPTIONS: string | undefined } {
   return { NODE_OPTIONS: withPwSilenceNodeOptions(node, file), BUN_OPTIONS: withPwSilenceBunOptions(bun, file) }

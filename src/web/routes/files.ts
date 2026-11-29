@@ -33,6 +33,7 @@ import { markHandledFailure } from '../middleware/handled-failure.js'
 import { hostTermsAtExit } from '../middleware/host-terms-at-exit.js'
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
 import { sshDirs } from '../../lib/ssh-home.js'
+import { appLaunchEnv } from '../../providers/session-env.js'
 
 export const filesRouter = Router()
 // Every sentence these routes answer names a remote host as a person knows it.
@@ -977,7 +978,7 @@ filesRouter.post('/reveal', async (req: Request, res: Response, next: NextFuncti
     const args = mode === 'finder' ? ['-R', fullPath] : [fullPath]
     try {
       await new Promise<void>((resolve, reject) => {
-        execFile('open', args, { timeout: 5000 }, (err) => (err ? reject(err) : resolve()))
+        execFile('open', args, { timeout: 5000, env: appLaunchEnv(process.env) }, (err) => (err ? reject(err) : resolve()))
       })
     } catch (err) {
       res.status(500).json({ error: `open failed: ${err instanceof Error ? err.message : String(err)}` })
