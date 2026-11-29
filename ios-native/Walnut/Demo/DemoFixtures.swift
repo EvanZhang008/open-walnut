@@ -442,7 +442,7 @@ enum DemoFixtures {
                       lastUsed: c.hoursAgo(3), count: 17),
                 .init(cwd: "\(buildBoxRoot)/infra", host: buildBoxAlias, hostLabel: buildBoxLabel,
                       lastUsed: c.minutesAgo(4), count: 9),
-            ]
+            ] + DemoProjectStart.extraDirs(c)
         )
     }
 
@@ -452,7 +452,11 @@ enum DemoFixtures {
         #if DEBUG
         let ids = (UserDefaults.standard.string(forKey: "walnut.debug.demoExperiments") ?? "")
             .split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        // A UI test of the new-task sheet turns its experiment on with its own launch argument
+        // (`DemoProjectStart`). It goes in `config.experimental`, where the app reads it: put at
+        // the answer's top level it was never read (2026-11-29, the sheet's UI tests all failed).
         return Dictionary(uniqueKeysWithValues: ids.map { ($0, true) })
+            .merging(DemoProjectStart.experimental) { _, project in project }
         #else
         return [:]
         #endif

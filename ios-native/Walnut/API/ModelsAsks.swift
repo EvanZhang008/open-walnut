@@ -64,6 +64,11 @@ enum AskProjectName {
         return "Ask \(!name.isEmpty ? name : !id.isEmpty ? id : "agent")"
     }
 
+    /// A stored ask project ("Ask Walnut", "Ask <agent>"): not a project the person files work in.
+    static func isAsk(_ project: String) -> Bool {
+        agentName(project.trimmingCharacters(in: .whitespacesAndNewlines)) != nil
+    }
+
     private static func agentName(_ trimmed: String) -> String? {
         guard trimmed.count > 4, trimmed.prefix(4).lowercased() == "ask " else { return nil }
         let rest = trimmed.dropFirst(4).trimmingCharacters(in: .whitespacesAndNewlines)

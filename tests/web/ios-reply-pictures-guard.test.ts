@@ -38,6 +38,7 @@ const NOT_TO_AI: Record<string, string> = {
   'Views/Passwords/PasswordsSetupView.swift': 'the master password and Secret Key, which open the vault on this phone and never go to an AI',
   'Views/Sessions/AgentMemorySheet.swift': "a task's agent memory, a document the agent reads, not a message",
   'Views/Sessions/SessionPathPicker.swift': 'a folder path',
+  'Views/Sessions/WhereSheet.swift': 'a folder search or path',
   'Views/SetupView.swift': 'the pairing address and code',
   'Views/Tasks/TaskDetailSheet.swift': "a task's fields",
   'Views/Tasks/TaskFieldEditorSheet.swift': "a task's description or note, a document the task keeps, not a message",

@@ -26,7 +26,6 @@ final class ViewMemoryGuardTests: XCTestCase {
         "Views/Sessions/NewSessionChatView.swift:mode": "a new draft's permission mode, from the draft start rule",
         "Views/Calendar/CalendarTimelineView.swift:page": "the timeline's paging position, not a choice",
         "Views/Inbox/InboxView.swift:editMode": "select mode, a gesture in progress, not a view choice",
-        "Views/Sessions/SessionPathPicker.swift:hostFilter": "typed search text, which starts empty like the web's",
     ]
 
     private static var appRoot: URL {

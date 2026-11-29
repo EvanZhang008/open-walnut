@@ -1259,6 +1259,34 @@ struct SessionLaunched: Codable {
     let sessionId: String?
     let taskId: String
     let title: String
+    /// A start from a project (`fromProject`): its fresh workspace is being made, and the session
+    /// starts once it is ready, so the answer names no session yet. nil from every other launch.
+    var preparing: Bool? = nil
+    /// A start from a project whose host refused to make the workspace: the provider's sentence.
+    /// The task exists and shows it with Retry.
+    var workspaceError: String? = nil
+
+    init(sessionId: String?, taskId: String, title: String, preparing: Bool? = nil, workspaceError: String? = nil) {
+        self.sessionId = sessionId
+        self.taskId = taskId
+        self.title = title
+        self.preparing = preparing
+        self.workspaceError = workspaceError
+    }
+
+    /// Tolerant of a preparing answer that leaves the title out.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+        taskId = try c.decode(String.self, forKey: .taskId)
+        let ownTitle: String? = try? c.decodeIfPresent(String.self, forKey: .title)
+        title = ownTitle ?? ""
+        preparing = try? c.decodeIfPresent(Bool.self, forKey: .preparing)
+        let error: String? = try? c.decodeIfPresent(String.self, forKey: .workspaceError)
+        workspaceError = (error ?? "").isEmpty ? nil : error
+    }
+
+    private enum CodingKeys: String, CodingKey { case sessionId, taskId, title, preparing, workspaceError }
 }
 
 // MARK: - Session control (model / effort / fork — additive, 2026-08)

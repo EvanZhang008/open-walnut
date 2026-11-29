@@ -155,6 +155,11 @@ struct ComposerBar: View {
     /// none. It follows send's no-loss rule (`deliver`): the field clears at once and the
     /// words come back when the action answers false.
     var secondaryAction: ComposerSecondaryAction? = nil
+    /// Words beside the send arrow ("Start task", "Ask Walnut"): what this send starts. Set =
+    /// the button is always in its seat, greyed until there is something to send, so the row
+    /// never shifts as the first word is typed. nil = the arrow alone, shown once there is
+    /// something to send.
+    var sendTitle: String? = nil
     /// The send for a message with attached FILES (a video, a PDF, anything from
     /// Files), the same "are these words safe with you" answer as `onSend`.
     /// Present = this composer takes files: the `+` offers Files and the photo
@@ -1212,7 +1217,7 @@ struct ComposerBar: View {
             // ONE trailing seat: send, or stop while a turn runs. Never both, so
             // a turn starting cannot shuffle the row's buttons sideways. With
             // nothing to send, the seat offers voice mode where there is one.
-            if sendable || primaryAction == .stop {
+            if sendable || primaryAction == .stop || sendTitle != nil {
                 primaryButton
             } else if let voiceModeAction, voice.state == .idle {
                 voiceModeButton(voiceModeAction)
@@ -1733,11 +1738,20 @@ struct ComposerBar: View {
                     // Words on the key: the fill that keeps them at 4.5:1 in dark.
                     .background(canSend ? palette.keyFill : Color(.tertiarySystemFill), in: MessageBox.wideKeyShape)
                 } else {
-                    Image(systemName: queuesInsteadOfSending ? Symbol.queue : Symbol.send)
-                        .font(.system(size: queuesInsteadOfSending ? 14 : 17, weight: .semibold))
-                        .foregroundStyle(canSend ? palette.onTint : Color(.tertiaryLabel))
-                        .frame(width: MessageBox.keySize, height: MessageBox.keySize)
-                        .background(canSend ? palette.accent : Color(.tertiarySystemFill), in: MessageBox.keyShape)
+                    HStack(spacing: 8) {
+                        if let sendTitle {
+                            Text(sendTitle)
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(canSend ? Color.primary : Color.secondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                        Image(systemName: queuesInsteadOfSending ? Symbol.queue : Symbol.send)
+                            .font(.system(size: queuesInsteadOfSending ? 14 : 17, weight: .semibold))
+                            .foregroundStyle(canSend ? palette.onTint : Color(.tertiaryLabel))
+                            .frame(width: MessageBox.keySize, height: MessageBox.keySize)
+                            .background(canSend ? palette.accent : Color(.tertiarySystemFill), in: MessageBox.keyShape)
+                    }
                 }
             }
             .walnutTouchTarget(Self.lastKeyRoom)
@@ -1745,7 +1759,7 @@ struct ComposerBar: View {
         .disabled(!canSend && !sendGate.isWaiting)
         // VoiceOver read the arrow's symbol name, "Up".
         .accessibilityLabel(sendGate.isWaiting ? DictationSendGate.waitingLabel
-                            : (queuesInsteadOfSending ? "Queue message" : "Send"))
+                            : (queuesInsteadOfSending ? "Queue message" : sendTitle ?? "Send"))
         .accessibilityHint(waitingForReply && busyAcceptsSend ? "Goes in after the running turn, or when the agent can take it" : "")
         .accessibilityIdentifier("chat.send")
     }

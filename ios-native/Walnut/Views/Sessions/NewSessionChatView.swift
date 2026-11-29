@@ -102,12 +102,35 @@ struct NewSessionChatView: View {
     @State private var offeredCwd = ""
     @State private var offeredHost = ""
     private let initialMode = NewSessionChatView.draftStart(inDemo: DemoMode.isActive).mode
+    /// The new-task sheet's mode, project and Where while the experiment `project_first_start`
+    /// is on (`ProjectFirstPage`), and the one it opened on (nil until seeded).
+    @State private var firstDraft = ProjectFirstDraft()
+    @State private var firstDraftOffered: ProjectFirstDraft?
+    /// The seed read the project list and the launch options both: no later seed replaces it.
+    @State private var firstSeedComplete = false
+    /// A start from a project answered before its session: its workspace is being made.
+    @State private var preparingWorkspace = false
 
     /// A pick of his that the launch has not taken: the folder, mode, model, project or sync.
     /// His words are kept in the draft store; these are not, so a push waits for them.
     private var picksEdited: Bool {
-        cwd != offeredCwd || host != offeredHost || mode != initialMode || model != nil || effort != nil
+        if projectFirstOn {
+            return firstDraft != firstDraftOffered || mode != initialMode || model != nil || effort != nil || !syncLocal
+        }
+        return cwd != offeredCwd || host != offeredHost || mode != initialMode || model != nil || effort != nil
             || !project.isEmpty || !syncLocal
+    }
+
+    /// The new-task sheet puts the project and Where first (experiment `project_first_start`,
+    /// read from the server). A draft about a task keeps today's page: its task is decided.
+    private var projectFirstOn: Bool {
+        isTaskless && ServerClientSettings.shared.isOn(projectFirstStartFlag)
+    }
+
+    /// What the sheet's rules read, as the phone knows it now.
+    private var firstContext: ProjectFirstContext {
+        ProjectFirstContext(rows: tasks?.projectSources ?? [:], hosts: options?.hosts ?? [],
+                            dirs: options?.dirs ?? [], sessions: tasks?.sessions ?? [], now: AppClock.now())
     }
 
     /// Same key the sheet uses, so a cached launch-options payload is shared
@@ -155,7 +178,7 @@ struct NewSessionChatView: View {
                         } else {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.small)
-                                Text(uploading ? "Uploading…" : "Starting the session…")
+                                Text(uploading ? "Uploading…" : preparingWorkspace ? "Preparing workspace…" : "Starting the session…")
                                     .font(.subheadline).foregroundStyle(.secondary)
                             }
                             .padding(.horizontal, 16)
@@ -164,56 +187,67 @@ struct NewSessionChatView: View {
                     .padding(.vertical, 16)
                 }
                 .accessibilityIdentifier("newSessionChat.launching")
+            } else if projectFirstOn {
+                ProjectFirstPage(
+                    draft: $firstDraft, ctx: firstContext, options: options, loadFailed: loadFailed,
+                    onRetryLoad: { Task { await loadOptions() } },
+                    onPickProject: { showProjectPicker = true }
+                )
             } else {
                 introOrStatus
             }
         }
         .keyboardSafeComposerContent()
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                if launchingMessage == nil && !dynamicTypeSize.isAccessibilitySize { launchBar }
-                ComposerBar(
-                    placeholder: launchingMessage != nil ? (launchFailed ? "Retry or edit the message above" : "Starting the session…") : canLaunch ? "Describe the first task…" : "Pick a folder to start",
-                    busy: creating,
-                    // A launch that failed waits for its Retry or Edit above.
-                    disabled: !canLaunch || launchFailed,
-                    // Not at the accessibility sizes: there the folder pill right
-                    // above says "Choose folder…" and the box says "Pick a folder
-                    // to start", and this third copy took three more lines of a
-                    // bar that already left the page about 30 pt (gate r4, F5).
-                    disabledNotice: launchingMessage != nil || canLaunch || dynamicTypeSize.isAccessibilitySize ? nil : Self.folderNotice,
-                    // The page names the failed create; a second notice crowds out Retry.
-                    showsRefusedNotice: false,
-                    maximumInputLines: dynamicTypeSize.isAccessibilitySize ? 2 : 6,
-                    // Nothing here can HOLD a send made during the create call, and a
-                    // second one would create a second session, so the button stays
-                    // greyed while `creating` (see `ComposerPrimaryAction`). A create
-                    // that fails still returns the words to the draft, because
-                    // `launch` answers false and the composer restores on false.
-                    busyAcceptsSend: false,
-                    // Draft is keyed to the DRAFT, not to a session id that
-                    // doesn't exist yet, so text typed before launching survives
-                    // a path change and a backgrounding.
-                    draftKey: ContentActionLink.newSessionDraftKey,
-                    focusRequest: composerFocus,
-                    // No live model pill (`modelSource`): a draft has no session to
-                    // switch. Its own model and mode pills take that seat, and both
-                    // choices RIDE the create call. At the accessibility sizes they
-                    // sit beside the folder pill instead (`pillRow`): stacked here
-                    // they made the box about 180 pt taller (gate r4, F5).
-                    controlsAccessory: launchingMessage != nil || launchPillsInPillRow ? nil : AnyView(launchPills),
-                    hostProvenance: connection.map {
-                        .chat(status: $0.status, online: $0.online)
-                    },
-                    secondaryAction: saveAsTodoAction,
-                    // No session exists yet: the files go to the machine Walnut runs
-                    // on, and the server takes them on to the session's host.
-                    onSendFiles: { text, images, files in await launch(message: text, images: images, files: files) },
-                    onSend: { text, images in await launch(message: text, images: images) }
-                )
+            if projectFirstOn {
+                projectFirstComposer
+            } else {
+                VStack(spacing: 0) {
+                    if launchingMessage == nil && !dynamicTypeSize.isAccessibilitySize { launchBar }
+                    ComposerBar(
+                        placeholder: launchingMessage != nil ? (launchFailed ? "Retry or edit the message above" : "Starting the session…") : canLaunch ? "Describe the first task…" : "Pick a folder to start",
+                        busy: creating,
+                        // A launch that failed waits for its Retry or Edit above.
+                        disabled: !canLaunch || launchFailed,
+                        // Not at the accessibility sizes: there the folder pill right
+                        // above says "Choose folder…" and the box says "Pick a folder
+                        // to start", and this third copy took three more lines of a
+                        // bar that already left the page about 30 pt (gate r4, F5).
+                        disabledNotice: launchingMessage != nil || canLaunch || dynamicTypeSize.isAccessibilitySize ? nil : Self.folderNotice,
+                        // The page names the failed create; a second notice crowds out Retry.
+                        showsRefusedNotice: false,
+                        maximumInputLines: dynamicTypeSize.isAccessibilitySize ? 2 : 6,
+                        // Nothing here can HOLD a send made during the create call, and a
+                        // second one would create a second session, so the button stays
+                        // greyed while `creating` (see `ComposerPrimaryAction`). A create
+                        // that fails still returns the words to the draft, because
+                        // `launch` answers false and the composer restores on false.
+                        busyAcceptsSend: false,
+                        // Draft is keyed to the DRAFT, not to a session id that
+                        // doesn't exist yet, so text typed before launching survives
+                        // a path change and a backgrounding.
+                        draftKey: ContentActionLink.newSessionDraftKey,
+                        focusRequest: composerFocus,
+                        // No live model pill (`modelSource`): a draft has no session to
+                        // switch. Its own model and mode pills take that seat, and both
+                        // choices RIDE the create call. At the accessibility sizes they
+                        // sit beside the folder pill instead (`pillRow`): stacked here
+                        // they made the box about 180 pt taller (gate r4, F5).
+                        controlsAccessory: launchingMessage != nil || launchPillsInPillRow ? nil : AnyView(launchPills),
+                        hostProvenance: connection.map {
+                            .chat(status: $0.status, online: $0.online)
+                        },
+                        secondaryAction: saveAsTodoAction,
+                        // No session exists yet: the files go to the machine Walnut runs
+                        // on, and the server takes them on to the session's host.
+                        onSendFiles: { text, images, files in await launch(message: text, images: images, files: files) },
+                        onSend: { text, images in await launch(message: text, images: images) }
+                    )
+                }
             }
         }
-        .navigationTitle(launchingMessage == nil ? "New Session" : taskTitle ?? (launchFailed ? "Not started" : "Starting session…"))
+        .navigationTitle(launchingMessage == nil ? (projectFirstOn ? "New task" : "New Session")
+                         : taskTitle ?? (launchFailed ? "Not started" : "Starting session…"))
         .navigationBarTitleDisplayMode(.inline)
         // While files go up the page can be left (the launch stops, `pageLeft`, and his words go
         // back to the draft); during the create call itself it cannot. Before a launch, a pick
@@ -226,7 +260,10 @@ struct NewSessionChatView: View {
         }
         .onDisappear { pageLeft() }
         .sheet(isPresented: $showProjectPicker) {
-            TaskProjectPicker(current: project, voiceKey: "new-session") { picked in project = picked }
+            TaskProjectPicker(current: project, voiceKey: "new-session") { picked in
+                project = picked
+                if projectFirstOn { firstDraft.pickProject(picked, firstContext) }
+            }
         }
         .sheet(isPresented: $showPathPicker) {
             SessionPathPicker(
@@ -240,6 +277,21 @@ struct NewSessionChatView: View {
             }
         }
         .task { await loadOptions() }
+        .task {
+            // The experiment and the projects' code sources, fresh for the sheet.
+            await ServerClientSettings.shared.refreshIfStale()
+            await tasks?.loadProjectSources()
+            seedProjectFirst()
+        }
+        // The project the task files under and the sync choice follow the sheet's project.
+        .onChange(of: firstDraft.project) { _, picked in
+            guard projectFirstOn, project != picked else { return }
+            project = picked
+            syncLocal = true
+        }
+        .onChange(of: firstDraft.mode) { _, mode in
+            if projectFirstOn { ViewMemory.write(mode, "newTask", "mode") }
+        }
         .onAppear {
             // Words of a launch an earlier run of the app did not finish come back.
             NewSessionLaunchWords.offerBack(draftKey: ContentActionLink.newSessionDraftKey)
@@ -583,7 +635,9 @@ struct NewSessionChatView: View {
     }
 
     /// Its engine, model and mode for a new task; nil when it sets none.
-    private var launchDefaults: DraftLaunchDefaults? { tasks?.launchDefaults(launchProject)?.onHost(host) }
+    private var launchDefaults: DraftLaunchDefaults? {
+        tasks?.launchDefaults(launchProject)?.onHost(projectFirstOn ? firstDraft.host : host)
+    }
 
     /// What the pills show: the pick, else the project's default, else the draft's start.
     private var shownMode: NewSessionSheet.PermissionMode {
@@ -691,9 +745,111 @@ struct NewSessionChatView: View {
         .walnutPickerKey(active: active)
     }
 
+    // MARK: - The new-task sheet (experiment `project_first_start`)
+
+    /// The launch as the page stands; nil when it cannot start (the sheet's line says why).
+    private var launchTarget: LaunchTarget? {
+        if projectFirstOn { return firstTarget }
+        return .folder(cwd: cwd, host: host, project: isTaskless ? project : "")
+    }
+
+    private var firstTarget: LaunchTarget? {
+        if firstDraft.mode == .chat { return .quickChat }
+        switch firstDraft.start(firstContext) {
+        case .project(let pick): return .project(pick)
+        case .folder(let cwd, let host, let project): return .folder(cwd: cwd, host: host, project: project)
+        case .blocked: return nil
+        }
+    }
+
+    /// Open the sheet on the newest project's last place (a new user: no project), and the mode he
+    /// used last. Seeded again while he has not touched it and the project list or the launch
+    /// options (its folders) had not come yet, so the place is read from both.
+    private func seedProjectFirst() {
+        guard projectFirstOn else { return }
+        if let offered = firstDraftOffered, offered != firstDraft || firstSeedComplete { return }
+        var seeded = ProjectFirstDraft()
+        seeded.mode = ViewMemory.read("newTask", "mode", initial: ProjectFirstDraft.Mode.task)
+        let ctx = firstContext
+        if let recent = ProjectFirst.recentProjects(sessions: ctx.sessions, limit: 1).first {
+            seeded.pickProject(recent, ctx)
+        }
+        firstDraft = seeded
+        firstDraftOffered = seeded
+        firstSeedComplete = !ctx.rows.isEmpty && options != nil
+        project = seeded.project
+    }
+
+    /// The composer of the new-task sheet: low and fixed, its bottom bar attach, mic, Todo and
+    /// the send that says what it starts; under it the model, the permission mode and More, then
+    /// the Recent chips (Quick chat: Try).
+    private var projectFirstComposer: some View {
+        let chat = firstDraft.mode == .chat
+        return VStack(spacing: 8) {
+            ComposerBar(
+                placeholder: launchingMessage != nil ? (launchFailed ? "Retry or edit the message above" : "Starting the session…")
+                    : chat ? "Ask Walnut anything…" : "What should this session do?",
+                busy: creating,
+                disabled: !canLaunch || launchFailed,
+                showsRefusedNotice: false,
+                maximumInputLines: dynamicTypeSize.isAccessibilitySize ? 2 : 6,
+                busyAcceptsSend: false,
+                draftKey: ContentActionLink.newSessionDraftKey,
+                focusRequest: composerFocus,
+                hostProvenance: connection.map { .chat(status: $0.status, online: $0.online) },
+                secondaryAction: chat ? nil : saveAsTodoAction,
+                sendTitle: chat ? "Ask Walnut" : "Start task",
+                onSendFiles: { text, images, files in await launch(message: text, images: images, files: files) },
+                onSend: { text, images in await launch(message: text, images: images) }
+            )
+            if launchingMessage == nil {
+                projectFirstExtras(chat: chat)
+            }
+        }
+        .padding(.bottom, 4)
+        .background(ComposerCard.backdrop, ignoresSafeAreaEdges: [])
+    }
+
+    /// Under the composer: the model and permission pills, More, then the chips.
+    private func projectFirstExtras(chat: Bool) -> some View {
+        let ctx = firstContext
+        let recent = ProjectFirst.recentProjects(sessions: ctx.sessions)
+        let names = recent.isEmpty
+            ? Array(ctx.rows.values.filter { $0.startSource != nil }.map(\.name).sorted().prefix(3))
+            : recent
+        let service = isTaskless && !chat ? syncService : nil
+        return ProjectFirstComposerExtras(
+            chat: chat,
+            pillState: creating ? .waiting : .ready,
+            modelText: shownModel == nil && effort == nil ? "Default" : modelLabel,
+            modelMenu: Self.modelMenu(selected: shownModel, effort: effort),
+            modelAccessibility: "Model: \(shownModel == nil ? "Default" : Self.modelLabel(shownModel))",
+            modeLabel: shownMode.label,
+            modeMenu: Self.modeMenu(selected: shownMode),
+            onPick: { pick($0) },
+            serviceName: service.map { tasks?.serviceName($0) ?? $0 },
+            syncLocal: $syncLocal,
+            busy: creating,
+            recentCaption: recent.isEmpty ? "Start with" : "Recent",
+            projects: names.map { name in
+                ProjectFirstChips.Chip(id: name, title: AskProjectName.display(name),
+                                       icon: ProjectFirst.icon(ctx.row(name), project: name),
+                                       on: name.lowercased() == firstDraft.project.lowercased())
+            },
+            onProject: { firstDraft.pickProject($0, firstContext) },
+            onTry: { words in
+                ComposerDrafts.shared.setDraft(words, key: ContentActionLink.newSessionDraftKey)
+                composerFocus += 1
+            }
+        )
+    }
+
     // MARK: - Derived
 
-    private var canLaunch: Bool { !creating && cwd.hasPrefix("/") }
+    private var canLaunch: Bool {
+        if projectFirstOn { return !creating && firstTarget != nil }
+        return !creating && cwd.hasPrefix("/")
+    }
 
     /// Why the composer is off before a folder is chosen.
     static let folderNotice = "Choose the folder this session runs in."
@@ -822,7 +978,8 @@ struct NewSessionChatView: View {
         // fetch behind it can still seed a real suggestion). The chip row and the
         // preselect must agree: a preselect from the server list's head that is
         // not in the row would open the page with no chip lit AND the full path.
-        guard Self.draftStart(inDemo: DemoMode.isActive).preselectFolder,
+        seedProjectFirst()
+        guard !projectFirstOn, Self.draftStart(inDemo: DemoMode.isActive).preselectFolder,
               !didPreselect, cwd.isEmpty, let top = Self.preselectedDir(opts.dirs) else { return }
         cwd = top.cwd
         host = top.host
@@ -920,38 +1077,69 @@ struct NewSessionChatView: View {
         let pair = DraftLaunchDefaults.wirePair(picked: shownModel, touched: modelTouched, defaults: launchDefaults)
         // The task's sessions before the launch: one answered without an id is the new one after.
         let known = Set((tasks?.sessions ?? []).filter { $0.taskId != nil && $0.taskId == taskId }.map(\.id))
+        guard let target = launchTarget else {
+            createError = "Pick where this task runs first."
+            return leaveLaunch(fromComposer: fromComposer)
+        }
+        let runHost = target.host
+        let wireMode = DraftLaunchDefaults.wireMode(picked: shownMode, touched: modeTouched, defaults: launchDefaults)
         do {
-            let launched = try await api.launchSession(
-                cwd: cwd,
-                host: host,
-                message: wireText,
-                // The originating task, when this draft came from one. `nil` (the
-                // toolbar entrance) keeps the server's own behaviour: it creates the
-                // task that owns the new session.
-                taskId: taskId,
-                // bypass is the server default; send nil so an older server
-                // behaves identically. What the project's launch defaults decide is
-                // left to the server, which applies and records them.
-                mode: DraftLaunchDefaults.wireMode(picked: shownMode, touched: modeTouched, defaults: launchDefaults),
-                model: pair.model,
-                effort: effort,
-                // Only for a task-less draft, and only when picked: absent keeps the
-                // server's own Inbox + organize behaviour.
-                project: isTaskless && !project.isEmpty ? project : nil,
-                syncToProject: isTaskless && syncService != nil && !syncLocal,
-                namesClaude: pair.namesClaude
-            )
-            // The project's engine issues its own session ids (Codex): the answer names only the
-            // task, and its session appears once the engine is up. The page keeps "Starting".
+            let launched: SessionLaunched
+            switch target {
+            case .folder(let runCwd, _, let filed):
+                launched = try await api.launchSession(
+                    cwd: runCwd,
+                    host: runHost,
+                    message: wireText,
+                    // The originating task, when this draft came from one. `nil` (the
+                    // toolbar entrance) keeps the server's own behaviour: it creates the
+                    // task that owns the new session.
+                    taskId: taskId,
+                    // bypass is the server default; send nil so an older server
+                    // behaves identically. What the project's launch defaults decide is
+                    // left to the server, which applies and records them.
+                    mode: wireMode,
+                    model: pair.model,
+                    effort: effort,
+                    // Only for a task-less draft, and only when picked: absent keeps the
+                    // server's own Inbox + organize behaviour.
+                    project: isTaskless && !filed.isEmpty ? filed : nil,
+                    syncToProject: isTaskless && syncService != nil && !syncLocal,
+                    namesClaude: pair.namesClaude
+                )
+            case .project(let pick):
+                // A fresh workspace from the project's code source: the server names the folder.
+                launched = try await api.launchFromProject(
+                    pick, message: wireText, mode: wireMode, model: pair.model, effort: effort,
+                    syncToProject: syncService != nil && !syncLocal, namesClaude: pair.namesClaude
+                )
+            case .quickChat:
+                // An ask of Walnut: no folder, no task of his; the model only when picked here.
+                let asked = try await api.launchQuickChat(message: wireText, model: modelTouched ? model : nil, mode: wireMode)
+                launched = SessionLaunched(sessionId: asked.sessionId, taskId: asked.taskId, title: asked.title)
+            }
+            // The project's engine issues its own session ids (Codex), or a start from a project
+            // makes its workspace first: the answer names only the task, and its session appears
+            // once it is up. The page keeps "Starting" (or "Preparing workspace…").
             guard let sessionId = launched.sessionId else {
                 // Started either way: the server holds the files and the words.
                 uploads.finish()
                 pendingLaunch = nil
                 NewSessionLaunchWords.release(draftKey: ContentActionLink.newSessionDraftKey)
-                if let tasks, let session = await DraftLaunchDefaults.awaitSession(taskId: launched.taskId, excluding: known, in: tasks) {
+                let step = LaunchAnswerStep.of(launched)
+                if case .workspaceFailed(_, let message) = step {
+                    // The task exists and shows the error with Retry: hand over to it.
+                    AppLog.warn("session", "chat draft launch: workspace not made", ["taskId": launched.taskId])
+                    tasks?.transientError = "The workspace was not made: \(message) Its task shows it with Retry."
+                    dismiss()
+                    return true
+                }
+                preparingWorkspace = step == .awaitSession(taskId: launched.taskId, preparing: true)
+                let wait: Duration = preparingWorkspace ? .seconds(180) : .seconds(60)
+                if let tasks, let session = await DraftLaunchDefaults.awaitSession(taskId: launched.taskId, excluding: known, in: tasks, timeout: wait) {
                     SessionLaunchContext.stash(sessionId: session.id, message: wireText)
                     AppLog.info("session", "created session from chat draft (provider-issued id)", [
-                        "sessionId": session.id, "taskId": launched.taskId, "host": host,
+                        "sessionId": session.id, "taskId": launched.taskId, "host": runHost,
                     ])
                     onCreated(session)
                     return true
@@ -959,7 +1147,9 @@ struct NewSessionChatView: View {
                 // Started, but not up yet: the task holds it. Never false here, or a send
                 // again would start a second session.
                 AppLog.info("session", "chat draft launch: session not up yet", ["taskId": launched.taskId])
-                tasks?.transientNotice = "Started. The session shows in its task once it is up."
+                tasks?.transientNotice = preparingWorkspace
+                    ? "Started. Its workspace is being made; the session shows in its task once it is up."
+                    : "Started. The session shows in its task once it is up."
                 dismiss()
                 return true
             }
@@ -973,7 +1163,7 @@ struct NewSessionChatView: View {
             pendingLaunch = nil
             NewSessionLaunchWords.release(draftKey: ContentActionLink.newSessionDraftKey)
             AppLog.info("session", "created session from chat draft", [
-                "sessionId": created.sessionId, "host": host, "mode": shownMode.rawValue,
+                "sessionId": created.sessionId, "host": runHost, "mode": shownMode.rawValue,
                 "model": shownModel ?? "default",
                 // Logged because "which task owns this session" is the thing that used
                 // to be silently nothing on every draft.
@@ -987,8 +1177,8 @@ struct NewSessionChatView: View {
                 // The task's real title when this draft was about one; the server's
                 // echo (which for a task-less draft IS the new task's title) otherwise.
                 taskTitle: taskTitle ?? created.title,
-                project: isTaskless && !project.isEmpty ? project : nil,
-                host: host,
+                project: target.project,
+                host: runHost,
                 // 'idle' matches the server's pre-seeded record: 'running' would
                 // paint a working badge on a CLI that hasn't spawned.
                 processStatus: "idle",
@@ -997,7 +1187,7 @@ struct NewSessionChatView: View {
                 startedAt: now,
                 lastActiveAt: now,
                 messageCount: 0,
-                cwd: cwd,
+                cwd: target.cwd,
                 pinned: nil,
                 focusTier: nil,
                 description: nil
@@ -1153,42 +1343,5 @@ struct NewSessionChatView: View {
         let title = trimmed[..<newline].trimmingCharacters(in: .whitespaces)
         let rest = trimmed[newline...].trimmingCharacters(in: .whitespacesAndNewlines)
         return (title, rest.isEmpty ? nil : rest)
-    }
-}
-
-/// The words of a new session's first message while its launch has not made the
-/// session yet (its files go up, their upload failed, the create call runs). The
-/// composer let go of them on send and the page holds them in its own state,
-/// which ends with the app: so they are also kept in the drafts store, whose
-/// words survive the app being ended, under a key of their own (never in the box
-/// twice while the launch holds them). The next time the page opens, words left
-/// there by a launch that never ended go back into the composer's draft.
-@MainActor
-enum NewSessionLaunchWords {
-    /// A launch of this run holds the words: a page opened meanwhile leaves them.
-    private(set) static var held = false
-
-    static func key(for draftKey: String) -> String { draftKey + "~launching" }
-
-    static func keep(_ text: String, draftKey: String) {
-        held = true
-        ComposerDrafts.shared.setDraft(text, key: key(for: draftKey))
-    }
-
-    /// The launch ended: it made its session, or its words went back to the composer.
-    static func release(draftKey: String) {
-        held = false
-        ComposerDrafts.shared.clear(key(for: draftKey))
-    }
-
-    /// Words an earlier run's launch kept go back into the draft, ahead of what is there.
-    static func offerBack(draftKey: String) {
-        guard !held else { return }
-        let drafts = ComposerDrafts.shared
-        let kept = drafts.draft(key(for: draftKey))
-        guard !kept.isEmpty else { return }
-        AppLog.info("session", "a launch's words were offered back", ["chars": String(kept.count)])
-        ComposerBar.restoreRefusedDraft(kept, [], draftKey: draftKey, drafts: drafts)
-        drafts.clear(key(for: draftKey))
     }
 }

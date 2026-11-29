@@ -342,14 +342,16 @@ extension DemoServer {
     // MARK: - Create / fork
 
     private func createSession(_ r: DemoRequest) -> DemoReply {
-        let cwd = r.string("cwd") ?? "\(DemoFixtures.macCodeRoot)/pebble"
-        let host = r.string("host") ?? ""
+        let ask = r.bool("walnutAgent") == true
+        let cwd = ask ? "/Users/demo/.open-walnut" : r.string("cwd") ?? "\(DemoFixtures.macCodeRoot)/pebble"
+        // A start from a project names the primary box "__local__".
+        let host = ask ? "" : r.string("host").map { $0 == ProjectStartSource.localHost ? "" : $0 } ?? ""
         let message = (r.string("message") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let created = withState { state -> SessionCreated in
             let now = nowISO
             // A picked project wins (the draft's project pill), as on the server.
             let picked = r.string("project")?.trimmingCharacters(in: .whitespaces) ?? ""
-            let project = picked.isEmpty ? Self.project(forCwd: cwd) : picked
+            let project = ask ? "Ask Walnut" : picked.isEmpty ? Self.project(forCwd: cwd) : picked
             var taskID = r.string("taskId")
             let title = message.isEmpty ? "New session" : Self.titleFrom(message)
             if taskID == nil || state.taskIndex(taskID!) == nil {
@@ -383,6 +385,12 @@ extension DemoServer {
                 guard let self, self.currentGeneration == gen else { return }
                 self.sendToSession(created.sessionId, text: message)
             }
+        }
+        // A start from a project answers before its session, as the server does while it makes
+        // the workspace (`DemoProjectStart`); the session is already listed for the app to find.
+        if r.bool("fromProject") == true {
+            return .encoded(SessionLaunched(sessionId: nil, taskId: created.taskId, title: created.title, preparing: true),
+                            status: 201)
         }
         return .encoded(created, status: 201)
     }

@@ -18,16 +18,27 @@ struct WalnutProjectSource: Codable, Equatable {
     /// the launch names none (server `src/core/sessions/project-launch-defaults.ts`). Only these
     /// keys of the row's settings are read; nil from an older server.
     var metadata: LaunchDefaults? = nil
+    /// Where a new task of it gets its code (additive, 2026-11, `ProjectStartSource`); nil when it
+    /// has none or the server predates it.
+    var startSource: ProjectStartSource? = nil
 
+    /// The project's settings the phone reads: its launch defaults, and its own folder and host
+    /// (`default_cwd`, `default_host`), which the new-task sheet uses for a project with no code
+    /// source.
     struct LaunchDefaults: Codable, Equatable {
         var defaultEngine: String? = nil
         var defaultModel: String? = nil
         var defaultMode: String? = nil
+        var defaultCwd: String? = nil
+        var defaultHost: String? = nil
 
-        init(defaultEngine: String? = nil, defaultModel: String? = nil, defaultMode: String? = nil) {
+        init(defaultEngine: String? = nil, defaultModel: String? = nil, defaultMode: String? = nil,
+             defaultCwd: String? = nil, defaultHost: String? = nil) {
             self.defaultEngine = defaultEngine
             self.defaultModel = defaultModel
             self.defaultMode = defaultMode
+            self.defaultCwd = defaultCwd
+            self.defaultHost = defaultHost
         }
 
         /// Tolerant: a value of another shape reads as unset, never fails the project list.
@@ -36,20 +47,26 @@ struct WalnutProjectSource: Codable, Equatable {
             defaultEngine = try? c.decodeIfPresent(String.self, forKey: .defaultEngine)
             defaultModel = try? c.decodeIfPresent(String.self, forKey: .defaultModel)
             defaultMode = try? c.decodeIfPresent(String.self, forKey: .defaultMode)
+            defaultCwd = try? c.decodeIfPresent(String.self, forKey: .defaultCwd)
+            defaultHost = try? c.decodeIfPresent(String.self, forKey: .defaultHost)
         }
 
         private enum CodingKeys: String, CodingKey {
             case defaultEngine = "default_engine"
             case defaultModel = "default_model"
             case defaultMode = "default_mode"
+            case defaultCwd = "default_cwd"
+            case defaultHost = "default_host"
         }
     }
 
-    init(name: String, source: String, sourceName: String? = nil, metadata: LaunchDefaults? = nil) {
+    init(name: String, source: String, sourceName: String? = nil, metadata: LaunchDefaults? = nil,
+         startSource: ProjectStartSource? = nil) {
         self.name = name
         self.source = source
         self.sourceName = sourceName
         self.metadata = metadata
+        self.startSource = startSource
     }
 
     init(from decoder: Decoder) throws {
@@ -58,11 +75,20 @@ struct WalnutProjectSource: Codable, Equatable {
         source = try c.decode(String.self, forKey: .source)
         sourceName = try c.decodeIfPresent(String.self, forKey: .sourceName)
         metadata = try? c.decodeIfPresent(LaunchDefaults.self, forKey: .metadata)
+        startSource = try? c.decodeIfPresent(ProjectStartSource.self, forKey: .startSource)
     }
 
     private enum CodingKeys: String, CodingKey {
         case name, source, metadata
         case sourceName = "source_name"
+        case startSource = "start_source"
+    }
+
+    /// The project's own folder on its host, for a project with no code source; nil when it names
+    /// none. "" is the primary box, as everywhere in the app.
+    var home: ProjectFirst.Place? {
+        guard let cwd = metadata?.defaultCwd?.trimmingCharacters(in: .whitespaces), !cwd.isEmpty else { return nil }
+        return ProjectFirst.Place(cwd: cwd, host: ProjectFirst.hostAlias(metadata?.defaultHost))
     }
 }
 

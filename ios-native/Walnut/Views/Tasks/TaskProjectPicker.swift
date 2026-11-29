@@ -119,11 +119,19 @@ struct TaskProjectPicker: View {
     /// projection; folders name the rest, including projects whose tasks are all
     /// out of the current window (an empty project is still a place to file to).
     /// The task's own project is always included so the checkmark has a row.
+    /// The registry's projects too (`GET /projects`), so one with no task yet (a project just set
+    /// up with a code source) is a place to file to; one spelling per name.
     private var projectNames: [String] {
         var seen = Set<String>()
-        for task in tasks.tasks where !task.project.isEmpty { seen.insert(task.project) }
-        for folder in tasks.taskFolders where !folder.project.isEmpty { seen.insert(folder.project) }
-        if !current.isEmpty { seen.insert(current) }
+        var lowered = Set<String>()
+        func add(_ name: String) {
+            guard !name.isEmpty, lowered.insert(name.lowercased()).inserted else { return }
+            seen.insert(name)
+        }
+        if !current.isEmpty { add(current) }
+        for task in tasks.tasks { add(task.project) }
+        for folder in tasks.taskFolders { add(folder.project) }
+        for row in tasks.projectSources.values where !AskProjectName.isAsk(row.name) { add(row.name) }
         return seen.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 

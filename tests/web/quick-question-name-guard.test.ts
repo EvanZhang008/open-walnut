@@ -36,6 +36,7 @@ const v6AskVerb = new Map([
 ]);
 /** The same approved copy on the phone's new task sheet: each exact line of Swift, by file. */
 const v6NativeAskVerb = new Map([
+  ['ios-native/Walnut/Views/Sessions/ProjectFirstViews.swift|Text("Ask Walnut.").font(.title3.weight(.semibold))', 'v6 draft copy approved by the user: the Quick chat block\'s title, a verb'],
 ]);
 
 describe('quick question and CEO display names', () => {

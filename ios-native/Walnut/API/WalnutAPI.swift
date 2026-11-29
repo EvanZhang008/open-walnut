@@ -326,8 +326,8 @@ struct WalnutAPI {
     /// here means "let the server apply its own default", which is what keeps an
     /// old server's behavior identical to before these fields existed.
     struct CreateSessionBody: Encodable, Equatable {
-        let cwd: String
-        let host: String?
+        var cwd: String
+        var host: String?
         let message: String
         let taskId: String?
         let mode: String?
@@ -344,6 +344,10 @@ struct WalnutAPI {
         var effort: String? = nil
         /// true: this client opens a launch answered without a session id (`launchSession`).
         var sessionIdOptional: Bool? = nil
+        /// true: a start from `project`'s code source (`startFrom`); absent on every other launch.
+        var fromProject: Bool? = nil
+        /// The source's inputs as the sheet ticked them; absent = the source's own.
+        var workspaceInputs: [String: JSONValue]? = nil
     }
 
     static func createSessionBody(
