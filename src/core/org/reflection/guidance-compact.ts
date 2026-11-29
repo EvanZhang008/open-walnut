@@ -158,19 +158,30 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       'THE LINES:', ...lines.map((l, i) => `${i + 1}. ${l.text}${targets.has(i + 1) ? '' : ' (the user\'s own)'}`),
       ...(refusedBefore.length ? ['', 'REFUSED BEFORE:', ...refusedBefore] : []),
     ].join('\n');
-    const raw = await deps.callModel(COMPACT_SYSTEM, prompt, node.id, { maxTokens: COMPACT_MAX_TOKENS }).catch((err) => `${err}`);
+    // A call that fails (no answer, a throttle, a timeout) gives the day's call back and ends the pass: a later
+    // pass tries again (2026-11-28 audit: four failed calls on a loaded Mac read as "not JSON" spent the day).
+    const failedCall = async (error: unknown): Promise<void> => {
+      await updateReflectionState(node.id, (s) => {
+        if (s.compacts?.date === date && s.compacts.count > 0) s.compacts = { ...s.compacts, count: s.compacts.count - 1 };
+      }, nowMs);
+      log.task.warn('reflection: the guidance edit call failed, tried again on a later pass', { nodeId: node.id, error: (error instanceof Error ? error.message : String(error)).slice(0, 300) });
+    };
+    let raw: string;
+    try { raw = await deps.callModel(COMPACT_SYSTEM, prompt, node.id, { maxTokens: COMPACT_MAX_TOKENS }); } catch (err) { await failedCall(err); break; }
     const r = readCompact(raw, lines, targets);
     if (r.kind === 'failed') {
-      log.task.warn('reflection: no guidance edit to make room', { nodeId: node.id, why: r.why });
+      log.task.warn('reflection: no guidance edit to make room', { nodeId: node.id, why: r.why, answer: raw.slice(0, 200) });
       continue;
     }
     const refused = [...r.refused];
     let edits = r.edits;
     if (edits.length) {
       // The meaning check: an unreadable answer takes no edit (a lost rule costs more than a day's wait).
-      const lost = readCompactCheck(await deps.callModel(COMPACT_CHECK_SYSTEM, checkPrompt(edits, lines), node.id).catch(() => ''), edits.length);
+      let checked: string;
+      try { checked = await deps.callModel(COMPACT_CHECK_SYSTEM, checkPrompt(edits, lines), node.id); } catch (err) { await failedCall(err); break; }
+      const lost = readCompactCheck(checked, edits.length);
       if (!lost) {
-        log.task.warn('reflection: the guidance edits could not be checked', { nodeId: node.id });
+        log.task.warn('reflection: the guidance edits could not be checked', { nodeId: node.id, answer: checked.slice(0, 200) });
         continue;
       }
       refused.push(...edits.flatMap((e, i) => (lost.has(i + 1) ? [{ lines: e.lines, why: lost.get(i + 1)! }] : [])));
@@ -183,8 +194,11 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       // The first line's source and date stay: an edit is no new line of today (records.ts day cap counts dates).
       const next = { text: e.text, from: old[0]!.from, date: old[0]!.date };
       // The new line is checked for a step as any line the reflection writes (review of 57063edbcd).
-      if (verdictOf(await checkCached(node.id, e.text, check, nowMs)) !== 'pass') {
+      const g = await checkCached(node.id, e.text, check, nowMs);
+      if (verdictOf(g) !== 'pass') {
         refusedBefore.push(`- ${old.map((l) => `"${l.text.slice(0, 60)}..."`).join(' with ')}: the new line was held by the step check`);
+        // Said where the audit reads it (2026-11-28 audit: held edits left no reason anywhere).
+        log.task.info('reflection: a guidance edit was held by the step check', { nodeId: node.id, verdict: verdictOf(g), steps: g.steps, why: g.why.slice(0, 200), text: e.text.slice(0, 200) });
         continue;
       }
       const keys = old.map((l) => normalizeForQuote(l.text));

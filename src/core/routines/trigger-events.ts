@@ -229,7 +229,7 @@ async function recordHostDelivery(host: string, group: TriggerFiredEvent[]): Pro
 function scheduledText(job: CronJob, fires: readonly TriggerFiredEvent[], deliveredAtMs: number): string {
   const slots = fires.map((f) => f.clock?.slotMs ?? f.atMs).filter((t) => Number.isFinite(t));
   return buildScheduledMessage(job.name, promptOf(job), {
-    ...(slots.length ? { dueAtMs: Math.min(...slots) } : {}),
+    ...(slots.length ? { dueAtMs: Math.min(...slots), slotMs: Math.max(...slots) } : {}),
     deliveredAtMs,
     ...(job.schedule.kind === 'cron' && job.schedule.tz ? { tz: job.schedule.tz } : {}),
   });

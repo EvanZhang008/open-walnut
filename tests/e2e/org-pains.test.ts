@@ -75,6 +75,8 @@ describe('the pain registry routes', () => {
     const audit = await api<{ entry: Entry & { guard?: unknown } }>('PATCH', `/org/nodes/${id}/pains/pn-01`, { test: null, guard: { kind: 'audit', by: 'Reflection VP' } })
     expect(audit.json.entry).toMatchObject({ shown: 'rule_only', guard: { kind: 'audit', by: 'Reflection VP' } })
     expect((await api('PATCH', `/org/nodes/${id}/pains/pn-01`, { guard: { kind: 'maybe' } })).status).toBe(400)
+    // Rule only is read from an audit guard: a status written as rule_only is refused.
+    expect((await api('PATCH', `/org/nodes/${id}/pains/pn-01`, { status: 'rule_only' })).status).toBe(400)
     expect((await api<{ entry: Entry & { guard?: unknown } }>('PATCH', `/org/nodes/${id}/pains/pn-01`, { guard: null, test: { file: 'tests/core/x.test.ts', name: 'keeps the reply' } })).json.entry.guard).toBeUndefined()
 
     expect((await api('PUT', `/org/nodes/${id}/pains-tests`, { results: {} })).status).toBe(400)

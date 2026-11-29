@@ -36,6 +36,7 @@
  */
 
 import type { ClockStartSpec } from './trigger-clock-core.js'
+import { scheduledSlotLine } from './trigger-envelope-core.js'
 import type { HostStart, HostStartPlan, PendingTask } from './host-start-core.js'
 
 type GatewayAnswer = { ok: true; result: Record<string, unknown> } | { ok: false; error: { code: string; message: string; retryAfterMs?: number; detail?: unknown } }
@@ -140,7 +141,7 @@ export function createClockHostStart(deps: ClockHostStartDeps): ClockHostStart {
     return err instanceof Error ? err.message : String(err)
   }
 
-  async function start(def: { id: string; name: string; start: ClockStartSpec }, fire: { seq: number; atMs: number; clock?: { slotMs: number } }): Promise<ClockStartOutcome> {
+  async function start(def: { id: string; name: string; start: ClockStartSpec; tz?: string }, fire: { seq: number; atMs: number; clock?: { slotMs: number } }): Promise<ClockStartOutcome> {
     const spec = def.start
     const home = spec.home
     const slotMs = fire.clock ? fire.clock.slotMs : fire.atMs
@@ -166,7 +167,9 @@ export function createClockHostStart(deps: ClockHostStartDeps): ClockHostStart {
         sid: ids.sid, taskId: ids.taskId, title: spec.title, cwd: spec.cwd, mode: spec.mode, ...(spec.modeNamed === false ? { modeNamed: false } : {}),
         ...(spec.model ? { model: spec.model } : {}), ...(spec.effort ? { effort: spec.effort } : {}),
         ...(spec.context ? { context: spec.context, taskToken: deps.taskToken() } : {}),
-        firstMessage: spec.message, routine: { id: def.id, slotMs },
+        // The slot it stands for, as the server's clock says it (cron/timer.ts): a session the host starts
+        // for a sleeping Mac reads the same day as one the Mac starts.
+        firstMessage: `${spec.message}\n\n${scheduledSlotLine(slotMs, def.tz)}`, routine: { id: def.id, slotMs },
       }, spec.host)
       if (!planned.ok) return refuse(key, data, planned.code, planned.message)
       const p = planned.plan

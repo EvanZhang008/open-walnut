@@ -56,7 +56,7 @@ describe('pain-guards', () => {
 
   it('checks a guard outside this repo where it lives (2026-11-28: a skill\'s Python test, a Swift test, a private plugin)', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pain-guards-ext-'))
-    fs.writeFileSync(path.join(dir, 'test_close.py'), 'def test_alarm_ok_only_fails():\n    assert True\n')
+    fs.writeFileSync(path.join(dir, 'test_close.py'), 'def test_alarm_ok_only_fails():\n    assert True\n\nclass TestFold:\n    def test_one_level(self):\n        assert True\n\ndef test_one_level_too():\n    assert False\n')
     fs.writeFileSync(path.join(dir, 'FoldTests.swift'), 'final class FoldTests { func testFoldListsOneLevel() {} }\n')
     fs.mkdirSync(path.join(dir, 'plugin', 'tests'), { recursive: true })
     fs.writeFileSync(path.join(dir, 'plugin', 'tests', 'theme.test.ts'), "it('keeps the composer inside the host theme', () => {})\n")
@@ -65,6 +65,8 @@ describe('pain-guards', () => {
     const ext = (id: string, file: string, name: string, guard: Record<string, string> = {}) => ({ id, title: id, test: { file, name }, guard: { kind: 'external', ...guard } })
     fs.writeFileSync(registry, JSON.stringify({ schemaVersion: 1, entries: [
       ext('pn-py', path.join(dir, 'test_close.py'), 'test_alarm_ok_only_fails'),
+      // A method runs by its own id (file::Class::name): a substring match would run the failing one beside it.
+      ext('pn-method', path.join(dir, 'test_close.py'), 'test_one_level', { repo: dir }),
       ext('pn-swift', path.join(dir, 'FoldTests.swift'), 'testFoldListsOneLevel'),
       ext('pn-plugin', 'plugin/tests/theme.test.ts', 'keeps the composer inside the host theme', { repo: dir, how: 'bun x vitest run plugin/tests' }),
       ext('pn-gone', path.join(dir, 'missing.py'), 'test_x'),
@@ -81,16 +83,34 @@ describe('pain-guards', () => {
     }
     const checked = runOf('--no-run')
     expect(Object.fromEntries(Object.entries(checked).map(([k, v]) => [k, v.result]))).toEqual({
-      'pn-py': 'external', 'pn-swift': 'external', 'pn-plugin': 'external', 'pn-gone': 'no_file', 'pn-renamed': 'no_test', 'pn-there': 'not_run', 'pn-abs': 'external',
+      'pn-py': 'external', 'pn-method': 'external', 'pn-swift': 'external', 'pn-plugin': 'external', 'pn-gone': 'no_file', 'pn-renamed': 'no_test', 'pn-there': 'not_run', 'pn-abs': 'external',
     })
     expect(checked['pn-there'].detail).toContain('another-machine')
     // Run: a Python test runs where pytest is installed, and says so where it is not.
     const ran = runOf()
     expect(['passed', 'external']).toContain(ran['pn-py'].result)
     expect(ran['pn-py'].detail).toMatch(/ran on this-machine|pytest is not installed/)
+    expect(ran['pn-method'].result).toBe(ran['pn-py'].result)
+    // --python names the interpreter: one that is not there is a runner missing, never a failing test.
+    const noPython = runOf('--python', path.join(dir, 'no-such-python'))['pn-py']
+    expect(noPython.result).toBe('external')
+    expect(noPython.detail).toContain('no python at')
     // A run in a container that sees only the checkout leaves them out; --external-only runs only them.
     expect(Object.keys(runOf('--skip-external', '--no-run'))).toEqual([])
-    expect(Object.keys(runOf('--external-only', '--no-run')).sort()).toEqual(['pn-abs', 'pn-gone', 'pn-plugin', 'pn-py', 'pn-renamed', 'pn-swift', 'pn-there'])
+    expect(Object.keys(runOf('--external-only', '--no-run')).sort()).toEqual(['pn-abs', 'pn-gone', 'pn-method', 'pn-plugin', 'pn-py', 'pn-renamed', 'pn-swift', 'pn-there'])
+    // --merge: a guard that names a host takes that host's pass, any other the first pass that has it.
+    const pass = (name: string, host: string | undefined, results: Record<string, string>) => {
+      const f = path.join(dir, `${name}.json`)
+      fs.writeFileSync(f, JSON.stringify({ schemaVersion: 1, at: '2026-11-29T10:00:00Z', ...(host ? { host } : {}), results: Object.fromEntries(Object.entries(results).map(([k, v]) => [k, { result: v }])) }))
+      return f
+    }
+    const base = pass('base', undefined, { 'pn-in-repo': 'passed' })
+    const hereRun = pass('here', 'clouddev', { 'pn-py': 'passed', 'pn-there': 'not_run' })
+    const there = pass('there', undefined, { 'pn-py': 'no_file', 'pn-there': 'external', 'pn-in-repo': 'not_run' })
+    const merge = spawnSync('bun', ['scripts/pain-guards.mjs', '--merge', base, hereRun, `${there}@another-machine`, '--registry', registry, '--out', out], { cwd: root, encoding: 'utf-8', timeout: 60_000 })
+    expect(merge.status, merge.stderr).toBe(0)
+    const merged = JSON.parse(fs.readFileSync(out, 'utf-8')).results as Record<string, { result: string }>
+    expect(Object.fromEntries(Object.entries(merged).map(([k, v]) => [k, v.result]))).toEqual({ 'pn-in-repo': 'passed', 'pn-py': 'passed', 'pn-there': 'external' })
     fs.rmSync(dir, { recursive: true, force: true })
   }, 120_000)
 })

@@ -17,9 +17,7 @@ export {
  * same envelope, so the session sees one shape whether the clock or a script
  * decided, and whether this server or the host's daemon kept the clock.
  */
-export function buildScheduledSessionMessage(job: Pick<CronJob, 'name' | 'schedule'>, prompt: string, slotMs?: number, nowMs = Date.now()): string {
-  return buildScheduledMessage(job.name, prompt, {
-    ...(slotMs !== undefined ? { dueAtMs: slotMs, deliveredAtMs: nowMs } : {}),
-    ...(job.schedule?.kind === 'cron' && job.schedule.tz ? { tz: job.schedule.tz } : {}),
-  });
+export function buildScheduledSessionMessage(job: Pick<CronJob, 'name'>, prompt: string): string {
+  // The body already leads with the clock's slot line (cron/timer.ts): no slot here, so it is said once.
+  return buildScheduledMessage(job.name, prompt, { slotNamed: true });
 }

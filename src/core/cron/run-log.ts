@@ -22,6 +22,7 @@
 
 import type { CronJob, RoutineRunEntry } from './types.js';
 import { clockOnDaemon, scheduleNextRunAtMs } from './jobs.js';
+import { slotWords } from './trigger-timing.js';
 
 /**
  * Rows kept per routine: a month of a daily routine. Slots older than the oldest kept row are not
@@ -315,8 +316,9 @@ export function routineOwnerTaskId(job: Pick<CronJob, 'ownerTaskId' | 'executor'
  * What a catch-up run's executor reads first: which run it stands for, and that it is late.
  * `lastSlotMs`: it stands for every run due from `slotMs` to that one, merged into this one run.
  */
-export function catchUpNote(slotMs: number, nowMs: number, lastSlotMs?: number): string {
-  const iso = (ms: number) => new Date(ms).toISOString();
+export function catchUpNote(slotMs: number, nowMs: number, lastSlotMs?: number, tz?: string): string {
+  // In the routine's zone, named, with the ISO time beside it: the day "today" means is that zone's.
+  const iso = (ms: number) => (tz ? `${slotWords(ms, tz)} (${new Date(ms).toISOString()})` : new Date(ms).toISOString());
   if (lastSlotMs !== undefined && lastSlotMs > slotMs) {
     return `Walnut: this is a catch-up run of this routine. It stands for every run due from ${iso(slotMs)} to ${iso(lastSlotMs)}, which did not happen `
       + `(Walnut was not running, or an earlier run had not started); it runs once for all of them, late, at ${iso(nowMs)}. `

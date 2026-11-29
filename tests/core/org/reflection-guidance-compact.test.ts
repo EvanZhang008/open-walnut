@@ -122,6 +122,19 @@ describe('a full guidance with lessons waiting', () => {
     expect(calls).toBe(COMPACT_CALLS_PER_DAY_MAX)
   })
 
+  it('a call that fails gives the day\'s call back and ends the pass (2026-11-28: four failed calls on a loaded Mac spent the day)', async () => {
+    await writeLines(Array.from({ length: 24 }, (_, i) => ({ text: filler(i), from: 'x' })))
+    let calls = 0
+    const down = async () => { calls++; throw new Error('model call timed out') }
+    for (let i = 0; i < COMPACT_CALLS_PER_DAY_MAX + 2; i++) expect(await compactGuidance(vp, 'Marina VP', 3, { callModel: down }, NOW)).toBe(0)
+    // One call a pass, and none of them spent: the day's calls are all still there for an answer.
+    expect(calls).toBe(COMPACT_CALLS_PER_DAY_MAX + 2)
+    expect((await readReflectionState(vp.id, NOW)).compacts).toMatchObject({ count: 0 })
+    let after = 0
+    await compactGuidance(vp, 'Marina VP', 3, { callModel: async () => { after++; return 'no json' } }, NOW)
+    expect(after).toBe(COMPACT_CALLS_PER_DAY_MAX)
+  })
+
   it('a pair the check refused is named, with its reason, in the next call', async () => {
     await writeLines([{ text: A, from: 'x' }, ...Array.from({ length: 22 }, (_, i) => ({ text: filler(i), from: 'x' })), { text: B, from: 'x' }])
     const asked: string[] = []

@@ -31,6 +31,7 @@ import {
   catchUpNote, HELD_RECHECK_MS, MISSED_GRACE_MS, missedRuns, RUN_LOG_MAX, runSlots,
 } from '../../../src/core/cron/run-log.js'
 import { noticeMissedRunsOnce } from '../../../src/core/routines/missed-runs.js'
+import { scheduledSlotLine } from '../../../src/providers/trigger-envelope-core.js'
 import type { CronJob, CronJobCreate, CronServiceState } from '../../../src/core/cron/types.js'
 
 const MIN = 60_000
@@ -183,7 +184,7 @@ describe('a run held behind an earlier one that has not started (deliverable 3)'
     expect(executed).toHaveLength(2)
     expect(j.state.runLog?.[0]).toMatchObject({ status: 'ok', slotMs: S1 + 2 * HOUR, firstSlotMs: S1 + HOUR })
     expect(j.state.runLog?.[0].heldBy).toBeUndefined()
-    expect(executed[1].message.startsWith(catchUpNote(S1 + HOUR, at, S1 + 2 * HOUR))).toBe(true)
+    expect(executed[1].message.startsWith(catchUpNote(S1 + HOUR, at, S1 + 2 * HOUR, 'UTC'))).toBe(true)
     expect(executed[1].message).toContain('BATCH')
     expect(executed[1].ctx).toMatchObject({ runForMs: S1 + HOUR })
     expect(j.state.owedFromMs).toBeUndefined()
@@ -208,7 +209,7 @@ describe('a run held behind an earlier one that has not started (deliverable 3)'
     j = await stored(state, id)
     expect(executed).toHaveLength(2)
     expect(j.state.runLog?.[0]).toMatchObject({ status: 'ok', slotMs: S1 + 2 * HOUR, firstSlotMs: S1 })
-    expect(executed[1].message.startsWith(catchUpNote(S1, at, S1 + 2 * HOUR))).toBe(true)
+    expect(executed[1].message.startsWith(catchUpNote(S1, at, S1 + 2 * HOUR, 'UTC'))).toBe(true)
     expect(executed[1].ctx).toMatchObject({ runForMs: S1 })
     expect(j.state.owedFromMs).toBeUndefined()
     expect(missedRuns(j, S1 + 3 * HOUR - MIN)).toEqual([])
@@ -331,7 +332,7 @@ describe('slots that came due while the server was down (deliverable 4)', () => 
       expect(missedRuns(j, up + HOUR)).toEqual([])
     }
     // It knows it is late and which runs it stands for.
-    expect(executed[2].message.startsWith(catchUpNote(D1 + DAY, up, D1 + 2 * DAY))).toBe(true)
+    expect(executed[2].message.startsWith(catchUpNote(D1 + DAY, up, D1 + 2 * DAY, 'UTC'))).toBe(true)
     // Its message is keyed by the newest slot it stands for (routine-run-ids.ts), beside the sent mark.
     expect(executed[2].ctx).toEqual({ runForMs: D1 + DAY, slotMs: D1 + 2 * DAY, markSent: expect.any(Function) })
     // The start is keyed by its dispatch time, not the slot 26 h back: run-start.ts's 6 h stale
@@ -390,7 +391,7 @@ describe('slots that came due while the server was down (deliverable 4)', () => 
     const j = await stored(state, job.id)
     expect(j.state.runLog?.[0]).toMatchObject({ status: 'ok', slotMs: D1 })
     expect(j.state.runLog?.[0].firstSlotMs).toBeUndefined()
-    expect(executed[0].message.startsWith(catchUpNote(D1, up))).toBe(true)
+    expect(executed[0].message.startsWith(catchUpNote(D1, up, undefined, 'UTC'))).toBe(true)
     expect(missedRuns(j, up + HOUR)).toEqual([])
   })
 
@@ -434,5 +435,17 @@ describe('slots that came due while the server was down (deliverable 4)', () => 
     expect(j.state.runLog ?? []).toEqual([])
     expect(j.state.nextRunAtMs).toBe(D1 + DAY)
     expect(j.state.runningAtMs).toBeUndefined()
+  })
+})
+
+describe('a run on time names its slot (2026-11-28: a late turn read another day as today)', () => {
+  it('leads with the slot in the routine\'s zone, with the date', async () => {
+    const state = makeState()
+    await ops.add(state, { ...daily, schedule: { kind: 'cron', expr: '0 8 * * *', tz: 'America/Los_Angeles' } })
+    const slot = Date.UTC(2026, 10, 12, 16, 0, 0) // 08:00 in Los Angeles
+    await tickAt(state, slot + 5)
+    expect(executed).toHaveLength(1)
+    expect(executed[0].message.startsWith(`${scheduledSlotLine(slot, 'America/Los_Angeles')}\n\n`)).toBe(true)
+    expect(executed[0].message).toContain('Nov 12, 2026, 8:00 AM PST')
   })
 })

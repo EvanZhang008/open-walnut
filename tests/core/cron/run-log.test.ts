@@ -388,7 +388,7 @@ describe('review findings', () => {
     await ops.run(state, job.id, 'force', { catchUpMs: SLOT1 })
     const calls = (state.deps.runExecutor as ReturnType<typeof vi.fn>).mock.calls
     const [, , message, ctx] = calls[calls.length - 1]
-    expect(message.startsWith(catchUpNote(SLOT1, SLOT1 + 3 * HOUR))).toBe(true)
+    expect(message.startsWith(catchUpNote(SLOT1, SLOT1 + 3 * HOUR, undefined, 'UTC'))).toBe(true)
     expect(message).toContain('2026-11-08T08:00:00.000Z')
     expect(message.endsWith('Reflect.')).toBe(true)
     // Run now stands for no slot: its message gets no slot id, only the sent mark (cron/sent-run.ts).

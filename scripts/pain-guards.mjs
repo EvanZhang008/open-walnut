@@ -5,7 +5,8 @@
  *
  * Usage (from a checkout of the repo, the one whose tests count, e.g. a clean one at main):
  *   bun scripts/pain-guards.mjs --registry <pains.json> --out <pains-tests.json> [--root <checkout>] [--dry-run]
- *     [--host <name>] [--skip-external | --external-only] [--no-run]
+ *     [--host <name>] [--skip-external | --external-only] [--no-run] [--python <interpreter with pytest>]
+ *   bun scripts/pain-guards.mjs --registry <pains.json> --out <pains-tests.json> --merge <pass.json>[@<host>] ...
  *
  * For each entry with a test: no_file when its file is gone, no_test when the file no longer holds
  * a test of that name; otherwise one vitest run over all the named files (the focus config, JSON
@@ -14,10 +15,14 @@
  * A guard outside this repo (the entry's `guard.kind` is external, or its file is absolute or under ~) is
  * checked where it is: its file and its test name (an it/test/describe title, a Python `def`, a Swift
  * `func`), then a Python test is run with pytest; any other is `external` (found, not run). One whose
- * `guard.host` is another machine than --host (default: this machine's name) is not_run here: a run
- * there with --external-only checks it, and its results are laid over these. --skip-external leaves
- * external guards out (a run inside a container that sees only the checkout); --no-run checks without
- * running. It reads the registry and writes only --out; it sends nothing.
+ * `guard.host` is not --host (a Walnut host name; left out, every guard that names a host) is not_run
+ * here: a run there with --external-only checks it. --skip-external leaves external guards out (a run
+ * inside a container that sees only the checkout); --no-run checks without running. An audit guard
+ * (a rule no code can test) is never run.
+ *
+ * --merge lays the passes' results into one run, in order: a guard that names a host takes the result
+ * of the pass run on that host (`@<host>`, or the host the pass wrote), any other the first pass that
+ * has it. It reads the registry and writes only --out; it sends nothing.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -30,17 +35,46 @@ const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1
 const registry = opt('--registry');
 const outFile = opt('--out');
 const dry = args.includes('--dry-run');
-const host = opt('--host') ?? os.hostname();
+const host = opt('--host');
+const here = host ?? os.hostname();
 const skipExternal = args.includes('--skip-external');
 const externalOnly = args.includes('--external-only');
 const noRun = dry || args.includes('--no-run');
+// The Python that runs a Python guard: one with pytest (a venv, when the system's has none).
+const python = opt('--python') ?? process.env.PAIN_GUARDS_PYTHON ?? 'python3';
 if (!registry || (!outFile && !dry)) {
   process.stderr.write('usage: bun scripts/pain-guards.mjs --registry <pains.json> --out <pains-tests.json> [--root <checkout>] [--dry-run]\n');
   process.exit(2);
 }
 // --root: the checkout whose tests count (default: the one this script is in).
 const root = path.resolve(opt('--root') ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
-const entries = (JSON.parse(fs.readFileSync(registry, 'utf-8')).entries ?? []).filter((e) => e?.id && e?.test?.file && e?.test?.name);
+const all = JSON.parse(fs.readFileSync(registry, 'utf-8')).entries ?? [];
+const entries = all.filter((e) => e?.id && e?.test?.file && e?.test?.name && e.guard?.kind !== 'audit');
+
+const mergeAt = args.indexOf('--merge');
+if (mergeAt >= 0) {
+  const hostOf = new Map(all.filter((e) => e?.id).map((e) => [e.id, e.guard?.host]));
+  const results = {};
+  let commit;
+  const rest = args.slice(mergeAt + 1);
+  const specs = rest.slice(0, rest.findIndex((a) => a.startsWith('--')) >>> 0);
+  for (const spec of specs) {
+    const at = spec.lastIndexOf('@');
+    const file = at > 0 ? spec.slice(0, at) : spec;
+    let pass;
+    try { pass = JSON.parse(fs.readFileSync(file, 'utf-8')); } catch (err) { process.stderr.write(`no pass in ${file}: ${err.message}\n`); continue; }
+    const passHost = at > 0 ? spec.slice(at + 1) : pass.host;
+    commit ??= pass.commit;
+    for (const [id, r] of Object.entries(pass.results ?? {})) {
+      const h = hostOf.get(id);
+      if (h ? h === passHost : !(id in results)) results[id] = r;
+    }
+  }
+  const merged = { schemaVersion: 1, at: new Date().toISOString(), ...(commit ? { commit } : {}), results };
+  fs.writeFileSync(outFile, `${JSON.stringify(merged, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify({ merged: Object.keys(results).length })}\n`);
+  process.exit(0);
+}
 
 /** Is `name` a test or block title in the file's text: a string literal opening an it, test or describe call (its escaped quotes read as quotes). */
 const holdsTest = (text, name) => {
@@ -57,6 +91,17 @@ const holdsName = (text, name, file) => {
   return text.includes(name);
 };
 const expand = (p) => (p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p);
+/** pytest's id of a test function: file::name, or file::Class::name for a method (the class it is indented under). */
+const pytestId = (text, abs, name) => {
+  const lines = text.split('\n');
+  const at = lines.findIndex((l) => new RegExp(`^\\s*def\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\(`).test(l));
+  const indent = at >= 0 ? /^\s*/.exec(lines[at])[0].length : 0;
+  for (let i = at - 1; indent && i >= 0; i--) {
+    const m = /^(\s*)class\s+(\w+)/.exec(lines[i]);
+    if (m && m[1].length < indent) return `${abs}::${m[2]}::${name}`;
+  }
+  return `${abs}::${name}`;
+};
 const isExternal = (e) => e.guard?.kind === 'external' || path.isAbsolute(e.test.file) || e.test.file.startsWith('~');
 
 /** An external guard checked here: found, then run when a runner for it is here. */
@@ -64,15 +109,20 @@ function checkExternal(e) {
   if (e.guard?.host && e.guard.host !== host) return { result: 'not_run', detail: `on ${e.guard.host}: a guard run there checks it` };
   const f = expand(e.test.file);
   const abs = path.isAbsolute(f) ? f : path.join(e.guard?.repo ? expand(e.guard.repo) : root, f);
-  if (!fs.existsSync(abs)) return { result: 'no_file', detail: `${abs} (on ${host})` };
+  if (!fs.existsSync(abs)) return { result: 'no_file', detail: `${abs} (on ${here})` };
   if (!holdsName(fs.readFileSync(abs, 'utf-8'), e.test.name, abs)) return { result: 'no_test', detail: `${abs} has no test "${e.test.name}"` };
-  if (noRun || !/\.py$/.test(abs)) return { result: 'external', detail: `found on ${host}, not run${noRun ? '' : ' (no runner here for this kind of test)'}` };
-  const r = spawnSync('python3', ['-m', 'pytest', '-q', '-p', 'no:cacheprovider', abs, '-k', e.test.name], { cwd: path.dirname(abs), encoding: 'utf-8', timeout: 5 * 60_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (noRun || !/\.py$/.test(abs)) return { result: 'external', detail: `found on ${here}, not run${noRun ? '' : ' (no runner here for this kind of test)'}` };
+  const text = fs.readFileSync(abs, 'utf-8');
+  const cwd = e.guard?.repo ? expand(e.guard.repo) : path.dirname(abs);
+  const r = spawnSync(python, ['-m', 'pytest', '-q', '-p', 'no:cacheprovider', pytestId(text, abs, e.test.name)], { cwd, encoding: 'utf-8', timeout: 5 * 60_000, stdio: ['ignore', 'pipe', 'pipe'] });
+  // No such interpreter is a runner missing here, not a failing test; a run cut off at its limit failed.
+  if (r.error?.code === 'ENOENT') return { result: 'external', detail: `found on ${here}, not run (no python at ${python})` };
+  if (r.error || r.signal) return { result: 'failed', detail: `on ${here}: pytest ${r.error?.code === 'ETIMEDOUT' || r.signal ? 'timed out after 5 min' : r.error.message}` };
   const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-  if (/No module named pytest/.test(out)) return { result: 'external', detail: `found on ${host}, not run (pytest is not installed here)` };
-  if (r.status === 0) return { result: 'passed', detail: `ran on ${host}` };
+  if (/No module named pytest/.test(out)) return { result: 'external', detail: `found on ${here}, not run (pytest is not installed here)` };
+  if (r.status === 0) return { result: 'passed', detail: `ran on ${here}` };
   if (r.status === 5) return { result: 'no_test', detail: `pytest found no test "${e.test.name}" in ${abs}` };
-  return { result: 'failed', detail: `on ${host}: ${out.slice(-400)}` };
+  return { result: 'failed', detail: `on ${here}: ${out.slice(-400)}` };
 }
 
 const results = {};
@@ -118,7 +168,7 @@ if (toRun.size && !noRun) {
 }
 
 const commit = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf-8' }).stdout?.trim();
-const out = { schemaVersion: 1, at: new Date().toISOString(), ...(commit ? { commit } : {}), results };
+const out = { schemaVersion: 1, at: new Date().toISOString(), ...(commit ? { commit } : {}), ...(host ? { host } : {}), results };
 if (outFile) fs.writeFileSync(outFile, `${JSON.stringify(out, null, 2)}\n`);
 const counts = Object.values(results).reduce((a, r) => ({ ...a, [r.result]: (a[r.result] ?? 0) + 1 }), {});
 process.stdout.write(`${JSON.stringify({ entries: entries.length, counts })}\n`);

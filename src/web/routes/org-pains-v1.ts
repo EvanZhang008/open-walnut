@@ -86,6 +86,8 @@ orgPainsV1Router.patch('/org/nodes/:id/pains/:painId', async (req: Request, res:
       if (b.scope === 'all_users' || b.scope === 'only_him') next.scope = b.scope
       if (typeof b.status === 'string') {
         if (!(p.PAIN_STATUSES as readonly string[]).includes(b.status)) throw new OrgError('bad_input', 400, `status is one of ${p.PAIN_STATUSES.join(', ')}`)
+        // Rule only is read from an audit guard, never written: a written one would read live (statusOf).
+        if (b.status === 'rule_only') throw new OrgError('bad_input', 400, 'rule_only comes from guard { kind: "audit" }: set the guard, not the status')
         next.status = b.status as typeof e.status
       }
       const set = <K extends 'rule' | 'test' | 'owner'>(key: K, v: unknown, read: (o: Record<string, unknown>) => NonNullable<typeof e[K]> | undefined) => {

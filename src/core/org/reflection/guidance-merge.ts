@@ -23,7 +23,7 @@ import { screenSkillWrite } from '../../memory-safety.js';
 import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLine, type GuidanceLine } from './records.js';
 import { localDate, readReflectionState, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
-import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, verdictOf, type StepCheck } from './step-gate.js';
+import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, stepCheckKey, verdictOf, type StepCheck } from './step-gate.js';
 
 /** Merge calls a node may spend a day (apart from the judge's budget), and the backfill's share of them. */
 export const MERGE_CALLS_PER_DAY_MAX = 12;
@@ -283,6 +283,11 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
   if (todo.length) await deps.makeRoom?.(todo.length).catch(() => 0);
   const check = checkStepOf(deps);
   let taken = 0;
+  // Lessons the check already held go first: they need no room and no merge, so they are settled (held, or
+  // rewritten to ask first) and leave the backlog, never waiting behind room that does not come (2026-11-28
+  // audit: two held lessons waited with no reason recorded while the guidance stayed full).
+  const heldBefore = (t: string) => !!state.stepChecked?.[stepCheckKey(t)]?.steps.length;
+  todo.sort((a, b) => Number(heldBefore(b.text)) - Number(heldBefore(a.text)));
   for (const l of todo.slice(0, BACKFILL_PER_PASS)) {
     const key = normalizeForQuote(l.text);
     // A lesson that would have sessions use his browser, accounts or name, or write in production or a

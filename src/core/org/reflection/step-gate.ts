@@ -197,6 +197,8 @@ export const STEP_CHECK_HELD = 'step_check_held';
 /** A verdict: the text may go (`pass`), holds a step (`held`), or was not judged now (`failed`). */
 export const verdictOf = (g: GateResult): 'pass' | 'held' | 'failed' => (g.by === 'failed' ? 'failed' : g.steps.length ? 'held' : 'pass');
 
+/** The key a verdict is kept under (state.ts stepChecked): read a kept one without asking (guidance-merge.ts backfillDropped). */
+export const stepCheckKey = (text: string): string => keyOf(text);
 const keyOf = (text: string) => crypto.createHash('sha256').update(`v${GATE_VERSION}:${normalizeForQuote(text)}`).digest('hex').slice(0, 16);
 /** Verdicts kept per node (state.ts stepChecked), newest last. */
 export const STEP_CHECKS_KEPT = 600;

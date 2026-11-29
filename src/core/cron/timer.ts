@@ -15,6 +15,7 @@ import { withFileLock } from '../../utils/file-lock.js';
 import {
   appendFireRow, auditDelivery, injectedPreview, wakeAuditEntry, TRIGGER_FIRE_LOG_MAX,
 } from './trigger-audit.js';
+import { scheduledSlotLine } from '../../providers/trigger-envelope-core.js';
 import {
   appendRun, catchUpNote, HELD_RECHECK_MS, judgesSlots, runEntry, runFailed, runSlots, SLOT_RETRIES,
 } from './run-log.js';
@@ -625,8 +626,12 @@ async function executeJobCore(
       || (actionResult.data ? JSON.stringify(actionResult.data) : undefined)
       || `[action '${job.initProcessor.actionId}' completed with no output]`;
   }
-  // A catch-up run says which run it is, ahead of everything the session reads.
-  const lead = catchUp ? `${catchUpNote(catchUp.fromMs, state.deps.nowMs(), catchUp.toMs)}\n\n` : '';
+  // A catch-up run says which run it is, ahead of everything the session reads; a scheduled one names
+  // its slot, in the routine's zone with the date (2026-11-28: a turn that ran late on a sleeping Mac read
+  // "today" from another timestamp and skipped the day). Every executor below reads this lead.
+  const tz = job.schedule.kind === 'cron' ? job.schedule.tz : undefined;
+  const lead = catchUp ? `${catchUpNote(catchUp.fromMs, state.deps.nowMs(), catchUp.toMs, tz)}\n\n`
+    : runCtx.slotMs !== undefined ? `${scheduledSlotLine(runCtx.slotMs, tz)}\n\n` : '';
 
   // ── Routines layer: non-legacy executors (e.g. claude-code) dispatch via
   // runExecutor. main-agent/walnut-agent executors fall through to the legacy

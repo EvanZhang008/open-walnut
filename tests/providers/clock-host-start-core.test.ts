@@ -18,6 +18,7 @@ import { createClockHostStart, type ClockHostStartDeps } from '../../src/provide
 import { createHostStart, type HostStart } from '../../src/providers/host-start-core.js'
 import { buildRoutineSpawnTemplate } from '../../src/providers/spawn-template.js'
 import { START_TASK_TOKEN, type ClockStartSpec } from '../../src/providers/trigger-clock-core.js'
+import { scheduledSlotLine } from '../../src/providers/trigger-envelope-core.js'
 
 const HOME = '/Users/marina/.open-walnut'
 const SLOT = Date.UTC(2026, 9, 20, 9, 0)
@@ -129,7 +130,8 @@ describe('start', () => {
       `spawn ${ids.sid} ${ids.taskId} pending=1`,
       `task ${ids.taskId} ${ids.taskOpId}`,
       `session ${ids.sid} ${ids.sessionOpId}`,
-      `marker ${ids.sid} ${ids.messageId} write the nightly report`,
+      // The run names its slot, as the server's clock says it (a session the host starts reads the same day).
+      `marker ${ids.sid} ${ids.messageId} write the nightly report\n\n${scheduledSlotLine(SLOT)}`,
     ])
     // Released once the records are kept.
     expect(hostStart.pendingStarts()).toEqual([])

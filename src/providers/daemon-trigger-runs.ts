@@ -308,7 +308,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       persistTriggerState(home, id, entry.state)
       const text = entry.def.clock
         ? buildScheduledMessage(entry.def.name, spec.prompt, {
-          dueAtMs: Math.min(...batch.fires.map((f) => f.clock?.slotMs ?? f.atMs)), deliveredAtMs: now,
+          dueAtMs: Math.min(...batch.fires.map((f) => f.clock?.slotMs ?? f.atMs)), slotMs: Math.max(...batch.fires.map((f) => f.clock?.slotMs ?? f.atMs)), deliveredAtMs: now,
           ...(entry.def.clock.schedule.kind === 'cron' && entry.def.clock.schedule.tz ? { tz: entry.def.clock.schedule.tz } : {}),
         })
         : buildTriggerMessage({ name: entry.def.name }, batch.fires, spec.prompt, { deliveredAtMs: now })
@@ -360,7 +360,8 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     const epoch = entry.state.epoch
     const seqs = [fire.seq]
     hostDeliveriesInFlight.set(key, new Set(seqs))
-    void clockHostStart.start({ id, name: def.name, start }, fire).then((r) => {
+    const tz = def.clock?.schedule.kind === 'cron' ? def.clock.schedule.tz : undefined
+    void clockHostStart.start({ id, name: def.name, start, ...(tz ? { tz } : {}) }, fire).then((r) => {
       const current = heldTrigger(home, id)
       const state = current ? current.state : readTriggerState(home, id, Date.now())
       if (state.epoch !== epoch) {

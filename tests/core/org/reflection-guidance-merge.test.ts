@@ -21,6 +21,7 @@ import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflecti
 import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { guidanceRoomLeft, teamGuidanceText } from '../../../src/core/org/reflection/team-guidance-hint.js'
 import { rememberDeletedGuidance } from '../../../src/core/org/reflection/pipeline.js'
+import { stepCheckKey } from '../../../src/core/org/reflection/step-gate.js'
 
 const NOW = Date.parse('2026-11-19T20:00:00Z')
 const DAY = localDate(NOW)
@@ -285,6 +286,25 @@ describe('the backfill never stalls on one lesson', () => {
     const s = await readReflectionState(vp.id, NOW)
     expect(s.backfilled).toEqual(expect.arrayContaining([BAD.toLowerCase(), LESSON.toLowerCase()]))
     expect(s.backfillTries).toEqual({})
+  })
+
+  it('a lesson the step check already held is settled first, with its reason, even while no room comes (2026-11-28 audit)', async () => {
+    await fullDay()
+    const HELD = 'Sign in to his account in his own browser to check the order page.'
+    const waiting = ['Name the file.', 'Say the time.', 'Quote him.', 'Link the page.']
+    await dropped([...waiting, HELD])
+    // Its verdict was kept on an earlier pass; the day's merges are spent, so the lessons ahead of it wait.
+    await updateReflectionState(vp.id, (s) => {
+      s.stepChecked = { [stepCheckKey(HELD)]: { steps: ['his_browser'], why: 'it signs in to his account' } }
+      s.merges = { date: DAY, count: MERGE_CALLS_PER_DAY_MAX }
+    }, NOW)
+    const calls: string[] = []
+    const m: MergeDeps = { callModel: async (_s, user) => { calls.push(user); return '{}' }, checkStep: async () => ({ steps: [], why: 'fine', by: 'model' }), replyLanguage: async () => null }
+    await backfillDropped(vp, 'Marina VP', m, NOW)
+    const s = await readReflectionState(vp.id, NOW)
+    expect(s.stepHeld).toContain(HELD.toLowerCase())
+    expect(await fs.readFile(reflectionDayFileOf(vp.id, DAY), 'utf-8')).toContain('the step check held it (his_browser)')
+    expect(calls).toHaveLength(0)
   })
 
   it('takes only its share of the day\'s merges: fresh lessons keep the rest', async () => {

@@ -3,7 +3,7 @@
  * the daily 20:00 Pacific VP reflections were delivered to sessions on a sleeping Mac; the turns ran
  * 1h44m later, one read "today" from another timestamp in its context, called the day done and
  * skipped it). Every way a scheduled run is built says it: the server's clock, the session
- * executor's plain run, and a host daemon's clock (a source guard fails a new builder that does not).
+ * clock's lead that every executor reads, and a host daemon's clock (a source guard fails a new builder that does not).
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -28,10 +28,12 @@ describe('a scheduled run names its slot', () => {
     expect(buildScheduledMessage('x', 'Run.')).not.toContain('stands for the slot')
   })
 
-  it('the session executor\'s plain run says it too, in the schedule\'s zone', () => {
-    const job = { name: 'Operations VP daily reflection', schedule: { kind: 'cron' as const, expr: '0 20 * * *', tz: LA } }
-    expect(buildScheduledSessionMessage(job, 'Write today\'s reflection.', SLOT, SLOT + 60_000)).toContain(scheduledSlotLine(SLOT, LA))
-    expect(buildScheduledSessionMessage(job, 'Write today\'s reflection.')).not.toContain('stands for the slot')
+  it('a plain run says it once: the clock leads the body with it, the session envelope adds none', () => {
+    const job = { name: 'Operations VP daily reflection' }
+    const body = `${scheduledSlotLine(SLOT, LA)}\n\nWrite today's reflection.`
+    const msg = buildScheduledSessionMessage(job, body)
+    expect(msg.split('stands for the slot').length - 1).toBe(1)
+    expect(msg).toContain('Nov 28, 2026, 8:00 PM PST')
   })
 
   it('every builder of a scheduled run in src passes its slot (source guard)', () => {
@@ -43,7 +45,7 @@ describe('a scheduled run names its slot', () => {
         if (d.isDirectory()) walk(p)
         else if (/\.ts$/.test(d.name)) {
           const src = fs.readFileSync(p, 'utf-8')
-          for (const m of src.matchAll(/\b(buildScheduledMessage|buildScheduledSessionMessage)\(/g)) {
+          for (const m of src.matchAll(/\b(buildScheduledMessage)\(/g)) {
             // The call's arguments, to its own closing parenthesis.
             let depth = 1, i = m.index! + m[0].length
             for (; i < src.length && depth; i++) depth += src[i] === '(' ? 1 : src[i] === ')' ? -1 : 0
@@ -57,6 +59,10 @@ describe('a scheduled run names its slot', () => {
     }
     walk(path.join(root, 'src'))
     expect(calls.length).toBeGreaterThanOrEqual(3)
-    for (const c of calls) expect(c, c).toMatch(/dueAtMs|slotMs/)
+    // slotNamed: its body already leads with the clock's slot line (cron/timer.ts).
+    for (const c of calls) expect(c, c).toMatch(/dueAtMs|slotMs|slotNamed/)
+    // The clock's lead and a host's start name it too.
+    expect(fs.readFileSync(path.join(root, 'src/core/cron/timer.ts'), 'utf-8')).toMatch(/runCtx\.slotMs !== undefined \? `\$\{scheduledSlotLine\(runCtx\.slotMs, tz\)\}/)
+    expect(fs.readFileSync(path.join(root, 'src/providers/clock-host-start-core.ts'), 'utf-8')).toMatch(/firstMessage: `\$\{spec\.message\}\\n\\n\$\{scheduledSlotLine\(slotMs, def\.tz\)\}`/)
   })
 })

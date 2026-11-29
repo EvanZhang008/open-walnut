@@ -215,10 +215,13 @@ export function buildTriggerMessage(
 export function buildScheduledMessage(
   name: string,
   prompt: string,
-  opts: { dueAtMs?: number; deliveredAtMs?: number; tz?: string } = {},
+  opts: { dueAtMs?: number; deliveredAtMs?: number; tz?: string; slotMs?: number; slotNamed?: boolean } = {},
 ): string {
   const parts = [prompt.trim()];
-  if (opts.dueAtMs !== undefined && Number.isFinite(opts.dueAtMs)) parts.push(scheduledSlotLine(opts.dueAtMs, opts.tz));
+  // The slot it stands for: the latest of a batch (`slotMs`), whose day "today" is; lateness counts from
+  // the earliest (`dueAtMs`). `slotNamed`: the prompt already leads with it (the server's clock).
+  const slot = opts.slotMs ?? opts.dueAtMs;
+  if (!opts.slotNamed && slot !== undefined && Number.isFinite(slot)) parts.push(scheduledSlotLine(slot, opts.tz));
   const age = opts.dueAtMs !== undefined && opts.deliveredAtMs !== undefined ? opts.deliveredAtMs - opts.dueAtMs : 0;
   if (age > LATE_DELIVERY_MS) {
     parts.push(`This run was due at ${isoOf(opts.dueAtMs!)} and arrives ${describeSpan(age)} late. ${LATE_FIRE_ADVICE}`);
