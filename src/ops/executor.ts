@@ -25,6 +25,7 @@ import { TEST_RUN_HEADER, ambientTestRun, parseTestRunLabel } from '../core/test
 import { answerByHeader } from '../lib/answer-by.js'
 import { CALLER_UNPROVEN_HEADER } from '../lib/caller-unproven.js'
 import { answerNotKeptOf } from '../lib/answer-not-kept.js'
+import { noteAnswerPlatform, withAnswerPlatform } from './answer-platform.js'
 const humanCallerScope = new AsyncLocalStorage<boolean>()
 const explicitCallerScope = new AsyncLocalStorage<{ sid?: string; kind: 'person' | 'agent'; pluginId?: string; unproven?: true }>()
 /**
@@ -307,6 +308,8 @@ async function rawRequest(
   }
 
   prov.answeredAny = true
+  // Which platform the server runs on, for the words this op writes about its machine (answer-platform.ts).
+  noteAnswerPlatform(res.headers)
   // The route said its answer is never kept: every op call this one runs inside keeps nothing.
   const notKept = answerNotKeptOf(res.headers)
   if (notKept) for (let m = keepScope.getStore(); m; m = m.parent) m.notKept ??= notKept
@@ -703,7 +706,7 @@ export async function executeOp(
       ...(once ? { callId: once } : {}),
       writtenIds: sentWrites,
     }
-    const outcome = await humanCallerScope.run(human, () => explicitCallerScope.run({ sid: explicitSid, kind: callerKind, ...(pluginId ? { pluginId } : {}), ...(unproven ? { unproven: true as const } : {}) }, () => runOp(op, args, base, prov, fit, agentSurface)))
+    const outcome = await humanCallerScope.run(human, () => explicitCallerScope.run({ sid: explicitSid, kind: callerKind, ...(pluginId ? { pluginId } : {}), ...(unproven ? { unproven: true as const } : {}) }, () => withAnswerPlatform(() => runOp(op, args, base, prov, fit, agentSurface))))
     // A handler that caught a lost or refused-for-now self-call and answered ok (a bulk op's
     // failed row): a copy must run it again, and the ledger answers the rows that applied.
     if (outcome.ok) {

@@ -12,6 +12,7 @@
  */
 
 import { RefusedWrite } from './patch-check.js';
+import { thisMachine } from '../own-machine.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 
 const SID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -48,5 +49,5 @@ async function sessionName(sid: string, patch: Record<string, unknown>): Promise
       if (t?.title) return `the session of "${t.title}"`;
     }
   } catch { /* named below */ }
-  return typeof patch.title === 'string' && patch.title ? `the session "${patch.title}"` : 'a session no longer on this Mac';
+  return typeof patch.title === 'string' && patch.title ? `the session "${patch.title}"` : `a session no longer on ${thisMachine()}`;
 }

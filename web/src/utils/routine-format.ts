@@ -5,6 +5,7 @@
  */
 
 import type { RoutineAuditEntry, RoutineCheck, RoutineLastCheck, RoutineSchedule, RoutineState, RoutineWake } from '@/api/routines';
+import { localHostWords } from '@/utils/host-display-label';
 import { describeSpan } from '../../../src/core/cron/trigger-timing';
 import { TRIGGER_STOP_AFTER_ERRORS, triggerRunState } from '../../../src/core/cron/trigger-run-state';
 import { clockTime, pointInTime, timeAgo } from '@/utils/time';
@@ -369,10 +370,10 @@ export function describeClockHost(state: RoutineState | undefined): string | nul
  */
 export function clockHostTitle(host: string, executorType?: string, starts?: boolean): string {
   const where = hostLabel(host);
-  if (executorType !== 'claude-code') return `Its clock runs on ${where}, where its work runs, so it fires while this Mac sleeps.`;
+  if (executorType !== 'claude-code') return `Its clock runs on ${where}, where its work runs, so it fires while ${localHostWords()} sleeps.`;
   return starts
-    ? `Its clock runs on ${where}, where its work runs. A run that comes due while this Mac sleeps starts there on time.`
-    : `Its clock runs on ${where}, where its work runs. A run that comes due while this Mac sleeps waits there, and this Mac starts it when it is back.`;
+    ? `Its clock runs on ${where}, where its work runs. A run that comes due while ${localHostWords()} sleeps starts there on time.`
+    : `Its clock runs on ${where}, where its work runs. A run that comes due while ${localHostWords()} sleeps waits there, and ${localHostWords()} starts it when it is back.`;
 }
 
 /**
@@ -390,7 +391,7 @@ export function describeClockWait(
   // A host that starts the run itself has started it or is about to: this Mac waits to hear.
   return s.clockStarts
     ? `Due ${describeAgo(next, nowMs)}: waiting on ${hostLabel(s.clockHost)}`
-    : `Due ${describeAgo(next, nowMs)}: waiting on ${hostLabel(s.clockHost)} for this Mac to start it`;
+    : `Due ${describeAgo(next, nowMs)}: waiting on ${hostLabel(s.clockHost)} for ${localHostWords()} to start it`;
 }
 
 /** Badge text: "Claude Code @ clouddev" / "Home Chat" / "Walnut Agent". */

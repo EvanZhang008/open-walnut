@@ -3,7 +3,9 @@
  * CalendarSource injected via _setCalendarServiceForTest (only the EventKit
  * helper is mocked; service cache/write-through/bus wiring is real).
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin'; });
 import { vi } from 'vitest';
 import fs from 'node:fs/promises';
 import type { Server as HttpServer } from 'node:http';

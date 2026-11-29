@@ -16,6 +16,7 @@
  * reach one daemon: the server's `knownAs`) are one server, under the named row.
  */
 import type { HostServerEntry } from '../host-servers-status';
+import { localHostLabel, localHostWords } from '@/utils/host-display-label';
 import { describeHostServer } from '../host-servers-status';
 import { hostRowId } from '@/utils/host-settings-nav';
 
@@ -50,7 +51,7 @@ const runsServer = (h: HostServerEntry) => h.settings.enabled || !!h.settings.ca
 export function walnutServerRows(i: WalnutServersInput): WalnutServerRow[] {
   const rows: WalnutServerRow[] = [{
     id: 'this-mac',
-    name: 'This Mac',
+    name: localHostLabel(),
     line: 'The main Walnut: your tasks, notes and sessions live here, and every other server keeps a copy.',
     short: 'main',
     dot: 'done',
@@ -60,7 +61,7 @@ export function walnutServerRows(i: WalnutServersInput): WalnutServerRow[] {
       id: 'companion',
       name: 'Cloud companion',
       line: i.companion && !i.companionError
-        ? `At ${bare(i.companion.origin)}. Your phone reaches it from anywhere, also while this Mac sleeps.`
+        ? `At ${bare(i.companion.origin)}. Your phone reaches it from anywhere, also while ${localHostWords()} sleeps.`
         : 'Not answering right now; its tab says why.',
       short: i.companion && !i.companionError ? bare(i.companion.origin) : 'not answering',
       dot: i.companion && !i.companionError ? 'done' : 'action',
@@ -87,7 +88,7 @@ export function walnutServerRows(i: WalnutServersInput): WalnutServerRow[] {
     const carrier = m.entries.find((e) => e.settings.carriesTunnel);
     const tunnel = carrier?.view?.server?.expose;
     const address = carrier && tunnel?.state === 'connected' && tunnel.url
-      ? ` ${i.tunnelTitle} opens this Walnut at ${bare(tunnel.url)}, also while this Mac sleeps.`
+      ? ` ${i.tunnelTitle} opens this Walnut at ${bare(tunnel.url)}, also while ${localHostWords()} sleeps.`
       : carrier ? ` It carries ${i.tunnelTitle}'s address.` : '';
     rows.push({
       id: `host:${key}`,

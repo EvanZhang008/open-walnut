@@ -13,6 +13,8 @@
  * the real placement (choosePlacement over hostLoads) and the real admission.
  */
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'

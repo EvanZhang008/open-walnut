@@ -19,6 +19,7 @@
  * session folder's plain pack and those steps, as task_transfer did.
  */
 import path from 'node:path';
+import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { LOCAL_HOST } from './planner.js';
@@ -184,7 +185,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
   const client = await import('./daemon-transfer-client.js');
   const { taskDirForHost, ensureTaskDirOnHost } = await import('../sessions/task-dir-place.js');
   if (!(await client.hostCanMove(sourceHost))) {
-    throw new TaskWorkError(`The daemon on ${sourceHost === LOCAL_HOST ? 'this Mac' : sourceHost} is too old to move a task's own work; it upgrades on its next session start`, 409, 'daemon_upgrade_required');
+    throw new TaskWorkError(`The daemon on ${sourceHost === LOCAL_HOST ? thisMachine() : sourceHost} is too old to move a task's own work; it upgrades on its next session start`, 409, 'daemon_upgrade_required');
   }
   const made = await ensureTaskDirOnHost(task.id, targetHost);
   if ('error' in made) throw new TaskWorkError(`The task directory could not be made on ${targetHost}: ${made.error}`, made.status, 'target_task_dir');
@@ -265,7 +266,7 @@ async function moveWork(opts: MoveTaskWorkOptions): Promise<MovedWork> {
         // move shipped 2,240 commits of the shared main): with no file of its own there, nothing rides.
         const known = setUpFrom({ root, url: cloneUrlOf(probe.meta) }, profile)[0];
         const left = others ? `; the ${others} file${others === 1 ? '' : 's'} changed there${sample} stayed: a change made by a command or by another session does not ride` : '';
-        notes.push(`${root}: a shared checkout; ${mine ? 'the session changed no file there with its edit tools' : 'which files the session changed there could not be read, and none changed there'}${left}. Nothing of it was copied (its commits are shared, never the task's). The session continues in the task directory${known ? `; ${known} is ${targetHost === LOCAL_HOST ? 'this Mac' : targetHost}'s own checkout of it` : ''}.`);
+        notes.push(`${root}: a shared checkout; ${mine ? 'the session changed no file there with its edit tools' : 'which files the session changed there could not be read, and none changed there'}${left}. Nothing of it was copied (its commits are shared, never the task's). The session continues in the task directory${known ? `; ${known} is ${targetHost === LOCAL_HOST ? thisMachine() : targetHost}'s own checkout of it` : ''}.`);
       } else {
         // The files this session changed there and its own branch's commits, on a commit the
         // target holds: a bundle of just what the target's copy lacks.

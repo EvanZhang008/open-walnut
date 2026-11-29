@@ -1,0 +1,64 @@
+/**
+ * The machine Walnut's server runs on, in a person's words: "this Mac" on macOS, "this computer"
+ * on any other platform. The leader was a Mac until a leader switch could move it to a Linux box
+ * (docs/reference/leader-switch.md); a sentence that names the server's own machine (host
+ * `__local__`, `local`, or no host at all) says what that machine is instead of "this Mac"
+ * everywhere.
+ *
+ * ONE helper for the server's answers and the web console. The server reads its own platform
+ * (ownPlatform); the console passes the platform its server names in GET /api/config `platform`
+ * (web/src/utils/host-display-label.ts). Pure: the browser imports it, and only ownPlatform reads
+ * the process, through globalThis, so the console's type check holds.
+ * tests/core/own-machine-words-ratchet.test.ts keeps a new literal "this Mac" out of the source.
+ */
+
+/** The words on macOS, and anywhere else. */
+export const MAC_WORDS = 'this Mac' as const
+export const OTHER_WORDS = 'this computer' as const
+export type MachineWords = typeof MAC_WORDS | typeof OTHER_WORDS
+
+/**
+ * The header a server on any platform but macOS puts on every /api answer (src/web/server.ts), so
+ * an op a caller runs on another machine words the server's machine by the server's platform, not
+ * its own (src/ops/answer-platform.ts). A Mac's answers, and an older server's, carry none.
+ */
+export const SERVER_PLATFORM_HEADER = 'x-walnut-platform'
+
+type ProcessLike = { platform?: unknown; env?: Record<string, string | undefined> }
+
+/**
+ * The platform the server runs on: this process's, or WALNUT_LEADER_PLATFORM, which a test
+ * cluster sets so its leader stands for a Mac wherever it runs (tests/helpers/replica-cluster.ts)
+ * and a test sets to read the other platform's words. A process with no platform (a browser) is a
+ * Mac, as every server older than the leader switch was.
+ */
+export function ownPlatform(env?: Record<string, string | undefined>): string {
+  const proc = (globalThis as { process?: ProcessLike }).process
+  const pinned = (env ?? proc?.env)?.WALNUT_LEADER_PLATFORM?.trim()
+  if (pinned) return pinned
+  return typeof proc?.platform === 'string' && proc.platform ? proc.platform : 'darwin'
+}
+
+/**
+ * "this Mac" on macOS, "this computer" anywhere else; the server's own platform unless one is named
+ * (a Node platform: `darwin` is a Mac, any other value is not).
+ */
+export function thisMachine(platform: string = ownPlatform()): MachineWords {
+  return platform === 'darwin' ? MAC_WORDS : OTHER_WORDS
+}
+
+/** The same as a label or at the start of a sentence: "This Mac", "This computer". */
+export function thisMachineLabel(platform: string = ownPlatform()): Capitalize<MachineWords> {
+  const words = thisMachine(platform)
+  return (words.charAt(0).toUpperCase() + words.slice(1)) as Capitalize<MachineWords>
+}
+
+/** No host, `local` and `__local__` all name the server's own machine. */
+export function isOwnMachineHost(host: string | null | undefined): boolean {
+  return !host || host === '__local__' || host === 'local'
+}
+
+/** A host in a sentence: the server's own machine in its words, any other by `name` (its alias by default). */
+export function hostWords(host: string | null | undefined, name: (host: string) => string = String, platform?: string): string {
+  return isOwnMachineHost(host) ? thisMachine(platform) : name(host as string)
+}

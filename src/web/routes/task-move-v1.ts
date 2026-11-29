@@ -10,6 +10,7 @@
  *   GET  /hosts/load       { hosts: [...] } each host's numbers, whether it is over a cap and why
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
+import { thisMachine } from '../../core/own-machine.js'
 import { isFollower } from '../../core/server-role.js'
 import type { SessionEngine, Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
@@ -46,7 +47,7 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
   try {
     const body = (req.body ?? {}) as Record<string, unknown>
     if (typeof body.host !== 'string' || !body.host.trim()) {
-      res.status(400).json({ error: 'host names where the task goes (a host alias, or "local" for this Mac)', code: 'host_required' }); return
+      res.status(400).json({ error: `host names where the task goes (a host alias, or "local" for ${thisMachine()})`, code: 'host_required' }); return
     }
     const { normalizeHost } = await import('../../core/transfer/planner.js')
     const host = normalizeHost(body.host.trim())

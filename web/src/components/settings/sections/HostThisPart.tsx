@@ -8,6 +8,7 @@
  * secrets are copied to it. The data is the page's one read (host-settings-data.tsx).
  */
 import { useState } from 'react';
+import { localHostWords } from '@/utils/host-display-label';
 import type { ExecGrant } from '@/api/host-exec';
 import { SettingsRow } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
@@ -182,7 +183,7 @@ export function HostThisPart({ host, name, limitKey, server = false, secrets = t
             <>
               <SettingsRow
                 label={host === '__local__' ? 'Secrets its sessions get' : 'Secrets copied here'}
-                help={host === '__local__' ? 'A session on this Mac gets the ones switched on (Walnut keeps them all here either way).' : 'A task here reads them, also while your Mac is away.'}
+                help={host === '__local__' ? `A session on ${localHostWords()} gets the ones switched on (Walnut keeps them all here either way).` : 'A task here reads them, also while your Mac is away.'}
                 data-testid="rh-host-secrets"
               />
               {live.map((s) => {

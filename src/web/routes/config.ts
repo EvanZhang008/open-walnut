@@ -67,6 +67,7 @@ import type { BackupConfig } from '../../core/backup/types.js'
 import { getSelfRepairStatus } from '../../core/self-repair/walnut-source.js'
 import { getBuildInfo } from '../../lib/build-info.js'
 import { permissionsApplicable } from '../../core/permissions/applicable.js'
+import { ownPlatform } from '../../core/own-machine.js'
 import { withoutCloudBoxHost } from '../../core/hosts/cloud-box-host.js'
 import { walnutRequestTagHeaders } from '../../core/sessions/request-tag.js'
 import { keepFoundHostScan } from '../../core/hosts/found-hosts.js'
@@ -117,6 +118,8 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     // macAccess: whether /api/permissions has a report here (a Mac console). Settings
     // lists its macOS Access pane only then, never as an entry that opens nothing.
     const macAccess = permissionsApplicable()
+    // platform: the platform this server runs on, so the console names its own machine as it is
+    // ("This Mac", "This computer": core/own-machine.ts, web/src/utils/host-display-label.ts).
     // remoteIdUniquenessGaps: non-empty means a sync plugin's remote-id UNIQUE
     // index could NOT be opened because the tasks table already holds two rows
     // owning one remote id. That is the task-forking bug's footprint, and the
@@ -151,7 +154,7 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     // that run here, so the console tells a session here from one on the Mac. Absent
     // everywhere else (the Mac, the companion): their answer is unchanged.
     const replicaHostKey = role() === 'replica' && placement() === 'host' ? (process.env.WALNUT_HOST_KEY ?? '').trim() : ''
-    res.json({ config: configForClients(experimentalConfigView(shown)), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), configWrites: 'merge', webAssets, selfRepair, build: getBuildInfo(), ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
+    res.json({ config: configForClients(experimentalConfigView(shown)), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, platform: ownPlatform(), remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), configWrites: 'merge', webAssets, selfRepair, build: getBuildInfo(), ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
   } catch (err) {
     next(err)
   }

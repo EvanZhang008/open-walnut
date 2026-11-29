@@ -19,6 +19,7 @@
  */
 
 import { log } from '../logging/index.js'
+import { hostWords } from './own-machine.js'
 import { replyText } from '../model/reply-text.js'
 import { firstWithCapability } from '../providers/daemon-capability-need.js'
 
@@ -81,9 +82,6 @@ export interface SessionCommitDeps {
 
 const jobs = new Map<string, ServerCommitJob>()
 
-function hostDisplay(host: string | undefined): string {
-  return host && host !== '__local__' ? host : 'this Mac'
-}
 
 const realDeps: SessionCommitDeps = {
   async sessionById(sessionId) {
@@ -114,9 +112,9 @@ const realDeps: SessionCommitDeps = {
         } catch { /* reported below */ } finally { clearTimeout(timer) }
       }
     }
-    if (conns.length === 0) throw new SessionCommitError(`Walnut is not connected to ${hostDisplay(host)} right now.`, 503, 'host-offline')
+    if (conns.length === 0) throw new SessionCommitError(`Walnut is not connected to ${hostWords(host)} right now.`, 503, 'host-offline')
     const able = firstWithCapability(conns, GIT_COMMIT_CAPABILITY)
-    if (!able) throw new SessionCommitError(`The Walnut daemon on ${hostDisplay(host)} needs an update before it can commit.`, 409, 'daemon-upgrade')
+    if (!able) throw new SessionCommitError(`The Walnut daemon on ${hostWords(host)} needs an update before it can commit.`, 409, 'daemon-upgrade')
     return able as unknown as Conn
   },
   async repoRootsFor(sessionId, info) {
@@ -258,14 +256,14 @@ async function runJob(job: ServerCommitJob, info: SessionInfo, payload: Record<s
       const res = await conn.send('git.commitJob', { jobId: daemonJobId }, POLL_RPC_MS)
       if (!res.ok) throw new Error(rpcError(res, 'poll failed'))
       if (!res.job) {
-        finish(job, { state: 'failed', error: { code: 'lost', message: `The Walnut daemon on ${hostDisplay(info.host)} restarted while this ran. Check the repository before trying again: the ${job.action} may or may not have happened.` } })
+        finish(job, { state: 'failed', error: { code: 'lost', message: `The Walnut daemon on ${hostWords(info.host)} restarted while this ran. Check the repository before trying again: the ${job.action} may or may not have happened.` } })
         break
       }
       lastAnswer = deps.now()
       apply(job, res.job as Record<string, unknown>)
     } catch (err) {
       if (deps.now() - lastAnswer > LOST_AFTER_MS) {
-        finish(job, { state: 'failed', error: { code: 'lost', message: `Lost contact with ${hostDisplay(info.host)} for ${Math.round(LOST_AFTER_MS / 60_000)} minutes. Check the repository before trying again.` } })
+        finish(job, { state: 'failed', error: { code: 'lost', message: `Lost contact with ${hostWords(info.host)} for ${Math.round(LOST_AFTER_MS / 60_000)} minutes. Check the repository before trying again.` } })
         break
       }
       log.session.debug('session-commit: job poll failed, retrying', {

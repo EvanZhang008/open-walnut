@@ -38,6 +38,7 @@
  */
 
 import { log } from '../../logging/index.js';
+import { thisMachine } from '../own-machine.js';
 import { normalizeTag, type HostCapabilities } from '../hosts/capabilities.js';
 import { namedPaths, namesTooManyPaths } from '../hosts/named-paths.js';
 import type { PlacementDecision, choosePlacement } from '../hosts/placement.js';
@@ -446,7 +447,7 @@ async function searchElsewhere(
     if (to === LOCAL_HOST) delete placed.host;
     else placed.host = to;
     const view = decision.hosts.find((h) => h.host === to);
-    const reason = `${refused.detail.label ?? from} ${unavailable ? 'cannot take it' : 'has no room'} (${refused.detail.reason}); ${view?.label ?? (to === LOCAL_HOST ? 'this Mac' : to)} has room`
+    const reason = `${refused.detail.label ?? from} ${unavailable ? 'cannot take it' : 'has no room'} (${refused.detail.reason}); ${view?.label ?? (to === LOCAL_HOST ? thisMachine() : to)} has room`
       + (view ? ` (${view.running} of ${view.runningLimit} slots taken)` : '');
     log.cron.info('routine placement: the run starts on another host', { from, to, jobId: launch.jobId, what: work.what, cwd, reason });
     return { launch: placed, release, host: to, moved: true, reason };

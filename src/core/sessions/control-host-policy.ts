@@ -16,6 +16,7 @@
  */
 
 import { REMOTE_HTTP_ORIGIN, hostOrigin } from '../../lib/caller-origin.js'
+import { thisMachine } from '../own-machine.js'
 
 /** The Mac's own daemon connection (same value as host-model-catalog LOCAL_HOST_KEY). */
 const LOCAL_HOST_KEY = '__local__'
@@ -24,7 +25,7 @@ const LOCAL_HOST_KEY = '__local__'
 export function controlRefusedForHost(action: string, hostKey: string): string | null {
   if (hostKey === LOCAL_HOST_KEY) return null
   const host = hostKey ? `host ${hostKey}` : 'an unnamed host'
-  return `${action} was refused: session controls are accepted only through this Mac's own daemon, not the daemon on ${host}`
+  return `${action} was refused: session controls are accepted only through ${thisMachine()}'s own daemon, not the daemon on ${host}`
 }
 
 /**

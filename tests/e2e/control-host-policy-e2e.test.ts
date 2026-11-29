@@ -22,6 +22,8 @@
  * the real handler (a real DaemonConnection would dial and deploy a daemon).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import { WebSocket, WebSocketServer } from 'ws'
 import { spawn, type ChildProcess } from 'node:child_process'
 import http from 'node:http'

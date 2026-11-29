@@ -22,6 +22,7 @@
  * (`host_get` from a session still on it, Set up), it is still found.
  */
 import { declaredTags } from './capabilities.js'
+import { thisMachine } from '../own-machine.js'
 import { isCompanion } from '../server-role.js'
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
 import { servesThisWalnut } from '../../providers/one-service-mode.js'
@@ -364,7 +365,7 @@ export async function localParts(e: HostEntry, conn: VitalsConn | undefined): Pr
   let status: LocalParts['status']
   if (e.local) {
     status = conn?.connected
-      ? { connected: true, phase: 'connected', phaseLabel: 'Running on this Mac' }
+      ? { connected: true, phase: 'connected', phaseLabel: `Running on ${thisMachine()}` }
       : { connected: false, phase: 'idle', phaseLabel: 'The local daemon is not connected' }
   } else {
     const f = hostStatusFrame(e.host, e.def!)

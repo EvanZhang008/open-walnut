@@ -16,7 +16,7 @@ import { ProjectPickerFlyout } from '@/components/tasks/TaskKebabMenu';
 import { serverNow, useHostStatus, useHostStatusHydration } from '@/hooks/useHostStatus';
 import { hostDotOf } from '@open-walnut/host-problem';
 import { HostStatusDot } from './path-selector/HostStatusDot';
-import { CLOUD_BOX_ALIAS, hostDisplayLabel, LOCAL_HOST_LABEL } from '@/utils/host-display-label';
+import { CLOUD_BOX_ALIAS, hostDisplayLabel, localHostLabel } from '@/utils/host-display-label';
 import type { DraftColumn } from './draft-column';
 import { homeFolderWords, shownFolderName } from '@/utils/home-folder';
 import type { DraftDecisionMenu } from './DraftDecisionRow';
@@ -58,7 +58,7 @@ export function DraftFolderPill({ draft, pillRef, pickerOpen, ai, onOpenPicker, 
   else {
     // An SSH alias that differs from its label is worth knowing; the cloud box's alias is internal.
     const alias = draft.host && draft.host !== CLOUD_BOX_ALIAS && hostName !== draft.host ? ` (alias ${draft.host})` : '';
-    const lines = [`Folder: ${draft.cwd}`, `Host: ${draft.host ? hostName : LOCAL_HOST_LABEL}${alias}`];
+    const lines = [`Folder: ${draft.cwd}`, `Host: ${draft.host ? hostName : localHostLabel()}${alias}`];
     if (ai) lines.push('Walnut picked this folder from what you typed.');
     // A host with something to say: the same one sentence as its picker tab.
     title = saysSomething ? hostDot!.title : lines.join('\n');

@@ -4,11 +4,12 @@
  * And which commands may go again when the link was lost under them.
  */
 import { ServerStoppingError, serverStopNote } from '../server-stopping.js'
+import { thisMachine } from '../own-machine.js'
 
 /** The host is not connected (and could not be dialed in time, nor came back within a link wait). */
 export class TransferHostOfflineError extends Error {
   constructor(public host: string, waitedMs = 0) {
-    super(`Walnut is not connected to ${host === '__local__' ? 'this Mac' : host} right now`
+    super(`Walnut is not connected to ${host === '__local__' ? thisMachine() : host} right now`
       + (waitedMs >= 60_000 ? ` (it waited ${Math.round(waitedMs / 60_000)} min for the link to come back).` : '.'))
     this.name = 'TransferHostOfflineError'
   }
@@ -21,7 +22,7 @@ export class TransferHostOfflineError extends Error {
  */
 export class TransferServerStoppingError extends ServerStoppingError {
   constructor(public host: string, readonly command?: string) {
-    super(`The Walnut server is restarting${serverStopNote()}; that closed its link to ${host === '__local__' ? 'this Mac' : host}, which is still fine.`)
+    super(`The Walnut server is restarting${serverStopNote()}; that closed its link to ${host === '__local__' ? thisMachine() : host}, which is still fine.`)
     this.name = 'TransferServerStoppingError'
   }
 }

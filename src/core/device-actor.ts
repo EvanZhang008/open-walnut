@@ -41,6 +41,7 @@
  */
 
 import { isBrowserSignInRecord, isPhoneRecord, recordForToken, tokenMatchesHash, type CompanionOwner, type DeviceRecord, type DeviceRegistry } from './device-store.js'
+import { thisMachine } from './own-machine.js'
 
 export { isPhoneRecord, newDeviceId, platformFromInfo, recordForToken, type DevicePlatform } from './device-store.js'
 
@@ -78,20 +79,20 @@ const BROWSER_CANNOT_PAIR = 'Pair new devices from the Mac, in Settings › Phon
 const API_KEY_CANNOT_PAIR = 'An API key cannot pair, re-pair or remove devices.'
 
 /** Said to a self-call made for a caller off this Mac that asks to pair a new device. */
-export const SELF_CALL_CANNOT_PAIR = 'Only this Mac itself can pair new devices, in Settings › Phones & Cloud on this Mac.'
+export const SELF_CALL_CANNOT_PAIR = `Only ${thisMachine()} itself can pair new devices, in Settings › Phones & Cloud on ${thisMachine()}.`
 
 /** The sentence a caller hears when it may not remove or re-pair `name`. */
 export function deviceChangeRefusal(name: string, pairsHere: boolean): string {
   return pairsHere
     ? `Only ${name} itself or the Mac this cloud companion belongs to can remove or re-pair ${name}.`
-    : `Only ${name} itself or this Mac can remove or re-pair ${name}.`
+    : `Only ${name} itself or ${thisMachine()} can remove or re-pair ${name}.`
 }
 
 /** Said when a paired caller asks to add, re-pair or remove a computer's connection (a machine credential). */
 export function machineTargetRefusal(name: string, pairsHere: boolean): string {
   return pairsHere
     ? `Only the Mac this cloud companion belongs to can add or remove ${name}.`
-    : `Only this Mac itself can add or remove ${name}.`
+    : `Only ${thisMachine()} itself can add or remove ${name}.`
 }
 
 /** Said when a re-pair names a computer's connection, which has no QR code to show. */
@@ -197,10 +198,10 @@ export function deviceChangeDecision(
 }
 
 /** Said to a caller that asked this Mac to change devices on its cloud companion. */
-export const CLOUD_RELAY_REFUSAL = 'Only this Mac itself can pair or remove devices on the cloud companion, in Settings › Phones & Cloud on this Mac.'
+export const CLOUD_RELAY_REFUSAL = `Only ${thisMachine()} itself can pair or remove devices on the cloud companion, in Settings › Phones & Cloud on ${thisMachine()}.`
 
 /** Said in GET /api/devices to a caller off this Mac when a companion exists: its half is left out of the answer. */
-export const CLOUD_LIST_WITHHELD = 'The cloud companion\'s pairing target and the phones paired there are shown only to a caller on this Mac itself, so this answer leaves them out; it does not mean there are none.'
+export const CLOUD_LIST_WITHHELD = `The cloud companion's pairing target and the phones paired there are shown only to a caller on ${thisMachine()} itself, so this answer leaves them out; it does not mean there are none.`
 
 /**
  * May `actor` have THIS Mac act on its cloud companion (the relay behind
@@ -241,6 +242,6 @@ export function apiKeyDecision(reg: DeviceRegistry, actor: DeviceActor, pairsHer
   if (pairsHere && me?.id && !isPhoneRecord(me) && hasOwnerRights(reg, me, pairsHere)) return { ok: true, deviceId: me.id }
   const sentence = pairsHere
     ? 'Only the Mac this cloud companion belongs to can create or remove API keys.'
-    : 'Only this Mac itself can create or remove API keys.'
+    : `Only ${thisMachine()} itself can create or remove API keys.`
   return { ok: false, refusal: new DeviceChangeRefused(403, 'api_keys_refused', sentence) }
 }

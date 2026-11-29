@@ -22,6 +22,7 @@ import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import { log } from '../logging/index.js'
 import { fetchErrorCode, fetchErrorDetail, fetchErrorText, isFetchAbort } from '../lib/fetch-error.js'
+import { thisMachine } from './own-machine.js'
 import { answered, noteRoundFailure, noteRoundReached } from './replication/round-outage.js'
 import { accountDoorsGuarded, assertOutwardDoor, outwardDoorRefusal } from './leader/switch/doors.js'
 import {
@@ -291,7 +292,7 @@ export async function postToCloudJournal(cmd: string, params: Record<string, unk
   // The outward door: a machine without the write permission drains and acks nothing (the
   // records are the leader's); the throw keeps them for the handover's next run.
   if (accountDoorsGuarded()) assertOutwardDoor('companion-upload', `journal:${cmd}`)
-  if (cloudIngestResting()) throw new Error('the companion refused this Mac\'s credential')
+  if (cloudIngestResting()) throw new Error(`the companion refused ${thisMachine()}'s credential`)
   const ep = await endpointOrWhy()
   if (ep === 'none') throw new Error('no cloud companion is set up')
   if (ep instanceof CompanionPairingUnreadable) throw ep // the handover keeps the records; the next ask reads again
@@ -310,7 +311,7 @@ export async function postToCloudJournal(cmd: string, params: Record<string, unk
     if (res.status === 401 || res.status === 403) {
       unsupportedUntil = Date.now() + UNSUPPORTED_BACKOFF_MS
       forgetCompanionEndpoint()
-      throw new Error(`the companion refused this Mac's credential (${res.status})`)
+      throw new Error(`the companion refused ${thisMachine()}'s credential (${res.status})`)
     }
     if (!json) throw new Error(`the companion answered ${res.status} without a journal answer (an older build)`)
     return json
@@ -359,7 +360,7 @@ export async function postToCloudHostReplica(cmd: string, params: Record<string,
     if (res.status === 401 || res.status === 403) {
       unsupportedUntil = Date.now() + UNSUPPORTED_BACKOFF_MS
       forgetCompanionEndpoint()
-      return { ok: false, error: `the companion refused this Mac's credential (${res.status})`, errorKind: 'unsupported' }
+      return { ok: false, error: `the companion refused ${thisMachine()}'s credential (${res.status})`, errorKind: 'unsupported' }
     }
     if (res.status === 404 || res.status === 405 || !json || typeof json.ok !== 'boolean') {
       hostReplicaUnsupportedUntil = Date.now() + UNSUPPORTED_BACKOFF_MS

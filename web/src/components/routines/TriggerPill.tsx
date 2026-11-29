@@ -21,6 +21,7 @@
  * closed through useOverlayLayer (Escape, an outside press).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { localHostWords } from '@/utils/host-display-label';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import type { Routine } from '@/api/routines';
@@ -243,8 +244,8 @@ export function triggerFoot(triggers: readonly Routine[]): string {
   if (triggers.some((r) => r.check)) return "The check runs on the daemon; a fire is delivered into this task's session.";
   const hosted = triggers.filter((r) => r.state?.clockHost).length;
   if (hosted === triggers.length) return "The clock runs on the host's daemon; each run is delivered into this task's session.";
-  if (hosted === 0) return "It runs on this Mac's schedule; each run is delivered into this task's session.";
-  return "Each run is delivered into this task's session, from this Mac or from the host whose daemon holds its clock.";
+  if (hosted === 0) return `It runs on ${localHostWords()}'s schedule; each run is delivered into this task's session.`;
+  return `Each run is delivered into this task's session, from ${localHostWords()} or from the host whose daemon holds its clock.`;
 }
 
 export function TriggerPill({ taskId }: TriggerPillProps) {

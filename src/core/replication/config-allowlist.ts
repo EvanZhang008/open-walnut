@@ -25,6 +25,7 @@ import { hostRunsSessionsAny, hostsTurnedOn } from '../session-channel/switch.js
 import { LEADER_CHANNEL_CAP } from '../session-channel/old-leader-watch.js'
 import type { Config } from '../types.js'
 import { dropCopyOnlyConfigKeys } from './copy-only-keys.js'
+import { ownPlatform } from '../own-machine.js'
 
 /**
  * `true`: the whole value, only for a value that cannot grow a field (a scalar,
@@ -419,7 +420,7 @@ function hostEnginesOf(hosts: unknown, aliasesOf?: (hostKey: string) => readonly
  * Whatever config.yaml says under those keys is never copied: only the hosts map and this process
  * decide them.
  */
-function withHostsRunSessions(config: Readonly<Record<string, unknown>>, aliasesOf?: (hostKey: string) => readonly string[], platform: string = leaderPlatform()): Readonly<Record<string, unknown>> {
+function withHostsRunSessions(config: Readonly<Record<string, unknown>>, aliasesOf?: (hostKey: string) => readonly string[], platform: string = ownPlatform()): Readonly<Record<string, unknown>> {
   const rest = dropCopyOnlyConfigKeys({ ...config })
   const on = hostsTurnedOn(Array.isArray(config.hosts) ? null : config.hosts as Config['hosts'])
   const hostEngines = hostEnginesOf(config.hosts, aliasesOf)
@@ -429,14 +430,6 @@ function withHostsRunSessions(config: Readonly<Record<string, unknown>>, aliases
   // new while it is off), and only from a leader that runs the session channel.
   const speaks = process.env.WALNUT_LEADER_SESSION_CHANNELS !== '0' && hostRunsSessionsAny(config as Partial<Config>)
   return speaks ? { ...withOn, leader_capabilities: [LEADER_CHANNEL_CAP] } : withOn
-}
-
-/**
- * The platform the leader names in its copy (`leader_machine`): this process's, or
- * WALNUT_LEADER_PLATFORM, which a test cluster sets so its leader stands for a Mac wherever it runs.
- */
-export function leaderPlatform(env: NodeJS.ProcessEnv = process.env): string {
-  return env.WALNUT_LEADER_PLATFORM?.trim() || process.platform
 }
 
 /**

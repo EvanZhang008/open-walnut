@@ -6,6 +6,7 @@
  * host's alias.
  */
 import type { FleetHost } from '@/api/hosts-fleet';
+import { localHostLabel } from '@/utils/host-display-label';
 import { isLive, problemsOf } from './host-fleet-dashboard-model';
 import { pct, usd } from './host-fleet-model';
 import type { HostEntry } from './remote-hosts-model';
@@ -123,7 +124,7 @@ export function nextLook(count: number, at: number | null): number {
 
 /** How a map line reads: the same state the row has (Off, Not connected, or the way and its latency). */
 export function mapLinkLabel(r: Pick<RowReport, 'off' | 'online' | 'via' | 'rttMs' | 'local'>): string {
-  if (r.local) return 'This Mac';
+  if (r.local) return localHostLabel();
   if (r.off) return 'Off';
   if (!r.online) return r.via === 'bridge' ? 'Not connected in' : r.via === 'door' ? 'Not dialed in' : 'Not connected';
   const way = r.via === 'bridge' ? 'Through your cloud companion' : r.via === 'net' ? 'Host network' : r.via === 'door' ? 'Through its door' : 'SSH tunnel';

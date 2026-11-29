@@ -8,6 +8,7 @@
  * holds no ask for the letter any more (an answer to it would do nothing; the task asks again).
  */
 import type { LetterRecord } from '../types.js';
+import { thisMachine } from '../../own-machine.js';
 import type { ByLang, LetterLang } from './languages.js';
 import { letterKind } from './kind.js';
 
@@ -26,7 +27,8 @@ export type HostExecSettleWhy = 'own-host' | 'own-host-now' | 'granted' | 'task-
 
 interface Words {
   mac: string;
-  thisMac: string;
+  /** The server's own machine, where the task runs when the grant names no host. */
+  thisMac: () => string;
   subject: (title: string, target: string) => string;
   wants: (title: string, from: string, target: string) => string;
   first: string;
@@ -41,7 +43,7 @@ interface Words {
 const WORDS: ByLang<Words> = {
   en: {
     mac: 'the Mac',
-    thisMac: 'this Mac',
+    thisMac: () => thisMachine(),
     subject: (title, target) => `Let "${title}" use ${target}?`,
     wants: (title, from, target) => `The task **${title}**, running on ${from}, wants to use **${target}**: run commands there, call its MCP servers and reach its web services.`,
     first: 'Its first request:',
@@ -62,7 +64,7 @@ const WORDS: ByLang<Words> = {
   },
   zh: {
     mac: '这台 Mac',
-    thisMac: '这台 Mac',
+    thisMac: () => '这台 Mac',
     subject: (title, target) => `允许"${title}"使用 ${target} 吗？`,
     wants: (title, from, target) => `任务 **${title}**（运行在 ${from}）想使用 **${target}**：在那里执行命令、调用它的 MCP 服务器、访问它的 Web 服务。`,
     first: '它的第一个请求：',
@@ -118,7 +120,7 @@ export const HOST_EXEC_ASK = letterKind<HostExecAskParams>({
     const w = WORDS[lang];
     const title = p.title.replace(/\s+/g, ' ').slice(0, 120);
     const target = p.target ?? w.mac;
-    const from = p.from ?? w.thisMac;
+    const from = p.from ?? w.thisMac();
     return {
       subject: w.subject(title, target),
       markdown: [

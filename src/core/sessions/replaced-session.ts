@@ -19,6 +19,7 @@
  * task's session without going through endReplacedSession.
  */
 import { log } from '../../logging/index.js';
+import { thisMachine } from '../own-machine.js';
 import type { SessionRecord } from '../types.js';
 import { cliHostOf } from './session-row-owner.js';
 
@@ -129,6 +130,6 @@ export async function endReplacedSession(rec: Rec, opts: { by?: string; taskId?:
     await sessionStops.withdraw(sid, stopId, 'the switch or move it was for did not go ahead').catch(() => false);
   }
   log.session.warn('replaced session: its CLI may still run; the new session does not start', { sessionId: sid, taskId: opts.taskId, host, why, ownerAnswered: !!view });
-  const where = host === '__local__' ? 'this Mac' : host;
+  const where = host === '__local__' ? thisMachine() : host;
   throw new ReplacedSessionLiveError(`The task's current session on ${where} could not be stopped (${why}), and its process ${view ? 'still runs' : 'may still run (its host did not answer)'}, so no second session was started and the task stays on it. Stop that session, then try again.`);
 }

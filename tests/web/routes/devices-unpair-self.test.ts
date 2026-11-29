@@ -19,6 +19,8 @@
  * the git remote read (where the pairing lives) is pointed at the fake.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'

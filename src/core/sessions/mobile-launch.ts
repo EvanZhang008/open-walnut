@@ -16,6 +16,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { thisMachineLabel } from '../own-machine.js';
 import { QUICK_START_MESSAGE_HARD_LIMIT } from '../../constants.js';
 import { getConfig } from '../config-manager.js';
 import { getFrequentDirs, scoreFrequentDir } from '../frequent-dirs.js';
@@ -270,7 +271,7 @@ export async function computeLaunchOptions(): Promise<LaunchOptionsResult> {
   const { cloudBoxRefusal } = await import('../hosts/cloud-box-host.js');
   const { joinedAliasOf, pickableHosts } = await import('../hosts/joined-twins.js');
   const hosts = [
-    { alias: '', label: 'This Mac' },
+    { alias: '', label: thisMachineLabel() },
     ...pickableHosts(hostsCfg, config.net)
       .filter(([alias, h]) => !reserved.has(alias) && !(h.cloud_box === true && cloudBoxRefusal()))
       .map(([alias, h]) => ({ alias, label: h.label ?? alias })),

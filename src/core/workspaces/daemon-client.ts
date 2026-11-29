@@ -13,6 +13,7 @@
  */
 
 import { workspaceProviderCatalog, GIT_WORKTREE_ID } from './registry.js'
+import { hostWords } from '../own-machine.js'
 import { log } from '../../logging/index.js'
 import { WALNUT_HOME } from '../../constants.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
@@ -39,7 +40,7 @@ export interface WorkspaceConn {
 }
 
 export function hostLabel(host: string | undefined): string {
-  return host && host !== '__local__' ? host : 'this Mac'
+  return hostWords(host)
 }
 
 async function realConnection(host: string): Promise<WorkspaceConn> {

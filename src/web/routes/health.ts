@@ -17,6 +17,7 @@
  */
 
 import fs from 'node:fs'
+import { thisMachine } from '../../core/own-machine.js'
 import { Router, type Request, type Response } from 'express'
 import { isFollower } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
@@ -35,17 +36,17 @@ healthRouter.use(requireThisMachine)
 const NOT_CONNECTED = 'Apple Health is not connected yet. Walnut on the iPhone asks for access itself, at the moment a health question comes up in a conversation open on the phone. ' +
   'If the user is asking from Walnut on the iPhone, that request is on their screen now: tell them to allow it, then ask again. ' +
   'If they are asking anywhere else, tell them to ask the same question in Walnut on the iPhone. ' +
-  'Keep it to that: do not explain how the data reaches this Mac, and do not walk the user through Settings or the Health app.'
+  `Keep it to that: do not explain how the data reaches ${thisMachine()}, and do not walk the user through Settings or the Health app.`
 
 const NOTHING_READABLE = 'Walnut on the iPhone is connected, but Apple Health gives it nothing to read: Health access for Walnut is off on the phone, and iOS asks only once, so it will not ask again. ' +
   'When the user asks a health question in Walnut on the iPhone, the app shows them a note with the way to the switch and a button that opens Settings. ' +
   'Tell them to follow that note (or to ask the same question in Walnut on the iPhone), turn access on, and ask again. ' +
-  'Do not say the app will ask for permission, do not explain how the data reaches this Mac, and do not recite a path through Settings.'
+  `Do not say the app will ask for permission, do not explain how the data reaches ${thisMachine()}, and do not recite a path through Settings.`
 
 /** health_status with a store whose phone never synced, or stopped: the agent tells the user the same thing. */
 export function notSyncingMessage(lastUploadAt: unknown): string {
   if (typeof lastUploadAt !== 'string') return NOT_CONNECTED
-  return `Nothing has come from the iPhone since ${lastUploadAt.slice(0, 10)}. Walnut on the iPhone keeps this Mac current whenever it is open, and in the background unless it was force-quit, `
+  return `Nothing has come from the iPhone since ${lastUploadAt.slice(0, 10)}. Walnut on the iPhone keeps ${thisMachine()} current whenever it is open, and in the background unless it was force-quit, `
     + 'Low Power Mode is on or Background App Refresh is off. Ask the user to open Walnut on the iPhone once.'
 }
 

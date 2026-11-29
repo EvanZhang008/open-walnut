@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { thisMachine } from '../own-machine.js';
 import { projectOrInbox } from '../inbox-project.js';
 import { requireFrozenWorkspaceReady, resolveTaskLaunchReadOnly, validateLaunchChoices } from './task-launch-plan.js';
 import path from 'node:path';
@@ -920,7 +921,7 @@ export async function moveFromLostHost(task: Task, params: SessionStartParams): 
   if (!gone.gone) {
     if (!gone.unreachable) return null;
     log.session.info('task start: the session host does not answer, but it is not gone', { taskId: task.id, from: anchor.host, why: gone.why });
-    throw new QuickStartError(`This task's session runs on ${anchor.host}, which does not answer, and it cannot move to ${params.host || 'this Mac'} yet: ${clause(gone.why)}.`, 409, { code: 'host_unreachable', host: anchor.host });
+    throw new QuickStartError(`This task's session runs on ${anchor.host}, which does not answer, and it cannot move to ${params.host || thisMachine()} yet: ${clause(gone.why)}.`, 409, { code: 'host_unreachable', host: anchor.host });
   }
   log.session.warn('task start: the task\'s session host is gone; moving it instead', { taskId: task.id, from: anchor.host, to: params.host, error: gone.error });
   const { requestEngineSwitch, EngineSwitchError } = await import('./engine-switch.js');

@@ -17,6 +17,7 @@
  * on purpose from the task's earlier sessions (markOpenedOnPurpose).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { localHostWords } from '@/utils/host-display-label';
 import type { Task } from '@open-walnut/core';
 import type { SessionRecord } from '@/types/session';
 import { cancelEngineSwitch, switchTaskEngine, SwitchSuperseded } from '@/api/engine-switch';
@@ -234,7 +235,7 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
     [catalog, server?.to.engine, serverLive, pick?.engine, sending]);
   const held = server?.display_text ?? server?.message;
   // A move to another host (task_move) is the same switch with another host: it reads as a move.
-  const moveTo = server?.move ? (!server.to.host || server.to.host === '__local__' ? 'this Mac' : server.to.host) : null;
+  const moveTo = server?.move ? (!server.to.host || server.to.host === '__local__' ? localHostWords() : server.to.host) : null;
   const asker = switchAsker(server, taskId);
 
   if (server?.state === 'pending') {

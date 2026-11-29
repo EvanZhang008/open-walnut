@@ -21,6 +21,7 @@
  */
 
 import { Router, type Request, type Response } from 'express'
+import { thisMachine } from '../../core/own-machine.js'
 import { CLOUD_MODE } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { PLACES_LOCAL_ONLY_MESSAGE } from '../../lib/caller-origin.js'
@@ -31,7 +32,7 @@ import { phoneOrThisMachineGuard } from '../middleware/health-access.js'
 export const placesV1Router = Router()
 
 export const PLACES_DEVICE_ONLY_MESSAGE =
-  "Places accepts only this Mac and a paired phone's device token. An API key cannot read or change it."
+  `Places accepts only ${thisMachine()} and a paired phone's device token. An API key cannot read or change it.`
 
 const SERVER_RELAY_SID = '__server__'
 const RELAY_TIMEOUT_MS = 10_000

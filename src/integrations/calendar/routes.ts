@@ -34,6 +34,7 @@
  * Date contract: tz-less local ISO (same as task dates).
  */
 import type { WalnutServerPluginApi } from '../../core/plugins/server-api.js'
+import { thisMachine } from '../../core/own-machine.js'
 import type { PluginRouteReply, PluginRouteRequest } from '../../core/plugins/plugin-route-adapter.js'
 import { calendarErrorCode } from './api.js'
 import { doorRefusalMessage, isIsolationRefusal, isPermitRefusal } from '../../core/leader/switch/doors.js'
@@ -220,7 +221,7 @@ export function registerCalendarRoutes(
         return errorReply(walnut, err)
       }
       const target = calendars.find((c) => c.id === nextDefault)
-      if (!target) return { status: 400, json: { error: `default_calendar_id ${nextDefault} is not a calendar on this Mac`, code: 'usage' } }
+      if (!target) return { status: 400, json: { error: `default_calendar_id ${nextDefault} is not a calendar on ${thisMachine()}`, code: 'usage' } }
       if (target.readonly) {
         return { status: 400, json: { error: `"${target.title}" (${target.account}) is read-only and cannot be the default calendar`, code: 'usage' } }
       }

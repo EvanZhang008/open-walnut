@@ -20,6 +20,10 @@ import { spawn, execFileSync } from 'node:child_process';
 import { createMockConstants } from '../../helpers/mock-constants.js';
 import { gitChildEnv } from '../../../src/lib/git-env.js';
 
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts);
+// the last describe reads a server that is not a Mac.
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin'; });
+
 const W = vi.hoisted(() => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const fsx = require('node:fs') as typeof import('node:fs');
@@ -1881,4 +1885,32 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     expect(queued.filter((r) => String(r.message).includes('Sent while the start is in doubt.'))).toHaveLength(1);
     expect((await getStore()).queues[SID] ?? []).toEqual([]);
   }, 180_000);
+});
+
+describe('task_move on a server that is not a Mac (a leader switch moved it to Linux)', () => {
+  beforeEach(() => { vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux'); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('the new session hears where the task came from as "this computer"', async () => {
+    const { taskId } = await taskInSharedCheckout();
+    const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
+    expect(res).toMatchObject({ state: 'done', host: 'cloud', fromHost: '__local__' });
+    const message = String(W.starts[0].message);
+    expect(message).toContain('This task moved from this computer to cloud');
+    expect(message).not.toMatch(/\bthis Mac\b/i);
+  }, 120_000);
+
+  it('a failed start says the task stays on this computer', async () => {
+    const { taskId } = await taskInSharedCheckout();
+    W.failStart = true;
+    const refused = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' }).catch((e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'start_failed', message: expect.stringContaining('The task stays on this computer') });
+    expect(String((refused as Error).message)).not.toMatch(/\bthis Mac\b/i);
+  }, 120_000);
+
+  it('a move to the host it is on names this computer', async () => {
+    const { taskId } = await taskInSharedCheckout();
+    const refused = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', message: 'x', source: 'test' }).catch((e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'same_host', message: 'This task already runs on this computer' });
+  }, 60_000);
 });

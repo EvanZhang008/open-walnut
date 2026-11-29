@@ -15,6 +15,8 @@
  * check command runs anywhere: the stub answers `triggers.test` itself.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs/promises'
 import http from 'node:http'
 import os from 'node:os'

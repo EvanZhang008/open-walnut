@@ -43,6 +43,7 @@
  */
 
 import { noteProtection } from '../notes/locked-note.js';
+import { thisMachine } from '../own-machine.js';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { noteKey, notesRoot } from '../notes/note-paths.js';
@@ -364,7 +365,7 @@ type TextVersion = CtxVersion & { text: string };
 
 /** The note changed on the Mac while it was merged (a writer without the file lock): the batch tries again. */
 class NoteChangedDuringMerge extends Error {
-  constructor(rel: string) { super(`the note changed on this Mac while it was merged: ${rel}`); this.name = 'NoteChangedDuringMerge'; }
+  constructor(rel: string) { super(`the note changed on ${thisMachine()} while it was merged: ${rel}`); this.name = 'NoteChangedDuringMerge'; }
 }
 
 /** Whether a context version key is one of this host's records (`<hostKey>/<op>`; the Mac's is `mac`). */

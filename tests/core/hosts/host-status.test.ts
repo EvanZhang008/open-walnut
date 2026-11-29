@@ -3,7 +3,9 @@
  * renders. Pure, so every phase is pinned here rather than being re-derived
  * (differently) by the HTTP route, the WS push and the folder picker.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin'; });
 import { buildHostStatus, daemonUpdateSentence, listStatusHosts, type HostDef } from '../../../src/core/hosts/host-status.js';
 import { DAEMON_CONNECT_STEPS, describeConnectPhase } from '../../../src/core/sessions/host-connect-hint.js';
 import type { DaemonConnectPhase, DaemonConnectState } from '../../../src/providers/daemon-connection.js';

@@ -4,7 +4,9 @@
  * 5 "need you" while the tasks' phases said 1, from letters, Board choices and reports read on
  * their own ("it is a mess"); "task has status, we already have good task system".
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import { deriveUserStatus, countUserStates, userStatusLine, STALE_REPORT_MS, RESULT_TO_READ, TURN_TO_READ, type StatusReport, type UserStatusInput } from '../../src/core/user-status.js'
 import { phaseForReport, reportMayMovePhase } from '../../src/core/sessions/report-phase.js'
 import { PHASE_ORDER, TERMINAL_PHASES } from '../../src/core/phase.js'

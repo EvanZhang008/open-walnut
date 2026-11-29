@@ -88,6 +88,7 @@ import { createSlashCommandsRouter } from './routes/slash-commands.js'
 import { CronService } from '../core/cron/index.js'
 import os from 'node:os'
 import { CRON_FILE, IS_DEMO, IS_EPHEMERAL, LOG_DIR, PLUGIN_STORES_DIR, WALNUT_HOME } from '../constants.js'
+import { ownPlatform, SERVER_PLATFORM_HEADER } from '../core/own-machine.js'
 import { exitTraceFileFor, localDaemonDirChoice, localLogDirChoice, localProductionLogDir } from '../lib/daemon-dir.js'
 import { isCompanion, isFollower, isHostReplica, placement, role, serviceRuntime } from '../core/server-role.js'
 import { capabilityFacts, capabilityList, hasCapability } from '../core/capabilities.js'
@@ -2351,8 +2352,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // revalidates/synthesizes them (see the etag note above — same incident).
   // Routes that WANT caching (images, media, timeline …) set their own
   // Cache-Control inside the handler, which overwrites this default.
+  // A server on any platform but macOS names it on every answer, so an op its caller runs on
+  // another machine words this server's machine as it is (core/own-machine.ts, ops/answer-platform.ts).
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store')
+    const platform = ownPlatform()
+    if (platform !== 'darwin') res.setHeader(SERVER_PLATFORM_HEADER, platform)
     next()
   })
   // Auth middleware: this machine passes, every other caller needs a Bearer credential

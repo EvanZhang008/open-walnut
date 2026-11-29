@@ -14,6 +14,7 @@
  * the worker signs in with the key first (engine-registry.ts auth plan).
  */
 import { ENGINE_SIGN_INS, type EngineSignInSpec, type InstallState, type SignInView } from '../../providers/acp-engine-sign-in.js'
+import { thisMachine } from '../own-machine.js'
 import { ENGINE_REGISTRY, engineCaps } from './engine-registry.js'
 import type { SessionEngine } from '../types.js'
 import { descriptorAdapterEnv } from '../../providers/acp-worker/adapter-env.js'
@@ -54,7 +55,7 @@ async function refuseWhileOff(engine: string): Promise<void> {
 
 /** The name a person knows `host` by in a sentence ("this Mac" for this machine). */
 export function signInHostName(host: string, config?: { hosts?: Record<string, unknown> }): string {
-  if (!host || host === LOCAL_HOST) return process.platform === 'darwin' ? 'this Mac' : 'this computer'
+  if (!host || host === LOCAL_HOST) return thisMachine()
   const def = config?.hosts && Object.hasOwn(config.hosts, host) ? config.hosts[host] as { label?: unknown } | undefined : undefined
   return hostDisplayName(host, def?.label)
 }

@@ -23,7 +23,8 @@ import { buildKindManifest, confirmKindRemoval } from '../../../../src/core/repl
 import { _resetReplicaStatusForTesting, forgetKindManifests, peekKindState } from '../../../../src/core/replication/replica-status.js'
 import * as cm from '../../../../src/core/config-manager.js'
 import { maskSecretTail } from '../../../../src/core/config-secret-shape.js'
-import { CONFIG_COPY_ALLOWLIST, leaderPlatform } from '../../../../src/core/replication/config-allowlist.js'
+import { CONFIG_COPY_ALLOWLIST } from '../../../../src/core/replication/config-allowlist.js'
+import { ownPlatform } from '../../../../src/core/own-machine.js'
 import { COPY_ONLY_CONFIG_KEYS } from '../../../../src/core/replication/copy-only-keys.js'
 
 const ENV = ['WALNUT_ROLE', 'WALNUT_PLACEMENT', 'WALNUT_HOST_SERVER'] as const
@@ -84,7 +85,7 @@ beforeEach(async () => {
 describe('a round of the full fixture config', () => {
   it('copies only allowlisted keys; no planted secret is anywhere in the replica data dir', async () => {
     // leader_machine is sent only by a leader that is not a Mac (replication/leader-words.ts).
-    const n = Object.keys(CONFIG_COPY_ALLOWLIST).length - (leaderPlatform() === 'darwin' ? 1 : 0)
+    const n = Object.keys(CONFIG_COPY_ALLOWLIST).length - (ownPlatform() === 'darwin' ? 1 : 0)
     expect(await round()).toMatchObject({ action: 'synced', sent: n })
     expect(stepsSince(h.calls)).toEqual(['sync:config', `put:config:${n}`])
     expect(fs.statSync(copyFile()).mode & 0o777).toBe(0o600)

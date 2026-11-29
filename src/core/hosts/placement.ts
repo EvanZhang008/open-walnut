@@ -33,6 +33,7 @@
  * in the start queue; a person's own start never does.
  */
 import os from 'node:os';
+import { thisMachine } from '../own-machine.js';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -413,7 +414,7 @@ export async function hostLoads(opts: { hosts?: string[]; cloudBox?: boolean } =
     for (const id of holders.get(host) ?? []) taken.add(`task:${id}`);
     const running = taken.size;
     const got = await loads.get(host)!;
-    const label = host === LOCAL ? 'this Mac' : hostDisplayName(host, config.hosts?.[host]?.label);
+    const label = host === LOCAL ? thisMachine() : hostDisplayName(host, config.hosts?.[host]?.label);
     const slots = hostSlots(key, got.load, config.session_limits, (k) => activeSessionLimitFor(k, undefined), host === LOCAL && !prober ? localSizedSlotsPin() : undefined);
     const live = host === LOCAL ? await localLiveCount(config, runner, holders.get(host) ?? []) : undefined;
     const view = judgeHost(host, label, got.load, running, slots, caps, got.error, live);
@@ -588,7 +589,7 @@ export async function choosePlacement(input: {
   }
   const name = (h: HostLoadView) => h.label;
   if (pinned) {
-    return from === LOCAL ? { host: '', moved: false, from, reason: `stays on this Mac: ${pinned}`, hosts } : null;
+    return from === LOCAL ? { host: '', moved: false, from, reason: `stays on ${thisMachine()}: ${pinned}`, hosts } : null;
   }
   const files = await fileHosts(hosts, here, input.paths ?? [], input.checkPaths ?? pathsOnHost);
   const eligible = (h: HostLoadView, forFiles: boolean) => (input.eligible

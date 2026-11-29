@@ -27,6 +27,7 @@
  */
 
 import { WALNUT_HOME } from '../../constants.js';
+import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
 import type { TaskOp } from '../task-outbox.js';
 import type { FieldWrite } from './task-fields.js';
@@ -203,11 +204,11 @@ function opTimes(
 ): { at: number; fields: Record<string, FieldWrite> } | { refused: string } {
   const own = Date.parse(op.at);
   if (!Number.isFinite(own)) return { refused: `the op's time ${JSON.stringify(op.at)} is not a time` };
-  if (own + offset < EARLIEST_MS || own + offset > now + AHEAD_MAX_MS) return { refused: `the op's time ${op.at} is outside what this Mac accepts` };
+  if (own + offset < EARLIEST_MS || own + offset > now + AHEAD_MAX_MS) return { refused: `the op's time ${op.at} is outside what ${thisMachine()} accepts` };
   const out: Record<string, FieldWrite> = {};
   for (const [f, w] of Object.entries(fields)) {
     const t = typeof w.at === 'number' ? w.at : NaN;
-    if (!Number.isFinite(t) || t + offset < EARLIEST_MS || t > own + AHEAD_MAX_MS) return { refused: `the time of ${f} is outside what this Mac accepts` };
+    if (!Number.isFinite(t) || t + offset < EARLIEST_MS || t > own + AHEAD_MAX_MS) return { refused: `the time of ${f} is outside what ${thisMachine()} accepts` };
     out[f] = { ...w, at: Math.min(t, now - offset) };
   }
   return { at: Math.min(own + offset, now), fields: out };

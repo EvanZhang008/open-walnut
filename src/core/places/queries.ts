@@ -9,6 +9,7 @@
  */
 
 import { addDays, isDateKey, isValidTz, localDate, localIso, systemTz, zonedMidnight } from '../health/day-key.js'
+import { thisMachine } from '../own-machine.js'
 import { getMeta, getPlacesDb } from './db.js'
 import { PLACES_ACCESS, type PlacesAccess } from './ingest.js'
 import { labelAt, listPlaceLabels } from './labels.js'
@@ -69,7 +70,7 @@ const startOf = (r: VisitRow): number => (r.arrival_ms ?? r.departure_ms) as num
 const TURN_ON_HINT =
   'If the user is asking from Walnut on the iPhone, the app is offering to turn it on now: tell them they can turn it on there if they want it. '
   + 'If they are asking anywhere else, tell them to ask the same question in Walnut on the iPhone. '
-  + 'Keep it to that: do not explain how the data reaches this Mac, and do not walk the user through Settings or location access.'
+  + `Keep it to that: do not explain how the data reaches ${thisMachine()}, and do not walk the user through Settings or location access.`
 
 export const PLACES_NOT_ON =
   'Places is off. Walnut on the iPhone records the places the user visits only after they turn Places on, and only from then on: '
@@ -79,11 +80,11 @@ export const PLACES_NOT_ON =
 const NEEDS_ALWAYS =
   'Places is on in Walnut on the iPhone, but location access for Walnut is not set to Always, so iOS records no visits. '
   + 'When the user asks about places in Walnut on the iPhone, the app shows them a note with a button that opens the setting: tell them to follow it. '
-  + 'Do not recite a path through Settings, and do not explain how the data reaches this Mac.'
+  + `Do not recite a path through Settings, and do not explain how the data reaches ${thisMachine()}.`
 
 function offWithData(count: number, first: string | null, last: string | null): string {
   const span = first && last ? ` (${first.slice(0, 10)} to ${last.slice(0, 10)})` : ''
-  return `Places is off on the iPhone, so nothing new is recorded. The ${count} visit${count === 1 ? '' : 's'} already on this Mac${span} can still be read. ${TURN_ON_HINT}`
+  return `Places is off on the iPhone, so nothing new is recorded. The ${count} visit${count === 1 ? '' : 's'} already on ${thisMachine()}${span} can still be read. ${TURN_ON_HINT}`
 }
 
 function stale(lastUploadAt: string): string {

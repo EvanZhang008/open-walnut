@@ -16,6 +16,7 @@
  */
 
 import { Router, type Request, type Response, type NextFunction } from 'express'
+import { thisMachine } from '../../core/own-machine.js'
 import { createDeviceAs, revokePairingAs, rotateDevice, listDevices, listDeviceRecords, readDeviceRegistry, type DeviceInfo, type DeviceSelfInfo } from '../../core/device-auth.js'
 import { CLOUD_LIST_WITHHELD, DeviceChangeRefused, LOCAL_ACTOR, cloudRelayDecision, companionOwnerRecord, recordForToken, type DeviceActor, type DeviceChange } from '../../core/device-actor.js'
 import { CLOUD_UNPAIRED_SENTENCE, isCloudUnpaired, markCloudUnpaired } from '../../core/cloud-unpaired.js'
@@ -197,7 +198,7 @@ async function readCloudDevices(cloud: { origin: string; token: string }): Promi
       signal: AbortSignal.timeout(CLOUD_LIST_TIMEOUT_MS),
     })
     if (res.status === 401) {
-      return { devices: [], refused: true, error: `The cloud companion no longer accepts this Mac's token, ${missing.slice(0, -1)} (this Mac may have been unpaired there).` }
+      return { devices: [], refused: true, error: `The cloud companion no longer accepts ${thisMachine()}'s token, ${missing.slice(0, -1)} (${thisMachine()} may have been unpaired there).` }
     }
     if (!res.ok) return { devices: [], error: `The cloud companion could not answer just now, ${missing}` }
     const body = await res.json() as { devices?: Array<DeviceInfo & { role?: unknown }>; caller?: unknown }

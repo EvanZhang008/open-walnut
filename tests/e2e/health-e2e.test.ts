@@ -11,6 +11,8 @@
  * session on this Mac (`__local__`) keeps working. Invented data only.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'

@@ -9,6 +9,8 @@
  * and the answer, not the daemon RPC (files-list-self-heal.test.ts covers that).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import express from 'express'
 import request from 'supertest'
 

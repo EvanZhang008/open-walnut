@@ -16,6 +16,7 @@
  */
 
 import { Router, type Request, type Response } from 'express'
+import { thisMachine } from '../../core/own-machine.js'
 import { isLocalOrigin } from '../../lib/caller-origin.js'
 import { requestOrigin } from '../middleware/request-origin.js'
 import { getMcpConnection, listMcpServers } from '../../core/mcp-servers/registry.js'
@@ -118,7 +119,7 @@ export function createMcpServersRouter(): Router {
       }
       if (!tool.readOnly) {
         fail(res, 403, 'mcp_tool_not_read_only', sessions === 'all'
-          ? `${input.tool} is not a read-only tool: call it with mcp_call (this Mac only).`
+          ? `${input.tool} is not a read-only tool: call it with mcp_call (${thisMachine()} only).`
           : `${input.tool} changes something, and "${name}" lets outside callers use its read-only tools only.`)
         return
       }
@@ -141,7 +142,7 @@ export function createMcpServersRouter(): Router {
       return
     }
     if (!isLocalOrigin(requestOrigin(req))) {
-      fail(res, 403, 'mcp_local_only', `Calling a tool that may change something on "${name}" works from this Mac only.`)
+      fail(res, 403, 'mcp_local_only', `Calling a tool that may change something on "${name}" works from ${thisMachine()} only.`)
       return
     }
     try {
@@ -155,7 +156,7 @@ export function createMcpServersRouter(): Router {
     const connection = connectionFor(req, res)
     if (!connection) return
     if (!isLocalOrigin(requestOrigin(req))) {
-      fail(res, 403, 'mcp_local_only', 'Restarting an MCP server works from this Mac only.')
+      fail(res, 403, 'mcp_local_only', `Restarting an MCP server works from ${thisMachine()} only.`)
       return
     }
     // A start may take its whole startup budget; the window hears the outcome on mcp:status-changed.

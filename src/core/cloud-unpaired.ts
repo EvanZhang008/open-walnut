@@ -16,6 +16,7 @@
  */
 
 import crypto from 'node:crypto'
+import { thisMachineLabel } from './own-machine.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { SYNC_DIR } from '../constants.js'
@@ -31,7 +32,7 @@ interface UnpairedRecord {
 }
 
 /** Said wherever the pairing would otherwise show. */
-export const CLOUD_UNPAIRED_SENTENCE = 'This Mac is no longer paired with the cloud companion.'
+export const CLOUD_UNPAIRED_SENTENCE = `${thisMachineLabel()} is no longer paired with the cloud companion.`
 
 const recordPath = () => path.join(SYNC_DIR, 'cloud-unpaired.json')
 

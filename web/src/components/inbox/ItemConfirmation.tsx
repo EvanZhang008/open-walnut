@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { localHostWords } from '@/utils/host-display-label';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { getLeaderPresence, subscribeLeaderPresence } from '@/api/leader-presence';
 import { useSyncExternalStore } from 'react';
@@ -131,7 +132,7 @@ export function ItemConfirmation({ draftKey, item, actionId, target, retry, agai
       : retry ? 'Start the existing task. No new task will be created.'
       : plan?.ops.some(op => op.tool === 'task_send') ? "This sends work to the selected task's conversation."
       : attach || work ? 'This starts work on the selected task.' : 'This creates one task and starts work. Only this email is linked.'}</p>
-    {retry && plan?.launch && <p>Fresh launch: {['', 'local', '__local__'].includes(plan.launch.host) ? 'On this Mac' : 'On the configured execution host'}. Review the resolved settings in Operation details.</p>}
+    {retry && plan?.launch && <p>Fresh launch: {['', 'local', '__local__'].includes(plan.launch.host) ? `On ${localHostWords()}` : 'On the configured execution host'}. Review the resolved settings in Operation details.</p>}
     {loading && <p>Preparing action…</p>}
     {restriction && <p className="hii-error">{restriction.message}</p>}
     {error && <p className="hii-error">{error} <button type="button" className="btn btn-sm hib-row-btn" onClick={() => setAttempt(n => n + 1)}>Try again</button></p>}

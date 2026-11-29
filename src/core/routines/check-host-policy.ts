@@ -26,6 +26,7 @@ import {
   LOCAL_ORIGIN, REMOTE_HTTP_ORIGIN, ambientCallerOrigin, hostOrigin, isLocalOrigin, lowerOrigin,
 } from '../../lib/caller-origin.js';
 import { SessionControlError } from '../sessions/session-controls.js';
+import { thisMachine } from '../own-machine.js';
 import { fromHost } from '../hosts/session-host-origin.js';
 
 const LOCAL_HOST = '__local__';
@@ -44,14 +45,14 @@ export function checkHostRefusal(checkHost: string, origin: string): string | nu
   if (isLocalOrigin(origin) || origin === REMOTE_HTTP_ORIGIN) return null;
   const host = checkHost.trim() || LOCAL_HOST;
   if (!origin.startsWith(HOST_PREFIX)) {
-    return 'A check runs only for a caller on this Mac or a session on the check\'s own host, '
+    return `A check runs only for a caller on ${thisMachine()} or a session on the check's own host, `
       + 'and this caller could not be identified.';
   }
   if (hostOrigin(host) === origin) return null;
   const own = origin.slice(HOST_PREFIX.length);
   const rule = host === LOCAL_HOST
-    ? 'A check that runs on this Mac is accepted only from a caller on this Mac.'
-    : `A check that runs on host ${host} is accepted only from a caller on this Mac or a session on host ${host}.`;
+    ? `A check that runs on ${thisMachine()} is accepted only from a caller on ${thisMachine()}.`
+    : `A check that runs on host ${host} is accepted only from a caller on ${thisMachine()} or a session on host ${host}.`;
   return `${rule} A session on host ${own} may run checks on its own host: pass host "${own}".`;
 }
 

@@ -14,6 +14,7 @@
  */
 
 import { IS_EPHEMERAL } from '../../constants.js'
+import { thisMachine } from '../own-machine.js'
 import { log } from '../../logging/index.js'
 import {
   CLOUD_BOX_EXEC_OFF,
@@ -214,11 +215,11 @@ export function refusalBeforeDial(): string | null {
 export interface CloudTunnelEndpoint { url: string; headers: Record<string, string>; domain: string; token: string }
 
 /** What describeTunnelRefusal says for a 401: the companion no longer accepts this Mac's machine token. */
-const CREDENTIAL_REJECTED = 'Cloud companion tunnel failed: the companion rejected this Mac\'s credential (HTTP 401)'
+const CREDENTIAL_REJECTED = `Cloud companion tunnel failed: the companion rejected ${thisMachine()}'s credential (HTTP 401)`
 
 async function readPairingOrThrow(): Promise<Pairing> {
   const pairing = await withDeadline(readPairing(), PAIRING_TIMEOUT_MS, 'reading the cloud pairing')
-  if (!pairing) throw new Error('Cloud companion tunnel failed: this Mac is not paired with a cloud companion')
+  if (!pairing) throw new Error(`Cloud companion tunnel failed: ${thisMachine()} is not paired with a cloud companion`)
   return pairing
 }
 
@@ -238,7 +239,7 @@ async function ownershipRefusalError(): Promise<Error | null> {
 }
 
 /** A second refusal inside the re-mint window: the dead token is gone, and a person's Retry mints the next one. */
-export const CREDENTIAL_AWAITS_RETRY = 'Cloud companion tunnel failed: the companion refused this Mac\'s credential again; Retry to get a new one'
+export const CREDENTIAL_AWAITS_RETRY = `Cloud companion tunnel failed: the companion refused ${thisMachine()}'s credential again; Retry to get a new one`
 
 async function endpointFor(pairing: Pairing): Promise<CloudTunnelEndpoint> {
   const { getPrimaryMachineToken, machineTokenAwaitsRetry } = await import('../../integrations/cloud-bridge-config.js')
@@ -247,7 +248,7 @@ async function endpointFor(pairing: Pairing): Promise<CloudTunnelEndpoint> {
     const refused = await ownershipRefusalError()
     if (refused) throw refused
     if (machineTokenAwaitsRetry('__local__')) throw new Error(CREDENTIAL_AWAITS_RETRY)
-    throw new Error('Cloud companion tunnel failed: the companion did not issue this Mac a machine credential')
+    throw new Error(`Cloud companion tunnel failed: the companion did not issue ${thisMachine()} a machine credential`)
   }
   return { url: tunnelUrlFor(pairing), headers: { Authorization: `Bearer ${token}` }, domain: pairing.domain, token }
 }
@@ -295,7 +296,7 @@ export function describeTunnelRefusal(status: number, refusal: string | undefine
     return `${CLOUD_BOX_EXEC_OFF} (cloud.exec.enabled is off there)`
   }
   const tail = detail.replace(/\s+/g, ' ').trim().slice(0, 200)
-  if (refusal === 'not_primary') return 'Cloud companion tunnel failed: the companion did not accept this Mac\'s machine credential'
+  if (refusal === 'not_primary') return `Cloud companion tunnel failed: the companion did not accept ${thisMachine()}'s machine credential`
   if (refusal === 'daemon_start_failed') return `Cloud companion tunnel failed: the companion could not start its session daemon${tail ? ` (${tail})` : ''}`
   if (status === 401) return CREDENTIAL_REJECTED
   return `Cloud companion tunnel failed: HTTP ${status}${tail ? ` (${tail})` : ''}`

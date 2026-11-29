@@ -53,6 +53,7 @@
  */
 
 import { isInboxProject } from '../inbox-project.js';
+import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { RefusedWrite } from './patch-check.js';
@@ -112,14 +113,14 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
   }
   const taskId = resolveTaskId(ctx.hostKey, String(record.taskId ?? ''), ctx.remap);
   const task = await taskOrNull(taskId);
-  if (!task || task.id !== taskId) throw new RefusedWrite(`the task of that ask (${taskId}) is not on this Mac`);
+  if (!task || task.id !== taskId) throw new RefusedWrite(`the task of that ask (${taskId}) is not on ${thisMachine()}`);
   if (!task.created_by_op || lookupDrained(WALNUT_HOME, task.created_by_op, ctx.hostKey)?.outcome !== 'applied') {
-    throw new RefusedWrite(`the task of that ask (${taskId}) was not created by ${ctx.hostKey} while this Mac was away`);
+    throw new RefusedWrite(`the task of that ask (${taskId}) was not created by ${ctx.hostKey} while ${thisMachine()} was away`);
   }
   // A run the host started from the routine template: a routine's, or a plugin job's new task's.
   if (record.routine !== undefined) return await adoptRun(ctx, record, sid, task, routineOf(record));
   if (record.run === 'task') return await adoptRun(ctx, record, sid, task, null);
-  if (record.run !== undefined) throw new RefusedWrite(`a session record of a run this Mac does not know (${String(record.run)})`);
+  if (record.run !== undefined) throw new RefusedWrite(`a session record of a run ${thisMachine()} does not know (${String(record.run)})`);
   const agentId = agentOf(record);
   const cwd = typeof record.cwd === 'string' && record.cwd.startsWith('/') ? record.cwd : undefined;
   const mode = await allowedMode(ctx.hostKey, record.mode, sid);
@@ -199,7 +200,7 @@ export function endRefusedRun(record: { kind?: unknown; run?: unknown; routine?:
   if (!sid) return;
   void (async () => {
     const { stopThroughOwner } = await import('../sessions/owner-stop.js');
-    const outcome = await stopThroughOwner({ claudeSessionId: sid, host: hostKey }, 'maintenance', 'its start while this Mac was away was not adopted');
+    const outcome = await stopThroughOwner({ claudeSessionId: sid, host: hostKey }, 'maintenance', `its start while ${thisMachine()} was away was not adopted`);
     log.session.info('offline handover: a session this Mac did not adopt was asked to end', { host: hostKey, sessionId: sid, outcome });
   })().catch((err: unknown) => log.session.warn('offline handover: a session this Mac did not adopt could not be asked to end', { host: hostKey, sessionId: sid, error: err instanceof Error ? err.message : String(err) }));
 }

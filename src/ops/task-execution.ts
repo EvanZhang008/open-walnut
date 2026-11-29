@@ -9,6 +9,8 @@ import type { WalnutOp } from './registry.js'
 import { REPLY_ARRIVES_HINT, SUBTASK_WATCH_HINT, withOutcome } from './outcome.js'
 import { summaryAt } from '../core/user-status.js'
 import { clause } from '../utils/format.js'
+import { thisMachine } from '../core/own-machine.js'
+import { answerPlatform } from './answer-platform.js'
 
 type Call = Parameters<NonNullable<WalnutOp['handler']>>[1]
 
@@ -60,7 +62,7 @@ export function taskExecution(task: Record<string, unknown>): Record<string, unk
   if (queue && !liveSession && !(attempt?.at && queue.at && attempt.at > queue.at && attempt.state !== 'failed')) {
     return {
       state: 'queued', ...(queue.at ? { queued_at: queue.at } : {}),
-      waiting_for: `room on ${!queue.host ? 'a host' : queue.host === '__local__' ? 'this Mac' : queue.host}${queue.reason ? ` (${queue.reason})` : ''}`,
+      waiting_for: `room on ${!queue.host ? 'a host' : queue.host === '__local__' ? thisMachine(answerPlatform()) : queue.host}${queue.reason ? ` (${queue.reason})` : ''}`,
       ...(queue.host ? { waits_for_host: queue.host } : {}),
     }
   }
@@ -134,7 +136,7 @@ function isolationNote(started: Record<string, unknown>): string {
 function placementNote(started: Record<string, unknown>): string {
   const p = started.placement as { host?: string; moved?: boolean; reason?: string; cwd?: string } | undefined
   if (!p?.moved || !p.reason) return ''
-  return ` Placed on ${p.host || 'this Mac'}: ${p.reason}${p.cwd ? `; it works in ${p.cwd}` : ''}.`
+  return ` Placed on ${p.host || thisMachine(answerPlatform())}: ${p.reason}${p.cwd ? `; it works in ${p.cwd}` : ''}.`
 }
 
 /** The engine split's pick (core/agents/engine-split.ts), with how to override it. */
@@ -163,7 +165,7 @@ export function queuedOutcome(taskId: string, queued: { position?: number; host?
     ]
   }
   // An older server's queue said how many of the caller's subtasks ran, against its cap.
-  const host = typeof queued.host === 'string' && queued.host ? queued.host === '__local__' ? 'this Mac' : queued.host : ''
+  const host = typeof queued.host === 'string' && queued.host ? queued.host === '__local__' ? thisMachine(answerPlatform()) : queued.host : ''
   const why = host ? `${host} has no room${typeof queued.reason === 'string' && queued.reason ? ` (${queued.reason})` : ''}`
     : Array.isArray(queued.running) ? `${queued.running.length} subtasks of your task are running${typeof queued.cap === 'number' ? ` (at most ${queued.cap} run at once)` : ''}`
     : 'no host has room'

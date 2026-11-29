@@ -2,6 +2,7 @@
  * The configured default calendar, checked against the calendars there are right now.
  */
 import type { CalendarInfo } from './types.js';
+import { thisMachine } from '../../core/own-machine.js';
 
 /**
  * The configured default calendar, checked against the calendars macOS has right now.
@@ -33,7 +34,7 @@ export function describeDefaultCalendar(
   if (!configuredId) return { state: { id: null, configuredId: null }, problem: null };
   const cal = calendars.find((c) => c.id === configuredId);
   const problem = !cal
-    ? 'The default calendar is not on this Mac any more (it was deleted, or its account was removed).'
+    ? `The default calendar is not on ${thisMachine()} any more (it was deleted, or its account was removed).`
     : cal.readonly
       ? `The default calendar "${cal.title}" (${cal.account}) is read-only.`
       : null;

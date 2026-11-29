@@ -17,6 +17,7 @@
  * (transfer/task-work.ts, `done` and `inDoubt`).
  */
 import type { EngineSwitchInterrupted, EngineSwitchState, SessionRecord } from '../types.js';
+import { thisMachine } from '../own-machine.js';
 import type { MovedPiece } from '../transfer/task-work.js';
 import { log } from '../../logging/index.js';
 import { engineCaps } from '../agents/engine-registry.js';
@@ -38,7 +39,7 @@ export function newSwitchProgress(): SwitchProgress {
 /** The words the task keeps (and the caller gets) for a switch a server stop cut short. */
 export function restartPauseText(sw: Pick<EngineSwitchState, 'move' | 'to'>): string {
   const host = normalizeHost(sw.to.host);
-  const what = sw.move ? `the move to ${host === LOCAL_HOST ? 'this Mac' : host}` : `the switch to ${engineCaps(sw.to.engine).displayName}`;
+  const what = sw.move ? `the move to ${host === LOCAL_HOST ? thisMachine() : host}` : `the switch to ${engineCaps(sw.to.engine).displayName}`;
   return `The Walnut server restarted${serverStopNote()} while ${what} ran. Nothing was lost: the task's work and conversation `
     + `are where they were, and ${what} runs again by itself once Walnut is back up. There is no need to ask for it again.`;
 }

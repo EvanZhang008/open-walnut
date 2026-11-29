@@ -3,6 +3,7 @@
  * NetDaemonUpdater (daemon-net-update.ts), with its facts and answers.
  */
 import type { HostFileTarget } from '../core/host-server/host-target.js'
+import { thisMachine } from '../core/own-machine.js'
 import type { NetUpdateSource } from './daemon-net-update-source.js'
 import type { DaemonLinkKind } from './daemon-update-paths.js'
 import { daemonUpdateGapHold } from './daemon-update-gap.js'
@@ -76,7 +77,7 @@ const no = (skip: NetUpdateSkip, why: string, retryInMs?: number): NetUpdateDeci
 
 /** Whether this connect updates the host's daemon, from what is known; pure. */
 export function decideNetUpdate(f: NetUpdateFacts): NetUpdateDecision {
-  if (f.kind === 'local' || f.host === '__local__') return no('local', 'this Mac\'s own daemon is updated by LocalDaemon')
+  if (f.kind === 'local' || f.host === '__local__') return no('local', `${thisMachine()}'s own daemon is updated by LocalDaemon`)
   if (f.kind !== 'net') return no('not-net', `a ${f.kind} host has its own update path (daemon-update-paths.ts)`)
   if (f.testServer) return no('test-server', 'a test server never changes a host\'s daemon')
   if (f.follower) return no('follower', 'only the leader updates a host\'s daemon: two servers of different builds would undo each other')

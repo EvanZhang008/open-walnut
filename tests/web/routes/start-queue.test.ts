@@ -13,6 +13,8 @@
  * (sessionRunner.startSession). The loop runs (WALNUT_START_QUEUE=1), so nudges are real.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import type { Server as HttpServer } from 'node:http'

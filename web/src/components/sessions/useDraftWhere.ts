@@ -18,7 +18,7 @@ import { resolveProjectName, useProjectRegistry, type ProjectRegistryRow } from 
 import { useAllHostStatus } from '@/hooks/useHostStatus';
 import { useTaskListSelect } from '@/contexts/TasksContext';
 import { projectDisplayName } from '@/utils/project-display';
-import { hostDisplayLabel, thisMachineName } from '@/utils/host-display-label';
+import { hostDisplayLabel, localHostLabel } from '@/utils/host-display-label';
 import { isHomeFolder, knownHomeOf, tildePath } from '@/utils/home-folder';
 import { log } from '@/utils/log';
 import { useWorkingDirs } from './path-selector/useWorkingDirs';
@@ -131,11 +131,11 @@ export function useDraftWhere(draft: DraftColumn, opts: {
   const row = project ? rows.find((r) => r.name.toLowerCase() === project.toLowerCase()) : undefined;
   const hostKey = whereHostKey(draft.host);
   const savedLabel = useLeanCallback((key: string) => dirs.find((d) => whereHostKey(d.host) === key && d.hostLabel)?.hostLabel, [dirs]);
-  const hostName = useLeanCallback((key: string) => (key === LOCAL ? thisMachineName()
+  const hostName = useLeanCallback((key: string) => (key === LOCAL ? localHostLabel()
     : hostDisplayLabel(key, statuses.find((s) => s.host === key)?.label, savedLabel(key) ?? (key === hostKey ? draft.hostLabel : undefined))),
   [statuses, savedLabel, hostKey, draft.hostLabel]);
   const hosts = useMemo<WhereHost[]>(() => [
-    { key: LOCAL, name: thisMachineName(), local: true, connected: true, title: thisMachineName() },
+    { key: LOCAL, name: localHostLabel(), local: true, connected: true, title: localHostLabel() },
     ...statuses.map((s) => ({ key: s.host, name: hostName(s.host), local: false, connected: !!s.connected, title: s.hostname || s.host })),
   ], [statuses, hostName]);
 

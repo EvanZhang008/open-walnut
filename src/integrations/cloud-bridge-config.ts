@@ -35,6 +35,7 @@ import { withFileLock } from '../utils/file-lock.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { BridgeCredentialUnavailable, forgetCompanionEndpoint } from '../core/companion-endpoint.js'
 import { trialDialRefusal } from '../providers/daemon-dial-gate.js'
+import { thisMachineLabel } from '../core/own-machine.js'
 
 export interface BridgeConfigPayload {
   enabled: boolean
@@ -633,7 +634,7 @@ export function rotateBridgeToken(hostAlias: string): Promise<BridgeRotation> {
 async function rotateOnce(hostAlias: string, deviceName: string): Promise<BridgeRotation> {
   const no = (status: number, code: string, error: string): BridgeRotation => ({ outcome: 'refused', deviceName, status, code, error })
   if (isFollower()) return no(404, 'leader_only', 'Machine tokens are minted by the leader.')
-  if (deviceName === PRIMARY_DEVICE_NAME) return no(409, 'own_credential', 'This Mac\'s own machine token is its proof of owning the companion; it is not rotated this way.')
+  if (deviceName === PRIMARY_DEVICE_NAME) return no(409, 'own_credential', `${thisMachineLabel()}'s own machine token is its proof of owning the companion; it is not rotated this way.`)
   const cloud = await getCloudRemoteCredentialsAsync({ strict: true }).catch(() => null)
   if (!cloud) return no(409, 'no_companion', 'This Walnut has no cloud companion, so there is no bridge token to rotate.')
   if ((await getConfig()).cloud_bridge?.enabled === false) return no(409, 'bridge_off', 'The cloud bridge is turned off in config.yaml (cloud_bridge.enabled: false); no token was changed.')

@@ -30,6 +30,7 @@
  */
 
 import { infraStopCause } from './session-error-kind.js';
+import { thisMachine } from './own-machine.js';
 import { isInboxProject } from './inbox-project.js';
 import { endpointGaveUpWords, endpointWaitingWords } from './sessions/endpoint-unreachable.js';
 import type { SessionEndpointWait, SessionUsageLimit } from './types.js';
@@ -926,16 +927,19 @@ export function reportIsCurrent(input: Pick<UserStatusInput, 'report' | 'phaseCh
   return !Number.isFinite(movedAt) || Date.parse(r.at) >= movedAt - REPORT_CLOCK_SLACK_MS;
 }
 
-/** The words of a start that waits for a free slot on a host. Pure. */
 /** `text` cut to `max` characters at a word, with an ellipsis. */
 function clipped(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, cutEnd(text, max - 1))}…` : text;
 }
 
-export function queuedWaitingOn(q: { host?: string; reason?: string }): string {
+/**
+ * The words of a start that waits for a free slot on a host; `here` names the server's own machine
+ * (the console passes the words of its server's platform: web/src/utils/host-display-label.ts).
+ */
+export function queuedWaitingOn(q: { host?: string; reason?: string }, here: string = thisMachine()): string {
   // A start that asked for what a machine has (`@ios`) waits for one that has it to come back.
   if (q.host?.startsWith('@')) return `Waiting for a machine with ${q.host.slice(1).split('+').join(' and ')}${q.reason ? ` (${q.reason})` : ''}: Walnut starts it automatically when one is back`;
-  const host = !q.host ? 'a host' : q.host === '__local__' ? 'this Mac' : q.host;
+  const host = !q.host ? 'a host' : q.host === '__local__' ? here : q.host;
   return `Waiting for a free slot on ${host}${q.reason ? ` (${q.reason})` : ''}: Walnut starts it automatically when there is room`;
 }
 

@@ -4,6 +4,7 @@
  * put back.
  */
 import type { SessionRecord, Task } from '../types.js';
+import { thisMachine } from '../own-machine.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import { LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
 import { HINT_AUTHOR, HINT_TAG } from '../hints/hint-format.js';
@@ -12,7 +13,7 @@ import { closeTaken, leftParked, stampTaken } from '../queue-held-spans.js';
 
 /** A path on the old session's host, as the new session reads it (another host's path says where it lives). */
 export function hostPath(p: string, fromHost: string, toHost: string): string {
-  return fromHost === toHost ? p : `${p} (on ${fromHost === LOCAL_HOST ? 'this Mac' : fromHost})`;
+  return fromHost === toHost ? p : `${p} (on ${fromHost === LOCAL_HOST ? thisMachine() : fromHost})`;
 }
 
 /** The task's whole conversation, every session oldest first, as one markdown file on `host`. */

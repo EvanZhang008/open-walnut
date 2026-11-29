@@ -32,6 +32,7 @@
  */
 
 import type { Request, Response, NextFunction } from 'express'
+import { thisMachine } from '../../core/own-machine.js'
 import { CLOUD_MODE } from '../../constants.js'
 import { isFollower } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
@@ -39,7 +40,7 @@ import { HEALTH_LOCAL_ONLY_MESSAGE, LOCAL_ORIGIN } from '../../lib/caller-origin
 
 /** The refusal an API key (or any credential that is not a device token) gets on the phone contract. */
 export const HEALTH_DEVICE_ONLY_MESSAGE =
-  "Apple Health accepts only this Mac and a paired phone's device token. An API key cannot read or change it."
+  `Apple Health accepts only ${thisMachine()} and a paired phone's device token. An API key cannot read or change it.`
 
 import { classifyLocalRequest } from './local-trust.js'
 import { isOnBehalfOfRemote, requestOrigin } from './request-origin.js'

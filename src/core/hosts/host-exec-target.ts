@@ -5,6 +5,7 @@
  * these calls refuses with. Kept apart from host-exec.ts, which re-exports all of it.
  */
 import { log } from '../../logging/index.js'
+import { thisMachine } from '../own-machine.js'
 
 const LOCAL = '__local__'
 
@@ -76,7 +77,7 @@ export async function targetHost(raw: string, caller: Caller, sameHostHint = 'ru
   }
   // Another alias of the session's own daemon is still this machine (daemon-twins.ts): its own Bash runs it.
   if (host === caller.host || (host !== LOCAL && caller.host !== LOCAL && await oneMachine(host, caller.host))) {
-    throw new HostExecError(`This session already runs on ${host === LOCAL ? 'this Mac' : host}: ${sameHostHint}`, 400, 'same_host')
+    throw new HostExecError(`This session already runs on ${host === LOCAL ? thisMachine() : host}: ${sameHostHint}`, 400, 'same_host')
   }
   if (host !== LOCAL) {
     const { getConfig } = await import('../config-manager.js')

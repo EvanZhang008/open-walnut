@@ -71,7 +71,7 @@ import type { WorkingDirEntry } from '@/api/sessions';
 import { serverNow, useAllHostStatus, useHostStatusHydration } from '@/hooks/useHostStatus';
 import { hostDotOf, type HostDot } from '@open-walnut/host-problem';
 import { HostStatusDot } from './path-selector/HostStatusDot';
-import { hostDisplayLabel, LOCAL_HOST_LABEL } from '@/utils/host-display-label';
+import { hostDisplayLabel, localHostLabel } from '@/utils/host-display-label';
 import { SessionPathSelector, type QuickStartPath, type QuickStartTaskMeta } from './SessionPathSelector';
 import {
   applyLaunchMemory, quickDirsFor,
@@ -400,7 +400,7 @@ function useQuickChipHostLabels(chips: readonly WorkingDirEntry[]): (d: WorkingD
     }
     return (d: WorkingDirEntry) => {
       if ((names.get(chipName(d).toLowerCase()) ?? 0) < 2) return '';
-      return d.host ? hostDisplayLabel(d.host, live.get(d.host), d.hostLabel) : LOCAL_HOST_LABEL;
+      return d.host ? hostDisplayLabel(d.host, live.get(d.host), d.hostLabel) : localHostLabel();
     };
   }, [statuses, chips]);
 }

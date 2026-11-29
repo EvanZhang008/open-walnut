@@ -3,17 +3,46 @@
  *
  * Order: the live status label (it follows a rename in Settings without a
  * reload), then the label the caller already carries (a working-dirs row, the
- * draft's `hostLabel`), then the alias. No host at all (or `__local__`) is this
- * machine: "This Mac", the same word the folder picker's host tab uses. The cloud
- * box's alias is internal and never shown: without a label it is "Cloud", the
- * server's twin rule (core/hosts/host-display-name.ts).
+ * draft's `hostLabel`), then the alias. No host at all (or `__local__`) is the
+ * machine Walnut's server runs on: "This Mac" on a Mac, "This computer" on any
+ * other (localHostLabel), the same word the folder picker's host tab uses. The
+ * cloud box's alias is internal and never shown: without a label it is "Cloud",
+ * the server's twin rule (core/hosts/host-display-name.ts).
  */
-export const LOCAL_HOST_LABEL = 'This Mac';
+import { thisMachine, thisMachineLabel, type MachineWords } from '../../../src/core/own-machine';
 
-/** This machine in a sentence ("This Mac" / "This computer", as the server's start source names it):
- *  the new task draft's Where field (experiment project_first_start), where the host leads the path. */
-export function thisMachineName(platform: string = typeof navigator === 'undefined' ? '' : navigator.platform): string {
-  return /Mac/i.test(platform) ? 'This Mac' : 'This computer';
+/** The words for a machine of a known platform (a host's own reading): core/own-machine.ts. */
+export { thisMachine, thisMachineLabel, type MachineWords };
+
+/**
+ * The platform the server runs on, as GET /api/config names it (`platform`, api/config.ts). Until it
+ * answers, and for an older server that names none, a Mac. A host replica's own answer (the leader
+ * away) is not the leader's machine, so it is not taken: its `__local__` is still the leader.
+ */
+let serverPlatform = 'darwin';
+const platformListeners = new Set<() => void>();
+
+export function noteServerPlatform(answer: unknown): void {
+  const a = answer && typeof answer === 'object' ? answer as { platform?: unknown; role?: unknown } : null;
+  if (!a || a.role === 'replica' || typeof a.platform !== 'string' || !a.platform || a.platform === serverPlatform) return;
+  serverPlatform = a.platform;
+  for (const fn of platformListeners) fn();
+}
+export function getServerPlatform(): string {
+  return serverPlatform;
+}
+export function subscribeServerPlatform(fn: () => void): () => void {
+  platformListeners.add(fn);
+  return () => { platformListeners.delete(fn); };
+}
+
+/** The server's own machine as a label or at a sentence's start: "This Mac", "This computer". */
+export function localHostLabel(): string {
+  return thisMachineLabel(serverPlatform);
+}
+/** The same inside a sentence: "this Mac", "this computer". */
+export function localHostWords(): string {
+  return thisMachine(serverPlatform);
 }
 
 /** The cloud companion's host alias (core/hosts/cloud-box-host.ts), and its name when nothing else is known. */
@@ -25,7 +54,7 @@ export function hostDisplayLabel(
   liveLabel?: string,
   fallbackLabel?: string,
 ): string {
-  if (!alias || alias === '__local__') return LOCAL_HOST_LABEL;
+  if (!alias || alias === '__local__') return localHostLabel();
   return liveLabel || fallbackLabel || (alias === CLOUD_BOX_ALIAS ? CLOUD_BOX_LABEL : alias);
 }
 

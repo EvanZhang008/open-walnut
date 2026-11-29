@@ -40,6 +40,7 @@
  */
 
 import type { HostPreflightResult } from '../../providers/host-runtime-core.js'
+import { thisMachine } from '../own-machine.js'
 import type { HostFixAction, HostFixResult } from '../../providers/host-fix-core.js'
 import { wslCommand } from './host-readiness-problems.js'
 import { REMOTE_TERMINALS_HERE } from './remote-terminals-here.js'
@@ -131,7 +132,7 @@ const REASONS: Record<string, string> = {
   'keychain-locked': 'the Mac\'s login keychain is locked, and Claude Code would ask for its password on the screen',
   'still-outdated': 'the newest release it could reach is still too old',
   'unknown-action': 'the session daemon there is too old for this fix',
-  'fixes-off': 'host fixes are turned off on this Mac with WALNUT_HOST_AUTOFIX',
+  'fixes-off': `host fixes are turned off on ${thisMachine()} with WALNUT_HOST_AUTOFIX`,
   'cancelled': 'it was stopped because the session daemon restarted; Install again resumes the download',
 }
 

@@ -5,6 +5,7 @@
  */
 import type { FleetBucket, FleetHost } from '@/api/hosts-fleet';
 import { clockTime, fullTime, pointInTime, timeAgo } from '@/utils/time';
+import { localHostLabel, localHostWords, thisMachineLabel } from '@/utils/host-display-label';
 
 export interface FleetRow { key: string; label: string; value: string; tone?: 'good' | 'warn' | 'bad' | 'muted'; title?: string }
 
@@ -44,19 +45,22 @@ export function usd(v: number): string {
   return `$${Math.round(v).toLocaleString('en-US')}`;
 }
 
-/** The local machine's name on Remote Hosts (the rest of the page says "this Mac" too). */
-export const THIS_MAC = 'This Mac';
-
 /**
- * The local machine's name from its own reading: "This Mac" unless the reading says it runs
- * another system (Walnut runs on Linux too), then "This computer". Unknown keeps "This Mac".
+ * The local machine's name from its own reading: "This Mac" on macOS, "This computer" on any other
+ * system (core/own-machine.ts); with no reading, the server's own platform's (localHostLabel).
  */
 export function localMachineName(h: Pick<FleetHost, 'system' | 'capabilities'>): string {
   const os = h.capabilities?.os ?? (h.system?.platform === 'darwin' ? 'macos' : h.system?.platform ? 'other' : null);
-  return os && os !== 'macos' ? 'This computer' : THIS_MAC;
+  return os ? thisMachineLabel(os === 'macos' ? 'darwin' : os) : localHostLabel();
 }
 
-const KIND_LABEL: Record<FleetHost['connection']['kind'], string> = { local: THIS_MAC, 'ssh-tunnel': 'SSH tunnel', 'host-network': 'Host network', bridge: 'It connects in to this Mac', door: 'It dials in to this Walnut' };
+/** How a host is connected, in the words its Connection row starts with. */
+function kindLabel(kind: FleetHost['connection']['kind']): string {
+  if (kind === 'local') return localHostLabel();
+  if (kind === 'bridge') return `It connects in to ${localHostWords()}`;
+  if (kind === 'door') return 'It dials in to this Walnut';
+  return kind === 'ssh-tunnel' ? 'SSH tunnel' : 'Host network';
+}
 
 /** One cell per day: how much of the minutes the ledger covered the host was up. */
 export function dayTone(b: FleetBucket): 'good' | 'warn' | 'bad' | 'none' {
@@ -171,7 +175,7 @@ export function fleetRows(h: FleetHost, now: number): FleetRow[] {
   const link = [c.connected ? (c.since ? `connected ${span(now - c.since)}` : 'connected') : c.phaseLabel, c.rttMs ? `${c.rttMs} ms` : null].filter(Boolean).join(', ');
   rows.push({
     key: 'connection', label: 'Connection',
-    value: (link ? `${KIND_LABEL[c.kind]}: ${link}` : KIND_LABEL[c.kind])
+    value: (link ? `${kindLabel(c.kind)}: ${link}` : kindLabel(c.kind))
       + (!c.connected && c.error ? ` (${c.error})` : ''),
     tone: c.connected ? undefined : 'bad',
   });

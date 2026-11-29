@@ -19,6 +19,7 @@
  * policy can all import it without pulling in the plugin loader.
  */
 import { OwnedRegistry } from '../plugins/owned-registry.js'
+import { thisMachine } from '../own-machine.js'
 import { namespacePluginId, validatePluginId } from '../plugins/ids.js'
 import type { Disposable } from '../plugins/disposable.js'
 import { REMOTE_HTTP_ORIGIN, isLocalOrigin } from '../../lib/caller-origin.js'
@@ -287,7 +288,7 @@ export async function prepareTemplate(record: TriggerTemplateRecord, rawParams: 
  */
 export function templateOriginRefusal(record: TriggerTemplateRecord, origin: string | undefined): string | null {
   if (origin === undefined || isLocalOrigin(origin) || origin === REMOTE_HTTP_ORIGIN || record.remote) return null
-  return `The "${record.title}" trigger from the ${record.pluginName} plugin is only available to sessions on this Mac`
+  return `The "${record.title}" trigger from the ${record.pluginName} plugin is only available to sessions on ${thisMachine()}`
 }
 
 function assertTemplateOrigin(record: TriggerTemplateRecord, origin: string | undefined): void {

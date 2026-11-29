@@ -7,6 +7,8 @@
  * and open requests go, and that a failed start puts everything back.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin'; });
 import fsp from 'node:fs/promises';
 import { createMockConstants } from '../../helpers/mock-constants.js';
 

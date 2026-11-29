@@ -4,6 +4,7 @@
  * body the choices make.
  */
 import { LOCAL_HOST, type TransferBody, type TransferMode, type TransferOptions, type TransferSource } from '@/api/transfer';
+import { localHostLabel } from '@/utils/host-display-label';
 
 export type DirChoice = 'auto' | 'same' | 'custom';
 
@@ -40,7 +41,7 @@ export function hostKindLabel(kind: string | undefined | null): string {
 
 /** The host's name: the label the server sent (the cloud box is "Cloud"), else its alias. */
 export function hostLabel(host: string, hosts?: readonly { alias: string; label?: string }[]): string {
-  if (host === LOCAL_HOST) return 'This Mac';
+  if (host === LOCAL_HOST) return localHostLabel();
   return hosts?.find((h) => h.alias === host)?.label ?? host;
 }
 

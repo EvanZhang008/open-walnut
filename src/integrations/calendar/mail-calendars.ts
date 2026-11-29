@@ -23,6 +23,7 @@
  * sign-in too.
  */
 import { CalendarHelperError } from '../../core/calendar/helper-error.js';
+import { thisMachine } from '../../core/own-machine.js';
 import type { WalnutServerPluginApi } from '../../core/plugins/server-api.js';
 import type { PluginRouteRequest } from '../../core/plugins/plugin-route-adapter.js';
 import type { CoreMailCalendarCredentialsApi } from '../../core/calendar/mail-credentials.js';
@@ -183,7 +184,7 @@ export function registerMailCalendarRoutes(walnut: WalnutServerPluginApi, resolv
     const server = typeof body.server === 'string' ? body.server : undefined;
     // Using a server Walnut found means the person saw that host and agreed: the password goes there.
     if (server !== undefined && !fromPersonHere(request)) {
-      return { status: 403, json: { ok: false, reason: 'human-approval-required', message: 'Only the person at this Mac can approve a calendar server: Settings > Calendar > Add its calendar.' } };
+      return { status: 403, json: { ok: false, reason: 'human-approval-required', message: `Only the person at ${thisMachine()} can approve a calendar server: Settings > Calendar > Add its calendar.` } };
     }
     try {
       const result = await addMailCalendar(resolve(), accountIdFrom(request), patch, { address, server, saveServer });

@@ -28,6 +28,8 @@
  * revoke each other on the companion's "already exists" path.
  */
 
+import { thisMachine } from './own-machine.js'
+
 export interface CompanionEndpoint { url: string; token: string }
 
 /** getBridgeConfigForHost's "no machine token for this Mac now" (cloud-bridge-config.ts). */
@@ -42,8 +44,8 @@ export class BridgeCredentialUnavailable extends Error {
 export class CompanionPairingUnreadable extends Error {
   constructor(cause: unknown) {
     super(cause instanceof BridgeCredentialUnavailable
-      ? 'this Mac has no companion machine token right now (a refused one was dropped, or a new one could not be minted)'
-      : `could not read this Mac's companion pairing: ${cause instanceof Error ? cause.message : String(cause)}`)
+      ? `${thisMachine()} has no companion machine token right now (a refused one was dropped, or a new one could not be minted)`
+      : `could not read ${thisMachine()}'s companion pairing: ${cause instanceof Error ? cause.message : String(cause)}`)
     this.name = 'CompanionPairingUnreadable'
   }
 }

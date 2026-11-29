@@ -25,6 +25,7 @@
  */
 
 import os from 'node:os'
+import { thisMachineLabel } from '../own-machine.js'
 import { workspaceProviderCatalog, type ProviderInfo } from './registry.js'
 import type { TaskWorkspace, WorkspaceInputSchema } from './types.js'
 import { log } from '../../logging/index.js'
@@ -185,9 +186,6 @@ export function checkWorkspaceSourceShape(patch: Record<string, unknown>): strin
   return null
 }
 
-function localLabel(): string {
-  return os.platform() === 'darwin' ? 'This Mac' : 'This computer'
-}
 
 /** A row's start source, with what the local catalog and config know. Pure. */
 export function startSourceOf(meta: Meta, ctx: { providers: ProviderInfo[]; hostLabel: (host: string) => string | undefined }): StartSource | null {
@@ -195,7 +193,7 @@ export function startSourceOf(meta: Meta, ctx: { providers: ProviderInfo[]; host
   if (!source) return null
   const host = projectHost(meta)
   const info = source.provider === AUTO_PROVIDER ? undefined : ctx.providers.find((p) => p.id === source.provider)
-  const label = host === '__local__' ? localLabel() : ctx.hostLabel(host) ?? host
+  const label = host === '__local__' ? thisMachineLabel() : ctx.hostLabel(host) ?? host
   return {
     provider: source.provider,
     ...(info ? { provider_name: info.displayName } : {}),

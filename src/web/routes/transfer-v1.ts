@@ -18,6 +18,7 @@ import type { HostKind } from '../../core/hosts/host-profile.js'
 import type { SessionEffort, SessionEngine, SessionMode } from '../../core/types.js'
 import type { TransferJob } from '../../core/transfer/transfer-jobs.js'
 import { isFollower } from '../../core/server-role.js'
+import { thisMachine } from '../../core/own-machine.js'
 import { missingIsNull } from '../../lib/id-ref.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 
@@ -164,11 +165,11 @@ transferV1Router.get('/hosts/:host/profile', async (req: Request, res: Response,
     const profile = await readHostProfile(host)
     const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../../core/config-manager.js'), import('../../core/experimental.js')])
     if (!experimentalEnabled((await getConfig()).experimental, 'machine_descriptions')) {
-      res.json({ profile, summary: hostProfileSummary(profile, host === LOCAL_HOST ? 'this Mac' : host) })
+      res.json({ profile, summary: hostProfileSummary(profile, host === LOCAL_HOST ? thisMachine() : host) })
       return
     }
     // The leader's own machine is a Mac only where it runs on one (a leader switch can move it to Linux).
-    const label = host === LOCAL_HOST ? (process.platform === 'darwin' ? 'this Mac' : 'this machine, where Walnut\'s server runs') : host
+    const label = host === LOCAL_HOST ? thisMachine() : host
     const { pluginLinesFor, pluginsOnHosts } = await import('../../core/plugins/plugins-on-hosts.js')
     const plugins = pluginLinesFor(host, await pluginsOnHosts().catch(() => []))
     res.json({ profile, summary: [hostProfileSummary(profile, label), ...plugins].join('\n') })

@@ -10,6 +10,7 @@
  */
 
 import { SessionControlError } from '../sessions/session-controls.js'
+import { thisMachine } from '../own-machine.js'
 import { engineCaps } from '../agents/engine-registry.js'
 import { log } from '../../logging/index.js'
 import type { SessionRecord } from '../types.js'
@@ -80,7 +81,7 @@ async function dial(key: string): Promise<Conn | null> {
   // the caller can retry (the pool keeps dialing; this request does not wait).
   return new Promise<Conn | null>((resolve, reject) => {
     const timer = setTimeout(() => reject(new SessionControlError(
-      `Still connecting to ${key === '__local__' ? 'this Mac' : key}; try again in a moment`, 503, { code: 'host_connecting', host: key },
+      `Still connecting to ${key === '__local__' ? thisMachine() : key}; try again in a moment`, 503, { code: 'host_connecting', host: key },
     )), DIAL_WAIT_MS)
     link(key).then(
       (c) => { clearTimeout(timer); resolve(c as unknown as Conn) },

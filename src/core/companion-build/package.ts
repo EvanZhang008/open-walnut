@@ -16,6 +16,7 @@
  */
 
 import { execFile } from 'node:child_process'
+import { thisMachine } from '../own-machine.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -86,9 +87,9 @@ export const SHIM_MIN_NODE_MAJOR = 16
 export function boxRunsPackage(box: { platform: string; arch: string; node?: string | null }): string | null {
   try { companionTarget(box.platform, box.arch) } catch (err) { return err instanceof Error ? err.message : String(err) }
   const major = /^v(\d+)\./.exec(box.node ?? '')?.[1]
-  if (!major) return `The cloud companion did not say which Node it runs (${JSON.stringify(box.node ?? null)}), so this Mac does not send it a build.`
+  if (!major) return `The cloud companion did not say which Node it runs (${JSON.stringify(box.node ?? null)}), so ${thisMachine()} does not send it a build.`
   if (Number(major) < SHIM_MIN_NODE_MAJOR) {
-    return `The cloud companion runs Node ${box.node}, and the build this Mac sends starts with Node ${SHIM_MIN_NODE_MAJOR} or newer, or bun. Run scripts/cloud/setup.sh on the box again: it moves the box to bun.`
+    return `The cloud companion runs Node ${box.node}, and the build ${thisMachine()} sends starts with Node ${SHIM_MIN_NODE_MAJOR} or newer, or bun. Run scripts/cloud/setup.sh on the box again: it moves the box to bun.`
   }
   return null
 }

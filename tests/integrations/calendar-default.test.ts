@@ -11,6 +11,8 @@
  * source is a mock (tests/helpers/mock-calendar-source.ts).
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin'; });
 import { createMockConstants } from '../helpers/mock-constants.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants());

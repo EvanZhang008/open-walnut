@@ -3,6 +3,8 @@ import { defineOp } from './registry.js';
 import { SESSION_ENGINE_IDS } from '../core/types.js';
 import { withOutcome } from './outcome.js';
 import { TASK_RECEIPT } from './task-answers.js';
+import { thisMachine } from '../core/own-machine.js';
+import { answerPlatform } from './answer-platform.js';
 
 defineOp({
   name: 'task_switch_engine',
@@ -108,7 +110,7 @@ defineOp({
 function moveOutcome(body: unknown): unknown {
   const b = (body ?? {}) as Record<string, unknown>;
   const id = String(b.taskId ?? '');
-  const where = String(b.host ?? 'the new host') === '__local__' ? 'this Mac' : String(b.host ?? 'the new host');
+  const where = String(b.host ?? 'the new host') === '__local__' ? thisMachine(answerPlatform()) : String(b.host ?? 'the new host');
   const team = Array.isArray(b.team) && b.team.length ? ` ${b.team.length} task(s) under it follow, one after another.` : '';
   if (b.state === 'pending') {
     return withOutcome(b, `The move of task ${id} to ${where} waits for its running turn to end; then it runs by itself.${team}`,

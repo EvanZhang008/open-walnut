@@ -3,7 +3,9 @@
  * score, the long-running verdict and its reasons, and how the inputs become
  * one card and one line for an agent.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs'
 import path from 'node:path'
 import {

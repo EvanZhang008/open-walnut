@@ -6,6 +6,8 @@
  * was given up are real. Also the /api/cloud/companion-build routes.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import http from 'node:http'

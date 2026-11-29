@@ -1591,6 +1591,13 @@ nobody allowed did before. Either way every tool answers as it did (`link(host)`
 | someone starts the old home by hand | it runs as a standby, experiment on or off, witnesses reachable or not: leads nothing, opens nothing in the home | `/api/leader/status` says who leads; every other request 409 `handed_over` |
 | someone starts the half-promoted new home by hand | it refuses to boot | "the standby copy that switch X is making into the new leader's home" |
 
+A leader on Linux names its own machine (host `__local__`, `local`, or no host) "this computer",
+where a Mac says "this Mac": one helper, `src/core/own-machine.ts`, for the server's answers, for
+an op shaped in its caller's process (every /api answer of a server that is no Mac carries
+`x-walnut-platform`, `src/ops/answer-platform.ts`) and for the console (`platform` in GET
+/api/config, `web/src/utils/host-display-label.ts`). `tests/core/own-machine-words-ratchet.test.ts`
+lists every "this Mac" still written in the source and why it stays.
+
 ## Between two machines, end to end
 
 A leads, B will lead; H is any other host. Everything below is the sections above in the order a switch meets

@@ -18,6 +18,7 @@
  *     toggle it always did instead of flashing a longer row.
  */
 import { DEFAULT_PICKER_ENGINES, SESSION_ENGINE_IDS, type SessionEngine } from '@/types/session';
+import { localHostWords } from '@/utils/host-display-label';
 
 /** How an engine its own switch keeps off starts its lock reason (src/core/agents/engine-switch-gate.ts ENGINE_OFF_PREFIX). */
 export const ENGINE_OFF_WORDS = 'Off in Settings > Experimental';
@@ -269,7 +270,7 @@ export function engineLockReason(
     return entry.availability.reason ?? `${entry.displayName} is not installed`;
   }
   if (entry.localOnly && isRemoteHost(host)) {
-    return `${entry.displayName} runs on this Mac only`;
+    return `${entry.displayName} runs on ${localHostWords()} only`;
   }
   return null;
 }
@@ -286,7 +287,7 @@ export function shortLockReason(reason: string): string {
   if (/^This session runs on /.test(reason)) return 'Needs a new session';
   if (/^A fork keeps /.test(reason)) return 'A fork keeps its engine';
   if (/^A quick question runs on /.test(reason)) return 'Quick questions use Claude Code';
-  if (/ runs on this Mac only$/.test(reason)) return 'Runs on this computer only';
+  if (/ runs on this (?:Mac|computer) only$/.test(reason)) return 'Runs on this computer only';
   const host = /^Not available on ([^:]+)/.exec(reason)?.[1];
   if (host) return `Not set up on ${host}`;
   if (/\bconfigure\b|\bsettings?\b/i.test(reason)) return 'Set up in Settings > Sessions';
@@ -312,7 +313,7 @@ export function hostEngineLockReason(
 ): string | null {
   if (entry.off) return entry.off;
   if (!isRemoteHost(host)) return engineLockReason(entry, undefined);
-  if (entry.localOnly) return `${entry.displayName} runs on this Mac only`;
+  if (entry.localOnly) return `${entry.displayName} runs on ${localHostWords()} only`;
   const row = hostAvailability?.[entry.id];
   if (!row || row.installed || (row.reason && PENDING_REASONS.has(row.reason))) return null;
   return `Not available on ${host}${row.reason ? `: ${row.reason}` : ''}`;

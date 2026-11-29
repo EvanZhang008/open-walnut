@@ -15,6 +15,7 @@
  */
 
 import { isInboxProject } from '../inbox-project.js'
+import { thisMachine } from '../own-machine.js'
 import type { Task } from '../types.js'
 import type { TaskWorkspace, WorkspacePendingStart } from './types.js'
 import { QuickStartError } from '../sessions/quick-start.js'
@@ -144,7 +145,7 @@ export async function mobileWorkspacePlace(taskId: string, cwd: string, host: st
     throw new QuickStartError(`This task's isolated workspace ${what}.`, 409)
   }
   if (host !== undefined && normHost(host) !== ws.host) {
-    throw new QuickStartError(`This task's workspace lives on ${ws.host === '__local__' ? 'this Mac' : ws.host}.`, 409)
+    throw new QuickStartError(`This task's workspace lives on ${ws.host === '__local__' ? thisMachine() : ws.host}.`, 409)
   }
   return { cwd: insideRoot(ws.root, cwd) ? cwd : ws.cwd, host: ws.host === '__local__' ? undefined : ws.host }
 }
@@ -207,7 +208,7 @@ export async function workspaceLaunchPlan(body: Record<string, unknown>, ctx: {
     if (ctx.isWalnutAgent) return refuse(400, 'A quick question has no isolated workspace.', 'bad-request')
     const providerId = typeof asked.provider === 'string' ? asked.provider : ''
     if (ws && isLaunchReady(ws)) {
-      if (normHost(ctx.host) !== ws.host) return refuse(409, `This task's workspace lives on ${ws.host === '__local__' ? 'this Mac' : ws.host}.`, 'host-mismatch')
+      if (normHost(ctx.host) !== ws.host) return refuse(409, `This task's workspace lives on ${ws.host === '__local__' ? thisMachine() : ws.host}.`, 'host-mismatch')
       // Its setup script still holds the first session, or waits for the person's choice:
       // this start waits with it (a person's start then shows that choice; an agent's goes on).
       return setupHoldsLaunch(ws) || setupBlocksLaunch(ws) ? begin(null) : { cwd: ws.cwd }
@@ -226,7 +227,7 @@ export async function workspaceLaunchPlan(body: Record<string, unknown>, ctx: {
   // A removed workspace is made again (same provider and inputs): the task asked for isolation.
   if (!ws || !belongsToWorkspace(ws, ctx.cwd)) return null
   if (isLaunchReady(ws)) {
-    if (normHost(ctx.host) !== ws.host) return refuse(409, `This task's workspace lives on ${ws.host === '__local__' ? 'this Mac' : ws.host}.`, 'host-mismatch')
+    if (normHost(ctx.host) !== ws.host) return refuse(409, `This task's workspace lives on ${ws.host === '__local__' ? thisMachine() : ws.host}.`, 'host-mismatch')
     if (setupHoldsLaunch(ws) || setupBlocksLaunch(ws)) return begin(null)
     return { cwd: insideRoot(ws.root, ctx.cwd) ? ctx.cwd : ws.cwd }
   }

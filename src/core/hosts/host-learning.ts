@@ -17,6 +17,7 @@
  */
 
 import { sendMessage } from '../../model/model.js';
+import { thisMachine } from '../own-machine.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import {
@@ -139,7 +140,7 @@ export async function maybeLearnHost(host: string, opts: { force?: boolean } = {
   const { getConfig } = await import('../config-manager.js');
   const { hostDisplayName } = await import('./host-display-name.js');
   const row = ((await getConfig()).hosts ?? {})[host] as { label?: unknown } | undefined;
-  const label = host === LOCAL_HOST ? 'this Mac' : hostDisplayName(host, row?.label);
+  const label = host === LOCAL_HOST ? thisMachine() : hostDisplayName(host, row?.label);
   const summary = await generateHostSummary(host, found, { label });
   if (!summary) return false;
   await updateHostProfile(host, (p) => {

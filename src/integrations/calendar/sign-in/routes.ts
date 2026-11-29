@@ -22,6 +22,7 @@
  * Phase A's server confirm, `fromPersonHere`); reading which client is set is open.
  */
 import { checkClient } from '../../../core/oauth/desktop-oauth.js';
+import { thisMachine } from '../../../core/own-machine.js';
 import type { WalnutServerPluginApi } from '../../../core/plugins/server-api.js';
 import type { PluginRouteRequest } from '../../../core/plugins/plugin-route-adapter.js';
 import { calendarErrorCode } from '../api.js';
@@ -176,7 +177,7 @@ export function registerSignInRoutes(walnut: WalnutServerPluginApi, deps: SignIn
     if (!provider) return { status: 404, json: { ok: false, message: 'no such sign-in' } };
     // Which app the person's consent page names, and every sign-in made with it: the person's call.
     if (!fromPersonHere(request)) {
-      return { status: 403, json: { ok: false, reason: 'human-approval-required', message: `Only the person at this Mac sets the ${provider} client: Apps > Calendar > Mail accounts.` } };
+      return { status: 403, json: { ok: false, reason: 'human-approval-required', message: `Only the person at ${thisMachine()} sets the ${provider} client: Apps > Calendar > Mail accounts.` } };
     }
     const sent = await body(request);
     const clientId = str(sent.client_id);

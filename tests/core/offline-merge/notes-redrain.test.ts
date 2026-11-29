@@ -5,7 +5,9 @@
  * (recordApplied runs only after applyV2 returns), so only the merge context can tell
  * that the record merged already: it is saved before the note is written.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'

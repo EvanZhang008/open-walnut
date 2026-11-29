@@ -7,7 +7,9 @@
  * in src/ that throws the full-host refusal or catches an older server's cap, plus the queue
  * and admission modules, so a NEW site with those words fails too.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs'
 import path from 'node:path'
 import { heldByTeamStop, queueOrder } from '../../../src/core/sessions/start-queue.js'

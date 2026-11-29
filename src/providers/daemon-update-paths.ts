@@ -16,6 +16,7 @@
  */
 import type { SshTarget } from './session-io.js'
 import { doorOnlySentence } from '../core/hosts/host-transports.js'
+import { thisMachine } from '../core/own-machine.js'
 
 export const DAEMON_LINK_KINDS = ['local', 'ssh', 'net', 'cloud-tunnel', 'direct-url', 'door'] as const
 export type DaemonLinkKind = typeof DAEMON_LINK_KINDS[number]
@@ -150,7 +151,7 @@ export function daemonUpdateHowSentence(
     case 'cloud-tunnel': return 'Deploying the cloud companion updates the daemon there (it starts that daemon from its own build)'
     case 'net': {
       const ask = `use "Update the daemon" in Settings › Hosts`
-      if (netDaemonUpdateTurnedOff(opts.env)) return `The automatic daemon update for host network machines is turned off on this Mac (WALNUT_NET_DAEMON_UPDATE=0): ${ask}`
+      if (netDaemonUpdateTurnedOff(opts.env)) return `The automatic daemon update for host network machines is turned off on ${thisMachine()} (WALNUT_NET_DAEMON_UPDATE=0): ${ask}`
       return `Walnut updates the daemon on ${name} by itself after a deploy (unless its automatic fixes are off), or ${ask} to do it now`
     }
     case 'direct-url': return 'This is a test daemon reached by its URL: the test that started it owns its build'

@@ -31,6 +31,7 @@
  * wait for a handler.
  */
 import type { WalnutServerPluginApi } from '../../core/plugins/server-api.js'
+import { thisMachine } from '../../core/own-machine.js'
 import { ambientTestRun } from '../../core/test-run.js'
 import { LOCAL_ORIGIN, ORIGIN_HEADER } from '../../lib/caller-origin.js'
 import { ATTACHMENT_STREAM_MS, attachmentHeaders, type MailAttachments, type SavingAttachment } from './attachments.js'
@@ -38,12 +39,12 @@ import { errorReply, firstQuery, PRIMARY_ONLY, providerErrorCode, reasonOf, segm
 
 const TEST_RUN_SAVE = {
   status: 409,
-  json: { error: 'test_run', message: "A test run cannot save files: it would write into this Mac's Downloads folder." },
+  json: { error: 'test_run', message: `A test run cannot save files: it would write into ${thisMachine()}'s Downloads folder.` },
 }
 
 const LOCAL_ONLY = {
   status: 403,
-  json: { error: 'local_only', message: 'Saving to Downloads works only on this Mac. Download the file in your browser instead.' },
+  json: { error: 'local_only', message: `Saving to Downloads works only on ${thisMachine()}. Download the file in your browser instead.` },
 }
 
 export function registerMailAttachmentRoutes(

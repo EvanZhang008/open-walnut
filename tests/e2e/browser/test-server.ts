@@ -48,6 +48,9 @@ process.env.WALNUT_DAEMON_DIR = path.join(tmpBase, 'daemon')
 process.env.WALNUT_SPAWN_JOURNAL = path.join(tmpBase, 'spawn-journal.jsonl')
 process.env.WALNUT_STREAMS_DIR = path.join(tmpBase, 'daemon-streams')
 process.env.WALNUT_DISABLE_SEARCH = '1'
+// The fixture server stands for a Mac wherever it runs, so its specs read the Mac's words for the
+// server's own machine ("This Mac": src/core/own-machine.ts); a run for another platform sets it.
+process.env.WALNUT_LEADER_PLATFORM ??= 'darwin'
 // Every spec's new browser starts with no drafts: only a spec that sends the
 // mirror header shares drafts through the server (src/web/routes/drafts.ts).
 process.env.WALNUT_DRAFTS_MIRROR = 'opt-in'

@@ -21,6 +21,7 @@
  * one offline).
  */
 import os from 'node:os';
+import { hostWords } from '../own-machine.js';
 import { AWAKE_TICK_MS, AwakeDownClock } from '../../providers/awake-down-clock.js';
 import type { SessionRecord } from '../types.js';
 import { daemonDialsClosed } from '../../providers/daemon-dial-gate.js';
@@ -47,7 +48,6 @@ export type HostGone = { gone: true; error: string } | { gone: false; why: strin
 
 const LOCAL = new Set(['', 'local', '__local__']);
 export const isLocalHost = (host: string | null | undefined): boolean => LOCAL.has(host ?? '');
-export const hostWords = (host: string | null | undefined): string => (isLocalHost(host) ? 'this Mac' : String(host));
 
 /**
  * Awake time since this server started looking (session-stop.ts loads this module at boot): a

@@ -16,6 +16,7 @@
  * the disabled Cancel does (nothing), and a save's answer acts only on the edit it was made for.
  */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { localHostLabel, localHostWords } from '@/utils/host-display-label';
 import type { FleetSecret, SecretChange } from '@/api/secrets';
 import { SettingsGroup, SettingsRow } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
@@ -55,7 +56,7 @@ export function copiesLine(s: FleetSecret, label: (host: string) => string): str
   });
   // A host's part can carry its own commas (an error), so the parts are kept apart by a semicolon.
   if (s.deletedAt) return `Deleted. ${parts.join('; ')}`;
-  return parts.length ? parts.join('; ') : 'Kept on this Mac only: no session gets it until you tick a host';
+  return parts.length ? parts.join('; ') : `Kept on ${localHostWords()} only: no session gets it until you tick a host`;
 }
 
 /** Which field a refusal is about: it shows under that field, which takes the focus. */
@@ -151,8 +152,8 @@ export function SecretsGroup({ hostLabels }: { hostLabels: Record<string, string
   // A host's name, as its row says it. Ticking This Mac gives the secret to the sessions that run
   // on this Mac (it is kept here either way, where no session reads it): said in so many words
   // (2026-11-05 review: "Copy to This Mac" read as nonsense beside "kept on this Mac").
-  const label = (host: string) => (host === LOCAL ? 'This Mac' : hostLabels[host] || host);
-  const tickLabel = (host: string) => (host === LOCAL ? "This Mac's own sessions" : label(host));
+  const label = (host: string) => (host === LOCAL ? localHostLabel() : hostLabels[host] || host);
+  const tickLabel = (host: string) => (host === LOCAL ? `${localHostLabel()}'s own sessions` : label(host));
   // What Copy to shows ticked: the ticks made here over the server's hosts now, so a host's own
   // copy switch flipped while this is open is not undone by its Save (review).
   const isNew = editing === '';
@@ -231,7 +232,7 @@ export function SecretsGroup({ hostLabels }: { hostLabels: Record<string, string
   };
 
   const footer = state.active
-    ? 'Walnut keeps each secret on this Mac, where no session reads it, and gives it only to the hosts you tick (This Mac\'s own sessions included), readable only by your account there, so a task there keeps working while the Mac is away. A value is never shown again, logged or synced. A session already running keeps the environment it started with: restart it after a rotate or revoke.'
+    ? `Walnut keeps each secret on ${localHostWords()}, where no session reads it, and gives it only to the hosts you tick (${localHostLabel()}'s own sessions included), readable only by your account there, so a task there keeps working while the Mac is away. A value is never shown again, logged or synced. A session already running keeps the environment it started with: restart it after a rotate or revoke.`
     : 'This Walnut is a test or throwaway server: secrets live with your own Walnut.';
   const invalid = (f: Field) => (error?.field === f ? true : undefined);
 
@@ -303,7 +304,7 @@ export function SecretsGroup({ hostLabels }: { hostLabels: Record<string, string
             {deleting?.name === s.name && (
               <RemoveConfirmRow
                 question={`Delete ${s.name}?`}
-                note={s.hosts.length ? 'Its copy on every host is removed too.' : 'It is on this Mac only.'}
+                note={s.hosts.length ? 'Its copy on every host is removed too.' : `It is on ${localHostWords()} only.`}
                 action="Delete"
                 busy={deleting.busy}
                 testId="secret-delete-confirm"

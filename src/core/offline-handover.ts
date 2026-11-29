@@ -20,6 +20,7 @@
  */
 
 import type { RetiredLead } from './org/retired-lead.js';
+import { thisMachine } from './own-machine.js';
 import { WALNUT_HOME } from '../constants.js';
 import { log } from '../logging/index.js';
 import type { OfflineRecord } from '../providers/offline-host-core.js';
@@ -598,7 +599,7 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
       log.session.info('offline handover: a device removed while away was already gone', { host, seq: (record as { seq?: number }).seq, opId, deviceId: actor.deviceId });
       return 'ack';
     }
-    if (!(await letter('actor-dropped', `${actor.name ?? actor.deviceId} is no longer paired with this Mac`))) return 'stop';
+    if (!(await letter('actor-dropped', `${actor.name ?? actor.deviceId} is no longer paired with ${thisMachine()}`))) return 'stop';
     if (key) recordApplied(key, { outcome: 'refused', detail: 'device no longer paired', source: 'drain' });
     batch.result.skipped++;
     log.session.warn('offline handover: a change from a device no longer paired is dropped', { host, seq: record.seq, opId, deviceId: actor.deviceId });

@@ -21,6 +21,7 @@
  * stage (NEED_ACTION) and leaves the source open.
  */
 import os from 'node:os';
+import { thisMachine } from '../own-machine.js';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import { interruptedByShutdown } from '../server-stopping.js';
@@ -63,7 +64,7 @@ export interface TransferResult {
 }
 
 export function hostLabel(host: string): string {
-  return host === LOCAL_HOST ? 'this Mac' : hostDisplayName(host);
+  return host === LOCAL_HOST ? thisMachine() : hostDisplayName(host);
 }
 
 /** The target's profile, probed first when the last probe is old or missing. Never fails the transfer. */

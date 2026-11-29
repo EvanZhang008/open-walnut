@@ -11,22 +11,26 @@
  */
 import { useCallback, useSyncExternalStore } from 'react';
 import { getAllHostStatus, getHostStatus, subscribeHostStatus } from '@/hooks/useHostStatus';
-import { hostDisplayLabel, hostRoute, type HostRoute } from '@/utils/host-display-label';
+import { getServerPlatform, hostDisplayLabel, hostRoute, subscribeServerPlatform, type HostRoute } from '@/utils/host-display-label';
 
-/** One host's name. No host, or `__local__`, is "This Mac". */
+/** One host's name. No host, or `__local__`, is the server's machine ("This Mac", "This computer"). */
 export function useHostDisplayLabel(alias: string | null | undefined): string {
   const remote = alias && alias !== '__local__' ? alias : null;
   const read = () => (remote ? getHostStatus(remote)?.label : undefined);
   const label = useSyncExternalStore(subscribeHostStatus, read, read);
+  // The server names its platform on its first config answer: the local name follows it.
+  useSyncExternalStore(subscribeServerPlatform, getServerPlatform, getServerPlatform);
   return hostDisplayLabel(alias, label);
 }
 
 /** For a list of rows on different hosts: one subscription, a name for any alias. */
 export function useHostDisplayLabels(): (alias: string | null | undefined) => string {
   const all = useSyncExternalStore(subscribeHostStatus, getAllHostStatus, getAllHostStatus);
+  const platform = useSyncExternalStore(subscribeServerPlatform, getServerPlatform, getServerPlatform);
   return useCallback(
     (alias: string | null | undefined) => hostDisplayLabel(alias, alias ? all.find((s) => s.host === alias)?.label : undefined),
-    [all],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `platform`: the local name reads it
+    [all, platform],
   );
 }
 

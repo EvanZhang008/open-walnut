@@ -13,6 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { thisMachine } from '@/utils/host-display-label';
 import QRCode from 'qrcode';
 import { ApiError, apiGet, apiPost } from '@/api/client';
 import { log } from '@/utils/log';
@@ -203,7 +204,7 @@ export function RemoteAccessCard({ devices, tailnetOffered, onChooseTailnet, onT
   if (unavailable) return null;
   const { mac, phone, pair } = steps;
   // Walnut's primary is normally a Mac; a Linux box gets the same card with a download link and a terminal.
-  const machine = mac.macOS ? 'this Mac' : 'this computer';
+  const machine = thisMachine(mac.macOS ? 'darwin' : 'other');
 
   const macHelp = (() => {
     switch (mac.kind) {
@@ -261,11 +262,11 @@ export function RemoteAccessCard({ devices, tailnetOffered, onChooseTailnet, onT
   const pairHelp = pair.paired
     ? pair.dot === 'done'
       ? 'A phone already paired: open Walnut on it once and it learns the Tailscale route by itself. A new phone: pair it below.'
-      : 'A phone already paired: once Tailscale runs on this Mac and the phone, it learns the route by itself. A new phone pairs here once Tailscale runs on this Mac.'
+      : `A phone already paired: once Tailscale runs on ${machine} and the phone, it learns the route by itself. A new phone pairs here once Tailscale runs on ${machine}.`
     // No pairing box shows until Tailscale runs on this Mac (DeviceList hides it).
     : mac.dot === 'done'
       ? 'Pair the phone below, with a code that points at the Tailscale address.'
-      : 'Once Tailscale runs on this Mac, pair the phone here.';
+      : `Once Tailscale runs on ${machine}, pair the phone here.`;
 
   return (
     <SettingsGroup heading={heading} className="remote-access-card" data-testid="remote-access-card">

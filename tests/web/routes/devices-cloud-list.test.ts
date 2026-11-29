@@ -13,6 +13,8 @@
  * the cloud endpoint (the git remote's credentials) is pointed at the fake.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Server as HttpServer } from 'node:http'

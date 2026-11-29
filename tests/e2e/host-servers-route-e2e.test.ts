@@ -5,6 +5,8 @@
  * which sends the whole hosts map without it, never turns one off.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs/promises'
 import net from 'node:net'
 import type { Server as HttpServer } from 'node:http'

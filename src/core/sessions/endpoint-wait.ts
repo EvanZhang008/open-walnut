@@ -26,7 +26,7 @@
  * server restart (the reboot that usually brings the endpoint back) picks it up again. Primary only.
  */
 import { judgedHereOnly, judgedHereRecords } from './judge-of.js'
-import os from 'node:os'
+import { hostWords } from '../own-machine.js'
 import { bus, EventNames } from '../event-bus.js'
 import type { BusEvent } from '../event-bus.js'
 import type { SessionRecord, SessionEndpointWait } from '../types.js'
@@ -94,17 +94,11 @@ export const turnRetrier: TurnRetrier<'endpoint_wait'> = {
     if (!recordInEndpointWait(rec)) return null
     // Before the waiter has written it, the error text opens it (the result and a reader race at a turn end).
     return { reason: 'endpoint_wait', endpointWait: rec.endpointWait ?? {
-      state: 'waiting', host: rec.host ?? '__local__', where: machineWords(rec.host), since: rec.statusUpdatedAt || rec.last_status_change || new Date().toISOString(), resumes: 0,
+      state: 'waiting', host: rec.host ?? '__local__', where: hostWords(rec.host), since: rec.statusUpdatedAt || rec.last_status_change || new Date().toISOString(), resumes: 0,
       ...(endpointWaitCause(rec.errorMessage) === 'dropped' ? { cause: 'dropped' as const } : {}),
     } }
   },
   stop: (rec) => endpointWaitEnabled() && rec.endpointWait?.state === 'gave_up' ? { reason: 'endpoint_wait', endpointWait: rec.endpointWait } : null,
-}
-
-/** The machine a session runs on, in the words a person reads. */
-export function machineWords(host: string | undefined): string {
-  if (!host || host === '__local__') return os.platform() === 'darwin' ? 'this Mac' : 'this machine'
-  return host
 }
 
 export type EndpointProbeAnswer =
@@ -225,7 +219,7 @@ export class EndpointWaiter {
         state: 'waiting',
         since: open?.since ?? nowIso,
         host: rec.host || '__local__',
-        where: machineWords(rec.host),
+        where: hostWords(rec.host),
         resumes: open?.resumes ?? 0,
         ...(open?.blindTries ? { blindTries: open.blindTries } : {}),
         ...(open?.url ? { url: open.url } : {}),

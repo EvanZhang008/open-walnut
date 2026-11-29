@@ -16,7 +16,7 @@ import { hostDotOf, hostProblemOf, READINESS_ANSWER_GRACE_MS, type HostDot } fro
 import type { HostStatus } from '@/api/hosts';
 import type { ConfiguredHost, FoundHost, WorkingDirEntry } from '@/api/sessions';
 import { serverNow, useAllHostStatus, useHostStatusHydration } from '@/hooks/useHostStatus';
-import { LOCAL_HOST_LABEL } from '@/utils/host-display-label';
+import { localHostLabel } from '@/utils/host-display-label';
 
 export const ALL_TAB = 'all';
 export const LOCAL_TAB = '__local__';
@@ -54,7 +54,7 @@ export function buildHostTabs(input: {
   const live = new Set(liveHosts.map((h) => h.alias));
   const tabs: HostTab[] = [
     { key: ALL_TAB, label: 'All', kind: 'all' },
-    { key: LOCAL_TAB, label: LOCAL_HOST_LABEL, kind: 'local' },
+    { key: LOCAL_TAB, label: localHostLabel(), kind: 'local' },
   ];
   for (const h of liveHosts) {
     if (tabs.some((t) => t.key === h.alias)) continue;

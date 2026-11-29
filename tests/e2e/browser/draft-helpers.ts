@@ -534,8 +534,9 @@ export async function pickDraftFolder(
   await expect(picker.locator('.sps-path-item').first()).toBeVisible({ timeout: 20_000 })
 
   // Multi-host fixtures render host tabs; pin to This Mac so a slow/dead SSH host
-  // can't leave path validity 'unknown'. Single-host mode renders no tabs.
-  const localTab = picker.locator('.sps-host-tab', { hasText: 'This Mac' })
+  // can't leave path validity 'unknown'. Single-host mode renders no tabs. The tab names the
+  // server's machine: "This Mac", or "This computer" on a server that is no Mac.
+  const localTab = picker.locator('.sps-host-tab', { hasText: /^This (Mac|computer)$/ })
   if (await localTab.isVisible()) await localTab.click()
 
   // The picker picks a folder and a host, nothing else: the task fields live in

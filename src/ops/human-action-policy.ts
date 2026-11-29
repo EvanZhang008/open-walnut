@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import { thisMachine } from '../core/own-machine.js';
 import type { WalnutOp } from './registry.js';
 import { HEALTH_LOCAL_ONLY_MESSAGE, LOCAL_ORIGIN } from '../lib/caller-origin.js';
 import { getSelfApiRoot } from '../lib/self-api-root.js';
@@ -11,7 +12,7 @@ export function humanActionRefusal(op: WalnutOp, origin: string, confirmed: bool
   if ((op.tags.localHostGateway || op.tags.remote === 'deny') && origin !== LOCAL_ORIGIN) {
     return { status: 403, code: 'local_only', message: op.tags.localHostGateway
       ? `${op.name} refused: ${op.localOnlyMessage ?? HEALTH_LOCAL_ONLY_MESSAGE}`
-      : `${op.name} runs only from the console on this Mac` };
+      : `${op.name} runs only from the console on ${thisMachine()}` };
   }
   if (!confirmed && (op.tags.destructive || DESTRUCTIVE.has(op.name) || POWERFUL.has(op.name))) {
     return { status: 400, code: 'confirmation_required', message: `${op.name} requires confirmation before running it` };

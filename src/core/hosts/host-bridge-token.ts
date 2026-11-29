@@ -22,6 +22,7 @@ import { HostExecError } from './host-exec.js'
 import { hostRevokedNow } from '../session-channel/revoked-hosts.js'
 import { ambientAnswerBy } from '../../lib/answer-by.js'
 import { log } from '../../logging/index.js'
+import { thisMachine } from '../own-machine.js'
 
 const LOCAL = '__local__'
 /** The longest the route holds its answer (a session on another host gives up at 20 s, answer-by.ts). */
@@ -42,7 +43,7 @@ export function _resetRotationsForTesting(): void { running.clear(); recent.clea
 export async function rotateHostBridgeToken(raw: string, by: string): Promise<Answer> {
   const host = raw.trim() === 'local' ? LOCAL : raw.trim()
   if (host.startsWith('__')) {
-    throw new HostExecError(`${host} goes by this Walnut's own machine token, the companion's proof that it belongs to this Mac: it is not rotated this way (re-pair the companion instead).`, 409, 'own_credential')
+    throw new HostExecError(`${host} goes by this Walnut's own machine token, the companion's proof that it belongs to ${thisMachine()}: it is not rotated this way (re-pair the companion instead).`, 409, 'own_credential')
   }
   const { getConfig } = await import('../config-manager.js')
   if (!Object.hasOwn((await getConfig()).hosts ?? {}, host)) throw new HostExecError(`Unknown host: ${host} (host_list names them)`, 404, 'unknown_host')

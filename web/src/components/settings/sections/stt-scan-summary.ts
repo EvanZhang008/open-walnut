@@ -4,10 +4,11 @@
  * below never move and the scan never ends in silence. Pure, unit tested.
  */
 import type { DetectionResult } from '@/api/stt';
+import { thisMachine, type MachineWords } from '@/utils/host-display-label';
 
-/** Where the scan ran, in words: the server's machine, "this Mac" unless it says it runs another system. */
-export function scanPlace(d: Pick<DetectionResult, 'platform'> | null | undefined): 'this Mac' | 'this computer' {
-  return d?.platform?.os && d.platform.os !== 'darwin' ? 'this computer' : 'this Mac';
+/** Where the scan ran, in words: the server's machine, a Mac unless the scan says it runs another system. */
+export function scanPlace(d: Pick<DetectionResult, 'platform'> | null | undefined): MachineWords {
+  return thisMachine(d?.platform?.os || 'darwin');
 }
 
 export function sttScanSummary(d: DetectionResult): string {

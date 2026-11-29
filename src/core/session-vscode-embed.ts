@@ -11,6 +11,7 @@
  * must answer degraded rather than hang (production server rule).
  */
 import { getConfig } from './config-manager.js'
+import { thisMachine } from './own-machine.js'
 import { link } from './hosts/link.js'
 import { HOST_RECONNECTING, HostReconnectingError, boundHostRead, hostLinkAnswers } from './hosts/remote-read-bound.js'
 import { hostDisplayName, inHostTerms } from './hosts/host-display-name.js'
@@ -78,7 +79,7 @@ export async function buildSessionVscodeEmbed(
     if (!ensured.ok || !ensured.port || !ensured.token) {
       if (!ensured.installed) {
         throw new SessionVscodeEmbedError(
-          `code-server is not installed on this Mac`, 503,
+          `code-server is not installed on ${thisMachine()}`, 503,
           ensured.installHint ?? `download code-server ${CODE_SERVER_VERSION} into ~/.local/lib/`,
         )
       }

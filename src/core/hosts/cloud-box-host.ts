@@ -2,7 +2,7 @@
  * The cloud box as an exec host of the PRIMARY (the Mac), reached over the
  * daemon tunnel instead of SSH. This file is the leaf: the alias, the host row
  * the config reader injects, and the last known answer about the companion.
- * No runtime imports, so config-manager.ts can read it on every getConfig().
+ * No runtime imports but own-machine.ts (which has none), so config-manager.ts can read it on every getConfig().
  *
  * ## Why an injected host row
  *
@@ -24,6 +24,8 @@
  */
 
 /** Host alias of the cloud box as seen from the primary. Stable: it lands in session records. */
+import { thisMachine } from '../own-machine.js'
+
 export const CLOUD_BOX_HOST_ALIAS = '__cloudbox__'
 
 /** The label every surface shows. */
@@ -35,7 +37,7 @@ export const CLOUD_BOX_HOST_LABEL = 'Cloud'
  * works there as on any host (a connection is an abstraction); this is the one exception,
  * said where it is refused (routes/host-servers.ts) and in the fleet's line for it.
  */
-export const CLOUD_BOX_HOST_SERVER_NOTE = 'a Walnut server itself (the cloud companion), so no host server of this Mac runs there'
+export const CLOUD_BOX_HOST_SERVER_NOTE = `a Walnut server itself (the cloud companion), so no host server of ${thisMachine()} runs there`
 
 /**
  * Default caps for the box (session_limits.__cloudbox__ overrides): a small

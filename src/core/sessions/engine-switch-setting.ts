@@ -11,6 +11,7 @@
  *   settingRefusal    a start that a setting refused anyway (the setting changed meanwhile)
  */
 import { ENGINE_CONFIG_CODE, isCodexEngineConfigError } from '../../providers/codex-engine-config.js';
+import { thisMachine } from '../own-machine.js';
 import type { SessionEngine } from '../types.js';
 import { engineCaps, resolveEngine } from '../agents/engine-registry.js';
 import { LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
@@ -36,7 +37,7 @@ function settingWords(err: unknown): string | null {
  */
 function refusalOf(words: string, to: { engine: SessionEngine; host: string }, from: { engine?: SessionEngine; move: boolean; stays?: string }, make: MakeError): { words: Error; as: Error } {
   const bare = words.trim().replace(/[.\s]+$/, '');
-  const where = to.host === LOCAL_HOST ? 'this Mac' : to.host;
+  const where = to.host === LOCAL_HOST ? thisMachine() : to.host;
   const answer = from.move
     ? `The move to ${where} did not happen: ${bare}. ${from.stays ? `${from.stays} Move` : 'The task stays where it was; move'} it again once that setting is changed.`
     : `The switch to ${engineCaps(to.engine).displayName} did not start: ${bare}. The task stays on ${engineCaps(resolveEngine(from.engine)).displayName}; pick ${engineCaps(to.engine).displayName} again once that setting is changed.`;

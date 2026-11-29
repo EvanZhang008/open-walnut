@@ -10,6 +10,8 @@
  * ACP agent. No Google account, key or network.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+// The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -34,6 +36,7 @@ import { getSessionByClaudeId, getSessionsForTask } from '../../src/core/session
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { _resetEngineProbeCache, _seedEngineProbeCache } from '../../src/core/agents/engine-probe.js'
 import { parseNotSignedIn } from '../../src/core/agents/engine-sign-in-words.js'
+import { thisMachine } from '../../src/core/own-machine.js'
 import { acpWorkerBundle } from '../helpers/acp-worker-bundle.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -53,7 +56,7 @@ const ENV_KEYS = [
 ] as const
 
 /** How the sign-in sentence names this machine ("this Mac" on a Mac). */
-const thisMachine = process.platform === 'darwin' ? 'this Mac' : 'this computer'
+const thisMachineWords = thisMachine()
 
 const captured: Array<{ name: string; data: Record<string, unknown> }> = []
 
@@ -212,7 +215,7 @@ describe('a switch to Antigravity that fails leaves the task working', () => {
     expect(r.status).toBe(409)
     expect(r.json.code).toBe('sign_in_required')
     // The words the chat recognises to offer Settings' sign-in for this machine.
-    expect(parseNotSignedIn(r.json.error)).toMatchObject({ engine: 'antigravity', hostName: thisMachine })
+    expect(parseNotSignedIn(r.json.error)).toMatchObject({ engine: 'antigravity', hostName: thisMachineWords })
     expect(r.json.signIn).toMatchObject({ engine: 'antigravity', host: '__local__' })
     const task = await getTask(taskId)
     expect(task.engine_switch?.state).toBe('failed')
@@ -244,7 +247,7 @@ describe('a switch to Antigravity that fails leaves the task working', () => {
     expect(fs.readFileSync(authLog, 'utf8').slice(asked)).toContain('oauth-personal')
     expect(r.status).toBe(409)
     expect(r.json.code).toBe('sign_in_required')
-    expect(parseNotSignedIn(r.json.error)).toMatchObject({ engine: 'antigravity', hostName: thisMachine })
+    expect(parseNotSignedIn(r.json.error)).toMatchObject({ engine: 'antigravity', hostName: thisMachineWords })
     // The provider's own words (a token in them) never reach the answer.
     expect(JSON.stringify(r.json)).not.toContain('SUPER_SECRET_AUTH_TOKEN')
     await stillOnClaude(taskId, sid, 'back on Claude Code?')

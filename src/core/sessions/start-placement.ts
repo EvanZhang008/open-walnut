@@ -17,6 +17,7 @@
  * Walnut's own data (notes, the task memory folder), and Mac-only work.
  */
 import path from 'node:path';
+import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
 import type { SessionEngine, Task } from '../types.js';
 import type { PackReply } from '../transfer/daemon-transfer-client.js';
@@ -204,12 +205,12 @@ export async function placeStartByLoad(
     // over a cap but has room (review round 4). Moved for its files, it waits for the target.
     const { HostsFullError } = await import('./host-admission.js');
     if (err instanceof HostsFullError && !decision.forFiles) {
-      return { host: launch.host ?? '', from: decision.from, moved: false, reason: `${decision.reason}, but ${target === '__local__' ? 'this Mac' : target} filled up first; it stays` };
+      return { host: launch.host ?? '', from: decision.from, moved: false, reason: `${decision.reason}, but ${target === '__local__' ? thisMachine() : target} filled up first; it stays` };
     }
     throw err;
   }
   const { hostDisplayName } = await import('../hosts/host-display-name.js');
-  const name = (h: string) => (h === '__local__' ? 'this Mac' : hostDisplayName(h));
+  const name = (h: string) => (h === '__local__' ? thisMachine() : hostDisplayName(h));
   if (genericFolder || await isOwnDir()) {
     dropProbe();
     const { ensureTaskDirOnHost } = await import('./task-dir-place.js');

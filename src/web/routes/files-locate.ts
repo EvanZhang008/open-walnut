@@ -29,6 +29,7 @@
  */
 
 import os from 'node:os'
+import { thisMachineLabel } from '../../core/own-machine.js'
 import path from 'node:path'
 import { getConfig } from '../../core/config-manager.js'
 import { hostDisplayName } from '../../core/hosts/host-display-name.js'
@@ -103,8 +104,6 @@ export interface LocateResult {
   endLine?: number
 }
 
-/** The name the web console gives this machine (web/src/utils/host-display-label.ts). */
-const LOCAL_NAME = 'This Mac'
 
 /** A `/Users/` path is written on a Mac, a `/home/` path on Linux. */
 function pathOrigin(p: string): 'mac' | 'linux' | null {
@@ -124,7 +123,7 @@ async function otherHosts(sessionHost: string | undefined, p: string, withLocal 
     .filter(([key, def]) => key !== sessionHost && def?.hostname && def.enabled !== false)
     .map(([key, def]) => ({ key, name: hostDisplayName(key, def.label) }))
   // A box where no session runs (the companion) holds none of their files (linkPathsExist answers nothing there anyway).
-  const local = withLocal && runsSessions() ? [{ name: LOCAL_NAME }] : []
+  const local = withLocal && runsSessions() ? [{ name: thisMachineLabel() }] : []
   const localIsMac = os.platform() === 'darwin'
   const origin = pathOrigin(p)
   const localFirst = origin === null || (origin === 'mac') === localIsMac
@@ -133,7 +132,7 @@ async function otherHosts(sessionHost: string | undefined, p: string, withLocal 
 
 /** Display name of the session's host. */
 async function nameOf(host: string | undefined): Promise<string> {
-  if (!host) return LOCAL_NAME
+  if (!host) return thisMachineLabel()
   const def = (await getConfig()).hosts?.[host] as { label?: unknown } | undefined
   return hostDisplayName(host, def?.label)
 }

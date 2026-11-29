@@ -3,6 +3,7 @@ import { CONFIG_MERGE_HEADER } from '../../../src/core/config-section-write';
 import type { Config } from '@open-walnut/core';
 import { invalidateSharedGet, sharedGet } from './shared-get';
 import { noteReplicaConfig } from './leader-presence';
+import { noteServerPlatform } from '@/utils/host-display-label';
 
 const CONFIG_URL = '/api/config';
 // After a reconnect the answer may predate a change whose event this socket missed.
@@ -14,6 +15,8 @@ function fetchConfigResponse<T>(): Promise<T> {
     // A host replica names this host (`replica.hostKey`), so its own sessions keep
     // their composer while the Mac is away; absent on the Mac and the companion.
     noteReplicaConfig(res);
+    // The platform the server runs on names its own machine ("This Mac", "This computer").
+    noteServerPlatform(res);
     return res;
   }), { invalidateOn: CONFIG_CHANGE_EVENTS });
 }
@@ -65,6 +68,8 @@ interface ServerFacts {
   selfRepair?: SelfRepairInfo | null;
   notesDir?: string | null;
   canRevealLocalFiles?: boolean;
+  /** The platform the server runs on (`darwin`, `linux`, ...); absent on an older server, which is a Mac. */
+  platform?: string;
   /** /api/permissions has a report here (a Mac console); absent on an older server. */
   macAccess?: boolean;
   /** Kept for older clients: true on the cloud companion. Read role and capabilities instead. */

@@ -39,6 +39,7 @@
  * (engine-switch-restart.ts). Every catch below throws what fail() answers.
  */
 import { turnHold, type TurnHold } from './turn-end-wait.js';
+import { thisMachine } from '../own-machine.js';
 import { isPersonSource } from './send-sent-by.js';
 import { randomUUID } from 'node:crypto';
 import { log } from '../../logging/index.js';
@@ -233,7 +234,7 @@ export async function switchHostBlocker(host: string, engine: SessionEngine): Pr
   const availability = await hostEngineAvailability(host, engine).catch(() => null);
   // A probe still running is no answer: the start itself says why it cannot run.
   if (availability && saysNotInstalled(availability)) {
-    return `${engineCaps(engine).displayName} is not available on ${host === LOCAL_HOST ? 'this Mac' : host}${availability.reason ? `: ${availability.reason}` : ''}`;
+    return `${engineCaps(engine).displayName} is not available on ${host === LOCAL_HOST ? thisMachine() : host}${availability.reason ? `: ${availability.reason}` : ''}`;
   }
   return null;
 }
@@ -416,7 +417,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   if (revoked) throw new EngineSwitchError(revoked, 403, 'host_revoked');
   const move = host !== oldHost;
   if (!move && req.host !== undefined && resolveEngine(old.engine) === engine) {
-    throw new EngineSwitchError(`This task already runs on ${host === LOCAL_HOST ? 'this Mac' : host}`, 400, 'same_host');
+    throw new EngineSwitchError(`This task already runs on ${host === LOCAL_HOST ? thisMachine() : host}`, 400, 'same_host');
   }
   if (!move && resolveEngine(old.engine) === engine) {
     throw new EngineSwitchError(`This task already runs on ${engineCaps(engine).displayName}; change its model in the session instead`, 400, 'same_engine');
@@ -795,7 +796,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     } catch (err) {
       await restore(taskId, old, undefined, new Date().toISOString(), state.id, err);
       throw await fail(taskId, state, err, err instanceof EngineSwitchError ? err : new EngineSwitchError(
-        `The move to ${host === LOCAL_HOST ? 'this Mac' : host} did not happen: ${errClause(err)}. The task stays where it was.`,
+        `The move to ${host === LOCAL_HOST ? thisMachine() : host} did not happen: ${errClause(err)}. The task stays where it was.`,
         typeof (err as { status?: unknown }).status === 'number' ? (err as { status: number }).status : 502,
         typeof (err as { code?: unknown }).code === 'string' ? (err as { code: string }).code : 'move_failed'), progress);
     }
@@ -861,14 +862,14 @@ async function handOver(
     // A stop cut it: that stop may not have reached it (its link is down); the next boot stops it through its owner.
     progress.start = { ...(sessionId ? { session_id: sessionId } : {}), since: startedAt };
     await restore(taskId, old, sessionId, startedAt, state.id, err);
-    const stays = `The task stays on ${normalizeHost(old.host) === LOCAL_HOST ? 'this Mac' : old.host}; the copied work is kept at ${prepared.cwd ?? 'its task directory'}.`;
+    const stays = `The task stays on ${normalizeHost(old.host) === LOCAL_HOST ? thisMachine() : old.host}; the copied work is kept at ${prepared.cwd ?? 'its task directory'}.`;
     const signIn = signInRefusal(err, state.move ? stays : undefined);
     if (signIn) throw await fail(taskId, state, signIn.words, signIn.as, progress);
     // A setting refused the start after the check above (it changed meanwhile): said as that setting.
     const setting = settingRefusal(err, { engine, host }, { engine: old.engine, move: !!state.move, stays }, switchError);
     if (setting) throw await fail(taskId, state, setting.words, setting.as, progress);
     throw await fail(taskId, state, err, err instanceof EngineSwitchError ? err : new EngineSwitchError(state.move
-      ? `The new session on ${host === LOCAL_HOST ? 'this Mac' : host} did not start: ${errClause(err)}. ${stays}`
+      ? `The new session on ${host === LOCAL_HOST ? thisMachine() : host} did not start: ${errClause(err)}. ${stays}`
       : `The switch to ${engineCaps(engine).displayName} did not start: ${errClause(err)}. The task stays on ${engineCaps(old.engine).displayName}.`,
       502, 'start_failed'), progress);
   }
@@ -977,7 +978,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   let moved: string[] | undefined;
   let clearable: Pick<import('../transfer/task-work.js').MovedWork, 'clearable'> | undefined;
   let leftCopies: import('../transfer/task-work.js').LeftCopy[] | undefined;
-  const label = (h: string) => (h === LOCAL_HOST ? 'this Mac' : h);
+  const label = (h: string) => (h === LOCAL_HOST ? thisMachine() : h);
   if (state.move && state.from_host_lost) {
     // Nothing can be packed on a host that does not answer: the session starts in its task
     // directory here, and its work there stays where it is (host-lost.ts).

@@ -42,7 +42,7 @@ import { useHistoryCap } from './path-selector/useHistoryCap';
 import { GhostTextInput } from './path-selector/GhostTextInput';
 import { PathList, type PathListEmpty } from './path-selector/PathList';
 import { freshLauncherMeta } from './task-meta-constants';
-import { LOCAL_HOST_LABEL } from '@/utils/host-display-label';
+import { localHostLabel } from '@/utils/host-display-label';
 import { KeyHints } from '@/components/common/KeyHints';
 
 export interface QuickStartPath {
@@ -950,7 +950,7 @@ export function SessionPathSelector({
         hostStates={visibleHostStates}
         hostLabels={hostLabels}
         pathMode={pathMode || !!homeWord}
-        activeHostLabel={currentHostLabel ?? LOCAL_HOST_LABEL}
+        activeHostLabel={currentHostLabel ?? localHostLabel()}
         createOption={createOption && shownFieldPath(createOption, homeOfKey(createTarget))}
         emptyHint={emptyHint}
         onItemClick={drillOrFill}

@@ -17,6 +17,7 @@
  */
 
 import fs from 'node:fs'
+import { thisMachine, thisMachineLabel } from '../own-machine.js'
 import os from 'node:os'
 import path from 'node:path'
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
@@ -235,9 +236,9 @@ async function gateHold(mine: string, file: string | undefined): Promise<{ why: 
   const commit = commitOf(mine)
   if (!commit) return { why: `Held: updates wait for ${where} to name this build's commit, and this build (${mine}) names none.`, passed: [] }
   const passed = await gateList(where)
-  if (!passed) return { why: `Held: the companion takes this Mac's build (${commit}) once ${where} names its commit; that file is not there yet.`, passed: [] }
+  if (!passed) return { why: `Held: the companion takes ${thisMachine()}'s build (${commit}) once ${where} names its commit; that file is not there yet.`, passed: [] }
   if (passedAt(passed, commit) >= 0) return null
-  return { why: `Held: the companion takes this Mac's build (${commit}) once ${where} names its commit (a later stage of the pipeline writes it).`, passed }
+  return { why: `Held: the companion takes ${thisMachine()}'s build (${commit}) once ${where} names its commit (a later stage of the pipeline writes it).`, passed }
 }
 
 /** `0.6.37` against `0.6.36`: >0 when a is newer. */
@@ -338,7 +339,7 @@ async function gate(): Promise<Gate> {
   if (IS_EPHEMERAL && !isLoopbackDomain(new URL(ep.url).host)) return { open: false, state: 'no_companion', mine, autoUpdate }
   if (!mine) {
     // From source, or a build of uncommitted changes: no walnut file of this build exists (host-file.ts).
-    return { open: false, state: 'off', message: myIdWhy ?? 'This Mac has no build to send.', mine, autoUpdate }
+    return { open: false, state: 'off', message: myIdWhy ?? `${thisMachineLabel()} has no build to send.`, mine, autoUpdate }
   }
   const held = await gateHold(mine, await updateGateFile())
   return { open: true, ep, mine, autoUpdate: true, ...(held ? { held } : {}) }
@@ -500,7 +501,7 @@ async function heldPick(ctx: Ctx, status: BoxBuildStatus, held: { why: string; p
   const pick = newestPassedPackage(cached, held.passed, ctx.theirs)
   if (!pick) {
     heldPickId = null
-    return hold(ctx.theirs && passedAt(held.passed, commitOf(ctx.theirs)) >= 0 ? `The companion runs ${ctx.theirs}, the newest of this Mac's kept builds that file names.` : undefined)
+    return hold(ctx.theirs && passedAt(held.passed, commitOf(ctx.theirs)) >= 0 ? `The companion runs ${ctx.theirs}, the newest of ${thisMachine()}'s kept builds that file names.` : undefined)
   }
   const pkg = await cachedCompanionPackage(pick.id, box)
   if (!live(ctx)) return false

@@ -12,6 +12,7 @@
  */
 
 import { Router, type Request, type Response } from 'express'
+import { thisMachine } from '../../core/own-machine.js'
 import { isFollower } from '../../core/server-role.js'
 import { log } from '../../logging/index.js'
 import { PLACES_LOCAL_ONLY_MESSAGE } from '../../lib/caller-origin.js'
@@ -66,7 +67,7 @@ placesRouter.post('/labels', async (req: Request, res: Response) => {
   }
   const places = await import('../../core/places/index.js')
   if (!places.placesStoreExists()) {
-    res.status(400).json({ error: 'bad_request', message: 'Places has no visits on this Mac yet, so there is nothing to label' })
+    res.status(400).json({ error: 'bad_request', message: `Places has no visits on ${thisMachine()} yet, so there is nothing to label` })
     return
   }
   const body = (req.body ?? {}) as Record<string, unknown>
