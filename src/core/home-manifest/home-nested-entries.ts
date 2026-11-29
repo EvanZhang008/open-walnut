@@ -153,6 +153,7 @@ const TMP_ENTRIES: readonly HomeEntry[] = [
   lead('tmp.recordings', 'tmp/recordings', 'dir', 'Audio capture chunks and their transcripts'),
   // What this machine runs.
   mach('tmp.recording-state', 'tmp/recording-state.json', 'file', 'What this machine is recording, to resume after a restart'),
+  mach('tmp.local-browsers', 'tmp/browser-control/local-browsers.json', 'file', 'Each browser on this machine: whether its agents were last on, so Walnut opens only one the person left on'),
   mach('tmp.streams', 'tmp/streams', 'dir', 'Live session output streams of this machine\'s daemon', DAEMON),
   mach('tmp.spawned-sessions', 'tmp/spawned-sessions', 'dir', 'Sessions this machine\'s daemon started (older ledger)', DAEMON),
   mach('tmp.resume-records', 'tmp/resume-records', 'dir', 'Resume records of this machine\'s daemon', DAEMON),

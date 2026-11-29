@@ -497,7 +497,7 @@ export async function agentLoop(): Promise<void> {
           ...(isFirefox ? [] : ['live-pictures']),
         ]
         const r = await call<{ commands: WireCommand[]; screenShared?: boolean }>('POST', '/browser/poll', {
-          browser: isFirefox ? 'firefox' : 'chrome', version: ext.runtime.getManifest().version, build: buildOf(ext.runtime.getManifest().version_name) ?? undefined, caps, tabs: await report(), waitMs: 25_000,
+          browser: isFirefox ? 'firefox' : 'chrome', id: ext.runtime.id, version: ext.runtime.getManifest().version, build: buildOf(ext.runtime.getManifest().version_name) ?? undefined, caps, tabs: await report(), waitMs: 25_000,
         }, { noSession: true, timeoutMs: 40_000 })
         backoff = 1000
         // This machine's screen shared: the agent window goes to the Dock (agent-window.ts).

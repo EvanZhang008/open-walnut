@@ -13,6 +13,8 @@
  * (the extension holds the same rule: only tabs in its agent window are ever touched).
  */
 import crypto from 'node:crypto'
+import { wakeAvailable } from './browser-wake.js'
+import { quietError } from './gone-words.js'
 
 export interface ControllerInfo {
   /** The paired device (extension-<hex>). */
@@ -320,12 +322,9 @@ export function answer(device: string, id: string, ok: boolean, result: unknown,
 const DISCONNECTED = 'The person disconnected this browser from Walnut: nothing reaches it until they connect it again '
   + '(the Walnut extension\'s popup, Connect). Ask them to, if the work needs their browser.'
 const OFF = 'The person turned agents off in this browser (the Walnut extension\'s popup, Settings, "Let Walnut agents use this browser").'
-const QUIET = 'The browser stopped reaching Walnut with agents still on: it was quit, or no window of it is open (closing a '
-  + 'profile\'s last window stops its extensions). It reconnects by itself once the person opens it; never open it yourself.'
-
 /** Why the browser left, as the agent hears it. */
 function goneError(why: GoneWhy): BrowserError {
-  if (why === 'quiet') return new BrowserError(QUIET, 409, 'browser_not_connected')
+  if (why === 'quiet') return new BrowserError(quietError(wakeAvailable()), 409, 'browser_not_connected')
   return why === 'disconnected' ? new BrowserError(DISCONNECTED, 409, 'browser_disconnected') : new BrowserError(OFF, 409, 'browser_off')
 }
 

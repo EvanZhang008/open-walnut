@@ -275,6 +275,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/tmp/stt-recordings/` | leader-data | no | Voice input audio and its text, so a lost answer can be put back |
 | `~/.open-walnut/tmp/recordings/` | leader-data | no | Audio capture chunks and their transcripts |
 | `~/.open-walnut/tmp/recording-state.json` | machine | no | What this machine is recording, to resume after a restart |
+| `~/.open-walnut/tmp/browser-control/local-browsers.json` | machine | no | Each browser on this machine: whether its agents were last on, so Walnut opens only one the person left on |
 | `~/.open-walnut/tmp/streams/` | machine (daemon state) | no | Live session output streams of this machine's daemon |
 | `~/.open-walnut/tmp/spawned-sessions/` | machine (daemon state) | no | Sessions this machine's daemon started (older ledger) |
 | `~/.open-walnut/tmp/resume-records/` | machine (daemon state) | no | Resume records of this machine's daemon |

@@ -330,12 +330,12 @@ defineOp({
   input: {},
   bind: { method: 'GET', path: '/browser/status' },
   mapResult: ({ body }) => {
-    const b = (body ?? {}) as { browsers?: Array<{ label: string; caps?: string[] }>; mode?: string; sites?: Array<{ site: string }>; gone?: GoneBrowser }
+    const b = (body ?? {}) as { browsers?: Array<{ label: string; caps?: string[] }>; mode?: string; sites?: Array<{ site: string }>; gone?: GoneBrowser; wakes?: boolean }
     // A browser whose agents switch is off but where the person handed over a tab from the side panel.
     const names = (b.browsers ?? []).map((x) => (x.caps?.includes('handed-tabs-only') ? `${x.label} (only the tab the person handed over)` : x.label))
     return withOutcome(b as Record<string, unknown>,
-      names.length ? `Connected: ${names.join(', ')}. ${b.mode === 'any' ? 'Any site.' : `A new site asks the person; allowed: ${(b.sites ?? []).map((s) => s.site).join(', ') || 'none yet'}.`}` : noBrowserLine(b.gone),
-      names.length ? 'browser with action open to start.' : noBrowserNext(b.gone))
+      names.length ? `Connected: ${names.join(', ')}. ${b.mode === 'any' ? 'Any site.' : `A new site asks the person; allowed: ${(b.sites ?? []).map((s) => s.site).join(', ') || 'none yet'}.`}` : noBrowserLine(b.gone, b.wakes === true),
+      names.length ? 'browser with action open to start.' : noBrowserNext(b.gone, b.wakes === true))
   },
   tags: { readonly: true, remote: 'allow', primaryOnly: true },
 });

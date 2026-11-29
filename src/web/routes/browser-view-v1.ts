@@ -312,11 +312,13 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
       const step = want ? steps.find((x) => x.id === want) : [...steps].reverse().find((x) => !!x.url)
       const url = step?.url
       if (!url || !/^https?:\/\//i.test(url)) throw new h.BrowserError('There is no page of this task to open: its tab is gone and no step has an address.', 404, 'no_page')
+      // Quit, or its profile has no window: Walnut opens it itself and waits for it (browser-wake.ts).
+      await (await import('../../core/browser-control/browser-wake.js')).wakeIfQuiet(h, 50_000, asked ? { want: asked } : {})
       const browsers = h.connected()
       const last = h.lastDeviceOf(owner)
       const device = asked ?? (last && browsers.some((c) => c.device === last) ? last : browsers.length === 1 ? browsers[0].device : undefined)
       if (!device) {
-        if (!browsers.length) throw new h.BrowserError('No browser lets agents in right now: open Chrome with the Walnut extension.', 409, 'browser_not_connected')
+        if (!browsers.length) throw new h.BrowserError('No browser lets agents in right now: the browser with the Walnut extension is closed, has no window open, or has agents off.', 409, 'browser_not_connected')
         throw new h.BrowserError('More than one browser is connected: say which (device).', 409, 'which_browser', { devices: browsers.map((c) => c.device) })
       }
       ready(device, browsers.find((c) => c.device === device)?.label ?? device)

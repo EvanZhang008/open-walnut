@@ -282,6 +282,22 @@ extension's Settings, reached from the key's popover in the side panel or the to
   (`site_open_in_person_tab`). An agent's `fresh_sign_in: true` only asks you: an approval on your
   Mac and phone, bound to that task, browser, tab and site, and only your yes lets one fill
   through. When Walnut cannot list your tabs to check, it fills nothing and says to try again.
+- **A closed browser opens again by itself** (experiment "Walnut opens your browser for agents",
+  `browser_opens_itself`; `src/core/browser-control/browser-wake.ts`). When the browser with the
+  extension was quit or its profile has no window left (which stops the profile's extensions), an
+  agent's next browser step makes Walnut open it on this Mac in the background
+  (`open -g -n -a <app> --args --profile-directory=<profile>` with Walnut's page
+  `/api/v1/browser/woke`: a web page, since Chrome ignores an extension page for a profile it put away),
+  in a new window of the profile the extension is installed in (the one Chrome used last, when
+  several have it), and wait up to 25 s for it to connect. Your front app stays in front, and the
+  extension turns that window into its keeper and sends it to the Dock (`profile-keeper.ts`). Only
+  a Chrome-family browser on this Mac whose last word was a poll with agents on: never after you
+  turned agents off or disconnected it (kept on disk across restarts, `tmp/browser-control/`),
+  never in the minute after it last polled or Walnut started (it may only be between polls), at
+  most once a minute, and not again after a wake it never answered until it polls. With the
+  experiment off, or on another platform, the words agents read stay as before. While
+  agents are on and the profile is down to one window, the extension also keeps a minimized
+  keeper window, so closing that last window does not stop it.
 - **An agent tab is quiet.** Each tab an agent opens is muted before its page loads, and media in
   it that starts by itself is paused (a play right after the agent's own click or key still
   plays). Your own tabs, handed over or taken, keep their sound.

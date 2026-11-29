@@ -441,7 +441,7 @@ function render(action: string | undefined, b: Record<string, unknown>): string 
       .map((x) => ({ ...x, label: x.caps?.includes('handed-tabs-only') ? `${x.label} (only the tab the person handed over)` : x.label }))
     const sites = (b.sites as Array<{ site: string }> | undefined) ?? []
     return [
-      browsers.length ? `Connected: ${browsers.map((x) => x.label).join(', ')}` : noBrowserLine(b.gone as GoneBrowser | undefined),
+      browsers.length ? `Connected: ${browsers.map((x) => x.label).join(', ')}` : noBrowserLine(b.gone as GoneBrowser | undefined, (b as { wakes?: unknown }).wakes === true),
       b.mode === 'any' ? 'Sites: any' : `Sites: a new one asks the person first; allowed: ${sites.map((s) => s.site).join(', ') || 'none yet'}`,
     ].join('\n')
   }

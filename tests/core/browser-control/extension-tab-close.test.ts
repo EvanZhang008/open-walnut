@@ -16,6 +16,7 @@ const ALLOWED: Record<string, string> = {
   'agent-leave.ts': 'an agent\'s own close, which waits on it while the debugger watches for the page\'s "Leave site?"',
   'grant.ts': 'closes its own extension page (no beforeunload)',
   'agent-window-own.ts': 'closes Walnut\'s own agent page (an extension page, no beforeunload)',
+  'profile-keeper.ts': 'closes only Walnut\'s own pages: its woke page (browser-wake.ts) and a keeper page the browser restored (no beforeunload)',
 }
 
 describe('closing a tab', () => {

@@ -17,6 +17,11 @@
  *     from then on and is never closed.
  *   - The person closing the keeper is their choice: it is not made again until another window
  *     opens (or the browser starts again).
+ *   - Walnut opens a quit or windowless browser itself (src/core/browser-control/browser-wake.ts)
+ *     with its own woke page (WAKE_PATH, a web page: Chrome drops an extension address for a
+ *     profile it put away). A window holding only that page becomes the keeper (its tab turns into
+ *     the keeper page) and goes to the Dock at once; a woke page beside the person's restored tabs
+ *     is closed. The extension's `<all_urls>` host access lets it read that tab's address.
  *   - Only on a Mac, and only in Chrome (and Chromium browsers): elsewhere closing the last window
  *     quits the browser, which a hidden window would wrongly keep running; Firefox keeps its
  *     extensions.
@@ -35,11 +40,17 @@ export interface KeeperApi {
     onCreated?: Event<(w: Win) => void>
     onRemoved: Event<(id: number) => void>
   }
+  tabs?: {
+    query(o: Record<string, never>): Promise<Array<{ id?: number; url?: string; pendingUrl?: string; openerTabId?: number }>>
+    onUpdated?: Event<(id: number, change: { url?: string }) => void>
+    update(id: number, o: { url: string }): Promise<unknown>
+    remove(id: number | number[]): Promise<void>
+  }
   runtime: {
     getURL(path: string): string
     getPlatformInfo(): Promise<unknown>
     /** The extension's own pages open now (Chrome 116+): no permission needed. */
-    getContexts?(o: { contextTypes: string[]; documentUrls: string[] }): Promise<Array<{ tabId?: number; windowId?: number }>>
+    getContexts?(o: { contextTypes: string[]; documentUrls: string[] }): Promise<Array<{ tabId?: number; windowId?: number; documentUrl?: string }>>
     onStartup?: Event<() => void>
   }
   storage: {
@@ -59,11 +70,81 @@ async function known(api: Store): Promise<number[]> {
 }
 async function setKnown(api: Store, ids: number[]): Promise<void> { await api.storage.session.set({ keeperWindows: [...new Set(ids)] }) }
 
+/** Walnut's page it opens a browser with (src/core/browser-control/browser-wake.ts WAKE_PATH). */
+export const WAKE_PATH = '/api/v1/browser/woke'
+
+/** A woke page of a Walnut server on this machine. */
+export function isWakeUrl(url: string | undefined): boolean {
+  try {
+    const u = new URL(url ?? '')
+    return /^https?:$/.test(u.protocol) && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(u.hostname) && u.pathname === WAKE_PATH
+  } catch { return false }
+}
+
 /** The tabs showing the keeper page now (a reload forgets keeperWindows; the page itself is still there). */
 export async function keeperTabs(api: Pick<KeeperApi, 'runtime'>): Promise<Set<number>> {
   const page = api.runtime.getURL(KEEPER_PAGE)
   const found = await Promise.resolve(api.runtime.getContexts?.({ contextTypes: ['TAB'], documentUrls: [page] })).catch(() => undefined) ?? []
-  return new Set(found.map((c) => c.tabId).filter((id): id is number => typeof id === 'number' && id >= 0))
+  return new Set(found.filter((c) => typeof c.tabId === 'number' && c.tabId >= 0).map((c) => c.tabId!))
+}
+
+/** When toDock looks again, in ms after its first ask. */
+export const DOCK_CHECKS_MS = [500, 1500, 3000, 6000, 10_000]
+
+/**
+ * Minimize a keeper window. A starting browser or profile shows its new window again after the ask
+ * (seen in Chrome for Testing 2026-11-28: the window read minimized, then normal): looked at again
+ * for ten seconds and sent back to the Dock. Never later, so a keeper the person opens stays open.
+ * Runs on its own, so a pass never waits for it.
+ */
+export function toDock(api: Pick<KeeperApi, 'windows'>, id: number, checks: readonly number[] = DOCK_CHECKS_MS): Promise<void> {
+  const once = async (): Promise<boolean> => {
+    const w = (await api.windows.getAll({ populate: true, windowTypes: ['normal'] }).catch(() => [] as Win[])).find((x) => x.id === id)
+    if (!w) return false
+    if (w.state !== 'minimized') await api.windows.update?.(id, { state: 'minimized' }).catch(() => undefined)
+    return true
+  }
+  return (async () => {
+    let at = 0
+    if (!(await once())) return
+    for (const ms of checks) {
+      await new Promise((r) => setTimeout(r, ms - at))
+      at = ms
+      if (!(await once())) return
+    }
+  })().catch(() => undefined)
+}
+
+/**
+ * Windows Walnut opened the browser with (WAKE_PATH). A window holding only Walnut's pages (the
+ * woke page, and a keeper page the browser restored from its last run: seen in Chrome for Testing
+ * 2026-11-28, the cold start put both in one window) keeps one, the keeper page, and goes to the
+ * Dock as a keeper; elsewhere (beside the person's restored tabs) the woke page closes. The
+ * keeper ids after it.
+ */
+async function takeWoken(api: KeeperApi, made: number[]): Promise<number[]> {
+  if (!api.tabs) return made
+  // Never a tab a page opened (window.open): only one the browser opened from Walnut's command line.
+  const wake = new Set((await api.tabs.query({}).catch(() => [])).filter((t) => t.id !== undefined && t.openerTabId === undefined && (isWakeUrl(t.url) || isWakeUrl(t.pendingUrl))).map((t) => t.id!))
+  if (!wake.size) return made
+  const keeperIds = await keeperTabs(api)
+  const out = [...made]
+  for (const w of await api.windows.getAll({ populate: true, windowTypes: ['normal'] })) {
+    const ids = (w.tabs ?? []).map((t) => t.id).filter((id): id is number => id !== undefined)
+    if (w.id === undefined || !ids.some((id) => wake.has(id))) continue
+    if (ids.every((id) => wake.has(id) || keeperIds.has(id))) {
+      const keep = ids.find((id) => keeperIds.has(id)) ?? ids[0]
+      const rest = ids.filter((id) => id !== keep)
+      if (rest.length) await api.tabs.remove(rest).catch(() => undefined)
+      out.push(w.id)
+      await setKnown(api, out)
+      if (!keeperIds.has(keep)) await api.tabs.update(keep, { url: api.runtime.getURL(KEEPER_PAGE) }).catch(() => undefined)
+      void toDock(api, w.id)
+    } else {
+      await api.tabs.remove(ids.filter((id) => wake.has(id))).catch(() => undefined)
+    }
+  }
+  return out
 }
 
 /**
@@ -87,7 +168,8 @@ export type KeeperStep = 'made' | 'dropped' | 'none'
 
 /** One pass: the keeper the profile needs now (rule in the header). `wanted`: agents are on. */
 export async function keepProfile(api: KeeperApi, wanted: boolean): Promise<KeeperStep> {
-  const [ids, made] = await Promise.all([keeperTabs(api), known(api)])
+  const made = await takeWoken(api, await known(api))
+  const ids = await keeperTabs(api)
   const wins = await api.windows.getAll({ populate: true, windowTypes: ['normal'] })
   const keepers = wins.filter((w) => isKeeper(w, ids, made))
   const others = wins.length - keepers.length
@@ -105,7 +187,7 @@ export async function keepProfile(api: KeeperApi, wanted: boolean): Promise<Keep
     const w = await api.windows.create({ url: api.runtime.getURL(KEEPER_PAGE), type: 'normal', focused: false, state: 'minimized' })
     if (w.id !== undefined) await setKnown(api, [...keep, w.id])
     // Chrome on a Mac makes it a normal window all the same (seen in Chrome for Testing 2026-11-21): to the Dock.
-    if (w.id !== undefined && w.state !== 'minimized') await api.windows.update?.(w.id, { state: 'minimized' }).catch(() => undefined)
+    if (w.id !== undefined) void toDock(api, w.id)
   } finally { making = false }
   return 'made'
 }
@@ -143,5 +225,9 @@ export function initProfileKeeper(api: KeeperApi, agentsOn: () => Promise<boolea
   api.windows.onRemoved.addListener((id) => { chain = chain.then(() => noteWindowGone(api, id)).catch(() => undefined); pass() })
   api.storage.onChanged.addListener((c, area) => { if (area === 'local' && 'agentControl' in c) pass() })
   api.runtime.onStartup?.addListener(pass)
+  // Walnut's woke page in a window of a browser that was running all along (browser-wake.ts).
+  api.tabs?.onUpdated?.addListener((_id, change) => { if (isWakeUrl(change.url)) pass() })
   pass()
+  // A browser Walnut opened (WAKE_PATH) may load its page only after this start: looked at again.
+  for (const ms of [3000, 10_000]) setTimeout(pass, ms)
 }

@@ -17,6 +17,7 @@
  * agent's (the extension refuses them as well).
  */
 import { Router, type Request, type Response, type NextFunction } from 'express'
+import { sandboxUntrustedDoc } from '../untrusted-doc.js'
 import { isPersonCaller } from './person-caller.js'
 import { WHERE_ASKED, askEndOf, askOpenWords, type AskEnd } from '../../core/approvals/types.js'
 import { fromThisMachine } from '../middleware/local-trust.js'
@@ -125,6 +126,16 @@ function localShareWake(device: string, wake: () => void, on: (fn: () => void) =
   if (!shareWakers.has(device)) shareWakers.set(device, on(wake))
 }
 
+/**
+ * The page Walnut opens a quit or windowless browser with (browser-wake.ts): the extension turns
+ * its tab into the keeper and takes the window to the Dock (profile-keeper.ts). Static words only.
+ */
+browserV1Router.get('/browser/woke', (_req, res) => {
+  // Sandboxed like any document Walnut serves: the page needs no script.
+  sandboxUntrustedDoc(res, 'text/html')
+  res.type('html').send('<!doctype html><meta charset="utf-8"><title>Walnut</title><p style="font:15px -apple-system,system-ui,sans-serif;margin:48px">Walnut opened this window so its agents can use this browser. It goes to the Dock by itself.</p>')
+})
+
 browserV1Router.post('/browser/poll', (req, res, next) => {
   const device = extensionOf(req, res)
   if (!device) return
@@ -149,6 +160,8 @@ browserV1Router.post('/browser/poll', (req, res, next) => {
     const label = await deviceLabel(device)
     // The extension's own origin keeps it from being a trusted local caller; only where it runs counts here.
     const local = fromThisMachine(req)
+    // A browser on this machine Walnut may open again itself when it goes quiet (browser-wake.ts).
+    if (local) void (await import('../../core/browser-control/browser-wake.js')).noteLocalBrowser(device, (b as { id?: unknown }).id, b.browser, { caps: b.caps }).catch(() => undefined)
     // A change of the share state answers this browser's waiting poll at once.
     const share = await import('../../core/browser-control/screen-share.js')
     if (local) localShareWake(device, () => h.wake(device), share.onScreenShareChange)
@@ -190,6 +203,7 @@ browserV1Router.post('/browser/result', (req, res, next) => {
 // gone at once, and an agent's next command says the person disconnected it (no wait for a poll).
 onCredentialsRevoked((names) => {
   void hub().then((h) => { for (const n of names) h.disconnect(n, 'disconnected') }).catch(() => undefined)
+  void import('../../core/browser-control/browser-wake.js').then((w) => Promise.all(names.map((n) => w.noteLocalGone(n, 'disconnected')))).catch(() => undefined)
   void import('../../core/browser-control/extension-seen.js').then((x) => { for (const n of names) x.forgetExtension(n) }).catch(() => undefined)
 })
 
@@ -200,6 +214,8 @@ browserV1Router.post('/browser/off', (req, res, next) => {
     // `why: disconnected`: the extension is about to forget this Walnut (its Disconnect).
     const why = (req.body as { why?: unknown } | undefined)?.why === 'disconnected' ? 'disconnected' : 'off'
     ;(await hub()).disconnect(device, why)
+    // Theirs, across a restart too: Walnut never opens this browser again until it polls (browser-wake.ts).
+    await (await import('../../core/browser-control/browser-wake.js')).noteLocalGone(device, why)
     log.web.info('browser control off', { device, why })
     return { ok: true }
   })
@@ -214,7 +230,7 @@ browserV1Router.get('/browser/status', (_req, res, next) => {
     // What Walnut ships, and what each connected extension last said it runs (Settings shows installed, up to date, how it updates).
     const shipped = (await import('../../core/browser-control/extension-install.js')).bundledExtension()
     const extensions = (await import('../../core/browser-control/extension-seen.js')).extensionsSeen().map((e) => ({ ...e, at: new Date(e.at).toISOString() }))
-    return { browsers: h.connected(), extension: shipped, extensions, mode: f.mode, sites: f.sites, replayDays: f.replayDays, replayBytes: await replay.replayBytes(), ...(left ? { gone: { label: left.label, at: new Date(left.at).toISOString(), why: left.why } } : {}) }
+    return { browsers: h.connected(), extension: shipped, extensions, mode: f.mode, sites: f.sites, replayDays: f.replayDays, replayBytes: await replay.replayBytes(), ...(left ? { gone: { label: left.label, at: new Date(left.at).toISOString(), why: left.why } } : {}), wakes: await (await import('../../core/browser-control/browser-wake.js')).wakeAvailableNow().catch(() => false) }
   })
 })
 
@@ -493,6 +509,9 @@ browserV1Router.post('/browser/act', (req, res, next) => {
       }
     }
     if (!h.connected().length) await h.waitConnected(3000)
+    // Quit, or its profile has no window: Walnut opens it itself and waits for it (browser-wake.ts).
+    const want = typeof b.device === 'string' ? b.device : held
+    await (await import('../../core/browser-control/browser-wake.js')).wakeIfQuiet(h, left(), want ? { want } : {})
     const c = h.pickController(typeof b.device === 'string' ? b.device : held)
     if (ON_TAB.has(action)) {
       const tw = await import('../../core/browser-control/tab-words.js')

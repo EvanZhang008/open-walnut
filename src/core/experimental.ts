@@ -447,6 +447,13 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'Before an agent puts a decision in front of you (a status ask, a card on its Threads, a decision letter, a Board choice), and no open ask of its team uses the same words, Walnut asks the fast model once whether one of those open asks is the same decision in other words. When it is, the agent is told which one asks it already and leaves it to that one, so you see the decision once. The model can be wrong either way: then you see a decision twice, as before, or the agent says why its decision is another one and asks it anyway. Off: only the same words count, as before.',
     default: false,
   },
+  {
+    id: 'browser_opens_itself',
+    name: 'Walnut opens your browser for agents',
+    summary: 'When an agent needs your browser and it is closed, Walnut opens it in the background by itself.',
+    description: 'When an agent needs your browser and the browser with the Walnut extension was quit or has no window open, Walnut opens it by itself in the background on this Mac, in the profile the extension is in, without bringing it to the front. It never does when you turned agents off in the extension or disconnected it. Off: the agent stops and asks you to open the browser.',
+    default: false,
+  },
 ] as const;
 
 /**

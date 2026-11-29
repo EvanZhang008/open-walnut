@@ -4,8 +4,8 @@
  * for 1 h 46 min), so while agents are on and the profile is down to one window, the extension
  * keeps one more, minimized and unfocused.
  */
-import { describe, expect, it } from 'vitest'
-import { initProfileKeeper, isKeeper, keepProfile, KEEPER_PAGE, type KeeperApi } from '../../../packages/browser-extension/src/profile-keeper'
+import { describe, expect, it, vi } from 'vitest'
+import { initProfileKeeper, isKeeper, isWakeUrl, keepProfile, KEEPER_PAGE, WAKE_PATH, type KeeperApi } from '../../../packages/browser-extension/src/profile-keeper'
 
 const PAGE = `chrome-extension://walnut/${KEEPER_PAGE}`
 
@@ -24,7 +24,7 @@ function fake(os = 'mac', initial: Array<string[]> = [['https://example.com/']],
   const api: KeeperApi = {
     windows: {
       // Chrome hides a tab's address without the tabs permission: no url here, only ids.
-      getAll: async () => [...wins].map(([id]) => ({ id, tabs: tabIds.get(id)!.map((t) => ({ id: t })) })),
+      getAll: async () => [...wins].map(([id]) => ({ id, state: states.get(id) ?? 'normal', tabs: tabIds.get(id)!.map((t) => ({ id: t })) })),
       // Chrome on a Mac makes a window asked minimized a normal one (2026-11-21).
       create: async (o) => { created.push(o); const id = next++; setWin(id, [o.url]); states.set(id, 'normal'); for (const f of listeners.created) f({ id }); return { id, state: 'normal' } },
       update: async (id, o) => { states.set(id, o.state); return { id, state: o.state } },
@@ -32,13 +32,26 @@ function fake(os = 'mac', initial: Array<string[]> = [['https://example.com/']],
       onCreated: { addListener: (f) => { listeners.created.push(f as (w: unknown) => void) } },
       onRemoved: { addListener: (f) => { listeners.removed.push(f) } },
     },
+    tabs: {
+      // The extension's <all_urls> host access shows a web tab's address.
+      query: async () => [...wins].flatMap(([id, urls]) => urls.map((url, i) => ({ id: tabIds.get(id)![i], url }))),
+      update: async (t, o) => { for (const [w, list] of tabIds) { const i = list.indexOf(t); if (i >= 0) wins.get(w)![i] = o.url } },
+      remove: async (ids) => {
+        for (const t of [ids].flat()) for (const [w, list] of tabIds) {
+          const i = list.indexOf(t)
+          if (i < 0) continue
+          list.splice(i, 1); wins.get(w)!.splice(i, 1)
+          if (!list.length) { wins.delete(w); for (const f of listeners.removed) f(w) }
+        }
+      },
+    },
     runtime: {
       getURL: (p) => `chrome-extension://walnut/${p}`,
       getPlatformInfo: async () => ({ os }),
       getContexts: async (o) => {
         if (pages === 'broken') throw new Error('no contexts')
         if (pages === 'loading') return []
-        return [...wins].flatMap(([id, urls]) => urls.map((u, i) => ({ u, tabId: tabIds.get(id)![i], windowId: id }))).filter((c) => o.documentUrls.includes(c.u))
+        return [...wins].flatMap(([id, urls]) => urls.map((u, i) => ({ documentUrl: u, tabId: tabIds.get(id)![i], windowId: id }))).filter((c) => o.documentUrls.includes(c.documentUrl))
       },
     },
     storage: {
@@ -71,6 +84,8 @@ describe('profile keeper', () => {
     const f = fake()
     expect(await keepProfile(f.api, true)).toBe('made')
     expect(f.created).toEqual([{ url: PAGE, type: 'normal', focused: false, state: 'minimized' }])
+    // To the Dock on its own (toDock), right after.
+    await f.settle()
     expect([...f.states.values()]).toEqual(['minimized'])
     expect(await keepProfile(f.api, true)).toBe('none')
     await f.open(['https://example.org/'])
@@ -163,6 +178,46 @@ describe('profile keeper', () => {
       await f.settle()
       expect([...f.wins.values()]).toEqual([[PAGE]])
     }
+  })
+
+  it('a window Walnut opened the browser with goes to the Dock as the keeper; a wake page beside the person\'s tabs closes', async () => {
+    // Walnut's woke page (browser-wake.ts WAKE_PATH), twice: Chrome restored one from before.
+    const WAKE = `http://localhost:3456${WAKE_PATH}`
+    const f = fake('mac', [[WAKE, WAKE]])
+    // A starting browser ignores the first ask to minimize its window (Chrome for Testing, 2026-11-28).
+    let ignored = 0
+    const update = f.api.windows.update!
+    f.api.windows.update = async (id, o) => (ignored++ ? update(id, o) : { id, state: 'normal' })
+    initProfileKeeper(f.api, async () => true, true)
+    // One tab left, now the keeper page, in the Dock (asked again after the ignored first ask); no second keeper made beside it.
+    await vi.waitFor(() => expect([...f.states.values()]).toEqual(['minimized']), { timeout: 3000 })
+    expect([...f.wins.values()]).toEqual([[PAGE]])
+    expect(f.created).toEqual([])
+    expect(ignored).toBe(2)
+    // Only a Walnut server on this machine is taken for it.
+    expect(isWakeUrl(`http://127.0.0.1:4100${WAKE_PATH}`)).toBe(true)
+    expect(isWakeUrl(`https://example.com${WAKE_PATH}`)).toBe(false)
+    expect(isWakeUrl(`http://localhost:3456${WAKE_PATH}/x`)).toBe(false)
+    // The browser started with the person's tabs restored and the wake page beside them.
+    const g = fake('mac', [['https://example.com/', WAKE], ['https://example.org/']])
+    initProfileKeeper(g.api, async () => true, true)
+    await g.settle()
+    expect([...g.wins.values()]).toEqual([['https://example.com/'], ['https://example.org/']])
+    // A cold start put the keeper page it restored and the woke page in one window (Chrome for
+    // Testing, 2026-11-28): that window is the keeper, in the Dock, with the keeper page only.
+    const h = fake('mac', [[PAGE, WAKE]])
+    initProfileKeeper(h.api, async () => true, true)
+    await h.settle()
+    expect([...h.wins.values()]).toEqual([[PAGE]])
+    expect([...h.states.values()]).toEqual(['minimized'])
+    expect(h.created).toEqual([])
+    // A woke page a web page opened (window.open: it has an opener) is never taken.
+    const k = fake('mac', [[WAKE]])
+    const q = k.api.tabs!.query
+    k.api.tabs!.query = async (o) => (await q(o)).map((t) => ({ ...t, openerTabId: 1 }))
+    initProfileKeeper(k.api, async () => true, true)
+    await k.settle()
+    expect([...k.wins.values()]).toContainEqual([WAKE])
   })
 
   it('does nothing off a Mac or in Firefox', async () => {
