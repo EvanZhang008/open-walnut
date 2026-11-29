@@ -15,16 +15,17 @@ import { thisMachine, thisMachineLabel, type MachineWords } from '../../../src/c
 export { thisMachine, thisMachineLabel, type MachineWords };
 
 /**
- * The platform the server runs on, as GET /api/config names it (`platform`, api/config.ts). Until it
- * answers, and for an older server that names none, a Mac. A host replica's own answer (the leader
- * away) is not the leader's machine, so it is not taken: its `__local__` is still the leader.
+ * The platform of the machine the server's data calls its own (`__local__`), as GET /api/config
+ * names it (`platform`, api/config.ts): the leader's, also on a host replica, which reads it from
+ * its config copy's `leader_machine` (core/own-machine.ts ownPlatform). Until it answers, and for an
+ * older server that names none, a Mac.
  */
 let serverPlatform = 'darwin';
 const platformListeners = new Set<() => void>();
 
 export function noteServerPlatform(answer: unknown): void {
-  const a = answer && typeof answer === 'object' ? answer as { platform?: unknown; role?: unknown } : null;
-  if (!a || a.role === 'replica' || typeof a.platform !== 'string' || !a.platform || a.platform === serverPlatform) return;
+  const a = answer && typeof answer === 'object' ? answer as { platform?: unknown } : null;
+  if (!a || typeof a.platform !== 'string' || !a.platform || a.platform === serverPlatform) return;
   serverPlatform = a.platform;
   for (const fn of platformListeners) fn();
 }

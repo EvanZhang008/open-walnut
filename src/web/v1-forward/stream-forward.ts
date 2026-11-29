@@ -18,6 +18,27 @@ import type { Duplex } from 'node:stream'
 import type { Request, Response } from 'express'
 import { forwardRequestHeaders, forwardResponseHeaders } from './policy.js'
 import { FORWARD_FAILED_HEADER, FORWARD_REFUSED_HEADER } from './stream-door.js'
+import { SERVER_PLATFORM_HEADER } from '../../core/own-machine.js'
+import { noteLeaderMachine } from '../../core/replication/needs-leader.js'
+import { isPublicCall } from '../middleware/auth.js'
+
+/**
+ * Pass on the headers of an answer the leader wrote (`headers`: those policy.ts lets cross). Its
+ * platform header (named only where the leader is no Mac) is the answer's, never this server's own,
+ * and this server's own words follow it from now on (needs-leader.ts noteLeaderMachine). Both ways an
+ * answer comes back (a server.http frame, proxy.ts; a stream, below) pass theirs on here.
+ */
+export function passLeaderHeaders(req: Request, res: Response, headers: Record<string, unknown>): void {
+  res.removeHeader(SERVER_PLATFORM_HEADER)
+  const platform = headers[SERVER_PLATFORM_HEADER]
+  // A call that needs no credential gets no platform from any server (auth.ts isPublicCall): its
+  // answer says nothing of the leader's machine.
+  const apiPath = req.originalUrl.split('?')[0].replace(/^\/api(?=\/)/, '')
+  if (!isPublicCall(req.method, apiPath)) noteLeaderMachine(typeof platform === 'string' && platform.trim() ? { platform: platform.trim() } : undefined)
+  for (const [k, v] of Object.entries(headers)) {
+    if (typeof v === 'string') res.setHeader(k, v)
+  }
+}
 
 export type StreamOutcome =
   /** The Mac's answer was passed on (status, headers, body as it streams). */
@@ -102,7 +123,7 @@ export function forwardOnStream(input: StreamForwardInput): Promise<StreamOutcom
           return
         }
         res.status(code)
-        for (const [k, v] of Object.entries(forwardResponseHeaders(answer.headers))) res.setHeader(k, v)
+        passLeaderHeaders(req, res, forwardResponseHeaders(answer.headers))
         const len = answer.headers['content-length']
         if (typeof len === 'string' && /^\d+$/.test(len)) res.setHeader('Content-Length', len)
         res.setHeader('X-Walnut-Answered-By', 'primary')

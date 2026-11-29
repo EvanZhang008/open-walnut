@@ -22,6 +22,7 @@ import { isFolderGoneReason } from '../core/sessions/folder-gone-words.js'
 import { sessionPort } from '../core/sessions/session-port.js'
 import { checkCwdExists, type CwdCheckResult } from './cwd-check.js'
 import type { SshTarget } from './session-io.js'
+import { isOwnMachineHost } from '../core/own-machine.js'
 
 export interface FolderPrep {
   taskId?: string | null
@@ -65,7 +66,6 @@ export async function prepareSessionFolder(p: FolderPrep): Promise<FolderPrepRes
   return check
 }
 
-const isLocalHost = (h: string | null | undefined): boolean => !h || h === '__local__' || h === 'local'
 
 /** The transport target of `host` from config, or undefined (unknown host: it cannot be asked). */
 async function targetOf(host: string): Promise<SshTarget | undefined> {
@@ -91,10 +91,10 @@ async function targetOf(host: string): Promise<SshTarget | undefined> {
 export async function prepareFolderForHost(sid: string | null, p: { taskId?: string | null; cwd?: string | null; host: string; remakeWaitMs?: number }): Promise<FolderPrepResult> {
   const cwd = p.cwd ?? ''
   if (!cwd.startsWith('/')) return { ok: true }
-  const sshTarget = isLocalHost(p.host) ? undefined : await targetOf(p.host)
+  const sshTarget = isOwnMachineHost(p.host) ? undefined : await targetOf(p.host)
   // checkCwdExists reads this machine's disk without a target: never for another host's folder.
-  if (!isLocalHost(p.host) && !sshTarget) return { ok: true }
-  const check = await prepareSessionFolder({ taskId: p.taskId, cwd, host: isLocalHost(p.host) ? null : p.host, sshTarget, ...(p.remakeWaitMs !== undefined ? { remakeWaitMs: p.remakeWaitMs } : {}) })
+  if (!isOwnMachineHost(p.host) && !sshTarget) return { ok: true }
+  const check = await prepareSessionFolder({ taskId: p.taskId, cwd, host: isOwnMachineHost(p.host) ? null : p.host, sshTarget, ...(p.remakeWaitMs !== undefined ? { remakeWaitMs: p.remakeWaitMs } : {}) })
   if (!check.ok) log.session.warn('host session: its folder is gone and is not there yet; nothing is handed to its host', { sessionId: sid, taskId: p.taskId, host: p.host, cwd, error: check.error, remake: check.remake })
   return check
 }

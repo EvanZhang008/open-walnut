@@ -69,6 +69,12 @@ describe('the server names its own machine by its platform', () => {
     // The op is shaped here, in the caller's process, from the answer's platform.
     const id = await queuedTask()
     expect(await execution(id)).toMatchObject({ state: 'queued', waiting_for: 'room on this computer (load past 6 per CPU)' })
+
+    // Only an answer past auth carries it, never one to a call that needs no credential (a refusal
+    // carries none either: tests/e2e/replica-leader-platform-e2e.test.ts, where a call needs a token).
+    const instance = await fetch(`${root}/api/v1/instance`)
+    expect(instance.status).toBe(200)
+    expect(instance.headers.get('x-walnut-platform')).toBeNull()
   })
 
   it('on a Mac: no header, and today\'s words byte for byte', async () => {

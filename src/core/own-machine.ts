@@ -27,15 +27,30 @@ export const SERVER_PLATFORM_HEADER = 'x-walnut-platform'
 type ProcessLike = { platform?: unknown; env?: Record<string, string | undefined> }
 
 /**
- * The platform the server runs on: this process's, or WALNUT_LEADER_PLATFORM, which a test
+ * A follower's leader platform (a host replica, the cloud companion): `__local__` in the data it
+ * serves is the leader's machine, never the one the follower runs on. Set only by a follower, as it
+ * learns it (replication/needs-leader.ts noteLeaderMachine: a replica's config copy, the answers the
+ * companion carries from its leader); a leader and a browser never set it.
+ */
+let followerLeaderPlatform: string | null = null
+
+/** A follower names its leader's platform (`darwin` while it is a Mac, or not known); null on a leader. */
+export function setFollowerLeaderPlatform(platform: string | null): void {
+  followerLeaderPlatform = platform === null ? null : platform.trim() || 'darwin'
+}
+
+/**
+ * The platform of the machine the server's data calls its own: WALNUT_LEADER_PLATFORM, which a test
  * cluster sets so its leader stands for a Mac wherever it runs (tests/helpers/replica-cluster.ts)
- * and a test sets to read the other platform's words. A process with no platform (a browser) is a
- * Mac, as every server older than the leader switch was.
+ * and a test sets to read the other platform's words; else, on a follower, its leader's; else this
+ * process's. A process with no platform (a browser) is a Mac, as every server older than the leader
+ * switch was.
  */
 export function ownPlatform(env?: Record<string, string | undefined>): string {
   const proc = (globalThis as { process?: ProcessLike }).process
   const pinned = (env ?? proc?.env)?.WALNUT_LEADER_PLATFORM?.trim()
   if (pinned) return pinned
+  if (followerLeaderPlatform) return followerLeaderPlatform
   return typeof proc?.platform === 'string' && proc.platform ? proc.platform : 'darwin'
 }
 

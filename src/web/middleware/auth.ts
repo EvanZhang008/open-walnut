@@ -69,8 +69,15 @@ function isPublicGet(req: Request): boolean {
   return req.method === 'GET' && PUBLIC_GET_PATHS.has(req.path)
 }
 
-function isPublicRequest(req: Request): boolean {
-  return isPublicGet(req) || (req.method === 'POST' && PUBLIC_POST_PATHS.has(req.path))
+/** A call auth lets through without a credential (it answers it nothing else), by its method and its path under /api. */
+export function isPublicCall(method: string, apiPath: string): boolean {
+  const m = method.toUpperCase()
+  return (m === 'GET' && PUBLIC_GET_PATHS.has(apiPath)) || (m === 'POST' && PUBLIC_POST_PATHS.has(apiPath))
+}
+
+/** isPublicCall of a request under the /api mount. */
+export function isPublicRequest(req: Request): boolean {
+  return isPublicCall(req.method, req.path)
 }
 
 function requestIp(req: Request): string {

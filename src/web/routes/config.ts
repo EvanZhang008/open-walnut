@@ -118,8 +118,9 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     // macAccess: whether /api/permissions has a report here (a Mac console). Settings
     // lists its macOS Access pane only then, never as an entry that opens nothing.
     const macAccess = permissionsApplicable()
-    // platform: the platform this server runs on, so the console names its own machine as it is
-    // ("This Mac", "This computer": core/own-machine.ts, web/src/utils/host-display-label.ts).
+    // platform: the platform of the machine this server's data calls its own (`__local__`: the
+    // leader's, on a follower too), so the console names it as it is ("This Mac", "This computer":
+    // core/own-machine.ts ownPlatform, web/src/utils/host-display-label.ts).
     // remoteIdUniquenessGaps: non-empty means a sync plugin's remote-id UNIQUE
     // index could NOT be opened because the tasks table already holds two rows
     // owning one remote id. That is the task-forking bug's footprint, and the

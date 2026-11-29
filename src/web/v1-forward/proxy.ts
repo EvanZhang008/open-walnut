@@ -33,7 +33,7 @@ import type { RelayFailure } from '../routes/v1-control-relay.js'
 import { MAX_FORWARD_REQUEST_BYTES, companionAnswers, forwardRequestHeaders, heldCallOf, isTaskCopyWrite, parseConsoleCopyCall, parseConsoleTaskWrite, parseForwardUrl, phoneCopyReadOf } from './policy.js'
 import { HELD_WHY, companionHeldFor, type HeldCall } from './held.js'
 import { refuseWhenDiskFull } from '../middleware/disk-guard.js'
-import { forwardOnStream } from './stream-forward.js'
+import { forwardOnStream, passLeaderHeaders } from './stream-forward.js'
 import { markCountedOnMac } from './counted-on-mac.js'
 
 /** What the companion knows of the Mac right now. */
@@ -296,11 +296,7 @@ export function createV1Forward(deps: ForwardDeps) {
       status.forwarded++
       status.lastForwardAt = deps.now()
       res.status(code)
-      if (r.headers && typeof r.headers === 'object') {
-        for (const [k, v] of Object.entries(r.headers as Record<string, unknown>)) {
-          if (typeof v === 'string') res.setHeader(k, v)
-        }
-      }
+      passLeaderHeaders(req, res, r.headers && typeof r.headers === 'object' ? r.headers as Record<string, unknown> : {})
       res.setHeader('X-Walnut-Answered-By', 'primary')
       if (method === 'HEAD' || code === 204 || code === 304) { res.end(); return }
       res.end(typeof r.data === 'string' ? Buffer.from(r.data, 'base64') : Buffer.alloc(0))

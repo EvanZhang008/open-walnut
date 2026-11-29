@@ -26,6 +26,7 @@ import { DaemonFrameTooLargeError, FRAME_TOO_LARGE } from './daemon-frame-cap.js
 import { ENGINE_CONFIG_CODE, isCodexEngineConfigError } from './codex-engine-config.js';
 import { clause } from '../utils/format.js';
 import { TRIAL_DIAL_REFUSED } from './daemon-dial-gate.js';
+import { isOwnMachineHost, thisMachine } from '../core/own-machine.js';
 
 export type DeliveryFailureKind = 'permanent' | 'transient';
 
@@ -312,11 +313,11 @@ export function cliStoppedBeforeFirstLine(daemonError: unknown): boolean {
   return typeof daemonError === 'string' && CLI_GONE_BEFORE_FIRST_LINE.test(daemonError);
 }
 
-/** Where a host is, in a sentence: its name, or this computer. */
+/** Where a host is, in a sentence: its name, or the server's own machine ("this Mac", "this computer"). */
 function hostWords(host: string | null): { on: string; there: string } {
-  return host && host !== '__local__'
-    ? { on: ` on ${host}`, there: ` in a terminal on ${host}` }
-    : { on: '', there: ' in a terminal on this computer' };
+  return isOwnMachineHost(host)
+    ? { on: '', there: ` in a terminal on ${thisMachine()}` }
+    : { on: ` on ${host}`, there: ` in a terminal on ${host}` };
 }
 
 /** The sentence for a start whose Claude Code stopped before it read the message. */

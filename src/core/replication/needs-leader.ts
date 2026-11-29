@@ -6,6 +6,7 @@
  * dispatcher answers a `needs-leader` row: `503 {error:{code:'needs_leader', why, retryAfter}}`.
  */
 import { leaderOnMacOf, leaderWordsFor, leaderWordsInBody } from './leader-words.js'
+import { setFollowerLeaderPlatform } from '../own-machine.js'
 
 export const NEEDS_LEADER_MESSAGE = 'This needs your Mac, which is not answering right now.'
 
@@ -15,9 +16,15 @@ export const NEEDS_LEADER_MESSAGE = 'This needs your Mac, which is not answering
  */
 let onMac = true
 
-/** The config copy's `leader_machine`, read (config-manager.ts replicaConfig). */
+/**
+ * The leader's machine as a follower learns it: a host replica's config copy `leader_machine`
+ * (config-manager.ts replicaConfig), the platform the companion's leader names on the answers it
+ * carries (web/v1-forward/proxy.ts). Its words for the leader, and for the server's own machine
+ * (core/own-machine.ts ownPlatform: `__local__` in a follower's data is the leader's), follow it.
+ */
 export function noteLeaderMachine(m: unknown): void {
   onMac = leaderOnMacOf(m)
+  setFollowerLeaderPlatform(onMac ? 'darwin' : String((m as { platform: string }).platform))
 }
 
 export function leaderOnMac(): boolean {

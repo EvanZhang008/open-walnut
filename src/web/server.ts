@@ -88,7 +88,7 @@ import { createSlashCommandsRouter } from './routes/slash-commands.js'
 import { CronService } from '../core/cron/index.js'
 import os from 'node:os'
 import { CRON_FILE, IS_DEMO, IS_EPHEMERAL, LOG_DIR, PLUGIN_STORES_DIR, WALNUT_HOME } from '../constants.js'
-import { ownPlatform, SERVER_PLATFORM_HEADER } from '../core/own-machine.js'
+import { ownPlatform, SERVER_PLATFORM_HEADER, setFollowerLeaderPlatform } from '../core/own-machine.js'
 import { exitTraceFileFor, localDaemonDirChoice, localLogDirChoice, localProductionLogDir } from '../lib/daemon-dir.js'
 import { isCompanion, isFollower, isHostReplica, placement, role, serviceRuntime } from '../core/server-role.js'
 import { capabilityFacts, capabilityList, hasCapability } from '../core/capabilities.js'
@@ -142,7 +142,7 @@ import { sttMediaHoldRouter } from './routes/stt-media-hold.js'
 import { sttTakesRouter } from './routes/stt-takes.js'
 import { subscriptionLimitsRouter } from './routes/subscription-limits.js'
 import { migrateGlobalNotes } from '../core/notes-migration.js'
-import { authMiddleware } from './middleware/auth.js'
+import { authMiddleware, isPublicRequest } from './middleware/auth.js'
 import { pushRouter } from './routes/push.js'
 import { authRouter } from './routes/auth.js'
 import { setupRouter } from './routes/setup.js'
@@ -1443,6 +1443,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // stop's own process otherwise, which exits after its final batch.
   endGitQuiet(WALNUT_HOME)
   resumeLeaderClocks()
+  // A follower's own machine is its leader's, a Mac until it learns otherwise (core/own-machine.ts);
+  // a leader's is this process's (a test may boot a leader after a follower in one process).
+  setFollowerLeaderPlatform(isFollower() ? 'darwin' : null)
   bootCompleted = false // boot in progress → unhandled rejections are fatal again
   const bootStartedAt = Date.now()
   // Until the plugin walk below ends, a task push that finds no plugin waits for
@@ -2352,16 +2355,20 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // revalidates/synthesizes them (see the etag note above — same incident).
   // Routes that WANT caching (images, media, timeline …) set their own
   // Cache-Control inside the handler, which overwrites this default.
-  // A server on any platform but macOS names it on every answer, so an op its caller runs on
-  // another machine words this server's machine as it is (core/own-machine.ts, ops/answer-platform.ts).
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store')
-    const platform = ownPlatform()
-    if (platform !== 'darwin') res.setHeader(SERVER_PLATFORM_HEADER, platform)
     next()
   })
   // Auth middleware: this machine passes, every other caller needs a Bearer credential
   app.use('/api', authMiddleware)
+  // A server whose own machine is no Mac (a follower's is its leader's) names that platform on every
+  // answer to a caller it accepted, so an op its caller runs on another machine words the machine as
+  // it is (core/own-machine.ts, ops/answer-platform.ts). A refused or public call learns nothing.
+  app.use('/api', (req, res, next) => {
+    const platform = ownPlatform()
+    if (platform !== 'darwin' && !isPublicRequest(req)) res.setHeader(SERVER_PLATFORM_HEADER, platform)
+    next()
+  })
   // An ACP session's `walnut` names itself by its worker's runtime id: the caller header
   // reads as that session's record id from here on (core/sessions/acp-caller-sid.ts).
   app.use('/api', (await import('../core/sessions/acp-caller-sid.js')).acpCallerSidMiddleware)

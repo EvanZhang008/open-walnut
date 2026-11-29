@@ -6,8 +6,9 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  hostWords, isOwnMachineHost, ownPlatform, SERVER_PLATFORM_HEADER, thisMachine, thisMachineLabel,
+  hostWords, isOwnMachineHost, ownPlatform, SERVER_PLATFORM_HEADER, setFollowerLeaderPlatform, thisMachine, thisMachineLabel,
 } from '../../src/core/own-machine.js'
+import { leaderOnMac, noteLeaderMachine } from '../../src/core/replication/needs-leader.js'
 import { answerPlatform, noteAnswerPlatform, withAnswerPlatform } from '../../src/ops/answer-platform.js'
 import { getOp } from '../../src/ops/index.js'
 import { localHostLabel, localHostWords, hostDisplayLabel, noteServerPlatform, getServerPlatform } from '../../web/src/utils/host-display-label'
@@ -15,6 +16,7 @@ import { localHostLabel, localHostWords, hostDisplayLabel, noteServerPlatform, g
 afterEach(() => {
   vi.unstubAllEnvs()
   noteServerPlatform({ platform: 'darwin' })
+  setFollowerLeaderPlatform(null)
 })
 
 describe('the words for the server\'s own machine', () => {
@@ -36,6 +38,39 @@ describe('the words for the server\'s own machine', () => {
     vi.stubEnv('WALNUT_LEADER_PLATFORM', ' darwin ')
     expect(thisMachine()).toBe('this Mac')
     expect(ownPlatform({ WALNUT_LEADER_PLATFORM: 'linux' })).toBe('linux')
+  })
+
+  it('a follower (a host replica, the companion) names its leader\'s machine, never its own; a pin still wins', () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', '')
+    // A replica on a Linux box of a Mac leader: its copy names no leader machine, so a Mac.
+    noteLeaderMachine(undefined)
+    expect(ownPlatform()).toBe('darwin')
+    expect(thisMachine()).toBe('this Mac')
+    expect(leaderOnMac()).toBe(true)
+    // A replica (on a Mac, say) of a Linux leader: its copy says linux.
+    noteLeaderMachine({ platform: 'linux' })
+    expect(ownPlatform()).toBe('linux')
+    expect(thisMachine()).toBe('this computer')
+    expect(leaderOnMac()).toBe(false)
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'darwin')
+    expect(ownPlatform()).toBe('darwin')
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', '')
+    // The same on a replica that runs on a Mac: its own platform never names the leader's machine.
+    const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+    try {
+      expect(ownPlatform()).toBe('linux')
+      noteLeaderMachine(undefined)
+      expect(ownPlatform()).toBe('darwin')
+    } finally {
+      Object.defineProperty(process, 'platform', real)
+    }
+    // A leader is no follower: its own process's platform.
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', '')
+    setFollowerLeaderPlatform(null)
+    noteLeaderMachine(undefined)
+    setFollowerLeaderPlatform(null)
+    expect(ownPlatform()).toBe(process.platform)
   })
 
   it('no host, `local` and `__local__` are the server\'s machine; another host is its name', () => {
@@ -74,6 +109,15 @@ describe('an op shaped on another machine words the server\'s machine by the ans
     expect(JSON.stringify(out)).toContain('The move of task t-1 to this Mac waits for its running turn to end')
   })
 
+  it('an op that reaches the server through the ops it calls words it by their answer, and a nested op by its caller\'s', () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'darwin')
+    const outer = withAnswerPlatform(() => {
+      const inner = withAnswerPlatform(() => { noteAnswerPlatform(headers('linux')); return answerPlatform() })
+      return { inner, outer: answerPlatform(), nested: withAnswerPlatform(() => answerPlatform()) }
+    })
+    expect(outer).toEqual({ inner: 'linux', outer: 'linux', nested: 'linux' })
+  })
+
   it('outside an op call it is this process\'s platform', () => {
     vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
     expect(answerPlatform()).toBe('linux')
@@ -82,13 +126,18 @@ describe('an op shaped on another machine words the server\'s machine by the ans
 })
 
 describe('the web console words its server\'s machine by the platform GET /api/config names', () => {
-  it('a Mac until the server says otherwise; a replica\'s own answer is not its leader\'s machine', () => {
+  it('a Mac until the server says otherwise; a replica names its leader\'s machine, so its answer is taken too', () => {
     expect(localHostLabel()).toBe('This Mac')
     expect(hostDisplayLabel('__local__')).toBe('This Mac')
     noteServerPlatform({ config: {} })
     expect(getServerPlatform()).toBe('darwin')
-    noteServerPlatform({ platform: 'linux', role: 'replica' })
+    // A replica of a Mac leader on a Linux box answers darwin (ownPlatform reads its leader), and
+    // one of a Linux leader answers linux: either way the answer is the leader's machine.
+    noteServerPlatform({ platform: 'darwin', role: 'replica' })
     expect(localHostWords()).toBe('this Mac')
+    noteServerPlatform({ platform: 'linux', role: 'replica' })
+    expect(localHostWords()).toBe('this computer')
+    noteServerPlatform({ platform: 'darwin' })
     noteServerPlatform({ platform: 'linux', role: 'leader' })
     expect(localHostLabel()).toBe('This computer')
     expect(localHostWords()).toBe('this computer')

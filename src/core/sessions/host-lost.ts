@@ -21,7 +21,7 @@
  * one offline).
  */
 import os from 'node:os';
-import { hostWords } from '../own-machine.js';
+import { hostWords, isOwnMachineHost } from '../own-machine.js';
 import { AWAKE_TICK_MS, AwakeDownClock } from '../../providers/awake-down-clock.js';
 import type { SessionRecord } from '../types.js';
 import { daemonDialsClosed } from '../../providers/daemon-dial-gate.js';
@@ -46,8 +46,6 @@ export type HostReach = { reachable: true } | { reachable: false; error: string;
 /** `unreachable`: the host does not answer (or may not), but its work may not go on elsewhere yet: `why` says what to do. */
 export type HostGone = { gone: true; error: string } | { gone: false; why: string; unreachable?: true };
 
-const LOCAL = new Set(['', 'local', '__local__']);
-export const isLocalHost = (host: string | null | undefined): boolean => LOCAL.has(host ?? '');
 
 /**
  * Awake time since this server started looking (session-stop.ts loads this module at boot): a
@@ -110,7 +108,7 @@ async function realFacts(): Promise<GoneFacts> {
  * Never throws.
  */
 export async function hostGone(host: string | null | undefined, opts: { target?: string | null; now?: number } = {}): Promise<HostGone> {
-  if (isLocalHost(host)) return { gone: false, why: 'it is this machine' };
+  if (isOwnMachineHost(host)) return { gone: false, why: 'it is this machine' };
   const now = opts.now ?? Date.now();
   const words = hostWords(host);
   // The facts this server already holds first: a dial costs up to HOST_LOST_PROBE_MS.
@@ -124,7 +122,7 @@ export async function hostGone(host: string | null | undefined, opts: { target?:
   }
   const offline = { gone: false as const, unreachable: true as const, why: `this machine may be the one offline: ${words} does not answer, and neither does any other host` };
   if (!facts.online()) return { gone: false, unreachable: true, why: 'this machine has no network connection' };
-  if (opts.target && !isLocalHost(opts.target)) {
+  if (opts.target && !isOwnMachineHost(opts.target)) {
     // The work's new host answering proves this machine is online.
     if (!(await probeHost(opts.target)).reachable) return offline;
   } else {
@@ -146,7 +144,7 @@ export async function hostGone(host: string | null | undefined, opts: { target?:
  * to restart, never a host that went away). Never throws.
  */
 export async function probeHost(host: string | null | undefined, ms = HOST_LOST_PROBE_MS): Promise<HostReach> {
-  if (isLocalHost(host)) return { reachable: true };
+  if (isOwnMachineHost(host)) return { reachable: true };
   const key = String(host);
   if (override) return override(key);
   // A stopping server dials nothing (daemon-dial-gate.ts), so it cannot tell: never call a
