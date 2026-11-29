@@ -550,11 +550,43 @@ export async function findLetterIdsByOps(opKeys: readonly string[]): Promise<Map
   const wanted = new Set(opKeys.filter(Boolean));
   const found = new Map<string, string>();
   if (wanted.size === 0) return found;
-  const raw = await readIndexRaw(INDEX_FILE, { readErrors: 'throw' });
-  for (const letter of normalizeStore(raw).letters) {
-    if (letter.createdByOp && wanted.has(letter.createdByOp)) found.set(letter.createdByOp, letter.id);
+  const byOp = letterOpIndex(await readIndexRaw(INDEX_FILE, { readErrors: 'throw' }));
+  for (const opKey of wanted) {
+    // The last letter an op key names, as before (a full pass kept overwriting).
+    const letter = lettersOf(byOp.get(opKey)).at(-1);
+    if (letter) found.set(opKey, letter.id);
   }
   return found;
+}
+
+/**
+ * The index's raw entries by op key (`createdByOp`), in index order: built once per version of the
+ * file (readIndexRaw shares one frozen parse per version), so a lookup by op key normalizes only the
+ * entries that carry it. 2026-11-28: the budget-letters sweep asked once per paused budget every 30 s,
+ * and each ask normalized the whole inbox (about 20 ms per ask with 3,000 letters on clouddev).
+ */
+const opIndexes = new WeakMap<object, Map<string, unknown[]>>();
+function letterOpIndex(raw: unknown): Map<string, unknown[]> {
+  if (!raw || typeof raw !== 'object') return new Map();
+  const kept = opIndexes.get(raw);
+  if (kept) return kept;
+  const byOp = new Map<string, unknown[]>();
+  const parsed = raw as { version?: unknown; letters?: unknown };
+  // The shape normalizeStore takes; anything else reads as an empty store there too.
+  if (parsed.version === 1 && Array.isArray(parsed.letters)) {
+    for (const entry of parsed.letters) {
+      const op = entry && typeof entry === 'object' ? (entry as { createdByOp?: unknown }).createdByOp : undefined;
+      if (typeof op !== 'string' || !op) continue;
+      const list = byOp.get(op);
+      if (list) list.push(entry); else byOp.set(op, [entry]);
+    }
+  }
+  opIndexes.set(raw, byOp);
+  return byOp;
+}
+/** These raw entries' letters, as readStore gives them (normalized, with their origin). */
+function lettersOf(entries: unknown[] | undefined): LetterRecord[] {
+  return entries ? withOrigins(normalizeStore({ version: 1, letters: entries })).letters : [];
 }
 
 /** Read older letter scopes before admission. A failed read is retried, never "no prior ask". */
@@ -586,7 +618,13 @@ export async function findLetterForCredential(ask: import('./credential-ask.js')
 
 export async function findLetterByOp(opKey: string): Promise<LetterRecord | null> {
   if (!opKey) return null;
-  return (await readStore()).letters.find(l => l.createdByOp === opKey) ?? null;
+  let raw: unknown;
+  // As readStore: an index that cannot be read is an empty store.
+  try { raw = await readIndexRaw(INDEX_FILE); } catch (err) {
+    log.notif.warn('human-inbox: failed to read index', { error: errMsg(err) });
+    return null;
+  }
+  return lettersOf(letterOpIndex(raw).get(opKey))[0] ?? null;
 }
 
 /**

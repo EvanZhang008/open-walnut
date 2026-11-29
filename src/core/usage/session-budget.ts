@@ -25,6 +25,7 @@ import type { StillNeededContext } from '../human-inbox/walnut-letters/kind.js';
 import type { LetterRecord } from '../human-inbox/types.js';
 import { readHostOf } from '../sessions/session-row-owner.js';
 import { needCapability } from '../../providers/daemon-capability-need.js';
+import { sharedLoopBudget } from '../../providers/loop-budget.js';
 
 /** Engines whose per-request usage the host can price (session-cost-core.ts). */
 export { BUDGET_ENGINES };
@@ -186,6 +187,31 @@ export async function budgetLetterSettleReason(letter: LetterRecord, ctx: StillN
 const SWEEP_HOST_MS = 8_000;
 
 /**
+ * The pauses whose letter is in the inbox (sent now, or found by its op key): a pause stays listed
+ * until its limit changes, and the sweep asks nothing more about it. Kept to the pauses the last
+ * pass listed; after a restart the first pass asks the inbox once per pause (by op key), so a pause
+ * from before still gets its one letter. 2026-11-28: every pass sent each listed pause through the
+ * letter path again (the duplicate check normalized the whole inbox each time), seconds of the
+ * server's loop per pass on a loaded Mac.
+ */
+const letteredPauses = new Set<string>();
+/**
+ * The price list each host's connection was last handed, and when: a host that still answers
+ * another hash (its save failed, say) gets the list again a minute later, not every pass. A daemon
+ * that restarted keeps its saved list (usage-budget-runtime setPrices), so it answers the same hash;
+ * one that lost it gets the list within that minute.
+ */
+const pricesPushed = new Map<string, { conn: object; hash: string; at: number }>();
+const PRICES_PUSH_AGAIN_MS = 60_000;
+
+/** For tests: forget the pauses lettered and the prices pushed, as a restarted server does. */
+export function resetBudgetSweepForTests(): void {
+  letteredPauses.clear();
+  pricesPushed.clear();
+  pausesSeen.clear();
+}
+
+/**
  * Tell the user about every pause once: one bounded list call per connected
  * host. The host keeps a pause (with its id) across a Mac that was off, so the
  * first sweep after the Mac returns still finds it; the letter's op key keeps
@@ -212,7 +238,8 @@ export async function sweepSessionBudgets(opts: { shouldStop?: () => boolean } =
       const first = await conn.send('usage.budget.list', { runtimeIds, home: WALNUT_HOME }, SWEEP_HOST_MS);
       let listed = first.ok ? first.result as { budgets?: ListedBudget[]; pricesHash?: string | null } | undefined : undefined;
       // A host holding another price list gets this one (once per change).
-      if (listed && listed.pricesHash !== prices.hash && !opts.shouldStop?.()) {
+      if (listed && listed.pricesHash !== prices.hash && !opts.shouldStop?.() && pricesDue(host, conn, prices.hash)) {
+        pricesPushed.set(host, { conn, hash: prices.hash, at: Date.now() });
         const again = await conn.send('usage.budget.list', { runtimeIds, home: WALNUT_HOME, prices }, SWEEP_HOST_MS);
         if (again.ok) listed = again.result as typeof listed;
       }
@@ -222,17 +249,33 @@ export async function sweepSessionBudgets(opts: { shouldStop?: () => boolean } =
       return listed?.budgets ?? [];
     } catch { return []; }
   }));
+  const listedPauses = new Set<string>();
   for (const budget of lists.flat()) {
     if (budget.state !== 'paused' || !budget.pauseId) continue;
     paused += 1;
+    listedPauses.add(budget.pauseId);
+    if (letteredPauses.has(budget.pauseId) || opts.shouldStop?.()) continue;
+    // Many new pauses at once (the first pass after a restart) share the loop with its other work.
+    if (sharedLoopBudget.over()) await sharedLoopBudget.yieldTurn();
     if (await sendPauseLetter(budget)) sent += 1;
+    letteredPauses.add(budget.pauseId);
   }
+  for (const pauseId of letteredPauses) if (!listedPauses.has(pauseId)) letteredPauses.delete(pauseId);
   return { hosts, paused, sent };
 }
 
+/** This host has not been handed this price list on this connection within the last minute. */
+function pricesDue(host: string, conn: object, hash: string): boolean {
+  const last = pricesPushed.get(host);
+  return !last || last.conn !== conn || last.hash !== hash || Date.now() - last.at >= PRICES_PUSH_AGAIN_MS;
+}
+
 async function sendPauseLetter(budget: ListedBudget): Promise<boolean> {
-  const { sendLetterOnce } = await import('../human-inbox/store.js');
+  const { findLetterByOp, sendLetterOnce } = await import('../human-inbox/store.js');
   const { walnutLetterLanguage } = await import('../human-inbox/walnut-letters/languages.js');
+  const opKey = `${BUDGET_PAUSED.id}:${budget.pauseId}`;
+  // A pause lettered before this server started: found by its op key, nothing rendered.
+  if (await findLetterByOp(opKey)) return false;
   const session = await getSessionByClaudeId(budget.sid);
   const letter = BUDGET_PAUSED.render(await walnutLetterLanguage(), letterParams(budget, session?.title ?? ''));
   const { duplicate } = await sendLetterOnce({
@@ -242,6 +285,6 @@ async function sendPauseLetter(budget: ListedBudget): Promise<boolean> {
     ...(session?.taskId ? { taskRefs: [session.taskId] } : {}),
     sender: { sessionId: 'external', host: session?.host ?? 'local' },
   // By the pause alone: a budget that follows its session to a new thread id keeps its pause.
-  }, { opKey: `${BUDGET_PAUSED.id}:${budget.pauseId}` });
+  }, { opKey });
   return !duplicate;
 }

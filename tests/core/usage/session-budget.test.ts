@@ -2,17 +2,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMockConstants } from '../../helpers/mock-constants.js';
 vi.mock('../../../src/constants.js', () => createMockConstants('session-budget'));
 const mocks = vi.hoisted(() => ({
-  send: vi.fn(), sessions: vi.fn(), alive: vi.fn(), config: vi.fn(), capability: vi.fn(), connected: vi.fn(), letter: vi.fn(),
+  send: vi.fn(), sessions: vi.fn(), alive: vi.fn(), config: vi.fn(), capability: vi.fn(), connected: vi.fn(), letter: vi.fn(), byOp: vi.fn(),
 }));
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: mocks.config }));
 vi.mock('../../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: mocks.sessions, listNonTerminalSessions: mocks.alive }));
-vi.mock('../../../src/core/human-inbox/store.js', () => ({ sendLetterOnce: mocks.letter }));
+vi.mock('../../../src/core/human-inbox/store.js', () => ({ sendLetterOnce: mocks.letter, findLetterByOp: mocks.byOp }));
 vi.mock('../../../src/providers/daemon-connection.js', () => {
   const conn = { connect: async () => {}, hasCapability: (c: string) => mocks.capability(c), send: (...a: unknown[]) => mocks.send(...a) };
   return { getDaemonConnection: async () => conn, getConnectedDaemonConnection: (host: string) => mocks.connected(host) ? conn : null };
 });
 import { resetPriceBookForTests } from '../../../src/core/usage/price-book.js';
-import { budgetLetterSettleReason, configureSessionBudget, getSessionBudget, pauseLetterMarkdown, sweepSessionBudgets } from '../../../src/core/usage/session-budget.js';
+import { budgetLetterSettleReason, configureSessionBudget, getSessionBudget, pauseLetterMarkdown, resetBudgetSweepForTests, sweepSessionBudgets } from '../../../src/core/usage/session-budget.js';
 
 const budget = { limitUsd: 10, spentUsd: 4, state: 'active', reason: null, revision: 1, updatedAt: null, responses: 3,
   unpricedResponses: 0, unpricedModel: null, pausedAt: null, pauseId: null, stopError: null, engine: 'claude' };
@@ -21,6 +21,8 @@ const SNAPSHOT = { source: 'litellm' as const, url: '', fetchedAt: '2026-10-23T0
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetBudgetSweepForTests();
+  mocks.byOp.mockResolvedValue(null);
   resetPriceBookForTests(SNAPSHOT);
   mocks.capability.mockImplementation((c: string) => c === 'budget-v2');
   mocks.sessions.mockResolvedValue({ claudeSessionId: 'example-session', title: 'Example task', taskId: 'task-1', engine: 'claude', cwd: '/w' });
@@ -87,6 +89,32 @@ describe('pause letters', () => {
     expect(mocks.letter).toHaveBeenCalledTimes(1);
     expect(mocks.letter.mock.calls[0][1]).toEqual({ opKey: 'budget-paused:p-1' });
     expect(mocks.letter.mock.calls[0][0]).toMatchObject({ type: 'review', taskRefs: ['task-1'], subject: expect.stringContaining('$10.40') });
+  });
+
+  it('a host that keeps another price list is handed this one once a minute, not every pass', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      mocks.config.mockResolvedValue({ hosts: {} });
+      mocks.send.mockResolvedValue({ ok: true, result: { budgets: [], pricesHash: 'other' } });
+      const pushes = () => mocks.send.mock.calls.filter(c => (c[1] as { prices?: unknown }).prices).length;
+      await sweepSessionBudgets();
+      await sweepSessionBudgets();
+      expect(pushes()).toBe(1);
+      vi.setSystemTime(Date.now() + 61_000);
+      await sweepSessionBudgets();
+      expect(pushes()).toBe(2);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('a pause whose letter is already in the inbox is not sent again, and is not asked about on the next pass', async () => {
+    mocks.config.mockResolvedValue({ hosts: {} });
+    mocks.send.mockResolvedValue({ ok: true, result: { budgets: [paused], pricesHash: 'x' } });
+    mocks.byOp.mockResolvedValue({ id: 'lt-1' });
+    expect(await sweepSessionBudgets()).toMatchObject({ paused: 1, sent: 0 });
+    expect(mocks.byOp).toHaveBeenCalledWith('budget-paused:p-1');
+    expect(await sweepSessionBudgets()).toMatchObject({ paused: 1, sent: 0 });
+    expect(mocks.byOp).toHaveBeenCalledTimes(1);
+    expect(mocks.letter).not.toHaveBeenCalled();
   });
 
   it('skips a host that is not connected or not on budget-v2, and one that does not answer', async () => {
