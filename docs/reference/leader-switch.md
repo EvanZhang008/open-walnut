@@ -597,7 +597,8 @@ experiment on). The server runs from `promoted` on and the commit may land after
   move's transcript that cannot be written stops the move. The new session starts with no message: the node's next
   message reads the carried context (a new session id, the conversation as text: tier 1 of the design).
 - **The second tier:** with the `move_resumes_transcript` experiment on, the new session continues the old
-  conversation itself. The archived transcript is also placed under the new folder's engine name
+  conversation itself. It and `move_carries_engine_data` keep their own switches: "Every experiment on" turns neither
+  on until a real session has moved on a deployed build (Walnut VP, 2026-11-29). The archived transcript is also placed under the new folder's engine name
   (`projects/<F(new)>/<old id>.jsonl` on the target: never over a file there unless it holds the same bytes, which only
   an earlier try of the move leaves) and checked by sha256, and the new session starts as
   `--resume <old id> --fork-session --session-id <new id>` (`startSessionForTask` `forkedFromSessionId`). Its context

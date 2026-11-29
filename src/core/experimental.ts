@@ -380,9 +380,10 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'move_carries_engine_data',
     name: 'Moves carry Claude Code\'s own data',
-    description: 'When a task moves to another machine, Claude Code\'s own data of its folder goes along: the memory it keeps for the folder (placed under the new folder, never over a file already there), the old conversation\'s raw transcript, its subagents\' transcripts and its task list (kept beside the moved work), and the pictures, plans and scheduled tasks the conversation names. The new session is told what came and what did not, and the move checks the memory arrived. Off: a move carries the task\'s work and the conversation as text, as before.',
+    description: 'When a task moves to another machine, Claude Code\'s own data of its folder goes along: the memory it keeps for the folder (placed under the new folder, never over a file already there), the old conversation\'s raw transcript, its subagents\' transcripts and its task list (kept beside the moved work), and the pictures, plans and scheduled tasks the conversation names. The new session is told what came and what did not, and the move checks the memory arrived. Off: a move carries the task\'s work and the conversation as text, as before. "Every experiment on" does not turn this on: it changes what every move of a Claude Code task does, and it has not yet moved a real session on a deployed build, so it keeps its own switch.',
     summary: 'A task that moves to another machine takes Claude Code\'s memory, task list, plans, pictures and scheduled tasks along.',
     default: false,
+    ownSwitchOnly: true,
   },
   {
     id: 'machine_descriptions',
@@ -401,9 +402,10 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'move_resumes_transcript',
     name: 'Moves continue the conversation itself',
-    description: 'When a task that carries Claude Code\'s own data moves to another machine, the new session continues the old conversation itself instead of reading it as text: a copy of the old transcript is placed under the new folder and Claude Code forks a new session from it. Only on a Claude Code version checked to do this; any other version, or a copy that could not be placed, moves the conversation as text, as before. Off: always as text.',
+    description: 'When a task that carries Claude Code\'s own data moves to another machine, the new session continues the old conversation itself instead of reading it as text: a copy of the old transcript is placed under the new folder and Claude Code forks a new session from it. Only on a Claude Code version checked to do this; any other version, or a copy that could not be placed, moves the conversation as text, as before. Off: always as text. "Every experiment on" does not turn this on: it changes how every moved Claude Code session starts, and it has not yet moved a real session on a deployed build, so it keeps its own switch.',
     summary: 'A moved Claude Code session continues the old conversation itself, not a text copy (checked versions only).',
     default: false,
+    ownSwitchOnly: true,
   },
   {
     id: 'reply_language_gate',

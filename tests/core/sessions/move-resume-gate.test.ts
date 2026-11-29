@@ -25,3 +25,15 @@ describe('resumeTranscriptOn', () => {
     expect(judged).toEqual({ ok: false, why: 'cloud starts its sessions itself, which does not fork' });
   });
 });
+
+// Walnut VP, 2026-11-29: both move experiments had never moved a real session on a deployed build, so "Every
+// experiment on" must not turn them on; only their own switch does.
+describe('the two move experiments keep their own switch', () => {
+  it('"Every experiment on" turns neither on; its own switch turns each on', async () => {
+    const { experimentalEnabled } = await import('../../../src/core/experimental.js');
+    for (const id of ['move_carries_engine_data', 'move_resumes_transcript'] as const) {
+      expect(experimentalEnabled({ every_experiment: true }, id), id).toBe(false);
+      expect(experimentalEnabled({ every_experiment: true, [id]: true }, id), id).toBe(true);
+    }
+  });
+});
