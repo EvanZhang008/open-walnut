@@ -10,7 +10,8 @@
  *  3. Approve on the card: the server has it approved, and it leaves the card and the corner.
  *  4. A second ask of the worker, approved on the corner card instead: it leaves the thread's card too.
  *  5. The flat list (brief_off off, the default): its "in progress" list opens by itself for this
- *     visit, never writing his kept show-this choice; his click folds it again.
+ *     visit, never writing his kept show-this choice, and its line says the approval waits there
+ *     (never "nothing for you"); his click folds it again.
  * The fixture is shared: this file makes its own project, tasks and thread, and turns brief_off off
  * again at the end (its default, as the other brief_off specs leave it).
  * Record: APR_VIDEO=1 bun x playwright test thread-approval
@@ -189,7 +190,9 @@ test('the flat list opens its in-progress list for the approval, this visit only
   const id = await ask(request, `Publish the flat list ${STAMP}`)
   await expect(list.locator(`[data-testid="thread-approval"][data-approval-id="${id}"]`)).toBeVisible({ timeout: 15_000 })
   await expect(page.getByTestId('org-threads-hidden')).toHaveAttribute('aria-expanded', 'true')
-  await caption(page, '5  默认列表：进行中的那组自动展开，只这一次，不改你保存的设置')
+  // Its line says the approval waits there, never "nothing for you".
+  await expect(page.getByTestId('org-threads-hidden')).toHaveText('1 in progress, 1 approval waits for you')
+  await caption(page, '5  默认列表：进行中的那组自动展开、写明「1 approval waits for you」，只这一次，不改你保存的设置')
   expect(await page.evaluate(() => localStorage.getItem('open-walnut-view:org.threads.showInProgress'))).toBeNull()
   // He folds it again: it folds, and his own click is what his kept choice reads (off).
   await page.getByTestId('org-threads-hidden').click()

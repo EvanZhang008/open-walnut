@@ -60,3 +60,18 @@ export function threadsToReveal(
   }
   return out;
 }
+
+/** How many approvals wait on these cards (`waiting`: thread id to its count). Pure. */
+export function waitingOn(list: readonly OrgThread[], waiting: ReadonlyMap<string, number>): number {
+  return list.reduce((n, t) => n + (waiting.get(t.id) ?? 0), 0);
+}
+
+/**
+ * A line of the Threads view that would say nothing there is for him, when approvals wait on its
+ * cards: it says they do instead ("2 in progress, 1 approval waits for you"; the phone's
+ * OrgThreadApprovalsModel.waitingWords). Every such line goes through this
+ * (tests/web/thread-approvals.test.ts).
+ */
+export function waitingWords(n: number): string {
+  return n === 1 ? '1 approval waits for you' : `${n} approvals wait for you`;
+}

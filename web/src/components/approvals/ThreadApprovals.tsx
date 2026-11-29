@@ -44,6 +44,17 @@ export function useRevealApprovalThreads(node: string, all: readonly OrgThread[]
   }, [node, all, tasks, items, reveal]);
 }
 
+/** How many approvals wait on each thread's card: thread id to its count (none for a closed one). */
+export function useWaitingApprovals(all: readonly OrgThread[] | null, tasks: readonly Task[]): ReadonlyMap<string, number> {
+  const { items } = useApprovals();
+  return useMemo(() => {
+    const out = new Map<string, number>();
+    if (!all?.length) return out;
+    for (const [id, list] of threadApprovals(all, [...items.values()], tasks)) out.set(id, list.length);
+    return out;
+  }, [all, items, tasks]);
+}
+
 /** Mounted only while the card shows one: its clock ticks here, never on every card. */
 function ThreadApprovalList({ list }: { list: readonly Approval[] }) {
   const s = useApprovals();

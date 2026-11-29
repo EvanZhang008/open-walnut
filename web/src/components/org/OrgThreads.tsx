@@ -87,7 +87,8 @@ import { Answer, CardWords, Words } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
 import { FOLDED_GROUPS, THREAD_GROUPS, THREAD_GROUP_LABELS, ackCardLine, backFromKnown, groupThreads, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
 import { TaskChips } from './ThreadTaskChips';
-import { ThreadApprovals, useRevealApprovalThreads } from '@/components/approvals/ThreadApprovals';
+import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
+import { waitingOn, waitingWords } from '@/components/approvals/thread-approvals';
 import { KnownBlock } from './ThreadKnown';
 import { OrgThreadsByState, ThreadsEmpty } from './OrgThreadsByState';
 import { useThreadsHold } from './useThreadsHold';
@@ -515,6 +516,11 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   // A thread whose work waits on his approval opens where it is folded, once per approval, so the
   // approval on its card is in sight; folded again by him, it stays folded (ThreadApprovals.tsx).
   useRevealApprovalThreads(foldNode, all, tasks, revealCard);
+  // Approvals waiting on the cards below the open ones: the lines that would say nothing below is
+  // for him say they wait instead (waitingWords).
+  const waiting = useWaitingApprovals(all, tasks);
+  const waitingHidden = waitingOn(hidden, waiting);
+  const waitingBelow = waitingHidden + waitingOn(snoozed, waiting);
   // Nothing in either view: one empty line (ThreadsEmpty). A new topic starts from the Org list's
   // Topics heading or a task's menu, never here: a topic is not a thread (2026-11-23, the user, on
   // "+ New topic" in the Threads view: "Topic is topic").
@@ -535,7 +541,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
       {!groups && (<>
       {watchingList}
       {all !== null && !open.length && (hidden.length || snoozed.length
-        ? <EmptyState size="section" title="Nothing for you now" hint={`${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
+        ? <EmptyState size="section" title={waitingBelow ? `${waitingWords(waitingBelow)} below` : 'Nothing for you now'} hint={`${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
             : <ThreadsEmpty />)}
       {!!open.length && <ul className="org-thread-list" data-testid="org-thread-list" data-show="open">{hold.open.map((t) => card(t))}</ul>}
       {snoozed.length > 0 && (
@@ -546,7 +552,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
       {snoozedOpen && snoozed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-snoozed" data-show="snoozed">{snoozed.map((t) => card(t))}</ul>}
       {hidden.length > 0 && (
         <DisclosureButton expanded={hiddenOpen} className="org-threads-closed-toggle" data-testid="org-threads-hidden" onClick={() => { if (hiddenOpen) openList('hidden', false); setShowHidden(!hiddenOpen); }}>
-          {hidden.length} in progress, nothing for you
+          {hidden.length} in progress, {waitingHidden ? waitingWords(waitingHidden) : 'nothing for you'}
         </DisclosureButton>
       )}
       {hiddenOpen && hidden.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-hidden" data-show="hidden">{hidden.map((t) => card(t))}</ul>}

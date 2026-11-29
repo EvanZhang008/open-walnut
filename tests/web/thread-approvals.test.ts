@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Approval } from '../../web/src/api/approvals';
 import type { OrgThread } from '../../web/src/api/org-threads';
-import { threadApprovals, threadsToReveal } from '../../web/src/components/approvals/thread-approvals';
+import { threadApprovals, threadsToReveal, waitingOn, waitingWords } from '../../web/src/components/approvals/thread-approvals';
 
 const ROOT = path.resolve(__dirname, '../..');
 const thread = (id: string, over: Partial<OrgThread> = {}): OrgThread => ({
@@ -81,6 +81,37 @@ describe('a folded card with an approval comes into sight', () => {
     const phone = fs.readFileSync(path.join(ROOT, 'ios-native/Walnut/Views/Org/OrgThreadsView.swift'), 'utf8');
     expect(phone).toMatch(/\.onChange\(of: folded, initial: true\)/);
     expect(phone).toMatch(/approvalFolds\(sections, all: all\)/);
+  });
+});
+
+describe('a line never says nothing is for him while an approval waits there', () => {
+  it('says how many wait instead', () => {
+    expect(waitingWords(1)).toBe('1 approval waits for you');
+    expect(waitingWords(3)).toBe('3 approvals wait for you');
+    const waiting = new Map([['th-a', 2], ['th-b', 1]]);
+    expect(waitingOn([thread('th-a'), thread('th-c')], waiting)).toBe(2);
+    expect(waitingOn([], waiting)).toBe(0);
+  });
+
+  // 2026-11-29: the default flat list opened its "1 in progress, nothing for you" list for an
+  // approval waiting on a card in it. Every quoted "nothing for you" in the web app reads the
+  // waiting approvals on its own line; a new one that does not fails here.
+  it('every such line reads the waiting approvals', () => {
+    const roots = ['web/src'];
+    const hits: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
+        const rel = `${dir}/${e.name}`;
+        if (e.isDirectory()) { if (e.name !== 'node_modules') walk(rel); continue; }
+        if (!/\.(tsx?|swift)$/.test(e.name) || /\.test\./.test(e.name)) continue;
+        fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n').forEach((line, i) => {
+          if (/['"`][^'"`\n]*nothing for you/i.test(line)) hits.push(`${rel}:${i + 1}: ${line.trim()}`);
+        });
+      }
+    };
+    for (const r of roots) walk(r);
+    expect(hits.length).toBeGreaterThanOrEqual(2);
+    expect(hits.filter((h) => !/waiting/.test(h.slice(h.indexOf(': ') + 2)))).toEqual([]);
   });
 });
 
