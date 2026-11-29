@@ -130,7 +130,7 @@ struct OrgThreadsView: View {
                     } else if sections.open.isEmpty, let expected = OrgThreadModel.unreadCount(serverCount: store.shownCount, nodeCount: nodeShown, read: sections.open.count) {
                         unreadable(expected)
                     } else if sections.open.isEmpty {
-                        emptyText(sections)
+                        emptyText(sections, waiting: folded.count)
                     }
                     // Watching first: the ones he watches, each also in its own group below
                     // (2026-11-23, the user: a watch is its own category, like a task's).
@@ -574,10 +574,11 @@ struct OrgThreadsView: View {
         .accessibilityIdentifier("org.threads.unreadable")
     }
 
-    private func emptyText(_ s: OrgThreadModel.Sections) -> some View {
+    /// `waiting`: the approvals waiting on cards the folds below hold (`approvalFolds`).
+    private func emptyText(_ s: OrgThreadModel.Sections, waiting: Int) -> some View {
         let quiet = !s.working.isEmpty || !s.waiting.isEmpty || !s.snoozed.isEmpty || !s.known.isEmpty
         return VStack(alignment: .leading, spacing: 6) {
-            Text(quiet ? "Nothing for you now" : "No open threads")
+            Text(OrgThreadApprovalsModel.emptyTitle(quiet: quiet, waiting: waiting))
                 .font(.headline)
             Text(quiet
                  ? "\(name) is on the ones below. Each comes back here when there is news."

@@ -43,6 +43,17 @@ enum OrgThreadApprovalsModel {
         }
         return out
     }
+
+    /// "1 approval waits for you": the web's waitingWords (thread-approvals.ts).
+    static func waitingWords(_ n: Int) -> String {
+        n == 1 ? "1 approval waits for you" : "\(n) approvals wait for you"
+    }
+
+    /// The empty list's title: with approvals waiting on cards in the folds below it says so, never
+    /// that nothing is for him. Pure.
+    static func emptyTitle(quiet: Bool, waiting: Int) -> String {
+        waiting > 0 ? "\(waitingWords(waiting)) below" : quiet ? "Nothing for you now" : "No open threads"
+    }
 }
 
 struct OrgThreadApprovals: View {
@@ -119,12 +130,9 @@ struct OrgThreadApprovals: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // A plain tinted box, no coloured bar down one side (the web's no-side-bars rule): its
+        // "Approve?" label in the tint says what it is.
         .background(Color(uiColor: .tertiarySystemGroupedBackground), in: Theme.Radius.shape(Theme.Radius.md))
-        .overlay(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12, style: .continuous)
-                .fill(Theme.tint)
-                .frame(width: 3)
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.thread.approval.\(a.id)")
     }

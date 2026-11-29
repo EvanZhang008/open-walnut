@@ -63,6 +63,13 @@ final class OrgThreadApprovalsTests: XCTestCase {
         XCTAssertEqual(out, ["apr-w": .working])
     }
 
+    func testTheEmptyListSaysApprovalsWaitBelowNeverThatNothingIsForHim() {
+        XCTAssertEqual(OrgThreadApprovalsModel.emptyTitle(quiet: true, waiting: 1), "1 approval waits for you below")
+        XCTAssertEqual(OrgThreadApprovalsModel.emptyTitle(quiet: true, waiting: 2), "2 approvals wait for you below")
+        XCTAssertEqual(OrgThreadApprovalsModel.emptyTitle(quiet: true, waiting: 0), "Nothing for you now")
+        XCTAssertEqual(OrgThreadApprovalsModel.emptyTitle(quiet: false, waiting: 0), "No open threads")
+    }
+
     func testAScriptWithNoTaskAndAParentLoopShowNowhere() throws {
         let none = try approval("apr-none", task: nil)
         let loop = try approval("apr-loop", task: "t-a")

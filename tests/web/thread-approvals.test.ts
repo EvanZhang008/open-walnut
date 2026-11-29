@@ -96,10 +96,10 @@ describe('a line never says nothing is for him while an approval waits there', (
   });
 
   // 2026-11-29: the default flat list opened its "1 in progress, nothing for you" list for an
-  // approval waiting on a card in it. Every quoted "nothing for you" in the web app reads the
-  // waiting approvals on its own line; a new one that does not fails here.
-  it('every such line reads the waiting approvals', () => {
-    const roots = ['web/src'];
+  // approval waiting on a card in it. Every quoted "nothing for you" in the web app and the phone
+  // reads the waiting approvals on its own line; a new one that does not fails here.
+  it('every such line, on the web and the phone, reads the waiting approvals', () => {
+    const roots = ['web/src', 'ios-native/Walnut'];
     const hits: string[] = [];
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
@@ -112,7 +112,7 @@ describe('a line never says nothing is for him while an approval waits there', (
       }
     };
     for (const r of roots) walk(r);
-    expect(hits.length).toBeGreaterThanOrEqual(2);
+    expect(hits.length).toBeGreaterThanOrEqual(3);
     expect(hits.filter((h) => !/waiting/.test(h.slice(h.indexOf(': ') + 2)))).toEqual([]);
   });
 });
