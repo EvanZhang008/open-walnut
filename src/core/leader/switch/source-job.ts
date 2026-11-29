@@ -222,9 +222,7 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
    * wait-target and hand-off steps, which a resume or a cancel may reach without that step's end (a kill in the final
    * batch whose resume was refused, a commit that stood before the cancel). Idempotent: a standby that runs is kept.
    */
-  const afterFinalMark = async (o: { again?: boolean } = { again: true }): Promise<string> => {
-    // Once kept (the stoppedAt and the batch), only the steps that end the stop keep it again.
-    if (!o.again && s.stoppedAt !== undefined && s.finalBatch !== undefined) return ''
+  const afterFinalMark = async (): Promise<string> => {
     const fin = readFinalStopResult(s.sourceHome, s.id)
     if (!fin?.ok) return ''
     s.finalBatch = fin.batch
@@ -311,7 +309,7 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
           break
         }
         case 'wait-target': {
-          await afterFinalMark({ again: false })
+          await afterFinalMark()
           const until = Date.parse(s.commitDeadline ?? s.stoppedAt ?? s.startedAt) + takeBackMs(settings)
           let told = ''
           for (;;) {
@@ -336,7 +334,7 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
           if (s.commit === undefined && c !== undefined) s.commit = c
           writeMarker(s.sourceHome, { switchId: s.id, to: s.to, state: 'handed-over', handover: s.handover, ...(c ? { commit: c } : {}), ...(target.doors?.length ? { leaderDoors: target.doors } : {}), at: new Date().toISOString() })
           // After the marker: the old home boots as the handed-over standby, never as a server that may lead.
-          await afterFinalMark({ again: false })
+          await afterFinalMark()
           // Records first (the marker), mode second: this machine's service follows the new leader as
           // its replica (the mode's home: the Walnut it follows, the new leader's data dir). The pointer
           // lets the service's start hook find this record when a kill fell between the two.

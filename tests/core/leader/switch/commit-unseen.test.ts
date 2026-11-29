@@ -22,7 +22,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import YAML from 'yaml'
-import { forgetLocalWitnesses, setUpLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
+import { forgetLocalWitnesses, serveLocalWitness, setUpLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
 import { startPermitRuntime, type PermitRuntime } from '../../../../src/core/leader/switch/runtime.js'
 import { setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
 import { appendMayAct, readMarker, readPromoted, writePromoted } from '../../../../src/core/leader/switch/records.js'
@@ -86,7 +86,7 @@ afterEach(async () => {
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-const start = async (m: MachinePlace, o: { commitHandover?: number; commitUntil?: number } = {}) => {
+const start = async (m: MachinePlace, o: { commitHandover?: number; commitUntil?: number; commitKind?: 'takeover' | 'forward' } = {}) => {
   const r = await startPermitRuntime({ home: m.home, holderId: m.id, settings, trial: false, ...o })
   runtimes.push(r)
   return r
@@ -95,7 +95,7 @@ const start = async (m: MachinePlace, o: { commitHandover?: number; commitUntil?
 /** A machine as the jobs see it: its server is a real permit runtime on its home; `hooks` run at its starts. */
 class RuntimeSide implements SwitchSide {
   rt: PermitRuntime | null = null
-  starts: Array<{ mode: ServerMode; commitHandover?: number }> = []
+  starts: Array<{ mode: ServerMode; commitHandover?: number; commitKind?: string }> = []
   constructor(readonly machine: MachinePlace, private hooks: { onStart?: (mode: ServerMode, commitHandover?: number) => void | Promise<void>; afterStart?: (rt: PermitRuntime, commitHandover?: number) => void } = {}) {}
   runningServer() { return this.rt ? { pid: process.pid, port: null } : null }
   standbyServer() { return null }
@@ -104,11 +104,11 @@ class RuntimeSide implements SwitchSide {
     if (this.rt) { await this.rt.stop(); this.rt = null }
     return { wasRunning: was }
   }
-  async startServer(mode: ServerMode, _t?: number, commitHandover?: number, _id?: string, commitUntil?: number): Promise<StartResult> {
-    this.starts.push({ mode, ...(commitHandover !== undefined ? { commitHandover } : {}) })
+  async startServer(mode: ServerMode, _t?: number, commitHandover?: number, _id?: string, commitUntil?: number, commitKind?: 'takeover' | 'forward'): Promise<StartResult> {
+    this.starts.push({ mode, ...(commitHandover !== undefined ? { commitHandover } : {}), ...(commitKind ? { commitKind } : {}) })
     await this.hooks.onStart?.(mode, commitHandover)
     if (mode === 'trial') return { ok: true }
-    this.rt = await start(this.machine, { ...(commitHandover !== undefined ? { commitHandover } : {}), ...(commitUntil !== undefined ? { commitUntil } : {}) })
+    this.rt = await start(this.machine, { ...(commitHandover !== undefined ? { commitHandover } : {}), ...(commitUntil !== undefined ? { commitUntil } : {}), ...(commitKind ? { commitKind } : {}) })
     this.hooks.afterStart?.(this.rt, commitHandover)
     return { ok: true }
   }
@@ -239,20 +239,64 @@ describe('the commit stood while the new leader\'s job could not read it (real w
   }, 90_000)
 })
 
+describe('a split nobody can read, the new leader never having held (the review\'s state)', () => {
+  it('held; --resume goes forward over it once the records ran out: B leads, A\'s --cancel hands off', async () => {
+    // A led on grant 1 at every witness; its handover (2) reached w1 and w2 only; B's commit renew (3) reached w2 only.
+    const a = await start(A())
+    off(2)
+    const h = await a.handover('machine-b')
+    expect(h.ok).toBe(true)
+    const handover = h.record!.number
+    await a.stop()
+    runtimes.splice(runtimes.indexOf(a), 1)
+    on(2)
+    // B's commit start sent its renew on the handover, and only w2 took it (its process then stopped).
+    const commitStartedAt = new Date(Date.now() - 1).toISOString()
+    const onW2 = JSON.parse(fs.readFileSync(path.join(settings.witnesses[1]!.dir, 'permit-record.json'), 'utf8')).held as PermitRecord & { from?: string; to?: string }
+    const { from: _f, to: _t, ...base } = onW2
+    const renew = { ...base, kind: 'renew', by: 'machine-b', holder: 'machine-b', number: handover + 1, nonce: 'b-commit-1' } as PermitRecord
+    const reply = await serveLocalWitness(settings.witnesses[1]!, { type: 'propose', record: renew }, settings.params)
+    expect(reply?.ok).toBe(true)
+    const held = settings.witnesses.map((w) => JSON.parse(fs.readFileSync(path.join(w.dir, 'permit-record.json'), 'utf8')).held as PermitRecord)
+    expect(held.map((r) => [r.kind, r.by])).toEqual([['handover', 'machine-a'], ['renew', 'machine-b'], [held[2]!.kind, 'machine-a']])
+    expect(held[2]!.number).toBeLessThan(handover)
+    // The job gave up on its commit: held (nobody can say it never stood, nobody can say it did).
+    targetAt('cancel', handover, { commitStartedAt, recordsCommitStart: true, rollbackWhy: 'the new leader\'s commit did not reach a majority of the witnesses inside the commit window' })
+    const first = await runTargetJob({ standbyDir: B().standbyDir, switchId: SWITCH, side: new RuntimeSide(B()), env, notes: notes(), setServiceRole: noRole, serviceLeadRefusal: async () => null }).catch((e: Error) => e)
+    expect(first).toBeInstanceOf(StayPut)
+    expect(readTargetState(B().standbyDir, SWITCH)?.held?.why).toMatch(/goes forward over it/)
+    sourceAt(handover)
+    fs.writeFileSync(sourceCancelFile(A().home), JSON.stringify({ switchId: SWITCH }))
+    const aSide = new RuntimeSide(A())
+    await expect(runSourceJob({ home: A().home, resume: true, side: aSide, env, notes: null, setServiceRole: noRole })).rejects.toThrow(/no record stands at a majority/)
+    // A person's --resume: forward.
+    const side = new RuntimeSide(B())
+    const st = await runTargetJob({ standbyDir: B().standbyDir, switchId: SWITCH, side, env, notes: notes(), setServiceRole: noRole, serviceLeadRefusal: async () => null }) as TargetState
+    expect(st.step).toBe('done')
+    expect(st.forward).toBeDefined()
+    expect(side.starts[0]).toEqual({ mode: 'leader', commitHandover: handover, commitKind: 'forward' })
+    expect(side.rt?.mayAct()).toBe(true)
+    expect(movedAside()).toEqual([])
+    const src = await runSourceJob({ home: A().home, resume: true, side: aSide, env, notes: null, setServiceRole: noRole })
+    expect(src.step).toBe('done')
+    expect(aSide.starts).toEqual([])
+  }, 120_000)
+})
+
 describe('the target job\'s cancel step once the commit\'s server ran (the witnesses\' read given)', () => {
   const rec = (n: number, kind: PermitRecord['kind'], by: string, extra: Partial<PermitRecord> = {}): PermitRecord =>
     ({ kind, holder: by, by, number: n, nonce: `n-${by}`, validMs: 3000, list: ['w1', 'w2', 'w3'], cfg: 'c', epoch: 0, ...extra }) as PermitRecord
   const HANDOVER = rec(9, 'handover', 'machine-a', { holder: 'machine-b', from: 'machine-a', to: 'machine-b' })
   /** A side whose server answers that it may act as soon as it runs. */
-  const plainSide = (): SwitchSide & { running: boolean; starts: ServerMode[] } => {
+  const plainSide = (): SwitchSide & { running: ServerMode | null; starts: ServerMode[]; stops: number } => {
     const s = {
-      machine: B(), running: false, starts: [] as ServerMode[],
+      machine: B(), running: null as ServerMode | null, starts: [] as ServerMode[], stops: 0,
       runningServer: () => (s.running ? { pid: process.pid, port: null } : null),
       standbyServer: () => null,
-      stopServer: async () => { const was = s.running; s.running = false; return { wasRunning: was } },
-      startServer: async (mode: ServerMode) => { s.starts.push(mode); s.running = mode === 'leader'; return { ok: true } },
+      stopServer: async () => { const was = !!s.running; if (was) s.stops++; s.running = null; return { wasRunning: was } },
+      startServer: async (mode: ServerMode) => { s.starts.push(mode); s.running = mode; return { ok: true } },
       startStandby: async () => ({ ok: true }),
-      api: async () => ({ status: 200, json: { permit: { mayAct: s.running } } }),
+      api: async () => ({ status: 200, json: { permit: { mayAct: s.running === 'leader' } } }),
       reachWitnesses: async () => { throw new Error('not used') },
     }
     return s
@@ -314,6 +358,47 @@ describe('the target job\'s cancel step once the commit\'s server ran (the witne
     targetAt('cancel', 9, { commitStartedAt: new Date(Date.now() + 10_000).toISOString(), rollbackWhy: why })
     const st = await run(plainSide(), () => HANDOVER)
     expect(st.step).toBe('rolled-back')
+  })
+
+  it('held, this machine keeps a witness of the list: its door stays up on a trial server, stopped first by --resume', async () => {
+    // B keeps w3 (a witness on machine-b, served by its Walnut server's door); the others on A and on a box.
+    const cfg = YAML.parse(fs.readFileSync(path.join(B().home, 'config.yaml'), 'utf8'))
+    cfg.leader_switch.witnesses = [{ id: 'w1', machine: 'machine-a' }, { id: 'w2', host: 'box-1' }, { id: 'w3', machine: 'machine-b' }]
+    fs.writeFileSync(path.join(B().home, 'config.yaml'), YAML.stringify(cfg))
+    targetAt('cancel', 9, { commitStartedAt: startedAt(), rollbackWhy: why })
+    const side = plainSide()
+    const err = await run(side, () => undefined).catch((e: Error) => e)
+    expect(err).toBeInstanceOf(StayPut)
+    expect(side.starts).toEqual(['trial'])
+    expect(side.running).toBe('trial')
+    expect(readTargetState(B().standbyDir, SWITCH)?.held?.why).toMatch(/this machine's witness door stays up \(a trial server, which never leads\)/)
+    // --resume: the trial server goes before anything else (the witnesses now show the handover: rolled back).
+    const st = await run(side, () => HANDOVER)
+    expect(side.stops).toBeGreaterThanOrEqual(1)
+    expect(st.step).toBe('rolled-back')
+  })
+
+  it('held, no witness of the list on this machine: no server started', async () => {
+    targetAt('cancel', 9, { commitStartedAt: startedAt(), rollbackWhy: why })
+    const side = plainSide()
+    await expect(run(side, () => undefined)).rejects.toBeInstanceOf(StayPut)
+    expect(side.starts).toEqual([])
+  })
+
+  it('a state an older build wrote (no commitStartedAt, its commit step logged): held, not rolled back, when nobody reads it', async () => {
+    targetAt('cancel', 9, { rollbackWhy: why, log: [{ step: 'commit', at: startedAt() }, { step: 'cancel', at: new Date().toISOString() }] })
+    await expect(run(plainSide(), () => undefined)).rejects.toBeInstanceOf(StayPut)
+    expect(movedAside()).toEqual([])
+  })
+
+  it('a commit seen before, but another record at a majority now: decided again in the cancel step (held), not led on', async () => {
+    targetAt('commit', 9, { commitStartedAt: startedAt(), commitSeen: { record: 10, at: new Date().toISOString() }, recordsCommitStart: true })
+    leased(10)
+    const err = await run(plainSide(), () => rec(16, 'grant', 'machine-c')).catch((e: Error) => e)
+    expect(err).toBeInstanceOf(StayPut)
+    const st = readTargetState(B().standbyDir, SWITCH)!
+    expect(st.commit).toBeUndefined()
+    expect(readPromoted(B().home)?.state).toBe('promoted')
   })
 
   it('the restore step never moves the home aside once this machine acted (a state decided before)', async () => {

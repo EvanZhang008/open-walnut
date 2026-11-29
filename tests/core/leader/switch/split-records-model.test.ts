@@ -65,6 +65,8 @@ interface State {
   last: M
   /** The target of a handover a majority took since that lease: the switch may finish there (its commit, late or not). */
   stoodTo: M | null
+  /** A handover a majority took (its target and number): the switch's commit started again by --resume may go forward over it. */
+  fwd: { to: M; n: number } | null
   /** Each machine's process: a release ends it (its restart is a new incarnation). */
   inc: Record<M, number>
   handovers: number
@@ -76,8 +78,11 @@ interface State {
   ticks: number
 }
 
-type Split = (read: { standing: PermitRecord | null | undefined; replies: PermitReply[]; list: string[] }, me: M) => ReturnType<typeof wantFor> | null
+/** `forwardOver`: the number of a handover to `me` that stood, for a split rule that goes forward over it (runtime commitKind 'forward'). */
+type Split = (read: { standing: PermitRecord | null | undefined; replies: PermitReply[]; list: string[] }, me: M, forwardOver?: number) => ReturnType<typeof wantFor> | null
 const realSplit: Split = (read, me) => splitOwnRecordsForTest({ client: { witnessList: () => read.list } } as never, read, me)
+/** The target of a handover that stood always runs its commit as --resume's forward start does. */
+const forwardSplit: Split = (read, me, forwardOver) => splitOwnRecordsForTest({ client: { witnessList: () => read.list } } as never, read, me, forwardOver)
 
 interface Conf { list: string[]; joint: string[] | null; cfg: string; epoch: number }
 const FIRST: Conf = { list: LIST, joint: null, cfg: 'c', epoch: 0 }
@@ -161,7 +166,7 @@ function deliver(s: State, r: PermitRecord, to: number[], found?: Found): State 
   }
   // The switch may finish once its handover stands where the runtime reads it (a majority of the list it judges by):
   // the old holder wrote it, so its target leading after it is the switch, not a takeover.
-  if (r.kind === 'handover' && chosen(w, r, true)) next.stoodTo = r.to as M
+  if (r.kind === 'handover' && chosen(w, r, true)) { next.stoodTo = r.to as M; next.fwd = { to: r.to as M, n: r.number } }
   // A list change that stood: its writer's client judges by what it set up (client.ts onChosen).
   if (r.kind === 'members' && stood) {
     const at = w.find((x) => x.held?.number === r.number && x.held.nonce === r.nonce)!
@@ -176,7 +181,7 @@ function decide(s: State, me: M, split: Split, only?: number[]): PermitRecord | 
   const list = viewOf(s, me).list
   const standing = standingOf(rs, list)
   const commit = standing?.kind === 'handover' && standing.to === me ? standing.number : undefined
-  const w = split({ standing, replies: rs, list }, me) ?? wantFor(standing, me, nonceOf(s, me), commit)
+  const w = split({ standing, replies: rs, list }, me, s.fwd?.to === me ? s.fwd.n : undefined) ?? wantFor(standing, me, nonceOf(s, me), commit)
   if (w.want === 'none') return null
   return record(s, w.want === 'renew' ? 'renew' : 'grant', me, maxNumber(s) + 1)
 }
@@ -233,7 +238,7 @@ function moves(s: State, split: Split, found: Found, listChange: boolean, repair
   return out
 }
 
-const key = (s: State) => JSON.stringify([s.w.map((x) => [x.held?.kind, x.held?.by, x.held?.holder, x.held?.number, x.held?.nonce, s.t - x.acceptedAt, x.cfg, x.epoch, !!x.joint]), liveLeases(s).map((l) => [l.who, l.until - s.t]), s.last, s.stoodTo, s.inc, s.handovers, s.releases, s.members, s.ticks, confKey(s.conf.A), confKey(s.conf.B)])
+const key = (s: State) => JSON.stringify([s.w.map((x) => [x.held?.kind, x.held?.by, x.held?.holder, x.held?.number, x.held?.nonce, s.t - x.acceptedAt, x.cfg, x.epoch, !!x.joint]), liveLeases(s).map((l) => [l.who, l.until - s.t]), s.last, s.stoodTo, s.fwd, s.inc, s.handovers, s.releases, s.members, s.ticks, confKey(s.conf.A), confKey(s.conf.B)])
 
 /** Rounds of both runtimes' decisions on full links, every record run out before each (a witness holding a cancel or a grant that did not stand refuses a grant until then). Who leads, if anyone. */
 function recover(s0: State, split: Split, found: Found): M | null {
@@ -276,7 +281,7 @@ async function explore(split: Split, depth: number, listChange = false, repair: 
   const found: Found = { twoLeaders: [], takeovers: [] }
   // w4 is set up and waits to join (no list, no configuration): it takes only the change that brings it in.
   const witness = (joining: boolean): WitnessState => ({ held: null, acceptedAt: 0, list: joining ? null : LIST, joint: null, cfg: joining ? null : 'c', epoch: 0, progress: null, ops: [] })
-  const start: State = { t: 0, w: SLOTS.map((x) => witness(x === 'w4')), leases: [], last: 'A', stoodTo: null, inc: { A: 0, B: 0 }, handovers: 0, releases: 0, members: 0, ticks: 0, conf: { A: FIRST, B: FIRST } }
+  const start: State = { t: 0, w: SLOTS.map((x) => witness(x === 'w4')), leases: [], last: 'A', stoodTo: null, fwd: null, inc: { A: 0, B: 0 }, handovers: 0, releases: 0, members: 0, ticks: 0, conf: { A: FIRST, B: FIRST } }
   const s0 = deliver(start, record(start, 'grant', 'A', 1), [0, 1, 2, 3])
   const seen = new Set<string>([key(s0)])
   const stuck: Array<{ s: State; led: M | null }> = []
@@ -356,6 +361,46 @@ describe('the split records rule over every short history of two machines and th
     const [withIt, without] = await Promise.all([explore(realSplit, 5), explore(realSplit, 5, false, 'none')])
     expect(withIt.states).toBeGreaterThan(without.states)
   }, 300_000)
+
+  it('the commit started again by --resume (forward over a handover that stood): never two leases, never a takeover, nobody stuck', async () => {
+    const r = await explore(forwardSplit, Number(process.env.SPLIT_MODEL_DEPTH ?? 6))
+    console.log(`split records model, forward: ${r.states} states`)
+    expect(r.twoLeaders.slice(0, 3).map((s) => show({ s, led: null }))).toEqual([])
+    expect(r.takeovers.slice(0, 5)).toEqual([])
+    expect([r.stuck.length, ...r.stuck.slice(0, 6).map(show)]).toEqual([0])
+  }, 300_000)
+
+  it('red control: a forward that also goes over the old leader\'s records above the handover takes over', async () => {
+    // Every record of the other machine counted as the switch's: its cancel, or its grant after a rollback, too.
+    const overAll: Split = (read, me, forwardOver) => realSplit(read, me) ?? (forwardOver === undefined ? null : forwardSplit({ ...read, replies: read.replies.map((x) => (x.held && x.held.by !== me ? { ...x, held: { ...x.held, number: Math.min(x.held.number, forwardOver - 1) } } : x)) }, me, forwardOver))
+    const r = await explore(overAll, 5)
+    expect(r.takeovers.length).toBeGreaterThan(0)
+  }, 300_000)
+
+  it('the review\'s split (the handover, the new leader\'s renew that did not stand, the old leader\'s grant): only the forward start leads, and it is the switch\'s target', () => {
+    const witness = (): WitnessState => ({ held: null, acceptedAt: 0, list: LIST, joint: null, cfg: 'c', epoch: 0, progress: null, ops: [] })
+    const start: State = { t: 0, w: SLOTS.map((x) => (x === 'w4' ? { ...witness(), list: null, cfg: null } : witness())), leases: [], last: 'A', stoodTo: null, fwd: null, inc: { A: 0, B: 0 }, handovers: 0, releases: 0, members: 0, ticks: 0, conf: { A: FIRST, B: FIRST } }
+    let s = deliver(start, record(start, 'grant', 'A', 1), [0, 1, 2])
+    s = freezes(s, record(s, 'handover', 'A', 2, { holder: 'B', from: 'A', to: 'B' }))
+    s = deliver(s, record(s, 'handover', 'A', 2, { holder: 'B', from: 'A', to: 'B' }), [0, 1])
+    s = { ...deliver(s, record(s, 'renew', 'B', 3), [1]), handovers: 1 }
+    expect(showW(s)).toBe('handover 2 A->B | renew 3 B->B | grant 1 A->A | none')
+    expect(s.stoodTo).toBe('B')
+    // The old leader's server stopped at its final mark and its job does not lead over an unread commit: only B decides.
+    const bOnly = (split: Split): M | null => {
+      let x = s
+      for (let round = 0; round < 4; round++) {
+        x = { ...x, t: x.t + EXPIRE }
+        const r = decide(x, 'B', split)
+        if (r) x = deliver(x, r, [0, 1, 2])
+        const lead = liveLeases(x)
+        if (lead.length) return lead[lead.length - 1]!.who
+      }
+      return null
+    }
+    expect(bOnly(realSplit)).toBeNull()
+    expect(bOnly(forwardSplit)).toBe('B')
+  })
 
   it('red control: a grant whenever no record has a majority takes over', async () => {
     const loose: Split = (read) => (read.standing === undefined && read.replies.filter((r) => read.list.includes(r.witness)).length >= majorityOf(read.list) ? { want: 'grant' } : null)

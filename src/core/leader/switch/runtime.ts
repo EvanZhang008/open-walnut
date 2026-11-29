@@ -159,9 +159,12 @@ export interface RuntimeOptions {
   commitHandover?: number
   /**
    * 'takeover': `commitHandover` is the number of another machine's record this server takes over by a grant (an automatic
-   * takeover, takeover-job.ts): the witnesses take that grant only where the record ran out. Default 'handover'.
+   * takeover, takeover-job.ts): the witnesses take that grant only where the record ran out. 'forward': a switch's commit
+   * that its job could not read, started again by `--resume` after the final mark (target-job.ts): on the handover
+   * `commitHandover` as a commit, and over a split of the witnesses whose every record is this switch's handover, this
+   * machine's own, or below the handover (splitOwnRecords `forwardOver`). Default 'handover'.
    */
-  commitKind?: 'handover' | 'takeover'
+  commitKind?: 'handover' | 'takeover' | 'forward'
   /**
    * The witnesses name another machine while this server's home is the data home (it led here, or it waited to lead
    * here): an automatic takeover superseded it. Called once, never for a switch's trial or commit start. boot.ts marks
@@ -218,7 +221,7 @@ type Want = 'renew' | 'grant' | 'none'
  * will not change by waiting (another machine leads, or a switch to here nobody committed).
  */
 /** Tests: the split-records rule alone. */
-export const splitOwnRecordsForTest = (h: PermitHandle, read: { standing: PermitRecord | null | undefined; replies: PermitReply[] }, me: string) => splitOwnRecords(h, read, me)
+export const splitOwnRecordsForTest = (h: PermitHandle, read: { standing: PermitRecord | null | undefined; replies: PermitReply[] }, me: string, forwardOver?: number) => splitOwnRecords(h, read, me, forwardOver)
 
 export function wantFor(standing: PermitRecord | null | undefined, me: string, nonce: string, commitHandover?: number, takeover = false): { want: Want; why?: string; refuse?: boolean; released?: boolean; leader?: string } {
   if (standing === undefined) return { want: 'none', why: 'no majority of the witnesses answered' }
@@ -272,13 +275,17 @@ const tick = (ms: number) => new Promise((r) => { setTimeout(r, ms).unref?.() })
  *     it ran out for a grant this rule allowed), so no majority ever held it and that machine never led on it.
  *
  * Any record of another machine that may have stood (a committed switch, its renews), or a handover to this machine
- * it never led on: null, as before (a switch's to settle). A witness that answered with its list and holds nothing
+ * it never led on: null, as before (a switch's to settle). `forwardOver` (a switch's commit started again after its
+ * final mark, runtime commitKind 'forward'): that switch's handover to this machine stood, so also every record below
+ * it (its old leader's before the handover, whose leases ended there; the old leader's server stopped at its final
+ * mark, and its job never leads over an unread commit) and the handover itself. Any record above it of another
+ * machine (the old leader's cancel or grant after a rollback) still answers null. A witness that answered with its list and holds nothing
  * holds nothing for anyone, as after a release. tests/core/leader/switch/split-records-model.test.ts walks every short
  * history of two machines and three witnesses with the witnesses' own rules, and every schedule of a restarted old
  * leader after a failed trial with one witness out of reach (its grant is taken at once where a witness holds this
  * process's own live record: rules.ts judge).
  */
-function splitOwnRecords(h: PermitHandle, read: { standing: PermitRecord | null | undefined; replies: PermitReply[] }, me: string): ReturnType<typeof wantFor> | null {
+function splitOwnRecords(h: PermitHandle, read: { standing: PermitRecord | null | undefined; replies: PermitReply[] }, me: string, forwardOver?: number): ReturnType<typeof wantFor> | null {
   if (read.standing !== undefined) return null
   const list = h.client.witnessList()
   const answers = read.replies.filter((r) => list.includes(r.witness) && r.list)
@@ -299,6 +306,7 @@ function splitOwnRecords(h: PermitHandle, read: { standing: PermitRecord | null 
     // and a grant there is judged by the witness itself (it takes one only once what it holds ran out).
     if (!x) return true
     if (leadsOn(x) || (x.kind === 'release' && x.by === me) || (x.kind === 'handover' && x.from === me)) return true
+    if (forwardOver !== undefined && (x.number < forwardOver || (x.kind === 'handover' && x.to === me && x.number === forwardOver))) return true
     if (x.kind === 'handover' && x.to === me) return mineAbove(x.number)
     return neverStood(x.number)
   }
@@ -343,12 +351,12 @@ function stamped(keeperNow: () => ProgressKeeper | null, make: (c: PermitClient,
   }
 }
 
-async function acquire(h: PermitHandle, me: string, commitHandover?: number, o: { takeover?: boolean; keeper?: () => ProgressKeeper | null } = {}): Promise<Acquired> {
+async function acquire(h: PermitHandle, me: string, commitHandover?: number, o: { takeover?: boolean; keeper?: () => ProgressKeeper | null; forwardOver?: number } = {}): Promise<Acquired> {
   const keeper = o.keeper ?? (() => null)
   const refusal = (w: ReturnType<typeof wantFor>, standing: PermitRecord | null | undefined): Acquired =>
     ({ ok: false, why: w.why, refused: !!w.refuse, ...(w.leader ? { leader: w.leader } : {}), ...(standing ? { standing } : {}) })
   const read = await readStanding(h)
-  const w = splitOwnRecords(h, read, me) ?? (o.takeover ? takeoverSplit(h, read, me, commitHandover) : null) ?? wantFor(read.standing, me, h.client.incarnation(), commitHandover, o.takeover)
+  const w = splitOwnRecords(h, read, me, o.forwardOver) ?? (o.takeover ? takeoverSplit(h, read, me, commitHandover) : null) ?? wantFor(read.standing, me, h.client.incarnation(), commitHandover, o.takeover)
   if (w.want === 'none') return refusal(w, read.standing)
   if (w.want === 'renew') {
     const r = await proposeAndWait(h, stamped(keeper, (c, p) => c.renew(p)))
@@ -361,7 +369,7 @@ async function acquire(h: PermitHandle, me: string, commitHandover?: number, o: 
   // machine's own has no other candidate: asked at once.
   if (!w.released) await tick(h.client.grantDelayMs())
   const again = await readStanding(h)
-  const w2 = splitOwnRecords(h, again, me) ?? (o.takeover ? takeoverSplit(h, again, me, commitHandover) : null) ?? wantFor(again.standing, me, h.client.incarnation(), commitHandover, o.takeover)
+  const w2 = splitOwnRecords(h, again, me, o.forwardOver) ?? (o.takeover ? takeoverSplit(h, again, me, commitHandover) : null) ?? wantFor(again.standing, me, h.client.incarnation(), commitHandover, o.takeover)
   if (w2.want === 'none') return refusal(w2, again.standing)
   const g = await proposeAndWait(h, stamped(keeper, (c, p) => c.requestGrant(p)))
   if (g?.outcome === 'chosen') return { ok: true, record: g.record }
@@ -374,6 +382,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   const { home, holderId: me, settings } = opts
   const log = opts.log ?? (() => {})
   const takeover = opts.commitKind === 'takeover'
+  const forwardOver = opts.commitKind === 'forward' ? opts.commitHandover : undefined
   // Progress stamps ride every proposal only while the automatic takeover is on (progress.ts); a trial proposes nothing,
   // and a stand-down stamps nothing from its start (standDown below).
   let keeper = settings.takeover && !opts.trial && !opts.standDown ? progressKeeper(home, me, log) : null
@@ -563,7 +572,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       decision = { kind: 'refuse', why: `another Walnut server of this machine holds its instance lock (${taken.reason}): one leader process per machine` }
     } else {
       if (taken?.ok) { lock = taken.lock; lock.start() }
-      const got = await acquire(h, me, commitOn(), { takeover, keeper: () => keeper })
+      const got = await acquire(h, me, commitOn(), { takeover, keeper: () => keeper, forwardOver })
       if (got.ok) decision = { kind: 'lead', record: got.record! }
       else if (got.refused) decision = { kind: 'refuse', why: got.why!, ...(got.leader ? { leader: got.leader } : {}), ...(got.standing ? { record: got.standing } : {}) }
       else decision = { kind: 'waiting', why: got.why ?? 'no majority of the witnesses answered' }
@@ -672,7 +681,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       return
     }
     if (state === 'waiting') {
-      const got = await acquire(h, me, commitOn(), { takeover, keeper: () => keeper })
+      const got = await acquire(h, me, commitOn(), { takeover, keeper: () => keeper, forwardOver })
       if (stopped || state !== 'waiting') return
       if (got.ok) {
         lead(got.record!, 'leader permit: taken; the outward doors are open')

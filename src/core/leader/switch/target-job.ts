@@ -22,7 +22,7 @@ import { carryTargetDir } from '../../standby/target-files.js'
 import { homePathRules } from './home-path-rules.js'
 import { offlineCheck, onlineCheck, readCopyFacts } from './self-check.js'
 import { LocalSide, type SwitchSide } from './side.js'
-import { machineById, readCopySwitchConfig, readHomeSwitchConfig, type LeaderSwitchSettings } from './settings.js'
+import { isRemoteWitness, machineById, readCopySwitchConfig, readHomeSwitchConfig, type LeaderSwitchSettings } from './settings.js'
 import { makeWitnessReader, type WitnessReading } from './witness-reader.js'
 import { commitReach, reachedHolding, reachSentence, relayNeed } from './witness-reach.js'
 import { permitHolderId } from './machine-id.js'
@@ -224,7 +224,7 @@ function newTargetState(standbyDir: string, t: SwitchTicket): TargetState {
     ...(t.sourceNetEndpoint ? { sourceNetEndpoint: t.sourceNetEndpoint } : {}),
     ...(t.sourceAccountHome ? { sourceAccountHome: t.sourceAccountHome } : {}), ...(t.targetAccountHome ? { targetAccountHome: t.targetAccountHome } : {}),
     sourceVersion: t.sourceVersion, ...(t.sourceHomeOnHosts ? { sourceHomeOnHosts: t.sourceHomeOnHosts } : {}),
-    handover: t.handover, commitDeadline: t.commitDeadline, step: 'wait-mark', log: [], ...(t.test ? { test: t.test } : {}),
+    handover: t.handover, commitDeadline: t.commitDeadline, step: 'wait-mark', log: [], recordsCommitStart: true, ...(t.test ? { test: t.test } : {}),
     ...(t.takeover ? { takeover: t.takeover } : {}),
   }
 }
@@ -247,14 +247,19 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
     out(`resuming the target job of switch ${st.id} at ${st.step}${st.held ? ` (it stopped with its home in place: ${st.held.why})` : ''}`)
     // Tests: a kill point dies once, at the first run (a resume runs on past it).
     if (st.test?.killAt) delete st.test.killAt
-    // Decided again from what the witnesses hold now (the cancel step); held again if still not known.
-    delete st.held
   }
+  // A held job's --resume decides again from what the witnesses hold now (the cancel step), and may go forward over
+  // a split nobody can read (commitOutcome 'unknown', once a run). Held again if not.
+  const heldAtStart = !!st.held
+  delete st.held
+  let forwardTried = false
   const s = st
   const settings = settingsAt(o.standbyDir, s.targetHome)
   const self = machineById(settings, s.to)
   if (!self) throw new SwitchRefused(`machine ${s.to} is not in leader_switch.machines`)
   const side = o.side ?? new LocalSide(self)
+  // The trial server a hold left serving this machine's witness door: stopped before the job goes on.
+  if (heldAtStart) await side.stopServer()
   const diesAt = o.diesAt ?? ((name: string) => killPoint(s.test?.killAt, name))
   const skipLedger = s.test?.skipLedgerRewrite === true
   const save = stepLogger(s, (x) => writeSwitchFile(o.standbyDir, targetStateName(x.id), x), out)
@@ -274,17 +279,27 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
   const cancelAsked = () => !!readSwitchFile(o.standbyDir, targetCancelName(s.id))
   // Whether this machine's server held the permission since the commit's server first started (its may-act log, in
   // the promoted home): from then on whatever it wrote and sent is only in this home.
-  // A state an older build wrote has no commitStartedAt: from the commit step's first log line (the trial's server,
-  // stopped before it, never held the permission). A few seconds of slack for a wall clock that stepped back.
+  // When the commit's server first started. A state an older build wrote does not record it: from the commit step's
+  // first log line (the trial's server, stopped before it, never held the permission).
+  const commitSince = (): string | undefined => s.commitStartedAt ?? (s.recordsCommitStart ? undefined : s.log.find((l) => l.step === 'commit')?.at)
+  // A few seconds of slack for a wall clock that stepped back.
   const acted = () => {
-    const since = s.commitStartedAt ?? s.log.find((l) => l.step === 'commit')?.at
+    const since = commitSince()
     return since ? actedSince(s.targetHome, s.to, Date.parse(since) - ACTED_SLACK_MS) : null
   }
   // The job ends with the promoted home in place, saying why (commitOutcome 'hold'): no rollback, a note, and --resume.
   const stayPut = async (why: string): Promise<never> => {
-    s.held = { at: new Date().toISOString(), why }
+    // This machine's witness stays reachable while it is held: its door is served by a Walnut server, so the switch's
+    // own trial server (every outward door closed, it never leads) runs on the held home. Without it a held machine
+    // takes one witness of the list away from both sides until a --resume.
+    let door = ''
+    if (settings.witnesses.some((w) => isRemoteWitness(w) && w.machine === s.to) && !side.runningServer()) {
+      const r = await side.startServer('trial', 120_000, undefined, s.id).catch((err: Error) => ({ ok: false, why: err.message }))
+      door = r.ok ? '; this machine\'s witness door stays up (a trial server, which never leads)' : `; this machine's witness door is down: its trial server did not start (${r.why})`
+    }
+    s.held = { at: new Date().toISOString(), why: `${why}${door}` }
     writeSwitchFile(o.standbyDir, targetStateName(s.id), s)
-    out(`held: ${why}`)
+    out(`held: ${s.held.why}`)
     await note('held', why)
     throw new StayPut(heldMessage(s))
   }
@@ -428,10 +443,13 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           const first = await readStanding()
           if (committedRecord(first, s)) committed = first!.number
           // The commit stood as this machine's own server saw it, though no read of the job showed it (the cancel step).
-          else if (s.commitSeen) committed = s.commitSeen.record
+          // Only while no record stands at a majority: another record there now is the cancel step's to decide again.
+          else if (s.commitSeen && first === undefined) committed = s.commitSeen.record
+          else if (s.commitSeen && first) fail(`the witnesses now show ${JSON.stringify(summarize(first))} at a majority, not the commit ${s.commitSeen.record} this machine's server held`)
           // No commit starts after the deadline: the old machine takes the lead back after it. A commit start
           // left running past it (a resume) stops first, so what the witnesses hold next is final.
-          if (!committed && Date.now() > deadline) {
+          // A forward start (--resume over a split nobody read, after the final mark) has no window: nobody takes the lead back.
+          if (!committed && Date.now() > deadline && !s.forward) {
             if (side.runningServer()) await side.stopServer()
             const after = await readStanding()
             if (committedRecord(after, s)) committed = after!.number
@@ -453,16 +471,18 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           }
           if (readPromoted(s.targetHome)?.state !== 'led') writePromoted(s.targetHome, { switchId: s.id, state: 'promoted', from: s.sourceHome, ...onHosts, ...(s.reverseStandbyHost ? { oldMachineHost: s.reverseStandbyHost } : {}), at: new Date().toISOString() })
           // A commit start began inside the window may take a little past it to reach its majority; none starts after it.
-          const until = Math.min(Date.now() + takeBackMs(settings), deadline + COMMIT_GRACE_MS)
+          const until = s.forward ? Date.now() + takeBackMs(settings) : Math.min(Date.now() + takeBackMs(settings), deadline + COMMIT_GRACE_MS)
           while (!committed && Date.now() < until) {
             const standing = await readStanding()
             if (committedRecord(standing, s)) { committed = standing!.number; break }
             if (standing && !ours(standing)) fail(`${s.takeover ? `the record ${s.handover} the takeover goes over` : 'the handover'} is not standing at the witnesses any more (${JSON.stringify(summarize(standing))})`)
             if (!side.runningServer()) {
-              if (Date.now() > deadline) break
+              if (Date.now() > deadline && !s.forward) break
               // From this start on, this machine may hold the permission and act (the rollback rule reads it: commitOutcome).
               if (!s.commitStartedAt) { s.commitStartedAt = new Date().toISOString(); writeSwitchFile(o.standbyDir, targetStateName(s.id), s) }
-              const started = await side.startServer('leader', 120_000, s.handover, s.id, deadline, s.takeover ? 'takeover' : undefined)
+              const started = s.forward
+                ? await side.startServer('leader', 120_000, s.handover, s.id, undefined, 'forward')
+                : await side.startServer('leader', 120_000, s.handover, s.id, deadline, s.takeover ? 'takeover' : undefined)
               if (!started.ok) fail(`the new leader did not start to commit: ${started.why}${started.logTail ? `\n${started.logTail.split('\n').slice(-8).join('\n')}` : ''}`)
             }
             await sleep(250)
@@ -513,12 +533,21 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           if (committedRecord(await readStanding(), s)) { out('cancel: the commit stood first; finishing the switch instead'); save('commit', 'committed before the cancel'); break }
           await side.stopServer()
           // Stopped: what the witnesses hold next is final, and so is the server's own log of what it held.
-          const d = commitOutcome({ standing: await readStanding(), st: s, acted: acted(), commitStarted: !!s.commitStartedAt })
+          const d = commitOutcome({ standing: await readStanding(), st: s, acted: acted(), commitStarted: !!commitSince() })
           if (d.decision === 'forward') {
             // The commit step goes on from it, whatever its own read shows then.
             s.commitSeen = { record: d.record, at: new Date().toISOString() }
             out(`cancel: the commit stood first; finishing the switch instead (${d.why})`)
             save('commit', `committed before the cancel: ${d.why}`)
+            break
+          }
+          // A person's --resume of a switch held on a split nobody reads: forward over it, once a run. The final mark is
+          // here (this home holds all the old leader wrote), the handover stood, and the old leader never leads over an
+          // unread commit (source-job.ts): the grant stands only where each record ran out (runtime.ts forwardOver).
+          if (d.decision === 'hold' && d.kind === 'unknown' && heldAtStart && !forwardTried && !s.takeover && s.handoverSeen && s.finalBatch !== undefined) {
+            forwardTried = true
+            s.forward = { at: new Date().toISOString() }
+            save('commit', `forward over a split the witnesses hold (${d.why}): this machine commits again, by a grant where each record ran out`)
             break
           }
           if (d.decision === 'hold') await stayPut(d.why)

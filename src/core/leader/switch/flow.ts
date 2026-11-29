@@ -136,6 +136,10 @@ export interface TargetState {
    * stood is not known, or this machine acted under a record the witnesses no longer show. `--resume` decides again.
    */
   held?: { at: string; why: string }
+  /** A --resume going forward over a split of the witnesses nobody can read (commitOutcome 'unknown'): its commit start has no window. */
+  forward?: { at: string }
+  /** This state's build records commitStartedAt (an older one did not: its commit step's log time stands for it). */
+  recordsCommitStart?: true
   /** A takeover rolled back on something that may pass (its re-check, a witness out of reach): the watch tries again. */
   rollbackKind?: 'not-now'
   /** A takeover's job started again after it ended part way (takeover-watch.ts takeoverUnderWay): how often, the last when. */
@@ -230,7 +234,7 @@ export function commitOutcome(o: {
   st: { handover?: number; from: string; to: string }
   acted: { record?: number; at: string } | null
   commitStarted: boolean
-}): { decision: 'forward'; record: number; why: string } | { decision: 'hold' | 'roll-back'; why: string } {
+}): { decision: 'forward'; record: number; why: string } | { decision: 'hold'; kind: 'acted' | 'unknown'; why: string } | { decision: 'roll-back'; why: string } {
   const { standing, st, acted } = o
   if (committedRecord(standing, st)) return { decision: 'forward', record: standing!.number, why: `record ${standing!.number} of ${st.to} stands at a majority` }
   const shown = standing === undefined ? 'no record at a majority of the witnesses' : standing === null ? 'no record at all' : `record ${standing.number} (${standing.kind} by ${standing.by}) at a majority`
@@ -238,9 +242,9 @@ export function commitOutcome(o: {
     if (acted.record !== undefined && standing === undefined) {
       return { decision: 'forward', record: acted.record, why: `${st.to}'s server held record ${acted.record} at a majority of the witnesses from ${acted.at} (its outward doors opened), so the commit stood; the witnesses now show ${shown}` }
     }
-    return { decision: 'hold', why: `${st.to}'s server held the write permission from ${acted.at}${acted.record !== undefined ? ` (record ${acted.record})` : ''} and its outward doors opened, but the witnesses now show ${shown}: what it wrote is only in its home, so the home stays in place and a person decides` }
+    return { decision: 'hold', kind: 'acted', why: `${st.to}'s server held the write permission from ${acted.at}${acted.record !== undefined ? ` (record ${acted.record})` : ''} and its outward doors opened, but the witnesses now show ${shown}: what it wrote is only in its home, so the home stays in place and a person decides` }
   }
-  if (o.commitStarted && standing === undefined) return { decision: 'hold', why: `the commit's server ran and the witnesses show ${shown}, so it is not known whether ${st.to} committed: the home stays in place` }
+  if (o.commitStarted && standing === undefined) return { decision: 'hold', kind: 'unknown', why: `the commit's server ran and the witnesses show ${shown}, so it is not known whether ${st.to} committed: the home stays in place, and \`walnut leader switch --resume\` on ${st.to} goes forward over it once its records ran out (this home holds all the old leader wrote before its final mark)` }
   return { decision: 'roll-back', why: shown }
 }
 

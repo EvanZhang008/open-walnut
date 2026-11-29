@@ -116,7 +116,9 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   const commit = Number(env.WALNUT_LEADER_SWITCH_COMMIT)
   const commitHandover = Number.isInteger(commit) && commit > 0 ? commit : undefined
   // Set only by the takeover job with the record it takes over (takeover-job.ts): a grant over it, not a renew on a handover.
-  const commitKind = commitHandover !== undefined && env.WALNUT_LEADER_SWITCH_COMMIT_KIND === 'takeover' ? 'takeover' as const : undefined
+  // Or by the target job's --resume of a commit it could not read, after its final mark: 'forward' (runtime.ts).
+  const kind = env.WALNUT_LEADER_SWITCH_COMMIT_KIND
+  const commitKind = commitHandover !== undefined && (kind === 'takeover' || kind === 'forward') ? kind : undefined
   const until = Number(env.WALNUT_LEADER_SWITCH_COMMIT_UNTIL)
   const commitUntil = commitHandover !== undefined && Number.isSafeInteger(until) && until > 0 ? until : undefined
   const trial = input.trial === true

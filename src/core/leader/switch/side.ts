@@ -84,7 +84,7 @@ export interface SwitchSide {
    * `switchId`: a start the switch makes on the home it is making (its claim, promotion-wait.ts, lets only these boot).
    */
   /** `commitKind` 'takeover': the commit start grants over the record `commitHandover` names (runtime.ts), an automatic takeover's. */
-  startServer(mode: ServerMode, timeoutMs?: number, commitHandover?: number, switchId?: string, commitUntil?: number, commitKind?: 'takeover'): Promise<StartResult>
+  startServer(mode: ServerMode, timeoutMs?: number, commitHandover?: number, switchId?: string, commitUntil?: number, commitKind?: 'takeover' | 'forward'): Promise<StartResult>
   /**
    * Start this side's home again after its handover, as its launcher would: it boots as the handed-over standby
    * (handed-over.ts), which keeps this machine's witness door up. ok once the standby answers.
@@ -131,7 +131,7 @@ export class LocalSide implements SwitchSide {
     return { wasRunning: true }
   }
 
-  async startServer(mode: ServerMode, timeoutMs = 120_000, commitHandover?: number, switchId?: string, commitUntil?: number, commitKind?: 'takeover'): Promise<StartResult> {
+  async startServer(mode: ServerMode, timeoutMs = 120_000, commitHandover?: number, switchId?: string, commitUntil?: number, commitKind?: 'takeover' | 'forward'): Promise<StartResult> {
     const m = this.machine
     // A standby of this home holds the port the server is to listen on.
     await this.stopStandby(30_000)
@@ -187,7 +187,7 @@ export class LocalSide implements SwitchSide {
   }
 
   /** Spawn this home's server command, detached, its output to `logFile` (default the switch's log of `mode`). */
-  private spawnServer(mode: ServerMode, commitHandover?: number, logTo?: string, switchId?: string, commitUntil?: number, commitKind?: 'takeover'): { child: ReturnType<typeof spawn>; logFile: string; exited: () => number | null } {
+  private spawnServer(mode: ServerMode, commitHandover?: number, logTo?: string, switchId?: string, commitUntil?: number, commitKind?: 'takeover' | 'forward'): { child: ReturnType<typeof spawn>; logFile: string; exited: () => number | null } {
     const m = this.machine
     const cmd = m.start ?? serverCommand(['web', '--port', String(m.port)])
     const logFile = logTo ?? path.join(switchDir(m.home), `server-${mode}.log`)

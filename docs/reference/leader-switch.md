@@ -250,12 +250,23 @@ its boot or lease lines since the commit's server started):
 |---|---|---|
 | its commit (a record of the new leader above the handover) | either | goes forward |
 | no record at a majority (none answers, or they disagree) | yes, record N | goes forward on record N (`commitSeen`): the commit stood, its renews were cut part way |
-| no record at a majority | no | stops with the new home in place (`held`, a `held` note, exit 1): not known whether it committed |
+| no record at a majority | no | stops with the new home in place (`held`, a `held` note, exit 1): not known whether it committed; `--resume` goes forward over it |
 | the handover, or another record, at a majority | yes | stops with the new home in place: a person decides |
 | the handover, or another record, at a majority | no | rolls back: its commit never stood (a record that stood at a majority is above anything a majority shows later) |
 
-Before the commit's server ran, any failure rolls back as before. `--resume` on a held job decides again from what
-the witnesses hold then. The restore step never moves the home aside once the log shows the permission held. The
+Before the commit's server ran, any failure rolls back as before. While a job is held, a machine that keeps a
+witness of the list keeps its door up: the switch's trial server (every outward door closed, it never leads) runs
+on the held home, and `--resume` stops it first. `--resume` on a held job decides again from what the witnesses hold
+then. Held on a read that says nothing (no record at a majority, its server never held the permission), a switch
+(not a takeover) past its final mark goes forward: it starts its commit again with no window (runtime commitKind
+`forward`), which renews on the handover, or grants over a split where every record is the handover, this machine's
+own, or below the handover, each witness taking the grant only once what it holds ran out. That loses nothing (the
+new home holds all the old leader wrote before its final mark) and makes no second leader: the old leader's server
+stopped at its final mark, its `--cancel` never leads over a read that says nothing, and any record of it above the
+handover (its cancel, or its grant after a rollback) keeps the forward start from granting
+(`split-records-model.test.ts` walks it: never two leases, never a takeover, nobody stuck; a forward over the old
+leader's later records takes over, its red control). The restore step never moves the home aside once the log shows
+the permission held. The
 remote rehearsal of 2026-11-29 (mac-shaped) is the case it covers: the new leader's first renew stood on two of three
 witnesses and its doors opened for a minute, then one way went down and its permission ran out; the job read no
 majority and moved the home aside, while the witnesses (the handover on one, its records on two) kept the old
