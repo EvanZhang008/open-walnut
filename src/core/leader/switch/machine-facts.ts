@@ -125,7 +125,7 @@ interface ConfigMove {
 function deleteKeepingComment(doc: YAML.Document, key: string): void {
   const map = doc.contents
   if (YAML.isMap(map)) {
-    const i = map.items.findIndex((p) => YAML.isScalar(p.key) && p.key.value === key)
+    const i = map.items.findIndex((item) => YAML.isScalar(item.key) && item.key.value === key)
     const pair = i >= 0 ? map.items[i] : undefined
     const comment = pair && YAML.isScalar(pair.key) ? pair.key.commentBefore : undefined
     if (comment) {

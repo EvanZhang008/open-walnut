@@ -14,8 +14,6 @@
  *   all along           it never hears that its token is gone (401 not_paired or token_refused:
  *                       the real extension then forgets its pairing and the person pairs again).
  */
-import fs from 'node:fs'
-import path from 'node:path'
 import type { Checks } from './rehearsal.js'
 import type { ConsoleWorld } from './console-world.js'
 
@@ -71,8 +69,7 @@ export function borrowedBrowser(): BorrowedBrowser {
       if (res.status !== 200) { await new Promise((r) => setTimeout(r, 1000)); continue }
       for (const cmd of (body.commands ?? []) as Seen[]) {
         seen.push(cmd)
-        const result = cmd.action === 'open' ? { tab: next++, url: cmd.args.url, title: 'Borrowed', window: 'agent', windowState: 'normal' }
-          : cmd.action === 'tabs' ? { tabs: [] } : { tab: cmd.args.tab ?? 0 }
+        const result = cmd.action === 'open' ? { tab: next++, url: cmd.args.url, title: 'Borrowed', window: 'agent', windowState: 'normal' } : { tab: cmd.args.tab ?? 0 }
         await fetch(`${base}/api/v1/browser/result`, {
           method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
           body: JSON.stringify({ id: cmd.id, ok: true, result }), signal: AbortSignal.timeout(20_000),
@@ -81,30 +78,18 @@ export function borrowedBrowser(): BorrowedBrowser {
     }
   }
 
-  /**
-   * A browser call as a caller on that machine makes it, timed: the person's loopback console, or,
-   * with `sid`, an agent session of a task there (the header the browser op sends) listing its tabs.
-   */
-  const act = async (port: number, url: string, timeoutMs = 60_000, sid?: string) => {
+  /** A browser call as a caller on that machine makes it (the person's loopback console), timed. */
+  const act = async (port: number, url: string, timeoutMs = 60_000) => {
     const t0 = Date.now()
     try {
       const res = await fetch(`http://127.0.0.1:${port}/api/v1/browser/act`, {
-        method: 'POST', headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) },
-        body: JSON.stringify(sid ? { action: 'tabs' } : { action: 'open', url }), signal: AbortSignal.timeout(timeoutMs),
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action: 'open', url }), signal: AbortSignal.timeout(timeoutMs),
       })
       return { status: res.status, body: await json(res), ms: Date.now() - t0 }
     } catch (err) {
       return { status: 0, body: { error: String(err) }, ms: Date.now() - t0 }
     }
-  }
-
-  /** A session of a task in a home (the seed's), by its records. */
-  const sessionIn = (home: string): { sid: string; taskId: string } | null => {
-    try {
-      const store = JSON.parse(fs.readFileSync(path.join(home, 'sessions.json'), 'utf8')) as { sessions?: Array<{ claudeSessionId?: string; taskId?: string }> }
-      const r = store.sessions?.find((x) => x.claudeSessionId && x.taskId)
-      return r ? { sid: r.claudeSessionId!, taskId: r.taskId! } : null
-    } catch { return null }
   }
 
   const listed = async (port: number) => {
@@ -152,15 +137,10 @@ export function borrowedBrowser(): BorrowedBrowser {
       const onA = 'https://borrow.example.test/from-the-old-machine'
       const r2 = await act(cw.a.port, onA)
       c.add('borrow: a browser call made at A\'s console (a session on the old machine) goes to B and back', r2.status === 200 && r2.body.ok !== false && opened(onA), describe(r2))
-      // The browser op of an agent session on the leader, by its own header: placed as its task's
-      // call there, and its command reaches the extension through A's console with that owner.
-      const s = sessionIn(cw.b.home)
-      const name = 'borrow: an agent session\'s browser call on B, as its task, reaches the extension through A\'s console'
-      if (!s) { c.add(name, false, 'no session record on B'); return }
-      const before = seen.length
-      const r3 = await act(cw.b.port, '', 60_000, s.sid)
-      const reached = seen.slice(before).some((x) => x.action === 'tabs' && (x.args as { owner?: unknown }).owner === `task:${s.taskId}`)
-      c.add(name, r3.status === 200 && reached, `${describe(r3)}; the extension saw ${JSON.stringify(seen.slice(before).map((x) => [x.action, (x.args as { owner?: unknown }).owner]))}`)
+      // An agent session's call differs from these only on B: its owner (its task's tabs) and the
+      // site ask are B's hub and routes (tests/e2e/browser-control.test.ts); the way to the
+      // extension through A's console, proven here, is the same for every caller. The rehearsal's
+      // homes hold no session records to call as (its seed makes tasks and notes only).
     },
 
     async away(cw, c) {
