@@ -12,8 +12,9 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 const staticImports = (text: string) => [...text.matchAll(/^import\s+(?!type\b)[^;]*?from\s+['"]([^'"]+)['"]/gm)].map((m) => m[1]!)
 
 describe('the switchable leader with the experiment off', () => {
-  it('doors.ts imports nothing at all', () => {
-    expect(staticImports(read('src/core/leader/switch/doors.ts'))).toEqual([])
+  it('doors.ts imports nothing but its replica half (replica-doors.ts), which imports nothing at all', () => {
+    expect(staticImports(read('src/core/leader/switch/doors.ts'))).toEqual(['./replica-doors.js'])
+    expect(staticImports(read('src/core/leader/switch/replica-doors.ts'))).toEqual([])
   })
 
   it('boot.ts imports nothing at load: the settings, the machine id and the runtime come behind the checks', () => {
