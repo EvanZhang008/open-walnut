@@ -202,6 +202,21 @@ describe('the token cache keeps every host\'s token', () => {
     expect(box.seen.filter((s) => s.url === '/api/devices' || s.method === 'DELETE')).toEqual([])
   })
 
+  it('a cache that is there but does not read (cut short, damaged) mints nothing, so no live token is revoked', async () => {
+    for (const damaged of ['{"bridge-machine-h": "tok', '[]']) {
+      await fs.mkdir(path.dirname(cacheFile()), { recursive: true })
+      await fs.writeFile(cacheFile(), damaged)
+      box.seen = []
+      await expect(getBridgeConfigForHost('machine-h')).rejects.toThrow('Bridge credential unavailable')
+      expect(box.seen.filter((s) => s.url === '/api/devices' || s.method === 'DELETE')).toEqual([])
+      // Left as it was: a person mends or removes it.
+      expect(await fs.readFile(cacheFile(), 'utf8')).toBe(damaged)
+    }
+    // No file at all is a cache with nothing in it yet: a mint.
+    await fs.rm(cacheFile(), { force: true })
+    expect(await getBridgeConfigForHost('machine-h')).toMatchObject({ enabled: true, token: expect.stringMatching(/^minted-/) })
+  })
+
   it('every write of the cache goes through its one queue (a read-modify-write of the file as it is now)', async () => {
     const src = await fs.readFile(path.join(process.cwd(), 'src/integrations/cloud-bridge-config.ts'), 'utf8')
     const body = src.slice(src.indexOf('function updateTokenCache('), src.indexOf('\n}\n', src.indexOf('function updateTokenCache(')))
