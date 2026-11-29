@@ -34,6 +34,7 @@ const SITES: Record<string, Record<string, Kind>> = {
     "actionSendId('ms-todo-rename-list')": 'action',
     "actionSendId('ms-todo-delete-list')": 'action',
   },
+  'src/integrations/microsoft-todo.ts': { "actionSendId('ms-todo-create-list')": 'action' },
   'src/integrations/jira/sync.ts': { 'pushSendId(task)': 'revision' },
   'src/integrations/calendar/service.ts': {
     "actionSendId('calendar-update')": 'action',

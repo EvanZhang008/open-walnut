@@ -7,7 +7,8 @@ import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { getConfig } from '../core/config-manager.js';
 import { settingsAsLoaded } from '../core/plugins/backend-load.js';
 import { seededCredentialFile } from '../core/plugins/credential-overlay.js';
-import { asAccountRead, hostOfUrl } from '../core/plugins/outward-send.js';
+import { actionSendId, asAccountRead, hostOfUrl } from '../core/plugins/outward-send.js';
+import { msTodoSend } from './ms-todo/counted.js';
 import { log } from '../logging/index.js';
 import type { Task, TaskPhase, TaskPriority, TaskStatus } from '../core/types.js';
 import { deriveStatusFromPhase, migratePhase } from '../core/phase.js';
@@ -906,9 +907,17 @@ export async function getTaskLists(): Promise<MSTodoList[]> {
 
 // -- List CRUD --
 
+/**
+ * One counted send (ms-todo/counted.ts) under an id of its own call: the push's list lookup reaches it
+ * outside every plugin hook (task-manager.ts detectListMigration), where nothing else would count it.
+ * Not an id of the name: a list deleted on To-Do and needed again later is made again. One list per
+ * name stays the lookup's job, which looks for the name before every create (resolveListIdImpl).
+ */
 export async function createList(displayName: string): Promise<MSTodoList> {
-  const token = await getAccessToken();
-  return graphRequest<MSTodoList>(token, 'POST', '/me/todo/lists', { displayName });
+  return msTodoSend(actionSendId('ms-todo-create-list'), async () => {
+    const token = await getAccessToken();
+    return graphRequest<MSTodoList>(token, 'POST', '/me/todo/lists', { displayName });
+  });
 }
 
 export async function renameList(listId: string, newName: string): Promise<MSTodoList> {

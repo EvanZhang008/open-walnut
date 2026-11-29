@@ -22,7 +22,8 @@
  * replica/leader-sends.ts) the same wrappers refuse a write of a placed plugin's code, built-in
  * plugins included, unless it runs inside a send the leader counted (outward-send.ts withOutwardSend)
  * or is the one request a read its service takes as a write names (asAccountRead: a token refresh, a
- * CalDAV read).
+ * CalDAV read). There a write to an account made outside every plugin's scope is refused too, except
+ * Walnut's own call inside asWalnut: such a write would be counted nowhere.
  * There the plugin is found by the scope (an AsyncLocalStorage) the loader runs every function the
  * plugin hands to Walnut in (markPluginFn with a plugin id), not by a frame: a built-in plugin has
  * no directory of its own in the compiled build, and a scope follows awaits and timers. On such a
@@ -203,11 +204,20 @@ export function pluginNetworkRefusal(method: string, url: URL | null, stack: str
     if (inWalnutCall()) return null
     const placed = placedPluginWriteRefusal(toAccount, { method, host: url?.hostname ?? null })
     if (placed !== undefined) return placed
+    // Outside any plugin's scope, fail closed: a built-in plugin's code that Walnut runs for it there
+    // (the push's list lookup making a To-Do list) has no frame of its own to be judged by, and a write
+    // it makes would be counted nowhere (2026-11-29, review round 2: createList from detectListMigration).
+    if (toAccount) return outsideScopeRefusal(method, url)
   }
   if (!toAccount) return null
   if (!pluginFrameIn(stack)) return null
   // The op id names no URL path: a query string may carry a secret.
   return accountDoorsGuarded() ? outwardDoorRefusal('plugin-fetch', `own:${method.toUpperCase()}:${url?.hostname ?? '?'}`) : null
+}
+
+/** The words for a write to an account outside every plugin's scope on a replica that runs placed plugins. */
+function outsideScopeRefusal(method: string, url: URL | null): string {
+  return `A write to ${url?.hostname ?? 'an account'} (${method.toUpperCase()}) was made outside any plugin's counted send: this machine runs plugins for Walnut's leader, which counts each write to an account once, and this one would be counted nowhere, so nothing was sent.`
 }
 
 function urlOf(input: unknown): URL | null {

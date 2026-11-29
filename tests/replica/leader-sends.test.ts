@@ -319,9 +319,33 @@ describe("a placed plugin's own network writes (the guard)", () => {
     expect(() => outward.runAsPlugin('acme', () => https.request({ hostname: 'api.example.invalid', method: 'PATCH', path: '/x' }))).toThrow(/no send id/)
     await outward.runAsPlugin('acme', () => globalThis.fetch('https://api.example.invalid/read'))
     await outward.runAsPlugin('acme', () => globalThis.fetch('http://127.0.0.1:9/x', { method: 'POST' }))
-    // Not a plugin's code: no scope, so Walnut's own write is not this door's.
-    await globalThis.fetch('https://api.example.invalid/walnut', { method: 'POST' })
+    // Walnut's own call, inside asWalnut, is not this door's even inside a plugin's scope.
+    await outward.runAsPlugin('acme', () => outward.asWalnut(() => globalThis.fetch('https://api.example.invalid/walnut', { method: 'POST' })))
     expect(leaves).toEqual(['GET https://api.example.invalid/read', 'POST http://127.0.0.1:9/x', 'POST https://api.example.invalid/walnut'])
+  })
+
+  // 2026-11-29, review round 2 (N3): a push's list lookup, which Walnut runs for To-Do outside the
+  // plugin's scope, made a list with a POST that no send counted (a built-in plugin has no frame of its
+  // own to be judged by). On such a replica a write to an account outside every scope fails closed.
+  it('a write to an account outside every plugin scope is refused there; reads, local hosts and asWalnut still go', async () => {
+    install()
+    const https = (await import('node:https')).default
+    await expect(globalThis.fetch('https://graph.example.invalid/me/todo/lists', { method: 'POST' }))
+      .rejects.toThrow(/A write to graph\.example\.invalid \(POST\) was made outside any plugin's counted send: .*so nothing was sent/)
+    expect(() => https.request({ hostname: 'graph.example.invalid', method: 'DELETE', path: '/x' })).toThrow(/outside any plugin's counted send/)
+    await globalThis.fetch('https://graph.example.invalid/me/todo/lists')
+    await globalThis.fetch('http://127.0.0.1:9/no-scope', { method: 'POST' })
+    await outward.asWalnut(() => globalThis.fetch('https://api.example.invalid/walnut-own', { method: 'POST' }))
+    // Walnut's own model call is no account write.
+    await globalThis.fetch('https://api.anthropic.com/v1/messages', { method: 'POST' })
+    expect(leaves).toEqual([
+      'GET https://graph.example.invalid/me/todo/lists', 'POST http://127.0.0.1:9/no-scope',
+      'POST https://api.example.invalid/walnut-own', 'POST https://api.anthropic.com/v1/messages',
+    ])
+    // With the sender removed, nothing of this machine's own changes: the same write goes as before.
+    replica?.uninstall(); replica = null
+    await globalThis.fetch('https://graph.example.invalid/me/todo/lists', { method: 'POST' })
+    expect(leaves.at(-1)).toBe('POST https://graph.example.invalid/me/todo/lists')
   })
 
   // 2026-11-29, the sends fork: a placed calendar or To-Do lost its sign-in within the hour, since a
