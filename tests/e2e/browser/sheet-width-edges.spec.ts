@@ -11,6 +11,7 @@
  */
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { MOCK_SESSION_ID as SID, mockSession, open } from './mock-session-harness';
+import { pressHeaderTool } from './header-tool-helpers';
 
 const SHOTS = process.env.SHEET_WIDTH_SHOTS ?? '/tmp/sheet-width';
 const at = (n: number) => new Date(Date.UTC(2026, 10, 23, 1, 0, n)).toISOString();
@@ -216,4 +217,41 @@ test('a window too small for the review column and the minimum keeps nothing a d
   await dragEdge(page, edge, -30);
   const kept = await page.evaluate(() => localStorage.getItem('walnut:session-sheet-width'));
   if (kept !== null) expect(Number(kept), 'a kept width is one the sheet showed').toBeLessThanOrEqual(max);
+});
+
+test('with a view open beside the chat (Files, Changed, Drawing...) the full-screen sheet still drags wider and narrower', async ({ page }) => {
+  // 2026-11-29, the user, on a full screen with Drawing open beside the chat: "I said there shoudl
+  // be adjsut drag for the full scnen but why not?". His window: 2560 wide.
+  await mockSession(page, HISTORY, 'idle');
+  const hist = await open(page);
+  await page.setViewportSize({ width: 2560, height: 1400 });
+  await expect(hist).toContainText('SW_REPLY', { timeout: 60_000 });
+  await page.evaluate(() => localStorage.removeItem('walnut:session-sheet-width'));
+  const panel = page.locator(`.session-panel[data-session-id="${SID}"]`);
+  await panel.getByRole('button', { name: 'Expand session to full screen' }).click();
+  await expect(panel).toHaveClass(/open-walnut-fullscreen/);
+  await pressHeaderTool(page, panel, 'files');
+  await expect(panel.locator('.session-panel-split')).toHaveClass(/is-changed-open/, { timeout: 15_000 });
+  await page.waitForTimeout(300);
+  const right = panel.getByTestId('sheet-width-edge-right');
+  const left = panel.getByTestId('sheet-width-edge-left');
+  await expect(right, 'the edges are there with a view open').toBeVisible();
+  await expect(left).toBeVisible();
+  const box = async () => panel.evaluate((p) => { const r = p.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width }; });
+  const base = await box();
+  await dragEdge(page, right, 120);
+  const wide = await box();
+  expect(wide.width - base.width, 'dragging the right edge out widens the sheet').toBeGreaterThan(200);
+  expect(Math.abs((wide.left - base.left) + (wide.right - base.right)), 'it stays centred').toBeLessThanOrEqual(2);
+  await dragEdge(page, left, 300);
+  const narrow = await box();
+  expect(narrow.width, 'dragging the left edge in narrows it').toBeLessThan(base.width);
+  // Closing the view keeps the width the user set.
+  await pressHeaderTool(page, panel, 'files');
+  await expect(panel.locator('.session-panel-split')).not.toHaveClass(/is-changed-open/);
+  await page.waitForTimeout(200);
+  expect(Math.abs((await box()).width - narrow.width), 'the width holds when the view closes').toBeLessThanOrEqual(1);
+  await left.dblclick();
+  await page.waitForTimeout(150);
+  expect(Math.abs((await box()).width - base.width), 'a double-click puts back the default').toBeLessThanOrEqual(1);
 });

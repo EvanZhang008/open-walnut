@@ -33,19 +33,19 @@
 .sheet-width-edge:hover::after,
 .sheet-width-edge:focus-visible::after,
 .sheet-width-edge.is-dragging::after { opacity: 0.7; }
-/* The Changed view's sheet is its own wide one: no edges there. */
-.is-changed-open > .sheet-width-edge { display: none; }
-/* A dragged width (data-sheet-width) places the sheet; the Changed view keeps its own. The
-   extra class outweighs the review column's rule in fullscreen-tab.css, whose grow the drag
-   inset already counts. */
-html .open-walnut-fullscreen.session-panel[data-sheet-width]:not(.is-changed-open) {
+/* A dragged width (data-sheet-width) places the sheet, a split beside the chat (Drawing, Files,
+   Changed: .is-changed-open) included. `body` and the extra class outweigh the review column's
+   rule in fullscreen-tab.css (html + two classes + an attribute), whose grow the drag inset
+   already counts; the tests' review-column cases fail on a tie. */
+html body .open-walnut-fullscreen.session-panel[data-sheet-width] {
   --fullscreen-side: var(--sheet-drag-side);
 }
 /* The chat's margin at a dragged width is the one it had at the default width (the user:
    "this margin stays the same"), read when the drag began (--sheet-chat-margin); a history
    that names more room on its left (--history-left) keeps it. At the default width nothing
-   here applies, so the sheet is exactly as before. */
-html .open-walnut-fullscreen[data-sheet-width]:not(.is-changed-open) .session-panel-body .session-history:not([data-review-sidebar]) {
+   here applies, so the sheet is exactly as before. Only while the chat alone fills the sheet
+   (data-sheet-margin): a split and Tree Mode's panes keep their own margins. */
+html .open-walnut-fullscreen[data-sheet-width][data-sheet-margin]:not(.is-changed-open) .session-panel-body .session-history:not([data-review-sidebar]) {
   padding-left: var(--history-left, var(--sheet-chat-margin, 40px));
   padding-right: var(--sheet-chat-margin, 40px);
 }

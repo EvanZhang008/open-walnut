@@ -80,7 +80,7 @@ function defaultMargin(panel: HTMLElement): string {
 /**
  * A width on the sheet. The sheet is placed by its side insets (fullscreen-tab.css,
  * --fullscreen-side); sheet-width.css turns --sheet-drag-side into that inset while the
- * panel carries data-sheet-width, so the Changed view's own wide sheet is left alone. The
+ * panel carries data-sheet-width. The
  * inset leaves the sheet centred in the page area and never under the area's gutter.
  */
 function apply(panel: HTMLElement, width: number | null): void {
@@ -180,9 +180,22 @@ function Edge({ side, panelRef, range }: {
   );
 }
 
-/** Rendered inside the full-screen session panel; it sets the panel's width while it is shown. */
-export function SheetWidthEdges({ panelRef }: { panelRef: RefObject<HTMLElement | null> }) {
+/**
+ * Rendered inside every full-screen session panel on a desktop window, a split beside the chat
+ * (Drawing, Files, Changed...) included (the user, 2026-11-29, on a full screen with Drawing open:
+ * "I said there shoudl be adjsut drag for the full scnen but why not?"); it sets the panel's
+ * width while it is shown. `holdMargin`: the chat alone fills the sheet, so its margin stays the
+ * default one at any width (sheet-width.css, data-sheet-margin); a split or Tree Mode's panes
+ * keep their own.
+ */
+export function SheetWidthEdges({ panelRef, holdMargin }: { panelRef: RefObject<HTMLElement | null>; holdMargin: boolean }) {
   const [range, setRange] = useState<Range | null>(null);
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    panel.toggleAttribute('data-sheet-margin', holdMargin);
+    return () => panel.removeAttribute('data-sheet-margin');
+  }, [panelRef, holdMargin]);
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
