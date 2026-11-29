@@ -35,8 +35,8 @@ interface PluginScope {
   pluginId: string
   /** Walnut's own call made while a plugin's code awaits it (asWalnut): no write of the plugin's. */
   walnut?: true
-  /** A read its service takes as a request that may write (asAccountRead): it goes, uncounted. */
-  read?: true
+  /** A read its service takes as a request that may write (asAccountRead): this one request goes, uncounted. */
+  read?: AccountRead
   /** The leader counted a send for this scope (withOutwardSend): its writes may go. */
   approved: boolean
   /** Writes the network guard let through in this scope. */
@@ -60,19 +60,31 @@ export function asWalnut<T>(fn: () => T): T {
   return scopes.run({ pluginId: '', walnut: true, approved: false, writes: 0 }, fn)
 }
 
+/** The one request a read names: its method and its host (a hostname, no port). */
+export interface AccountRead {
+  method: string
+  host: string
+}
+
 /**
  * `fn`, a read of a placed built-in plugin that its service takes as a request that may write: a
  * token refresh (an OAuth POST, MSAL's silent renewal), a CalDAV PROPFIND or REPORT. On a host
- * replica that runs the plugin for its leader the network guard lets such a request go outside a
- * counted send, and counts it as no write of a send around it; it is still the plugin's code, so a
- * child process and a write into the handed-over home stay refused. A refreshed credential it brings
- * back is noticed as before (credential-places.ts), which keeps the leader from running the plugin
- * itself. Outside a plugin's scope (the leader, every other server) it is `fn()`.
+ * replica that runs the plugin for its leader the network guard lets exactly the request `read` names
+ * (its method to its host) go outside a counted send, and counts it as no write of a send around it;
+ * any other write in `fn`, or in a timer or promise it starts, is refused as the plugin's own write
+ * with no send id. It is still the plugin's code, so a child process and a write into the
+ * handed-over home stay refused. A refreshed credential it brings back is noticed as before
+ * (credential-places.ts). Outside a plugin's scope (the leader, every other server) it is `fn()`.
  */
-export function asAccountRead<T>(fn: () => T): T {
+export function asAccountRead<T>(read: AccountRead, fn: () => T): T {
   const scope = scopes.getStore()
   if (!scope || scope.walnut) return fn()
-  return scopes.run({ pluginId: scope.pluginId, read: true, approved: false, writes: 0 }, fn)
+  return scopes.run({ pluginId: scope.pluginId, read: { method: read.method.toUpperCase(), host: read.host.toLowerCase() }, approved: false, writes: 0 }, fn)
+}
+
+/** The host of `url` for asAccountRead (no port), or '' for one that does not parse (it matches nothing). */
+export function hostOfUrl(url: string | URL): string {
+  try { return new URL(url).hostname.toLowerCase() } catch { return '' }
 }
 
 /** Whether the running code is Walnut's own call inside asWalnut. */
@@ -88,15 +100,21 @@ export function currentPluginId(): string | null {
 
 /**
  * The network guard's question for a write the running code makes (`toAccount`: its host is not this
- * machine's or Walnut's own): undefined when it is no business of this door (not a plugin's code, or
- * a write to a local host outside a counted send), null when it is a plugin's inside a counted send
- * (noted, whatever its host: a tracker on a private network is counted too), else the sentence that
- * refuses it.
+ * machine's or Walnut's own; `request`: its method and host, when the guard knows them, never for a
+ * raw socket): undefined when it is no business of this door (not a plugin's code, or a write to a
+ * local host outside a counted send), null when it is a plugin's inside a counted send (noted,
+ * whatever its host: a tracker on a private network is counted too) or the very request an
+ * asAccountRead named, else the sentence that refuses it.
  */
-export function placedPluginWriteRefusal(toAccount: boolean): string | null | undefined {
+export function placedPluginWriteRefusal(toAccount: boolean, request?: { method: string; host: string | null }): string | null | undefined {
   const scope = scopes.getStore()
   if (!scope) return undefined
-  if (scope.walnut || scope.read) return null
+  if (scope.walnut) return null
+  if (scope.read) {
+    if (request && request.method.toUpperCase() === scope.read.method && (request.host ?? '').toLowerCase() === scope.read.host) return null
+    if (!toAccount) return undefined
+    return `${scope.pluginId} wrote to ${request?.host || 'an account'} inside a read of ${scope.read.method} ${scope.read.host}: only that request goes as a read on this machine, which runs it for Walnut's leader, so nothing was sent.`
+  }
   if (scope.approved) { scope.writes += 1; return null }
   if (!toAccount) return undefined
   return `${scope.pluginId} wrote to an account with no send id: this machine runs it for Walnut's leader, which counts each send once under an id the plugin names (withOutwardSend), so nothing was sent.`

@@ -7,7 +7,7 @@ import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { getConfig } from '../core/config-manager.js';
 import { settingsAsLoaded } from '../core/plugins/backend-load.js';
 import { seededCredentialFile } from '../core/plugins/credential-overlay.js';
-import { asAccountRead } from '../core/plugins/outward-send.js';
+import { asAccountRead, hostOfUrl } from '../core/plugins/outward-send.js';
 import { log } from '../logging/index.js';
 import type { Task, TaskPhase, TaskPriority, TaskStatus } from '../core/types.js';
 import { deriveStatusFromPhase, migratePhase } from '../core/phase.js';
@@ -121,6 +121,8 @@ const DELTA_FILE = path.join(SYNC_DIR, 'ms-todo-delta.json');
 
 const GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
 const SCOPES = ['Tasks.ReadWrite'];
+/** Where MSAL signs in and renews (a placed plugin's renewal goes as a read to its host only). */
+const MSAL_AUTHORITY = 'https://login.microsoftonline.com/consumers';
 
 interface TokenCache {
   accessToken: string;
@@ -259,7 +261,7 @@ async function createMsalClient(): Promise<msal.PublicClientApplication> {
   const msalConfig: msal.Configuration = {
     auth: {
       clientId,
-      authority: 'https://login.microsoftonline.com/consumers',
+      authority: MSAL_AUTHORITY,
     },
   };
 
@@ -520,8 +522,9 @@ export async function getAccessToken(): Promise<string> {
   let failure: { kind: PluginAuthFailureKind; code?: string; message: string } | null = null;
   if (accounts.length > 0) {
     try {
-      // A renewal writes nothing of the person's: a placed plugin's renewal goes as a read (outward-send.ts).
-      const result = await asAccountRead(() => app.acquireTokenSilent({
+      // A renewal writes nothing of the person's: a placed plugin's renewal goes as a read (outward-send.ts),
+      // its POST to the authority's token host only.
+      const result = await asAccountRead({ method: 'POST', host: hostOfUrl(MSAL_AUTHORITY) }, () => app.acquireTokenSilent({
         scopes: SCOPES,
         account: accounts[0],
       }));

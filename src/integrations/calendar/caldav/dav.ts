@@ -214,8 +214,9 @@ async function davRequestOnce(creds: DavCredentials | null, token: string | null
         redirect: 'manual',
         signal: AbortSignal.timeout(req.timeoutMs ?? DAV_TIMEOUT_MS),
       });
-      // PROPFIND and REPORT only read: a placed calendar's read goes as one (outward-send.ts).
-      res = await (READS.has(req.method) ? asAccountRead(send) : send());
+      // PROPFIND and REPORT only read: a placed calendar's read goes as one (outward-send.ts), this
+      // request of this hop only.
+      res = await (READS.has(req.method) ? asAccountRead({ method: req.method, host: url.hostname }, send) : send());
     } catch (err) {
       const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
       throw new CalendarHelperError(

@@ -338,12 +338,38 @@ describe("a placed plugin's own network writes (the guard)", () => {
     await expect(outward.runAsPlugin('acme', () => davRequest(null, { method: 'PUT', url: 'https://dav.example.invalid/cal/e.ics', body: 'x' }))).rejects.toThrow(/no send id/)
     expect(leaves).toEqual(['POST https://id.example.invalid/token', 'REPORT https://dav.example.invalid/cal/'])
     // Inside a counted send, the read counts as none of its writes; outside a plugin it is the call itself.
-    await outward.runAsPlugin('acme', () => outward.withOutwardSend('k-read', async () => { await outward.asAccountRead(() => globalThis.fetch('https://id.example.invalid/token', { method: 'POST' })) }))
+    const tokenRead = { method: 'POST', host: 'id.example.invalid' }
+    await outward.runAsPlugin('acme', () => outward.withOutwardSend('k-read', async () => { await outward.asAccountRead(tokenRead, () => globalThis.fetch('https://id.example.invalid/token', { method: 'POST' })) }))
     await vi.waitFor(() => expect(reports).toContainEqual(['plugin-backend:acme:k-read', 'not-sent']))
-    expect(outward.asAccountRead(() => 7)).toBe(7)
+    expect(outward.asAccountRead(tokenRead, () => 7)).toBe(7)
     // Still the plugin's own code: a child process in it is refused as ever.
     const cp = (await import('node:child_process')).default
-    expect(() => outward.runAsPlugin('acme', () => outward.asAccountRead(() => cp.spawnSync('true')))).toThrow(/child process/)
+    expect(() => outward.runAsPlugin('acme', () => outward.asAccountRead(tokenRead, () => cp.spawnSync('true')))).toThrow(/child process/)
+  })
+
+  // 2026-11-29, review round 2 (item 3): inside a read's scope every write passed, whatever its host
+  // and method, and a timer or promise made in it kept that pass.
+  it('a read passes only the method and host it named when it opened; any other write in it is refused', async () => {
+    install()
+    const https = (await import('node:https')).default
+    const tokenRead = { method: 'post', host: 'ID.example.invalid' }
+    const inRead = <T>(fn: () => T) => outward.runAsPlugin('acme', () => outward.asAccountRead(tokenRead, fn))
+    await inRead(() => globalThis.fetch('https://id.example.invalid/token', { method: 'POST' }))
+    // Another host, or another method to the same host: refused, with the read named.
+    await expect(inRead(() => globalThis.fetch('https://graph.example.invalid/me/todo/lists', { method: 'POST' })))
+      .rejects.toThrow(/acme wrote to graph\.example\.invalid inside a read of POST id\.example\.invalid: only that request goes as a read/)
+    await expect(inRead(() => globalThis.fetch('https://id.example.invalid/account', { method: 'DELETE' }))).rejects.toThrow(/inside a read of POST/)
+    expect(() => inRead(() => https.request({ hostname: 'graph.example.invalid', method: 'PATCH', path: '/x' }))).toThrow(/inside a read of POST/)
+    // A timer the read's code leaves behind keeps only the read's own pass.
+    const later = await inRead(() => new Promise<unknown>((resolve) => {
+      setTimeout(() => { globalThis.fetch('https://graph.example.invalid/later', { method: 'PUT' }).then(() => resolve(null), resolve) }, 0)
+    }))
+    expect(String(later)).toMatch(/inside a read of POST/)
+    // Reads and local hosts in it still go; the walnut scope is not narrowed.
+    await inRead(() => globalThis.fetch('https://graph.example.invalid/me'))
+    await inRead(() => globalThis.fetch('http://127.0.0.1:9/local', { method: 'POST' }))
+    await outward.asWalnut(() => outward.asAccountRead(tokenRead, () => globalThis.fetch('https://api.example.invalid/w', { method: 'POST' })))
+    expect(leaves).toEqual(['POST https://id.example.invalid/token', 'GET https://graph.example.invalid/me', 'POST http://127.0.0.1:9/local', 'POST https://api.example.invalid/w'])
   })
 
   it('every token renewal in the source and every CalDAV read go as a read (a new one fails here)', async () => {
@@ -362,7 +388,9 @@ describe("a placed plugin's own network writes (the guard)", () => {
       }
     }
     expect(unwrapped).toEqual([])
-    expect(fs.readFileSync(path.join(root, 'integrations/calendar/caldav/dav.ts'), 'utf8')).toMatch(/READS\.has\(req\.method\) \? asAccountRead\(send\)/)
+    // The CalDAV read names its own method and host, so nothing else in it goes as a read.
+    expect(fs.readFileSync(path.join(root, 'integrations/calendar/caldav/dav.ts'), 'utf8'))
+      .toMatch(/READS\.has\(req\.method\) \? asAccountRead\(\{ method: req\.method, host: url\.hostname \}, send\)/)
   })
 
   // 2026-11-29, the plugin backend rehearsal: the real client's own HTTP request to the leader, made
