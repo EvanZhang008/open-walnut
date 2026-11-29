@@ -495,9 +495,9 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'antigravity_engine',
     name: 'Antigravity engine',
-    summary: 'Sessions can run on Antigravity (agy). Google may suspend a Google account used through another app this way.',
-    description: 'On: Walnut can install Antigravity (Google\'s agy), sign it in and run sessions on it, listed under Settings > Sessions. Google\'s forum staff name running agy acp inside an outside agent harness, which is how Walnut runs it, as a reason Google suspends whole Google accounts, with one appeal per account; a Gemini API key does not use your Google account\'s sign-in. Off: Walnut never runs agy acp (no session, model list, sign-in, sign-out or sign-in check; only its version check and its installer still run), and the pickers say the engine is off here. "Every experiment on" does not turn this on: it can cost you your Google account, so it keeps its own switch.',
-    default: false,
+    summary: 'Sessions can run on Antigravity (agy). Off: Walnut never starts it (Google may suspend accounts used this way).',
+    description: 'On: Walnut can install Antigravity (Google\'s agy), sign it in and run sessions on it, listed under Settings > Sessions. Google\'s forum staff name running agy acp inside an outside agent harness, which is how Walnut runs it, as a reason Google suspends whole Google accounts, with one appeal per account; a Gemini API key does not use your Google account\'s sign-in. Off: Walnut never runs agy acp (no session, model list, sign-in, sign-out or sign-in check; only its version check and its installer still run), and the pickers say the engine is off here. It is on until you turn it off, and it keeps its own switch: "Every experiment on" never changes it.',
+    default: true,
     ownSwitchOnly: true,
   },
 ] as const;

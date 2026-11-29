@@ -3,9 +3,10 @@
  *
  * 2026-11-29: Google's forum staff named "wrapping agy -p / agy acp inside external agent
  * harnesses" as a trigger for Google account suspensions (one appeal per account), which is how
- * Walnut runs Antigravity, and people reported whole Google accounts banned that way. So no
- * Walnut path starts `agy acp` (a session start or resume, an engine switch, a model list, a
- * sign-in or its status check) until the person turns the engine's switch on themselves.
+ * Walnut runs Antigravity, and people reported whole Google accounts banned that way. The switch
+ * is on by default (2026-11-29, the maintainer: wrapping an agent CLI is a common pattern), and a
+ * person who turns it off gets a Walnut where no path starts `agy acp` (a session start or resume,
+ * an engine switch, a model list, a sign-in, its status check or a sign-out).
  *
  * One table, read by every such path: the session's worker start (acp-session.ts), the model
  * probe (engine-model-probe.ts), the sign-in steps (engine-sign-in.ts) and the catalog's `off`
@@ -42,7 +43,7 @@ export class EngineSwitchedOffError extends Error {
   }
 }
 
-/** The reason from this Walnut's own config; a config that cannot be read keeps the engine off. */
+/** The reason from this Walnut's own config; a config that cannot be read counts as the registry default. */
 export async function engineOffNow(engine: string): Promise<string | null> {
   if (!ENGINE_SWITCHES[engine as SessionEngine]) return null
   try {

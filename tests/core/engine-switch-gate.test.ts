@@ -17,14 +17,16 @@ const ROOT = path.resolve(__dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
 describe('the switch an engine runs behind', () => {
-  it('Antigravity is off until its own switch is on; "Every experiment on" does not turn it on', () => {
+  it('Antigravity is on until its own switch is turned off; "Every experiment on" does not change it', () => {
+    // 2026-11-29 Evan: "it is fine, l'et not care about it, this si common pattern": on by default.
     expect(ENGINE_SWITCHES.antigravity).toBe('antigravity_engine')
-    expect(EXPERIMENTAL_FEATURES.some((f) => f.id === 'antigravity_engine' && f.default === false)).toBe(true)
+    expect(EXPERIMENTAL_FEATURES.some((f) => f.id === 'antigravity_engine' && f.default === true)).toBe(true)
     expect(keepsOwnSwitch('antigravity_engine')).toBe(true)
-    expect(engineOffReason('antigravity', undefined)).toMatch(new RegExp(`^${ENGINE_OFF_PREFIX}: Google may suspend`))
-    expect(engineOffReason('antigravity', { [EVERY_EXPERIMENT]: true })).not.toBeNull()
+    expect(engineOffReason('antigravity', undefined)).toBeNull()
+    expect(engineOffReason('antigravity', { antigravity_engine: false })).toMatch(new RegExp(`^${ENGINE_OFF_PREFIX}: Google may suspend`))
+    expect(engineOffReason('antigravity', { [EVERY_EXPERIMENT]: true, antigravity_engine: false })).not.toBeNull()
     expect(engineOffReason('antigravity', { antigravity_engine: true })).toBeNull()
-    expect(experimentalEnabled({ [EVERY_EXPERIMENT]: true }, 'antigravity_engine')).toBe(false)
+    expect(experimentalEnabled({ [EVERY_EXPERIMENT]: true }, 'antigravity_engine')).toBe(true)
   })
 
   it('an engine with no switch is never off', () => {
@@ -32,14 +34,14 @@ describe('the switch an engine runs behind', () => {
   })
 
   it('the refusal is a 409 naming the engine', () => {
-    const e = new EngineSwitchedOffError('antigravity', engineOffReason('antigravity', undefined)!)
+    const e = new EngineSwitchedOffError('antigravity', engineOffReason('antigravity', { antigravity_engine: false })!)
     expect(e.status).toBe(409)
     expect(e.code).toBe('engine_off')
   })
 
   it('the browser locks it on every host with the same words, offers no setup and lists it as not runnable', () => {
     expect(ENGINE_OFF_WORDS).toBe(ENGINE_OFF_PREFIX)
-    const off = engineOffReason('antigravity', undefined)!
+    const off = engineOffReason('antigravity', { antigravity_engine: false })!
     const entry: EngineCatalogEntry = {
       id: 'antigravity', displayName: 'Antigravity', runtimeKind: 'acp', isDefault: false, localOnly: false, off,
       capabilities: { rewind: false, fork: false, modelCatalog: 'provider-advertised', modeControl: 'config-options', idProvisioning: 'provider-issued', settings: false },
