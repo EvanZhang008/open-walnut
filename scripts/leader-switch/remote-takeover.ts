@@ -20,6 +20,7 @@ import { Checks, waitFor } from './rehearsal.js'
 import { makeRemoteWorld, type InProcessDaemonSetting, type RemoteWorld } from './remote-world.js'
 import { bootWorld, everyWitnessHoldsLeader, readPermitParams, recordAt, shortEnough, type Held, type MakeWorld } from './remote-rehearsal.js'
 import { TAKEOVER_ON, cutFile, takeoverFault, type TakeoverFault, type TakeoverStage } from './takeover-rehearsal.js'
+import { standDown, type StandDownStage, type StandDownWay } from './stand-down-rehearsal.js'
 import { DEFAULT_PERMIT_PARAMS } from '../../src/core/leader/permit/types.js'
 
 const said = (ids: string[], held: Held[]) => held.map((h, i) => `${ids[i]} #${h?.number} ${h?.kind} of ${h?.holder}`).join('; ')
@@ -44,8 +45,13 @@ async function whoAnsweredB(c: Checks, w: RemoteWorld, fault: TakeoverFault, val
   c.add(`${label}: A's door (w-a) answered nobody while A was ${fault === 'kill' ? 'killed' : 'asleep'}: it still holds A's record, B leads on w-b and w-k`, held[ids.indexOf('w-a')]?.holder === w.a.id && others(held), said(ids, held))
 }
 
-export async function rehearseRemoteTakeover(root: string, c: Checks, fault: TakeoverFault, opts: { portA: number; portB: number; inProcessDaemon: InProcessDaemonSetting; log: (s: string) => void; world?: MakeWorld }, times: Record<string, string>, notes: string[]): Promise<void> {
-  const label = `takeover (${fault})`
+type WorldOpts = { portA: number; portB: number; inProcessDaemon: InProcessDaemonSetting; log: (s: string) => void; world?: MakeWorld }
+
+/**
+ * A world of its own with the takeover on, booted, A leading on the product's clocks: then `body` with A's server's
+ * pid and the lease. The world stops at the end either way.
+ */
+async function inTakeoverWorld(root: string, c: Checks, label: string, opts: WorldOpts, times: Record<string, string>, notes: string[], body: (w: RemoteWorld, pidA: number, validMs: number, walnutId: string) => Promise<void>): Promise<void> {
   let w: RemoteWorld
   try {
     w = await (opts.world ?? makeRemoteWorld)(root, {
@@ -66,15 +72,41 @@ export async function rehearseRemoteTakeover(root: string, c: Checks, fault: Tak
     const pidA = await w.side(w.a).runningPid()
     const validMs = (await readPermitParams(w.a)).validMs
     if (!c.add(`${label}: A leads on the product's permit clocks (a ${(validMs / 1000).toFixed(0)} s lease), its server the rehearsal's own (the one process a fault signals)`, !!pidA && validMs === DEFAULT_PERMIT_PARAMS.validMs, `pid ${pidA}, lease ${validMs} ms`)) return
-    const stage: TakeoverStage = {
-      a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l) => w.byHand(m, l),
-      whileGone: (f) => whoAnsweredB(c, w, f, validMs),
-      atEnd: () => everyWitnessHoldsLeader({ c, w, roles: { leader: w.b, other: w.a } }, label, booted.walnutId),
-    }
-    await takeoverFault(c, stage, fault, pidA!, times, opts.log).catch((err: unknown) => {
+    await body(w, pidA!, validMs, booted.walnutId).catch((err: unknown) => {
       c.add(`${label}: ran to its end`, false, err instanceof Error ? err.stack ?? err.message : String(err))
     })
   } finally {
     await w.stop().catch(() => {})
   }
+}
+
+export async function rehearseRemoteTakeover(root: string, c: Checks, fault: TakeoverFault, opts: WorldOpts, times: Record<string, string>, notes: string[]): Promise<void> {
+  const label = `takeover (${fault})`
+  await inTakeoverWorld(root, c, label, opts, times, notes, async (w, pidA, validMs, walnutId) => {
+    const stage: TakeoverStage = {
+      a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l) => w.byHand(m, l),
+      whileGone: (f) => whoAnsweredB(c, w, f, validMs),
+      atEnd: () => everyWitnessHoldsLeader({ c, w, roles: { leader: w.b, other: w.a } }, label, walnutId),
+    }
+    await takeoverFault(c, stage, fault, pidA, times, opts.log)
+  })
+}
+
+/**
+ * The experiment turned off on the leader (stand-down-rehearsal.ts), in the same world: B's cut from A is A's copy
+ * link and B's link to A (the doors stay: B reaches every witness), and each witness's record is read where it is kept.
+ */
+export async function rehearseRemoteStandDown(root: string, c: Checks, way: StandDownWay, opts: WorldOpts, times: Record<string, string>, notes: string[]): Promise<void> {
+  const label = `stand-down (${way})`
+  await inTakeoverWorld(root, c, label, opts, times, notes, async (w, pidA, validMs, walnutId) => {
+    const stage: StandDownStage = {
+      a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l) => w.byHand(m, l),
+      cutStandby: (cut) => { for (const l of [w.links.copy, w.links.bToA]) l.setMode(cut ? 'severed' : 'pass') },
+      witnessRecords: async () => Promise.all(w.witnessIds.map(async (id) => {
+        const h = await recordAt(w.witnessRoot[id]!, walnutId, id)
+        return h ? { witness: id, number: h.number, kind: h.kind, holder: h.holder, ...(h.by ? { by: h.by } : {}), ...(h.progress?.by ? { stampedBy: h.progress.by } : {}) } : null
+      })),
+    }
+    await standDown(c, stage, way, pidA, times, opts.log)
+  })
 }

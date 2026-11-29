@@ -55,7 +55,7 @@ const cliPidOf = (daemonDir: string, sid: string) => ioAt(daemonDir).op('cliPidO
 /** Is pid `pid` of machine `m` alive there. */
 const pidAlive = async (m: Machine, pid: number | null) => !!pid && pid > 1 && await ioAt(m.dir).op('alive', pid)
 
-export type Held = { number: number; holder: string; kind: string; to?: string; by?: string; nonce?: string } | null
+export type Held = { number: number; holder: string; kind: string; to?: string; by?: string; nonce?: string; progress?: { seq: number; by?: string } } | null
 export async function recordAt(root: string, walnutId: string, id: string): Promise<Held> {
   try { return (JSON.parse((await text(path.join(witnessDir(root, walnutId, id), 'permit-record.json'))) ?? 'null') as { held: Held } | null)?.held ?? null } catch { return null }
 }
@@ -208,7 +208,7 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
   const daemon = builtDaemon()
   if (!c.add('boot: the built daemon every machine runs is built from this source', daemon.ok, daemon.why)) return { checks: c, times, inProcessDaemon, notes }
   // `takeover` names its three faults.
-  const only = opts.only?.flatMap((n) => (n === 'takeover' ? Object.keys(TAKEOVER_SCENARIOS) : [n]))
+  const only = opts.only?.flatMap((n) => (n === 'takeover' ? Object.keys(TAKEOVER_SCENARIOS) : n === 'stand-down' ? Object.keys(STAND_DOWN_SCENARIOS) : [n]))
   const want = (name: string) => !only?.length || only.includes(name)
   // The worlds of their own, after the shared one: mac-shaped (rehearsal (a) only: its B keeps no witness), the door
   // world (rehearsal (a) only: its H runs under a service launcher), and each takeover fault (the takeover on: the
@@ -222,9 +222,15 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
       // A short folder: the leader relay's socket path under it is capped (shortEnough).
       await rehearseRemoteTakeover(path.join(root, fault), c, fault, { portA: opts.portA + 30 + 2 * i, portB: opts.portB + 30 + 2 * i, inProcessDaemon: setting, log, ...(opts.world ? { world: opts.world } : {}) }, times, notes)
     }
+    // The experiment turned off on the leader, each way in a world of its own (stand-down-rehearsal.ts).
+    for (const [i, [name, way]] of Object.entries(STAND_DOWN_SCENARIOS).entries()) {
+      if (!want(name) || (opts.world && !only?.includes(name))) continue
+      const { rehearseRemoteStandDown } = await import('./remote-takeover.js')
+      await rehearseRemoteStandDown(path.join(root, `sd-${i}`), c, way, { portA: opts.portA + 40 + 2 * i, portB: opts.portB + 40 + 2 * i, inProcessDaemon: setting, log, ...(opts.world ? { world: opts.world } : {}) }, times, notes)
+    }
   }
   // `--only` of worlds of their own (mac-shaped, door-host, the takeovers): those alone.
-  if (only?.length && only.every((n) => OWN_WORLDS.includes(n) || n in TAKEOVER_SCENARIOS) && (!opts.world || !only.some((n) => OWN_WORLDS.includes(n)))) {
+  if (only?.length && only.every((n) =>  OWN_WORLDS.includes(n) || n in TAKEOVER_SCENARIOS || n in STAND_DOWN_SCENARIOS) && (!opts.world || !only.some((n) => OWN_WORLDS.includes(n)))) {
     await ownWorlds()
     return { checks: c, times, inProcessDaemon, notes }
   }
@@ -284,6 +290,7 @@ const OWN_WORLDS = ['mac-shaped', 'door-host']
 
 /** The takeover's faults between machines (remote-takeover.ts), each a world of its own; `--only takeover` names all three. */
 const TAKEOVER_SCENARIOS = { 'takeover-kill': 'kill', 'takeover-cut': 'cut', 'takeover-sleep': 'sleep' } as const
+const STAND_DOWN_SCENARIOS = { 'stand-down-reachable': 'reachable', 'stand-down-standby-cut': 'standby-cut', 'stand-down-leader-cut': 'leader-cut' } as const
 
 /** The work dir is short enough for every machine's leader relay socket (a check of its own). */
 export function shortEnough(c: Checks, w: RemoteWorld): boolean {
