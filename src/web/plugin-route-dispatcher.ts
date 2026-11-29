@@ -28,7 +28,8 @@ export interface PluginRouteDispatcherOptions {
   /**
    * The caller's origin and whether it is this machine's own request, when not read off the request
    * (requestOrigin): a host replica answering its leader's forward (replica/backend-door.ts) runs it
-   * for the leader's caller, lowered, and never as this machine.
+   * under exactly the origin the leader forwarded for its caller (never a higher one: backend-door.ts
+   * forwardedOrigin), and never as this machine's own request.
    */
   originOf?(request: Request): { origin: string; loopback: boolean }
   /**
