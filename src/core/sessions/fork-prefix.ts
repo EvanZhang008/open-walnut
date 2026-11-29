@@ -21,7 +21,6 @@ export interface ForkPrefix {
 }
 
 const MAX_FORK_DEPTH = 5 // backstop against pathological/cyclic chains
-const hostOf = (h: string | null | undefined): string => (h && h !== '__local__' ? h : '__local__')
 
 /**
  * The ancestors' history, root first, cut at a rewind point. The pointer walk is serial (a local
@@ -40,11 +39,16 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string): 
     ancestors.push(sourceRecord)
     currentForkId = sourceRecord.forkedFromSessionId
   }
+  const { normalizeHost } = await import('../transfer/planner.js')
   const fetched = await Promise.all([...ancestors].reverse().map(async (ancestor) => {
     // Claude Code forks only in one folder on one host: an ancestor on another host is a move's (its transcript was
-    // placed in the fork's folder there), so it is read where the fork was made, never on a host that may be gone.
-    const sourceRecord = hostOf(ancestor.host) === hostOf(record.host) ? ancestor : { ...ancestor, host: record.host, cwd: record.cwd }
-    const src = await readProviderSessionHistory(sourceRecord.claudeSessionId, sourceRecord, sourceRecord.host)
+    // placed in the fork's folder there) or a transfer's (staged elsewhere). Read where the fork was made first, so a
+    // host that may be gone is never waited on; the ancestor's own host only when nothing is there.
+    const away = normalizeHost(ancestor.host) !== normalizeHost(record.host)
+    const here = away ? { ...ancestor, host: record.host, cwd: record.cwd } : null
+    const hereSrc = here ? await readProviderSessionHistory(here.claudeSessionId, here, here.host).catch(() => null) : null
+    const sourceRecord = here && hereSrc?.messages.length ? here : ancestor
+    const src = sourceRecord === here && hereSrc ? hereSrc : await readProviderSessionHistory(ancestor.claudeSessionId, ancestor, ancestor.host)
     const messages = sourceRecord.host
       ? await rewriteHistoryRemoteImages(src.messages, sourceRecord.host, sourceRecord.claudeSessionId, sourceRecord.cwd)
       : src.messages

@@ -11,10 +11,13 @@ const records = vi.hoisted(() => new Map<string, Record<string, unknown>>())
 
 vi.mock('../../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async (sid: string) => records.get(sid) ?? null }))
 vi.mock('../../../src/core/session-history.js', () => ({ rewriteHistoryRemoteImages: async (m: unknown) => m }))
+/** Folders whose host holds no transcript of the ancestor (a transfer's staged copy is elsewhere). */
+const empty = vi.hoisted(() => new Set<string>())
 vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({
   readProviderSessionHistory: async (sid: string, rec: { cwd?: string }, host?: string) => {
     reads.push({ sid, host, cwd: rec.cwd })
-    return { messages: [{ role: 'user', text: `from ${sid}`, timestamp: '2026-11-29T10:00:00Z' }] }
+    if (empty.has(`${host ?? ''}:${rec.cwd}`)) return { messages: [] }
+    return { messages: [{ role: 'user', text: `from ${sid} at ${host ?? 'here'}`, timestamp: '2026-11-29T10:00:00Z' }] }
   },
 }))
 
@@ -26,7 +29,23 @@ describe('a fork whose parent ran on another host', () => {
     const fork = { claudeSessionId: 'new-sid', forkedFromSessionId: 'old-sid', cwd: '/new/tasks/t-1' } as never
     const out = await readForkPrefix(fork, 'new-sid')
     expect(reads).toEqual([{ sid: 'old-sid', host: undefined, cwd: '/new/tasks/t-1' }])
-    expect(out.messages.map((m) => m.text)).toEqual(['from old-sid'])
+    expect(out.messages.map((m) => m.text)).toEqual(['from old-sid at here'])
+  })
+
+  it('"local" is this machine too: a parent recorded as local is read as it is', async () => {
+    reads.length = 0
+    records.set('p-local', { claudeSessionId: 'p-local', host: 'local', cwd: '/work/a' })
+    await readForkPrefix({ claudeSessionId: 'f-local', forkedFromSessionId: 'p-local', cwd: '/work/a' } as never, 'f-local')
+    expect(reads).toEqual([{ sid: 'p-local', host: 'local', cwd: '/work/a' }])
+  })
+
+  it('nothing in the fork\'s folder (a transfer\'s parent, staged elsewhere): the parent\'s own host is read', async () => {
+    reads.length = 0
+    records.set('xf-parent', { claudeSessionId: 'xf-parent', host: 'oldbox', cwd: '/old/repo' })
+    empty.add('newbox:/new/repo')
+    const out = await readForkPrefix({ claudeSessionId: 'xf-fork', forkedFromSessionId: 'xf-parent', host: 'newbox', cwd: '/new/repo' } as never, 'xf-fork')
+    expect(reads).toEqual([{ sid: 'xf-parent', host: 'newbox', cwd: '/new/repo' }, { sid: 'xf-parent', host: 'oldbox', cwd: '/old/repo' }])
+    expect(out.messages.map((m) => m.text)).toEqual(['from xf-parent at oldbox'])
   })
 
   it('a parent on the same host is read as it is', async () => {

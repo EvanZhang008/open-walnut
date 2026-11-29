@@ -3442,6 +3442,31 @@ export class ClaudeCodeSession {
           })
         }
       }
+      // A restart or a mode change of an untouched fork resumes it with no message: the same fork again, so the
+      // CLI never ends on "No conversation found" and the record is never archived as lost (untouched-fork.ts).
+      // Only a fork that never ran a turn is probed, so other restarts ask the host nothing.
+      if (isResume && !message) {
+        const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
+        const own = await getSessionByClaudeId(resumeSessionId!).catch(() => null)
+        if (own?.forkedFromSessionId && !own.firstTurnAt) {
+          const hostReader = new DaemonFileReader(host ?? '__local__')
+          if ((await hostReader.probeSessionPath(resumeSessionId!, resolvedCwd, 10_000)) === null) {
+            const { forkAgainFrom, forkAgainArgs } = await import('./untouched-fork.js')
+            const again = await forkAgainFrom(own, {
+              found: async (sid) => typeof (await hostReader.probeSessionPath(sid, resolvedCwd, 10_000)) === 'string',
+              parentOf: async (sid) => (await getSessionByClaudeId(sid).catch(() => null))?.forkedFromSessionId,
+            })
+            if (again) {
+              forkAgainArgs(args, resumeSessionId!, again)
+              resumeNow = false
+              log.session.warn('resume: the fork never wrote its conversation (its CLI ended before its first line); forking it again from its parent', {
+                taskId: this.taskId, sessionId: resumeSessionId, host: host ?? '__local__', cwd: resolvedCwd, forkedFrom: again.parent,
+                ...(again.rewoundAt ? { rewoundAt: again.rewoundAt } : {}), withMessage: false,
+              })
+            }
+          }
+        }
+      }
       stepDone('probeMs')
       // A resume that became a fresh start has no transcript to read: do not wait.
       let costStateInTime: boolean | undefined

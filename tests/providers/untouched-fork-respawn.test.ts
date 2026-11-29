@@ -52,10 +52,10 @@ const OWN_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000f1'
 const PARENT_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000f0'
 const ROOT_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-0000000000e0'
 
-async function startWithMessage(): Promise<string[]> {
+async function startWithMessage(message = 'the first message after the move'): Promise<string[]> {
   const s = new ClaudeCodeSession(TASK, 'proj')
-  s.send('the first message after the move', '/work', OWN, undefined, 'claude-opus-4-8')
-  for (let i = 0; i < 200 && !rec.starts.length; i++) await new Promise((r) => setTimeout(r, 10))
+  s.send(message, '/work', OWN, undefined, 'claude-opus-4-8')
+  for (let i = 0; i < 1000 && !rec.starts.length; i++) await new Promise((r) => setTimeout(r, 10))
   expect(rec.starts).toHaveLength(1)
   return rec.starts[0]!
 }
@@ -76,6 +76,24 @@ describe('a fork that never wrote its conversation', () => {
     expect(args).toContain('--fork-session')
     expect(after(args, '--session-id')).toBe(OWN)
     expect(args.filter((a) => a === '--resume')).toHaveLength(1)
+  })
+
+  it('a restart with no message (Restart, a mode change) forks it again too, never "No conversation found"', async () => {
+    await createSessionRecord(OWN, TASK, 'proj', '/work', { forkedFromSessionId: PARENT })
+    rec.written.add(PARENT)
+    const args = await startWithMessage('')
+    expect(after(args, '--resume')).toBe(PARENT)
+    expect(args).toContain('--fork-session')
+    expect(after(args, '--session-id')).toBe(OWN)
+  })
+
+  it('a restart with no message of a fork that wrote its conversation resumes it as it is', async () => {
+    await createSessionRecord(OWN, TASK, 'proj', '/work', { forkedFromSessionId: PARENT })
+    rec.written.add(PARENT)
+    rec.written.add(OWN)
+    const args = await startWithMessage('')
+    expect(after(args, '--resume')).toBe(OWN)
+    expect(args).not.toContain('--fork-session')
   })
 
   it('walks past a parent that is itself an untouched fork', async () => {
