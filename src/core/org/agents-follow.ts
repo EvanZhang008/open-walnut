@@ -16,7 +16,12 @@
  *   - order:  one new move at a time, never beside one that runs; idle nodes before one in a turn, whose move waits
  *             for the turn's end (never cut) and holds no other node up meanwhile, so it may run beside a later one
  *             once that turn ends; the old machine's link is waited for first (a Mac asleep), never a move from a
- *             "lost" host that would leave its work behind;
+ *             "lost" host that would leave its work behind. After an automatic takeover (switch/takeover-job.ts) the
+ *             old machine may never come back: once it is known gone (sessions/host-lost.ts hostGone), each node moves
+ *             from Walnut's own copy of its conversation (engine-switch.ts from_host_lost), without Claude Code's own
+ *             records, and its why says so. Its old CLI is stopped when that machine connects again (the lost
+ *             host's stop); this job never moves it twice. The takeover names the old machine only when the new
+ *             leader's config names it as a host (the reverse standby host): with none, this job does not run;
  *   - record: `local/leader-switch/agents-follow.json` (this machine's, never copied): each node's state, so a
  *             restart goes on where it was, and `walnut leader switch --status` and GET /api/leader/agents-follow
  *             show it. A node that could not move stays on the old machine, working as before, with why.
@@ -90,12 +95,15 @@ function writeFollow(home: string, r: FollowRecord): void {
 
 /** What the job reads and does (the real ones by default; tests give their own). */
 export interface FollowDeps {
-  promoted(home: string): { switchId: string; state?: string; oldMachineHost?: string } | null;
+  /** `takeover`: the lead was taken over automatically (its id has the takeover prefix), not handed over. */
+  promoted(home: string): { switchId: string; state?: string; oldMachineHost?: string; takeover?: boolean } | null;
   committed(home: string, switchId: string): Promise<boolean | 'wait'>;
   /** The org's leads (VPs included), not routers, not Main. */
   leads(): Promise<Task[]>;
   conversation(taskId: string): Promise<{ claudeSessionId: string; host?: string | null; engine?: string } | undefined>;
   linked(host: string): boolean;
+  /** Whether the host is gone, so its work may go on here without it (sessions/host-lost.ts hostGone). */
+  gone(host: string): Promise<{ gone: true } | { gone: false; why: string }>;
   /** The node's session runs a turn (or has a message waiting): its move would wait for it. */
   busy(taskId: string): Promise<boolean>;
   move(taskId: string, engine: string): Promise<{ state: string; switchId: string; sessionId?: string }>;
@@ -195,7 +203,7 @@ export async function followAgents(home: string, partial: Partial<FollowDeps> = 
     let running = false;
     let pending = false;
     for (const n of rec.nodes.filter((x) => isOpen(x) && x.moveId)) {
-      const s = await settled(n, d, set(n, save));
+      const s = await settled(n, d, set(n, save), oldMachine);
       running ||= s === 'running';
       pending ||= s === 'pending';
     }
@@ -205,7 +213,7 @@ export async function followAgents(home: string, partial: Partial<FollowDeps> = 
     let next: FollowNode | undefined;
     if (!running) for (const n of fresh) if (!await d.busy(n.taskId).catch(() => false)) { next = n; break; }
     if (!next && !running && !pending) next = fresh[0];
-    if (next) await followOne(next, oldMachine, d, save);
+    if (next) await followOne(next, { oldMachine, takeover: !!p.takeover }, d, save);
     else if (rec.nodes.some(isOpen)) await d.sleep(POLL_MS);
     if (d.stopping()) return rec;
   }
@@ -221,7 +229,8 @@ const staysOn = (why: string, where: string): string => `${why.trim().replace(/[
 const set = (n: FollowNode, save: () => void): SetNode => (state, extra = {}) => { Object.assign(n, { state, at: new Date().toISOString(), ...extra }); save(); };
 
 /** Start one node's move (or settle why it does not move); a move that waits for its turn is left to the loop. */
-async function followOne(n: FollowNode, oldMachine: string, d: FollowDeps, save: () => void): Promise<void> {
+async function followOne(n: FollowNode, at: { oldMachine: string; takeover: boolean }, d: FollowDeps, save: () => void): Promise<void> {
+  const { oldMachine } = at;
   const setN = set(n, save);
   for (;;) {
     if (d.stopping()) return;
@@ -243,8 +252,11 @@ async function followOne(n: FollowNode, oldMachine: string, d: FollowDeps, save:
         ? setN('moved', { toSession: conv.claudeSessionId, why: 'it was already moved here' })
         : setN('stayed', { why: `its conversation is on ${norm(conv.host) === '__local__' ? 'this machine' : conv.host} now, not the old machine` });
     }
-    if (!d.linked(oldMachine)) {
-      if (n.state !== 'waiting') setN('waiting', { why: `waiting for ${oldMachine} to connect` });
+    // A switch's old machine comes back (a Mac asleep): waited for. A takeover's may not: once it is gone, the move
+    // goes on without it (engine-switch.ts checks the same verdict again and records from_host_lost).
+    const g = d.linked(oldMachine) ? null : at.takeover ? await d.gone(oldMachine).catch((err: unknown) => ({ gone: false as const, why: String(err) })) : { gone: false as const, why: '' };
+    if (g && !g.gone) {
+      if (n.state !== 'waiting') setN('waiting', { why: at.takeover ? `waiting for ${oldMachine} to connect, or to be known gone (${g.why})` : `waiting for ${oldMachine} to connect` });
       await d.sleep(LINK_WAIT_MS);
       continue;
     }
@@ -254,7 +266,7 @@ async function followOne(n: FollowNode, oldMachine: string, d: FollowDeps, save:
       const r = await d.move(n.taskId, conv.engine ?? 'claude');
       n.moveId = r.switchId;
       save();
-      if (r.state === 'done') { await settled(n, d, setN); return; }
+      if (r.state === 'done') { await settled(n, d, setN, oldMachine); return; }
       // Pending: its turn is running; the move goes at the turn's end (the loop looks at it, settled()).
       return setN('waiting', { why: 'waiting for its turn to end' });
     } catch (err) {
@@ -270,7 +282,7 @@ async function followOne(n: FollowNode, oldMachine: string, d: FollowDeps, save:
  * One look at the node's move (its own record, Task.engine_switch): done (moved), failed (tried again only when its
  * refusal may pass, else it stays), or still under way: 'running' (it works now) or 'pending' (it waits for its turn).
  */
-async function settled(n: FollowNode, d: FollowDeps, setN: SetNode): Promise<'settled' | 'running' | 'pending'> {
+async function settled(n: FollowNode, d: FollowDeps, setN: SetNode, oldMachine: string): Promise<'settled' | 'running' | 'pending'> {
   const sw = await d.switchOf(n.taskId);
   if (!sw || sw.id !== n.moveId) {
     // Its record is gone or another move replaced it: asked again, from the node's conversation.
@@ -279,7 +291,8 @@ async function settled(n: FollowNode, d: FollowDeps, setN: SetNode): Promise<'se
   }
   if (sw.state === 'done') {
     setN('moved', {
-      ...(sw.session_id ? { toSession: sw.session_id } : {}), why: undefined,
+      ...(sw.session_id ? { toSession: sw.session_id } : {}),
+      why: sw.from_host_lost ? `${oldMachine} was lost, so it moved from Walnut's own copy of its conversation: Claude Code's own records (its memory, subagents and task list) did not come` : undefined,
       ...(sw.records ? { records: { memory: sw.records.memory?.placed ?? 0, missed: sw.records.missed.slice(0, 20) } } : {}),
     });
     return 'settled';
@@ -295,13 +308,13 @@ async function settled(n: FollowNode, d: FollowDeps, setN: SetNode): Promise<'se
 }
 
 async function defaultDeps(): Promise<FollowDeps> {
-  const [{ getConnectedDaemonConnection }, { isServerStopping }, { readPromoted }] = await Promise.all([
-    import('../../providers/daemon-connection.js'), import('../server-stopping.js'), import('../leader/switch/records.js'),
+  const [{ getConnectedDaemonConnection }, { isServerStopping }, { readPromoted }, { TAKEOVER_ID_PREFIX }] = await Promise.all([
+    import('../../providers/daemon-connection.js'), import('../server-stopping.js'), import('../leader/switch/records.js'), import('../leader/switch/ticket.js'),
   ]);
   return {
     promoted: (home) => {
       const p = readPromoted(home);
-      return p ? { switchId: p.switchId, ...(p.state ? { state: p.state } : {}), ...(p.oldMachineHost ? { oldMachineHost: p.oldMachineHost } : {}) } : null;
+      return p ? { switchId: p.switchId, ...(p.state ? { state: p.state } : {}), ...(p.oldMachineHost ? { oldMachineHost: p.oldMachineHost } : {}), ...(p.switchId.startsWith(TAKEOVER_ID_PREFIX) ? { takeover: true } : {}) } : null;
     },
     committed: async (home, id) => (await import('../leader/switch/home-session-runtime.js')).committedHere(home, id),
     leads: async () => {
@@ -311,6 +324,10 @@ async function defaultDeps(): Promise<FollowDeps> {
     conversation: async (taskId) => (await import('../sessions/task-session-claim.js')).taskConversation(taskId),
     // The old machine's daemon answers this server (it is a host of this leader now).
     linked: (host) => !!getConnectedDaemonConnection(host),
+    gone: async (host) => {
+      const v = await (await import('../sessions/host-lost.js')).hostGone(host, { target: '__local__' });
+      return v.gone ? { gone: true } : { gone: false, why: v.why };
+    },
     busy: async (taskId) => {
       const [{ taskConversation }, { sessionBusy }] = await Promise.all([import('../sessions/task-session-claim.js'), import('../sessions/engine-switch.js')]);
       const conv = await taskConversation(taskId);

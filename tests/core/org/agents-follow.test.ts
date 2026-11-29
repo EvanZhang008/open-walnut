@@ -115,6 +115,40 @@ describe('followAgents', () => {
     expect(rec?.nodes.every((n) => n.state === 'moved')).toBe(true);
   });
 
+  it('a switch never asks whether its old machine is gone: it waits for it (a Mac asleep comes back)', async () => {
+    const w = world();
+    w.linked = false;
+    w.deps.gone = async () => { throw new Error('a switch must not ask'); };
+    let looks = 0;
+    w.deps.sleep = async () => { if (++looks === 2) w.linked = true; };
+    const rec = await followAgents(home, w.deps);
+    expect(rec?.nodes.every((n) => n.state === 'moved')).toBe(true);
+  });
+
+  it('after a takeover, the old machine once known gone: each node moves from Walnut\'s copy, and its why says what did not come', async () => {
+    const w = world();
+    w.linked = false;
+    w.deps.promoted = () => ({ switchId: 'takeover-x', state: 'led', oldMachineHost: 'mac', takeover: true });
+    const asked: string[] = [];
+    let n = 0;
+    // Gone only on the third look (its link must have been down a while first): until then the node waits, with why.
+    w.deps.gone = async (host) => { asked.push(host); return ++n < 3 ? { gone: false, why: 'mac has been unreachable for only 30 s' } : { gone: true }; };
+    const whys: Array<string | undefined> = [];
+    w.deps.sleep = async () => { whys.push(readFollow(home)?.nodes[0]?.why); };
+    const move = w.deps.move!;
+    w.deps.move = async (taskId, engine) => {
+      const r = await move(taskId, engine);
+      w.switches.set(taskId, { ...w.switches.get(taskId)!, from_host_lost: { at: 'now', error: 'connect ECONNREFUSED' } } as Sw);
+      return r;
+    };
+    const rec = await followAgents(home, w.deps);
+    expect(asked.every((h) => h === 'mac')).toBe(true);
+    expect(whys[0]).toBe('waiting for mac to connect, or to be known gone (mac has been unreachable for only 30 s)');
+    expect(w.log).toEqual(['move vp-1', 'move lead-2']);
+    expect(rec?.nodes.map((x) => x.state)).toEqual(['moved', 'moved']);
+    expect(rec?.nodes[0].why).toBe('mac was lost, so it moved from Walnut\'s own copy of its conversation: Claude Code\'s own records (its memory, subagents and task list) did not come');
+  });
+
   it('a refusal leaves the node on the old machine with why; a failure that may pass is tried again, at most three times', async () => {
     const w = world();
     w.plan.set('vp-1', ['engine_not_on_host']);

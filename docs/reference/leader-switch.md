@@ -2305,9 +2305,29 @@ leader ran: before the promotion and again right before the commit, the job adds
 proven, a lease, how long the record had been gone when the ticket was written, and the time since then on this
 machine's clock (retries, resumes, a slow trial); past the hour less 5 minutes and the drift it rolls back for
 good and a person decides (`takeover-job.ts takeoverTooLate`). The takeover's record goes into the new home,
-`cache/leader-takeover/<id>/takeover.json` and `base.json.gz` (the batch's file list, by hash and stat), and
-Walnut Health on the new leader says once that the lead moved, from which machine and from which moment.
-Sessions of the data home do not follow a takeover (no carry: the old machine is gone).
+`cache/leader-takeover/<id>/takeover.json` and `base.json.gz` (the batch's file list, by hash and stat). Once
+it leads, the new leader sends the person one letter (`walnut-letters/leader-takeover.ts`, marked by the
+takeover id, so a restart sends no second one), whose push reaches the phone as every letter's does: which machine
+took over from which, and the moment the copy stops at (by the old leader's clock). Walnut Health lists the old
+leader's tail once it is back.
+
+**Sessions follow a takeover too.** The sessions in the data home (Main, Ask Walnut and the rest,
+[Sessions in the data home](#sessions-in-the-data-home)) come with the carry of their records as its last periodic
+batch left it: the old leader is gone, so no final carry runs and no mark names one. Behind the same fence as the
+copy (`switch-fence.json` goes into every target of the standby dir, the carry's too) the job reads the carry's batch
+under its lock, and the old home's engine folder from it (the folder every other one in it starts with: the old
+machine's spelling of the home's real path, `takeover-carry.ts`); the promotion then moves those sessions here as a
+switch does, and the new leader places their records once it leads. What the carry lacks is lost to them: the turns
+after its batch (a transcript may also hold a turn more than the copy: the two batches are taken a moment apart), and
+a session the carry never held (one begun after its last batch) is ended with why. No carry here, none complete, or one
+that does not show the home's folder: those sessions stay on the old machine's host key, as before. The org nodes (a
+VP, a lead) follow as after a switch ([Org nodes follow the leader](#org-nodes-follow-the-leader)), with one change: a
+switch's old machine is waited for (a Mac asleep comes back), a takeover's may never come back, so once it is known
+gone (`host-lost.ts hostGone`: its link down two minutes, this machine online, the connect refused for a reason that is
+not a sign-in) each node moves from Walnut's own copy of its conversation (`task_move` from a lost host), without
+Claude Code's own records, and its line says so; the old CLI is stopped when that machine connects again. The takeover
+names the old machine only when this machine's config names it as a host (`reverseStandbyHost`): with none, the org
+nodes stay where they ran.
 
 **The old leader.** It never leads again. A running one whose witnesses name another machine (a cut that
 heals, a sleep that ends) marks its home (`handed-over.json` with `takeover: true`: every guard of a
@@ -2434,9 +2454,9 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
   nothing starts `walnut leader watch` by itself on a machine that never led: the usual setup (a cloud box that
   holds the copy and never led) needs a service that runs `walnut leader watch --standby-dir <dir>` and starts it
   again when it ends (a systemd unit or a launchd agent; none is installed by Walnut yet). Without it
-  `takeover.enabled: true` takes over only from a machine that once led and handed over. Walnut Health on the new
-  leader says the lead moved; no phone notification is sent for it. The data
-  home's sessions do not follow a takeover; the old home's writes after the copy are saved apart and listed,
+  `takeover.enabled: true` takes over only from a machine that once led and handed over. The data home's sessions
+  follow with the last periodic carry, so their turns after it are lost, and the org nodes come without Claude Code's
+  own records (only Walnut's copy of the conversation); the old home's writes after the copy are saved apart and listed,
   never merged; a trigger's fire the old leader claimed and did not ack is replayed by its daemon to the new
   leader as after any crash (at least once); no Settings screen for it.
 - **The standby takes no data**: it answers who leads and nothing else. The old machine's

@@ -337,7 +337,8 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
         case 'promote': {
           // The records of the sessions in the data home came beside the copy (session-carry.ts): the promotion moves
           // those sessions here only when the carry holds what the mark names, else it refuses (nothing promoted yet).
-          // A takeover has no mark naming a carry: the sessions in the data home stay where the old leader ran them.
+          // A takeover has no mark: its carry is the last periodic one, read behind the fence (promoteFenced,
+          // takeover-carry.ts); with none, the sessions in the data home stay where the old leader ran them.
           const carryWhy = s.takeover ? null : await carryRefusal(o.standbyDir, s.carry)
           if (carryWhy) fail(carryWhy)
           // From here no server but the switch's own may start on this home (promotion-wait.ts).

@@ -16,6 +16,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import { StandbyTarget, standbyStatus, verifyStandby } from '../../standby/index.js'
 import { writeFence } from '../../standby/fence.js'
+import { takeoverCarry } from './takeover-carry.js'
 import { StepFailed, type TargetState } from './flow.js'
 import { copyProgress } from './progress.js'
 import { judgeTakeoverWaiting, type TakeoverReading } from './takeover.js'
@@ -120,6 +121,9 @@ export function takeoverTooLate(st: TargetState, settings: LeaderSwitchSettings,
  */
 export async function promoteFenced<T>(o: { st: TargetState; standbyDir: string; save: () => void }, promote: () => Promise<T>): Promise<T> {
   writeFence(o.standbyDir, { id: o.st.id, from: o.st.from, why: 'automatic takeover' })
+  // The sessions in the data home come with the carry as it stands behind the fence (takeover-carry.ts).
+  const carry = await takeoverCarry(o.standbyDir, o.st)
+  if (carry && !o.st.carry) { o.st.carry = carry; o.save() }
   const target = new StandbyTarget(o.standbyDir)
   return target.locked(async () => {
     const at = (await target.state()).current
