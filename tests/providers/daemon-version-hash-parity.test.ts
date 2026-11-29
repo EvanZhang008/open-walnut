@@ -25,10 +25,10 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
+import { DAEMON_SOURCE_FILES } from '../../src/providers/daemon-version-check.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const BUILD_SCRIPT = path.join(ROOT, 'scripts/build-daemon.sh')
-const VERSION_CHECK = path.join(ROOT, 'src/providers/daemon-version-check.ts')
 
 /** The SOURCES=( … ) array from the build script, in file order. */
 function shellSourceList(): string[] {
@@ -41,12 +41,14 @@ function shellSourceList(): string[] {
     .filter((l) => l.length > 0)
 }
 
-/** The DAEMON_SOURCE_FILES array from the version checker, in file order. */
+/**
+ * The version checker's DAEMON_SOURCE_FILES, the very array the server hashes, in file order.
+ * Imported, never read out of the source text: a quote scanner over the file read the apostrophe
+ * in an entry's comment ("a service set's processes") as the start of a path, and every list
+ * check failed with 342 made-up entries (2026-11-29).
+ */
 function tsSourceList(): string[] {
-  const src = fs.readFileSync(VERSION_CHECK, 'utf-8')
-  const block = /const DAEMON_SOURCE_FILES = \[([\s\S]*?)^\]/m.exec(src)
-  expect(block, 'DAEMON_SOURCE_FILES = [ … ] not found in daemon-version-check.ts').not.toBeNull()
-  return [...block![1]!.matchAll(/'([^']+)'/g)].map((m) => m[1]!)
+  return [...DAEMON_SOURCE_FILES]
 }
 
 /** The build script's algorithm, reimplemented: path + NUL + content + NUL. */
