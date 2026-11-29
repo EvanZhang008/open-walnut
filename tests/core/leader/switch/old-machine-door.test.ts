@@ -35,6 +35,12 @@ import path from 'node:path'
 import { createMockConstants } from '../../../helpers/mock-constants.js'
 
 vi.mock('../../../../src/constants.js', () => createMockConstants('walnut-old-machine-door'))
+// The old machine's config copy: none (nothing reaches its daemon to send one), unless a test gives it one.
+let configCopy: Record<string, unknown> | null = null
+vi.mock('../../../../src/core/replication/kinds/config.js', async (orig) => ({
+  ...(await orig<typeof import('../../../../src/core/replication/kinds/config.js')>()),
+  readConfigCopy: async () => configCopy,
+}))
 
 import { WALNUT_HOME } from '../../../../src/constants.js'
 import { _resetDeviceAuthForTesting } from '../../../../src/core/device-auth.js'
@@ -91,6 +97,7 @@ beforeEach(async () => {
   setMachineIdHomeForTest(account)
   former = null
   adopted = []
+  configCopy = null
 })
 afterEach(async () => {
   dialer?.stop(); dialer = null
@@ -139,12 +146,12 @@ async function closeDoor(): Promise<void> {
 const channel = { attach: () => ({ onFrame: () => {}, onClose: () => {} }) } as unknown as HostChannel
 
 /** What the old leader and the switch leave before the old machine dials: its credential, the service's settings, the record. */
-async function theSwitchRan(doorUrl: string): Promise<Record<string, unknown>> {
+async function theSwitchRan(doorUrl: string, o: { dialLeaderDoor?: boolean } = {}): Promise<Record<string, unknown>> {
   const prepared = await prepareOldMachineAsHost({ walnutId: WALNUT, machineId: OLD_MACHINE, hostKey: 'mac', doors: [doorUrl], standing: { permitNumber: 4, epoch: 0 }, thisMachine: async () => OLD_MACHINE })
   expect(prepared.ok, prepared.ok ? '' : prepared.why).toBe(true)
   const base = fs.mkdtempSync(path.join(account, 'svc-'))
   // The new leader opens its door (host-follow.ts newLeaderOpensItsDoor): the service is told to dial it.
-  const spec = await oldMachineHostServiceSpec({ home: path.join(base, 'home'), walnutId: WALNUT, hostKey: 'mac', port: 41_002, dirs: { dataDir: path.join(base, 'data'), logFile: path.join(base, 'server.log'), runDir: path.join(base, 'run') }, program: { command: '/bin/true', prefix: [] }, dialLeaderDoor: true })
+  const spec = await oldMachineHostServiceSpec({ home: path.join(base, 'home'), walnutId: WALNUT, hostKey: 'mac', port: 41_002, dirs: { dataDir: path.join(base, 'data'), logFile: path.join(base, 'server.log'), runDir: path.join(base, 'run') }, program: { command: '/bin/true', prefix: [] }, dialLeaderDoor: o.dialLeaderDoor ?? true })
   // The promotion on the new leader: its config (the old leader's, carried) has no row for the old machine, and gets its door row.
   fs.writeFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'hosts:\n  devbox:\n    hostname: devbox.example.invalid\n')
   expect(moveMachineFacts(WALNUT_HOME, 'sw-1', { oldMachine: 'mac', newMachine: 'devbox' }).addedRow).toBe('mac')
@@ -185,6 +192,38 @@ describe('the old machine\'s host service, configured only by the switch, dials 
     await closeDoor()
     await vi.waitFor(() => expect(dialer!.linked()).toBe(false), { timeout: 10_000 })
     await openDoor(port)
+    await vi.waitFor(() => expect(adopted).toEqual(['mac', 'mac']), { timeout: 10_000 })
+  }, 40_000)
+
+  it('a handover while the door was closed: it does not dial once the door opens, nor after its service starts again; a link of the new leader\'s own does it (its config copy), or the switch\'s word', async () => {
+    const url = await openDoor()
+    // The handover found the new leader's door closed (host-follow.ts newLeaderOpensItsDoor false): no word to dial.
+    const settings = await theSwitchRan(url, { dialLeaderDoor: false })
+    expect(settings).not.toHaveProperty('dialLeaderDoor')
+    // Later the new leader turns sessions on its hosts on and its door is open: its own config, which this host never reads.
+    fs.appendFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'experimental:\n  host_runs_sessions: true\n')
+    dialer = oldMachineDialer()
+    noteServiceSettings(settings)
+    await new Promise((r) => setTimeout(r, 500))
+    expect(adopted).toEqual([])
+    expect(dialer.linked()).toBe(false)
+    // Its service starts again (a restart, a reboot): the same spec, the same settings, still nothing dials.
+    dialer.stop()
+    _resetServiceWordForTesting()
+    dialer = oldMachineDialer()
+    noteServiceSettings(settings)
+    await new Promise((r) => setTimeout(r, 500))
+    expect(adopted).toEqual([])
+    expect(await hostRunsSessionsAnyNow()).toBe(false)
+    // A link of the new leader's own to it (a row it can dial in place of the door row) brings its config copy, and the copy decides.
+    configCopy = { version: 1, experimental: { host_runs_sessions: true } }
+    await vi.waitFor(() => expect(adopted).toEqual(['mac']), { timeout: 10_000 })
+    // Without that link, only the switch's word does (a handover from this machine with the door open).
+    dialer.stop()
+    configCopy = null
+    _resetServiceWordForTesting()
+    dialer = oldMachineDialer()
+    noteServiceSettings({ ...settings, dialLeaderDoor: true })
     await vi.waitFor(() => expect(adopted).toEqual(['mac', 'mac']), { timeout: 10_000 })
   }, 40_000)
 

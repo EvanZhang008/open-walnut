@@ -255,6 +255,17 @@ export async function runLeaderSwitch(o: SwitchCommandOptions): Promise<SwitchOu
   }
 }
 
+/**
+ * The source job's part of `--status`. `oldMachine`: the preflight's word that the old machine becomes a host
+ * nothing reaches (old-machine-reach.ts), kept for the switch's life so it is read here, not only in its lines.
+ */
+export function sourceStatusOf(st: SwitchState): Record<string, unknown> {
+  return {
+    id: st.id, from: st.from, to: st.to, step: st.step, handover: st.handover ?? null, commit: st.commit ?? null, startedBy: st.startedBy ?? null,
+    rollbackWhy: st.rollbackWhy ?? null, ...(st.oldMachineReach ? { oldMachine: st.oldMachineReach } : {}), last: st.log.at(-1) ?? null,
+  }
+}
+
 /** `walnut leader switch --status`: what this machine knows of its switches, read only. */
 export async function switchStatus(o: { home: string; env?: NodeJS.ProcessEnv }): Promise<Record<string, unknown>> {
   const home = path.resolve(o.home)
@@ -279,7 +290,7 @@ export async function switchStatus(o: { home: string; env?: NodeJS.ProcessEnv })
   const out: Record<string, unknown> = {
     machine: (await import('./machine-id.js')).permitHolderId(env),
     marker: readMarker(home),
-    source: source ? { id: source.id, from: source.from, to: source.to, step: source.step, running: lockHolder(lock), handover: source.handover ?? null, commit: source.commit ?? null, startedBy: source.startedBy ?? null, rollbackWhy: source.rollbackWhy ?? null, last: source.log.at(-1) ?? null } : null,
+    source: source ? { ...sourceStatusOf(source), running: lockHolder(lock) } : null,
     targets,
   }
   // The org nodes following this home's lead after a switch (org/agents-follow.ts), when one ran here.

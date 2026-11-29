@@ -314,14 +314,6 @@ async function noteSwitchHandover(o: { switchId: string; to: string; link: { pee
   }).commitDeadline
 }
 
-/** This machine's own host-network id while the network is on (net-mac.ts netState), else null. */
-async function ownNetEndpoint(): Promise<string | null> {
-  try {
-    const s = (await import('../../core/net/net-mac.js')).netState()
-    return s.enabled && s.macId ? s.macId : null
-  } catch { return null }
-}
-
 /** After the handover stood: the ticket and the target job over the copy link, and the wait for the switch stop. */
 async function startTargetSide(o: { switchId: string; to: string; record: number; link: { peer: import('../../core/leader/switch/peer.js').SwitchPeer; settings: import('../../core/leader/switch/settings.js').LeaderSwitchSettings }; home: string; machine: string; test?: unknown }): Promise<{ ok: true; commitDeadline: string } | { ok: false; why: string }> {
   const [{ ticketName }, { machineById }, { getVersion }] = await Promise.all([
@@ -334,7 +326,7 @@ async function startTargetSide(o: { switchId: string; to: string; record: number
   const deadline = await noteSwitchHandover({ switchId: o.switchId, to: o.to, link: o.link })
   const onHosts = await homeOnHostsNow().catch(() => null)
   // This machine's host-network id: the new leader dials it as a host by it (machine-facts.ts), when its config has no row for it.
-  const netId = peer.kind === 'daemon' && self.hostKey ? await ownNetEndpoint() : null
+  const netId = peer.kind === 'daemon' && self.hostKey ? await (await import('../../core/leader/switch/old-machine-reach.js')).ownNetEndpoint() : null
   const knobs = testKnobs(o.test)
   const test = knobs ? { ...(knobs.killAt ? { killAt: knobs.killAt } : {}), ...(knobs.skipLedgerRewrite ? { skipLedgerRewrite: true } : {}) } : undefined
   const ticket = {
@@ -573,10 +565,13 @@ leaderSwitchRouter.post('/switch/begin', thisMachineOnly, async (req, res) => {
   const cannot = await homeStopRuntimeRefusal(plan.live.turn + plan.live.idle)
   if (cannot) { res.status(409).json({ ok: false, why: cannot, code: 'home_stop_unavailable', machine: p.machine }); return }
   const homeSessions = planLine(plan)
-  if (fwd) { res.json({ ok: true, startedBy: fwd.by, homeSessions }); return }
+  // Will the new leader reach this machine as a host afterwards (old-machine-reach.ts)? Said now, in plain words.
+  const reach = await (await import('../../core/leader/switch/old-machine-reach.js')).oldMachineReachNow({ settings: link.settings, machine: p.machine, to, peerKind: link.peer.kind })
+  const said = { homeSessions, ...(reach ? { oldMachine: reach } : {}) }
+  if (fwd) { res.json({ ok: true, startedBy: fwd.by, ...said }); return }
   const startedBy = { machine: p.machine, via: 'cli' as const }
   await recordBegin({ switchId, from: p.machine, to, by: startedBy })
-  res.json({ ok: true, startedBy, homeSessions })
+  res.json({ ok: true, startedBy, ...said })
 })
 
 leaderSwitchRouter.post('/cancel', thisMachineOnly, async (_req, res) => {

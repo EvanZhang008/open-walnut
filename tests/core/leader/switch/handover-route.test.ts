@@ -42,7 +42,8 @@ vi.mock('../../../../src/web/server.js', () => ({
   listeningAddress: () => null, onPlainStop: () => {}, switchStopAvailable: () => true,
   requestSwitchStop: () => { calls.push('switch stop requested'); return true },
 }))
-vi.mock('../../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ standby: { dir: '/b/standby', host: 'machine-b' }, hosts: { 'machine-b': {} } }) }))
+let configHosts: Record<string, unknown> = { 'machine-b': {} }
+vi.mock('../../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ standby: { dir: '/b/standby', host: 'machine-b' }, hosts: configHosts }) }))
 vi.mock('../../../../src/core/hosts/fleet.js', () => ({ getFleetHost: async () => null }))
 vi.mock('../../../../src/core/leader/switch/before-handover.js', () => ({ beforeHandover: async () => ({ ok: true }) }))
 vi.mock('../../../../src/core/leader/switch/console-credential.js', () => ({ withdrawConsole: async () => { calls.push('console withdrawn'); return { files: [] } } }))
@@ -214,12 +215,45 @@ describe('the begin a source job asks on loopback', () => {
     writeDurableJson(forwardedBeginFile(WALNUT_HOME, kept), { switchId: kept, to: 'machine-b', by: { machine: 'machine-b', via: 'forwarded' }, hostKey: 'machine-b', at: new Date().toISOString() })
     try {
       // Kept by the door: its job's begin answers who began it, and records nothing again.
-      expect((await begin({ to: 'machine-b', switchId: kept })).json).toEqual({ ok: true, startedBy: { machine: 'machine-b', via: 'forwarded' }, homeSessions: 'no session works in the data home' })
+      expect((await begin({ to: 'machine-b', switchId: kept })).json).toEqual({ ok: true, startedBy: { machine: 'machine-b', via: 'forwarded' }, homeSessions: 'no session works in the data home', oldMachine: expect.any(String) })
       // No record kept: a body that says it was forwarded is this machine's own command.
       const other = await begin({ to: 'machine-b', switchId: '20261124T000000-cccccc', forwardedBy: 'machine-b', startedBy: { machine: 'machine-b', via: 'forwarded' } })
-      expect(other.json).toEqual({ ok: true, startedBy: { machine: 'machine-a', via: 'cli' }, homeSessions: 'no session works in the data home' })
+      expect(other.json).toEqual({ ok: true, startedBy: { machine: 'machine-a', via: 'cli' }, homeSessions: 'no session works in the data home', oldMachine: expect.any(String) })
       expect(began).toEqual([{ switchId: '20261124T000000-cccccc', from: 'machine-a', to: 'machine-b', by: { machine: 'machine-a', via: 'cli' } }])
     } finally { fs.rmSync(forwardedBeginFile(WALNUT_HOME, kept), { force: true }) }
+  })
+
+  it('says plainly when the old machine becomes a host Walnut cannot reach, and only then', async () => {
+    const target = settings.machines[1] as { doors?: string[] }
+    const was = process.env.WALNUT_HOST_RUNS_SESSIONS
+    let n = 0
+    const said = async () => (await begin({ to: 'machine-b', switchId: `20261124T000000-d${String(++n).padStart(5, '0')}` })).json as { ok: boolean; oldMachine?: string }
+    try {
+      // A door row (no host-network id, no row of its own) and no doors named for the new leader: nothing will dial it.
+      expect((await said()).oldMachine).toBe('the old machine becomes a host Walnut cannot reach: machine-b would reach machine-a only through its door '
+        + '(it is on no host network), and its host service will not dial one, since leader_switch.machines names no doors for machine-b. '
+        + 'It does not connect later by itself, not when the door opens and not when its service starts again: open the door before the switch, '
+        + 'or afterwards replace machine-a\'s door row on Remote Hosts with one machine-b can dial (SSH or the host network)')
+      // Doors named, and no host runs sessions: the new leader keeps its door closed.
+      target.doors = ['wss://machine-b.example']
+      process.env.WALNUT_HOST_RUNS_SESSIONS = '0'
+      expect((await said()).oldMachine).toMatch(/cannot reach: .*since machine-b keeps its door closed while no host runs sessions/)
+      // A door row an earlier switch wrote reads the same.
+      configHosts = { 'machine-b': {}, 'machine-a': { hostname: 'machine-a.walnut-door.invalid', transport: 'door' } }
+      expect((await said()).oldMachine).toMatch(/cannot reach/)
+      // The door opens (doors named, a host runs sessions): its service dials it, nothing to say.
+      process.env.WALNUT_HOST_RUNS_SESSIONS = '1'
+      expect(await said()).not.toHaveProperty('oldMachine')
+      // A row of the person's own (kept as it is by the switch), with the door closed again: theirs, nothing to say.
+      process.env.WALNUT_HOST_RUNS_SESSIONS = '0'
+      configHosts = { 'machine-b': {}, 'machine-a': { hostname: 'a.example', user: 'me' } }
+      expect(await said()).not.toHaveProperty('oldMachine')
+    } finally {
+      delete target.doors
+      configHosts = { 'machine-b': {} }
+      if (was === undefined) delete process.env.WALNUT_HOST_RUNS_SESSIONS
+      else process.env.WALNUT_HOST_RUNS_SESSIONS = was
+    }
   })
 })
 

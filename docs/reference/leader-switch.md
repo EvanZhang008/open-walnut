@@ -2716,9 +2716,14 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
 
 ## Not built yet
 
-- **The old machine's word to dial is read once, at the handover.** `newLeaderOpensItsDoor` reads the old leader's config
-  in its own process; if the new leader turns `host_runs_sessions` on later, the old machine's spec does not follow until
-  the new leader's host-server manager configures that host again, which takes a daemon link to it (never the door).
+- **A handover while the new leader's door is closed leaves the old machine a host nothing reaches.** Its host service is
+  told to dial at the handover only (`newLeaderOpensItsDoor`), and redialing once the door opens is not built: a service
+  told to dial a closed door would start a session side that knocks on it every minute, sending the credential each
+  time (F2). It does not connect later by itself, not when the door opens and not when its service restarts
+  (`tests/core/leader/switch/old-machine-door.test.ts`); a row the new leader can dial (SSH or the host network, in place
+  of the door row) does, since its config copy then comes over that link. The preflight says so before anything is
+  handed over (`old-machine-reach.ts`: the begin answer's `oldMachine`, the source job's lines, and `--status` on the old
+  leader's machine).
 
 - **Plugin backends on the machine that led before** (experiment `plugin_backend_on_host`,
   [plugin development](./plugin-development.md#storage-and-secrets)): on that machine a write made outside any plugin's

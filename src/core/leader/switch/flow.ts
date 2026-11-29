@@ -92,6 +92,8 @@ export interface SwitchState {
   serviceRole?: RoleStep
   /** What the switch does with the sessions in the data home, as the old leader said at the preflight (home-sessions.ts planLine). */
   homeSessions?: string
+  /** The old machine becomes a host nothing reaches, as the old leader said at the preflight (old-machine-reach.ts). */
+  oldMachineReach?: string
 }
 
 export interface TargetState {
