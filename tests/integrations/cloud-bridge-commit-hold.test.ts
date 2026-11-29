@@ -8,8 +8,8 @@
  * Against a fake companion on loopback (only the git remote read is pointed at it), with the real
  * commit rule (moved-home.ts switchCommitGate over a promoted.json in the test home) and a fake
  * permit view:
- *  - before the commit stands, a missing token mints nothing: no POST, no DELETE reaches the
- *    companion; the host is recorded, and once the commit stands its bridge is pushed again and
+ *  - before the commit stands, a missing token (no cache, a deleted or damaged one) mints nothing:
+ *    no POST, no DELETE reaches the companion; the host is recorded, and once the commit stands its bridge is pushed again and
  *    the mint (here the delete and re-create) runs then;
  *  - a revoke of a banned host's tokens deletes nothing before the commit and answers them failed
  *    (its ban read retries them), and deletes them after;
@@ -77,7 +77,7 @@ const companion = http.createServer((req, res) => {
 
 const cacheFile = () => path.join(WALNUT_HOME, 'sync', 'bridge-tokens.json')
 async function readCache(): Promise<Record<string, string>> {
-  return JSON.parse(await fs.readFile(cacheFile(), 'utf-8').catch(() => '{}')) as Record<string, string>
+  try { return JSON.parse(await fs.readFile(cacheFile(), 'utf-8')) as Record<string, string> } catch { return {} }
 }
 const writes = () => box.seen.filter((s) => s.method !== 'GET').map((s) => `${s.method} ${s.url}`)
 
@@ -151,6 +151,18 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     // The re-mint the switch held back, only now: POST, "already exists", DELETE, POST.
     expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices'])
     expect(await getBridgeConfigForHost('machine-h')).toMatchObject({ enabled: true, token: 'minted-1' })
+  })
+
+  it('a damaged token cache (deleted when read, its hosts minted again) waits for the commit the same way', async () => {
+    await fs.mkdir(path.dirname(cacheFile()), { recursive: true })
+    await fs.writeFile(cacheFile(), '{"bridge-machine-h": "cut sho')
+    newLeaderBeforeCommit()
+    await expect(getBridgeConfigForHost('machine-h')).rejects.toThrow('Bridge credential unavailable')
+    expect(writes()).toEqual([])
+    expect(machineTokensHeldForCommit()).toEqual(['machine-h'])
+    commitStands()
+    await until(async () => !!(await readCache())['bridge-machine-h'])
+    expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices'])
   })
 
   it('a host token in its cache is used as it is (no companion call)', async () => {
