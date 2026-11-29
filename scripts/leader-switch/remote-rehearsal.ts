@@ -1420,8 +1420,10 @@ async function tokenCut(x: Ctx, o: { hadH: boolean; hDevice: string; cacheCutAt:
     x.times['mac-shaped: H cut by the token mint'] = !o.hadH ? 'not measured: A\'s cache had no token for H before the step' : 'not measured: A minted H\'s token again before the copy'
     return
   }
-  const bLines = await serverLog(B, /bridge: (machine token minted|no machine token minted until|the leader switch's commit is confirmed)/)
-  const after = bLines.filter((l) => forH(l) && at(l) >= o.switchAt)
+  // The mint comes a moment after the commit (the gate's next look, up to 5 s): wait for it, 60 s at most.
+  const bridgeLines = async () => (await serverLog(B, /bridge: (machine token minted|no machine token minted until|the leader switch's commit is confirmed)/)).filter((l) => forH(l) && at(l) >= o.switchAt)
+  await waitFor('B\'s mint of H\'s token', async () => (await bridgeLines()).some((l) => /^bridge: machine token minted$/.test(String(l.message))), 60_000, 1_000).catch(() => {})
+  const after = await bridgeLines()
   const heldLine = after.find((l) => /no machine token minted until/.test(String(l.message)))
   const mintLine = after.find((l) => /^bridge: machine token minted$/.test(String(l.message)))
   c.add('mac-shaped (no token for H in B\'s cache): B minted H\'s token only after its commit stood',
@@ -1444,7 +1446,7 @@ async function tokenCut(x: Ctx, o: { hadH: boolean; hDevice: string; cacheCutAt:
   const cutMs = back?.close && back.open ? back.open.t - back.close.t : null
   c.add('mac-shaped (no token for H in B\'s cache): H\'s bridge is back after the mint', !!back, back ? (cutMs === null ? 'no close after the mint' : `closed (code ${back.close!.code}) then connected`) : 'not back within 2 min')
   x.times['mac-shaped: H\'s bridge cut by B\'s mint after the commit'] = back
-    ? (cutMs === null ? 'no cut (H\'s bridge never closed)' : `${(cutMs / 1000).toFixed(1)} s (close code ${back.close!.code}; mint to close ${((back.close!.t - mintAt) / 1000).toFixed(1)} s)`)
+    ? (cutMs === null ? 'no cut (H\'s bridge never closed)' : `${(cutMs / 1000).toFixed(1)} s (close code ${back.close!.code}, ${((mintAt - back.close!.t) / 1000).toFixed(1)} s before B logged the mint)`)
     : 'not back within 2 min'
   // B's renewals across the cut: wait for two rounds after H is back, then read the gaps.
   const params = await readPermitParams(B)

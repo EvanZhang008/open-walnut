@@ -1615,29 +1615,38 @@ Routes answer 503 with a plain message.
 
 **Acts that can cut a link wait for the commit.** A new leader holds the permission before its
 commit is confirmed, and a witness its commit needs may be reached over a host's own link (the
-[witness relay](#the-witness-relay) rides the host's bridge). So a door whose act can cut a host's
-or a witness's link (`OutwardDoor.cutsLinks`) asks `assertLinkCutDoor` / `linkCutDoorRefusal`:
-the permission, then the switch's commit. "Confirmed" is the rule a host connect already waits on
-before the new leader speaks from its home ([Hosts follow the new leader](#hosts-follow-the-new-leader),
-`moved-home.ts` `judgeSwitchedHere`): `promoted.json` is `led`, or this process's own record above
-the handover stands on a majority. Once it stood in a process it stays confirmed there; a home no
-switch made has nothing to wait for, and with the experiment off no gate is registered (boot.ts
-registers it before the permit's first round). The doors:
+[witness relay](#the-witness-relay) rides the host's bridge; way c rides walnut-net). So a door whose
+act can cut a host's or a witness's link (`OutwardDoor.cutsLinks`) asks `assertLinkCutDoor`,
+`linkCutDoorRefusal` or `linkCutDoorHeld` (`doors.ts`): the permission, then the switch's commit.
+"Confirmed" is `moved-home.ts` `switchCommitStanding`: this home has a switch whose `to` is this
+machine and that is not `led` yet, and this process's own record above the handover stands on a
+majority. It reads only `promoted.json` and the permit, not the verdict a host connect waits on
+(`judgeSwitchedHere`), so an [automatic takeover](#automatic-takeover) (whose `promoted.json` names
+no hosts) waits the same way. Once it stood in a process it stays confirmed there; a home no switch
+made has nothing to wait for, and with the experiment off no gate is registered (`boot.ts` registers
+it before the permit's first round). The doors:
 
 | Door | Before the commit | Once it stands |
 |---|---|---|
-| `mintMachineToken` (a host's companion credential: a create, and on "already exists" a delete and a re-create) | mints nothing; the host is recorded (`machineTokensHeldForCommit`) | its bridge is pushed again, which mints it on the normal path |
-| `revokeBridgeTokens` (a banned host's tokens) | deletes nothing; every name answered failed | the next ban read (every minute) deletes them |
-| `deleteOnCloud` (`web/routes/devices.ts`: the console's re-pair and removal) | 503 with the reason | the person tries again |
-| `issueOnce` (a host's door credential; a conservative hold, since a rotation leaves the old key good for 10 minutes) | mints and sends nothing | checked again if the host is still on its link |
+| `mintMachineToken` (a host's companion credential: a create, and on "already exists" a delete and a re-create) | mints nothing; the host is recorded (`machineTokensHeldForCommit`) | each held host is minted and pushed its bridge, retried after 2, 5, 10 and 20 s if that fails (`HELD_MINT_RETRY_MS`), then on the normal 5-minute re-push |
+| `deleteMachineTokens` (a banned host's tokens, a rotation) | deletes nothing; a ban's names answer failed, a rotation answers 503 `switch_commit_pending` | the next ban read (every minute) deletes them; the person rotates again |
+| `bridgeCredentialHeld` (`web/routes/devices.ts`: the console's re-pair and removal of a `bridge-*` name; a phone never waits) | 503 `switch_commit_pending`, "Walnut is finishing the switch to this machine; try again in a minute.", marked handled (no incident card), checked before either the local or the cloud record goes | the person tries again |
+| `finishRemovals`, `removeMachine` (`core/net/net-mac.ts`: a machine off walnut-net's member list), `unregisterSetEndpoint` (`net-service-sets.ts`) | a pending removal stays pending; a new one answers 503 `switch_commit_pending` | the next walnut-net sync deletes it |
+| `issueOnce` (a host's door credential; a conservative hold, since a rotation leaves the old key good for 10 minutes) | mints and sends nothing | sent again if the host is still on its link |
 
 2026-11-29, a lead rehearsal: the new leader's cache had no token for host H, its mint got
 "already exists", deleted and re-created the device, the companion revoked H's credential (4001),
 H's bridge and the witness relayed over it went down, and the commit could never be confirmed (the
-push to H was dropped 124 s later, `HomeMoveHeld`). The re-mint after the commit still cuts H's
-bridge for a moment (the companion has no rotation that keeps the old token): a renewal that needs
-the relayed witness may miss once (not measured in a rehearsal yet). `tests/core/leader/switch/link-cut-doors-ratchet.test.ts` lists every call of this server
-to the companion's devices, gated or with why it cuts no link, and fails on a new one.
+push to H was dropped 124 s later, `HomeMoveHeld`). The cache lacked H because of the race on the
+old leader fixed by a4ff87a94b: two mints at once, and one write of the cache dropped the token the
+other had just written, before the standby copy took it. The re-mint after the commit still cuts
+H's bridge (the companion has no rotation that keeps the old token): the `mac-shaped` rehearsal
+removes H from the cache before the switch and measures it: over 6 runs (2026-11-29) H's bridge was
+cut 0 to 4.3 s (the close, code 4001, to the next connect), B chose every renewal across it
+(longest gap 16.6 s for a 15 s round) and acted throughout.
+`tests/core/leader/switch/link-cut-doors-ratchet.test.ts` lists every place in `src/` that names the
+companion's devices (`/api/devices`) or walnut-net's members (`/net/members`), by file and function,
+gated or with why it cuts no link, and fails on a new one.
 
 **Op ids.** A mail send also registers its op id (`mail:<idempotency key>`) with the witnesses
 before it goes out (`beginOutwardSend`: the permit core's `registerOps` and `beginSend`) and
@@ -1852,7 +1861,10 @@ permission and was refused, the next is DaemonConnection's 5-minute re-push, abo
 preflight refuses (this phase's refusal, its words naming the relay B's check took), nothing changes; the red control, `relay` taken out of w-h's entry: B reaches 1 of 3
 and the preflight refuses; both on: the switch completes, B's commit stood after A's server pid was gone, its check reached
 `w-k` direct and `w-h` relay, w-h and w-k hold B's record, the check said the companion is one path for both votes, and the copy
-link took no connection after A's stop; then back to A.
+link took no connection after A's stop. That switch starts with no token for H in A's token cache (taken out before the
+last batch, so the copy carries it to B, as the 2026-11-29 race did): B mints H's token only after its commit stood, H's
+bridge does not close between the switch's start and that mint, it is back after it, and B acts throughout; the cut and
+B's renewals across it are timed. Then back to A.
 
 **Every switch starts from a standby that caught up.** Wherever a rehearsal starts a switch (each scenario of `--remote`,
 each one-computer case), it first waits until a batch of the leader's standby runner that began after the writes the
@@ -2575,6 +2587,10 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
   unslowed link took 12 to 13 minutes for 20.5 GB git does not take, 16 to 20 minutes for a home whose filler git tracks
   (28 to 33 GB with its git objects): 718 to 1,198 s measured ([Downtime](#downtime)); a slow link takes hours.
   Seeding that copy from the old machine's handed-over home is not built.
+- **A new leader with no token for a host cuts that host's bridge once, after its commit.** Its mint finds the
+  device there, deletes and re-creates it, and the companion revokes the credential the host still dials with, until
+  the new token is pushed (0 to 4.3 s measured, no renewal missed; [Outward doors](#outward-doors)). Reading
+  the host's current token back from its daemon, so nothing is deleted, needs a new daemon command and is not built.
 - **The leader relay needs a unix socket path of at most 103 bytes** (`<daemon dir>/leader-relay/<16 hex>.sock`). A
   daemon dir deeper than that leaves the relay off: the host service writes why beside the socket (`<socket>.why`) and
   the command on that machine reports it. Use a shorter daemon dir (`WALNUT_DAEMON_DIR`; in the rehearsal a short work
