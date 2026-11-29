@@ -211,7 +211,7 @@ export class HealthMonitor {
     for (const def of defs) {
       for (const { id, key, labels } of this.instancesOf(def, index, now)) {
         const d = this.effectiveDef(def, id)
-        const ev = evaluateAlarm(d, index, key, now)
+        const ev = evaluateAlarm(d, index, key, now, undefined, this.deps.asleepMs)
         const verdict = ev.undetermined ? (this.state.alarms[id]?.state ?? 'INSUFFICIENT_DATA') : ev.state
         await this.apply(d, id, labels, verdict, ev.value, `${ev.breaching} of ${d.evaluationPeriods} periods crossed ${d.comparison} ${d.threshold} ${d.unit}`.trim(), now)
       }

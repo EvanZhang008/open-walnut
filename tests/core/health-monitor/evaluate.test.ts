@@ -3,9 +3,11 @@
  * reads periods (M of N, missing data, counters vs gauges, a second condition), and
  * the two log rules (spike against its own normal, chronic every day).
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { foldMessage, signatureKey } from '../../../src/core/health-monitor/signature.js'
-import { evaluateAlarm, fillPattern, indexRows, matchSeries, MINUTE_MS, periodValues } from '../../../src/core/health-monitor/evaluate.js'
+import { evaluateAlarm, fillPattern, indexRows, matchSeries, MINUTE_MS, periodValues, unseenPeriods } from '../../../src/core/health-monitor/evaluate.js'
 import {
   chronicDays, chronicVerdict, DAY_MS, HOUR_MS, hourStart, spikeBaseline, spikeVerdict, type HourBuckets,
 } from '../../../src/core/health-monitor/log-alarms.js'
@@ -96,6 +98,79 @@ describe('evaluateAlarm', () => {
     expect(periodValues(r, 'c', 'gauge', 'max', 5, 2, T0)).toEqual([null, null])
     // a minute with no row at all (server down) is no data for a counter too
     expect(periodValues(indexRows([]), 'c', 'counter', 'sum', 5, 1, T0)).toEqual([null])
+  })
+
+  describe('a machine asleep between dark wakes', () => {
+    // 2026-11-28: the Mac slept with a dark wake every 7 to 15 minutes; the rows of the dark wakes
+    // at 06:03 and 06:10 UTC read as "2 of 2 periods of 5 min" and opened a fix task.
+    const def = builtinAlarm('health.errors')!
+    const key = 'health.errors{category=sessions}'
+    const end = Date.UTC(2026, 10, 28, 6, 11)
+    const wakes = [end - 8 * MINUTE_MS, end - MINUTE_MS]
+    const awakeAt = (t: number) => wakes.some((w) => t >= w && t < w + MINUTE_MS)
+    // asleep every minute but the dark wakes
+    const asleep = (from: number, to: number) => {
+      let ms = 0
+      for (let t = from; t < to; t += MINUTE_MS) if (!awakeAt(t)) ms += MINUTE_MS
+      return ms
+    }
+    const rowsAt = (v: number) => indexRows(wakes.map((t) => ({ t, v: { [key]: v } })))
+
+    it('the dark-wake minutes do not ring it (the 2026-11-28 alarm)', () => {
+      expect(unseenPeriods(def, 2, end, asleep)).toEqual([true, true])
+      const ev = evaluateAlarm(def, rowsAt(2), key, end, undefined, asleep)
+      expect(ev.state).not.toBe('ALARM')
+      expect(ev.undetermined).toBe(true)
+      // without the sleep ledger it rang, as it did that night
+      expect(evaluateAlarm(def, rowsAt(2), key, end).state).toBe('ALARM')
+    })
+
+    it('nor clear it: an alarm already ringing keeps ringing through the wakes', () => {
+      expect(evaluateAlarm(def, rowsAt(0), key, end, undefined, asleep).undetermined).toBe(true)
+    })
+
+    it('awake for the whole periods, it rings as before', () => {
+      const r = indexRows(rows(10, () => ({ [key]: 2 }), end))
+      expect(evaluateAlarm(def, r, key, end, undefined, () => 0).state).toBe('ALARM')
+    })
+
+    it('a period half asleep is still read', () => {
+      expect(unseenPeriods(def, 1, end, (a, b) => (b - a) / 2)).toEqual([false])
+    })
+
+    it('events are read however long it slept: a slow resume in a short wake still rings', () => {
+      const resume = builtinAlarm('send.resume')!
+      expect(resume.stat).toBe('max')
+      const r = indexRows([end - 40 * MINUTE_MS, end - 5 * MINUTE_MS].map((t) => ({ t, v: { [resume.metric]: 1_600_000 } })))
+      expect(unseenPeriods(resume, 2, end, asleep)).toEqual([false, false])
+      expect(evaluateAlarm(resume, r, resume.metric, end, undefined, asleep).state).toBe('ALARM')
+    })
+
+    it('a counter period is read however long it slept (its sum only shrinks)', () => {
+      expect(unseenPeriods({ kind: 'counter', stat: 'sum', periodMin: 60 }, 1, end, asleep)).toEqual([false])
+    })
+
+    it('the server gives the engine its sleep ledger', () => {
+      const src = fs.readFileSync(path.resolve(__dirname, '../../../src/core/health-monitor/index.ts'), 'utf8')
+      expect(src).toMatch(/asleepMs: \(await import\('..\/..\/lib\/sleep-ledger.js'\)\).sleptBetween/)
+    })
+
+    it('every built-in alarm: a sampled state never rings on dark-wake minutes; an event or a count reads as if awake', () => {
+      const cross = (cmp: AlarmDef['comparison'], th: number) => (cmp === '>' || cmp === '>=' ? th + 1e6 : th - 1e6)
+      const allAsleep = (from: number, to: number) => to - from - MINUTE_MS
+      for (const d of BUILTIN_ALARMS) {
+        const k = d.metric.replace(/=\*/g, '=x')
+        const v: Record<string, number> = { [k]: cross(d.comparison, d.threshold) }
+        if (d.also) v[d.also.metric.replace(/=\*/g, '=x')] = cross(d.also.comparison, d.also.threshold)
+        // one awake minute per period, the rest asleep
+        const sparse = indexRows(Array.from({ length: d.evaluationPeriods }, (_, p) => ({ t: T0 - (p * d.periodMin + 1) * MINUTE_MS, v })))
+        const sleeping = evaluateAlarm(d, sparse, k, T0, undefined, allAsleep).state
+        const awake = evaluateAlarm(d, sparse, k, T0).state
+        const sampled = d.kind === 'gauge' && ['last', 'min', 'avg'].includes(d.stat) && d.periodMin > 1
+        if (sampled) expect(sleeping, `${d.id} (${d.stat} of a ${d.periodMin}-min period)`).not.toBe('ALARM')
+        else expect(sleeping, `${d.id} (${d.kind} ${d.stat})`).toBe(awake)
+      }
+    })
   })
 
   it('sums an hour of a counter', () => {

@@ -23,6 +23,29 @@ const rec = (over: Partial<NotificationRecord>): NotificationRecord => ({
   read: false, dedupKey: 'x', ...over,
 })
 
+describe('open for 30 minutes means 30 awake minutes', () => {
+  // 2026-11-28: the Mac slept with a dark wake every 7 to 15 minutes; an error card opened in one
+  // dark wake read as open for half an hour two wakes later, with a minute or two of it awake.
+  const opened = now - KEEPS_HAPPENING_MS - 60_000
+  const card = rec({ dedupKey: 's', category: 'Sessions', title: 'Host not reachable yet', timestamp: opened, lastTimestamp: now - 30_000 })
+
+  it('an error open across a sleep is not counted for the time asleep', () => {
+    const mostlyAsleep = (from: number, to: number) => (to - from) - (KEEPS_HAPPENING_MS - 2 * 60_000)
+    expect(keepHappeningByCategory([card], now, mostlyAsleep)).toEqual([])
+  })
+
+  it('the same error open 31 awake minutes is counted', () => {
+    const awake = (from: number, to: number) => to - from
+    expect(keepHappeningByCategory([card], now, awake).map(g => g.rows.map(r => r.dedupKey))).toEqual([['s']])
+  })
+
+  it('one that happened three times is counted however long it was open', () => {
+    const asleep = () => 0
+    const three = rec({ ...card, dedupKey: 't', occurrences: 3 })
+    expect(keepHappeningByCategory([three], now, asleep).map(g => g.rows.map(r => r.dedupKey))).toEqual([['t']])
+  })
+})
+
 describe('which errors an agent looks into', () => {
   const groups = keepHappeningByCategory([
     rec({ dedupKey: 'a', category: 'Sessions', title: 'Delivery failed', occurrences: 4 }),

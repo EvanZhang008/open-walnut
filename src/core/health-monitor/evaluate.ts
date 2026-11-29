@@ -112,6 +112,35 @@ export function periodValues(
   return out
 }
 
+/** Milliseconds of `[from, to)` the machine slept (lib/sleep-ledger.ts sleptBetween). */
+export type AsleepMs = (from: number, to: number) => number
+
+/**
+ * Stats that read a state by sampling it once a minute. A row written in a dark wake carries the
+ * state as it stood for that minute (hosts not yet reconnected, an error card still open), and one
+ * such minute would speak for the whole period. `max` and `sum` read events (a delivery's wait, a
+ * count), which a sleeping machine does not make up: those periods read as before.
+ */
+const SAMPLED_STATS: ReadonlySet<Statistic> = new Set(['last', 'min', 'avg'])
+
+/**
+ * Which of the latest `n` periods the machine slept through for more than half (oldest first):
+ * nobody saw them, so they neither cross nor clear. 2026-11-28, `health.errors{category=sessions}`:
+ * the Mac slept with a dark wake every 7 to 15 minutes, and the minute rows of two dark wakes
+ * (06:03 and 06:10 UTC, its hosts still reconnecting) read as "2 of 2 periods of 5 min".
+ */
+export function unseenPeriods(def: Pick<AlarmDef, 'kind' | 'stat' | 'periodMin'>, n: number, nowMs: number, asleepMs?: AsleepMs): boolean[] {
+  const out: boolean[] = []
+  const sampled = def.kind === 'gauge' && SAMPLED_STATS.has(def.stat) && def.periodMin > 1
+  const end = Math.floor(nowMs / MINUTE_MS) * MINUTE_MS
+  const len = def.periodMin * MINUTE_MS
+  for (let i = n - 1; i >= 0; i--) {
+    const pEnd = end - i * len
+    out.push(sampled && asleepMs !== undefined && asleepMs(pEnd - len, pEnd) * 2 > len)
+  }
+  return out
+}
+
 export interface Evaluation {
   state: AlarmState
   /** The latest period with data. */
@@ -122,15 +151,26 @@ export interface Evaluation {
   undetermined?: true
 }
 
-/** Evaluate one alarm instance on one series key. */
-export function evaluateAlarm(def: AlarmDef, index: RowIndex, key: string, nowMs: number, alsoKey?: string): Evaluation {
+/**
+ * Evaluate one alarm instance on one series key. With `asleepMs`, a sampled gauge's period the
+ * machine mostly slept through (unseenPeriods) is left out, and while such periods could still
+ * decide the verdict the alarm is undetermined: it keeps the state it has, ALARM or OK, until
+ * the machine has been awake long enough to see.
+ */
+export function evaluateAlarm(
+  def: AlarmDef, index: RowIndex, key: string, nowMs: number, alsoKey?: string, asleepMs?: AsleepMs,
+): Evaluation {
+  const unseen = unseenPeriods(def, def.evaluationPeriods, nowMs, asleepMs)
   const periods = periodValues(index, key, def.kind, def.stat, def.periodMin, def.evaluationPeriods, nowMs)
+    .map((v, i) => (unseen[i] ? null : v))
   const alsoPeriods = def.also
     ? periodValues(index, alsoKey ?? def.also.metric, 'gauge', def.also.stat, def.periodMin, def.evaluationPeriods, nowMs)
     : null
   let breaching = 0
   let withData = 0
+  const unseenCount = unseen.filter(Boolean).length
   periods.forEach((v, i) => {
+    if (unseen[i]) return
     if (v === null) {
       if (def.missing === 'breaching') breaching++
       return
@@ -145,6 +185,10 @@ export function evaluateAlarm(def: AlarmDef, index: RowIndex, key: string, nowMs
   })
   const value = [...periods].reverse().find((v) => v !== null) ?? null
   if (breaching >= def.datapointsToAlarm) return { state: 'ALARM', value, breaching, periods }
+  // The periods nobody saw could still make it ring: neither ALARM nor OK yet.
+  if (unseenCount > 0 && breaching + unseenCount >= def.datapointsToAlarm) {
+    return { state: 'INSUFFICIENT_DATA', value, breaching, periods, undetermined: true }
+  }
   if (def.missing === 'missing') {
     if (withData === 0) return { state: 'INSUFFICIENT_DATA', value, breaching, periods }
     // The missing periods could still be crossing: OK only once enough periods with data are not,

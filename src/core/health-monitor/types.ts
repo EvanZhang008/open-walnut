@@ -172,6 +172,11 @@ export interface EngineDeps {
   exitTraceFile?: string | null
   /** The last planned stop a stopping server recorded (core/planned-restart.ts): why the server before this boot stopped. */
   lastPlannedStop?: () => Promise<{ reason: string; pid: number; takenAt: number; build?: string } | null>
+  /**
+   * How long the machine slept in `[from, to)` (lib/sleep-ledger.ts sleptBetween): a sampled gauge's
+   * period mostly asleep is not read (evaluate.ts unseenPeriods). Unset: every period is read.
+   */
+  asleepMs?: (from: number, to: number) => number
   /** False on a server that takes no actions (an isolated one): alarms still evaluate, nothing acts or records an action. */
   actsOn?: () => boolean
   fixMode: () => Promise<FixMode>

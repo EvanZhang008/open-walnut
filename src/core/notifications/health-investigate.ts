@@ -19,6 +19,7 @@ import { categoryFromRecoveryKey } from './humanize.js'
 import type { NotificationRecord } from './store.js'
 import { reportGauge } from '../health-monitor/gauges.js'
 import { log } from '../../logging/index.js'
+import { sleptBetween } from '../../lib/sleep-ledger.js'
 
 export const HEALTH_ERRORS_METRIC = 'health.errors'
 /** The built-in alarm that reads it (alarms.ts). */
@@ -52,8 +53,13 @@ export function categorySlug(category: string): string {
   return category.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'other'
 }
 
+/** Wall time minus the time this machine slept (lib/sleep-ledger.ts). */
+const awakeBetween = (from: number, to: number): number => Math.max(0, to - from) - sleptBetween(from, to)
+
 /** The open Walnut Health errors that keep happening, by category. */
-export function keepHappeningByCategory(records: readonly NotificationRecord[], now: number): HealthErrorCategory[] {
+export function keepHappeningByCategory(
+  records: readonly NotificationRecord[], now: number, awakeMs: (from: number, to: number) => number = awakeBetween,
+): HealthErrorCategory[] {
   const out = new Map<string, HealthErrorCategory>()
   for (const r of records) {
     // One already handed to a repair session ("Fix with agent") has its investigation.
@@ -62,7 +68,8 @@ export function keepHappeningByCategory(records: readonly NotificationRecord[], 
     const lastSeen = r.lastTimestamp ?? r.timestamp
     // Still happening: seen in the last hour. A card left open days after its one occurrence is not.
     if (now - lastSeen > RECENT_MS) continue
-    if (times < KEEPS_HAPPENING_TIMES && now - r.timestamp < KEEPS_HAPPENING_MS) continue
+    // Open for 30 minutes of awake time: a Mac asleep with its error card open has not seen it go on.
+    if (times < KEEPS_HAPPENING_TIMES && awakeMs(r.timestamp, now) < KEEPS_HAPPENING_MS) continue
     const category = r.category ?? categoryFromRecoveryKey(r.recoveryKey) ?? 'Other'
     const slug = categorySlug(category)
     const group = out.get(slug) ?? { category, slug, rows: [] }
