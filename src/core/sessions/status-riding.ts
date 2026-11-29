@@ -33,6 +33,8 @@ interface Part {
   /** The decision the task asked the user when it was written (ask-decision.ts key): once told, a
    *  later stop of the task still asking it is no news to this session (decisionToldTo). */
   decision?: string;
+  /** A status line: the state its move went to (status-push.ts), so a task now waiting on its machine keeps it. */
+  state?: string;
 }
 interface Item {
   at: number;
@@ -200,10 +202,10 @@ function noteTold(sid: string, taskId: string, at: number): void {
  * A status line about `key` (a task, or a subject such as a handed-on request). `movedAt`: when the
  * move it tells happened; a notice about the task told since (about then) said it already.
  */
-export function rideLine(sid: string, key: string, line: string, now = Date.now(), movedAt?: number, decision?: string): boolean {
+export function rideLine(sid: string, key: string, line: string, now = Date.now(), movedAt?: number, decision?: string, state?: string): boolean {
   if (movedAt !== undefined && !riding.get(sid)?.get(key)?.turn && !riding.get(sid)?.get(key)?.end
     && noticeToldSince(sid, key, movedAt - NOTICE_COVERS_MS)) return false;
-  slot(sid, key, now).line = { text: line, at: now, ...(decision ? { decision } : {}) };
+  slot(sid, key, now).line = { text: line, at: now, ...(decision ? { decision } : {}), ...(state ? { state } : {}) };
   scheduleSave();
   return true;
 }
@@ -224,11 +226,15 @@ export function rideNotice(sid: string, taskId: string, kind: RideNoticeKind, te
   scheduleSave();
 }
 
+/** The closing line of every status note. */
+export const LIVE_STATE_CLOSE = 'Live state, which can lag the task (an ask the user has since done is no longer theirs): task_get before you tell the user a task moved on; nothing here asks you to act.';
+
 export function pushBody(lines: readonly string[]): string {
   return [
     lines.length === 1 ? 'A task you follow changed its status (Walnut\'s record, not a report):' : `${lines.length} tasks you follow changed their status (Walnut's record, not a report):`,
     ...lines,
-    'Read it as the live state: what the user was asked and has since done is no longer theirs to do. A label is what Walnut shows, which can lag the task, and the words after it are the task\'s own: task_get before you tell the user a task moved on or settled. Nothing here asks you to act.',
+    // One sentence (2026-11-29, the org reflection: it closed every notice, 21 of them in one night).
+    LIVE_STATE_CLOSE,
   ].join('\n');
 }
 
@@ -261,7 +267,7 @@ export function renderItems(items: Iterable<Item>): string {
 }
 
 /** What waits for a session's next message, or null. `markTold` once the message holding it is queued. */
-export function pendingRiding(sessionId: string, now = Date.now(), current?: ReadonlyMap<string, { line: string; state: string; error: boolean }>): { text: string; markTold: () => void } | null {
+export function pendingRiding(sessionId: string, now = Date.now(), current?: ReadonlyMap<string, { line: string; state: string; error: boolean; machine?: boolean }>): { text: string; markTold: () => void } | null {
   const held = riding.get(sessionId);
   if (!held) return null;
   for (const [id, v] of held) if (now - v.at > RIDE_MAX_MS) held.delete(id);
@@ -270,7 +276,10 @@ export function pendingRiding(sessionId: string, now = Date.now(), current?: Rea
   const items = [...snapshot].map(([id, s]) => {
     const live = current?.get(id);
     if (!live) return s.item;
-    const item = { ...s.item, line: { text: live.line, at: s.at } };
+    // Its task waits on its machine now (Walnut's own wait): the stored move is what it tells, unless
+    // that move asked the user something or gave a result, which may be done by now: then the live line.
+    const keep = live.machine && s.item.line?.state !== undefined && s.item.line.state !== 'needs' && s.item.line.state !== 'read';
+    const item = keep ? { ...s.item } : { ...s.item, line: { text: live.line, at: s.at } };
     // An edge kept while a node was idle is history, never today's failure or completion.
     if ((item.end?.kind === 'error' && !live.error) || (item.end?.kind === 'completed' && live.state !== 'done')) delete item.end;
     if (item.turn && live.state === 'working') delete item.turn;

@@ -50,6 +50,7 @@ const HOLDERS: Record<string, How> = {
   'src/core/org/thread-audit.ts#heldSince': { 'no-text': 'since when a soon read has waited for him to leave the node\'s chat; a restart drops the wait with its timer' },
   'src/core/org/thread-answered-notes.ts#held': { 'no-text': 'a parsed copy of the answered-threads line, which itself rides in status-riding.json and is read back from there (readBack)' },
   'src/core/sessions/status-push.ts#baseline': { 'no-text': 'each task\'s last seen status; read again from the task store at boot (startStatusPush)' },
+  'src/core/sessions/status-push.ts#beforeMachine': { 'no-text': 'a task in a machine wait: the label its followers last heard; after a restart a move out of the wait is told only when it asks, is to read or finished (isNews)' },
   'src/core/sessions/status-push.ts#pending': { 'restart-ok': 'status changes settling for SETTLE_MS before they ride (into status-riding.json); the status itself stays on its task, which the Brief and task_get read' },
   // Riders made from records on disk at the moment of the send: only claims and in-flight work here.
   'src/core/sessions/place-notice.ts#claims': { 'no-text': 'which send is telling the place note now; the note is read from the task and session records' },

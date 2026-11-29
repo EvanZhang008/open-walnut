@@ -39,6 +39,8 @@ const WORDS_MAX = 160;
 
 interface Seen {
   key: string; label: string; words: string; state: UserState; snoozed?: boolean; thread?: boolean;
+  /** Waiting on its machine (a lost host, a restart, an endpoint, a start slot): Walnut's own wait. */
+  machine?: boolean;
   /** needs: the decision it asks (ask-decision.ts), told apart by its key, never by its words. */
   decision?: StatusDecision;
 }
@@ -60,6 +62,8 @@ const RECHECK_HOLD_MS = 2 * 60 * 60_000;
 const REFRESH_HOLD_MS = 30 * 60_000;
 
 const baseline = new Map<string, Seen>();
+/** A task in a machine wait now → the status its followers last heard, from before that wait. */
+const beforeMachine = new Map<string, Seen>();
 const pending = new Map<string, Change>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let live = false;
@@ -83,6 +87,7 @@ export function seenOf(task: Pick<Task, 'phase' | 'status' | 'user_status'>): Se
   const decision = state === 'needs' ? statusDecision(s) : null;
   return {
     key: statusMark(task), label, words, state, ...(s?.snoozed ? { snoozed: true } : {}), ...(s?.source === 'thread' ? { thread: true } : {}),
+    ...(state === 'waiting' && s?.kind === 'machine' ? { machine: true } : {}),
     ...(decision ? { decision } : {}),
   };
 }
@@ -119,13 +124,15 @@ function note(task: Task, now = Date.now()): void {
   if (task.user_status?.transient && task.phase !== 'COMPLETE' && task.status !== 'done') return;
   const next = seenOf(task);
   const was = baseline.get(task.id);
-  if (!was || now < quietUntil) { baseline.set(task.id, next); return; }
   const open = pending.get(task.id);
+  // Into a wait on its machine, by any path (a silent one too): what its followers last heard.
+  if (was && next.machine && !was.machine && !beforeMachine.has(task.id)) beforeMachine.set(task.id, open?.from ?? was);
+  if (!was || now < quietUntil) { baseline.set(task.id, next); if (!next.machine) beforeMachine.delete(task.id); return; }
   // A node's Needs you from its Threads is the user's own request to it, already in front of him:
   // a move into it, or out of it back to work, is no news for the node above (2026-11-03). Its
   // finish or an ask of its own still is (a task with Threads on, 2026-11-18).
   const threadOnly = next.thread || (was.thread && next.state !== 'done' && next.state !== 'needs');
-  if (threadOnly && !open) { baseline.set(task.id, next); return; }
+  if (threadOnly && !open) { baseline.set(task.id, next); if (!next.machine) beforeMachine.delete(task.id); return; }
   if (next.key === was.key && !open) return;
   const recheckAt = Date.parse(task.needs_recheck?.at ?? '');
   const from = open?.from ?? was;
@@ -145,7 +152,7 @@ function note(task: Task, now = Date.now()): void {
 function onEvent(event: BusEvent): void {
   const task = (event.data as { task?: Task } | undefined)?.task;
   if (!task?.id) return;
-  if (event.name === EventNames.TASK_DELETED) { baseline.delete(task.id); pending.delete(task.id); return; }
+  if (event.name === EventNames.TASK_DELETED) { baseline.delete(task.id); pending.delete(task.id); beforeMachine.delete(task.id); return; }
   note(task);
 }
 
@@ -230,6 +237,33 @@ export function statusFollowerOf(
   return statusFollowersOf(task, byId, vpOf, main)[0];
 }
 
+/**
+ * A move into a wait on its machine, and back out of it, is Walnut's own (2026-11-29, the org
+ * reflection: one night of a sleeping Mac and an unreachable host sent a VP 21 notices, 43 lines
+ * "Waiting (machine)" and their way back to "Working", while Walnut resumed every task itself and
+ * the hourly Team update already lists what the machine stopped). Its followers keep the status
+ * they last heard: the move out is told against that, so only a task that came back somewhere else
+ * is news. A machine wait that lasts goes on as a failure for its lead (user-status.ts machineStop).
+ */
+function throughMachine(c: Change): Change {
+  const before = c.from.machine ? beforeMachine.get(c.taskId) : undefined;
+  // Out of it (note() keeps the status from before it, by every path into it).
+  if (!c.to.machine) beforeMachine.delete(c.taskId);
+  // Before it, its Threads' Needs you, which its followers never heard (note() threadOnly): back to
+  // work or a wait is no news either.
+  if (before?.thread && c.to.state !== 'done' && c.to.state !== 'needs') return { ...c, from: c.to };
+  return before ? { ...c, from: before } : c;
+}
+
+/** Whether a settled change is news for the task's followers (see flushStatusPush). */
+function isNews(c: Change): boolean {
+  if (c.to.machine) return false;
+  // Out of a machine wait whose start nobody here saw (a restart came between): only an ask, a
+  // result to read or a finish is news; back to work or to a wait is the task going on.
+  if (c.from.machine) return c.to.state === 'needs' || c.to.state === 'read' || c.to.state === 'done';
+  return (c.from.label !== c.to.label && !(c.to.state === 'working' && c.from.state !== 'needs')) || askNews(c.from, c.to);
+}
+
 /** Send what settled. Exported for tests. */
 export async function flushStatusPush(now = Date.now()): Promise<number> {
   // Ride-along items nobody's message picked up in days are dropped here too.
@@ -240,8 +274,7 @@ export async function flushStatusPush(now = Date.now()): Promise<number> {
   // turn), only reworded (a session words its ask or its wait anew every turn: 2026-10-29 on
   // prod, "Waiting → Waiting" lines every few minutes), or a turn that only started (its end
   // says where it went): no news. Working after Needs you is: the user did it.
-  const news = due.filter((c) => (c.from.label !== c.to.label
-    && !(c.to.state === 'working' && c.from.state !== 'needs')) || askNews(c.from, c.to));
+  const news = due.map(throughMachine).filter(isNews);
   if (pending.size && live && !timer) {
     timer = setTimeout(() => { timer = null; void flushStatusPush(); }, SETTLE_MS);
     timer.unref?.();
@@ -254,10 +287,11 @@ export async function flushStatusPush(now = Date.now()): Promise<number> {
     // With the org off byId holds no org node, so no line reaches Main or a VP, an asker among them included.
     const { pendingRequestsForTarget } = await import('../session-requests.js');
     // recipient session id → { record or null (an asker found by its request), lines by task }
-    const out = new Map<string, { rec: SessionRecord | null; lines: Map<string, { line: string; at: number; decision?: string }>; asker: boolean }>();
-    const add = (sid: string, rec: SessionRecord | null, taskId: string, line: string, asker: boolean, at: number, decision?: string) => {
-      const slot = out.get(sid) ?? { rec, lines: new Map<string, { line: string; at: number; decision?: string }>(), asker };
-      slot.lines.set(taskId, { line, at, ...(decision ? { decision } : {}) });
+    type Out = { line: string; at: number; decision?: string; state: UserState };
+    const out = new Map<string, { rec: SessionRecord | null; lines: Map<string, Out>; asker: boolean }>();
+    const add = (sid: string, rec: SessionRecord | null, taskId: string, line: string, asker: boolean, at: number, state: UserState, decision?: string) => {
+      const slot = out.get(sid) ?? { rec, lines: new Map<string, Out>(), asker };
+      slot.lines.set(taskId, { line, at, state, ...(decision ? { decision } : {}) });
       slot.asker ||= asker;
       slot.rec ??= rec;
       out.set(sid, slot);
@@ -268,7 +302,7 @@ export async function flushStatusPush(now = Date.now()): Promise<number> {
       const line = changeLine(c);
       const own = new Set((await (await import('../session-tracker.js')).getSessionsForTask(task.id).catch(() => [])).map((s) => s.claudeSessionId));
       for (const r of await pendingRequestsForTarget({ taskId: task.id }).catch(() => [])) {
-        if (!own.has(r.fromSessionId)) add(r.fromSessionId, null, task.id, line, true, c.at, c.to.decision?.key);
+        if (!own.has(r.fromSessionId)) add(r.fromSessionId, null, task.id, line, true, c.at, c.to.state, c.to.decision?.key);
       }
       // One level up only (statusFollowersOf: the nearest open node with a session), riding its
       // next message whether it runs now or not. Snoozed (snooze.ts): a VP or Main, who bring news
@@ -282,7 +316,7 @@ export async function flushStatusPush(now = Date.now()): Promise<number> {
         if (isProgramRunTask(task) && f.org_role) break;
         const rec = await liveSession(f.id);
         if (!rec) continue;
-        if (!own.has(rec.claudeSessionId)) add(rec.claudeSessionId, rec, task.id, line, false, c.at, c.to.decision?.key);
+        if (!own.has(rec.claudeSessionId)) add(rec.claudeSessionId, rec, task.id, line, false, c.at, c.to.state, c.to.decision?.key);
         break;
       }
     }
@@ -295,8 +329,8 @@ export async function flushStatusPush(now = Date.now()): Promise<number> {
       try {
         // The lines ride its next message (pendingStatusNote), never a turn of their own; one whose
         // move a notice already told this session (org-follow.ts) is not said again.
-        for (const [id, { line, at, decision }] of slot.lines) {
-          if (await mayShareTaskContext(id, rec.taskId)) rideLine(sid, id, line, now, at, decision);
+        for (const [id, { line, at, decision, state }] of slot.lines) {
+          if (await mayShareTaskContext(id, rec.taskId)) rideLine(sid, id, line, now, at, decision, state);
         }
         sent++;
       } catch (err) {
@@ -322,11 +356,11 @@ export async function pendingLiveStatusNote(sessionId: string, now = Date.now())
     return null;
   });
   if (!tasks) return null;
-  const current = new Map(tasks.map((t) => {
+  const current = new Map(tasks.map((t): [string, { line: string; state: string; error: boolean; machine?: boolean }] => {
     const live = seenOf(t);
     const words = live.words ? ` ${live.state === 'needs' ? 'It asks the user' : live.state === 'read' ? 'For the user to read' : 'Waiting on'}: ${live.words}.` : '';
     return [t.id, { line: `- "${clip(t.title).replace(/"/g, "'")}" (${t.id}): ${live.label}.${words}`,
-      state: live.state, error: live.state === 'needs' && t.user_status?.source === 'error' && !t.user_status?.transient }] as const;
+      state: live.state, error: live.state === 'needs' && t.user_status?.source === 'error' && !t.user_status?.transient, ...(live.machine ? { machine: true } : {}) }];
   }));
   return pendingRiding(sessionId, now, current);
 }
@@ -387,6 +421,7 @@ export function stopStatusPush(): Promise<void> {
   timer = null;
   baseline.clear();
   pending.clear();
+  beforeMachine.clear();
   return stopRiding();
 }
 
