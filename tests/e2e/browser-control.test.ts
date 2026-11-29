@@ -145,6 +145,10 @@ describe('agents in the person\'s browser', () => {
     const r = await http('POST', '/browser/act', { action: 'tabs' }, AGENT)
     expect(r.status).toBe(409)
     expect(r.body.code).toBe('browser_not_connected')
+    expect(r.body.repeats).toBeUndefined()
+    // The same step refused the same way again says how many came before (and logs at info: browser-refusal.ts).
+    const again = await http('POST', '/browser/act', { action: 'tabs' }, AGENT)
+    expect(again).toMatchObject({ status: 409, body: { code: 'browser_not_connected', repeats: 1 } })
     // Agents may use any site unless the person asks to approve each one.
     expect((await http('GET', '/browser/status')).body).toMatchObject({ browsers: [], mode: 'any', sites: [] })
     expect((await http('PUT', '/browser/settings', { mode: 'ask' })).body.mode).toBe('ask')
@@ -240,6 +244,8 @@ describe('agents in the person\'s browser', () => {
     const no = await http('POST', '/browser/act', { action: 'click', ref: 'e9' }, AGENT)
     expect(no.status).toBe(403)
     expect(no.body.code).toBe('site_denied')
+    // A gate's refusal asked again is a repeat too.
+    expect((await http('POST', '/browser/act', { action: 'click', ref: 'e9' }, AGENT)).body).toMatchObject({ code: 'site_denied', repeats: 1 })
     const pending = (await http('GET', '/approvals')).body.approvals.filter((a: { status: string }) => a.status === 'pending')
     expect(pending).toHaveLength(0)
   })

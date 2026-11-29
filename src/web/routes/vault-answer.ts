@@ -42,14 +42,22 @@ function header(req: Request, name: string): string {
   return typeof v === 'string' ? v.trim().slice(0, 120) : ''
 }
 
+/** Who asked, as far as a repeat count tells callers apart: the calling session, else its kind, else where from. */
+export function callerOf(req: Request): string {
+  return header(req, 'x-walnut-caller-sid') || header(req, CALLER_KIND_HEADER) || requestOrigin(req)
+}
+
+/** The route's path, without its query. */
+export function routeOf(req: Request): string {
+  return String(req.originalUrl ?? req.url ?? '').split('?')[0]!
+}
+
 /** Mark `res` a repeat answer when `code` is a state answer this caller already got from this route. */
 export function markVaultStateRepeat(res: Response, code: unknown): void {
   if (typeof code !== 'string' || !VAULT_STATE_CODES.has(code)) return
   const req = res.req as Request | undefined
   if (!req) return
-  const route = String(req.originalUrl ?? req.url ?? '').split('?')[0]
-  const caller = header(req, 'x-walnut-caller-sid') || header(req, CALLER_KIND_HEADER) || requestOrigin(req)
-  if (noteFinalAnswer(`vault\u0000${req.method} ${route}\u0000${caller}\u0000${code}`) > 0) markRepeatAnswer(res)
+  if (noteFinalAnswer(`vault\u0000${req.method} ${routeOf(req)}\u0000${callerOf(req)}\u0000${code}`) > 0) markRepeatAnswer(res)
 }
 
 /** Send a vault refusal: its status and body as given, marked a repeat when it is one (above). */

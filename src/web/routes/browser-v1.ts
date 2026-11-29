@@ -30,7 +30,7 @@ import { onCredentialsRevoked } from '../../core/device-auth.js'
 import { mountBrowserView, _resetBrowserViewForTesting } from './browser-view-v1.js'
 import { missingIsNull } from '../../lib/id-ref.js'
 import { IS_DEMO } from '../../constants.js'
-import { sendVaultRefusal } from './vault-answer.js'
+import { sendBrowserAnswer, sendBrowserRefusal } from './browser-refusal.js'
 
 export const browserV1Router = Router()
 
@@ -41,7 +41,7 @@ browserV1Router.get('/browser/security-alert', async (req, res, next) => {
     if (isFollower()) { res.status(503).json({ status: 'unavailable', actions: [], next: 'Ask the owning task or supervisor to check on the primary.' }); return }
     try { res.json(await checkSecurityAlert(req.query)) }
     catch (error) {
-      if (error instanceof SecurityAlertError) { res.status(error.status).json({ error: error.message, code: error.code }); return }
+      if (error instanceof SecurityAlertError) { sendBrowserAnswer(res, error.status, { error: error.message, code: error.code }); return }
       throw error
     }
   } catch (error) { next(error) }
@@ -92,7 +92,7 @@ async function run(res: Response, next: NextFunction, work: () => Promise<unknow
     res.json(out)
   } catch (err) {
     const { BrowserError } = await hub()
-    if (err instanceof BrowserError) { sendVaultRefusal(res, err.status, { error: err.message, code: err.code, ...err.extra }); return }
+    if (err instanceof BrowserError) { sendBrowserRefusal(res, err); return }
     next(err)
   }
 }
@@ -546,7 +546,7 @@ browserV1Router.post('/browser/act', (req, res, next) => {
       const inHanded = action === 'navigate' && given?.owner === owner && given.site === s.siteOf(args.url)
       if (!inHanded) {
         const g = await siteGate(req, owner, args.url, Math.min(25_000, left() - 45_000))
-        if (!g.ok) { res.status(g.status).json(g.body); return undefined }
+        if (!g.ok) { sendBrowserAnswer(res, g.status, g.body); return undefined }
       }
     }
     if (action === 'take') {
@@ -648,7 +648,7 @@ browserV1Router.post('/browser/act', (req, res, next) => {
     if (OUTWARD_ACTS.has(action) && typeof b.request === 'string' && b.request && tab !== undefined) {
       const holdMs = Math.max(0, Math.min(25_000, Number(b.wait_ms) || 0, left() - 40_000))
       const o = await outward.answerOutward({ id: b.request.slice(0, 100), owner, tab, action, args, holdMs })
-      if (!o.ok) { res.status(o.status).json(o.body); return undefined }
+      if (!o.ok) { sendBrowserAnswer(res, o.status, o.body); return undefined }
       args.outward_ok = o.sig
     }
     // The Browser replay (replay-store.ts): an acting step of a task's carries a one-use token, and
@@ -699,7 +699,7 @@ browserV1Router.post('/browser/act', (req, res, next) => {
       // The page went to a site not allowed yet (a link, a redirect): ask, as for an open.
       else if (err instanceof h.BrowserError && err.code === 'site_not_allowed' && typeof err.extra.url === 'string') {
         const g = await siteGate(req, owner, err.extra.url, 0)
-        if (!g.ok) { res.status(g.status).json(g.body); return undefined }
+        if (!g.ok) { sendBrowserAnswer(res, g.status, g.body); return undefined }
         f = await s.readSites()
         try { result = await go() } catch (again) {
           const ask2 = await askIfHeld(again)
