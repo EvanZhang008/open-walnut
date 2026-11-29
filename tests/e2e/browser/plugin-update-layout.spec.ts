@@ -364,9 +364,9 @@ test('(N2-4)(N2-9) the provenance flyout survives the scroll that revealed its t
   // A plugin's own page has no flyout: where it runs from is a row there, with its own Copy.
   await openPluginDetail(page, 'acme-notes')
   await expect(page.getByTestId('provenance-trigger-acme-notes')).toHaveCount(0)
-  const runsFrom = page.getByTestId('plugin-source-acme-notes').locator('[data-fact="Runs from"]')
-  await expect(runsFrom.locator('code')).toBeVisible()
-  const copyFact = runsFrom.getByRole('button', { name: 'Copy runs from' })
+  const itsCode = page.getByTestId('plugin-source-acme-notes').locator('[data-fact="Its code"]')
+  await expect(itsCode.locator('code')).toBeVisible()
+  const copyFact = itsCode.getByRole('button', { name: 'Copy its code' })
   await copyFact.click()
   await expect(copyFact).toHaveText('Copied')
   await backToApps(page)

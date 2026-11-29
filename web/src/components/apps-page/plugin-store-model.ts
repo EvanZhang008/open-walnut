@@ -179,7 +179,7 @@ export interface PlainNote {
 }
 
 /**
- * "Where it comes from": what kind of source, the folder it runs from, the remote, the
+ * "Where it comes from": what kind of source, the folder its code is in, the remote, the
  * branch or version, each a row; and one plain note when the kind needs explaining (a
  * local folder nothing can update).
  */
@@ -193,8 +193,9 @@ export function sourceFacts(
   where: { cloud?: boolean; sourcesUnavailable?: boolean } = {},
 ): { facts: SourceFact[]; note?: PlainNote } {
   const path = (value: string): SourceFact['value'] => shortenHome(value, homeDir)
-  const runsFrom = (dir: string | undefined): SourceFact[] =>
-    dir ? [{ label: 'Runs from', value: path(dir), mono: true, copy: dir }] : []
+  // "Its code": the folder the plugin's code is in (2026-11-29, the user: renamed from "Runs from").
+  const itsCode = (dir: string | undefined): SourceFact[] =>
+    dir ? [{ label: 'Its code', value: path(dir), mono: true, copy: dir }] : []
   const facts: SourceFact[] = []
   const kind = row.builtin ? 'builtin' : row.source.kind
   if (!row.installed) {
@@ -217,13 +218,13 @@ export function sourceFacts(
   switch (kind) {
     case 'builtin':
       // How it updates is the Version section's line ("Comes with each new Walnut version").
-      facts.push({ label: 'Comes from', value: 'Built into Walnut' }, { label: 'Runs from', value: 'Inside the Walnut app' })
+      facts.push({ label: 'Comes from', value: 'Built into Walnut' }, { label: 'Its code', value: 'Inside the Walnut app' })
       return { facts }
     case 'bundled':
-      facts.push({ label: 'Comes from', value: 'Comes with Walnut, installed when you turned it on' }, { label: 'Runs from', value: 'Inside the Walnut app' })
+      facts.push({ label: 'Comes from', value: 'Comes with Walnut, installed when you turned it on' }, { label: 'Its code', value: 'Inside the Walnut app' })
       return { facts }
     case 'linked': {
-      facts.push({ label: 'Comes from', value: 'A git checkout on this computer, linked into Walnut' }, ...runsFrom(row.source.path ?? row.dir))
+      facts.push({ label: 'Comes from', value: 'A git checkout on this computer, linked into Walnut' }, ...itsCode(row.source.path ?? row.dir))
       const checkout = row.source.checkout
       if (checkout && checkout !== (row.source.path ?? row.dir)) facts.push({ label: 'Repository', value: path(checkout), mono: true, copy: checkout })
       facts.push(row.source.remote
@@ -238,7 +239,7 @@ export function sourceFacts(
       if (url) facts.push({ label: 'Remote', value: url, mono: true, copy: url })
       facts.push({ label: 'Branch or tag', value: source?.ref ?? row.source.ref ?? 'The default branch', mono: Boolean(source?.ref ?? row.source.ref) })
       if (source?.lastSha) facts.push({ label: 'Installed commit', value: source.lastSha.slice(0, 7), mono: true })
-      facts.push(...runsFrom(row.dir))
+      facts.push(...itsCode(row.dir))
       return { facts }
     }
     case 'npm': {
@@ -247,7 +248,7 @@ export function sourceFacts(
       if (spec) facts.push({ label: 'Package', value: spec, mono: true, copy: spec })
       const version = source?.version ?? (source?.resolved ? npmToVersion(source.resolved) : undefined)
       if (version) facts.push({ label: 'Installed version', value: `v${version}`, mono: true })
-      facts.push(...runsFrom(row.dir))
+      facts.push(...itsCode(row.dir))
       return { facts }
     }
     case 'local':
@@ -257,10 +258,10 @@ export function sourceFacts(
         return { facts, note: { title: 'Read from your Mac', text: 'This copy of Walnut reads your plugins from the Mac but not where each one came from. Open Walnut on the Mac to see its folder, remote and updates.', tone: 'neutral' } }
       }
       if (where.sourcesUnavailable) {
-        facts.push({ label: 'Comes from', value: 'Not known right now' }, ...runsFrom(row.dir))
+        facts.push({ label: 'Comes from', value: 'Not known right now' }, ...itsCode(row.dir))
         return { facts, note: { title: 'Could not read the installed sources', text: 'Walnut could not read its list of installed git and npm sources, so it cannot tell whether this plugin came from one. Reload the page to try again.', tone: 'warn' } }
       }
-      facts.push({ label: 'Comes from', value: 'A folder on this computer' }, ...runsFrom(row.dir), { label: 'Remote', value: 'None' })
+      facts.push({ label: 'Comes from', value: 'A folder on this computer' }, ...itsCode(row.dir), { label: 'Remote', value: 'None' })
       if (row.linkedScanSkipped) {
         return { facts, note: { title: 'Not checked yet', text: 'Walnut ran out of time before it looked at this folder, so it may still be a git checkout. Press Check again to find out.', tone: 'neutral' } }
       }

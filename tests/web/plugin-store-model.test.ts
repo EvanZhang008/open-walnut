@@ -78,10 +78,10 @@ describe('originKind', () => {
 describe('sourceFacts', () => {
   const values = (facts: { label: string; value: string }[]) => Object.fromEntries(facts.map((fact) => [fact.label, fact.value]))
 
-  it('a local folder: the folder it runs from, no remote, and why nothing can update it', () => {
+  it('a local folder: the folder its code is in, no remote, and why nothing can update it', () => {
     const { facts, note } = sourceFacts(row({ id: 'slack', dir: `${HOME}/.open-walnut/plugins/slack` }), undefined, HOME)
-    expect(values(facts)).toEqual({ 'Comes from': 'A folder on this computer', 'Runs from': '~/.open-walnut/plugins/slack', Remote: 'None' })
-    expect(facts.find((fact) => fact.label === 'Runs from')?.copy).toBe(`${HOME}/.open-walnut/plugins/slack`)
+    expect(values(facts)).toEqual({ 'Comes from': 'A folder on this computer', 'Its code': '~/.open-walnut/plugins/slack', Remote: 'None' })
+    expect(facts.find((fact) => fact.label === 'Its code')?.copy).toBe(`${HOME}/.open-walnut/plugins/slack`)
     expect(note?.title).toBe('Local folder')
     expect(note?.text).toContain('cannot check for or install updates')
   })
@@ -93,7 +93,7 @@ describe('sourceFacts', () => {
     }), undefined, HOME)
     expect(values(facts)).toEqual({
       'Comes from': 'A git checkout on this computer, linked into Walnut',
-      'Runs from': '~/code/store/tunnels',
+      'Its code': '~/code/store/tunnels',
       Repository: '~/code/store',
       Remote: 'ssh://git.example.com/store',
       Branch: 'main at d832a34',
@@ -118,16 +118,16 @@ describe('sourceFacts', () => {
       Remote: 'https://example.com/acme.git',
       'Branch or tag': 'v2',
       'Installed commit': '0123456',
-      'Runs from': '~/.open-walnut/plugin-sources/acme',
+      'Its code': '~/.open-walnut/plugin-sources/acme',
     })
   })
 
   it('built in and bundled show no host path (their files sit in the app\'s own runtime folder)', () => {
     const builtin = sourceFacts(row({ id: 'mail', builtin: true, source: { kind: 'builtin' }, dir: '/tmp/runtime/integrations/mail' }), undefined, HOME)
-    expect(values(builtin.facts)['Runs from']).toBe('Inside the Walnut app')
+    expect(values(builtin.facts)['Its code']).toBe('Inside the Walnut app')
     expect(builtin.note).toBeUndefined()
     const bundled = sourceFacts(row({ id: 'rhythm', source: { kind: 'bundled', path: 'plugin-store/rhythm' } }), undefined, HOME)
-    expect(values(bundled.facts)['Runs from']).toBe('Inside the Walnut app')
+    expect(values(bundled.facts)['Its code']).toBe('Inside the Walnut app')
   })
 
   it('a replica, or a Mac that could not read its sources, never claims a hand-copied folder', () => {

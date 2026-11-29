@@ -1524,7 +1524,7 @@ test.describe('update status', () => {
     await showPlugin(page, 'acme-tracker')
     const source = page.getByTestId('plugin-source-acme-tracker')
     const fact = (label: string) => source.locator(`[data-fact="${label}"]`)
-    for (const label of ['Comes from', 'Runs from', 'Repository', 'Remote', 'Branch']) await expect(fact(label)).toHaveCount(1)
+    for (const label of ['Comes from', 'Its code', 'Repository', 'Remote', 'Branch']) await expect(fact(label)).toHaveCount(1)
     const repoValue = (await fact('Repository').locator('.apps-fact-value code').innerText()).trim()
     // Needs the server's homeDir on /registry (or a checkoutDisplay per row): the client only folds.
     expect.soft(repoValue, 'Repository is shown relative to the home directory').toMatch(/^~\//)
