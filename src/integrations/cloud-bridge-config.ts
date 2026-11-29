@@ -73,10 +73,43 @@ async function readTokenCache(): Promise<Record<string, string>> {
 }
 
 /** The cache as a reader takes it: a damaged one holds no token (its hosts are minted again, which heals it); an I/O failure throws. */
-const tokensNow = (): Promise<Record<string, string>> => readTokenCache().catch((err: unknown) => {
-  if (err instanceof TokenCacheDamaged) return {}
+const tokensNow = (): Promise<Record<string, string>> => readTokenCache().then((c) => { cacheFault('read', null); return c }, (err: unknown) => {
+  if (err instanceof TokenCacheDamaged) { cacheFault('read', null); return {} }
+  cacheFault('read', err)
   throw err
 })
+
+/** Failures a retry does not end (the file's mode, a folder in its place): the person must see them. */
+const LASTING_FAULTS = new Set(['EACCES', 'EPERM', 'EISDIR', 'ENOTDIR', 'EROFS'])
+export const TOKEN_CACHE_HEALTH_KEY = 'bridge-token-cache'
+/** The sides (read, write) whose lasting failure stands in Walnut Health now, as this process raised it. */
+const faultsRaised = new Set<'read' | 'write'>()
+
+/**
+ * A token cache that cannot be read or written for a lasting cause leaves every host without its bridge (no mint while
+ * it does not read) or minting again at each push (a write that never lands): a Walnut Health condition says so, and
+ * the next read or write that works (the side that failed) recovers it. A passing failure (EMFILE, EIO) is only the
+ * log line: the next push tries again.
+ */
+function cacheFault(side: 'read' | 'write', err: unknown): void {
+  const code = (err as NodeJS.ErrnoException | null)?.code
+  if (!err) {
+    if (!faultsRaised.delete(side) || faultsRaised.size) return
+    void import('../core/notifications/health-items.js').then((h) => h.recoverHealthItems([TOKEN_CACHE_HEALTH_KEY], 'bridge')).catch(() => {})
+    return
+  }
+  if (!code || !LASTING_FAULTS.has(code)) return
+  faultsRaised.add(side)
+  const file = TOKEN_CACHE_FILE()
+  const body = `Walnut cannot ${side} its file of host bridge tokens (${file}: ${code}). A host with no token kept there `
+    + 'gets no bridge to the cloud companion, or a new token at each connect. Give the file back to the account Walnut runs as, '
+    + 'or remove it: each host then gets a new token at its next connect.'
+  void import('../core/notifications/health-items.js').then((h) => h.raiseHealthItem({
+    kind: 'operation-error', severity: 'warning', category: 'Sessions',
+    title: 'Hosts cannot get their bridge tokens', body, detail: (err as Error).message,
+    dedupKey: TOKEN_CACHE_HEALTH_KEY, recoveryKey: TOKEN_CACHE_HEALTH_KEY,
+  }, 'bridge')).catch(() => {})
+}
 
 /**
  * The one way the token cache is written: `change` runs on the file as it is NOW, under its lock, and the result
@@ -97,13 +130,13 @@ function updateTokenCache(change: (cache: Record<string, string>) => void): Prom
     try {
       cache = await readTokenCache()
     } catch (err) {
-      if (!(err instanceof TokenCacheDamaged)) throw err
+      if (!(err instanceof TokenCacheDamaged)) { cacheFault('read', err); throw err }
       await fs.rm(file, { force: true })
       log.session.warn('bridge: the token cache was no token list: removed, its hosts get new tokens', { file, error: err.message })
       cache = {}
     }
     change(cache)
-    await writeJsonFile(file, cache, { mode: 0o600 })
+    await writeJsonFile(file, cache, { mode: 0o600 }).then(() => cacheFault('write', null), (err: unknown) => { cacheFault('write', err); throw err })
   }))
 }
 
@@ -413,6 +446,7 @@ export function resetMachineTokenStateForTest(): void {
   lastTokenProbeAt.clear()
   mintRefusals.clear()
   adoptionsSent.clear()
+  faultsRaised.clear()
 }
 
 /**

@@ -34,8 +34,9 @@ vi.mock('../../src/integrations/git-sync.js', async (orig) => {
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import {
-  getBridgeConfigForHost, machineProofHeaders, machineTokenRefusal, resetMachineTokenStateForTest,
+  getBridgeConfigForHost, machineProofHeaders, machineTokenRefusal, resetMachineTokenStateForTest, TOKEN_CACHE_HEALTH_KEY,
 } from '../../src/integrations/cloud-bridge-config.js'
+import { findNotification } from '../../src/core/notifications/store.js'
 import { MACHINE_PROOF_HEADER } from '../../src/core/machine-credentials.js'
 
 type Seen = { method: string; url: string; proof?: string; auth?: string }
@@ -253,6 +254,25 @@ describe('the token cache keeps every host\'s token', () => {
     vi.restoreAllMocks()
     expect(await getBridgeConfigForHost('machine-a')).toMatchObject({ token: 'tok-a' })
     expect(box.seen.filter((s) => s.url === '/api/devices' || s.method === 'DELETE')).toEqual([])
+    // A passing failure raises nothing in Walnut Health: the next push already tried again.
+    expect(await findNotification(TOKEN_CACHE_HEALTH_KEY)).toBeFalsy()
+  })
+
+  it('a cache that cannot be read for a lasting cause (a folder in its place) is a Walnut Health condition, recovered by the next read that works', async () => {
+    await fs.rm(cacheFile(), { force: true })
+    await fs.mkdir(cacheFile(), { recursive: true })
+    box.seen = []
+    await expect(getBridgeConfigForHost('machine-a')).rejects.toThrow('Bridge credential unavailable')
+    expect(box.seen.filter((s) => s.url === '/api/devices' || s.method === 'DELETE')).toEqual([])
+    await vi.waitFor(async () => expect(await findNotification(TOKEN_CACHE_HEALTH_KEY)).toMatchObject({
+      kind: 'operation-error', title: 'Hosts cannot get their bridge tokens', body: expect.stringContaining('EISDIR'),
+    }), { timeout: 5_000 })
+    expect((await findNotification(TOKEN_CACHE_HEALTH_KEY))?.resolved).toBeFalsy()
+    // The person removes the folder: the next push mints, keeps the token, and the condition is recovered.
+    await fs.rm(cacheFile(), { recursive: true, force: true })
+    expect(await getBridgeConfigForHost('machine-a')).toMatchObject({ token: expect.stringMatching(/^minted-/) })
+    await vi.waitFor(async () => expect((await findNotification(TOKEN_CACHE_HEALTH_KEY))?.resolved).toBeTruthy(), { timeout: 5_000 })
+    expect(JSON.parse(await fs.readFile(cacheFile(), 'utf8'))).toHaveProperty('bridge-machine-a')
   })
 
   it('every write of the cache goes through its one queue (a read-modify-write of the file as it is now)', async () => {
