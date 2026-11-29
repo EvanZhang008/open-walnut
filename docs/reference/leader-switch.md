@@ -666,6 +666,10 @@ Rehearsed with real servers and daemons and the mock CLI (`scripts/leader-switch
     the start writes its row. The move stays in flight, and the task's switch error says the start is in doubt. The
     old session is not started again, and a message sent meanwhile waits. After SIGCONT, the start in doubt is stopped
     through its owner and the held message is answered once. The follow's second try then moves the VP.
+    A second-tier start is a fork (`--resume <old> --fork-session --session-id <new>`); the daemon holds and stops
+    it by its own id like any start ([One CLI per session id](./session-daemon.md#one-cli-per-session-id-on-a-host-whichever-daemon-asks)),
+    proven on two real daemons (`tests/providers/daemon-cli-owner-twins-e2e.test.ts`); this scenario runs the
+    first tier.
   - This part needs the daemon in a process of its own: with the daemon inside the server's process there is nothing
     to pause, so under the default the scenario skips it and says so.
 
@@ -2436,9 +2440,7 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
 
 - **Org nodes** ([Org nodes follow the leader](#org-nodes-follow-the-leader)): the second tier only on Claude Code
   2.1.322; the follow job never starts a node from the standby's copy of its records by itself (no automatic
-  takeover; a `task_move` from a lost host does). A fork start whose
-  answer is lost while the target's own daemon restarts may leave an idle CLI that nobody sends to: the daemon's
-  one-CLI-per-id records and its process scan leave fork command lines out (`cli-owner-core.ts`).
+  takeover; a `task_move` from a lost host does).
 - **Org nodes: no card for the follow.** Each node's state and why are in its follow record
   (`GET /api/leader/agents-follow`) and in `walnut leader switch --status`; Settings shows neither.
 

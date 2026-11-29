@@ -260,8 +260,9 @@ Tests: `tests/providers/host-server-own-session-owner-twins.test.ts`, `tests/e2e
 twins). A daemon only knows its own registry, so a second daemon on the same host (an ephemeral test
 server's, a restarted one that could not adopt) used to `--resume` a live session as a second process
 on the same transcript: 2026-10-25, an ephemeral server's copied `wait_until` clock did, and two CLIs of
-one session edited one tree. Every spawn that names its transcript (`--resume`/`--session-id`, not a
-fork) first claims `<spawn-journal dir>/cli-owners/<config dir key>/<sid>.json` with O_EXCL; a record
+one session edited one tree. Every spawn that names its transcript (`--resume`/`--session-id`; a fork
+by the id it gives itself with `--session-id`, never the one it resumes) first claims
+`<spawn-journal dir>/cli-owners/<config dir key>/<sid>.json` with O_EXCL; a record
 there is judged against the process table (CLI pid alive with its start time, or a live daemon's claim
 under 120 s), never trusted, and a stale one is broken. After the claim a `ps` scan refuses a live
 process of the same sid in the same `~/.claude` that no record names (an older daemon's CLI). A refusal
@@ -283,8 +284,13 @@ queue is never settled by a turn end of the target, and a cold resume's first li
 the new process's init (a CLI that dies loading the session parks it instead of losing it). Ratchet:
 `tests/e2e/session-undelivered-e2e.test.ts`. A daemon replacing its own CLI waits for its whole process group to exit
 first. An ephemeral server's starts carry `strict`, and the daemon refuses one for a transcript the
-spawn journal records for another Walnut (`session_other_walnut`), live or not. Ratchets:
-`tests/providers/cli-owner-core.test.ts`, `tests/providers/daemon-cli-owner-twins-e2e.test.ts`.
+spawn journal records for another Walnut (`session_other_walnut`), live or not. A fork is the same
+session in the spawn journal (its line names the id at spawn) and in the stop's start-time check
+(`argvNamesSession`): until 2026-11-29 every fork was left out, so an idle one (Claude Code writes a fork's
+init only with its first line) was started twice by two daemons, and its own daemon refused an automatic
+stop of it (`not_journaled`), which a move's start in doubt needs. Ratchets:
+`tests/providers/cli-owner-core.test.ts`, `tests/providers/daemon-cli-owner-twins-e2e.test.ts`,
+`tests/providers/fork-own-id.test.ts` (fails on a new check that answers "no session" for every fork).
 
 ## A session's walnut call reaches only its own Walnut's server
 

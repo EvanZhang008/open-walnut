@@ -355,8 +355,8 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     }
 
     fs.mkdirSync(STREAMS_DIR, { recursive: true })
-    // Journal the id now when the args name it; a new or forked session's id is
-    // journaled from its init line (the tailer below).
+    // Journal the id now when the args name it (a fork's own --session-id too); a new
+    // or forked session the args do not name is journaled from its init line (the tailer below).
     const spawnInfo = spawnInfoFor(args, cwd, !!resume, (cmd as Record<string, unknown>).origin)
     appendSpawnJournal(namedSessionId(args), spawnInfo)
     // The task's durable working directory: made here, on the host the session

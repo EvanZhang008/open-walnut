@@ -476,6 +476,9 @@ export const WRITES: Partial<Record<OpName, Array<number | `${number}.${string}`
   write: [0], mkdir: [0], rename: [0, 1], rm: [0], chmod: [0], corrupt: [0], randomFiles: [0],
   git: [0], cli: [0], writeBin: [0, '1.profileHome'], byHandStart: ['0.dir', '0.home'],
   startDaemon: ['0.dir', '0.home', '0.bin'], startService: ['0.base', '0.machineDir'], startSetupWitness: ['0.root'],
+  // A signal goes only to a process whose HOME is under `under` (machine-ops-faults.ts): on another machine that
+  // folder must be inside the root too, so no signal reaches a process outside the rehearsal.
+  pausePid: [1], resumePid: [1], endPid: [1], pauseAtNewSession: ['0.under'],
 }
 /** Each place a writing operation names outside `root` (none: it may run). */
 export function placesOutside(name: string, args: unknown[], root: string): string[] {

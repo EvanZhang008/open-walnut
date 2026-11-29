@@ -409,6 +409,11 @@ describe('the agent over the fake transport (machine-agent.ts, machine-io.ts Age
     expect(placesOutside('writeBin', [`${R}/bin`, { profileHome: '/home/u' }], R)).toEqual(['writeBin profileHome: /home/u'])
     expect(placesOutside('text', ['/etc/passwd'], R)).toEqual([])
     expect(placesOutside('processesIn', [['/tmp/rbr/machines/a/home']], R)).toEqual([])
+    // A signal's folder is a place too: only processes under the root are ever signalled there.
+    expect(placesOutside('endPid', [4242, `${R}/machines/b`], R)).toEqual([])
+    expect(placesOutside('endPid', [4242, '/home/u'], R)).toEqual(['endPid argument 1: /home/u'])
+    expect(placesOutside('pausePid', [4242, '/'], R)).toEqual(['pausePid argument 1: /'])
+    expect(placesOutside('pauseAtNewSession', [{ db: `${R}/s.db`, under: '/home/u', pid: 1, taskId: 't', known: [], timeoutMs: 1, cancel: `${R}/c` }], R)).toEqual(['pauseAtNewSession under: /home/u'])
   })
   it('keeps w-b\'s setup-only link there until it is stopped: a host service\'s leader door over the witness root, on loopback', async () => {
     const root = tmp('agent-setup')

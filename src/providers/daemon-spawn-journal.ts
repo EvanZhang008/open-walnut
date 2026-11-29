@@ -270,9 +270,12 @@ export function createDaemonSpawnJournal(deps: DaemonSpawnJournalDeps) {
     }
   }
 
-  /** The CLI session id the args already name; a fork's own id is only known from init. */
+  /**
+   * The CLI session id the args already name: a fork's own `--session-id` (never the id it resumes), else
+   * known only from its init line, which an idle fork never writes (cli-owner-core.ts transcriptIdOf).
+   */
   function namedSessionId(args: string[]): string | undefined {
-    if (args.includes('--fork-session')) return undefined
+    if (args.includes('--fork-session')) return argValue(args, '--session-id')
     return argValue(args, '--session-id') ?? argValue(args, '--resume')
   }
 

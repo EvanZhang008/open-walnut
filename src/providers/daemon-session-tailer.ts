@@ -208,8 +208,9 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
           try {
             const init = parse() as any
             if (init.type === 'system' && init.subtype === 'init') appendSpawnJournal(init.session_id, s.spawnInfo ?? { kind: 'new' })
-            // A fork or an unnamed new session: its own id is known only now (cli-owner-core.ts).
-            if (init.type === 'system' && init.subtype === 'init' && typeof init.session_id === 'string' && s.pid && !namedSessionId(s.args)) {
+            // A fork or a new session its args do not name: its own id is known only now (cli-owner-core.ts). An init
+            // that names another id than the args did is recorded under it too.
+            if (init.type === 'system' && init.subtype === 'init' && typeof init.session_id === 'string' && s.pid && init.session_id !== namedSessionId(s.args)) {
               void cliOwner.adopt(init.session_id, s.pid, s.startTime ?? null, s.spawnInfo?.home)
             }
             if (init.type === 'system' && init.subtype === 'init' && typeof init.claude_code_version === 'string') {

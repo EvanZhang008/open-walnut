@@ -22,7 +22,7 @@
  *     daemon (under CLAIM_TTL_MS) is refused too; anything else is stale and is
  *     broken (rename aside, re-read, put back if it was not the one judged).
  *   - after winning the claim, the **process scan**: a live process naming the
- *     sid (`--resume`, `-r`, `--session-id`, not a fork) in this config dir is a
+ *     sid (`--resume`, `-r`, `--session-id`; a fork only by its own `--session-id`) in this config dir is a
  *     holder the record does not know (a CLI an older daemon started, a lost
  *     record, a hand-run `claude --resume`), and the start is refused. A host
  *     whose process table cannot be read skips this step and says so.
@@ -91,7 +91,7 @@ export interface CliClaim {
 }
 
 export interface CliOwner {
-  /** The transcript id the args resume or start; null for a fork or an unnamed new session. */
+  /** The transcript id the args resume or start (a fork's own `--session-id`); null for an unnamed new session or fork. */
   transcriptIdOf(args: readonly string[]): string | null
   /**
    * Claim a sid before spawning it. Throws an Error with code SESSION_LIVE and
@@ -131,9 +131,19 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
   const recordsDir = path.join(deps.dir, configKey(deps.configDir))
   const fileOf = (sid: string) => path.join(recordsDir, sid + '.json')
 
+  /**
+   * The transcript a command line writes: its `--session-id`, else the id it resumes. A fork
+   * writes a new transcript, never the one it resumes: it is the id it names with `--session-id`
+   * (Walnut gives every fork its id: a lane, a side thread, a rewind, a move), and none when it
+   * names none (its id is known only from init). Until 2026-11-29 every fork was left out, so an
+   * idle fork (Claude Code writes its init only with the first stdin line) had no record, no process
+   * match and no journal line: another daemon's start of its id ran a second CLI, and its own
+   * daemon refused an automatic stop of it (not_journaled), so a move's fork start in doubt could
+   * not be stopped through its owner (tests/providers/fork-own-id.test.ts).
+   */
   function transcriptIdOf(args: readonly string[]): string | null {
-    if (!Array.isArray(args) || args.includes('--fork-session')) return null
-    for (const flag of ['--session-id', '--resume']) {
+    if (!Array.isArray(args)) return null
+    for (const flag of args.includes('--fork-session') ? ['--session-id'] : ['--session-id', '--resume']) {
       const i = args.indexOf(flag)
       const v = i >= 0 ? args[i + 1] : undefined
       if (typeof v === 'string' && SID_RE.test(v)) return v
@@ -216,17 +226,18 @@ export function createCliOwner(deps: CliOwnerDeps): CliOwner {
     return line.split(/\s+/).filter(Boolean)
   }
 
-  /** argv (as ps prints it) resumes or starts `sid`, and is not a fork. */
+  /** argv (as ps prints it) resumes or starts `sid`; a fork names only the id it gives itself (`--session-id`). */
   function namesSession(argv: string, sid: string): boolean {
     if (!argv.includes(sid)) return false
     const t = tokens(argv)
-    if (t.includes('--fork-session')) return false
     // A CLI: named claude somewhere (a shim, a versioned binary), or run in print
     // mode as Walnut runs every one (`node …/cli.js -p`). Not a grep for the id.
     if (!t.some((x) => /claude/i.test(path.basename(x))) && !t.includes('-p') && !t.includes('--print')) return false
+    const fork = t.includes('--fork-session')
+    const flags = fork ? ['--session-id'] : RESUME_FLAGS
     for (let i = 0; i < t.length; i++) {
-      if (RESUME_FLAGS.includes(t[i]) && t[i + 1] === sid) return true
-      if (t[i] === `--resume=${sid}` || t[i] === `--session-id=${sid}`) return true
+      if (flags.includes(t[i]) && t[i + 1] === sid) return true
+      if ((!fork && t[i] === `--resume=${sid}`) || t[i] === `--session-id=${sid}`) return true
     }
     return false
   }

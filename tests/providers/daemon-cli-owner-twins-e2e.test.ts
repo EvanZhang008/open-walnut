@@ -14,7 +14,8 @@
  * in order to that one process; a CLI that exits on its own frees the session;
  * a restarted daemon adopts its CLI and keeps the record; a CLI no record names
  * (an older daemon's) still refuses; a daemon replacing its own CLI never has
- * two alive at once.
+ * two alive at once; an idle fork is the session it names for itself, held and
+ * stopped through its owner like any other.
  *
  * MACHINE SAFETY: HOME, the daemon dirs and the streams dirs are temp paths; the
  * only processes signalled are the daemons and stand-in CLIs this file started.
@@ -37,7 +38,10 @@ const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalon
 const FAKE_CLI = `
 const fs = require('fs')
 const received = process.argv[2]
-process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'fake' }) + '\\n')
+// A fork writes its init line (and its transcript) only with its first stdin line, as Claude Code 2.1.322 does.
+const fork = process.argv.includes('--fork-session')
+const init = () => process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: fork ? process.argv[process.argv.indexOf('--session-id') + 1] : 'fake' }) + '\\n')
+if (!fork) init()
 setTimeout(() => process.exit(0), 60000).unref()
 let buf = ''
 process.stdin.on('data', (chunk) => {
@@ -48,6 +52,7 @@ process.stdin.on('data', (chunk) => {
     if (!line.trim()) continue
     let msg; try { msg = JSON.parse(line) } catch { continue }
     if (msg.type !== 'user') continue
+    if (fork && !globalThis.inited) { globalThis.inited = true; init() }
     const content = typeof msg.message.content === 'string' ? msg.message.content : JSON.stringify(msg.message.content)
     fs.appendFileSync(received, JSON.stringify({ pid: process.pid, content }) + '\\n')
     if (content === 'exit-now') process.exit(0)
@@ -295,6 +300,61 @@ describe.skipIf(!BUN)('cli-owner-v1: two standalone daemons (bun)', () => {
     expect(again).toMatchObject({ errorKind: 'session_live' })
     expect(String(again.error)).toContain('no Walnut daemon recorded')
     expect(liveClis(sid)).toEqual([first.pid])
+  }, 180_000)
+
+  it('an idle fork is the session it names: a second start is refused, and a stop through its owner ends it, before and after a restart', async () => {
+    // A move's fork whose start lost its answer (its daemon paused or restarted, 2026-11-29): the server stops it
+    // through its owner before the old session comes back (engine-switch-records.ts stopInDoubtStart). Before, an idle
+    // fork had no owner record and no journal line naming it: that automatic stop was refused (not_journaled) until a
+    // restart backfilled the journal, and a second start of its id from another daemon started a second CLI.
+    newRoot()
+    let a = await boot('a')
+    const b = await boot('b')
+    const parent = 'f0f0f0f0-0000-4000-8000-0000000000f0'
+    const home = '/home/me/.open-walnut'
+    const sh = `exec ${JSON.stringify(process.execPath)} ${JSON.stringify(cliPath)} ${JSON.stringify(path.join(root, 'received.jsonl'))} "$@"`
+    const fork = (d: Daemon, own: string) => rpc(d, { cmd: 'start', sid: own, cwd: root, message: '', resume: false, mode: 'default', origin: { home, task: 't-fork' }, args: ['/bin/sh', '-c', sh, 'sh', '--resume', parent, '--fork-session', '--session-id', own] })
+    const stop = async (d: Daemon, own: string) => {
+      let r: Record<string, unknown> = {}
+      const until = Date.now() + 20_000
+      do {
+        r = await rpc(d, { cmd: 'stop', sid: own, reason: 'maintenance', home, initiator: 'automatic' })
+        // A restarted daemon answers "not in registry" until it has adopted the CLI.
+        if (r.noop !== true) break
+        await new Promise((res) => setTimeout(res, 200))
+      } while (Date.now() < until)
+      return r
+    }
+
+    // No restart (a paused daemon's lost answer): its own daemon stops it.
+    const own1 = 'f1f1f1f1-0000-4000-8000-0000000000f1'
+    const first = await fork(a, own1)
+    track(first)
+    expect(first).toMatchObject({ ok: true })
+    expect(await waitFor(() => liveClis(own1).length === 1)).toBe(true)
+    // Its own id is held: the other daemon's start of it is refused, and the holder names the asking Walnut.
+    const second = await fork(b, own1)
+    track(second)
+    expect(second).toMatchObject({ ok: false, errorKind: 'session_live' })
+    expect(await rpc(b, { cmd: 'cli.holder', sid: own1 })).toMatchObject({ ok: true, holder: { kind: 'live', pid: first.pid }, journaledHome: home })
+    expect(await stop(a, own1)).toMatchObject({ ok: true, stopped: true })
+    expect(await waitFor(() => liveClis(own1).length === 0)).toBe(true)
+
+    // A restart: the adopted fork is stopped the same way. This half passed before too (a restart backfills the
+    // journal from the streams dir, with no home, which a stop that is not strict accepts): it guards the regression;
+    // the half above tells the old code from the new.
+    const own2 = 'f2f2f2f2-0000-4000-8000-0000000000f2'
+    const third = await fork(a, own2)
+    track(third)
+    expect(third).toMatchObject({ ok: true })
+    expect(await waitFor(() => liveClis(own2).length === 1)).toBe(true)
+    await killDaemon(a) // the fork survives its daemon
+    expect(liveClis(own2)).toEqual([third.pid])
+    a = await boot('a')
+    const after = await stop(a, own2)
+    expect(after).toMatchObject({ ok: true, stopped: true })
+    expect(after.noop).toBeUndefined()
+    expect(await waitFor(() => liveClis(own2).length === 0)).toBe(true)
   }, 180_000)
 
   it("a test server's strict start never runs another Walnut's session, live or not", async () => {

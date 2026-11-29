@@ -87,11 +87,15 @@ beforeEach(() => {
 afterEach(() => { fs.rmSync(root, { recursive: true, force: true }) })
 
 describe('transcriptIdOf', () => {
-  it('names the transcript a resume or a named start writes, and none for a fork or an unnamed start', () => {
+  it('names the transcript a resume or a named start writes (a fork: the id it gives itself), and none for an unnamed start or fork', () => {
     const o = owner('a', 100)
     expect(o.transcriptIdOf(['claude', '-p', '--resume', SID])).toBe(SID)
     expect(o.transcriptIdOf(['claude', '--session-id', SID])).toBe(SID)
     expect(o.transcriptIdOf(['claude', '--resume', SID, '--fork-session'])).toBeNull()
+    // A fork writes the transcript it names for itself, never the one it resumes.
+    const own = 'eeeeeeee-1111-4111-8111-111111111111'
+    expect(o.transcriptIdOf(['claude', '-p', '--resume', SID, '--fork-session', '--session-id', own])).toBe(own)
+    expect(o.transcriptIdOf(['claude', '-p', '--session-id', own, '--fork-session', '--resume', SID])).toBe(own)
     expect(o.transcriptIdOf(['claude', '-p'])).toBeNull()
     expect(o.transcriptIdOf(['claude', '--resume', '../etc'])).toBeNull()
   })
@@ -267,6 +271,19 @@ describe('the process table check', () => {
     const sid2 = 'ffffffff-1111-4111-8111-111111111111'
     procs.set(405, { startTime: 's', args: cliArgs(sid2) })
     await expect(owner('b', 200).claim(sid2, { exceptPid: 405 })).resolves.toBeTruthy()
+  })
+
+  it('a fork holds the id it gives itself, never the one it resumes (2026-11-29: an idle fork was invisible to every check)', async () => {
+    const own = 'eeeeeeee-2222-4222-8222-222222222222'
+    procs.set(410, { startTime: 's', args: `claude -p --resume ${SID} --fork-session --session-id ${own} --append-system-prompt x` })
+    // Its own id: a second start of it is refused while it runs, by the process table alone (no record names it).
+    expect(await refusal(owner('b', 200).claim(own))).toMatchObject({ kind: 'live', pid: 410, unrecorded: true })
+    // The parent it forked from is not held by it.
+    await expect(owner('b', 200).claim(SID)).resolves.toBeTruthy()
+    // The inline form names it too.
+    const own2 = 'eeeeeeee-3333-4333-8333-333333333333'
+    procs.set(411, { startTime: 's', args: `claude -p --resume=${SID} --fork-session --session-id=${own2}` })
+    expect(await refusal(owner('b', 200).claim(own2))).toMatchObject({ pid: 411 })
   })
 
   it('a CLI is a process tree: its members count once, by group, and the replaced group is left out', async () => {

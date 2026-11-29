@@ -2895,7 +2895,7 @@ export function defaultReadStartTime(fs: typeof import('node:fs'), pid: number, 
  * Whether `argv` (a command line as ps prints it) is the CLI this daemon spawned
  * for `sid`: print mode (`-p`/`--print`, which every CLI Walnut starts carries,
  * so a person's interactive `claude -r <sid>` in a terminal never passes), a
- * `--resume`/`-r`/`--session-id` of `sid`, not a fork, and, when the daemon
+ * `--resume`/`-r`/`--session-id` of `sid` (a fork only by its own `--session-id`), and, when the daemon
  * holds the args it spawned with (`spawnArgs`, the program first), ending in
  * exactly those args (the program itself may differ: a resolved path, a node
  * shim). This is what proves a session's process when its start time was never
@@ -2906,12 +2906,13 @@ export function defaultReadStartTime(fs: typeof import('node:fs'), pid: number, 
 export function argvNamesSession(argv: string, sid: string, spawnArgs?: unknown): boolean {
   if (typeof argv !== 'string' || typeof sid !== 'string' || !sid || !argv.includes(sid)) return false
   const t = argv.split(/\s+/).filter(Boolean)
-  if (t.includes('--fork-session')) return false
   if (!t.includes('-p') && !t.includes('--print')) return false
+  // A fork is the id it gives itself (`--session-id`), never the one it resumes (cli-owner-core.ts namesSession).
+  const fork = t.includes('--fork-session')
   let names = false
   for (let i = 0; i < t.length && !names; i++) {
-    if ((t[i] === '--resume' || t[i] === '-r' || t[i] === '--session-id') && t[i + 1] === sid) names = true
-    if (t[i] === '--resume=' + sid || t[i] === '--session-id=' + sid) names = true
+    if ((t[i] === '--session-id' || (!fork && (t[i] === '--resume' || t[i] === '-r'))) && t[i + 1] === sid) names = true
+    if ((!fork && t[i] === '--resume=' + sid) || t[i] === '--session-id=' + sid) names = true
   }
   if (!names) return false
   if (Array.isArray(spawnArgs) && spawnArgs.length > 1) {
