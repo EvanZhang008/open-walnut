@@ -231,7 +231,7 @@
   gap: 2px 6px;
   min-width: 0;
 }
-.mail-reader-when > * + *::before {
+.mail-reader-when > :where(:not(:first-child))::before {
   content: '\00b7';
   margin-right: 6px;
   color: var(--fg-muted);

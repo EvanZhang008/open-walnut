@@ -183,7 +183,7 @@
 .org-router-from-mail { position: relative; flex: none; padding: 8px 44px 8px 20px; border-bottom: 1px solid var(--border); background: var(--bg-secondary); color: var(--fg); font-size: var(--font-size-md); }
 .org-router-from-mail p { margin: 0; }
 .org-router-from-mail > .org-router-from-mail-close { position: absolute; top: 6px; right: 12px; }
-.org-router-from-mail p + p { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.org-router-from-mail > p:not(:first-of-type) { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .org-router-from-mail-label { font-weight: 600; }
 .org-router-from-mail-state { color: var(--fg-secondary); }
 /* A router's state above its chat (OrgRouterOverview): what it does, whether it runs, what it routed. */

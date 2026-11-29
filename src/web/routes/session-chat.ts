@@ -489,9 +489,7 @@ export function registerSessionChatRpc(): void {
     const displayedByHistory = stripReferenceCards(outputMode.displayText)
     // The thread his words were just filed under, for the bubble's line before history has the row
     // (experiment reply_thread_line, core/org/reply-thread-index.ts).
-    const replyIndex = await import('../../core/org/reply-thread-index.js')
-    const replyChat = await replyIndex.replyThreadChat(record)
-    const thread = replyChat ? await replyIndex.threadOfSent(outputMode.hints, replyChat) : null
+    const thread = await (await import('../../core/org/reply-thread-index.js')).threadOfSentTo(outputMode.hints, record)
     // `enqueuedAt` is the bubble's time floor (optimistic-dedup.ts): its history
     // row can only be written after this instant, so the client matches it by
     // time when the row lands under an index watermark that already moved on.

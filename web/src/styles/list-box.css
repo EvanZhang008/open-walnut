@@ -13,6 +13,6 @@
   border-radius: var(--radius-lg);
 }
 
-.wn-list-box > * + * {
+.wn-list-box > :where(:not(:first-child)) {
   border-top: 1px solid var(--border);
 }

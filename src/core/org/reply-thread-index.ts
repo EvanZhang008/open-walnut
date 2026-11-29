@@ -247,6 +247,17 @@ export async function threadOfSent(hints: readonly CarriedHint[] | undefined, ct
   }
 }
 
+/**
+ * The thread a send just made went to (threadOfSent), for the session record it went to. A send whose
+ * hints name no thread, most of them, answers null before reading the config or the task: this runs
+ * between the row being stored and the send's answer, which the composer's speed budget waits for.
+ */
+export async function threadOfSentTo(hints: readonly CarriedHint[] | undefined, record: { taskId?: string; claudeSessionId?: string } | null | undefined): Promise<ReplyThread | null> {
+  if (!threadOfHints(hints)) return null;
+  const chat = await replyThreadChat(record);
+  return chat ? threadOfSent(hints, chat) : null;
+}
+
 /** Do served rows get thread lines here: the experiment on, and the leader (only it keeps Threads)? */
 async function replyThreadsOn(): Promise<boolean> {
   const [{ getConfig }, { isFollower }] = await Promise.all([import('../config-manager.js'), import('../server-role.js')]);

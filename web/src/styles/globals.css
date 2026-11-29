@@ -2858,7 +2858,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   :is(.nfc-perm-toast, .nfc-perm-card) .perm-options-stack { display: grid; grid-template-columns: 1fr 1fr; }
   :is(.nfc-perm-toast, .nfc-perm-card) .perm-options-stack > * { grid-column: 1 / -1; }
   :is(.nfc-perm-toast, .nfc-perm-card) .perm-options-stack > button:has(+ .perm-note-toggle),
-  :is(.nfc-perm-toast, .nfc-perm-card) .perm-options-stack > button + .perm-note-toggle { grid-column: auto; }
+  :is(.nfc-perm-toast, .nfc-perm-card) .perm-options-stack > .perm-note-toggle:not(:first-child) { grid-column: auto; }
 }
 /* A rule kept in a file, picked once: what the second click does, in the accent. */
 .perm-option-confirm { display: block; margin: 1px 0 0; font-size: var(--font-size-xs); font-weight: 500; color: var(--accent); }
@@ -21329,8 +21329,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 /* Prose paragraphs with no gap read as one wall of text, and this dialog has
    two of them (the row's one line, then the guidance the row cannot carry)
    before the numbered steps. Spacing is the only thing making it scannable. */
-.permission-fix-modal .app-modal-message > p + p,
-.permission-fix-modal .app-modal-message > ol + p { margin-top: 8px; }
+.permission-fix-modal .app-modal-message > p:not(:first-of-type) { margin-top: 8px; }
 /* A step that names a click IS that click. Styled as a link, left-aligned with
    the prose around it, so the numbered list still reads as a list. */
 .permission-step-link {
@@ -25087,7 +25086,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   background: color-mix(in srgb, var(--fg) 4.5%, transparent);
 }
 
-.cal-form-card > * + * {
+.cal-form-card > :where(:not(:first-child)) {
   border-top: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
 }
 
@@ -27246,7 +27245,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 .quote-pin-pill { overflow: hidden; }
 /* A timeline narrower than the bar: every button shows its icon only (Quote and
    Copy have an icon just for this), so one bar never mixes icons and words. */
-.quote-pin-pill.is-compact .quote-pin-pill-btn > svg + span { display: none; }
+.quote-pin-pill.is-compact .quote-pin-pill-btn > span:nth-child(2) { display: none; }
 .quote-pin-pill:not(.is-compact) .quote-pin-compact-icon { display: none; }
 
 /* The bar's keys are the family's quiet tools (btn btn-sm btn-ghost). Inside the box: the box

@@ -66,7 +66,7 @@
 /* A flex box beside a float keeps out of its way as a whole, which would give the icon a
    column after all: the host sentence and its parts stack as plain blocks instead. */
 .panel-notice-body > .session-host-error { display: block; }
-.panel-notice-body > .session-host-error > * + * { margin-top: 4px; }
+.panel-notice-body > .session-host-error > :where(:not(:first-child)) { margin-top: 4px; }
 /* Walnut's own sentence in an error notice reads as prose; only an error's raw text keeps
    the banner's code font. */
 .panel-notice .session-error-banner-text.panel-notice-prose { font-family: inherit; }

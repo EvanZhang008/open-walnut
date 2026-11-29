@@ -17,8 +17,9 @@
  * All values are em so changing the base font-size (globals.css
  * `.notes-editor .tiptap { font-size: 15px }`) scales ALL content.
  *
- * Rhythm ownership: the lobotomized-owl rule (`> * + *`, zero specificity on
- * the universal part) owns the DEFAULT top margin between top-level blocks;
+ * Rhythm ownership: the lobotomized-owl rule (`> :where(:not(:first-child))`, the
+ * `> * + *` of old with the same zero weight, written so an inserted block restyles only
+ * itself: tests/web/css-has-invalidation-ratchet.test.ts) owns the DEFAULT top margin between top-level blocks;
  * any element rule below that declares its own margin-top (headings, lists)
  * deliberately opts out via higher specificity. Paragraph rules therefore
  * never declare margin-top.
@@ -33,7 +34,7 @@
   :root:not([data-theme]) .notes-editor { --notes-code-text: #ff7eb6; }
 }
 
-.notes-editor:not(.global-notes-editor-inline) .tiptap > * + * {
+.notes-editor:not(.global-notes-editor-inline) .tiptap > :where(:not(:first-child)) {
   margin-top: 0.75em;
 }
 .notes-editor:not(.global-notes-editor-inline) .tiptap p {

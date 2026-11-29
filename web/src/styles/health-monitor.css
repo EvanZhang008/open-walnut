@@ -44,7 +44,7 @@
    its three lines are blocks. */
 .health-name { min-width: 0; }
 .health-name > span { display: block; }
-.health-name > span + span { margin-top: 1px; }
+.health-name > span:not(:first-child) { margin-top: 1px; }
 .health-title { color: var(--fg); font-weight: 500; }
 /* The log line or host an alarm watches tells same-titled alarms apart: it wraps in full (2026-11-22 audit). */
 .health-label {

@@ -1,16 +1,31 @@
 /**
- * No selector puts `:has()` before a last compound that names no element.
+ * No selector makes one inserted element restyle a whole subtree. Two shapes did:
  *
- * `.a:has(> .b) > .c > :not(.d)` and `.p:has(> .q) .body > :first-child:not(.x)`:
- * a `:has()` in a compound that is not the last, followed by a last compound with
- * no tag, class, id or attribute of its own. With one of these in the app's CSS
- * (alongside the many `:has()` rules whose argument reads a state such as
- * `[data-menu-open]` or `:focus-visible`), Chrome restyled the WHOLE page for
- * every element inserted anywhere: a page of "Load earlier turns" on a long
- * session spent 1 to 4 s in one style recalc (2026-10-30, measured on the built
- * app: one inserted row cost 850 to 1130 ms with both such rules, 5 ms without
- * them, 1 ms with no `:has()` at all). Name the element in the last compound,
- * or move the `:has()` to the subject and pass the change down a custom property.
+ * 1. `:has()` before a last compound that names no element.
+ *    `.a:has(> .b) > .c > :not(.d)` and `.p:has(> .q) .body > :first-child:not(.x)`:
+ *    a `:has()` in a compound that is not the last, followed by a last compound with
+ *    no tag, class, id or attribute of its own. With one of these in the app's CSS
+ *    (alongside the many `:has()` rules whose argument reads a state such as
+ *    `[data-menu-open]` or `:focus-visible`), Chrome restyled the WHOLE page for
+ *    every element inserted anywhere: a page of "Load earlier turns" on a long
+ *    session spent 1 to 4 s in one style recalc (2026-10-30, measured on the built
+ *    app: one inserted row cost 850 to 1130 ms with both such rules, 5 ms without
+ *    them, 1 ms with no `:has()` at all). Name the element in the last compound,
+ *    or move the `:has()` to the subject and pass the change down a custom property.
+ *
+ * 2. A sibling combinator (`+`, `~`) right after a compound that names no class, id or
+ *    attribute: the "lobotomized owl" `.list > * + *`, and a bare tag on the left such as
+ *    `.btn > svg + span` or `.markdown-body li + li`. Chrome keys what such a rule makes it
+ *    restyle on the element before the combinator; keyed on nothing, or on a tag that hundreds
+ *    of elements share, an insertion restyles every element of that kind under the parent.
+ *    A message sent into a 620-row chat restyled the chat's 1,750 elements twice, on the bubble
+ *    and on the server's answer, 40 to 60 ms each (2026-11-29, send-long-chat-budget.spec.ts;
+ *    Chrome's invalidation trace named seven `> * + *` rules, then `svg + span`, `li + li` and
+ *    `p + p`, none of them about the chat; with those rewritten a send restyles about 120).
+ *    Name a class on the left (`.page-title + .actions`), or say it without a combinator:
+ *    `> :where(:not(:first-child))` for the owl (the same zero weight), `li:not(:first-child)`,
+ *    `> span:nth-child(2)` for the label after an icon. (`p:not(:first-of-type)` is not `p + p`: it
+ *    also matches a paragraph after a list; the two small `p + p` boxes are kept, KEPT_SIBLING_RULES.)
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -83,12 +98,86 @@ function namesElement(compound: string): boolean {
   return /[.#[]|^[a-zA-Z]/.test(bare);
 }
 
+/** The compounds of one complex selector and the combinator before each (' ' for a descendant; '' for the first). */
+function compoundsWithCombinators(selector: string): Array<{ before: string; compound: string }> {
+  const spaced = selector.replace(/\s*([>+~])\s*/g, ' $1 ');
+  const out: Array<{ before: string; compound: string }> = [];
+  let pending = '';
+  for (const token of splitTop(spaced, (c) => /\s/.test(c)).map((p) => p.trim()).filter(Boolean)) {
+    if (/^[>+~]$/.test(token)) { pending = token; continue; }
+    out.push({ before: out.length === 0 ? '' : pending || ' ', compound: token });
+    pending = '';
+  }
+  return out;
+}
+
+/** Does a compound key a sibling rule: a class, id or attribute of its own, or inside its `:is()` / `:where()`? */
+function keysSibling(compound: string): boolean {
+  let bare = '';
+  let depth = 0;
+  for (let i = 0; i < compound.length; i++) {
+    const c = compound[i];
+    if (c === '(') { depth++; continue; }
+    if (c === ')') { depth--; continue; }
+    if (depth === 0) bare += c;
+  }
+  if (/[.#[]/.test(bare)) return true;
+  // `:is(.a, .b)`: every one of its selectors names a class, id or attribute.
+  const inner = /:(?:is|where)\(([^()]*)\)/.exec(compound);
+  return !!inner && splitTop(inner[1]!, (ch) => ch === ',').every((sel) => /[.#[]/.test(sel));
+}
+
+/** A `+` or `~` right after a compound that names no class, id or attribute. */
+function unkeyedSibling(selector: string): boolean {
+  const parts = compoundsWithCombinators(selector);
+  return parts.some((p, i) => i > 0 && (p.before === '+' || p.before === '~') && !keysSibling(parts[i - 1]!.compound));
+}
+
 function unnamedAfterHas(selector: string): boolean {
   const parts = compounds(selector);
   if (parts.length < 2) return false;
   const last = parts[parts.length - 1];
   return parts.slice(0, -1).some((p) => p.includes(':has(')) && !namesElement(last);
 }
+
+/**
+ * `p + p` in a small markdown box: no other selector says "a paragraph right after a paragraph"
+ * (`p:not(:first-of-type)` also spaces a paragraph after a list), and these boxes hold a few
+ * paragraphs, never the session chat, so an insertion there restyles a handful of elements.
+ */
+const KEPT_SIBLING_RULES = new Set([
+  'popout/ext-panel.css  .ext-task-asked p + p',
+  'styles/topics.css  .topic-msg-bubble .markdown-body p + p',
+]);
+
+describe('no sibling combinator after a compound that names no class, id or attribute', () => {
+  it('flags the owl, a bare tag on the left, and not their fixed forms', () => {
+    expect(unkeyedSibling('.wn-list-box > * + *')).toBe(true);
+    expect(unkeyedSibling('.kanban-toasts > * + *::before')).toBe(true);
+    expect(unkeyedSibling('.quote-pin-pill-btn > svg + span')).toBe(true);
+    expect(unkeyedSibling(':root .session-history .markdown-body li + li')).toBe(true);
+    expect(unkeyedSibling('.a > :not(.b) ~ .c')).toBe(true);
+    expect(unkeyedSibling('.a\n> * +\t*')).toBe(true);
+    expect(unkeyedSibling('.wn-list-box > :where(:not(:first-child))')).toBe(false);
+    expect(unkeyedSibling('.markdown-body li:not(:first-child)')).toBe(false);
+    expect(unkeyedSibling('.apps-detail-title > .page-title + .apps-detail-actions')).toBe(false);
+    expect(unkeyedSibling('.a > .b + *')).toBe(false);
+    expect(unkeyedSibling('.x [data-testid="y"] ~ *')).toBe(false);
+    expect(unkeyedSibling('.ask-card :is(.ask-card-question, .ask-card-detail) + .ask-card-more')).toBe(false);
+    // A sibling inside `:has()` is the `:has()` rule's own case (the second describe).
+    expect(unkeyedSibling('.perm-options-stack > button:has(+ .perm-note-toggle)')).toBe(false);
+  });
+
+  it('the app CSS has none but the kept ones', () => {
+    const found: string[] = [];
+    for (const file of cssFiles(STYLES_ROOT)) {
+      for (const { selector, line } of selectorsOf(fs.readFileSync(file, 'utf8'))) {
+        if (unkeyedSibling(selector) && !KEPT_SIBLING_RULES.has(`${path.relative(STYLES_ROOT, file)}  ${selector.trim()}`)) found.push(`${path.relative(STYLES_ROOT, file)}:${line}  ${selector}`);
+      }
+    }
+    expect(found, 'name a class on the left of `+` / `~`, or say it without one (see this file\'s header)').toEqual([]);
+  });
+});
 
 describe('no :has() before a last compound that names no element', () => {
   it('reads the selectors of the app CSS', () => {

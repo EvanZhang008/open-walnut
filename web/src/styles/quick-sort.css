@@ -61,7 +61,7 @@ button.quick-sort-card-title:hover { color: var(--accent); }
 .quick-sort-confirm .quick-sort-btn { flex: 1; }
 .quick-sort-foot { display: flex; flex-direction: column; gap: 8px; }
 .quick-sort-tally { display: flex; flex-wrap: wrap; gap: 6px; font-size: var(--font-size-sm); color: var(--fg-muted); }
-.quick-sort-tally span + span { padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); }
+.quick-sort-tally > span:not(:first-child) { padding: 1px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); }
 .home-board-snoozed { color: var(--fg-muted); }
 /* Snooze rows in a flyout (the board's Move menu, a Sort card's Snooze). */
 .task-kebab-flyout-footer { display: flex; flex-direction: column; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }

@@ -149,7 +149,7 @@
 .change-card .change-card-also-label { color: var(--fg-muted); }
 .change-card .change-card-also ul { list-style: none; margin: 0; padding: 0; }
 .change-card .change-card-also li { overflow-wrap: anywhere; }
-.change-card .change-card-also li + li { margin-top: 2px; }
+.change-card .change-card-also li:not(:first-child) { margin-top: 2px; }
 
 /* Deploy: the pipeline, the track, the stages */
 .change-card .change-card-deploy { margin-top: 16px; }

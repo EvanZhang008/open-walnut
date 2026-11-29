@@ -30,7 +30,8 @@ export interface Harness {
 export const ok: ChunkPlan = () => ({ status: 200 })
 
 
-export async function open(page: Page, history: unknown[] = []): Promise<Harness> {
+/** `readyText`: words on screen once the history is drawn (a long history shows only its last turns). */
+export async function open(page: Page, history: unknown[] = [], readyText = 'earlier answer'): Promise<Harness> {
   await page.setViewportSize({ width: 1280, height: 860 })
   await page.addInitScript(() => {
     (window as any).__sent = []
@@ -151,7 +152,7 @@ export async function open(page: Page, history: unknown[] = []): Promise<Harness
     const ws = (window as any).__capturedWs as WebSocket | undefined
     return ws && ws.readyState === WebSocket.OPEN
   }, null, { timeout: 90_000 })
-  await expect(page.locator('.session-history')).toContainText('earlier answer', { timeout: 30_000 })
+  await expect(page.locator('.session-history')).toContainText(readyText, { timeout: 30_000 })
   return {
     sent: () => page.evaluate(() => (window as any).__sent),
     chunks,

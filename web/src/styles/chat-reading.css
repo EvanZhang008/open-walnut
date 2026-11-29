@@ -21,7 +21,7 @@
 :root .session-history .session-msg-assistant .markdown-body :is(p, ul, ol, blockquote, dl) {
   margin: 8px 0;
 }
-:root .session-history .session-msg-assistant .markdown-body li + li { margin-top: 4px; }
+:root .session-history .session-msg-assistant .markdown-body li:not(:first-child) { margin-top: 4px; }
 :root .session-history .session-msg-assistant .markdown-body li > :is(ul, ol) { margin: 4px 0; }
 :root .session-history .session-msg-assistant .markdown-body li > p { margin: 0; }
 :root .session-history .session-msg-assistant .markdown-body > :first-child { margin-top: 0; }

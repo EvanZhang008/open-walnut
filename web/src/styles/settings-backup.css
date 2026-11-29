@@ -6,7 +6,7 @@
   line-height: 1.55;
   color: var(--fg-secondary);
 }
-.settings-steps li + li { margin-top: 4px; }
+.settings-steps li:not(:first-child) { margin-top: 4px; }
 .settings-steps a { color: var(--accent); }
 .settings-steps code,
 .settings-row-help code { font-family: var(--font-mono); font-size: var(--font-size-sm); }

@@ -294,7 +294,7 @@
 .apps-detail-line { margin: 4px 0 10px; } /* a .page-subtitle (page-head.css) */
 .apps-detail-warning { margin: 8px 0 0; color: color-mix(in srgb, var(--warning) 75%, var(--fg)); }
 .apps-detail-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.apps-detail-title h1 + .apps-detail-actions { margin-top: 10px; }
+.apps-detail-title > .page-title + .apps-detail-actions { margin-top: 10px; }
 .apps-onoff {
   display: inline-flex;
   align-items: center;

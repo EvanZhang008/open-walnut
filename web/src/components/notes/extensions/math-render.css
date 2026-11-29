@@ -30,7 +30,7 @@
   border-bottom-left-radius: 0;
   border-bottom-right-radius: 0;
 }
-/* `.notes-editor` outweighs the editor's `.tiptap > * + *` block spacing. */
+/* `.notes-editor` outweighs the editor's `.tiptap > :where(:not(:first-child))` block spacing. */
 .notes-editor .tiptap .notes-math-block.is-editing {
   margin-top: 0;
   border: 1px dashed var(--border);
