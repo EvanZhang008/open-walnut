@@ -8,6 +8,7 @@
  * they go before the plugin runs here again, whose own ops then come back with its load.
  */
 import type { Disposable } from './disposable.js'
+import { ambientCallerOrigin } from '../../lib/caller-origin.js'
 import { jsonSchemaToZodShape } from '../../ops/schema-to-zod.js'
 import { definePluginOp, opNamesOwnedBy, type WalnutOp } from '../../ops/registry.js'
 import { backendOpCatalogue, callBackendOp, type BackendForwardDeps, type BackendOpEntry } from './backend-forward.js'
@@ -21,11 +22,16 @@ export function forwardOpOf(deps: BackendForwardDeps, pluginId: string, e: Backe
     title: e.title,
     description: e.description,
     input: jsonSchemaToZodShape(e.inputSchema),
-    // The replica frames an outside answer for a model as the plugin's own op does there.
-    handler: async (args, _call, caller) => callBackendOp(deps, pluginId, e.name, args, {
-      readonly: e.readonly,
-      ...(caller ? { caller: { kind: caller.kind, ...(caller.sid ? { sid: caller.sid } : {}) } } : {}),
-    }),
+    // The replica frames an outside answer for a model as the plugin's own op does there, and runs
+    // it under the origin in effect here (the executor sets it for this call): never a higher one.
+    handler: async (args, _call, caller) => {
+      const origin = ambientCallerOrigin()
+      return callBackendOp(deps, pluginId, e.name, args, {
+        readonly: e.readonly,
+        ...(caller ? { caller: { kind: caller.kind, ...(caller.sid ? { sid: caller.sid } : {}) } } : {}),
+        ...(origin ? { origin } : {}),
+      })
+    },
     ...(e.timeoutMs !== undefined ? { timeoutMs: e.timeoutMs } : {}),
     tags: {
       readonly: e.readonly,

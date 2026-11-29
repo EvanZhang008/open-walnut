@@ -16,8 +16,11 @@ import { createLeaderDoor } from '../../../src/replica/leader-door.js'
 import { createBackendDoor } from '../../../src/replica/backend-door.js'
 import type { DeviceCopy } from '../../../src/host-server/device-copy.js'
 import { backendOpCatalogue, backendRouteForward, callBackendOp, forwardBackendRoute, type BackendForwardDeps } from '../../../src/core/plugins/backend-forward.js'
-import { dropForwardedOps, forwardPluginOps } from '../../../src/core/plugins/backend-op-forward.js'
+import { dropForwardedOps, forwardOpOf, forwardPluginOps } from '../../../src/core/plugins/backend-op-forward.js'
 import { definePluginOp, getOp } from '../../../src/ops/registry.js'
+import { executeOp } from '../../../src/ops/executor.js'
+import { callPluginOp } from '../../../src/core/plugins/server-api.js'
+import { ambientCallerOrigin, LOCAL_ORIGIN, withCallerOrigin } from '../../../src/lib/caller-origin.js'
 import { JobRouteError } from '../../../src/core/plugin-jobs/serve.js'
 import { createPluginBodyParser, createPluginRouteDispatcher } from '../../../src/web/plugin-route-dispatcher.js'
 import { BACKEND_OP_PATH, BACKEND_OPS_PATH } from '../../../src/lib/plugin-backend-names.js'
@@ -63,6 +66,21 @@ beforeAll(async () => {
     handler: async (args) => ({ hello: args.name, from: 'machine-a' }),
     tags: { readonly: true, remote: 'allow' },
   })
+  // A tool a session on another host may not run, and one that calls it as plugin code does
+  // (walnut.ops.call: as this machine, lowered by the origin in effect), telling the origin it ran under.
+  const wipe = definePluginOp('acme', {
+    name: 'acme_wipe', title: 'Wipe', description: 'Clears the cache on machine A.',
+    input: {},
+    handler: async () => ({ wiped: true }),
+    tags: { readonly: true, remote: 'deny' },
+  })
+  const nested = definePluginOp('acme', {
+    name: 'acme_nested', title: 'Nested', description: 'Runs the wipe from inside.',
+    input: {},
+    handler: async () => ({ origin: ambientCallerOrigin() ?? null, nested: await callPluginOp('acme', 'acme_wipe', {}, LOCAL_ORIGIN, undefined, 'plugin-code') }),
+    tags: { readonly: true, remote: 'allow' },
+  })
+  closers.push(async () => { wipe.dispose(); nested.dispose() })
   // A machine that takes the stream and never answers.
   const silent = net.createServer((s) => { s.on('error', () => {}) })
   silentPort = await listen(silent)
@@ -96,13 +114,25 @@ function deps(o: Partial<BackendForwardDeps> & { port?: number } = {}): BackendF
 const get = (path: string, headers: Record<string, string> = {}) => ({ pluginId: 'acme', method: 'GET', path, headers, body: Buffer.alloc(0) })
 
 describe('a placed plugin\'s routes, forwarded', () => {
-  it('reach the replica that runs it, run there for the caller lowered to remote, never with the caller\'s credentials', async () => {
+  it('reach the replica that runs it, run there for the leader\'s caller, never with the caller\'s credentials', async () => {
     const r = await forwardBackendRoute(deps(), get('/status', { 'x-walnut-origin': '__local__', authorization: 'Bearer secret' }))
     expect(r.status).toBe(200)
-    expect(JSON.parse(r.body.toString())).toEqual({ from: 'machine-a', origin: 'remote-http', auth: null })
+    expect(JSON.parse(r.body.toString())).toEqual({ from: 'machine-a', origin: '__local__', auth: null })
     const posted = await forwardBackendRoute(deps(), { pluginId: 'acme', method: 'POST', path: '/echo', headers: { 'content-type': 'application/json' }, body: Buffer.from('{"a":1}') })
     expect(posted.status).toBe(201)
     expect(JSON.parse(posted.body.toString())).toEqual({ got: { a: 1 } })
+  })
+
+  it('run there under exactly the origin the leader forwarded, never a higher one', async () => {
+    const seen = async (headers: Record<string, string>) => JSON.parse((await forwardBackendRoute(deps(), get('/status', headers))).body.toString()).origin
+    // A session on another host stays that host; a paired client stays one; the person at the leader stays local.
+    expect(await seen({ 'x-walnut-origin': 'host:devbox' })).toBe('host:devbox')
+    expect(await seen({ 'x-walnut-origin': 'remote-http' })).toBe('remote-http')
+    expect(await seen({ 'x-walnut-origin': '__local__' })).toBe('__local__')
+    // None (an older leader): remote-http, as before. Anything that is no origin: the lowest class.
+    expect(await seen({})).toBe('remote-http')
+    expect(await seen({ 'x-walnut-origin': 'admin' })).toBe('unknown')
+    expect(await seen({ 'x-walnut-origin': 'host:a, __local__' })).toBe('unknown')
   })
 
   it('a plugin the machine does not run there answers so, never a hang', async () => {
@@ -150,11 +180,38 @@ describe('a placed plugin\'s agent tools, forwarded', () => {
     // The real deadline: the first op call there loads every core op.
     const slow = deps({ timeoutMs: 10_000 })
     const ops = await backendOpCatalogue(slow, 'acme')
-    expect(ops.map((o) => o.name)).toEqual(['acme_hello'])
-    expect(ops[0]!.inputSchema).toMatchObject({ type: 'object', properties: { name: { type: 'string' } } })
+    expect(ops.map((o) => o.name).sort()).toEqual(['acme_hello', 'acme_nested', 'acme_wipe'])
+    expect(ops.find((o) => o.name === 'acme_hello')!.inputSchema).toMatchObject({ type: 'object', properties: { name: { type: 'string' } } })
     expect(await callBackendOp(slow, 'acme', 'acme_hello', { name: 'marina' }, { readonly: true })).toMatchObject({ hello: 'marina', from: 'machine-a' })
     // Never an op the plugin does not own there.
     await expect(callBackendOp(slow, 'acme', 'task_get', { id: 'x' }, { readonly: true })).rejects.toThrow(/acme has no op task_get on this machine/)
+  })
+
+  it('a tool runs there under the caller\'s origin here: a session on another host is refused a remote-deny op there as here, a local person is not', async () => {
+    const slow = deps({ timeoutMs: 10_000 })
+    const entry = (await backendOpCatalogue(slow, 'acme')).find((o) => o.name === 'acme_nested')!
+    // The leader's own proxy of it (the name is taken in this one process, so it is built, not registered),
+    // called as the executor calls a handler: under the call's origin.
+    const proxy = forwardOpOf(slow, 'acme', entry)
+    const viaLeader = (origin: string) => withCallerOrigin(origin, () => proxy.handler!({}, async () => ({}), { kind: 'agent' })) as Promise<{ origin: string; nested: { ok: boolean; message?: string; result?: unknown } }>
+    // What the leader itself answers a session on another host for the remote-deny op.
+    const here = await executeOp('acme_wipe', {}, { origin: 'host:devbox', callerPluginId: 'acme' })
+    expect(here).toMatchObject({ ok: false, message: expect.stringMatching(/acme_wipe is local-only \(destructive\): a session on another host cannot run it/) })
+
+    const remote = await viaLeader('host:devbox')
+    expect(remote.origin).toBe('host:devbox')
+    expect(remote.nested).toMatchObject({ ok: false, message: (here as { message: string }).message })
+
+    const person = await viaLeader(LOCAL_ORIGIN)
+    expect(person.origin).toBe(LOCAL_ORIGIN)
+    expect(person.nested).toEqual({ ok: true, result: { wiped: true } })
+
+    // A paired client stays one there; a call with no origin (an older leader) runs as remote-http, as before.
+    expect((await viaLeader('remote-http')).origin).toBe('remote-http')
+    expect(await callBackendOp(slow, 'acme', 'acme_nested', {}, { readonly: true })).toMatchObject({ origin: 'remote-http' })
+    // A value that is no origin runs as the lowest class, refused as a remote host is.
+    const odd = await callBackendOp(slow, 'acme', 'acme_nested', {}, { readonly: true, origin: 'admin' }) as { origin: string; nested: { ok: boolean } }
+    expect(odd).toMatchObject({ origin: 'unknown', nested: { ok: false } })
   })
 
   it('are registered here as forwards while it is held, only under its own prefix, and go when it runs here again', async () => {

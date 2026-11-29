@@ -11,16 +11,19 @@
  * The door is the credential: only the leader's streams reach it (the public app answers 404 for
  * `/host-api/*`, and `/api/plugins/*` there is the leader's route). Never through this server's
  * public port, which hands `/api/plugins/*` to the leader and so would send the request back.
- * Every request runs for a caller off this machine: its origin is lowered to remote-http at most, as
- * the companion's relay does on the Mac (plugin-control-relay.ts). A plugin this server does not run
- * answers 404 `plugin_not_here`; an op is called only when the plugin owns it.
+ * Every request runs for the leader's caller under exactly the origin the leader forwarded (its
+ * `x-walnut-origin` header for a route, `origin` in the body for an op): a session on another host
+ * stays that host (so a nested `remote: 'deny'` op is refused here as the leader refuses it), the
+ * person at the leader stays local, as when the leader runs the plugin itself. Never raised: no
+ * origin (an older leader) runs as remote-http, as before; a value that is no origin runs as the
+ * lowest class. A plugin this server does not run answers 404 `plugin_not_here`; an op is called
+ * only when the plugin owns it.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { RequestListener } from 'node:http'
 import type { IntegrationRegistry } from '../core/integration-registry.js'
 import { BACKEND_OP_PATH, BACKEND_OPS_PATH } from '../lib/plugin-backend-names.js'
-import { lowerOrigin, ORIGIN_HEADER, REMOTE_HTTP_ORIGIN } from '../lib/caller-origin.js'
-import { claimedOrigin } from '../web/middleware/request-origin.js'
+import { LOCAL_ORIGIN, ORIGIN_HEADER, REMOTE_HTTP_ORIGIN, UNKNOWN_ORIGIN } from '../lib/caller-origin.js'
 
 /** The largest JSON body an op call takes (plugin-control-relay.ts MAX_PLUGIN_OP_ARGS_BYTES and some). */
 const MAX_OP_BODY = 512 * 1024
@@ -50,10 +53,22 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   return v as Record<string, unknown>
 }
 
-/** The caller the leader forwarded, lowered: never this machine, never above remote-http. */
-function forwardedOrigin(req: { headers: IncomingMessage['headers'] }): string {
-  return lowerOrigin(REMOTE_HTTP_ORIGIN, claimedOrigin(req))
+/** A session on another host as caller-origin.ts hostOrigin writes it: printable, no comma, bounded. */
+const HOST_ORIGIN = /^host:[\x21-\x2b\x2d-\x7e]{1,200}$/
+
+/**
+ * The origin the leader forwarded, exactly as it said it, never raised: none (an older leader) is
+ * remote-http, as before; anything that is no origin (sent twice, a made-up class) is the lowest.
+ */
+export function forwardedOrigin(value: unknown): string {
+  if (value === undefined) return REMOTE_HTTP_ORIGIN
+  if (typeof value !== 'string') return UNKNOWN_ORIGIN
+  const v = value.trim()
+  if (v === LOCAL_ORIGIN || v === REMOTE_HTTP_ORIGIN || HOST_ORIGIN.test(v)) return v
+  return UNKNOWN_ORIGIN
 }
+
+const routeOrigin = (req: { headers: IncomingMessage['headers'] }): string => forwardedOrigin(req.headers[ORIGIN_HEADER])
 
 const PLUGIN_ROUTE = /^\/api\/plugins\/([^/?#]+)(?:[/?#]|$)/
 
@@ -71,7 +86,7 @@ export function createBackendDoor(deps: BackendDoorDeps): (req: IncomingMessage,
     const app = express()
     app.use('/api/plugins/:pluginId', createPluginBodyParser(deps.registry, false))
     app.use(express.json({ limit: '15mb' }))
-    app.use('/api/plugins', createPluginRouteDispatcher(deps.registry, { originOf: (req) => ({ origin: forwardedOrigin(req), loopback: false }) }))
+    app.use('/api/plugins', createPluginRouteDispatcher(deps.registry, { originOf: (req) => ({ origin: routeOrigin(req), loopback: false }) }))
     app.use((_req, res) => { sendJson(res as unknown as ServerResponse, 404, { error: 'no such route of this plugin' }) })
     return app as unknown as RequestListener
   }
@@ -82,8 +97,8 @@ export function createBackendDoor(deps: BackendDoorDeps): (req: IncomingMessage,
       let pluginId = ''
       try { pluginId = decodeURIComponent(route[1] ?? '') } catch { /* not a plugin id */ }
       if (!deps.runs(pluginId)) { req.resume(); sendJson(res, 404, { error: `this machine does not run ${pluginId || 'that plugin'} now`, code: 'plugin_not_here' }); return }
-      // The leader's own forward header is the caller's origin; set again lowered, before any route reads it.
-      req.headers[ORIGIN_HEADER] = forwardedOrigin(req)
+      // The leader's own forward header is the caller's origin; set again as read, before any route reads it.
+      req.headers[ORIGIN_HEADER] = routeOrigin(req)
       ;(await (routes ??= routeApp()))(req, res)
       return
     }
@@ -109,8 +124,7 @@ export function createBackendDoor(deps: BackendDoorDeps): (req: IncomingMessage,
     if (getOpOwner(opName) !== pluginId) { sendJson(res, 404, { ok: false, message: `${pluginId} has no op ${opName || '(none named)'} on this machine` }); return }
     const args = body.args && typeof body.args === 'object' && !Array.isArray(body.args) ? body.args as Record<string, unknown> : {}
     const { callPluginOp, parsePluginOpCaller } = await import('../core/plugins/server-api.js')
-    const origin = lowerOrigin(REMOTE_HTTP_ORIGIN, typeof body.origin === 'string' ? body.origin : undefined)
-    const r = await callPluginOp(pluginId, opName, args, origin, parsePluginOpCaller(body.caller))
+    const r = await callPluginOp(pluginId, opName, args, forwardedOrigin(body.origin), parsePluginOpCaller(body.caller))
     sendJson(res, 200, r)
   }
 }
