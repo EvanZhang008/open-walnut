@@ -41,10 +41,11 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string): 
   }
   const { normalizeHost } = await import('../transfer/planner.js')
   const fetched = await Promise.all([...ancestors].reverse().map(async (ancestor) => {
-    // Claude Code forks only in one folder on one host: an ancestor on another host is a move's (its transcript was
-    // placed in the fork's folder there) or a transfer's (staged elsewhere). Read where the fork was made first, so a
-    // host that may be gone is never waited on; the ancestor's own host only when nothing is there.
-    const away = normalizeHost(ancestor.host) !== normalizeHost(record.host)
+    // Claude Code forks only in one folder on one host: an ancestor on another host that a move's fork replaced
+    // (supersededBy) had its transcript placed in the fork's folder there, so it is read there first and a host that
+    // may be gone is never waited on; its own host only when nothing is there. A transfer's fork (staged elsewhere) is
+    // read on its parent's host, as before.
+    const away = normalizeHost(ancestor.host) !== normalizeHost(record.host) && ancestor.supersededBy === record.claudeSessionId
     const here = away ? { ...ancestor, host: record.host, cwd: record.cwd } : null
     const hereSrc = here ? await readProviderSessionHistory(here.claudeSessionId, here, here.host).catch(() => null) : null
     const sourceRecord = here && hereSrc?.messages.length ? here : ancestor

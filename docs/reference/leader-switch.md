@@ -614,8 +614,8 @@ experiment on). The server runs from `promoted` on and the commit may land after
   start with no message (Restart, a mode change) does the same for a fork that never ran a turn, so the CLI never ends
   on "No conversation found". The
   session server path refuses a move's fork (the move fails, the old session is the task's again, the next try goes as
-  text). A history read of the moved session reads its old session's transcript where the fork was made first (the
-  placed copy in its folder), and on the old host only when nothing is there (a transfer's fork) (`fork-prefix.ts`).
+  text). A history read of the moved session reads the old session it replaced (`supersededBy`) where the fork was
+  made first (the placed copy in its folder), and on the old host only when nothing is there (`fork-prefix.ts`).
 - **Order:** one new move at a time, never beside one that runs; an idle node before one in a turn, whose move waits
   for the turn's end (the engine switch's own wait), never cuts it, and holds no other node up meanwhile (so once that
   turn ends, its move may run beside a later node's). A trial server never runs it. The old machine's link is waited for first: never a move
