@@ -38,6 +38,10 @@ describe('homeFolderOfCarry', () => {
     expect(homeFolderOfCarry([`projects/${SUB_FOLDER}/${SUB_SID}.jsonl`], OLD_HOME)).toBeNull()
     expect(homeFolderOfCarry([`projects/${HOME_FOLDER}/${SID}.jsonl`, `projects/-elsewhere/${SUB_SID}.jsonl`], OLD_HOME)).toBeNull()
     expect(homeFolderOfCarry([`tasks/${SID}/1.json`], OLD_HOME)).toBeNull()
+    // Only folders under the home, one inside the other (the home's own is not in this carry): the outer is no home.
+    expect(homeFolderOfCarry([`projects/${HOME_FOLDER}-plugin-data/${SID}.jsonl`, `projects/${HOME_FOLDER}-plugin-data-x/${SUB_SID}.jsonl`], OLD_HOME)).toBeNull()
+    // A folder under the home whose last part happens to be the home's own name.
+    expect(homeFolderOfCarry([`projects/${HOME_FOLDER}-sub--open-walnut/${SID}.jsonl`], OLD_HOME)).toBeNull()
   })
 })
 

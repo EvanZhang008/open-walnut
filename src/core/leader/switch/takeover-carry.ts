@@ -14,7 +14,6 @@
  * under it (session-carry.ts carrySelection), so the home's is the one every other starts with.
  */
 import fs from 'node:fs'
-import path from 'node:path'
 import { StandbyTarget } from '../../standby/target.js'
 import { carryTargetDir } from '../../standby/target-files.js'
 import { encodeProjectPath } from '../../session-file-reader.js'
@@ -29,9 +28,11 @@ export function homeFolderOfCarry(paths: readonly string[], oldHome: string): st
   }
   const [home, ...under] = [...folders].sort((a, b) => a.length - b.length || (a < b ? -1 : 1))
   if (!home || !under.every((f) => f.startsWith(`${home}-`))) return null
-  // A carry that holds only one folder under the home, never the home's own, would name that folder: its last part is
-  // the home's own (`.open-walnut` ends `--open-walnut`).
-  return home.endsWith(encodeProjectPath(`/${path.basename(oldHome)}`)) ? home : null
+  // A carry without the home's own folder (Main never ran there, or it was cleared) would name a folder under it: the
+  // home's ends with the home's last two parts (`/u/.open-walnut`), which a link above them leaves as they are. Not
+  // shown: none, never a guess (the sessions then stay where they ran).
+  const want = encodeProjectPath(`/${oldHome.split('/').filter(Boolean).slice(-2).join('/')}`)
+  return home.endsWith(want) ? home : null
 }
 
 /**
