@@ -173,6 +173,22 @@ export const LOST_TURN_NOTE = 'The machine the previous session ran on could not
   + 'still working on the last message above: whether that turn finished there, and whether any step of it (a command, a commit, '
   + 'a message sent) already ran, is not known. Check before doing any of it again, and do not redo it unasked.';
 
+/**
+ * Whether a lost host's session was still in a turn as Walnut last saw it: its record running, a queue row of it being
+ * delivered, or its conversation ending on a message to it (the person's or another session's) with no answer after it.
+ */
+async function lostInTurn(old: Pick<SessionRecord, 'claudeSessionId' | 'process_status'>, messages: readonly { role: string; text: string }[]): Promise<boolean> {
+  if (old.process_status === 'running') return true;
+  const { getStore } = await import('../session-queue-store.js');
+  if ((await getStore().catch(() => null))?.queues?.[old.claudeSessionId]?.some((r) => r.status === 'processing')) return true;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role === 'system' || !m.text.trim()) continue;
+    return m.role === 'user';
+  }
+  return false;
+}
+
 function by(callerSid: string | undefined, callerTaskId: string | undefined, source: string): string {
   return callerSid ? (callerTaskId ? `task:${callerTaskId}` : `caller:${callerSid}`)
     : isPersonSource(source) ? 'human' : source.startsWith('automation:') ? source : `automation:${source}`;
@@ -1049,7 +1065,12 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     ...(moveMeta ? { move: moveMeta } : {}),
   }, Math.floor(window * CARRY_WINDOW_SHARE));
   const { composeHinted, renderHintBlock } = await import('../hints/hint-format.js');
-  const lostMidTurn = !!state.from_host_lost && !turnCut && (await unansweredPersonWords(ctx.messages, { turnCut: true })) !== undefined;
+  // No message: no turn now. The context waits for the session's next message (stashSwitchContext),
+  // unless the user's last message there got no answer: the new session answers it at once.
+  const owed = state.message?.trim() ? undefined : await unansweredPersonWords(ctx.messages, { turnCut });
+  // Off a lost host, a turn still under way there (as Walnut last saw it) has an unknown outcome: said once, in the
+  // owed line when there is one (it answers at once), else in the context the next message reads.
+  const lostMidTurn = !!state.from_host_lost && !turnCut && !owed && await lostInTurn(old, ctx.messages);
   const cut = (state.background_cut ? `\n\n${BACKGROUND_CUT_NOTE}` : '') + (turnCut ? `\n\n${TURN_CUT_NOTE}` : '') + (lostMidTurn ? `\n\n${LOST_TURN_NOTE}` : '');
   // A context an earlier switch left for this session's next message, never read (review round 3:
   // Claude -> Pi -> Codex with no message lost Claude's conversation): it goes along. A session
@@ -1075,11 +1096,8 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
       taskId: task.id, trimmedTurns: carried.trimmedTurns, budgetTokens: carried.budgetTokens,
     });
   }
-  // No message: no turn now. The context waits for the session's next message (stashSwitchContext),
-  // unless the user's last message there got no answer: the new session answers it at once.
-  const owed = state.message?.trim() ? undefined : await unansweredPersonWords(ctx.messages, { turnCut });
   if (owed) log.session.info('engine switch: the user\'s last message got no answer; the new session answers it', { taskId: task.id, switchId: state.id });
-  const words = owed ? await owedLine(owed, true) : await switchWords(state);
+  const words = owed ? await owedLine(owed, true, { hostLost: !!state.from_host_lost }) : await switchWords(state);
   // The session resumed may itself hold a context it never read (resumed idle earlier): it stays,
   // ahead of the turns it missed since (review round 5), under the same one budget.
   const targetUnread = resume ? (await tracker.getSessionByClaudeId(resume.prev.claudeSessionId).catch(() => undefined))?.switchContext?.text : undefined;

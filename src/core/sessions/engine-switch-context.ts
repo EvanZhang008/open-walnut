@@ -448,9 +448,13 @@ export function owedWordsOf(text: string): string | undefined {
  * The line that runs the new session's turn for those words, framed as Walnut's (never the user's).
  * `carried`: the conversation rides above it; without it (a failed start replaced) there is none.
  */
-export async function owedLine(words: string, carried: boolean): Promise<string> {
+export async function owedLine(words: string, carried: boolean, opts: { hostLost?: boolean } = {}): Promise<string> {
   const { frameAsWalnut } = await import('./send-frame.js');
   const quoted = words.length > 600 ? `${words.slice(0, 600)}...` : words;
   const where = carried ? 'in the conversation above ' : '';
-  return frameAsWalnut(`The user's last message ${where}${OWED_MARK} (the earlier session's turn failed or was stopped): "${quoted}${OWED_END}`, 'engine-switch');
+  // Off a host that could not be reached, the failed turn's earlier steps may have run there.
+  const why = opts.hostLost
+    ? 'the earlier session\'s turn failed, and its machine could not be reached, so some of its steps may already have run there: check which before doing them again'
+    : 'the earlier session\'s turn failed or was stopped';
+  return frameAsWalnut(`The user's last message ${where}${OWED_MARK} (${why}): "${quoted}${OWED_END}`, 'engine-switch');
 }

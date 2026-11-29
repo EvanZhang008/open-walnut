@@ -1169,24 +1169,53 @@ describe('task_move from a host that cannot be reached', () => {
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', move: true, from_host: 'cloud', from_host_lost: { error: expect.stringContaining('timed out') } });
   }, 60_000);
 
-  it('a session that still worked on the last message when its host was lost: the new session is told the turn\'s outcome is unknown, and runs no turn', async () => {
-    const { taskId, sid } = await taskOnLostCloud('cloud-sid-midturn');
-    // The copy ends on the person's message: the old machine was cut off in the middle of that turn.
-    writeHistoryCache(sid, [
-      { role: 'user', text: 'Make the parser faster', timestamp: '2026-11-07T04:00:00Z' },
-      { role: 'assistant', text: 'Committed the fast path; the word is PETREL.', timestamp: '2026-11-07T04:10:00Z' },
-      { role: 'user', text: 'Now push it and tell the team', timestamp: '2026-11-07T04:11:00Z' },
-    ] as never);
+  /** The copy's conversation of a session on the lost host, as the move reads it, and what its record says. */
+  const LOST_TURN_CASES: Array<{ name: string; rows: unknown[]; running: boolean; note: boolean }> = [
+    { name: 'it ends on the person\'s message', running: false, note: true, rows: [
+      { role: 'user', text: 'Make the parser faster' }, { role: 'assistant', text: 'Committed the fast path; the word is PETREL.' },
+      { role: 'user', text: 'Now push it and tell the team' }] },
+    { name: 'it ends on another session\'s mail', running: false, note: true, rows: [
+      { role: 'user', text: 'Make the parser faster' }, { role: 'assistant', text: 'Committed the fast path; the word is PETREL.' },
+      { role: 'user', text: '<walnut-message kind="peer-note" from="Lead">Now push it and tell the team</walnut-message>' }] },
+    { name: 'its record says a turn runs, its last words were progress', running: true, note: true, rows: [
+      { role: 'user', text: 'Now push it and tell the team' }, { role: 'assistant', text: 'Pushing now.' }] },
+    { name: 'its last turn was answered and nothing runs', running: false, note: false, rows: [
+      { role: 'user', text: 'Now push it and tell the team' }, { role: 'assistant', text: 'Pushed; the team knows.' }] },
+  ];
+
+  it.each(LOST_TURN_CASES)('off a lost host when $name: the outcome of a turn under way there is said unknown, and no turn runs', async ({ rows, running, note }) => {
+    const { taskId, sid } = await taskOnLostCloud(`cloud-sid-${Math.random().toString(36).slice(2, 8)}`);
+    await updateSessionRecord(sid, { process_status: running ? 'running' : 'idle' } as never);
+    writeHistoryCache(sid, rows.map((r, i) => ({ ...(r as object), timestamp: `2026-11-07T04:0${i}:00Z` })) as never);
     flushHistoryCacheWrites();
-    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(3));
+    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(rows.length));
     const { LOST_TURN_NOTE } = await import('../../../src/core/sessions/engine-switch.js');
     const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
     expect(res.state).toBe('done');
     // No message: the new session starts no turn, so the push is not done a second time by itself.
-    expect(String(W.starts.at(-1)?.message ?? '')).not.toContain('Now push it and tell the team');
+    expect(String(W.starts.at(-1)?.message ?? '')).toBe('');
     const ctx = (await getSessionByClaudeId(res.sessionId!))?.switchContext?.text ?? '';
     expect(ctx).toContain('Now push it and tell the team');
-    expect(ctx).toContain(LOST_TURN_NOTE);
+    if (note) expect(ctx).toContain(LOST_TURN_NOTE);
+    else expect(ctx).not.toContain(LOST_TURN_NOTE);
+  }, 60_000);
+
+  it('off a lost host whose turn failed: the new session answers at once, told to check which steps already ran, and says it once', async () => {
+    const { taskId, sid } = await taskOnLostCloud('cloud-sid-failed');
+    await updateSessionRecord(sid, { process_status: 'idle' } as never);
+    writeHistoryCache(sid, [
+      { role: 'user', text: 'Now push it and tell the team', timestamp: '2026-11-07T04:00:00Z' },
+      { role: 'system', systemVariant: 'error', text: 'API Error: overloaded', timestamp: '2026-11-07T04:01:00Z' },
+    ] as never);
+    flushHistoryCacheWrites();
+    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(2));
+    const { LOST_TURN_NOTE } = await import('../../../src/core/sessions/engine-switch.js');
+    const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
+    expect(res.state).toBe('done');
+    const message = String(W.starts.at(-1)?.message ?? '');
+    expect(message).toContain('Now push it and tell the team');
+    expect(message).toContain('its machine could not be reached, so some of its steps may already have run there');
+    expect(message).not.toContain(LOST_TURN_NOTE);
   }, 60_000);
 
   it('with no copy of the conversation it starts from what Walnut recorded of the task', async () => {
