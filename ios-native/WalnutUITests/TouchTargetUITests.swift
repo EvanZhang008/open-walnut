@@ -52,7 +52,7 @@ final class TouchTargetUITests: XCTestCase {
         let frame = control.frame
         let size = side == .left ? frame.width : frame.height
         let edge: CGFloat
-        if size < 44 {
+        if drawnPoints(size) < 44 {
             switch side {
             case .above: edge = frame.minY
             case .below: edge = frame.maxY
@@ -218,7 +218,7 @@ final class TouchTargetUITests: XCTestCase {
         XCTAssertTrue(filter.waitForExistence(timeout: 10), "no filter key in the header")
         // The funnel's reach is lopsided (most of it on its left), so a frame that is its whole
         // touch is tapped 4 pt inside its left edge: about 14 pt left of the drawing.
-        if filter.frame.width >= 44 {
+        if drawnPoints(filter.frame.width) >= 44 {
             print("[touch] calendar.filterButton frame \(filter.frame)")
             app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: filter.frame.minX + 4, dy: filter.frame.midY)).tap()
@@ -249,7 +249,7 @@ final class TouchTargetOrgUITests: ThreadPushUITestCase {
     /// The point `out` pt above a key drawn `drawn` pt tall; its frame is either the drawing or,
     /// 44 pt or more, the grown touch around it (see `TouchTargetUITests.tapOutside`).
     private func above(_ frame: CGRect, drawn: CGFloat, by out: CGFloat) -> CGVector {
-        let top = frame.height < 44 ? frame.minY : frame.midY - drawn / 2
+        let top = drawnPoints(frame.height) < 44 ? frame.minY : frame.midY - drawn / 2
         return CGVector(dx: frame.midX, dy: top - out)
     }
 

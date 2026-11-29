@@ -108,7 +108,7 @@ final class InboxTaskNavigationUITests: XCTestCase {
         let title = app.buttons["inbox.letter.taskTitle"]
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertLessThanOrEqual(title.frame.maxX, app.windows.firstMatch.frame.maxX + 1)
-        XCTAssertGreaterThanOrEqual(title.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(drawnPoints(title.frame.height), 44)
         try await stub.screenshot(app, "large-text-task-link")
         title.tap()
         assertTask(app)

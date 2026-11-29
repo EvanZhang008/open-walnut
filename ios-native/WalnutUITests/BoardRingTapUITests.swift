@@ -155,7 +155,7 @@ final class BoardRingTapUITests: XCTestCase {
         let app = try ownBoard()
         let ring = try board(app)
         XCTAssertGreaterThanOrEqual(
-            ring.frame.width, 44,
+            drawnPoints(ring.frame.width), 44,
             "the ring's hit area measured \(ring.frame.width)pt wide — it shipped at 34"
         )
     }

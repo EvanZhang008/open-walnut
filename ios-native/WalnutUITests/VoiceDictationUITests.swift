@@ -38,8 +38,8 @@ final class VoiceDictationUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(mic.frame.minX, field.frame.maxX - 1, "the mic sits right of the field")
         XCTAssertLessThan(mic.frame.minY, field.frame.maxY, "the mic is on the field's line")
         XCTAssertGreaterThan(mic.frame.maxY, field.frame.minY, "the mic is on the field's line")
-        XCTAssertGreaterThanOrEqual(mic.frame.width, 44, "the mic is a full finger target")
-        XCTAssertGreaterThanOrEqual(mic.frame.height, 44, "the mic is a full finger target")
+        XCTAssertGreaterThanOrEqual(drawnPoints(mic.frame.width), 44, "the mic is a full finger target")
+        XCTAssertGreaterThanOrEqual(drawnPoints(mic.frame.height), 44, "the mic is a full finger target")
 
         // Typing still goes to the field, and the mic stays beside it.
         field.tap()

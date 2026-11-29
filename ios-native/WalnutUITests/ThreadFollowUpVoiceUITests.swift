@@ -52,8 +52,8 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         let mic = box("voice-mic.thread-follow-up")
         XCTAssertTrue(mic.waitForExistence(timeout: 5))
         XCTAssertTrue(mic.isHittable)
-        XCTAssertGreaterThanOrEqual(mic.frame.width, 44)
-        XCTAssertGreaterThanOrEqual(mic.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(drawnPoints(mic.frame.width), 44)
+        XCTAssertGreaterThanOrEqual(drawnPoints(mic.frame.height), 44)
     }
 
     private func start(_ extra: [String] = []) throws {
@@ -213,7 +213,7 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         let mic = el("voice-mic.tasks-search")
         XCTAssertTrue(mic.waitForExistence(timeout: 10))
         XCTAssertTrue(mic.isHittable)
-        XCTAssertGreaterThanOrEqual(mic.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(drawnPoints(mic.frame.width), 44)
         if let top = keyboardTop(app) { XCTAssertLessThanOrEqual(mic.frame.maxY, top + 1) }
         mic.tap()
         let stop = el("voice.tasks-search.voiceStop")
