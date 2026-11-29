@@ -10,6 +10,7 @@
  * the CLI (the harness records a legacy resume instead of spawning one).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { existsSync } from 'node:fs'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 const probe = vi.hoisted(() => ({ answer: { alive: false } as { alive: boolean } | null, calls: 0, gate: null as Promise<void> | null }))
@@ -27,7 +28,7 @@ import { _resetHostJudgedRunnerForTesting, noteHostStartBorn } from '../../src/p
 import { HOST_START_LOST_REASON, _resetHostHandOverForTesting, handOverPending, handStartToHost, noteHostLinked, takeSessionBack } from '../../src/providers/host-handover.js'
 import { handsNow } from '../../src/core/session-channel/handed-sessions.js'
 import { applyHostChannelBatch } from '../../src/core/session-tracker.js'
-import { _resetHostJudgedSendForTesting, _waitingForTesting, redeliverWaitingFor } from '../../src/providers/host-judged-send.js'
+import { _resetHostJudgedSendForTesting, _settleHostJudgedSendForTesting, _waitingForTesting, redeliverWaitingFor } from '../../src/providers/host-judged-send.js'
 import { rearmHandOversAtBoot } from '../../src/providers/host-resume.js'
 import { clearHandOverMark } from '../../src/core/session-channel/handover-marks.js'
 import { hostStartedSaid } from '../../src/core/session-channel/leader-tasks.js'
@@ -41,6 +42,7 @@ import { HostRequestNotSent, type LeaderSide } from '../../src/core/session-chan
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { WALNUT_HOME } from '../../src/constants.js'
 
 /** The hand waits on the work before it (the folder made ready on its host first: session-folder-prep.ts), longer under load. */
 const HAND = { timeout: 5_000 }
@@ -76,7 +78,7 @@ describe('the at-rest decision', () => {
   })
 })
 
-function fakeSide(o: { refuse?: boolean; lost?: boolean; notSent?: boolean; sendAnswer?: Record<string, unknown>; interruptAnswer?: Record<string, unknown>; unlinked?: boolean } = {}) {
+function fakeSide(o: { refuse?: boolean; lost?: boolean; notSent?: boolean; sendAnswer?: Record<string, unknown>; interruptAnswer?: Record<string, unknown>; unlinked?: boolean; sendMs?: number } = {}) {
   const sent: Array<{ op: string; host: string; body: Record<string, any> }> = []
   const side = {
     startOnHost: async (host: string, body: Record<string, unknown>) => {
@@ -87,7 +89,11 @@ function fakeSide(o: { refuse?: boolean; lost?: boolean; notSent?: boolean; send
       return { ok: true, sessionId: body.resumeSessionId as string, title: '' }
     },
     // A host that does not own the session yet answers its sends so (host-routes.ts NOT_OWN_SESSION).
-    sendToHost: async (host: string, body: Record<string, unknown>) => { sent.push({ op: 'send', host, body }); return o.sendAnswer ?? { ok: true } },
+    sendToHost: async (host: string, body: Record<string, unknown>) => {
+      sent.push({ op: 'send', host, body })
+      if (o.sendMs) await new Promise((r) => setTimeout(r, o.sendMs))
+      return o.sendAnswer ?? { ok: true }
+    },
     interruptOnHost: async (host: string, body: Record<string, unknown>) => { sent.push({ op: 'interrupt', host, body }); return o.interruptAnswer ?? { ok: true } },
     callHost: async () => null,
     // The host's session channel is linked (a re-armed hand-over's clock runs at once).
@@ -125,15 +131,22 @@ beforeEach(async () => {
   _setHostSwitchForTesting((host) => host === 'devbox')
   _setHostResumesForTesting('devbox', true)
 })
-afterEach(async () => {
-  // No lost check or release outlives its test (its store is gone after the teardown).
+/**
+ * The end of every test here. No lost check or release outlives its test: a delivery still running
+ * finishes first (a reset forgets its state, never the work), then the store goes. One that ran on
+ * opened the stores again while the folder went, and the next test started on this one's rows
+ * (2026-11-28, quick 1/8: S-B N1's second test found the first one's seed already the host's).
+ */
+async function endTest(): Promise<void> {
+  await _settleHostJudgedSendForTesting()
   _resetHostJudgedRunnerForTesting()
   _setActiveLeaderSideForTesting(null)
   _resetJudgeOfForTesting()
   _resetRemoteJudgedSessionsForTesting()
   delete process.env.WALNUT_HOST_START_LOST_MS
   await probeTeardown()
-})
+}
+afterEach(endTest)
 
 describe('a send to a legacy session at rest on a host that judges', () => {
   it('goes to the host as a resume with its lines; the row is the host\'s and nothing runs here', async () => {
@@ -522,6 +535,28 @@ describe('S-B, N1: a start re-armed at boot', () => {
     await vi.waitFor(() => expect(handOverPending(SEED)).toBe(false), { timeout: 3_000 })
     expect(failed).not.toHaveBeenCalled()
     expect((await getSessionByClaudeId(SEED))?.judge).toBe('host')
+    // The window's end released the line that waited: it goes to the host once (after the lost
+    // check's own ask, which carries none), and leaves the queue here.
+    const linesSent = () => sent.filter((x) => x.op === 'send' && x.body.sessionId === SEED && (x.body.queued as unknown[]).length > 0)
+    await vi.waitFor(() => expect(linesSent().map((x) => (x.body.queued as Array<{ id: string }>).map((l) => l.id))).toEqual([['qm-seed-1']]), { timeout: 3_000 })
+    await vi.waitFor(async () => expect(await getQueue(SEED)).toEqual([]), { timeout: 3_000 })
+  })
+
+  it('the release of the line still going to the host when the test ends finishes before its store goes, and writes nothing after', async () => {
+    const { runner } = await restartedWithStart()
+    // The host's answer to the released line comes late: the test is over by then.
+    const { sent } = fakeSide({ sendMs: 300 })
+    await rearmHandOversAtBoot(runner as never)
+    noteHostLinked('devbox')
+    await vi.waitFor(() => expect(handOverPending(SEED)).toBe(false), { timeout: 3_000 })
+    await vi.waitFor(() => expect(sent.some((x) => x.op === 'send' && x.body.sessionId === SEED && (x.body.queued as unknown[]).length > 0)).toBe(true), { timeout: 3_000 })
+    // The teardown every test of this file ends with: the store's folder is gone after it, and
+    // stays gone (2026-11-28: a release that ran on reopened the stores while the folder went,
+    // and the next test started on this one's rows).
+    await endTest()
+    await settle(500)
+    expect(existsSync(WALNUT_HOME)).toBe(false)
+    await probeSetup()
   })
 
   it('the host does not hold it and its runtime runs no CLI of it: it fails, and the line sent meanwhile parks with why', async () => {

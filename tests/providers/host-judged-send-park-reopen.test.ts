@@ -214,7 +214,8 @@ describe('a send\'s wait ends in one place, and its edge is never skipped', () =
     const settleBody = src.slice(src.indexOf('function settle('), src.indexOf('\n}\n', src.indexOf('function settle(')))
     expect(deletes).toHaveLength(1)
     expect(settleBody).toContain('waiting.delete(sid)')
-    expect(settleBody).toMatch(/return w\?\.kick && !o\.edgeGiven \? kickEdge\(sid, w\.kick\)/)
+    // The edge runs as tracked work (a test waits for it before its store goes: _settleHostJudgedSendForTesting).
+    expect(settleBody).toMatch(/return w\?\.kick && !o\.edgeGiven \? track\(kickEdge\(sid, w\.kick\)\)/)
     const edge = src.slice(src.indexOf('async function kickEdge('), src.indexOf('\n}\n', src.indexOf('async function kickEdge(')))
     expect(edge).toMatch(/noteHostSessionSend\(sid, kick\.source, kick\.endsWait\)/)
   })

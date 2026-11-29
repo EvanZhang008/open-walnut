@@ -83,9 +83,21 @@ async function leaderSide() {
 
 const commandChains = new Map<string, Promise<void>>()
 
+/**
+ * Every delivery and release of this module still running. A test reset forgets the state of
+ * them (waiting, commandChains), never the work: it keeps reading and writing the stores, so a
+ * test waits for it (_settleHostJudgedSendForTesting) before its store goes.
+ */
+const running = new Set<Promise<unknown>>()
+function track<T>(work: Promise<T>): Promise<T> {
+  running.add(work)
+  void work.finally(() => running.delete(work)).catch(() => {})
+  return work
+}
+
 /** Run `run` after every command of `sid` before it (a failure of one never stops the next). */
 export function inOrder(sid: string, run: () => Promise<void>): Promise<void> {
-  const next = (commandChains.get(sid) ?? Promise.resolve()).catch(() => {}).then(run)
+  const next = track((commandChains.get(sid) ?? Promise.resolve()).catch(() => {}).then(run))
   commandChains.set(sid, next)
   void next.finally(() => { if (commandChains.get(sid) === next) commandChains.delete(sid) }).catch(() => {})
   return next
@@ -122,7 +134,7 @@ function settle(sid: string, o: { edgeGiven?: boolean } = {}): Promise<void> {
   const w = waiting.get(sid)
   if (w?.timer) clearTimeout(w.timer)
   waiting.delete(sid)
-  return w?.kick && !o.edgeGiven ? kickEdge(sid, w.kick) : Promise.resolve()
+  return w?.kick && !o.edgeGiven ? track(kickEdge(sid, w.kick)) : Promise.resolve()
 }
 
 /**
@@ -289,7 +301,7 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
   // The task is the leader's: its side of the send is done once the host took it (leader-tasks.ts).
   if (kick && told) {
     const { noteHostSessionSend } = await import('../core/session-channel/leader-tasks.js')
-    void noteHostSessionSend(sid, told.source, told.endsWait)
+    void track(noteHostSessionSend(sid, told.source, told.endsWait))
   }
 }
 
@@ -363,7 +375,7 @@ export async function confirmHostDisowns(sid: string, host: string): Promise<boo
 
 /** The hand-over of `sid` ended with the host having it: what waited for it goes now. */
 export function releaseLinesAfterHandOver(sid: string): void {
-  void (async () => {
+  void track((async () => {
     if (!waiting.has(sid)) {
       const { peekLinesForHost } = await import('../core/session-message-queue.js')
       if ((await peekLinesForHost(sid)).length === 0) return
@@ -371,7 +383,7 @@ export function releaseLinesAfterHandOver(sid: string): void {
     const w = waiting.get(sid)
     if (w) w.attempt = 0
     redeliver(sid)
-  })().catch(() => { /* redeliver logs and retries itself */ })
+  })()).catch(() => { /* redeliver logs and retries itself */ })
 }
 
 /** The session is the leader's again (a hand-over taken back): nothing of it waits for a host. */
@@ -433,6 +445,18 @@ export async function redeliverWaitingFor(host: string): Promise<number> {
 export function _waitingForTesting(sid?: string): { sessions: number; scheduled: boolean; attempt: number; refusals: number } {
   const w = sid ? waiting.get(sid) : undefined
   return { sessions: waiting.size, scheduled: !!w?.timer, attempt: w?.attempt ?? 0, refusals: w?.refusals ?? 0 }
+}
+
+/**
+ * Tests: wait until no delivery or release of this module runs any more (one may start another),
+ * so none of it writes into the store of the test after (a teardown removes the store under it).
+ */
+export async function _settleHostJudgedSendForTesting(timeoutMs = 5_000): Promise<void> {
+  const until = Date.now() + timeoutMs
+  while (running.size > 0) {
+    if (Date.now() > until) throw new Error(`host-judged-send: ${running.size} delivery or release still running after ${timeoutMs} ms`)
+    await Promise.race([Promise.allSettled([...running]), new Promise((r) => setTimeout(r, 50))])
+  }
 }
 
 export function _resetHostJudgedSendForTesting(): void {
