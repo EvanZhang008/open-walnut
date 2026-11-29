@@ -14,7 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('plugin-backend-s
 
 import { WALNUT_HOME, CONFIG_FILE, TASKS_FILE } from '../../../src/constants.js'
 import { IntegrationRegistry } from '../../../src/core/integration-registry.js'
-import { disposeLoadedPlugins, loadPlugins, pluginBackendPlaceable, settlePluginBackend } from '../../../src/core/integration-loader.js'
+import { disposeLoadedPlugins, loadPlugins, pluginBackendPlaceable, pluginBackendPlacementRefusal, settlePluginBackend } from '../../../src/core/integration-loader.js'
 import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 
 const AWAY = 'Its backend runs on oldmac, the machine that led before the switch.'
@@ -81,17 +81,21 @@ describe('a plugin backend held here while another machine runs it', () => {
     expect(registry.get('jira')).toBeUndefined()
   })
 
-  it('an external plugin is placeable only with no jobs: a plugin with jobs keeps run_on for its jobs', async () => {
-    const external = (id: string, jobs?: Record<string, unknown>) => {
+  it('an external plugin is placeable only with no jobs and every credential in walnut.secrets: a plugin with jobs keeps run_on for its jobs', async () => {
+    const external = (id: string, extra: Record<string, unknown> = {}) => {
       const dir = path.join(WALNUT_HOME, 'plugins', id)
       fs.mkdirSync(path.join(dir, 'dist'), { recursive: true })
-      fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id, name: id, apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs', ...(jobs ? { jobs } : {}) }))
+      fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id, name: id, apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs', ...extra }))
       fs.writeFileSync(path.join(dir, 'dist', 'server.mjs'), 'export function activate() {}\nexport const jobs = { poll: async () => {} }\n')
     }
-    external('acme-plain')
-    external('acme-jobs', { poll: { every: '5m' } })
+    external('acme-plain', { credentials: 'secrets' })
+    external('acme-jobs', { credentials: 'secrets', jobs: { poll: { every: '5m' } } })
+    // Where it keeps its credentials is not said: Walnut cannot read them all there, nor see a write of one.
+    external('acme-unsaid')
     const registry = await loaded()
     expect(pluginBackendPlaceable(registry, 'acme-plain')).toBe(true)
     expect(pluginBackendPlaceable(registry, 'acme-jobs')).toBe(false)
+    expect(pluginBackendPlaceable(registry, 'acme-unsaid')).toBe(false)
+    expect(pluginBackendPlacementRefusal(registry, 'acme-unsaid')).toMatch(/credentials/)
   })
 })

@@ -109,7 +109,9 @@ describe('every write of the plugin task API, from the source', () => {
     expect(runs.filter((c) => c.startsWith('tasks.')).sort()).toEqual(WRITES.map((n) => `tasks.${n}`).sort())
     expect(Object.keys(PLUGIN_WRITES).filter((k) => k.startsWith('tasks.')).sort()).toEqual(WRITES.map((n) => `tasks.${n}`).sort())
     // config.patch is the config API's patch; the notes writes are leaderNotes's own names.
-    expect(methodsOf(blockAfter(serverApi, '\n    config: {'), 6).get('patch')).toMatch(/^\{\s*await write\.run\('config\.patch'/)
+    // Only a refusal may come first (a credential key of a placed plugin is never carried to the leader).
+    const patch = methodsOf(blockAfter(serverApi, '\n    config: {'), 6).get('patch') ?? ''
+    expect(patch).toMatch(/^\{\s*(?:if \([^\n]*\) \{\s*throw [^\n]*\n\s*\}\s*)?await write\.run\('config\.patch'/)
     const notes = codeOf(read('src/core/plugins/plugin-write-forward.ts'))
     for (const m of notes.matchAll(/own\.(\w+) = \([^)]*\) => writer\.run\('([\w.]+)'/g)) expect(m[2], `notes.${m[1]}`).toBe(`notes.${m[1]}`)
   })
