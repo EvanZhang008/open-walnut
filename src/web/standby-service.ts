@@ -22,7 +22,7 @@
  *
  * A server whose daemon is a program of its own holds nothing here: that program outlived the stop.
  */
-import { serviceRuntime } from '../core/server-role.js'
+import { serviceInstallRoot, serviceRuntime } from '../core/server-role.js'
 import { log } from '../logging/index.js'
 
 /** What the standby holds: the service's runtime, a plain server's in-process runtime, or none (and why). */
@@ -135,6 +135,22 @@ async function holdPlainRuntime(): Promise<boolean> {
   state = { held, dir: localDaemon.dir }
   log.web.info('leader switch: this standby keeps the machine\'s session runtime (in process, as its server did)', { dir: localDaemon.dir })
   return true
+}
+
+/**
+ * Why this standby of a leading service ends now, or null: its mode file names another role or home than the one
+ * it started on (binary/service-mode.ts leadModeMoved). A leader switch's hand-off turns this machine's service
+ * role replica after the stop restarted the service as this standby; nothing else would end it, so the follower
+ * the switch set up here stayed kept and off (host-server-core.ts `held`) until the machine's next restart. Its
+ * end is the planned stop below, and the launcher starts the service again at once, in the role the mode names.
+ * Null for a plain server's standby, which has no mode.
+ */
+export async function serviceModeMovedWhy(): Promise<string | null> {
+  const rt = serviceRuntime()
+  const root = serviceInstallRoot()
+  if (!rt || !root) return null
+  const moved = (await import('../binary/service-mode.js')).leadModeMoved(root, rt.home)
+  return moved && `${moved}, so its launcher starts it in that role`
 }
 
 /**

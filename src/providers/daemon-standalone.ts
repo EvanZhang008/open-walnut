@@ -2680,12 +2680,19 @@ function cmdLeaderConfigure(ws: ServerWebSocket<WsData>, id: number, cmd: Record
     bindGatewayClientHome(ws, rec.home)
     // A follower another Walnut set up under this home before this Walnut registered it here (otherHomeRefusal
     // takes a home with no record): it would read this Walnut's leader view and journal, so it goes now.
+    // The id is all it reads: this Walnut's own follower kept under an instance id it no longer has (a volatile id
+    // that changed) goes the same way. When that follower is this service itself, the service restarts once, with
+    // its spec gone, as the session daemon, until its leader sets the follower up again; the warn says so.
     const kept = hostServers.keptWalnutId(rec.home)
     if (kept && kept !== cmd.walnutId) {
+      const self = hostServers.followsAsSelf(rec.home)
       hostServers.configure(rec.home, null)
       followerSaidOnline.delete(rec.home)
       followerTakenBy.set(rec.home, { from: kept, by: cmd.walnutId as string })
-      logMsg('warn', 'host server: removed another Walnut\'s follower kept under a home this Walnut now registers', { walnut: walnutScope.label(rec.home), kept })
+      logMsg('warn', 'host server: removed the follower kept under a home this Walnut now registers: it names another Walnut id '
+        + `(another Walnut's, or this Walnut's own under an id it no longer has${cmd.walnutIdVolatile === true ? ', as this Walnut\'s id is volatile' : ''})`
+        + (self ? '; it was this service, which restarts once as the session daemon until its leader sets its follower up again' : ''),
+      { walnut: walnutScope.label(rec.home), kept, by: cmd.walnutId, thisService: self })
     }
     const notTaken = moveNotTaken.get(cmd)
     // A home a declared move made an alias: the server hears the home this host keeps its Walnut

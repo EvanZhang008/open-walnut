@@ -1399,7 +1399,8 @@ async function serveHandedOverHome(standby: import('../core/leader/switch/handed
   // and a leader_switch section naming this machine; it then reads the leader's config from the standby copy each round,
   // and does nothing while leader_switch.takeover is off there.
   const watch = (await import('../core/leader/switch/takeover-watch.js')).startTakeoverWatch({ home: standby.home, log: (level, msg, data) => log.web[level](msg, data) })
-  handedOverServer = await serveHandedOver(standby, { port, host: serverBindAddress({ replica: false, requested: options.bindAddress }) ?? '127.0.0.1', sessionRuntime: standbyService.standbyRuntimeState, ...(watch ? { takeover: () => watch.status() } : {}) })
+  // A leading service's standby also ends once its mode names another role (the switch's hand-off): its launcher starts that role.
+  handedOverServer = await serveHandedOver(standby, { port, host: serverBindAddress({ replica: false, requested: options.bindAddress }) ?? '127.0.0.1', sessionRuntime: standbyService.standbyRuntimeState, moved: standbyService.serviceModeMovedWhy, ...(watch ? { takeover: () => watch.status() } : {}) })
   void handedOverServer.ended.then(() => watch?.stop())
   // The line the Mac app waits for before it loads the page (desktop/main.swift: it stops a
   // started server that never says it, after 180 s): the standby's, or the console's at this port.

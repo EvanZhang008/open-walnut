@@ -73,6 +73,8 @@ describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s h
   })
 
   const specDir = () => path.join(dir, 'daemon', 'host-server')
+  /** What the daemon twin logged (its daemon dir's logs). */
+  const daemonLog = () => fs.readdirSync(path.join(dir, 'daemon')).filter((n) => n.endsWith('.log')).map((n) => fs.readFileSync(path.join(dir, 'daemon', n), 'utf8')).join('\n')
   /** The spec files in the daemon's host server dir of this test's two homes (any Walnut's), each with the home it keeps. */
   const specsOf = (walnutId?: string) => (fs.existsSync(specDir()) ? fs.readdirSync(specDir()) : [])
     .filter((n) => n.endsWith('.json'))
@@ -249,5 +251,17 @@ describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s h
     // The Walnut that lost it hears why at its next look.
     const asked = await (await socketFor(oldHome)).send('server.status', { home: unclaimed }, 10_000)
     expect(String(asked.error)).toMatch(/is the data dir of another Walnut here \(c0ffee00c0ffee00c0ffee00c0ffee00\): it registered that home after this Walnut's follower was set up under it, so that follower was removed/)
+    await vi.waitFor(() => expect(daemonLog()).toContain('host server: removed the follower kept under a home this Walnut now registers: it names another Walnut id (another Walnut\'s, or this Walnut\'s own under an id it no longer has)'), { timeout: 10_000 })
+  }, 60_000)
+
+  it('the removal reads the id only: a Walnut whose volatile id changed loses its own follower the same way, and the warn says so', async () => {
+    const unclaimed = path.join(dir, `volatile-${path.basename(oldHome).slice(-6)}`)
+    alsoHomes = [unclaimed]
+    expect((await daemon.send('server.configure', { home: unclaimed, spec: plainSpec(unclaimed, WALNUT, 'svc12', 41_312) }, 15_000)).ok).toBe(true)
+    // The same Walnut under a new instance id (a volatile one: a test server's, a copy's) registers that home.
+    await socketFor(unclaimed, 'abad1dea'.repeat(4), { walnutIdVolatile: true })
+    expect(specsOf()).toEqual([])
+    // Its log is written a moment later.
+    await vi.waitFor(() => expect(daemonLog()).toContain('(another Walnut\'s, or this Walnut\'s own under an id it no longer has, as this Walnut\'s id is volatile)'), { timeout: 10_000 })
   }, 60_000)
 })

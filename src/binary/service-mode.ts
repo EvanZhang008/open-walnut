@@ -247,6 +247,21 @@ function setServiceRoleHeld(installRoot: string, next: { role: ServiceRole; home
   return { previous, changed: true }
 }
 
+/**
+ * Why a service that started as the leader on `home` no longer runs what its mode says, or null while the mode
+ * still names it (the leader role on that home, as setServiceRole compares them) or does not read (a doubt changes
+ * nothing: the process runs on as it is). Only a new start runs another role (service-entry.ts decides once per
+ * start), so the handed-over standby of a leading service asks this (web/standby-service.ts): a leader switch's
+ * hand-off turns the role replica after that standby booted (source-job.ts), and the standby ends for it.
+ */
+export function leadModeMoved(stateDir: string, home: string, f: FsLike = fs): string | null {
+  const read = readServiceMode(stateDir, f)
+  if (!('mode' in read)) return null
+  const { mode } = read
+  if (serviceRoleOf(mode) === 'leader') return mode.home === home ? null : `this machine's Walnut service now leads on ${mode.home} (service-mode.json)`
+  return `this machine's Walnut service now follows ${mode.home} (service-mode.json)`
+}
+
 /** The fallback marker, or null when there is none (or it does not read). */
 export function readServiceRoleFallback(stateDir: string, f: FsLike = fs): ServiceRoleFallback | null {
   try {

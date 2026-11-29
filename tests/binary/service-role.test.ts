@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { decideServiceEntry } from '../../src/binary/service-entry.js'
 import {
-  nextServiceMode, readServiceMode, readServiceRoleFallback, serviceRoleOf, setServiceRole, writeServiceMode, writeServiceRoleFallback,
+  leadModeMoved, nextServiceMode, readServiceMode, readServiceRoleFallback, serviceRoleOf, setServiceRole, writeServiceMode, writeServiceRoleFallback,
   ServiceRoleError, SERVICE_MODE_FILE, SERVICE_ROLE_FALLBACK_FILE,
 } from '../../src/binary/service-mode.js'
 import { cleanRoleLayouts, LEADER, modeText, roleLayout, TOKEN } from './fixtures/service-role-layout.js'
@@ -68,6 +68,19 @@ describe('setServiceRole: the one writer', () => {
     expect(setServiceRole(l.state, { role: 'leader', home: l.promoted, walnutId: 'w1' }).changed).toBe(true)
     expect(JSON.parse(modeText(l.state))).toEqual({ v: 1, home: l.promoted, exe: '/versions/older/walnut', role: 'leader', walnutId: 'w1' })
     expect(setServiceRole(l.state, { role: 'replica', home: LEADER, walnutId: 'w1' })).toMatchObject({ changed: true, previous: { role: 'leader' } })
+  })
+
+  // A leading service's standby asks it (web/standby-service.ts): the hand-off's replica role ends it, so its launcher starts that role.
+  it('leadModeMoved: says when the mode no longer names a leading service\'s role and home; a doubt is no move', () => {
+    const l = roleLayout()
+    expect(leadModeMoved(l.state, l.promoted)).toBeNull()
+    fs.writeFileSync(path.join(l.state, SERVICE_MODE_FILE), '{"v":1')
+    expect(leadModeMoved(l.state, l.promoted)).toBeNull()
+    setServiceRole(l.state, { role: 'leader', home: l.promoted, walnutId: 'w1' })
+    expect(leadModeMoved(l.state, l.promoted)).toBeNull()
+    expect(leadModeMoved(l.state, '/another/home')).toBe(`this machine's Walnut service now leads on ${l.promoted} (service-mode.json)`)
+    setServiceRole(l.state, { role: 'replica', home: LEADER, walnutId: 'w1' })
+    expect(leadModeMoved(l.state, l.promoted)).toBe(`this machine's Walnut service now follows ${LEADER} (service-mode.json)`)
   })
 
   it('ownership is by Walnut, never by path: another Walnut\'s mode is refused, in either role', () => {

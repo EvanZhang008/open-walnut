@@ -367,6 +367,30 @@ describe('a failure never takes down a host that runs as this Walnut\'s one serv
     m.stop()
   })
 
+  // 2026-11-29 review: a leader switch's old machine keeps this Walnut's follower off while its service still leads it
+  // (host-server-core.ts `held`), until the hand-off restarts that service as the follower: a wait, never a failure.
+  it('a follower the host keeps off while it still leads this Walnut reads as waiting: no failure, then running once it starts', async () => {
+    const h = await servingHost()
+    h.reports = false
+    h.statusExtra = { state: 'off', held: 'leads' }
+    const settled: string[] = []
+    const failed: string[] = []
+    const m = createHostServerManager(deps({ firstReportMs: 10, pollMs: 20, tryLaterMs: { failed: [150] }, health: { failed: (k) => { failed.push(k) }, settled: (k) => { settled.push(k) } } }))
+    await m.connected(h)
+    expect(failed).toEqual([])
+    expect(m.view('devbox')).toMatchObject({ phase: 'starting', message: expect.stringMatching(/starts once that machine's Walnut service stops leading this Walnut/) })
+    expect(m.view('devbox').retryAt).toBeUndefined()
+    const configures = h.calls.filter((c) => c === 'send server.configure').length
+    // The hand-off restarted the service as the follower: it reports, and the poll reads it running.
+    h.statusExtra = undefined
+    h.reports = true
+    await vi.waitFor(() => expect(m.view('devbox').phase).toBe('running'))
+    expect(settled).toEqual(['devbox'])
+    expect(failed).toEqual([])
+    expect(h.calls.filter((c) => c === 'send server.configure').length).toBe(configures)
+    m.stop()
+  })
+
   it('no file for the host (with no program kept as working) is no "no follower there"', async () => {
     const h = host()
     h.serves = { serves: 'walnut-serve', serviceHome: HOME }

@@ -25,8 +25,9 @@
  * the standby gives the port up and stays, holding nothing: the process the Mac app started keeps
  * running, so the app never sees it end. When the console ends (the replica stops, or never
  * answers as this Walnut for a minute) the standby takes the port back. It ends (`ended`) only
- * when this home no longer stands handed over in its switch (a switch back moved it aside) or
- * another standby of this home serves the port. While it holds no port it writes no pid file
+ * when this home no longer stands handed over in its switch (a switch back moved it aside),
+ * another standby of this home serves the port, or (a leading service's standby) its service
+ * mode names another role, which only the launcher's next start runs (the switch's hand-off). While it holds no port it writes no pid file
  * (readStandbyServer finds none): a yielded standby is ended by its own marker check, never by
  * a signal from LocalSide.stopStandby.
  */
@@ -197,6 +198,8 @@ export async function serveHandedOver(s: HandedOverStandby, o: {
   sessionRuntime?: () => unknown
   /** The automatic takeover's watch on this machine (takeover-watch.ts), for its status; absent when it does not run. */
   takeover?: () => unknown
+  /** Why this standby ends though its home still stands handed over (a leading service's mode moved: web/standby-service.ts), or null. */
+  moved?: () => Promise<string | null>
 }): Promise<StandbyListener> {
   const env = o.env ?? process.env
   // One standby per home: a second process (a launcher's restart beside a live one) starts none.
@@ -379,7 +382,7 @@ export async function serveHandedOver(s: HandedOverStandby, o: {
     Object.assign(s, standbyOf({ home: s.home, env, marker: m, record: s.record, leader: m.to, why: markerRefusal(m) }))
   }
   async function step(): Promise<void> {
-    const over = await superseded()
+    const over = (await superseded()) ?? (await o.moved?.()) ?? null
     followMarker()
     if (over) {
       closed = true

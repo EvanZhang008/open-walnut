@@ -421,8 +421,12 @@ export function createHostServerManager(deps: ManagerDeps) {
     const daemon = await host.send('server.status', { home: deps.home }, 10_000).catch(() => null)
     const status = (daemon?.status ?? undefined) as HostServerStatus | undefined
     const server = reportFresh(status) ? (status!.report as HostServerView['server']) : null
-    const phase: HostServerPhase = server ? 'running' : status?.state === 'running' || status?.state === 'starting' ? 'starting' : 'error'
+    // Kept and off on purpose (host-server-core.ts `held`): that machine's service still leads this Walnut (a leader
+    // switch's old machine until its hand-off restarts the service as the follower). Waiting, never an error.
+    const held = !server && status?.held === 'leads'
+    const phase: HostServerPhase = server ? 'running' : held || status?.state === 'running' || status?.state === 'starting' ? 'starting' : 'error'
     const message = server ? undefined
+      : held ? 'Set up on the host; it starts once that machine\'s Walnut service stops leading this Walnut (a leader switch\'s hand-off restarts it as the follower).'
       : status?.state === 'retrying' ? `The server on the host stopped (${status.lastError ?? 'no reason given'}); its daemon starts it again shortly.`
         : status?.state === 'off' ? 'The host\'s daemon is not running the server.'
           : 'Waiting for the server on the host to answer.'
@@ -459,12 +463,16 @@ export function createHostServerManager(deps: ManagerDeps) {
     links.set(hostKey, link)
   }
 
-  /** Wait for the server's first report through its daemon: null once it reports, else why not. */
-  async function firstReport(host: HostServerHost, logFile: string): Promise<string | null> {
+  /**
+   * Wait for the server's first report through its daemon: null once it reports, 'held' while that machine's
+   * service keeps it off as the leader of this Walnut (refreshStatus says so; the poll sees it start), else why not.
+   */
+  async function firstReport(host: HostServerHost, logFile: string): Promise<string | null | 'held'> {
     const until = deps.now() + (deps.firstReportMs ?? FIRST_REPORT_MS)
     for (;;) {
       const status = await refreshStatus(host)
       if (view(host.hostKey).phase === 'running') return null
+      if (status?.held === 'leads') return 'held'
       if (deps.now() > until) {
         return `the server on the host did not answer within a minute${status?.lastError ? ` (${status.lastError})` : ''}; its log is ${logFile} on the host`
       }
@@ -710,7 +718,7 @@ export function createHostServerManager(deps: ManagerDeps) {
         if (heldRuns !== held.working) updateRecord(hostKey, (r) => { r.working = heldRuns })
         await afterConfigure(host, isReplica(heldRuns), copyless)
         const missed = await firstReport(host, heldRuns.log)
-        if (missed) throw new Error(missed)
+        if (missed && missed !== 'held') throw new Error(missed)
         startPoll(hostKey)
         return
       }
@@ -746,6 +754,8 @@ export function createHostServerManager(deps: ManagerDeps) {
         await configure(host, await specOf(fresh, rec.publicPort), replica)
         await afterConfigure(host, replica, copyless)
         const missed = await firstReport(host, fresh.log)
+        // Kept off there for now (the machine still leads this Walnut): no verdict on this build yet; the poll sees it start.
+        if (missed === 'held') { startPoll(hostKey); return }
         if (!missed) {
           updateRecord(hostKey, (r) => { r.working = fresh; delete r.refused; delete r.behindSince })
           if (!deps.appDir) {
@@ -766,7 +776,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       }
       await afterConfigure(host, isReplica(runs), copyless)
       const missed = await firstReport(host, runs.log)
-      if (missed) throw new Error(missed)
+      if (missed && missed !== 'held') throw new Error(missed)
       startPoll(hostKey)
     } catch (err) {
       if (err instanceof StoppingHere) return

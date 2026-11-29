@@ -1334,9 +1334,19 @@ link and keeps on disk with the spec (a daemon restart says them again):
   whose one service leads that Walnut (the old leader running as its own service), the spec is kept
   and not started (`host-server-core.ts`, status `held: 'leads'`): no follower of the Walnut it leads
   runs here while it leads, and the launcher's next start, as that home's follower, runs it from the
-  kept file; a rollback or a leave removes it by its name. A follower set up under a home that another
-  Walnut registers later (`leader.configure`) is removed then, with a warning in the daemon's log, and
-  the Walnut that set it up hears why at its next look (`otherHomeRefusal`). Until then the
+  kept file; a rollback or a leave removes it by its name. That next start comes with the hand-off:
+  the stop restarted the service as the handed-over standby (its mode still the leader's), and that
+  standby ends, the planned way, once its mode names another role or home (`service-mode.ts
+  leadModeMoved`, read every second), so the launcher starts it at once as the new leader's follower,
+  which runs its session side and dials the door (`tests/providers/one-service-handoff-e2e.test.ts`:
+  the session's CLI lives through both restarts and the serving service takes it back; not a byte of
+  the old home changes). Meanwhile the new leader's host-server manager reads the kept follower as
+  waiting (phase starting), never as a failure. A follower set up under a home that another Walnut
+  registers later (`leader.configure`) is removed then, with a warning in the daemon's log, and the
+  Walnut that set it up hears why at its next look (`otherHomeRefusal`). The removal reads the id only:
+  a Walnut whose volatile instance id changed loses its own follower there the same way, and when that
+  follower was the service itself, the service restarts once as the session daemon until its leader
+  sets the follower up again; the warning says both. Until then the
   follower of that home reads its Walnut's record under that Walnut's canonical home here
   (`follower-entry-core.ts recordHomeOf`). A Walnut that leaves the daemon (a service set move or leave,
   `daemon-leave.ts` follower duty, `everyHome`) takes its followers under every home with it, this one
