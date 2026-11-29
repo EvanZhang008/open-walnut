@@ -2466,8 +2466,9 @@ function placementCandidate(registry: IntegrationRegistry, pluginId: string): bo
  * would say where it keeps its credentials only on its own word, and on Bun the guards of the machine
  * it runs on cannot stop every way its own code could write into the handed-over home. The
  * rehearsal's stand-in relay is placed only with the switch's test knobs on
- * (WALNUT_LEADER_SWITCH_TEST_KNOBS, set by scripts/leader-switch/rehearsal-server.ts alone) and its
- * id in WALNUT_PLUGIN_BACKEND_TEST_INSTALLED.
+ * (WALNUT_LEADER_SWITCH_TEST_KNOBS, set only by the rehearsal's launchers in scripts/leader-switch/,
+ * never by Walnut or anything that starts a real one: tests/scripts/leader-switch-test-knobs.test.ts)
+ * and its id in WALNUT_PLUGIN_BACKEND_TEST_INSTALLED.
  */
 const INSTALLED_PLACEMENT_REFUSAL = "it is a plugin you installed, and in this version only Walnut's built-in plugins can run on another machine, so it keeps running here";
 
