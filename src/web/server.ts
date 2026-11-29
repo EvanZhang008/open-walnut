@@ -22,6 +22,7 @@ import express, { Router } from 'express'
 import cors from 'cors'
 import compression from 'compression'
 import { bus, EventNames, eventData } from '../core/event-bus.js'
+import { emitConfigChanged } from '../core/config-broadcast.js'
 import { attachWss, broadcastEvent, sendStreamEvent, closeWss } from './ws/handler.js'
 import { sessionStreamBuffer } from './session-stream-buffer.js'
 import { isFolderGoneReason } from '../core/sessions/folder-gone-words.js'
@@ -7222,7 +7223,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         applySettings: (id, config) => {
           patchSourceConfig(registry, id, config, { replace: true })
           // Its config.onChange fires (a global listener); no window here is told (this server's own config did not change).
-          bus.emit(EventNames.CONFIG_CHANGED, { config: { plugins: { [id]: config } } }, [], { source: 'plugin-backend-settings' })
+          emitConfigChanged({ plugins: { [id]: config } }, [], { source: 'plugin-backend-settings' })
         },
         credentialKeys: credentialConfigKeys,
         protectHome: protectHandedOverHome,

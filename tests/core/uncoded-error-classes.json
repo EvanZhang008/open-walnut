@@ -133,6 +133,7 @@
   "JobsNotKnownYetError",
   "KeepFailedError",
   "LateError",
+  "LeaderAway",
   "LeaderBootRefused",
   "LibraryConflictError",
   "LinkClosed",

@@ -147,6 +147,8 @@ describe('the source: config:changed carries a config only through the helper', 
       'src/web/routes/hosts.ts',
       'src/web/routes/plugin-jobs-routes.ts',
       'src/web/routes/test-host-fixture.ts',
+      // A host replica's placed plugin, given new settings by its leader: its config.onChange fires there.
+      'src/web/server.ts',
     ])
   })
 
