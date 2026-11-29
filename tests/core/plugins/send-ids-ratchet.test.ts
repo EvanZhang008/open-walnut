@@ -157,4 +157,21 @@ describe('actionSendId', () => {
     expect(a).toMatch(/^calendar-update:[0-9a-f]{24}$/)
     expect(pluginSendIdProblem(a)).toBeNull()
   })
+
+  // Review round 3 (R2): an agent's tool call forwarded again after a 504 ("may have gone through")
+  // made a second event, since each copy drew a new random id on the machine that runs the plugin.
+  it('inside the action the leader named (withActionId), the same for every copy of it, and still one per send', async () => {
+    const { actionSendId, withActionId } = await import('../../../src/core/plugins/outward-send.js')
+    const { pluginSendIdProblem } = await import('../../../src/lib/plugin-backend-names.js')
+    const twoSends = () => [actionSendId('calendar-create'), actionSendId('calendar-create'), actionSendId('calendar-update')]
+    const first = withActionId('call:oc-acme0001', twoSends)
+    expect(withActionId('call:oc-acme0001', twoSends)).toEqual(first)
+    expect(new Set(first).size).toBe(3)
+    for (const id of first) expect(pluginSendIdProblem(id)).toBeNull()
+    expect(first[0]).toMatch(/^calendar-create:[0-9a-f]{24}$/)
+    // Another action, or a write op id of the same text, is another send; no id is a new one each time.
+    expect(withActionId('call:oc-acme0002', twoSends)).not.toContain(first[0])
+    expect(withActionId('op:oc-acme0001', twoSends)).not.toContain(first[0])
+    expect(withActionId(undefined, twoSends)).not.toEqual(withActionId(undefined, twoSends))
+  })
 })

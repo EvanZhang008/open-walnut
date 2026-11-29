@@ -30,6 +30,8 @@ export function forwardOpOf(deps: BackendForwardDeps, pluginId: string, e: Backe
         readonly: e.readonly,
         ...(caller ? { caller: { kind: caller.kind, ...(caller.sid ? { sid: caller.sid } : {}) } } : {}),
         ...(origin ? { origin } : {}),
+        // The op call's own id (a write's): a copy of this call forwarded again is the same send there.
+        ...(caller?.callId ? { callId: caller.callId } : {}),
       })
     },
     ...(e.timeoutMs !== undefined ? { timeoutMs: e.timeoutMs } : {}),

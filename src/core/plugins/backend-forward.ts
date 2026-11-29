@@ -154,12 +154,16 @@ export async function backendOpCatalogue(deps: BackendForwardDeps, pluginId: str
   })
 }
 
-/** One call of one of its ops, run on the replica for `caller`, with the leader's origin of the call. */
+/**
+ * One call of one of its ops, run on the replica for `caller`, with the leader's origin of the call
+ * and its call id when it has one (a write op's: the replica names the sends the call makes by it,
+ * outward-send.ts actionSendId, so a copy of the call forwarded again is never sent twice).
+ */
 export async function callBackendOp(
   deps: BackendForwardDeps, pluginId: string, opName: string, args: Record<string, unknown>,
-  o: { caller?: { kind: 'person' | 'agent'; sid?: string }; origin?: string; readonly: boolean },
+  o: { caller?: { kind: 'person' | 'agent'; sid?: string }; origin?: string; readonly: boolean; callId?: string },
 ): Promise<unknown> {
-  const { status, json } = await postJson(deps, pluginId, BACKEND_OP_PATH, { pluginId, opName, args, ...(o.caller ? { caller: o.caller } : {}), ...(o.origin ? { origin: o.origin } : {}) }, o.readonly ? 'GET' : 'POST')
+  const { status, json } = await postJson(deps, pluginId, BACKEND_OP_PATH, { pluginId, opName, args, ...(o.caller ? { caller: o.caller } : {}), ...(o.origin ? { origin: o.origin } : {}), ...(o.callId ? { callId: o.callId } : {}) }, o.readonly ? 'GET' : 'POST')
   if (status === 200 && json.ok === true) return json.result
   throw new Error(typeof json.message === 'string' ? json.message : typeof json.error === 'string' ? json.error : `${opName} failed on the other machine (${status})`)
 }

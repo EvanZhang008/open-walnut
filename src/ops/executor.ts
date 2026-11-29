@@ -843,7 +843,7 @@ async function runOp(
       }
       // A handler that runs another op in-process (a plugin's walnut.ops.call)
       // acts for the same caller: the nested call cannot climb above this origin.
-      const result = await withCallerOrigin(prov.origin, () => op.handler!(args, call, { sid: prov.explicitSid, kind: prov.callerKind, ...(prov.pluginId ? { pluginId: prov.pluginId } : {}), ...(prov.reader ? { reader: prov.reader } : {}), ...(fit ? { answer: fit } : {}) }))
+      const result = await withCallerOrigin(prov.origin, () => op.handler!(args, call, { sid: prov.explicitSid, kind: prov.callerKind, ...(prov.pluginId ? { pluginId: prov.pluginId } : {}), ...(prov.reader ? { reader: prov.reader } : {}), ...(fit ? { answer: fit } : {}), ...(prov.callId ? { callId: prov.callId } : {}) }))
       const message = op.resultError?.(result)
       return message ? { ok: false, message, result, ...resultErrorFields(op), ...(reachedNoServer(prov) ? { unreachable: true as const } : {}) } : { ok: true, result }
     } catch (err) {

@@ -178,9 +178,29 @@ export function stableSendId(name: string, ...parts: unknown[]): string {
  * write a background loop repeats until it lands (a task's push) is keyed by the object and its
  * revision instead; an id of an object that is never made again (a remote item's delete) by that
  * object. Every send id site is listed in tests/core/plugins/send-ids-ratchet.test.ts.
+ *
+ * Inside withActionId (the leader forwarded the action under its own id: an op call's call id, a
+ * client write's op id) the part is derived from that id, the name and how many sends of that name
+ * the action made before: a copy of the action the leader forwards again (an agent's retry after a
+ * 504 "may have gone through") is the same send, which the leader's permit counts once.
  */
 export function actionSendId(name: string): string {
-  return `${name}:${randomBytes(12).toString('hex')}`
+  const action = actionIds.getStore()
+  if (!action) return `${name}:${randomBytes(12).toString('hex')}`
+  const n = action.sends.get(name) ?? 0
+  action.sends.set(name, n + 1)
+  return `${name}:${createHash('sha256').update(`${action.id}\0${name}\0${n}`).digest('hex').slice(0, 24)}`
+}
+
+const actionIds = new AsyncLocalStorage<{ id: string; sends: Map<string, number> }>()
+
+/**
+ * Run `fn` as the one action `id` names, as the leader forwarded it (replica/backend-door.ts): an op
+ * call's call id (`call:<id>`) or a client write's op id (`op:<id>`). No id: `fn` as it is, and each
+ * actionSendId inside is new.
+ */
+export function withActionId<T>(id: string | undefined, fn: () => T): T {
+  return id ? actionIds.run({ id, sends: new Map() }, fn) : fn()
 }
 
 /** The most attempts under one send id (each after a 'not-sent' one). */

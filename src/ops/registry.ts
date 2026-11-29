@@ -88,6 +88,12 @@ export interface OpCaller {
    * for it; left out, the caller reads the result as it is (a person, server code, `_full`).
    */
   answer?: AnswerFit
+  /**
+   * The call id a write op runs under (op-calls.ts runs it once per id). A handler that hands the
+   * call on to another machine (a placed plugin's forward, backend-op-forward.ts) passes it, so the
+   * sends made there for this call are named by it and a copy of the call is never sent twice.
+   */
+  callId?: string
 }
 
 export interface WalnutOp {

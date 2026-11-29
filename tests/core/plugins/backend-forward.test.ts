@@ -24,6 +24,7 @@ import { ambientCallerOrigin, LOCAL_ORIGIN, withCallerOrigin } from '../../../sr
 import { JobRouteError } from '../../../src/core/plugin-jobs/serve.js'
 import { createPluginBodyParser, createPluginRouteDispatcher } from '../../../src/web/plugin-route-dispatcher.js'
 import { BACKEND_OP_PATH, BACKEND_OPS_PATH } from '../../../src/lib/plugin-backend-names.js'
+import { actionSendId, withActionId } from '../../../src/core/plugins/outward-send.js'
 
 const closers: Array<() => Promise<void>> = []
 let doorPort = 0
@@ -49,7 +50,10 @@ beforeAll(async () => {
   router.get('/', (req, res) => res.json({ from: 'machine-a', origin: req.headers['x-walnut-origin'] ?? null, auth: req.headers.authorization ?? null }))
   const echo = Router()
   echo.post('/', (req, res) => res.status(201).json({ got: req.body }))
-  registry.register('acme', createMockPlugin({ id: 'acme', httpRoutes: [{ method: 'get', path: '/status', handler: router }, { method: 'post', path: '/echo', handler: echo }] }))
+  // A write that makes two sends, telling the ids they are counted under.
+  const book = Router()
+  book.post('/', (_req, res) => res.json({ ids: [actionSendId('acme-book'), actionSendId('acme-book')] }))
+  registry.register('acme', createMockPlugin({ id: 'acme', httpRoutes: [{ method: 'get', path: '/status', handler: router }, { method: 'post', path: '/echo', handler: echo }, { method: 'post', path: '/book', handler: book }] }))
   registry.register('other', createMockPlugin({ id: 'other', httpRoutes: [{ method: 'get', path: '/status', handler: router }] }))
   const leaderDoor = createLeaderDoor({
     devices: { put: async () => ({}) } as unknown as DeviceCopy,
@@ -80,7 +84,13 @@ beforeAll(async () => {
     handler: async () => ({ origin: ambientCallerOrigin() ?? null, nested: await callPluginOp('acme', 'acme_wipe', {}, LOCAL_ORIGIN, undefined, 'plugin-code') }),
     tags: { readonly: true, remote: 'allow' },
   })
-  closers.push(async () => { wipe.dispose(); nested.dispose() })
+  const booking = definePluginOp('acme', {
+    name: 'acme_book', title: 'Book', description: 'Books a slot on machine A.',
+    input: {},
+    handler: async () => ({ ids: [actionSendId('acme-book'), actionSendId('acme-book')] }),
+    tags: { readonly: false, remote: 'allow' },
+  })
+  closers.push(async () => { wipe.dispose(); nested.dispose(); booking.dispose() })
   // A machine that takes the stream and never answers.
   const silent = net.createServer((s) => { s.on('error', () => {}) })
   silentPort = await listen(silent)
@@ -112,6 +122,17 @@ function deps(o: Partial<BackendForwardDeps> & { port?: number } = {}): BackendF
   }
 }
 const get = (path: string, headers: Record<string, string> = {}) => ({ pluginId: 'acme', method: 'GET', path, headers, body: Buffer.alloc(0) })
+
+let probes = 0
+/** The call id the executor hands a handler of an op of this kind called under `callId`. */
+async function proxyCallIdOf(tags: { readonly: boolean }, callId: string): Promise<string | null> {
+  const name = `acme_probe_${++probes}`
+  const probe = definePluginOp('acme', { name, title: 'Probe', description: 'Tells its call id.', input: {}, handler: async (_a, _c, caller) => ({ callId: caller?.callId ?? null }), tags: { ...tags, remote: 'allow' } })
+  try {
+    const r = await executeOp(name, {}, { origin: LOCAL_ORIGIN, callerPluginId: 'acme', callId })
+    return (r as { result: { callId: string | null } }).result.callId
+  } finally { probe.dispose() }
+}
 
 describe('a placed plugin\'s routes, forwarded', () => {
   it('reach the replica that runs it, run there for the leader\'s caller, never with the caller\'s credentials', async () => {
@@ -195,7 +216,7 @@ describe('a placed plugin\'s agent tools, forwarded', () => {
     // The real deadline: the first op call there loads every core op.
     const slow = deps({ timeoutMs: 10_000 })
     const ops = await backendOpCatalogue(slow, 'acme')
-    expect(ops.map((o) => o.name).sort()).toEqual(['acme_hello', 'acme_nested', 'acme_wipe'])
+    expect(ops.map((o) => o.name).sort()).toEqual(['acme_book', 'acme_hello', 'acme_nested', 'acme_wipe'])
     expect(ops.find((o) => o.name === 'acme_hello')!.inputSchema).toMatchObject({ type: 'object', properties: { name: { type: 'string' } } })
     expect(await callBackendOp(slow, 'acme', 'acme_hello', { name: 'marina' }, { readonly: true })).toMatchObject({ hello: 'marina', from: 'machine-a' })
     // Never an op the plugin does not own there.
@@ -227,6 +248,37 @@ describe('a placed plugin\'s agent tools, forwarded', () => {
     // A value that is no origin runs as the lowest class, refused as a remote host is.
     const odd = await callBackendOp(slow, 'acme', 'acme_nested', {}, { readonly: true, origin: 'admin' }) as { origin: string; nested: { ok: boolean } }
     expect(odd).toMatchObject({ origin: 'unknown', nested: { ok: false } })
+  })
+
+  // Review round 3 (R2): a copy of an agent's write forwarded again (its retry after a 504 "may have
+  // gone through") drew new random send ids there, so the leader's permit counted it as a new send.
+  it('a write runs there as the call the leader names: every copy of it makes the same sends, a call with no id new ones', async () => {
+    const slow = deps({ timeoutMs: 10_000 })
+    const derived = (id: string) => withActionId(id, () => [actionSendId('acme-book'), actionSendId('acme-book')])
+    const entry = (await backendOpCatalogue(slow, 'acme')).find((o) => o.name === 'acme_book')!
+    const proxy = forwardOpOf(slow, 'acme', entry)
+    const viaLeader = (callId?: string) => proxy.handler!({}, async () => ({}), { kind: 'agent', ...(callId ? { callId } : {}) }) as Promise<{ ids: string[] }>
+    const first = await viaLeader('oc-acmebook01')
+    expect(first.ids).toEqual(derived('call:oc-acmebook01'))
+    expect(new Set(first.ids).size).toBe(2)
+    expect((await viaLeader('oc-acmebook01')).ids).toEqual(first.ids)
+    expect((await viaLeader('oc-acmebook02')).ids).not.toContain(first.ids[0])
+    expect((await viaLeader()).ids).not.toEqual((await viaLeader()).ids)
+    // A value that is no call id names nothing: new ids, as with none.
+    const odd = (await callBackendOp(slow, 'acme', 'acme_book', {}, { readonly: false, callId: 'not a call id' })) as { ids: string[] }
+    expect(odd.ids).not.toEqual(derived('call:not a call id'))
+    // The leader's executor hands a write's call id to the handler, a read's never.
+    expect(await proxyCallIdOf({ readonly: false }, 'oc-acmebook03')).toBe('oc-acmebook03')
+    expect(await proxyCallIdOf({ readonly: true }, 'oc-acmebook04')).toBeNull()
+  })
+
+  it('a route write runs there as the client\'s op id names it; a write without one makes new sends', async () => {
+    const post = (headers: Record<string, string>) => forwardBackendRoute(deps(), { pluginId: 'acme', method: 'POST', path: '/book', headers: { 'content-type': 'application/json', ...headers }, body: Buffer.from('{}') })
+      .then((r) => JSON.parse(r.body.toString()).ids as string[])
+    const first = await post({ 'x-walnut-op-id': 'op-acme-book-1' })
+    expect(first).toEqual(withActionId('op:op-acme-book-1', () => [actionSendId('acme-book'), actionSendId('acme-book')]))
+    expect(await post({ 'x-walnut-op-id': 'op-acme-book-1' })).toEqual(first)
+    expect(await post({})).not.toEqual(await post({}))
   })
 
   it('are registered here as forwards while it is held, only under its own prefix, and go when it runs here again', async () => {
