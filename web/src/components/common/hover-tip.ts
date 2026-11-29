@@ -1,10 +1,12 @@
 /**
- * The hint of a worker-fold control ([data-fold-tip]): shown the moment the pointer or keyboard
- * focus is on it, never a native title with its delay (2026-11-11: "立马就显示一个 hover over").
- * One fixed box on the body, placed above the control (below when there is no room) and kept inside
- * the window, so a narrow task column or its scroller never cuts it off.
+ * The one tooltip a control shows the moment the pointer or the keyboard focus is on it, never a
+ * native title with its delay (2026-11-11, the worker folds: "立马就显示一个 hover over"): a control
+ * with `data-tip` shows its words in one fixed `wn-tip` box on the body. It is placed above the control by default, or below or at its right (`data-tip-side`), on
+ * the other side when there is no room, and kept inside the window, so a narrow column or its
+ * scroller never cuts it off. A disabled key that says why it cannot be pressed (aria-disabled, so
+ * Tab still reaches it) carries its reason this way, and names the same words with aria-describedby.
  */
-const SELECTOR = '[data-fold-tip]';
+const SELECTOR = '[data-tip]';
 const GAP = 6;
 const EDGE = 6;
 
@@ -18,6 +20,8 @@ let watch: number | null = null;
 let px = -1;
 let py = -1;
 
+const wordsOf = (el: HTMLElement): string => el.dataset.tip ?? '';
+
 function hide(): void {
   anchor = null;
   if (box) box.hidden = true;
@@ -27,19 +31,30 @@ function hide(): void {
 function place(el: HTMLElement): void {
   if (!box) {
     box = document.createElement('div');
-    box.className = 'worker-fold-tip wn-tip';
+    box.className = 'hover-tip wn-tip';
     box.setAttribute('role', 'tooltip');
-    box.dataset.testid = 'worker-fold-tip';
+    box.dataset.testid = 'hover-tip';
     document.body.appendChild(box);
   }
-  box.textContent = el.dataset.foldTip ?? '';
+  box.textContent = wordsOf(el);
   box.hidden = false;
   const r = el.getBoundingClientRect();
   const w = box.offsetWidth;
   const h = box.offsetHeight;
-  const left = Math.max(EDGE, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - EDGE));
-  const above = r.top - GAP - h;
-  const top = above >= EDGE ? above : Math.min(r.bottom + GAP, window.innerHeight - h - EDGE);
+  const side = el.dataset.tipSide;
+  let left: number;
+  let top: number;
+  if (side === 'right' && r.right + GAP + w <= window.innerWidth - EDGE) {
+    left = r.right + GAP;
+    top = Math.max(EDGE, Math.min(r.top + r.height / 2 - h / 2, window.innerHeight - h - EDGE));
+  } else {
+    left = Math.max(EDGE, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - EDGE));
+    const above = r.top - GAP - h;
+    const below = r.bottom + GAP;
+    top = side === 'below'
+      ? (below + h <= window.innerHeight - EDGE ? below : Math.max(EDGE, above))
+      : (above >= EDGE ? above : Math.min(below, window.innerHeight - h - EDGE));
+  }
   box.style.left = `${Math.round(left)}px`;
   box.style.top = `${Math.round(top)}px`;
 }
@@ -49,7 +64,7 @@ function place(el: HTMLElement): void {
     place, it redraws. */
 function follow(): void {
   if (!anchor || !box) return;
-  const words = anchor.dataset.foldTip ?? '';
+  const words = wordsOf(anchor);
   const r = anchor.getBoundingClientRect();
   if (!anchor.isConnected || !words || (r.width === 0 && r.height === 0)) { hide(); return; }
   // A hover's control moved out from under a still pointer (a row it added pushed it down).
@@ -58,7 +73,7 @@ function follow(): void {
 }
 
 function show(el: HTMLElement, from: 'hover' | 'focus'): void {
-  if (!el.dataset.foldTip) return;
+  if (!wordsOf(el)) return;
   anchor = el;
   source = from;
   place(el);
@@ -70,7 +85,7 @@ function tipOf(target: EventTarget | null): HTMLElement | null {
 }
 
 /** Installs the one document listener set; safe to call from every control's render. */
-export function installFoldTip(): void {
+export function installHoverTip(): void {
   if (installed || typeof document === 'undefined') return;
   installed = true;
   document.addEventListener('pointermove', (e) => { px = e.clientX; py = e.clientY; }, true);

@@ -296,6 +296,9 @@ html .wn-key {
   text-align: center;
 }
 
+/* A tooltip the hover tip hid (components/common/hover-tip.ts) takes no room and draws nothing. */
+html .wn-tip[hidden] { display: none; }
+
 html .wn-tip {
   position: fixed;
   max-width: min(360px, calc(100vw - 12px));

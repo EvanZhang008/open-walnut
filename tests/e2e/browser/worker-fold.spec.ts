@@ -79,10 +79,10 @@ test.describe('worker fold', () => {
     // it does as soon as the pointer is on it (no native title delay).
     await item1.hover()
     const takeOut = item1.getByTestId('worker-fold-separate')
-    await expect(takeOut).toHaveAttribute('data-fold-tip', /^Show on its own row \(stays in this team\)$/)
+    await expect(takeOut).toHaveAttribute('data-tip', /^Show on its own row \(stays in this team\)$/)
     await expect(takeOut).not.toHaveAttribute('title', /./)
     await takeOut.hover()
-    const tip = page.getByTestId('worker-fold-tip')
+    const tip = page.getByTestId('hover-tip')
     await expect(tip).toBeVisible({ timeout: 500 })
     await expect(tip).toHaveText('Show on its own row (stays in this team)')
     await takeOut.click()
@@ -95,7 +95,7 @@ test.describe('worker fold', () => {
     await expect(tip).toBeHidden()
     const row1 = statusSectionCard(panel, 'waiting', w1)
     await expect(row1).toBeVisible()
-    await expect(item1.getByTestId('worker-fold-back')).toHaveAttribute('data-fold-tip', /^Put back into /)
+    await expect(item1.getByTestId('worker-fold-back')).toHaveAttribute('data-tip', /^Put back into /)
     await page.reload()
     await selectSection(page, 'All')
     await setStatusSectionOpen(panel, 'waiting', true)
@@ -111,7 +111,7 @@ test.describe('worker fold', () => {
 
     // The whole team, then all back.
     // The words say the team stays: showing workers as rows never takes them from their leader.
-    await expect(tree.getByTestId('worker-fold-show-all')).toHaveAttribute('data-fold-tip', 'Show all 2 on their own rows (they stay in this team)')
+    await expect(tree.getByTestId('worker-fold-show-all')).toHaveAttribute('data-tip', 'Show all 2 on their own rows (they stay in this team)')
     await tree.getByTestId('worker-fold-show-all').click()
     await expect(statusSectionCard(panel, 'waiting', w1)).toBeVisible()
     await expect(statusSectionCard(panel, 'waiting', w2)).toBeVisible()
@@ -237,7 +237,7 @@ test.describe('worker fold', () => {
       await item.hover()
       const ctl = item.getByTestId('worker-fold-separate')
       await ctl.hover()
-      const tip = page.getByTestId('worker-fold-tip')
+      const tip = page.getByTestId('hover-tip')
       await expect(tip).toBeVisible({ timeout: 500 })
       const box = (await tip.boundingBox())!
       expect(box.x, `hint left edge in a ${width}px column`).toBeGreaterThanOrEqual(0)
@@ -255,14 +255,14 @@ test.describe('worker fold', () => {
     await ctl.focus()
     await page.keyboard.press('Shift+Tab')
     await page.keyboard.press('Tab')
-    const tip = page.getByTestId('worker-fold-tip')
+    const tip = page.getByTestId('hover-tip')
     await expect(tip).toHaveText('Show on its own row (stays in this team)')
     await page.mouse.move(view.width - 2, view.height - 2)
     await page.mouse.move(view.width - 40, view.height - 40)
     await expect(tip).toBeVisible()
     // Focus moves on: the box names the newly focused control, or hides when it has no hint.
     await page.keyboard.press('Tab')
-    const next = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.foldTip ?? null)
+    const next = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.tip ?? null)
     if (next) await expect(tip).toHaveText(next)
     else await expect(tip).toBeHidden()
   })

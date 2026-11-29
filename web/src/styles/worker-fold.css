@@ -135,10 +135,6 @@
 .worker-fold-item.is-out .worker-fold-action { visibility: visible; }
 .worker-fold-foot { padding: 2px 0 0 26px; }
 
-/* What a control does, shown the moment the pointer is on it (fold-tip.ts; a native title waits about
-   a second): the one tooltip, wn-tip (overlay-family.css). */
-.worker-fold-tip[hidden] { display: none; }
-
 /* A worker shown separately: the put-back arrow on the row's hover, beside its start button. */
 .status-section-card .worker-fold-row-back { display: none; }
 .status-section-card:hover .worker-fold-row-back,

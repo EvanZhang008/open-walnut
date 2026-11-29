@@ -66,7 +66,7 @@ describe('overlay family: one look and one close for every floating surface', ()
 
   it('finds the overlays it guards', () => {
     const m = members();
-    for (const known of ['task-kebab-menu', 'wn-context-menu', 'app-modal', 'cal-create-popover', 'worker-fold-tip']) expect(m, known).toContain(known);
+    for (const known of ['task-kebab-menu', 'wn-context-menu', 'app-modal', 'cal-create-popover', 'hover-tip']) expect(m, known).toContain(known);
     expect(portalRoots('createPortal(<div className="a wn-scrim"><div className={`b wn-dialog${x ? " c" : ""}`} /></div>, document.body)'))
       .toEqual([['a', 'wn-scrim', 'b', 'wn-dialog']]);
     // 2026-11-21 review: an aliased createPortal, other spellings of Escape and a hook named only
