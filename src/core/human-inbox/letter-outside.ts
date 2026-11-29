@@ -48,6 +48,7 @@ export const WALNUT_LETTER_KIND_WORDS: Readonly<Record<string, WordsRule>> = {
   'offline-conflict': { outside: null, why: 'the user\'s own edits that met while a host was away' },
   'local-network-blocked': { outside: null, why: 'Walnut\'s words around a host name' },
   'ssh-cert-expiry': { outside: null, why: 'Walnut\'s words, a host name and the SSH error line of the user\'s own machine' },
+  'leader-takeover': { outside: null, why: 'Walnut\'s words around two machine ids and the moment of the standby copy' },
 };
 
 /**
