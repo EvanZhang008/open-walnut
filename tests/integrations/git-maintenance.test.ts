@@ -36,7 +36,8 @@ import {
   DEBRIS_COUNT_TRIGGER,
   COMPACTION_BACKUP_MAX_AGE_DAYS,
   FAILED_GC_BACKOFF_MS,
-  parseLooseBytes,
+  estimateLooseBytes,
+  LOOSE_SAMPLE_DIRS,
 } from '../../src/integrations/git-maintenance.js';
 import { WALNUT_HOME } from '../../src/constants.js';
 
@@ -377,26 +378,77 @@ describe('maintainRepo', () => {
   it('between weekly gcs, loose objects past the line are packed by an incremental repack that leaves the gc clock alone', async () => {
     await maintainRepo(repo, { force: true })
     const lastGc = readLastRun(gitDir)
+    // Enough objects that the sampled fan-out dirs certainly hold some ((15/16)^300 odds they hold none).
     for (let i = 0; i < 3; i++) {
-      await fsp.writeFile(path.join(repo, `g${i}.json`), JSON.stringify({ i, pad: 'x'.repeat(5000) }))
+      for (let j = 0; j < 100; j++) await fsp.writeFile(path.join(repo, `g${i}-${j}.json`), JSON.stringify({ i, j, pad: 'x'.repeat(500) }))
       run(`git add -A && git commit -q -m g${i}`, repo)
     }
-    const loose = parseLooseBytes(run('git count-objects -v', repo))
+    // Unreachable loose objects (a rolled-back rewrite's chain): an old one goes, a fresh one stays.
+    const oldGarbage = run('echo old-unreachable | git hash-object -w --stdin', repo)
+    const freshGarbage = run('echo fresh-unreachable | git hash-object -w --stdin', repo)
+    const oldPath = path.join(gitDir, 'objects', oldGarbage.slice(0, 2), oldGarbage.slice(2))
+    const twoHoursAgo = new Date(Date.now() - 2 * 3600_000)
+    fs.utimesSync(oldPath, twoHoursAgo, twoHoursAgo)
+    const loose = await estimateLooseBytes(gitDir)
     expect(loose).toBeGreaterThan(0)
     // under the line: nothing runs
     expect((await maintainRepo(repo, { pauseSync: true, looseTriggerBytes: loose + 1 })).ran).toBe(false)
     const result = await maintainRepo(repo, { pauseSync: true, looseTriggerBytes: loose })
     expect(result.error).toBeUndefined()
     expect(result).toMatchObject({ ran: true, reason: 'loose' })
-    expect(parseLooseBytes(run('git count-objects -v', repo))).toBe(0)
+    expect(fs.existsSync(oldPath)).toBe(false)
+    expect(run(`git cat-file -t ${freshGarbage}`, repo)).toBe('blob')
+    // Only the fresh unreachable blob is still loose.
+    expect(run('git count-objects -v', repo)).toMatch(/^count: 1$/m)
     expect(readLastRun(gitDir)).toEqual(lastGc)
     expect(run('git fsck --no-progress', repo)).not.toMatch(/missing|error/i)
     expect(run('git log --oneline', repo).split('\n').length).toBe(4)
   });
 
-  it('parseLooseBytes reads the size line of git count-objects -v in KiB', () => {
-    expect(parseLooseBytes('count: 97089\nsize: 2663424\nin-pack: 1\n')).toBe(2663424 * 1024)
-    expect(parseLooseBytes('')).toBe(0)
+  it('estimateLooseBytes scales the sampled fan-out dirs to all 256 and counts object files only', async () => {
+    const fake = path.join(os.tmpdir(), `walnut-loose-est-${process.pid}-${Date.now()}`)
+    try {
+      const sampled = LOOSE_SAMPLE_DIRS[0]
+      const unsampled = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0')).find((d) => !LOOSE_SAMPLE_DIRS.includes(d))!
+      expect(LOOSE_SAMPLE_DIRS).toHaveLength(16)
+      expect(new Set(LOOSE_SAMPLE_DIRS).size).toBe(16)
+      for (const d of [sampled, unsampled]) await fsp.mkdir(path.join(fake, 'objects', d), { recursive: true })
+      const obj = path.join(fake, 'objects', sampled, 'a'.repeat(38))
+      await fsp.writeFile(obj, Buffer.alloc(10_000, 1))
+      await fsp.writeFile(path.join(fake, 'objects', sampled, 'tmp_obj_crashed'), Buffer.alloc(50_000, 1))
+      await fsp.writeFile(path.join(fake, 'objects', unsampled, 'b'.repeat(38)), Buffer.alloc(50_000, 1))
+      const st = fs.statSync(obj)
+      const disk = st.blocks > 0 ? st.blocks * 512 : st.size
+      expect(await estimateLooseBytes(fake)).toBe(disk * 16)
+      // A repo with no loose dirs, or none readable, reads as empty.
+      expect(await estimateLooseBytes(path.join(fake, 'missing'))).toBe(0)
+    } finally {
+      await fsp.rm(fake, { recursive: true, force: true })
+    }
+  });
+
+  it('guard: no data-repo measurement walks every loose object with git count-objects', () => {
+    // count-objects stats every loose file; on a 906k-object pile it took two minutes and its
+    // timeout read as "nothing loose" (2026-11-28). A new caller must sample, or be named here
+    // with why it is safe: a small repo and a failure that does not read as "healthy".
+    const allowed = new Map<string, string>([
+      ['src/providers/transfer-pack-core.ts', 'sizes a task workspace bundle; a failure gives the minimum deadline, not a health verdict'],
+      ['src/lib/leader-home-gate.ts', 'lists read-only git verbs; runs none'],
+    ])
+    const root = path.resolve(__dirname, '../..')
+    const hits: string[] = []
+    const walk = (dir: string): void => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (/\.(ts|tsx|mjs|js)$/.test(e.name)) {
+          const code = fs.readFileSync(p, 'utf-8').split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
+          if (code.includes('count-objects')) hits.push(path.relative(root, p))
+        }
+      }
+    }
+    walk(path.join(root, 'src'))
+    expect(hits.filter((h) => !allowed.has(h))).toEqual([])
   });
 
   it('does nothing when not due and not forced', async () => {

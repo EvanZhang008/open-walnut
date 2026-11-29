@@ -3891,26 +3891,56 @@ export function sumDistinctBlobBytes(lsTreeZ: string): number {
   return total;
 }
 
+/** Marker (in the repo's .git, machine-local, never synced) holding the last user-file measurement. */
+const USER_FILE_BYTES_FILE = 'walnut-user-file-bytes';
+
+/** A remembered user-file measurement older than this no longer stands in: a long outage judges stricter again. */
+export const USER_FILE_BYTES_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** The last user-file measurement this repo answered, or null. Exported for tests. */
+export function readLastUserFileBytes(repoDir = WALNUT_HOME): { bytes: number; at: number } | null {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(path.join(repoDir, '.git', USER_FILE_BYTES_FILE), 'utf-8')) as { bytes?: unknown; at?: unknown };
+    return typeof parsed.bytes === 'number' && parsed.bytes >= 0 && typeof parsed.at === 'number' ? { bytes: parsed.bytes, at: parsed.at } : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Bytes of the user's own files (attachments under USER_FILE_DIRS) in HEAD. A
- * child process (never a sync call on the event loop); 0 when git cannot answer,
- * which only makes the sentinel stricter, and says so in the log.
+ * child process (never a sync call on the event loop). When git cannot answer
+ * (a timeout on a slow repo), the last answer it gave stands: attachments change
+ * slowly, and judging without them raised a false "repo too large" card four
+ * times on 2026-11-28, when 906k loose objects made `ls-tree -l` miss its 60 s
+ * budget on a repo that was well under its line. A repo never measured, or not
+ * for USER_FILE_BYTES_MAX_AGE_MS, is judged without them (stricter), and the log says so.
  */
 export async function trackedUserFileBytes(repoDir = WALNUT_HOME): Promise<number> {
+  const fallback = (detail: Record<string, unknown>): number => {
+    const last = readLastUserFileBytes(repoDir);
+    if (last && Date.now() - last.at < USER_FILE_BYTES_MAX_AGE_MS) {
+      log.git.warn('repo-size sentinel could not measure the user files; using the last measurement', { ...detail, bytes: last.bytes, measuredAt: new Date(last.at).toISOString() });
+      return last.bytes;
+    }
+    log.git.warn('repo-size sentinel could not measure the user files; judging without them', detail);
+    return 0;
+  };
+  let bytes: number;
   try {
     const { code, stdout, stderr } = await execGitArgsStatus(
       ['ls-tree', '-r', '-l', '-z', 'HEAD', '--', ...USER_FILE_DIRS],
       { cwd: repoDir, timeout: 60_000 },
     );
-    if (code !== 0) {
-      log.git.warn('repo-size sentinel could not measure the user files; judging without them', { code, stderr: stderr.trim().slice(0, 300) });
-      return 0;
-    }
-    return sumDistinctBlobBytes(stdout);
+    if (code !== 0) return fallback({ code, stderr: stderr.trim().slice(0, 300) });
+    bytes = sumDistinctBlobBytes(stdout);
   } catch (err) {
-    log.git.warn('repo-size sentinel could not measure the user files; judging without them', { error: String(err) });
-    return 0;
+    return fallback({ error: String(err) });
   }
+  try {
+    await fs.promises.writeFile(path.join(repoDir, '.git', USER_FILE_BYTES_FILE), JSON.stringify({ bytes, at: Date.now() }), 'utf-8');
+  } catch { /* best-effort: a missing marker only means the next failure judges stricter */ }
+  return bytes;
 }
 
 /**

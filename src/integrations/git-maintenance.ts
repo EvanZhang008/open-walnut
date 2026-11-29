@@ -94,37 +94,65 @@ export const REWRITE_MAINTENANCE_DELAY_MS = 60_000;
 export type MaintenanceReason = 'interval' | 'size' | 'debris' | 'backup' | 'rewrite' | 'loose' | 'forced';
 
 /**
- * Loose objects (`git count-objects -v` size) past this are packed by an incremental repack
- * between the weekly gcs. git-sync turns `gc.auto` off and commits multi-MB JSON files all day,
- * and packDirBytes never sees loose objects: on 2026-11-16 the Mac's data repo held 2.5 GB of
- * them while its disk sat at 99%; one `repack -d` packed them into 20 MB.
+ * Loose-object bytes past this are packed by an incremental repack between the weekly gcs.
+ * git-sync turns `gc.auto` off and commits multi-MB JSON files all day, and packDirBytes never
+ * sees loose objects: on 2026-11-16 the Mac's data repo held 2.5 GB of them while its disk sat
+ * at 99%; one `repack -d` packed them into 20 MB.
  */
 export const LOOSE_TRIGGER_BYTES = 1024 * 1024 * 1024;
 
-/** The `size:` line of `git count-objects -v` (KiB) in bytes; 0 when absent. Exported for tests. */
-export function parseLooseBytes(countObjects: string): number {
-  const m = /^size:\s*(\d+)/m.exec(countObjects);
-  return m ? Number(m[1]) * 1024 : 0;
+/** The fan-out dirs estimateLooseBytes reads: 16 of the 256, spread across the hash space. */
+export const LOOSE_SAMPLE_DIRS: readonly string[] = Array.from({ length: 16 }, (_, i) => (i * 16 + 7).toString(16).padStart(2, '0'));
+
+/** Disk space a file takes (its blocks, as `git count-objects` counts it); its length where blocks are not reported. */
+function diskBytes(st: fs.Stats): number {
+  return st.blocks > 0 ? st.blocks * 512 : st.size;
 }
 
-async function looseBytes(repoDir: string): Promise<number> {
-  try {
-    return parseLooseBytes(await execGitGroup('git count-objects -v', { cwd: repoDir, timeout: 60_000 }));
-  } catch {
-    return 0;
+/**
+ * Loose-object bytes, estimated from a sample of the fan-out dirs, the way git's own
+ * `gc --auto` counts (it reads objects/17 alone): object ids are uniform hashes, so 16 of the
+ * 256 dirs hold a sixteenth of the objects. Bytes are disk space, as count-objects reports.
+ * Async reads only, a sixteenth of the pile, and a dir it cannot read counts as empty.
+ *
+ * Never `git count-objects -v`: it stats every loose file, the larger the pile the slower,
+ * and its timeout read as "nothing loose". On 2026-11-28 the Mac's 906k loose objects took
+ * it two minutes, past its 60 s budget, so the repack never ran while they grew to 7.2 GiB,
+ * and the slow repo then timed out the size sentinel's other measurement (a false alarm).
+ */
+export async function estimateLooseBytes(gitDir: string, sampleDirs: readonly string[] = LOOSE_SAMPLE_DIRS): Promise<number> {
+  if (sampleDirs.length === 0) return 0;
+  let sampled = 0;
+  for (const d of sampleDirs) {
+    const dir = path.join(gitDir, 'objects', d);
+    let names: string[];
+    try { names = await fs.promises.readdir(dir); } catch { continue; }
+    // Object files only: a crashed write's tmp_obj_* is debris, not an object.
+    const objects = names.filter((n) => /^[0-9a-f]{38,62}$/.test(n));
+    for (let i = 0; i < objects.length; i += 256) {
+      const sizes = await Promise.all(objects.slice(i, i + 256).map((n) =>
+        fs.promises.stat(path.join(dir, n)).then(diskBytes, () => 0)));
+      for (const size of sizes) sampled += size;
+    }
   }
+  return Math.round((sampled * 256) / sampleDirs.length);
 }
 
 /**
  * Pack what is loose into one new pack and drop the loose copies (`-d`), without `-a`: it never
  * rewrites the big pack, so it needs only the new pack's space and minutes, not the full gc's.
- * Unreachable loose objects stay for the weekly gc's age-gated prune.
+ * Then drop the loose objects nothing reaches, with the weekly gc's own expiry (1 hour, so an
+ * object a sync tick or a push is writing now is kept; reflogs and the index still count as
+ * reaching). The repack alone cannot shrink such a pile: on 2026-11-28 the Mac held 839k
+ * unreachable commits, the rewritten chains of compaction attempts that failed and rolled back,
+ * and without the prune the loose trigger would fire every day on a pile it never touches.
  */
 async function runIncrementalRepack(repoDir: string): Promise<void> {
   await execGitGroup(
     'nice -n 10 git -c pack.threads=1 -c pack.windowMemory=256m repack -d -q',
     { cwd: repoDir, timeout: GC_TIMEOUT_MS },
   );
+  await execGitGroup('nice -n 10 git prune --expire=1.hour.ago', { cwd: repoDir, timeout: GC_TIMEOUT_MS });
 }
 
 export interface MaintenanceResult {
@@ -489,13 +517,15 @@ export async function maintainRepo(
 
   let due: MaintenanceReason | null = opts.force ? 'forced' : maintenanceDue(gitDir, Date.now(), { afterRewrite: opts.afterRewrite });
   const looseBackoff = (() => { const f = readLastRun(gitDir).failedAt; return f !== undefined && Date.now() - f < FAILED_GC_BACKOFF_MS })();
-  if (!due && !looseBackoff && await looseBytes(repoDir) >= (opts.looseTriggerBytes ?? LOOSE_TRIGGER_BYTES)) due = 'loose';
+  if (!due && !looseBackoff && await estimateLooseBytes(gitDir) >= (opts.looseTriggerBytes ?? LOOSE_TRIGGER_BYTES)) due = 'loose';
   if (!due) return result;
   result.reason = due;
   result.packBytesBefore = packDirBytes(gitDir);
 
   // Debris sweep is cheap and safe regardless of what gc later does.
-  result.sweptFiles = sweepGitDebris(gitDir);
+  // The loose pass skips the fan-out dirs: their sync walk over a pile this large (906k names on
+  // 2026-11-28) would hold the event loop; the weekly gc's sweep covers their tmp_obj_* debris.
+  result.sweptFiles = sweepGitDebris(gitDir, Date.now(), { scanLoose: due !== 'loose' });
 
   const mustPause = opts.pauseSync === true;
   if (mustPause) {

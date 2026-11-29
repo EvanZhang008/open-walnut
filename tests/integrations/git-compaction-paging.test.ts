@@ -18,7 +18,7 @@ import { execSync } from 'node:child_process';
 import { collectCommitsPaged } from '../../src/integrations/git-compaction.js';
 import {
   checkRepoSize, resetRepoSizeCheckForTest, REPO_SIZE_RECOVERY_KEY,
-  judgeRepoSize, sumDistinctBlobBytes, trackedUserFileBytes, isUserAttachmentPath, USER_FILE_DIRS,
+  judgeRepoSize, sumDistinctBlobBytes, trackedUserFileBytes, readLastUserFileBytes, USER_FILE_BYTES_MAX_AGE_MS, isUserAttachmentPath, USER_FILE_DIRS,
 } from '../../src/integrations/git-sync.js';
 import { artifactsDir } from '../../src/core/artifacts/paths.js';
 import { NOTE_ATTACHMENT_DIR } from '../../src/core/notes/attachment-dir.js';
@@ -203,6 +203,31 @@ describe("repo-size budget: the user's own files are not the repo growing", () =
     await fsp.writeFile(path.join(repoDir, 'artifacts', 'nodes', 't1', 'dump.log'), Buffer.alloc(4000, 3));
     sh('git add -A && git commit -q -m files');
     expect(await trackedUserFileBytes(repoDir)).toBe(3500);
+  });
+
+  it('when git cannot measure the user files, the last measurement stands; a repo never measured judges without them', async () => {
+    const att = path.join(repoDir, 'artifacts', 'notes', 'trip', NOTE_ATTACHMENT_DIR);
+    await fsp.mkdir(att, { recursive: true });
+    await fsp.writeFile(path.join(att, 'v.bin'), Buffer.alloc(3000, 1));
+    sh('git add -A && git commit -q -m files');
+    expect(await trackedUserFileBytes(repoDir)).toBe(3000);
+    expect(readLastUserFileBytes(repoDir)?.bytes).toBe(3000);
+    // A git that cannot answer (2026-11-28: a timeout on a slow repo) keeps the last answer.
+    const head = path.join(repoDir, '.git', 'HEAD');
+    const goodHead = await fsp.readFile(head, 'utf-8');
+    await fsp.writeFile(head, 'not a ref\n');
+    try {
+      expect(await trackedUserFileBytes(repoDir)).toBe(3000);
+      // Too old to stand in: judged without them.
+      const marker = path.join(repoDir, '.git', 'walnut-user-file-bytes');
+      await fsp.writeFile(marker, JSON.stringify({ bytes: 3000, at: Date.now() - USER_FILE_BYTES_MAX_AGE_MS - 1 }));
+      expect(await trackedUserFileBytes(repoDir)).toBe(0);
+      await fsp.rm(marker);
+      expect(readLastUserFileBytes(repoDir)).toBeNull();
+      expect(await trackedUserFileBytes(repoDir)).toBe(0);
+    } finally {
+      await fsp.writeFile(head, goodHead);
+    }
   });
 
   it('guard: every root of the notes vault is a USER_FILE_DIRS entry', () => {
