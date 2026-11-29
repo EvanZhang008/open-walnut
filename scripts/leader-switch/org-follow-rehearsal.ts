@@ -5,12 +5,19 @@
  * new leader moves the two org nodes onto its own daemon one at a time (org/agents-follow.ts) with those records
  * (transfer/engine-records.ts); the lead is mid-turn at the switch and moves only once its turn ends. The plain task
  * stays on the old machine. Every check reads the machine that holds what it checks (machine-io.ts).
+ *
+ * Measured beside it (design: leader switch, section 11): the VP's Brief, Threads, Board and open requests are the same
+ * on the new leader (item 3), its folder's cron fires on one machine at a time and never twice (item 5, the mock CLI's
+ * emulation), the move's transcripts against the original (item 11, org-follow-records.ts), and the old machine's
+ * console landing on the new leader (item 9, org-follow-console.ts). The faults (items 7, 8): org-follow-faults.ts.
  */
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import type { Checks } from './rehearsal.js'
 import type { RemoteWorld } from './remote-world.js'
 import type { Machine } from './world.js'
+import { checkMoveTranscripts, cronOnOneMachine, cronFires, describeRecords, nodeRecords, seedNodeRecords } from './org-follow-records.js'
+import { consoleLandsOnLeader, startMain } from './org-follow-console.js'
 
 /** What the scenario takes from remote-rehearsal.ts (its helpers, passed in: no import cycle). */
 export interface OrgKit {
@@ -24,7 +31,8 @@ export interface OrgKit {
   echoes(m: Machine, sid: string, words: string): Promise<string[]>
   /** Write a few tasks on the leader and wait for a standby batch (the switch's preflight wants it caught up). */
   writeAndBatch(label: string): Promise<void>
-  runSwitch(label: string): Promise<{ code: number | null; out: string; state: { step?: string; id?: string } | null; target: { step?: string } | null }>
+  /** The switch leader -> other; `during` runs while the command runs (from, to). */
+  runSwitch(label: string, during?: (from: Machine, to: Machine) => Promise<void>): Promise<{ code: number | null; out: string; state: { step?: string; id?: string } | null; target: { step?: string } | null }>
   daemonDir(m: Machine): string
   text(p: string): Promise<string | null>
   exists(p: string): Promise<boolean>
@@ -33,6 +41,40 @@ export interface OrgKit {
   cliPidOf(daemonDir: string, sid: string): Promise<number | null>
   pidAlive(m: Machine, pid: number | null): Promise<boolean>
   transcriptHas(m: Machine, sid: string, t: string): Promise<boolean>
+  /** `walnut leader switch --status` on machine `m`, parsed. */
+  status(m: Machine): Promise<Record<string, any> | null>
+  /** Whether each machine's servers run its session daemon in their own process (experiment in_process_daemon). */
+  inProcess: boolean
+  /** The run's measured times and notes (printed after the checks). */
+  times: Record<string, string>
+}
+
+export type Follow = { switchId: string; oldMachine: string; doneAt?: string; nodes: Array<{ taskId: string; state: string; at?: string; tries?: number; toSession?: string; why?: string; records?: { memory: number; missed: string[] } }> }
+
+export interface OrgNode { taskId: string; sid: string; cwd: string; host?: unknown; answered: boolean; why: string }
+
+/**
+ * An org node on `m`'s own daemon answering `message`: the VP task `taskId`, or a new one named `o.name`; its session
+ * started there (in `o.cwd`, else where its start puts it), or, when org autostart started it first, sent the message.
+ */
+export async function startOrgNode(k: OrgKit, m: Machine, taskId: string | null, message: string, o: { name?: string; cwd?: string } = {}): Promise<OrgNode> {
+  const { w } = k
+  if (!taskId) {
+    const made = await w.api(m, 'POST', '/api/v1/org/vps', { name: o.name ?? `Rehearsal VP ${randomBytes(3).toString('hex')}` })
+    taskId = made.json?.task?.id as string | undefined ?? null
+    if (!taskId) return { taskId: '', sid: '', cwd: '', answered: false, why: `create ${made.status} ${JSON.stringify(made.json)?.slice(0, 200)}` }
+  }
+  const started = await w.api(m, 'POST', `/api/v1/tasks/${taskId}/start`, { mode: 'bypass', host: '__local__', message, ...(o.cwd ? { cwd: o.cwd } : {}) })
+  let sid = started.json?.sessionId as string | undefined
+  // Org autostart may have started it first: its session takes the message instead.
+  if (!sid) {
+    sid = (await w.api(m, 'GET', `/api/tasks/${taskId}`)).json?.task?.session_id
+    if (sid) await w.api(m, 'POST', `/api/v1/sessions/${sid}/messages`, { message, text: message })
+  }
+  if (!sid) return { taskId, sid: '', cwd: '', answered: false, why: `start ${started.status} ${JSON.stringify(started.json)?.slice(0, 200)}` }
+  const answered = await k.waitFor(`${taskId} to answer`, async () => (await k.transcriptHas(m, sid!, `echo: ${message}`)) || null, 120_000).then(() => true).catch(() => false)
+  const row = await k.sessionOn(m, sid)
+  return { taskId, sid, cwd: String(row?.cwd ?? ''), host: row?.host, answered, why: '' }
 }
 
 const enc = (p: string) => p.replace(/[^a-zA-Z0-9]/g, '-')
@@ -46,25 +88,9 @@ export async function orgNodes(k: OrgKit): Promise<void> {
   const tag = randomBytes(3).toString('hex')
 
   // ---- before: a VP (idle) and a lead (mid-turn at the switch) on L's own daemon, and a plain task there ----
-  const node = async (name: string, word: string) => {
-    const made = await w.api(L, 'POST', '/api/v1/org/vps', { name: `${name} ${tag}` })
-    const taskId = made.json?.task?.id as string | undefined
-    if (!taskId) return { taskId: '', sid: '', cwd: '', why: `create ${made.status} ${JSON.stringify(made.json)?.slice(0, 200)}` }
-    const started = await w.api(L, 'POST', `/api/v1/tasks/${taskId}/start`, { mode: 'bypass', host: '__local__', message: `ROUND ${word} on A` })
-    let sid = started.json?.sessionId as string | undefined
-    // Org autostart may have started it first: its session takes the message instead.
-    if (!sid) {
-      sid = (await w.api(L, 'GET', `/api/tasks/${taskId}`)).json?.task?.session_id
-      if (sid) await w.api(L, 'POST', `/api/v1/sessions/${sid}/messages`, { message: `ROUND ${word} on A`, text: `ROUND ${word} on A` })
-    }
-    if (!sid) return { taskId, sid: '', cwd: '', why: `start ${started.status} ${JSON.stringify(started.json)?.slice(0, 200)}` }
-    const answered = await k.waitFor(`${name} to answer`, async () => (await k.transcriptHas(L, sid!, `echo: ROUND ${word} on A`)) || null, 120_000).then(() => true).catch(() => false)
-    const row = await k.sessionOn(L, sid)
-    return { taskId, sid, cwd: String(row?.cwd ?? ''), host: row?.host, answered, why: '' }
-  }
-  const vp = await node('Rehearsal VP', `vp ${tag}`)
+  const vp = await startOrgNode(k, L, null, `ROUND vp ${tag} on A`, { name: `Rehearsal VP ${tag}` })
   if (!c.add(`${label}: a VP runs on ${L.id}'s own daemon in its own task folder, and answers`, !!vp.sid && !!vp.answered && LOCAL(vp.host) && vp.cwd.startsWith(L.dir) && vp.cwd.includes(`${path.sep}tasks${path.sep}`), `${vp.why || vp.sid}; host ${vp.host ?? null}; cwd ${vp.cwd}`)) return
-  const lead = await node('Rehearsal lead', `lead ${tag}`)
+  const lead = await startOrgNode(k, L, null, `ROUND lead ${tag} on A`, { name: `Rehearsal lead ${tag}` })
   if (!c.add(`${label}: a second org node (a lead) does too`, !!lead.sid && !!lead.answered && LOCAL(lead.host), `${lead.why || lead.sid}; host ${lead.host ?? null}; cwd ${lead.cwd}`)) return
 
   // Claude Code's own records of the VP's folder, on L, as the CLI keeps them there (fake data).
@@ -90,13 +116,29 @@ export async function orgNodes(k: OrgKit): Promise<void> {
   const queued = `ROUND queued ${tag}`
   await w.api(L, 'POST', `/api/v1/sessions/${lead.sid}/messages`, { message: queued, text: queued })
 
+  // (3) The VP's Brief, Threads, Board, and two requests asked of it that stay open: it waits on the lead (mid-turn).
+  const seeded = await seedNodeRecords(k, L, { taskId: vp.taskId, sid: vp.sid, askerSid: plainSid, busyTaskId: lead.taskId, tag })
+  // (9) Main, to talk to through the old machine's console after the switch.
+  const main = await startMain(k, L, `ROUND main ${tag} on A`)
+  c.add(`${label}: Main runs in ${L.id}'s data home and answers there before the switch`, !!main?.answered && main.cwd === L.home, main ? `${main.why || main.sid}; cwd ${main.cwd}` : 'no Main task')
+  // (5) The VP's folder cron fires on L (the mock CLI's emulation of Claude Code's durable crons).
+  const cronId = `c-${tag}`
+  const firedA = await k.waitFor('the folder cron to fire on L', async () => (await cronFires(L, cronId)).filter((f) => f.sid === vp.sid).length >= 2 || null, 60_000, 500).then(() => true).catch(() => false)
+  c.add(`${label}: before the switch the VP's folder cron fires on ${L.id}, from its CLI there (the mock CLI's emulation of Claude Code's durable crons)`, firedA, `${(await cronFires(L, cronId)).length} fire(s)`)
+  // (11) The VP's last turn on L.
+  const lastWords = `ROUND vp last ${tag} on A`
+  const last = await k.turnAnswered(L, vp.taskId, vp.sid, lastWords)
+  const before = await nodeRecords(k, L, vp.taskId, vp.sid)
+  c.add(`${label}: before the switch the VP has on ${L.id} a Brief, 3 Threads, a Board with 2 projects and 2 open requests asked of it (it waits on 1 of its own), and its last turn is answered`,
+    seeded.why.length === 0 && !!before.brief && before.threads.length === 3 && before.board?.projects.length === 2 && before.asked.length === 2 && before.waiting.length === 1 && last.ok,
+    `${describeRecords(before)}${seeded.why.length ? `; ${seeded.why.join('; ')}` : ''}; last turn ${last.why}`)
+
   // ---- the switch ----
   await k.writeAndBatch('org-nodes')
   const sw = await k.runSwitch(`${label}: switch ${L.id} -> ${O.id}`)
   if (!c.add(`${label}: the switch ${L.id} -> ${O.id} completes`, sw.state?.step === 'done' && sw.target?.step === 'done', `exit ${sw.code}: ${sw.out.trim().split('\n').slice(-2).join(' | ')}`)) return
 
   // ---- after: the VP moves to O at once; the lead waits for its turn, then moves; the plain task stays ----
-  type Follow = { switchId: string; oldMachine: string; doneAt?: string; nodes: Array<{ taskId: string; state: string; toSession?: string; why?: string; records?: { memory: number; missed: string[] } }> }
   const follow = async () => (await w.api(O, 'GET', '/api/leader/agents-follow').catch(() => null))?.json?.follow as Follow | null
   const vpMoved = await k.waitFor('the VP to move to the new leader', async () => (await follow())?.nodes.find((n) => n.taskId === vp.taskId && n.state === 'moved') ?? null, 300_000, 1000).catch(() => null)
   const f1 = await follow()
@@ -108,6 +150,15 @@ export async function orgNodes(k: OrgKit): Promise<void> {
   c.add(`${label}: the plain task is not among the moved nodes`, !f1?.nodes.some((n) => n.taskId === plainTask))
   if (!vpMoved) return
   const newSid = vpMoved.toSession!
+  // (11) The move's transcripts against the original on L (read before anything else moves the VP).
+  for (const t of await checkMoveTranscripts(k, { from: L, to: O, taskId: vp.taskId, sid: vp.sid, cwd: vp.cwd, lastWords })) c.add(`${label}: ${t.name}`, t.ok, t.detail)
+  // (3) Its Brief, Threads, Board and open requests on O, as they were on L.
+  const after = await nodeRecords(k, O, vp.taskId, newSid)
+  c.add(`${label}: its Brief on ${O.id} is the one it had on ${L.id}`, !!after.brief && after.brief.text === before.brief?.text, `${L.id}: ${before.brief?.chars ?? 'none'} chars; ${O.id}: ${after.brief?.chars ?? 'none'} chars (${after.why})`)
+  c.add(`${label}: its Threads on ${O.id} are the ones it had (${before.threads.length})`, after.threads.length === before.threads.length && after.threads.join() === before.threads.join(), `${O.id}: ${after.threads.join(', ') || 'none'}`)
+  c.add(`${label}: its Board on ${O.id} is the one it had (${before.board?.projects.length ?? 0} projects)`, !!after.board && after.board.html === before.board?.html && after.board.projects.join() === before.board.projects.join(), `${O.id}: ${after.board?.projects.join(', ') ?? 'none'}`)
+  c.add(`${label}: the requests still open for it on ${O.id} are the ones it had (${before.asked.length} asked of it, now of its new session; ${before.waiting.length} it waits on)`,
+    after.asked.length === before.asked.length && after.asked.join() === before.asked.join() && after.waiting.join() === before.waiting.join(), `asked ${after.asked.join(', ') || 'none'}; waits on ${after.waiting.join(', ') || 'none'}`)
   const row = await k.sessionOn(O, newSid)
   const taskRootO = path.join(O.dir, '.local', 'state', 'open-walnut', 'tasks')
   c.add(`${label}: the VP's session is on ${O.id}'s own daemon, in its task folder there`, LOCAL(row?.host) && String(row?.cwd ?? '').startsWith(taskRootO), `host ${row?.host ?? null}; cwd ${row?.cwd}`)
@@ -124,12 +175,18 @@ export async function orgNodes(k: OrgKit): Promise<void> {
   const asideA = ((await k.ls(path.join(vp.cwd, '.claude'))) ?? []).filter((n) => n.startsWith('scheduled_tasks.json.moved-'))
   c.add(`${label}: the folder's cron file is on ${O.id} and set aside on ${L.id} (it runs on one machine)`, !!(await k.text(cronO))?.includes(`c-${tag}`) && !(await k.exists(cronA)) && asideA.length === 1, `${cronO}; ${L.id}: ${asideA.join(', ') || 'still there'}`)
   c.add(`${label}: the old copy stays on ${L.id} (its task folder and Claude Code's records)`, await k.exists(path.join(projA, 'memory', 'codename.md')) && await k.exists(vp.cwd))
+  // (5) The cron fires on O from the moved session, none on L since, and no occurrence ran twice.
+  const cronMoved = await cronOnOneMachine(k, { id: cronId, from: L, to: O, toSid: newSid, since: Date.parse(vpMoved.at ?? '') || Date.now() })
+  c.add(`${label}: after the move its folder cron fires on ${O.id} only, and no occurrence ran on both (the mock CLI's emulation)`, cronMoved.ok, cronMoved.detail)
 
   // The next message: the new CLI reads the carried context first (the old turn, the memory's place, the open item).
   const next = await k.turnAnswered(O, vp.taskId, newSid, `ROUND vp ${tag} on B`)
   c.add(`${label}: a message to the VP is answered once on ${O.id}`, next.ok, next.why)
   const carried = await Promise.all([`ROUND vp ${tag} on A`, projO, `Reply to the board ${tag}`].map((t) => k.transcriptHas(O, newSid, t)))
   c.add(`${label}: the new session got the earlier conversation, the memory's place and the open task item`, carried.every(Boolean), `old turn ${carried[0]}, memory dir ${carried[1]}, task item ${carried[2]}`)
+
+  // (9) The old machine's console: talking to the VP, in its Thread, and to Main lands on O.
+  await consoleLandsOnLeader(k, L, O, { vp: { taskId: vp.taskId, sid: newSid, thread: seeded.threads[0] ?? '' }, main: main?.sid ? { taskId: main.taskId, sid: main.sid } : null, walnutId: w.walnutId, tag })
 
   // The lead's turn ends: it moves then, and answers on O once.
   await k.write(gate, 'go')
@@ -177,4 +234,6 @@ export async function orgNodes(k: OrgKit): Promise<void> {
   c.add(`${label}: the VP answers once on ${L.id} after the switch back`, again.ok, again.why)
   const sawB = await k.transcriptHas(L, vpBack.toSession, `ROUND vp ${tag} on B`)
   c.add(`${label}: and it got the turns it had on ${O.id}`, sawB)
+  const cronBack = await cronOnOneMachine(k, { id: cronId, from: O, to: L, toSid: vpBack.toSession, since: Date.parse(vpBack.at ?? '') || Date.now() })
+  c.add(`${label}: after the switch back its folder cron fires on ${L.id} only, and no occurrence ran on both (the mock CLI's emulation)`, cronBack.ok, cronBack.detail)
 }

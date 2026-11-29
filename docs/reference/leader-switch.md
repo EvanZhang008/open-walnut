@@ -630,13 +630,35 @@ experiment on). The server runs from `promoted` on and the commit may land after
   `GET /api/leader/agents-follow` answers it.
 - **Back:** a switch back moves them back the same way; the memory the folder had there is set aside, never lost.
 
-Rehearsed with real servers and daemons and the mock CLI (`--remote --only org-nodes`,
-`scripts/leader-switch/org-follow-rehearsal.ts`): a VP and a lead (mid-turn) on A, a plain task beside them, the switch,
-the VP moved at once, the lead after its turn, the message queued for it during that turn answered once (the old CLI
-had it already and answered it as the turn ended, before the move) and in the new session's context, the plain task
-still on A,
-and the switch back. That the new session reads the placed memory and the carried conversation was checked once by
-hand on the real Claude Code (2.1.322), with fake data.
+Rehearsed with real servers and daemons and the mock CLI (`scripts/leader-switch/org-follow-rehearsal.ts`, with
+`org-follow-records.ts`, `org-follow-console.ts` and `org-follow-faults.ts`):
+
+- `--remote --only org-nodes`: a VP and a lead (mid-turn) on A, a plain task beside them, Main, the switch, the VP
+  moved at once, the lead after its turn, the message queued for it during that turn answered once (the old CLI had it
+  already and answered it as the turn ended, before the move) and in the new session's context, the plain task still
+  on A, and the switch back. Measured there too:
+  - the VP's Brief, three Threads, its Board with two projects and its open requests (two asked of it, one it waits on)
+    read the same on B, by id;
+  - the move's text transcript holds the last turn and as many user and assistant messages as the original, and the
+    raw transcript in the move's archive has the original's sha256;
+  - the folder's cron fires on B only after the move and on A only after the switch back, and no occurrence fires on
+    both. This is the mock CLI's emulation of Claude Code's durable crons: each `MOCK_CRON_TICK_MS` tick is one
+    occurrence, fired by a CLI running in that folder and logged per machine;
+  - A's console takes a message to the VP, a reply in one of its Threads and a message to Main, and each lands on B
+    and is answered once there. B's follower on A serves that console. The check turns the follower on, since B runs
+    from source here and has no build to send, then turns it off again.
+- `--remote --only org-nodes-faults --in-process-daemon off`:
+  - A VP in an isolated workspace is refused before its old session is stopped (`workspace_task`). It stays on A, its
+    follow record and `--status` say why, and it answers through B. A plain VP moves beside it.
+  - For a third VP, the answer to the new session's start is lost: B's own daemon is paused with SIGSTOP the moment
+    the start writes its row. The move stays in flight, and the task's switch error says the start is in doubt. The
+    old session is not started again, and a message sent meanwhile waits. After SIGCONT, the start in doubt is stopped
+    through its owner and the held message is answered once. The follow's second try then moves the VP.
+  - This part needs the daemon in a process of its own: with the daemon inside the server's process there is nothing
+    to pause, so under the default the scenario skips it and says so.
+
+That the new session reads the placed memory and the carried conversation was checked once by hand on the real
+Claude Code (2.1.322), with fake data.
 
 Between switches, the org nodes' records are kept with the standby (`session-carry.ts orgCarrySource`): a third place
 rides each standby batch, after the carry, into `<standby dir>/carry-org` (`carryOrgTargetDir`), with the engine folder
@@ -2249,6 +2271,8 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
   2.1.322; a node is never started from the standby's copy of its records (no automatic takeover). A fork start whose
   answer is lost while the target's own daemon restarts may leave an idle CLI that nobody sends to: the daemon's
   one-CLI-per-id records and its process scan leave fork command lines out (`cli-owner-core.ts`).
+- **Org nodes: no card for the follow.** Each node's state and why are in its follow record
+  (`GET /api/leader/agents-follow`) and in `walnut leader switch --status`; Settings shows neither.
 
 - **Sessions in the data home: no check of the new machine's Claude Code version.** A session moves to the new
   leader's Claude Code whatever its version ([Sessions in the data home](#sessions-in-the-data-home)).

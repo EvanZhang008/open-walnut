@@ -38,6 +38,14 @@
  * "please plan <text>" answers "echo: planned" with an ExitPlanMode call whose plan is "# Plan" and
  * the text, as a plan turn files it in the transcript.
  *
+ * The folder's durable crons, emulated: the real CLI runs the scheduled tasks of the folder it was
+ * started in (`<cwd>/.claude/scheduled_tasks.json`, CronCreate durable). This mock keeps no schedule:
+ * every MOCK_CRON_TICK_MS (default 2000 ms) of the wall clock starts one occurrence of each entry,
+ * which a CLI running at that moment fires once (one that starts later fires from the next one on:
+ * no catch-up), reading the file again at every tick (a file set aside fires nothing more). A fire
+ * runs no turn: it is one line in `$HOME/mock-cron-fires.log` ({at, slot, id, sid, pid, cwd}), so a
+ * rehearsal can tell on which machine each occurrence ran, and whether one ran twice.
+ *
  * Copied into the cluster's own bin dir, so its command line names that dir.
  */
 'use strict'
@@ -293,6 +301,27 @@ function streamLines(total, perSecond, done) {
     if (n.lines >= total && pending.length === 0) { clearInterval(timer); done(n) }
   }, 20)
 }
+/** One occurrence of each of the folder's durable crons per tick (see the file comment). */
+const CRON_TICK_MS = Math.max(200, Number(process.env.MOCK_CRON_TICK_MS || 2000))
+const cronFile = path.join(process.cwd(), '.claude', 'scheduled_tasks.json')
+// The occurrence under way when this CLI started is not its own: it fires from the next one on.
+let cronSlot = Math.floor(Date.now() / CRON_TICK_MS)
+function cronTick() {
+  const slot = Math.floor(Date.now() / CRON_TICK_MS)
+  if (slot === cronSlot) return
+  cronSlot = slot
+  let entries = []
+  try {
+    const doc = JSON.parse(fs.readFileSync(cronFile, 'utf8'))
+    entries = Array.isArray(doc) ? doc : Array.isArray(doc && doc.tasks) ? doc.tasks : []
+  } catch { return }
+  for (const e of entries) {
+    if (!e || typeof e.id !== 'string') continue
+    try { fs.appendFileSync(path.join(os.homedir(), 'mock-cron-fires.log'), JSON.stringify({ at: new Date().toISOString(), slot, id: e.id, sid, pid: process.pid, cwd: process.cwd() }) + '\n') } catch { /* no home */ }
+  }
+}
+setInterval(cronTick, Math.max(50, Math.floor(CRON_TICK_MS / 4))).unref()
+
 /** Prompts this CLI asked and waits on (request id -> its answer). */
 const waiting = new Map()
 /** Ends the held turn running now (an interrupt), or null. */

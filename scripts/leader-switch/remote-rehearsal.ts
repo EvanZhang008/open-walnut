@@ -35,6 +35,7 @@ import { witnessHoldMs } from '../../src/core/leader/permit/rules.js'
 import { computeExpectedDaemonVersion } from '../../src/providers/daemon-version-check.js'
 import { ioAt } from './machine-io.js'
 import { orgNodes, type OrgKit } from './org-follow-rehearsal.js'
+import { orgNodesFaults } from './org-follow-faults.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const last = (out: string, n = 3) => out.trim().split('\n').slice(-n).join(' | ')
@@ -234,7 +235,7 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
     if (!booted) return { checks: c, times, inProcessDaemon, notes }
     const { walnutId, s } = booted
     const catchUpMs = catchUpBoundMs(fillerGb)
-    const ctx: Ctx = { c, w, roles, carried: { tasks: [...s.tasks], notes: [...s.notes], pluginFiles: [...s.pluginFiles] }, times, log, catchUpMs, seen: null }
+    const ctx: Ctx = { c, w, roles, carried: { tasks: [...s.tasks], notes: [...s.notes], pluginFiles: [...s.pluginFiles] }, times, log, catchUpMs, seen: null, inProcess: setting !== 'off' }
     // The command run on B while B is no host of A yet (no host service of this Walnut there): refused, naming A.
     if (want('forwarded')) await forwardNoLink(ctx)
     if (want('main')) {
@@ -478,6 +479,8 @@ interface Ctx {
   catchUpMs: number
   /** The last caught-up standby the rehearsal saw before a switch: a preflight that refuses it is the switch's failure. */
   seen: Extract<CaughtUp, { ok: true }> | null
+  /** Whether each machine's servers run its session daemon in their own process (experiment in_process_daemon). */
+  inProcess: boolean
 }
 
 /** The kill points in the target job (on the new leader's machine): resumed there by hand; the rest in the source job, resumed with --resume. */
@@ -1224,7 +1227,7 @@ async function rehearseMacShaped(root: string, c: Checks, opts: { portA: number;
     if (!shortEnough(c, w)) return
     const booted = await bootWorld(c, w, { log, times, notes })
     if (!booted) return
-    const x: Ctx = { c, w, roles: { leader: w.a, other: w.b }, carried: { tasks: [...booted.s.tasks], notes: [...booted.s.notes], pluginFiles: [...booted.s.pluginFiles] }, times, log, catchUpMs: catchUpBoundMs(0), seen: null }
+    const x: Ctx = { c, w, roles: { leader: w.a, other: w.b }, carried: { tasks: [...booted.s.tasks], notes: [...booted.s.notes], pluginFiles: [...booted.s.pluginFiles] }, times, log, catchUpMs: catchUpBoundMs(0), seen: null, inProcess: opts.inProcessDaemon !== 'off' }
     await macShaped(x, booted.walnutId).catch((err: unknown) => {
       if (err instanceof StandbyNotCaughtUp) c.add('mac-shaped: the standby caught up before its switch (no switch was tried)', false, err.message)
       else c.add('mac-shaped: ran to its end', false, err instanceof Error ? err.stack ?? err.message : String(err))
@@ -1558,8 +1561,9 @@ function orgKit(x: Ctx): OrgKit {
     c: x.c, w: x.w, roles: x.roles, waitFor, sessionOn: (m, sid) => sessionOn(x.w, m, sid),
     turnAnswered: (m, taskId, sid, message) => turnAnswered(x.w, m, taskId, sid, message),
     echoes: (m, sid, words) => echoesWith(x.w, m, sid, words),
-    writeAndBatch: (label) => writeAndBatch(x, label), runSwitch: (label) => runSwitch(x, label),
+    writeAndBatch: (label) => writeAndBatch(x, label), runSwitch: (label, during) => runSwitch(x, label, during ? { during } : {}),
     daemonDir: (m) => x.w.daemons[keyOf(x.w, m)].dir, text, exists, write, ls, cliPidOf, pidAlive, transcriptHas,
+    status: (m) => statusOn(x.w, m), inProcess: x.inProcess, times: x.times,
   }
 }
 
@@ -1576,6 +1580,7 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['kills', kills],
   ['home-sessions', homeSessions],
   ['org-nodes', (x) => orgNodes(orgKit(x))],
+  ['org-nodes-faults', (x) => orgNodesFaults(orgKit(x))],
   ['standby-behind', standbyBehind],
   ['measure', measure],
 ]

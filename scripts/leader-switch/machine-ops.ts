@@ -15,6 +15,7 @@ import path from 'node:path'
 import { randomBytes, randomFill } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
 import type { MachinePlace } from '../../src/core/leader/switch/settings.js'
+import { FAULT_OPS, tcpListeners } from './machine-ops-faults.js'
 
 /** This repo's root on the machine the operation runs on (its own checkout, or B's staged code). */
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -292,20 +293,7 @@ export const OPS = {
     // The resolved root: /proc gives a process's cwd and program resolved.
     const r = (() => { try { return fs.realpathSync(root) } catch { return path.resolve(root) } })()
     const under = (p: string | null) => !!p && (p === r || p.startsWith(`${r}${path.sep}`))
-    const byInode = new Map<string, string>()
-    for (const [file, v6] of [['/proc/net/tcp', false], ['/proc/net/tcp6', true]] as const) {
-      let lines: string[] = []
-      try { lines = fs.readFileSync(file, 'utf8').split('\n').slice(1) } catch { continue }
-      for (const l of lines) {
-        const f = l.trim().split(/\s+/)
-        if (f.length < 10 || f[3] !== '0A') continue
-        const [ip, port] = f[1]!.split(':') as [string, string]
-        const host = v6
-          ? (/^0{32}$/.test(ip) ? '[::]' : ip === '00000000000000000000000001000000' ? '[::1]' : /^0{16}FFFF0000/.test(ip) ? `[::ffff:${[6, 4, 2, 0].map((i) => parseInt(ip.slice(24 + i, 26 + i), 16)).join('.')}]` : `[${ip}]`)
-          : [6, 4, 2, 0].map((i) => parseInt(ip.slice(i, i + 2), 16)).join('.')
-        byInode.set(f[9]!, `${host}:${parseInt(port, 16)}`)
-      }
-    }
+    const byInode = tcpListeners()
     const out: Array<{ pid: number; addr: string; cmd: string }> = []
     for (const e of fs.readdirSync('/proc')) {
       const pid = Number(e)
@@ -423,6 +411,8 @@ export const OPS = {
   stopKept: async (handle: string): Promise<void> => { const k = kept.get(handle); kept.delete(handle); await k?.stop() },
   /** Stop every kept process (the agent's end). */
   stopAllKept: async (): Promise<void> => { for (const h of [...kept.keys()]) { const k = kept.get(h); kept.delete(h); await k?.stop().catch(() => {}) } },
+  // ---- the org-node rehearsals' own (machine-ops-faults.ts) ----
+  ...FAULT_OPS,
 } as const
 
 export type Ops = typeof OPS

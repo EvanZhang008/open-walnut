@@ -4,7 +4,8 @@
  * CLI. A turn says it runs, thinks (MOCK_THINK_MS, 300 ms by default, so the
  * person's words land before the reply), answers "echo: <the person's words>"
  * with Walnut's wrapping peeled off, says it is idle, and files both lines in
- * its own transcript. A line that lands mid-turn waits for that turn.
+ * its own transcript. A line that lands mid-turn waits for that turn. The
+ * folder's durable crons fire once per tick into $HOME/mock-cron-fires.log.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
@@ -45,7 +46,7 @@ function start(env: Record<string, string> = {}) {
     }
   }
   const transcript = path.join(config, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${SID}.jsonl`)
-  return { lines, send, until, transcript }
+  return { lines, send, until, transcript, cwd }
 }
 const user = (uuid: string, text: string) => ({ type: 'user', uuid, message: { role: 'user', content: [{ type: 'text', text }] } })
 const idles = (ls: Line[]) => ls.filter((l) => l.o.type === 'system' && l.o.subtype === 'session_state_changed' && l.o.state === 'idle')
@@ -165,5 +166,32 @@ describe('the mock CLI asks before a tool (WP10 W9)', () => {
     m.send({ type: 'control_response', response: { subtype: 'success', request_id: ask.request_id, response: { behavior: 'allow', updatedInput: { ...ask.request.input, answers: { 'Which day is the drill?': 'Friday' } } } } })
     await m.until((ls) => idles(ls).length >= 1)
     expect(m.lines.find((l) => l.o.type === 'result')!.o.result).toBe('echo: answered Friday')
+  })
+
+  it('fires each of its folder\'s durable crons once per tick, and nothing once the file is set aside', async () => {
+    const m = start({ MOCK_CRON_TICK_MS: '200' })
+    const file = path.join(m.cwd, '.claude', 'scheduled_tasks.json')
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify([{ id: 'c-one', cron: '0 9 * * *', prompt: 'morning check', recurring: true }]))
+    const fires = () => {
+      try { return fs.readFileSync(path.join(home, 'mock-cron-fires.log'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) } catch { return [] }
+    }
+    const t0 = Date.now()
+    while (fires().length < 3 && Date.now() - t0 < 10_000) await new Promise((r) => setTimeout(r, 50))
+    const got = fires()
+    expect(got.length).toBeGreaterThanOrEqual(3)
+    expect(got.every((f) => f.id === 'c-one' && f.sid === SID && f.cwd === m.cwd)).toBe(true)
+    // No catch-up: the occurrence under way when the CLI started is not its own.
+    const startedAt = JSON.parse(fs.readFileSync(path.join(home, 'mock-cli-runs.log'), 'utf8').split('\n')[0]!).at as string
+    expect(got[0].slot).toBeGreaterThan(Math.floor(Date.parse(startedAt) / 200))
+    // One fire per occurrence: no slot twice.
+    expect(new Set(got.map((f) => f.slot)).size).toBe(got.length)
+    // A fire runs no turn.
+    expect(m.lines.some((l) => l.o.type === 'assistant')).toBe(false)
+    fs.renameSync(file, `${file}.moved-xf-1`)
+    await new Promise((r) => setTimeout(r, 300))
+    const settled = fires().length
+    await new Promise((r) => setTimeout(r, 700))
+    expect(fires().length).toBe(settled)
   })
 })

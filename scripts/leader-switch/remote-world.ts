@@ -50,7 +50,7 @@ import net from 'node:net'
 import path from 'node:path'
 import YAML from 'yaml'
 import { makeMachine, REPO, stopLeftovers, type Machine } from './world.js'
-import { windowEnv } from '../../tests/helpers/replica-cluster.js'
+import { windowEnv, writeAppDir } from '../../tests/helpers/replica-cluster.js'
 import { startSilentLinkProxy, type SilentLinkProxy } from '../../tests/helpers/silent-link-proxy.js'
 import { makeLoopbackCert, startTlsFront, type LoopbackCert, type TlsFront } from '../../tests/helpers/loopback-tls.js'
 import { seedPrimaryPairing, startCloudBoxReplica, type CloudBoxReplica } from '../../tests/helpers/cloud-box-replica.js'
@@ -88,14 +88,20 @@ export interface RemoteWorld {
   label: string
   /** A also reaches w-b over its link to B's host service (way c): rehearsal (a) only. */
   wayC: boolean
+  /**
+   * The app B's host-server manager runs on a host in place of an install (WALNUT_HOST_SERVER_APP_DIR: this tree,
+   * replica-cluster.ts writeAppDir), so B can run a follower on A once it leads (the old leader's console stands on
+   * it). Shape 'dev' on one computer only; null elsewhere. Every host's follower is off until a check turns it on.
+   */
+  followerApp: string | null
   a: Machine
   b: Machine
   h: Machine
   /** How to reach a machine (its files, the readers of its records, its processes). */
   io(m: Machine): MachineIO
   side(m: Machine): MachineSide
-  /** One request to a machine's server; `opId` sends x-walnut-op-id. */
-  api(m: Machine, method: string, urlPath: string, body?: unknown, opId?: string): Promise<{ status: number; json: any; headers: Headers }>
+  /** One request to a machine's server; `opId` sends x-walnut-op-id; `headers` go with it (a caller's session, a browser's fetch metadata). */
+  api(m: Machine, method: string, urlPath: string, body?: unknown, opId?: string, headers?: Record<string, string>): Promise<{ status: number; json: any; headers: Headers }>
   /** `walnut <args>` on machine `m` with its home, as a separate process there; its exit and output. */
   cli(m: Machine, args: string[], env?: Record<string, string>): Promise<{ code: number | null; signal: string | null; out: string }>
   /** Machine `m`'s server started by hand there; resolves once it answers /api/leader/status, or exits. */
@@ -248,6 +254,10 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
   process.env.NODE_EXTRA_CA_CERTS = cert.certFile
   const certB = await place.certOnB(cert)
   const machinesDir = path.join(root, 'machines')
+  // B's manager cannot install a build here (the test transport runs only its probes, and a server from source has
+  // none to send): on one computer it runs this tree instead, as the console rehearsal's does (console-world.ts).
+  const followerApp = !mac && place.kind === 'one-box' ? path.join(root, 'follower-app') : null
+  if (followerApp) writeAppDir(followerApp, 'source')
   const a = makeMachine(machinesDir, 'a', opts.portA)
   const b = place.b
   const h = hostMachine(machinesDir, 'h')
@@ -352,7 +362,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
     const hostServices = mac ? { WALNUT_REHEARSAL_HOST_SERVICES: JSON.stringify({ [h.id]: { port: await freePort(), dir: h.dir, env: { HOME: h.dir, WALNUT_MACHINE_ID_FILE: h.idFile, WALNUT_CAPABILITIES: 'witness-door', NODE_EXTRA_CA_CERTS: cert.certFile } } }) } : {}
     const witnessLinks = { ...(links.aToBService ? { [b.id]: links.aToBService.port } : {}), ...(links.aToHService ? { [h.id]: links.aToHService.port } : {}) }
     a.env = machineEnv(a, 'a', { [b.id]: routeFromA(b, links.copy), [h.id]: routeFromA(h, links.aToH) }, { ...(Object.keys(witnessLinks).length ? { WALNUT_REHEARSAL_WITNESS_LINKS: JSON.stringify(witnessLinks) } : {}), ...hostServices })
-    b.env = machineEnv(b, 'b', { [a.id]: routeFromB(a, links.bToA), [h.id]: routeFromB(h, links.bToH) }, hostServices)
+    b.env = machineEnv(b, 'b', { [a.id]: routeFromB(a, links.bToA), [h.id]: routeFromB(h, links.bToH) }, { ...hostServices, ...(followerApp ? { WALNUT_HOST_SERVER_APP_DIR: followerApp } : {}) })
     // Its door for hosts (the leader's /host-door, ws:// to loopback): the handover's host steps run only when the new leader names one.
     const m = (x: Machine) => ({ id: x.id, home: x.home, standby_dir: x.standbyDir, port: x.port, start_command: x.start, env: x.env, host_key: x.id, doors: [`ws://127.0.0.1:${x.port}/host-door`] })
     // Where a session on a leader's own daemon works (it becomes a session of the old machine as a host after a switch).
@@ -365,7 +375,8 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       standby: { dir: b.standbyDir, host: b.id, walnut: place.walnut, interval_seconds: 5 },
       // Shape 'mac': H's follower is the person's choice (not the default), so the manager, which cannot install it here,
       // never takes down the one host-services.ts keeps.
-      hosts: { [a.id]: { hostname: a.id }, [b.id]: { hostname: b.id }, [h.id]: { hostname: h.id, ...(mac ? { server: { enabled: true } } : {}) } },
+      // Shape 'dev': no follower by default (B could start one now, followerApp): a check that wants one turns it on.
+      hosts: { [a.id]: { hostname: a.id, ...(followerApp ? { server: { enabled: false } } : {}) }, [b.id]: { hostname: b.id }, [h.id]: { hostname: h.id, ...(mac ? { server: { enabled: true } } : followerApp ? { server: { enabled: false } } : {}) } },
       cloud_bridge: { url: `wss://127.0.0.1:${fronts.k.port}/bridge` },
       leader_switch: {
         witnesses: mac ? [
@@ -401,17 +412,17 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         standbyPid: async () => ((await call({ method: 'standbyServer' })) as { pid: number } | null)?.pid ?? null,
       }
     }
-    const api: RemoteWorld['api'] = async (x, method, urlPath, body, opId) => {
+    const api: RemoteWorld['api'] = async (x, method, urlPath, body, opId, extra) => {
       const res = await fetch(`http://127.0.0.1:${x.port}${urlPath}`, {
         method,
-        headers: { 'content-type': 'application/json', ...(opId ? { 'x-walnut-op-id': opId } : {}) },
+        headers: { 'content-type': 'application/json', ...(opId ? { 'x-walnut-op-id': opId } : {}), ...extra },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(20_000),
       })
       return { status: res.status, json: await res.json().catch(() => null), headers: res.headers }
     }
     const world: RemoteWorld = {
-      root, shape: mac ? 'mac' : 'dev', kind: place.kind, label: place.label, wayC: place.wayC, a, b, h, daemons, companion, links, fronts,
+      root, shape: mac ? 'mac' : 'dev', kind: place.kind, label: place.label, wayC: place.wayC, followerApp, a, b, h, daemons, companion, links, fronts,
       witnessIds: mac ? ['w-a', 'w-h', 'w-k'] : ['w-a', 'w-b', 'w-k'],
       witnessRoot: {
         'w-a': path.join(a.dir, 'leader-witness'), [mac ? 'w-h' : 'w-b']: path.join(mac ? h.dir : b.dir, 'leader-witness'),
