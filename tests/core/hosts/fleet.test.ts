@@ -52,7 +52,7 @@ vi.mock('../../../src/providers/daemon-connection.js', async (orig) => ({
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { __setFleetConnectionsForTesting, __setFleetLoadsForTesting, BootStartCheckError, checkHostBootStart, getFleetHost, listFleet } from '../../../src/core/hosts/fleet.js'
-import { judgeHost, type HostLoadView } from '../../../src/core/hosts/placement.js'
+import { judgeHost, type HostLoadView } from '../../../src/core/hosts/host-loads.js'
 import { readHostProfile } from '../../../src/core/hosts/host-profile.js'
 import { cachedFleet, fleetRefreshIdle, readHostsOnConnect, startFleetRefresh, __setFleetRefreshDeadlinesForTesting } from '../../../src/core/hosts/fleet-refresh.js'
 import { flushFleetCacheNow, __resetFleetCacheForTesting } from '../../../src/core/hosts/fleet-cache.js'

@@ -65,9 +65,11 @@ export async function waitForHostSlot(params: SessionStartParams, detail: HostsF
 /**
  * The one way a start goes into the queue: a slot wait (a full host) or a wait for a machine that
  * has what a `@tag` start asks for (capable-host-wait.ts), which keeps the selector as its host
- * and its folder, so the replay picks again among the machines connected then.
+ * and its folder, so the replay picks again among the machines connected then. `placed`: a wait
+ * for a Mac that placement chose (capable-host-wait.ts waitForMac) keeps no host, so the replay
+ * is placed again.
  */
-export async function queueStart(params: SessionStartParams, taskId: string, what: { host: string; reason: string; wait: 'slot' | 'host' }, detail?: HostsFullDetail): Promise<SessionStartResult> {
+export async function queueStart(params: SessionStartParams, taskId: string, what: { host: string; reason: string; wait: 'slot' | 'host'; placed?: boolean }, detail?: HostsFullDetail): Promise<SessionStartResult> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const caller = params.callerSid ? await getSessionByClaudeId(params.callerSid).catch(() => null) : null;
@@ -79,7 +81,7 @@ export async function queueStart(params: SessionStartParams, taskId: string, wha
     host: what.host, reason: what.reason, ...(what.wait === 'slot' ? { wait_for_slot: true as const } : { wait_for_host: true as const }),
     params: {
       // A wait for a machine keeps where it asked to run: the selector and its folder as chosen.
-      ...(what.wait === 'host' ? {
+      ...(what.wait === 'host' && !what.placed ? {
         host: what.host,
         ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
         ...(params.createCwd ? { createCwd: true } : {}), ...(params.cwdChosen ? { cwdChosen: true } : {}),

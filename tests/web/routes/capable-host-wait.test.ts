@@ -26,7 +26,7 @@ import { addTask, getTask, listTasks, updateTaskRaw } from '../../../src/core/ta
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { clearStartQueue, drainStartQueue } from '../../../src/core/sessions/start-queue.js'
 import { __resetHostAdmissionForTesting } from '../../../src/core/sessions/host-admission.js'
-import { __setHostLoadProberForTesting } from '../../../src/core/hosts/placement.js'
+import { __setHostLoadProberForTesting } from '../../../src/core/hosts/host-loads.js'
 import { __setFleetConnectionsForTesting } from '../../../src/core/hosts/fleet.js'
 import { recordProbedFacts } from '../../../src/core/hosts/host-profile.js'
 import { CAPABLE_HOST_WAIT_MS, SHAKY_PASSES, endWords, stillWaitingForHost } from '../../../src/core/sessions/capable-host-wait.js'

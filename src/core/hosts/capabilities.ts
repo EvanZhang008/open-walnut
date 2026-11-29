@@ -15,6 +15,9 @@
  */
 import type { HostFacts } from '../../providers/host-facts-core.js'
 
+
+/** The tag of a host that stays up (declared, or seen up for a day): a portable clock and work leaving a host that sleeps go only to one. */
+export const ALWAYS_ON_TAG = 'always-on'
 export interface HostCapabilities {
   /** What a `@tag` selector matches. */
   tags: string[]
@@ -114,10 +117,10 @@ export function hostCapabilities(i: CapabilityInputs): HostCapabilities {
   // The user knows better than a probe: a box on a cloud without EC2's metadata reads
   // as local, and a home server the ledger has not watched for a day yet is always on.
   if (declared.includes('cloud') || declared.includes('local')) placement = declared.includes('cloud') ? 'cloud' : 'local'
-  if (declared.includes('always-on')) alwaysOn = true
-  if (alwaysOn === null) unknown.push('always-on')
+  if (declared.includes(ALWAYS_ON_TAG)) alwaysOn = true
+  if (alwaysOn === null) unknown.push(ALWAYS_ON_TAG)
   const tags = new Set<string>()
-  if (alwaysOn) tags.add('always-on')
+  if (alwaysOn) tags.add(ALWAYS_ON_TAG)
   if (placement) tags.add(placement)
   if (os) tags.add(os)
   // A Mac with Xcode but no iOS simulator runtime downloaded cannot run an iOS test.

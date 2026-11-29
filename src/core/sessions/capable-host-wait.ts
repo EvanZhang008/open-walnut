@@ -10,6 +10,11 @@
  * queue's replay picks again among the machines connected then (a second Mac that woke first
  * serves as well). It waits at most CAPABLE_HOST_WAIT_MS, then fails loudly to its asker like any
  * queued start that could not start.
+ *
+ * Work that needs a Mac's tools on a server that is no Mac (hosts/mac-tools-place.ts) waits the same
+ * way, under the same flag and clock, whether it is a start or a routine run (waitForMac,
+ * mayWaitForMachine): its entry names no host, so the replay is placed again and goes to the Mac that is
+ * back. A person's own start, a Mac no host Walnut knows, or the flag off: refused at once.
  */
 import type { StartQueueEntry } from '../types.js'
 import type { SessionStartParams, SessionStartResult } from './task-start.js'
@@ -34,10 +39,40 @@ export function waitReason(outOfReach: readonly string[]): string {
  * refused at once, before anything else is read (as before the experiment).
  */
 export async function mayWaitForCapableHost(params: SessionStartParams): Promise<boolean> {
-  if (params.queuedAt || !params.host || params.workspace || params.startAttemptId) return false
-  if (!await flagOn()) return false
+  if (!params.host || params.workspace || params.startAttemptId) return false
+  return mayWaitForMachine(params.queuedAt, () => automaticStart(params))
+}
+
+async function automaticStart(params: SessionStartParams): Promise<boolean> {
   const { isAutomaticStart } = await import('./host-admission.js')
   return isAutomaticStart(params)
+}
+
+/**
+ * The one rule for every wait for a machine (a `@tag` start, a start or a routine run that needs a
+ * Mac): a first try (not a replay, which the queue holds by stillWaitingForHost), the flag on, and
+ * then an automatic start, never a person's.
+ */
+export async function mayWaitForMachine(queuedAt: string | undefined, automatic: () => Promise<boolean> | boolean): Promise<boolean> {
+  if (queuedAt || !await flagOn()) return false
+  return automatic()
+}
+
+/** What a wait for a Mac is filed under: its entry's `host` reads "a machine with macos" (endWords). */
+export const MAC_WAIT_SELECTOR = '@macos'
+
+/**
+ * Queue a first start that needs a Mac's tools while the Macs that could take it are out of reach
+ * (start-placement.ts noMacStart); null when it must be refused now.
+ */
+export async function waitForMac(params: SessionStartParams, outOfReach: readonly string[]): Promise<SessionStartResult | null> {
+  if (!outOfReach.length || params.host !== undefined || params.cwd !== undefined || params.workspace || params.startAttemptId) return null
+  if (!await mayWaitForMachine(params.queuedAt, () => automaticStart(params))) return null
+  const { getTask } = await import('../task-manager.js')
+  const task = await getTask(params.taskIdPrefix)
+  if (task.workspace) return null
+  const { queueStart } = await import('./start-queue.js')
+  return queueStart(params, task.id, { host: MAC_WAIT_SELECTOR, reason: waitReason(outOfReach), wait: 'host', placed: true })
 }
 
 /**

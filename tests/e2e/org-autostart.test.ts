@@ -30,7 +30,7 @@ import { addTask, getTask, setProjectMetadata } from '../../src/core/task-manage
 import { getSessionsForTask } from '../../src/core/session-tracker.js'
 import { pendingOrgDigest } from '../../src/core/org/org-store.js'
 import { _orgStartsSettled, orgStartMessage } from '../../src/core/org/org-autostart.js'
-import { __setHostLoadProberForTesting } from '../../src/core/hosts/placement.js'
+import { __setHostLoadProberForTesting } from '../../src/core/hosts/host-loads.js'
 import { __resetHostAdmissionForTesting } from '../../src/core/sessions/host-admission.js'
 import { orgEnabledOf } from '../../src/core/org/org-enabled.js'
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'

@@ -13016,6 +13016,9 @@ export class SessionRunner {
           // Provenance rides the bus envelope, not the payload: it decides whether
           // this send may reopen a COMPLETE task (phase.ts sendSourceReopensTerminal).
           const sendSource = event.source
+          // A resume Walnut makes by itself of work that needs a Mac's tools, on a server that is no Mac:
+          // not made here, its messages wait (sessions/mac-resume-hold.ts).
+          if (await (await import('../core/sessions/mac-resume-hold.js')).macToolsResumeHeld(sendData.sessionId, sendSource)) break
           // The send is what a waiting task waited for (a reply, a finished subtask): task-wait-resume.ts.
           const endsWait = sendData.endsWait === true
           // `?? ''`: a kick that carries no text (the queue holds it) once crashed this whole handler right here.

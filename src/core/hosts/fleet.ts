@@ -41,7 +41,7 @@ import {
   __resetFleetCacheForTesting, cachedSpend, recordFleetFailure, recordFleetLoad, recordFleetSpend, recordFleetVitals,
 } from './fleet-cache.js'
 import type { BootStartView } from '../../providers/remote-boot-start-keeper.js'
-import type { HostLoadView } from './placement.js'
+import type { HostLoadView } from './host-loads.js'
 import type { LauncherFacts } from '../../providers/service-launcher-beat.js'
 import { fleetLauncher } from './host-launcher.js'
 
@@ -73,7 +73,7 @@ export async function placementViews(hosts: string[]): Promise<Map<string, NonNu
   if (!hosts.length) return out
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    const ask = loadsOverride ?? (async (h: string[]) => (await import('./placement.js')).hostLoads({ hosts: h }))
+    const ask = loadsOverride ?? (async (h: string[]) => (await import('./host-loads.js')).hostLoads({ hosts: h }))
     const views = await Promise.race([
       ask(hosts),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('placement did not answer in time')), PLACEMENT_DEADLINE_MS); timer.unref?.() }),

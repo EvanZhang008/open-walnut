@@ -134,10 +134,10 @@ function syncSessionGetter(): (sessionId: string) => SessionRecord | null {
 
 // Placement holds this Mac's last load read, with our own processes' share of it; loaded on first
 // use (it pulls in the config), the whole load until then.
-let placement: typeof import('../hosts/placement.js') | null = null
+let placement: typeof import('../hosts/host-loads.js') | null = null
 
 export function defaultDeps(): AutoRecoverDeps {
-  if (!placement) void import('../hosts/placement.js').then((m) => { placement = m }).catch(() => undefined)
+  if (!placement) void import('../hosts/host-loads.js').then((m) => { placement = m }).catch(() => undefined)
   return {
     pendingMessages: async (sessionId) => {
       const { getQueue } = await import('../session-message-queue.js')

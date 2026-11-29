@@ -76,7 +76,7 @@ const OWN_SHARE_CEILING: Record<string, RegExp> = {
  */
 const START_GATES: Record<string, RegExp[]> = {
   'src/core/hosts/own-load.ts': [/t\.ours \+ t\.others/],
-  'src/core/hosts/placement.ts': [/const own = ownLoadPerCpu\(load, caps\.loadPerCpu\)/, /if \(judged >= caps\.loadPerCpu \* 2\)/, /load\.cpuBusy >= caps\.cpuBusy/, /memShare <= caps\.memAvailShare\) view\.fullReasons/, /return ownLoadPerCpu\(\{ load: \[os\.loadavg\(\)\[0\]\]/],
+  'src/core/hosts/host-loads.ts': [/const own = ownLoadPerCpu\(load, caps\.loadPerCpu\)/, /if \(judged >= caps\.loadPerCpu \* 2\)/, /load\.cpuBusy >= caps\.cpuBusy/, /memShare <= caps\.memAvailShare\) view\.fullReasons/, /return ownLoadPerCpu\(\{ load: \[os\.loadavg\(\)\[0\]\]/],
   'src/core/sessions/auto-recover-env.ts': [/placement\.localLoadPerCpu\(line\)/],
   'src/core/session-auto-recover.ts': [/this\.deps\.loadPerCpu\(this\.cfg\.maxLoadPerCpu\)/],
 }

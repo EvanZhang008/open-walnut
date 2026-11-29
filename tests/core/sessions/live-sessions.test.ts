@@ -7,7 +7,7 @@ import {
   DEFAULT_IDLE_EXIT_MINUTES, EVICT_MIN_QUIET_MS, evictionOrder, exitsLast, isLocalLiveProcess,
   localIdleExitMs, localLiveLimit, isolatedServer, memoryLiveLimit, mustStay, type LiveRunnerView,
 } from '../../../src/core/sessions/live-sessions.js';
-import { judgeHost } from '../../../src/core/hosts/placement.js';
+import { judgeHost } from '../../../src/core/hosts/host-loads.js';
 import type { HostLoad } from '../../../src/providers/host-facts-core.js';
 
 const GB = 1024 ** 3;

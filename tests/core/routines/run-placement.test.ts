@@ -34,14 +34,17 @@ vi.mock('../../../src/providers/daemon-connection.js', async (orig) => {
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { createSessionRecord, updateSessionRecord } from '../../../src/core/session-tracker.js'
-import { __setHostLoadProberForTesting, type PlacementDecision } from '../../../src/core/hosts/placement.js'
+import { __setHostLoadProberForTesting } from '../../../src/core/hosts/host-loads.js'
+import type { PlacementDecision } from '../../../src/core/hosts/placement.js'
 import {
   HostsFullError, __resetHostAdmissionForTesting, admitHostStart, startsAdmittedOn,
 } from '../../../src/core/sessions/host-admission.js'
 import {
-  __setRunPlacementDepsForTesting, admitRoutineLaunch, defaultRunPlacementDeps, hostBlocker, mapWalnutHomeCwd, portableWorkOf,
+  __setRunPlacementDepsForTesting, defaultRunPlacementDeps, hostBlocker, mapWalnutHomeCwd, portableWorkOf, PORTABLE_AGENT_WORK,
   routineLaunchPlacement, routinePlacementOf, sourceDownReason, type AdmitOptions, type RunPlacementDeps,
 } from '../../../src/core/routines/run-placement.js'
+import { admitRoutineLaunch } from '../../../src/core/routines/run-admission.js'
+import { NoMacHostError } from '../../../src/core/hosts/mac-tools-place.js'
 import { createClaudeCodeExecutor } from '../../../src/core/routines/executors/claude-code.js'
 import { TRIAGE_RUN_INSTRUCTIONS, triageInstructionsFor } from '../../../src/core/triage/bootstrap.js'
 import type { RoutineLaunch } from '../../../src/core/types.js'
@@ -92,7 +95,7 @@ interface HostFact {
  * A fleet: the placement fake offers hosts in this order (the way choosePlacement offers the
  * best-scored first) and returns the first its `eligible` callback accepts.
  */
-function fleet(hosts: Record<string, HostFact>, opts: { order?: string[]; placeThrows?: boolean } = {}) {
+function fleet(hosts: Record<string, HostFact>, opts: { order?: string[]; placeThrows?: boolean | Error } = {}) {
   const admitted: string[] = []
   const released: string[] = []
   const asked: string[] = []
@@ -109,7 +112,7 @@ function fleet(hosts: Record<string, HostFact>, opts: { order?: string[]; placeT
     },
     async place(input) {
       placements.push(1)
-      if (opts.placeThrows) throw new Error('no answer in 4 s')
+      if (opts.placeThrows) throw opts.placeThrows instanceof Error ? opts.placeThrows : new Error('no answer in 4 s')
       const from = input.defaultHost || '__local__'
       for (const h of opts.order ?? Object.keys(hosts)) {
         if (h === from) continue
@@ -520,13 +523,56 @@ describe('a run that needs a Mac\'s tools on a server that is no Mac (hosts/mac-
     expect(f.asked).toEqual([CLOUD, MAC])
   })
 
-  it('no Mac can take it: a capacity wait that says why, and nothing admitted', async () => {
+  it('no Mac can take it: a NoMacHostError, never a slot here, and nothing admitted', async () => {
     vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
     const f = fleet({ __local__: {}, [CLOUD]: {} })
     const err = await run(xcode(), f.deps).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(HostsFullError)
-    expect((err as HostsFullError).message).toBe('Not started: it needs a Mac\'s tools (it mentions "xcodebuild"), and this computer, where Walnut runs now, is not a Mac.')
+    expect(err).toBeInstanceOf(NoMacHostError)
+    expect((err as NoMacHostError).message).toBe('Not started: it needs a Mac\'s tools (it mentions "xcodebuild"), and this computer, where Walnut runs now, is not a Mac. No Mac could take it now.')
+    // No Mac out of reach to wait for: run-start-deps.ts lets it fail.
+    expect((err as NoMacHostError).outOfReach).toEqual([])
     expect(f.admitted).toEqual([])
+  })
+
+  it('the Mac out of reach: placement\'s NoMacHostError comes back as it is, naming the Mac to wait for', async () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
+    const away = new NoMacHostError('it needs a Mac\'s tools ... No Mac can take it now: studio: not connected now.', [{ host: MAC, label: MAC, why: 'not connected now' }])
+    const f = fleet({ __local__: {}, [CLOUD]: {} }, { placeThrows: away })
+    const err = await run(xcode(), f.deps).catch((e: unknown) => e)
+    expect(err).toBe(away)
+    expect(away.outOfReach).toEqual([MAC])
+    expect(f.admitted).toEqual([])
+  })
+
+  it('words alone (the instructions mention iOS, run no Mac command): to a Mac that takes it, else here, saying so', async () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
+    const words = () => triage(needs('Then note what the iOS release changed.'))
+    const toMac = fleet({ __local__: {}, [CLOUD]: {}, [MAC]: { tags: ['macos'] } })
+    expect(await run(words(), toMac.deps)).toMatchObject({ moved: true, host: MAC })
+    const here = fleet({ __local__: {}, [CLOUD]: {} })
+    const got = await run(words(), here.deps)
+    expect(got).toMatchObject({ moved: false, host: '__local__' })
+    const said = 'Walnut runs this on this computer, which is not a Mac, though it mentions "iOS" (no host Walnut knows is a Mac): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.'
+    expect(got.reason).toBe(said)
+    expect(got.launch.message).toBe(`${said}\n\n${words().message}`)
+    expect(here.admitted).toEqual(['__local__'])
+  })
+
+  it('its instructions not read in time: its message is read as words only, and it never stays here unsaid', async () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
+    vi.stubEnv('WALNUT_ROUTINE_PLACE_MS', '50')
+    // A stored launch with no instructions of its own: they are read from the message, and that read hangs.
+    const spy = vi.spyOn(PORTABLE_AGENT_WORK.triage!, 'instructionsOf').mockImplementation(() => new Promise(() => {}))
+    try {
+      const f = fleet({ __local__: {}, [CLOUD]: {} })
+      const launch = { ...triage(), requirementsText: undefined }
+      const got = await run(launch, f.deps)
+      expect(got).toMatchObject({ moved: false, host: '__local__' })
+      // The batch names "iOS" and "xcodebuild": words only, so it is not refused, and it says so.
+      expect(got.launch.message).toMatch(/^Walnut runs this on this computer, which is not a Mac, though it mentions "iOS" \(no Mac could be chosen within the placement budget\)/)
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('work bound to this machine may neither stay nor move: it fails with both reasons', async () => {

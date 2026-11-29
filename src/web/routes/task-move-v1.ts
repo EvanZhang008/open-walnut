@@ -123,7 +123,7 @@ taskMoveV1Router.post('/tasks/:id/move', async (req: Request, res: Response, nex
 
 taskMoveV1Router.get('/hosts/load', async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    const { hostLoads, placementCaps } = await import('../../core/hosts/placement.js')
+    const { hostLoads, placementCaps } = await import('../../core/hosts/host-loads.js')
     const { getConfig } = await import('../../core/config-manager.js')
     // The menu offers every host, the cloud box too: a connection kind never takes a host off it.
     res.json({ hosts: await hostLoads({ cloudBox: true }), caps: placementCaps(process.env, await getConfig()) })

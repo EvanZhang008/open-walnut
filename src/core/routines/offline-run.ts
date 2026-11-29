@@ -45,8 +45,7 @@ import { START_CONTEXT_MAX, START_MESSAGE_MAX, START_TASK_TOKEN, validateClockSt
 import { listEntityRefs } from '../../utils/entity-refs.js';
 import type { CronJob } from '../cron/types.js';
 import { isUnder, namedPaths, namesTooManyPaths } from '../hosts/named-paths.js';
-import { needsMacTools } from '../hosts/placement.js';
-import { MAC_TAG, macToolsMustLeave } from '../hosts/mac-tools-place.js';
+import { MAC_TAG, macToolsMustLeave, needsMacTools } from '../hosts/mac-tools-place.js';
 import { AGENT_MEMORY_MAX_CHARS } from '../sessions/agent-memory.js';
 import { routinePlacementOf, walnutHomeOn } from './run-placement.js';
 import { pickDeliverySession, type DeliverySessionCandidate } from './session-target.js';

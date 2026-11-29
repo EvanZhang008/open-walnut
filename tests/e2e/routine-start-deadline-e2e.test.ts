@@ -28,7 +28,7 @@ import type { SessionStartEvent } from '../../src/core/event-types.js';
 import { updateSessionRecord } from '../../src/core/session-tracker.js';
 import { _resetRoutineRunStarterForTesting } from '../../src/core/routines/run-start-deps.js';
 import { _runStartWatchesForTesting } from '../../src/core/routines/run-start.js';
-import { __setHostLoadProberForTesting } from '../../src/core/hosts/placement.js';
+import { __setHostLoadProberForTesting } from '../../src/core/hosts/host-loads.js';
 import { updateConfig } from '../../src/core/config-manager.js';
 
 const DAEMON_DOWN = 'Local daemon failed to start — port file not created within 30s, and the Walnut Sessions host (pid 44765) is still running';

@@ -7,7 +7,7 @@
  */
 import type { HostStats, HostVitals, VitalsBucket, VitalsOutage, VitalsRecent, VitalsWindow } from '../../providers/host-vitals-core.js'
 import type { HostProfile } from './host-profile.js'
-import type { HostLoadView } from './placement.js'
+import type { HostLoadView } from './host-loads.js'
 import type { HostServerPhase } from '../host-server/manager.js'
 import { capabilityWords, hostCapabilities, type HostCapabilities } from './capabilities.js'
 import { bootStartWords } from '../../providers/remote-boot-start.js'

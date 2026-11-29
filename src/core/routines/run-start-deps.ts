@@ -85,7 +85,7 @@ export function defaultRunStartDeps(): RunStartDeps {
     async launch(launch, opts) {
       const { quickStartSession, continuedSessionOf } = await import('../sessions/quick-start.js');
       const { holdSlotFor, HostsFullError } = await import('../sessions/host-admission.js');
-      const { admitRoutineLaunch } = await import('./run-placement.js');
+      const { admitRoutineLaunch } = await import('./run-admission.js');
       let host = launch.host && launch.host !== LOCAL ? launch.host : LOCAL;
       if (opts.existingTaskId && !opts.queuedAt) {
         const { getTask } = await import('../task-manager.js');
@@ -116,7 +116,16 @@ export function defaultRunStartDeps(): RunStartDeps {
         ({ launch, host, release: slot } = admitted);
         if (opts.record) opts.record = { ...opts.record, launch };
       } catch (error) {
-        if (!(error instanceof HostsFullError) || opts.queuedAt) throw error;
+        // Work that needs a Mac's tools, with every Mac that could take it out of reach
+        // (run-admission.ts): it waits for one as a start does (capable-host-wait.ts), or fails.
+        const { NoMacHostError } = await import('../hosts/mac-tools-place.js');
+        const { mayWaitForMachine, MAC_WAIT_SELECTOR, waitReason } = await import('../sessions/capable-host-wait.js');
+        const macWait = error instanceof NoMacHostError && error.outOfReach.length > 0
+          && await mayWaitForMachine(opts.queuedAt, () => !opts.byPerson) ? error : null;
+        if (!macWait && (!(error instanceof HostsFullError) || opts.queuedAt)) throw error;
+        const wait = macWait
+          ? { host: MAC_WAIT_SELECTOR, reason: waitReason(macWait.outOfReach), wait_for_host: true as const }
+          : { host, reason: (error as InstanceType<typeof HostsFullError>).detail.reason, wait_for_slot: true as const };
         const { ensureRoutineQueueDataVersion } = await import('./capacity-data-version.js');
         await ensureRoutineQueueDataVersion();
         const task = await quickStartSession({ ...quick(), deferStart: true,
@@ -131,7 +140,7 @@ export function defaultRunStartDeps(): RunStartDeps {
         }
         await updateTaskRaw(task.id, (cur) => cur.phase === 'COMPLETE' || cur.start_queue ? null : {
           start_queue: { at: new Date().toISOString(), parent_id: task.id, caller_sid: '',
-            host, reason: error.detail.reason, wait_for_slot: true, routine: launch,
+            ...wait, routine: launch,
             ...(opts.preassignedSessionId ? { routine_session_id: opts.preassignedSessionId } : {}),
             params: { message: launch.message, cwd: launch.cwd, ...(launch.host ? { host: launch.host } : {}), ...(launch.model ? { model: launch.model } : {}), expectReply: false } },
           ...(opts.record ? { routine_start: { ...opts.record, waited_for_slot: true as const } } : {}),

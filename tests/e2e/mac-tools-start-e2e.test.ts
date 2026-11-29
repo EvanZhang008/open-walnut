@@ -1,8 +1,10 @@
 /**
  * Work that needs a Mac's tools, started on a leader that is no Mac (a leader switch moved it to a
  * Linux box; src/core/hosts/mac-tools-place.ts): the start goes to the old leader, a Mac host now,
- * over its daemon link, and never runs on the Linux box. With that Mac out of reach the start is
- * refused, naming the Mac and why, and nothing starts anywhere.
+ * over its daemon link, and never runs on the Linux box. With that Mac out of reach a person's start
+ * is refused, naming the Mac and why, and nothing starts anywhere; an agent's start waits for it in
+ * the start queue (wait_for_capable_host) and starts there once it is back. A brief whose words alone
+ * name the phone runs here when no Mac takes it, its first message saying so.
  *
  * Real: the server, the start route, placement, admission, the session runner and the host link.
  * Fake: the daemon on the other end of the link (MockDaemon: one for every host, as the test's
@@ -46,10 +48,12 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, getTask } from '../../src/core/task-manager.js'
+import { createSessionRecord } from '../../src/core/session-tracker.js'
+import { drainStartQueue } from '../../src/core/sessions/start-queue.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { recordProbedFacts } from '../../src/core/hosts/host-profile.js'
 import { setHostReadinessForTest } from '../../src/core/hosts/host-readiness.js'
-import { __setHostLoadProberForTesting } from '../../src/core/hosts/placement.js'
+import { __setHostLoadProberForTesting } from '../../src/core/hosts/host-loads.js'
 import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -76,9 +80,10 @@ function loads(down: string[] = []): void {
   })
 }
 
-async function start(taskId: string, message: string): Promise<{ status: number; body: any; platform: string | null }> {
+async function start(taskId: string, message: string, callerSid?: string): Promise<{ status: number; body: any; platform: string | null }> {
   const r = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${taskId}/start`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message }),
+    method: 'POST', headers: { 'content-type': 'application/json', ...(callerSid ? { 'x-walnut-caller-sid': callerSid } : {}) },
+    body: JSON.stringify({ message, ...(callerSid ? { expect_reply: false } : {}) }),
   })
   const text = await r.text()
   return { status: r.status, body: text ? JSON.parse(text) : null, platform: r.headers.get('x-walnut-platform') }
@@ -96,6 +101,8 @@ async function waitFor<T>(fn: () => T | undefined | null | false | Promise<T | u
 
 beforeAll(async () => {
   process.env.WALNUT_HOST_RUNS_SESSIONS = '0'
+  // Each pass of the start queue is the test's own (drainStartQueue).
+  process.env.WALNUT_START_QUEUE = '0'
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   macTasks = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-mac-tools-tasks-')))
   daemon = await createMockDaemon()
@@ -126,6 +133,7 @@ afterAll(async () => {
   await daemon.stop()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
   await fsp.rm(macTasks, { recursive: true, force: true }).catch(() => {})
+  delete process.env.WALNUT_START_QUEUE
   if (savedSwitch === undefined) delete process.env.WALNUT_HOST_RUNS_SESSIONS
   else process.env.WALNUT_HOST_RUNS_SESSIONS = savedSwitch
 }, 30_000)
@@ -167,6 +175,50 @@ describe('work that needs a Mac\'s tools on a leader that is no Mac', () => {
     expect(daemon.getCommandHistoryFor('start').length).toBe(before)
     expect(fs.existsSync(path.join(macTasks, task.id))).toBe(false)
     expect((await getTask(task.id)).last_start?.state ?? 'none').not.toBe('starting')
+  }, 60_000)
+
+  it('an agent\'s start with the Mac out of reach waits for it (one rule, one clock), and starts there once it is back', async () => {
+    loads(['studio'])
+    await updateConfig({ experimental: { wait_for_capable_host: true } } as never)
+    try {
+      const before = daemon.getCommandHistoryFor('start').length
+      const { task: lead } = await addTask({ title: 'Lead of the share sheet work', project: 'marina' })
+      const sid = '44444444-5555-6666-7777-000000000001'
+      // The lead's session names no folder, so its child starts in a task directory of its own.
+      await createSessionRecord(sid, lead.id, 'marina', '', { title: 'Lead session', initialProcessStatus: 'idle' })
+      const { task } = await addTask({ title: 'Run the xcodebuild tests for the share sheet', project: 'marina', parent_task_id: lead.id } as never)
+      const r = await start(task.id, 'Run them on the simulator.', sid)
+      expect(r.status, JSON.stringify(r.body)).toBeLessThan(300)
+      const waiting = await getTask(task.id)
+      expect(waiting.start_queue).toMatchObject({ wait_for_host: true, host: '@macos', reason: 'studio is out of reach' })
+      // It keeps no host or folder: its replay is placed again.
+      expect(waiting.start_queue?.params).not.toHaveProperty('host')
+      expect(waiting.start_queue?.params).not.toHaveProperty('cwd')
+      // Still away: held, nothing started anywhere.
+      expect((await drainStartQueue()).held).toContain(task.id)
+      expect(daemon.getCommandHistoryFor('start').length).toBe(before)
+      // Back: the replay goes to the Mac.
+      loads()
+      expect((await drainStartQueue()).started).toContain(task.id)
+      const cmd = await waitFor(() => daemon.getCommandHistoryFor('start')[before], 'the start on the Mac')
+      expect((cmd.payload as { cwd?: string }).cwd).toBe(path.join(macTasks, task.id))
+    } finally {
+      await updateConfig({ experimental: { wait_for_capable_host: false } } as never)
+    }
+  }, 90_000)
+
+  it('a brief whose words alone name the phone runs here when no Mac takes it, its first message saying so', async () => {
+    loads(['studio'])
+    const before = daemon.getCommandHistoryFor('start').length
+    const { task } = await addTask({ title: 'Share card layout', description: 'Fix the share card in the web console. Check it on the iOS app after it lands.', project: 'marina' })
+    const r = await start(task.id, 'Make the card match the list rows.')
+    expect(r.status, JSON.stringify(r.body)).toBeLessThan(300)
+    const cmd = await waitFor(() => daemon.getCommandHistoryFor('start')[before], 'the start here')
+    expect(String((cmd.payload as { cwd?: string }).cwd)).not.toContain(macTasks)
+    const words = JSON.stringify(cmd.payload)
+    expect(words).toContain('Walnut runs this on this computer, which is not a Mac, though it mentions \\"iOS\\" (no Mac can take it now (Studio (studio): not connected now')
+    expect(words).toContain('a Mac\'s tools (Xcode, simulators, the Keychain) are not there.')
+    expect(words).not.toMatch(/\bthis Mac\b/i)
   }, 60_000)
 
   it('work that needs no Mac stays on this computer, as before', async () => {

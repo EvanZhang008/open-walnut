@@ -3,9 +3,10 @@
  * hosts are Macs (their recorded tags), which one takes it, and the words when none can.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { macHostsFor, macToolsDecision, macToolsMustLeave, NoMacHostError, noMacSentence, type MacHostsDeps } from '../../../src/core/hosts/mac-tools-place.js'
-import { macToolsWhy, needsMacTools } from '../../../src/core/hosts/placement.js'
-import type { HostLoadView } from '../../../src/core/hosts/placement.js'
+import {
+  macHostsFor, macLackSentence, macToolsDecision, macToolsMustLeave, macToolsNeed, needsMacTools, NoMacHostError, noMacSentence, type MacHostsDeps,
+} from '../../../src/core/hosts/mac-tools-place.js'
+import type { HostLoadView } from '../../../src/core/hosts/host-loads.js'
 
 afterEach(() => { vi.unstubAllEnvs() })
 
@@ -36,13 +37,38 @@ describe('whether Mac-tools work must leave a host', () => {
     expect(macToolsMustLeave('__local__')).toBe(false)
   })
 
-  it('macToolsWhy says why, in the words a refusal quotes; needsMacTools is the same rule', () => {
-    expect(macToolsWhy('Run the xcodebuild tests', undefined)).toBe('it mentions "xcodebuild"')
-    expect(macToolsWhy('x', '/work/ios-native/App')).toBe('its folder /work/ios-native/App is iOS or Xcode work')
-    expect(macToolsWhy('x', undefined, ['mac-only'])).toBe('it is tagged mac-only')
-    expect(macToolsWhy('Make the parser faster', '/work/marina')).toBeNull()
+  it('macToolsNeed says why, in the words a refusal quotes, and how sure: a tag, an iOS folder or a command the launch names is strong', () => {
+    expect(macToolsNeed('Run the xcodebuild tests', undefined)).toEqual({ why: 'it mentions "xcodebuild"', strong: true })
+    expect(macToolsNeed('x', '/work/ios-native/App')).toEqual({ why: 'its folder /work/ios-native/App is iOS or Xcode work', strong: true })
+    expect(macToolsNeed('x', undefined, ['mac-only'])).toEqual({ why: 'it is tagged mac-only', strong: true })
+    expect(macToolsNeed('Build it', undefined, [], 'open Marina.xcodeproj and archive it')).toEqual({ why: 'it mentions "Marina.xcodeproj"', strong: true })
+    expect(macToolsNeed('Make the parser faster', '/work/marina')).toBeNull()
+  })
+
+  it('words alone are weak: a brief that names the phone a web change is checked on, or a command only the brief names', () => {
+    const brief = 'Fix the share card layout in the web console.\nCheck it on the iOS app and in Safari after it lands.'
+    expect(macToolsNeed(brief, '/work/marina', [], 'Share card layout')).toEqual({ why: 'it mentions "iOS"', strong: false })
+    expect(macToolsNeed('Run xcodebuild once the web part lands', undefined, [], 'Web part')).toEqual({ why: 'it mentions "xcodebuild"', strong: false })
+    expect(macToolsNeed('Keep the Keychain note current', undefined, [], 'Notes')?.strong).toBe(false)
+  })
+
+  it('needsMacTools is the rule a Mac leader has always read, unchanged: a Mac-only command that is no Mac tool by name does not count there', () => {
     expect(needsMacTools('Fix the iOS share sheet', undefined)).toBe(true)
+    expect(needsMacTools('do it on this Mac', undefined)).toBe(true)
+    expect(needsMacTools('x', '/work/ios-native/App')).toBe(true)
+    expect(needsMacTools('x', undefined, ['host:mac'])).toBe(true)
     expect(needsMacTools('Make the parser faster', undefined)).toBe(false)
+    expect(needsMacTools('codesign the helper and run notarytool', undefined)).toBe(false)
+  })
+})
+
+describe('the sentence for Mac-tools work that runs on no Mac', () => {
+  it('says where, why it would want a Mac, why it is not on one, and what it may lack', () => {
+    expect(macLackSentence('it mentions "iOS"', 'this computer', 'the start names this host'))
+      .toBe('Walnut runs this on this computer, which is not a Mac, though it mentions "iOS" (the start names this host): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.')
+    expect(macLackSentence('it mentions "iOS"', 'devbox', { candidates: [{ host: 'studio', label: 'Studio', why: 'not connected now' }] }))
+      .toBe('Walnut runs this on devbox, which is not a Mac, though it mentions "iOS" (no Mac can take it now (Studio (studio): not connected now)): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.')
+    expect(macLackSentence('it mentions "iOS"', 'this computer', { candidates: [] })).toContain('(no host Walnut knows is a Mac)')
   })
 })
 

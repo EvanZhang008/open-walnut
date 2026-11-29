@@ -183,7 +183,7 @@ import { __setTransferConnectionResolverForTesting, type TransferConn } from '..
 import { createTransferPack, type TransferPackDeps } from '../../../src/providers/transfer-pack-core.js';
 import { createTransferCore, type TransferCoreDeps } from '../../../src/providers/transfer-core.js';
 import { recordRepoPath, repoKey } from '../../../src/core/hosts/host-profile.js';
-import { __setHostLoadProberForTesting } from '../../../src/core/hosts/placement.js';
+import { __setHostLoadProberForTesting } from '../../../src/core/hosts/host-loads.js';
 import { clearHostReadiness, setHostReadinessForTest } from '../../../src/core/hosts/host-readiness.js';
 // Cloud as a host Walnut has seen able to start Claude Code (placement picks only such a host).
 const cloudClaude = (claude: Record<string, unknown> = {}) => setHostReadinessForTest('cloud', {
@@ -203,6 +203,7 @@ import { runEngineSwitch, isSwitching, movingFrom } from '../../../src/core/sess
 import { markServerStopping, noteServerStopReason, resetServerStopping } from '../../../src/core/server-stopping.js';
 import { __setLinkWaitPollForTesting } from '../../../src/core/transfer/link-wait.js';
 import { markLinkFailure } from '../../../src/providers/link-failure.js';
+import { TASK_DIR_MARKER } from '../../../src/lib/task-dir.js';
 import { __setRecordsIoForTesting } from '../../../src/core/transfer/engine-records.js';
 import { __setOrgCarryCopyForTesting } from '../../../src/core/leader/switch/session-carry.js';
 import { __setInDoubtWaitForTesting } from '../../../src/core/sessions/engine-switch-records.js';
@@ -788,6 +789,15 @@ describe('task_move', () => {
       const empty = { host: '', cwd: ownDir, message: 'Make the parser faster.' };
       expect(await placeStartByLoad(task, {}, empty, 'claude')).toMatchObject({ host: 'cloud', moved: true, cwd: `${W.homes.cloud}/tasks/${taskId}` });
       await clearCloud();
+      // On a Mac leader the marker every task directory carries counts as a file, exactly as before
+      // (review round 2: only a move to a Mac from a server that is no Mac passes over it).
+      macAt(600);
+      write(path.join(ownDir, TASK_DIR_MARKER), '{"taskId":"x"}\n');
+      const marked = { host: '', cwd: ownDir, message: 'Make the parser faster.' };
+      const keptMarked = await placeStartByLoad(task, {}, marked, 'claude');
+      expect(keptMarked).toMatchObject({ host: '', moved: false });
+      expect(marked).toMatchObject({ host: '', cwd: ownDir, message: 'Make the parser faster.' });
+      fs.rmSync(path.join(ownDir, TASK_DIR_MARKER));
 
       // The Mac overloaded and the named file only on the Mac: the start stays with its file.
       macAt(600);
@@ -1981,6 +1991,70 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
     }
   }, 120_000);
 
+  it('placement: a task in its own directory goes to the Mac, passing over the marker this start made', async () => {
+    const task = await iosTask();
+    const { recordProbedFacts } = await import('../../../src/core/hosts/host-profile.js');
+    await recordProbedFacts('cloud', MAC_FACTS as never);
+    cloudClaude({});
+    roomy();
+    try {
+      const ownDir = `${W.homes.__local__}/tasks/${task.id}`;
+      write(path.join(ownDir, TASK_DIR_MARKER), '{"taskId":"x"}\n');
+      const launch = { host: '', cwd: ownDir, message: 'x' };
+      expect(await placeStartByLoad(task, {}, launch, 'claude')).toMatchObject({ host: 'cloud', moved: true, cwd: `${W.homes.cloud}/tasks/${task.id}` });
+    } finally {
+      __setHostLoadProberForTesting(null);
+    }
+  }, 60_000);
+
+  it('placement: words alone (a brief that names the phone it is checked on) go to a Mac that takes it, else stay here saying so', async () => {
+    const { taskId, clone } = await taskInSharedCheckout();
+    fs.rmSync(path.dirname(clone), { recursive: true, force: true });
+    const task = { ...(await getTask(taskId)), title: 'Share card layout', description: 'Fix the share card in the web console. Check it on the iOS app after it lands.' };
+    const { recordProbedFacts } = await import('../../../src/core/hosts/host-profile.js');
+    await recordProbedFacts('cloud', MAC_FACTS as never);
+    cloudClaude({});
+    try {
+      roomy();
+      expect(await placeStartByLoad(task, {}, { host: '', cwd: shared, message: 'x' }, 'claude')).toMatchObject({ host: 'cloud', moved: true });
+      fs.rmSync(`${W.homes.cloud}/tasks/${task.id}`, { recursive: true, force: true });
+      roomy(['cloud']);
+      const launch = { host: '', cwd: shared, message: 'x' };
+      const kept = await placeStartByLoad(task, {}, launch, 'claude');
+      const said = 'Walnut runs this on this computer, which is not a Mac, though it mentions "iOS" (no Mac can take it now (cloud: not connected now (the daemon is not connected))): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.';
+      expect(kept).toMatchObject({ host: '', moved: false });
+      expect(launch).toEqual({ host: '', cwd: shared, message: `${said}\n\nx` });
+    } finally {
+      __setHostLoadProberForTesting(null);
+    }
+  }, 60_000);
+
+  it('every way a start skips placement says which way Mac-tools work goes (start-placement.ts PLACEMENT_SKIPS)', async () => {
+    const task = await iosTask();
+    const { recordProbedFacts } = await import('../../../src/core/hosts/host-profile.js');
+    await recordProbedFacts('cloud', MAC_FACTS as never);
+    cloudClaude({});
+    roomy();
+    try {
+      // A person named the host: it stays, and its first message says the Mac's tools are not there.
+      const named = { host: '', cwd: shared, message: 'x' };
+      expect(await placeStartByLoad(task, { host: '' }, named, 'claude')).toMatchObject({ host: '', moved: false });
+      expect(named.message).toBe('Walnut runs this on this computer, which is not a Mac, though it mentions "xcodebuild" (the start names this host): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.\n\nx');
+      // A session's own continuation keeps its host, as today.
+      const switched = { host: '', cwd: shared, message: 'x' };
+      expect(await placeStartByLoad(task, { source: 'engine-switch' }, switched, 'claude')).toBeNull();
+      expect(switched.message).toBe('x');
+      // Walnut chose the host itself (a restart, the fallback engine): to the Mac, or a refusal it may wait out.
+      expect(await placeStartByLoad(task, { source: 'restart' }, { host: '', cwd: shared, message: 'x' }, 'claude')).toMatchObject({ host: 'cloud', moved: true });
+      fs.rmSync(`${W.homes.cloud}/tasks/${task.id}`, { recursive: true, force: true });
+      roomy(['cloud']);
+      const away = await placeStartByLoad(task, {}, { host: '', cwd: shared, message: 'x' }, 'claude', { skip: 'engine-fallback' }).catch((e: unknown) => e);
+      expect(away).toMatchObject({ statusCode: 409, body: { code: 'no_capable_host' }, outOfReach: ['cloud'], forMac: true });
+    } finally {
+      __setHostLoadProberForTesting(null);
+    }
+  }, 60_000);
+
   it('placement on a Mac: the same work stays on it, as before', async () => {
     vi.stubEnv('WALNUT_LEADER_PLATFORM', 'darwin');
     const task = await iosTask();
@@ -1992,6 +2066,16 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
       const launch = { host: '', cwd: shared, message: 'x' };
       expect(await placeStartByLoad(task, {}, launch, 'claude')).toEqual({ host: '', from: '__local__', moved: false, reason: 'it needs this Mac\'s tools' });
       expect(launch).toEqual({ host: '', cwd: shared, message: 'x' });
+      // Words alone, and every skip, the same: kept here with no sentence added (as before).
+      const words = { ...task, title: 'Share card layout', description: 'Check it on the iOS app after it lands.' };
+      const plain = { host: '', cwd: shared, message: 'x' };
+      expect(await placeStartByLoad(words, {}, plain, 'claude')).toEqual({ host: '', from: '__local__', moved: false, reason: 'it needs this Mac\'s tools' });
+      for (const params of [{ host: '' }, { source: 'restart' }, { source: 'engine-switch' }]) {
+        const skipped = { host: '', cwd: shared, message: 'x' };
+        expect(await placeStartByLoad(task, params, skipped, 'claude')).toBeNull();
+        expect(skipped.message).toBe('x');
+      }
+      expect(plain.message).toBe('x');
     } finally {
       __setHostLoadProberForTesting(null);
     }

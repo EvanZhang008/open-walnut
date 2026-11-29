@@ -29,9 +29,10 @@ import {
   type PortableWork, type RunPlacementDeps,
 } from './run-placement.js';
 import { promptOf } from './trigger-push.js';
+import { ALWAYS_ON_TAG } from '../hosts/capabilities.js';
 
-/** The capability tag a host must carry to hold a portable clock. */
-export const ALWAYS_ON_TAG = 'always-on';
+/** The capability tag a host must carry to hold a portable clock (hosts/capabilities.ts). */
+export { ALWAYS_ON_TAG };
 
 /** The session id of a host-started run is derived per slot (routine-run-ids.ts): hostBlocker is told one is promised. */
 const SLOT_SESSION_ID = 'derived-per-slot';
@@ -240,7 +241,7 @@ export function defaultPortableClockEnv(): PortableClockEnv {
       },
     },
     async free(host) {
-      const { hostLoads } = await import('../hosts/placement.js');
+      const { hostLoads } = await import('../hosts/host-loads.js');
       const view = (await hostLoads({ hosts: [host] }))[0];
       return view?.known ? !view.busy : null;
     },

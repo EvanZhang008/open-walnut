@@ -27,7 +27,7 @@
  * minute, inside its trigger's delivery, and fails retryable after (routines/run-start-deps.ts).
  */
 
-import type { HostLoadView } from '../hosts/placement.js';
+import type { HostLoadView } from '../hosts/host-loads.js';
 
 export const LOCAL_HOST = '__local__';
 
@@ -131,7 +131,7 @@ export function __resetHostAdmissionForTesting(): void { admitted.clear(); held.
 
 async function view(host: string): Promise<HostLoadView | undefined> {
   if (viewOf) return viewOf(host);
-  const { hostLoads } = await import('../hosts/placement.js');
+  const { hostLoads } = await import('../hosts/host-loads.js');
   return (await hostLoads({ hosts: [host] }).catch(() => []))[0];
 }
 

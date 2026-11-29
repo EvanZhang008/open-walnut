@@ -388,6 +388,17 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
       throw new HostsFullError(`Task ${d.taskId} did not start: ${clause(why)}.${where} Retry task_start with this id once one of your running `
         + `tasks ends; when the user asked for it now, pass user_request with their words, which starts it at once.`, d);
     }
+    // Work that needs a Mac's tools, with every Mac that could take it out of reach
+    // (start-placement.ts): an automatic first start waits for one (capable-host-wait.ts).
+    const noMac = err as { forMac?: unknown; outOfReach?: unknown } | null;
+    if (noMac?.forMac === true && Array.isArray(noMac.outOfReach) && noMac.outOfReach.length) {
+      const { waitForMac } = await import('./capable-host-wait.js');
+      const waiting = await waitForMac(params, noMac.outOfReach as string[]);
+      if (waiting) {
+        log.session.info('a start that needs a Mac waits for one', { taskId: waiting.taskId, outOfReach: noMac.outOfReach });
+        return waiting;
+      }
+    }
     if (picked.split) await nameSplitPickInFailure(err, picked.split);
     throw err;
   }
@@ -644,7 +655,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     if (params.source !== 'engine-switch') await noteEngineFallback(task, fallback?.note);
     // A first start that names no host goes where there is room (start-placement.ts); an area task
     // stays here. One that runs on the fallback stays where the default engine is out of usage: the
-    // decision was its.
+    // decision was its. Both still ask the Mac rule (start-placement.ts PLACEMENT_SKIPS).
     // A slot on the host it runs on; an automatic start fails when that host is full (its caller
     // reads why). A move takes its slot on the target before anything is set up there (review
     // round 3: a refused start left a new clone behind on every try). Nothing waits here, so
@@ -656,8 +667,9 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     const { placeStartByLoad } = await import('./start-placement.js');
     // Placement keeps its own deadline (a start never hangs), inside a move's link wait too.
     const { noLinkWait } = await import('../transfer/link-wait.js');
-    const placement = area || fallback ? undefined : await noLinkWait(() => placeStartByLoad(task, params, launch, engine, {
+    const placement = await noLinkWait(() => placeStartByLoad(task, params, launch, engine, {
       admit: async (host) => (moveSlot = await admitHostStart(task.id, host, slotOpts)),
+      ...(area ? { skip: 'router-area' as const } : fallback ? { skip: 'engine-fallback' as const } : {}),
     }));
     if (placement?.moved && moveSlot) releaseAdmission = moveSlot;
     else {

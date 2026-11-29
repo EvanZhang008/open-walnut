@@ -390,4 +390,52 @@ describe('a routine run with no capacity', () => {
     expect((await getTask(task.id)).start_queue).toBeFalsy()
     for (const promise of _runStartWatchesForTesting().values()) await promise
   }, 30_000)
+
+  it('a run that needs a Mac\'s tools on a leader that is no Mac waits for a Mac in the same queue, under the same flag and clock, and starts there once it is back', async () => {
+    full = false
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
+    await updateConfig({ hosts: { studio: { hostname: 'studio.invalid', user: 'fixture', enabled: true } } })
+    const { NoMacHostError } = await import('../../src/core/hosts/mac-tools-place.js')
+    let macBack = false
+    // Only the Mac's facts are fake (its link, its home); admission, the API, cron, the task store and the queue are real.
+    __setRunPlacementDepsForTesting({
+      place: async (input) => {
+        if (!macBack) throw new NoMacHostError('it needs a Mac\'s tools ... No Mac can take it now: studio: not connected now.', [{ host: 'studio', label: 'studio', why: 'not connected now' }])
+        const why = await input.eligible!('studio', { forFiles: true })
+        return { host: 'studio', moved: !why, from: '__local__', reason: why ?? 'studio is a Mac', hosts: [] }
+      },
+      connected: async () => true, closed: async () => false, hasDaemonCap: async () => true,
+      capabilities: async () => ({ tags: ['macos'] }) as never,
+      remoteHome: async () => '/Users/fixture', engineOn: async () => undefined,
+      engineBlocker: async () => null, takesMintedId: async () => true, ensureDir: async () => {},
+    })
+    const routine = async (name: string) => {
+      const created = await post('/api/routines', { name, enabled: true, schedule: { kind: 'every', everyMs: 3_600_000 },
+        executor: { type: 'claude-code', config: { instructions: 'Build the app with xcodebuild and report.', cwd: WALNUT_HOME, taskTitle: name, placement: { portable: true } } } })
+      await post(`/api/routines/${created.job.id}/run`, {})
+      return (await listTasks()).find(t => t.title === name)
+    }
+    try {
+      // The flag off: no wait, and nothing starts anywhere.
+      const refused = await routine('Mac routine, flag off')
+      expect(refused?.start_queue ?? null).toBeNull()
+      expect(starts.filter(s => s.taskId === refused?.id)).toEqual([])
+      await updateConfig({ experimental: { wait_for_capable_host: true } } as never)
+      const task = (await routine('Mac routine, flag on'))!
+      expect(task.start_queue).toMatchObject({ wait_for_host: true, host: '@macos', reason: 'studio is out of reach', routine: { message: expect.stringContaining('xcodebuild') } })
+      expect((await drainStartQueue()).held).toContain(task.id)
+      expect(starts.filter(s => s.taskId === task.id)).toEqual([])
+      macBack = true
+      expect((await drainStartQueue()).started).toContain(task.id)
+      const emitted = starts.filter(s => s.taskId === task.id)
+      expect(emitted).toHaveLength(1)
+      expect(emitted[0]).toMatchObject({ host: 'studio', cwd: '/Users/fixture/.open-walnut' })
+      for (const promise of _runStartWatchesForTesting().values()) await promise
+      expect((await getTask(task.id)).start_queue).toBeFalsy()
+    } finally {
+      vi.unstubAllEnvs()
+      __setRunPlacementDepsForTesting(null)
+      await updateConfig({ hosts: {}, experimental: { wait_for_capable_host: false } } as never)
+    }
+  }, 30_000)
 })

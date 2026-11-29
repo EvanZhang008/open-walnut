@@ -37,13 +37,11 @@
  * already has a session (its conversation, or a spawn whose outcome is unknown).
  */
 
-import { log } from '../../logging/index.js';
-import { thisMachine, thisMachineLabel } from '../own-machine.js';
-import { MAC_TAG, macToolsHead, macToolsMustLeave, NoMacHostError } from '../hosts/mac-tools-place.js';
+import { MAC_TAG, macToolsMustLeave, macToolsNeed, needsMacTools } from '../hosts/mac-tools-place.js';
 import { normalizeTag, type HostCapabilities } from '../hosts/capabilities.js';
 import { namedPaths, namesTooManyPaths } from '../hosts/named-paths.js';
 import type { PlacementDecision, choosePlacement } from '../hosts/placement.js';
-import { HostsFullError, LOCAL_HOST } from '../sessions/host-admission.js';
+import { LOCAL_HOST } from '../sessions/host-admission.js';
 import { WALNUT_MCP_CAPABILITY } from '../sessions/walnut-mcp-mount.js';
 import { TRIAGE_AGENT_ID } from '../triage/types.js';
 import type { RoutineLaunch, RoutinePlacement, SessionEngine } from '../types.js';
@@ -170,31 +168,7 @@ export interface RunPlacementDeps {
   unavailable(host: string): Promise<{ label: string; reason: string } | null>;
 }
 
-export interface RoutineAdmission {
-  /** The launch to start: the one given when it stayed, else with the host and folder chosen. */
-  launch: RoutineLaunch;
-  /** The admitted slot; call it once the start settled (spawned or failed). */
-  release: (holdMs?: number) => void;
-  /** The admission key of the host it runs on ('__local__' or the alias). */
-  host: string;
-  moved: boolean;
-  /** Why it moved. */
-  reason?: string;
-}
-
-export interface AdmitRoutineOpts {
-  /** The admission id (the run's task, or `routine-run:<sid>`). */
-  admissionId: string;
-  admit: AdmitOptions;
-  /** The run's existing task: it may move only while no session of it ran or may still come up (hasSession). */
-  existingTaskId?: string;
-  /** The session id the caller minted for the run: a host it moves to must take one. */
-  preassignedSessionId?: string;
-  /** The caller pins the host. */
-  keepHost?: boolean;
-}
-
-const keyOf = (host: string | undefined | null): string => (!host || host === 'local' ? LOCAL_HOST : host);
+export const keyOf = (host: string | undefined | null): string => (!host || host === 'local' ? LOCAL_HOST : host);
 const trim = (p: string): string => p.replace(/\/+$/, '') || '/';
 const under = (p: string, dir: string): boolean => p === dir || p.startsWith(`${dir === '/' ? '' : dir}/`);
 
@@ -217,21 +191,18 @@ export async function mapWalnutHomeCwd(cwd: string, from: string, to: string, de
  * The text a run's needs are read from: the routine's own instructions; the batch an init processor
  * put in front of them is mail and history (an iOS release note, a calendar), not this run's needs.
  */
-async function requirementsOf(launch: RoutineLaunch): Promise<string> {
+export async function requirementsOf(launch: RoutineLaunch): Promise<string> {
   const agent = launch.walnutAgent && launch.agentId ? PORTABLE_AGENT_WORK[launch.agentId] : undefined;
   return launch.requirementsText ?? await agent?.instructionsOf?.(launch.message).catch(() => undefined) ?? launch.message;
 }
 
-/** Why a run needs a Mac's tools when it would start on a server that is no Mac (mac-tools-place.ts), or null. */
-async function mustLeaveForMac(launch: RoutineLaunch, from: string): Promise<string | null> {
-  if (!macToolsMustLeave(from)) return null;
-  const { macToolsWhy } = await import('../hosts/placement.js');
-  return macToolsWhy(await requirementsOf(launch), launch.cwd);
-}
-
-/** The portable work a launch is and the text its needs were read from, or why it keeps its host. */
+/**
+ * The portable work a launch is and the text its needs were read from, or why it keeps its host.
+ * Work that needs a Mac's tools stays on its Mac; on a server that is no Mac it needs a host tagged
+ * macos, unless `macTried` (no Mac could take it, and its words alone asked for one: run-admission.ts).
+ */
 export async function portableWorkOf(
-  launch: RoutineLaunch, from: string, deps: Pick<RunPlacementDeps, 'localHome' | 'remoteHome'>,
+  launch: RoutineLaunch, from: string, deps: Pick<RunPlacementDeps, 'localHome' | 'remoteHome'>, opts: { macTried?: boolean } = {},
 ): Promise<{ work: PortableWork; text: string } | { stays: string }> {
   if (launch.source === 'org-autostart') return { stays: 'an org start keeps its host' };
   const agent = launch.walnutAgent && launch.agentId ? PORTABLE_AGENT_WORK[launch.agentId] : undefined;
@@ -248,10 +219,11 @@ export async function portableWorkOf(
   const home = await walnutHomeOn(from, deps);
   if (!home || !under(trim(launch.cwd), home)) return { stays: `its folder ${launch.cwd} is not Walnut's home` };
   const text = await requirementsOf(launch);
-  const { needsMacTools } = await import('../hosts/placement.js');
-  if (needsMacTools(text, launch.cwd)) {
-    // Its Mac keeps it; a server that is no Mac sends it only to a host that is one (mac-tools-place.ts).
-    if (!macToolsMustLeave(from)) return { stays: 'it needs this Mac\'s tools' };
+  if (!macToolsMustLeave(from)) {
+    // Its Mac keeps it, as a Mac leader always has.
+    if (needsMacTools(text, launch.cwd)) return { stays: 'it needs this Mac\'s tools' };
+  } else if (!opts.macTried && macToolsNeed(text, launch.cwd)) {
+    // A server that is no Mac sends it only to a host that is one (mac-tools-place.ts).
     work.tags = [...new Set([...work.tags, MAC_TAG])];
   }
   // Walnut's own files (a note, the batch's state) are its API's, reached from any host. A note
@@ -266,7 +238,7 @@ export async function portableWorkOf(
 
 /** Why `host` cannot take the work, or null. */
 export async function hostBlocker(
-  host: string, work: PortableWork, launch: RoutineLaunch, opts: Pick<AdmitRoutineOpts, 'preassignedSessionId'>, deps: RunPlacementDeps,
+  host: string, work: PortableWork, launch: RoutineLaunch, opts: { preassignedSessionId?: string }, deps: RunPlacementDeps,
 ): Promise<string | null> {
   if (host !== LOCAL_HOST) {
     if (!await deps.connected(host)) return 'it is not connected';
@@ -298,41 +270,9 @@ export async function hostBlocker(
   return deps.engineBlocker(host, engine);
 }
 
-/** How many hosts one run tries after its own (each a placement read and an admission). */
-const MAX_TRIES = 8;
-
-/**
- * How long the search for another host may take in all (WALNUT_ROUTINE_PLACE_MS): a routine's
- * delivery waits on it, so a host that does not answer never holds it longer. Past it the run
- * keeps the named host's refusal (its capacity wait).
- */
-export function placementBudgetMs(env: NodeJS.ProcessEnv = process.env): number {
-  const n = Number(env.WALNUT_ROUTINE_PLACE_MS);
-  return Number.isFinite(n) && n > 0 ? Math.min(n, 60_000) : 12_000;
-}
-
-class PlacementTimeout extends Error {}
-
-/** `work`, or a PlacementTimeout once `deadline` passed; `late` gets a result that came after it. */
-async function bounded<T>(work: Promise<T>, deadline: number, what: string, late?: (value: T) => void): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let timedOut = false;
-  try {
-    return await Promise.race([work, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => { timedOut = true; reject(new PlacementTimeout(`${what} took longer than the placement budget`)); }, Math.max(0, deadline - Date.now()));
-      timer.unref?.();
-    })]);
-  } finally {
-    if (timer) clearTimeout(timer);
-    if (timedOut) void work.then((v) => late?.(v), () => undefined);
-  }
-}
-
 /** How long a lost link may be down before its host counts as unavailable: a moment's drop is likely reconnecting. */
 export const SOURCE_DOWN_AFTER_MS = 30_000;
 const SOURCE_DOWN_REASON = 'it is not connected (asleep or unreachable)';
-/** The fleet tag of a host that stays up (hosts/capabilities.ts). */
-const ALWAYS_ON_TAG = 'always-on';
 
 /**
  * Why a remote host whose link is not up counts as unavailable, by this machine's AWAKE time its
@@ -344,153 +284,6 @@ const ALWAYS_ON_TAG = 'always-on';
  */
 export function sourceDownReason(awakeDownMs: number): string | null {
   return Number.isFinite(awakeDownMs) && awakeDownMs >= SOURCE_DOWN_AFTER_MS ? SOURCE_DOWN_REASON : null;
-}
-
-/**
- * Admit a routine's run: on the host its launch names, else (that host full, or for an
- * automatic run unavailable, and the work portable) on the host placement picks that passes
- * hostBlocker and admits it. An unavailable host is never admitted on, so a run kept there is
- * refused with a HostsFullError saying why (no slot words) and waits like one on a full host.
- * Throws the named host's refusal when nothing else takes it, or when the search ran past
- * placementBudgetMs (a slot taken after that is given back).
- */
-export async function admitRoutineLaunch(
-  launch: RoutineLaunch, opts: AdmitRoutineOpts, deps: RunPlacementDeps = defaultRunPlacementDeps(),
-): Promise<RoutineAdmission> {
-  const from = keyOf(launch.host);
-  // A person's start goes to the host it names whatever it is doing (its errors are theirs to read).
-  let deadline = Date.now() + placementBudgetMs();
-  // A run that needs a Mac's tools is never admitted on a server that is no Mac: it goes to a Mac, waits
-  // for one (a capacity wait, as a run whose host is away), or fails when it cannot move at all.
-  // Not read in time: as before (the run's own host).
-  const macWhy = await bounded(mustLeaveForMac(launch, from), deadline, 'reading what the run needs').catch(() => null);
-  if (macWhy) {
-    const notHere = new HostsFullError(`Not started: ${macToolsHead(macWhy)}`, { taskId: opts.admissionId, host: from, label: thisMachineLabel(), reason: macToolsHead(macWhy) });
-    if (opts.keepHost) throw notHere;
-    return await searchElsewhere(launch, opts, deps, from, notHere, false, deadline, macWhy).catch((err: unknown) => {
-      if (err instanceof PlacementTimeout) throw notHere;
-      throw err;
-    });
-  }
-  const down = opts.admit.automatic && from !== LOCAL_HOST
-    ? await bounded(deps.unavailable(from), deadline, 'reading whether its host answers').catch((err: unknown) => {
-      // Not known: the start goes on as before.
-      log.cron.debug('routine placement: whether its host answers is not known', { host: from, error: err instanceof Error ? err.message : String(err) });
-      return null;
-    })
-    : null;
-  let refused: HostsFullError;
-  if (down) {
-    refused = new HostsFullError(`Not started: ${down.label} cannot take it (${down.reason}).`, { taskId: opts.admissionId, host: from, label: down.label, reason: down.reason });
-  } else {
-    try {
-      return { launch, release: await deps.admit(opts.admissionId, from, opts.admit), host: from, moved: false };
-    } catch (err) {
-      if (!(err instanceof HostsFullError)) throw err;
-      refused = err;
-    }
-    deadline = Date.now() + placementBudgetMs();
-  }
-  if (opts.keepHost) throw refused;
-  try {
-    return await searchElsewhere(launch, opts, deps, from, refused, !!down, deadline);
-  } catch (err) {
-    if (!(err instanceof PlacementTimeout)) throw err;
-    log.cron.warn('routine placement: the search for another host ran out of time; the run keeps its host', { host: from, jobId: launch.jobId, why: refused.detail.reason, error: err.message });
-    throw refused;
-  }
-}
-
-async function searchElsewhere(
-  launch: RoutineLaunch, opts: AdmitRoutineOpts, deps: RunPlacementDeps, from: string, refused: HostsFullError, unavailable: boolean, deadline: number,
-  /** It needs a Mac's tools and may not stay on `from` (mac-tools-place.ts): why, in words. */
-  macWhy: string | null = null,
-): Promise<RoutineAdmission> {
-  // A task that has a session keeps its host: its conversation is there, or a spawn whose outcome is unknown.
-  if (opts.existingTaskId && await bounded(deps.hasSession(opts.existingTaskId), deadline, 'reading its sessions').catch((e: unknown) => {
-    if (e instanceof PlacementTimeout) throw e;
-    return true;
-  })) throw refused;
-  const portable = await bounded(portableWorkOf(launch, from, deps), deadline, 'reading what the run needs');
-  if ('stays' in portable) {
-    // It may neither stay nor move: it fails, with both reasons (no wait would ever start it).
-    if (macWhy) throw new Error(`Not started: ${macToolsHead(macWhy)} It cannot move to a Mac: ${portable.stays}.`);
-    log.cron.debug('routine placement: the run keeps its host', { host: from, jobId: launch.jobId, refused: refused.detail.reason, why: portable.stays });
-    throw refused;
-  }
-  // Work leaving a host that is asleep goes only to a host that stays up (fleet tag always-on,
-  // hosts/capabilities.ts): a laptop could sleep the same way. A full host's work goes anywhere it fits.
-  const work: PortableWork = unavailable
-    ? { ...portable.work, tags: [...new Set([...portable.work.tags, ALWAYS_ON_TAG])] }
-    : portable.work;
-  const tried = new Map<string, string>([[from, unavailable ? refused.detail.reason : 'it is the full host']]);
-  for (let round = 0; round < MAX_TRIES; round++) {
-    const decision = await bounded(deps.place({
-      defaultHost: from === LOCAL_HOST ? '' : from, text: portable.text, cwd: launch.cwd, toolsOnly: true,
-      // Placement never keeps the work on a host that cannot take it now.
-      ...(unavailable ? { unavailable: refused.detail.reason } : {}),
-      eligible: async (host) => tried.get(host) ?? hostBlocker(host, work, launch, opts, deps),
-    }), deadline, 'choosing a host').catch((err: unknown) => {
-      if (err instanceof PlacementTimeout) throw err;
-      // No Mac can take it now: it waits as a run on a host that is away does, saying which Macs and why.
-      if (err instanceof NoMacHostError) throw new HostsFullError(`Not started: ${err.message}`, { ...refused.detail, reason: err.message });
-      log.cron.warn('routine placement: no host could be chosen', { error: err instanceof Error ? err.message : String(err) });
-      return null;
-    });
-    if (!decision?.moved) break;
-    const to = keyOf(decision.host);
-    if (tried.has(to)) break;
-    const cwd = await bounded(mapWalnutHomeCwd(launch.cwd, from, to, deps), deadline, 'mapping its folder').catch((e: unknown) => {
-      if (e instanceof PlacementTimeout) throw e;
-      return null;
-    });
-    if (!cwd) {
-      tried.set(to, 'its Walnut home is not known');
-      continue;
-    }
-    let release: (holdMs?: number) => void;
-    try {
-      // An admission that answers after the budget is given back at once.
-      release = await bounded(deps.admit(opts.admissionId, to, opts.admit), deadline, `admitting it on ${to}`, (late) => late());
-    } catch (err) {
-      if (!(err instanceof HostsFullError)) throw err;
-      // Filled up between placement's reading and its slot lock: the next host.
-      tried.set(to, `it filled up first (${err.detail.reason})`);
-      continue;
-    }
-    // From here the slot is held: every way out but the return gives it back.
-    let gone: string | null;
-    try {
-      gone = await bounded(deps.ensureDir(cwd, to), deadline, `making ${cwd} on ${to}`)
-        .then(() => null, (e: unknown) => {
-          if (e instanceof PlacementTimeout) throw e;
-          return `its folder could not be made (${e instanceof Error ? e.message : String(e)})`;
-        });
-      // The link may have dropped while the slot was taken and the folder made.
-      gone ??= to !== LOCAL_HOST && !await bounded(deps.connected(to), deadline, 'checking its link').catch((e: unknown) => {
-        if (e instanceof PlacementTimeout) throw e;
-        return false;
-      }) ? 'it disconnected' : null;
-    } catch (err) {
-      release();
-      throw err;
-    }
-    if (gone) {
-      release();
-      tried.set(to, gone);
-      continue;
-    }
-    const placed: RoutineLaunch = { ...launch, cwd };
-    if (to === LOCAL_HOST) delete placed.host;
-    else placed.host = to;
-    const view = decision.hosts.find((h) => h.host === to);
-    const reason = macWhy ? decision.reason
-      : `${refused.detail.label ?? from} ${unavailable ? 'cannot take it' : 'has no room'} (${refused.detail.reason}); ${view?.label ?? (to === LOCAL_HOST ? thisMachine() : to)} has room`
-      + (view ? ` (${view.running} of ${view.runningLimit} slots taken)` : '');
-    log.cron.info('routine placement: the run starts on another host', { from, to, jobId: launch.jobId, what: work.what, cwd, reason });
-    return { launch: placed, release, host: to, moved: true, reason };
-  }
-  throw refused;
 }
 
 /**

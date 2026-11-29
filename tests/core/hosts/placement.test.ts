@@ -17,7 +17,9 @@ vi.mock('../../../src/core/config-manager.js', async (orig) => {
 });
 
 import { WALNUT_HOME } from '../../../src/constants.js';
-import { DEFAULT_PLACE_MIN_DISK_GB, MAX_HOST_SLOTS, __setHostLoadProberForTesting, choosePlacement, hostLoads, hostSlots, judgeHost, localLoadPerCpu, macOnlyReason, needsMacTools, placeMinDiskBytes, placementCaps, placementWeight, CLOUD_BOX_MOVE_NOTE } from '../../../src/core/hosts/placement.js';
+import { choosePlacement } from '../../../src/core/hosts/placement.js';
+import { DEFAULT_PLACE_MIN_DISK_GB, MAX_HOST_SLOTS, __setHostLoadProberForTesting, hostLoads, hostSlots, judgeHost, localLoadPerCpu, placeMinDiskBytes, placementCaps, placementWeight, CLOUD_BOX_MOVE_NOTE } from '../../../src/core/hosts/host-loads.js';
+import { macOnlyReason, needsMacTools } from '../../../src/core/hosts/mac-tools-place.js';
 import os from 'node:os';
 import { HostsFullError, __resetHostAdmissionForTesting, __setWaitStepForTesting, admitHostStart, holdSlotFor, isAutomaticStart, slotHoldersOn } from '../../../src/core/sessions/host-admission.js';
 import type { HostLoad } from '../../../src/providers/host-facts-core.js';
@@ -111,11 +113,11 @@ describe('judgeHost', () => {
     // An empty key in config.yaml loads as null: the default, never off.
     expect(placeMinDiskBytes({ placement_min_disk_gb: null as unknown as number }, {})).toBe(3 * GB);
   });
-  it('only placement.ts reads the floor: no other place in src keeps its own copy', async () => {
+  it('only host-loads.ts reads the floor: no other place in src keeps its own copy', async () => {
     const { execFileSync } = await import('node:child_process');
     const hits = execFileSync('git', ['grep', '-l', '-E', 'WALNUT_PLACE_MIN_DISK_GB|placement_min_disk_gb', '--', 'src'], { encoding: 'utf8' }).trim().split('\n').sort();
-    // types.ts declares the key; the two registries classify it; placement.ts reads it.
-    expect(hits).toEqual(['src/core/config-section-write.ts', 'src/core/hosts/placement.ts', 'src/core/replication/config-allowlist.ts', 'src/core/types.ts']);
+    // types.ts declares the key; the two registries classify it; host-loads.ts reads it.
+    expect(hits).toEqual(['src/core/config-section-write.ts', 'src/core/hosts/host-loads.ts', 'src/core/replication/config-allowlist.ts', 'src/core/types.ts']);
   });
 });
 
