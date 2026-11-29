@@ -1169,6 +1169,26 @@ describe('task_move from a host that cannot be reached', () => {
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', move: true, from_host: 'cloud', from_host_lost: { error: expect.stringContaining('timed out') } });
   }, 60_000);
 
+  it('a session that still worked on the last message when its host was lost: the new session is told the turn\'s outcome is unknown, and runs no turn', async () => {
+    const { taskId, sid } = await taskOnLostCloud('cloud-sid-midturn');
+    // The copy ends on the person's message: the old machine was cut off in the middle of that turn.
+    writeHistoryCache(sid, [
+      { role: 'user', text: 'Make the parser faster', timestamp: '2026-11-07T04:00:00Z' },
+      { role: 'assistant', text: 'Committed the fast path; the word is PETREL.', timestamp: '2026-11-07T04:10:00Z' },
+      { role: 'user', text: 'Now push it and tell the team', timestamp: '2026-11-07T04:11:00Z' },
+    ] as never);
+    flushHistoryCacheWrites();
+    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(3));
+    const { LOST_TURN_NOTE } = await import('../../../src/core/sessions/engine-switch.js');
+    const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
+    expect(res.state).toBe('done');
+    // No message: the new session starts no turn, so the push is not done a second time by itself.
+    expect(String(W.starts.at(-1)?.message ?? '')).not.toContain('Now push it and tell the team');
+    const ctx = (await getSessionByClaudeId(res.sessionId!))?.switchContext?.text ?? '';
+    expect(ctx).toContain('Now push it and tell the team');
+    expect(ctx).toContain(LOST_TURN_NOTE);
+  }, 60_000);
+
   it('with no copy of the conversation it starts from what Walnut recorded of the task', async () => {
     const { taskId } = await taskOnLostCloud();
     const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', message: '', source: 'test' });

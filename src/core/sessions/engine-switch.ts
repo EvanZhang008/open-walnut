@@ -164,6 +164,14 @@ export const SWITCH_TURN_STOP_MS = 10_000;
 /** Read by the new session when the switch stopped the old one's running turn. */
 export const TURN_CUT_NOTE = 'The previous session was in the middle of a turn when the user switched engines; that turn was stopped, '
   + 'so its last step may not have finished. Check before relying on it.';
+/**
+ * A move off a host that does not answer (from_host_lost) while its session still worked on the user's last message:
+ * that turn may have finished there, or may still run there (a cut is not a death), so the new session is told its
+ * outcome is unknown instead of answering it again (the leader switch's org nodes follow an automatic takeover this way).
+ */
+export const LOST_TURN_NOTE = 'The machine the previous session ran on could not be reached when this task moved, and that session was '
+  + 'still working on the last message above: whether that turn finished there, and whether any step of it (a command, a commit, '
+  + 'a message sent) already ran, is not known. Check before doing any of it again, and do not redo it unasked.';
 
 function by(callerSid: string | undefined, callerTaskId: string | undefined, source: string): string {
   return callerSid ? (callerTaskId ? `task:${callerTaskId}` : `caller:${callerSid}`)
@@ -1041,7 +1049,8 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     ...(moveMeta ? { move: moveMeta } : {}),
   }, Math.floor(window * CARRY_WINDOW_SHARE));
   const { composeHinted, renderHintBlock } = await import('../hints/hint-format.js');
-  const cut = (state.background_cut ? `\n\n${BACKGROUND_CUT_NOTE}` : '') + (turnCut ? `\n\n${TURN_CUT_NOTE}` : '');
+  const lostMidTurn = !!state.from_host_lost && !turnCut && (await unansweredPersonWords(ctx.messages, { turnCut: true })) !== undefined;
+  const cut = (state.background_cut ? `\n\n${BACKGROUND_CUT_NOTE}` : '') + (turnCut ? `\n\n${TURN_CUT_NOTE}` : '') + (lostMidTurn ? `\n\n${LOST_TURN_NOTE}` : '');
   // A context an earlier switch left for this session's next message, never read (review round 3:
   // Claude -> Pi -> Codex with no message lost Claude's conversation): it goes along. A session
   // holding one ran no turn since, so its own history adds nothing but what it resumed with.

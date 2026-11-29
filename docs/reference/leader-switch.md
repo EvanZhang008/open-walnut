@@ -2353,7 +2353,10 @@ VP, a lead) follow as after a switch ([Org nodes follow the leader](#org-nodes-f
 switch's old machine is waited for (a Mac asleep comes back), a takeover's may never come back, so once it is known
 gone (`host-lost.ts hostGone`: its link down two minutes, this machine online, the connect refused for a reason that is
 not a sign-in) each node moves from Walnut's own copy of its conversation (`task_move` from a lost host), without
-Claude Code's own records, and its line says so; the old CLI is stopped when that machine connects again. The takeover
+Claude Code's own records, and its line says so; the old CLI is stopped when that machine connects again. A lost host
+may only be cut off, its node still in a turn there: a node whose copy ends on the user's message with no answer moves
+with no message (it runs no turn by itself), and its new session's context says that turn's outcome is not known, so it
+checks before doing any of it again (`engine-switch.ts` `LOST_TURN_NOTE`, any move from a lost host). The takeover
 names the old machine only when this machine's config names it as a host (`reverseStandbyHost`): with none, the org
 nodes stay where they ran.
 
