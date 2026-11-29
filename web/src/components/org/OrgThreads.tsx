@@ -87,6 +87,7 @@ import { Answer, CardWords, Words } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
 import { FOLDED_GROUPS, THREAD_GROUPS, THREAD_GROUP_LABELS, ackCardLine, backFromKnown, groupThreads, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
 import { TaskChips } from './ThreadTaskChips';
+import { ThreadApprovals, useRevealApprovalThreads } from '@/components/approvals/ThreadApprovals';
 import { KnownBlock } from './ThreadKnown';
 import { OrgThreadsByState, ThreadsEmpty } from './OrgThreadsByState';
 import { useThreadsHold } from './useThreadsHold';
@@ -330,6 +331,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {card.summary.from !== 'none' && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{STAND_IN_NOTE[card.summary.from ?? 'answer'](name)}</span>}
         </>))}
       {chips.length > 0 && !known && <TaskChips ids={chips} tasks={tasks} />}
+      {/* An approval its work waits on: answered here or in the corner, either takes it off both (ThreadApprovals.tsx).
+          Once, on the card in its own group: never again on its copy in Watching. */}
+      {!copy && <ThreadApprovals t={t} all={all} tasks={tasks} />}
       {/* The card is its title and summary: the new answers fold behind one line until a click
           (2026-11-08, the user: "the history should all be collapsed unless I click to expand"). */}
       {!open && card.unread.length > 0 && (
@@ -411,7 +415,7 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   foldable?: boolean;
 }) {
   return t.owner && owner
-    ? <PoppedThreadCard node={owner.id} name={name} t={t} state={state} now={now} snoozed={snoozed} listed={listed} foldable={foldable} />
+    ? <PoppedThreadCard node={owner.id} name={name} t={t} state={state} now={now} snoozed={snoozed} listed={listed} foldable={foldable} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} />} />
     : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} />;
 }
 
@@ -482,19 +486,35 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   // While he reads, the cards hold their order and the one he reads its place (useThreadsHold.ts).
   const hold = useThreadsHold(rootRef, open, groups);
-  const focused = useFocusedThread(owner?.id, all, rootRef, (t) => {
-    // The filter leaves it out: every thread shows again, so the asked one can.
-    if (!fromOrigin(t, origin.pick)) origin.setPick(ORIGIN_ALL);
+  // The flat list's snoozed and in-progress lists opened for a card on them: this visit only, never
+  // his kept show-this choice (those change only by his own click).
+  const [listsOpen, setListsOpen] = useState<{ node: string; hidden: boolean; snoozed: boolean }>({ node: foldNode, hidden: false, snoozed: false });
+  if (listsOpen.node !== foldNode) setListsOpen({ node: foldNode, hidden: false, snoozed: false });
+  const hiddenOpen = showHidden || (listsOpen.node === foldNode && listsOpen.hidden);
+  const snoozedOpen = showSnoozed || (listsOpen.node === foldNode && listsOpen.snoozed);
+  const openList = (which: 'hidden' | 'snoozed', on: boolean) => setListsOpen((l) => ({ ...(l.node === foldNode ? l : { hidden: false, snoozed: false }), node: foldNode, [which]: on }));
+  // The fold or the list a thread is drawn in opens for this visit (plain state, never kept).
+  const revealCard = useLeanCallback((t: OrgThread) => {
     if (allGroups) {
-      // In a folded group: it opens, so the card can be brought into view.
       const g = THREAD_GROUPS.find((x) => allGroups[x].some((y) => y.id === t.id));
       if (g && FOLDED_GROUPS.includes(g)) openFold(g, true);
       return;
     }
+    if (snoozedIds.has(t.id)) openList('snoozed', true);
+    else if (hiddenAll.some((x) => x.id === t.id)) openList('hidden', true);
+  }, [allGroups, openFold, snoozedIds, hiddenAll, foldNode]);
+  const focused = useFocusedThread(owner?.id, all, rootRef, (t) => {
+    // The filter leaves it out: every thread shows again, so the asked one can.
+    if (!fromOrigin(t, origin.pick)) origin.setPick(ORIGIN_ALL);
+    // In a folded group: it opens, so the card can be brought into view.
+    if (allGroups) { revealCard(t); return; }
     if (t.closed) setShowClosed(true);
     else if (snoozedIds.has(t.id)) setShowSnoozed(true);
     else if (hiddenAll.some((x) => x.id === t.id)) setShowHidden(true);
   });
+  // A thread whose work waits on his approval opens where it is folded, once per approval, so the
+  // approval on its card is in sight; folded again by him, it stays folded (ThreadApprovals.tsx).
+  useRevealApprovalThreads(foldNode, all, tasks, revealCard);
   // Nothing in either view: one empty line (ThreadsEmpty). A new topic starts from the Org list's
   // Topics heading or a task's menu, never here: a topic is not a thread (2026-11-23, the user, on
   // "+ New topic" in the Threads view: "Topic is topic").
@@ -519,17 +539,17 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
             : <ThreadsEmpty />)}
       {!!open.length && <ul className="org-thread-list" data-testid="org-thread-list" data-show="open">{hold.open.map((t) => card(t))}</ul>}
       {snoozed.length > 0 && (
-        <DisclosureButton expanded={showSnoozed} className="org-threads-closed-toggle" data-testid="org-threads-snoozed" onClick={() => setShowSnoozed(!showSnoozed)}>
+        <DisclosureButton expanded={snoozedOpen} className="org-threads-closed-toggle" data-testid="org-threads-snoozed" onClick={() => { if (snoozedOpen) openList('snoozed', false); setShowSnoozed(!snoozedOpen); }}>
           {snoozed.length} snoozed
         </DisclosureButton>
       )}
-      {showSnoozed && snoozed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-snoozed" data-show="snoozed">{snoozed.map((t) => card(t))}</ul>}
+      {snoozedOpen && snoozed.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-snoozed" data-show="snoozed">{snoozed.map((t) => card(t))}</ul>}
       {hidden.length > 0 && (
-        <DisclosureButton expanded={showHidden} className="org-threads-closed-toggle" data-testid="org-threads-hidden" onClick={() => setShowHidden(!showHidden)}>
+        <DisclosureButton expanded={hiddenOpen} className="org-threads-closed-toggle" data-testid="org-threads-hidden" onClick={() => { if (hiddenOpen) openList('hidden', false); setShowHidden(!hiddenOpen); }}>
           {hidden.length} in progress, nothing for you
         </DisclosureButton>
       )}
-      {showHidden && hidden.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-hidden" data-show="hidden">{hidden.map((t) => card(t))}</ul>}
+      {hiddenOpen && hidden.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-hidden" data-show="hidden">{hidden.map((t) => card(t))}</ul>}
       {closed.length > 0 && (
         <DisclosureButton expanded={showClosed} className="org-threads-closed-toggle" data-testid="org-threads-closed" onClick={() => setShowClosed(!showClosed)}>
           {closed.length} closed this week

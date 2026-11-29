@@ -1,0 +1,95 @@
+/**
+ * An approval its work waits on shows on the thread's card (2026-11-29, the user: "在这个 thread
+ * 里面直接 hyperlink 这个 approval ... 我也可以在这里面 approve，那也可以在正常的 approval 里面
+ * approve，都可以"): web/src/components/approvals/thread-approvals.ts picks the card, and
+ * ThreadApprovals.tsx draws the same request body as the corner card. The phone's twin:
+ * ios-native/WalnutTests/OrgThreadApprovalsTests.swift.
+ */
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Approval } from '../../web/src/api/approvals';
+import type { OrgThread } from '../../web/src/api/org-threads';
+import { threadApprovals, threadsToReveal } from '../../web/src/components/approvals/thread-approvals';
+
+const ROOT = path.resolve(__dirname, '../..');
+const thread = (id: string, over: Partial<OrgThread> = {}): OrgThread => ({
+  id, title: `Thread ${id}`, state: 'answered', messages: [], createdAt: '2026-11-29T09:00:00.000Z', updatedAt: '2026-11-29T10:00:00.000Z', ...over,
+});
+const approval = (id: string, taskId?: string): Approval => ({
+  id, what: 'Pay $30.00', digest: 'd', mode: 'tap', untilBack: true, status: 'pending',
+  requester: { host: 'mac', ...(taskId ? { taskId, taskTitle: 'Pay the power bill' } : {}) },
+  createdAt: '2026-11-29T10:00:00.000Z', expiresAt: '2026-12-29T10:00:00.000Z',
+} as Approval);
+const ids = (m: Map<string, Approval[]>) => Object.fromEntries([...m].map(([k, v]) => [k, v.map((a) => a.id)]));
+
+describe('which thread card shows an approval', () => {
+  it('the thread its asking task works for, by every way a thread names its work', () => {
+    const threads = [
+      thread('th-tasks', { tasks: ['t-a'] }),
+      thread('th-asked', { askedIn: { task: 't-b', title: 'B', ask: 'Pay?', via: 'owner' } }),
+      thread('th-below', { owner: { task_id: 't-c', title: 'C' } }),
+      thread('th-letter', { letter: { id: 'lt-1', task: 't-d', options: [] } }),
+      thread('th-other', { tasks: ['t-z'] }),
+    ];
+    const out = threadApprovals(threads, [approval('apr-a', 't-a'), approval('apr-b', 't-b'), approval('apr-c', 't-c'), approval('apr-d', 't-d')], []);
+    expect(ids(out)).toEqual({ 'th-tasks': ['apr-a'], 'th-asked': ['apr-b'], 'th-below': ['apr-c'], 'th-letter': ['apr-d'] });
+  });
+
+  it('a subtask of the thread\'s task, through its parents; the nearest one wins', () => {
+    const tasks = [{ id: 't-sub', parent_task_id: 't-lead' }, { id: 't-lead', parent_task_id: 't-vp' }]
+    const out = threadApprovals([thread('th-vp', { tasks: ['t-vp'] }), thread('th-lead', { tasks: ['t-lead'] })], [approval('apr-sub', 't-sub')], tasks);
+    expect(ids(out)).toEqual({ 'th-lead': ['apr-sub'] });
+  });
+
+  it('one card each, the thread changed last, and never a closed one', () => {
+    const out = threadApprovals([
+      thread('th-old', { tasks: ['t-a'], updatedAt: '2026-11-29T08:00:00.000Z' }),
+      thread('th-new', { tasks: ['t-a'], updatedAt: '2026-11-29T12:00:00.000Z' }),
+      thread('th-closed', { tasks: ['t-a'], updatedAt: '2026-11-29T13:00:00.000Z', closed: { how: 'acked', at: '2026-11-29T13:00:00.000Z', by: 'human' } }),
+    ], [approval('apr-a', 't-a')], []);
+    expect(ids(out)).toEqual({ 'th-new': ['apr-a'] });
+  });
+
+  it('a script with no task, and a loop in the parents, show on no card', () => {
+    const out = threadApprovals([thread('th', { tasks: ['t-z'] })], [approval('apr-none'), approval('apr-loop', 't-x')],
+      [{ id: 't-x', parent_task_id: 't-y' }, { id: 't-y', parent_task_id: 't-x' }]);
+    expect(out.size).toBe(0);
+  });
+});
+
+describe('a folded card with an approval comes into sight', () => {
+  it('once for each approval: a new one brings it again, one already shown does not', () => {
+    const threads = [thread('th-a', { tasks: ['t-a'], state: 'working' }), thread('th-b', { tasks: ['t-b'], state: 'pending' })];
+    const seen = new Set<string>();
+    expect(threadsToReveal(threads, [approval('apr-1', 't-a')], [], seen).map((t) => t.id)).toEqual(['th-a']);
+    // He folds it again: the same approval does not open it a second time.
+    expect(threadsToReveal(threads, [approval('apr-1', 't-a')], [], seen)).toEqual([]);
+    expect(threadsToReveal(threads, [approval('apr-1', 't-a'), approval('apr-2', 't-b'), approval('apr-3', 't-a')], [], seen).map((t) => t.id)).toEqual(['th-a', 'th-b']);
+    expect([...seen].sort()).toEqual(['apr-1', 'apr-2', 'apr-3']);
+  });
+
+  it('the Threads view and the phone open the fold for it', () => {
+    const view = fs.readFileSync(path.join(ROOT, 'web/src/components/org/OrgThreads.tsx'), 'utf8');
+    // The grouped view's folds and the flat list's lists, plain state of this visit: never his kept show-this choices.
+    expect(view).toMatch(/useRevealApprovalThreads\(foldNode, all, tasks, revealCard\)/);
+    const reveal = /const revealCard = useLeanCallback\(([^]*?)\}, \[/.exec(view)?.[1] ?? '';
+    expect(reveal).toMatch(/openFold\(g, true\)/);
+    expect(reveal).toMatch(/openList\('hidden', true\)/);
+    expect(reveal).toMatch(/openList\('snoozed', true\)/);
+    expect(reveal).not.toMatch(/setShow/);
+    const phone = fs.readFileSync(path.join(ROOT, 'ios-native/Walnut/Views/Org/OrgThreadsView.swift'), 'utf8');
+    expect(phone).toMatch(/\.onChange\(of: folded, initial: true\)/);
+    expect(phone).toMatch(/approvalFolds\(sections, all: all\)/);
+  });
+});
+
+describe('every thread card draws them', () => {
+  it('the node\'s own card and the card of a thread from a task below, with the corner card\'s body', () => {
+    const cards = fs.readFileSync(path.join(ROOT, 'web/src/components/org/OrgThreads.tsx'), 'utf8');
+    expect(cards.match(/<ThreadApprovals\b/g)?.length).toBe(2);
+    expect(fs.readFileSync(path.join(ROOT, 'web/src/components/org/PoppedThreadCard.tsx'), 'utf8')).toMatch(/\{approvals\}/);
+    const box = fs.readFileSync(path.join(ROOT, 'web/src/components/approvals/ThreadApprovals.tsx'), 'utf8');
+    expect(box).toMatch(/<ApprovalBody\b[^>]*onOpen=\{\(\) => openApproval\(a\.id\)\}/);
+  });
+});

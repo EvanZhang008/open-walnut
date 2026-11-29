@@ -46,10 +46,12 @@ export function askerNoticeFor(rec: NoticeInput): { outcome: 'approved' | 'denie
         ? `Run the same command again with \`--approval ${rec.id}\` added${step}: it re-reads what it is about to do and goes on only if nothing changed${rec.singleUse ? ' and its approval is used once' : ''}. Never take the step any other way; a changed or expired operation needs a new approval.`
         : undefined
       if (rerun) return { outcome: 'approved', body: `Approved: "${what}". Your approval request ${rec.id} was approved by the person, with ${by}${where}${at}. The command that asked has ended, so the step has not run.${rec.singleUse ? " Do not run yet by hand." : ""} ${rerun}` }
-      if (rec.singleUse) return { outcome: 'approved', body: `Approved: "${what}". Request ${rec.id} was approved by the person, with ${by}${where}${at}. Do not run yet: check the record, rebuild the current operation context and call approval_consume. Run only after used:true; a changed or expired operation needs a new approval.${once}` }
+      // A `walnut approve` that gave up waiting left its ask open and saved it: run again as it was, it picks this one up (cli-core.ts).
+      const again = ' If the `walnut approve` command that asked has ended, run that same command again as it was: it picks this approval up'
+      if (rec.singleUse) return { outcome: 'approved', body: `Approved: "${what}". Request ${rec.id} was approved by the person, with ${by}${where}${at}. Do not run yet by hand.${again}, checks it and uses it once. Asked with approval_request: check the record, rebuild the current operation context and call approval_consume, and run only after used:true. A changed operation needs a new approval.${once}` }
       // One of Walnut's own asks (a browser step, a sign-in, an upload, a password, a locked note:
       // its detail is a summary, types.ts) goes on through the same call, soon after the tap.
-      const held = rec.detailRole !== 'summary' ? ''
+      const held = rec.detailRole !== 'summary' ? `${again} and goes on.`
         : ` The step Walnut held on it goes on when you make that same call again now: a browser action with request "${rec.id}" (a new sign-in's yes holds 10 minutes from the tap), a password with password_wait, a move to the trash with password_trash and approval {id: "${rec.id}", token}, Bitwarden sign-in while locked with password_bitwarden_ask and the same approval, a locked note with locked_note_wait.`
       return { outcome: 'approved', body: `Approved: "${what}". Your approval request ${rec.id} was approved by the person, with ${by}${where}${at}. Go ahead with that step now${step}, then report the result where you planned to.${held}${once}` }
     }

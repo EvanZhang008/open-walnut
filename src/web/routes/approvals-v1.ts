@@ -281,9 +281,9 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
       ...(singleUse ? { singleUse: true } : {}),
       context,
       ...(body.request_only === true ? { requestOnly: true } : {}),
-      // An ask that is not a script blocking on its own --timeout (request-only, or the op with no
-      // timeout) stays open until the person answers, while they are away too.
-      untilBack: body.request_only === true || timeoutMs === undefined,
+      // A task's or a session's ask stays open until the person answers, while they are away too: a
+      // script's --timeout is only how long it waits itself (a rerun picks the same ask up, cli-core.ts).
+      untilBack: true,
       testRun: ambientTestRun(),
     })
     // An asker that said no why gets a summary Walnut writes, in the background (summary.ts).
@@ -322,7 +322,8 @@ approvalsV1Router.post('/approvals/:id/wait', (req: Request, res: Response, next
     const body = (req.body ?? {}) as Record<string, unknown>
     const { waitApproval } = await import('../../core/approvals/store.js')
     const waitMs = typeof body.wait_ms === 'number' && body.wait_ms >= 0 ? Math.min(APPROVAL_WAIT_MAX_MS, body.wait_ms) : APPROVAL_WAIT_MAX_MS
-    return waitApproval(param(req.params.id), typeof body.token === 'string' ? body.token : undefined, waitMs)
+    const reader = typeof body.reader === 'string' && body.reader.length >= 8 && body.reader.length <= 80 ? body.reader : undefined
+    return waitApproval(param(req.params.id), typeof body.token === 'string' ? body.token : undefined, waitMs, reader)
   })
 })
 

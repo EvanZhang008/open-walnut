@@ -51,11 +51,14 @@ export function fenced(rec: FenceSubject): boolean {
   return rec.singleUse === true && !rec.unasked && !!rec.requester.taskId
 }
 
-/** When an ask that did not go through ended: expired, denied, or withdrawn (null for one approved, or still pending). */
+/**
+ * When an ask that did not go through ended: expired, denied, or withdrawn (null for one approved,
+ * still pending, or replaced by its task's newer ask, store.ts: that one stands for it).
+ */
 function endedUnused(a: ApprovalRecord): number | null {
   if (a.status === 'expired') return Date.parse(a.expiresAt)
   if (a.status === 'denied') return Date.parse(a.answer?.at ?? a.expiresAt)
-  if (a.status === 'canceled') return Date.parse(a.canceledAt ?? a.expiresAt)
+  if (a.status === 'canceled') return a.supersededBy || a.taskEnded ? null : Date.parse(a.canceledAt ?? a.expiresAt)
   return null
 }
 
@@ -111,6 +114,9 @@ const unfenced = new AsyncLocalStorage<true>()
 export function _unfencedForFixture<T>(fn: () => Promise<T>): Promise<T> { return unfenced.run(true, fn) }
 export function fenceSkipped(): boolean { return unfenced.getStore() === true }
 
+/** How long a single-use ask open until he answers keeps the next one off his devices (fenceRefusal). */
+export const RING_MS = 5 * 60_000
+
 /** Every single-use ask rings the same devices (see the file comment): one class per test run. */
 const classOf = (input: Pick<FenceSubject, 'testRun'>) => (a: ApprovalRecord) => (a.testRun ?? null) === (input.testRun ?? null) && fenced(a)
 
@@ -162,7 +168,11 @@ export function fenceRefusal(
       : n === 'unanswered' ? `${DONT} This step reached the user ${ignored} times and got no answer: say in your report that it waits for his approval.`
         : `${DONT} Wait for that one's answer: it is this same step.`
 
-  const other = file.approvals.find((a) => a.status === 'pending' && Date.parse(a.expiresAt) > now && sameClass(a))
+  // One on his devices now: an ask open until he answers holds the next one back for RING_MS after
+  // it was made, the life a single-use ask had on a clock; after that it waits on his devices beside
+  // a new one, so one ask he leaves unanswered never holds every other task's step back for weeks.
+  const other = file.approvals.find((a) => a.status === 'pending' && Date.parse(a.expiresAt) > now && sameClass(a)
+    && !(a.untilBack && now - Date.parse(a.createdAt) >= RING_MS))
   if (other) {
     const own = other.requester.taskId === input.requester.taskId
     const whose = own ? 'This task already has' : `Task ${other.requester.taskId} already has`
@@ -170,7 +180,7 @@ export function fenceRefusal(
     const n = own && input.what !== undefined && other.what === input.what ? 'same_pending' : notHeld
     // The code stays `biometric_pending`: askers older than this one key on it.
     return new FenceRefusal('biometric_pending',
-      `${whose} a single-use approval pending on the person's devices (${other.id}, until ${other.expiresAt}). ${tail(n)}`,
+      `${whose} a single-use approval pending on the person's devices (${other.id}, ${other.untilBack ? 'open until he answers' : `until ${other.expiresAt}`}). ${tail(n)}`,
       { approvalId: other.id, taskId: other.requester.taskId }, n)
   }
   if (reserved && reserved.taskId !== input.requester.taskId) {

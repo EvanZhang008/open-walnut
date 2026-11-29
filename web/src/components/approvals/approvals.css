@@ -537,3 +537,22 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
 .wn-notice-pill:has(> .wn-notice-close) { display: flex; align-items: center; }
 .wn-notice-pill > .approval-aside { flex: 1 1 auto; min-width: 0; width: auto; }
 .wn-notice-pill > .wn-notice-close { flex: none; margin-right: 6px; }
+
+/* On a thread's card (ThreadApprovals.tsx): the same request as the corner card, inside the card's
+   own frame, so it reads as part of the thread and never as a second floating notice. */
+.thread-approvals { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 4px; }
+.approval-thread-box {
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--ask-card-radius);
+  background: var(--card-bg);
+  padding: 10px 12px;
+  font-size: var(--font-size-md);
+  min-width: 0;
+}
+.approval-thread-box .approval-head-end { gap: 6px; }
+.approval-thread-box .approval-actions { margin-top: 8px; }
+.approval-thread-settled { padding: 8px 12px; border-left-color: var(--border-strong); }
+.approval-thread-settled.approval-approved { border-left-color: var(--success); }
+/* Its title is the link to the whole request (the dialog), and reads as one. */
+.approval-thread-box .approval-what-open { color: var(--accent-text); font-size: var(--font-size-md); }

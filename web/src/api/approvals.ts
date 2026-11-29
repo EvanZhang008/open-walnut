@@ -37,6 +37,8 @@ export interface Approval {
   outsideSwitch?: boolean;
   /** Approving it needs Passwords unlocked in the answering window (an agent's ask for a locked note). */
   needsPasswords?: boolean;
+  /** It waits until the person answers, with no clock of its own: expiresAt is only a keep limit (src/core/approvals/types.ts). */
+  untilBack?: boolean;
   createdAt: string;
   expiresAt: string;
   status: ApprovalStatus;

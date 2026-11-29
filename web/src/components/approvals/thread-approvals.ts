@@ -1,0 +1,62 @@
+/**
+ * Which thread card shows each approval waiting (ThreadApprovals.tsx): an open thread whose work is
+ * the task that asked (its tasks, the task its decision is asked in, the task below it came from,
+ * the task a letter or a choice it holds is from), else the nearest task above the asker that a
+ * thread's work names. One card per approval, the thread that changed last; an approval no open
+ * thread holds stays on the corner card and the Needs you line. The phone's twin:
+ * ios-native/Walnut/Views/Org/OrgThreadApprovals.swift.
+ */
+import type { Task } from '@open-walnut/core';
+import type { Approval } from '@/api/approvals';
+import type { OrgThread } from '@/api/org-threads';
+
+/** The tasks a thread's work is: the ones it was handed to, and the ones it points to. */
+function workOf(t: OrgThread): Set<string> {
+  const ids = [...(t.tasks ?? []), t.askedIn?.task, t.owner?.task_id, t.askOwner?.task, t.letter?.task, t.choice?.task];
+  return new Set(ids.filter((id): id is string => !!id));
+}
+
+/** Each approval on at most one open thread: thread id to its approvals, in the order given. Pure. */
+export function threadApprovals(
+  threads: readonly OrgThread[], approvals: readonly Approval[], tasks: readonly Pick<Task, 'id' | 'parent_task_id'>[],
+): Map<string, Approval[]> {
+  const parent = new Map(tasks.map((x) => [x.id, x.parent_task_id]));
+  const open = threads.filter((t) => !t.closed).map((t) => ({ t, work: workOf(t) })).filter((x) => x.work.size > 0);
+  const out = new Map<string, Approval[]>();
+  if (!open.length) return out;
+  for (const a of approvals) {
+    // The asker, then each task above it: the nearest one a thread's work names.
+    let id = a.requester.taskId;
+    const seen = new Set<string>();
+    while (id && !seen.has(id)) {
+      seen.add(id);
+      const at = id;
+      const hits = open.filter((x) => x.work.has(at));
+      if (hits.length) {
+        const pick = hits.reduce((m, x) => (x.t.updatedAt > m.t.updatedAt ? x : m)).t;
+        out.set(pick.id, [...(out.get(pick.id) ?? []), a]);
+        break;
+      }
+      id = parent.get(id) ?? undefined;
+    }
+  }
+  return out;
+}
+
+/**
+ * The threads to bring into sight for approvals not shown yet (`seen`, approval ids, which this
+ * adds them to): each open thread holding one, once (useRevealApprovalThreads). Pure but for `seen`.
+ */
+export function threadsToReveal(
+  threads: readonly OrgThread[], approvals: readonly Approval[], tasks: readonly Pick<Task, 'id' | 'parent_task_id'>[], seen: Set<string>,
+): OrgThread[] {
+  const byThread = threadApprovals(threads, approvals, tasks);
+  const out: OrgThread[] = [];
+  for (const t of threads) {
+    const fresh = (byThread.get(t.id) ?? []).filter((a) => !seen.has(a.id));
+    if (!fresh.length) continue;
+    for (const a of fresh) seen.add(a.id);
+    out.push(t);
+  }
+  return out;
+}

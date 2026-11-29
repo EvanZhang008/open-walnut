@@ -27,6 +27,10 @@ struct OrgThreadsView: View {
     /// kept: coming back shows every fold folded again, Needs you and Done open above them, as the
     /// web does (2026-11-21, the user: "the rest are auto collapsed", and folded again next time).
     @State private var openFolds: Set<String> = []
+    /// The approvals ("<node>/<approval id>") whose thread's fold was opened for them already: a
+    /// fold he closes again stays closed until another approval comes (`approvalFolds`).
+    @State private var approvalsShown: Set<String> = []
+    @Environment(TasksStore.self) private var tasks
     /// The card just revealed, marked until a moment after (`highlightSeconds`).
     @State private var highlight: OrgThreadFocus?
     /// DEBUG: the card the UI tests read as just revealed (`testMarkSeconds`).
@@ -50,6 +54,14 @@ struct OrgThreadsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private typealias Fold = OrgThreadRevealModel.Fold
+
+    /// Each waiting approval whose thread a fold hides, to that fold: the fold opens once for it, so
+    /// the approval on the card is in sight (the web's useRevealApprovalThreads).
+    private func approvalFolds(_ sections: OrgThreadModel.Sections, all: [OrgThread]) -> [String: Fold] {
+        OrgThreadApprovalsModel.folds(sections, all: all, approvals: ApprovalCenter.shared.pending) { id in
+            tasks.tasks.first { $0.id == id }?.parentTaskId
+        }
+    }
 
     private func foldBinding(_ fold: Fold) -> Binding<Bool> {
         let key = "\(store.taskId)/\(fold.rawValue)"
@@ -76,6 +88,7 @@ struct OrgThreadsView: View {
         let broughtNone = OrgThreadRevealModel.broughtNone(
             threads: store.threads, sections: sections, serverCount: store.shownCount, nodeCount: nodeShown)
         let key = revealKey(sections, broughtNone: broughtNone)
+        let folded = approvalFolds(sections, all: all)
         // A view opened for a thread keeps its cards out of sight until it can show that thread,
         // so it does not show other cards first and then jump (2026-11-06 gate). A read that
         // brought none of his threads shows its retry at once, as a failed one shows its error.
@@ -149,7 +162,12 @@ struct OrgThreadsView: View {
                         .accessibilityIdentifier("org.threads.opening")
                 }
             }
-            .refreshable { await store.refresh() }
+            .refreshable {
+                await store.refresh()
+                await ApprovalCenter.shared.refresh()
+            }
+            // The approvals its cards show (OrgThreadApprovals) as the server has them now.
+            .task { await ApprovalCenter.shared.refresh() }
             .onScrollPhaseChange { _, phase in
                 guard phase == .interacting else { return }
                 // He scrolls: a reveal still checking its jump stops putting the thread back.
@@ -164,6 +182,13 @@ struct OrgThreadsView: View {
             }
             .onChange(of: hides, initial: true) { _, hidden in
                 if !hidden { cardsShown = true }
+            }
+            // A thread whose work waits on his approval: its fold opens, once per approval.
+            .onChange(of: folded, initial: true) { _, folded in
+                for (id, f) in folded where !approvalsShown.contains("\(store.taskId)/\(id)") {
+                    approvalsShown.insert("\(store.taskId)/\(id)")
+                    foldBinding(f).wrappedValue = true
+                }
             }
             .task {
                 try? await Task.sleep(for: .seconds(OrgThreadRevealModel.holdSeconds))
@@ -698,6 +723,8 @@ struct OrgThreadCard: View {
                 OrgFoldedMarkdown(markdown: reply, budget: OrgThreadCardLayout.summaryBudget, id: "org.thread.summary", source: OrgThreadModel.summarySource(t))
             }
             chips
+            // An approval its work waits on, answered here or in the sheet (OrgThreadApprovals.swift).
+            OrgThreadApprovals(thread: t, all: all)
             if !conversation {
                 let unread = OrgThreadModel.unread(t, shared: shared)
                 ForEach(unread) { x in OrgThreadAnswer(exchange: x, name: name, now: now, quote: x.opener == nil) }

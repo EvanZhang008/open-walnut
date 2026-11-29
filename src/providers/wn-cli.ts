@@ -1604,7 +1604,7 @@ async function runBrowserViaGateway(socketPath: string, sid: string, argv: strin
 
 /** `walnut approve` on a host: the shared loop, its ops through this daemon's gateway to the Mac. */
 async function runApproveViaGateway(socketPath: string, sid: string, argv: string[]): Promise<number> {
-  const { APPROVE_EXIT, APPROVE_USAGE, parseApproveArgv, runApprove } = await import('../core/approvals/cli-core.js')
+  const { APPROVE_EXIT, APPROVE_USAGE, onProcessInterrupt, parseApproveArgv, runApprove } = await import('../core/approvals/cli-core.js')
   const parsed = parseApproveArgv(argv)
   if (!parsed.ok) {
     process.stderr.write(`walnut approve: ${parsed.error}\n${APPROVE_USAGE}\n`)
@@ -1627,15 +1627,12 @@ async function runApproveViaGateway(socketPath: string, sid: string, argv: strin
     ...(parsed.requestOnly ? { requestOnly: true } : {}),
     ...terminalSessionArg(process.env),
     ...(parsed.approvalId ? { approvalId: parsed.approvalId } : {}),
+    askerSession: sid,
   }, {
     call: gatewayOpCall(socketPath, sid),
     say: (line) => { process.stderr.write(line + '\n') },
     out: (line) => { process.stdout.write(line + '\n') },
-    onInterrupt: (fn) => {
-      process.on('SIGINT', fn)
-      process.on('SIGTERM', fn)
-      return () => { process.off('SIGINT', fn); process.off('SIGTERM', fn) }
-    },
+    onInterrupt: onProcessInterrupt,
   })
 }
 

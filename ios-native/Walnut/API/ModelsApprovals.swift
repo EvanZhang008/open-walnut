@@ -56,6 +56,9 @@ struct Approval: Codable, Identifiable, Equatable, Hashable {
     var detailRole: String? = nil
     /// A single-use ask's detail is its envelope (the exact step, used once): always technical.
     var singleUse: Bool? = nil
+    /// It waits until the person answers, with no clock of its own (src/core/approvals/types.ts):
+    /// `expiresAt` is only a keep limit, so the sheet shows no countdown. Absent from an older server.
+    var untilBack: Bool? = nil
 
     /// The words on top of the sheet, as the web dialog leads with them (approval-context.tsx
     /// summaryOf): the asker's own line and why, else the summary Walnut wrote.

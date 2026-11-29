@@ -16,17 +16,17 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { WALNUT_HOME } from '../../constants.js'
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js'
-import { bus } from '../event-bus.js'
+import { bus, EventNames, type BusEvent } from '../event-bus.js'
 import { tellAskerLater } from './tell-asker.js'
 import { FenceRefusal, fenceRefusal, fenceSkipped, fenced, notHeldNow, readActivity, type FenceSubject, type UserActivity } from './single-use-fence.js'
 import {
-  heldWords, holdAsk, holdMs, kick as kickHeld, markAsked, reservedHeld, startHeldSweep, stepKey, type HeldAsk, type HeldVerdict, type SweepDeps,
+  heldWords, holdAsk, kick as kickHeld, markAsked, reservedHeld, startHeldSweep, stepKey, type HeldAsk, type HeldVerdict, type SweepDeps,
 } from './held-asks.js'
 import { log } from '../../logging/index.js'
 import { approvalDigest } from './digest.js'
 import { deviceLabel } from './device-name.js'
 import {
-  APPROVAL_DEFAULT_TIMEOUT_MS, APPROVAL_DETAIL_MAX, APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, APPROVAL_MAX_TIMEOUT_MS,
+  ANSWER_TAKE_MS, APPROVAL_DEFAULT_TIMEOUT_MS, APPROVAL_DETAIL_MAX, APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, APPROVAL_MAX_TIMEOUT_MS,
   APPROVAL_MIN_TIMEOUT_MS, APPROVAL_WAIT_MAX_MS, APPROVAL_WHAT_MAX, isTerminal,
   type ApprovalDecision, type ApprovalDeviceKind, type ApprovalRecord,
   type ApprovalRequester, type ApprovalsFile, type ApprovalView,
@@ -58,7 +58,7 @@ export class ApprovalError extends Error {
 }
 
 export function viewOf(rec: ApprovalRecord): ApprovalView {
-  const { waitTokenHash: _hidden, ...view } = rec
+  const { waitTokenHash: _hidden, consumedBy: _reader, ...view } = rec
   // What an older Walnut wrote may name a device by a generated id (device-name.ts): the answer's
   // device, and the title of its "Let … sign your approvals" asks, still in the history (a decided
   // one only: the title is in the record's digest, and none of them stays pending past boot).
@@ -138,6 +138,9 @@ export async function sweepExpired(): Promise<number> {
 
 /** On boot: arm the clock of every pending approval and expire the overdue ones. */
 export async function initApprovals(): Promise<void> {
+  // An ask has no clock of its own: the one of a task that finished (or went) is taken back. First,
+  // so a boot step below that fails never leaves it unheard.
+  bus.subscribe('approvals-task-done', onTaskEvent, { global: true, interest: [EventNames.TASK_PHASE_CHANGED, EventNames.TASK_DELETED] })
   // The switch Walnut set last (ask-me.ts): an off written by any other path never reads as off.
   const { loadAskMeLatch } = await import('./ask-me.js')
   await loadAskMeLatch().catch((err) => log.web.warn('approvals: reading the switch failed', { error: String(err) }))
@@ -150,6 +153,47 @@ export async function initApprovals(): Promise<void> {
   for (const a of file.approvals) armExpiry(a)
   // Held single-use asks: the minute clock and the person's attention release the next (held-asks.ts).
   startHeldSweep(heldSweepDeps())
+}
+
+/** The task whose asks a bus event ends (completed, deleted), else null. Pure. */
+export function taskDoneOf(event: Pick<BusEvent, 'name' | 'data'>): string | null {
+  const data = event.data as { task?: { id?: string }; newPhase?: string; oldPhase?: string } | undefined
+  const id = data?.task?.id
+  if (!id) return null
+  if (event.name === EventNames.TASK_DELETED) return id
+  return event.name === EventNames.TASK_PHASE_CHANGED && data.newPhase === 'COMPLETE' && data.oldPhase !== 'COMPLETE' ? id : null
+}
+
+function onTaskEvent(event: BusEvent): void {
+  const taskId = taskDoneOf(event)
+  if (!taskId) return
+  void withdrawTaskAsks(taskId, event.name === EventNames.TASK_DELETED ? 'Its task was deleted' : 'Its task finished')
+    .catch((err) => log.web.warn('approvals: withdrawing a finished task\'s asks failed', { taskId, error: String(err) }))
+}
+
+/**
+ * A task that finished (or was deleted) takes back its asks still waiting: nothing would use the
+ * answer, and with no clock to end them they would stay on the person's devices for weeks.
+ */
+export async function withdrawTaskAsks(taskId: string, reason: string): Promise<number> {
+  const out: ApprovalRecord[] = []
+  let settled: ApprovalRecord[] = []
+  await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
+    const now = Date.now()
+    settled = settleClock(file, now)
+    for (const a of file.approvals) {
+      if (a.status !== 'pending' || a.requester.taskId !== taskId || a.unasked) continue
+      a.status = 'canceled'
+      a.canceledReason = reason.slice(0, 200)
+      a.canceledAt = new Date(now).toISOString()
+      a.taskEnded = true
+      out.push(a)
+    }
+    return file
+  }))
+  announce([...settled, ...out])
+  if (out.length) log.web.info('approvals: withdrew the asks of a finished task', { taskId, asks: out.map((a) => a.id) })
+  return out.length
 }
 
 /**
@@ -168,7 +212,11 @@ export function heldSweepDeps(tell?: SweepDeps['tell']): SweepDeps {
         const subject = { singleUse: true, requester: { taskId: h.requester.taskId }, testRun: h.testRun, what: h.what }
         const never = notHeldNow(file, subject, now)
         if (never === 'denied' || never === 'unanswered') return never
-        return fenceRefusal(file, subject, now, activity) === null && pendingCapMessage(file, h.testRun, now) === null ? 'go' : 'wait'
+        // Its own task's single-use ask still waiting is replaced by this one when it goes (createApproval):
+        // the fence reads the file without it, as createApproval does.
+        const own = (a: ApprovalRecord) => a.status === 'pending' && fenced(a) && a.requester.taskId === h.requester.taskId && (a.testRun ?? null) === (h.testRun ?? null)
+        const view = h.requester.taskId ? { ...file, approvals: file.approvals.filter((a) => !own(a)) } : file
+        return fenceRefusal(view, subject, now, activity) === null && pendingCapMessage(view, h.testRun, now) === null ? 'go' : 'wait'
       }
     },
     tell: tell ?? (async (t) => (await import('./tell-asker.js')).tellHeldAsker(t)),
@@ -212,11 +260,13 @@ export interface CreateInput {
   /** Approving it needs Passwords unlocked in the answering window (an agent's ask for a locked note). */
   needsPasswords?: boolean
   /**
-   * An agent's ask that waits for the person (it may end its turn and is told the answer): it stays
-   * open until they answer, while they are away too, at most held-asks.ts HOLD_MS, not its short
-   * clock (at most UNTIL_BACK_MAX such asks of one task, UNTIL_BACK_ALL_MAX in all). Every creator says yes or no
-   * (the guard in tests/core/approvals/until-back.test.ts); a script that blocks on its own
-   * --timeout keeps its clock, and so does a single-use ask (five minutes to use it).
+   * Whether the ask stays open until the person answers (2026-11-29, the user: "这个 approval 老自己去
+   * expire ... 能不能他不要有 expiration 啊"): every ask of a task's or a session's (they are told the
+   * answer, and a rerun picks the same ask up) has no clock of its own, only OPEN_MS as a keep limit;
+   * it ends when the person answers, or its asker withdraws it (its task finished, its script was
+   * stopped). `timeoutMs` is then how long the asker itself waits. `false`: its own clock. Every
+   * creator says which (the guard in tests/core/approvals/until-back.test.ts). An ask from no task
+   * and no session (a bare script, a CI step) keeps `timeoutMs`: nothing could come back to it.
    */
   untilBack?: boolean
 }
@@ -240,19 +290,27 @@ export function wellFormed(s: string): string {
 /** Pending approvals one asker class (the person's, or one test run's) may hold at once. */
 export const APPROVAL_PENDING_MAX = 20
 /**
- * Asks open until the person answers, at a time: per task, and in all (well under
- * APPROVAL_PENDING_MAX, so long asks never fill the cap a script's ask needs). Past either a new ask
- * keeps its own short clock.
+ * How long an ask open until the person answers is kept at most (a keep limit, as decided ones are
+ * kept: APPROVAL_KEEP_MS), so a record always has an end an older app can read.
  */
-export const UNTIL_BACK_MAX = 3
-export const UNTIL_BACK_ALL_MAX = 10
+export const OPEN_MS = APPROVAL_KEEP_MS
+/**
+ * One task's (else one session's) asks waiting at once: with no clock to end them, a task asking
+ * in a loop is refused here, never left to fill the person's list (single-use asks have their own
+ * fence: one at a time in all).
+ */
+export const TASK_PENDING_MAX = 5
 
-/** Whether one more ask may stay open until answered: under both caps, in its test-run class. */
-function untilBackRoom(file: ApprovalsFile, rec: ApprovalRecord, now: number): boolean {
+/** The refusal past TASK_PENDING_MAX for this asker, in its test-run class, else null. */
+function taskCapMessage(file: ApprovalsFile, rec: ApprovalRecord, now: number): string | null {
   const who = (a: ApprovalRecord) => a.requester.taskId ? `t:${a.requester.taskId}` : a.requester.sessionId ? `s:${a.requester.sessionId}` : ''
-  const open = file.approvals.filter((a) => a.untilBack && a.status === 'pending' && Date.parse(a.expiresAt) > now
-    && (a.testRun ?? null) === (rec.testRun ?? null))
-  return open.length < UNTIL_BACK_ALL_MAX && open.filter((a) => who(a) === who(rec)).length < UNTIL_BACK_MAX
+  const mine = who(rec)
+  if (!mine) return null
+  const open = file.approvals.filter((a) => a.status === 'pending' && Date.parse(a.expiresAt) > now
+    && (a.testRun ?? null) === (rec.testRun ?? null) && who(a) === mine).length
+  return open >= TASK_PENDING_MAX
+    ? `This task already has ${open} approvals waiting for the person. Wait for those answers (Walnut tells this session each one) before asking more; do not ask them about it elsewhere.`
+    : null
 }
 
 export function cleanWhat(raw: unknown): string {
@@ -301,18 +359,18 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   const timeout = Math.min(APPROVAL_MAX_TIMEOUT_MS, Math.max(APPROVAL_MIN_TIMEOUT_MS, input.timeoutMs ?? (input.singleUse ? 300_000 : APPROVAL_DEFAULT_TIMEOUT_MS)))
   if (input.singleUse && (!input.requester.sessionId
     || !singleUseDetailMatches(detail, input.requester) || !Number.isFinite(timeout) || timeout > 300_000)) {
-    throw new ApprovalError(400, 'strict_approval_required', 'Single-use approvals need a task session and detail, with at most five minutes to use them.')
+    throw new ApprovalError(400, 'strict_approval_required', 'Single-use approvals need a task session and detail, with at most five minutes for each wait.')
   }
   // One single-use ask per account at a time, only to a person who is there (single-use-fence.ts).
   const subject: FenceSubject & { detail?: string } = { singleUse: input.singleUse, unasked: input.unasked, requester: input.requester, testRun: input.testRun, detail, what }
   const fence = fenced(subject) && !fenceSkipped()
   const activity: UserActivity | null = fence ? await readActivity() : null
   const now = Date.now()
-  // An agent's ask that waits for the person stays open until they answer, while they are away too
-  // (at most a held ask's hold), never its short clock: it is on their devices when they come back,
-  // one tap, and the asking session is told the answer (2026-11-26: a $30 payment's ask expired
-  // twice in 10 minutes while the person was away, and the task went back to waiting on them).
-  const long = !!input.untilBack && !input.singleUse && !input.unasked && !!(input.requester.taskId || input.requester.sessionId) && !fenceSkipped()
+  // An ask of a task or a session stays open until the person answers, while they are away too, never
+  // on a clock: it is on their devices when they come back, one tap, and the asking session is told
+  // the answer (2026-11-26: a $30 payment's ask expired twice in 10 minutes while the person was away;
+  // 2026-11-29: a single-use ask expired in 5 minutes while Walnut restarted, and he never saw it).
+  const long = input.untilBack !== false && !input.unasked && !!(input.requester.taskId || input.requester.sessionId) && !fenceSkipped()
   const id = 'apr-' + crypto.randomBytes(9).toString('base64url')
   const createdAt = new Date(now).toISOString()
   const waitToken = crypto.randomBytes(24).toString('base64url')
@@ -320,7 +378,7 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
     .map(([k, v]) => [k, typeof v === 'string' ? wellFormed(v) : v])) as unknown as ApprovalRequester
   // The digest covers expiresAt, so the record is built once its end is known (the brake is read in the locked write).
   const build = (untilBack: boolean): ApprovalRecord => {
-    const expiresAt = new Date(now + (untilBack ? Math.max(holdMs(), timeout) : timeout)).toISOString()
+    const expiresAt = new Date(now + (untilBack ? OPEN_MS : timeout)).toISOString()
     return {
       id, what, ...(detail ? { detail } : {}),
       // A single-use envelope's detail is the operation's context: technical, whatever the creator said.
@@ -342,24 +400,41 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
       } : {}),
     }
   }
-  let rec = build(long)
+  const rec = build(long)
   // A held ask of another task released just now keeps the person's devices for its ask (held-asks.ts).
   const reserved = fence ? await reservedHeld(input.testRun, now) : null
   let settled: ApprovalRecord[] = []
+  let replaced: ApprovalRecord[] = []
   let refused: FenceRefusal | null = null
   await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
     settled = settleClock(file, now)
-    // Too many asks already open until the person answers (this task's, or all): this one keeps its own clock.
-    if (rec.untilBack && !untilBackRoom(file, rec, now)) rec = build(false)
-    refused = fence ? fenceRefusal(file, subject, now, activity, reserved) : null
+    // This task's own single-use ask still waiting is replaced by its newer one when that one may be
+    // asked now: its step moved on (a rebased commit, a new session that cannot use the old one), and
+    // with no clock to end the old one it would hold every later ask of the task behind it. When the
+    // newer one may not be asked now (the person is away, another task's ask is on his devices), the
+    // old one stays and the fence answers as before.
+    const own = fence ? file.approvals.filter((a) => a.status === 'pending' && fenced(a) && a.requester.taskId === requester.taskId
+      && (a.testRun ?? null) === (rec.testRun ?? null)) : []
+    refused = fence ? fenceRefusal(own.length ? { ...file, approvals: file.approvals.filter((a) => !own.includes(a)) } : file, subject, now, activity, reserved) : null
+    if (refused && own.length) refused = fenceRefusal(file, subject, now, activity, reserved)
     if (refused) throw fenceError(refused)
-    // Past the cap a new ask is refused (the held sweep makes this same check before a release).
-    const message = rec.unasked ? null : pendingCapMessage(file, rec.testRun, now)
+    // Past a cap a new ask is refused (the held sweep makes this same check before a release; a
+    // fenced single-use ask is one at a time in all, so the task's own cap never applies to it).
+    // Counted without the asks this one replaces below, as the held sweep counts them.
+    const counted = own.length ? { ...file, approvals: file.approvals.filter((a) => !own.includes(a)) } : file
+    const message = rec.unasked ? null : pendingCapMessage(counted, rec.testRun, now) ?? (fence ? null : taskCapMessage(counted, rec, now))
     if (message) {
       // A single-use ask of a task is "not now" here too: held until the person is back.
       if (fence) { refused = new FenceRefusal('too_many_pending', message, undefined, notHeldNow(file, subject, now)); throw fenceError(refused) }
       throw new ApprovalError(429, 'too_many_pending', message)
     }
+    for (const a of own) {
+      a.status = 'canceled'
+      a.canceledReason = `Replaced by a newer ask of its task (${id})`
+      a.canceledAt = createdAt
+      a.supersededBy = id
+    }
+    replaced = own
     file.approvals.push(rec)
     return file
   })).catch(async (err) => {
@@ -382,7 +457,8 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   log.web.info(rec.unasked ? 'approval not asked: approvals are off' : 'approval created', { approvalId: id, mode: rec.mode, host: requester.host, taskId: requester.taskId, ...(rec.unasked ? { gate: rec.unasked } : {}) })
   // One done without asking pops up nowhere and tells no one; the history lists it.
   const out = !rec.unasked
-  announce(out ? [...settled, rec] : settled)
+  if (replaced.length) log.web.info('approvals: a newer single-use ask of the task replaced its older one', { approvalId: id, replaced: replaced.map((a) => a.id), taskId: requester.taskId })
+  announce(out ? [...settled, ...replaced, rec] : [...settled, ...replaced])
   return { approval: viewOf(rec), waitToken }
 }
 
@@ -457,6 +533,12 @@ export interface WaitResult {
   approval: ApprovalView
   /** True on the one read that used the decision; a later read is refused. */
   used: boolean
+  /**
+   * Approved more than ANSWER_TAKE_MS before this first read, on an ask open until he answered: not
+   * used, and not to be taken now (a run of the same command long after asks him anew). Judged on
+   * this server's clock, never the asker's.
+   */
+  stale?: true
 }
 
 /**
@@ -465,8 +547,8 @@ export interface WaitResult {
  * (consumedAt); a read more than APPROVAL_REREAD_MS later is 409 approval_used, so one
  * approval lets one run through, while a retry of a lost response still gets its answer.
  */
-export async function waitApproval(id: string, token: string | undefined, waitMs: number): Promise<WaitResult> {
-  return waitFor(id, (rec) => tokenMatches(rec, token), waitMs)
+export async function waitApproval(id: string, token: string | undefined, waitMs: number, reader?: string): Promise<WaitResult> {
+  return waitFor(id, (rec) => tokenMatches(rec, token), waitMs, reader)
 }
 
 /**
@@ -485,7 +567,19 @@ export async function waitApprovalByTokenHash(id: string, tokenHash: string, wai
 /** The sha256 a wait token is kept as. */
 export const waitTokenHashOf = (token: string): string => sha(token)
 
-async function waitFor(id: string, matches: (rec: ApprovalRecord) => boolean, waitMs: number): Promise<WaitResult> {
+/** A yes on an ask open until he answered, first read longer than ANSWER_TAKE_MS after his tap. */
+function staleYes(rec: ApprovalRecord, now: number): boolean {
+  if (!rec.untilBack || rec.status !== 'approved' || rec.consumedAt) return false
+  const tapped = Date.parse(rec.answer?.at ?? '')
+  return !(Number.isFinite(tapped) && now - tapped <= ANSWER_TAKE_MS)
+}
+
+/**
+ * `reader`: the reading run's own id (cli-core.ts). The first read that uses a decision keeps its
+ * hash; a re-read within APPROVAL_REREAD_MS (its answer lost on the way) is told used again only
+ * when it is that same run, so a second run on the same ask never also goes on.
+ */
+async function waitFor(id: string, matches: (rec: ApprovalRecord) => boolean, waitMs: number, reader?: string): Promise<WaitResult> {
   const first = await getApproval(id)
   if (!first) throw new ApprovalError(404, 'not_found', 'No such approval.')
   if (!matches(first)) throw new ApprovalError(403, 'bad_token', 'Only the process that asked reads this approval\'s answer.')
@@ -504,6 +598,10 @@ async function waitFor(id: string, matches: (rec: ApprovalRecord) => boolean, wa
     if (isTerminal(rec.status)) await noteAskerRead(id)
     return { approval: viewOf(rec), used: false }
   }
+  if (staleYes(rec, Date.now())) {
+    await noteAskerRead(id)
+    return { approval: viewOf(rec), used: false, stale: true }
+  }
   if (rec.singleUse) {
     await noteAskerRead(id)
     return { approval: viewOf(rec), used: false }
@@ -511,18 +609,23 @@ async function waitFor(id: string, matches: (rec: ApprovalRecord) => boolean, wa
   let used = false
   let refused = false
   let consumedAt = rec.consumedAt
+  const by = reader ? sha(reader) : undefined
   await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
     const r = file.approvals.find((a) => a.id === id)
     if (!r) return file
     if (r.consumedAt) {
       // The same asker reading again right away (its answer lost on the way, a relay retry)
-      // gets the same decision; a later read is a second use.
-      refused = Date.now() - Date.parse(r.consumedAt) > APPROVAL_REREAD_MS
+      // gets the same decision, and is told it used it when it names the same run (however late: a
+      // link back after a minute or more); any other later read is a second use.
+      const mine = !!by && r.consumedBy === by
+      refused = !mine && Date.now() - Date.parse(r.consumedAt) > APPROVAL_REREAD_MS
+      used = mine
       consumedAt = r.consumedAt
       return file
     }
     r.consumedAt = consumedAt = new Date().toISOString()
     r.readAt ??= consumedAt
+    if (by) r.consumedBy = by
     used = true
     return file
   }))
@@ -539,7 +642,8 @@ export interface ConsumeInput {
 
 /**
  * The asker spends a single-use approval, once: the same session's own process (the route checked
- * it), with the context it rebuilt from what it is about to run, inside the five-minute life.
+ * it), with the context it rebuilt from what it is about to run, inside its life (five minutes, or
+ * open until the person answers for a task session's ask: untilBack; its end is in the digest).
  */
 export async function consumeApproval(id: string, input: ConsumeInput): Promise<WaitResult> {
   let out: ApprovalRecord | undefined
@@ -558,14 +662,20 @@ export async function consumeApproval(id: string, input: ConsumeInput): Promise<
       || JSON.parse(rec.detail!).context !== input.detail) {
       throw new ApprovalError(409, 'changed', 'The approval does not match this operation.')
     }
+    // Its life (its end is in the digest): five minutes, or OPEN_MS for one open until the person answers.
     const created = Date.parse(rec.createdAt), expires = Date.parse(rec.expiresAt), now = Date.now()
     if (!Number.isFinite(created) || !Number.isFinite(expires) || created > now || expires <= now
-      || expires <= created || expires - created > 300_000) {
+      || expires <= created || expires - created > (rec.untilBack ? OPEN_MS : 300_000)) {
       throw new ApprovalError(409, 'approval_expired', 'The approval expired; ask again.')
     }
     if (rec.consumedAt) throw new ApprovalError(409, 'approval_used', 'This approval was already used; ask again.')
     if (rec.status !== 'approved' || rec.answer?.decision !== 'approve' || rec.answer.device.kind === 'setting') {
       throw new ApprovalError(403, 'not_approved', 'Nobody approved this operation.')
+    }
+    // Open until he answered: his yes is taken within ANSWER_TAKE_MS of his tap, never weeks after.
+    const tapped = Date.parse(rec.answer.at)
+    if (rec.untilBack && !(Number.isFinite(tapped) && now - tapped <= ANSWER_TAKE_MS)) {
+      throw new ApprovalError(409, 'approval_expired', `The person approved this more than ${Math.round(ANSWER_TAKE_MS / 60_000)} minutes ago and it was not used then; ask again.`)
     }
     const spentAt = Date.now()
     if (expires <= spentAt) throw new ApprovalError(409, 'approval_expired', 'The approval expired; ask again.')

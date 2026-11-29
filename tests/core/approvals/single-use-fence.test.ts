@@ -62,9 +62,11 @@ describe('single-use fence', () => {
     expect((await listApprovals()).map((x) => x.id)).toEqual([a.approval.id])
   })
 
-  it('the same task cannot have two pending either', async () => {
-    await ask('t-a', URL_A)
-    expect(await code(ask('t-a', URL_A))).toBe('biometric_pending')
+  it('the same task has one pending: its newer ask replaces the older (store.ts); another task collides with it', async () => {
+    const first = await ask('t-a', URL_A)
+    const second = await ask('t-a', URL_A)
+    expect((await listApprovals()).map((x) => x.id)).toEqual([second.approval.id])
+    expect((await listApprovals({ status: 'all' })).find((x) => x.id === first.approval.id)).toMatchObject({ status: 'canceled', supersededBy: second.approval.id })
     // An older asker that still names a device key or Face ID collides all the same.
     expect(await code(ask('t-b', URL_B, { signingKeyId: 'ak-other-device', mode: 'biometric' } as never))).toBe('biometric_pending')
   })
@@ -95,7 +97,7 @@ describe('single-use fence', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const t0 = Date.now()
     activity = { lastSeenAt: t0 - 1000, streaming: false }
-    await ask('t-a', URL_A, { timeoutMs: 10_000 })
+    await ask('t-a', URL_A, { timeoutMs: 10_000, untilBack: false })
     vi.setSystemTime(t0 + 11_000)
     await sweepExpired()
     expect((await listApprovals({ status: 'all' }))[0].status).toBe('expired')

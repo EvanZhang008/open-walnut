@@ -67,8 +67,14 @@ export function requesterText(a: Approval, hostName: string): string {
   return `${who} on ${hostWords(a, hostName)}`;
 }
 
-/** The time left, said as such; the last minute is marked (a warning colour). */
-function Clock({ a, now }: { a: Approval; now: number }) {
+/**
+ * The time left, said as such; the last minute is marked (a warning colour). An ask that waits until
+ * the person answers has no clock to show (2026-11-29, the user: "能不能他不要有 expiration 啊").
+ */
+export function Clock({ a, now }: { a: Approval; now: number }) {
+  if (a.untilBack) {
+    return <span className="approval-clock" data-testid="approval-waits" title="It waits until you answer">Waits for you</span>;
+  }
   const soon = Date.parse(a.expiresAt) - now < 60_000;
   return (
     <span className={`approval-clock${soon ? ' approval-clock-soon' : ''}`} title={`Expires ${fullTime(a.expiresAt)}`}>
@@ -134,8 +140,8 @@ export function ApprovalDetail({ a, open = false }: { a: Approval; open?: boolea
   );
 }
 
-/** What the request is, who asks, the detail, and the answer: the card's and the dialog's body. */
-function ApprovalBody({ a, s, now, onOpen, onMinimize, onClose, total = 0 }: { a: Approval; s: ApprovalsState; now: number; onOpen?: () => void; onMinimize?: () => void; onClose?: () => void; total?: number }) {
+/** What the request is, who asks, the detail, and the answer: the card's, the dialog's and a thread's (ThreadApprovals.tsx) body. */
+export function ApprovalBody({ a, s, now, onOpen, onMinimize, onClose, total = 0 }: { a: Approval; s: ApprovalsState; now: number; onOpen?: () => void; onMinimize?: () => void; onClose?: () => void; total?: number }) {
   const hostName = useHostDisplayLabel(a.requester.host);
   const asker = a.requester.taskId;
   // The card leads with what the step does and why, whole, as the dialog does (2026-11-14, the user:

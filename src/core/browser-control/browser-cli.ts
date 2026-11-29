@@ -347,7 +347,7 @@ export async function runBrowser(p: Extract<ParsedBrowser, { ok: true }>, io: Br
   let openUntil: string | undefined
   // This command gives up after its 10 minutes; an ask open until they answer stays open (2026-11-26).
   const noAnswer = () => openUntil
-    ? `walnut browser: no answer in 10 minutes. The ask stays open until they answer (at most until ${openUntil}): end your turn with one plain sentence on what you wait for, never the agent-ack line. Walnut tells this session the answer; then run this same command again to go on. Do not ask again, in chat or anywhere else.`
+    ? `walnut browser: no answer in 10 minutes. The ask stays open until they answer: end your turn with one plain sentence on what you wait for, never the agent-ack line. Walnut tells this session the answer; then run this same command again to go on. Do not ask again, in chat or anywhere else.`
     : 'walnut browser: no answer in 10 minutes'
   let upload: Record<string, unknown> = {}
   if (p.upload?.length) {

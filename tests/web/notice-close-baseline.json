@@ -26,6 +26,7 @@
   "web/src/apps/mail/MailUnsubscribePlanDialog.tsx": 1,
   "web/src/components/actions/ActionNeeded.tsx": 2,
   "web/src/components/approvals/ApprovalPrompts.tsx": 2,
+  "web/src/components/approvals/ThreadApprovals.tsx": 1,
   "web/src/components/approvals/approval-context.tsx": 3,
   "web/src/components/apps-page/MakeAppCard.tsx": 1,
   "web/src/components/apps-page/PluginDetail.tsx": 1,

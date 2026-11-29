@@ -18,7 +18,7 @@
  * anywhere else the box follows the task up. Snoozed, it says until when
  * and offers Unsnooze (OrgThreadSnooze), as the node's own cards do.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { draftKey } from '@/utils/drafts';
@@ -40,7 +40,7 @@ import { ThreadOptions } from './OrgInlineAnswer';
 import { ThreadSentWords } from './ThreadSentWords';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 
-export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, foldable = true }: {
+export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, foldable = true, approvals }: {
   node: string;
   /** The name of the node whose Threads list it (the hover of its origin line). */
   name: string;
@@ -51,6 +51,8 @@ export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, f
   listed: boolean;
   /** Its × folds it to one line in its list (thread-fold.tsx); off at the top of a chat, which folds as a whole. */
   foldable?: boolean;
+  /** The approvals its work waits on (ThreadApprovals.tsx), answered here too. */
+  approvals?: ReactNode;
 }) {
   const openTask = useOpenTask();
   const [failed, setFailed] = useState<string | null>(null);
@@ -112,6 +114,7 @@ export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, f
         status={(<>
           {until && <SnoozedUntil until={until} now={now} />}
           {t.can_answer_now === false && <p className="org-thread-stand-in-note" data-testid="org-thread-not-now">{owner.title} is not running now: your reply is kept and goes to it when it is back.</p>}
+          {approvals}
           <ThreadSentWords t={t} owner={owner.title} justSent={sent} />
           {failed && <p className="org-thread-error" role="alert" data-testid="org-thread-popped-failed">{failed}</p>}
         </>)}

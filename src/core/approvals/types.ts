@@ -85,6 +85,8 @@ export interface ApprovalRecord {
   answer?: ApprovalAnswer
   /** When the asker read the decision; an approval is used once. */
   consumedAt?: string
+  /** The sha256 of the run that used it (its `reader`): only that run's re-read, its answer lost on the way, is told used again. */
+  consumedBy?: string
   /** Why it asks, the task's goal and its last steps, read when it asked (asker-context.ts). */
   context?: AskerContext
   /** Asked with `walnut approve --request-only`: the session reruns with --approval <id>. */
@@ -102,11 +104,16 @@ export interface ApprovalRecord {
    */
   needsPasswords?: true
   /**
-   * An agent's ask that stays open until the person answers, while they are away too, at most
-   * held-asks.ts HOLD_MS, instead of its own short clock (store.ts createApproval `untilBack`).
-   * An older Walnut and an older app ignore it and read expiresAt as ever.
+   * A task's or a session's ask that stays open until the person answers, while they are away too,
+   * with no clock of its own (store.ts createApproval `untilBack`; expiresAt is only a keep limit,
+   * store.ts OPEN_MS, so screens show no countdown). An older Walnut and an older app ignore it and
+   * read expiresAt as ever.
    */
   untilBack?: true
+  /** A single-use ask its own task replaced with a newer one (store.ts): not one he left unanswered. */
+  supersededBy?: string
+  /** Withdrawn because its task finished or was deleted (store.ts withdrawTaskAsks): not one he left unanswered either. */
+  taskEnded?: true
   /** When the asker first read how it ended, whatever it was (an expiry too): it knows. */
   readAt?: string
   /** When Walnut told the asking session the decision (tell-asker.ts), at most once. */
@@ -142,6 +149,12 @@ export const APPROVAL_MIN_TIMEOUT_MS = 10_000
 /** Decided approvals are kept this long for the record. */
 export const APPROVAL_KEEP_MS = 30 * 24 * 60 * 60_000
 export const APPROVAL_KEEP_MAX = 500
+/**
+ * How long the person's answer to an ask open until they answer (untilBack) is taken after their
+ * tap: a yes nobody took within it is not spent later, so a run of the same command weeks after
+ * goes back to the person (the asking session is told the answer at once, and reruns then).
+ */
+export const ANSWER_TAKE_MS = 60 * 60_000
 /** One wait call holds at most this long, so it passes every relay on the way. */
 export const APPROVAL_WAIT_MAX_MS = 12_000
 
@@ -163,7 +176,7 @@ export function askEndOf(a: Pick<ApprovalView, 'expiresAt' | 'untilBack'>): AskE
  */
 export function askOpenWords(e: AskEnd, now = Date.now()): string {
   if (e.untilBack) {
-    return `The ask stays open until they answer, while they are away too (at most until ${new Date(e.until).toISOString()}). `
+    return 'The ask stays open until they answer, while they are away too: it never expires on a clock. '
       + 'If they do not answer within a few holds, end your turn with one plain sentence on what you wait for, never the agent-ack line: Walnut tells this session the answer; then make the same call again to go on. '
       + 'Do not ask again meanwhile, and do not ask them about it in chat or anywhere else.'
   }

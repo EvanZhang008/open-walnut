@@ -5,6 +5,8 @@
  * (dir 0700, file 0600, written atomically): it holds the wait token, which only the asker may
  * hold, and what was asked (the what, the raw detail and its sha256, the single-use envelope), so a
  * resumed run can prove it is the same request. Files older than TOKEN_MAX_AGE_MS are swept on each run.
+ * A blocking `walnut approve` saves its ask here too when the ask stays open until the person
+ * answers, so the same command run again picks it up (findSavedAsk) instead of asking twice.
  * Node builtins only: the daemon bundles it (cli-core.ts).
  */
 import crypto from 'node:crypto'
@@ -26,10 +28,12 @@ export interface SavedApproval {
   envelope?: string
   /** It stays open until the person answers (store.ts untilBack): a rerun that stops leaves it open. */
   untilBack?: true
+  /** The session the asking command ran in (WALNUT_SESSION_ID): only that session's run picks it up. */
+  session?: string
 }
 
-/** Past the longest an ask stays open (held-asks.ts HOLD_MS, 72 hours, store.ts untilBack), with a day to spare. */
-export const TOKEN_MAX_AGE_MS = 4 * 24 * 60 * 60_000
+/** Past the longest an ask is kept open (store.ts OPEN_MS, 30 days), with a day to spare. */
+export const TOKEN_MAX_AGE_MS = 31 * 24 * 60 * 60_000
 
 const ID_RE = /^apr-[A-Za-z0-9_-]+$/
 
@@ -83,10 +87,37 @@ export function loadToken(id: string, dir: string = tokenDir()): SavedApproval |
       || typeof v.createdAt !== 'string' || typeof v.expiresAt !== 'string') return undefined
     if (v.detail !== undefined && typeof v.detail !== 'string') return undefined
     if (v.envelope !== undefined && typeof v.envelope !== 'string') return undefined
+    if (v.session !== undefined && typeof v.session !== 'string') return undefined
     return v as SavedApproval
   } catch {
     return undefined
   }
+}
+
+/**
+ * The newest saved ask of this same request still open by its own clock: the same what, the same
+ * detail bytes and single-use flag, asked in this same session (or task terminal). Undefined when
+ * none, and always for a run in no session: another terminal's ask would match it.
+ */
+export function findSavedAsk(
+  want: { what: string; detail?: string; singleUse: boolean; session?: string; now: number }, dir: string = tokenDir(),
+): SavedApproval | undefined {
+  if (!want.session) return undefined
+  let names: string[]
+  try { names = fs.readdirSync(dir) } catch { return undefined }
+  const sha = sha256Hex(want.detail)
+  let best: SavedApproval | undefined
+  for (const name of names) {
+    const m = /^(apr-[A-Za-z0-9_-]+)\.json$/.exec(name)
+    if (!m || !isApprovalId(m[1])) continue
+    const s = loadToken(m[1], dir)
+    if (!s || !s.untilBack || s.what !== want.what || s.detailSha256 !== sha || s.singleUse !== want.singleUse) continue
+    if (s.session !== want.session) continue
+    const ends = Date.parse(s.expiresAt)
+    if (!Number.isFinite(ends) || ends <= want.now) continue
+    if (!best || s.createdAt > best.createdAt) best = s
+  }
+  return best
 }
 
 export function removeToken(id: string, dir: string = tokenDir()): void {

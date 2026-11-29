@@ -19,6 +19,7 @@ import {
 } from '../../../src/core/approvals/store.js'
 import { approvalDigest, canonicalText } from '../../../src/core/approvals/digest.js'
 import { _setFenceDepsForTest } from '../../../src/core/approvals/single-use-fence.js'
+import { ANSWER_TAKE_MS } from '../../../src/core/approvals/types.js'
 
 const requester = { host: 'build-box' }
 const phone = { name: 'Test’s iPhone', kind: 'iphone' as const }
@@ -222,8 +223,8 @@ describe('strict single-use approvals', () => {
     session: owner.sessionId, task: owner.taskId, nonce: '0123456789abcdef'.repeat(4),
   }
   const detail = JSON.stringify(fields)
-  async function approved(device: { name: string; kind: 'iphone' | 'mac-app' | 'web' } = phone) {
-    const made = await createApproval({ what: 'Allow one Git push?', requester: owner, detail, singleUse: true, timeoutMs: 300_000 })
+  async function approved(device: { name: string; kind: 'iphone' | 'mac-app' | 'web' } = phone, untilBack?: false) {
+    const made = await createApproval({ what: 'Allow one Git push?', requester: owner, detail, singleUse: true, timeoutMs: 300_000, ...(untilBack === false ? { untilBack } : {}) })
     await answerApproval(made.approval.id, { decision: 'approve', digest: made.approval.digest, device })
     return { ...made, input: { token: made.waitToken, digest: made.approval.digest, detail, requester: owner } }
   }
@@ -256,16 +257,18 @@ describe('strict single-use approvals', () => {
     await rejects(consumeApproval(a.approval.id, { ...a.input, digest: '00'.repeat(32) }), 'changed')
   })
 
-  it('refuses an approved record after expiry, not just an unanswered one', async () => {
-    const a = await approved()
-    vi.useFakeTimers({ now: Date.now() + 300_001, toFake: ['Date'] })
-    try { await rejects(consumeApproval(a.approval.id, a.input), 'approval_expired') }
-    finally { vi.useRealTimers() }
-    expect((await getApproval(a.approval.id))?.consumedAt).toBeUndefined()
+  it('refuses an approved record after its time, not just an unanswered one: its own clock, or an hour after the tap when it waited for him', async () => {
+    for (const [untilBack, after] of [[false, 300_001], [undefined, ANSWER_TAKE_MS + 1]] as const) {
+      const a = await approved(phone, untilBack)
+      vi.useFakeTimers({ now: Date.now() + after, toFake: ['Date'] })
+      try { await rejects(consumeApproval(a.approval.id, a.input), 'approval_expired') }
+      finally { vi.useRealTimers() }
+      expect((await getApproval(a.approval.id))?.consumedAt).toBeUndefined()
+    }
   })
 
-  it('defaults to five minutes and binds the caller, a fresh nonce and the exact Unicode context', async () => {
-    const base = { what: 'One step', singleUse: true, requester: owner }
+  it('on its own clock defaults to five minutes, and binds the caller, a fresh nonce and the exact Unicode context', async () => {
+    const base = { what: 'One step', singleUse: true, requester: owner, untilBack: false as const }
     const context = 'Line one\n"quoted" \\ path ' + String.fromCodePoint(0x4e2d, 0x6587)
     const a = await createApproval({ ...base, detail: context })
     // One pending single-use ask per account (single-use-fence.ts): the first is withdrawn before the second.

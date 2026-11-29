@@ -80,7 +80,13 @@ struct ApprovalSheet: View {
             row {
                 Label("Needs your OK", systemImage: "checkmark.shield")
                 if !stacked { Spacer() }
-                if approval.isPending, let end = approval.expiresDate {
+                if approval.isPending, approval.untilBack == true {
+                    // No clock of its own (2026-11-29, the user: "能不能他不要有 expiration 啊").
+                    Text("Waits for you")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("approval.waits")
+                } else if approval.isPending, let end = approval.expiresDate {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
                         Text(end <= ctx.date ? "Expired" : Self.left(until: end, now: ctx.date))
                             .font(.footnote.monospacedDigit())

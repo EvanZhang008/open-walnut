@@ -258,6 +258,18 @@ async function runAction(action: string, body: Body): Promise<Record<string, unk
       if (!(await asksPerson())) return { approval: await goAheadUnasked('browserOutward', { what, requester, ...(detail ? { detail } : {}) }) }
       return await createApproval({ what, requester, ...(detail ? { detail, detailRole: 'summary' as const } : {}) })
     }
+    case 'task-approval': {
+      // A task's `walnut approve` (not single-use): open until the person answers (store.ts
+      // untilBack), so a spec can check where it shows (the card of the thread its task works for).
+      const { createApproval } = await import('../../core/approvals/store.js')
+      const taskId = str(body.taskId)
+      if (!taskId) throw new FixtureError(400, 'task-approval needs taskId')
+      const detail = str(body.detail)
+      return await createApproval({
+        what: str(body.what) ?? 'A step of a task', ...(detail ? { detail, detailRole: 'summary' as const } : {}), untilBack: true, outsideSwitch: true,
+        requester: { host: 'this computer', local: true, taskId, ...(str(body.taskTitle) ? { taskTitle: str(body.taskTitle) } : {}), sessionId: str(body.sessionId) ?? `s-${taskId}` },
+      })
+    }
     case 'git-push-approval': {
       // A Git push as the Git gate asks it (a walnut-git-operation-v1 context in a single-use
       // envelope), so a spec can check the dialog's Task and Repo lines on the real shape.

@@ -15,9 +15,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-held-asks
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  APPROVAL_PENDING_MAX, ApprovalError, answerApproval, createApproval, heldSweepDeps, listApprovals, sweepExpired, _resetApprovalTimersForTesting,
+  APPROVAL_PENDING_MAX, ApprovalError, answerApproval, createApproval, getApproval, heldSweepDeps, listApprovals, sweepExpired, _resetApprovalTimersForTesting,
 } from '../../../src/core/approvals/store.js'
-import { MAX_UNANSWERED, STEP_MEMORY_MS, _setFenceDepsForTest, type UserActivity } from '../../../src/core/approvals/single-use-fence.js'
+import { MAX_UNANSWERED, RING_MS, STEP_MEMORY_MS, _setFenceDepsForTest, type UserActivity } from '../../../src/core/approvals/single-use-fence.js'
 import {
   HELD_MARK, HOLD_MS, MAX_HELD, MAX_HELD_PER_TASK, MAX_RELEASES, RELEASE_GRACE_MS, decideHeld, listHeld, setHeldSweepDeps, startHeldSweep, stopHeldSweep, sweepHeld,
   type HeldAsk, type HeldTell,
@@ -30,8 +30,9 @@ const ROOT = path.resolve(__dirname, '../../..')
 const ctx = (n = 1) => JSON.stringify({ version: 'walnut-git-operation-v1', operation: 'push', remote: 'origin', repository: '/work/repo', n })
 const who = (task: string) => ({ host: 'build-box', taskId: task, sessionId: `s-${task}`, command: 'git push origin main' })
 const PUSH = 'Push commit abc1234 to origin main in repo'
+// On their own clock (untilBack: false), so a test can let one run out; one open until he answers is named so.
 const ask = (task: string, what = PUSH, over: Record<string, unknown> = {}) => createApproval({
-  what, singleUse: true, timeoutMs: 60_000, requester: who(task), detail: ctx(), ...over,
+  what, singleUse: true, timeoutMs: 60_000, untilBack: false, requester: who(task), detail: ctx(), ...over,
 })
 async function refusal(p: Promise<unknown>): Promise<ApprovalError | null> {
   const err = await p.then(() => null, (e) => e)
@@ -118,10 +119,10 @@ describe('a refused "not now" ask is held, once per task', () => {
 
   it('never held: a step he denied (also after he did something since, also behind another pending ask)', async () => {
     activity = HERE()
+    const first = await ask('t-a')
+    // The same task asking again replaces its older ask (store.ts): one of its asks on his devices.
     const a = await ask('t-a')
-    const twice = await refusal(ask('t-a'))
-    expect(twice?.code).toBe('biometric_pending')
-    expect(twice?.message).not.toContain(HELD_MARK)
+    expect((await getApproval(first.approval.id))?.status).toBe('canceled')
     at(1_000)
     await tap(a, 'deny')
     at(1_000)
@@ -325,7 +326,7 @@ describe('released when he is back, one at a time; lapses on its deadline', () =
     // Every state a release can meet. A new refusal in createApproval that the sweep does not make
     // shows here as a release whose ask is refused (2026-11-25 review: the pending cap was one, and
     // the task was told "ask again" every few seconds).
-    const other = (what = 'Other step') => createApproval({ what, singleUse: true, timeoutMs: 60_000, requester: { ...who('t-other'), command: 'other' }, detail: ctx(5) })
+    const other = (what = 'Other step') => createApproval({ what, singleUse: true, timeoutMs: 60_000, untilBack: false, requester: { ...who('t-other'), command: 'other' }, detail: ctx(5) })
     const scenarios: Array<{ name: string; before?: () => Promise<void>; setup: () => Promise<void> }> = [
       { name: 'he is back', setup: async () => { activity = HERE() } },
       { name: 'he is away', setup: async () => { activity = AWAY() } },
@@ -340,6 +341,12 @@ describe('released when he is back, one at a time; lapses on its deadline', () =
       { name: 'another task\'s release keeps his devices', before: async () => {
         activity = AWAY(); await refusal(other('Reserved step')); activity = HERE(); await sweepHeld()
       }, setup: async () => { activity = HERE() } },
+      // Open until he answers, left unanswered past RING_MS: it waits on his devices beside the next one.
+      { name: 'another task\'s ask open until he answers, past five minutes', setup: async () => {
+        activity = HERE()
+        await createApproval({ what: 'Open step', singleUse: true, timeoutMs: 60_000, untilBack: true, requester: { ...who('t-open'), command: 'other' }, detail: ctx(6) })
+        at(RING_MS); activity = HERE()
+      } },
       // Not here on purpose: a step he denied is never released, while its task may still ask it
       // itself once he did something since (it changed); "never held" above covers it.
     ]
@@ -357,7 +364,7 @@ describe('released when he is back, one at a time; lapses on its deadline', () =
       at(10 * 60_000)
     }
     expect(results.filter(([, released, passed]) => released !== passed), 'released, yet refused (or the reverse)').toEqual([])
-    expect(results.filter(([, released]) => released).map(([n]) => n)).toEqual(['he is back', 'his last one ended unanswered, he is back since'])
+    expect(results.filter(([, released]) => released).map(([n]) => n)).toEqual(['he is back', 'his last one ended unanswered, he is back since', 'another task\'s ask open until he answers, past five minutes'])
   })
 
   it('a held ask whose step he denied, or left unanswered twice, meanwhile is dropped and its task told', () => {

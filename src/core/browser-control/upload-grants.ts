@@ -23,7 +23,7 @@ import { keptMap } from '../kept-asks.js'
 export const GRANT_MS = 24 * 3600_000
 /** How long a no holds. */
 export const DENIED_MS = 3600_000
-/** An ask's short clock (one an older Walnut kept, or one past store.ts UNTIL_BACK_MAX); else it waits until the person answers (store.ts untilBack). */
+/** An ask's short clock (one an older Walnut kept); a current one waits until the person answers (store.ts untilBack). */
 export const ASK_MS = 10 * 60_000
 /** The extension's cap for taking granted paths (packages/browser-extension/src/agent.ts). */
 export const UPLOAD_GRANTED = 'upload-granted'

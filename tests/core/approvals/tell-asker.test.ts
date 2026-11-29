@@ -101,7 +101,7 @@ describe('the asking session hears the decision', () => {
   })
 
   it('the clock running out', async () => {
-    const { approval } = await createApproval({ what: 'Push', requester, timeoutMs: 10_000 })
+    const { approval } = await createApproval({ what: 'Push', requester, timeoutMs: 10_000, untilBack: false })
     vi.useFakeTimers({ now: Date.now() + 11_000, toFake: ['Date'] })
     try { expect(await sweepExpired()).toBe(1) } finally { vi.useRealTimers() }
     expect(await toldOnce('sess-asker', 'expired')).toContain(approval.id)
@@ -127,7 +127,7 @@ describe('nobody is told twice, or about their own withdrawal', () => {
 
   it('an expiry the waiting command read itself', async () => {
     _resetToldForTesting(300)
-    const { approval, waitToken } = await createApproval({ what: 'Push', requester, timeoutMs: 10_000 })
+    const { approval, waitToken } = await createApproval({ what: 'Push', requester, timeoutMs: 10_000, untilBack: false })
     vi.useFakeTimers({ now: Date.now() + 11_000, toFake: ['Date'] })
     try {
       expect(await sweepExpired()).toBe(1)
@@ -224,7 +224,7 @@ describe('every decision in the store reaches announce()', () => {
     const enders = fns.filter((f) => /\.status = (?:'(?:expired|approved|denied|canceled)'|input\.decision)/.test(f) || /\.status = input\.decision === /.test(f))
     // settleClock only marks; its callers announce what it returns.
     const named = enders.map((f) => /function (\w+)/.exec(f)?.[1]).sort()
-    expect(named).toEqual(['answerApproval', 'cancelInternal', 'settleClock'])
+    expect(named).toEqual(['answerApproval', 'cancelInternal', 'createApproval', 'settleClock', 'withdrawTaskAsks'])
     for (const f of enders.filter((x) => !/function settleClock/.test(x))) expect(f, /function (\w+)/.exec(f)?.[1]).toMatch(/announce\(/)
     // settleClock marks the overdue ones expired: whoever calls it announces what it returns,
     // never drops it (a bare call left an approval expired with no one told).

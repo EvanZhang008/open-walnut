@@ -41,7 +41,7 @@ function dialogLine(body: Record<string, unknown>): string {
  */
 function holdOn(call: string, body: Record<string, unknown>, how = `with request "${String(body.request ?? '')}" and wait_ms up to 25000`): string {
   if (body.untilBack === true) {
-    return `${call} ${how} a few times. If it still waits, ${OWN_WAIT_TURN_END}: the ask stays open until they answer (at most until ${String(body.expiresAt ?? 'three days')}), Walnut tells this session the answer, and then the same call goes on. Do not ask them in chat as well, and do not ask again.`
+    return `${call} ${how} a few times. If it still waits, ${OWN_WAIT_TURN_END}: the ask stays open until they answer, Walnut tells this session the answer, and then the same call goes on. Do not ask them in chat as well, and do not ask again.`
   }
   return `${call} ${how} until it goes through${typeof body.waitsMinutes === 'number' ? ` (the ask stays open ${body.waitsMinutes} minutes)` : ''}. Do not ask them in chat as well.`
 }

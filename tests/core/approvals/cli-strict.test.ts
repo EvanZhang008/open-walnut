@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { APPROVE_EXIT, parseApproveArgv, runApprove, type ApproveArgs, type OpCallResult } from '../../../src/core/approvals/cli-core.js'
-import { loadToken, removeToken, saveToken, sha256Hex, sweepTokens } from '../../../src/core/approvals/cli-token.js'
+import { TOKEN_MAX_AGE_MS, loadToken, removeToken, saveToken, sha256Hex, sweepTokens } from '../../../src/core/approvals/cli-token.js'
 import { approvalDigest } from '../../../src/core/approvals/digest.js'
 
 const DETAIL = 'kubectl apply -f prod.yaml\ncluster: prod-1\n'
@@ -292,10 +292,10 @@ describe('the token file', () => {
     expect(fs.readdirSync(dir)).toEqual([])
   })
 
-  it('round-trips, and the sweep removes files older than four days (an ask stays open up to 72 hours)', () => {
+  it('round-trips, and the sweep removes files older than TOKEN_MAX_AGE_MS (an ask stays open up to its 30-day keep limit)', () => {
     saveToken(saved, dir)
     expect(loadToken('apr-t1', dir)).toEqual(saved)
-    const old = (Date.now() - 97 * 3_600_000) / 1000
+    const old = (Date.now() - TOKEN_MAX_AGE_MS - 3_600_000) / 1000
     fs.utimesSync(path.join(dir, 'apr-t1.json'), old, old)
     saveToken({ ...saved, id: 'apr-t2' }, dir)
     expect(sweepTokens(dir)).toBe(1)

@@ -1,14 +1,16 @@
 /**
- * An agent's ask that waits for the person stays open until they answer, while they are away too
- * (src/core/approvals/store.ts `untilBack`, at most held-asks.ts HOLD_MS), never its short clock
- * (2026-11-26: a $30 payment's ask in the browser expired in 10 minutes twice while the person was
- * away, and its task went back to waiting on them). Real store on a temp data dir; nothing reaches
- * a device.
+ * An ask of a task or a session stays open until the person answers, while they are away too, with
+ * no clock of its own (src/core/approvals/store.ts `untilBack`, only OPEN_MS as a keep limit).
+ * 2026-11-26: a $30 payment's ask in the browser expired in 10 minutes twice while the person was
+ * away. 2026-11-29, the user: "这个 approval 老自己去 expire，我觉得能不能他不要有 expiration 啊"
+ * (a Git gate's single-use ask had expired in 5 minutes while Walnut restarted, and he never saw it).
+ * Real store on a temp data dir; nothing reaches a device.
  *
- * The class: every place that asks the person through createApproval for an agent that waits
- * (a browser step that buys, sends or deletes; a new site; a new sign-in; an upload; a password; a
- * locked note; approval_request), and every map those places keep their asks in. The guards below
- * enumerate both from the source, so a new creator or a new fixed-clock map fails here.
+ * The class: every place that asks the person through createApproval (a browser step that buys,
+ * sends or deletes; a new site; a new sign-in; an upload; a password; a locked note;
+ * approval_request and `walnut approve`, single-use ones too), and every map those places keep their
+ * asks in. The guards below enumerate both from the source, so a new creator or a new fixed-clock
+ * map fails here.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
@@ -20,10 +22,12 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-until-bac
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  APPROVAL_PENDING_MAX, UNTIL_BACK_ALL_MAX, UNTIL_BACK_MAX, answerApproval, createApproval, getApproval, _resetApprovalTimersForTesting,
+  OPEN_MS, TASK_PENDING_MAX, answerApproval, consumeApproval, createApproval, getApproval, heldSweepDeps, taskDoneOf, waitApproval, withdrawTaskAsks, _resetApprovalTimersForTesting,
 } from '../../../src/core/approvals/store.js'
-import { HOLD_MS } from '../../../src/core/approvals/held-asks.js'
-import { askExpiredWords, askOpenWords } from '../../../src/core/approvals/types.js'
+import type { HeldAsk } from '../../../src/core/approvals/held-asks.js'
+import { EventNames } from '../../../src/core/event-bus.js'
+import { RING_MS, _setFenceDepsForTest } from '../../../src/core/approvals/single-use-fence.js'
+import { ANSWER_TAKE_MS, askExpiredWords, askOpenWords } from '../../../src/core/approvals/types.js'
 import { askerNoticeFor } from '../../../src/core/approvals/tell-asker.js'
 import { TOKEN_MAX_AGE_MS } from '../../../src/core/approvals/cli-token.js'
 import { APPROVE_EXIT, runApprove } from '../../../src/core/approvals/cli-core.js'
@@ -50,16 +54,20 @@ beforeEach(async () => {
   _resetOutwardAsksForTesting()
   _resetFreshSignInForTesting()
   _resetUploadGrantsForTesting()
+  // The person is at hand (single-use-fence.ts): a single-use ask goes to the devices.
+  _setFenceDepsForTest({ activity: async () => ({ lastSeenAt: Date.now(), streaming: false }) })
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => { vi.useRealTimers(); _setFenceDepsForTest(null) })
 
-describe('the store: an ask that waits for the person stays open until they answer', () => {
-  it('a task\'s ask with untilBack is open HOLD_MS and says so; without it, its own clock', async () => {
-    const long = await createApproval({ what: 'Pay the bill', timeoutMs: 10 * MIN, untilBack: true, requester })
-    expect(long.approval.untilBack).toBe(true)
-    expect(Date.parse(long.approval.expiresAt) - t).toBe(HOLD_MS)
-    const short = await createApproval({ what: 'Run the deploy', timeoutMs: 10 * MIN, requester })
+describe('the store: an ask of a task or a session has no clock of its own', () => {
+  it('open OPEN_MS whatever the asker\'s timeout, and says so; untilBack:false keeps its own clock', async () => {
+    for (const untilBack of [true, undefined]) {
+      const long = await createApproval({ what: `Pay the bill ${untilBack}`, timeoutMs: 10 * MIN, ...(untilBack ? { untilBack } : {}), requester })
+      expect(long.approval.untilBack).toBe(true)
+      expect(Date.parse(long.approval.expiresAt) - t).toBe(OPEN_MS)
+    }
+    const short = await createApproval({ what: 'Run the deploy', timeoutMs: 10 * MIN, untilBack: false, requester })
     expect(short.approval.untilBack).toBeUndefined()
     expect(Date.parse(short.approval.expiresAt) - t).toBe(10 * MIN)
   })
@@ -72,38 +80,117 @@ describe('the store: an ask that waits for the person stays open until they answ
     expect(Date.parse(script.approval.expiresAt) - t).toBe(10 * MIN)
   })
 
-  it(`at most ${UNTIL_BACK_MAX} open at a time per task: the next keeps its own clock, another task is not held back`, async () => {
-    for (let i = 0; i < UNTIL_BACK_MAX; i++) {
-      expect((await createApproval({ what: `Step ${i}`, timeoutMs: 10 * MIN, untilBack: true, requester })).approval.untilBack).toBe(true)
-    }
-    const over = await createApproval({ what: 'One more', timeoutMs: 10 * MIN, untilBack: true, requester })
-    expect(over.approval.untilBack).toBeUndefined()
-    expect(Date.parse(over.approval.expiresAt) - t).toBe(10 * MIN)
-    const other = await createApproval({ what: 'Step 0', timeoutMs: 10 * MIN, untilBack: true, requester: { ...requester, taskId: 't-other', sessionId: 's-other' } })
+  it('a single-use ask (the Git gate\'s) stays open past its five minutes, through hours away, and is used once after the tap', async () => {
+    const made = await createApproval({ what: 'Push commit ab12cd3 to origin main', detail: 'push ab12cd3', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester })
+    expect(made.approval.untilBack).toBe(true)
+    at(6 * 60 * MIN)
+    expect((await getApproval(made.approval.id))?.status).toBe('pending')
+    await tap(made.approval.id, made.approval.digest)
+    at(30 * MIN)
+    const used = await consumeApproval(made.approval.id, { token: made.waitToken, digest: made.approval.digest, detail: 'push ab12cd3', requester })
+    expect(used.used).toBe(true)
+  })
+
+  it(`a yes is taken within ${ANSWER_TAKE_MS / MIN} minutes of the tap, never days after`, async () => {
+    const made = await createApproval({ what: 'Push commit ab12cd3 to origin main', detail: 'push ab12cd3', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester })
+    await tap(made.approval.id, made.approval.digest)
+    at(ANSWER_TAKE_MS + MIN)
+    const err = await consumeApproval(made.approval.id, { token: made.waitToken, digest: made.approval.digest, detail: 'push ab12cd3', requester }).then(() => null, (e) => e)
+    expect(err?.code).toBe('approval_expired')
+    expect(String(err?.message)).toMatch(/not used then; ask again/)
+  })
+
+  it('a yes read long after the tap is stale and not used; a re-read is told it used it only by the same run', async () => {
+    const late = await createApproval({ what: 'Deploy', timeoutMs: 10 * MIN, untilBack: true, requester })
+    await tap(late.approval.id, late.approval.digest)
+    at(ANSWER_TAKE_MS + MIN)
+    expect(await waitApproval(late.approval.id, late.waitToken, 0, 'reader-one')).toMatchObject({ used: false, stale: true })
+    // An old no is a no: read and used as ever.
+    const no = await createApproval({ what: 'Drop the table', timeoutMs: 10 * MIN, untilBack: true, requester })
+    await tap(no.approval.id, no.approval.digest, 'deny')
+    at(ANSWER_TAKE_MS + MIN)
+    expect(await waitApproval(no.approval.id, no.waitToken, 0, 'reader-one')).toMatchObject({ used: true, approval: { status: 'denied' } })
+    const fresh = await createApproval({ what: 'Deploy again', timeoutMs: 10 * MIN, untilBack: true, requester })
+    await tap(fresh.approval.id, fresh.approval.digest)
+    expect((await waitApproval(fresh.approval.id, fresh.waitToken, 0, 'reader-one')).used).toBe(true)
+    expect((await waitApproval(fresh.approval.id, fresh.waitToken, 0, 'reader-one')).used).toBe(true)
+    expect((await waitApproval(fresh.approval.id, fresh.waitToken, 0, 'reader-two')).used).toBe(false)
+    expect((await waitApproval(fresh.approval.id, fresh.waitToken, 0)).used).toBe(false)
+    // Its link back after minutes (a restart): the same run still reads it used; any other is refused.
+    at(5 * MIN)
+    expect((await waitApproval(fresh.approval.id, fresh.waitToken, 0, 'reader-one')).used).toBe(true)
+    expect((await waitApproval(fresh.approval.id, fresh.waitToken, 0, 'reader-two').then(() => null, (e) => e))?.code).toBe('approval_used')
+    // Kept as a hash, and never in what a view or the reader is shown.
+    expect((await getApproval(fresh.approval.id))?.consumedBy).toMatch(/^[0-9a-f]{64}$/)
+    expect(JSON.stringify(await waitApproval(fresh.approval.id, fresh.waitToken, 0, 'reader-one'))).not.toMatch(/consumedBy/)
+  })
+
+  it('a task that finished takes back its single-use ask without tripping the retry fence for the next one', async () => {
+    await createApproval({ what: 'Push 1', detail: 'sha 1', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester })
+    expect(await withdrawTaskAsks('t-bill', 'Its task finished')).toBe(1)
+    // Nothing he did since: the next task's step still goes to his devices (he is at hand).
+    _setFenceDepsForTest({ activity: async () => ({ lastSeenAt: Date.now() - MIN, streaming: false }) })
+    const next = await createApproval({ what: 'Push 2', detail: 'sha 2', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester: { ...requester, taskId: 't-other', sessionId: 's-other' } })
+    expect(next.approval.status).toBe('pending')
+  })
+
+  it('a held ask of a task goes when its own older single-use ask is all that waits: that one is replaced, never a block', async () => {
+    await createApproval({ what: 'Push 1', detail: 'sha 1', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester })
+    const verdict = await heldSweepDeps(async () => true).verdict()
+    expect(verdict({ requester: { taskId: 't-bill' }, what: 'Push 2' } as unknown as HeldAsk)).toBe('go')
+    expect(verdict({ requester: { taskId: 't-other' }, what: 'Push 2' } as unknown as HeldAsk)).toBe('wait')
+  })
+
+  it('a newer single-use ask of the same task replaces its older one, and the person sees one; another task\'s still waits behind it', async () => {
+    const old = await createApproval({ what: 'Publish a leak gate change: ci', detail: 'sha 1', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester })
+    at(MIN)
+    const fresh = await createApproval({ what: 'Publish a leak gate change: ci', detail: 'sha 2', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester })
+    const was = await getApproval(old.approval.id)
+    expect(was).toMatchObject({ status: 'canceled', supersededBy: fresh.approval.id })
+    expect((await getApproval(fresh.approval.id))?.status).toBe('pending')
+    const other = { ...requester, taskId: 't-other', sessionId: 's-other' }
+    const err = await createApproval({ what: 'Push', detail: 'other', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester: other }).then(() => null, (e) => e)
+    expect(err?.code).toBe('biometric_pending')
+    // Left unanswered past RING_MS, it holds no other task's step back: both wait on his devices.
+    at(RING_MS)
+    const next = await createApproval({ what: 'Push', detail: 'other', singleUse: true, timeoutMs: 5 * MIN, untilBack: true, requester: other })
+    expect((await getApproval(next.approval.id))?.status).toBe('pending')
+    expect((await getApproval(fresh.approval.id))?.status).toBe('pending')
+  })
+
+  it(`at most ${TASK_PENDING_MAX} waiting per task: the next is refused, never given a clock; another task is not held back`, async () => {
+    for (let i = 0; i < TASK_PENDING_MAX; i++) await createApproval({ what: `Step ${i}`, untilBack: true, requester })
+    const err = await createApproval({ what: 'One more', untilBack: true, requester }).then(() => null, (e) => e)
+    expect(err?.code).toBe('too_many_pending')
+    expect(String(err?.message)).toMatch(/Wait for those answers/)
+    const other = await createApproval({ what: 'Step 0', untilBack: true, requester: { ...requester, taskId: 't-other', sessionId: 's-other' } })
     expect(other.approval.untilBack).toBe(true)
   })
 
-  it(`at most ${UNTIL_BACK_ALL_MAX} open in all, so they never fill the ${APPROVAL_PENDING_MAX}-ask cap a script needs`, async () => {
-    expect(UNTIL_BACK_ALL_MAX).toBeLessThan(APPROVAL_PENDING_MAX)
-    for (let i = 0; i < UNTIL_BACK_ALL_MAX; i++) {
-      const r = { ...requester, taskId: `t-${i}`, sessionId: `s-${i}` }
-      expect((await createApproval({ what: 'Pay', timeoutMs: 10 * MIN, untilBack: true, requester: r })).approval.untilBack).toBe(true)
-    }
-    const over = await createApproval({ what: 'Pay', timeoutMs: 10 * MIN, untilBack: true, requester: { ...requester, taskId: 't-late', sessionId: 's-late' } })
-    expect(over.approval.untilBack).toBeUndefined()
-  })
-
-  it('answered after hours away, it is the same ask, and one tap approves it', async () => {
+  it('answered after days away, it is the same ask, and one tap approves it', async () => {
     const { approval } = await createApproval({ what: 'Pay the bill', timeoutMs: 10 * MIN, untilBack: true, requester })
-    at(5 * 60 * MIN)
+    at(4 * 24 * 60 * MIN)
     expect((await getApproval(approval.id))?.status).toBe('pending')
     await tap(approval.id, approval.digest)
     expect((await getApproval(approval.id))?.status).toBe('approved')
   })
 
-  it('it runs out only at its end, and the asker is told not to ask again by itself', async () => {
+  it('a task that finished, or was deleted, takes back its asks still waiting', async () => {
+    const mine = await createApproval({ what: 'Pay', untilBack: true, requester })
+    const theirs = await createApproval({ what: 'Pay', untilBack: true, requester: { ...requester, taskId: 't-other', sessionId: 's-other' } })
+    const done = { name: EventNames.TASK_PHASE_CHANGED, data: { task: { id: 't-bill' }, oldPhase: 'IN_PROGRESS', newPhase: 'COMPLETE' } }
+    expect(taskDoneOf(done)).toBe('t-bill')
+    expect(taskDoneOf({ ...done, data: { ...done.data, oldPhase: 'COMPLETE' } })).toBeNull()
+    expect(taskDoneOf({ ...done, data: { ...done.data, newPhase: 'NEED_ACTION' } })).toBeNull()
+    expect(taskDoneOf({ name: EventNames.TASK_DELETED, data: { task: { id: 't-x' } } })).toBe('t-x')
+    expect(await withdrawTaskAsks('t-bill', 'Its task finished')).toBe(1)
+    expect(await getApproval(mine.approval.id)).toMatchObject({ status: 'canceled', canceledReason: 'Its task finished' })
+    expect((await getApproval(theirs.approval.id))?.status).toBe('pending')
+  })
+
+  it('it runs out only at its keep limit, and the asker is told not to ask again by itself', async () => {
     const { approval } = await createApproval({ what: 'Pay the bill', timeoutMs: 10 * MIN, untilBack: true, requester })
-    at(HOLD_MS - MIN)
+    at(OPEN_MS - MIN)
     expect((await getApproval(approval.id))?.status).toBe('pending')
     at(2 * MIN)
     const rec = await getApproval(approval.id)
@@ -113,52 +200,193 @@ describe('the store: an ask that waits for the person stays open until they answ
     expect(notice?.body).not.toMatch(/Ask again \(approval_request\)/)
   })
 
-  it('approved: Walnut\'s own ask tells the session to make the same call again; a script\'s ask does not get those words', async () => {
+  it('approved: Walnut\'s own ask says to make the same call again; a script\'s ask says to run its command again as it was', async () => {
     const own = await createApproval({ what: 'Pay', detail: 'The task wants to pay.', detailRole: 'summary', timeoutMs: 10 * MIN, untilBack: true, requester })
     await tap(own.approval.id, own.approval.digest)
     expect(askerNoticeFor((await getApproval(own.approval.id))!)?.body).toMatch(new RegExp(`request "${own.approval.id}"[^]*password_wait[^]*locked_note_wait`))
     const script = await createApproval({ what: 'Deploy', detail: 'diff', timeoutMs: 10 * MIN, untilBack: true, requester })
     await tap(script.approval.id, script.approval.digest)
-    expect(askerNoticeFor((await getApproval(script.approval.id))!)?.body).not.toMatch(/password_wait/)
+    const body = askerNoticeFor((await getApproval(script.approval.id))!)?.body
+    expect(body).not.toMatch(/password_wait/)
+    expect(body).toMatch(/run that same command again as it was: it picks this approval up/)
   })
 })
 
-describe('walnut approve --approval on an ask still open: it gives up after its own --timeout, the ask stays', () => {
-  it('exit 4 (asked, not answered yet), its saved request kept for the next rerun', async () => {
+describe('walnut approve: a run that stops waiting leaves the ask open, and the same command run again picks it up', () => {
+  const pending = (id: string) => ({ id, status: 'pending', what: 'Publish', mode: 'tap', createdAt: new Date(t).toISOString(), expiresAt: new Date(t + OPEN_MS).toISOString(), untilBack: true })
+  const setup = () => {
     const dir = fs.mkdtempSync(path.join(WALNUT_HOME, '..', 'until-back-cli-'))
-    const pending = { id: 'apr-long1', status: 'pending', what: 'Publish', mode: 'tap', createdAt: new Date(t).toISOString(), expiresAt: new Date(t + HOLD_MS).toISOString(), untilBack: true }
-    const call = async (name: string): Promise<OpCallResult> => name === 'approval_request'
-      ? { ok: true, result: { approval: pending, waitToken: 'tok' } }
-      : { ok: true, result: { approval: pending, used: false } }
     let clock = t
     const says: string[] = []
-    const io = { call, say: (l: string) => { says.push(l) }, out: () => undefined, sleep: async () => undefined, tokenDir: dir, now: () => (clock += 20_000) }
-    const args = { what: 'Publish', timeoutMs: 60_000, json: false }
-    expect(await runApprove({ ...args, requestOnly: true }, io)).toBe(APPROVE_EXIT.pending)
-    expect(await runApprove({ ...args, approvalId: 'apr-long1' }, io)).toBe(APPROVE_EXIT.pending)
-    expect(says.at(-1)).toMatch(/stays open until[^]*end your turn[^]*never the agent-ack line/)
-    expect(fs.existsSync(path.join(dir, 'apr-long1.json'))).toBe(true)
-    // Stopped (Ctrl-C, or a tool's timeout) mid-wait: the person's ask stays open, nothing is withdrawn.
-    let interrupt: () => void = () => undefined
     const names: string[] = []
-    const held = async (name: string): Promise<OpCallResult> => {
-      names.push(name)
-      if (name === 'approval_wait') { setTimeout(() => interrupt(), 5); return new Promise(() => undefined) }
-      return call(name)
+    const io = { say: (l: string) => { says.push(l) }, out: () => undefined, sleep: async () => undefined, tokenDir: dir, now: () => (clock += 20_000) }
+    return { dir, says, names, io, done: () => fs.rmSync(dir, { recursive: true, force: true }) }
+  }
+  const args = { what: 'Publish', timeoutMs: 60_000, json: false, askerSession: 's-bill' }
+  const answered = (ms: number, decision = 'approve') => ({ decision, mode: 'tap', at: new Date(ms).toISOString(), device: { name: 'Phone', kind: 'iphone' } })
+
+  it('an earlier run\'s ask approved long ago (the server says stale), or whose yes another run took, is asked anew; an old no stays a no', async () => {
+    for (const how of ['stale', 'taken', 'old-no'] as const) {
+      const { names, io, done } = setup()
+      let n = 0
+      let first = true
+      const call = async (name: string): Promise<OpCallResult> => {
+        names.push(name)
+        if (name === 'approval_request') return { ok: true, result: { approval: pending(`apr-x${++n}`), waitToken: `tok${n}` } }
+        if (first) return { ok: true, result: { approval: pending(`apr-x${n}`), used: false } }
+        if (how === 'old-no') return { ok: true, result: { approval: { ...pending(`apr-x${n}`), status: 'denied', answer: answered(t - 5 * ANSWER_TAKE_MS, 'deny') }, used: true } }
+        const approval = { ...pending(`apr-x${n}`), status: 'approved', answer: answered(t) }
+        return { ok: true, result: how === 'stale' ? { approval, used: false, stale: true } : { approval, used: false } }
+      }
+      expect(await runApprove(args, { ...io, call }), how).toBe(APPROVE_EXIT.pending)
+      first = false
+      names.length = 0
+      // The rerun finds the saved ask; it will not take a stale or taken yes, and asks anew (that one waits).
+      const again = await runApprove(args, { ...io, call: async (name, a) => {
+        const r = await call(name, a)
+        if (name === 'approval_request') first = true
+        return r
+      } })
+      expect(again, how).toBe(how === 'old-no' ? APPROVE_EXIT.denied : APPROVE_EXIT.pending)
+      expect(names.filter((x) => x === 'approval_request'), how).toHaveLength(how === 'old-no' ? 0 : 1)
+      done()
     }
-    expect(await runApprove({ ...args, approvalId: 'apr-long1' }, { ...io, call: held, onInterrupt: (fn: () => void) => { interrupt = fn; return () => undefined } })).toBe(APPROVE_EXIT.pending)
+  })
+
+  it('each read names this run: a re-read after a lost answer is told it used it, a second run never', async () => {
+    const readers = new Set<string>()
+    const call = async (name: string, a: Record<string, unknown>): Promise<OpCallResult> => {
+      if (name === 'approval_request') return { ok: true, result: { approval: pending('apr-rd'), waitToken: 'tok' } }
+      readers.add(String(a.reader))
+      return { ok: true, result: { approval: { ...pending('apr-rd'), status: 'approved', answer: answered(t) }, used: true } }
+    }
+    const { io, done } = setup()
+    expect(await runApprove({ ...args, askerSession: 's-one' }, { ...io, call })).toBe(APPROVE_EXIT.approved)
+    expect(await runApprove({ ...args, askerSession: 's-two' }, { ...io, call })).toBe(APPROVE_EXIT.approved)
+    expect([...readers].every((r) => /^[0-9a-f]{32}$/.test(r))).toBe(true)
+    expect(readers.size).toBe(2)
+    done()
+  })
+
+  it('a Walnut that takes no reader (older than this CLI) is read without it; a refusal withdraws the run\'s own new ask', async () => {
+    const { names, io, done } = setup()
+    const sent: unknown[] = []
+    const call = async (name: string, a: Record<string, unknown>): Promise<OpCallResult> => {
+      names.push(name)
+      if (name === 'approval_request') return { ok: true, result: { approval: pending('apr-old'), waitToken: 'tok' } }
+      if (name === 'approval_cancel') return { ok: true, result: {} }
+      sent.push(a.reader)
+      if (a.reader) return { ok: false, status: 400, code: 'bad_request', message: 'Unknown argument: reader' }
+      return { ok: true, result: { approval: { ...pending('apr-old'), status: 'approved', answer: answered(t) }, used: true } }
+    }
+    expect(await runApprove({ ...args, askerSession: 's-old' }, { ...io, call })).toBe(APPROVE_EXIT.approved)
+    expect(sent.map((r) => typeof r)).toEqual(['string', 'undefined'])
+    names.length = 0
+    const refuse = async (name: string): Promise<OpCallResult> => {
+      names.push(name)
+      if (name === 'approval_request') return { ok: true, result: { approval: pending('apr-ref'), waitToken: 'tok' } }
+      if (name === 'approval_cancel') return { ok: true, result: {} }
+      return { ok: false, status: 403, code: 'bad_token', message: 'no' }
+    }
+    expect(await runApprove({ ...args, askerSession: 's-ref' }, { ...io, call: refuse })).toBe(APPROVE_EXIT.error)
+    expect(names).toEqual(['approval_request', 'approval_wait', 'approval_cancel'])
+    done()
+  })
+
+  it('a run in no session (nor a task terminal) saves nothing and takes nothing up: it withdraws its ask when it stops waiting', async () => {
+    const { dir, names, io, done } = setup()
+    const call = async (name: string): Promise<OpCallResult> => {
+      names.push(name)
+      if (name === 'approval_request') return { ok: true, result: { approval: pending('apr-bare'), waitToken: 'tok' } }
+      return { ok: true, result: { approval: pending('apr-bare'), used: false } }
+    }
+    const bare = { what: 'Publish', timeoutMs: 60_000, json: false }
+    expect(await runApprove(bare, { ...io, call })).toBe(APPROVE_EXIT.timeout)
+    expect(names).toContain('approval_cancel')
+    expect(fs.readdirSync(dir)).toEqual([])
+    // A task terminal is a scope of its own.
+    names.length = 0
+    expect(await runApprove({ ...bare, terminalSession: 'term-1' }, { ...io, call })).toBe(APPROVE_EXIT.pending)
+    expect(fs.existsSync(path.join(dir, 'apr-bare.json'))).toBe(true)
+    done()
+  })
+
+  it('a blocking run past its --timeout: exit 4, the ask saved; run again it asks nothing new and goes on at the tap', async () => {
+    const { dir, says, names, io, done } = setup()
+    let state = 'pending'
+    const call = async (name: string): Promise<OpCallResult> => {
+      names.push(name)
+      if (name === 'approval_request') return { ok: true, result: { approval: pending('apr-long1'), waitToken: 'tok' } }
+      return { ok: true, result: { approval: { ...pending('apr-long1'), status: state, ...(state === 'approved' ? { answer: answered(t) } : {}) }, used: state === 'approved' } }
+    }
+    expect(await runApprove(args, { ...io, call })).toBe(APPROVE_EXIT.pending)
+    expect(says.at(-1)).toMatch(/stays open until the person answers[^]*end your turn[^]*never the agent-ack line[^]*run this same command again/)
     expect(names).not.toContain('approval_cancel')
     expect(fs.existsSync(path.join(dir, 'apr-long1.json'))).toBe(true)
-    // Its saved request outlives the longest ask.
-    expect(TOKEN_MAX_AGE_MS).toBeGreaterThan(HOLD_MS)
-    fs.rmSync(dir, { recursive: true, force: true })
+    names.length = 0
+    state = 'approved'
+    expect(await runApprove(args, { ...io, call })).toBe(APPROVE_EXIT.approved)
+    expect(names).not.toContain('approval_request')
+    expect(fs.existsSync(path.join(dir, 'apr-long1.json'))).toBe(false)
+    done()
+  })
+
+  it('a tool\'s timeout (SIGTERM) leaves its own ask open; Ctrl-C withdraws it', async () => {
+    for (const [signal, code] of [['SIGTERM', APPROVE_EXIT.pending], ['SIGINT', APPROVE_EXIT.interrupted]] as const) {
+      const { dir, names, io, done } = setup()
+      let interrupt: (s?: 'SIGINT' | 'SIGTERM') => void = () => undefined
+      const call = async (name: string): Promise<OpCallResult> => {
+        names.push(name)
+        if (name === 'approval_request') return { ok: true, result: { approval: pending('apr-sig'), waitToken: 'tok' } }
+        if (name === 'approval_wait') { setTimeout(() => interrupt(signal), 5); return new Promise(() => undefined) }
+        return { ok: true, result: {} }
+      }
+      expect(await runApprove(args, { ...io, call, onInterrupt: (fn) => { interrupt = fn; return () => undefined } }), signal).toBe(code)
+      expect(names.includes('approval_cancel'), signal).toBe(signal === 'SIGINT')
+      expect(fs.existsSync(path.join(dir, 'apr-sig.json')), signal).toBe(signal === 'SIGTERM')
+      done()
+    }
+  })
+
+  it('a saved ask that ended (withdrawn) is asked anew; another session\'s saved ask is never picked up', async () => {
+    const { names, io, done } = setup()
+    let n = 0
+    let ended = false
+    const call = async (name: string): Promise<OpCallResult> => {
+      names.push(name)
+      if (name === 'approval_request') return { ok: true, result: { approval: pending(`apr-n${++n}`), waitToken: `tok${n}` } }
+      return { ok: true, result: { approval: { ...pending(`apr-n${n}`), status: ended ? 'canceled' : 'pending' }, used: false } }
+    }
+    expect(await runApprove(args, { ...io, call })).toBe(APPROVE_EXIT.pending)
+    expect(await runApprove({ ...args, askerSession: 's-elsewhere' }, { ...io, call })).toBe(APPROVE_EXIT.pending)
+    expect(names.filter((x) => x === 'approval_request')).toHaveLength(2)
+    ended = true
+    names.length = 0
+    await runApprove(args, { ...io, call })
+    expect(names.filter((x) => x === 'approval_request')).toHaveLength(1)
+    done()
+  })
+
+  it('--approval on an ask still open gives up after its own --timeout and keeps it; its saved request outlives the longest ask', async () => {
+    const { dir, says, io, done } = setup()
+    const call = async (name: string): Promise<OpCallResult> => name === 'approval_request'
+      ? { ok: true, result: { approval: pending('apr-ro'), waitToken: 'tok' } }
+      : { ok: true, result: { approval: pending('apr-ro'), used: false } }
+    expect(await runApprove({ ...args, requestOnly: true }, { ...io, call })).toBe(APPROVE_EXIT.pending)
+    expect(await runApprove({ ...args, approvalId: 'apr-ro' }, { ...io, call })).toBe(APPROVE_EXIT.pending)
+    expect(says.at(-1)).toMatch(/stays open until the person answers[^]*with --approval apr-ro/)
+    expect(fs.existsSync(path.join(dir, 'apr-ro.json'))).toBe(true)
+    expect(TOKEN_MAX_AGE_MS).toBeGreaterThan(OPEN_MS)
+    done()
   })
 })
 
 describe('the words the asking agent reads', () => {
-  it('a long ask: end the turn, Walnut tells the answer, never ask again; a short one: its minutes', () => {
-    const words = askOpenWords({ until: t + HOLD_MS, untilBack: true }, t)
+  it('a long ask: no clock, end the turn, Walnut tells the answer, never ask again; a short one: its minutes', () => {
+    const words = askOpenWords({ until: t + OPEN_MS, untilBack: true }, t)
     expect(words).toMatch(/until they answer/)
+    expect(words).toMatch(/never expires on a clock/)
+    expect(words).not.toMatch(/\d{4}-\d{2}-\d{2}T/)
     expect(words).toMatch(/end your turn/)
     expect(words).toMatch(/Do not ask again/)
     expect(askOpenWords({ until: t + 10 * MIN }, t)).toBe('The ask stays open 10 minutes.')
@@ -173,7 +401,7 @@ describe('the browser\'s asks keep a long ask, one per step, past their old 10 m
   it('Pay: open until answered; the same button after 11 minutes (a new ref, another tab) is the same ask; one tap lets it through', async () => {
     const first = await askOutward({ owner, tab: 7, action: 'click', args: args('e12'), hold: PAY, requester })
     expect(first).toMatchObject({ status: 'needs_ok', untilBack: true })
-    expect(Date.parse(String(first.expiresAt)) - t).toBe(HOLD_MS)
+    expect(Date.parse(String(first.expiresAt)) - t).toBe(OPEN_MS)
     expect(String(first.error)).toMatch(/until they answer/)
     const id = String(first.request)
     at(11 * MIN)

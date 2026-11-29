@@ -3,8 +3,8 @@
  * their yes (the page judges the step, the extension's page-agent-outward.ts; routes/browser-v1.ts
  * asks here). Only the agent's own click, Enter or typed text is judged: `evaluate`, the page's own
  * scripts and a link that acts on a plain GET are not. The ask is a Walnut approval like the
- * vault's (a notification on their Mac and phone), open until they answer (at most held-asks.ts
- * HOLD_MS: store.ts `untilBack`), answered with a tap on any device they are signed in on. The act answers 202 `needs_ok` with `request`; the agent calls the same action again
+ * vault's (a notification on their Mac and phone), open until they answer with no clock of its own
+ * (store.ts `untilBack`), answered with a tap on any device they are signed in on. The act answers 202 `needs_ok` with `request`; the agent calls the same action again
  * with it (and `wait_ms`), and once the person approved, the step goes to the page with the
  * approval's signature of exactly that step (`outward_ok`), which the page checks against the
  * element it would act on. One use.
@@ -14,7 +14,7 @@ import { keptMap } from '../kept-asks.js'
 import { WHERE_ASKED, askEndOf, askExpiredWords, askOpenWords, type AskEnd } from '../approvals/types.js'
 import type { AgentRequester } from '../vault/agent.js'
 
-/** An ask's short clock: what an ask an older Walnut kept is read with, and what one past store.ts UNTIL_BACK_MAX gets. */
+/** An ask's short clock: what an ask an older Walnut kept is read with (a current ask waits until the person answers, store.ts untilBack). */
 export const ASK_MS = 10 * 60_000
 
 /** What the page held: the step, why it counts, the page, and the step's signature. */

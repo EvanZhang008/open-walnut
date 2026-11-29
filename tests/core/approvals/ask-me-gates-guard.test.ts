@@ -32,7 +32,7 @@ type Gate =
 const GATES: Record<string, Gate> = {
   'src/web/routes/approvals-v1.ts': { asks: 1, kept: 'an explicit walnut approve or approval_request: the person put it there to be asked, so it always asks (2026-11-12)' },
   // Two: the built-in ask (it reads the switch) and a signed Git push (single-use, always asked, as the Git gate's is).
-  'src/web/routes/test-host-fixture.ts': { asks: 2, reads: 'self' },
+  'src/web/routes/test-host-fixture.ts': { asks: 3, reads: 'self' },
   'src/web/routes/browser-v1.ts': { asks: 1, kept: 'the site gate: only when the person set Browser extension to approved sites only, their own list of where agents may go (the outward steps and the fresh sign-in in this file read the switch)' },
   'src/core/browser-control/outward-asks.ts': { asks: 1, readBy: 'src/web/routes/browser-v1.ts', why: 'askIfHeld reads the switch before it calls askOutward' },
   'src/core/browser-control/upload-grants.ts': { asks: 1, readBy: 'src/web/routes/browser-v1.ts', why: 'uploadGate reads the switch and goes ahead unasked (grantUnasked) before it calls askUpload (2026-11-17)' },
@@ -122,7 +122,7 @@ describe('with approvals off, only a payment asks', () => {
   const OUTSIDE: Record<string, string> = {
     'src/web/routes/approvals-v1.ts': 'an explicit walnut approve or approval_request the person put in a script to be asked',
     'src/web/routes/browser-v1.ts': 'a new site, only when the person chose Ask me first for sites in Settings (their own list)',
-    'src/web/routes/test-host-fixture.ts': 'the test fixture\'s single-use approval',
+    'src/web/routes/test-host-fixture.ts': 'the test fixture\'s single-use approval and a task\'s walnut approve',
     // Not a step of an agent's work: the person's own lock on their private text, which they said only their password opens.
     'src/web/routes/vault-notes-v1.ts': 'an agent\'s ask for a note the person locked: "only human can edit it, or ai can also do it with my password" (2026-11-24)',
   };

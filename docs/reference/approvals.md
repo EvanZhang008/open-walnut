@@ -12,10 +12,10 @@ walnut approve "Publish v2.3.0 to npm" --timeout 30m || exit 1
 |---|---|
 | 0 | approved |
 | 1 | denied, or its answer was already used |
-| 2 | nobody answered before `--timeout` (default 10 minutes), or it was withdrawn |
+| 2 | it was withdrawn; or, from no task and no session, nobody answered before `--timeout` (default 10 minutes) |
 | 3 | it could not ask (bad usage, Walnut not reachable) |
-| 4 | `--request-only`: asked, not answered yet (below); or a single-use ask Walnut holds until the person is back ("Walnut holds this ask", on stderr; its session is told when to take the step again, below) |
-| 130 | the script was stopped (Ctrl-C); the request is withdrawn on every device (a `--approval` rerun of an ask open until answered leaves it open and exits 4) |
+| 4 | asked, not answered yet: `--request-only` (below), or a task's or a session's ask still open after `--timeout` or a SIGTERM (the same command run again picks it up), or a single-use ask Walnut holds until the person is back ("Walnut holds this ask", on stderr; its session is told when to take the step again, below) |
+| 130 | the script was stopped with Ctrl-C; the request is withdrawn on every device (an ask an earlier run made stays open and the run exits 4) |
 
 Options: `--timeout 90s|10m|2h` (10 seconds to 24 hours), `--detail <file>` (`-` reads stdin; up
 to 32,000 characters), `--from <label>` (a short name for the asking script), `--json` (prints the
@@ -238,20 +238,37 @@ Walnut wrote with `mode: "biometric"` or pinned keys is answered with a tap like
   after you read it is never approved unseen. The
   first answer wins; the asking process (holding the wait token only it got) reads the decision
   once, and a second read is refused.
-- **An agent's ask stays open until you answer.** An ask a task's agent waits on (a browser step
-  that buys, sends or deletes, a new site, a new sign-in, an upload, a password, a locked note, an
-  `approval_request` with no `timeout_ms`, or `walnut approve --request-only`) is not on a 10-minute
-  clock: it stays on your devices until you answer, while you are away too, for at most 72 hours
-  (`untilBack` on the record, `store.ts`). The agent ends its turn and Walnut tells its session your
-  answer; the same browser step asked again (a new ref after a reload, the same page at the same
-  address in another of the task's tabs) is the same ask, so you are asked once, and one yes lets
-  one step through, within an hour of your tap. A task has at most 3 such asks open at a time, and
-  all tasks 10; past that an ask gets its own short clock. `walnut approve --approval <id>` on one
-  still open gives up after its own `--timeout` with exit 4 and keeps the saved request (4 days).
-  A script blocking on its own `--timeout` and a
-  single-use ask (five minutes to use) keep their clocks. One that runs out tells the agent not to
-  ask again by itself (2026-11-26: a $30 payment's ask expired twice in 10 minutes while the person
-  was away). Guard: `tests/core/approvals/until-back.test.ts`.
+- **An ask never expires on a clock.** Every ask of a task or a session (a browser step that buys,
+  sends or deletes, a new site, a new sign-in, an upload, a password, a locked note,
+  `approval_request`, and `walnut approve` in a script, single-use ones such as the Git gate's too)
+  stays on your devices until you answer, while you are away too; its screens show "Waits for you",
+  no countdown (`untilBack` on the record, `store.ts`; `expiresAt` is only a 30-day keep limit). It
+  ends when you answer, or when its asker takes it back: its task finished or was deleted, a newer
+  single-use ask of the same task replaced it, or its script was stopped with Ctrl-C. The agent ends
+  its turn and Walnut tells its session your answer; the same browser step asked again (a new ref
+  after a reload, the same page at the same address in another of the task's tabs) is the same ask,
+  so you are asked once, and one yes lets one step through, within an hour of your tap. A blocking
+  `walnut approve` waits its own `--timeout`, then exits 4 and leaves the ask open with its request
+  saved (31 days); the same command run again in the same session (or task terminal) picks that ask
+  up instead of asking twice, and goes on at your tap (a single-use one is checked and used once
+  then). Your yes is taken within an hour of your tap (`ANSWER_TAKE_MS`, on Walnut's own clock: a
+  read later than that answers `stale` and uses nothing), and one yes lets one run through (each run
+  names itself on its reads, `reader`, so only its own re-read after a lost answer is told it used
+  it): a rerun later than that, or a second run on the same ask, asks you anew, so an old yes never
+  lets a later run through; an old no stays a no. A run in no session and no task terminal saves nothing and withdraws its ask
+  when it stops waiting. A tool's timeout (SIGTERM) leaves it open too. A task has at most 5 asks
+  waiting at once; past that a new one is refused, never given a clock. A single-use ask holds
+  another task's single-use ask off your devices only for its first 5 minutes (`RING_MS`); after
+  that both wait there. Only an ask from no task and no session (a bare script, a CI
+  step) keeps its own `--timeout`. 2026-11-26: a $30 payment's ask expired twice in 10 minutes while
+  the person was away; 2026-11-29, the user: "这个 approval 老自己去 expire，我觉得能不能他不要有
+  expiration 啊" (a Git gate's single-use ask expired in 5 minutes while Walnut restarted). Guard:
+  `tests/core/approvals/until-back.test.ts`.
+- **Answer it in its thread too.** A thread whose work waits on an approval shows it on its card,
+  on the web and the phone: its line opens the whole request, and Deny / Approve answer it there as
+  they do everywhere else (`ThreadApprovals.tsx`, `OrgThreadApprovals.swift`; the card is the open
+  thread whose tasks hold the task that asked, else the nearest task above it). A folded group
+  holding that card (Working, Waiting) opens by itself once for each new approval.
 - **Expired is not approved.** An answer after the deadline is refused (`409 already_expired`), and a
   single-use approval spent after it is refused too.
 - **Recorded.** Every decision keeps who asked, who answered, when and on which device
@@ -268,7 +285,7 @@ too, and so can a holder of a paired device's token. A Git gate that runs a `wal
 
 | Route | Who | |
 |---|---|---|
-| `POST /api/v1/approvals` | anyone | `{ what, detail?, timeout_ms?, cwd?, command?, why?, single_use?, request_only? }` → `{ approval, waitToken }` (an older asker's `mode` and `signing_key_id(s)` are ignored; a task's ask with `request_only` or no `timeout_ms` stays open until answered, `approval.untilBack`) |
+| `POST /api/v1/approvals` | anyone | `{ what, detail?, timeout_ms?, cwd?, command?, why?, single_use?, request_only? }` → `{ approval, waitToken }` (an older asker's `mode` and `signing_key_id(s)` are ignored; a task's or a session's ask stays open until answered, `approval.untilBack`, and `timeout_ms` is only how long its asker waits) |
 | `GET /api/v1/approvals[?status=all]` | anyone | `{ approvals, keys: [], askMe }`: `keys` is always empty, kept for older iPhone apps that read it |
 | `GET /api/v1/approvals/:id` | anyone | one approval |
 | `POST /api/v1/approvals/:id/wait` | the asker | `{ token, wait_ms? }` → `{ approval, used }`, holds at most 12 s |
@@ -284,7 +301,7 @@ Ops for agents: `approval_request`, `approval_wait`, `approval_consume`, `approv
 ### Strict single-use steps
 
 `approval_request` also accepts `single_use: true`, with the operation context in `detail` and a
-timeout of at most five minutes. It requires a task session, with the asking process seen inside
+wait of at most five minutes (the ask itself stays open until answered, above). It requires a task session, with the asking process seen inside
 it. The server wraps the context in a JSON detail: `{version:"walnut-single-use-v1", sessionId,
 taskId, host, nonce, context}` (and `why`, `context_summary` when given). Identity comes from the
 caller, the nonce is 32 random bytes, and the approval digest covers the entire envelope and its

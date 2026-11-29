@@ -8,7 +8,7 @@
 import fs from 'node:fs'
 import { executeOp } from '../ops/index.js'
 import { LOCAL_ORIGIN } from '../lib/caller-origin.js'
-import { APPROVE_EXIT, APPROVE_USAGE, parseApproveArgv, runApprove, type OpCallResult } from '../core/approvals/cli-core.js'
+import { APPROVE_EXIT, APPROVE_USAGE, onProcessInterrupt, parseApproveArgv, runApprove, type OpCallResult } from '../core/approvals/cli-core.js'
 
 /** Codes that say the server could not answer now (the Mac away, a fault): the CLI tries again. */
 const PASSING = new Set(['leader_only', 'internal'])
@@ -55,6 +55,7 @@ export async function runApproveCommand(argv: string[]): Promise<void> {
     ...(parsed.requestOnly ? { requestOnly: true } : {}),
     ...terminalSessionArg(process.env),
     ...(parsed.approvalId ? { approvalId: parsed.approvalId } : {}),
+    ...(process.env.WALNUT_SESSION_ID ? { askerSession: process.env.WALNUT_SESSION_ID } : {}),
   }, {
     call: async (name, args) => {
       const r = await executeOp(name, args, { origin: LOCAL_ORIGIN, ...caller })
@@ -62,11 +63,7 @@ export async function runApproveCommand(argv: string[]): Promise<void> {
     },
     say: (line) => console.error(line),
     out: (line) => console.log(line),
-    onInterrupt: (fn) => {
-      process.on('SIGINT', fn)
-      process.on('SIGTERM', fn)
-      return () => { process.off('SIGINT', fn); process.off('SIGTERM', fn) }
-    },
+    onInterrupt: onProcessInterrupt,
   })
   process.exitCode = code
 }

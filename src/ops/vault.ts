@@ -31,7 +31,7 @@ function useOutcome(body: unknown) {
     return withOutcome(b as Record<string, unknown>,
       `Waiting for the person to approve ${b.item?.title} on their Mac or phone.`,
       b.untilBack
-        ? `Call password_wait with id (requestId) and token (waitToken) a few times. If it still waits, ${OWN_WAIT_TURN_END}: the ask stays open until they answer (at most until ${b.expiresAt}), Walnut tells this session the answer, and password_wait then gives the values. Do not ask again meanwhile.`
+        ? `Call password_wait with id (requestId) and token (waitToken) a few times. If it still waits, ${OWN_WAIT_TURN_END}: the ask stays open until they answer, Walnut tells this session the answer, and password_wait then gives the values. Do not ask again meanwhile.`
         : 'Call password_wait with id (requestId) and token (waitToken) until it is released, then go on. Do not ask again meanwhile.')
   }
   if (b.status === 'expired' || b.status === 'canceled') {

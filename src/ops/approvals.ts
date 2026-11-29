@@ -84,10 +84,10 @@ defineOp({
     detail: z.string().max(32_000).optional().describe('The detail the person reads before answering (a diff summary, the command, the target)'),
     // Taken from an older caller and ignored: every approval is a tap on any device the person is signed in on.
     mode: z.enum(['tap', 'biometric']).optional().describe('Ignored (an older caller\'s field): every approval is a tap on any device the person is signed in on'),
-    single_use: z.boolean().optional().describe('Strict: bound to this detail; wait only reads, approval_consume spends it once before expiry (at most 5 minutes). Requires a task session.'),
+    single_use: z.boolean().optional().describe('Strict: bound to this detail and this session; wait only reads, approval_consume spends it once. Requires a task session.'),
     signing_key_id: z.string().min(1).max(80).optional().describe('Ignored (an older caller\'s pinned device)'),
     signing_key_ids: z.array(z.string().min(1).max(80)).min(2).max(8).optional().describe('Ignored (an older caller\'s pinned devices)'),
-    timeout_ms: z.number().int().min(10_000).max(86_400_000).optional().describe('Unanswered after this long = expired. Default: open until the person answers, while they are away too (at most 72 hours; Walnut tells this session the answer); 5 minutes for single_use. Give it only for a wait of your own that ends'),
+    timeout_ms: z.number().int().min(10_000).max(86_400_000).optional().describe('How long a wait of yours lasts (at most 5 minutes with single_use). The ask itself stays open until the person answers, while they are away too, and Walnut tells this session the answer; only an ask from no task or session expires after it'),
     cwd: z.string().optional().describe('The asking process\'s working directory, shown to the person'),
     command: z.string().optional().describe('A short name for the asking script or command, shown to the person'),
     why: z.string().max(400).optional().describe('Why this step, in a sentence the person reads first (else Walnut uses your last words before asking)'),
@@ -109,11 +109,13 @@ defineOp({
   description:
     'Wait for the answer to an approval you asked (approval_request): holds up to `wait_ms` (at most 12000) and returns its state. '
     + 'Call it again while `status` is pending. The first read of an answer uses it (`used: true`): one approval lets one step '
-    + 'through, and a second read is refused (409 approval_used). Only the asker (its `token`) reads it.',
+    + 'through, and a second read is refused (409 approval_used). Only the asker (its `token`) reads it. '
+    + '`stale: true`: he approved it more than an hour before this read; it was not used, ask again.',
   input: {
     id: z.string().min(1).describe('The approval id'),
     token: z.string().min(1).describe('The waitToken approval_request returned'),
     wait_ms: z.number().int().min(0).max(12_000).optional().describe('How long to hold for an answer (default 12000)'),
+    reader: z.string().min(8).max(80).optional().describe('Your own random id, the same on every read: a re-read of an answer whose reply was lost says used:true again only to the same reader'),
   },
   bind: { method: 'POST', path: '/approvals/:id/wait' },
   timeoutMs: 20_000,
@@ -132,9 +134,11 @@ defineOp({
       return { ...r, approval: approvalRow(r.approval) }
     },
   },
-  mapResult: ({ body }) => withOutcome(body as Record<string, unknown>, stateLine(body), (body as { approval?: { singleUse?: boolean } }).approval?.singleUse
-    ? 'Do not run yet. Check the record, rebuild the current operation context, then approval_consume; run only after used:true.'
-    : 'Go on only when status is approved.'),
+  mapResult: ({ body }) => withOutcome(body as Record<string, unknown>, stateLine(body), (body as { stale?: boolean }).stale
+    ? 'Not used: he approved it more than an hour before this read. Do not go on; ask again (approval_request).'
+    : (body as { approval?: { singleUse?: boolean } }).approval?.singleUse
+      ? 'Do not run yet. Check the record, rebuild the current operation context, then approval_consume; run only after used:true.'
+      : 'Go on only when status is approved.'),
   tags: { readonly: false, remote: 'allow', primaryOnly: true },
 });
 
