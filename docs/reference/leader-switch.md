@@ -2291,9 +2291,11 @@ machine that holds the copy and no home of this Walnut as `walnut leader watch [
 once its takeover made the machine the leader). There the machine's own daemon starts it by itself
 (`src/providers/daemon-standby-watch.ts`; on today's machines inside the one Walnut service, so it comes back after
 a reboot): each `walnut standby receive init` keeps a pointer beside the machine id (`standby-watch.json`) while
-the leader's config in the copy has the `switchable_leader` experiment on (with it off nothing of the watch is
-written, and a pointer to that folder is removed, so the daemon ends its watch; without a pointer the daemon's
-clock only reads that one small file every 15 s), and while that folder holds a copy and no takeover of it is `done` (one older than the copy's current batch no longer
+the leader's config in the copy has the `switchable_leader` experiment on (with it off in the copy nothing of the
+watch is written, and a pointer to that folder is removed, so the daemon ends its watch; without a pointer the
+daemon's clock only reads that one small file every 15 s; a leader sends no batch while its experiment is off, so a
+machine whose leader never turned it on has none, and one whose leader turned it off keeps its pointer until a batch
+with it off arrives), and while that folder holds a copy and no takeover of it is `done` (one older than the copy's current batch no longer
 counts: the lead was switched back and a leader sends here again; while the server that takeover started still
 runs on its home it counts whatever the copy says, since a newer copy then is a late batch of the old leader), the daemon runs the `walnut` on its PATH (the one
 `walnut standby receive` runs as) as `walnut leader watch --standby-dir <dir>`, with its pid, start time and log
