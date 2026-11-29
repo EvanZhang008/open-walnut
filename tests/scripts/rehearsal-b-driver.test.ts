@@ -15,7 +15,7 @@ import path from 'node:path'
 import { execFileSync, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { FakeTransport, SshTransport, shq, startRelay } from '../../scripts/leader-switch/transport.js'
 import { AgentIO, LOCAL, ioAt, registerMachineRoot } from '../../scripts/leader-switch/machine-io.js'
-import { judgeFacts, parseFacts, servicesOf, watchLocalAccess } from '../../scripts/leader-switch/real-world.js'
+import { classifyProcs, compareSnapshots, judgeFacts, knownWrittenPatterns, parseFacts, parseSnapshot, sortWritten, watchLocalAccess } from '../../scripts/leader-switch/real-world.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
@@ -63,9 +63,102 @@ describe('the preflight limits (real-world.ts judgeFacts)', () => {
     expect(j.refused).toBeNull()
     expect(j.smallOnly).toMatch(/no filler, small-data scenarios only/)
   })
-  it('reads preflight.sh as key=value lines, and the snapshot\'s services', () => {
+  it('reads preflight.sh as key=value lines, and snapshot.sh as one process a line', () => {
     expect(parseFacts('a=1\nb=x=y\n\njunk\n')).toEqual({ a: '1', b: 'x=y' })
-    expect(servicesOf('10 99 service bun x.ts\n11 100 turn claude -p\n')).toEqual(['10 99 bun x.ts'])
+    expect(parseSnapshot('10 99 5,1 /usr/bin/bun service bun x.ts\n11 100 - - turn claude -p\nnot a line\n')).toEqual([
+      { pid: 10, tick: '99', chain: [5, 1], program: '/usr/bin/bun', kind: 'service', cmd: 'bun x.ts' },
+      { pid: 11, tick: '100', chain: [], program: '', kind: 'turn', cmd: 'claude -p' },
+    ])
+  })
+})
+
+describe('the production process classes (real-world.ts classifyProcs, compareSnapshots)', () => {
+  // olddev's shape: the production daemon from its version dir, its boot script, walnut-net, and the daemon's own children.
+  const V = '/home/u/.open-walnut/daemon/versions/abc123'
+  const base = [
+    `100 5000 1 /usr/bin/bash service /bin/sh /home/u/.open-walnut/daemon-boot.sh`,
+    `200 5001 100 ${V}/daemon service ${V}/daemon --service`,
+    `300 5002 1 /home/u/bin/walnut-net service walnut-net serve`,
+    `400 5003 1 /usr/bin/bun service bun /home/u/walnut/dist/server.js`,
+  ]
+  const snap = (...extra: string[]) => [...base, ...extra].join('\n')
+  const worker = `500 6000 200,100 ${V}/daemon service ${V}/daemon /home/u/.open-walnut/runtime/dist/lib/hybrid-search/embed-worker.js`
+  const session = `510 6001 200,100 /home/u/.local/bin/claude turn claude -p --resume x`
+
+  it('puts the daemon\'s own worker and session CLI in log-only classes, every long-running service in service', () => {
+    const c = classifyProcs(parseSnapshot(snap(worker, session)))
+    expect(Object.fromEntries(c)).toEqual({ 100: 'service', 200: 'service', 300: 'service', 400: 'service', 500: 'daemon-worker', 510: 'daemon-session' })
+  })
+  it('logs the daemon\'s embed worker coming and going without an abort, and lists each change with its class', () => {
+    const d = compareSnapshots(snap(worker), snap(session))
+    expect(d.abort).toEqual([])
+    expect(d.lines).toEqual([
+      `- 500 6000 [daemon-worker, logged only] ${V}/daemon /home/u/.open-walnut/runtime/dist/lib/hybrid-search/embed-worker.js`,
+      '+ 510 6001 [daemon-session, logged only] claude -p --resume x',
+    ])
+    expect(compareSnapshots(snap(), snap())).toEqual({ lines: [], abort: [] })
+  })
+  it('ABORTs on a new child of the daemon whose program is not under its version dir', () => {
+    const d = compareSnapshots(snap(), snap(`520 6002 200,100 /usr/bin/bun service bun /tmp/other.js`))
+    expect(d.abort).toEqual(['+ 520 6002 [service, ABORT] bun /tmp/other.js'])
+    // The same program under another version dir, or not under the daemon at all, is not the daemon's own worker either.
+    expect(classifyProcs(parseSnapshot(snap(`530 6003 200,100 /home/u/.open-walnut/daemon/versions/zzz/daemon service x`))).get(530)).toBe('service')
+    expect(classifyProcs(parseSnapshot(snap(`540 6004 400,1 ${V}/daemon service ${V}/daemon x`))).get(540)).toBe('service')
+    expect(classifyProcs(parseSnapshot(snap(`550 6005 400,1 /home/u/.local/bin/claude turn claude -p`))).get(550)).toBe('other')
+  })
+  it('ABORTs when a service process\'s pid or start tick changed, or it is gone or new', () => {
+    const moved = snap().replace(`200 5001 100 ${V}/daemon`, `201 5009 100 ${V}/daemon`)
+    expect(compareSnapshots(snap(), moved).abort).toEqual([`- 200 5001 [service, ABORT] ${V}/daemon --service`, `+ 201 5009 [service, ABORT] ${V}/daemon --service`])
+    expect(compareSnapshots(snap(), snap().replace('400 5003', '400 5010')).abort).toHaveLength(2)
+    expect(compareSnapshots(snap(), base.slice(0, 3).join('\n')).abort).toEqual(['- 400 5003 [service, ABORT] bun /home/u/walnut/dist/server.js'])
+    // With the daemon itself gone, its old children are judged without it: they ABORT.
+    expect(compareSnapshots(snap(worker), [base[0], base[2], base[3], worker].join('\n')).abort.length).toBeGreaterThan(0)
+  })
+})
+
+describe('written-since sorted by source (real-world.ts knownWrittenPatterns, sortWritten)', () => {
+  // Invented names in the shape of the host's own component files (the real list is a host fact, outside this repo).
+  const known = knownWrittenPatterns('# the host agents\n/tmp/agentx-trace-l1-*.log\n\n/tmp/agentx-trace-l2-*.log\n/tmp/agenty-trace-*/agenty.log\n')
+  it('reads one glob a line, and refuses one not under /tmp, with .., or with a wildcard other than *', () => {
+    expect(known.map((r) => r.source)).toEqual(['^\\/tmp\\/agentx-trace-l1-[^/]*\\.log$', '^\\/tmp\\/agentx-trace-l2-[^/]*\\.log$', '^\\/tmp\\/agenty-trace-[^/]*\\/agenty\\.log$'])
+    for (const bad of ['/var/tmp/x-*.log', 'tmp/x.log', '/tmp/../home/u/x', '/tmp/x-?.log', '/tmp/x-[12].log', '/tmp/{a,b}.log', '/tmp/a b.log']) expect(() => knownWrittenPatterns(bad), bad).toThrow(/plain glob under \/tmp/)
+    expect(knownWrittenPatterns('# none\n')).toEqual([])
+  })
+  it('lists the matching regular files under /tmp as known source, and every other file, link or note as unknown', () => {
+    const r = sortWritten([
+      'f /tmp/agentx-trace-l1-2026-11-29.log',
+      'f /tmp/agentx-trace-l2-abc.log',
+      'f /tmp/agenty-trace-x1/agenty.log',
+      'l /tmp/agentx-trace-l1-link.log',
+      'f /tmp/agentx-trace-l3-x.log',
+      'f /tmp/sub/agentx-trace-l1-x.log',
+      'f /tmp/agentx-trace-l1-x.logs',
+      'f /var/tmp/agentx-trace-l1-x.log',
+      'f /tmp/agenty-trace-x1/other.log',
+      'f /tmp/agenty-trace-a/b/agenty.log',
+      'f /home/u/notes.txt',
+      'written-since: /tmp timed out after 60 s: the list of /tmp is partial',
+      '',
+    ].join('\n'), known)
+    expect(r.known).toEqual(['/tmp/agentx-trace-l1-2026-11-29.log', '/tmp/agentx-trace-l2-abc.log', '/tmp/agenty-trace-x1/agenty.log'])
+    expect(r.unknown).toEqual([
+      '/tmp/agentx-trace-l1-link.log (type l)', '/tmp/agentx-trace-l3-x.log', '/tmp/sub/agentx-trace-l1-x.log', '/tmp/agentx-trace-l1-x.logs', '/var/tmp/agentx-trace-l1-x.log',
+      '/tmp/agenty-trace-x1/other.log', '/tmp/agenty-trace-a/b/agenty.log', '/home/u/notes.txt',
+    ])
+    expect(r.notes).toHaveLength(1)
+    // With no list given, every file is of unknown source.
+    expect(sortWritten('f /tmp/agentx-trace-l1-a.log\n', []).unknown).toEqual(['/tmp/agentx-trace-l1-a.log'])
+  })
+  it('written-since.sh prints each file with its type, files only, since the time given', () => {
+    const d = tmp('ws')
+    fs.writeFileSync(path.join(d, 'old'), 'x')
+    fs.utimesSync(path.join(d, 'old'), 1000, 1000)
+    const since = Math.floor(Date.now() / 1000) - 5
+    fs.mkdirSync(path.join(d, 'sub'))
+    fs.writeFileSync(path.join(d, 'sub', 'new.log'), 'x')
+    fs.symlinkSync('new.log', path.join(d, 'sub', 'link'))
+    const out = execFileSync('sh', [path.join(REAL, 'written-since.sh'), String(since)], { encoding: 'utf8', env: { ...process.env, WRITTEN_SINCE_DIRS: d } })
+    expect(out.split('\n').filter(Boolean).sort()).toEqual([`f ${path.join(d, 'sub', 'new.log')}`, `l ${path.join(d, 'sub', 'link')}`])
   })
 })
 
@@ -400,7 +493,26 @@ describe('the other machine\'s scripts (real/*.sh) on folders and processes of t
     expect(pids).toContain(prod.pid)
     expect(pids).not.toContain(ours.pid)
     expect(pids).not.toContain(left.pid)
-    expect(out).toMatch(new RegExp(`^${prod.pid} \\d+ service .*walnut-prod-sim 300`, 'm'))
+    // <pid> <tick> <parents, nearest first> <program> <kind> <command>: this test process is the sleeper's parent.
+    const line = out.split('\n').find((l) => l.startsWith(`${prod.pid} `))!
+    const [p] = parseSnapshot(line)
+    expect(p).toMatchObject({ pid: prod.pid, kind: 'service', cmd: `${path.join(bin, 'walnut-prod-sim')} 300` })
+    expect(p!.chain[0]).toBe(process.pid)
+    expect(p!.program).toBe(fs.realpathSync(execFileSync('sh', ['-c', 'command -v sleep'], { encoding: 'utf8' }).trim()))
+  })
+  it('snapshot.sh keeps a process whose argument holds a newline on one line', async () => {
+    const base = tmp('snapnl')
+    const R = path.join(base, 'b2b-real')
+    const bin = path.join(base, 'bin')
+    fs.mkdirSync(bin)
+    fs.symlinkSync(execFileSync('sh', ['-c', 'command -v sh'], { encoding: 'utf8' }).trim(), path.join(bin, 'walnut-prod-sh'))
+    const p = spawn(path.join(bin, 'walnut-prod-sh'), ['-c', 'sleep 300; :', 'one\ntwo'], { cwd: os.tmpdir(), stdio: 'ignore', detached: true })
+    procs.push(p)
+    await until(() => !!p.pid && alive(p.pid))
+    const out = sh('snapshot.sh', [R]).out
+    const line = out.split('\n').find((l) => l.startsWith(`${p.pid} `))
+    expect(line).toMatch(/walnut-prod-sh -c sleep 300; : one two ?$/)
+    expect(out.split('\n').some((l) => l === 'two')).toBe(false)
   })
   it('preflight.sh prints the facts the driver judges', () => {
     const out = sh('preflight.sh', [path.join(tmp('pre'), 'not', 'yet', 'b2b-real')]).out

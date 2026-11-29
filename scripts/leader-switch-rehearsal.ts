@@ -5,7 +5,7 @@
  *
  *   bun scripts/leader-switch-rehearsal.ts <work dir> [--gb N] [--kills] [--stops] [--trials] [--flag-off (also: on with no witnesses)] [--restarts] [--paths] [--console [--as-installed] [--away-seconds N]] [--all] [--keep]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote [--only <scenario,...>] [--gb N [--filler tracked|ignored]] [--in-process-daemon default|off] [--git-watch <log>] [--keep]
- *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real <host> --real-socket <ssh control socket> --real-root <folder there> [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
+ *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real <host> --real-socket <ssh control socket> --real-root <folder there> [--real-known-written <file>] [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-fake <folder here> [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
  *
  * Without a scenario flag it runs the main one: A leads, a standby copy to B, load through
@@ -29,6 +29,8 @@
  * (B keeps no witness and nobody dials it: it commits through the companion's witness relay with A's server stopped);
  * `--only mac-shaped` runs that alone. `--git-watch <log>` (diagnostics) puts a git shim first on every
  * machine's PATH and logs each git on a machine's home there, and who wrote a home's empty tree object (leader-switch/git-watch.ts).
+ * `--real-known-written <file>` names the other machine's own host components' files (globs under /tmp, one a line,
+ * real-world.ts knownWrittenPatterns): listed apart in written-since.txt; every other file it lists fails the run.
  * `--real <host>` is rehearsal (b) (leader-switch/real-world.ts): the same scenarios with machine B on that host, every
  * link an ssh tunnel through the control socket of a master connection a person opened on the clouddev host
  * (leader-switch/real/ssh-master.sh), B's root `--real-root` made fresh there and removed at the end
@@ -109,13 +111,14 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   const host = flag('--real')
   const fakeDir = flag('--real-fake')
   if (!host && !fakeDir) return null
-  const { makeRealWorld, RealRefused } = await import('./leader-switch/real-world.js')
+  const { knownWrittenPatterns, makeRealWorld, RealRefused } = await import('./leader-switch/real-world.js')
   const { FakeTransport, SshTransport } = await import('./leader-switch/transport.js')
   const repo = path.resolve(import.meta.dirname, '..')
   const git = (a: string[]) => { try { return execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' }).trim() } catch { return '' } }
   const commit = git(['rev-parse', 'HEAD'])
   let transport
   let bRoot: string
+  let knownWritten: RegExp[] = []
   if (host) {
     // The other machine runs only a commit that is on trunk, from a clean tree.
     const dirty = git(['status', '--porcelain', '--untracked-files=no'])
@@ -124,6 +127,12 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
     const socket = flag('--real-socket')
     bRoot = flag('--real-root') ?? ''
     if (!socket || !bRoot) { console.error('--real <host> needs --real-socket <the master\'s control socket> and --real-root <the folder there>'); process.exit(2) }
+    // The host's own components' files (written-since.txt's known section), from a file outside this repo.
+    const kw = flag('--real-known-written')
+    if (kw) {
+      try { knownWritten = knownWrittenPatterns(fs.readFileSync(kw, 'utf8')) } catch (err) { console.error(`--real-known-written ${kw}: ${(err as Error).message}`); process.exit(2) }
+      console.log(`REAL  known-source files there (${kw}): ${knownWritten.map((r) => r.source).join('  ') || 'none'}`)
+    }
     const ssh = new SshTransport({ host, socket })
     const up = await ssh.check()
     if (!up.ok) { console.error(`--real: no ssh master for ${host} at ${socket} (${up.why}). On the clouddev host: sh scripts/leader-switch/real/ssh-master.sh open ${host} ${socket}`); process.exit(2) }
@@ -185,7 +194,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   return {
     make: async (root, o) => {
       try {
-        world = await makeRealWorld(root, { ...o, transport, bRoot, evidence, fillerGb: gb, keepRoot: has('--keep-real-root'),
+        world = await makeRealWorld(root, { ...o, transport, bRoot, evidence, fillerGb: gb, keepRoot: has('--keep-real-root'), knownWritten,
           ...(host ? {} : { notProduction: [repo, path.resolve(work)] }),
           onStop: (stop) => { stopThere = stop },
           onProductionChange: (why) => { void abort(why, 3) } })
@@ -207,11 +216,17 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       const l = world.listeners()
       // At least B's daemon and its host replica (w-b's door) were seen listening: a sampler that saw nothing proves nothing.
       print({ name: `real: every port the run's processes on ${transport.label} listened on was on its loopback (at least B's daemon and w-b's door seen)`, ok: l.samples > 0 && l.seen >= 2 && l.open.length === 0, detail: `${l.samples} sample(s), ${l.seen} port(s)${l.open.length ? `; not on loopback: ${l.open.slice(0, 4).join('; ')}` : ''}` })
-      if (host) console.log(`REAL  what this account wrote on ${transport.label} since the preflight, outside its Walnut dirs (evidence for a person to judge): ${path.join(evidence, 'written-since.txt')}`)
+      if (host) {
+        // The host's own components (--real-known-written) are listed apart in written-since.txt; any other file stops here.
+        const u = world.writtenUnknown()
+        print({ name: `real: this account wrote nothing on ${transport.label} since the preflight outside its Walnut dirs but the host's own known components (written-since.txt)`, ok: u.length === 0, detail: u.length ? `${u.length} of unknown source: ${u.slice(0, 4).join(' | ')}` : path.join(evidence, 'written-since.txt') })
+      }
       const tf = world.tunnelFailures()
       print({ name: `real: every tunnel the run asked for opened`, ok: tf.length === 0, detail: tf.length ? tf.slice(0, 4).join(' | ') : 'all (tunnels.txt)' })
-      const diff = (() => { try { return fs.readFileSync(path.join(evidence, 'procs-diff.txt'), 'utf8').trim() } catch { return 'no snapshot after' } })()
-      print({ name: `real: ${transport.label}'s production processes are the same before and after the run`, ok: diff === '(the same)', detail: diff.split('\n').slice(0, 6).join(' | ') })
+      // Every change is in procs-diff.txt with its class; only the production daemon's own workers and sessions are logged only.
+      const diff = (() => { try { return fs.readFileSync(path.join(evidence, 'procs-diff.txt'), 'utf8').trim() } catch { return '' } })()
+      const pc = diff ? world.productionChanges() : ['no snapshot after']
+      print({ name: `real: ${transport.label}'s production processes are the same before and after the run (but the production daemon's own workers and sessions, logged only)`, ok: pc.length === 0, detail: pc.length ? pc.slice(0, 6).join(' | ') : diff.split('\n').slice(0, 6).join(' | ') })
       if (confined) {
         // Every file (not a folder: a folder's time moves with what is made or removed in it) created or changed
         // since the marker, outside B's root and A's places (and /proc, /sys, /dev), each place by every name it has
