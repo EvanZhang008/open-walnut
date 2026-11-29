@@ -306,6 +306,14 @@ async function noteSwitchHandover(o: { switchId: string; to: string; link: { pee
   }).commitDeadline
 }
 
+/** This machine's own host-network id while the network is on (net-mac.ts netState), else null. */
+async function ownNetEndpoint(): Promise<string | null> {
+  try {
+    const s = (await import('../../core/net/net-mac.js')).netState()
+    return s.enabled && s.macId ? s.macId : null
+  } catch { return null }
+}
+
 /** After the handover stood: the ticket and the target job over the copy link, and the wait for the switch stop. */
 async function startTargetSide(o: { switchId: string; to: string; record: number; link: { peer: import('../../core/leader/switch/peer.js').SwitchPeer; settings: import('../../core/leader/switch/settings.js').LeaderSwitchSettings }; home: string; machine: string; test?: unknown }): Promise<{ ok: true; commitDeadline: string } | { ok: false; why: string }> {
   const [{ ticketName }, { machineById }, { getVersion }] = await Promise.all([
@@ -317,6 +325,8 @@ async function startTargetSide(o: { switchId: string; to: string; record: number
   if (!self) return { ok: false, why: `this machine (${o.machine}) is not in leader_switch.machines` }
   const deadline = await noteSwitchHandover({ switchId: o.switchId, to: o.to, link: o.link })
   const onHosts = await homeOnHostsNow().catch(() => null)
+  // This machine's host-network id: the new leader dials it as a host by it (machine-facts.ts), when its config has no row for it.
+  const netId = peer.kind === 'daemon' && self.hostKey ? await ownNetEndpoint() : null
   const knobs = testKnobs(o.test)
   const test = knobs ? { ...(knobs.killAt ? { killAt: knobs.killAt } : {}), ...(knobs.skipLedgerRewrite ? { skipLedgerRewrite: true } : {}) } : undefined
   const ticket = {
@@ -325,7 +335,7 @@ async function startTargetSide(o: { switchId: string; to: string; record: number
     // Over a daemon the new leader sends its copy back the same way: to this machine, by the name its config gives it.
     // Its sessions there name this machine by that key, and the new machine's name none (session-hosts.ts): the new
     // machine by its hosts key, or the name this leader's standby gives it (beginRefusal allows its machine id there).
-    ...(peer.kind === 'daemon' && self.hostKey ? { reverseStandbyHost: self.hostKey, ...((target.hostKey ?? peer.host) ? { targetHostKey: target.hostKey ?? peer.host } : {}) } : {}),
+    ...(peer.kind === 'daemon' && self.hostKey ? { reverseStandbyHost: self.hostKey, ...((target.hostKey ?? peer.host) ? { targetHostKey: target.hostKey ?? peer.host } : {}), ...(netId ? { sourceNetEndpoint: netId } : {}) } : {}),
     ...(self.accountHome ? { sourceAccountHome: self.accountHome } : {}), ...(target.accountHome ? { targetAccountHome: target.accountHome } : {}),
     sourceVersion: process.env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion(),
     ...(onHosts?.home ? { sourceHomeOnHosts: { home: onHosts.home, formerHomes: onHosts.formerHomes ?? [] } } : {}),

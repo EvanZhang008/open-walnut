@@ -248,6 +248,18 @@ should the replica later get that pid, the app's orphan check (`isOwnServerComma
 `web --replica`) would stop it, and the daemon starts it again. Unlikely, and only an app change
 fixes it.
 
+## The person's browser on this machine
+
+The Walnut extension in A's Chrome keeps its server address, `http://localhost:<A's port>`, and its device token
+(minted while A led; `auth.json` is leader data, so the token rides the final batch to B). After the switch its polls
+reach this console, which forwards them to B like any other request, so the new leader drives the person's own
+signed-in browser on the old machine with no new pairing: a browser call made on B, or at this console by a session on
+A, reaches the extension and comes back. While B is away a call answers `needs_leader` at once and the extension's
+polls get 503 (it keeps polling); it never hears 401 `not_paired` or `token_refused`, on which the real extension
+forgets its pairing. Before the replica takes the port the standby answers its polls 409 `handed_over`. Rehearsed with
+real servers and a stand-in that polls as the extension does (`scripts/leader-switch/console-borrow.ts`, test
+`tests/e2e/leader-switch-borrow-browser-e2e.test.ts`; 2026-11-29: 8 of 8, 63 polls, none refused for its token).
+
 ## Data
 
 The console files are machine data outside every data home (home manifest

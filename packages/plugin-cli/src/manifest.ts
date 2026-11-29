@@ -4,6 +4,7 @@ import { draftsOffDevice, viewStatesInMemory, type DraftHome } from './view-stat
 import { contentTaskCalls, contentTaskWarning } from './content-task-scan.js'
 import { parseManifestJobs } from '../../../src/core/plugin-jobs/manifest.js'
 import { parseManifestHubPorts } from '../../../src/core/hosts/hub-port-manifest.js'
+import { parseManifestRequires } from '../../../src/core/plugins/plugin-requires.js'
 import { findPluginAsset, PLUGIN_ICON, PLUGIN_SCREENSHOT, type PluginAssetRule } from '../../../src/core/plugins/plugin-icon.js'
 
 export interface PluginBuildConfig {
@@ -38,6 +39,8 @@ export interface PluginManifest {
   focusSpaces?: 'scoped' | 'shared'
   /** The Apps page group the plugin is listed under; omitted = derived from what it does. */
   category?: PluginCategory
+  /** What its backend needs of the machine it runs on, in capability words (`["macos"]`). */
+  requires?: unknown
   /** File areas beyond plugin-data: `files` (synced text, in git) and `tmp` (scratch with a TTL). */
   storage?: { files?: boolean | { maxBytes?: number }; tmp?: boolean | { ttlHours?: number } }
   /** Where the tasks the plugin's agents run in show: `everywhere` (default) or only in its own view. */
@@ -154,6 +157,7 @@ export async function validatePlugin(root = process.cwd()): Promise<ValidationRe
   if (manifest.jobs !== undefined) errors.push(...jobErrors(manifest))
   // The host's own rules: validate reports exactly the entries the host would drop.
   if (manifest.hubPorts !== undefined) errors.push(...parseManifestHubPorts(manifest.hubPorts).dropped.map((reason) => `manifest.${reason}`))
+  if (manifest.requires !== undefined) errors.push(...parseManifestRequires(manifest.requires).dropped.map((reason) => `manifest.${reason}`))
   if (manifest.category !== undefined && !(PLUGIN_CATEGORIES as readonly unknown[]).includes(manifest.category)) {
     errors.push(`manifest.category must be one of ${PLUGIN_CATEGORIES.map((c) => `'${c}'`).join(', ')}`)
   }

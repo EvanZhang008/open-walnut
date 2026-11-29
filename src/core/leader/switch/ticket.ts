@@ -64,6 +64,8 @@ export interface SwitchTicket {
   reverseStandbyHost?: string
   /** The new machine's host key in that config, sent with reverseStandbyHost when the config gives one: its sessions become its own daemon's. */
   targetHostKey?: string
+  /** The old machine's host-network id, sent with reverseStandbyHost when it is on one: its host row on the new leader (machine-facts.ts). */
+  sourceNetEndpoint?: string
   sourceAccountHome?: string
   targetAccountHome?: string
   /** The program that wrote the data: the new one must not be older. */

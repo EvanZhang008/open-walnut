@@ -385,12 +385,19 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
-    id: 'reply_language_gate',
-    name: 'Hold sends that are not in your reply language',
-    summary: 'An agent\'s sends to you that are not in your Reply language are held until it writes them in it. Chat replies are not.',
-    description: 'When your Reply language setting names a language, words an agent sends you (a message to another task, a thread, a letter, the Board, the Brief, a task report, a question it asks you) that are not in that language are not sent: the agent is told to write them again in it. Code, commands, paths and quoted words do not count. Its chat replies are never held or corrected. Off: every send goes out as written.',
+    id: 'host_notes_in_prompt',
+    name: 'Machine notes in agent prompts',
+    summary: 'Each machine\'s own note (its first 120 characters) goes into every agent\'s list of machines.',
+    description: 'The list of machines every agent reads (which machines Walnut can run work on and what each has) also carries each machine\'s note from Settings > Remote Hosts: its first line, cut to 120 characters, the whole note a tool call away. It also says the person\'s own signed-in browser is reached through the browser tool on whichever machine it runs, not by picking a machine. Off: the list names only what each machine has.',
     default: false,
   },
+  {
+  id: 'reply_language_gate',
+  name: 'Hold sends that are not in your reply language',
+  summary: 'An agent\'s sends to you that are not in your Reply language are held until it writes them in it. Chat replies are not.',
+  description: 'When your Reply language setting names a language, words an agent sends you (a message to another task, a thread, a letter, the Board, the Brief, a task report, a question it asks you) that are not in that language are not sent: the agent is told to write them again in it. Code, commands, paths and quoted words do not count. Its chat replies are never held or corrected. Off: every send goes out as written.',
+  default: false,
+},
   {
     id: 'real_use_watch',
     name: 'Real-use watch',

@@ -1047,6 +1047,27 @@ Tests: `tests/core/home-move.test.ts`, `tests/core/leader/switch/moved-home.test
 job set and copy, all the new leader's, nothing keyed by the new path, a fire in delivery at the
 aliasing moment taken once by the new leader with the old socket refused, and the switch back.
 
+#### Each machine's description follows it
+
+A Walnut keeps its own machine's description under `__local__` and every other machine's under its host key: the
+profile (`hosts/<alias>.json`: the probe, the kind, the person's note, the learned summary) and the capabilities the
+person declared (`local_capabilities`, `hosts.<key>.capabilities`). The standby copies `hosts/` and config.yaml whole,
+so the new leader's `__local__` would read as the old machine (a Linux box with the Mac's macOS, iOS and home: `@ios`
+would pick the leader itself). Between machines the promotion moves them (`src/core/leader/switch/machine-facts.ts`,
+right after the session hosts): the old leader's `__local__` profile becomes `hosts/<old host key>.json` and its
+`local_capabilities` join that row's `capabilities`; the new machine's profile under its own host key becomes
+`__local__`, its row's capabilities `local_capabilities`; and the old machine gets a `transport: net` row when the
+config has none for its key and the old leader sent its own host-network id in the ticket (`sourceNetEndpoint`), so
+the new leader dials it as it dials every machine on the network. Run once per switch (what the step reads is kept in
+`local/leader-switch/machine-facts-<switch>.json` first, a resume derives the same result); the trial's self-check
+takes the two profiles it rewrote as there, not by size (`machineFactsFiles`). A switch back runs it the other way
+under its own id.
+
+Every reader of a profile is also guarded by itself (`src/core/hosts/host-profile.ts` `foreignProbe`): a probe is
+stamped with the id of the machine it was taken on, and a `__local__` probe stamped with another machine's id (or,
+from before the stamp, of another OS) is kept aside as `formerMachine` with its note and summary, never read as this
+machine's, so a data dir a restore or a hand copy carried to another machine is told apart too.
+
 #### The old machine as a host, and the steps around the stop
 
 After a switch between machines the old machine goes on as a host of the new leader. Where the new
@@ -2253,8 +2274,9 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
 - **Hosts following the new leader** is built ([Hosts follow the new leader](#hosts-follow-the-new-leader)) and its hooks
   are set for every leader (`host-follow-steps.ts`); the remote rehearsal runs them with real daemons. Not run with a real
   walnut-net network: the rehearsal's net host that misses the lists is a seam of its machine server. The new leader gets
-  no host row for the old Mac from the member list (a `mac` member becomes no host row, `net-rows.ts`), so the
-  leader-dialed case needs that row in the promoted config.
+  no host row for the old Mac from the member list (a `mac` member becomes no host row, `net-rows.ts`): the promotion
+  adds that row ([Each machine's description follows it](#each-machines-description-follows-it)) when the old leader
+  sent its host-network id; not run with a real walnut-net network either.
 - **The automatic takeover, as built** ([Automatic takeover](#automatic-takeover)): rehearsed on one computer
   only, not between two machines, and a sleep only as SIGSTOP (a real suspend stops the monotonic clock too);
   nothing starts `walnut leader watch` by itself on a machine that never led: the usual setup (a cloud box that

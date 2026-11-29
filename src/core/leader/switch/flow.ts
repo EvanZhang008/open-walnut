@@ -102,6 +102,8 @@ export interface TargetState {
   reverseStandbyDir: string
   reverseStandbyHost?: string
   targetHostKey?: string
+  /** The old machine's host-network id (the ticket's): its host row on this leader (machine-facts.ts). */
+  sourceNetEndpoint?: string
   sourceAccountHome?: string
   targetAccountHome?: string
   sourceVersion: string

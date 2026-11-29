@@ -24,6 +24,8 @@
  *      switch back). The trial's self-check scans the home for what is left (self-check.ts);
  *   5. between machines (the copy came over a daemon link), the old leader's own daemon's sessions
  *      name the old machine's host key, and this machine's sessions name none (session-hosts.ts);
+ *      each machine's description follows it the same way, and the old machine gets its host row
+ *      (machine-facts.ts);
  *   6. promoted.json becomes 'promoted' (the switch's commit makes it 'led').
  * Every step is safe to run again after a kill: before the copy's mark is in the home the swap
  * is still moving the old entries aside, after it the copy's entries in.
@@ -39,6 +41,7 @@ import { readPromoted, writePromoted } from './records.js'
 import { pathRoots, rewriteHomePaths, type PathRoot, type RewriteDone } from './home-paths.js'
 import { homePathRules, LEDGER_RULE } from './home-path-rules.js'
 import { moveSessionHosts, type SessionHostsResult } from './session-hosts.js'
+import { moveMachineFacts, type MachineFactsResult } from './machine-facts.js'
 
 export interface PromoteInput {
   switchId: string
@@ -52,6 +55,8 @@ export interface PromoteInput {
   reverseStandbyHost?: string
   /** This machine's host key in that config, when it has one: its sessions there become its own daemon's (session-hosts.ts). */
   ownHostKey?: string
+  /** The old leader machine's host-network id, when it is on one: its host row, when the config has none (machine-facts.ts). */
+  oldNetEndpoint?: string
   /**
    * The sessions in the data home (session-hosts.ts, home-sessions.ts): both machines' ids and the old home's engine
    * folder as the final mark names it. Given by the switch's
@@ -77,6 +82,8 @@ export interface PromoteResult {
   rewritten: RewriteDone[]
   /** Sessions whose host the switch between machines moved, and those in the data home that moved or ended (session-hosts.ts). */
   sessionHosts?: SessionHostsResult
+  /** Between machines: the machines' descriptions moved to their keys (machine-facts.ts). */
+  machineFacts?: MachineFactsResult
   alreadyDone: boolean
 }
 
@@ -217,8 +224,12 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
       ...(o.homeSessions ? { homes: { from: o.previousHome, to: o.home, fromMachine: o.homeSessions.fromMachine, toMachine: o.homeSessions.toMachine, carry: { standbyDir: o.standbyDir, homeFolder: o.homeSessions.homeFolder } } } : {}),
     })
     : undefined
+  // Between machines each machine's description follows it: the old leader's `__local__` is the old machine's host key now.
+  const machineFacts = o.reverseStandbyHost
+    ? moveMachineFacts(o.home, o.switchId, { oldMachine: o.reverseStandbyHost, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}), ...(o.oldNetEndpoint ? { oldEndpoint: o.oldNetEndpoint } : {}) })
+    : undefined
   writePromoted(o.home, { switchId: o.switchId, state: 'promoted', from: o.previousHome, at: new Date().toISOString() })
-  return { ...(fs.existsSync(before) ? { movedAside: before } : {}), ledgerRows, rewritten, ...(sessionHosts ? { sessionHosts } : {}), alreadyDone: done }
+  return { ...(fs.existsSync(before) ? { movedAside: before } : {}), ledgerRows, rewritten, ...(sessionHosts ? { sessionHosts } : {}), ...(machineFacts ? { machineFacts } : {}), alreadyDone: done }
 }
 
 /**

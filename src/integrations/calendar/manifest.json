@@ -10,6 +10,7 @@
     "walnut": ">=0.4.5"
   },
   "server": "index.js",
+  "requires": ["macos"],
   "configSchema": {
     "type": "object",
     "properties": {

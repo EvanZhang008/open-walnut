@@ -98,6 +98,8 @@ export interface VitalsConn {
   readonly daemonStartedAt: number | null
   readonly daemonStartup: string
   readonly daemonInstanceId: string | null
+  /** The machine id the daemon's hello gave (absent: an older daemon, or a stand-in). */
+  readonly helloMachineId?: string | null
   readonly remoteRuntime?: string | null
   readonly bootStart?: BootStartView | null
   /** The host's launcher, from hello (service-launcher-beat.ts); absent without one. */
@@ -222,7 +224,7 @@ export function probeInBackground(host: string, conn: VitalsConn | undefined, pr
     .then(async (res) => {
       if (res.ok === false || !res.os) return
       const { ok: _ok, ...facts } = res
-      await recordProbedFacts(host, facts as never)
+      await recordProbedFacts(host, facts as never, conn.helloMachineId)
       // The profile can arrive after the vitals read and its clock push.
       const { scheduleClockPlacement } = await import('../routines/clock-placement-watch.js')
       scheduleClockPlacement()

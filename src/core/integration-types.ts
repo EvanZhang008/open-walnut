@@ -521,6 +521,8 @@ export interface RegisteredPlugin {
   focusSpaces?: 'scoped' | 'shared';
   /** Manifest category: the Apps page group (absent = derived from what it does). */
   category?: PluginCategory;
+  /** Manifest requires: what its backend needs of the machine it runs on (plugin-requires.ts). */
+  requires?: string[];
   /** Manifest syncAudience, when valid: who reads what this plugin syncs. */
   syncAudience?: 'self' | 'shared';
   /** Manifest taskFields — plugin-declared per-task fields the console renders generically. */
@@ -647,4 +649,8 @@ export interface PluginManifest {
    *  module's `jobs` export, run every N or kept running, by the daemon of the machine
    *  `plugins.<id>.run_on` names (this computer when unset). A bad entry is dropped. */
   jobs?: Record<string, PluginJobDeclaration>;
+  /** What the backend needs of the machine it runs on, in capability words (`["macos"]`):
+   *  Walnut places it only on a machine that has every one (src/core/plugins/plugin-requires.ts,
+   *  plugin-placement.ts). A word that is not a tag is dropped with a warning. */
+  requires?: string[];
 }

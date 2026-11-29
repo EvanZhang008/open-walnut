@@ -1,0 +1,147 @@
+/**
+ * Each machine's description follows the machine after a switch between machines
+ * (src/core/leader/switch/machine-facts.ts, promote.ts step 5): the old leader's `__local__` profile
+ * and declared capabilities go to the old machine's host key, the new machine's (as the old leader
+ * knew it) become `__local__`, the old machine gets a host-network row when it had none, a resumed
+ * promotion changes nothing more, and the trial's self-check takes the rewritten profiles.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import YAML from 'yaml'
+import { machineFactsFile, machineFactsFiles, moveMachineFacts } from '../../../../src/core/leader/switch/machine-facts.js'
+import { promoteCopy } from '../../../../src/core/leader/switch/promote.js'
+import { offlineCheck } from '../../../../src/core/leader/switch/self-check.js'
+
+let root = ''
+beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'leader-machine-facts-')) })
+afterEach(() => { fs.rmSync(root, { recursive: true, force: true }) })
+
+const MAC_PROFILE = {
+  host: '__local__', kind: 'laptop', kindReasons: ['macOS without cloud metadata'], userNote: 'The person\'s own laptop.',
+  learned: { summary: 'iOS builds and signed-in sites', sessionCount: 4, at: '2026-11-01T00:00:00Z' },
+  probed: { os: { platform: 'darwin' }, home: '/Users/someone', ios: { xcode: '26', runtimes: ['iOS 26'] }, machineId: 'a'.repeat(32) },
+  machine: { id: 'a'.repeat(32), link: 'local', at: 'x' },
+  observed: { repoPaths: { r: { path: '/Users/someone/r', at: 'x' } }, reaches: {} }, updatedAt: 'x',
+}
+const BOX_PROFILE = {
+  host: 'box', kind: 'private-cloud-vm', kindReasons: ['cloud'], userNote: 'Always on; tests go here.',
+  probed: { os: { platform: 'linux' }, home: '/home/someone', machineId: 'b'.repeat(32) },
+  machine: { id: 'b'.repeat(32), link: 'net:bbb', at: 'x' }, sameDaemon: { other: { self: 'a', other: 'b', at: 'x' } },
+  observed: { repoPaths: {}, reaches: { mac: { ok: true, at: 'x' } } }, updatedAt: 'x',
+}
+
+function home(name: string, cfg: Record<string, unknown>, profiles: Record<string, unknown> = { __local__: MAC_PROFILE, box: BOX_PROFILE }): string {
+  const h = path.join(root, name)
+  fs.mkdirSync(path.join(h, 'hosts'), { recursive: true })
+  fs.writeFileSync(path.join(h, 'config.yaml'), `# kept comment\n${YAML.stringify(cfg)}`)
+  for (const [alias, p] of Object.entries(profiles)) fs.writeFileSync(path.join(h, 'hosts', `${alias}.json`), JSON.stringify(p))
+  return h
+}
+const read = (h: string, alias: string) => JSON.parse(fs.readFileSync(path.join(h, 'hosts', `${alias}.json`), 'utf8'))
+const config = (h: string) => YAML.parse(fs.readFileSync(path.join(h, 'config.yaml'), 'utf8'))
+
+describe('moveMachineFacts', () => {
+  it('the old leader\'s own description goes to its host key, the new machine\'s becomes __local__', () => {
+    const h = home('a', { local_capabilities: ['browser', 'calendar'], hosts: { box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: 'bbb', capabilities: ['gpu'] } } })
+    const r = moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'AAA' })
+    expect(r).toMatchObject({ alreadyDone: false, addedRow: 'mac' })
+    expect(r.files.sort()).toEqual(['config.yaml', 'hosts/__local__.json', 'hosts/mac.json'])
+    const mac = read(h, 'mac')
+    expect(mac).toMatchObject({ host: 'mac', kind: 'laptop', userNote: 'The person\'s own laptop.', probed: { os: { platform: 'darwin' }, machineId: 'a'.repeat(32) } })
+    expect(mac.learned.summary).toContain('iOS builds')
+    // A link fact of the alias it came from is not this alias's (its first hello records it again).
+    expect(mac.machine).toBeUndefined()
+    const local = read(h, '__local__')
+    expect(local).toMatchObject({ host: '__local__', kind: 'private-cloud-vm', userNote: 'Always on; tests go here.', probed: { os: { platform: 'linux' } } })
+    expect(local.machine).toBeUndefined()
+    expect(local.sameDaemon).toBeUndefined()
+    const cfg = config(h)
+    expect(cfg.hosts.mac).toEqual({ hostname: 'mac.walnut-net.invalid', label: 'mac', transport: 'net', endpoint: 'aaa', enabled: true, capabilities: ['browser', 'calendar'] })
+    expect(cfg.local_capabilities).toEqual(['gpu'])
+    // The rest of the file as it was (a comment, the new machine's own row).
+    expect(fs.readFileSync(path.join(h, 'config.yaml'), 'utf8')).toContain('# kept comment')
+    expect(cfg.hosts.box.endpoint).toBe('bbb')
+    expect(machineFactsFiles(h, 's1').sort()).toEqual(['hosts/__local__.json', 'hosts/mac.json'])
+  })
+
+  it('a row the config already has for the old machine is kept, its capabilities joined; no row without a network id', () => {
+    const h = home('b', { local_capabilities: ['browser'], hosts: { mac: { hostname: 'mac.local', user: 'someone', capabilities: ['ios', 'browser'] } } })
+    const r = moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box' })
+    expect(r.addedRow).toBeUndefined()
+    const cfg = config(h)
+    expect(cfg.hosts.mac).toEqual({ hostname: 'mac.local', user: 'someone', capabilities: ['ios', 'browser'] })
+    // The new machine declared nothing as the old leader's host: this machine declares nothing.
+    expect(cfg.local_capabilities).toBeUndefined()
+    const h2 = home('b2', { hosts: {} })
+    expect(moveMachineFacts(h2, 's1', { oldMachine: 'mac' }).addedRow).toBeUndefined()
+    expect(config(h2).hosts.mac).toBeUndefined()
+  })
+
+  it('no profile of the new machine: __local__ starts empty for this machine\'s first probe', () => {
+    const h = home('c', {}, { __local__: MAC_PROFILE })
+    moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box' })
+    const local = read(h, '__local__')
+    expect(local).toMatchObject({ host: '__local__', kind: 'unknown', kindReasons: [] })
+    expect(local.probed).toBeUndefined()
+    expect(local.userNote).toBeUndefined()
+    expect(read(h, 'mac').userNote).toBe('The person\'s own laptop.')
+  })
+
+  it('runs once per switch: a resume after a kill derives the same result, and a done step changes nothing', () => {
+    const h = home('d', { local_capabilities: ['browser'], hosts: { box: { capabilities: ['gpu'] } } })
+    // Killed after the record and the first profile were written.
+    const first = moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })
+    const kept = JSON.parse(fs.readFileSync(machineFactsFile(h, 's1'), 'utf8'))
+    fs.writeFileSync(machineFactsFile(h, 's1'), JSON.stringify({ ...kept, done: undefined }))
+    const snapshot = { mac: read(h, 'mac'), local: read(h, '__local__'), cfg: config(h) }
+    const resumed = moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })
+    expect(resumed.alreadyDone).toBe(false)
+    expect({ ...read(h, 'mac'), updatedAt: 0 }).toEqual({ ...snapshot.mac, updatedAt: 0 })
+    expect({ ...read(h, '__local__'), updatedAt: 0 }).toEqual({ ...snapshot.local, updatedAt: 0 })
+    expect(config(h)).toEqual(snapshot.cfg)
+    expect(first.files.length).toBeGreaterThan(0)
+    expect(moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })).toEqual({ alreadyDone: true, files: [] })
+    expect(read(h, '__local__').kind).toBe('private-cloud-vm')
+  })
+
+  it('refuses a key config.yaml cannot hold, and one key for both machines', () => {
+    const h = home('e', {})
+    expect(() => moveMachineFacts(h, 's1', { oldMachine: '__local__' })).toThrow(/not a host key/)
+    expect(() => moveMachineFacts(h, 's1', { oldMachine: 'a b' })).toThrow(/not a host key/)
+    expect(() => moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'mac' })).toThrow(/one host key/)
+  })
+})
+
+describe('promoteCopy between machines', () => {
+  function copy(standby: string): void {
+    const c = path.join(standby, 'copy')
+    fs.mkdirSync(path.join(c, 'hosts'), { recursive: true })
+    fs.writeFileSync(path.join(c, 'config.yaml'), YAML.stringify({ experimental: { switchable_leader: true }, standby: { dir: '/old/target' }, local_capabilities: ['browser'] }))
+    fs.writeFileSync(path.join(c, 'hosts', '__local__.json'), JSON.stringify(MAC_PROFILE))
+    fs.writeFileSync(path.join(c, 'hosts', 'box.json'), JSON.stringify(BOX_PROFILE))
+  }
+
+  it('moves the machines\' descriptions only when the copy came over a daemon link, and the trial takes the changed profiles', async () => {
+    const a = path.join(root, 'p')
+    copy(path.join(a, 'standby'))
+    const batch = ['config.yaml', 'hosts/__local__.json', 'hosts/box.json'].map((p) => ({ p, size: fs.statSync(path.join(a, 'standby', 'copy', p)).size }))
+    const r = await promoteCopy({ switchId: 's1', standbyDir: path.join(a, 'standby'), home: path.join(a, 'home'), previousHome: '/old/home', reverseStandbyDir: '/old/standby', reverseStandbyHost: 'mac', ownHostKey: 'box', oldNetEndpoint: 'aaa' })
+    expect(r.machineFacts?.addedRow).toBe('mac')
+    expect(read(path.join(a, 'home'), '__local__').probed.os.platform).toBe('linux')
+    const facts = { rows: {}, task: null, note: null, at: 'x' }
+    const changed = Object.fromEntries(machineFactsFiles(path.join(a, 'home'), 's1').map((f) => [f, {}]))
+    const off = await offlineCheck({ facts, home: path.join(a, 'home'), files: batch as never, roots: [], rules: [], changed })
+    expect(off.problems.filter((p) => p.startsWith('hosts/'))).toEqual([])
+    // Without the step's files the size check would fail on the rewritten profile: the guard is real.
+    const strict = await offlineCheck({ facts, home: path.join(a, 'home'), files: batch as never, roots: [], rules: [] })
+    expect(strict.problems.some((p) => p.startsWith('hosts/__local__.json'))).toBe(true)
+
+    const b = path.join(root, 'q')
+    copy(path.join(b, 'standby'))
+    const one = await promoteCopy({ switchId: 's2', standbyDir: path.join(b, 'standby'), home: path.join(b, 'home'), previousHome: '/old/home', reverseStandbyDir: '/old/standby' })
+    expect(one.machineFacts).toBeUndefined()
+    expect(read(path.join(b, 'home'), '__local__').probed.os.platform).toBe('darwin')
+  })
+})

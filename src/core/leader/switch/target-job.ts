@@ -17,6 +17,7 @@ import { appendHistory, lockHolder, promotedFile, readMarker, readPromoted, summ
 import { demoteTrialHome, moveRoots, promoteCopy } from './promote.js'
 import { dropFence } from '../../standby/fence.js'
 import { SESSION_HOSTS_FILE, SESSION_HOSTS_MARK_TABLE, sessionHostsMarked } from './session-hosts.js'
+import { machineFactsFiles } from './machine-facts.js'
 import { carryTargetDir } from '../../standby/target-files.js'
 import { homePathRules } from './home-path-rules.js'
 import { offlineCheck, onlineCheck, readCopyFacts } from './self-check.js'
@@ -220,6 +221,7 @@ function newTargetState(standbyDir: string, t: SwitchTicket): TargetState {
   return {
     id: t.switchId, from: t.from, to: t.to, standbyDir, sourceHome: t.sourceHome, targetHome: t.targetHome, reverseStandbyDir: t.reverseStandbyDir,
     ...(t.reverseStandbyHost ? { reverseStandbyHost: t.reverseStandbyHost } : {}), ...(t.targetHostKey ? { targetHostKey: t.targetHostKey } : {}),
+    ...(t.sourceNetEndpoint ? { sourceNetEndpoint: t.sourceNetEndpoint } : {}),
     ...(t.sourceAccountHome ? { sourceAccountHome: t.sourceAccountHome } : {}), ...(t.targetAccountHome ? { targetAccountHome: t.targetAccountHome } : {}),
     sourceVersion: t.sourceVersion, ...(t.sourceHomeOnHosts ? { sourceHomeOnHosts: t.sourceHomeOnHosts } : {}),
     handover: t.handover, commitDeadline: t.commitDeadline, step: 'wait-mark', log: [], ...(t.test ? { test: t.test } : {}),
@@ -345,7 +347,8 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           await side.stopServer()
           const promote = (): ReturnType<typeof promoteCopy> => promoteCopy({
             switchId: s.id, standbyDir: o.standbyDir, home: s.targetHome, previousHome: s.sourceHome, reverseStandbyDir: s.reverseStandbyDir,
-            ...(s.reverseStandbyHost ? { reverseStandbyHost: s.reverseStandbyHost } : {}), ...(s.targetHostKey ? { ownHostKey: s.targetHostKey } : {}), ...accountHomes(s), skipLedgerRewrite: skipLedger, afterRename: () => diesAt('during-promote'),
+            ...(s.reverseStandbyHost ? { reverseStandbyHost: s.reverseStandbyHost } : {}), ...(s.targetHostKey ? { ownHostKey: s.targetHostKey } : {}),
+            ...(s.sourceNetEndpoint ? { oldNetEndpoint: s.sourceNetEndpoint } : {}), ...accountHomes(s), skipLedgerRewrite: skipLedger, afterRename: () => diesAt('during-promote'),
             ...(s.carry ? { homeSessions: { fromMachine: s.from, toMachine: s.to, homeFolder: s.carry.homeFolder } } : {}),
             // What the copy held, read on this machine before any rewrite: the trial compares with it (never the old home).
             beforeRewrite: async (home) => {
@@ -376,7 +379,11 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
             // The promotion moved where sessions run (between machines; the sessions in the data home on one machine
             // too) and marked the switch there. This switch's mark there is the one row it added (none to allow for
             // when the facts were read after it).
-            changed: { [SESSION_HOSTS_FILE]: { table: SESSION_HOSTS_MARK_TABLE, addedRows: !factsAfterRewrite && sessionHostsMarked(s.targetHome, s.id) ? 1 : 0 } },
+            // The machines' descriptions moved too (machine-facts.ts): those profiles are there, of another size.
+            changed: {
+              [SESSION_HOSTS_FILE]: { table: SESSION_HOSTS_MARK_TABLE, addedRows: !factsAfterRewrite && sessionHostsMarked(s.targetHome, s.id) ? 1 : 0 },
+              ...Object.fromEntries(machineFactsFiles(s.targetHome, s.id).map((f) => [f, {}])),
+            },
           })
           if (!off.ok) fail(`self-check of the new home: ${off.problems.join('; ')}`)
           if (!s.offlineChecked) {

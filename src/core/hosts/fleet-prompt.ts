@@ -21,7 +21,32 @@ const MAX_HOSTS = 8
 const REFRESH_AFTER_MS = 10 * 60_000
 const PROFILE_DEADLINE_MS = 1_000
 
-interface HostCaps { host: string; label: string; local: boolean; caps: HostCapabilities }
+interface HostCaps {
+  host: string; label: string; local: boolean; caps: HostCapabilities
+  /** The person's note on the machine (Settings > Remote Hosts), with the experiment host_notes_in_prompt. */
+  note?: string
+}
+
+/** How much of a machine's note rides in the line: its first line, at most this many characters. */
+export const NOTE_IN_PROMPT_MAX = 120
+
+/** A note's first line, cut at a word to NOTE_IN_PROMPT_MAX with an ellipsis (the whole note: host_profile_get). */
+export function promptNote(note: string | undefined): string {
+  const first = (note ?? '').trim().split(/\r?\n/)[0]!.trim().replace(/\s+/g, ' ')
+  if (first.length <= NOTE_IN_PROMPT_MAX) return first
+  const cut = first.slice(0, NOTE_IN_PROMPT_MAX - 1)
+  const at = cut.lastIndexOf(' ')
+  return `${(at > NOTE_IN_PROMPT_MAX / 2 ? cut.slice(0, at) : cut).replace(/[\s,;:.-]+$/, '')}\u2026`
+}
+
+/** Each machine's note, read from its profile within the deadline (none read in time: none). */
+async function withNotes(hosts: HostCaps[]): Promise<HostCaps[]> {
+  const read = Promise.all(hosts.map(async (h) => {
+    const note = (await readHostProfile(h.host).catch(() => null))?.userNote
+    return note ? { ...h, note } : h
+  }))
+  return Promise.race([read, new Promise<HostCaps[]>((resolve) => { const t = setTimeout(() => resolve(hosts), PROFILE_DEADLINE_MS); t.unref?.() })])
+}
 
 let refreshing = false
 function refreshInBackground(): void {
@@ -61,21 +86,32 @@ export async function promptHosts(now = Date.now()): Promise<HostCaps[]> {
   ])
 }
 
-/** The line itself; '' with fewer than two hosts (one machine has nothing to choose from). */
-export function fleetPromptLine(hosts: HostCaps[], sessionHost: string | undefined): string {
+/**
+ * The line itself; '' with fewer than two hosts (one machine has nothing to choose from). `notes`
+ * (the experiment host_notes_in_prompt): each machine's note rides its row (promptNote), and the
+ * person's signed-in browser is named as the browser tool, which reaches the extension wherever it
+ * runs (browser-control/hub.ts), not as a machine to pick: no probe gives a machine that tag.
+ */
+export function fleetPromptLine(hosts: HostCaps[], sessionHost: string | undefined, opts: { notes?: boolean } = {}): string {
   if (hosts.length < 2) return ''
   const here = !sessionHost || sessionHost === 'local' ? LOCAL : sessionHost
+  let cut = false
   const rows = hosts.map((h) => {
     const name = h.local ? `"${LOCAL}" (the primary machine, where Walnut's server runs)` : `"${h.host}"${h.label ? ` (${h.label})` : ''}`
     const words = capabilityWords(h.caps)
-    return `- ${name}: ${words || 'not probed yet'}${h.host === here ? '. This session runs here' : ''}`
+    const note = opts.notes ? promptNote(h.note) : ''
+    if (note.endsWith('\u2026')) cut = true
+    return `- ${name}: ${words || 'not probed yet'}${h.host === here ? '. This session runs here' : ''}${note ? `. The user's note: ${note}` : ''}`
   })
+  const browser = opts.notes
+    ? '(host "@ios", "@mcp:<server>", "@always-on"; the user\'s own signed-in browser is the browser tool, which reaches it on whichever machine it runs); '
+    : '(host "@ios", "@browser" for the user\'s own signed-in browser, "@mcp:<server>", "@always-on"); '
   return 'Hosts: Walnut can run work on these machines. To use one, name it as host in task_create or task_start, '
-    + 'or ask by what it has (host "@ios", "@browser" for the user\'s own signed-in browser, "@mcp:<server>", '
-    + '"@always-on"); host_list says which are connected now and lists each one\'s capabilities. '
+    + `or ask by what it has ${browser}host_list says which are connected now and lists each one\'s capabilities. `
     + 'For one command there (an xcodebuild, a CLI signed in on that machine), host_exec runs it and returns its output; '
     + 'host_mcp_list / host_mcp_call use an MCP server configured there, and host_http reaches a web service only it can (its localhost); '
-    + 'the user allows that once per task and host.\n'
+    + 'the user allows that once per task and host.'
+    + (cut ? ' A note cut with \u2026 is whole in host_profile_get.' : '') + '\n'
     + rows.join('\n') + '\n\n'
 }
 
@@ -86,7 +122,10 @@ export async function buildFleetPromptLine(sessionHost: string | undefined): Pro
     const { isFollower } = await import('../server-role.js')
     if (isFollower()) return ''
     const secrets = await import('../secrets/fleet-secrets.js').then((m) => m.secretsPromptLine(sessionHost), () => '')
-    return fleetPromptLine(await promptHosts(), sessionHost) + secrets
+    const { experimentalEnabled } = await import('../experimental.js')
+    const notes = experimentalEnabled((await getConfig()).experimental, 'host_notes_in_prompt')
+    const hosts = await promptHosts()
+    return fleetPromptLine(notes ? await withNotes(hosts) : hosts, sessionHost, { notes }) + secrets
   } catch (err) {
     log.web.debug('fleet prompt: no host line', { error: String(err) })
     return ''

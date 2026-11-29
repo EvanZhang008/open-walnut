@@ -97,10 +97,11 @@ export async function offlineCheck(o: {
   roots: readonly PathRoot[]
   rules: readonly PathRule[]
   /**
-   * Databases a step of the promotion of its own changed (session-hosts.ts), with the rows it added on purpose to one
-   * table: their size is not compared, their rows are, table by table (the copy's, plus those in that table).
+   * Files a step of the promotion of its own changed: a database (session-hosts.ts), with the rows it added on purpose to
+   * one table: its size is not compared, its rows are, table by table (the copy's, plus those in that table); any other
+   * file (machine-facts.ts: a host profile) is only checked to be there.
    */
-  changed?: Readonly<Record<string, { table: string; addedRows: number }>>
+  changed?: Readonly<Record<string, { table?: string; addedRows?: number }>>
 }): Promise<CheckOutcome> {
   const exact = o.sizesAndRows !== false
   let missing = 0
@@ -135,7 +136,7 @@ export async function offlineCheck(o: {
     else if (hadTables && r.tableRows) {
       // Table by table: a row lost in one table and one added in another never cancel out.
       const want: Record<string, number> = { ...hadTables }
-      if (c) want[c.table] = (want[c.table] ?? 0) + c.addedRows
+      if (c?.table) want[c.table] = (want[c.table] ?? 0) + (c.addedRows ?? 0)
       const diff = [...new Set([...Object.keys(want), ...Object.keys(r.tableRows)])].sort()
         .filter((t) => (want[t] ?? 0) !== (r.tableRows![t] ?? 0))
         .map((t) => `${t} ${r.tableRows![t] ?? 0} (the copy ${hadTables[t] ?? 0}${c?.table === t ? `, and ${c.addedRows} the promotion added` : ''})`)

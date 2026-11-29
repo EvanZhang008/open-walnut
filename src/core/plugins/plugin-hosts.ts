@@ -112,7 +112,7 @@ async function askPlatform(alias: string): Promise<PluginHostPlatform | null> {
     ]).finally(() => clearTimeout(timer))
     if (!facts?.os) return null
     const { recordProbedFacts } = await import('../hosts/host-profile.js')
-    void recordProbedFacts(alias, facts).catch(() => {})
+    void recordProbedFacts(alias, facts, conn.helloMachineId).catch(() => {})
     return platformOf(facts.os.platform, facts.arch)
   } catch {
     return null

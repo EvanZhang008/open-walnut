@@ -28,6 +28,7 @@ import { PluginRestartRequiredError } from './plugins/restart-pending.js';
 import { BUILTIN_HOST_MODULES } from '../integrations/host-modules.js';
 import { bundleEsm } from '../lib/transpile.js';
 import { parseManifestJobs } from './plugin-jobs/manifest.js';
+import { parseManifestRequires } from './plugins/plugin-requires.js';
 import { parseManifestHubPorts } from './hosts/hub-port-manifest.js';
 import { bunGlobal } from '../lib/runtime.js';
 import { readPluginWebModule, retainPluginWebModule, type PluginWebModule } from './plugins/plugin-web-module.js';
@@ -1566,6 +1567,8 @@ export function validateManifest(raw: unknown, filePath: string): PluginManifest
   // Lenient like storage: a bad entry costs that port, never the load.
   const hubPortsParsed = parseManifestHubPorts(obj.hubPorts);
   for (const reason of hubPortsParsed.dropped) log.warn('Manifest hubPorts entry dropped', { filePath, reason });
+  const requiresParsed = parseManifestRequires(obj.requires);
+  for (const reason of requiresParsed.dropped) log.warn('Manifest requires entry dropped', { filePath, reason });
   const jobsParsed = parseManifestJobs(obj.jobs);
   for (const reason of jobsParsed.dropped) log.warn('Manifest job dropped', { filePath, reason });
   const jobs = jobsParsed.jobs && (obj.apiVersion !== 1 || !server) ? undefined : jobsParsed.jobs;
@@ -1608,6 +1611,8 @@ export function validateManifest(raw: unknown, filePath: string): PluginManifest
     ...(catalog ? { catalog } : {}),
     ...(icon ? { icon } : {}),
     ...(storageParsed.storage ? { storage: storageParsed.storage } : {}),
+    // What its backend needs of the machine it runs on (plugin-requires.ts); a bad word is dropped.
+    ...(requiresParsed.requires ? { requires: requiresParsed.requires } : {}),
     // Closed set: only `"plugin"` changes anything; junk reads as the default.
     ...(parseTaskVisibility(obj.taskVisibility) ? { taskVisibility: 'plugin' as const } : {}),
     ...(jobs ? { jobs } : {}),
@@ -2125,6 +2130,7 @@ async function loadPlugin(
     ...(manifest.settingsIn ? { settingsIn: manifest.settingsIn } : {}),
     ...(manifest.focusSpaces ? { focusSpaces: manifest.focusSpaces } : {}),
     ...(manifest.category ? { category: manifest.category } : {}),
+    ...(manifest.requires?.length ? { requires: [...manifest.requires] } : {}),
     ...(manifest.syncAudience === 'self' || manifest.syncAudience === 'shared' ? { syncAudience: manifest.syncAudience } : {}),
     taskFields: manifest.taskFields,
     tools: unified || effectiveCapabilities.includes('tools') ? tools : undefined,

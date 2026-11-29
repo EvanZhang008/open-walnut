@@ -37,7 +37,15 @@ export interface HostProfile {
   /** The user named the kind; probes no longer change it. */
   kindSetByUser?: boolean;
   userNote?: string;
-  probed?: HostFacts;
+  /** `machineId`: the id the probed daemon's hello gave (absent: probed before Walnut stamped it). */
+  probed?: HostFacts & { machineId?: string };
+  /**
+   * What described the machine this alias stood for before (foreignProbe): a probe the alias's
+   * machine now never took, with the kind it gave, kept instead of read (its home, OS and tools are
+   * another machine's). For `__local__` also the note and the learned summary: a data dir moved to
+   * another machine (a leader switch, a restore) describes the old one there.
+   */
+  formerMachine?: Pick<HostProfile, 'probed' | 'kind' | 'kindReasons' | 'kindSetByUser' | 'userNote' | 'learned'> & { at: string };
   observed: {
     /** repo key (remote URL, else folder name) → path on this host. */
     repoPaths: Record<string, { path: string; at: string }>;
@@ -76,16 +84,59 @@ function emptyProfile(host: string): HostProfile {
   return { host, kind: 'unknown', kindReasons: [], observed: { repoPaths: {}, reaches: {} }, updatedAt: new Date().toISOString() };
 }
 
+const LOCAL = '__local__';
+
+/** This machine's stable id (machine-id.ts, read once per process); null when it cannot be had. */
+async function thisMachineId(): Promise<string | null> {
+  const { readMachineId } = await import('../machine-id.js');
+  return readMachineId().catch(() => null);
+}
+
+/**
+ * Whether the profile's probe was taken on another machine than the one the alias stands for now:
+ * `__local__` is the machine this server runs on, any other alias the machine its daemon's last
+ * hello named (`machine`). A probe with no stamp (taken before Walnut stamped one) is another
+ * machine's on `__local__` when its OS is not this one's: a data dir a leader switch or a restore
+ * carried from the Mac to a Linux box keeps `hosts/__local__.json`, and its macOS, iOS and home
+ * must not become the Linux box's.
+ */
+export async function foreignProbe(profile: HostProfile, host: string): Promise<boolean> {
+  const p = profile.probed;
+  if (!p) return false;
+  const now = host === LOCAL ? await thisMachineId() : profile.machine?.id ?? null;
+  if (p.machineId && now) return p.machineId !== now;
+  return host === LOCAL && !p.machineId && !!p.os?.platform && p.os.platform !== process.platform;
+}
+
+/** The profile with another machine's description moved into `formerMachine` (foreignProbe). */
+async function withoutForeignProbe(profile: HostProfile, host: string): Promise<HostProfile> {
+  if (!(await foreignProbe(profile, host))) return profile;
+  const local = host === LOCAL;
+  // A kind the person named for an alias still names the alias; on `__local__` it named the old machine.
+  const keepKind = !local && profile.kindSetByUser;
+  const { probed, userNote, learned, kindSetByUser, ...rest } = profile;
+  const former: NonNullable<HostProfile['formerMachine']> = {
+    probed, kind: profile.kind, kindReasons: profile.kindReasons, at: new Date().toISOString(),
+    ...(kindSetByUser && !keepKind ? { kindSetByUser } : {}),
+    ...(local && userNote ? { userNote } : {}), ...(local && learned ? { learned } : {}),
+  };
+  return {
+    ...rest, formerMachine: former,
+    ...(keepKind ? { kindSetByUser } : { kind: 'unknown' as const, kindReasons: [] }),
+    ...(!local && userNote ? { userNote } : {}), ...(!local && learned ? { learned } : {}),
+  };
+}
+
 export async function readHostProfile(host: string): Promise<HostProfile> {
   try {
     // `notes` is what sessions used to write (host_note_add, removed): dropped on read.
     const { notes: _dropped, ...raw } = JSON.parse(await fs.readFile(profilePath(host), 'utf8')) as Partial<HostProfile> & { notes?: unknown };
     const base = emptyProfile(host);
-    return {
+    return await withoutForeignProbe({
       ...base, ...raw, host,
       observed: { repoPaths: { ...(raw.observed?.repoPaths ?? {}) }, reaches: { ...(raw.observed?.reaches ?? {}) } },
       kindReasons: Array.isArray(raw.kindReasons) ? raw.kindReasons : [],
-    };
+    }, host);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return emptyProfile(host);
     throw err;
@@ -142,9 +193,16 @@ export function classifyHost(facts: HostFacts): { kind: HostKind; reasons: strin
   return { kind: 'unknown', reasons: ['not enough signals yet'] };
 }
 
-export async function recordProbedFacts(host: string, facts: HostFacts): Promise<HostProfile> {
+/**
+ * A probe's reply, stamped with the id of the machine it was taken on (`machineId`: the probed
+ * daemon's hello, which the caller that holds the link passes; on `__local__` this machine's own when
+ * the caller has none), so a probe that travels with the data dir to another machine is told apart
+ * (foreignProbe). A probe of another alias with no id stays unstamped: read as that alias's.
+ */
+export async function recordProbedFacts(host: string, facts: HostFacts, machineId?: string | null): Promise<HostProfile> {
+  const stamp = machineId || (host === LOCAL ? await thisMachineId() : null);
   return updateHostProfile(host, (p) => {
-    p.probed = { ...facts, probedAt: facts.probedAt ?? new Date().toISOString() };
+    p.probed = { ...facts, probedAt: facts.probedAt ?? new Date().toISOString(), ...(stamp ? { machineId: stamp } : {}) };
     if (!p.kindSetByUser) {
       const { kind, reasons } = classifyHost(facts);
       p.kind = kind;

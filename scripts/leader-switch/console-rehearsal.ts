@@ -76,6 +76,8 @@ export interface ConsoleRehearsalOptions {
   asInstalled?: boolean
   /** How long B is cut off (SIGSTOP) with the console open. */
   awaySeconds?: number
+  /** Runs while A leads, before the switch (the borrowed browser pairs with A: console-borrow.ts). */
+  beforeSwitch?: (cw: ConsoleWorld, c: Checks) => Promise<void>
   /** Runs while the console serves and B leads (the browser walk); its checks go into the same list. */
   online?: (cw: ConsoleWorld, c: Checks) => Promise<void>
   /** Runs while B is cut off. */
@@ -101,6 +103,7 @@ export async function rehearseConsole(root: string, print: (c: Check) => void, o
     const started = await a.startServer('leader', 300_000)
     if (!c.add('A starts as the leader', started.ok, `${started.why ?? ''}${!started.ok && started.logTail ? ` | log: ${started.logTail.slice(-1500)}` : ''}`)) return c
     const s = await seed(cw, cw.a, 5)
+    if (opts.beforeSwitch) await opts.beforeSwitch(cw, c)
     const t0 = Date.now()
     await waitForBatch(cw.b.standbyDir, t0, 600_000)
     if (!await caughtUpBeforeSwitch(c, 'console: switch A -> B', cw.a, cw.b.standbyDir, { boundMs: 600_000 })) return c

@@ -1,0 +1,82 @@
+/**
+ * Which plugins run on which machine, for a machine's description (host_profile_get, the profile
+ * route): the plugins whose backend this server runs (all of them, on the leader's own machine),
+ * the ones whose background jobs a host runs (`plugin_jobs.<id>.run_on`), and where each belongs by
+ * what it needs of the machine (plugin-placement.ts): a plugin that needs macOS on a Linux leader
+ * says so and names the machine it belongs on. Read from what this process already holds (the
+ * plugin registry, the config, the last fleet read); never dials a host.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { WALNUT_HOME } from '../../constants.js'
+import { placePlugin, type PlacementHost, type PluginPlacement } from './plugin-placement.js'
+
+const LOCAL = '__local__'
+
+export interface PluginOnHosts {
+  id: string
+  name: string
+  /** Its background jobs' machine, when the person moved them (plugin_jobs.<id>.run_on). */
+  jobsOn?: string
+  placement: PluginPlacement
+}
+
+/**
+ * The machine that led before the last switch into this home (machine-facts.ts's record of it),
+ * or null: a plugin the new leader cannot run belongs there first.
+ */
+export function formerLeaderHost(home: string = WALNUT_HOME): string | null {
+  const dir = path.join(home, 'local', 'leader-switch')
+  let best: { at: number; host: string } | null = null
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      if (!/^machine-facts-.+\.json$/.test(f)) continue
+      const file = path.join(dir, f)
+      const rec = JSON.parse(fs.readFileSync(file, 'utf8')) as { done?: boolean; oldMachine?: unknown }
+      if (!rec.done || typeof rec.oldMachine !== 'string') continue
+      const at = fs.statSync(file).mtimeMs
+      if (!best || at > best.at) best = { at, host: rec.oldMachine }
+    }
+  } catch { /* no switch here */ }
+  return best?.host ?? null
+}
+
+/** The machines as the last fleet read saw them (none read yet: this machine alone, its tags unknown). */
+async function placementHosts(): Promise<PlacementHost[]> {
+  const { lastFleetRead } = await import('../hosts/fleet.js')
+  const last = lastFleetRead()
+  if (!last) return [{ host: LOCAL, local: true, tags: [], unknown: ['system'] }]
+  return last.cards.filter((c) => c.connection.kind !== 'bridge')
+    .map((c) => ({ host: c.local ? LOCAL : c.host, label: c.label, local: c.local, tags: c.capabilities?.tags ?? [], unknown: c.capabilities?.unknown ?? [] }))
+}
+
+export async function pluginsOnHosts(): Promise<PluginOnHosts[]> {
+  const [{ registry }, { getConfig }] = await Promise.all([import('../integration-registry.js'), import('../config-manager.js')])
+  const config = await getConfig()
+  const hosts = await placementHosts()
+  const former = formerLeaderHost()
+  return registry.getAll().filter((p) => p.id !== 'local').map((p) => {
+    const jobsOn = config.plugin_jobs?.[p.id]?.run_on?.trim()
+    return {
+      id: p.id, name: p.name,
+      ...(jobsOn && jobsOn !== LOCAL ? { jobsOn } : {}),
+      placement: placePlugin({ id: p.id, ...(p.requires ? { requires: p.requires } : {}) }, jobsOn, hosts, { formerLeader: former }),
+    }
+  })
+}
+
+/** The lines a machine's description gets about its plugins (none: no line). */
+export function pluginLinesFor(host: string, plugins: readonly PluginOnHosts[]): string[] {
+  const key = !host || host === 'local' ? LOCAL : host
+  const lines: string[] = []
+  if (key === LOCAL) {
+    const here = plugins.map((p) => (p.placement.placeOn === LOCAL || !p.placement.requires.length ? p.name : `${p.name} (needs ${p.placement.requires.join(', ')}, which this machine lacks: ${p.placement.why})`))
+    if (here.length) lines.push(`Plugins whose backend this server runs here: ${here.join('; ')}.`)
+  } else {
+    const jobs = plugins.filter((p) => p.jobsOn === key).map((p) => p.name)
+    if (jobs.length) lines.push(`Plugins whose background jobs run here: ${jobs.join(', ')}.`)
+    const belongs = plugins.filter((p) => p.placement.placeOn === key && p.jobsOn !== key).map((p) => p.name)
+    if (belongs.length) lines.push(`Plugins that belong on this machine by what they need (their backend still runs on the leader): ${belongs.join(', ')}.`)
+  }
+  return lines
+}
