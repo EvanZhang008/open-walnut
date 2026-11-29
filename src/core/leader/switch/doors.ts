@@ -23,6 +23,11 @@
  * (2026-11-27: an ephemeral server's Mail page marked real Gmail messages read).
  */
 
+import { heldDoorWords, needsOpIdWords, replicaGuardsAccounts, replicaSender } from './replica-doors.js'
+
+// A host replica's hold and its path to the leader live in replica-doors.ts; these stay importable from here.
+export { holdAccountDoorsUntilLeader, installReplicaOutwardSender, replicaSendPathInstalled } from './replica-doors.js'
+
 /** Every kind of door, one per choke point (OUTWARD_DOORS below names their files). */
 export type OutwardDoorKind =
   | 'mail-send'
@@ -179,28 +184,15 @@ let accountIsolation: string | null = null
 let accountKindsOpen: ReadonlySet<OutwardDoorKind> = new Set()
 
 /**
- * Why this process holds every door that reaches an account shut until its leader's write permission
- * reaches it (holdAccountDoorsUntilLeader), or null. Not a copy: accountDoorsClosedWhy stays null.
+ * The refusal of an account door closed now, or null: a copy's (closeAccountDoors) first, then a host
+ * replica's hold (replica-doors.ts), then the sync door of a replica that counts its sends with its
+ * leader (`sync`: assertOutwardDoor, which cannot ask the leader).
  */
-let accountHold: string | null = null
-
-/**
- * A host replica's path to its leader's write permission (installReplicaOutwardSender), or null.
- * While it is installed no account-reach door opens by itself: only a send with an op id
- * (beginOutwardSend) goes, and only once the leader has counted it.
- */
-let replicaSend: OutwardSender | null = null
-
-/** A closed account door refuses `kind` now. */
-function accountDoorClosed(kind: OutwardDoorKind): boolean {
-  if (DOOR_REACH[kind] !== 'account') return false
-  return (accountIsolation !== null && !accountKindsOpen.has(kind)) || accountHold !== null
-}
-
-/** The refusal of a closed account door: a copy's (closeAccountDoors) first, else a hold's. */
-function closedDoorRefusal(kind: OutwardDoorKind, opId: string): Error {
+function closedDoorRefusal(kind: OutwardDoorKind, opId: string, sync: boolean): Error | null {
+  if (DOOR_REACH[kind] !== 'account') return null
   if (accountIsolation !== null && !accountKindsOpen.has(kind)) return isolationRefusal(kind, opId, accountIsolation)
-  return doorRefusal(`This Walnut server does not change your accounts yet (${accountHold}): it did not act (${kind} ${opId}).`)
+  const words = heldDoorWords(kind, opId) ?? (sync ? needsOpIdWords(kind, opId) : null)
+  return words ? doorRefusal(words) : null
 }
 
 /**
@@ -244,56 +236,7 @@ export function registersOps(kind: OutwardDoorKind): boolean {
  * The check such a door makes before it acts, in place of `leaderPermitActive()`.
  */
 export function accountDoorsGuarded(): boolean {
-  return checker !== null || accountIsolation !== null || accountHold !== null || replicaSend !== null
-}
-
-/**
- * A host replica that runs a plugin's backend before its leader's write permission reaches it
- * (capabilities/plugin-backends.ts) holds EVERY account-reach door of the whole process shut (all
- * the 'account' kinds in DOOR_REACH: mail, calendar, push, trackers, plugins, MCP writes, the data
- * repo, the companion), not only the placed plugin's own sends: nothing in this process changes an
- * account until installReplicaOutwardSender lifts the hold. Unlike closeAccountDoors this is no copy
- * of the person's data, so nothing that asks accountDoorsClosedWhy changes: it must keep answering
- * null under the hold, because the session and model launchers read it to pick CLI arguments
- * (`--strict-mcp-config`, which would take the person's own MCP servers from a machine that is no
- * copy; tests/core/leader/switch/account-hold-launch-args.test.ts). Null opens them (tests).
- */
-export function holdAccountDoorsUntilLeader(why: string | null): void {
-  accountHold = why
-}
-
-/**
- * A host replica's path to its leader's write permission (replica/leader-sends.ts): installing it
- * lifts the hold of holdAccountDoorsUntilLeader in the same step, and from then on this process
- * sends to an account only through beginOutwardSend, which asks the leader to count the send under
- * its op id first (and refuses, with nothing sent, while the leader is away). The sync door
- * (assertOutwardDoor) cannot ask the leader, so it refuses every account-reach kind on such a
- * replica: a send there needs an op id. Null removes the path and fails closed: the hold comes
- * back (a hold set meanwhile keeps its reason), so a replica whose path is gone never sends without its leader. A
- * test that wants the doors open after it calls holdAccountDoorsUntilLeader(null) itself.
- */
-export function installReplicaOutwardSender(s: OutwardSender | null): void {
-  const had = replicaSend !== null
-  replicaSend = s
-  if (s) accountHold = null
-  else if (had && accountHold === null) accountHold = SENDER_REMOVED
-}
-
-/** The hold's reason once a replica's path to its leader is removed (installReplicaOutwardSender(null)). */
-const SENDER_REMOVED = "its path to the leader's write permission was removed"
-
-
-/** Whether this process sends to accounts only through its leader's write permission (installReplicaOutwardSender). */
-export function replicaSendPathInstalled(): boolean {
-  return replicaSend !== null
-}
-
-/** The sync door's refusal on a host replica: the send needs an op id and the leader's count. */
-function replicaNeedsOpIdRefusal(kind: OutwardDoorKind, opId: string): Error {
-  return doorRefusal(
-    `This machine runs a plugin for Walnut's leader and sends to your accounts only through the leader's write permission,`
-    + ` which counts each send under a send id: this one has none, so it did not act (${kind} ${opId}).`,
-  )
+  return checker !== null || accountIsolation !== null || replicaGuardsAccounts()
 }
 
 /**
@@ -315,8 +258,8 @@ export function accountDoorsClosedWhy(): string | null {
 
 /** Throws (the permit's PermitNotHeld) when this machine may not act now. */
 export function assertOutwardDoor(kind: OutwardDoorKind, opId: string): void {
-  if (accountDoorClosed(kind)) throw closedDoorRefusal(kind, opId)
-  if (replicaSend && DOOR_REACH[kind] === 'account') throw replicaNeedsOpIdRefusal(kind, opId)
+  const closed = closedDoorRefusal(kind, opId, true)
+  if (closed) throw closed
   checker?.(kind, opId)
 }
 
@@ -523,8 +466,10 @@ export function setOutwardSender(s: OutwardSender | null): void {
  * it and begin it, then reportOutwardSend once it ends. No-op while no permit guards this process.
  */
 export async function beginOutwardSend(kind: OutwardDoorKind, opId: string): Promise<void> {
-  if (accountDoorClosed(kind)) throw closedDoorRefusal(kind, opId)
-  if (replicaSend && DOOR_REACH[kind] === 'account') { await replicaSend.begin(kind, opId); return }
+  const closed = closedDoorRefusal(kind, opId, false)
+  if (closed) throw closed
+  const viaLeader = DOOR_REACH[kind] === 'account' ? replicaSender() : null
+  if (viaLeader) { await viaLeader.begin(kind, opId); return }
   if (!checker) return
   if (!sender) { assertOutwardDoor(kind, opId); return }
   await sender.begin(kind, opId)
@@ -532,7 +477,8 @@ export async function beginOutwardSend(kind: OutwardDoorKind, opId: string): Pro
 
 /** After a send begun with beginOutwardSend. No-op while no permit guards this process. */
 export function reportOutwardSend(opId: string, outcome: 'sent' | 'not-sent' | 'unknown'): void {
-  if (replicaSend) { replicaSend.report(opId, outcome); return }
+  const viaLeader = replicaSender()
+  if (viaLeader) { viaLeader.report(opId, outcome); return }
   if (checker) sender?.report(opId, outcome)
 }
 
