@@ -41,13 +41,15 @@ describe('the switchable leader with the experiment off', () => {
     const server = read('src/web/server.ts')
     const at = server.indexOf("import('../core/leader/switch/boot.js')")
     expect(at).toBeGreaterThan(0)
-    const before = server.slice(Math.max(0, at - 300), at)
+    const before = server.slice(Math.max(0, at - 700), at)
     // The experiment with witnesses set up, a home a switch marked, or one that ran the takeover (its own progress
     // stamps: it stands down through the witnesses, stand-down.ts): nothing else reaches boot.ts.
     expect(before).toMatch(/if \(\(flagOn && witnessesSet\) \|\| switchMarked \|\| switchStart \|\| ranTakeover\)/)
     // That last one is a file check, never an import: a home that never ran the takeover loads nothing of the switch.
-    expect(before).toMatch(/const ranTakeover = !flagOn && fs\.existsSync\(path\.join\(WALNUT_HOME, 'cache', 'leader-progress\.json'\)\)/)
-    expect(read('src/core/leader/switch/progress.ts')).toContain("export const PROGRESS_REL = 'cache/leader-progress.json'")
+    expect(before).toMatch(/const ranTakeover = !flagOn && \(fs\.existsSync\(path\.join\(WALNUT_HOME, 'local', 'leader-switch', 'takeover-ran\.json'\)\)\s+\|\| fs\.existsSync\(path\.join\(WALNUT_HOME, 'cache', 'leader-progress\.json'\)\)\)/)
+    const progress = read('src/core/leader/switch/progress.ts')
+    expect(progress).toContain("export const PROGRESS_REL = 'cache/leader-progress.json'")
+    expect(progress).toContain("export const TAKEOVER_RAN_REL = 'local/leader-switch/takeover-ran.json'")
     expect(server).toMatch(/if \(leaderPermitHandle\) app\.use\('\/api\/leader'/)
   })
 })

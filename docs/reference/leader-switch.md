@@ -2292,25 +2292,36 @@ leader sends no batch with the experiment off, so its standby's copy still says 
 would take over once the leader's record ran out while the leader runs on with no permit. So the leader stands down
 first, whether its standby can reach it or not:
 
-- which home: one with its own progress stamp in `cache/leader-progress.json` (written only with the takeover on).
-  At a boot with the experiment off (`server.ts` reaches the boot step for such a home; `boot.ts`), and while the
-  server runs, at the config change that turns it off (Settings);
+- which home: one with its own note `local/leader-switch/takeover-ran.json` (written before the first stamp goes out,
+  machine-local, so a cleared `cache/` never hides it) or its own progress stamp in `cache/leader-progress.json`
+  (both only with the takeover on). At a boot with the experiment off (`server.ts` reaches the boot step for such a
+  home; `boot.ts`), and while the server runs, at the config change that turns it off (Settings; a hand edit of
+  `config.yaml` takes effect at the next start);
 - the record: from then on no record of the leader carries a stamp (`runtime.ts standDown`, `client.ts
-  stopStamping`), and the stand-down stood once a majority took one: the next renew while it leads, or a grant once
+  stopStamping`, for good: a renew already under way puts none back), and the stand-down stood once a majority took one: the next renew while it leads, or a grant once
   it reaches a majority again. A record without its holder's own stamp after stamps of that holder is a stand-down
   to `judgeTakeover` (`stoodDown`): never taken over, and not counted as gone (the watch says so while it watches);
   a person still may with `--accept-behind --gone-for-good`, as from any leader without a stamp;
-- the doors: as the permit has them until then (open while it leads, closed while it cannot reach a majority),
-  then the permission goes back (the planned stop's release, unstamped too), the stamp file goes, and the server
-  runs with no permit as with the experiment off; the next boot with it off asks the witnesses nothing.
-  `walnut leader status` (`GET /api/leader/status`) shows `standDown` (`standing-down`, then `stood-down`);
+- the doors: as the permit has them until then (open while it leads, closed while it cannot reach a majority; past
+  two minutes Walnut Health says so and why), then the permission goes back (the planned stop's release, unstamped
+  too), the note and the stamp file go, and the server runs with no permit as with the experiment off; the next boot
+  with it off asks the witnesses nothing. The experiment back on before it stood: the server keeps the permit until
+  its next start. `walnut leader status` (`GET /api/leader/status`) shows `standDown` (`standing-down`, then
+  `stood-down`, or `blocked`);
 - another machine took over first: the leader learns it from the witnesses as with the takeover on (its home is
   marked, it runs as the standby).
 
 With the experiment on and only `leader_switch.takeover` off, nothing changes at the doors: the permit still governs
-them, and the next process's records carry no stamp, which the standby reads the same way. Not covered: a config
-whose `leader_switch` section is gone or unusable cannot reach the witnesses, so that home starts with no permit
-(a warning in the log): turn the experiment off first, let it stand down, then remove the section. The rehearsal
+them, and the next process's records carry no stamp, which the standby reads the same way (so a leader that ran so
+and then crashed is never taken over automatically: its watch keeps watching; a person may with
+`--accept-behind --gone-for-good`). A config whose `leader_switch` section is gone or unusable cannot reach the
+witnesses: that home keeps its doors closed (`blocked`, said in Walnut Health with the way out: the section back, or
+the note and the stamp file removed by a person once the standby can no longer take over). Turn the experiment off
+first, let it stand down, then remove the section. Witnesses kept by host services (way c, the companion relay)
+answer only while their copy of the config has the experiment on, so where they are the majority (the Mac-shaped
+layout) a boot that must stand down never reaches one: its doors stay closed, and Health says to turn the experiment
+on again, let Walnut lead, then turn it off in Settings while it runs (its renew, about half a second in the rehearsal, races the hosts' new
+config and usually wins; when it loses, the same Health item says so). The rehearsal
 runs the three ways (`scripts/leader-switch/stand-down-rehearsal.ts`, `--remote --only stand-down`): the standby
 reaching the leader, cut from it but reaching the witnesses, and the leader cut from the witnesses when the
 experiment goes off; each checks that the two machines never both may act, the leader's time with no permit

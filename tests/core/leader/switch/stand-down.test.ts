@@ -15,9 +15,9 @@ import { currentLeaderPermit, leaderPermitAtBoot, LeaderBootRefused } from '../.
 import { leaderPermitActive, outwardDoorsOpen, setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
 import { openPermitClient, proposeAndWait, readStanding } from '../../../../src/core/leader/switch/permit-ops.js'
 import { readMarker } from '../../../../src/core/leader/switch/records.js'
-import { progressFile, readProgress } from '../../../../src/core/leader/switch/progress.js'
+import { progressFile, readProgress, readTakeoverRan, takeoverRanFile } from '../../../../src/core/leader/switch/progress.js'
 import { judgeTakeover, readForTakeover } from '../../../../src/core/leader/switch/takeover.js'
-import { ranTakeoverHere, resetStandDownForTest, standDownState } from '../../../../src/core/leader/switch/stand-down.js'
+import { ranTakeoverHere, resetStandDownForTest, standDownHere, standDownState } from '../../../../src/core/leader/switch/stand-down.js'
 import type { LeaderSwitchSettings, LocalWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitRecord } from '../../../../src/core/leader/permit/types.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
@@ -184,6 +184,62 @@ describe('runtime.standDown', () => {
   }, 20_000)
 })
 
+describe('runtime.standDown against what is already under way', () => {
+  it('a renew round inside its read when the stand-down begins never puts a stamp back (review S1: it stood down never)', async () => {
+    // Each witness answers 350 ms late, so a round spends its first second in its read; the stand-down begins inside it.
+    for (const offset of [1_100, 1_200, 1_300, 1_400]) {
+      const a = await start('machine-a', { net: { defer: (fn: () => void) => { setTimeout(fn, 350) } } })
+      await until('a stamp', () => readProgress(home('machine-a'))?.by === 'machine-a')
+      const seq0 = readProgress(home('machine-a'))!.seq
+      await until('the next stamp', () => (readProgress(home('machine-a'))?.seq ?? 0) > seq0, 10_000)
+      await sleep(offset)
+      let settled: { ok: boolean } | null = null
+      void a.standDown().then((r) => { settled = r })
+      await until(`the stand-down (begun ${offset} ms after a stamp)`, () => settled !== null, 8_000)
+      expect(settled).toMatchObject({ ok: true })
+      expect((await standing())?.progress).toBeUndefined()
+      runtimes.splice(runtimes.indexOf(a), 1)
+      await a.stop()
+      forgetLocalWitnesses()
+      for (const w of settings.witnesses) fs.rmSync(w.dir, { recursive: true, force: true })
+      setUpLocalWitnesses(settings.witnesses)
+      fs.rmSync(home('machine-a'), { recursive: true, force: true })
+      fs.mkdirSync(home('machine-a'), { recursive: true })
+    }
+  }, 90_000)
+
+  it('a takeover asking for the same record as the stand-down\'s grant: one of them holds, never both (review S6)', async () => {
+    const a = await start('machine-a')
+    await until('a stamp', () => readProgress(home('machine-a'))?.by === 'machine-a')
+    const gone = (await standing())!
+    const all = settings.witnesses
+    for (const w of all) fs.renameSync(w.dir, `${w.dir}.off`)
+    await until('a\'s permission to run out', () => a.status().state === 'waiting', 15_000)
+    let settled: { ok: boolean; superseded?: true } | null = null
+    void a.standDown().then((r) => { settled = r })
+    await sleep(params.validMs + 1_000)
+    // Both ask once the witnesses are back: a's stand-down grant, b's takeover grant over a's last record.
+    for (const w of all) fs.renameSync(`${w.dir}.off`, w.dir)
+    const bStart = start('machine-b', { commitHandover: (await (async () => gone.number)()), commitKind: 'takeover' })
+    let both = 0
+    const watch = setInterval(() => { void bStart.then((b) => { if (a.mayAct() && b.mayAct()) both++ }) }, 20)
+    const b = await bStart
+    await until('the stand-down to end', () => settled !== null, 20_000)
+    await sleep(2 * params.renewEveryMs)
+    clearInterval(watch)
+    expect(both).toBe(0)
+    const holder = (await standing())?.holder
+    if (settled!.ok) {
+      expect(holder).toBe('machine-a')
+      expect(b.mayAct()).toBe(false)
+    } else {
+      expect(settled).toMatchObject({ superseded: true })
+      expect(holder).toBe('machine-b')
+      expect(a.mayAct()).toBe(false)
+    }
+  }, 40_000)
+})
+
 describe('a boot with the experiment off', () => {
   it('on a home that ran with the takeover: leads with the permit, stands down, then runs with no permit and asks nothing next time', async () => {
     await ranWithTakeover()
@@ -197,6 +253,7 @@ describe('a boot with the experiment off', () => {
     expect(leaderPermitActive()).toBe(false)
     expect(outwardDoorsOpen()).toBe(true)
     expect(fs.existsSync(progressFile(home('machine-a')))).toBe(false)
+    expect(fs.existsSync(takeoverRanFile(home('machine-a')))).toBe(false)
     const s = await standing()
     expect(s).toMatchObject({ kind: 'release', by: 'machine-a' })
     expect(s?.progress).toBeUndefined()
@@ -205,6 +262,43 @@ describe('a boot with the experiment off', () => {
     resetStandDownForTest()
     expect(await leaderPermitAtBoot({ home: home('machine-a'), flagOn: false, isLeaderRole: true, ephemeral: false, env })).toBeNull()
   }, 30_000)
+
+  it('with cache/ cleared: the note in local/leader-switch still makes it stand down (review S4)', async () => {
+    await ranWithTakeover()
+    expect(readTakeoverRan(home('machine-a'))).toBe('machine-a')
+    fs.rmSync(path.join(home('machine-a'), 'cache'), { recursive: true, force: true })
+    writeConfig(false)
+    await leaderPermitAtBoot({ home: home('machine-a'), flagOn: false, isLeaderRole: true, ephemeral: false, env: { WALNUT_MACHINE_ID_FILE: idFile('machine-a') } })
+    await until('the stand-down', () => standDownState()?.state === 'stood-down', 20_000)
+    expect(await judgeFromB()).toMatchObject({ ok: false, gone: false, stoodDown: true })
+    expect(fs.existsSync(takeoverRanFile(home('machine-a')))).toBe(false)
+  }, 30_000)
+
+  it('no usable leader_switch section: the doors stay closed, never open on a guess (review S3)', async () => {
+    await ranWithTakeover()
+    fs.writeFileSync(path.join(home('machine-a'), 'config.yaml'), 'experimental:\n  switchable_leader: false\n')
+    const rt = await leaderPermitAtBoot({ home: home('machine-a'), flagOn: false, isLeaderRole: true, ephemeral: false, env: { WALNUT_MACHINE_ID_FILE: idFile('machine-a') } })
+    expect(rt).toBeNull()
+    expect(standDownState()).toMatchObject({ state: 'blocked' })
+    expect(outwardDoorsOpen()).toBe(false)
+    expect(fs.existsSync(takeoverRanFile(home('machine-a')))).toBe(true)
+  }, 30_000)
+
+  it('cannot reach a majority: the doors stay closed and Walnut Health says why past its wait', async () => {
+    const a = await start('machine-a')
+    await until('a stamp', () => readProgress(home('machine-a'))?.by === 'machine-a')
+    for (const w of settings.witnesses.slice(1)) fs.renameSync(w.dir, `${w.dir}.off`)
+    await until('a\'s permission to run out', () => a.status().state === 'waiting', 15_000)
+    const done = standDownHere({ runtime: a, home: home('machine-a'), me: 'machine-a', sayAfterMs: 300 })
+    await sleep(1_500)
+    expect(standDownState()).toMatchObject({ state: 'standing-down' })
+    expect(outwardDoorsOpen()).toBe(false)
+    for (const w of settings.witnesses.slice(1)) fs.renameSync(`${w.dir}.off`, w.dir)
+    runtimes.splice(runtimes.indexOf(a), 1)
+    await done
+    expect(standDownState()).toMatchObject({ state: 'stood-down' })
+    expect(outwardDoorsOpen()).toBe(true)
+  }, 40_000)
 
   it('on a home whose stamp is another machine\'s, or with none: nothing of the permit, as before', async () => {
     writeConfig(false)

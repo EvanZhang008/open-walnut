@@ -125,7 +125,10 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
     // The stand-down takes one renew while A leads; once A reaches the witnesses again in leader-cut, a grant.
     const stood = await waitFor('A to stand down', async () => { const st = await statusOf(); return st?.standDown?.state === 'stood-down' ? st : null }, way === 'leader-cut' ? 2 * s.validMs + 60_000 : 60_000, 500).catch(() => null)
     times[`${way}: experiment off -> A stood down`] = stood ? `${((Date.now() - t0) / 1000).toFixed(1)} s` : 'never'
-    c.add(`${label}: A stands down through the witnesses, then runs with no permit`, !!stood && !stood.permit && openSince !== undefined,
+    // From A's own record of the moment, never the poll's (a second late): its time with no permit starts there.
+    const stoodAt = stood?.standDown?.at ? Date.parse(stood.standDown.at) : NaN
+    if (Number.isFinite(stoodAt)) openSince = Math.min(openSince ?? Infinity, stoodAt)
+    c.add(`${label}: A stands down through the witnesses, then runs with no permit`, !!stood && !stood.permit && Number.isFinite(stoodAt),
       JSON.stringify(stood ? { standDown: stood.standDown, permit: stood.permit } : await statusOf()))
     const held = s.witnessRecords ? await s.witnessRecords() : null
     if (held) {
@@ -138,24 +141,30 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
 
     // A deploy soon after (the copy still within max_behind_s: a standby that does not read the stand-down takes over
     // now): A stopped as planned and started again, the experiment still off.
+    // From its start again A may act with no permit (a server that never stood down would): counted from then.
+    const restartAt = Date.now()
     if (await ioA.op('alive', pidA)) await ioA.op('stopPid', pidA, 30_000)
     aAgain = await s.byHand(A, `stand-down-${way}-again`)
-    const again = aAgain.ok ? await statusOf() : null
-    c.add(`${label}: A started again with the experiment off runs with no permit, never a standby`, aAgain.ok && !!again && !again.permit && !again.standby,
-      aAgain.ok ? JSON.stringify({ permit: again?.permit ?? null, standby: again?.standby ?? null, standDown: again?.standDown ?? null }) : lastLines(await aAgain.logText(), 4))
+    openSince = Math.min(openSince ?? Infinity, restartAt)
+    // No permit wired: no /api/leader route at all (404); a write passes (no standby, which refuses it with 409).
+    const st2 = aAgain.ok ? await s.api(A, 'GET', '/api/leader/status').catch(() => null) : null
+    const write = aAgain.ok ? await s.api(A, 'POST', '/api/tasks', { title: 'written on A after it stood down', project: 'Rehearsal' }).catch(() => null) : null
+    c.add(`${label}: A started again with the experiment off runs with no permit, never a standby`, aAgain.ok && st2?.status === 404 && !!write && write.status < 300,
+      aAgain.ok ? `status route ${st2?.status}; a write ${write?.status}` : lastLines(await aAgain.logText(), 4))
     // B never takes over: past after_s, two leases and a margin after the restart.
     const quiet = AFTER_S * 1000 + 2 * s.validMs + 15_000
     await sleep(quiet)
     const b2 = await bNeverLed()
     const w2 = await watchText()
-    c.add(`${label}: B never takes over, before A's restart or ${(quiet / 1000).toFixed(0)} s after it`, !b2.led && b2.took === 0,
+    // And its watch still reads the stand-down (not an unread witness or a watch turned off).
+    c.add(`${label}: B never takes over, before A's restart or ${(quiet / 1000).toFixed(0)} s after it, its watch still reading the stand-down`, !b2.led && b2.took === 0 && /stood down/.test(lastLines(w2, 1)),
       `${lastLines(w2, 2)}; B's lines that may act: ${b2.lines.filter((l) => l.mayAct).length}, takeovers ${b2.took}; witnesses: ${await witnesses()}`)
 
     // Never two leaders: A's leases and its time with no permit against B's.
     const la = (await ioA.op('readMayAct', A.home)) as MayActLine[]
     const o = firstOverlap(actingSpans(la, openSince), actingSpans(b2.lines))
     c.add(`${label}: A and B never both may act (A's time with no permit counted as acting)`, !o,
-      o ? `A ${iso(o.a[0])}..${iso(o.a[1])} meets B ${iso(o.b[0])}..${iso(o.b[1])}` : `A with no permit from ${iso(openSince ?? NaN)}; B's lines that may act: ${b2.lines.filter((l) => l.mayAct).length}`)
+      o ? `A ${iso(o.a[0])}..${iso(o.a[1])} meets B ${iso(o.b[0])}..${iso(o.b[1])}` : `A with no permit from ${iso(openSince ?? NaN)} (its stand-down, or its start again); B's lines that may act: ${b2.lines.filter((l) => l.mayAct).length}`)
   } finally {
     polling = false
     await poll.catch(() => {})

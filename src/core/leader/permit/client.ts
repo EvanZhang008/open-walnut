@@ -87,6 +87,8 @@ export class PermitClient {
   private reads = new Map<string, PermitReply>()
   /** The last progress reported: every later record of this machine carries it too. */
   private progress: PermitRecord['progress'] | undefined
+  /** stopStamping() was called: for good, whatever a proposal brings (a round already under way included). */
+  private unstamped = false
   private readonly ops: OpBook
   /** Grants proposed since this incarnation last had a record chosen: the back-off grows with it. */
   private grantTries = 0
@@ -310,6 +312,7 @@ export class PermitClient {
    */
   stopStamping(): void {
     this.progress = undefined
+    this.unstamped = true
   }
 
   /** Take back a handover this machine wrote. Acts again only once a majority accepted it. */
@@ -531,7 +534,10 @@ export class PermitClient {
   private propose(fields: Omit<PermitRecord, 'number' | 'by' | 'nonce' | 'validMs' | 'list' | 'joint' | 'cfg' | 'epoch'>, joint: string[] | null = this.joint): PermitRecord {
     if (this.stopped) throw new Error(`permit client stopped: ${this.stopped}`)
     if (this.releasing && fields.kind !== 'release') throw new Error(RELEASED)
-    if (fields.progress) this.progress = { ...fields.progress, by: this.id }
+    if (this.unstamped) {
+      const { progress: _dropped, ...rest } = fields
+      fields = rest
+    } else if (fields.progress) this.progress = { ...fields.progress, by: this.id }
     const kind = this.opts.clock.kind
     const record: PermitRecord = {
       ...fields,

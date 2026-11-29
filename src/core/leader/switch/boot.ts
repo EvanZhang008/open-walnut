@@ -15,10 +15,11 @@
  * leader. server.ts calls this with the experiment off only when the home has a
  * `local/leader-switch/` folder (no home that never took part in a switch has one).
  *
- * A home that ran with the automatic takeover (its own progress stamp in `cache/leader-progress.json`) stands down
- * through the witnesses when the experiment goes off (stand-down.ts): at a boot with it off (server.ts calls this then
- * too), and while this server runs (the experiment switched off in Settings). Until a majority of the witnesses took
- * that, its doors stay as the permit has them.
+ * A home that ran with the automatic takeover (its note `local/leader-switch/takeover-ran.json`, or its own progress
+ * stamp in `cache/leader-progress.json`) stands down through the witnesses when the experiment goes off
+ * (stand-down.ts): at a boot with it off (server.ts calls this then too, an exception to "nothing of the switch with
+ * the experiment off" as a marked home is), and while this server runs (the experiment switched off in Settings).
+ * Until a majority of the witnesses took that, its doors stay as the permit has them.
  *
  * A refusal because another machine leads (the marker, or a record of the witnesses naming
  * another holder) carries `standby`: server.ts then runs the home as a standby that leads
@@ -138,7 +139,8 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   const cfg = readHomeSwitchConfig(input.home, { withFlagOff: standingDown })
   if (!cfg.settings) {
     if (switchStart) throw new LeaderBootRefused(`a leader switch started this server, but its config has no usable leader_switch section (${cfg.problem ?? 'none'}): it would run with no outward door closed`)
-    if (standingDown) input.log?.('warn', 'leader switch: this home ran with the automatic takeover, but its config has no usable leader_switch section: it cannot stand down through the witnesses and starts with no permit (its standby may still take over: turn the experiment on again with the section, or stop the standby\'s watch)', { problem: cfg.problem ?? 'none' })
+    // It cannot reach the witnesses to stand down: closed, never open on a guess (stand-down.ts).
+    if (standingDown) await (await import('./stand-down.js')).cannotStandDown(input.home, cfg.problem ?? 'none', input.log)
     return null
   }
   /** The automatic takeover runs here (stamps, registered slots, the settling of a takeover's tail): never while standing down. */

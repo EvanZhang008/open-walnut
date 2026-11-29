@@ -329,18 +329,22 @@ function takeoverSplit(h: PermitHandle, read: { standing: PermitRecord | null | 
 
 type Acquired = { ok: boolean; record?: PermitRecord; why?: string; refused?: boolean; leader?: string; standing?: PermitRecord }
 
-/** A proposal stamped with the next progress stamp when the keeper runs (progress.ts), the stamp kept once it went out. */
-function stamped(keeper: ProgressKeeper | null, make: (c: PermitClient, p?: PermitProgress) => PermitRecord | null): (c: PermitClient) => PermitRecord | null {
+/**
+ * A proposal stamped with the next progress stamp when the keeper runs (progress.ts), the stamp kept once it went out.
+ * The keeper is read when the proposal is made, after its round's read: a stand-down begun meanwhile stamps nothing.
+ */
+function stamped(keeperNow: () => ProgressKeeper | null, make: (c: PermitClient, p?: PermitProgress) => PermitRecord | null): (c: PermitClient) => PermitRecord | null {
   return (c) => {
+    const keeper = keeperNow()
     const p = keeper?.next(c.readBack())
     const r = make(c, p)
-    if (r && p) keeper!.sent(p)
+    if (r && p && r.progress) keeper!.sent(p)
     return r
   }
 }
 
-async function acquire(h: PermitHandle, me: string, commitHandover?: number, o: { takeover?: boolean; keeper?: ProgressKeeper | null } = {}): Promise<Acquired> {
-  const keeper = o.keeper ?? null
+async function acquire(h: PermitHandle, me: string, commitHandover?: number, o: { takeover?: boolean; keeper?: () => ProgressKeeper | null } = {}): Promise<Acquired> {
+  const keeper = o.keeper ?? (() => null)
   const refusal = (w: ReturnType<typeof wantFor>, standing: PermitRecord | null | undefined): Acquired =>
     ({ ok: false, why: w.why, refused: !!w.refuse, ...(w.leader ? { leader: w.leader } : {}), ...(standing ? { standing } : {}) })
   const read = await readStanding(h)
@@ -379,8 +383,13 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   /** A stand-down under way (standDown): settled by the first record of this machine with no stamp a majority took. */
   let stand: { done: Promise<StandDownResult>; settle: (r: StandDownResult) => void } | null = null
   const stoodOn = (record: PermitRecord) => { if (stand && !record.progress) stand.settle({ ok: true, record: record.number }) }
+  /** Another machine the witnesses named as leading, once: a stand-down asked later settles superseded too. */
+  let lostTo: { leader: string; why: string } | null = null
   const superseded = (leader: string | undefined, why: string | undefined, standing: PermitRecord | null | undefined) => {
-    if (leader && leader !== me) stand?.settle({ ok: false, superseded: true, why: why ?? `machine ${leader} leads` })
+    if (leader && leader !== me) {
+      lostTo ??= { leader, why: why ?? `machine ${leader} leads` }
+      stand?.settle({ ok: false, superseded: true, why: lostTo.why })
+    }
     if (!leader || leader === me || switchStart || supersededSaid || !opts.onSuperseded) return
     supersededSaid = true
     try { opts.onSuperseded({ leader, why: why ?? `machine ${leader} leads`, ...(standing ? { record: standing.number } : {}) }) } catch (err) { log('warn', 'leader permit: the step after another machine took over failed', { error: (err as Error).message }) }
@@ -554,7 +563,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       decision = { kind: 'refuse', why: `another Walnut server of this machine holds its instance lock (${taken.reason}): one leader process per machine` }
     } else {
       if (taken?.ok) { lock = taken.lock; lock.start() }
-      const got = await acquire(h, me, commitOn(), { takeover, keeper })
+      const got = await acquire(h, me, commitOn(), { takeover, keeper: () => keeper })
       if (got.ok) decision = { kind: 'lead', record: got.record! }
       else if (got.refused) decision = { kind: 'refuse', why: got.why!, ...(got.leader ? { leader: got.leader } : {}), ...(got.standing ? { record: got.standing } : {}) }
       else decision = { kind: 'waiting', why: got.why ?? 'no majority of the witnesses answered' }
@@ -629,7 +638,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     observe()
     if (h.client.stoppedReason()) { state = 'lost'; forgetLag(); return }
     if (state === 'leading') {
-      const r = await proposeAndWait(h, stamped(keeper, (c, p) => c.renew(p)), Math.min(5_000, settings.params.renewEveryMs))
+      const r = await proposeAndWait(h, stamped(() => keeper, (c, p) => c.renew(p)), Math.min(5_000, settings.params.renewEveryMs))
       if (stopped || state !== 'leading') return
       checkLag()
       if (r?.outcome === 'chosen') { learn(); note('lease', { record: r.record.number }); stoodOn(r.record) }
@@ -663,7 +672,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       return
     }
     if (state === 'waiting') {
-      const got = await acquire(h, me, commitOn(), { takeover, keeper })
+      const got = await acquire(h, me, commitOn(), { takeover, keeper: () => keeper })
       if (stopped || state !== 'waiting') return
       if (got.ok) {
         lead(got.record!, 'leader permit: taken; the outward doors are open')
@@ -687,7 +696,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       // witnesses only hides what they held. So a full read decides first: where every answer leaves the permission to
       // this machine (splitOwnRecords: the handover from here, and what never stood), a grant takes it back where
       // each record ran out; otherwise the cancel is sent again.
-      const got = await acquire(h, me, undefined, { keeper })
+      const got = await acquire(h, me, undefined, { keeper: () => keeper })
       if (stopped || state !== 'lost') return
       if (got.ok) { cancelOwed = false; lead(got.record!, 'leader permit: the handover did not stand; this server took the permission again'); schedule(settings.params.renewEveryMs); return }
       const c = await proposeAndWait(h, (cl) => cl.cancelHandover(), 8_000)
@@ -709,7 +718,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     keeper = null
     h.client.stopStamping()
     if (stopped) stand.settle({ ok: false, why: 'the server stopped' })
-    else if (state === 'lost' && !cancelOwed) stand.settle({ ok: false, why: why ?? 'this server does not lead', ...(decision.kind === 'refuse' && decision.leader ? { superseded: true as const } : {}) })
+    else if (state === 'lost' && !cancelOwed) stand.settle({ ok: false, why: why ?? 'this server does not lead', ...(lostTo || (decision.kind === 'refuse' && decision.leader) ? { superseded: true as const } : {}) })
     else if (state === 'leading') {
       // At once while it leads: one renew with no stamp. Else the loop's next grant or renew carries none.
       void serial(async () => {
@@ -739,7 +748,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     for (const end = Date.now() + 1_000; inflight.size && Date.now() < end;) await tick(50)
     // One renew first: it carries the outcomes of sends that ended since the last one (a
     // frozen holder renews no more, so they would stay unknown at the new leader).
-    await proposeAndWait(h, stamped(keeper, (c, p) => c.renew(p, { carryOutcomes: true })), 3_000)
+    await proposeAndWait(h, stamped(() => keeper, (c, p) => c.renew(p, { carryOutcomes: true })), 3_000)
     const r = await proposeAndWait(h, (c) => c.handover(to), 8_000)
     if (r?.outcome === 'chosen') {
       handoverRecord = r.record
@@ -783,7 +792,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       // No record stands and every answer leaves the permission here (splitOwnRecords: the cancel can no longer stand
       // where this machine's records ran out): a grant takes it back instead.
       if (s === undefined && splitOwnRecords(h, read, me)) {
-        const got = await acquire(h, me, undefined, { keeper })
+        const got = await acquire(h, me, undefined, { keeper: () => keeper })
         if (got.ok) {
           handoverRecord = null
           closing = false

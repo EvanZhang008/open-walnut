@@ -1,19 +1,21 @@
 /**
- * The automatic takeover turned off on a home that ran with it (docs/reference/leader-switch.md, "Turning the takeover
- * off"). Turning the experiment off takes effect only once the witnesses recorded it, never through the standby: a
- * standby that reads no batch any more (the leader sends none with the experiment off, standby/runner.ts) still watches
- * the leader's record, and takes over once it ran out. So the leader stands down first:
+ * The automatic takeover turned off on a home that ran with it (docs/reference/leader-switch.md, "Turning it off").
+ * Turning the experiment off takes effect only once the witnesses recorded it, never through the standby: a standby
+ * that reads no batch any more (the leader sends none with the experiment off, standby/runner.ts) still watches the
+ * leader's record, and takes over once it ran out. So the leader stands down first:
  *
- *   - which home: one that ran with the takeover as this machine (its own progress stamp is in cache/leader-progress.json,
- *     written only then: progress.ts), at a boot with the experiment off (boot.ts), or while its server runs and the
- *     experiment goes off (Settings: config:changed);
- *   - the record: from then on no record of this machine carries a progress stamp (runtime.ts standDown), and the stand-
- *     down stood once a majority took one (a renew while it leads, a grant once its record ran out). A standby reads a
- *     record whose holder's own stamp is missing, after stamps of that holder, as a stand-down (takeover.ts
- *     judgeTakeover), and never takes over from it;
- *   - the doors: as the permit has them until then (open while it leads, closed while it cannot reach a majority), then
- *     the permission goes back (the planned stop's release, with no stamp either) and the server runs with no permit, as
- *     with the experiment off. The stamp file goes, so the next boot with the experiment off asks the witnesses nothing;
+ *   - which home: one that ran with the takeover as this machine (its note TAKEOVER_RAN_REL, or its own stamp in
+ *     cache/leader-progress.json: progress.ts), at a boot with the experiment off (boot.ts), or while its server runs
+ *     and the experiment goes off (Settings: config:changed);
+ *   - the record: from then on no record of this machine carries a progress stamp (runtime.ts standDown, client.ts
+ *     stopStamping, for good), and the stand-down stood once a majority took one (a renew while it leads, a grant once
+ *     its record ran out). A standby reads a record whose holder's own stamp is missing, after stamps of that holder,
+ *     as a stand-down (takeover.ts judgeTakeover), and never takes over from it;
+ *   - the doors: as the permit has them until then (open while it leads, closed while it cannot reach a majority, said
+ *     in Walnut Health past STAND_DOWN_SAY_MS), then the permission goes back (the planned stop's release, with no
+ *     stamp either) and the server runs with no permit, as with the experiment off. The note and the stamp file go, so
+ *     the next boot with the experiment off asks the witnesses nothing. A config with no usable leader_switch section
+ *     cannot reach the witnesses: the doors stay closed (cannotStandDown), never open on a guess;
  *   - another machine took the lead first: this server learns it from the witnesses as with the takeover on (boot.ts
  *     marks the home, the server runs as its standby).
  *
@@ -22,20 +24,28 @@
 import fs from 'node:fs'
 import { gated } from '../../../utils/write-gate.js'
 import { appendMayAct } from './records.js'
-import { progressFile, readProgress } from './progress.js'
+import { progressFile, readProgress, readTakeoverRan, takeoverRanFile } from './progress.js'
 import { permitHolderId } from './machine-id.js'
 import { readHomeSwitchConfig } from './settings.js'
 import type { PermitRuntime } from './runtime.js'
 
 export interface StandDownState {
-  /** standing-down: the witnesses have not taken it yet (the doors as the permit has them); stood-down: no permit from then. */
-  state: 'standing-down' | 'stood-down'
+  /**
+   * standing-down: the witnesses have not taken it yet (the doors as the permit has them); stood-down: no permit from
+   * then (or, `keptPermit`, the experiment came back on first); blocked: it cannot reach the witnesses at all.
+   */
+  state: 'standing-down' | 'stood-down' | 'blocked'
   since: string
   at?: string
   /** The record of this machine with no stamp that a majority took. */
   record?: number
   why?: string
+  keptPermit?: true
 }
+
+/** How long a stand-down waits on the witnesses before Walnut Health says the doors stay closed, and why. */
+export const STAND_DOWN_SAY_MS = 120_000
+export const STAND_DOWN_HEALTH_KEY = 'leader-stand-down'
 
 let state: StandDownState | null = null
 const begun = new WeakSet<PermitRuntime>()
@@ -49,39 +59,83 @@ export function resetStandDownForTest(): void {
   state = null
 }
 
-/** Whether `home` ran with the automatic takeover as this machine: its own progress stamp is in it. */
+/** Whether `home` ran with the automatic takeover as this machine: its note, or its own progress stamp, is in it. */
 export function ranTakeoverHere(home: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const stamp = readProgress(home)
-  return !!stamp && stamp.by === permitHolderId(env)
+  const me = permitHolderId(env)
+  return !!me && (readTakeoverRan(home) === me || readProgress(home)?.by === me)
 }
 
 type Log = (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 
+const health = () => import('../../notifications/health-items.js')
+function sayClosed(why: string): void {
+  void health().then((h) => h.raiseHealthItem({
+    kind: 'operation-error', severity: 'warning', category: 'Sessions',
+    title: 'Outward doors stay closed until the leader stands down',
+    body: 'The experiment switchable_leader is off on a home that ran with the automatic takeover. Before it acts with no '
+      + 'write permission, it must record that at a majority of its witnesses (else its standby could take over beside it), '
+      + 'and they do not answer: mail, routines and other outward work wait. Once they answer it stands down by itself. '
+      + 'Witnesses kept by host services answer only while their copy of the config has the experiment on: if those are '
+      + 'the ones missing, turn the experiment on again, let Walnut lead, then turn it off in Settings while it runs.',
+    detail: why, dedupKey: STAND_DOWN_HEALTH_KEY, recoveryKey: STAND_DOWN_HEALTH_KEY,
+  }, 'leader-switch')).catch(() => {})
+}
+const sayOpen = () => { void health().then((h) => h.recoverHealthItems([STAND_DOWN_HEALTH_KEY], 'leader-switch')).catch(() => {}) }
+
 /** Stand down through the witnesses, then run with no permit (once per runtime; resolves when it ended either way). */
-export async function standDownHere(o: { runtime: PermitRuntime; home: string; me: string; log?: Log }): Promise<void> {
+export async function standDownHere(o: { runtime: PermitRuntime; home: string; me: string; log?: Log; sayAfterMs?: number }): Promise<void> {
   if (begun.has(o.runtime)) return
   begun.add(o.runtime)
   const log = o.log ?? (() => {})
   const since = new Date().toISOString()
   state = { state: 'standing-down', since }
   log('warn', 'leader switch: the experiment switchable_leader is off on a home that ran with the automatic takeover: this server stands down through the witnesses first, its doors as the permit has them until a majority took that')
+  let said = false
+  const slow = setTimeout(() => { said = true; sayClosed(o.runtime.status().why ?? 'no majority of the witnesses took the stand-down yet') }, o.sayAfterMs ?? STAND_DOWN_SAY_MS)
+  slow.unref?.()
   const r = await o.runtime.standDown()
+  clearTimeout(slow)
+  if (said) sayOpen()
   if (!r.ok) {
     state = r.superseded ? null : { state: 'standing-down', since, why: r.why }
     return
   }
   // A server that began its own stop meanwhile keeps its doors closed: it ends.
   if (o.runtime.status().state === 'stopped') return
+  // Back on before it stood: the permit stays (its records stay unstamped until the next start, still a stand-down).
+  if (readHomeSwitchConfig(o.home).flag) {
+    state = { state: 'stood-down', since, at: new Date().toISOString(), record: r.record, keptPermit: true, why: 'the experiment is on again: this server keeps the permit until its next start' }
+    log('info', 'leader switch: stood down, but the experiment is on again: this server keeps leading with the permit until its next start', { record: r.record })
+    return
+  }
   await o.runtime.stop()
   const doors = await import('./doors.js')
   doors.setOutwardDoorChecker(null)
   doors.notifyOutwardDoorsOpened()
   await (await import('./witness-transport.js')).closeWitnessLinks().catch(() => {})
-  await gated(async () => fs.rmSync(progressFile(o.home), { force: true }))
-    .catch((err: unknown) => log('warn', 'leader switch: the progress stamp could not be removed after the stand-down (the next boot with the experiment off stands down again)', { error: err instanceof Error ? err.message : String(err) }))
+  await gated(async () => { fs.rmSync(takeoverRanFile(o.home), { force: true }); fs.rmSync(progressFile(o.home), { force: true }) })
+    .catch((err: unknown) => log('warn', 'leader switch: the note that this home ran the takeover could not be removed after the stand-down (the next boot with the experiment off stands down again)', { error: err instanceof Error ? err.message : String(err) }))
   appendMayAct(o.home, { machine: o.me, event: 'lost', mayAct: false, record: r.record, why: 'stood down (the experiment is off): this server runs with no permit from here' })
   state = { state: 'stood-down', since, at: new Date().toISOString(), record: r.record }
   log('info', 'leader switch: stood down; this server runs with no permit, as with the experiment off', { record: r.record })
+}
+
+/**
+ * A home that ran with the takeover whose config cannot reach the witnesses (no usable leader_switch section): it
+ * cannot stand down, so the doors stay closed for this process, said in Walnut Health. Way out: the section back (a
+ * restart then stands down), or a person who knows the standby will never take over removes the note and the stamp.
+ */
+export async function cannotStandDown(home: string, problem: string, log?: Log): Promise<void> {
+  const why = `this home ran with the automatic takeover, but its config has no usable leader_switch section (${problem}): it cannot record its stand-down at the witnesses`
+  state = { state: 'blocked', since: new Date().toISOString(), why }
+  const doors = await import('./doors.js')
+  doors.setOutwardDoorChecker((kind, opId) => {
+    const err = new Error(`the outward doors stay closed until this home stands down (refused: ${kind} ${opId}): ${why}`)
+    err.name = 'PermitNotHeld'
+    throw err
+  }, () => false)
+  log?.('warn', `leader switch: ${why}; its outward doors stay closed: put the section back and start again, or remove ${takeoverRanFile(home)} and ${progressFile(home)} once the standby can no longer take over`)
+  sayClosed(`${why}. Put the leader_switch section back and start Walnut again, or, once the standby can no longer take over (its watch stopped, its copy gone), remove ${takeoverRanFile(home)} and ${progressFile(home)}.`)
 }
 
 let watches = 0

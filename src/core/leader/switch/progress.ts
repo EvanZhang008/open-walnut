@@ -24,6 +24,12 @@ import { writeDurableJson } from './records.js'
 import type { PermitProgress, PermitReply } from '../permit/types.js'
 
 export const PROGRESS_REL = 'cache/leader-progress.json'
+/**
+ * This machine's own note that its home runs with the takeover (`{ by, since }`), written before its first stamp goes
+ * out and removed only once it stood down (stand-down.ts): what a boot with the experiment off reads, beside the stamp
+ * file, so a cleared `cache/` never hides that the witnesses may hold this machine's stamps. Machine-local, never copied.
+ */
+export const TAKEOVER_RAN_REL = 'local/leader-switch/takeover-ran.json'
 
 export interface ProgressStamp { seq: number; writtenAt: number; by: string }
 
@@ -39,6 +45,18 @@ function parse(text: string): ProgressStamp | null {
     }
   } catch { /* torn or not ours */ }
   return null
+}
+
+export function takeoverRanFile(home: string): string {
+  return path.join(home, ...TAKEOVER_RAN_REL.split('/'))
+}
+
+/** The machine whose note says this home ran with the takeover, or null. */
+export function readTakeoverRan(home: string): string | null {
+  try {
+    const x = JSON.parse(fs.readFileSync(takeoverRanFile(home), 'utf8')) as { by?: unknown }
+    return typeof x.by === 'string' && x.by ? x.by : null
+  } catch { return null }
 }
 
 /** The stamp a home (or a standby copy of one) holds, or null. */
@@ -65,6 +83,12 @@ export function highestSeq(replies: readonly PermitReply[]): number {
  * older stamp, which only makes the copy look further behind.
  */
 export function progressKeeper(home: string, me: string, log: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void) {
+  // Before any stamp of this process goes out: the note that this home runs with the takeover (TAKEOVER_RAN_REL).
+  if (readTakeoverRan(home) !== me) {
+    try { writeDurableJson(takeoverRanFile(home), { by: me, since: new Date().toISOString() }) } catch (err) {
+      log('warn', 'leader permit: the note that this home runs with the automatic takeover could not be written (the stamp file still says so)', { error: err instanceof Error ? err.message : String(err) })
+    }
+  }
   let last = readProgress(home)?.seq ?? 0
   let written = 0
   return {
