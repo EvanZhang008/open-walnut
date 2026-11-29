@@ -78,7 +78,12 @@ export async function queueStart(params: SessionStartParams, taskId: string, wha
     ...(!caller ? { source: params.source } : {}),
     host: what.host, reason: what.reason, ...(what.wait === 'slot' ? { wait_for_slot: true as const } : { wait_for_host: true as const }),
     params: {
-      ...(what.wait === 'host' ? { host: what.host, ...(params.cwd !== undefined ? { cwd: params.cwd } : {}) } : {}),
+      // A wait for a machine keeps where it asked to run: the selector and its folder as chosen.
+      ...(what.wait === 'host' ? {
+        host: what.host,
+        ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
+        ...(params.createCwd ? { createCwd: true } : {}), ...(params.cwdChosen ? { cwdChosen: true } : {}),
+      } : {}),
       ...(params.message !== undefined ? { message: params.message } : {}),
       ...(params.model !== undefined ? { model: params.model } : {}),
       ...(params.mode !== undefined ? { mode: params.mode } : {}),
@@ -230,7 +235,9 @@ async function failLoudly(task: Task, entry: StartQueueEntry, error: string): Pr
       kind: 'notification',
       attrs: { from: 'Walnut', 'about-task': task.id, outcome: 'error', note: 'automated Walnut status notice' },
       body: `"${task.title}" (${task.id}), which you started and Walnut had queued since ${entry.at}, did not start: ${error}\n`
-        + (entry.wait_for_slot
+        + (entry.wait_for_host
+          ? 'Its wait for a machine that has what it asks for ended with this failure. Read task_get for the cause before retrying the same id.'
+          : entry.wait_for_slot
           ? 'Its capacity wait ended with this failure. Read task_get for the cause before retrying the same id.'
           : 'This older queued start was tried once and failed. Read task_get for it before retrying the same id.'),
     });
@@ -332,7 +339,7 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
       // A wait for a machine that has what it asks for: held while one is out of reach (or full).
       if (entry.wait_for_host && err instanceof HostsFullError) { out.held.push(t.id); continue; }
       const hostWait = entry.wait_for_host ? await import('./capable-host-wait.js') : null;
-      if (hostWait && await hostWait.stillWaitingForHost(entry, err)) { out.held.push(t.id); continue; }
+      if (hostWait && await hostWait.stillWaitingForHost(entry, err, t.id)) { out.held.push(t.id); continue; }
       // The user cancelled it while it was placed: nothing started, the cancel is on the task.
       if (err instanceof QueuedStartGoneError) { out.dropped.push(t.id); continue; }
       if (err instanceof SessionExistsError) {
@@ -343,7 +350,7 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
         continue;
       }
       const error = err instanceof Error ? err.message : String(err);
-      await failLoudly(t, entry, hostWait ? hostWait.gaveUpWords(entry, error) : error);
+      await failLoudly(t, entry, hostWait ? hostWait.endWords(entry, err, error) : error);
       out.failed.push(t.id);
     }
   }

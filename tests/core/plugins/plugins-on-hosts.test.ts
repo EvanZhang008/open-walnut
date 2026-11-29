@@ -25,7 +25,7 @@ const plugins = [on('calendar', 'Calendar', ['macos']), on('mail', 'Mail', []), 
 describe('the plugins in a machine\'s description', () => {
   it('the leader names every plugin it runs, and why one does not belong there', () => {
     const [line] = pluginLinesFor('__local__', plugins)
-    expect(line).toBe('Plugins whose backend this server runs here: Calendar (It needs macos, which this machine lacks: it runs on evans-mac, where Walnut ran before the switch); '
+    expect(line).toBe('Plugins whose backend this server runs here: Calendar (It needs macos; this machine lacks macos: it runs on evans-mac, where Walnut ran before the switch); '
       + 'Mail; Notes import (its background jobs run on olddev).')
   })
   it('never says the leader lacks a word it has or has not reported: a choice of another machine is no lack', () => {

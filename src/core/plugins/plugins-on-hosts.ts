@@ -32,12 +32,14 @@ export function formerLeaderHost(home: string = WALNUT_HOME): string | null {
     for (const f of fs.readdirSync(dir)) {
       if (!/^machine-facts-.+\.json$/.test(f)) continue
       const file = path.join(dir, f)
-      const rec = JSON.parse(fs.readFileSync(file, 'utf8')) as { done?: boolean; oldMachine?: unknown; at?: unknown }
+      const rec = JSON.parse(fs.readFileSync(file, 'utf8')) as { done?: boolean; oldMachine?: unknown; oldHost?: unknown; at?: unknown }
       if (!rec.done || typeof rec.oldMachine !== 'string') continue
+      // The key its row has (found by its network id under another name), else its host key.
+      const host = typeof rec.oldHost === 'string' ? rec.oldHost : rec.oldMachine
       // The step's own time; an older record has none, and its file's time stands in.
       const stamped = typeof rec.at === 'string' ? Date.parse(rec.at) : NaN
       const at = Number.isFinite(stamped) ? stamped : fs.statSync(file).mtimeMs
-      if (!best || at > best.at) best = { at, host: rec.oldMachine }
+      if (!best || at > best.at) best = { at, host }
     }
   } catch { /* no switch here */ }
   return best?.host ?? null
@@ -47,7 +49,7 @@ export function formerLeaderHost(home: string = WALNUT_HOME): string | null {
 async function placementHosts(): Promise<PlacementHost[]> {
   const { lastFleetRead } = await import('../hosts/fleet.js')
   const last = lastFleetRead()
-  if (!last) return [{ host: LOCAL, local: true, tags: [], unknown: ['system'] }]
+  if (!last) return [{ host: LOCAL, local: true, tags: [], unknown: ['*'] }]
   return last.cards.filter((c) => c.connection.kind !== 'bridge')
     .map((c) => ({ host: c.local ? LOCAL : c.host, label: c.label, local: c.local, tags: c.capabilities?.tags ?? [], unknown: c.capabilities?.unknown ?? [] }))
 }

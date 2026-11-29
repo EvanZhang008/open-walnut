@@ -839,6 +839,8 @@ export interface StartQueueEntry {
     workspace?: { provider: string; inputs?: unknown };
     /** The start opted out of a code task's default workspace (an older Walnut ignores it). */
     noWorkspace?: boolean;
+    /** A wait for a machine (wait_for_host): its folder was chosen by its asker, not defaulted. */
+    cwdChosen?: boolean;
     expectReply?: boolean;
     replyTimeoutSecs?: number;
     handsOn?: string;

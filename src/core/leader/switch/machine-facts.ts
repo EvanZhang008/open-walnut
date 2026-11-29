@@ -119,6 +119,8 @@ interface ConfigMove {
   addedRow?: string
   /** The old machine's declared capabilities that no host row took: its profile keeps them. */
   homeless: string[]
+  /** The old machine's row (found by its network id under any name, or its key), or null: none. */
+  oldKey: string | null
 }
 
 /** Delete a top-level key, keeping the comment above it (it may be the file's own first comment). */
@@ -167,9 +169,11 @@ function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: strin
   let homeless: string[] = []
   if (kept.localCaps.length) {
     if (oldKey) {
-      const had = tags(hostsJs()[oldKey]?.capabilities)
-      const next = [...new Set([...had, ...kept.localCaps])]
-      if (next.length !== had.length) { doc.setIn(['hosts', oldKey, 'capabilities'], doc.createNode(next)); changed = true }
+      // The row's own words stay as written; only the ones it lacks are added.
+      const raw = hostsJs()[oldKey]?.capabilities
+      const had = Array.isArray(raw) ? raw : []
+      const add = kept.localCaps.filter((t) => !tags(had).includes(t))
+      if (add.length) { doc.setIn(['hosts', oldKey, 'capabilities'], doc.createNode([...had, ...add])); changed = true }
     } else homeless = kept.localCaps
   }
   const localNow = tags((doc.toJS() as { local_capabilities?: unknown } | null)?.local_capabilities)
@@ -177,7 +181,7 @@ function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: strin
     if (JSON.stringify(localNow) !== JSON.stringify(kept.newCaps)) { doc.set('local_capabilities', doc.createNode(kept.newCaps)); changed = true }
   } else if (doc.has('local_capabilities')) { deleteKeepingComment(doc, 'local_capabilities'); changed = true }
   if (changed) writeAtomic(file, String(doc))
-  return { changed, homeless, ...(addedRow ? { addedRow } : {}) }
+  return { changed, homeless, oldKey, ...(addedRow ? { addedRow } : {}) }
 }
 
 /**
@@ -223,21 +227,32 @@ export function moveMachineFacts(home: string, switchId: string, o: MachineFacts
   const cfg = moveConfig(home, o, kept.caps ?? { localCaps: [], newCaps: null })
   if (cfg.changed) files.push('config.yaml')
   fs.mkdirSync(dir, { recursive: true })
-  // The old machine's own description, under its key now; the capabilities declared for it that no
-  // host row took stay with it there, and come back as `local_capabilities` when it leads again.
+  // The old machine's own description, under the key its row has (the one the fleet card reads);
+  // the capabilities declared for it that no row took stay with it there (only these: a word the
+  // person removed since must not come back), and are `local_capabilities` again when it leads again.
+  const oldHost = cfg.oldKey ?? o.oldMachine
+  const oldThere = oldHost === o.oldMachine ? kept.oldProfile : readText(at(oldHost))
   if (kept.localProfile !== null || cfg.homeless.length) {
-    const profile = asProfileOf(o.oldMachine, parsed(kept.localProfile), parsed(kept.oldProfile))
-    const declared = [...new Set([...declaredOf(parsed(kept.oldProfile)), ...cfg.homeless])]
-    writeAtomic(at(o.oldMachine), `${JSON.stringify({ ...profile, ...(declared.length ? { declaredCapabilities: declared } : {}) }, null, 2)}\n`)
-    files.push(`hosts/${o.oldMachine}.json`)
+    // With no description of its own in the copy, what the fleet knew of it stays.
+    const { declaredCapabilities: _stale, ...profile } = kept.localProfile !== null
+      ? asProfileOf(oldHost, parsed(kept.localProfile), parsed(oldThere)) : { ...(parsed(oldThere) ?? { host: oldHost, kind: 'unknown', kindReasons: [] }), host: oldHost }
+    writeAtomic(at(oldHost), `${JSON.stringify({ ...profile, ...(cfg.homeless.length ? { declaredCapabilities: cfg.homeless } : {}) }, null, 2)}\n`)
+    files.push(`hosts/${oldHost}.json`)
   }
   // This machine's, as the old leader knew it, is `__local__` now (or an empty one: the first probe
-  // fills it); what it kept as declared capabilities is `local_capabilities` now (moveConfig).
+  // fills it); what it kept as declared capabilities is `local_capabilities` now (moveConfig), so
+  // its old alias's profile no longer holds them.
   if (kept.localProfile !== null || kept.newProfile !== null) {
     const { declaredCapabilities: _moved, ...mine } = asProfileOf(LOCAL, parsed(kept.newProfile), null)
     writeAtomic(at(LOCAL), `${JSON.stringify(mine, null, 2)}\n`)
     files.push(`hosts/${LOCAL}.json`)
   }
-  writeAtomic(record, `${JSON.stringify({ ...kept, files, done: true }, null, 2)}\n`)
+  const newOld = parsed(kept.newProfile)
+  if (o.newMachine && newOld && 'declaredCapabilities' in newOld) {
+    const { declaredCapabilities: _taken, ...rest } = newOld
+    writeAtomic(at(o.newMachine), `${JSON.stringify(rest, null, 2)}\n`)
+    files.push(`hosts/${o.newMachine}.json`)
+  }
+  writeAtomic(record, `${JSON.stringify({ ...kept, files, oldHost, done: true }, null, 2)}\n`)
   return { alreadyDone: false, files, ...(cfg.addedRow ? { addedRow: cfg.addedRow } : {}) }
 }

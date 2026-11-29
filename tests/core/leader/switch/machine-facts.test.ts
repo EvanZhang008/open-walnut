@@ -119,6 +119,32 @@ describe('moveMachineFacts', () => {
     expect(config(h).hosts.box.capabilities).toEqual(['docker'])
   })
 
+  it('a capability the person removed while a machine led never comes back on a later switch', () => {
+    const h = home('rm', { local_capabilities: ['ios'], hosts: { box: { hostname: 'box', capabilities: ['docker'] } } })
+    moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box' })
+    expect(read(h, 'mac').declaredCapabilities).toEqual(['ios'])
+    moveMachineFacts(h, 's2', { oldMachine: 'box', newMachine: 'mac' })
+    expect(config(h).local_capabilities).toEqual(['ios'])
+    expect(read(h, 'mac').declaredCapabilities).toBeUndefined()
+    // The person removes ios while the Mac leads, then the lead moves again, with a network id this time.
+    const cfg = config(h); delete cfg.local_capabilities
+    fs.writeFileSync(path.join(h, 'config.yaml'), YAML.stringify(cfg))
+    moveMachineFacts(h, 's3', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })
+    expect(config(h).hosts.mac.capabilities).toBeUndefined()
+    expect(read(h, 'mac').declaredCapabilities).toBeUndefined()
+  })
+
+  it('the old machine\'s description goes under the key its row has; with no description in the copy, what was known stays', () => {
+    const h = home('key', { hosts: { box: { hostname: 'box', transport: 'net', endpoint: 'bbb' }, 'evans-mac': { hostname: 'evans-mac.walnut-net.invalid', transport: 'net', endpoint: 'aaa' } } })
+    moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })
+    expect(read(h, 'evans-mac')).toMatchObject({ host: 'evans-mac', userNote: 'The person\'s own laptop.' })
+    expect(fs.existsSync(path.join(h, 'hosts', 'mac.json'))).toBe(false)
+
+    const e = home('none', { local_capabilities: ['gpu'] }, { mac: { ...MAC_PROFILE, host: 'mac', userNote: 'Kept.' } })
+    moveMachineFacts(e, 's1', { oldMachine: 'mac' })
+    expect(read(e, 'mac')).toMatchObject({ host: 'mac', userNote: 'Kept.', kind: 'laptop', declaredCapabilities: ['gpu'] })
+  })
+
   it('finds the old machine\'s row by its network id under any name, and never adds a second one', () => {
     const h = home('ep', { local_capabilities: ['calendar'], hosts: {
       box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: 'bbb' },

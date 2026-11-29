@@ -135,6 +135,15 @@ export function hostCapabilities(i: CapabilityInputs): HostCapabilities {
   return { tags: [...tags], alwaysOn, placement, os, ios, browsers, mcp, clis, declared: [...new Set(declared)], unknown }
 }
 
+/**
+ * The tags the person declared for a machine: its config (`hosts.<key>.capabilities`, or
+ * `local_capabilities` for this one), else what its profile kept when the lead moved off it with no
+ * row to take them (leader/switch/machine-facts.ts). Every reader (the fleet card, placement) asks here.
+ */
+export function declaredTags(configDeclared: unknown, profile: { declaredCapabilities?: unknown } | null | undefined): unknown {
+  return configDeclared ?? profile?.declaredCapabilities
+}
+
 /** The capabilities in a few words, for the agent line and the session prompt. */
 export function capabilityWords(c: HostCapabilities, opts: { os?: boolean } = {}): string {
   const words: string[] = []

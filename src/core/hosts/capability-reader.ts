@@ -1,6 +1,6 @@
 /** Host placement reads the same durable facts as Fleet, without requiring a page visit or a network read. */
 import { getConfig, isFallbackConfig } from '../config-manager.js';
-import { hostCapabilities, type HostCapabilities } from './capabilities.js';
+import { declaredTags, hostCapabilities, type HostCapabilities } from './capabilities.js';
 import { fleetCacheEntry, loadFleetCache } from './fleet-cache.js';
 import { readHostProfile } from './host-profile.js';
 
@@ -20,6 +20,6 @@ export async function readHostCapabilities(host: string): Promise<HostCapabiliti
   return hostCapabilities({
     probed: profile?.probed, kind: profile?.kind, local,
     week: week ?? null,
-    declared: local ? config.local_capabilities : def?.capabilities,
+    declared: declaredTags(local ? config.local_capabilities : def?.capabilities, profile),
   });
 }

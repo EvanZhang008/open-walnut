@@ -21,6 +21,7 @@
  * host line, a refresh) names and reads it once, as joined. Asked for by its own alias
  * (`host_get` from a session still on it, Set up), it is still found.
  */
+import { declaredTags } from './capabilities.js'
 import { isCompanion } from '../server-role.js'
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js'
 import { servesThisWalnut } from '../../providers/one-service-mode.js'
@@ -401,8 +402,7 @@ export function assembleCard(e: HostEntry, conn: VitalsConn | undefined, parts: 
       ...(IS_EPHEMERAL && !e.local ? { throwaway: true } : {}),
       ...fleetDaemonUpdate(e.label, conn.daemonVersion, conn.expectedDaemonBuild, conn.daemonUpdateWait, got.now),
     } : null,
-    // A machine that led before keeps what was declared for it there until a row holds it (machine-facts.ts).
-    declaredCapabilities: e.declared ?? profile?.declaredCapabilities,
+    declaredCapabilities: declaredTags(e.declared, profile),
     recordedSessions,
     now: got.now,
   }))

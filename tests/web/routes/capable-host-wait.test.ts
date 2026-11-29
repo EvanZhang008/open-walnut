@@ -29,8 +29,10 @@ import { __resetHostAdmissionForTesting } from '../../../src/core/sessions/host-
 import { __setHostLoadProberForTesting } from '../../../src/core/hosts/placement.js'
 import { __setFleetConnectionsForTesting } from '../../../src/core/hosts/fleet.js'
 import { recordProbedFacts } from '../../../src/core/hosts/host-profile.js'
-import { CAPABLE_HOST_WAIT_MS } from '../../../src/core/sessions/capable-host-wait.js'
+import { CAPABLE_HOST_WAIT_MS, SHAKY_PASSES, endWords, stillWaitingForHost } from '../../../src/core/sessions/capable-host-wait.js'
 import { sessionRunner } from '../../../src/providers/claude-code-session.js'
+import { executeOp } from '../../../src/ops/executor.js'
+import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js'
 import { taskExecution } from '../../../src/ops/task-execution.js'
 import * as sendCore from '../../../src/core/sessions/session-send-core.js'
 
@@ -181,6 +183,51 @@ describe('flag on: an agent\'s start waits for a machine that has what it asks f
     expect((await drainStartQueue()).failed).toContain(child)
     expect(toldTo(sid)).toContain('for a machine with ios')
   }, 60_000)
+
+  it('task_create by an agent makes the task and its start waits (the op\'s own pick defers)', async () => {
+    await setFlag(true)
+    macOnline(false)
+    const { sid } = await workerAndChild('Creating lead')
+    const made = await executeOp('task_create', { title: 'iOS tests while the Mac sleeps', host: '@ios', message: 'run the iOS tests', cwd: os.tmpdir(), project: 'caps' },
+      { apiBase: `http://127.0.0.1:${port}`, origin: LOCAL_ORIGIN, callerSid: sid }) as Record<string, any>
+    const answer = (made.result ?? made) as Record<string, any>
+    expect(JSON.stringify(answer), JSON.stringify(made).slice(0, 600)).toContain('waiting for a machine with ios')
+    const id = String(answer.id ?? answer.taskId ?? answer.task?.id)
+    expect((await getTask(id)).start_queue).toMatchObject({ host: '@ios', wait_for_host: true })
+    // A person's create is refused before any task is made, as before.
+    const before = (await listTasks()).length
+    const person = await executeOp('task_create', { title: 'Person asks for iOS', host: '@ios', message: 'x' }, { apiBase: `http://127.0.0.1:${port}`, origin: LOCAL_ORIGIN }) as Record<string, any>
+    expect(person.ok).toBe(false)
+    expect((await listTasks()).length).toBe(before)
+  }, 60_000)
+
+  it('runs the start\'s own checks first: a completed task is refused now, never queued; a chosen folder is kept for the replay', async () => {
+    await setFlag(true)
+    macOnline(false)
+    const { child, sid } = await workerAndChild('Checks lead')
+    await updateTaskRaw(child, { phase: 'COMPLETE' as never })
+    const done = await startAs(sid, child, { host: '@ios', message: 'x' })
+    expect(done.status).toBe(409)
+    expect(done.json.error).toMatchObject({ code: 'no_capable_host' })
+    expect((await getTask(child)).start_queue ?? undefined).toBeUndefined()
+
+    const other = await workerAndChild('Folder lead')
+    const folder = `${os.tmpdir()}/capable-wait-${Date.now()}`
+    expect((await startAs(other.sid, other.child, { host: '@ios', message: 'x', cwd: folder, create_cwd: true })).status).toBe(202)
+    expect((await getTask(other.child)).start_queue?.params).toMatchObject({ host: '@ios', cwd: folder, createCwd: true })
+  }, 60_000)
+
+  it('a machine just back whose start fails for no answer stays waited for a few passes; an answer ends it, and says so plainly', async () => {
+    await setFlag(true)
+    const entry = { at: new Date().toISOString(), parent_id: 'p', caller_sid: 's', host: '@ios', wait_for_host: true as const, params: {} }
+    const link = new Error('daemon command timeout')
+    for (let i = 0; i < SHAKY_PASSES; i++) expect(await stillWaitingForHost(entry, link, 'shaky-task')).toBe(true)
+    expect(await stillWaitingForHost(entry, link, 'shaky-task')).toBe(false)
+    const answer = Object.assign(new Error('Unknown model "opsu"'), { statusCode: 400 })
+    expect(await stillWaitingForHost(entry, answer, 'answered-task')).toBe(false)
+    // Its asker reads the start's own failure, not a wait for a machine that came back.
+    expect(endWords(entry, answer, 'Unknown model "opsu"')).toBe('Unknown model "opsu"')
+  })
 
   it('never waits for a person\'s own start, or for something no machine has', async () => {
     await setFlag(true)

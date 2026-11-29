@@ -420,8 +420,8 @@ async function recordStartRefused(taskId: string, error: string, host: string): 
 async function startSessionForTaskNow(params: SessionStartParams, picked: { split?: { key: string; engine: SessionEngine; model?: string } } = {}): Promise<SessionStartResult> {
   const answerBy = params.answerWithinMs !== undefined ? Date.now() + params.answerWithinMs : undefined;
   // `host: "@ios"` asks for what a host has (host-select.ts): resolved to one host before anything else reads it.
+  // One that may wait for a machine that is away keeps its selector through the checks below.
   const selected = await resolveHostSelector(params);
-  if (selected.waiting) return selected.waiting;
   params = selected.params;
   let task: Task;
   try {
@@ -450,6 +450,17 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
     if (isSwitching(task.id)) {
       throw new QuickStartError(`Task ${task.id} is switching engines right now. Continue it with task_send {"to":"${task.id}","text":"..."} in a moment.`, 409);
     }
+  }
+  // A start for a machine that is away (capable-host-wait.ts), past every check a start answers at
+  // once: it waits only when nothing else would refuse it now.
+  if (selected.wait) {
+    if (task.phase === 'COMPLETE' || pendingStarts.has(task.id) || task.last_start?.state === 'starting') throw selected.wait.refusal;
+    validateLaunchChoices(params);
+    const { waitForCapableHost } = await import('./capable-host-wait.js');
+    const waiting = await waitForCapableHost({ ...params, taskIdPrefix: task.id }, selected.wait.outOfReach);
+    if (!waiting) throw selected.wait.refusal;
+    log.session.info('host selector start waits for a capable host', { selector: params.host, outOfReach: selected.wait.outOfReach, taskId: task.id });
+    return waiting;
   }
   // A start on another host for a task whose session's host cannot be reached: the move does it
   // (host-lost.ts), instead of a refusal that names a host nobody can reach.
@@ -941,9 +952,10 @@ const sameHost = (a?: string, b?: string) => (LOCAL_ALIASES.has(a ?? '') && LOCA
 
 /**
  * The start with a `@tag` host resolved to a host; a refusal is a 409 that says which hosts have it.
- * `waiting`: every host that has it is out of reach and the start waits for one (capable-host-wait.ts).
+ * `wait`: every host that has it is out of reach and this start may wait for one (capable-host-wait.ts):
+ * its host stays the selector, and the start queues it after its other checks (or throws `refusal`).
  */
-async function resolveHostSelector(params: SessionStartParams): Promise<{ params: SessionStartParams; waiting?: SessionStartResult }> {
+async function resolveHostSelector(params: SessionStartParams): Promise<{ params: SessionStartParams; wait?: { outOfReach: string[]; refusal: QuickStartError } }> {
   const { parseHostSelector, resolveHostParam, HostSelectorError } = await import('../hosts/host-select.js');
   try {
     if (!parseHostSelector(params.host)) return { params };
@@ -962,16 +974,13 @@ async function resolveHostSelector(params: SessionStartParams): Promise<{ params
     return { params: { ...params, host } };
   } catch (err) {
     if (!(err instanceof HostSelectorError)) throw err;
-    if (err.code === 'no_capable_host' && err.outOfReach.length) {
-      const { waitForCapableHost } = await import('./capable-host-wait.js');
-      const waiting = await waitForCapableHost(params, err.outOfReach);
-      if (waiting) {
-        log.session.info('host selector start waits for a capable host', { selector: params.host, outOfReach: err.outOfReach, taskId: params.taskIdPrefix });
-        return { params, waiting };
-      }
-    }
     // `outOfReach` rides the error, not its answer: the queue's replay reads it (capable-host-wait.ts).
-    throw Object.assign(new QuickStartError(err.message, err.code === 'bad_selector' ? 400 : 409, { code: err.code }), { outOfReach: err.outOfReach });
+    const refusal = Object.assign(new QuickStartError(err.message, err.code === 'bad_selector' ? 400 : 409, { code: err.code }), { outOfReach: err.outOfReach });
+    if (err.code === 'no_capable_host' && err.outOfReach.length) {
+      const { mayWaitForCapableHost } = await import('./capable-host-wait.js');
+      if (await mayWaitForCapableHost(params)) return { params, wait: { outOfReach: err.outOfReach, refusal } };
+    }
+    throw refusal;
   }
 }
 

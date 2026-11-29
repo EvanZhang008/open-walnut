@@ -29,32 +29,64 @@ export function waitReason(outOfReach: readonly string[]): string {
 }
 
 /**
- * Queue a `@tag` start that no connected machine can take while some that could are away; null
- * when it must be refused now (the flag off, a person's start, a replay, nothing to wait for, a
- * start bound to a workspace or a frozen plan).
+ * Whether a `@tag` start that no connected machine can take may wait for one: the flag on, an
+ * agent's automatic start, not a replay, not bound to a workspace or a frozen plan. Off, it is
+ * refused at once, before anything else is read (as before the experiment).
+ */
+export async function mayWaitForCapableHost(params: SessionStartParams): Promise<boolean> {
+  if (params.queuedAt || !params.host || params.workspace || params.startAttemptId) return false
+  if (!await flagOn()) return false
+  const { isAutomaticStart } = await import('./host-admission.js')
+  return isAutomaticStart(params)
+}
+
+/**
+ * Queue a `@tag` start that no connected machine can take while some that could are away, once the
+ * start's other checks passed (task-start.ts); null when it must be refused now.
  */
 export async function waitForCapableHost(params: SessionStartParams, outOfReach: readonly string[]): Promise<SessionStartResult | null> {
-  if (!outOfReach.length || params.queuedAt || !params.host || params.workspace || params.startAttemptId) return null
-  if (!await flagOn()) return null
-  const { isAutomaticStart } = await import('./host-admission.js')
-  if (!await isAutomaticStart(params)) return null
+  const selector = params.host
+  if (!outOfReach.length || !selector || !await mayWaitForCapableHost(params)) return null
   const { getTask } = await import('../task-manager.js')
   const task = await getTask(params.taskIdPrefix)
   if (task.workspace) return null
   const { queueStart } = await import('./start-queue.js')
-  return queueStart(params, task.id, { host: params.host, reason: waitReason(outOfReach), wait: 'host' })
+  return queueStart(params, task.id, { host: selector, reason: waitReason(outOfReach), wait: 'host' })
 }
 
-/** A replay's refusal that still means "wait": the machines that have it are away, within the time, the flag still on. */
-export async function stillWaitingForHost(entry: StartQueueEntry, err: unknown): Promise<boolean> {
-  if (!entry.wait_for_host || Date.now() - Date.parse(entry.at) >= CAPABLE_HOST_WAIT_MS) return false
+/** Replays in a row that failed for some other reason while the machine came back (a link not up yet). */
+const shaky = new Map<string, number>()
+/** A machine that just woke can fail a start or two before its link settles: that many passes stay held. */
+export const SHAKY_PASSES = 3
+
+const isSelectorRefusal = (err: unknown): boolean => {
   const e = err as { body?: { code?: unknown }; outOfReach?: unknown } | null
-  if (e?.body?.code !== 'no_capable_host' || !Array.isArray(e.outOfReach) || !e.outOfReach.length) return false
-  return flagOn()
+  return e?.body?.code === 'no_capable_host' && Array.isArray(e.outOfReach) && e.outOfReach.length > 0
 }
 
-/** What its asker reads when the wait ends without a start. */
-export function gaveUpWords(entry: StartQueueEntry, error: string): string {
+/**
+ * A replay's failure that still means "wait": the machines that have it are away (or one just came
+ * back and its start failed for a reason that is not an answer, its link not up yet, for a few
+ * passes), within the time, with the flag still on.
+ */
+export async function stillWaitingForHost(entry: StartQueueEntry, err: unknown, taskId: string): Promise<boolean> {
+  if (!entry.wait_for_host || Date.now() - Date.parse(entry.at) >= CAPABLE_HOST_WAIT_MS || !await flagOn()) { shaky.delete(taskId); return false }
+  if (isSelectorRefusal(err)) { shaky.delete(taskId); return true }
+  // An answer (a 4xx the start gave) is final; anything else may be the link of a machine just back.
+  const status = (err as { statusCode?: unknown } | null)?.statusCode
+  if (typeof status === 'number' && status >= 400 && status < 500) { shaky.delete(taskId); return false }
+  // A failure that left a session behind is told now: the next pass would drop the entry unsaid.
+  const { getSessionsForTask } = await import('../session-tracker.js')
+  const began = (await getSessionsForTask(taskId).catch(() => [])).some((r) => (r.startedAt ?? '') > entry.at)
+  const n = (shaky.get(taskId) ?? 0) + 1
+  if (began || n > SHAKY_PASSES) { shaky.delete(taskId); return false }
+  shaky.set(taskId, n)
+  return true
+}
+
+/** What its asker reads when the wait ends without a start: how long it waited only when that is why. */
+export function endWords(entry: StartQueueEntry, err: unknown, error: string): string {
+  if (!isSelectorRefusal(err)) return error
   const hours = Math.round((Date.now() - Date.parse(entry.at)) / 3600_000)
   return `It waited ${hours >= 1 ? `${hours} hour${hours === 1 ? '' : 's'}` : 'under an hour'} for a machine with ${String(entry.host ?? '').replace(/^@/, '').split('+').join(' and ')}: ${error}`
 }

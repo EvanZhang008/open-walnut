@@ -1082,7 +1082,10 @@ Mac asleep while the leader runs on a cloud box) waits for one to come back, wit
 `wait_for_capable_host` on (`src/core/sessions/capable-host-wait.ts`): it goes into the start queue with the selector
 as its host (`wait_for_host`), task_get reads it `queued` ("Waiting for a machine with ios (mac is out of
 reach)"), the queue's pass picks again among the machines connected then and starts it on the first that has it, and
-after 12 hours, or with the experiment turned off, it fails to its asker like any queued start. A person's own start and
+after 12 hours, or with the experiment turned off, it fails to its asker like any queued start. task_create waits the same
+way (its own pick asks `wait=1`). The start's own checks run first (a completed task, a launch choice that is wrong), so
+only a start nothing else refuses waits; a start that fails for no answer right after its machine came back (its link
+not up yet) stays waited for three more passes. A person's own start and
 a start for something no machine Walnut knows has are refused at once, as before. An older Walnut replays the entry once
 and refuses it while those machines are still away.
 

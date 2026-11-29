@@ -27,7 +27,7 @@ export interface PlacementHost {
   label?: string
   local: boolean
   tags: readonly string[]
-  /** Words its daemon has not reported yet (capabilities.ts `unknown`: 'system', 'ios', ...). */
+  /** Words its daemon has not reported yet (capabilities.ts `unknown`: 'system', 'ios', 'mcp', ...; '*': nothing read yet). */
   unknown?: readonly string[]
 }
 
@@ -54,7 +54,8 @@ export interface PluginPlacement {
 const nameOf = (h: PlacementHost | undefined, key: string) => (h ? (h.local ? 'this machine' : h.label && h.label !== h.host ? `${h.label} (${h.host})` : h.host) : key)
 
 /** A word the machine has not reported yet (its daemon has not said its system, its iOS tools, ...). */
-const notReported = (h: PlacementHost, w: string) => (h.unknown ?? []).some((u) => u === w || (u === 'system' && ['macos', 'linux', 'windows'].includes(w)))
+const notReported = (h: PlacementHost, w: string) => (h.unknown ?? []).some((u) => u === '*' || u === w
+  || (u === 'system' && ['macos', 'linux', 'windows'].includes(w)) || (u === 'mcp' && w.startsWith('mcp:')))
 
 /** Why a machine does not fit: the words it lacks, and those it has not reported yet. */
 function lacks(h: PlacementHost, requires: readonly string[]): string {
@@ -73,6 +74,8 @@ export function placePlugin(plugin: { id: string; requires?: readonly string[] }
   const missingHere = local ? missingRequires(requires, local.tags).filter((w) => !notReported(local, w)) : []
   const base = { plugin: plugin.id, requires, chosen, fits, choosable: fits.length > 0, missingHere }
   const needs = requires.length ? requires.join(', ') : ''
+  // What this machine is known to lack, in the reasons (a word it has not reported is not a lack).
+  const lackHere = missingHere.length ? `this machine lacks ${missingHere.join(', ')}` : 'this machine has not reported it'
   if (chosen) {
     const h = byKey.get(chosen)
     if (h && fits.includes(chosen)) return { ...base, placeOn: chosen, state: 'placed', why: `It runs on ${nameOf(h, chosen)}, as chosen.` }
@@ -82,9 +85,9 @@ export function placePlugin(plugin: { id: string; requires?: readonly string[] }
   if (fits.includes(LOCAL)) return { ...base, placeOn: LOCAL, state: 'placed', why: 'It runs on this machine, where Walnut\'s server runs.' }
   const former = opts.formerLeader && opts.formerLeader !== LOCAL ? opts.formerLeader : null
   if (former && fits.includes(former)) {
-    return { ...base, placeOn: former, state: 'placed', why: `It needs ${needs}, which this machine lacks: it runs on ${nameOf(byKey.get(former), former)}, where Walnut ran before the switch.` }
+    return { ...base, placeOn: former, state: 'placed', why: `It needs ${needs}; ${lackHere}: it runs on ${nameOf(byKey.get(former), former)}, where Walnut ran before the switch.` }
   }
-  if (fits.length === 1) return { ...base, placeOn: null, state: 'choose', why: `It needs ${needs}, which this machine lacks; only ${nameOf(byKey.get(fits[0]!), fits[0]!)} has it: choose it to run there.` }
-  if (fits.length > 1) return { ...base, placeOn: null, state: 'choose', why: `It needs ${needs}, which this machine lacks, and ${fits.length} machines have it: choose which one it runs on.` }
+  if (fits.length === 1) return { ...base, placeOn: null, state: 'choose', why: `It needs ${needs}; ${lackHere}, and only ${nameOf(byKey.get(fits[0]!), fits[0]!)} has it: choose it to run there.` }
+  if (fits.length > 1) return { ...base, placeOn: null, state: 'choose', why: `It needs ${needs}; ${lackHere}, and ${fits.length} machines have it: choose which one it runs on.` }
   return { ...base, placeOn: null, state: 'none', why: `It needs ${needs}${local ? `; this machine ${lacks(local, requires)}` : ''}, and no machine Walnut knows has it.` }
 }

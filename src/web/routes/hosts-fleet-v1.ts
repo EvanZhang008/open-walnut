@@ -86,7 +86,17 @@ hostsFleetV1Router.get('/hosts/pick', async (req: Request, res: Response, next: 
     try {
       res.json({ pick: await pickHost(tags, { prefer }) })
     } catch (err) {
-      if (err instanceof HostSelectorError) { res.status(err.code === 'bad_selector' ? 400 : 409).json({ error: err.message, code: err.code }); return }
+      if (err instanceof HostSelectorError) {
+        // `wait=1` (task_create's own pick): an agent's start whose machines are all away may wait
+        // for one (capable-host-wait.ts); the create goes ahead and its start queues.
+        if (req.query.wait === '1' && err.code === 'no_capable_host' && err.outOfReach.length && sid) {
+          const { mayWaitForCapableHost, waitReason } = await import('../../core/sessions/capable-host-wait.js')
+          if (await mayWaitForCapableHost({ taskIdPrefix: '', host: `@${tags.join('+')}`, callerSid: sid } as never)) {
+            res.json({ pick: null, waits: { need: tags, reason: waitReason(err.outOfReach) } }); return
+          }
+        }
+        res.status(err.code === 'bad_selector' ? 400 : 409).json({ error: err.message, code: err.code }); return
+      }
       throw err
     }
   } catch (err) { next(err) }
