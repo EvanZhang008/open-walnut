@@ -385,6 +385,22 @@ describe('from the plugin\'s call on the replica to the leader\'s store', () => 
     expect(Buffer.compare(await fs.readFile(path.join(WALNUT_HOME, 'notes', 'Mail', 'attachment.pdf')), Buffer.from(bytesOut))).toBe(0)
   })
 
+  // Review round 2, N4: the leader joins, parses and decodes a staged write on its event loop, so a
+  // placed plugin's write is capped low; a 50 MB file used to stall every leader route.
+  it('a notes.writeFile past 4 MB is refused on the placed machine in plain words with nothing sent; the leader takes no parts past its cap', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    setBackendLeaderClient(clientToDoor(HOST, calls))
+    replicaEnv()
+    await expect(pluginApi().notes.writeFile('Mail/big.pdf', new Uint8Array(5 * 1024 * 1024))).rejects.toThrow(
+      'notes.writeFile did not go through: 5 MB is more than a plugin running on another machine may write to Walnut in one call (4 MB); nothing was written')
+    expect(calls).toEqual([])
+    const part = (count: number) => clientToDoor(HOST, calls).call('write/part', { pluginId: PLUGIN, opId: '7d3f0c8e-1111-4222-8333-944455556666', index: 0, count, data: 'x' })
+    expect(await part(14)).toEqual({ status: 413, json: { error: 'a write\'s arguments are at most 6 MB as they cross', code: 'too_large' } })
+    expect((await part(12)).status).toBe(200)
+    leaderEnv()
+    await expect(fs.stat(path.join(WALNUT_HOME, 'notes', 'Mail', 'big.pdf'))).rejects.toThrow()
+  })
+
   it('the sync poll\'s task writes go to the leader, which keeps a task kept local out of a pull and announces what changed', async () => {
     replicaEnv()
     setBackendLeaderClient(clientToDoor())

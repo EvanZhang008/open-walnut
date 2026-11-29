@@ -19,14 +19,15 @@
  * known (`outcome_unknown`). Neither is ever queued into this machine's copy or reported as done.
  *
  * A write too big for one request crosses in parts (plugin-write-wire.ts): a bulk pull in runs, any
- * other (a 50 MB notes.writeFile) as staged parts. Notifications and letters go to the leader too
+ * other (a notes.writeFile of a few MB) as staged parts, at most what the leader takes without
+ * stalling its event loop (MAX_WRITE_BYTES, MAX_STAGED_CHARS: refused here, nothing sent). Notifications and letters go to the leader too
  * (plugin-notice-writes.ts). Not carried, so it fails with "needs the leader" here instead of writing
  * a copy: `router.intake` (server-api.ts says why).
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { hasCapability } from '../capabilities.js'
 import { NoteConflictError } from './notes-service.js'
-import { SEND_LIMIT, encodeArgs, jsonSize, partsOf } from './plugin-write-wire.js'
+import { SEND_LIMIT, encodeArgs, jsonSize, partsOf, writeTooLarge } from './plugin-write-wire.js'
 import type { NoticeWriteName } from './plugin-notice-writes.js'
 import {
   PLUGIN_WRITES, emitPluginEvent,
@@ -114,6 +115,10 @@ export async function leaderWrite(scope: PluginWriteScope, call: string, args: u
   const client = backendLeaderClient()
   const didNot = (why: string) => Object.assign(new Error(`${call} did not go through: ${why}; nothing was written on this machine`), { code: 'leader_away' })
   if (!client) throw didNot('the leader is away (this machine has no link to it yet)')
+  // Too big for the leader to take without stalling its event loop: refused here, nothing sent.
+  const tooLarge = (why: string) => Object.assign(new Error(`${call} did not go through: ${why}; nothing was written`), { code: 'too_large' })
+  const big = writeTooLarge(call, args)
+  if (big) throw tooLarge(big)
   args = encodeArgs(call, args)
   const key = writeKey(scope.pluginId, call, args)
   const earlier = unsettledOpId(key)
@@ -126,7 +131,13 @@ export async function leaderWrite(scope: PluginWriteScope, call: string, args: u
   const claim = { keepsTasks: scope.keepsTasks, syncs: await scope.syncs() }
   let body: Record<string, unknown> = { pluginId: scope.pluginId, call, args, opId, scope: claim }
   // Too big for one request: the arguments go first as staged parts, and the write names them.
-  const parts = jsonSize(body) > SEND_LIMIT ? partsOf(args) : null
+  let parts: string[] | null = null
+  if (jsonSize(body) > SEND_LIMIT) {
+    const text = JSON.stringify(args)
+    const over = writeTooLarge(call, args, text.length)
+    if (over) throw tooLarge(over)
+    parts = partsOf(text)
+  }
   if (parts) body = { pluginId: scope.pluginId, call, parts: parts.length, opId, scope: claim }
   let staged = false
   const stage = async (): Promise<void> => {
