@@ -1006,6 +1006,68 @@ export function activate(walnut: any) {
       expect((await fsp.readdir(legacyCache).catch(() => [] as string[])).length).toBe(legacyBefore);
     });
 
+    // 2026-11-29: a plugin importing Walnut's core was ONE 19 MB file (most of src/, pulled
+    // in through the core's own dynamic imports), whose evaluation held the server's loop
+    // 1.0 to 1.25 s at every start. Split, code behind a dynamic import is its own chunk,
+    // parsed only when that import runs, so the chunks stay while the plugin does.
+    it('code behind a dynamic import is a chunk of its own, kept on disk while the plugin runs', async () => {
+      setPluginPackageWritableForTesting(false);
+      const pluginDir = path.join(tmpDir, 'plugins', 'later-chunk');
+      await writeManifest(pluginDir, {
+        id: 'later-chunk', name: 'Later Chunk', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'plugin.ts',
+      });
+      await writePluginTs(pluginDir, `
+import yaml from 'js-yaml';
+export function activate(walnut: any) {
+  walnut.registry.tool({
+    name: 'later',
+    description: 'Runs code the load did not parse',
+    async execute() { const { later } = await import('./later.js'); return later(yaml.load('n: 2')); },
+  });
+}
+`);
+      await fsp.writeFile(path.join(pluginDir, 'later.ts'), `export function later(doc: any) { return 'only-in-the-later-chunk:' + doc.n; }\n`);
+      const registry = new IntegrationRegistry();
+
+      await load(registry);
+
+      expect(getPluginLifecycleRecords(registry)).toContainEqual(expect.objectContaining({ id: 'later-chunk', state: 'active' }));
+      const dir = await resolvePluginBundleDir(getRunningPackageRoot());
+      const files = (await fsp.readdir(dir)).filter((name) => name.startsWith('later-chunk-'));
+      const entry = files.find((name) => /^later-chunk-p\d+-[0-9a-f-]{36}\.mjs$/.test(name));
+      expect(entry).toBeDefined();
+      const chunks = files.filter((name) => name !== entry);
+      expect(chunks.length).toBeGreaterThan(0);
+      expect(await fsp.readFile(path.join(dir, entry!), 'utf8')).not.toContain('only-in-the-later-chunk');
+      const bodies = await Promise.all(chunks.map((name) => fsp.readFile(path.join(dir, name), 'utf8')));
+      expect(bodies.some((body) => body.includes('only-in-the-later-chunk'))).toBe(true);
+      // The chunk is imported after the load, from the files it left.
+      const tool = registry.get('later-chunk')?.tools?.[0];
+      expect(await tool!.execute({})).toContain('only-in-the-later-chunk:2');
+    });
+
+    it('refuses a plugin whose server code imports a file as an asset, and leaves none of its files', async () => {
+      setPluginPackageWritableForTesting(false);
+      const pluginDir = path.join(tmpDir, 'plugins', 'asset-import');
+      await writeManifest(pluginDir, {
+        id: 'asset-import', name: 'Asset Import', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'plugin.ts',
+      });
+      await fsp.writeFile(path.join(pluginDir, 'data.bin'), 'BIN');
+      await writePluginTs(pluginDir, `
+import data from './data.bin' with { type: 'file' };
+export function activate() { return data; }
+`);
+      const registry = new IntegrationRegistry();
+
+      await load(registry);
+
+      const record = getPluginLifecycleRecords(registry).find((r) => r.id === 'asset-import');
+      expect(record?.state).not.toBe('active');
+      expect(JSON.stringify(record)).toMatch(/as an asset/);
+      const dir = await resolvePluginBundleDir(getRunningPackageRoot());
+      expect((await fsp.readdir(dir)).filter((name) => name.startsWith('asset-import-'))).toEqual([]);
+    });
+
     // Root passes every access check, so a 0555 dir only reads as read-only to others.
     it.skipIf(process.getuid?.() === 0)('decides by a real access check on the package root', async () => {
       const writableRoot = path.join(tmpDir, 'pkg-writable');

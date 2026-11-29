@@ -46,6 +46,7 @@ import { setExtIndexes } from './ext-index-registry.js';
 import type { IntegrationRegistry } from './integration-registry.js';
 import { PluginBootSentinel, pluginSafeModeEnabled } from './plugins/boot-sentinel.js';
 import { resolvePluginSourceTree } from './plugins/plugin-source-tree.js';
+import { bundlePackageImports, bundleStem, pruneDeadBundles, removeBundleOf } from './plugins/plugin-bundle-files.js';
 import { PluginContext } from './plugins/plugin-context.js';
 import {
   PluginManager,
@@ -740,7 +741,7 @@ async function discoverManagedPlugin(
 // (src/lib/transpile.ts) bundles the plugin on-the-fly, rebasing parent imports
 // to the real src/ tree.
 
-type BundleOutcome = { outfile: string; error?: undefined } | { outfile?: undefined; error: string };
+type BundleOutcome = { outfile: string; files: string[]; packages: string[]; error?: undefined } | { outfile?: undefined; files?: undefined; packages?: undefined; error: string };
 
 /**
  * Where on-the-fly plugin bundles are written. Normally INSIDE the running package
@@ -826,21 +827,31 @@ async function bundleExternalPlugin(
     const tree = resolvePluginSourceTree(RUNNING_PACKAGE_ROOT);
 
     const cacheDir = await resolvePluginBundleDir(tree.nodeModulesRoot);
-    const outfile = path.join(cacheDir, `${pluginName}-${randomUUID()}.mjs`);
+    // In the background: it reads the whole directory, and nothing this build writes is its to remove.
+    void pruneDeadBundles(cacheDir);
+    const outfile = path.join(cacheDir, `${bundleStem(pluginName)}.mjs`);
 
     // The bundle exists only to rebase the plugin's own parent-directory imports
     // (../../core/, ../../utils/, etc.) onto walnut's src/ tree; every npm package
     // stays an import resolved at runtime from walnut's node_modules (listing them
     // was whack-a-mole: one native module, then the next, broke it). src/, not dist/:
-    // tsup bundles everything, so dist/ lacks individual module files.
-    await bundleEsm({
-      entry: entryFile,
-      outfile,
-      banner: PLUGIN_BUNDLE_BANNER,
-      resolveParent: pluginParentResolver(pluginDir, tree.srcIntegrationsDir ?? BUILTIN_DIR),
-    });
-
-    return { outfile };
+    // tsup bundles everything, so dist/ lacks individual module files. Split at every
+    // dynamic import, so a load parses only what it runs (plugins/plugin-bundle-files.ts).
+    const packages = new Set<string>();
+    try {
+      const files = await bundleEsm({
+        entry: entryFile,
+        outfile,
+        banner: PLUGIN_BUNDLE_BANNER,
+        resolveParent: pluginParentResolver(pluginDir, tree.srcIntegrationsDir ?? BUILTIN_DIR),
+        split: true,
+        onCode: (code) => { for (const spec of bundlePackageImports(code)) packages.add(spec); },
+      });
+      return { outfile, files, packages: [...packages] };
+    } catch (err) {
+      await removeBundleOf(outfile);
+      throw err;
+    }
   } catch (err) {
     return { error: bundleErrorText(err, pluginDir) };
   }

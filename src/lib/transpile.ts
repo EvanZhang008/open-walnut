@@ -4,7 +4,8 @@
  *
  * Walnut runs only on bun, whose bundler is built in (`Bun.build`): no esbuild,
  * which the compiled file does not carry. It bundles the plugin into one ES
- * module, keeps every npm package an import resolved at runtime, and lets the
+ * module (or an entry and its chunks, `split`), keeps every npm package an
+ * import resolved at runtime, and lets the
  * caller place the plugin's parent-relative imports (`../../core/x.js`).
  * A failure throws an Error whose lines read
  * `<file>:<line>:<column>: ERROR: <text>` (the shape esbuild printed, which
@@ -37,6 +38,19 @@ export interface BundleRequest {
    * at run time, so its job bundle must inline them from the same tree.
    */
   fallbackPackageRoot?: string
+  /**
+   * Split the code at every dynamic import: `outfile` holds the entry, and each chunk is a
+   * file beside it named `<outfile's stem>-<hash>.mjs`, imported only when its import runs.
+   * A server-side plugin bundle pulls a private copy of most of Walnut's src/ through the
+   * dynamic imports of the core modules it uses (2026-11-29: 2,926 modules, 19 MB in one
+   * file, whose parse held the loop 0.8 s at every boot); split, a load parses only what it
+   * runs, one chunk at a time. The chunks must stay on disk while the module may import them.
+   * An asset output (`import f from './x.bin' with { type: 'file' }`) is refused, as the
+   * one-file bundle refused it: Bun names it by a path relative to the working directory.
+   */
+  split?: boolean
+  /** With split: each code output's text, as it is written (no second read from disk). */
+  onCode?(code: string): void
 }
 
 
@@ -48,7 +62,7 @@ interface BunBuildLog {
 interface BunBuildOutput {
   success: boolean
   logs: BunBuildLog[]
-  outputs: Array<{ text(): Promise<string> }>
+  outputs: Array<{ path: string; kind?: string; text(): Promise<string> }>
 }
 
 interface BunBuildPluginBuilder {
@@ -66,12 +80,23 @@ interface BunBuildConfig {
   banner: string
   throw: false
   plugins: Array<{ name: string; setup(builder: BunBuildPluginBuilder): void }>
+  splitting?: boolean
+  outdir?: string
+  naming?: { entry: string; chunk: string; asset: string }
 }
 
-/** Bundle `entry` into the ES module `outfile`. Throws on a runtime without Bun.build (Node). */
-export async function bundleEsm(req: BundleRequest): Promise<void> {
+/**
+ * Bundle `entry` into the ES module `outfile` (with `split`, its chunks beside it); the
+ * files written, entry first. Throws on a runtime without Bun.build (Node).
+ */
+export async function bundleEsm(req: BundleRequest): Promise<string[]> {
   if (!ON_BUN) throw new Error(`bundling a plugin needs bun's bundler, and this process runs on Node ${process.version}`)
+  const stem = path.basename(req.outfile).replace(/\.m?js$/, '')
   const result = await bunGlobal<{ build(config: BunBuildConfig): Promise<BunBuildOutput> }>().build({
+    // Split: every output is named after outfile and written beside it, so every chunk's
+    // import.meta.url names the directory one file did (src/constants.ts and others find
+    // Walnut's files from there), and two bundles of one plugin never share a file.
+    ...(req.split ? { splitting: true, naming: { entry: path.basename(req.outfile), chunk: `${stem}-[hash].mjs`, asset: `${stem}-[name]-[hash].[ext]` } } : {}),
     entrypoints: [req.entry],
     target: req.selfContained ? 'node' : 'bun',
     format: 'esm',
@@ -90,16 +115,43 @@ export async function bundleEsm(req: BundleRequest): Promise<void> {
       },
     }],
   })
-  if (!result.success || result.outputs.length !== 1) {
+  if (!result.success || (req.split ? result.outputs.length === 0 : result.outputs.length !== 1)) {
     const lines = result.logs.map((entry) => {
       const at = entry.position ? `${entry.position.file}:${entry.position.line}:${entry.position.column}: ` : ''
       return `${at}ERROR: ${entry.message}`
     })
-    if (lines.length === 0) lines.push(`ERROR: the bundle has ${result.outputs.length} outputs, not 1`)
+    if (lines.length === 0) lines.push(`ERROR: the bundle has ${result.outputs.length} outputs, not ${req.split ? 'one or more' : '1'}`)
     throw new Error(`Build failed with ${lines.length} error${lines.length === 1 ? '' : 's'}:\n${lines.join('\n')}`)
   }
+  if (req.split) return writeSplit(req, result.outputs)
   await fs.mkdir(path.dirname(req.outfile), { recursive: true })
   await fs.writeFile(req.outfile, await result.outputs[0]!.text())
+  return [req.outfile]
+}
+
+/** Code outputs written per batch, and the loop's turn between batches. */
+const WRITE_BATCH = 32
+
+/** Write a split build's in-memory outputs beside outfile; the files, entry first. */
+async function writeSplit(req: BundleRequest, outputs: BunBuildOutput['outputs']): Promise<string[]> {
+  const dir = path.dirname(req.outfile)
+  const asset = outputs.find((o) => o.kind === 'asset')
+  if (asset) {
+    throw new Error(`Build failed with 1 error:\nERROR: a plugin's server code cannot import a file as an asset (${path.basename(asset.path)}): read it from the plugin's directory instead`)
+  }
+  const entry = path.resolve(req.outfile)
+  const files = outputs.map((o) => path.resolve(dir, o.path))
+  if (!files.includes(entry)) throw new Error(`the bundle has no entry file ${req.outfile}`)
+  await fs.mkdir(dir, { recursive: true })
+  for (let i = 0; i < outputs.length; i += WRITE_BATCH) {
+    await Promise.all(outputs.slice(i, i + WRITE_BATCH).map(async (o, j) => {
+      const code = await o.text()
+      req.onCode?.(code)
+      await fs.writeFile(files[i + j]!, code)
+    }))
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+  return [entry, ...files.filter((f) => f !== entry)]
 }
 
 const NODE_MODULES_SEGMENT = `${path.sep}node_modules${path.sep}`

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { PluginManifest } from '../integration-types.js'
 import { moduleHasJobs } from '../plugin-jobs/manifest.js'
 import { PluginRestartRequiredError } from './restart-pending.js'
+import { removeBundleFiles, trackBundle, warmBundlePackages } from './plugin-bundle-files.js'
 import {
   createPluginGeneration,
   disposePluginGeneration,
@@ -40,7 +41,11 @@ interface LoadOptions {
   dir: string
   builtin: boolean
   manifest: PluginManifest
-  bundle(dir: string, entry: string): Promise<{ outfile?: string; error?: string }>
+  /**
+   * `files`: every file of the bundle, entry first (a split bundle's chunks); absent = the entry
+   * alone. `packages`: the npm packages its code imports, warmed one per turn before the entry.
+   */
+  bundle(dir: string, entry: string): Promise<{ outfile?: string; files?: string[]; packages?: string[]; error?: string }>
   deadline<T>(pending: Promise<T>, id: string, phase: string): Promise<T>
   cacheRoot?: string
   replacement?: boolean
@@ -61,24 +66,55 @@ type Loaded = {
 
 const pendingEvaluations = new Set<string>()
 
-async function evaluate(options: LoadOptions, file: string, cacheBust: boolean): Promise<Record<string, any>> {
+/**
+ * `before` runs first (a bundle's package warm-up, which never throws), counted as part of the
+ * evaluation for a concurrent load but not under the code deadline: that bounds the plugin's
+ * code, not the turns the loop takes back in between. `importing` is told right before the import.
+ */
+async function evaluate(
+  options: LoadOptions, file: string, cacheBust: boolean,
+  hooks: { before?: () => Promise<unknown>; importing?: () => void } = {},
+): Promise<Record<string, any>> {
   const url = pathToFileURL(file).href + (cacheBust ? `?v=${randomUUID()}` : '')
   const key = path.resolve(options.dir)
   pendingEvaluations.add(key)
+  if (hooks.before) await hooks.before().catch(() => undefined)
+  hooks.importing?.()
   const work = import(url)
   void work.then(() => pendingEvaluations.delete(key), () => pendingEvaluations.delete(key))
   return options.deadline(work, options.manifest.id, 'module evaluation')
 }
 
-/** A .ts plugin is bundled onto Walnut's source tree; the bundle is one throwaway file. */
+/**
+ * A .ts plugin is bundled onto Walnut's source tree. A one-file bundle goes once
+ * evaluated. A split one's chunks are imported as the code reaches them, so once its
+ * entry is imported its files stay until the process exits, whatever becomes of the
+ * load: failed, timed out, disposed or replaced (plugin-bundle-files.ts).
+ */
 async function loadBundled(options: LoadOptions, entry: string): Promise<Loaded> {
   const result = await options.bundle(options.dir, entry)
   if (!result.outfile) throw new Error(`could not be bundled: ${result.error}`)
+  const files = result.files ?? [result.outfile]
+  const split = files.length > 1
+  const bundle = trackBundle(files)
+  const outfile = result.outfile
+  let mod: Record<string, any>
   try {
-    return { mod: await evaluate(options, result.outfile, true) }
-  } finally {
-    await fs.unlink(result.outfile).catch(() => undefined)
+    mod = await evaluate(options, outfile, true, {
+      before: () => warmBundlePackages(outfile, result.packages ?? []),
+      importing: bundle.evaluated,
+    })
+  } catch (error) {
+    if (split) await bundle.release()
+    else await removeBundleFiles(files)
+    throw error
   }
+  if (!split) {
+    await removeBundleFiles(files)
+    return { mod }
+  }
+  await bundle.release()
+  return { mod, dispose: () => bundle.release() }
 }
 
 async function loadPrecompiled(options: LoadOptions, entry: string): Promise<Loaded> {

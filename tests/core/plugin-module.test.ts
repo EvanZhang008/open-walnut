@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { preparePluginModule } from '../../src/core/plugins/plugin-module.js'
+import { bundleStem, keptBundles, removeKeptBundlesNow, resetBundleFilesForTesting, touchKeptBundles } from '../../src/core/plugins/plugin-bundle-files.js'
 import { createPluginGeneration, resetGenerationStateForTesting, setCopyRetryDelayForTesting } from '../../src/core/plugins/plugin-module-snapshot.js'
 import type { PluginManifest } from '../../src/core/integration-types.js'
 
@@ -330,6 +331,65 @@ describe('preparePluginModule:what it never touches', () => {
     expect(module.dispose).toBeUndefined()
     expect(await generations('ts-plugin')).toEqual([])
     expect(await fsp.readdir(bundleDir)).toEqual([])
+  })
+
+  describe('a split bundle (an entry and the chunks it imports later)', () => {
+    afterEach(() => resetBundleFilesForTesting())
+
+    /** A bundler that writes a split bundle: the entry imports its chunk only when activate runs. */
+    function splitBundler(entrySource = '') {
+      return vi.fn(async () => {
+        const stem = bundleStem('split-plugin')
+        const outfile = path.join(bundleDir, `${stem}.mjs`)
+        const chunk = path.join(bundleDir, `${stem}-c1.mjs`)
+        await fsp.writeFile(chunk, 'export const later = "chunk-ran"\n')
+        await fsp.writeFile(outfile, `${entrySource}\nexport async function activate() { return (await import("./${path.basename(chunk)}")).later }\n`)
+        return { outfile, files: [outfile, chunk], packages: [] }
+      })
+    }
+    const old = new Date(Date.now() - 3 * 60 * 60_000)
+
+    it('keeps its files after a dispose, for the chunks its code imports later; they go at exit', async () => {
+      const dir = await writePlugin('split-plugin', { 'index.ts': 'export function activate() {}\n' })
+      bundle = splitBundler()
+
+      const module = await prepare(dir, { id: 'split-plugin', apiVersion: 1, server: 'index.ts' })
+      const files = (await fsp.readdir(bundleDir)).map((n) => path.join(bundleDir, n))
+      expect(files).toHaveLength(2)
+      await module.dispose!()
+
+      expect(await module.activate!({})).toBe('chunk-ran')
+      expect(keptBundles()).toEqual([files.find((f) => !f.endsWith('-c1.mjs'))])
+      removeKeptBundlesNow()
+      expect(await fsp.readdir(bundleDir)).toEqual([])
+    })
+
+    it('keeps and touches the files of an evaluation that timed out, which may still import a chunk', async () => {
+      const dir = await writePlugin('split-plugin', { 'index.ts': 'export function activate() {}\n' })
+      bundle = splitBundler('await new Promise((resolve) => { globalThis.__releaseSplit = resolve })')
+      try {
+        await expect(preparePluginModule({
+          dir, builtin: false, manifest: { id: 'split-plugin', name: 'Split', apiVersion: 1, server: 'index.ts' },
+          bundle: bundle as never, cacheRoot,
+          deadline: async (pending) => {
+            await vi.waitFor(() => expect((globalThis as any).__releaseSplit).toBeTypeOf('function'))
+            void pending.catch(() => {})
+            throw Object.assign(new Error('evaluation timed out'), { name: 'PluginCodeTimeoutError' })
+          },
+        })).rejects.toThrow('evaluation timed out')
+
+        const names = await fsp.readdir(bundleDir)
+        expect(names).toHaveLength(2)
+        const entry = path.join(bundleDir, names.find((n) => !n.endsWith('-c1.mjs'))!)
+        expect(keptBundles()).toEqual([entry])
+        await fsp.utimes(entry, old, old)
+        await touchKeptBundles()
+        expect(Date.now() - (await fsp.stat(entry)).mtimeMs).toBeLessThan(60_000)
+      } finally {
+        ;(globalThis as any).__releaseSplit?.()
+        delete (globalThis as any).__releaseSplit
+      }
+    })
   })
 
   it('disposes only its own generation', async () => {
