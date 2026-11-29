@@ -14,6 +14,7 @@
 import type { Request, Response, Router } from 'express'
 import { validatePluginId } from '../../core/plugins/ids.js'
 import { linkFailureAnswer } from '../middleware/link-failure-answer.js'
+import type { BackendPlacementConfig } from '../../core/plugins/backend-runner.js'
 
 function idOf(value: string | string[] | undefined): string {
   return validatePluginId(Array.isArray(value) ? value[0] ?? '' : value ?? '')
@@ -34,6 +35,27 @@ function answerError(req: Request, res: Response, error: unknown): void {
   const link = (error as { status?: unknown } | null)?.status === undefined ? linkFailureAnswer(error, req.method) : null
   if (link) { res.status(link.status).json({ error: words, code: link.code }); return }
   res.status(statusOf(error)).json({ error: words })
+}
+
+/**
+ * What a "Runs on" choice means for a built-in plugin's backend while the experiment
+ * plugin_backend_on_host is on: null when it places no backend (the experiment off, a plugin the
+ * person installed, whose choice moves only its jobs), else taken (with the words for a placement
+ * on the machine that led before) or refused with why. Nothing is copied either way.
+ */
+async function builtinBackendPlacement(pluginId: string, runOn: string, config: { hosts?: Record<string, { label?: string }> } & BackendPlacementConfig): Promise<{ ok: true; words?: string } | { ok: false; why: string } | null> {
+  const { backendExperimentOn } = await import('../../core/plugins/backend-runner.js')
+  if (!backendExperimentOn(config) || pluginId === 'local') return null
+  const [{ registry }, { pluginIsBuiltin, getPluginLifecycleRecords }, { checkBackendPlacement, formerLeaderPlacementWords }, { formerLeaderHost }] = await Promise.all([
+    import('../../core/integration-registry.js'), import('../../core/integration-loader.js'),
+    import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'),
+  ])
+  if (pluginIsBuiltin(registry, pluginId) !== true) return null
+  const name = getPluginLifecycleRecords(registry).find((r) => r.id === pluginId)?.name ?? pluginId
+  const label = runOn ? config.hosts?.[runOn]?.label : undefined
+  const check = checkBackendPlacement({ pluginName: name, host: runOn, ...(label ? { hostLabel: label } : {}), formerLeader: formerLeaderHost() })
+  if (!check.ok) return check
+  return check.where === 'former-leader' ? { ok: true, words: formerLeaderPlacementWords(name, label?.trim() || check.host) } : { ok: true }
 }
 
 export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean }): void {
@@ -81,18 +103,26 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       const raw = (req.body as { runOn?: unknown } | undefined)?.runOn
       const runOn = typeof raw === 'string' ? raw.trim() : ''
       const { getConfig, setPluginJobsRunOn } = await import('../../core/config-manager.js')
+      const config = await getConfig()
       if (runOn && runOn !== '__local__') {
-        const hosts = (await getConfig()).hosts ?? {}
+        const hosts = config.hosts ?? {}
         if (!Object.prototype.hasOwnProperty.call(hosts, runOn)) {
           res.status(400).json({ error: `${runOn} is not a host in Settings, Hosts` })
           return
         }
       }
+      // With the experiment plugin_backend_on_host, a built-in plugin's "Runs on" places its backend:
+      // only here or on the machine that led before the switch (plugins/backend-placement.ts).
+      const backend = await builtinBackendPlacement(pluginId, runOn, config)
+      if (backend && !backend.ok) {
+        res.status(400).json({ error: backend.why, code: 'backend_placement_refused' })
+        return
+      }
       await setPluginJobsRunOn(pluginId, runOn)
       const { emitConfigChanged } = await import('../../core/config-broadcast.js')
       // The whole config, as every writer sends it: a client takes the payload as its config.
       emitConfigChanged(await getConfig(), ['web-ui'], { source: 'api' })
-      res.json({ pluginId, runOn: runOn || '__local__' })
+      res.json({ pluginId, runOn: runOn || '__local__', ...(backend?.ok && backend.words ? { backend: backend.words } : {}) })
     } catch (error) {
       answerError(req, res, error)
     }

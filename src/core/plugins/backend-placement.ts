@@ -1,0 +1,121 @@
+/**
+ * Where a plugin's backend may run when it is not this server (the experiment
+ * `plugin_backend_on_host`, capabilities/plugin-backends.ts): the leader's own rules, pure. The
+ * person picks the machine with the plugin's one "Runs on" setting (`plugin_jobs.<id>.run_on`,
+ * config-manager.ts setPluginJobsRunOn).
+ *
+ *   checkBackendPlacement   a choice is taken only for the leader itself or the machine that led
+ *                           before the switch (machine-facts.ts, plugins-on-hosts.ts
+ *                           formerLeaderHost): that machine already keeps the plugin's settings and
+ *                           credentials in its handed-over home. Any other machine is refused at
+ *                           once, and nothing is copied: copying credentials is the person's own
+ *                           decision. Whether that home really holds the plugin's settings is read
+ *                           on that machine (replica/plugin-backends.ts) and comes back in its report.
+ *   backendsPlacedOn        the built-in plugins a host's replica is told to run (its spec's
+ *                           `settings.pluginBackends`): sorted and deduplicated, so the spec is the
+ *                           same bytes for the same choice; empty with the experiment off.
+ *   leaderRunsBackend       one runner: the leader runs a placed plugin itself until that host's
+ *                           replica reports it live there, and again as soon as the report is gone
+ *                           (the host away, its daemon's fallback program, an older build).
+ *
+ * Phase 1 places built-in plugins only: their code ships in every build, so only their settings and
+ * credentials come from the handed-over home. A plugin installed by the person keeps its "Runs on"
+ * meaning of today (where its background jobs run, plugin-jobs/), and its backend stays here.
+ */
+import { validatePluginId } from './ids.js'
+
+export const LEADER_HOST = '__local__'
+
+/** What a host's replica reports per plugin backend (replica/plugin-backends.ts). */
+export interface PluginBackendReport {
+  state: 'live' | 'not-loaded'
+  /** Why it does not run there, in words a person reads. */
+  why?: string
+  /** The plugin wrote a credential of its own there (its handed-over copy is older now). */
+  wroteSecret?: true
+}
+
+export type BackendPlacementCheck =
+  | { ok: true; where: 'leader' }
+  | { ok: true; where: 'former-leader'; host: string }
+  | { ok: false; why: string }
+
+/** A host key that means this server's own machine. */
+export function isLeaderHost(host: string | null | undefined): boolean {
+  const h = (host ?? '').trim()
+  return h === '' || h === LEADER_HOST
+}
+
+/**
+ * Whether a plugin's backend may be placed on `host` (a host key, '' or `__local__` for the
+ * leader). `formerLeader`: the host key of the machine that led before the switch, or null.
+ */
+export function checkBackendPlacement(o: { pluginName: string; host: string; hostLabel?: string; formerLeader: string | null }): BackendPlacementCheck {
+  if (isLeaderHost(o.host)) return { ok: true, where: 'leader' }
+  const host = o.host.trim()
+  if (o.formerLeader && host === o.formerLeader) return { ok: true, where: 'former-leader', host }
+  const label = o.hostLabel?.trim() && o.hostLabel.trim() !== host ? `${o.hostLabel.trim()} (${host})` : host
+  return {
+    ok: false,
+    why: `${o.pluginName} cannot run on ${label}: its settings and credentials are not on that machine, and putting them there means copying them, which is your own decision. Nothing was copied.`,
+  }
+}
+
+/** The words a placement on the machine that led before says until that machine reports it live. */
+export function formerLeaderPlacementWords(pluginName: string, host: string): string {
+  return `${pluginName} moves to ${host} once that machine says its handed-over home holds the plugin's settings; until then it runs here.`
+}
+
+/** A plugin id list as a spec carries it: valid ids only, sorted, deduplicated. */
+export function backendIdList(ids: Iterable<unknown>): string[] {
+  const out = new Set<string>()
+  for (const id of ids) {
+    if (typeof id !== 'string') continue
+    try { out.add(validatePluginId(id)) } catch { /* not a plugin id: never named */ }
+  }
+  return [...out].sort()
+}
+
+/**
+ * The built-in plugins whose backend `hostKey`'s replica is told to run. Empty unless the
+ * experiment is on and `hostKey` is the machine that led before the switch.
+ */
+export function backendsPlacedOn(hostKey: string, o: {
+  experimentOn: boolean
+  formerLeader: string | null
+  /** `plugin_jobs` of the config: each plugin's "Runs on" choice. */
+  runOn: Readonly<Record<string, { run_on?: unknown } | undefined>> | undefined
+  /** Whether this build ships the plugin (its code is on every machine). */
+  builtin: (pluginId: string) => boolean
+}): string[] {
+  if (!o.experimentOn || !o.formerLeader || isLeaderHost(hostKey) || hostKey !== o.formerLeader) return []
+  const ids: string[] = []
+  for (const [id, entry] of Object.entries(o.runOn ?? {})) {
+    const on = typeof entry?.run_on === 'string' ? entry.run_on.trim() : ''
+    if (on !== hostKey || id === 'local' || !o.builtin(id)) continue
+    ids.push(id)
+  }
+  return backendIdList(ids)
+}
+
+/** What the leader reads of a host's replica (a host server view, manager-types.ts). */
+export interface BackendHostView {
+  phase: string
+  program?: string
+  server?: { pluginBackends?: unknown } | null
+}
+
+/**
+ * Whether the leader runs `pluginId`'s backend itself: yes, unless it is placed on a host whose
+ * replica reports it live now. `placedOn` null: not placed (the experiment off, or the leader).
+ */
+export function leaderRunsBackend(pluginId: string, placedOn: string | null, view: BackendHostView | undefined): { runs: boolean; why: string } {
+  if (!placedOn) return { runs: true, why: 'it is not placed on another machine' }
+  if (!view || view.phase !== 'running' || !view.server) return { runs: true, why: `${placedOn} has no fresh report` }
+  if (view.program !== 'replica') return { runs: true, why: `${placedOn} runs ${view.program === 'fallback' ? 'its fallback program' : 'no Walnut replica'}` }
+  const reports = view.server.pluginBackends
+  const report = reports && typeof reports === 'object' && !Array.isArray(reports) ? (reports as Record<string, PluginBackendReport | undefined>)[pluginId] : undefined
+  if (!report) return { runs: true, why: `${placedOn} does not report it` }
+  if (report.state !== 'live') return { runs: true, why: `${placedOn} does not run it${report.why ? `: ${report.why}` : ''}` }
+  return { runs: false, why: `Its backend runs on ${placedOn}, the machine that led before the switch.` }
+}

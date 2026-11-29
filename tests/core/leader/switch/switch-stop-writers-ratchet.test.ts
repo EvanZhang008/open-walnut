@@ -87,6 +87,7 @@ const STOPS: Record<string, [Kind, string]> = {
   'turnRunHandle.stop': ['short', 'a step in flight updates a session'],
   'autoRecoverHandle.stop': ['short', 'a step in flight enqueues or starts a session'],
   'pluginAutoUpdateHandle.stop': ['short', 'a round in flight writes plugin-stores (rebuildable) and reloads a plugin'],
+  stopLeaderBackendRunner: ['short', 'a settle in flight loads one plugin again here or holds it (plugin data; never config.yaml)'],
   stopTimeTracking: ['short', 'an async bank() in flight appends to time-tracking/<day>.jsonl'],
   'hookDispatcher.destroy': ['short', 'a hook in flight may write its session\'s records'],
   'sessionRunner.destroy': ['short', 'detaches; a daemon event in flight may update a session record'],

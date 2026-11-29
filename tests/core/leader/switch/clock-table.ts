@@ -73,6 +73,7 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/core/org/thread-recheck.ts': [['stopped', 'stopped by stopServer before the final batch', 'threadAnswersHandle.stop(']],
   'src/core/org/thread-reply.ts': [['stopped', 'stopped by stopServer before the final batch', 'threadRepliesHandle.stop(']],
   'src/core/peers/gateway-answer.ts': [['none', 'Every 60 s only while refusals are logged: log lines (logs/, rebuildable); clears itself when the refusal log is empty (:~128).']],
+  'src/core/plugins/backend-runner.ts': [['stopped', 'stopped by stopServer before the final batch; a look in flight loads one plugin again here or holds it', 'stopLeaderBackendRunner(']],
   'src/core/plugins/plugin-bundle-files.ts': [['none', 'Touches the mtime of the split plugin bundle files this process keeps (every 20 min, so another process does not prune them); touches only files in the plugin bundle cache dir (rebuildable), writes no leader data.']],
   'src/core/plugins/plugin-file-area.ts': [['stopped', 'stopped by stopServer before the final batch', 'disposeLoadedPlugins(']],
   'src/core/projection-cache.ts': [['none', 'Every SELF_HEAL_INTERVAL_MS (5 min) re-pushes cache projections and alive-session transcript tails to the cloud companion over the daemon bridge (network only). Reads cache/projections and cache/transcripts (rebuildable);']],

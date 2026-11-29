@@ -53,6 +53,11 @@ export interface PluginDefinition {
   failureCount?: number
   /** Why the last activation failed, when a persisted record knows (shown on a quarantined row). */
   lastError?: string
+  /**
+   * Its backend runs on another machine now (plugins/backend-elsewhere.ts): `disabled` with this
+   * reason, recorded nowhere on disk, so it comes back here once that machine stops running it.
+   */
+  heldElsewhere?: string
   activate(context: PluginContext): void | Disposable | Promise<void | Disposable>
   deactivate?(): void | Promise<void>
 }
@@ -162,9 +167,10 @@ export class PluginManager implements Disposable {
       state = 'quarantined'
       reason = 'Quarantined after repeated activation failures'
       error = definition.lastError
-    } else if (definition.enabled === false || (this.safeMode && !definition.builtin)) {
+    } else if (definition.enabled === false || (this.safeMode && !definition.builtin) || definition.heldElsewhere) {
       state = 'disabled'
       if (this.safeMode && !definition.builtin) reason = 'Disabled by Safe Mode'
+      else if (definition.enabled !== false && definition.heldElsewhere) reason = definition.heldElsewhere
     }
 
     const plugin: ManagedPlugin = {

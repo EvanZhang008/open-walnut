@@ -106,7 +106,7 @@ import * as chatHistory from '../core/chat-history.js'
 import { gitPullWalnut, commitIfDirty, autoSync, isGitAvailable, isLockContention, checkRepoSize, getSyncGuardState, REPO_SIZE_RECOVERY_KEY, gitQuietAt, endGitQuiet, quietGitWriters, waitForSyncSettled } from '../integrations/git-sync.js'
 import { bootPull, dataRepoReady } from './data-repo-boot.js'
 import { registry } from '../core/integration-registry.js'
-import { clearPluginQuarantine, disableLoadedPlugin, disposeLoadedPlugins, forgetBundledPlugin, isStoreSourcePlugin, getPluginJobSources, getPluginLifecycleRecords, getPluginReloadIds, isPluginCatalogueLoading, loadNewPlugins, loadPlugins, migrateConfigToPlugins, pluginsDeclaringHubPorts, pluginsKeepingTasks, reloadLoadedPlugin, reloadLoadedPlugins, runPluginMigrations, getUnconfiguredPlugins, pluginStarting } from '../core/integration-loader.js'
+import { clearPluginQuarantine, disableLoadedPlugin, disposeLoadedPlugins, forgetBundledPlugin, isStoreSourcePlugin, getPluginJobSources, getPluginLifecycleRecords, getPluginReloadIds, isPluginCatalogueLoading, loadNewPlugins, loadPlugins, migrateConfigToPlugins, pluginsDeclaringHubPorts, pluginsKeepingTasks, reloadLoadedPlugin, reloadLoadedPlugins, runPluginMigrations, settlePluginBackend, getUnconfiguredPlugins, pluginStarting } from '../core/integration-loader.js'
 import { disposeCoreServices, publishCalendarSource, publishFeatureNodes, publishMailCalendarCredentials } from '../core/platform-services.js'
 import type { SyncPollContext } from '../core/integration-types.js'
 import { recordSyncSuccess, recordSyncFailure, decideSyncFailureNotice, decideConnectionNotice, getSyncHealth, reconcileCardWanted, StreakWarnings, type ConnectionWatch } from '../core/plugin-sync-health.js'
@@ -719,6 +719,8 @@ let hostReplicaFront: import('../replica/front.js').ReplicaFront | null = null
 let hostReplicaAway: { stop(): void } | null = null
 /** A host replica's console door (replica/console-door.ts): the handed-over leader's address on its machine. Null elsewhere. */
 let hostConsoleDoor: import('../replica/console-door.js').ConsoleDoor | null = null
+/** The leader's runner of plugin backends placed on another machine (plugins/backend-runner.ts): its stop. */
+let stopLeaderBackendRunner: (() => void) | null = null
 /** Walnut Connect's door (connect-door.ts): open while the experiment is on, on the leader only. */
 let connectDoor: import('./connect-door.js').ConnectDoor | null = null
 export function getHostReplicaFront(): import('../replica/front.js').ReplicaFront | null {
@@ -7090,6 +7092,21 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     if (bootPolicy('plugins')) {
       await loadPlugins(registry)
       log.web.info('integration plugins loaded', { plugins: registry.getAll().map(p => p.id) })
+      // A built-in plugin placed on the machine that led before the switch (experiment
+      // plugin_backend_on_host) runs here until that machine's replica reports it live there.
+      if (!isFollower()) {
+        try {
+          stopLeaderBackendRunner = await (await import('../core/plugins/backend-runner.js')).startLeaderBackendRunner({
+            settle: (id) => runPluginMutation(async () => {
+              await stopPluginSyncPolling(id)
+              try { await settlePluginBackend(registry, id) } finally { startPluginSyncPolling() }
+            }),
+            log: (level, msg, data) => log.web[level](msg, data),
+          })
+        } catch (err) {
+          log.web.warn('plugin backends: the runner did not start; every plugin runs here', { error: err instanceof Error ? err.message : String(err) })
+        }
+      }
       // Tasks a removed plugin kept to its own view come back to the board (Task.plugin_only):
       // after the complete walk, and when a plugin is removed while the server runs.
       if (bootPolicy('primary-store-jobs')) {
@@ -8239,6 +8256,10 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   await shutdownStep('host replica door', () => replicaDoor?.close())
   hostReplicaDoor = null
   currentApp = null
+  if (stopLeaderBackendRunner) {
+    try { stopLeaderBackendRunner() } catch { /* best-effort */ }
+    stopLeaderBackendRunner = null
+  }
   // Before the front: its watch timer asks the link, and its copy watcher and RPC answer are module globals.
   if (hostReplicaAway) {
     try { hostReplicaAway.stop() } catch { /* best-effort */ }

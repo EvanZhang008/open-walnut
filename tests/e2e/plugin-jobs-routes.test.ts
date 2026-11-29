@@ -69,6 +69,34 @@ describe('plugin jobs routes', () => {
     }
   });
 
+  // Experiment plugin_backend_on_host: a built-in plugin's "Runs on" places its backend, only here
+  // or on the machine that led before the switch; any other machine is refused and nothing is copied.
+  it('with plugin backends on hosts, a built-in plugin is refused for a machine that does not hold its settings', async () => {
+    const hosts = 'hosts:\n  devbox:\n    hostname: devbox.example.test\n    label: Dev box\n  oldmac:\n    hostname: oldmac.example.test\n'
+    const facts = path.join(WALNUT_HOME, 'local', 'leader-switch', 'machine-facts-sw-1.json')
+    await fs.mkdir(path.dirname(facts), { recursive: true })
+    await fs.writeFile(facts, JSON.stringify({ done: true, oldMachine: 'old-machine-id', oldHost: 'oldmac', at: '2026-11-29T00:00:00Z' }))
+    try {
+      // Off: the choice is taken as before, for any host.
+      await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\n${hosts}`)
+      expect((await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: 'devbox' })).data).toEqual({ pluginId: 'jira', runOn: 'devbox' })
+      await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
+      const refused = await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: 'devbox' })
+      expect(refused.status).toBe(400)
+      expect(refused.data).toEqual({
+        code: 'backend_placement_refused',
+        error: 'Jira cannot run on Dev box (devbox): its settings and credentials are not on that machine, and putting them there means copying them, which is your own decision. Nothing was copied.',
+      })
+      const taken = await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: 'oldmac' })
+      expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: expect.stringMatching(/^Jira moves to oldmac once that machine says/) } })
+      expect((await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: '' })).data).toEqual({ pluginId: 'jira', runOn: '__local__' })
+      // A plugin the person installed keeps today's meaning: its jobs go to any host.
+      expect((await api('PUT', '/api/plugin-runtime/acme-none/jobs/run-on', { runOn: 'devbox' })).data).toEqual({ pluginId: 'acme-none', runOn: 'devbox' })
+    } finally {
+      await fs.rm(facts, { force: true })
+    }
+  });
+
   it('an id that is not a plugin id is refused', async () => {
     const res = await api('GET', '/api/plugin-runtime/..%2Fx/jobs');
     expect(res.status).toBe(400);
