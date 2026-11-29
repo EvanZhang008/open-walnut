@@ -120,7 +120,7 @@ export const LEADER_DIRS: Readonly<Record<string, 'whole' | 'git'>> = {
   'browser-replays': 'whole', 'data-repo': 'git', 'stt-debug-legacy': 'whole',
   'recordings-legacy': 'whole', 'local.backup': 'whole', 'local.ai': 'whole',
   'local.preview-storage': 'whole', 'tmp.file-history': 'whole', 'tmp.stt-recordings': 'whole',
-  'tmp.recordings': 'whole', 'time-tracking.outside': 'whole',
+  'tmp.recordings': 'whole', 'time-tracking.outside': 'whole', 'cache.leader-takeover': 'whole',
 }
 
 /** The rules that apply to the files of one leader-data entry; null for a dir no line above names. */
