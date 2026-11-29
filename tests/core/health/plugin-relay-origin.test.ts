@@ -212,3 +212,28 @@ describe.skipIf(!LAN_IP)('a paired device on the LAN that spoofs the origin head
     }
   })
 })
+
+// Review round 2, item 1: a placed plugin's route the leader forwards to the machine that runs it
+// (replica/backend-door.ts) runs for the leader's caller under the origin the leader forwarded, but
+// `__local__` there is the person at the leader's machine: an op the plugin calls from inside it gets
+// none of this machine's local powers (core/plugins/forwarded-call.ts).
+describe('on a machine that runs a plugin for its leader', () => {
+  it('a forwarded local caller keeps its origin for the plugin\'s own route, and an op the route calls is refused this machine\'s local data', async () => {
+    const { createBackendDoor } = await import('../../../src/replica/backend-door.js')
+    const door = createBackendDoor({ registry, runs: (id) => id === 'sample' })
+    const doorServer = await new Promise<Server>((resolve, reject) => {
+      const listening = http.createServer((req, res) => { void door(req, res, (req.url ?? '').split('?')[0] ?? '') }).listen(0, '127.0.0.1', () => resolve(listening))
+      listening.once('error', reject)
+    })
+    try {
+      const doorBase = `http://127.0.0.1:${(doorServer.address() as AddressInfo).port}`
+      const get = async (p: string) => (await fetch(`${doorBase}/api/plugins/sample${p}`, { headers: { [ORIGIN_HEADER]: LOCAL_ORIGIN } })).json()
+      expect(await get('/who')).toEqual({ origin: LOCAL_ORIGIN })
+      expect(await get('/via-op')).toEqual(refused('health_status'))
+      // The same route on this machine's own dispatcher, for a caller here: as before.
+      expect(await (await fetch(`${base}/api/plugins/sample/via-op`)).json()).toMatchObject({ ok: true, result: { connected: false } })
+    } finally {
+      await new Promise<void>((resolve) => doorServer.close(() => resolve()))
+    }
+  })
+})

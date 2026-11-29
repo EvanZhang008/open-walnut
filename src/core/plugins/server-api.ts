@@ -81,7 +81,8 @@ import { assertRouterSource, registerRouterSource, type RouterSourceAdapter } fr
 import type { RouterSource, RouterSourceKind } from '../router/types.js'
 import type { TimelineSourceSpec } from '../time-tracking/timeline/types.js'
 import { jsonSchemaToZodShape } from '../../ops/schema-to-zod.js'
-import { LOCAL_ORIGIN } from '../../lib/caller-origin.js'
+import { LOCAL_ORIGIN, REMOTE_HTTP_ORIGIN } from '../../lib/caller-origin.js'
+import { inForwardedCall } from './forwarded-call.js'
 import { labelPluginFetch } from './plugin-fetch-origin.js'
 import { accountDoorsGuarded, assertOutwardDoor } from '../leader/switch/doors.js'
 import { registerOwnedMethod } from '../../web/ws/handler.js'
@@ -814,8 +815,9 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         name: string,
         args: Record<string, unknown> = {},
       ): Promise<{ ok: true; result: T } | { ok: false; message: string }> {
-        // The plugin's own code reads the answer: plain, never framed for it.
-        return callPluginOp<T>(pluginId, name, args, LOCAL_ORIGIN, undefined, 'plugin-code')
+        // The plugin's own code reads the answer: plain, never framed for it. Inside a call the
+        // leader forwarded here, it acts for someone off this machine (forwarded-call.ts).
+        return callPluginOp<T>(pluginId, name, args, inForwardedCall() ? REMOTE_HTTP_ORIGIN : LOCAL_ORIGIN, undefined, 'plugin-code')
       },
       unwrap<T>(result: { ok: true; result: T } | { ok: false; message: string }): T {
         if (!result.ok) throw new Error(result.message)

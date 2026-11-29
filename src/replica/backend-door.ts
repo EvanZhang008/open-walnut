@@ -16,14 +16,17 @@
  * stays that host (so a nested `remote: 'deny'` op is refused here as the leader refuses it), the
  * person at the leader stays local, as when the leader runs the plugin itself. Never raised: no
  * origin (an older leader) runs as remote-http, as before; a value that is no origin runs as the
- * lowest class. A plugin this server does not run answers 404 `plugin_not_here`; an op is called
- * only when the plugin owns it.
+ * lowest class. An op the plugin calls from inside such a request (walnut.ops.call) acts for
+ * someone off this machine, never with this machine's local powers (core/plugins/forwarded-call.ts).
+ * A plugin this server does not run answers 404 `plugin_not_here`; an op is called only when the
+ * plugin owns it.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { RequestListener } from 'node:http'
 import type { IntegrationRegistry } from '../core/integration-registry.js'
 import { BACKEND_OP_PATH, BACKEND_OPS_PATH } from '../lib/plugin-backend-names.js'
 import { LOCAL_ORIGIN, ORIGIN_HEADER, REMOTE_HTTP_ORIGIN, UNKNOWN_ORIGIN } from '../lib/caller-origin.js'
+import { asForwardedCall } from '../core/plugins/forwarded-call.js'
 
 /** The largest JSON body an op call takes (plugin-control-relay.ts MAX_PLUGIN_OP_ARGS_BYTES and some). */
 const MAX_OP_BODY = 512 * 1024
@@ -86,12 +89,16 @@ export function createBackendDoor(deps: BackendDoorDeps): (req: IncomingMessage,
     const app = express()
     app.use('/api/plugins/:pluginId', createPluginBodyParser(deps.registry, false))
     app.use(express.json({ limit: '15mb' }))
+    // Set again once the body is read: a stream's events may run outside the scope the request began in.
+    app.use((_req, _res, next) => asForwardedCall(() => next()))
     app.use('/api/plugins', createPluginRouteDispatcher(deps.registry, { originOf: (req) => ({ origin: routeOrigin(req), loopback: false }) }))
     app.use((_req, res) => { sendJson(res as unknown as ServerResponse, 404, { error: 'no such route of this plugin' }) })
     return app as unknown as RequestListener
   }
 
-  return async (req, res, pathname) => {
+  return (req, res, pathname) => asForwardedCall(() => answer(req, res, pathname))
+
+  async function answer(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
     const route = PLUGIN_ROUTE.exec(pathname)
     if (route) {
       let pluginId = ''
