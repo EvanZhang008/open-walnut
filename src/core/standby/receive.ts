@@ -121,8 +121,11 @@ export const sameManifestRef = (a: ManifestRef | null | undefined, b: ManifestRe
   !!a && !!b && a.n === b.n && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ino === b.ino
 
 /**
- * This machine's standby pointer names `dir` (the header's one exception): written when it named another folder,
- * did not read, or is an hour old; otherwise left as it is, so a batch's init costs one small read. Durable, owner-only.
+ * This machine's standby pointer names `dir` (the header's one exception) while the leader's config in its copy turns
+ * the switchable_leader experiment on: written when it named another folder, did not read, or is an hour old; otherwise
+ * left as it is. With the experiment off there, nothing of the watch is written on this machine, and a pointer to this
+ * folder is removed (the daemon then ends the watch it ran): the takeover's watch runs only where the leader turned it on.
+ * Durable, owner-only.
  */
 async function keepStandbyPointer(dir: string, env: NodeJS.ProcessEnv, now: number): Promise<void> {
   const standbyDir = path.resolve(dir)
@@ -130,9 +133,20 @@ async function keepStandbyPointer(dir: string, env: NodeJS.ProcessEnv, now: numb
   // the folder (else it would flip between the two at every batch).
   if (isNestedTarget(standbyDir)) return
   const file = standbyWatchFiles(env).pointer
-  if (standbyPointerFresh(parseStandbyWatchPointer(await fs.readFile(file, 'utf8').catch(() => '')), standbyDir, now)) return
+  const held = parseStandbyWatchPointer(await fs.readFile(file, 'utf8').catch(() => ''))
+  if (!(await leaderTurnsTakeoverOn(standbyDir))) {
+    if (held && path.resolve(held.standbyDir) === standbyDir) await fs.rm(file, { force: true })
+    return
+  }
+  if (standbyPointerFresh(held, standbyDir, now)) return
   const pointer: StandbyWatchPointer = { v: 1, standbyDir, at: new Date(now).toISOString() }
   await writeDurable(file, `${JSON.stringify(pointer, null, 2)}\n`, 0o600)
+}
+
+/** Whether the leader's config in this folder's copy has the switchable_leader experiment on (its config read whole). */
+async function leaderTurnsTakeoverOn(standbyDir: string): Promise<boolean> {
+  const { readCopySwitchConfig } = await import('../leader/switch/settings.js')
+  return (await readCopySwitchConfig(path.join(standbyDir, 'copy'), 1_000)).flag
 }
 
 /**

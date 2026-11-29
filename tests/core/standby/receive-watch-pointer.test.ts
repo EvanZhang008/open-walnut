@@ -15,10 +15,16 @@ let root = ''
 let env: NodeJS.ProcessEnv = {}
 const T = Date.parse('2026-11-29T10:00:00.000Z')
 const pointer = () => parseStandbyWatchPointer(fs.readFileSync(standbyWatchFiles(env).pointer, 'utf8'))
+/** The leader's config in `dir`'s copy, with the switchable_leader experiment on or off. */
+const leaderConfig = (dir: string, on: boolean) => {
+  fs.mkdirSync(path.join(dir, 'copy'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'copy', 'config.yaml'), `experimental:\n  switchable_leader: ${on}\n`)
+}
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'receive-pointer-'))
   env = { WALNUT_MACHINE_ID_FILE: path.join(root, 'machine', 'machine-id') }
+  for (const d of ['standby', 'standby-2']) leaderConfig(path.join(root, d), true)
 })
 afterEach(() => { fs.rmSync(root, { recursive: true, force: true }) })
 
@@ -69,6 +75,32 @@ describe('receive init keeps the standby pointer', () => {
     env = { HOME: path.join(root, 'home') }
     await receiveInit(path.join(root, 'standby'), { env, now: T })
     expect(fs.existsSync(path.join(root, 'home', '.local', 'state', 'open-walnut', 'standby-watch.json'))).toBe(true)
+  })
+
+  it('with the experiment off in the leader\'s config, nothing is written, and a pointer to this folder is removed', async () => {
+    const dir = path.join(root, 'standby')
+    const other = path.join(root, 'standby-2')
+    leaderConfig(dir, false)
+    await receiveInit(dir, { env, now: T })
+    expect(fs.existsSync(standbyWatchFiles(env).pointer)).toBe(false)
+    expect(fs.existsSync(path.dirname(standbyWatchFiles(env).pointer))).toBe(false)
+    // Turned on: the next batch's init writes it; turned off again: the next one removes it (the daemon ends its watch).
+    leaderConfig(dir, true)
+    await receiveInit(dir, { env, now: T + 1 })
+    expect(pointer()?.standbyDir).toBe(dir)
+    leaderConfig(dir, false)
+    await receiveInit(dir, { env, now: T + 2 })
+    expect(fs.existsSync(standbyWatchFiles(env).pointer)).toBe(false)
+    // A pointer naming another folder stays: that folder's leader decides it.
+    await receiveInit(other, { env, now: T + 3 })
+    await receiveInit(dir, { env, now: T + 4 })
+    expect(pointer()?.standbyDir).toBe(other)
+  })
+
+  it('a copy with no config yet writes no pointer (the first batch brings it)', async () => {
+    const dir = path.join(root, 'fresh')
+    await receiveInit(dir, { env, now: T })
+    expect(fs.existsSync(standbyWatchFiles(env).pointer)).toBe(false)
   })
 
   it('a pointer that cannot be written fails no init', async () => {

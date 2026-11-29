@@ -73,12 +73,12 @@ describe.skipIf(!BUN)('a standby target behind a real daemon', () => {
     const v = await r.verify({ deep: true })
     expect(v.verify.drift).toEqual([])
     expect(walk(t.walnutHome)).toEqual(walnutHomeBefore)
-    // Only bun's own transpile cache (this test runs the CLI from source) may appear in HOME, and the one file a
-    // receive keeps outside its target: this machine's standby pointer beside its machine id (receive.ts receiveInit).
-    const pointer = path.join('.local', 'state', 'open-walnut', 'standby-watch.json')
-    const own = (p: string) => !p.startsWith('.bun/') && p !== pointer
+    // Only bun's own transpile cache (this test runs the CLI from source) may appear in HOME. The leader's config has
+    // the switchable_leader experiment off, so not even the standby pointer a receive keeps beside the machine id with
+    // it on (receive.ts keepStandbyPointer) is written: with the experiment off this machine runs no takeover watch.
+    const own = (p: string) => !p.startsWith('.bun/')
     expect(walk(t.home).filter(own)).toEqual(homeBefore.filter(own))
-    expect(JSON.parse(fs.readFileSync(path.join(t.home, pointer), 'utf8'))).toMatchObject({ v: 1, standbyDir: path.resolve(sb.target) })
+    expect(fs.existsSync(path.join(t.home, '.local', 'state', 'open-walnut', 'standby-watch.json'))).toBe(false)
   }, 180_000)
 
   it('waits out a link dropped under a batch, and a daemon killed and started again', async () => {
