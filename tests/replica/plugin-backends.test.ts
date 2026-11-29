@@ -186,6 +186,19 @@ describe('the runner', () => {
     await again.stop()
   })
 
+  it('every credential the home holds for it is seeded, files included, and forgotten on unload', async () => {
+    standingHome()
+    fs.mkdirSync(path.join(home, 'secrets'), { recursive: true })
+    fs.writeFileSync(path.join(home, 'secrets', 'ms-todo-tokens.json'), '{"accessToken":"fake-access"}')
+    const seen: Array<[string, { files?: ReadonlyArray<{ rel: string }> } | null]> = []
+    const r = runner({ seed: (id, c) => { seen.push([id, c]) } })
+    named = ['ms-todo']
+    await r.look()
+    expect(seen.map(([id, c]) => [id, c?.files?.map((f) => f.rel)])).toEqual([['ms-todo', ['secrets/ms-todo-tokens.json']]])
+    await r.stop()
+    expect(seen.at(-1)).toEqual(['ms-todo', null])
+  })
+
   it('a credential it wrote here is reported in any state and after a restart, so the leader keeps it for good', async () => {
     standingHome()
     named = ['jira', 'calendar']
