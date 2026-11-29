@@ -38,6 +38,7 @@ import { heldOf } from '../core/sessions/handed-holds.js'
 import type { QueuedLine } from '../core/session-channel/host-api.js'
 import type { QueuedMessage } from '../core/session-queue-store.js'
 import { NOT_OWN_SESSION } from '../core/session-channel/host-api.js'
+import { hostTryLevel } from '../core/session-channel/leader-links.js'
 import { askHostOwns, handOverPending, takeSessionBack } from './host-handover.js'
 import { prepareHostSessionFolder } from './session-folder-prep.js'
 
@@ -244,7 +245,8 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
     a = await side.sendToHost(host, payload)
   } catch (err) {
     await taken.putBack()
-    log.session.warn('host-run session: its lines did not reach its host; they go again', { sessionId: sid, host, lines: taken.lines.length, attempt: w.attempt, error: errText(err) })
+    // Never sent (no link to the host): the link's outage, and its next link sends them (hostTryLevel).
+    log.session[hostTryLevel(err)]('host-run session: its lines did not reach its host; they go again', { sessionId: sid, host, lines: taken.lines.length, attempt: w.attempt, error: errText(err) })
     scheduleRedeliver(sid)
     throw err
   }

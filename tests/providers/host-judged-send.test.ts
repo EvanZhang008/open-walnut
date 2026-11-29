@@ -27,10 +27,12 @@ import type { LeaderSide } from '../../src/core/session-channel/leader-side.js'
 import { applyHanded } from '../helpers/handed-rows.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { AFTER_TURN_REASON } from '../../src/core/relay-fates.js'
+import { HostRequestNotSent } from '../../src/core/session-channel/leader-links.js'
+import { log } from '../../src/logging/index.js'
 
 const HOST_SID = '50000000-0000-4000-8000-0000000000e1'
 
-type Mode = 'down' | 'refuse' | 'ok'
+type Mode = 'down' | 'unsent' | 'refuse' | 'ok'
 function fakeSide(start: Mode) {
   const sent: Array<{ host: string; body: Record<string, unknown> }> = []
   const state = { mode: start }
@@ -38,6 +40,7 @@ function fakeSide(start: Mode) {
     sendToHost: async (host: string, body: Record<string, unknown>) => {
       sent.push({ host, body })
       if (state.mode === 'down') throw new Error('the host devbox is not connected')
+      if (state.mode === 'unsent') throw new HostRequestNotSent(host, new Error('the host devbox is not connected'))
       return state.mode === 'refuse' ? { ok: false, error: 'busy' } : { ok: true }
     },
   }
@@ -94,6 +97,33 @@ describe('a line that did not reach its host', () => {
     expect(await redeliverWaitingFor('devbox')).toBe(0)
     await settle(20)
     expect(side.sent).toHaveLength(2)
+  })
+
+  it('a try that never left (no link to the host) logs info, not a warn per try; one with no answer still warns', async () => {
+    // 2026-11-28, the log.spike alarm: a sleeping Mac dark-woke every 10 to 17 minutes and each
+    // retry fired before the host's link was back, a warn per try per waiting session.
+    const LINE = 'host-run session: its lines did not reach its host; they go again'
+    const warn = vi.spyOn(log.session, 'warn')
+    const info = vi.spyOn(log.session, 'info')
+    try {
+      const h = harness()
+      h.runner.init()
+      await settle(100)
+      await hostRow()
+      const { enqueueMessage } = await import('../../src/core/session-message-queue.js')
+      await enqueueMessage(HOST_SID, 'hello', { id: 'qm-h2-unsent', sentBy: 'person' })
+      const side = fakeSide('unsent')
+      bus.emit(EventNames.SESSION_SEND, { sessionId: HOST_SID, message: 'hello' }, ['*'], { source: 'mobile' })
+      await vi.waitFor(() => expect(info.mock.calls.some((c) => c[0] === LINE)).toBe(true))
+      expect(warn.mock.calls.some((c) => c[0] === LINE)).toBe(false)
+      // A try that left and got no answer may have reached the host: that one still warns.
+      side.state.mode = 'down'
+      expect(await redeliverWaitingFor('devbox')).toBe(1)
+      await vi.waitFor(() => expect(warn.mock.calls.some((c) => c[0] === LINE)).toBe(true))
+    } finally {
+      warn.mockRestore()
+      info.mockRestore()
+    }
   })
 
   it('the retry clock never gives up while the host stays away', async () => {

@@ -47,6 +47,16 @@ function kindOf(sid: string): 'native' | 'acp' {
   return kind
 }
 
+/**
+ * Whose cancelled lines a recovery of them takes (claude-code-session.ts recoverCancelledOf): with
+ * `linkedHost`, the sessions that host judges, recovered when its channel links (their recovery is
+ * a call to it); without, the sessions no host judges, which this server recovers itself.
+ */
+export function recoversCancelled(sid: string, linkedHost?: string): boolean {
+  const judge = judgingHostOf(sid)
+  return linkedHost === undefined ? !judge : judge === linkedHost
+}
+
 /** The proxy of a host-judged session, or undefined (a legacy session). */
 export function hostJudgedSession(sid: string, want?: 'native' | 'acp'): RemoteJudgedSession | undefined {
   if (typeof sid !== 'string' || !sid) return undefined

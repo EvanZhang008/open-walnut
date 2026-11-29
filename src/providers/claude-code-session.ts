@@ -38,9 +38,10 @@ import { registerSessionServerProbe } from '../core/sessions/session-server-stat
 import { frameStartData } from '../core/sessions/send-frame.js'
 import { controlsReportedWithin } from './remote-judged-session.js'
 import { noteSessionLiveChanged } from '../core/session-channel/row-hook.js'
-import { hostJudgedSession, installHostJudgedRouting, routeHostJudgedEvent, startGoesToHost, startOnJudgingHost } from './host-judged-runner.js'
+import { hostJudgedSession, installHostJudgedRouting, recoversCancelled, routeHostJudgedEvent, startGoesToHost, startOnJudgingHost } from './host-judged-runner.js'
 import { handOverPending, setLeaderDelivery } from './host-handover.js'
 import { hostStandsDown, judgingHostOf } from '../core/sessions/judge-of.js'
+import { hostTryLevel } from '../core/session-channel/leader-links.js'
 import { acpResumeHostOf, resumeAtRestOnHost, resumeHostOf, type RunnerRest } from './host-resume.js'
 import { assertHostNotRevoked } from '../core/session-channel/revoked-hosts.js'
 import { cliHostOf, execHostOf, readHostOf, rowOwnedHere, thisHostKey } from '../core/sessions/session-row-owner.js'
@@ -12731,7 +12732,7 @@ export class SessionRunner {
       }
 
       // Dead sessions can hold cancellation evidence too; query only connected daemons.
-      for (const sessionId of await cancelledSessionIds()) await this.recoverCancelledForSession(sessionId)
+      await this.recoverCancelledOf((sid) => recoversCancelled(sid), 'startup')
 
       // Phase 2: re-process ordinary pending messages.
       // Race condition: the REST API starts accepting /send requests before SessionRunner
@@ -16693,6 +16694,31 @@ export class SessionRunner {
   }
 
   /**
+   * The cancelled lines of every session `which` picks are recovered, one session at a time; one
+   * that fails never stops the others, nor what its caller does next. 2026-11-28: a host-judged
+   * session's recovery is a call to its host, made 3 ms after the host's daemon connected and before
+   * its server link was up; the throw left redeliverPendingForHost, so the pending messages of every
+   * other session on that host waited for another connect ('reconnect redelivery failed', 117 on
+   * 11-25). A session its host judges is the session channel's: its link does it
+   * (recoverCancelledJudgedBy), never startup or a daemon connect (host-judged-runner.ts recoversCancelled). A call that never
+   * left waits for that link: info (hostTryLevel).
+   */
+  private async recoverCancelledOf(which: (sid: string) => boolean | Promise<boolean>, when: string): Promise<void> {
+    for (const sid of await cancelledSessionIds()) {
+      try {
+        if (await which(sid)) await this.recoverCancelledForSession(sid)
+      } catch (err) {
+        log.session[hostTryLevel(err)]('cancelled lines of a session were not recovered; its next recovery tries again', { sessionId: sid, when, error: err instanceof Error ? err.message : String(err) })
+      }
+    }
+  }
+
+  /** The channel to `host` linked: the cancelled lines of the sessions it judges are recovered now (leader-boot.ts onLinked). */
+  recoverCancelledJudgedBy(host: string): Promise<void> {
+    return this.recoverCancelledOf((sid) => recoversCancelled(sid, host), 'host-linked')
+  }
+
+  /**
    * Redeliver pending queue messages for sessions on a host that just
    * (re)connected. Called from the daemon pool's host-connected callback.
    * This machine's sessions (cliHostOf: '__local__', a host replica's own
@@ -16710,11 +16736,10 @@ export class SessionRunner {
     void import('../core/sessions/task-complete-stop.js').then((m) => m.flushTaskCompleteStops(hostKey)).catch((err: unknown) => {
       log.session.warn('task complete stop: the flush for a host that came back threw', { host: hostKey, error: err instanceof Error ? err.message : String(err) })
     })
+    // A session its host judges is the session channel's (recoverCancelledJudgedBy): this daemon link
+    // comes up before the host's server link, so its call would not leave.
     const { getSessionByClaudeId: cancelledRecord } = await sessionPort().records.loadTracker()
-    for (const sid of await cancelledSessionIds()) {
-      const record = await cancelledRecord(sid)
-      if (cliHostOf(record) === hostKey) await this.recoverCancelledForSession(sid)
-    }
+    await this.recoverCancelledOf(async (sid) => recoversCancelled(sid) && cliHostOf(await cancelledRecord(sid)) === hostKey, 'daemon-connected')
     await parkStalePending().catch(() => [])
     const pendingSessions = await getAllSessionsWithPending()
     if (pendingSessions.length === 0) return

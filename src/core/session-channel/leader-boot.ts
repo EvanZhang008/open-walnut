@@ -172,6 +172,10 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
       void import('../../providers/host-judged-send.js').then((m) => m.redeliverWaitingFor(host)).catch((err: unknown) => {
         log.session.warn('host-run sessions: redelivering what waited for a host failed', { host, error: err instanceof Error ? err.message : String(err) })
       })
+      // The cancelled lines of its sessions: their recovery is a call to this host (claude-code-session.ts recoverCancelledOf).
+      void import('../../providers/claude-code-session.js').then((m) => m.sessionRunner.recoverCancelledJudgedBy(host)).catch((err: unknown) => {
+        log.session.warn('host-run sessions: recovering the cancelled lines of a host that linked failed', { host, error: err instanceof Error ? err.message : String(err) })
+      })
       // The stops of completed tasks that did not reach this host (sessions/host-judged-complete.ts).
       void import('../sessions/host-judged-complete.js').then((m) => m.retryCompletionStopsFor(host)).catch(() => {})
     },

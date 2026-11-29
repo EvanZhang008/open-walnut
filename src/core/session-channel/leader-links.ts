@@ -49,6 +49,19 @@ export function requestNotSent(err: unknown): boolean {
   return !!err && typeof err === 'object' && (err as { notSent?: unknown }).notSent === true
 }
 
+/**
+ * The level of a line that says a try toward a host failed and goes again by itself (a retry clock,
+ * the host's next link). A request that never left (requestNotSent: no link to the host) is the
+ * link's outage, which the host's link record already tells, and the try waits for the link: info,
+ * not a warn per try. 2026-11-28, the log.spike alarm: a Mac in clamshell sleep dark-woke every 10
+ * to 17 minutes, each retry timer fired before the link to its host came back, and every try of
+ * every waiting session warned (30 an hour). A try that left and got no answer may have reached
+ * the host: still a warn. Ratchet: tests/core/session-channel/host-try-log-level.test.ts.
+ */
+export function hostTryLevel(err: unknown): 'info' | 'warn' {
+  return requestNotSent(err) ? 'info' : 'warn'
+}
+
 /** A host's answer as a call's answer: its JSON, or an error naming the status. */
 export function answerOf(status: number, text: string): HostCallAnswer {
   let answer: HostCallAnswer
