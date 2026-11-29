@@ -201,6 +201,25 @@ describe('the read: needs while the task asks it', () => {
     expect(threadCounts([{ ...t, owner: { task_id: 'task-a', title: 'A' } }], NOW).below).toBeUndefined()
   })
 
+  // 2026-11-29: a card that took a task's ask showed its question and nothing else. What the task's
+  // own card says under the question (the ask's detail) comes with it, above the thread's summary.
+  it('what stands under the question on the task\'s own card stands under it here too', () => {
+    const more = 'Deep trays hold the tomato roots; shallow ones fit two more per shelf.'
+    const withMore = asking('ask-aaaa01', 'Pick the seed tray size', { actions: [{ kind: 'ask', id: 'ask-aaaa01', summary: 'Pick the seed tray size', detail: more }] })
+    expect(taskAskNow(withMore)).toMatchObject({ ask: 'Pick the seed tray size', more })
+    const [t] = withHeldAsk(withMore, placed)
+    expect(t.heldAsk).toEqual({ id: 'ask-aaaa01', ask: 'Pick the seed tray size', more, reply: 'The plan is written.', was: 'answered' })
+    expect(t.reply).toBe(`Pick the seed tray size\n\n${more}\n\nThe plan is written.`)
+    // On a thread with no summary of its own the detail is all that stands under it.
+    const bare = placeAsk(file(thread('th-aaaaaa01', {})), { id: 'ask-aaaa01', ask: 'Pick the seed tray size' }, T(10)).threads
+    const [alone] = withHeldAsk(withMore, bare)
+    expect(alone.heldAsk).toEqual({ id: 'ask-aaaa01', ask: 'Pick the seed tray size', more, was: alone.heldAsk!.was })
+    expect(alone.reply).toBe(`Pick the seed tray size\n\n${more}`)
+    const [none] = withHeldAsk(asking('ask-aaaa01'), bare)
+    expect(none.heldAsk).not.toHaveProperty('reply')
+    expect(none.heldAsk).not.toHaveProperty('more')
+  })
+
   // 2026-11-25, a live walk: the thread's stored ask of an older decision stayed beside the held
   // ask's new choices and id, so the card asked the old question over the new buttons.
   it('while it shows the held ask, its ask is that ask\'s words too; nothing stored changes, and a thread not holding it keeps its own', () => {

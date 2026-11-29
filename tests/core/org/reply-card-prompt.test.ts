@@ -260,7 +260,8 @@ describe('the always-loaded prompt stays within its caps with the rule in it', (
     // What the rule adds to every prompt of such a node (reported with the change): the two rules' difference.
     const grown = (await composeRolePrompt(role)).chars - kept.chars
     expect(grown).toBe(THREADS_TAG_RULE.length - THREADS_KEPT_RULE.length)
-    expect(grown).toBeLessThan(900)
+    // 2026-11-29: the decision line names its summary (a line with none showed him the question twice), about 70 characters.
+    expect(grown).toBeLessThan(960)
   })
 
   it('the lines of the two views differ only by where the Threads are shown', () => {

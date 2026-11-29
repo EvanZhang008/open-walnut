@@ -123,7 +123,7 @@ describe('a thread\'s options', () => {
     // His own writes are never asked.
     expect(updateThread(file, id, { state: 'needs', reply }, 'human', at(1)).thread.state).toBe('needs')
     // A later summary listing choices while it stays in needs is checked too.
-    const plain = updateThread(file, id, { state: 'needs', reply: 'Where should they live?', ...KIND }, 'task:lead-1', at(1)).file
+    const plain = updateThread(file, id, { state: 'needs', reply: 'Where should they live? Both places are backed up every night.', ...KIND }, 'task:lead-1', at(1)).file
     expect(refused(() => updateThread(plain, id, { reply }, 'task:lead-1', at(2))).code).toBe('needs_options')
     // His own request listing choices is his words: a summary that lists none goes.
     const asked = fileMessage(emptyThreads('lead-1'), { text: 'Pick one: A: the vault, B: the repo', via: 'chat', at: at(0) })
@@ -141,7 +141,7 @@ describe('a thread\'s options', () => {
   it('options go only with needs, and leave with it: a state move, his message, a close', () => {
     const { file, id } = base()
     expect(refused(() => updateThread(file, id, { state: 'answered', options: AB }, 'task:lead-1', at(1))).status).toBe(400)
-    const needs = updateThread(file, id, { state: 'needs', reply: 'Where?', options: AB, ...KIND }, 'task:lead-1', at(1)).file
+    const needs = updateThread(file, id, { state: 'needs', reply: 'Where? The vault is backed up; the repo sits beside the code.', options: AB, ...KIND }, 'task:lead-1', at(1)).file
     expect(updateThread(needs, id, { state: 'working' }, 'task:lead-1', at(2)).thread.options).toBeUndefined()
     expect(updateThread(needs, id, { options: [] }, 'task:lead-1', at(2)).thread.options).toBeUndefined()
     // His answer (the clicked label, filed as his words) ends its needs and its options.
@@ -153,7 +153,7 @@ describe('a thread\'s options', () => {
 
   it('stored options read back leniently: a broken list, or one on a thread not in needs, is dropped', () => {
     const { file, id } = base()
-    const needs = updateThread(file, id, { state: 'needs', reply: 'Where?', options: AB, ...KIND }, 'task:lead-1', at(1)).file
+    const needs = updateThread(file, id, { state: 'needs', reply: 'Where? The vault is backed up; the repo sits beside the code.', options: AB, ...KIND }, 'task:lead-1', at(1)).file
     const raw = JSON.parse(JSON.stringify(needs)) as ThreadsFile
     expect(normalizeThreads(raw, 'lead-1').threads[0].options).toHaveLength(2)
     raw.threads[0].options = [{ id: 'x', label: '' }] as never

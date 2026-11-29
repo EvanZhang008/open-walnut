@@ -118,7 +118,8 @@ describe('2. a newer summary replaces the older answer on the card', () => {
     expect(f.threads[0]).toMatchObject({ reply: 'Yes, with a Live Activity.', replyAt: iso(MIN), state: 'answered' })
     f = updateThread(f, id, { state: 'needs', ask: 'Which build do you try first: the Live Activity one or the home screen widget?', user_kind: 'user_own', user_kind_why: 'He picks which build to try' }, 'task:vp', iso(2 * MIN)).file
     expect(f.threads[0].replyAt).toBe(iso(MIN))
-    f = updateThread(f, id, { reply: '' }, 'task:vp', iso(3 * MIN)).file
+    // Taken off once it waits on him no more: a card that asks him keeps what stands under its question (ask-card-context.ts).
+    f = updateThread(f, id, { reply: '', state: 'working' }, 'task:vp', iso(3 * MIN)).file
     expect(f.threads[0].replyAt).toBeUndefined()
     // A file an older Walnut wrote without it reads the same; a stray replyAt with no summary is dropped.
     const raw = { threads: [{ ...f.threads[0], replyAt: iso(4 * MIN) }] }

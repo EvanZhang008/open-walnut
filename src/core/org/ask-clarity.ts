@@ -13,11 +13,20 @@
  *     page, by absolute path or URL);
  *   - a choice's label says nothing on its own ("OK", "Go", "Put it here"): a label names the result;
  *   - it shows a design or picture with no `design_review` note (who looked, what they checked).
+ *
+ * 2026-11-29, the user, on two Needs you cards within ten minutes, each showing its question twice
+ * and nothing else (one with buttons "do A" and "B: ..." and no word of what A was): the first asked
+ * why the card gave no context, the second what A, B and C were and where the design was. So a
+ * question is also refused when:
+ *   - what he reads under it says nothing beyond the question itself (showsOnlyItsQuestion);
+ *   - a choice is named by a letter or number that nothing on the card explains (unexplainedOption);
+ *   - it has him pick between lettered designs of something on screen with no design page (letteredLacks).
  * The charter's ask-once bullet says the same in words (answered-there.ts). Pure.
  */
 
-/** At most this much of each text is read: the checks run on the server's event loop. */
-const SCAN_MAX = 4_000;
+import { firstSentence, letteredLacks, NO_BACKGROUND, PATH_OR_LINK, SCAN_MAX, shownBy, showsOnlyItsQuestion, unexplainedOption, weight, type CardShown } from './ask-card-context.js';
+
+export { backgroundBeyond, firstSentence, showsOnlyItsQuestion, unexplainedOption, type CardShown } from './ask-card-context.js';
 
 /** Words that point at a place only the asker can see (narrow: "this position" can be a job offer). */
 const DEICTIC = /\b(?:(?:put|place|move) (?:it |them )?(?:here|there)|(?:right|over) here|here,? (?:ok|okay|fine|good)\?|(?:this|that) spot|this one here)\b|\u653e(?:\u5728)?(?:\u8fd9\u91cc|\u8fd9\u513f|\u90a3\u91cc|\u90a3\u513f|\u8fd9\u8fb9|\u90a3\u8fb9)|(?:\u8fd9|\u90a3)\u4e2a\u4f4d\u7f6e/i;
@@ -114,12 +123,6 @@ const NAME_TOKEN = /\b[a-z][a-z0-9]*(?:[-_.][a-z0-9]+)+\b/gi;
 /** Under this much text (a CJK character counts as two) a card says what, not why: no background. */
 export const THIN_CARD_MIN = 40;
 
-function weight(text: string): number {
-  const t = text.replace(/\s+/g, '');
-  const cjk = (t.match(/[\u3400-\u9fff\uf900-\ufaff]/g) ?? []).length;
-  return t.length + cjk;
-}
-
 /**
  * A card that hands the user a decision and leaves out what they need to make it, as the refusal, or
  * null (2026-11-23, the CEO's reflection on 11-22: "the cards that ask Evan to decide are bare Yes/No,
@@ -127,25 +130,26 @@ function weight(text: string): number {
  * "about 7 clusters" with no names or links, an approval with no body):
  *   - the asker's pick is not the first choice;
  *   - (a card he reads on its own: `standalone`) too little text to say what it is and why it is his;
+ *   - (`standalone`) what he reads under the question says nothing beyond it (showsOnlyItsQuestion; `shown`: the card's parts);
+ *   - `also`: what its lettered choices lack (letteredLacks), named in the same refusal;
  *   - (`standalone`) it counts the things it is about ("7 clusters") without naming or linking them;
  *   - (`standalone`) its pick, or every key, says nothing of what a click does ([Yes] [No], [OK]) and has
  *     no line of its own that does (2026-11-24, the CEO's reflection on 11-23: "its buttons are only [Yes]
  *     [No] and do not say what a click does", a sign-in card; a yes/no ask counts as those two keys, `choiceShapes(raw, 'yes_no')`).
  * `text`: everything the user reads on the card. Pure.
  */
-export function bareCardRefusal(text: string, choices: readonly ChoiceShape[], opts: { standalone?: boolean } = {}): string | null {
+export function bareCardRefusal(text: string, choices: readonly ChoiceShape[], opts: { standalone?: boolean; shown?: CardShown; also?: readonly string[] } = {}): string | null {
   const t = text.slice(0, SCAN_MAX);
   const pick = choices.findIndex((c) => c.recommended === true || RECOMMENDED_WORD.test(c.label));
   if (pick > 0) {
     return `Not sent to the user: your pick "${choices[pick]!.label}" is not the first choice. Put the option you recommend first `
       + '(marked recommended), then the others, so the user reads your pick before anything else.';
   }
+  // Too few words, or its question and nothing under it: with what its lettered choices lack, named at once.
+  const lacks = [...(opts.also ?? [])];
+  if (opts.standalone && (weight(t) < THIN_CARD_MIN || (opts.shown && showsOnlyItsQuestion(opts.shown)))) lacks.push(NO_BACKGROUND);
+  if (lacks.length) return `Not sent to the user: ${lacks.join(' Also: ')}`;
   if (!opts.standalone) return null;
-  if (weight(t) < THIN_CARD_MIN) {
-    return 'Not sent to the user: the card says too little to decide on. The user has not seen this work: say what it is, what you '
-      + 'recommend and why, what each choice does, and who else it touches (a colleague who must approve, a team), with the evidence by '
-      + 'path or link.';
-  }
   const counted = COUNTED.exec(t);
   // Things still to make ("create three test accounts") have no names yet.
   const toMake = counted && MAKE.test(t.slice(Math.max(0, counted.index - 40), counted.index));
@@ -168,10 +172,12 @@ export function bareCardRefusal(text: string, choices: readonly ChoiceShape[], o
  * Why the question does not read on its own, or null. `question`: its title and question (where the
  * pointing words are judged); `detail`: the rest the user reads beside it (where a picture may be).
  */
-export function askClarityRefusal(question: string, detail = '', labels: readonly string[] = [], review = '', opts: { reviewInText?: boolean; ownWords?: string; choices?: readonly ChoiceShape[]; standalone?: boolean } = {}): string | null {
+export function askClarityRefusal(question: string, detail = '', labels: readonly string[] = [], review = '', opts: { reviewInText?: boolean; ownWords?: string; choices?: readonly ChoiceShape[]; standalone?: boolean; shown?: CardShown } = {}): string | null {
   const q = question.slice(0, SCAN_MAX);
   const all = `${q}\n${detail.slice(0, SCAN_MAX)}`;
   const hasPicture = DESIGN.test(all);
+  // The choices as he reads them: this write's own, else the ones the card keeps.
+  const named: readonly ChoiceShape[] = opts.choices?.length ? opts.choices : labels.map((label) => ({ label }));
   // A thread he opened carries his words as its title: only the writer's own words are judged bare.
   const bare = bareOpeningRefusal(opts.ownWords ?? q);
   if (bare) return bare;
@@ -203,7 +209,10 @@ export function askClarityRefusal(question: string, detail = '', labels: readonl
     return `Not sent to the user: the choice "${vague}" says nothing on its own. Name the result in each label `
       + '("Show the sign-in entry under All devices and ship"), so the user can pick without reading back.';
   }
-  return bareCardRefusal(`${all}\n${(opts.choices ?? []).map((c) => c.detail ?? '').join('\n')}`, opts.choices ?? labels.map((label) => ({ label })), { standalone: opts.standalone === true });
+  const standalone = opts.standalone === true;
+  return bareCardRefusal(`${all}\n${(opts.choices ?? []).map((c) => c.detail ?? '').join('\n')}`, opts.choices ?? labels.map((label) => ({ label })), {
+    standalone, also: letteredLacks(q, detail, named, hasPicture), ...(standalone ? { shown: opts.shown ?? shownBy(question, detail, named) } : {}),
+  });
 }
 
 /** A first sentence with no subject: "Go ahead with this plan? I recommend it." names nothing. */
@@ -211,7 +220,6 @@ const BARE_OPENING = /^(?:(?:\u8981\u4e0d\u8981|\u662f\u5426|\u8981|\u53ef\u4ee5
 
 /** A plan or design page or document pointed at as one that exists ("see the plan page"), which then needs its path or link; one still to write ("write a design doc first") does not. */
 const PLAN_PAGE = /(?:\u770b|\u89c1|\u6253\u5f00|\u8fd9\u4e2a|\u90a3\u4e2a|\u6309)\s*(?:\u65b9\u6848\u9875|\u8bbe\u8ba1\u9875|\u65b9\u6848(?:\u56fe|\u6587\u6863|\u7a3f))|\b(?:see|open|read|review|check|per|in|the|this|that|my) (?:plan|design|proposal|mockup) (?:page|doc(?:ument)?)\b/i;
-const PATH_OR_LINK = /https?:\/\/[^\s"'<>)]{1,300}|(?:^|[^\w/.~-])~?\/[^\s"'<>)]{1,300}/;
 
 /** A yes or no question, which then needs its choices as buttons. */
 const YES_NO = /\u8981\u4e0d\u8981|\u662f\u5426|\u505a\u4e0d\u505a|\u884c\u4e0d\u884c|\u53ef\u4ee5\u5417|\u597d\u5417|^(?:should|shall|do|can|may) (?:i|we|you)\b|\bok to\b/i;
@@ -227,13 +235,6 @@ function bareOpeningRefusal(text: string): string | null {
   if (!first || !BARE_OPENING.test(first)) return null;
   return `Not handed to the user: "${first}" names nothing. The user reads its first sentence first: say what they decide and what you `
     + 'recommend in it ("Store passkeys in the Walnut password extension? I recommend yes: ..."), then the key points and evidence paths.';
-}
-
-/** The first sentence of a text's first non-blank line, Markdown marks off. Pure. */
-export function firstSentence(text: string): string {
-  const t = text.trim().split('\n').find((l) => l.trim()) ?? '';
-  const m = /^.*?[?\uff1f.!\u3002\uff01](?=\s|$|[^?\uff1f.!\u3002\uff01])/u.exec(t.trim());
-  return (m ? m[0] : t).trim().replace(/^[#>*\-\s]+/, '');
 }
 
 /**
@@ -322,5 +323,8 @@ export function boardChoiceRefusal(title: string, labels: readonly string[]): st
   if (bare) return bare;
   const vague = labels.find((l) => VAGUE_LABEL.test(clean(l)));
   if (vague) return `Not added: the option "${vague}" says nothing on its own. Name the result in each label, so the user can pick without reading back.`;
+  // Away from the Board its card shows the title and the labels only: a letter must say what it stands for there.
+  const unnamed = unexplainedOption(t, '', labels.map((label) => ({ label })));
+  if (unnamed) return `Not added: "${unnamed.label}" names ${unnamed.key}, and nothing in the choice says what ${unnamed.key} is. Say what each option is in its own label ("B: list it per machine"), so the user can pick away from the Board.`;
   return null;
 }

@@ -22,7 +22,7 @@
  * has to pick a kind, and "undoing my own mess" or "choosing between two fine options" has none.
  * The kinds mirror the team charter (team-charter.ts) and the approval rules (answer-approval.ts).
  */
-import { askClarityRefusal, type ChoiceShape } from './ask-clarity.js';
+import { askClarityRefusal, type CardShown, type ChoiceShape } from './ask-clarity.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { USER_KIND_LEAD_WORDS } from '../human-inbox/walnut-letters/thread-words.js';
 
@@ -201,6 +201,8 @@ export interface UserKindInput {
   design_review?: unknown; designReview?: unknown;
   /** The writer's own words in `subject` when the rest is the user's (a thread he opened carries his title). */
   own_words?: string;
+  /** The card as he reads it, where the door knows its parts: its question lines and what stands under them (ask-clarity.ts). */
+  shown?: CardShown;
 }
 
 /** `user_kind` + `user_kind_why`, either spelling of the keys, judged. Pure. */
@@ -222,7 +224,7 @@ export function userKindVerdict(input: UserKindInput): UserKindVerdict {
   if (cited) return { ok: false, message: cited };
   // An explicit call's question must read on its own (ask-clarity.ts).
   const unclear = known && why.length >= USER_KIND_WHY_MIN && input.subject !== undefined
-    ? askClarityRefusal(input.subject, input.detail ?? '', input.labels ?? [], str(input.design_review ?? input.designReview), { ...(input.own_words !== undefined ? { ownWords: input.own_words } : {}), ...(input.choices ? { choices: input.choices } : {}), standalone: true }) : null;
+    ? askClarityRefusal(input.subject, input.detail ?? '', input.labels ?? [], str(input.design_review ?? input.designReview), { ...(input.own_words !== undefined ? { ownWords: input.own_words } : {}), ...(input.choices ? { choices: input.choices } : {}), ...(input.shown ? { shown: input.shown } : {}), standalone: true }) : null;
   if (unclear) return { ok: false, message: unclear };
   if (known && why.length >= USER_KIND_WHY_MIN) return { ok: true, kind: kind as UserKind, why };
   const kinds = USER_KINDS.map((k) => `${k} (${USER_KIND_WORDS[k]})`).join('; ');

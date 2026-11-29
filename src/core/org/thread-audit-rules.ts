@@ -13,12 +13,12 @@
  * 2026-11-25, the user: "by default it should rely on the agent. But we have an extra agent that
  * scans once, maybe Haiku, periodically"; the check only reports, the node fixes.
  */
-import type { OrgThread } from './threads-model.js';
+import { threadCardShown, type OrgThread } from './threads-model.js';
 import { isQuestionThread } from './thread-question.js';
 import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subject.js';
 import { asksHimNow, summaryPointsElsewhere } from './thread-summary-content.js';
 import { snoozedNow } from './thread-view.js';
-import { firstSentence } from './ask-clarity.js';
+import { firstSentence, showsOnlyItsQuestion } from './ask-clarity.js';
 import { agoWords } from '../user-status.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { clause } from '../../utils/format.js';
@@ -90,6 +90,8 @@ export function thinFinding(t: OrgThread, taskId: string): AuditFinding | null {
   if (!reply) why = shown ? 'no summary' : '';
   else if (summaryPointsElsewhere(reply, { needs })) why = 'its summary only points elsewhere';
   else if (shown && readLength(reply) < THIN_MIN) why = `its summary is ${readLength(reply)} characters`;
+  // A card that asks him and shows its question and nothing more (ask-clarity.ts: refused at the write since 2026-11-29; this finds the ones already up).
+  else if (needs && showsOnlyItsQuestion(threadCardShown({ title: t.title, ask: t.ask, summary: reply, options: t.options }))) why = 'its summary only says its question again';
   return why ? { kind: 'thin', key: `thin:${t.id}`, thread: cardOf(t, taskId), why } : null;
 }
 

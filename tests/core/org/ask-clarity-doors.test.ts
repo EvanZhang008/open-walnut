@@ -199,6 +199,40 @@ describe('class guard: every door that hands agent words to the user as an ask r
     for (const { f, s } of askers) expect(s, f).toMatch(/askAgainIfUnclear\(/)
   })
 
+  // 2026-11-29: two cards showed their question twice and nothing else (ask-card-context.ts).
+  it('every door that hands him a thread, or rewords one that waits on him, passes the card\'s parts', () => {
+    const model = all.find((a) => a.f === 'core/org/threads-model.ts')!.s
+    const argsOf = (m: RegExpMatchArray): string => {
+      let depth = 1, i = m.index! + m[0].length
+      while (depth && i < model.length) { if (model[i] === '(') depth++; else if (model[i] === ')') depth--; i++ }
+      return model.slice(m.index! + m[0].length, i - 1)
+    }
+    const handed = [...model.matchAll(/(?<!function )checkHandedToUser\(/g)]
+    expect(handed.length).toBeGreaterThanOrEqual(2)
+    for (const m of handed) expect(argsOf(m), 'checkHandedToUser without the card as he reads it').toMatch(/threadCardShown\(/)
+    // The one direct call: a thread already waiting on him, reworded.
+    const direct = [...model.matchAll(/(?<!import \{ )\baskClarityRefusal\(/g)]
+    expect(direct).toHaveLength(1)
+    expect(argsOf(direct[0])).toMatch(/shown: threadCardShown\(/)
+    // The checks behind every other door read the card through the one function.
+    const clarity = all.find((a) => a.f === 'core/org/ask-clarity.ts')!.s
+    expect(clarity).toMatch(/showsOnlyItsQuestion\(opts\.shown\)/)
+    expect(clarity).toMatch(/shown: opts\.shown \?\? shownBy\(/)
+    expect(all.find((a) => a.f === 'core/org/user-kind.ts')!.s).toMatch(/input\.shown \? \{ shown: input\.shown \}/)
+  })
+
+  it('no writer makes a card\'s summary out of its question', () => {
+    // `reply: <something>.ask` or `reply: x ?? ask`: the write that showed him the question twice.
+    const hits = all.flatMap(({ f, s }) => s.split('\n').filter((l) => /\breply:\s*[^,}]*\bask\b/.test(l) && !/^\s*(?:\/\/|\*)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`))
+    // The one reader: a thread holding its task's ask leads with that question (thread-report-ask.ts withHeldAsk), with the ask's detail under it.
+    expect(hits).toHaveLength(1)
+    expect(hits[0]).toMatch(/^core\/org\/thread-report-ask\.ts: return \{ \.\.\.t, state: 'needs' as const, askId: ask\.id/)
+    const held = all.find((a) => a.f === 'core/org/thread-report-ask.ts')!.s
+    expect(held).toMatch(/reply: \[ask\.ask, more, reply\]\.filter\(Boolean\)/)
+    // A decision line writes a summary only when it brings one.
+    expect(all.find((a) => a.f === 'core/org/reply-card-decision.ts')!.s).toMatch(/c\.summary\?\.trim\(\) \? \{ reply: c\.summary \} : \{\}/)
+  })
+
   it('every AskUserQuestion for the user reaches the check after the worker route, and every Board write does', () => {
     const session = all.find((a) => a.f === 'providers/claude-code-session.ts')!.s
     const route = session.slice(session.indexOf('private _routeQuestionOrAskUser('), session.indexOf('private _awaitUserDecision('))

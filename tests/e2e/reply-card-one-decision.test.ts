@@ -93,7 +93,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     expect(tomatoes).not.toBe(compost)
     // The session says the decision again in the status answer, reworded, as the real one did.
     flow.statusAnswer = asking('Pick where the tomatoes go: in a raised bed, or planted straight in the ground?', 'Raised bed (recommended) | In the ground')
-    endedAt = await turnEnds(rows, `Both work; the raised bed warms sooner.\n\n<walnut-card thread="${tomatoes}" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the budget he set"/>`)
+    endedAt = await turnEnds(rows, `Both work; the raised bed warms sooner.\n\n<walnut-card thread="${tomatoes}" state="needs" title="Tomato bed" ask="Raised bed or planting straight in the ground for the tomatoes?" summary="Both work; the raised bed warms sooner and costs twice the budget." options="Raised bed (recommended); In the ground" kind="spending" why="the raised bed costs twice the budget he set"/>`)
     const q = await questionAfter(endedAt)
     // Up before the question was built, with its buttons (the mark the real session wrote is no part of a button's words).
     expect(of(q.threads, tomatoes)).toMatchObject({ state: 'needs', ask: 'Raised bed or planting straight in the ground for the tomatoes?' })
@@ -179,7 +179,7 @@ describe('one decision is shown once: a card line and the task\'s own ask', () =
     await say('Is the heap warm yet?', compost)
     rows = await cliTakes()
     flow.statusAnswer = asking('Larch or oak for the orchard fence posts?', 'Larch (recommended) | Oak')
-    endedAt = await turnEnds(rows, `Not yet.\n\n<walnut-card thread="${compost}" state="answered" summary="A cubic metre with a lid; not warm yet."/>\n<walnut-card thread="${fence}" state="needs" ask="Which wood for the orchard fence posts: larch or oak?" options="Larch; Oak" kind="spending" why="oak costs twice the budget he set"/>`)
+    endedAt = await turnEnds(rows, `Not yet.\n\n<walnut-card thread="${compost}" state="answered" summary="A cubic metre with a lid; not warm yet."/>\n<walnut-card thread="${fence}" state="needs" ask="Which wood for the orchard fence posts: larch or oak?" summary="Both last ten years or more; oak costs twice as much as larch." options="Larch; Oak" kind="spending" why="oak costs twice the budget he set"/>`)
     const q = await questionAfter(endedAt)
     // When the question was asked (no answer of this turn stored yet): the decision is the thread's alone.
     expect(of(q.threads, fence)).toMatchObject({ state: 'needs', ask: 'Which wood for the orchard fence posts: larch or oak?' })

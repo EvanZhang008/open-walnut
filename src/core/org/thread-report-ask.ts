@@ -61,7 +61,7 @@ import type { ThreadDecision } from './thread-held-decision.js';
 const ASK_KEPT_MAX = 400;
 
 /** `since`: when this decision began to be asked (askBegan); absent when unknown. */
-export interface TaskAsk { id: string; ask: string; options?: AskOption[]; since?: string }
+export interface TaskAsk { id: string; ask: string; /** What stands under the question on the task's own card (its ask's detail). */ more?: string; options?: AskOption[]; since?: string }
 
 type AskingTask = Pick<Task, 'id' | 'phase' | 'status' | 'user_status' | 'org_role' | 'threads_on'> & Partial<Pick<Task, 'status_report'>>;
 
@@ -78,7 +78,7 @@ export function taskAskNow(t: Pick<Task, 'phase' | 'status' | 'user_status'> | n
   if (!item || item.snoozedUntil) return null;
   // Its choices are the thread's (ask-options.ts: one shape wherever a choice is shown).
   const options = item.options ?? item.form?.options;
-  return { id: item.id, ask: item.summary, ...(options?.length ? { options } : {}) };
+  return { id: item.id, ask: item.summary, ...(item.detail?.trim() ? { more: item.detail } : {}), ...(options?.length ? { options } : {}) };
 }
 
 /** The decision a stored report asks him: its id and words; null for none, or one another task holds. Pure. */
@@ -286,8 +286,11 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
     if (!openNotWaiting(t) || t.reportAsk?.id !== ask.id || snoozedNow(t)) return t;
     if (repliedSinceAsk(t, task?.user_status?.at ?? t.reportAsk?.at)) return t;
     const reply = t.reply?.trim() ? t.reply : undefined;
-    const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(reply ? { reply } : {}), was: t.state };
-    return { ...t, state: 'needs' as const, askId: ask.id, ask: ask.ask, reply: reply ? `${ask.ask}\n\n${reply}` : ask.ask, heldAsk, ...(ask.options ? { options: ask.options } : {}) };
+    // What the task's own card says under the question (the ask's detail) comes with it: the card that
+    // takes the ask's place reads question, detail, then the thread's summary (2026-11-29: one showed its question and nothing else).
+    const more = ask.more?.trim() ? ask.more : undefined;
+    const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(more ? { more } : {}), ...(reply ? { reply } : {}), was: t.state };
+    return { ...t, state: 'needs' as const, askId: ask.id, ask: ask.ask, reply: [ask.ask, more, reply].filter(Boolean).join('\n\n'), heldAsk, ...(ask.options ? { options: ask.options } : {}) };
   });
 }
 

@@ -66,7 +66,8 @@ export const THREADS_TAG_RULE =
   + 'your reply), title="..." for an untitled thread, and seen="yes" only where he reacted to your earlier answer in his own '
   + 'words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). thread="th-..." '
   + 'merge="th-..." alone joins a thread to that open one. A decision he must make is state="needs" ask="what he decides" '
-  + 'options="Larch; Oak" (2 to 5, the one you recommend first) kind="<its user_kind>" why="<what makes it that kind>". A quote '
+  + 'summary="what it is, your pick and why, each choice, the page\'s path" options="Larch; Oak" (2 to 5, the one you recommend '
+  + 'first) kind="<its user_kind>" why="<what makes it that kind>". A quote '
   + 'inside a value is &quot;. A card line shown as an example goes in backticks or a code block. A line Walnut cannot read or '
   + 'write comes back to you before the turn ends. Where these rules name '
   + `a thread\'s line, this is it; ${STATUS_QUESTION} asks only about the open threads you gave none. His Threads view shows a `

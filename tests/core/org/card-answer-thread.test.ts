@@ -75,9 +75,9 @@ describe('an ask that holds the frame\'s own marks still finds its thread, and h
   function asking(ask: string): { threads: OrgThread[]; id: string } {
     const one = chat(emptyThreads(NODE), 'plan the orchard planting', 0)
     const id = one.thread.id
-    let f = updateThread(one.file, id, { title: 'Orchard planting', ask, state: 'needs', user_kind: 'user_own', user_kind_why: 'he asked to pick the trees of his orchard himself', options: options.map((o) => ({ ...o })) }, 'agent', at(5)).file
+    let f = updateThread(one.file, id, { title: 'Orchard planting', ask, reply: 'The nursery holds both trees until Friday; the larch is cheaper, the oak lives longer.', state: 'needs', user_kind: 'user_own', user_kind_why: 'he asked to pick the trees of his orchard himself', options: options.map((o) => ({ ...o })) }, 'agent', at(5)).file
     const two = chat(f, 'and the hedge along the lane', 400)
-    f = updateThread(two.file, two.thread.id, { title: 'Hedge along the lane', ask: 'Which sapling starts the hedge along the lane this autumn?', state: 'needs', user_kind: 'user_own', user_kind_why: 'he asked to pick the saplings of his hedge himself', options: options.map((o) => ({ ...o })) }, 'agent', at(405)).file
+    f = updateThread(two.file, two.thread.id, { title: 'Hedge along the lane', ask: 'Which sapling starts the hedge along the lane this autumn?', reply: 'The nursery holds both trees until Friday; the larch is cheaper, the oak lives longer.', state: 'needs', user_kind: 'user_own', user_kind_why: 'he asked to pick the saplings of his hedge himself', options: options.map((o) => ({ ...o })) }, 'agent', at(405)).file
     return { threads: f.threads, id }
   }
 
@@ -127,7 +127,7 @@ describe('an ask that holds the frame\'s own marks still finds its thread, and h
     const piece = 'Move the saplings to the bed marked "two'
     const a = asking(piece)
     const b = chat({ ...emptyThreads(NODE), threads: a.threads }, 'and the far bed', 800)
-    const f = updateThread(b.file, b.thread.id, { title: 'Far bed', ask: whole, state: 'needs', user_kind: 'user_own', user_kind_why: 'he asked to pick the trees of his orchard himself', options: options.map((o) => ({ ...o })) }, 'agent', at(805)).file
+    const f = updateThread(b.file, b.thread.id, { title: 'Far bed', ask: whole, reply: 'The nursery holds both trees until Friday; the larch is cheaper, the oak lives longer.', state: 'needs', user_kind: 'user_own', user_kind_why: 'he asked to pick the trees of his orchard himself', options: options.map((o) => ({ ...o })) }, 'agent', at(805)).file
     const fit = cardAnswerFit(f.threads, askAnswerText({ summary: whole, kind: 'single', options }, { picked: ['oak'] }))
     expect(fit?.thread.id).toBe(b.thread.id)
     expect(fit?.card).toEqual({ ask: whole, words: OAK })

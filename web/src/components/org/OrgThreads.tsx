@@ -310,7 +310,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {/* Its status a step behind (no item yet): the question in the agent's own rendering until it comes. */}
           {heldItem && owner
             ? <AskCard task={owner} item={heldItem} threadId={t.id} />
-            : <CardWords testId="org-thread-held-question"><AgentText text={held.ask} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
+            : <CardWords testId="org-thread-held-question"><AgentText text={held.more?.trim() ? `${held.ask}\n\n${held.more}` : held.ask} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
           {held.reply && <CardWords testId="org-thread-reply"><AgentText text={held.reply} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>}
         </div>
       )}

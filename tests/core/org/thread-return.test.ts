@@ -95,7 +95,7 @@ describe('his words take the card off Needs you, and it comes back only from the
   })
 
   it('his own writes and a first ask with no words of his are never asked', () => {
-    const r = openThread(emptyThreads('triage-1'), { title: 'Store passkeys in the password extension?', text: 'Store passkeys beside passwords? I recommend yes.', reply: 'Store passkeys in the password extension? I recommend yes.', from: 'node', ...KIND, options: [{ label: 'Store passkeys' }, { label: 'Passwords only' }] }, TASK, at(1, 0))
+    const r = openThread(emptyThreads('triage-1'), { title: 'Store passkeys in the password extension?', text: 'Store passkeys beside passwords? I recommend yes.', reply: 'Store passkeys in the password extension? I recommend yes: one place for both, and it already syncs.', from: 'node', ...KIND, options: [{ label: 'Store passkeys' }, { label: 'Passwords only' }] }, TASK, at(1, 0))
     expect(r.thread.state).toBe('needs')
     const filed = fileMessage(emptyThreads('triage-1'), { text: 'Turn the sprinkler back on', via: 'chat', at: at(1, 0) })
     expect(updateThread(filed.file, filed.thread.id, { state: 'needs' }, 'human', at(1, 1)).thread.state).toBe('needs')
@@ -158,7 +158,7 @@ describe('one matter is asked in one place', () => {
 
   it('threads that each point at their own outside item (one per mail) are separate matters; one without a ref still counts', () => {
     const lead = 'task:lead-7' as const
-    const a = openThread(emptyThreads('lead-7'), { title: 'Reply to the orchard invoice mail?', text: 'Please decide', from: 'mail', ref: 'Mail: orchard invoice', ...KIND }, lead, at(3, 0))
+    const a = openThread(emptyThreads('lead-7'), { title: 'Reply to the orchard invoice mail?', text: 'The orchard asks for the March invoice to be paid by Friday.', from: 'mail', ref: 'Mail: orchard invoice', ...KIND }, lead, at(3, 0))
     expect(ownNeedsThreads(a.file, 'lead-7', undefined, undefined, 'Mail: barn repair quote')).toEqual([])
     expect(ownNeedsThreads(a.file, 'lead-7', undefined, undefined, 'Mail: orchard invoice').map((o) => o.id)).toEqual([a.thread.id])
     expect(ownNeedsThreads(a.file, 'lead-7').map((o) => o.id)).toEqual([a.thread.id])
@@ -219,7 +219,7 @@ describe('review of 2026-11-21: ordinary writes still go', () => {
 
   it('a lead\'s own threads on other matters are not this one\'s: only what the task opened or its letters count', () => {
     const lead = 'task:lead-9'
-    let f = openThread(emptyThreads('lead-9'), { title: 'Keep notes in the vault?', text: 'Keep notes in the vault? I recommend it.', reply: 'Keep notes in the vault? I recommend it.', from: 'node', ...KIND, options: [{ label: 'Use the vault' }, { label: 'Use the repo' }] }, lead, at(1, 0)).file
+    let f = openThread(emptyThreads('lead-9'), { title: 'Keep notes in the vault?', text: 'Keep notes in the vault? I recommend it.', reply: 'Keep notes in the vault? I recommend it: the vault is backed up and searched.', from: 'node', ...KIND, options: [{ label: 'Use the vault' }, { label: 'Use the repo' }] }, lead, at(1, 0)).file
     const his = fileMessage(f, { text: 'Pick my reading for the week', via: 'chat', at: at(1, 1) })
     f = updateThread(his.file, his.thread.id, { state: 'needs', reply: 'Read the three design chapters this week? I recommend it.', ...KIND }, lead, at(1, 2)).file
     // His own ask, summarised by the lead, is not counted as the lead's other ask.

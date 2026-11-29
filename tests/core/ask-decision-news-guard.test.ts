@@ -520,7 +520,7 @@ describe('what keeps the decision quiet survives', () => {
     expect(askCheckedAtOf(watch, new Map([['trigger:j1', iso(NOW - 30_000)]]), reworded.ask, reworded.ask_id, reworded.ask_legacy_key)).toBe(iso(NOW - 30_000))
   })
   it('a thread ask with another number is news; the same ask reworded is not', () => {
-    const opened = openThread(emptyThreads('lead'), { title: 'Hosting', text: 'x', from: 'node', state: 'needs' }, 'human', iso(NOW - 120_000))
+    const opened = openThread(emptyThreads('lead'), { title: 'Hosting', text: 'The plan covers three sites with daily backups; the free tier has neither.', from: 'node', state: 'needs' }, 'human', iso(NOW - 120_000))
     const asked = updateThread(opened.file, opened.thread.id, { ask: 'Approve the hosting plan at $20 per month?' }, 'task:lead', iso(NOW - 60_000))
     expect(updateThread(asked.file, opened.thread.id, { ask: 'Approve the hosting plan at $200 per month?' }, 'task:lead', iso(NOW)).thread.updatedAt).toBe(iso(NOW))
     expect(updateThread(asked.file, opened.thread.id, { ask: 'The hosting plan at $20 per month: approve it?' }, 'task:lead', iso(NOW)).thread.updatedAt).toBe(asked.thread.updatedAt)

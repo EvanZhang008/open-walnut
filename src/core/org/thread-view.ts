@@ -120,12 +120,14 @@ export interface AckPlaced { to: AckPlace; by: 'node' | 'walnut'; at: string; wh
 /**
  * The task's own ask, read on its thread (thread-report-ask.ts): the thread reads `needs` with this
  * on it while the task asks that decision. `id` is the task's Action needed item id (its decision
- * id), `ask` its words now, `reply` the thread's own summary under the question, `was` its stored state.
+ * id), `ask` its words now, `more` what the task's own card says under them (the ask's detail),
+ * `reply` the thread's own summary under the question, `was` its stored state.
  * Never a second ask: the task's status counts it, so the thread's `needs` count leaves it out.
  */
 export interface ThreadHeldAsk {
   id: string;
   ask: string;
+  more?: string;
   reply?: string;
   was: string;
 }

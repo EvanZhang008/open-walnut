@@ -57,15 +57,21 @@ export function notOpenReason(file: ThreadsFile, id: string): string | null {
 }
 
 /**
- * A decision line as the thread_update it stands for: its question is the card's summary unless it
- * wrote one. Every field the store's refusal of a return reads is carried here or named in
+ * A decision line as the thread_update it stands for. Its question is never the card's summary
+ * (2026-11-29, the user, on two cards that showed their question twice and nothing else: a line
+ * with no summary had written its question over the full summary a thread_update or thread_create
+ * of the same turn gave): a line with no summary of its own leaves the thread's summary as it
+ * stands, and the store judges what he then reads under the question (ask-clarity.ts). Choices the
+ * line names again as the thread keeps them stay as stored, with the line each has under it. Every
+ * field the store's refusal of a return reads is carried here or named in
  * tests/core/org/reply-card-carries-guard.test.ts. Pure.
  */
-export function needsPatch(t: Pick<OrgThread, 'title' | 'titled' | 'state' | 'closed'>, c: CardTag): ThreadPatch {
+export function needsPatch(t: Pick<OrgThread, 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'options'>>, c: CardTag): ThreadPatch {
   const ask = cut(c.ask ?? '', THREAD_ASK_MAX);
+  const kept = JSON.stringify((t.options ?? []).map((o) => o.label)) === JSON.stringify(c.options ?? []);
   return {
-    state: 'needs', ask, reply: c.summary ?? ask,
-    ...(c.options?.length ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
+    state: 'needs', ask, ...(c.summary?.trim() ? { reply: c.summary } : {}),
+    ...(c.options?.length && !kept ? { options: c.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
     ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.decision ? { decision: c.decision } : {}),
     ...(c.title && (!t.titled || staleAskTitle(t)) ? { title: cut(c.title, THREAD_TITLE_MAX) } : {}),
@@ -153,7 +159,7 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   const by = `task:${taskId}` as const;
   const input = {
     title: card.title ? cut(card.title, THREAD_TITLE_MAX) : before.title, text: patch.ask ?? '', reply: patch.reply, from: 'node' as const, state: 'needs' as const, ask: patch.ask,
-    ...(patch.options ? { options: patch.options } : {}),
+    ...(card.options?.length ? { options: card.options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })) } : {}),
     ...(patch.user_kind ? { user_kind: patch.user_kind } : {}), ...(patch.user_kind_why ? { user_kind_why: patch.user_kind_why } : {}),
     supersedes: [before.id],
   };

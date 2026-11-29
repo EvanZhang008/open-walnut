@@ -125,6 +125,7 @@ const FENCE_ASK = 'How tall should the orchard fence be?'
 const FENCE_REPLY = 'Two metres keeps the deer out. The posts go in on Monday.'
 const SEEDS_ASK = 'Now order the seeds for spring.'
 const SEEDS_REPLY = 'Two suppliers carry them. One decision is yours.'
+const SEEDS_SUMMARY = 'Larch Seeds delivers in a week within budget; Oak Seeds has more kinds and costs twice as much.'
 const GATE_ASK = 'And the gate, which way should it swing?'
 const GATE_REPLY = 'Inward: the path outside is narrow. This is part of the fence.'
 const SHED_ASK = 'What colour for the shed?'
@@ -185,14 +186,44 @@ describe('a reply is its thread\'s reply', () => {
     const asRead = await typeIntoChat(SEEDS_ASK)
     seeds = filedUnder(asRead)
     expect(seeds).not.toBe(fence)
-    await turn(asRead, `${SEEDS_REPLY}\n\n<walnut-card thread="${seeds}" state="needs" title="Spring seed order" ask="Which seed supplier?" options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`)
+    await turn(asRead, `${SEEDS_REPLY}\n\n<walnut-card thread="${seeds}" state="needs" title="Spring seed order" ask="Which seed supplier?" summary="${SEEDS_SUMMARY}" options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`)
     await vi.waitFor(async () => {
       const t = await threadOf(seeds)
-      expect(t).toMatchObject({ state: 'needs', ask: 'Which seed supplier?', title: 'Spring seed order' })
+      expect(t).toMatchObject({ state: 'needs', ask: 'Which seed supplier?', title: 'Spring seed order', reply: SEEDS_SUMMARY })
       expect(t.options?.map((o) => [o.label, !!o.recommended])).toEqual([['Larch Seeds', true], ['Oak Seeds', false]])
     }, { timeout: 20_000, interval: 300 })
     expect((await webRows()).map((r) => r.text).join('\n')).not.toContain('walnut-card')
   }, 40_000)
+
+  // 2026-11-29, real use: two cards showed him their question twice and nothing else. A decision
+  // line with no summary had written its question over the full summary the thread had.
+  it('a decision line with no summary keeps the summary its thread has; on a thread with none it is not put to him', async () => {
+    const first = await typeIntoChat('What about a water butt by the shed?')
+    const butt = filedUnder(first)
+    const full = 'A 200 litre butt fits by the shed door and fills from its gutter; the oak one lasts longer and costs 40 more than the plastic one.'
+    await turn(first, `One fits by the shed door.\n\n<walnut-card thread="${butt}" state="answered" title="Water butt" summary="${full}"/>`)
+    await vi.waitFor(async () => { expect(await threadOf(butt)).toMatchObject({ state: 'answered', reply: full }) }, { timeout: 20_000, interval: 300 })
+
+    const second = await typeIntoChat('Fine, get one.')
+    const order = filedUnder(second)
+    const line = `<walnut-card thread="${butt}" state="needs" ask="Oak or plastic for the water butt?" options="Plastic butt; Oak butt" kind="spending" why="The oak one costs 40 more than the budget he set"/>`
+    await turn(second, `One choice is yours.\n\n${line}${order === butt ? '' : `\n<walnut-card thread="${order}" state="working" title="Order the water butt"/>`}`)
+    await vi.waitFor(async () => { expect(await threadOf(butt)).toMatchObject({ state: 'needs', ask: 'Oak or plastic for the water butt?' }) }, { timeout: 20_000, interval: 300 })
+    // The card reads its question, then all the thread said before: never the question twice.
+    expect((await threadOf(butt)).reply).toBe(full)
+
+    const third = await typeIntoChat('And a lid for it?')
+    const lid = filedUnder(third)
+    expect(lid).not.toBe(butt)
+    const LID_REPLY = 'Two lids fit it.'
+    await turn(third, `${LID_REPLY}\n\n<walnut-card thread="${lid}" state="needs" title="Butt lid" ask="A hinged lid or a loose one?" options="Hinged lid; Loose lid" kind="spending" why="The hinged lid costs 15 more than he set"/>`)
+    // The turn's end was read (its reply is under his message), so the line had its chance.
+    await vi.waitFor(async () => { expect((await threadOf(lid)).messages[0].answer?.text).toBe(LID_REPLY) }, { timeout: 20_000, interval: 300 })
+    await new Promise((r) => setTimeout(r, 1500))
+    const after = await threadOf(lid)
+    expect(after.state).not.toBe('needs')
+    expect(after.reply ?? '').not.toContain('A hinged lid or a loose one?')
+  }, 90_000)
 
   it('a merge line joins his new message to the thread it belongs to', async () => {
     const asRead = await typeIntoChat(GATE_ASK)

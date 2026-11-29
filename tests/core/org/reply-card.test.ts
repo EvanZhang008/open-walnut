@@ -204,12 +204,38 @@ describe('what a line may not write', () => {
 describe('a decision line is the thread_update it stands for', () => {
   const card: CardTag = { thread: 'th-aaaaaa02', state: 'needs', ask: 'Which wood for the fence?', options: ['Larch', 'Oak'], kind: 'spending', why: 'oak is twice the budget' }
 
-  it('the ask, the choices with the first recommended, his kind and why; the ask is the card\'s words unless a summary is given', () => {
+  it('the ask, the choices with the first recommended, his kind and why; the summary only when the line gives one', () => {
     expect(needsPatch({ title: 'Orchard fence', titled: true, state: 'working' }, card)).toEqual({
-      state: 'needs', ask: 'Which wood for the fence?', reply: 'Which wood for the fence?',
+      state: 'needs', ask: 'Which wood for the fence?',
       options: [{ label: 'Larch', recommended: true }, { label: 'Oak' }], user_kind: 'spending', user_kind_why: 'oak is twice the budget',
     })
     expect(needsPatch({ title: 'Orchard fence', titled: true, state: 'working' }, { ...card, summary: 'Larch lasts 15 years, oak 30.' }).reply).toBe('Larch lasts 15 years, oak 30.')
+  })
+
+  // 2026-11-29: two cards showed their question twice and nothing else. A line with no summary had
+  // written its question as the summary, over the full one a thread_update of the same turn gave.
+  it('a line with no summary never writes its question as the summary: the thread keeps the one it has', () => {
+    const f = twoThreads()
+    const fence = f.threads[0]
+    const full = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much. I recommend larch.'
+    const withSummary = updateThread(f, fence.id, { reply: full }, 'task:lead-1', at(6)).file
+    const asked = updateThread(withSummary, fence.id, needsPatch(withSummary.threads[0], { ...card, thread: fence.id }), 'task:lead-1', at(7)).thread
+    expect(asked).toMatchObject({ state: 'needs', ask: 'Which wood for the fence?', reply: full })
+    // The same choices named again while it waits keep the line each has under it.
+    const detailed = updateThread(withSummary, fence.id, { state: 'needs', ask: 'Which wood for the fence?', options: [{ label: 'Larch', detail: 'Lasts 15 years, within budget', recommended: true }, { label: 'Oak', detail: 'Lasts 30 years, twice the budget' }], user_kind: 'spending', user_kind_why: 'oak is twice the budget' }, 'task:lead-1', at(7)).file
+    expect(needsPatch(detailed.threads[0], { ...card, thread: fence.id, ask: 'Larch or oak for the fence?' })).not.toHaveProperty('options')
+    expect(needsPatch(detailed.threads[0], { ...card, thread: fence.id, options: ['Larch', 'Oak', 'Pine'] }).options).toHaveLength(3)
+  })
+
+  it('a line with no summary on a thread that has none is refused: the card would show its question and nothing more', () => {
+    const f = twoThreads()
+    const seeds = f.threads[1]
+    let why = ''
+    try { updateThread(f, seeds.id, needsPatch(seeds, { ...card, thread: seeds.id }), 'task:lead-1', at(6)) } catch (err) { why = (err as Error).message }
+    expect(why).toMatch(/says too little to decide on: under its question it only says the question again/)
+    expect(why).toMatch(/summary="\.\.\." in its card line/)
+    // The send-back carries that reason to the session.
+    expect(CARD_STOP_LINES.needs(seeds.id, why)).toMatch(/was not put to him\. Not handed to the user: the card says too little/)
   })
 
   it('a title goes on only an untitled thread', () => {
@@ -221,8 +247,9 @@ describe('a decision line is the thread_update it stands for', () => {
     const f = twoThreads()
     const seeds = f.threads[1]
     expect(() => updateThread(f, seeds.id, needsPatch(seeds, { thread: seeds.id, state: 'needs', ask: 'Which supplier?' }), 'task:lead-1', at(6))).toThrow(ThreadError)
-    const ok = updateThread(f, seeds.id, needsPatch(seeds, { ...card, thread: seeds.id }), 'task:lead-1', at(6)).thread
-    expect(ok).toMatchObject({ state: 'needs', ask: 'Which wood for the fence?', reply: 'Which wood for the fence?' })
+    const summary = 'Larch lasts 15 years and fits the budget; oak lasts 30 and costs twice as much.'
+    const ok = updateThread(f, seeds.id, needsPatch(seeds, { ...card, thread: seeds.id, summary }), 'task:lead-1', at(6)).thread
+    expect(ok).toMatchObject({ state: 'needs', ask: 'Which wood for the fence?', reply: summary })
     expect(ok.options?.map((o) => o.label)).toEqual(['Larch', 'Oak'])
   })
 

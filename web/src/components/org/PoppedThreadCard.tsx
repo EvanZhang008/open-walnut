@@ -63,8 +63,9 @@ export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, f
   const origin = threadOrigin(t, name);
   const { group } = badge;
   const until = snoozed ? t.snoozed?.until : undefined;
-  // A thread holding its task's own ask (core/org/thread-report-ask.ts): its question, then its own summary under it.
-  const detail = t.heldAsk ? t.heldAsk.reply : t.reply;
+  // A thread holding its task's own ask (core/org/thread-report-ask.ts): its question, what the task's
+  // own card says under it, then the thread's own summary.
+  const detail = t.heldAsk ? [t.heldAsk.more, t.heldAsk.reply].filter((x) => x?.trim()).join('\n\n') : t.reply;
   // His reply this card sent, from the server's answer: shown at once, until the thread's record
   // holds it; then forgotten, so a message split or moved away later never comes back from here.
   const [sent, setSent] = useState<OrgThreadMessage | null>(null);
