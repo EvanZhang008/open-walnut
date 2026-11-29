@@ -135,9 +135,13 @@ export async function orgNodes(k: OrgKit, o: { resume?: boolean } = {}): Promise
   const lastWords = `ROUND vp last ${tag} on A`
   const last = await k.turnAnswered(L, vp.taskId, vp.sid, lastWords)
   const before = await nodeRecords(k, L, vp.taskId, vp.sid)
-  c.add(`${label}: before the switch the VP has on ${L.id} a Brief, 3 Threads, a Board with 2 projects and 2 open requests asked of it (it waits on 1 of its own), and its last turn is answered`,
-    seeded.why.length === 0 && !!before.brief && before.threads.length === 3 && before.board?.projects.length === 2 && before.asked.length === 2 && before.waiting.length === 1 && last.ok,
-    `${describeRecords(before)}${seeded.why.length ? `; ${seeded.why.join('; ')}` : ''}; last turn ${last.why}`)
+  // Its 3 seeded Threads, by id: a message of the person to the VP may be filed as a Thread of its own too, later or
+  // sooner (2026-11-29: 4 under --in-process-daemon off, 3 by default), which is not what this checks.
+  const seededThreads = seeded.threads.filter(Boolean)
+  const extraThreads = before.threads.filter((id) => !seededThreads.includes(id))
+  c.add(`${label}: before the switch the VP has on ${L.id} a Brief, its 3 Threads, a Board with 2 projects and 2 open requests asked of it (it waits on 1 of its own), and its last turn is answered`,
+    seeded.why.length === 0 && !!before.brief && seededThreads.length === 3 && seededThreads.every((id) => before.threads.includes(id)) && before.board?.projects.length === 2 && before.asked.length === 2 && before.waiting.length === 1 && last.ok,
+    `${describeRecords(before)}${extraThreads.length ? `; besides its 3: ${extraThreads.join(', ')}` : ''}${seeded.why.length ? `; ${seeded.why.join('; ')}` : ''}; last turn ${last.why}`)
 
   // ---- the switch ----
   await k.writeAndBatch('org-nodes')
@@ -163,7 +167,8 @@ export async function orgNodes(k: OrgKit, o: { resume?: boolean } = {}): Promise
   // (3) Its Brief, Threads, Board and open requests on O, as they were on L.
   const after = await nodeRecords(k, O, vp.taskId, newSid)
   c.add(`${label}: its Brief on ${O.id} is the one it had on ${L.id}`, !!after.brief && after.brief.text === before.brief?.text, `${L.id}: ${before.brief?.chars ?? 'none'} chars; ${O.id}: ${after.brief?.chars ?? 'none'} chars (${after.why})`)
-  c.add(`${label}: its Threads on ${O.id} are the ones it had (${before.threads.length})`, after.threads.length === before.threads.length && after.threads.join() === before.threads.join(), `${O.id}: ${after.threads.join(', ') || 'none'}`)
+  // Every Thread it had on L is on O (a message filed as a Thread after that look moves with the rest).
+  c.add(`${label}: its Threads on ${O.id} are the ones it had (${before.threads.length})`, before.threads.length > 0 && before.threads.every((id) => after.threads.includes(id)), `${L.id}: ${before.threads.join(', ') || 'none'}; ${O.id}: ${after.threads.join(', ') || 'none'}`)
   c.add(`${label}: its Board on ${O.id} is the one it had (${before.board?.projects.length ?? 0} projects)`, !!after.board && after.board.html === before.board?.html && after.board.projects.join() === before.board.projects.join(), `${O.id}: ${after.board?.projects.join(', ') ?? 'none'}`)
   c.add(`${label}: the requests still open for it on ${O.id} are the ones it had (${before.asked.length} asked of it, now of its new session; ${before.waiting.length} it waits on)`,
     after.asked.length === before.asked.length && after.asked.join() === before.asked.join() && after.waiting.join() === before.waiting.join(), `asked ${after.asked.join(', ') || 'none'}; waits on ${after.waiting.join(', ') || 'none'}`)
