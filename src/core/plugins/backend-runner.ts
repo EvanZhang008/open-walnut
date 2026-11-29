@@ -15,6 +15,7 @@ import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
 import { formerLeaderHost } from './plugins-on-hosts.js'
 import { backendsPlacedOn, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
 import { noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
+import { withoutConfigKeys } from './credential-places.js'
 
 /** The parts of the config the placement reads. */
 export interface BackendPlacementConfig {
@@ -51,15 +52,14 @@ export async function pluginBackendsForHost(hostKey: string, config: BackendPlac
  * The leader's own settings of each plugin placed on a host, for that host's spec
  * (`settings.pluginBackendSettings`): the leader is the source of a placed plugin's settings, and the
  * handed-over home gives only its credentials. `enabled` is left out (a plugin turned off is placed
- * nowhere), and so is every key that holds a credential (`credentialKeys`): nothing secret is sent.
+ * nowhere), and so is every key that holds a credential (`credentialKeys`, dot paths): nothing secret is sent.
  */
 export function pluginBackendSettingsFor(ids: readonly string[], config: { plugins?: Record<string, unknown> }, credentialKeys: (pluginId: string) => readonly string[]): Record<string, Record<string, unknown>> {
   const out: Record<string, Record<string, unknown>> = {}
   for (const id of ids) {
     const entry = config.plugins?.[id]
     const { enabled: _on, ...rest } = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : {}
-    for (const k of credentialKeys(id)) delete rest[k]
-    out[id] = structuredClone(rest)
+    out[id] = withoutConfigKeys(rest, credentialKeys(id))
   }
   return out
 }

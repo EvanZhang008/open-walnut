@@ -36,6 +36,8 @@ import path from 'node:path'
 import { backendIdList, type PluginBackendReport } from '../core/plugins/backend-placement.js'
 import { carryPluginData, handedOverHomeOf, readHandedOverPlugin, type HandedOverHome, type HandedOverPlugin } from './handed-over-plugin-read.js'
 import type { HandedOverCredentials } from '../core/plugins/credential-overlay.js'
+import { onlyConfigKeys, withoutConfigKeys } from '../core/plugins/credential-places.js'
+import { deepMerge } from '../core/hooks/settings.js'
 
 export interface PluginLoadRequest {
   configs: Record<string, Record<string, unknown>>
@@ -52,7 +54,7 @@ export interface HostPluginBackendsDeps {
   settings?(): unknown
   /** The settings of a loaded plugin changed on the leader: its load source takes them, and its config.onChange fires. */
   applySettings?(pluginId: string, config: Record<string, unknown>): void
-  /** The keys of a plugin's settings that hold a credential: those come from the handed-over home only. */
+  /** The keys of a plugin's settings that hold a credential (dot paths): those come from the handed-over home only. */
   credentialKeys?(pluginId: string): readonly string[]
   /** The home the plugins are read from: a placed plugin's code may not write into it (placed-home-guard.ts). */
   protectHome?(home: string): void
@@ -142,11 +144,9 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
   /** What `id` runs with: the leader's settings and the home's credential keys, else the home's settings. */
   function settingsOf(id: string, fromHome: Record<string, unknown>, leader: Record<string, Record<string, unknown>> | null): Record<string, unknown> {
     if (!leader) return fromHome
-    const own: Record<string, unknown> = {}
-    for (const k of deps.credentialKeys?.(id) ?? []) if (k in fromHome) own[k] = fromHome[k]
+    const keys = deps.credentialKeys?.(id) ?? []
     const { enabled: _on, ...given } = leader[id] ?? {}
-    for (const k of deps.credentialKeys?.(id) ?? []) delete given[k]
-    return { ...given, ...own }
+    return deepMerge(withoutConfigKeys(given, keys), onlyConfigKeys(fromHome, keys)) as Record<string, unknown>
   }
 
   async function apply(ids: string[], found: HandedOverHome): Promise<void> {

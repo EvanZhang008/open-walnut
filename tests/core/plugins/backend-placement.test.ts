@@ -65,6 +65,9 @@ describe('what a host\'s spec names', () => {
     const config = { plugins: { jira: { enabled: true, site: 'acme.example.test', api_token: 'not-sent', nested: { a: 1 } }, calendar: { enabled: true } } }
     const sent = pluginBackendSettingsFor(['jira', 'calendar', 'mail'], config, (id) => (id === 'jira' ? ['api_token'] : []))
     expect(sent).toEqual({ jira: { site: 'acme.example.test', nested: { a: 1 } }, calendar: {}, mail: {} })
+    // A key nested in the settings (jira's `auth.token`) is left out by its dot path, its siblings kept.
+    const nested = pluginBackendSettingsFor(['jira'], { plugins: { jira: { auth: { type: 'pat', token: 'not-sent' } } } }, () => ['auth.token'])
+    expect(nested).toEqual({ jira: { auth: { type: 'pat' } } })
     // A copy: changing what was sent never changes the config.
     ;(sent.jira!.nested as { a: number }).a = 2
     expect(config.plugins.jira.nested.a).toBe(1)

@@ -189,6 +189,22 @@ describe('from the plugin\'s call on the replica to the leader\'s store', () => 
     expect(await fs.readFile(CONFIG_FILE, 'utf8')).toMatch(/cursor: c-7/)
   })
 
+  it('a config.patch of a key that holds a credential is refused on the old machine, with nothing sent to the leader', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    replicaEnv()
+    setBackendLeaderClient(clientToDoor({ hostKey: 'old-box', machineId: 'machine-old' }, calls))
+    setPluginBackendAnswers({ elsewhere: () => null, heldOn: (id) => (id === 'jira' ? 'old-box' : null) })
+    const context = new PluginContext({ id: 'jira', dataDir: path.join(WALNUT_HOME, 'plugin-data', 'jira'), logger })
+    contexts.push(context)
+    const { api: legacyApi, collected } = createTestPluginApi({ id: 'jira', name: 'Jira' })
+    const api = createServerPluginApi({ context, pluginName: 'Jira', legacyApi, contributions: collected, integrationRegistry: new IntegrationRegistry() })
+    // jira keeps its token in its settings (credential-places.ts: auth.token).
+    await expect(api.config.patch({ auth: { token: 'not-carried' } })).rejects.toMatchObject({ code: 'credential_not_carried' })
+    expect(calls).toEqual([])
+    await api.config.patch({ project_key: 'ACME' })
+    expect(calls.map((c) => c.call)).toEqual(['config.patch'])
+  })
+
   it('a create the plugin sent no key for gets one from the op id, so a second send of the same call makes one task', async () => {
     const calls: Array<Record<string, unknown>> = []
     let lose = true

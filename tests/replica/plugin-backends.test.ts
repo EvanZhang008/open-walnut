@@ -186,6 +186,16 @@ describe('the runner', () => {
     await again.stop()
   })
 
+  it('a credential key nested in the settings comes from the home, its siblings from the leader', async () => {
+    standingHome()
+    fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins:\n  jira:\n    auth:\n      type: basic\n      token: from-the-home\n')
+    const r = runner({ settings: () => ({ jira: { auth: { type: 'pat', token: 'never-from-the-leader' }, base_url: 'https://tracker.example.test' } }), credentialKeys: () => ['auth.token'] })
+    named = ['jira']
+    await r.look()
+    expect(loads[0]!.configs.jira).toEqual({ auth: { type: 'pat', token: 'from-the-home' }, base_url: 'https://tracker.example.test' })
+    await r.stop()
+  })
+
   it('every credential the home holds for it is seeded, files included, and forgotten on unload', async () => {
     standingHome()
     fs.mkdirSync(path.join(home, 'secrets'), { recursive: true })

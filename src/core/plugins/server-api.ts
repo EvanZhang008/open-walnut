@@ -53,7 +53,8 @@ import { createPluginMacos } from './plugin-macos.js'
 import { createPluginMcp } from './plugin-mcp.js'
 import { createPluginExpose } from './plugin-expose.js'
 import { createPluginNotes } from './notes-service.js'
-import { createPluginWriter, forwardOnPlacedBackend, leaderNotes, needsLeader } from './plugin-write-forward.js'
+import { createPluginWriter, forwardOnPlacedBackend, leaderNotes, needsLeader, writesGoToLeader } from './plugin-write-forward.js'
+import { credentialConfigKeys, onlyConfigKeys } from './credential-places.js'
 import { patchSourceConfig, pluginConfigsOf } from './backend-load.js'
 import type { PluginWriteScope, TaskCreateInput } from './plugin-walnut-writes.js'
 import { publicFolder, publicPinGroup, publicTask, publicTaskSummary, type FilingItemInput } from './plugin-task-shapes.js'
@@ -709,6 +710,10 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         return structuredClone(((await pluginConfigsOf(integrationRegistry))[pluginId] ?? {}) as T)
       },
       async patch(partial: Record<string, unknown>) {
+        // On a placed backend the patch goes to the leader: a credential in it would be copied there.
+        if (writesGoToLeader() && Object.keys(onlyConfigKeys(partial ?? {}, credentialConfigKeys(pluginId))).length) {
+          throw Object.assign(new Error(`config.patch: ${credentialConfigKeys(pluginId).join(', ')} holds a credential, and this plugin runs on another machine than the one that holds Walnut's settings: setting it from here would copy that credential there, which is your own decision. Nothing was changed.`), { code: 'credential_not_carried' })
+        }
         await write.run('config.patch', partial)
         patchSourceConfig(integrationRegistry, pluginId, partial)
       },

@@ -21,6 +21,7 @@
  * plugin not named here is not placeable: its credentials could sit where no one reads them.
  */
 
+import { deepMerge, getByPath, patchForPath } from '../hooks/settings.js'
 export type CredentialPlace =
   | { kind: 'file'; rel: string; writes: boolean; pick?: (json: unknown) => unknown; shared?: true; why: string }
   | { kind: 'dir'; rel: string; names: RegExp; writes: boolean; why: string }
@@ -128,6 +129,31 @@ export function credentialPlacesKnown(pluginId: string, o: { builtin?: boolean; 
 /** The keys of `plugins.<id>` in config.yaml that hold a credential (dot paths): never sent to another machine. */
 export function credentialConfigKeys(pluginId: string): string[] {
   return (credentialPlacesOf(pluginId) ?? []).flatMap((p) => (p.kind === 'config' ? [p.key] : []))
+}
+
+/**
+ * `config` without the keys `keys` names (dot paths, as credentialConfigKeys gives them, `auth.token`):
+ * a deep copy, so what the leader sends of a plugin's settings carries no credential.
+ */
+export function withoutConfigKeys(config: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const out = structuredClone(config)
+  for (const key of keys) {
+    const parts = key.split('.')
+    let at: unknown = out
+    for (const part of parts.slice(0, -1)) at = at && typeof at === 'object' ? (at as Record<string, unknown>)[part] : undefined
+    if (at && typeof at === 'object') delete (at as Record<string, unknown>)[parts.at(-1)!]
+  }
+  return out
+}
+
+/** Only the keys `keys` names (dot paths) of `config`, nested as they are: a deep copy. */
+export function onlyConfigKeys(config: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  let out: Record<string, unknown> = {}
+  for (const key of keys) {
+    const value = getByPath(config, key)
+    if (value !== undefined) out = deepMerge(out, patchForPath(key, structuredClone(value))) as Record<string, unknown>
+  }
+  return out
 }
 
 /** The data-dir files and folders of `pluginId`'s credentials (its secret store first). */
