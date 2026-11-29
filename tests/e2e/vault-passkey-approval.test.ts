@@ -143,6 +143,8 @@ describe('a passkey needs the person\'s yes for that one request', () => {
     it('is added only with the master password, made in the extension, with the user verified', async () => {
       const start = async () => (await http('POST', '/vault/passkeys/confirm-keys/begin', {}, sessionA)).body
       let e = await start()
+      // A window's unlock, however recent, never adds a key without the password (only the extension's own unlock may, moments after it).
+      expect((await http('GET', '/vault/passkeys/confirm-keys', undefined, sessionA)).body.addWithoutPassword).toBe(false)
       const noPw = await http('POST', '/vault/passkeys/confirm-keys', { enrollId: e.id, ...auth.enroll(e.challenge) }, sessionA)
       expect(noPw.status).toBe(400)
       e = await start()

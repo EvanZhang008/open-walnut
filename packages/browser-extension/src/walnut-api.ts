@@ -290,8 +290,8 @@ export const api = {
   passkeyBegin: (op: 'create' | 'get', request: Record<string, unknown>) => call<PasskeyBegun>('POST', '/vault/passkeys/begin', { op, request }),
   passkeyApprove: (id: string, proof: { assertion: Record<string, string> } | { passwordKey: string }) => call<Record<string, unknown>>('POST', '/vault/passkeys/approve', { id, ...proof }, { timeoutMs: 60_000 }),
   passkeyCancel: (id: string) => call('POST', '/vault/passkeys/cancel', { id }).catch(() => undefined),
-  confirmKeys: () => call<{ keys: Array<{ id: string; name: string; createdAt: string }> }>('GET', '/vault/passkeys/confirm-keys', undefined, { quiet: true }).then((r) => r.keys),
-  confirmEnrollBegin: () => call<{ id: string; challenge: string; userId: string }>('POST', '/vault/passkeys/confirm-keys/begin', {}),
+  confirmKeys: () => call<{ keys: Array<{ id: string; name: string; createdAt: string }>; addWithoutPassword?: boolean }>('GET', '/vault/passkeys/confirm-keys', undefined, { quiet: true }),
+  confirmEnrollBegin: () => call<{ id: string; challenge: string; userId: string; addWithoutPassword?: boolean }>('POST', '/vault/passkeys/confirm-keys/begin', {}),
   confirmEnroll: (b: Record<string, string>) => call<{ key: { id: string } }>('POST', '/vault/passkeys/confirm-keys', b, { timeoutMs: 60_000 }),
   /** The master password as the key Walnut checks (the same derivation as an unlock). */
   async passwordKey(password: string): Promise<string> {

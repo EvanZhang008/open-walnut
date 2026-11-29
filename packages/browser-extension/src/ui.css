@@ -558,7 +558,10 @@ body.passkey { margin: 0; background: var(--bg); }
 .pk-row.on { background: var(--accent-soft); }
 .pk-main { height: 38px; font-size: 14px; }
 .pk-link { align-self: flex-start; color: var(--accent); border-color: transparent; padding: 0 4px; }
-.pk-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--fg2); }
+.pk-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; color: var(--fg2); }
+.pk-check input { margin-top: 2px; }
+.pk-check-text { display: flex; flex-direction: column; gap: 2px; }
+.pk-check-sub { font-size: 12px; line-height: 1.35; }
 .pk-check input { accent-color: var(--accent); }
 .pk-foot { display: flex; justify-content: space-between; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .pk-foot .btn { color: var(--fg2); }

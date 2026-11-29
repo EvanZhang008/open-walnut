@@ -246,23 +246,30 @@ export function passkeyPageCancel(msg: { [k: string]: unknown; id?: unknown }, s
 
 const CONFIRM_KEY = 'passkeyConfirmKey'
 
-async function confirmKeyHere(): Promise<string | null> {
+/**
+ * This browser's Touch ID key, when Walnut still has it, and whether a new one may be added
+ * without typing the master password again (this extension was unlocked with it moments ago).
+ */
+async function confirmKeyHere(): Promise<{ confirmKey: string | null; enrollFree: boolean }> {
   const { [CONFIRM_KEY]: id } = await ext.storage.local.get(CONFIRM_KEY)
-  if (typeof id !== 'string' || !id) return null
   try {
+    const r = await api.confirmKeys()
+    const known = typeof id === 'string' && !!id && r.keys.some((k) => k.id === id)
     // Removed in Walnut (or another vault): forget it here too.
-    if (!(await api.confirmKeys()).some((k) => k.id === id)) { await ext.storage.local.remove(CONFIRM_KEY); return null }
-  } catch { return null }
-  return id
+    if (typeof id === 'string' && id && !known) await ext.storage.local.remove(CONFIRM_KEY)
+    return { confirmKey: known ? id as string : null, enrollFree: !known && r.addWithoutPassword === true }
+  } catch { return { confirmKey: null, enrollFree: false } }
 }
 
-function windowData(p: Pending, locked: boolean, confirmKey: string | null): Reply {
+const NO_KEY = { confirmKey: null, enrollFree: false }
+
+function windowData(p: Pending, locked: boolean, keys: { confirmKey: string | null; enrollFree: boolean }): Reply {
   const host = new URL(p.origin).hostname
   const c = p.op === 'create' ? (p.wire as WireCreate) : null
   return {
     ok: true, op: p.op, origin: p.origin, site: (c?.rp.id ?? (p.wire as WireGet).rpId) || host,
     ...(c ? { rpName: c.rp.name ?? '', userName: c.user.name ?? '', userDisplayName: c.user.displayName ?? '' } : {}),
-    matches: p.matches, locked, confirmKey,
+    matches: p.matches, locked, ...keys,
   }
 }
 
@@ -274,14 +281,16 @@ export async function passkeyWindow(msg: { type: string; k?: unknown; [x: string
   // Touch ID for next time is set up after the request was answered (its window stays a moment): not tied to it.
   if (msg.type === 'passkey-enroll-begin') return { ok: true, ...(await api.confirmEnrollBegin()) }
   if (msg.type === 'passkey-enroll') {
-    const passwordKey = await api.passwordKey(String(msg.password ?? ''))
+    // No password: the server adds the key only when this extension's unlock was typed moments ago.
+    const password = typeof msg.password === 'string' ? msg.password : ''
+    const passwordKey = password ? await api.passwordKey(password) : undefined
     const c = (msg.credential ?? {}) as Record<string, string>
-    const body = { enrollId: String(msg.enrollId ?? ''), credentialId: c.credentialId, publicKey: c.publicKey, clientDataJSON: c.clientDataJSON, authenticatorData: c.authenticatorData, name: String(msg.name ?? 'This browser'), passwordKey }
+    const body = { enrollId: String(msg.enrollId ?? ''), credentialId: c.credentialId, publicKey: c.publicKey, clientDataJSON: c.clientDataJSON, authenticatorData: c.authenticatorData, name: String(msg.name ?? 'This browser'), ...(passwordKey ? { passwordKey } : {}) }
     // Right after the yes, another check of the master password may still be running on the
     // server (one at a time): wait it out, as an unlock does, rather than lose the Touch ID set-up.
     const r = await throwingWhileUnlockBusy(() => api.confirmEnroll(body), busyWaitOfError)
     await ext.storage.local.set({ [CONFIRM_KEY]: r.key.id })
-    return { ok: true }
+    return { ok: true, keyId: r.key.id }
   }
   const p = pendingFor(msg.k)
   if (msg.type === 'passkey-ping') return { ok: !!p }
@@ -291,7 +300,7 @@ export async function passkeyWindow(msg: { type: string; k?: unknown; [x: string
   switch (msg.type) {
     case 'passkey-data': {
       const locked = !(await vaultSession())
-      return windowData(p, locked, locked ? null : await confirmKeyHere())
+      return windowData(p, locked, locked ? NO_KEY : await confirmKeyHere())
     }
     case 'passkey-unlock': {
       await throwingWhileUnlockBusy(() => api.unlock(String(msg.password ?? '')), busyWaitOfError)

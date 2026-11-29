@@ -328,7 +328,7 @@ function unlockedHere(req: Request): boolean {
 const EXTENSION_DEVICE = /^extension-[0-9a-f]+$/
 
 /** This computer's extension, which may share an unlock made here with its device token. */
-function joiningDevice(req: Request): string | null {
+export function joiningDevice(req: Request): string | null {
   const device = deviceOf(req)
   return device && EXTENSION_DEVICE.test(device) && fromThisComputer(req) ? device : null
 }
@@ -460,7 +460,8 @@ vaultV1Router.post('/vault/unlock', async (req, res, next) => {
     const r = await attempt(res, async () => {
       const passwordKey = await passwordKeyOf(req, req.body ?? {}, status.kdf)
       await st.unlockVault({ passwordKey, ...(typeof body.secretKey === 'string' && body.secretKey ? { secretKey: body.secretKey } : {}) })
-      return { session: s.createSession(clientName(req), minutes, deviceOf(req), unlockedHere(req)) }
+      // Typed here: the device's unlock gets its one pass to add a Touch ID key without the password again (vault-passkeys-v1.ts).
+      return { session: s.createSession(clientName(req), minutes, deviceOf(req), unlockedHere(req), true) }
     })
     // The person's own unlock ends a Lock all's stop of agents' Bitwarden sign-in (agent-holds.ts).
     if (r) await (await import('../../core/vault/sources/bitwarden/agent-holds.js')).refreshAgentHolds({ clearStop: true })

@@ -7,7 +7,7 @@
  *   - sign out, then "sign in with a passkey": Walnut's window, yes, the site verifies the signature;
  *   - Cancel tells the site no; "Use the browser instead" hands the request to the browser's own
  *     authenticator; a site with no Walnut passkey never sees a Walnut window;
- *   - Touch ID: the window's "Next time, confirm with Touch ID" adds a confirm key (here the
+ *   - Touch ID: the window's "Confirm with Touch ID from now on" adds a confirm key (here the
  *     browser's virtual authenticator stands in for the Mac's), and the next sign-in is one click;
  *   - turned off: the page gets the browser's own functions back on its next load, and the
  *     browser's own dialog answers.
@@ -243,7 +243,17 @@ test('Touch ID: set up once with the master password, then the next sign-in is o
   let cdp: CDPSession | undefined
   let w = await walnutWindowFrom(page, '#signin', async (win) => { cdp = await virtualAuthenticator(win, { internal: true }) })
   await w.evaluate(() => window.dispatchEvent(new Event('focus')))
+  // Unlocked moments ago (beforeAll): Touch ID can be set up without the password, which stays one click away.
+  await expect(w.getByTestId('passkey-setup-touch')).toBeVisible({ timeout: 10_000 })
+  await expect(w.getByTestId('passkey-setup-note')).toContainText('the passkey for the site stays in Walnut')
+  await expect(w.getByTestId('passkey-password')).toHaveCount(0)
+  await w.screenshot({ path: test.info().outputPath('passkey-setup.png') })
+  await w.getByTestId('passkey-use-password').click()
   await expect(w.getByTestId('passkey-enroll')).toBeChecked({ timeout: 10_000 })
+  // It says the password is asked this once, and that the browser's key only confirms the person.
+  await expect(w.getByText('With Touch ID set up below, this is the only time.', { exact: false })).toBeVisible()
+  await expect(w.locator('label.pk-check')).toContainText('the passkey for the site stays in Walnut')
+  await w.screenshot({ path: test.info().outputPath('passkey-enroll.png') })
   await w.getByTestId('passkey-password').fill(MASTER)
   await w.getByTestId('passkey-confirm').click()
   // The confirm key the browser made (in its authenticator, never in Walnut), kept for the next window.
@@ -266,9 +276,35 @@ test('Touch ID: set up once with the master password, then the next sign-in is o
     await c.send('WebAuthn.addCredential' as any, { authenticatorId: await authenticatorIdOf(c), credential: saved[0] })
   })
   await expect(w.getByTestId('passkey-verify')).toBeVisible()
+  await expect(w.getByText('The passkey for the site stays in Walnut.')).toBeVisible()
+  await w.screenshot({ path: test.info().outputPath('passkey-verify.png') })
   await expect(w.getByTestId('passkey-password')).toHaveCount(0)
   await w.getByTestId('passkey-verify').click()
   await expect(page.locator('#status')).toHaveText(`Signed in as ${account} with a passkey. The site checked the signature.`, { timeout: 30_000 })
+  await page.close()
+})
+
+test('unlocked moments ago: the first passkey sets up Touch ID without the master password', async () => {
+  // No Touch ID key yet: the one the last test made is removed, in Walnut and in this browser.
+  const page = await ctx.newPage()
+  const s = await vaultSession(page, base, { password: MASTER })
+  for (const k of (await api(page, '/vault/passkeys/confirm-keys')).keys) {
+    const r = await page.request.delete(`${base}/api/v1/vault/passkeys/confirm-keys/${k.id}`, { headers: { 'x-walnut-vault-session': s } })
+    expect(r.ok(), await r.text()).toBe(true)
+  }
+  await sw().evaluate(() => chrome.storage.local.remove('passkeyConfirmKey'))
+  await page.goto(site.url())
+  await page.locator('#signout').click()
+  let cdp: CDPSession | undefined
+  const w = await walnutWindowFrom(page, '#signin', async (win) => { cdp = await virtualAuthenticator(win, { internal: true }) })
+  await w.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(w.getByTestId('passkey-setup-touch')).toBeVisible({ timeout: 10_000 })
+  await expect(w.getByTestId('passkey-password')).toHaveCount(0)
+  await w.getByTestId('passkey-setup-touch').click()
+  // Touch ID twice: the key is saved in the browser, then it confirms this sign-in.
+  await expect(page.locator('#status')).toHaveText(`Signed in as ${account} with a passkey. The site checked the signature.`, { timeout: 30_000 })
+  expect(((await cdp!.send('WebAuthn.getCredentials' as any, { authenticatorId: await authenticatorIdOf(cdp!) })) as any).credentials).toHaveLength(1)
+  await expect.poll(async () => (await api(page, '/vault/passkeys/confirm-keys')).keys.length, { timeout: 20_000 }).toBe(1)
   await page.close()
 })
 

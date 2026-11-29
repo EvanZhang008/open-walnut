@@ -30,7 +30,11 @@ const FREE_FAILURES = 5
  * `source`: the hash of the unlock a shared session shares; it is part of that one unlock and
  * holds only while that one does.
  */
-export interface Session { hash: string; client: string; createdAt: number; lastUsedAt: number; idleMs: number; maxMs: number; device?: string; choice?: string; keep?: boolean; here?: boolean; source?: string }
+export interface Session {
+  hash: string; client: string; createdAt: number; lastUsedAt: number; idleMs: number; maxMs: number; device?: string; choice?: string; keep?: boolean; here?: boolean; source?: string
+  /** The master password was typed for this very unlock (never a keychain unlock, a join or a restore), and its one pass (typedPass) is unused. Never stored. */
+  typedAt?: number
+}
 
 const sessions = new Map<string, Session>()
 
@@ -116,7 +120,7 @@ function hashOf(token: string): string {
  * at most), or the person's choice as limits (unlock-length.ts; Infinity = no such clock).
  * `expiresAt` is null for a session with no clock.
  */
-export function createSession(client: string, length: number | { idleMs: number; maxMs: number; choice?: string; survivesRestart?: boolean }, device?: string, here?: boolean): { token: string; expiresAt: string | null; idleMinutes: number | null } {
+export function createSession(client: string, length: number | { idleMs: number; maxMs: number; choice?: string; survivesRestart?: boolean }, device?: string, here?: boolean, typed?: boolean): { token: string; expiresAt: string | null; idleMinutes: number | null } {
   const token = crypto.randomBytes(32).toString('base64url')
   const now = Date.now()
   let idleMs: number
@@ -129,7 +133,7 @@ export function createSession(client: string, length: number | { idleMs: number;
     idleMs = length.idleMs > 0 ? length.idleMs : DEFAULT_IDLE_MINUTES * 60_000
     maxMs = length.maxMs > 0 ? length.maxMs : MAX_SESSION_HOURS * 3_600_000
   }
-  sessions.set(hashOf(token), { hash: hashOf(token), client: client.slice(0, 80), createdAt: now, lastUsedAt: now, idleMs, maxMs, keep: true, ...tag, ...(device ? { device } : {}), ...(here ? { here: true } : {}) })
+  sessions.set(hashOf(token), { hash: hashOf(token), client: client.slice(0, 80), createdAt: now, lastUsedAt: now, idleMs, maxMs, keep: true, ...tag, ...(device ? { device } : {}), ...(here ? { here: true } : {}), ...(typed ? { typedAt: now } : {}) })
   changed()
   schedule()
   const end = Math.min(now + idleMs, now + maxMs)
@@ -165,6 +169,23 @@ function sweep(now = Date.now()): boolean {
 export function sessionUnlockedAt(token: string | undefined, device: string | undefined): number | null {
   if (!useSession(token, true, device)) return null
   return sessions.get(hashOf(token!))?.createdAt ?? null
+}
+
+/**
+ * The one pass a device's unlock gets when the person typed the master password for it, at most
+ * `maxAgeMs` ago: a step that would ask for the password again right after (the passkey window
+ * adding a Touch ID key) may take it instead, once. Only a session made by that typed unlock
+ * itself holds one: never a join of another unlock, a keychain unlock, a restore after a restart,
+ * or a session of another device. `take` spends it (read first, then take once the step goes on).
+ * Renews no clock.
+ */
+export function typedPass(token: string | undefined, device: string | undefined, maxAgeMs: number, take = false, now = Date.now()): boolean {
+  if (!token || !device) return false
+  const s = sessions.get(hashOf(token))
+  if (!s || !alive(s, now) || s.source || s.device !== device || s.typedAt === undefined) return false
+  if (now - s.typedAt > maxAgeMs) return false
+  if (take) delete s.typedAt
+  return true
 }
 
 /**

@@ -17,6 +17,8 @@ interface Data {
   ok: boolean; error?: string; code?: string
   op: 'create' | 'get'; origin: string; site: string; rpName?: string; userName?: string; userDisplayName?: string
   matches: Match[]; locked: boolean; confirmKey: string | null
+  /** No Touch ID key yet, and one may be added without the master password (unlocked moments ago). */
+  enrollFree?: boolean
 }
 
 const k = new URLSearchParams(location.search).get('k') ?? ''
@@ -110,7 +112,23 @@ function render(): void {
     go.onclick = () => void step(() => confirmWithKey(d.confirmKey!))
     const other = h('button', { class: 'btn btn-quiet pk-link', type: 'button', 'data-testid': 'passkey-use-password' }, 'Use the master password instead') as HTMLButtonElement
     other.onclick = () => { usePassword = true; error = ''; render() }
-    parts.push(h('p', { class: 'pk-sub' }, 'Your browser asks for Touch ID or your computer password.'), go, other)
+    // The browser's own dialog names where it keeps Walnut's key (on a Mac: Passwords), which reads
+    // as if the site's passkey went there: it did not.
+    parts.push(h('p', { class: 'pk-sub' }, 'Your browser asks for Touch ID with Walnut\'s own key (on a Mac, kept in Passwords). The passkey for the site stays in Walnut.'), go, other)
+  } else if (d.enrollFree && platformOk && !usePassword) {
+    // Unlocked with the master password moments ago: not asked again. The first yes sets up
+    // Touch ID (the browser saves Walnut's key), then confirms with it.
+    const go = h('button', { class: 'btn btn-primary pk-main', type: 'button', 'data-testid': 'passkey-setup-touch' }, icon('lock'), h('span', {}, create ? 'Set up Touch ID and save' : 'Set up Touch ID and sign in')) as HTMLButtonElement
+    go.onclick = () => void step(async () => {
+      const id = await enrollTouchId(null).catch(() => null)
+      if (!id) { usePassword = true; throw new Error('Touch ID was not set up. Confirm with your master password instead.') }
+      d.confirmKey = id
+      await confirmWithKey(id)
+    })
+    const other = h('button', { class: 'btn btn-quiet pk-link', type: 'button', 'data-testid': 'passkey-use-password' }, 'Use the master password instead') as HTMLButtonElement
+    other.onclick = () => { usePassword = true; error = ''; render() }
+    parts.push(h('p', { class: 'pk-note' }, 'You unlocked Walnut a moment ago, so no master password this time.'),
+      h('p', { class: 'pk-sub', 'data-testid': 'passkey-setup-note' }, 'Your browser asks twice this first time: once to save a Walnut key (on a Mac, in Passwords), once to confirm. That key only confirms it\'s you: the passkey for the site stays in Walnut.'), go, other)
   } else {
     const pw = h('input', { class: 'input', id: 'pk-pw', type: 'password', placeholder: 'Master password', autocomplete: 'current-password', 'data-testid': 'passkey-password', 'aria-label': 'Master password' }) as HTMLInputElement
     const remember = platformOk && !d.confirmKey
@@ -120,8 +138,12 @@ function render(): void {
     const run = () => void step(() => confirmWithPassword(pw.value, !!remember?.checked))
     go.onclick = run
     pw.addEventListener('keydown', (e) => { if (e.key === 'Enter') run() })
-    parts.push(h('p', { class: 'pk-note' }, 'Confirm with your Walnut master password.'), pw)
-    if (remember) parts.push(h('label', { class: 'pk-check', for: 'pk-touch' }, remember, h('span', {}, 'Next time, confirm with Touch ID (your browser asks you once, right after)')))
+    // Unlocking opens the passwords; a passkey still needs the person's own yes, and the first one
+    // also sets up Touch ID, which only the master password may add (an agent driving the browser
+    // could fake a Touch ID key, never the password).
+    parts.push(h('p', { class: 'pk-note' }, remember ? 'Confirm with your Walnut master password. With Touch ID set up below, this is the only time.' : 'Confirm with your Walnut master password.'), pw)
+    if (remember) parts.push(h('label', { class: 'pk-check', for: 'pk-touch' }, remember, h('span', { class: 'pk-check-text' }, h('span', {}, 'Confirm with Touch ID from now on'),
+      h('span', { class: 'pk-check-sub' }, 'Your browser asks once to save a Walnut key (on a Mac, in Passwords). It only confirms it\'s you: the passkey for the site stays in Walnut.'))))
     parts.push(go)
     setTimeout(() => pw.focus(), 0)
   }
@@ -201,31 +223,33 @@ async function confirmWithPassword(password: string, enroll: boolean): Promise<v
   answered = true
   // The site has its answer; Touch ID for next time is set up after, so a failure here costs nothing.
   // A failure here costs nothing but the set-up, and the person is told.
-  const missed = enroll ? await enrollTouchId(password).then((ok) => !ok, () => true) : false
-  done(missed ? 'Touch ID was not set up this time. You can turn it on at your next passkey.' : undefined)
+  const set = enroll ? await enrollTouchId(password).catch(() => null) : null
+  done(enroll ? (set ? 'Touch ID is set up: next time, one touch confirms it.' : 'Touch ID was not set up this time. You can turn it on at your next passkey.') : undefined)
 }
 
-/** True once Touch ID confirms Walnut's passkeys from now on. */
-async function enrollTouchId(password: string): Promise<boolean> {
-  const e = await ask<{ id: string; challenge: string; userId: string }>({ type: 'passkey-enroll-begin' })
-  if (!e.ok) return false
+/** The new Touch ID key's id once it confirms Walnut's passkeys from now on, else null. No password: allowed only right after an unlock. */
+async function enrollTouchId(password: string | null): Promise<string | null> {
+  const e = await ask<{ id: string; challenge: string; userId: string; addWithoutPassword?: boolean }>({ type: 'passkey-enroll-begin' })
+  if (!e.ok) return null
+  // Without the password, only while the server still takes it: the browser makes no key Walnut would refuse.
+  if (!password && e.addWithoutPassword !== true) return null
   const cred = await navigator.credentials.create({ publicKey: {
-    challenge: fromB64u(e.challenge), rp: { name: 'Walnut' }, user: { id: fromB64u(e.userId), name: 'Walnut passkey confirmations', displayName: 'Walnut' },
+    challenge: fromB64u(e.challenge), rp: { name: 'Walnut' }, user: { id: fromB64u(e.userId), name: 'Walnut: confirms it is you (not a site login)', displayName: 'Walnut' },
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
     authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' },
     attestation: 'none', timeout: 60_000,
   } }) as PublicKeyCredential | null
-  if (!cred) return false
+  if (!cred) return null
   const res = cred.response as AuthenticatorAttestationResponse
   const spki = res.getPublicKey()
-  if (!spki) return false
-  const r = await ask({ type: 'passkey-enroll', enrollId: e.id, password, name: navigator.userAgent.includes('Firefox') ? 'Firefox' : 'Chrome', credential: {
+  if (!spki) return null
+  const r = await ask<{ keyId?: string }>({ type: 'passkey-enroll', enrollId: e.id, ...(password ? { password } : {}), name: navigator.userAgent.includes('Firefox') ? 'Firefox' : 'Chrome', credential: {
     credentialId: toB64u(cred.rawId), publicKey: toB64u(spki), clientDataJSON: toB64u(res.clientDataJSON), authenticatorData: toB64u(res.getAuthenticatorData()),
   } })
-  return !!r.ok
+  return r.ok && typeof r.keyId === 'string' ? r.keyId : null
 }
 
-/** Whether this computer can confirm with Touch ID (or its own password) through the browser: offers "Next time, confirm with Touch ID". */
+/** Whether this computer can confirm with Touch ID (or its own password) through the browser: offers "Confirm with Touch ID from now on". */
 async function checkPlatform(): Promise<void> {
   const ok = await (typeof PublicKeyCredential !== 'undefined' && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable
     ? PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false) : Promise.resolve(false))
