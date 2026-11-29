@@ -132,16 +132,32 @@ describe('a move holds every alias link up on the same daemon (review of the bri
     expect(alias.went.sort()).toEqual(['bridge.configure', 'triggers.configure'])
   })
 
-  it('an alias holding for a move of its own keeps its hold when this move releases', () => {
-    const moving = up('clouddev', 'inst-1')
-    const alias = up('newdev', 'inst-1')
-    alias.c.holdForServiceSet(true)
-    moving.c.holdForServiceSet(true)
-    moving.c.holdForServiceSet(false)
-    expect(moving.conn.serviceSetHeld).toBe(false)
-    expect(alias.conn.serviceSetHeld).toBe(true)
-    alias.c.holdForServiceSet(false)
-  })
+  /**
+   * Two moves on two aliases of one daemon, overlapping: each holds both links. Review round 2: the
+   * hold was on or off, so the first release let both links out while the other move still held.
+   */
+  const overlapping = async (firstOut: 'clouddev' | 'newdev') => {
+    const a = up('clouddev', 'inst-1')
+    const b = up('newdev', 'inst-1')
+    a.c.holdForServiceSet(true)
+    b.c.holdForServiceSet(true)
+    const pushes = [a, b].map((l) => l.conn.send('bridge.configure', { home: '/h', enabled: true }))
+    const [first, second] = firstOut === 'clouddev' ? [a, b] : [b, a]
+    first.c.holdForServiceSet(false)
+    await new Promise((r) => setTimeout(r, 20))
+    // The other move still holds: both links stay held, nothing is delivered.
+    expect(a.conn.serviceSetHeld).toBe(true)
+    expect(b.conn.serviceSetHeld).toBe(true)
+    expect([...a.went, ...b.went]).toEqual([])
+    second.c.holdForServiceSet(false)
+    await Promise.all(pushes)
+    expect(a.conn.serviceSetHeld).toBe(false)
+    expect(b.conn.serviceSetHeld).toBe(false)
+    expect([a.went, b.went]).toEqual([['bridge.configure'], ['bridge.configure']])
+  }
+
+  it('two overlapping moves: the first to release (the one that held first) leaves both links held until the other releases', () => overlapping('clouddev'))
+  it('two overlapping moves: the first to release (the one that held last) leaves both links held until the other releases', () => overlapping('newdev'))
 
   it('a bridge push asked for during the hold reads its setting only after the release', async () => {
     // Loaded first, so the push's own import does not delay it past the look below.

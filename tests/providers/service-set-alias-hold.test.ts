@@ -26,6 +26,14 @@ vi.mock('../../src/integrations/cloud-bridge-config.js', () => ({
   revalidateBridgeToken: vi.fn(async () => false),
 }))
 
+const health = vi.hoisted(() => ({ raised: [] as Array<{ dedupKey?: string; title?: string; body?: string }>, recovered: [] as string[][] }))
+vi.mock('../../src/core/notifications/health-items.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  raiseHealthItem: vi.fn(async (item: { dedupKey?: string; title?: string; body?: string }) => { health.raised.push(item) }),
+  recoverHealthItems: vi.fn(async (keys: string[]) => { health.recovered.push(keys) }),
+  hostLabel: vi.fn(async (h: string) => h),
+}))
+
 const TARGET = { hostname: '127.0.0.1', user: undefined, port: undefined }
 const SET = '0123456789abcdef'
 const HOME = '/home/u/.open-walnut'
@@ -48,6 +56,8 @@ describe('a move\'s aliases on the daemon it leaves', () => {
   const reached = (cmd: string) => daemon.getCommandHistory().filter((c) => c.cmd === cmd).map((c) => c.payload)
 
   beforeEach(async () => {
+    health.raised.length = 0
+    health.recovered.length = 0
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'set-alias-'))
     saved = process.env.WALNUT_SERVICE_SET_FILE
     process.env.WALNUT_SERVICE_SET_FILE = path.join(dir, 'sets.json')
@@ -56,6 +66,7 @@ describe('a move\'s aliases on the daemon it leaves', () => {
     await daemon.start()
   })
   afterEach(async () => {
+    vi.restoreAllMocks()
     for (const [host, conn] of conns.splice(0)) {
       try { conn.disconnect() } catch { /* best effort */ }
       setPooledConnectionForTest(host, null)
@@ -90,6 +101,15 @@ describe('a move\'s aliases on the daemon it leaves', () => {
     // Before the move is kept as done, the alias pushes as usual.
     await alias.send('triggers.configure', { home: HOME, config: { version: 1, triggers: [{ id: 't1' }] } })
     expect((reached('triggers.configure').at(-1)!.config as { triggers: unknown[] }).triggers).toHaveLength(1)
+    // The link's own place moved there is its own move: never a daemon it left (review round 2).
+    // (A direct test link has no place of its own; the real alias is an SSH row.)
+    vi.spyOn(DaemonConnection.prototype as unknown as { setLinkKind: 'ssh' | 'net' | null }, 'setLinkKind', 'get').mockReturnValue('ssh')
+    await hostServiceSets.write('ssh:newdev', { at: Date.now(), set: SET, movedAt: Date.now(), machineId: 'm-1' })
+    await updateStoresSettled()
+    await alias.send('triggers.configure', { home: HOME, config: { version: 1, triggers: [{ id: 't1' }] } })
+    expect((reached('triggers.configure').at(-1)!.config as { triggers: unknown[] }).triggers).toHaveLength(1)
+    await hostServiceSets.write('ssh:newdev', null)
+    expect(health.raised).toEqual([])
     await hostServiceSets.write('ssh:clouddev', { at: Date.now(), set: SET, movedAt: Date.now(), machineId: 'm-1' })
     await updateStoresSettled()
     const n = reached('bridge.configure').length
@@ -97,6 +117,9 @@ describe('a move\'s aliases on the daemon it leaves', () => {
     await vi.waitFor(() => expect(reached('bridge.configure').length).toBe(n + 1), { timeout: 10_000 })
     expect(reached('bridge.configure').at(-1)).toMatchObject({ enabled: false })
     expect(reached('bridge.configure').at(-1)).not.toHaveProperty('token')
+    // Walnut Health says which alias, which machine and why, once for the stretch.
+    await vi.waitFor(() => expect(health.raised.filter((h) => h.dedupKey === 'service-set-left:newdev')).toHaveLength(1))
+    expect(health.raised[0]!.body).toMatch(/newdev reaches the service another Walnut runs on machine m-1, which this Walnut left .*set 0123456789abcdef, moved through ssh:clouddev/)
     await alias.send('triggers.configure', { home: HOME, config: { version: 1, triggers: [{ id: 't1' }] } })
     expect(reached('triggers.configure').at(-1)).toMatchObject({ home: HOME, config: { version: 1, triggers: [] } })
     await alias.send('jobs.configure', { home: HOME, spec: { v: 1, home: HOME, walnutId: 'w1', jobs: [{ plugin: 'p', job: 'j' }] } })
@@ -110,6 +133,9 @@ describe('a move\'s aliases on the daemon it leaves', () => {
     inner(alias)._helloMachineId = 'm-2'
     await alias.send('triggers.configure', { home: HOME, config: { version: 1, triggers: [{ id: 't1' }] } })
     expect((reached('triggers.configure').at(-1)!.config as { triggers: unknown[] }).triggers).toHaveLength(1)
+    expect(health.raised.filter((h) => h.dedupKey === 'service-set-left:newdev')).toHaveLength(1)
+    // A push that goes as it is again clears the line.
+    await vi.waitFor(() => expect(health.recovered).toContainEqual(['service-set-left:newdev']))
     inner(alias)._helloMachineId = 'm-1'
     ;(alias as unknown as { _helloServiceSet: string })._helloServiceSet = SET
     await alias.send('triggers.configure', { home: HOME, config: { version: 1, triggers: [{ id: 't2' }] } })

@@ -171,15 +171,18 @@ export async function markServiceSetMoved(place: string, set: string, now = Date
 }
 
 /**
- * This Walnut moved its sessions on machine `machineId` into its own set: a daemon there whose hello
- * names another set (the shared daemon it left, reached by another alias of the machine) takes none
- * of its leaving duties (daemon-leave.ts; DaemonConnection.send turns each into its off setting).
- * The set it moved to, or null. 2026-11-29: an alias still on the shared daemon would push the bridge
- * there again, and the two daemons would take the companion's bridge from each other.
+ * Another alias of machine `machineId` moved this Walnut's sessions there into its own set: a daemon
+ * there whose hello names another set (the shared daemon it left) takes none of this Walnut's leaving
+ * duties from the alias link `ownPlace` (daemon-leave.ts; DaemonConnection.send turns each into its
+ * off setting). The moved place and the set, or null. The link's own place never counts: its own
+ * move's daemon is its own (were that hello ever to name no set, its duties stay on; the undo of a
+ * gone set is its own look's, M6). 2026-11-29: an alias still on the shared daemon would push the
+ * bridge there again, and the two daemons would take the companion's bridge from each other.
+ * Read through the store's mtime cache: it runs before each leaving-duty push.
  */
-export async function movedAwayFrom(machineId: string, helloSet: string): Promise<string | null> {
-  for (const [, r] of await hostServiceSets.list().catch(() => [] as Array<[string, HostSetRecord]>)) {
-    if (movedToSet(r) && r.machineId === machineId && r.set !== helloSet) return r.set
+export async function movedAwayFrom(machineId: string, helloSet: string, ownPlace: string | null): Promise<{ place: string; set: string } | null> {
+  for (const [place, r] of await hostServiceSets.listCached().catch(() => [] as Array<[string, HostSetRecord]>)) {
+    if (place !== ownPlace && movedToSet(r) && r.machineId === machineId && r.set !== helloSet) return { place, set: r.set }
   }
   return null
 }

@@ -147,6 +147,24 @@ export class KeyedUpdateStore<T extends { at: number }> {
     return out
   }
 
+  private listCache: { file: string; mtimeMs: number; size: number; list: Array<[string, T]> } | null = null
+
+  /**
+   * list(), read from disk again only when the file changed (its mtime or size): for a caller on a hot
+   * path. Entries' freshness is judged again on every call.
+   */
+  async listCached(): Promise<Array<[string, T]>> {
+    const file = this.file()
+    if (!file) return []
+    let st: { mtimeMs: number; size: number }
+    try { st = await fsp.stat(file) } catch { this.listCache = null; return [] }
+    const c = this.listCache
+    if (c && c.file === file && c.mtimeMs === st.mtimeMs && c.size === st.size) return c.list.filter(([, e]) => this.fresh(e))
+    const list = await this.list()
+    this.listCache = { file, mtimeMs: st.mtimeMs, size: st.size, list }
+    return list
+  }
+
   /** Keep (or with null, forget) the entry for `key`. Best effort: one that cannot be kept is in memory only. */
   write(key: string, entry: T | null): Promise<void> {
     return this.writeOrThrow(key, entry).catch(() => {})

@@ -43,6 +43,9 @@ const WORK = new Set([
  */
 const STARTS_WORK_THERE = LEAVING_COMMANDS
 
+/** The holder of a link's own move's hold (SetHold.set's default). */
+const OWN: unique symbol = Symbol('own-move')
+
 /** Longest a held command waits: past every bound of one move (the stops, the flip, two reconnects). */
 export const SET_HOLD_MAX_WAIT_MS = 15 * 60_000
 
@@ -70,6 +73,12 @@ const isWork = (cmd: string, params: Record<string, unknown>): boolean => {
 
 export class SetHold {
   private released: { promise: Promise<void>; resolve: () => void } | null = null
+  /**
+   * Who holds: each move that holds this link (its own, or another alias's of the same daemon). The
+   * link is let out only when the last one releases: two moves on two aliases of one daemon overlap,
+   * and a bare on/off let the first release end the other's hold (review round 2 of the bridge-off fix).
+   */
+  private readonly holders = new Set<unknown>()
   private underWay = 0
   private idle: Array<() => void> = []
   /** Sessions whose `start` waits here, by sid (how many starts of it wait). */
@@ -77,12 +86,19 @@ export class SetHold {
 
   get on(): boolean { return this.released !== null }
 
-  set(on: boolean): void {
-    if (on && !this.released) {
-      let resolve!: () => void
-      const promise = new Promise<void>((r) => { resolve = r })
-      this.released = { promise, resolve }
-    } else if (!on && this.released) {
+  /** Hold for `holder` (default: the link's own move), or release that holder's hold; off once none holds. */
+  set(on: boolean, holder: unknown = OWN): void {
+    if (on) {
+      this.holders.add(holder)
+      if (!this.released) {
+        let resolve!: () => void
+        const promise = new Promise<void>((r) => { resolve = r })
+        this.released = { promise, resolve }
+      }
+      return
+    }
+    this.holders.delete(holder)
+    if (this.holders.size === 0 && this.released) {
       const r = this.released
       this.released = null
       r.resolve()
