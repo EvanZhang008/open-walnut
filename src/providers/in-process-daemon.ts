@@ -20,6 +20,7 @@ import { log } from '../logging/index.js'
 import os from 'node:os'
 import { readDaemonInstanceOwner, type DaemonLockOwnerInfo } from './daemon-instance-lock.js'
 import { serviceRuntime } from '../core/server-role.js'
+import { assertNoTrialDial, trialDialRefusal } from './daemon-dial-gate.js'
 
 export { IN_PROCESS_DAEMON_URL }
 
@@ -134,6 +135,10 @@ export type InProcessStart = { kind: 'started'; dir: string } | { kind: 'existin
  * leaving mark) before it exits.
  */
 export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv; service?: { home: string; leads?: string } }): Promise<InProcessStart> {
+  // A trial start runs no session runtime and takes no daemon dir's lock (daemon-dial-gate.ts): every
+  // in-process start passes here (ensureInProcessDaemon, LocalDaemon.holdInProcess, the standby's hold).
+  const refused = trialDialRefusal('__local__')
+  if (refused) return Promise.reject(refused)
   if (closedForGood) return Promise.reject(new InProcessDaemonClosedError())
   if (held && !held.ended) {
     if (held.dir !== opts.dir) return Promise.reject(new Error(`an in-process daemon already serves ${held.dir}`))
@@ -189,6 +194,8 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
 
 /** The running in-process runtime's connect, or null when none runs. */
 export function inProcessDaemonConnect(): InProcessConnect | null {
+  // A trial start speaks to no daemon, one already running in its own process included (daemon-dial-gate.ts).
+  if (trialDialRefusal('__local__')) return null
   const runtime = held && !held.ended ? held.runtime : null
   if (!runtime) return null
   return (onFrame, onClose) => runtime.connect(onFrame, onClose)
@@ -329,6 +336,8 @@ export async function ensureInProcessDaemon(deps: {
    */
   prewarm?: () => Promise<void>
 }): Promise<InProcessVerdict> {
+  // Before the answer for a runtime already running: a trial is handed no in-process daemon (daemon-dial-gate.ts).
+  assertNoTrialDial('__local__')
   if (inProcessDaemonRunning()) return { kind: 'in-process', url: IN_PROCESS_DAEMON_URL }
   if (closedForGood) throw new InProcessDaemonClosedError()
   const other = await (deps.otherService ?? (() => anotherServiceHolds(deps.dir)))()

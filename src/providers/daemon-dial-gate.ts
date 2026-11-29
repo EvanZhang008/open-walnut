@@ -28,7 +28,8 @@
  *   - `assertDaemonDialsOpen` / `daemonDialsClosed`: either closure. The daemon pool and the code
  *     beside it (host-lost.ts, the transfer client) read these.
  *   - `assertNoTrialDial` / `trialDialRefusal`: the trial alone. The dials outside the pool (an
- *     ssh one-shot, the terminal's ssh, the stream lane, the companion's session stream) read these,
+ *     ssh one-shot, the terminal's ssh, the stream lane, the companion's session stream, the
+ *     in-process runtime's start and connect) read these,
  *     so a stopping server outside a trial does exactly what it did before.
  * Every dial site in src/ is listed in tests/core/leader/switch/trial-dials-no-host.test.ts, which
  * fails on one that is not.

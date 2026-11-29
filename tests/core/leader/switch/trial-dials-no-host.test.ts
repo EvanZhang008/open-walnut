@@ -16,7 +16,7 @@
  * as before (the control in each case).
  *
  * Class guard: every dial primitive in src/ (a WebSocket client, a `new DaemonConnection`, ssh or
- * scp handed to a process as a literal) is listed below with what keeps a trial from dialling
+ * scp handed to a process as a literal, a session runtime started or reached in this process) is listed below with what keeps a trial from dialling
  * through it, counted per file. A new one fails here until it is listed; a `gate` file must call
  * the gate. Inbound: a trial starts no session channels, so no host dials into its door. Not
  * covered by the count: raw net/tls sockets (loopback forwards of a gated link, or the daemon's
@@ -24,6 +24,7 @@
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import ts from 'typescript'
 import { WebSocketServer } from 'ws'
@@ -232,6 +233,50 @@ describe('a trial start dials no daemon and no host', () => {
   })
 })
 
+describe('the in-process daemon in a trial: no start, no lock, no connect', () => {
+  // The runtime this process can run itself (in-process-daemon.ts), a fake here: what is counted is whether it is made.
+  const made = { n: 0 }
+  const fakeRuntime = () => ({
+    version: 'fake', start: async () => ({ kind: 'started' as const, port: 0 }), stop: async () => 0, saveNow: () => {},
+    connect: () => ({ send: () => {}, close: () => {} }),
+  })
+  afterEach(async () => {
+    const ipd = await import('../../../../src/providers/in-process-daemon.js')
+    setBootMode('normal')
+    reopenDaemonDials()
+    await ipd.stopInProcessDaemon('test')
+    ipd.provideDaemonRuntime(null as never)
+    made.n = 0
+  })
+
+  it('a trial starts none, is handed none, and reaches none already running in its process; a normal boot does all three', async () => {
+    const ipd = await import('../../../../src/providers/in-process-daemon.js')
+    ipd.provideDaemonRuntime(async () => ({ createDaemonRuntime: () => { made.n++; return fakeRuntime() as never } }))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trial-ipd-'))
+    // Control: a normal boot starts it and reaches it.
+    expect(await ipd.startInProcessDaemon({ dir, env: {} })).toEqual({ kind: 'started', dir })
+    expect(made.n).toBe(1)
+    expect(ipd.inProcessDaemonConnect()).not.toBeNull()
+
+    setBootMode('trial', 'leader-switch')
+    // One already running in this process: not reached (the pool's in-process socket asks this).
+    expect(ipd.inProcessDaemonConnect()).toBeNull()
+    // No start, whatever the dir: refused before the runtime is made or a lock taken.
+    refusedInTrial(await ipd.startInProcessDaemon({ dir: path.join(dir, 'other'), env: {} }).catch((e: unknown) => e))
+    refusedInTrial(await ipd.startInProcessDaemon({ dir, env: {} }).catch((e: unknown) => e))
+    const asked: string[] = []
+    const deps = {
+      dir, readPort: () => { asked.push('port'); return null }, alive: async () => { asked.push('alive'); return false },
+      stopProgram: async () => { asked.push('stop') }, env: async () => { asked.push('env'); return {} },
+      otherService: async () => { asked.push('other'); return null },
+    }
+    refusedInTrial(await ipd.ensureInProcessDaemon(deps).catch((e: unknown) => e))
+    expect(asked).toEqual([])
+    expect(made.n).toBe(1)
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+})
+
 describe('the session runner in a trial: a queued line for a session on another machine stays queued', () => {
   // The 2026-11-29 path at the runner: a delivery to a lead session on machine-a.
   it('nothing reaches machine-a, the row stays pending, and the batch is not failed', async () => {
@@ -276,18 +321,25 @@ type How =
   /** Reaches no host: `ssh -G` reads this machine's ssh config. */
   | 'no-host'
 
-interface Site { ws?: number; ssh?: number; conn?: number; how: How; why: string }
+/** ws: WebSocket clients; ssh: ssh or scp handed to a process; conn: new DaemonConnection; inproc: a runtime started or reached in this process. */
+interface Site { ws?: number; ssh?: number; conn?: number; inproc?: number; how: How; why: string }
+
+/** The calls that start a session runtime in this process, or reach the one running there. */
+const IN_PROCESS_CALLS = new Set(['createDaemonRuntime', 'startInProcessDaemon', 'ensureInProcessDaemon', 'inProcessDaemonConnect'])
 
 const GATE_CALLS = new Set(['assertDaemonDialsOpen', 'daemonDialsClosed', 'assertNoTrialDial', 'trialDialRefusal'])
 
 /** Every file of src/ with a dial primitive, counted (ws: WebSocket clients, ssh: ssh handed to a process, conn: new DaemonConnection). */
 const TRIAL_DIAL_SITES: Record<string, Site> = {
-  'src/providers/daemon-connection.ts': { ws: 2, ssh: 5, conn: 2, how: 'gate', why: 'the pool: connect, connectDirect, the reconnect loop and the connected edge check the gate (each method that brings a link up: tests/providers/daemon-dial-gate.test.ts)' },
+  'src/providers/daemon-connection.ts': { ws: 2, ssh: 5, conn: 2, inproc: 1, how: 'gate', why: 'the pool: connect, connectDirect, the reconnect loop and the connected edge check the gate (each method that brings a link up: tests/providers/daemon-dial-gate.test.ts); its in-process socket asks inProcessDaemonConnect, which answers none in a trial' },
+  'src/providers/in-process-daemon.ts': { inproc: 2, how: 'gate', why: 'startInProcessDaemon (every in-process start), ensureInProcessDaemon and inProcessDaemonConnect check the trial gate first: a trial starts no runtime, takes no dir lock, and reaches none already running in its process' },
+  'src/web/standby-service.ts': { inproc: 1, how: 'rides', why: 'the handed-over standby\'s hold starts the runtime through startInProcessDaemon, which refuses in a trial (and a home that boots standby never sets the trial mode: server.ts serves the standby before setBootMode)' },
+  'src/providers/daemon-standalone.ts': { inproc: 1, how: 'not-server', why: 'the daemon program\'s own entry creates its runtime' },
   'src/providers/stream-lane.ts': { ws: 1, ssh: 2, how: 'gate', why: 'its dial() checks the trial gate before the ssh forward and the socket' },
   'src/providers/cloud-session-link.ts': { ws: 1, how: 'gate', why: 'openStream checks the trial gate before it looks up the companion' },
   'src/providers/remote-sh.ts': { ssh: 1, how: 'gate', why: 'runSshBounded, every ssh one-shot, checks the trial gate before it spawns' },
   'src/providers/session-server-client.ts': { ws: 1, how: 'gate', why: 'connect (and so its reconnect) checks the trial gate' },
-  'src/providers/local-daemon.ts': { ws: 2, how: 'gate', why: 'ensureRunning, ping and rpc check the trial gate: a trial starts no daemon and sends none a word' },
+  'src/providers/local-daemon.ts': { ws: 2, inproc: 1, how: 'gate', why: 'ensureRunning, ping and rpc check the trial gate (its in-process start, holdInProcess included, goes through ensureInProcessDaemon): a trial starts no daemon and sends none a word' },
   'src/web/terminal/spawn.ts': { ssh: 2, how: 'gate', why: 'resolveSpawnForSession refuses a remote host in a trial before its route' },
   'src/web/terminal/host-shell.ts': { ssh: 2, how: 'gate', why: 'runOnTerminalHost answers 255 in a trial before its route' },
   'src/core/hosts/ssh-cert-expiry-alert.ts': { ssh: 1, how: 'gate', why: 'freshSignIn cannot tell in a trial' },
@@ -319,14 +371,14 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
   return out
 }
 
-interface Found { ws: number; ssh: number; conn: number; gate: number }
+interface Found { ws: number; ssh: number; conn: number; inproc: number; gate: number }
 
 /** Over the AST (comments and strings never count): WebSocket clients, `new DaemonConnection`, ssh or scp as a call's first argument, gate calls. */
 function scan(text: string, file: string): Found {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
   // A client by any name it is imported as, and the usual names (a constructor handed in as a parameter).
   const clients = new Set(['WebSocket', 'WS'])
-  const f: Found = { ws: 0, ssh: 0, conn: 0, gate: 0 }
+  const f: Found = { ws: 0, ssh: 0, conn: 0, inproc: 0, gate: 0 }
   const isSsh = (n: ts.Node): boolean => {
     if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) return n.text === 'ssh' || n.text === 'scp'
     if (ts.isBinaryExpression(n)) return isSsh(n.left) || isSsh(n.right)
@@ -350,6 +402,7 @@ function scan(text: string, file: string): Found {
       if (n.arguments[0] && isSsh(n.arguments[0])) f.ssh++
       const callee = ts.isIdentifier(n.expression) ? n.expression.text : ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : ''
       if (GATE_CALLS.has(callee)) f.gate++
+      if (IN_PROCESS_CALLS.has(callee)) f.inproc++
     }
     ts.forEachChild(n, visit)
   }
@@ -361,9 +414,9 @@ describe('every dial primitive says what keeps a trial from dialling (ratchet)',
   const found = new Map<string, Found>()
   for (const abs of sourceFiles(path.join(ROOT, 'src'))) {
     const text = fs.readFileSync(abs, 'utf8')
-    if (!/WebSocket|\bWS\b|DaemonConnection|ssh/.test(text)) continue
+    if (!/WebSocket|\bWS\b|DaemonConnection|ssh|InProcessDaemon|createDaemonRuntime/.test(text)) continue
     const f = scan(text, abs)
-    if (f.ws || f.ssh || f.conn) found.set(path.relative(ROOT, abs), f)
+    if (f.ws || f.ssh || f.conn || f.inproc) found.set(path.relative(ROOT, abs), f)
   }
 
   it('finds the primitives it relies on', () => {
@@ -373,8 +426,8 @@ describe('every dial primitive says what keeps a trial from dialling (ratchet)',
   })
 
   it('every file with a primitive is listed, with its count', () => {
-    const got = Object.fromEntries([...found].map(([f, c]) => [f, { ws: c.ws, ssh: c.ssh, conn: c.conn }]))
-    const want = Object.fromEntries(Object.entries(TRIAL_DIAL_SITES).map(([f, s]) => [f, { ws: s.ws ?? 0, ssh: s.ssh ?? 0, conn: s.conn ?? 0 }]))
+    const got = Object.fromEntries([...found].map(([f, c]) => [f, { ws: c.ws, ssh: c.ssh, conn: c.conn, inproc: c.inproc }]))
+    const want = Object.fromEntries(Object.entries(TRIAL_DIAL_SITES).map(([f, s]) => [f, { ws: s.ws ?? 0, ssh: s.ssh ?? 0, conn: s.conn ?? 0, inproc: s.inproc ?? 0 }]))
     expect(got, 'A new way to reach a daemon or a host: gate it for a trial start (src/providers/daemon-dial-gate.ts, '
       + 'assertNoTrialDial or trialDialRefusal before the dial) and list it in TRIAL_DIAL_SITES, or say why no trial reaches it. '
       + 'One removed: lower its count.').toEqual(want)

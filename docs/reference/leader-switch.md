@@ -779,7 +779,8 @@ links are made: `setBootMode('trial', ...)` closes the host dial gate
 next `startServer` opens it), and every dial refuses with
 `trial_dials_no_host`, tagged `no-link` (the command never reached the host): the daemon pool
 (connect, connectDirect, the reconnect loop), this machine's own daemon (its dial, start and
-probes), the ssh one-shots, the terminal's host scripts, the stream lane, the companion's session
+probes; an in-process runtime is neither started, so no daemon dir's lock is taken, nor reached
+when one already runs in the process: `in-process-daemon.ts`), the ssh one-shots, the terminal's host scripts, the stream lane, the companion's session
 stream and token probe, the session server client. A delivery, a stop or any session op fails
 closed and its queue row stays pending for the server that leads; no host is called lost on it.
 Inbound too: a trial starts no session channels, so no host dials into its `/host-door`.
