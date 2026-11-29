@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest'
 import { getOp, parseOpArgs } from '../../../src/ops/index.js'
 import { takeFullArg } from '../../../src/ops/answer.js'
+import { DEFAULT_LIMIT, MAX_LIMIT } from '../../../src/ops/trigger-list-rows.js'
 
 type Case = { op: string; args: Record<string, unknown>; read?: Record<string, unknown>; told?: RegExp }
 
@@ -20,7 +21,7 @@ const CASES: Case[] = [
   { op: 'host_exec_read', args: { host: '__local__', job_id: 'hx-1', wait_for: 'walnut drops' }, told: /wait_for is: Return as soon as one holds: \{output/ },
   { op: 'task_list', args: { scope: 'all', sort: 'updated', limit: 500 }, told: /did you mean "updated_desc"\?/ },
   { op: 'task_get', args: { id: 't-1', compact: true }, told: /name "fields".*task_history "compact"/ },
-  { op: 'trigger_list', args: { all: true }, told: /lists the triggers by default/ },
+  { op: 'trigger_list', args: { all: true }, told: new RegExp(`lists the triggers by default.*"limit" of them \\(default ${DEFAULT_LIMIT}, up to ${MAX_LIMIT}; "more" counts the rest\\)`) },
   { op: 'host_copy', args: { from_host: 'clouddev', src: '/a/b', dest: '/c/d' }, read: { from: '/a/b', to: '/c/d' } },
   { op: 'host_copy', args: { host: 'clouddev', src: '/a/b', dest: '/c/d' }, told: /"from_host" is the sending host and "to_host" the receiving one/ },
   { op: 'task_note_write', args: { id: 't-1', section: 'Summary', content: 'x' }, told: /put a heading in content/ },

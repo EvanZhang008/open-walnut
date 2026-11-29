@@ -252,7 +252,7 @@ export const KEY_NOTES: readonly { keys: readonly string[]; declared?: string; o
   {
     ops: ['trigger_list'],
     keys: ['all', 'scope'],
-    note: (key) => `"${key}" is no key here: trigger_list lists the triggers by default, newest activity first; "name", "task" or "state" narrow it`,
+    note: (key) => `"${key}" is no key here: trigger_list lists the triggers by default, newest activity first, "limit" of them (default 25, up to 500; "more" counts the rest); "name", "task" or "state" narrow it`,
   },
   {
     ops: ['human_inbox_list'],

@@ -69,6 +69,18 @@ export function mcpListAnswerMs(env: Record<string, string | undefined> = proces
   return Number.isFinite(client) && client > 0 ? Math.max(1_000, Math.min(MCP_LIST_ANSWER_MS, client - 2_000)) : MCP_LIST_ANSWER_MS
 }
 
+/**
+ * A machine suspended while the client waits on our first tools/list: at the wake the client's own
+ * timer can fire before our answer goes out, and it takes no late answer (2026-11-28 and 29, a dark
+ * wake of the Mac). The server reads the wall clock every MCP_SUSPEND_TICK_MS from the first
+ * tools/list until MCP_SUSPEND_WINDOW_MS after its answer; a jump past MCP_SUSPEND_JUMP_MS between two
+ * reads is a suspend, and the client is told the list changed, once, so it reads it again. The wall
+ * clock, never a monotonic one: whether that one runs through a sleep differs between runtimes.
+ */
+export const MCP_SUSPEND_TICK_MS = 1_000
+export const MCP_SUSPEND_JUMP_MS = 5_000
+export const MCP_SUSPEND_WINDOW_MS = 60_000
+
 /** `signal`: the client cancelled the call; the request's socket closes, so a daemon still holding it for a server drops it unsent. */
 export type GatewayRequestFn = (op: GatewayOp, args: Record<string, unknown>, timeoutMs?: number, signal?: AbortSignal) => Promise<GatewayResponse>
 
@@ -103,6 +115,8 @@ export interface WalnutMcpDeps {
   listCache?: ToolListCache
   /** Overrides mcpListAnswerMs() (tests). */
   listAnswerMs?: number
+  /** The wall clock the suspend watch reads, and its pace (tests); default Date.now and MCP_SUSPEND_*. */
+  suspend?: { now?: () => number; tickMs?: number; jumpMs?: number; windowMs?: number }
   /**
    * The session's no-answer spool (lib/no-answer-report.ts noAnswerSpoolFile), shared with its CLI
    * and its later processes: a call no Walnut answered is kept there, and whichever of them gets the
@@ -302,10 +316,18 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
   // list change Claude Code records (a role's shorter list, a retired tool) as lost tools; on that
   // day none of its 71 changes left a session without them. Only this side knows it at the source.
   // A process that ends before the whole list comes tells nothing: such a gap is not counted.
+  // A kept list shorter than the hub's whole one (written before an upgrade, or a plugin added tools)
+  // is not counted as short: the gap lasts until the hub answers, and it ran without them before too.
   let short: { at: number; given: number; why: ShortWhy } | null = null
+  /** The list the client was last given in a tools/list answer: a later whole one is told only when it differs. */
+  let given: McpTool[] | null = null
+  const answerList = (id: JsonRpcRequest['id'], tools: McpTool[]) => {
+    given = tools
+    return replyOk(id, { tools })
+  }
   const answerShort = (id: JsonRpcRequest['id'], tools: McpTool[], why: ShortWhy) => {
     short ??= { at: Date.now(), given: tools.length, why }
-    return replyOk(id, { tools })
+    return answerList(id, tools)
   }
   const tellShort = (full: number) => {
     const s = short
@@ -331,21 +353,79 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     }, partial ? deps.partialRetryMs ?? MCP_PARTIAL_RETRY_MS : deps.listRetryMs ?? MCP_LIST_RETRY_MS)
     retry.unref?.()
   }
-  /** A list that came after the client was answered: a whole one replaces it (and the client is told), else ask again. */
+  /**
+   * A list that came after the client was answered: a whole one replaces it, and the client is told
+   * when it differs from what it was given; else ask again.
+   */
   const settle = (got: Awaited<ReturnType<typeof fetchList>>) => {
-    if (fullList) return
-    if ('tools' in got && got.full) {
-      gotFull(got.tools)
-      deps.notify?.('notifications/tools/list_changed')
-    } else scheduleRetry('tools' in got && got.partial)
-  }
-
-  /** The hub's list after the kept one was given: a whole one is the list, and the client hears only of a change. */
-  const settleAfterKept = (got: Awaited<ReturnType<typeof fetchList>>, given: McpTool[]) => {
     if (fullList) return
     if (!('tools' in got) || !got.full) return scheduleRetry('tools' in got && got.partial)
     gotFull(got.tools)
-    if (JSON.stringify(got.tools) !== JSON.stringify(given)) deps.notify?.('notifications/tools/list_changed')
+    if (given === null || JSON.stringify(got.tools) !== JSON.stringify(given)) deps.notify?.('notifications/tools/list_changed')
+  }
+
+  // The suspend watch (MCP_SUSPEND_*): from the first tools/list until a while after its answer.
+  let suspendTimer: ReturnType<typeof setInterval> | null = null
+  let suspendWatched = false
+  let suspendUntil = Infinity
+  const wallNow = deps.suspend?.now ?? Date.now
+  const watchSuspend = () => {
+    if (suspendWatched || !deps.notify) return
+    suspendWatched = true
+    let last = wallNow()
+    const stop = () => { if (suspendTimer) clearInterval(suspendTimer); suspendTimer = null }
+    suspendTimer = setInterval(() => {
+      const now = wallNow()
+      if (now - last > (deps.suspend?.jumpMs ?? MCP_SUSPEND_JUMP_MS)) {
+        stop()
+        deps.notify?.('notifications/tools/list_changed')
+        return
+      }
+      last = now
+      if (now > suspendUntil) stop()
+    }, deps.suspend?.tickMs ?? MCP_SUSPEND_TICK_MS)
+    suspendTimer.unref?.()
+  }
+  /**
+   * The first answer to tools/list in this process, before a whole list is here. The list this
+   * session was last given answers at once, and the hub's list follows (the client is told when it
+   * differs): a first tools/list that waits on the hub can outlive the client's own timeout when the
+   * machine sleeps in between, and at the wake the client gives up first, takes no late answer, and
+   * drops every Walnut tool until the list changes (2026-11-28 and 29, two sessions resumed in a dark
+   * wake of the Mac: "Failed to fetch tools: Request timed out", then our answer 0.1 s late, 16 minutes
+   * with no Walnut tool). A kept list is answered even while the hub loads its plugins: their new
+   * core tools come with the whole list, about 10 s later. With no way to tell the client later (no
+   * notify), it waits for the hub.
+   */
+  const firstList = async (id: JsonRpcRequest['id']): Promise<JsonRpcReply> => {
+    const kept = deps.notify ? deps.listCache?.read() : null
+    if (kept?.length) {
+      void fetchList().then(settle).catch(() => scheduleRetry())
+      return answerList(id, kept)
+    }
+    const fetching = fetchList()
+    // No answer within the client's patience: answer now, and take the late list when it lands.
+    const got = await Promise.race([
+      fetching,
+      new Promise<null>((resolve) => { const t = setTimeout(() => resolve(null), listAnswerMs); t.unref?.() }),
+    ])
+    if (got && 'tools' in got && got.full) {
+      gotFull(got.tools)
+      return answerList(id, got.tools)
+    }
+    if (got) scheduleRetry('tools' in got && got.partial)
+    else void fetching.then(settle).catch(() => scheduleRetry())
+    // Answer with what there is (an error would leave the session with no server at all), and
+    // complete it later: the short list, else none.
+    if (got && 'tools' in got) return answerShort(id, got.tools, got.offline ? 'away' : got.partial ? 'partial' : 'short')
+    if (!deps.notify && got) return replyErr(id, -32603, got.error)
+    return answerShort(id, [], !got ? 'slow' : got.away ? 'away' : 'short')
+  }
+
+  /** The first list answer is out: the watch goes on for its window, then stops. */
+  const answered = <T>(reply: T): T => {
+    if (suspendUntil === Infinity && suspendWatched) suspendUntil = wallNow() + (deps.suspend?.windowMs ?? MCP_SUSPEND_WINDOW_MS)
+    return reply
   }
 
   /** What a call whose answer was lost did, read with op_result until it ended (within
@@ -501,43 +581,9 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
       case 'ping':
         return replyOk(msg.id, {})
       case 'tools/list': {
-        if (fullList) return replyOk(msg.id, { tools: fullList })
-        // The list this session was last given answers at once, and the hub's list follows (the
-        // client is told when it differs). A first tools/list that waits on the hub can outlive the
-        // client's own timeout when the machine sleeps in between: at the wake the client gives up
-        // first, takes no late answer, and drops every Walnut tool until the list changes
-        // (2026-11-28 and 29, two sessions resumed in a dark wake of the Mac: "Failed to fetch
-        // tools: Request timed out", then our answer 0.1 s late, 16 minutes with no Walnut tool).
-        const keptNow = deps.notify ? deps.listCache?.read() : null
-        if (keptNow?.length) {
-          void fetchList().then((got) => settleAfterKept(got, keptNow)).catch(() => scheduleRetry())
-          return replyOk(msg.id, { tools: keptNow })
-        }
-        const fetching = fetchList()
-        // No answer within the client's patience: answer now, and take the late list when it lands.
-        const got = await Promise.race([
-          fetching,
-          new Promise<null>((resolve) => { const t = setTimeout(() => resolve(null), listAnswerMs); t.unref?.() }),
-        ])
-        if (got && 'tools' in got && got.full) {
-          gotFull(got.tools)
-          return replyOk(msg.id, { tools: got.tools })
-        }
-        if (got) scheduleRetry('tools' in got && got.partial)
-        else void fetching.then(settle).catch(() => scheduleRetry())
-        // Answer with what there is (an error would leave the session with no server at all),
-        // and complete it later: the list this session was last given (its tools still run, and a
-        // call while the hub is away says so), else the short one, else none.
-        const kept = deps.listCache?.read()
-        // A partial list is current for what it has; the kept one adds the plugins' tools it still lacks.
-        if (kept && got && 'tools' in got && got.partial) {
-          const fresh = new Set(got.tools.map((t) => t.name))
-          return replyOk(msg.id, { tools: [...got.tools, ...kept.filter((t) => !fresh.has(t.name))] })
-        }
-        if (kept && (!got || !('tools' in got) || kept.length >= got.tools.length)) return replyOk(msg.id, { tools: kept })
-        if (got && 'tools' in got) return answerShort(msg.id, got.tools, got.offline ? 'away' : got.partial ? 'partial' : 'short')
-        if (!deps.notify && got) return replyErr(msg.id, -32603, got.error)
-        return answerShort(msg.id, [], !got ? 'slow' : got.away ? 'away' : 'short')
+        if (fullList) return answerList(msg.id, fullList)
+        watchSuspend()
+        return answered(await firstList(msg.id))
       }
       case 'tools/call': {
         const key = requestKey(msg.id)
