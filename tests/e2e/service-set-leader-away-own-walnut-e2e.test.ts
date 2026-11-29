@@ -29,6 +29,7 @@
  * cluster's own processes (the harness pins them); nothing is killed by pattern.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { guardedPath } from '../setup/exec-guard.js'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -129,7 +130,7 @@ describe.skipIf(!BOUND)('a service set\'s host with its leader away reaches only
           WALNUT_SERVICE_SET: SET,
           // A bash login shell for host_exec runs: it reads the home's profile, which puts ~/.local/bin first.
           SHELL: '/bin/bash',
-          PATH: [otherBin, bin, process.env.PATH ?? ''].join(path.delimiter),
+          PATH: guardedPath([otherBin, bin]),
         }),
       },
     })
@@ -142,7 +143,7 @@ describe.skipIf(!BOUND)('a service set\'s host with its leader away reaches only
     fs.mkdirSync(userBin, { recursive: true })
     fs.copyFileSync(path.join(otherBin, 'walnut'), path.join(userBin, 'walnut'))
     fs.chmodSync(path.join(userBin, 'walnut'), 0o755)
-    for (const f of ['.profile', '.bash_profile']) fs.writeFileSync(path.join(hostHome, f), 'PATH="$HOME/.local/bin:$PATH"; export PATH\n')
+    for (const f of ['.profile', '.bash_profile']) fs.writeFileSync(path.join(hostHome, f), 'PATH=$HOME/.local/bin:$PATH; export PATH\n')
 
     for (const k of Object.keys(out) as Array<keyof typeof out>) { out[k] = path.join(hostCwd, `probe-${k}`); fs.mkdirSync(out[k]) }
     probe = path.join(hostCwd, 'probe.sh')
