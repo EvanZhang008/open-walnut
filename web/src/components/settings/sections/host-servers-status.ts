@@ -6,6 +6,7 @@
 
 import type { ExposeProviderInfo, ExposeStatus, StatusDot } from './cloud/browser-access-status';
 import { timeAgo } from '@/utils/time';
+import { localHostLabel, localHostWords } from '@/utils/host-display-label';
 
 export type HostServerPhase = 'off' | 'waiting-for-host' | 'unsupported' | 'checking' | 'installing' | 'starting' | 'running' | 'error'
   /** On by default, but the host cannot run one well now (`gate` says why). */
@@ -37,7 +38,9 @@ export interface HostServerView {
 }
 
 /** A host whose service runs without a copy of your data (experiment service_without_copy). */
-export const COPYLESS_RUNNING_TEXT = 'Runs without a copy of your data: no copy kept here, no port opened, no console. Its sessions keep going while this Mac is away.';
+export function copylessRunningText(): string {
+  return `Runs without a copy of your data: no copy kept here, no port opened, no console. Its sessions keep going while ${localHostWords()} is away.`;
+}
 /** Its switch off with that experiment on: what off means now. */
 export const COPYLESS_OFF_TEXT = 'Off: Walnut runs here only as its service. It keeps no copy of your data, opens no port and has no console.';
 
@@ -140,9 +143,9 @@ export interface HostServerLine {
 /** Where browsers of this host reach right now, in words. */
 function routeText(route: { kind: string; why?: string } | undefined): string {
   if (!route) return 'Running.';
-  if (route.kind === 'leader') return 'Running. A browser there reaches this Mac.';
-  if (route.kind === 'companion') return 'Running. This Mac is away, so a browser there reaches your cloud companion.';
-  return 'Running on its own: neither this Mac nor your cloud companion answers it right now.';
+  if (route.kind === 'leader') return `Running. A browser there reaches ${localHostWords()}.`;
+  if (route.kind === 'companion') return `Running. ${localHostLabel()} is away, so a browser there reaches your cloud companion.`;
+  return `Running on its own: neither ${localHostWords()} nor your cloud companion answers it right now.`;
 }
 
 /**
@@ -180,7 +183,7 @@ export function describeHostServer(entry: HostServerEntry, now = Date.now()): Ho
 function describeHostServerNow(entry: HostServerEntry): HostServerLine {
   const v = entry.view;
   if (!entry.settings.enabled) {
-    return { dot: 'pending', text: 'Keeps a Walnut on this host that opens in a browser through its own tunnel, also while this Mac sleeps.', retry: false };
+    return { dot: 'pending', text: `Keeps a Walnut on this host that opens in a browser through its own tunnel, also while ${localHostWords()} sleeps.`, retry: false };
   }
   if (!v) return { dot: 'pending', text: 'Reading its state...', retry: false };
   switch (v.phase) {
@@ -194,7 +197,7 @@ function describeHostServerNow(entry: HostServerEntry): HostServerLine {
     case 'starting':
       return { dot: 'pending', text: v.message ?? 'Setting it up...', retry: false };
     case 'running':
-      if (v.copyless) return { dot: 'done', text: COPYLESS_RUNNING_TEXT, retry: false };
+      if (v.copyless) return { dot: 'done', text: copylessRunningText(), retry: false };
       if (v.notice) return { dot: 'action', text: `${routeText(v.server?.route)} ${v.notice}`, retry: true };
       return { dot: 'done', text: routeText(v.server?.route), retry: false };
     case 'error':

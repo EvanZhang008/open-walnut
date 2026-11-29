@@ -3,6 +3,7 @@
  * sentence. Pure, so the copy is pinned without rendering.
  */
 import type { McpServerStatus } from '@/api/mcp'
+import { localHostWords } from '@/utils/host-display-label'
 
 export const MCP_STATE_TAG: Record<McpServerStatus['state'], { label: string; tone: 'neutral' | 'success' | 'error' }> = {
   idle: { label: 'Not running', tone: 'neutral' },
@@ -11,10 +12,11 @@ export const MCP_STATE_TAG: Record<McpServerStatus['state'], { label: string; to
   failed: { label: 'Failed', tone: 'error' },
 }
 
-const SESSIONS: Record<McpServerStatus['sessions'], string> = {
-  'read-only': 'Sessions can use its read-only tools',
-  all: 'Sessions on this Mac can use all its tools',
-  none: 'Only its plugin uses it',
+/** Read when shown: the server's own machine is named by its platform. */
+const SESSIONS: Record<McpServerStatus['sessions'], () => string> = {
+  'read-only': () => 'Sessions can use its read-only tools',
+  all: () => `Sessions on ${localHostWords()} can use all its tools`,
+  none: () => 'Only its plugin uses it',
 }
 
 export function mcpServerHelp(server: McpServerStatus): string {
@@ -24,5 +26,5 @@ export function mcpServerHelp(server: McpServerStatus): string {
     : server.state === 'starting'
       ? 'Starting'
       : typeof server.toolCount === 'number' ? `${server.toolCount} tools` : 'Ready'
-  return `${lead}. ${SESSIONS[server.sessions]}.`
+  return `${lead}. ${SESSIONS[server.sessions]()}.`
 }

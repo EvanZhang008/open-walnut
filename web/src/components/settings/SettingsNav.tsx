@@ -75,7 +75,8 @@ function coreMeta(entry: CoreSettingsContribution): SettingsPaneMeta {
     id: entry.id,
     label: entry.label,
     title: entry.title,
-    description: entry.description,
+    // Read when shown: a pane's sentence may name the server's machine by its platform.
+    get description() { return entry.description },
     icon: <SettingsIcon glyph={entry.icon} />,
     tint: entry.tint,
     glyph: entry.icon,

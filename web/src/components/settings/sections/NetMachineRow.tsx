@@ -13,6 +13,7 @@ import { HostRow } from './HostRow';
 import { useLinkedHostRow } from './useLinkedHostRow';
 import { hostRowId } from '@/utils/host-settings-nav';
 import { alsoReachedLabel, type AlsoReached } from './remote-hosts-model';
+import { localHostWords } from '@/utils/host-display-label';
 
 /** `linux-x64` -> `Linux x86_64`. */
 export function platformLabel(p?: string): string {
@@ -63,7 +64,7 @@ export function NetMachineRow({ machine: m, name, relay, error, card, now, detai
         { key: 'details', label: detailsOpen ? 'Hide details' : 'Details', onSelect: () => onDetails(!detailsOpen) },
       ]}
       onRemove={onRemove}
-      removeNote="It leaves your machines, on this Mac and on your cloud companion: joining again takes a new link."
+      removeNote={`It leaves your machines, on ${localHostWords()} and on your cloud companion: joining again takes a new link.`}
       needsLook={live.needsLook}
       report={{
         host: m.host, counted: true, online: live.online, off: !m.enabled, local: false, via: 'net', phone: card?.server?.phone === 'connected', unstable: !!card?.connection.unstable,

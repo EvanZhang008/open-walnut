@@ -15,8 +15,12 @@ import { SectionCard } from '../inputs/SectionCard';
 import '@/styles/settings-sections-addons.css';
 import '@/styles/page-use.css';
 import { dayDate, fullTime, timeAgo } from '@/utils/time';
+import { localHostWords } from '@/utils/host-display-label';
 
-export const PAGE_USE_BLURB = 'How often you open each page and Settings pane on this Mac. Only counts and dates are kept, never what was on the page, and nothing leaves this machine.';
+/** The pane's lead sentence; it names the server's machine by its platform. */
+export function pageUseBlurb(): string {
+  return `How often you open each page and Settings pane on ${localHostWords()}. Only counts and dates are kept, never what was on the page, and nothing leaves this machine.`;
+}
 
 const DAY_MS = 86_400_000;
 
@@ -65,7 +69,7 @@ export function PageUseSection({ corePanes }: { corePanes: ReadonlyArray<PaneNam
   );
 
   return (
-    <SectionCard id="page-use" title="Page Use" description={PAGE_USE_BLURB} actions={actions}>
+    <SectionCard id="page-use" title="Page Use" description={pageUseBlurb()} actions={actions}>
       <div className="settings-addons-contents page-use" data-testid="page-use">
         {loading && !store && <LoadingState title="Reading the counts…" />}
         {error && <SettingsNotice kind="error" role="alert">{`Couldn't read it: ${error}`}</SettingsNotice>}

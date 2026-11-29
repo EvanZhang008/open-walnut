@@ -19,6 +19,7 @@ import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
 import { useSerialSave, type OnSave } from './GeneralSection';
 import { ComponentDownloadButton, componentHelp, useComponentStatus } from './component-download';
+import { localHostWords } from '@/utils/host-display-label';
 
 interface Props {
   config: Config;
@@ -283,7 +284,7 @@ export function SearchSection({ config, onSave }: Props) {
       {followers.length > 0 && (
         <SettingsGroup heading="Other servers" data-testid="companion-search-group">
           <SettingsRow
-            label="Semantic search while this Mac is away"
+            label={`Semantic search while ${localHostWords()} is away`}
             help={`Auto turns it on for each server with ${gb(autoMinMb)} of memory.`}
             error={companionMode.error ?? undefined}
             data-testid="companion-search-row"

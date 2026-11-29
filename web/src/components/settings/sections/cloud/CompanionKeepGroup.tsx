@@ -17,6 +17,7 @@ import { ReplicaKeepRows, normalizeKeep, splitKeepEntries, type ReplicaKeep } fr
 import { ReplicaCopyRows } from '../ReplicaCopyRows';
 import { copyChoiceOf, type HostCopyChoice } from '../host-servers-status';
 import { log } from '@/utils/log';
+import { localHostWords } from '@/utils/host-display-label';
 
 interface Props {
   config: Config;
@@ -123,10 +124,11 @@ export function CompanionKeepGroup({ config, onSave }: Props) {
     void save('copies', { ...latest.current, copies: next }, () => setCopies(before));
   };
 
+  const here = localHostWords();
   return (
     <SettingsGroup
       heading="What the cloud companion keeps"
-      footer="What it does not keep is answered by this Mac, and needs this Mac while it is away."
+      footer={`What it does not keep is answered by ${here}, and needs ${here} while it is away.`}
       data-testid="companion-keep"
     >
       <ReplicaKeepRows
@@ -145,7 +147,7 @@ export function CompanionKeepGroup({ config, onSave }: Props) {
           copies={copies}
           busy={busy}
           label="Also kept"
-          help="What the companion still shows while this Mac sleeps."
+          help={`What the companion still shows while ${here} sleeps.`}
           onChange={onCopies}
         />
         {error?.at === 'copies' && <SettingsRow label="Not saved" indent error={error.message} data-testid="companion-keep-error" />}

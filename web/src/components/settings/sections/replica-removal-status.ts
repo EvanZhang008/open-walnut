@@ -9,6 +9,7 @@
  * ReplicaRemovalGroup renders it, tests read it.
  */
 import { clockTime } from '@/utils/time'
+import { localHostLabel, localHostWords } from '@/utils/host-display-label'
 
 export type ReplicaTargetKind = 'companion' | 'host'
 
@@ -72,12 +73,12 @@ export function rowNoun(kind: string): string {
 function sizeText(kind: string, r: ReplicaRefusal): string {
   const noun = rowNoun(kind);
   return typeof r.local === 'number' && typeof r.removing === 'number'
-    ? `This Mac has ${r.entries} ${noun} now, and the copy there would drop ${r.removing} of its ${r.local}.`
-    : `This Mac has ${r.entries} ${noun} now, far fewer than the copy there.`;
+    ? `${localHostLabel()} has ${r.entries} ${noun} now, and the copy there would drop ${r.removing} of its ${r.local}.`
+    : `${localHostLabel()} has ${r.entries} ${noun} now, far fewer than the copy there.`;
 }
 
 export function refusedText(kind: string, r: ReplicaRefusal): string {
-  return `${sizeText(kind, r)} Walnut kept them there, in case this Mac lost them by mistake. If you removed them on purpose, remove them there too.`;
+  return `${sizeText(kind, r)} Walnut kept them there, in case ${localHostWords()} lost them by mistake. If you removed them on purpose, remove them there too.`;
 }
 
 export function outdatedText(kind: string, r: ReplicaRefusal): string {
@@ -85,7 +86,7 @@ export function outdatedText(kind: string, r: ReplicaRefusal): string {
 }
 
 export function armedText(kind: string, armed: { entries: number; expiresAt: number }): string {
-  return `Confirmed: the next copy keeps only this Mac's ${armed.entries} ${rowNoun(kind)} there. The confirmation lapses if they change first, and at ${clockTime(armed.expiresAt)} at the latest.`;
+  return `Confirmed: the next copy keeps only ${localHostWords()}'s ${armed.entries} ${rowNoun(kind)} there. The confirmation lapses if they change first, and at ${clockTime(armed.expiresAt)} at the latest.`;
 }
 
 /** The rows to show, for the targets of `only` (all when unset), in the order the status lists them. */

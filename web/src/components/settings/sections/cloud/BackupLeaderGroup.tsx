@@ -10,6 +10,7 @@ import { SettingsGroup, SettingsRow } from '../../SettingsSection';
 import { ToggleSwitch } from '../../inputs/ToggleSwitch';
 import { saveErrorMessage } from '../../settings-pane-context';
 import { log } from '@/utils/log';
+import { localHostWords } from '@/utils/host-display-label';
 
 interface Props {
   config: Config;
@@ -38,12 +39,13 @@ export function BackupLeaderGroup({ config, onSave }: Props) {
     }
   };
 
+  const here = localHostWords();
   return (
-    <SettingsGroup heading="While this Mac is away">
+    <SettingsGroup heading={`While ${here} is away`}>
       <SettingsRow
         label="Cloud companion takes over"
         htmlFor="devices-backup-leader"
-        help="Your other hosts keep reaching each other through it while this Mac sleeps; this Mac takes back over when it wakes."
+        help={`Your other hosts keep reaching each other through it while ${here} sleeps; ${here} takes back over when it wakes.`}
         error={error ?? undefined}
         control={<ToggleSwitch id="devices-backup-leader" checked={on} busy={busy} onChange={(v) => { void flip(v); }} />}
       />

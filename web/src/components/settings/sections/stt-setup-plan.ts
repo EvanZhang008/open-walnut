@@ -5,6 +5,7 @@
  */
 import type { DetectionResult } from '@/api/stt';
 import { MODEL_CATALOG, MLX_MODEL } from '@/api/stt';
+import { localHostWords } from '@/utils/host-display-label';
 
 export type SttEngine = 'qwen' | 'whisper-cpp' | 'whisper-server' | 'sherpa-onnx' | 'openai' | 'mlx';
 /** The engines the one-button setup knows how to install. */
@@ -21,10 +22,16 @@ export interface EngineOption {
 export interface ServerPlatform { os: string; arch: string }
 
 const QWEN: EngineOption = { value: 'qwen', label: 'Qwen3-ASR', badge: 'Local', description: 'Best for Chinese and English. Walnut installs it on this server by itself.' };
-/** Qwen3-ASR through a Python env set up by hand or by the older Set up button. */
+/** Qwen3-ASR through a Python env set up by hand or by the older Set up button (MLX: Apple Silicon only, so a Mac's words). */
 const QWEN_MLX: EngineOption = { value: 'mlx', label: 'Qwen3-ASR (set up by hand)', badge: 'Local', description: 'Runs on this Mac (Apple Silicon), with a Python setup made by hand or by an older Set up.' };
-const WHISPER: EngineOption = { value: 'whisper-server', label: 'Whisper', badge: 'Local', description: 'Runs on this Mac; works on any Mac.' };
-const OPENAI: EngineOption = { value: 'openai', label: 'OpenAI-compatible API', badge: 'Cloud', description: 'OpenAI, Groq or Fireworks; nothing runs on this Mac.' };
+/** Whisper and the cloud API name the server's own machine by its platform, so they are built when offered. */
+function whisperOption(): EngineOption {
+  const machine = localHostWords().replace(/^this /, '');
+  return { value: 'whisper-server', label: 'Whisper', badge: 'Local', description: `Runs on ${localHostWords()}; works on any ${machine}.` };
+}
+function openaiOption(): EngineOption {
+  return { value: 'openai', label: 'OpenAI-compatible API', badge: 'Cloud', description: `OpenAI, Groq or Fireworks; nothing runs on ${localHostWords()}.` };
+}
 /** Still valid config values; offered only to the install already using one. */
 const LEGACY: Partial<Record<SttEngine, EngineOption>> = {
   'whisper-cpp': { value: 'whisper-cpp', label: 'Whisper CLI (legacy)', badge: 'Local', description: 'Starts fresh each call; simpler and lighter on memory.' },
@@ -56,10 +63,10 @@ export function engineOptionsFor(platform: ServerPlatform | null | undefined, cu
   const options: EngineOption[] = [];
   if (qwenSupported(platform) || current === 'qwen') options.push({ ...QWEN, recommended: recommended === 'qwen' });
   if (current === 'mlx') options.push(QWEN_MLX);
-  options.push({ ...WHISPER, recommended: recommended === 'whisper-server' });
+  options.push({ ...whisperOption(), recommended: recommended === 'whisper-server' });
   const legacy = current ? LEGACY[current] : undefined;
   if (legacy) options.push(legacy);
-  options.push(OPENAI);
+  options.push(openaiOption());
   return options;
 }
 
@@ -95,7 +102,7 @@ export function setupHelpText(parts: { brew?: string[]; venv?: boolean; download
   if (parts.brew?.length) clauses.push(`installs ${listWords(parts.brew)} with Homebrew`);
   if (parts.venv) clauses.push('creates a Python environment with mlx-audio (about 400 MB)');
   if (parts.download) clauses.push(`downloads ${parts.download}`);
-  if (clauses.length === 0) return 'Everything it needs is already on this Mac.';
+  if (clauses.length === 0) return `Everything it needs is already on ${localHostWords()}.`;
   const text = clauses.join(', ');
   return `${text[0].toUpperCase()}${text.slice(1)}.`;
 }

@@ -188,7 +188,8 @@ export function corePaneFilterEntry(paneId: string): FilterEntry {
     label: lead.label,
     names,
     foldedNames: [...new Set(foldedNames)],
-    descriptions: [lead.description, ...folded.map((s) => s.description)],
+    // Read when matched: a pane's sentence may name the server's machine by its platform.
+    get descriptions() { return [lead.description, ...folded.map((s) => s.description)] },
     keywords: [...lead.keywords, ...folded.flatMap((s) => s.keywords)],
   }
 }

@@ -15,6 +15,7 @@ import { useMenuButton } from './useMenuButton';
 import { useFocusAcrossRemount } from '@/utils/focus-across-remount';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { MenuCaret } from '@/components/controls';
+import { localHostWords } from '@/utils/host-display-label';
 
 function Item({ title, sub }: { title: string; sub: string }) {
   return (
@@ -52,7 +53,7 @@ export function AddHostButton({ onJoin, onSsh, onPick }: { onJoin: () => void; o
           items={[
             { key: 'join', label: <Item title="Join a machine with a link" sub="Run one command on it. No SSH needed." />, onSelect: onJoin },
             ...(onPick ? [{ key: 'pick', label: <Item title="Pick from your SSH config" sub="The machines in ~/.ssh/config, one click each." />, onSelect: onPick }] : []),
-            { key: 'ssh', label: <Item title="Add an SSH host" sub="A machine this Mac already reaches with ssh." />, onSelect: onSsh },
+            { key: 'ssh', label: <Item title="Add an SSH host" sub={`A machine ${localHostWords()} already reaches with ssh.`} />, onSelect: onSsh },
           ]}
         />
       )}

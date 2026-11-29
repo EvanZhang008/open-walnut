@@ -11,6 +11,7 @@ import { clearItemDraft, rememberInboxReturn, useItemDraft } from './item-drafts
 import { taskPath } from '@/utils/task-path';
 import { lineStart } from '@/utils/time';
 import { AgentText } from '@/components/common/AgentText';
+import { localHostWords } from '@/utils/host-display-label';
 
 export function EmailItem({ letterId, item, duplicateLabels, canOpenMail = false, onNavigate, sender }: {
   letterId: string; item: InboxLetterItem; duplicateLabels: ReadonlySet<string>; canOpenMail?: boolean; onNavigate: (to: string) => void;
@@ -89,7 +90,7 @@ export function EmailItem({ letterId, item, duplicateLabels, canOpenMail = false
           : actionText(action);
         return <button type="button" key={action.id} className={`hii-action hii-action-${mail ? 'read' : work ? 'task' : 'ai'}`}
           aria-label={`${label} for ${item.subject}`} disabled={!!blocked || !state.loaded || busy || mail && (local || !!observation?.read) || !!done}
-          title={mail ? local ? 'Marking email read is only available from the console on this Mac.' : observation?.read ? 'Already read' : 'Mark only this email as read. It stays in the mailbox.'
+          title={mail ? local ? `Marking email read is only available from the console on ${localHostWords()}.` : observation?.read ? 'Already read' : 'Mark only this email as read. It stays in the mailbox.'
             : action.kind === 'reply_ai' ? "Send this question to the letter's AI. No email or task operation runs." : undefined}
           onClick={e => click(action, e.currentTarget)}>{label}</button>;
       })}
@@ -126,7 +127,7 @@ export function EmailItem({ letterId, item, duplicateLabels, canOpenMail = false
         {task?.taskId && <p className="hii-current-task"><strong>Current task status</strong>: {currentTaskText(state.currentTask, state.stale)}</p>}
         {item.unavailableReason && <p>Email unavailable: {item.unavailableReason}</p>}
         {blocked && <p>{blocked.message}</p>}
-        {local && <p>Available on Mac only. Marking email read is only available from the console on this Mac.</p>}
+        {local && <p>Available on Mac only. Marking email read is only available from the console on {localHostWords()}.</p>}
         {state.error && <p className="hii-error">{state.error}</p>}
         {state.pollExpired && <p>Still working. Check status.</p>}
         {state.receipts.map(receipt => <div key={receipt.requestId}>

@@ -16,22 +16,25 @@ import { MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import type { PairingTarget, PairTargetKind } from './usePairDevice';
 import type { DeviceScope } from './device-scope';
+import { localHostWords } from '@/utils/host-display-label';
 
-/** What a tab's Pair row says: where its code points the phone. */
-const PAIR_HELP: Record<PairTargetKind, string> = {
-  cloud: 'The QR points the phone at your companion: it works away from home and while this Mac sleeps.',
-  tailnet: "The QR code points the phone at this Mac's Tailscale address: it works wherever both run Tailscale, so the phone needs Tailscale on to connect the first time.",
-  lan: "The app tries this Mac's Wi-Fi address first; the same pairing works over the companion or Tailscale too.",
-};
+/** What a tab's Pair row says: where its code points the phone (the server's machine named by its platform). */
+function pairHelp(kind: PairTargetKind): string {
+  const here = localHostWords();
+  if (kind === 'cloud') return `The QR points the phone at your companion: it works away from home and while ${here} sleeps.`;
+  if (kind === 'tailnet') return `The QR code points the phone at ${here}'s Tailscale address: it works wherever both run Tailscale, so the phone needs Tailscale on to connect the first time.`;
+  return `The app tries ${here}'s Wi-Fi address first; the same pairing works over the companion or Tailscale too.`;
+}
 
 /** On the companion's own console its address is this server's. */
 const PAIR_HELP_HERE = 'The QR code points the phone at this server, so it works from anywhere.';
 
 /** Why a tab cannot pair its way right now (Wi-Fi always can: the QR then carries only the token). */
-const PAIR_UNOFFERED: Partial<Record<PairTargetKind, string>> = {
-  cloud: "The companion's address isn't available right now, so a code can't point at it yet. Phones paired with this Mac can still use it once it is back.",
-  lan: "No address for this Mac can be detected, so the QR carries only the token and you type the server address in the app.", // empty-state-ok: string map of reasons
-};
+function pairUnoffered(kind: PairTargetKind): string | undefined {
+  if (kind === 'cloud') return `The companion's address isn't available right now, so a code can't point at it yet. Phones paired with ${localHostWords()} can still use it once it is back.`;
+  if (kind === 'lan') return `No address for ${localHostWords()} can be detected, so the QR carries only the token and you type the server address in the app.`; // empty-state-ok: a reason sentence
+  return undefined;
+}
 
 interface Props {
   scope: DeviceScope;
@@ -76,13 +79,13 @@ export function PairPhoneGroup({ scope, fixedTarget, targets, listState, busy, o
       id={`way-pair-${scope}`}
       data-testid={`way-pair-${scope}`}
     >
-      {!hasTarget && listState === 'ready' && <SettingsNotice kind="info">{PAIR_UNOFFERED[fixedTarget]}</SettingsNotice>}
+      {!hasTarget && listState === 'ready' && <SettingsNotice kind="info">{pairUnoffered(fixedTarget)}</SettingsNotice>}
       {/* A way that cannot pair yet shows only what is missing, not a form that cannot be used. */}
       {(offered || listState !== 'ready') && <SettingsRow
         label="Device name"
         htmlFor="devices-new-name"
         wide
-        help={`Name the phone, then get its QR code. ${scope === 'all' && fixedTarget === 'cloud' ? PAIR_HELP_HERE : PAIR_HELP[fixedTarget]}`}
+        help={`Name the phone, then get its QR code. ${scope === 'all' && fixedTarget === 'cloud' ? PAIR_HELP_HERE : pairHelp(fixedTarget)}`}
         error={nameError ?? undefined}
         control={
           <span className="settings-addons-inline devices-add-row">

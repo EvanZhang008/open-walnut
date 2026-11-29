@@ -40,11 +40,12 @@ import { CLOUD_CHANGE_CLIENT_TIMEOUT_MS } from './cloud-change-timeout';
 import { ownFirst, useDeviceCaller } from './device-caller';
 import { OwnDeviceSignOut } from './OwnDeviceSignOut';
 import { SIGNED_IN_BROWSER, SignOutAllBrowsers, type SignOutResult } from './SignOutAllBrowsers';
-import { describeDevice, describeMacRow, reachWords, ROLE_NOTE, UNPAIR_SELF_WARNING, CLOUD_UNPAIRED_NOTICE, DEVICES_CHANGED_EVENT } from './device-rows-copy';
+import { describeDevice, describeMacRow, reachWords, roleNote, unpairSelfWarning, cloudUnpairedNotice, DEVICES_CHANGED_EVENT } from './device-rows-copy';
 import { PairPhoneGroup } from './PairPhoneGroup';
 import { DEVICES_TAB, WAY_PANES } from '../../settings-way-panes';
 import { useTunnelName } from './tunnel-name';
 import { mergeDeviceRows, pairTargetForScope, removePhoneWarning, rowsForScope, wayTags, type DeviceRow, type DeviceScope } from './device-scope';
+import { localHostLabel, localHostWords } from '@/utils/host-display-label';
 import '@/styles/settings-sections-addons.css';
 
 type RowError = { name: string; verb: 'remove' | 're-pair' | 'unpair'; message: string };
@@ -58,15 +59,17 @@ interface QrDialogState {
   error: string | null;
 }
 
-/** The heading of a tab's phone list, and what it says with none. */
-const PHONES_GROUP: Record<DeviceScope, { heading: string; empty: { title: string; hint?: string } }> = {
-  all: { heading: 'Phones with the Walnut app', empty: { title: 'No phone has the Walnut app signed in yet', hint: 'Pair one on the tab of the way it will use.' } },
-  cloud: { heading: 'Phones on this companion', empty: { title: 'No phone is paired with the companion yet' } },
-  tailscale: { heading: 'Phones paired with this Mac', empty: { title: 'No phone is paired with this Mac yet' } },
-  wifi: { heading: 'Phones paired with this Mac', empty: { title: 'No phone is paired with this Mac yet' } },
-  browser: { heading: '', empty: { title: '' } },
-  advanced: { heading: '', empty: { title: '' } },
-};
+/** The heading of a tab's phone list, and what it says with none (the server's machine named by its platform). */
+function phonesWordsOf(scope: DeviceScope): { heading: string; empty: { title: string; hint?: string } } {
+  switch (scope) {
+    case 'all': return { heading: 'Phones with the Walnut app', empty: { title: 'No phone has the Walnut app signed in yet', hint: 'Pair one on the tab of the way it will use.' } };
+    case 'cloud': return { heading: 'Phones on this companion', empty: { title: 'No phone is paired with the companion yet' } };
+    case 'tailscale':
+    case 'wifi': return { heading: `Phones paired with ${localHostWords()}`, empty: { title: `No phone is paired with ${localHostWords()} yet` } };
+    case 'browser':
+    case 'advanced': return { heading: '', empty: { title: '' } };
+  }
+}
 
 /** What "a phone with the Walnut app" is, once, where All devices lists them (2026-11-18, the user: "what is a paired phone?"). */
 const PHONES_ALL_NOTE = 'Signed in once by scanning a QR code; then it works over every way it can reach.';
@@ -262,11 +265,11 @@ export function DeviceList({ scope }: { scope: DeviceScope }) {
       data-device-role="self"
       label={
         <span className="settings-addons-inline devices-name">
-          <span className="settings-addons-ellipsis" title={d.name}>This Mac</span>
+          <span className="settings-addons-ellipsis" title={d.name}>{localHostLabel()}</span>
           {scope !== 'cloud' && <SettingsTag>Cloud companion</SettingsTag>}
         </span>
       }
-      help={<span className="devices-meta">{ROLE_NOTE.self}</span>}
+      help={<span className="devices-meta">{roleNote('self')}</span>}
       error={rowErrorFor(d.name)}
       control={unpairArmed ? (
         <>
@@ -278,16 +281,16 @@ export function DeviceList({ scope }: { scope: DeviceScope }) {
             data-testid="devices-unpair-self-confirm"
             onClick={(e) => { if (isRepeatClick(e)) return; setUnpairArmed(false); void revoke(d.name, ['cloud'], 'unpair'); }}
           >
-            Unpair this Mac
+            {`Unpair ${localHostWords()}`}
           </SettingsButton>
         </>
       ) : (
         <SettingsButton variant="danger" data-testid="devices-unpair-self" onClick={() => { setRowError(null); setUnpairArmed(true); }}>
-          Unpair this Mac
+          {`Unpair ${localHostWords()}`}
         </SettingsButton>
       )}
     >
-      {unpairArmed && <SettingsNotice kind="warn" role="alert">{UNPAIR_SELF_WARNING}</SettingsNotice>}
+      {unpairArmed && <SettingsNotice kind="warn" role="alert">{unpairSelfWarning()}</SettingsNotice>}
     </SettingsRow>
   );
 
@@ -307,7 +310,7 @@ export function DeviceList({ scope }: { scope: DeviceScope }) {
           `signed in ${pointInTime(d.createdAt)}`,
           ...(d.lastUsedAt ? [`last used ${pointInTime(d.lastUsedAt)}`] : []),
         ].join(', ')
-      : ROLE_NOTE[role];
+      : roleNote(role);
     const shownName = role === 'browser' ? browserLabels.get(d.name) ?? 'Browser' : d.name;
     const armed = role === 'phone' && removeArmed === d.name;
     const tags = wayTags(d, { scope, replica });
@@ -384,7 +387,7 @@ export function DeviceList({ scope }: { scope: DeviceScope }) {
     );
   };
 
-  const phonesWords = PHONES_GROUP[scope];
+  const phonesWords = phonesWordsOf(scope);
   // Idle Tailscale lists none: its step 3 already says a paired phone uses it by itself once it runs.
   const phonesGroup = scope !== 'browser' && scope !== 'advanced' && !tailscaleIdle
     // A phone signed in only by browser (All devices): its group is Signed-in browsers, no empty box here.
@@ -396,7 +399,7 @@ export function DeviceList({ scope }: { scope: DeviceScope }) {
       // All devices: where a new phone pairs (on this Mac) on the heading line, found before the rows.
       headingAction={scope === 'all' && !replica ? PHONES_ALL_PAIR : undefined}
       description={scope === 'all' ? PHONES_ALL_NOTE : undefined}
-      footer={scope === 'tailscale' && (tailscaleRunning || listState !== 'ready') ? 'Tailscale reaches the pairing a phone has with this Mac: a phone here uses this way once the Tailscale app runs on it too, signed in to the same tailnet.' : undefined}
+      footer={scope === 'tailscale' && (tailscaleRunning || listState !== 'ready') ? `Tailscale reaches the pairing a phone has with ${localHostWords()}: a phone here uses this way once the Tailscale app runs on it too, signed in to the same tailnet.` : undefined}
       data-testid={scope === 'all' ? 'devices-phones-group' : `way-devices-${scope}`}
     >
       {phones.length === 0 && (scope !== 'all' || listState !== 'ready' || browsers.length === 0)
@@ -406,16 +409,16 @@ export function DeviceList({ scope }: { scope: DeviceScope }) {
           : listState === 'failed' ? <UnavailableState title="Couldn't load paired phones" onRetry={() => { void refresh(); }} testId="devices-phones-empty" />
             // The cloud's half is unknown: say only what is known.
             // A caller away from this Mac is not shown the companion's phones (it says so, not "none").
-            : scope === 'cloud' && cloudWithheld ? <EmptyState title="The companion's phones are listed only on this Mac itself" testId="devices-phones-empty" />
+            : scope === 'cloud' && cloudWithheld ? <EmptyState title={`The companion's phones are listed only on ${localHostWords()} itself`} testId="devices-phones-empty" />
             : scope !== 'tailscale' && scope !== 'wifi' && (cloudError || cloudUnpaired)
               ? (scope === 'cloud'
                 ? <UnavailableState title="Couldn't read the companion's phones" testId="devices-phones-empty" />
-                : <EmptyState title="No phones paired with this Mac" testId="devices-phones-empty" />)
+                : <EmptyState title={`No phones paired with ${localHostWords()}`} testId="devices-phones-empty" />)
               : scope === 'all' && fixedTarget !== null ? <EmptyState title="No phone has the Walnut app signed in yet" hint="Pair one below." testId="devices-phones-empty" />
                 : <EmptyState title={phonesWords.empty.title} hint={phonesWords.empty.hint} testId="devices-phones-empty" />
       )}
       {phones.map(renderRow)}
-      {scope !== 'tailscale' && scope !== 'wifi' && cloudUnpaired && <SettingsNotice kind="info">{CLOUD_UNPAIRED_NOTICE}</SettingsNotice>}
+      {scope !== 'tailscale' && scope !== 'wifi' && cloudUnpaired && <SettingsNotice kind="info">{cloudUnpairedNotice()}</SettingsNotice>}
       {scope !== 'tailscale' && scope !== 'wifi' && cloudError && <SettingsNotice kind="error" role="alert">{cloudError}</SettingsNotice>}
     </SettingsGroup>
   );
@@ -436,7 +439,7 @@ export function DeviceList({ scope }: { scope: DeviceScope }) {
     <SettingsGroup heading="Web browser: sign in" id="devices-wifi-browser" data-testid="devices-wifi-browser">
       {wifiOrigin
         ? <WifiSignInRow origin={wifiOrigin} />
-        : <UnavailableState title="This Mac's address on the network can't be detected right now" hint="Until it is, there is no address to open." />}
+        : <UnavailableState title={`${localHostLabel()}'s address on the network can't be detected right now`} hint="Until it is, there is no address to open." />}
     </SettingsGroup>
   );
 
@@ -523,13 +526,13 @@ export function DeviceList({ scope }: { scope: DeviceScope }) {
       {scope === 'advanced' && (others.length > 0 || selfRow || cloudUnpaired || cloudError) && (
         <SettingsGroup heading="Device records" data-testid="devices-others-group">
           {/* After Unpair this Mac (its row is gone), or while the companion does not answer (its row is unknown). */}
-          {cloudUnpaired && <SettingsNotice kind="info">{CLOUD_UNPAIRED_NOTICE}</SettingsNotice>}
+          {cloudUnpaired && <SettingsNotice kind="info">{cloudUnpairedNotice()}</SettingsNotice>}
           {cloudError && <SettingsNotice kind="error" role="alert">{cloudError}</SettingsNotice>}
           <SettingsDisclosure
             id="devices-others"
             data-testid="devices-others"
-            label="This Mac and test devices"
-            help="This Mac's own link to the cloud companion, and iOS simulators. None of these is a phone."
+            label={`${localHostLabel()} and test devices`}
+            help={`${localHostLabel()}'s own link to the cloud companion, and iOS simulators. None of these is a phone.`}
             summary={String(others.length + (selfRow ? 1 : 0))}
           >
             {selfRow && renderSelfRow(selfRow)}

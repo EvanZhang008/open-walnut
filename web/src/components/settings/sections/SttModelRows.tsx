@@ -30,6 +30,7 @@ import { refreshSttStatus } from '@/hooks/useSttStatus';
 import { useConfirm } from '@/hooks/useConfirm';
 import { clearSttSetupJob, startSttSetupJob, useSttSetupJob } from './stt-setup-job';
 import { SetupProgress } from '@/components/common/SetupProgress';
+import { localHostWords } from '@/utils/host-display-label';
 
 export function formatSize(bytes: number): string {
   if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
@@ -195,7 +196,7 @@ export function WhisperModelRows({ detection, config, engine, onSave, onRefresh 
   );
   return (
     <div className="stt-model-manager settings-rows-contents">
-      <SettingsRow label="Whisper model" help="Models run on this Mac and are stored in ~/.local/share/whisper-cpp/." control={
+      <SettingsRow label="Whisper model" help={`Models run on ${localHostWords()} and are stored in ~/.local/share/whisper-cpp/.`} control={
         <SegmentedControl<Source> aria-label="Whisper model source" value={source} options={SOURCE_OPTIONS} onChange={setSource} />
       } />
       {source === 'prebuilt' ? (
@@ -313,7 +314,7 @@ export function SherpaModelRows({ config, onSave, onRefresh }: { config: Config;
   );
   return (
     <div className="stt-model-manager settings-rows-contents">
-      <SettingsRow label="sherpa-onnx model" help="Models run on this Mac and are stored in ~/.local/share/sherpa-onnx/." control={
+      <SettingsRow label="sherpa-onnx model" help={`Models run on ${localHostWords()} and are stored in ~/.local/share/sherpa-onnx/.`} control={
         <SegmentedControl<Source> aria-label="sherpa-onnx model source" value={source} options={SOURCE_OPTIONS} onChange={setSource} />
       } />
       {source === 'prebuilt' ? (

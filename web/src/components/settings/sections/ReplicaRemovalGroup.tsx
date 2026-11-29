@@ -27,6 +27,7 @@ import { focusLanded } from '@/utils/focus-landed';
 import { RemoveConfirmRow } from './RemoveConfirmRow';
 import { saveErrorMessage } from '../settings-pane-context';
 import { replicaRemovalRows, type ReplicaRemovalRow, type ReplicasStatusResponse, type ReplicaTargetKind } from './replica-removal-status';
+import { localHostWords } from '@/utils/host-display-label';
 
 const PATH = '/api/replicas/status';
 
@@ -137,7 +138,7 @@ export function ReplicaRemovalGroup({ only, labels }: { only?: ReplicaTargetKind
             {asking === row.id && row.state === 'refused' && (
               <RemoveConfirmRow
                 question={`Remove them from the copy on ${name}?`}
-                note="They are gone there too; this Mac keeps its own."
+                note={`They are gone there too; ${localHostWords()} keeps its own.`}
                 busy={busy === row.id}
                 testId={`replica-removal-ask-${row.id}`}
                 onCancel={() => { setAsking(null); backTo(row.id); }}

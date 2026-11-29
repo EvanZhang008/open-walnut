@@ -23,6 +23,7 @@ import { CopyButton } from '../inputs/CopyButton';
 import { SegmentedControl } from '../inputs/SegmentedControl';
 import { SpinnerGlyph } from '../settings-glyphs';
 import { DisclosureButton } from '@/components/controls';
+import { localHostWords } from '@/utils/host-display-label';
 
 type JoinOs = 'mac' | 'linux' | 'windows';
 const isOs = oneOf(['mac', 'linux', 'windows'] as const);
@@ -35,9 +36,10 @@ function left(ms: number): string {
 
 /** How the machines reach this Mac, for the relay in use. */
 export function relayNote(relay: NetRelay): string {
-  if (relay === 'none') return 'The machine needs no SSH: it reaches this Mac directly. Only Walnut can use this connection.';
-  if (relay === 'public') return 'The machine needs no SSH: it reaches this Mac directly, or through a public relay that cannot read the traffic. Only Walnut can use this connection.';
-  return 'The machine needs no SSH: it reaches this Mac directly, or through the relay on your cloud companion. Only Walnut can use this connection.';
+  const here = localHostWords();
+  if (relay === 'none') return `The machine needs no SSH: it reaches ${here} directly. Only Walnut can use this connection.`;
+  if (relay === 'public') return `The machine needs no SSH: it reaches ${here} directly, or through a public relay that cannot read the traffic. Only Walnut can use this connection.`;
+  return `The machine needs no SSH: it reaches ${here} directly, or through the relay on your cloud companion. Only Walnut can use this connection.`;
 }
 
 function Command({ text, testId, copyId }: { text: string; testId: string; copyId: string }) {
@@ -276,7 +278,7 @@ export function HostJoinLink({ invite, companion, relay, making, onNewLink, onDo
           <span className="rh-join-foot">
             <span className="rh-join-wait" data-testid="host-network-wait">
               {`Waiting for the machine... The link works once, for 10 minutes (${left(invite.expiresAt - now)} left).`}
-              {companion === false && ' Keep this Mac awake and online until it joins.'}
+              {companion === false && ` Keep ${localHostWords()} awake and online until it joins.`}
             </span>
             <SettingsButton onClick={onDone} title="Put this link away. It still works until it ends, and you can cancel it." data-testid="host-network-done">Close</SettingsButton>
           </span>

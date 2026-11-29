@@ -3,7 +3,7 @@ import { PhonesCloudTabHead, usePhonesCloudView } from './cloud/PhonesCloudTabs'
 import { DEVICES_TAB } from '../settings-way-panes';
 import { DeviceList } from './cloud/DeviceList';
 
-export { humanDeviceModel, describeDevice, describeMacRow, CLOUD_UNPAIRED_NOTICE, DEVICES_CHANGED_EVENT, UNPAIR_SELF_WARNING } from './cloud/device-rows-copy';
+export { humanDeviceModel, describeDevice, describeMacRow, cloudUnpairedNotice, DEVICES_CHANGED_EVENT, unpairSelfWarning } from './cloud/device-rows-copy';
 
 /**
  * Settings > Phones & Cloud > All devices (a tab, PhonesCloudTabs.tsx): every phone,

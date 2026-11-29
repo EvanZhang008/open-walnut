@@ -7,6 +7,7 @@
 import type { Config } from '@open-walnut/core';
 import { SettingsRow, SettingsTag } from '../SettingsSection';
 import { ToggleSwitch } from '../inputs/ToggleSwitch';
+import { localHostWords } from '@/utils/host-display-label';
 
 export type ReplicaKeep = NonNullable<NonNullable<Config['hosts']>[string]['keep']>;
 
@@ -47,6 +48,7 @@ interface Props {
 }
 
 export function ReplicaKeepRows({ idOf, name, keep, excludeText, onKeep, onExcludeText, onExcludeCommit, ownWork, disabled }: Props) {
+  const here = localHostWords();
   return (
     <>
       {ownWork && (
@@ -55,7 +57,7 @@ export function ReplicaKeepRows({ idOf, name, keep, excludeText, onKeep, onExclu
       <SettingsRow
         label="Notes"
         htmlFor={idOf('notes')}
-        help="A copy of the notes, so its sessions and pages read them while this Mac is away."
+        help={`A copy of the notes, so its sessions and pages read them while ${here} is away.`}
         indent
         control={<ToggleSwitch id={idOf('notes')} checked={keep.notes !== false} disabled={disabled} onChange={(v) => onKeep({ notes: v })} aria-label={`Keep notes on ${name}`} />}
       />
@@ -72,7 +74,7 @@ export function ReplicaKeepRows({ idOf, name, keep, excludeText, onKeep, onExclu
         <SettingsRow
           label="Leave out folders or notes"
           htmlFor={idOf('exclude')}
-          help="Folders or single notes that stay only on this Mac, separated by commas."
+          help={`Folders or single notes that stay only on ${here}, separated by commas.`}
           indent
           wide
           control={

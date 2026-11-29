@@ -3,6 +3,7 @@
  * helpers are unit-tested apart from the pane; DevicesSection re-exports them).
  */
 import { pointInTime } from '@/utils/time';
+import { localHostLabel, localHostWords } from '@/utils/host-display-label';
 import type { DeviceEntry, DeviceSelfInfo } from './useDevicesData';
 import type { PairTargetKind } from './usePairDevice';
 
@@ -25,8 +26,13 @@ export function describeDevice(info?: DeviceSelfInfo): string | null {
   return parts.length > 0 ? parts.join(', ') : null;
 }
 
-/** Said in place of the cloud half after this Mac unpaired itself: a state, not an error. */
-export const CLOUD_UNPAIRED_NOTICE = 'This Mac is no longer paired with the cloud companion.';
+/**
+ * Said in place of the cloud half after this Mac unpaired itself: a state, not an error. The words
+ * here read when shown, so the server's machine is named by its platform (localHostWords).
+ */
+export function cloudUnpairedNotice(): string {
+  return `${localHostLabel()} is no longer paired with the cloud companion.`;
+}
 
 /** Settings › Cloud Companion listens, so its "Connected" never outlives an unpair made here. */
 export const DEVICES_CHANGED_EVENT = 'walnut:devices-changed';
@@ -42,15 +48,18 @@ export function describeMacRow(d: DeviceEntry): string {
   ].join(', ');
 }
 
-export const ROLE_NOTE: Record<'simulator' | 'self' | 'browser', string> = {
-  self: "This Mac's own pairing with the cloud companion. Cloud sync, your phones' way to this Mac, and the Cloud host run on it.",
-  simulator: 'iOS Simulator on this computer (development).',
-  browser: 'A browser you signed in with a code; removing it signs that browser out.',
-};
+/** What a row that is not a phone or a Mac is. */
+export function roleNote(role: 'simulator' | 'self' | 'browser'): string {
+  if (role === 'self') return `${localHostLabel()}'s own pairing with the cloud companion. Cloud sync, your phones' way to ${localHostWords()}, and the Cloud host run on it.`;
+  if (role === 'simulator') return 'iOS Simulator on this computer (development).';
+  return 'A browser you signed in with a code; removing it signs that browser out.';
+}
 
 /** Said before "Unpair this Mac" goes through: what stops working, and the way back. */
-export const UNPAIR_SELF_WARNING =
-  'Unpairing this Mac stops cloud sync, cuts your phones off from this Mac through the companion, and takes the Cloud host offline. Pairing it again needs a new token made on the companion.';
+export function unpairSelfWarning(): string {
+  const here = localHostWords();
+  return `Unpairing ${here} stops cloud sync, cuts your phones off from ${here} through the companion, and takes the Cloud host offline. Pairing it again needs a new token made on the companion.`;
+}
 
 /** What the code in the dialog reaches, in the words the cards use. */
 export function reachWords(kind?: PairTargetKind): string | undefined {

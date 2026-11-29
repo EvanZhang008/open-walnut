@@ -54,10 +54,14 @@ import { PhonesCloudTabHead, usePhonesCloudView } from './cloud/PhonesCloudTabs'
 import { WAY_PANES } from '../settings-way-panes';
 import { DeviceList } from './cloud/DeviceList';
 import { useIsReplicaServer } from '@/hooks/useServerRole';
-import { CLOUD_UNPAIRED_NOTICE, DEVICES_CHANGED_EVENT } from './cloud/device-rows-copy';
+import { cloudUnpairedNotice, DEVICES_CHANGED_EVENT } from './cloud/device-rows-copy';
+import { localHostWords } from '@/utils/host-display-label';
 
-/** The companion refuses this Mac's token: said on the Cloud card in place of "Connected". */
-export const CLOUD_REFUSED_NOTICE = 'The cloud companion no longer accepts this Mac\'s token, so cloud sync and the Cloud host stop. Pairing this Mac again needs a new token made on the companion.';
+/** The companion refuses this Mac's token: said on the Cloud card in place of "Connected" (the server's machine named by its platform). */
+export function cloudRefusedNotice(): string {
+  const here = localHostWords();
+  return `The cloud companion no longer accepts ${here}'s token, so cloud sync and the Cloud host stop. Pairing ${here} again needs a new token made on the companion.`;
+}
 
 /** Wizard position while no job exists yet. A live job overrides all of these. */
 type Stage = 'hero' | 'picker' | 'configure';
@@ -340,7 +344,7 @@ export function CloudSection({ config, onSave }: { config?: Config; onSave?: (pa
     ? <SettingsTag tone="warning">Not accepted</SettingsTag>
     : <SettingsTag tone="success">Connected</SettingsTag>;
   const refusedNotice = cloudRefused
-    ? <SettingsNotice kind="warn">{CLOUD_REFUSED_NOTICE}</SettingsNotice>
+    ? <SettingsNotice kind="warn">{cloudRefusedNotice()}</SettingsNotice>
     : null;
   const liveHead = job?.status === 'failed'
     ? 'Setup stopped at a step that needs attention.'
@@ -481,14 +485,14 @@ export function CloudSection({ config, onSave }: { config?: Config; onSave?: (pa
         {view === 'unpaired' && (
           <SettingsGroup
             className="cloud-configured cloud-unpaired"
-            footer="Pairing this Mac again needs a new token made on the companion; to set up a different companion, remove the cloud git remote first."
+            footer={`Pairing ${localHostWords()} again needs a new token made on the companion; to set up a different companion, remove the cloud git remote first.`}
           >
             <SettingsRow
               label="Cloud sync"
               help={<code className="settings-addons-mono">{unpairedOrigin?.replace(/^https?:\/\//, '')}</code>}
               control={<SettingsTag>Not paired</SettingsTag>}
             />
-            <SettingsNotice kind="info">{CLOUD_UNPAIRED_NOTICE}</SettingsNotice>
+            <SettingsNotice kind="info">{cloudUnpairedNotice()}</SettingsNotice>
           </SettingsGroup>
         )}
         {view === 'configured' ? (
@@ -497,7 +501,7 @@ export function CloudSection({ config, onSave }: { config?: Config; onSave?: (pa
           <SettingsFoldGroup
             id="cloud-manage"
             heading="Manage cloud companion"
-            summary="Sync, updates, while this Mac is away, what it keeps"
+            summary={`Sync, updates, while ${localHostWords()} is away, what it keeps`}
             bare
             data-testid="cloud-manage"
           >

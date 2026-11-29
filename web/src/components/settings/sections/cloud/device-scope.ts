@@ -19,6 +19,7 @@
  */
 import type { DeviceEntry } from './devices-reply';
 import type { PairTargetKind } from './usePairDevice';
+import { localHostWords } from '@/utils/host-display-label';
 
 export type DeviceScope = 'all' | 'cloud' | 'tailscale' | 'browser' | 'wifi' | 'advanced';
 
@@ -122,7 +123,7 @@ export function pairTargetForScope(
  * connecting, keep the login").
  */
 export function removePhoneWarning(row: DeviceRow, opts: { replica?: boolean }, shownName = row.name): string {
-  const ways = waysOf(row, opts).map((t) => (t === 'Cloud companion' ? 'the cloud companion' : 'this Mac directly (Wi-Fi, or Tailscale)'))
+  const ways = waysOf(row, opts).map((t) => (t === 'Cloud companion' ? 'the cloud companion' : `${localHostWords()} directly (Wi-Fi, or Tailscale)`))
   const named = ways.length === 0 ? '' : `: ${ways.join(' and ')}`
   return `Removing ${shownName} signs it out of this Walnut on every way it uses${named}. `
     + 'Its saved login stops working; to use it again, scan a new QR code.';

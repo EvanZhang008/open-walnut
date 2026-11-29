@@ -4,6 +4,7 @@
  * server side core/replication/search-replica.ts). Pure, so the wording and
  * the warning rule are unit tested.
  */
+import { localHostLabel, localHostWords } from '@/utils/host-display-label';
 
 export type CompanionSearchMode = 'auto' | 'on' | 'off';
 
@@ -55,13 +56,13 @@ export function followerSearchHelp(s: FollowerSearchStatus): { text: string; war
     case 'memory':
       return { text: s.totalMb ? `Off: Auto needs ${gb(autoMin)} of memory and it has ${gb(s.totalMb)}.` : `Off: Auto needs ${gb(autoMin)} of memory.` };
     case 'off':
-      return { text: 'Off: it searches by keyword while this Mac is away.' };
+      return { text: `Off: it searches by keyword while ${localHostWords()} is away.` };
     case 'model':
-      return { text: 'Off: it uses another search model than this Mac.' };
+      return { text: `Off: it uses another search model than ${localHostWords()}.` };
     case 'unsupported':
       return { text: 'It runs an older build that keeps no copy yet.' };
     case 'mac-keyword-only':
-      return { text: 'This Mac searches by keyword only, so there is nothing to copy.' };
+      return { text: `${localHostLabel()} searches by keyword only, so there is nothing to copy.` };
     case 'error':
       return { text: `Couldn't reach it: ${s.error ?? 'no answer'}.`, warning: true };
     default:

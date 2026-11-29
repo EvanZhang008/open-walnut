@@ -36,6 +36,7 @@ import { UsageSection } from './sections/UsageSection'
 import { HealthMonitorSection } from './sections/HealthMonitorSection'
 import { RealUseSection } from './sections/RealUseSection'
 import type { SettingsGlyphName } from './settings-icons'
+import { localHostLabel, localHostWords } from '@/utils/host-display-label'
 import { experimentGate, type SettingsPaneGate } from './settings-pane-gates'
 
 export interface SaveSectionOptions {
@@ -89,7 +90,10 @@ export interface CoreSettingsContribution {
   icon: SettingsGlyphName
   /** Tile colour behind the white glyph. */
   tint: string
-  /** The one sentence under the pane title. */
+  /**
+   * The one sentence under the pane title. A sentence that names the server's own machine is a
+   * getter, so it reads the platform the server named when shown (localHostWords).
+   */
   description: string
   /** Extra lowercase words the Find a setting box matches. */
   keywords: readonly SettingsKeyword[]
@@ -323,7 +327,7 @@ export const CORE_SETTINGS_CONTRIBUTIONS: readonly CoreSettingsContribution[] = 
   {
     owner: 'walnut', id: 'cloud', label: 'Cloud companion', title: 'Cloud companion', group: 'configure', tabOf: 'devices',
     icon: 'cloud', tint: '#5856D6',
-    description: 'A small server of yours in the cloud that your phone talks to, even while this Mac sleeps.',
+    get description() { return `A small server of yours in the cloud that your phone talks to, even while ${localHostWords()} sleeps.` },
     keywords: ['cloud', 'companion', 'bridge', 'relay', 'updates',
       { word: 'pair phone qr code', rowLabel: 'Pair the Walnut app', anchor: 'way-pair-cloud' },
       { word: 'away sleep take over backup leader', rowLabel: 'Cloud companion takes over', anchor: 'devices-backup-leader' },
@@ -334,7 +338,7 @@ export const CORE_SETTINGS_CONTRIBUTIONS: readonly CoreSettingsContribution[] = 
     owner: 'walnut', id: 'devices-tailscale', label: 'Tailscale', title: 'Tailscale', group: 'configure', tabOf: 'devices',
     requires: 'primary',
     icon: 'network', tint: '#5856D6',
-    description: 'A private network between this Mac and your phone, so the phone talks to this Mac directly.',
+    get description() { return `A private network between ${localHostWords()} and your phone, so the phone talks to ${localHostWords()} directly.` },
     keywords: ['tailscale', 'tailnet', 'vpn', 'from anywhere',
       { word: 'pair phone qr code', rowLabel: 'Pair the Walnut app', anchor: 'way-pair-tailscale' }],
     render: () => <DevicesWaySection way="tailscale" />,
@@ -351,7 +355,7 @@ export const CORE_SETTINGS_CONTRIBUTIONS: readonly CoreSettingsContribution[] = 
     owner: 'walnut', id: 'devices-wifi', label: 'Same Wi-Fi', title: 'Same Wi-Fi', group: 'configure', tabOf: 'devices',
     requires: 'primary',
     icon: 'wifi', tint: '#5856D6',
-    description: "This Mac's own address on your home network: a phone or browser on the same Wi-Fi opens Walnut straight from this Mac.",
+    get description() { return `${localHostLabel()}'s own address on your home network: a phone or browser on the same Wi-Fi opens Walnut straight from ${localHostWords()}.` },
     keywords: ['wifi', 'wi-fi', 'home network', 'local network', 'lan',
       { word: 'pair phone qr code', rowLabel: 'Pair the Walnut app', anchor: 'way-pair-wifi' },
       { word: 'browser sign-in code', rowLabel: 'Sign in a browser', anchor: 'devices-wifi-browser' }],
@@ -367,7 +371,7 @@ export const CORE_SETTINGS_CONTRIBUTIONS: readonly CoreSettingsContribution[] = 
   {
     owner: 'walnut', id: 'remote-hosts', label: 'Remote Hosts', title: 'Remote Hosts', group: 'configure',
     icon: 'server-stack', tint: '#64748B',
-    description: 'Machines Walnut runs work on: this Mac, SSH hosts, and machines that joined with a link.',
+    get description() { return `Machines Walnut runs work on: ${localHostWords()}, SSH hosts, and machines that joined with a link.` },
     keywords: ['ssh', 'host', 'dev box', 'daemon', 'remote'],
     render: ({ config, saveSection }) => <RemoteHostsSection config={config} onSave={saveSection} />,
   },
@@ -429,7 +433,7 @@ export const CORE_SETTINGS_CONTRIBUTIONS: readonly CoreSettingsContribution[] = 
   {
     owner: 'walnut', id: 'page-use', label: 'Page Use', title: 'Page Use', group: 'diagnostics',
     icon: 'bar-chart', tint: '#5AC8FA',
-    description: 'Where you go in Walnut and what you never open, counted on this Mac only.',
+    get description() { return `Where you go in Walnut and what you never open, counted on ${localHostWords()} only.` },
     keywords: ['page use', 'visits', 'analytics', 'statistics', 'never opened', 'unused'],
     render: () => <PageUseSection corePanes={CORE_SETTINGS_CONTRIBUTIONS} />,
   },

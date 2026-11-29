@@ -24,6 +24,7 @@ import { draftKey } from '@/utils/drafts';
 import { useSerialSave, type OnSave } from './GeneralSection';
 import { resolveMainProvider } from './main-provider';
 import { pointInTime } from '@/utils/time';
+import { localHostWords } from '@/utils/host-display-label';
 
 // Providers we actively test and support. `api` matches ProviderConfig.api.
 type ProviderApi = 'anthropic-messages' | 'openai-chat' | 'bedrock' | 'google-generative-ai' | 'ollama' | 'claude-cli';
@@ -99,7 +100,7 @@ export function providerStatusTag(
 ): { text: string; tone: 'success' | 'warning' | 'neutral' } {
   if (info?.status === 'ready') {
     const cs = info.credential_source;
-    const via = cs === 'access_keys' ? (savedKeys ? 'the saved access keys' : 'access keys found on this Mac')
+    const via = cs === 'access_keys' ? (savedKeys ? 'the saved access keys' : `access keys found on ${localHostWords()}`)
       : cs === 'profile' ? 'an AWS profile'
       : cs === 'aws_credentials_file' ? 'the AWS credentials file'
       : cs === 'aws_config_file' ? 'the AWS config file'

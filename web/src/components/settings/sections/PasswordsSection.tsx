@@ -24,6 +24,7 @@ import { HintSettings } from '@/components/passwords/HintSettings'
 import { HINT_MAX } from '../../../../../src/core/vault/hint'
 import { SWITCH } from '@/components/passwords/AgentActivity'
 import { GRANT_OPTIONS, UNLOCK_OPTIONS, unlockFootText, unlockOptionLabel } from '@/components/passwords/unlock-words'
+import { localHostWords } from '@/utils/host-display-label'
 import '@/styles/passwords.css'
 
 /** How long a revealed Secret Key stays on screen. */
@@ -39,6 +40,7 @@ const UNLOCK_CHANGE_WHEN = 'A shorter time applies at once; a longer one from yo
 
 export function PasswordsSection({ config, onSave }: Props) {
   const navigate = useNavigate()
+  const here = localHostWords()
   const [status, setStatus] = useState<VaultStatus | null>(null)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
@@ -97,7 +99,7 @@ export function PasswordsSection({ config, onSave }: Props) {
       await saveUnlockFor(to)
       if (recoveryKit) gotKit(recoveryKit)
       return to === 'always' ? 'Passwords stays unlocked, and agents can use it while you are away.'
-        : `The key on this Mac is gone. A new vault key was made.${recoveryKit ? ' Your recovery code changed with it: save the new kit below, the old one no longer works.' : ''}`
+        : `The key on ${here} is gone. A new vault key was made.${recoveryKit ? ' Your recovery code changed with it: save the new kit below, the old one no longer works.' : ''}`
     })
   }
 
@@ -124,7 +126,7 @@ export function PasswordsSection({ config, onSave }: Props) {
 
   return (
     <SectionCard id="passwords" title="Passwords" onSave={async () => {}} showSave={false}>
-      <SettingsGroup footer={<>Your vault is encrypted on this Mac, outside the synced data folder. Opening it needs your master password; the cloud companion never carries it.</>}>
+      <SettingsGroup footer={<>Your vault is encrypted on {here}, outside the synced data folder. Opening it needs your master password; the cloud companion never carries it.</>}>
         <SettingsRow
           label="Vault"
           help={state}
@@ -139,7 +141,7 @@ export function PasswordsSection({ config, onSave }: Props) {
           label="Keep Passwords unlocked"
           className="settings-row-stacked"
           help={status?.unlockFor === 'always'
-            ? 'Forever: a key on this Mac lets agents use Passwords while you are away; any program running as you could read it.'
+            ? `Forever: a key on ${here} lets agents use Passwords while you are away; any program running as you could read it.`
             : status ? unlockFootText(status) : undefined}
           title={!vaultReady
             ? `How long Passwords stay unlocked after you last use them. ${UNLOCK_CHANGE_WHEN}`
@@ -151,7 +153,7 @@ export function PasswordsSection({ config, onSave }: Props) {
         />
         {foreverTo && (
           <SettingsRow
-            label={foreverTo === 'always' ? 'Keep a key on this Mac' : 'Remove the key from this Mac'}
+            label={foreverTo === 'always' ? `Keep a key on ${here}` : `Remove the key from ${here}`}
             htmlFor="pw-forever-pw"
             help={needUnlock ?? (foreverTo === 'always' ? 'Type your master password to keep Passwords unlocked forever.' : 'Type your master password. A new vault key and recovery kit are made.')}
             control={
@@ -286,7 +288,7 @@ export function PasswordsSection({ config, onSave }: Props) {
           <SettingsRow
             label="Agents can ask while Passwords is locked"
             htmlFor="pw-agents-away"
-            help="A key stays on this Mac so they can ask any time (you still approve each use); any program running as you could read it."
+            help={`A key stays on ${here} so they can ask any time (you still approve each use); any program running as you could read it.`}
             control={<ToggleSwitch id="pw-agents-away" checked={!!status.agentsWhileAway} disabled={!unlocked || !confirmPw || busy === 'agents'}
               onChange={(v) => void run('agents', async () => {
                 const { recoveryKit, ...next } = await vaultApi.setAgentsWhileAway(v, confirmPw, status.kdf)

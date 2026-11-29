@@ -13,6 +13,7 @@ import { timeAgo } from '@/utils/time';
 import type { ExposeStatus } from './browser-access-status';
 import type { PairTargetKind } from './usePairDevice';
 import { TUNNEL_TITLE, tunnelSubtitle, type TunnelName } from './tunnel-name';
+import { localHostLabel, localHostWords } from '@/utils/host-display-label';
 
 export type WayId = 'cloud' | 'tailscale' | 'browser' | 'wifi';
 export type WayDot = 'on' | 'off' | 'warn';
@@ -65,8 +66,6 @@ export interface Way {
   action: { label: string; primary: boolean };
 }
 
-export const SAME_WIFI_LINE = 'At home on the same Wi-Fi as this Mac, the app connects directly. Nothing to set up.';
-
 const host = (origin: string) => origin.replace(/^https?:\/\//, '').replace(/\/+$/, '');
 
 /** The phone credential used most recently, if any was ever used. */
@@ -84,7 +83,7 @@ function cloudWay(i: WaysInput, inUse: boolean): Way {
   const base = {
     id: 'cloud' as const,
     title: 'Cloud companion',
-    what: 'A small server of yours in the cloud. Your phone talks to it, and it talks to this Mac.',
+    what: `A small server of yours in the cloud. Your phone talks to it, and it talks to ${localHostWords()}.`,
     inUse,
   };
   if (i.cloudError) {
@@ -97,7 +96,7 @@ function cloudWay(i: WaysInput, inUse: boolean): Way {
     return { ...base, dot: 'on', tag: inUse ? 'In use' : 'On', status: `On at ${host(target.origin)}`, action: { label: 'Settings', primary: false } };
   }
   if (i.cloudUnpaired) {
-    return { ...base, dot: 'off', tag: 'Off', status: 'This Mac is no longer paired with it.', action: { label: 'Settings', primary: false } };
+    return { ...base, dot: 'off', tag: 'Off', status: `${localHostLabel()} is no longer paired with it.`, action: { label: 'Settings', primary: false } };
   }
   return { ...base, dot: 'off', tag: 'Off', status: 'Not set up.', action: { label: 'Set up', primary: true } };
 }
@@ -111,10 +110,11 @@ function tailscaleWay(i: WaysInput): Way {
 }
 
 function tailscaleWayNow(i: WaysInput): Way {
+  const here = localHostWords();
   const base = {
     id: 'tailscale' as const,
     title: 'Tailscale',
-    what: 'A private network between this Mac and your phone. The phone talks to this Mac directly.',
+    what: `A private network between ${here} and your phone. The phone talks to ${here} directly.`,
     inUse: false,
   };
   const ts = i.tailscale;
@@ -123,14 +123,14 @@ function tailscaleWayNow(i: WaysInput): Way {
   if (ts.running) {
     // Running without a tailnet address: the phone cannot come in over it yet.
     if (!i.targets.some((t) => t.kind === 'tailnet')) {
-      return { ...base, dot: 'warn', tag: 'Not ready', status: 'Running, but this Mac has no tailnet address yet.', action: { label: 'Settings', primary: false } };
+      return { ...base, dot: 'warn', tag: 'Not ready', status: `Running, but ${here} has no tailnet address yet.`, action: { label: 'Settings', primary: false } };
     }
-    return { ...base, dot: 'on', tag: 'On', status: 'On; this Mac is on your tailnet.', action: { label: 'Settings', primary: false } };
+    return { ...base, dot: 'on', tag: 'On', status: `On; ${here} is on your tailnet.`, action: { label: 'Settings', primary: false } };
   }
   if (ts.installed) {
-    return { ...base, dot: 'warn', tag: 'Off', status: 'Installed on this Mac, not running.', action: { label: 'Set up Tailscale', primary: true } };
+    return { ...base, dot: 'warn', tag: 'Off', status: `Installed on ${here}, not running.`, action: { label: 'Set up Tailscale', primary: true } };
   }
-  return { ...base, dot: 'off', tag: 'Off', status: 'Not installed on this Mac.', action: { label: 'Set up Tailscale', primary: true } };
+  return { ...base, dot: 'off', tag: 'Off', status: `Not installed on ${here}.`, action: { label: 'Set up Tailscale', primary: true } };
 }
 
 function browserWay(i: WaysInput): Way {
@@ -176,13 +176,13 @@ function wifiWay(i: WaysInput): Way {
   const base = {
     id: 'wifi' as const,
     title: 'Same Wi-Fi',
-    what: "This Mac's own address on your home network. A phone or computer on the same Wi-Fi opens Walnut straight from this Mac.",
+    what: `${localHostLabel()}'s own address on your home network. A phone or computer on the same Wi-Fi opens Walnut straight from ${localHostWords()}.`,
     inUse: false,
     action: { label: 'Settings', primary: false },
   };
   if (i.listState === 'loading') return { ...base, dot: 'off', tag: '', status: 'Checking...' };
-  if (lan) return { ...base, dot: 'on', tag: 'On', status: `This Mac is at ${host(lan.origin)} on this network.` };
-  return { ...base, dot: 'warn', tag: 'No address', status: "This Mac's address on the network can't be detected right now." };
+  if (lan) return { ...base, dot: 'on', tag: 'On', status: `${localHostLabel()} is at ${host(lan.origin)} on this network.` };
+  return { ...base, dot: 'warn', tag: 'No address', status: `${localHostLabel()}'s address on the network can't be detected right now.` };
 }
 
 function nowLine(i: WaysInput, cloud: Way, tailscale: Way): NowLine {
@@ -202,7 +202,7 @@ function nowLine(i: WaysInput, cloud: Way, tailscale: Way): NowLine {
     return {
       tone: 'warn',
       title: "Can't tell how your phone reaches Walnut right now",
-      detail: "The cloud companion isn't answering, so the phones it knows are missing here. At home on the same Wi-Fi the app still reaches this Mac directly.",
+      detail: `The cloud companion isn't answering, so the phones it knows are missing here. At home on the same Wi-Fi the app still reaches ${localHostWords()} directly.`,
     };
   }
   const last = latestUse(i.phoneUses);
@@ -211,24 +211,26 @@ function nowLine(i: WaysInput, cloud: Way, tailscale: Way): NowLine {
     return { tone: 'none', title: "Your phone hasn't connected yet", detail: 'Open the Walnut app on it once after pairing.' };
   }
   const seen = timeAgo(last.lastUsedAt!, { long: true, now: i.now });
+  const here = localHostWords();
+  const hereLabel = localHostLabel();
   if (last.via === 'cloud') {
     return {
       tone: 'ok',
       title: `${last.name} reaches Walnut through the cloud companion`,
-      hops: [last.name, 'Cloud companion', 'This Mac'],
-      detail: `Last seen ${seen}. Works anywhere, even while this Mac sleeps.`,
+      hops: [last.name, 'Cloud companion', hereLabel],
+      detail: `Last seen ${seen}. Works anywhere, even while ${here} sleeps.`,
     };
   }
   const how = tailscale.dot === 'on' ? 'on the same Wi-Fi or over Tailscale' : 'on the same Wi-Fi';
   const away = cloud.dot === 'on' || tailscale.dot === 'on';
   // The companion's phones are not shown here, so a newer use through it may exist.
   if (i.cloudWithheld) {
-    return { tone: 'ok', title: `${last.name} reached this Mac directly`, hops: [last.name, 'This Mac'], detail: `Last seen here ${seen}. Uses through the cloud companion show only on the Mac itself.` };
+    return { tone: 'ok', title: `${last.name} reached ${here} directly`, hops: [last.name, hereLabel], detail: `Last seen here ${seen}. Uses through the cloud companion show only on the Mac itself.` };
   }
   return {
     tone: away ? 'ok' : 'warn',
-    title: `${last.name} reaches this Mac directly`,
-    hops: [last.name, 'This Mac'],
+    title: `${last.name} reaches ${here} directly`,
+    hops: [last.name, hereLabel],
     detail: away
       ? `Last seen ${seen}, ${how}.`
       : `Last seen ${seen}, ${how}. Away from home it can't reach Walnut until the cloud companion or Tailscale is on.`,

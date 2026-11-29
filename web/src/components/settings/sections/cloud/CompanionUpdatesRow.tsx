@@ -19,6 +19,7 @@ import { SettingsButton } from '../../inputs/SettingsButton';
 import { ToggleSwitch } from '../../inputs/ToggleSwitch';
 import { saveErrorMessage } from '../../settings-pane-context';
 import { companionUpdatesSentence } from './companion-updates-copy';
+import { localHostWords } from '@/utils/host-display-label';
 
 const POLL_MS = 10_000;
 
@@ -99,7 +100,7 @@ export function CompanionUpdatesRow() {
           )}
           <ToggleSwitch
             id="cloud-companion-auto-update"
-            aria-label="Keep the companion on this Mac's build"
+            aria-label={`Keep the companion on ${localHostWords()}'s build`}
             checked={on}
             busy={busy}
             onChange={(v) => { void flip(v); }}
