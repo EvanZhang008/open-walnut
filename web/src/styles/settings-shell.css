@@ -12,11 +12,13 @@
  */
 
 :root {
-  --settings-pane-bg: var(--bg-secondary);
-  --settings-group-bg: var(--card-bg);
-  --settings-group-border: var(--border);
+  /* Settings is a page made of cards: its pane, groups and help text are the card page's
+     (globals.css --page-*). */
+  --settings-pane-bg: var(--page-ground);
+  --settings-group-bg: var(--page-card-bg);
+  --settings-group-border: var(--page-card-border);
   --settings-hairline: var(--border);
-  --settings-help-fg: #6e6e73;
+  --settings-help-fg: var(--page-muted);
   --settings-error-text: #c4221a;
   --settings-skeleton-bar: var(--bg-tertiary);
   --settings-row-pad-x: 14px;
@@ -24,20 +26,14 @@
 }
 
 :root[data-theme='dark'] {
-  --settings-group-bg: var(--bg-tertiary);
-  --settings-group-border: transparent;
   --settings-hairline: rgba(84, 84, 88, 0.42);
-  --settings-help-fg: #98989d;
   --settings-error-text: #ff6961;
   --settings-skeleton-bar: rgba(255, 255, 255, 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --settings-group-bg: var(--bg-tertiary);
-    --settings-group-border: transparent;
     --settings-hairline: rgba(84, 84, 88, 0.42);
-    --settings-help-fg: #98989d;
     --settings-error-text: #ff6961;
     --settings-skeleton-bar: rgba(255, 255, 255, 0.08);
   }

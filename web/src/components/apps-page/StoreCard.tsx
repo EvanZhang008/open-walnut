@@ -47,7 +47,7 @@ export interface StoreCardProps {
 
 export function StoreCard({ testId, icon, name, badge, line, note, parts, status, statusGlyph, control, kind, onSelect, open, dim, data }: StoreCardProps) {
   return (
-    <div className={`apps-card${dim ? ' apps-card-dim' : ''}`} data-testid={testId} data-card-tone={status.tone} {...data}>
+    <div className={`apps-card page-card${dim ? ' apps-card-dim' : ''}`} data-testid={testId} data-card-tone={status.tone} {...data}>
       <div className="apps-card-top">
         <span className="apps-card-icon">{icon}</span>
         <div className="apps-card-text">

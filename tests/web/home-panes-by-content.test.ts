@@ -90,10 +90,11 @@ describe("Home's panes go by content", () => {
   })
 
   it('every card-list page keeps a readable width', () => {
+    // A page made of cards draws in CardPage (styles/card-page.css): 880 px, centred.
     for (const page of ['pages/AgentsPage.tsx', 'pages/CommandsPage.tsx']) {
-      expect(read(page), page).toMatch(/return \(\s*<div className="page-readable">/)
+      expect(read(page), page).toMatch(/return \(\s*<CardPage>/)
     }
-    expect(rule(globals, '.page-readable')).toMatch(/max-width:\s*880px/)
+    expect(rule(read('styles/card-page.css'), '.card-page')).toMatch(/max-width:\s*880px/)
   })
 })
 

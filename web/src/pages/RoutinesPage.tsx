@@ -1,3 +1,4 @@
+import { CardPage } from '@/components/common/CardPage';
 import { RoutinesView } from '@/components/routines/RoutinesView';
 
 const HEAD = {
@@ -7,8 +8,8 @@ const HEAD = {
 
 export function RoutinesPage() {
   return (
-    <div>
+    <CardPage wide>
       <RoutinesView head={HEAD} />
-    </div>
+    </CardPage>
   );
 }

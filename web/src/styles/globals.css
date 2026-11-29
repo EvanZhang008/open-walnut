@@ -30,6 +30,12 @@
   --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
   /* iOS shadow softness: low alpha, large blur. */
   --card-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.08), 0 2px 8px rgba(0, 0, 0, 0.04);
+  /* A page made of cards (Apps, Settings, Agents, Commands, Routines: standard "Page grounds"):
+     a grey ground, white cards with a faint edge, and a muted grey that passes AA on both. */
+  --page-ground: var(--bg-secondary);
+  --page-card-bg: var(--card-bg);
+  --page-card-border: var(--border);
+  --page-muted: #6E6E73;
   --success: #34C759;
   --warning: #FF9500;
   --error: #FF3B30;
@@ -167,6 +173,11 @@
   --card-bg: #1C1C1E;
   --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   --card-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.25);
+  /* On the #1C1C1E ground a card is one step lighter and needs no edge; its muted grey is lifted
+     so 12 px text keeps 4.85:1 on #2C2C2E (--fg-muted #8E8E93 reads 4.27:1 there). */
+  --page-card-bg: var(--bg-tertiary);
+  --page-card-border: transparent;
+  --page-muted: #98989D;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.4);
   --heartbeat: #FF8787;
@@ -206,6 +217,9 @@
     --card-bg: #1C1C1E;
     --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
     --card-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.25);
+    --page-card-bg: var(--bg-tertiary);
+    --page-card-border: transparent;
+    --page-muted: #98989D;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-md: 0 2px 6px rgba(0, 0, 0, 0.4);
     --heartbeat: #FF8787;
@@ -1116,6 +1130,15 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   box-shadow: var(--card-shadow);
 }
 
+/* A card on a page made of cards (CardPage, the Apps page): the one surface those pages share.
+   It sets only the surface; each card keeps its own padding. */
+.page-card {
+  background: var(--page-card-bg);
+  border: 1px solid var(--page-card-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--card-shadow);
+}
+
 
 /* Task circle colors — deliberately session-driven, NOT phase-driven
    (2026-08-13 user request: the per-phase rainbow was unreadable).
@@ -1138,12 +1161,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 
 /* ===== Page Header: styles/page-head.css ===== */
 
-/* A page that is one list of cards (Agents, Commands): a readable width, so a card's
-   menu sits beside its short text and a long description wraps, instead of the card
-   stretching across a wide window. */
-.page-readable {
-  max-width: 880px;
-}
+/* A page made of cards: styles/card-page.css (CardPage). */
 
 /* ===== Empty State ===== */
 
@@ -13643,6 +13661,7 @@ html .task-kebab-section-label.wn-menu-heading {
 /* Agent form */
 .agent-form {
   margin-bottom: 16px;
+  padding: 16px;
 }
 
 .agent-form-title {
@@ -15619,6 +15638,7 @@ html .model-picker-col-title.wn-menu-heading {
 
 /* Command card */
 .cmd-card {
+  padding: 16px;
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .cmd-card:hover {
@@ -15755,6 +15775,7 @@ html .model-picker-col-title.wn-menu-heading {
 /* Command form */
 .cmd-form {
   max-width: 640px;
+  padding: 16px;
 }
 .cmd-form-title {
   font-size: var(--font-size-xl);

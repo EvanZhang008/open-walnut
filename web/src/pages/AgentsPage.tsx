@@ -9,6 +9,7 @@ import { ICON_ROBOT } from '@/components/common/Icons';
 import { Chip, ChipGroup } from '@/components/controls';
 import type { AgentDefinition, CreateAgentInput, UpdateAgentInput } from '@/api/agents';
 import '@/styles/header-fit.css';
+import { CardPage } from '@/components/common/CardPage';
 
 type FilterTab = 'all' | 'builtin' | 'config';
 
@@ -84,11 +85,11 @@ export function AgentsPage() {
     await remove(id);
   }, [remove]);
 
-  if (loading) return <LoadingState size="pane" title="Loading agents…" />;
-  if (error) return <UnavailableState size="pane" title="Couldn't load agents" detail={error} onRetry={refetch} />;
+  if (loading) return <CardPage><LoadingState size="pane" title="Loading agents…" /></CardPage>;
+  if (error) return <CardPage><UnavailableState size="pane" title="Couldn't load agents" detail={error} onRetry={refetch} /></CardPage>;
 
   return (
-    <div className="page-readable">
+    <CardPage>
       <PageHeader
         title="Agents"
         subtitle="Agents you chat with on Home and agents that run in the background: edit their prompts or make your own."
@@ -131,7 +132,7 @@ export function AgentsPage() {
           {renderAgentSection('Background agents', 'run on their own, not in the Home chat', backgroundAgents)}
         </>
       )}
-    </div>
+    </CardPage>
   );
 
   // Render a labeled section of agent cards; hides itself when the group is empty.

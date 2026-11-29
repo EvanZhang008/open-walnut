@@ -45,7 +45,7 @@ export function AgentCard({ agent, onEdit, onClone, onDelete, onReset }: AgentCa
   const badges = badgeInfo(agent);
 
   return (
-    <div className="agent-card card" data-agent-id={agent.id}>
+    <div className="agent-card page-card" data-agent-id={agent.id}>
       <div className="agent-card-header" data-fit-header="">
         <div className="agent-card-title-row">
           {badges.map((b) => <span key={b.label} className={b.className}>{b.label}</span>)}

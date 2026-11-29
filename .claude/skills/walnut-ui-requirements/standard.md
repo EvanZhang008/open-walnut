@@ -565,6 +565,25 @@ room; Org names were cut at every tree level while right-edge counts stayed.
 - **Width goes by content.** A list whose rows are cut never sits beside an empty reader or an empty
   form at its full width: the list takes the room first, the empty pane shrinks to its content.
 
+## Page grounds
+
+Two grounds (2026-11-29, the user, picking plan A on the UI audit's card: "方案 A：都用灰底白卡"):
+
+- **A page made of cards** (Apps, Settings, Agents, Commands, Routines) is grey with white cards:
+  the ground `--page-ground` (#F5F5F7, dark #1C1C1E), each card a `.page-card` (`--page-card-bg`
+  white with a `--page-card-border` hairline; dark one step lighter, #2C2C2E, no edge; corner
+  `--radius-lg`, `--card-shadow`), its content centred at 880 px (`CardPage`; wide rows 1040 px,
+  `CardPage wide`, the Apps page's width), its muted text `--page-muted` (4.85:1 on the dark card,
+  where `--fg-muted` reads 4.27:1). Draw it with `CardPage` (`components/common/CardPage.tsx`,
+  `styles/card-page.css`); a full-bleed page with its own scroller paints `--page-ground` itself
+  (Apps; Settings' pane reads the same tokens).
+- **A page you work in** (Home, Org, Notes, Mail, Calendar, Tasks, Memory, Passwords, a session)
+  keeps the white `--bg`; its cards stay `.card`. A dialog over a card page keeps `.card`.
+- Guard: `tests/web/page-ground-guard.test.ts` names every page the router draws as one or the
+  other (a new page fails until named), and fails on a card page that skips the ground or draws
+  the white page's `.card`. Source: the audit at 1512 px on 2026-11-26, when Apps and Settings
+  were grey with white cards and Agents, Commands and Routines white with bordered cards at the left.
+
 ## Page heads
 
 One look for the title of a page, the title of a pane and the key that makes a new thing. The type
@@ -659,8 +678,8 @@ chips" and "org_send". `tests/web/ui-words-ratchet.test.ts` counts what breaks t
 
 | Kind | Tokens |
 |---|---|
-| Fill | `--bg`, `--bg-secondary`, `--bg-tertiary`, `--bg-elevated`, `--bg-hover`, `--card-bg` |
-| Text | `--fg`, `--fg-secondary`, `--fg-muted` (light `#6E6E73`, 5.1:1 on `--bg`: the quietest grey that still passes AA for 12 px text), `--on-accent` (on a solid `--error` or `--accent` fill) |
+| Fill | `--bg`, `--bg-secondary`, `--bg-tertiary`, `--bg-elevated`, `--bg-hover`, `--card-bg`; a card page's `--page-ground`, `--page-card-bg`, `--page-card-border` ("Page grounds") |
+| Text | `--fg`, `--fg-secondary`, `--page-muted` (a card page's muted grey), `--fg-muted` (light `#6E6E73`, 5.1:1 on `--bg`: the quietest grey that still passes AA for 12 px text), `--on-accent` (on a solid `--error` or `--accent` fill) |
 | Accent | `--accent`, `--accent-hover`, `--accent-subtle`, `--accent-text` |
 | Lines | `--border`, `--border-strong` |
 | State | `--success`, `--warning`, `--error`; their 10% fills `--success-subtle`, `--warning-subtle`, `--error-subtle`. A count in a state colour takes it only above zero: "0 in alarm" and a diff's "-0" read plain or drop (`tests/web/zero-in-warning-colour.test.ts`) |

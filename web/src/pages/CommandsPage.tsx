@@ -10,6 +10,7 @@ import { Chip, ChipGroup } from '@/components/controls';
 import { useAlert } from '@/hooks/useConfirm';
 import type { CommandDef } from '@/api/commands';
 import '@/styles/header-fit.css';
+import { CardPage } from '@/components/common/CardPage';
 
 type FilterTab = 'all' | 'builtin' | 'user';
 
@@ -61,11 +62,11 @@ export function CommandsPage() {
     }
   }, [remove, alert]);
 
-  if (loading) return <LoadingState size="pane" title="Loading commands…" />;
-  if (error) return <UnavailableState size="pane" title="Couldn't load commands" detail={error} onRetry={refetch} />;
+  if (loading) return <CardPage><LoadingState size="pane" title="Loading commands…" /></CardPage>;
+  if (error) return <CardPage><UnavailableState size="pane" title="Couldn't load commands" detail={error} onRetry={refetch} /></CardPage>;
 
   return (
-    <div className="page-readable">
+    <CardPage>
       <PageHeader
         title="Commands"
         subtitle="Manage slash commands for quick prompts"
@@ -113,6 +114,6 @@ export function CommandsPage() {
           ))}
         </div>
       )}
-    </div>
+    </CardPage>
   );
 }

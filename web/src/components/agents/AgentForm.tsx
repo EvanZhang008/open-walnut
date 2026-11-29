@@ -171,7 +171,7 @@ export function AgentForm({ agent, cloneFrom, onSave, onCancel }: AgentFormProps
   const isBuiltinEdit = isEdit && agent?.source === 'builtin';
 
   return (
-    <div className="agent-form card">
+    <div className="agent-form page-card">
       <h3 className="agent-form-title">
         {isEdit ? 'Edit agent' : cloneFrom ? 'Clone agent' : 'New agent'}
       </h3>

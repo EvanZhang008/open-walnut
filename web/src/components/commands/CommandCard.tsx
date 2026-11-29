@@ -52,7 +52,7 @@ export function CommandCard({ command, onEdit, onDelete }: CommandCardProps) {
   const hasMore = summary.cut || summary.text !== command.content.trim();
 
   return (
-    <div className="cmd-card card">
+    <div className="cmd-card page-card">
       <div className="cmd-card-header" data-fit-header="">
         <div className="cmd-card-info">
           <div className="cmd-card-name-row">

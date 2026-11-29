@@ -298,8 +298,9 @@ export function RoutinesView({ compact = false, head }: {
                     {group.failing > 0 && <span className="routine-group-failing">{group.failing} failing</span>}
                   </button>
                 </h2>
+                {/* On the Routines page each group is a card of the card page; Home's panel keeps its frame. */}
                 {!folded && (
-                  <ul className="routine-group-list cron-job-list" id={listId}>
+                  <ul className={`routine-group-list cron-job-list${compact ? '' : ' page-card'}`} id={listId}>
                     {group.routines.map((r) => (
                       <RoutineRow
                         key={r.id}

@@ -1,0 +1,29 @@
+/*
+ * A page made of cards (standard "Page grounds"; CardPage.tsx): a grey ground, white cards
+ * (`.page-card`, globals.css), its content centred at a readable width. Apps, Settings, Agents,
+ * Commands and Routines; a page you work in (Home, Org, Notes, Mail, Calendar, a session) keeps
+ * the white ground.
+ *
+ * 2026-11-29, the user, picking plan A on the UI audit's card: "方案 A：都用灰底白卡".
+ * Before, Apps and Settings drew white cards on #F5F5F7 while Agents, Commands and Routines drew
+ * bordered cards on white, their content at the left.
+ */
+
+/* The ground fills the whole content area, its 24 px frame included, not only the column. */
+.app-content-area:has(> .card-page) {
+  background: var(--page-ground);
+}
+
+.card-page {
+  /* On the ground and on its cards the muted grey is the one that passes AA on both (globals.css). */
+  --fg-muted: var(--page-muted);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 880px;
+  margin-inline: auto;
+}
+
+/* A page of wide rows (Routines' name, schedule and switch on one line): the Apps page's width. */
+.card-page.card-page-wide {
+  max-width: 1040px;
+}
