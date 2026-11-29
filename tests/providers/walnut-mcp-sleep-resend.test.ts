@@ -52,9 +52,9 @@ async function taskUpdate(handle: ReturnType<typeof createWalnutMcpHandler>) {
 }
 
 describe('a call whose answer was lost across a sleep', () => {
-  it('is sent again under its own id once op_result says it ended with every write answered, and succeeds', async () => {
+  it('is sent again under its own id once op_result says it ended having written nothing, and succeeds', async () => {
     const c = clocks()
-    const { sent, handle } = gateway(() => { c.awake(2_000); c.sleep(17 * 60_000); c.awake(500) }, { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 0 } })
+    const { sent, handle } = gateway(() => { c.awake(2_000); c.sleep(17 * 60_000); c.awake(500) }, { ok: true, result: { call_id: 'x', state: 'lost', writes_sent: 0, writes_unanswered: 0 } })
     const result = await taskUpdate(handle)
     expect(result.isError).toBeFalsy()
     expect(result.content[0].text).toContain('"phase":"WAITING"')
@@ -76,6 +76,8 @@ describe('a call whose answer was lost across a sleep', () => {
   // Each of these could apply a write a second time, or the server does not say it cannot.
   for (const [why, result] of [
     ['a write it sent still runs or was freed while it ran, or answered 5xx', { call_id: 'x', state: 'lost', writes_sent: 2, writes_unanswered: 1 }],
+    ['it wrote, every write answered: a re-run may take another branch and write under another op id', { call_id: 'x', state: 'lost', writes_sent: 1, writes_unanswered: 0 }],
+    ['a server that counts unanswered writes but not the ones sent', { call_id: 'x', state: 'lost', writes_unanswered: 0 }],
     ['an older server, which does not count its unanswered writes', { call_id: 'x', state: 'lost' }],
     ['a restart forgot the call and which writes it sent', { call_id: 'x', state: 'applied', writes: [{ state: 'recorded', status: 200 }] }],
     ['the server started after the call left: it may have run in the one before', { call_id: 'x', state: 'unknown', held_since: iso(T0 + 1_000) }],

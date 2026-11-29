@@ -9,8 +9,10 @@
  * answered by the applied-ops ledger instead of applied twice (src/ops/op-calls.ts runOnce,
  * src/web/middleware/op-id.ts), but only a write the ledger holds an answer for. So it goes only when
  * the server says, in op_result, that nothing of the call can apply twice:
- *  - `lost` with `writes_unanswered: 0`: every write it sent has its answer kept, none still runs,
- *    none was freed while its handler ran, none was answered with a status a retry may change (5xx);
+ *  - `lost` with `writes_sent: 0` (and so none unanswered): it wrote nothing, so running it again
+ *    writes nothing twice. A call that wrote is never sent again, even with every write answered:
+ *    a re-run reads the state its first run changed and may take another branch, whose write has
+ *    another op id and applies (review, 2026-11-29); its loss is told as before;
  *  - `unknown` with `held_since` earlier than the call left (less RESEND_SKEW_MS for another host's
  *    clock): every call that reached that server since then is held, so this one never ran there.
  * Nothing else: not `running`, not `applied` (a restart forgot the call, and which of its writes were
@@ -40,7 +42,7 @@ export type LostRead =
   /** The call ended: what it answered. */
   | { kind: 'done'; resp: GatewayResponse }
   /** It ended with no answer kept (`lost`), or the server holds nothing of it (`unknown`), with what it said. */
-  | { kind: 'ended'; state: 'lost' | 'unknown'; unanswered?: number; heldSince?: number }
+  | { kind: 'ended'; state: 'lost' | 'unknown'; sent?: number; unanswered?: number; heldSince?: number }
   /** Still running at the end of the follow, forgotten by a restart, its answer not ours to read, or no answer to the read. */
   | null
 
@@ -66,14 +68,14 @@ export async function followLostCall(callId: string, deps: LostFollowDeps): Prom
     try { read = await deps.read(callId, Math.max(1, followMs - waited.ms())) } catch { /* the daemon away: read as lost */ }
     if (!read) return null
     if (read.ok) {
-      const b = (read.result ?? {}) as { state?: unknown; ok?: unknown; result?: unknown; message?: unknown; answer_withheld?: unknown; writes_unanswered?: unknown; held_since?: unknown }
+      const b = (read.result ?? {}) as { state?: unknown; ok?: unknown; result?: unknown; message?: unknown; answer_withheld?: unknown; writes_sent?: unknown; writes_unanswered?: unknown; held_since?: unknown }
       // Its answer is not ours to read: only where it stands.
       if (b.answer_withheld) return null
       if (b.state === 'done' && b.ok === true) return { kind: 'done', resp: { ok: true, result: (b.result !== undefined ? b.result : read.result) as Record<string, unknown> } }
       if (b.state === 'done' && b.ok === false) {
         return { kind: 'done', resp: { ok: false, error: { code: 'internal', message: typeof b.message === 'string' && b.message ? b.message : 'the call ran and failed' } } }
       }
-      if (b.state === 'lost') return { kind: 'ended', state: 'lost', ...(typeof b.writes_unanswered === 'number' ? { unanswered: b.writes_unanswered } : {}) }
+      if (b.state === 'lost') return { kind: 'ended', state: 'lost', ...(typeof b.writes_sent === 'number' ? { sent: b.writes_sent } : {}), ...(typeof b.writes_unanswered === 'number' ? { unanswered: b.writes_unanswered } : {}) }
       if (b.state === 'unknown') {
         const at = typeof b.held_since === 'string' ? Date.parse(b.held_since) : NaN
         return { kind: 'ended', state: 'unknown', ...(Number.isFinite(at) ? { heldSince: at } : {}) }
@@ -88,7 +90,7 @@ export async function followLostCall(callId: string, deps: LostFollowDeps): Prom
 /** The server says a copy of the call under its id applies nothing twice (the header's two cases). */
 export function resendIsSafe(read: LostRead, startedAt: AwakeMark): boolean {
   if (read?.kind !== 'ended') return false
-  if (read.state === 'lost') return read.unanswered === 0
+  if (read.state === 'lost') return read.sent === 0 && read.unanswered === 0
   return read.heldSince !== undefined && read.heldSince < startedAt.wall - RESEND_SKEW_MS
 }
 
