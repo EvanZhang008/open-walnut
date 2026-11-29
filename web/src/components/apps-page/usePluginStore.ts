@@ -16,7 +16,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useEvent } from '@/hooks/useWebSocket'
-import { PLUGINS_CHANGED_EVENT, emitPluginsChanged } from '@/utils/plugin-events'
+import { PLUGINS_CHANGED_EVENT, PLUGIN_REFRESH_GROUP, emitPluginsChanged, pluginChangeFetch } from '@/utils/plugin-events'
 import { coalesceRefresh, type CoalescedRefresh } from '@/utils/coalesce-refresh'
 import { usePluginUpdates } from '@/hooks/usePluginUpdates'
 import { saveErrorMessage, useSettingsSaved } from '@/components/settings/settings-pane-context'
@@ -136,7 +136,7 @@ export function usePluginStore() {
 
   // Every "reload the lists" signal goes through ONE coalescer (N2-10).
   const coalesced = useRef<CoalescedRefresh | null>(null)
-  if (!coalesced.current) coalesced.current = coalesceRefresh(refresh)
+  if (!coalesced.current) coalesced.current = coalesceRefresh(refresh, undefined, { group: PLUGIN_REFRESH_GROUP })
   const requestRefresh = useCallback(() => coalesced.current!.request(), [])
 
   const onConnectionReport = useCallback((report: ConnectionReport) => {
@@ -243,7 +243,7 @@ export function usePluginStore() {
 
   /** Install one source the way the form's Add does. Throws the server's message. */
   const installSource = async (payload: Record<string, string>, opts: { rowId?: string } = {}) => {
-    const res = await fetch('/api/plugin-sources', {
+    const res = await pluginChangeFetch('/api/plugin-sources', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -283,7 +283,7 @@ export function usePluginStore() {
     setRowFeedback(feedbackId, null)
     setError(null)
     try {
-      const res = await fetch(`/api/plugin-sources/${encodeURIComponent(slug)}/update`, { method: 'POST' })
+      const res = await pluginChangeFetch(`/api/plugin-sources/${encodeURIComponent(slug)}/update`, { method: 'POST' })
       const body = await res.json().catch(() => ({} as Record<string, unknown>)) as Record<string, unknown>
       if (!res.ok) {
         setRowFeedback(feedbackId, failureFeedback(res.status, body, `HTTP ${res.status}`))
@@ -322,7 +322,7 @@ export function usePluginStore() {
     const stamp = (body: Record<string, unknown>) =>
       typeof body.checkedAt === 'string' ? body.checkedAt : new Date().toISOString()
     try {
-      const res = await fetch(`/api/plugin-runtime/${encodeURIComponent(row.id)}/linked/update`, { method: 'POST' })
+      const res = await pluginChangeFetch(`/api/plugin-runtime/${encodeURIComponent(row.id)}/linked/update`, { method: 'POST' })
       const body = await res.json().catch(() => ({} as Record<string, unknown>)) as Record<string, unknown>
       if (!res.ok) {
         setRowFeedback(row.id, failureFeedback(res.status, body, `HTTP ${res.status}`))
@@ -352,7 +352,7 @@ export function usePluginStore() {
     setBusy(slug)
     setError(null)
     try {
-      const res = await fetch(`/api/plugin-sources/${slug}`, { method: 'DELETE' })
+      const res = await pluginChangeFetch(`/api/plugin-sources/${slug}`, { method: 'DELETE' })
       const body = await res.json()
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
       if (body.restartRequired) setRestartNeeded(true)
@@ -399,7 +399,7 @@ export function usePluginStore() {
       return rest
     })
     try {
-      const res = await fetch(
+      const res = await pluginChangeFetch(
         `/api/plugin-runtime/${encodeURIComponent(row.id)}/${next ? 'reload' : 'disable'}`,
         cascade
           ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cascade: true }) }
@@ -438,7 +438,7 @@ export function usePluginStore() {
     setError(null)
     setNotice(null)
     try {
-      const res = await fetch(`/api/plugin-sources/${encodeURIComponent(slug)}/dependencies`, { method: 'POST' })
+      const res = await pluginChangeFetch(`/api/plugin-sources/${encodeURIComponent(slug)}/dependencies`, { method: 'POST' })
       const body = await res.json().catch(() => ({} as { error?: string }))
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
       const added = (body.installed ?? []) as Array<{ id: string; action?: string }>
@@ -463,7 +463,7 @@ export function usePluginStore() {
     setBusy(row.id)
     setError(null)
     try {
-      const res = await fetch(`/api/plugin-runtime/${encodeURIComponent(row.id)}/clear-quarantine`, { method: 'POST' })
+      const res = await pluginChangeFetch(`/api/plugin-runtime/${encodeURIComponent(row.id)}/clear-quarantine`, { method: 'POST' })
       const body = await res.json().catch(() => ({} as { error?: string }))
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
       emitPluginsChanged()

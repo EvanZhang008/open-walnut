@@ -1,6 +1,6 @@
 import { apiGet } from '@/api/client'
 import { wsClient } from '@/api/ws'
-import { PLUGINS_CHANGED_EVENT } from '@/utils/plugin-events'
+import { PLUGINS_CHANGED_EVENT, PLUGIN_REFRESH_GROUP } from '@/utils/plugin-events'
 import { coalesceRefresh } from '@/utils/coalesce-refresh'
 import { log } from '@/utils/log'
 import { refreshAppsCatalogue } from '@/hooks/useApps'
@@ -240,7 +240,7 @@ export function initWebPlugins(): Promise<void> {
   // leaves before the socket opens after React's first mount. A reconnect may
   // follow changes this socket missed, so it is stamped like any change.
   let latestSignalAt = 0
-  const coalesced = coalesceRefresh(() => refreshWebPluginsWithCommands(latestSignalAt))
+  const coalesced = coalesceRefresh(() => refreshWebPluginsWithCommands(latestSignalAt), undefined, { group: PLUGIN_REFRESH_GROUP })
   const signal = (changedAt: number) => {
     latestSignalAt = Math.max(latestSignalAt, changedAt)
     void coalesced.request()

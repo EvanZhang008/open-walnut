@@ -11,14 +11,63 @@
 export interface CoalescedRefresh {
   /** Ask for a reload; resolves when a reload that started after this call has finished. */
   request(): Promise<void>
-  /** Drop a pending timer (unmount). An in-flight run finishes on its own. */
+  /** Drop a pending timer, and a wait for a hold's release (unmount). An in-flight run finishes on its own. */
   cancel(): void
 }
 
-export function coalesceRefresh(run: () => Promise<void>, delayMs = 250): CoalescedRefresh {
+/**
+ * Coalescers of one group wait while a change the page itself makes is in flight (holdRefreshes).
+ * The server announces such a change on the socket while it runs, and the page reloads again
+ * when the change's own answer comes; spread over more than one window (a loaded server), those
+ * signals cost a reload each. Held, they are kept and run once after the answer.
+ */
+const groups = new Map<string, { holds: number; wakes: Set<() => void> }>()
+const groupOf = (name: string) => {
+  let g = groups.get(name)
+  if (!g) { g = { holds: 0, wakes: new Set() }; groups.set(name, g) }
+  return g
+}
+
+/** The longest a hold stands: a change whose answer never comes does not stop the lists' reloads. */
+export const REFRESH_HOLD_MAX_MS = 30_000
+
+/**
+ * Hold every coalescer of `group` until the returned release is called (or REFRESH_HOLD_MAX_MS
+ * passes): requests meanwhile are kept, and run one reload `delayMs` after the release, so a
+ * signal that trails the change's answer joins it.
+ */
+export function holdRefreshes(group: string): () => void {
+  const g = groupOf(group)
+  g.holds++
+  let released = false
+  const release = () => {
+    if (released) return
+    released = true
+    clearTimeout(cap)
+    g.holds--
+    if (g.holds > 0) return
+    const wakes = [...g.wakes]
+    g.wakes.clear()
+    for (const wake of wakes) wake()
+  }
+  const cap = setTimeout(release, REFRESH_HOLD_MAX_MS)
+  return release
+}
+
+export function coalesceRefresh(run: () => Promise<void>, delayMs = 250, opts: { group?: string } = {}): CoalescedRefresh {
   let timer: ReturnType<typeof setTimeout> | null = null
   let inFlight: Promise<void> | null = null
   let pending: { promise: Promise<void>; resolve: () => void } | null = null
+
+  /** Held: the release wakes this coalescer (wake), which then runs what was asked. */
+  const held = () => {
+    if (!opts.group || (groups.get(opts.group)?.holds ?? 0) === 0) return false
+    groupOf(opts.group).wakes.add(wake)
+    return true
+  }
+  const wake = () => {
+    if (pending && timer === null && !inFlight) timer = setTimeout(fire, delayMs)
+  }
 
   const settle = () => {
     const waiters = pending
@@ -27,13 +76,14 @@ export function coalesceRefresh(run: () => Promise<void>, delayMs = 250): Coales
       inFlight = null
       waiters?.resolve()
       // A request that arrived during the run wants a read that started AFTER its change.
-      if (pending && timer === null) timer = setTimeout(fire, 0)
+      if (pending && timer === null && !held()) timer = setTimeout(fire, 0)
     })
   }
 
   const fire = () => {
     timer = null
     if (inFlight) return // `finally` above re-arms once the run ends
+    if (held()) return // the release wakes it
     settle()
   }
 
@@ -44,12 +94,14 @@ export function coalesceRefresh(run: () => Promise<void>, delayMs = 250): Coales
         const promise = new Promise<void>((r) => { resolve = r })
         pending = { promise, resolve }
       }
-      if (timer === null && !inFlight) timer = setTimeout(fire, delayMs)
+      if (timer === null && !inFlight && !held()) timer = setTimeout(fire, delayMs)
       return pending.promise
     },
     cancel() {
       if (timer !== null) clearTimeout(timer)
       timer = null
+      // Nor does a hold's release run it for an unmounted page.
+      if (opts.group) groups.get(opts.group)?.wakes.delete(wake)
     },
   }
 }
