@@ -178,7 +178,9 @@ describe('the mock CLI asks before a tool (WP10 W9)', () => {
         fs.writeFileSync(path.join(folder, `${PARENT}.jsonl`), `${JSON.stringify({ type: 'user', uuid: 'p-1', sessionId: PARENT, message: { role: 'user', content: 'old words' } })}\n`)
       },
     })
-    await new Promise((r) => setTimeout(r, 600))
+    // Up and idle: it answers a control request, and has written no transcript yet.
+    m.send({ type: 'control_request', request_id: 'r-up', request: { subtype: 'get_settings' } })
+    await m.until((ls) => ls.some((l) => l.o.type === 'control_response' && l.o.response?.request_id === 'r-up'))
     expect(fs.existsSync(m.transcript)).toBe(false)
     m.send(user('u-1', 'hello after the fork'))
     await m.until((ls) => idles(ls).length >= 1)
@@ -194,7 +196,7 @@ describe('the mock CLI asks before a tool (WP10 W9)', () => {
     expect(fs.existsSync(m.transcript)).toBe(false)
   })
 
-  it('fires each of its folder\'s durable crons once per tick, and nothing once the file is set aside', async () => {
+  it('fires each of its folder\'s durable crons once per tick, and an entry the file no longer names fires no more', async () => {
     const m = start({ MOCK_CRON_TICK_MS: '200' })
     const file = path.join(m.cwd, '.claude', 'scheduled_tasks.json')
     fs.mkdirSync(path.dirname(file), { recursive: true })
@@ -214,10 +216,14 @@ describe('the mock CLI asks before a tool (WP10 W9)', () => {
     expect(new Set(got.map((f) => f.slot)).size).toBe(got.length)
     // A fire runs no turn.
     expect(m.lines.some((l) => l.o.type === 'assistant')).toBe(false)
+    // Set aside, then a new file in its place: once the new entry fires, the old one never fires again.
     fs.renameSync(file, `${file}.moved-xf-1`)
-    await new Promise((r) => setTimeout(r, 300))
-    const settled = fires().length
-    await new Promise((r) => setTimeout(r, 700))
-    expect(fires().length).toBe(settled)
+    fs.writeFileSync(file, JSON.stringify([{ id: 'c-two', cron: '0 10 * * *', prompt: 'later check', recurring: true }]))
+    const t1 = Date.now()
+    while (fires().filter((f) => f.id === 'c-two').length < 2 && Date.now() - t1 < 10_000) await new Promise((r) => setTimeout(r, 50))
+    const all = fires()
+    const firstTwo = Math.min(...all.filter((f) => f.id === 'c-two').map((f) => f.slot))
+    expect(all.filter((f) => f.id === 'c-two').length).toBeGreaterThanOrEqual(2)
+    expect(all.filter((f) => f.id === 'c-one' && f.slot >= firstTwo)).toEqual([])
   })
 })
