@@ -110,7 +110,7 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
     // for REAL_CLOCK.setTimeout just below it, a liveness check's own deadline (watchedDeadline).
     // pushTriggersOnce: a retry of the trigger push, which is no person-only command.
     'sharedJobVerdict timer': 'no-send', 'opReadsJobNamed timer': 'call', 'pushTriggersOnce timer': 'no-send',
-    'sendOnce timer': 'call', 'sendOnce timer #2': 'call', 'sendOnce timer #3': 'call',
+    'sendOnce timer': 'call', 'sendOnce timer #2': 'call', 'sendOnce timer #3': 'call', 'sendOnce timer #4': 'call',
     'drainBeforeAnswering timer': 'call', 'sendGatewayResultOnce timer': 'no-send', 'checkUpstream timer': 'call',
     // A stream the host opened toward this server: made in the link's own events.
     'plugFollowerStream socket': 'link',
@@ -158,7 +158,8 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
 
 const KINDS: Array<[string, RegExp]> = [
   ['interval', /(?<![\w.])setInterval\(/g],
-  ['timer', /(?<![\w.])setTimeout\(/g],
+  // setAwakeTimeout (lib/awake-deadline.ts) is a setTimeout that counts awake time: the same creator.
+  ['timer', /(?<![\w.])(?:setTimeout|setAwakeTimeout)\(/g],
   ['socket', /new WebSocket\(|(?<![\w])net\.connect\(|(?<![\w.])createConnection\(|net\.createServer\(|(?<![\w.]|function )listenLoopback\(/g],
   ['process', /(?<![\w.])(?:deps\.)?(?:spawn|execFile|fork)\(/g],
   ['subscribe', /(?<![\w])(?:bus\.)?subscribe\(/g],

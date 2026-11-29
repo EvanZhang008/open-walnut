@@ -35,6 +35,7 @@
  * Every run is logged here and in the host's own audit file, and counted on its grant.
  */
 import { randomUUID } from 'node:crypto'
+import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js'
 import { log } from '../../logging/index.js'
 import { ambientAnswerBy } from '../../lib/answer-by.js'
 import { JOB_ID_RE, shellQuote } from '../../providers/host-exec-core.js'
@@ -167,11 +168,13 @@ function countRunning(pred: (r: { taskId: string; host: string }) => boolean): n
 export async function dial(host: string, within = DIAL_MS, capability = 'host-exec-v1', what = 'run commands') {
   const { link } = await import('./link.js')
   const t0 = Date.now()
-  let timer: ReturnType<typeof setTimeout> | undefined
+  let timer: AwakeTimer | undefined
   try {
     const conn = await Promise.race([
       link(host),
-      new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('dial timeout')), Math.max(1, Math.min(within, DIAL_MS))) }),
+      // Counted awake (lib/awake-deadline.ts): a dial that began before this machine slept still has
+      // its time after the wake, for the link to come back (2026-11-28: `dial timeout` at a dark wake).
+      new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(new Error('dial timeout')), Math.max(1, Math.min(within, DIAL_MS))) }),
     ])
     if (!needCapability(conn, capability)) {
       throw new HostExecError(`The Walnut daemon on ${await hostName(host)} needs an update before it can ${what} for other hosts (it updates on its next connect).`, 409, 'daemon_upgrade')
@@ -195,7 +198,7 @@ export async function dial(host: string, within = DIAL_MS, capability = 'host-ex
     if (err instanceof HostExecError) throw err
     throw new HostExecError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}).`, 503, 'host_offline')
   } finally {
-    clearTimeout(timer)
+    timer?.clear()
   }
 }
 

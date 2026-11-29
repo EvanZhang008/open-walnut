@@ -73,6 +73,7 @@ import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { createFollowerGateway, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
 import { createHostCallTokens } from './host-call-token-core.js'
 import { createFollowerTriggerDelivery, type TriggerDeliveryResult, type TriggerFire } from './follower-trigger-delivery-core.js'
 import { pickHostTriggerTarget } from '../core/routines/host-trigger-target.js'
@@ -2297,6 +2298,12 @@ type GatewayRelayCall = {
   pinned?: boolean
   /** The plugin job that made it (pluginJobs.callerOfRun), named on every attempt as the follower hears it. */
   caller?: GatewayCaller
+  /**
+   * When the relay began (armAwake) and the time it had then: a relay this machine slept through
+   * keeps that time awake after the wake (relayAttemptEnded, lib/awake-deadline.ts).
+   */
+  armedAt?: number
+  budgetMs?: number
 }
 const gatewayRelayPending = new Map<number, {
   respond: (resp: GatewayResponse) => void; timer: ReturnType<typeof setTimeout> | undefined
@@ -2632,10 +2639,18 @@ function forwardToBackup(
   const adapter = bridgeLinkFor(home)?.adapter ?? null
   if (!lead || !adapter) return false
   const relayId = ++gatewayRelayCounter
-  const timer = setTimeout(() => {
+  // Counted awake (lib/awake-deadline.ts): a relay this machine slept through keeps its time after the wake.
+  const waitMs = timeoutMs ?? gatewayHubTimeoutMs()
+  const armedAt = armAwake()
+  const onTimeout = () => {
+    const more = awakeLeftMs(armedAt, waitMs, AFTER_WAKE_RELAY_GRACE_MS)
+    const held = gatewayRelayPending.get(relayId)
+    if (!held) return
+    if (more > 0) { held.timer = setTimeout(onTimeout, more); return }
     gatewayRelayPending.delete(relayId)
     respond(gatewayError('hub_timeout', 'the cloud companion, which leads while the Walnut server is away, did not answer in time; the call may have run, read before trying again'))
-  }, timeoutMs ?? gatewayHubTimeoutMs())
+  }
+  const timer = setTimeout(onTimeout, waitMs)
   gatewayRelayPending.set(relayId, { respond, timer, via: 'bridge', bridge: adapter })
   logMsg('info', 'gateway: relaying to the backup leader', { relayId, capability, callerSid, epoch: lead.epoch })
   sendEvent(adapter, 'gateway-request', {
@@ -2973,8 +2988,9 @@ const followerGateway = createFollowerGateway<ServerWebSocket<WsData>>({
   instanceId: DAEMON_INSTANCE_ID,
   attemptMs: (deadline) => relayAttemptMs(deadline, Date.now(), gatewayHubTimeoutMs()),
   minRelayMs: GATEWAY_MIN_RELAY_MS,
-  setTimer: (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t },
-  clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+  // Counted awake (lib/awake-deadline.ts): a call this host's server slept through is not given up at the wake.
+  setTimer: (fn, ms) => setAwakeTimeout(fn, ms, { graceMs: AFTER_WAKE_RELAY_GRACE_MS }).unref(),
+  clearTimer: (t) => (t as AwakeTimer | undefined)?.clear(),
   log: (level, msg, data) => logMsg(level, msg, data),
   stopping: () => daemonCommands.closed,
 })
@@ -4492,7 +4508,7 @@ function relayToPrimary(
   const relayId = ++gatewayRelayCounter
   // A schemas tools.list names the catalogs held for its Walnut (held-catalogs-core.ts).
   payload = heldCatalogs.ask(home, capability, payload)
-  const call: GatewayRelayCall = { home, capability, callerSid, payload, readable, deadline, sentOn: null, attempts: 0, pinned: walnutPinned(home), ...(caller ? { caller } : {}) }
+  const call: GatewayRelayCall = { home, capability, callerSid, payload, readable, deadline, sentOn: null, attempts: 0, pinned: walnutPinned(home), armedAt: armAwake(), ...(caller ? { caller } : {}) }
   gatewayRelayPending.set(relayId, { respond, timer: undefined, call })
   sendRelayAttempt(relayId, target)
 }
@@ -4508,6 +4524,7 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
     // A server that names no run (an older one) is never sent a relay twice: its call ends
     // when it always did, not at the end of the time the CLI gave it.
     if (!call.run && !call.readable) call.deadline = Math.min(call.deadline, Date.now() + gatewayHubTimeoutMs())
+    if (call.armedAt !== undefined) call.budgetMs = Math.max(0, call.deadline - call.armedAt)
   }
   call.sentOn = target
   call.sentAt = Date.now()
@@ -4564,6 +4581,12 @@ function relayAttemptEnded(relayId: number): void {
   const entry = gatewayRelayPending.get(relayId)
   const call = entry?.call
   if (!entry || !call) return
+  // A relay this machine slept through keeps its time awake after the wake (lib/awake-deadline.ts):
+  // its server slept with it and had no chance to answer. 2026-11-28: a task_create sent 3 s before
+  // a 1,003 s sleep came back "primary server timed out" the moment the Mac woke. The relay goes
+  // again to the same server run, which runs it once (relayMayResendTo), or waits for its answer.
+  const awakeMore = call.armedAt !== undefined && call.budgetMs !== undefined ? awakeLeftMs(call.armedAt, call.budgetMs, AFTER_WAKE_RELAY_GRACE_MS) : 0
+  if (awakeMore > 0) call.deadline = Math.max(call.deadline, Date.now() + awakeMore)
   const left = call.deadline - Date.now()
   // A read of this host's service without a copy whose leader went silent under it: the service answers it.
   if (relayFellToService(relayId)) return

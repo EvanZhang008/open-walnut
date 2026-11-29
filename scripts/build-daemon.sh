@@ -104,6 +104,9 @@ SOURCES=(
   src/lib/tool-answer-size.ts
   src/lib/op-call-id.ts
   src/lib/no-answer-report.ts
+  src/lib/awake-deadline.ts
+  src/lib/sleep-ledger.ts
+  src/providers/lost-call-follow.ts
   src/providers/acp-daemon.ts
   src/providers/acp-survive.ts
   src/providers/acp-thread-restore.ts

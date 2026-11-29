@@ -117,6 +117,11 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/op-call-id.ts',
   // Where the CLI and the MCP server keep the calls no Walnut answered, imported by both.
   'src/lib/no-answer-report.ts',
+  // Waits counted awake (the relays of the daemon, the socket wait of the CLI) on the sleep ledger,
+  // and the follow and resend of a call lost across a sleep: imported by the daemon, CLI and MCP server.
+  'src/lib/awake-deadline.ts',
+  'src/lib/sleep-ledger.ts',
+  'src/providers/lost-call-follow.ts',
   // ACP worker stack — compiled into the daemon deploy unit (worker artifact
   // ships with the daemon; version skew impossible by construction).
   'src/providers/acp-daemon.ts',

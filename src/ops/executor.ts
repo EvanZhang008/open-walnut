@@ -17,6 +17,7 @@
  */
 
 import { z } from 'zod'
+import { awakeTimeoutSignal } from '../lib/awake-deadline.js'
 import { answerErrorCode, unconfirmedWrite } from '../lib/unconfirmed-write.js'
 import { CALLER_KIND_HEADER, SENDER_LABEL_HEADER } from '../lib/cli-sender.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -266,7 +267,8 @@ async function rawRequest(
         [OP_CALL_HEADER]: '1',
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
+      // Counted awake (lib/awake-deadline.ts): a self-call in flight when the machine slept is not lost at the wake.
+      signal: awakeTimeoutSignal(timeoutMs),
     })
   } catch (err) {
     const code = fetchErrorCode(err)

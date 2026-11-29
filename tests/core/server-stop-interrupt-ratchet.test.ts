@@ -304,7 +304,10 @@ describe('a long transfer waits out a dropped link', () => {
     const lw = read('src/core/transfer/link-wait.ts')
     expect(lw.match(/Date\.now\(\)/g)).toHaveLength(2) // the default clock, and its reset
     expect(body(lw, 'export async function awaitLink<C>(')).toContain('awakeStopwatch(POLL_JUMP_MS, pollMs + DIAL_WAIT_MS)')
-    expect(lw.slice(lw.indexOf('export function awakeStopwatch('))).toMatch(/^[^]*?sleptBetween\(last, now\)/)
+    // The one stopwatch (lib/awake-deadline.ts), read on link-wait's clock.
+    expect(lw.slice(lw.indexOf('export function awakeStopwatch('))).toMatch(/^[^]*?awakeStopwatchOn\(jumpMs, jumpCountMs, \(\) => wallNow\(\)\)/)
+    const shared = read('src/lib/awake-deadline.ts')
+    expect(shared.slice(shared.indexOf('export function awakeStopwatch('))).toMatch(/^[^]*?sleptBetween\(last, t\)/)
     expect(read('src/core/transfer/part-retry.ts')).not.toMatch(/Date\.now\(\)/)
     const client = read('src/core/transfer/daemon-transfer-client.ts')
     const c = body(client, 'async function call<T>(')

@@ -13,7 +13,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { log } from '../../logging/index.js'
 import { isServerStopping } from '../server-stopping.js'
-import { sleptBetween } from '../../lib/sleep-ledger.js'
+import { awakeStopwatch as awakeStopwatchOn } from '../../lib/awake-deadline.js'
 
 /** How long a task move waits for a dropped link (the longest drop seen was about 9 minutes). */
 export const MOVE_LINK_WAIT_MS = 10 * 60_000
@@ -28,25 +28,11 @@ export function __setLinkWaitClockForTesting(now: (() => number) | null): void {
 /**
  * How long a wait has run while the machine was awake: its bound never runs out in a sleep
  * (2026-11-12: the Mac slept 41 minutes, and on wake both moves in flight failed at once, their
- * 10 minute bounds read on Date.now long gone). Sleep is what lib/sleep-ledger.ts saw: process.hrtime
- * stops while this Mac sleeps under Bun (the server's runtime), so wall minus hrtime is sleep. Where
- * that clock counts sleep too (Node's hrtime on macOS does), a look that comes `jumpMs` or more after
- * the one before counts only `jumpCountMs` (what one look takes at most): a poll that late was
- * asleep, or frozen, and a wait whose every look is that slow still ends.
+ * 10 minute bounds read on Date.now long gone). The one stopwatch is lib/awake-deadline.ts's, read
+ * on this module's clock.
  */
 export function awakeStopwatch(jumpMs = Infinity, jumpCountMs = 0): { ms(): number } {
-  let last = wallNow()
-  let awake = 0
-  return {
-    ms() {
-      const now = wallNow()
-      const span = Math.max(0, now - last)
-      const up = span - sleptBetween(last, now)
-      awake += up < jumpMs ? Math.max(0, up) : Math.min(up, jumpCountMs)
-      last = now
-      return awake
-    },
-  }
+  return awakeStopwatchOn(jumpMs, jumpCountMs, () => wallNow())
 }
 
 /** A poll of awaitLink later than this (a poll is pollMs, then one dial) was a sleep: it counts as one poll and one dial. */

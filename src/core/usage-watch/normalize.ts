@@ -372,7 +372,10 @@ export function toolErrorCode(result: string): string {
   const word = (m: RegExpExecArray | null): string | undefined => safeCode(m?.[1])
   if (/No such tool available: mcp__/.test(head)) return 'no_such_tool'
   if (/InputValidationError/.test(head)) return 'client_bad_args'
-  if (/MCP error -32001|Request timed out/i.test(head)) return 'mcp_timeout'
+  // Claude Code's own MCP wait ("MCP error -32001: Request timed out"), never the Walnut server's
+  // self-call one inside a hub_timeout answer ("Walnut request timed out after 10000ms"): 2026-11-28,
+  // both hub_timeout rows of that night's sleep also counted as mcp_timeout.
+  if (/MCP error -32001/.test(head) || (/Request timed out/i.test(head) && !/Walnut request timed out/i.test(head))) return 'mcp_timeout'
   if (/MCP error -32000|Connection closed|Not connected|MCP server .{0,60}(?:disconnected|not connected)/i.test(head)) return 'mcp_disconnected'
   if (/Invalid arguments for [a-z_]+:/.test(head)) return 'bad_args'
   const api = word(/Walnut API error \(([a-z][a-z0-9_]{1,40})\)/.exec(head))

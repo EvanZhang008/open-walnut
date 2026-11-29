@@ -42,6 +42,10 @@ describe('the code of a failed call, from what the agent read', () => {
     expect(toolErrorCode('<tool_use_error>Error: No such tool available: mcp__walnut__task_get</tool_use_error>')).toBe('no_such_tool')
     expect(toolErrorCode('<tool_use_error>InputValidationError: task_get failed due to the following issue')).toBe('client_bad_args')
     expect(toolErrorCode('MCP error -32001: Request timed out')).toBe('mcp_timeout')
+    // The Walnut server's own self-call timeout inside a hub_timeout answer is no MCP timeout
+    // (2026-11-28: both such rows of a night of sleep were counted twice, once as mcp_timeout).
+    expect(toolErrorCode('walnut: hub_timeout: the Walnut server\'s own call to its API got no answer, so task_update may have run: Walnut request timed out after 10000ms: PATCH /tasks/t1')).toBe('hub_timeout')
+    expect(toolErrorCode('Request timed out')).toBe('mcp_timeout')
     expect(toolErrorCode('MCP error -32000: Connection closed')).toBe('mcp_disconnected')
     // No server answered (2026-11-23 audit: these read 'other', which a shell command never counts).
     expect(toolErrorCode('Exit code 1\nno answer from the Walnut daemon: connect ENOENT /tmp/open-walnut/agent-gateway.sock')).toBe('no_daemon')

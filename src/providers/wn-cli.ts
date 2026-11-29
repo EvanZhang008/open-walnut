@@ -45,6 +45,8 @@ import { CLIENT_REFUSAL_CODES, reportRefusedCheckCall } from './check-call-repor
 import { awayLines, callerRunId, catalogAwayLines, dropRunId, lostRunLines, namedOnSignal, neverSent, refusedRunId } from './host-exec-run-id.js'
 import { NO_ANSWER_CODES, hubAnswered, noAnswerSpoolFile, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
 import { CALL_ID_ARG, callIdFor, callIdInJsonText, isCallId, lostCallDetail, lostCallLines, newCallId } from '../lib/op-call-id.js'
+import { AFTER_WAKE_CALLER_GRACE_MS, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
+import { callStarted, recoverAcrossSleep } from './lost-call-follow.js'
 import { PROGRAM_CLIENT, cliAnswerText } from '../lib/tool-answer-size.js'
 import { RESTART_MARK_FRESH_SECS, RESTART_MARK_NAME, RESTART_POLL_MS, RESTART_RIDE_MAX_MS, restartMarkFresh } from './daemon-restart-mark.js'
 import {
@@ -496,7 +498,8 @@ function requestOverSocket(
   signal?: AbortSignal,
 ): Promise<GatewayResponse> {
   const { req, timeoutMs } = line
-  const entry = createHostCallClient({ http, env })
+  // Its answer wait counted awake too, as the socket's (setAwakeTimeout).
+  const entry = createHostCallClient({ http, env, setTimer: (fn, ms) => setAwakeTimeout(fn, ms, { graceMs: AFTER_WAKE_CALLER_GRACE_MS }), clearTimer: (t) => (t as AwakeTimer | undefined)?.clear() })
   if (!entry.entry()) return requestOverSocketOnly(socketPath, req, timeoutMs, signal)
   return entry.post(req as unknown as Record<string, unknown>, timeoutMs).then((o) => {
     if (o.kind === 'answer') return o.resp as GatewayResponse
@@ -533,15 +536,19 @@ function requestOverSocketOnly(
     const finish = (fn: () => void) => {
       if (done) return
       done = true
-      clearTimeout(timer)
+      timer.clear()
       signal?.removeEventListener('abort', onAbort)
       sock.destroy()
       fn()
     }
     signal?.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(
+    // Counted awake: a call in flight when this machine slept is not given up the moment it wakes
+    // (2026-11-28: `no reply within 70000ms` at a dark wake, the daemon and server asleep with it).
+    const timer = setAwakeTimeout(
       () => finish(() => reject(new WalnutCliTimeoutError(`no reply within ${timeoutMs}ms`))),
       timeoutMs,
+      // Past the daemon's own relay grace: after a wake its answer still comes first.
+      { graceMs: AFTER_WAKE_CALLER_GRACE_MS },
     )
     sock.on('connect', () => sock.write(JSON.stringify(req) + '\n'))
     sock.on('data', (chunk: string) => {
@@ -970,6 +977,8 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
   // Every call's id (src/lib/op-call-id.ts), sent beside its name: a resend runs it at most
   // once, and op_result reads what it did when its answer is lost.
   let callId = ''
+  // The caller named the call's id ("_call_id"): a re-run of an earlier call, never followed on its own.
+  let callIdNamed = false
   // The call may have run even though no answer came: under which id, and how to read it. The
   // same as JSON in the error's detail, which a caller reading stdout alone gets.
   const lostRunNotes = (): string[] => {
@@ -983,7 +992,7 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
   const fileCallId = (text: string): string | false => {
     const named = callIdInJsonText(text)
     if (named === null) return ''
-    if (isCallId(named)) return named
+    if (isCallId(named)) { callIdNamed = true; return named }
     badCallId = `${CALL_ID_ARG} must be a call id a Walnut client printed`
     return false
   }
@@ -1039,6 +1048,7 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
       if (!args.ok) return failCall('invalid_json', args.message, 2)
       callArgs = args.args
       // A caller re-running a lost call names it with "_call_id"; taken out of the op's arguments.
+      callIdNamed = Object.prototype.hasOwnProperty.call(callArgs, CALL_ID_ARG)
       const given = callIdFor(callArgs)
       if (given.bad) return failCall('invalid_call_id', given.bad, 2)
       callId = given.callId
@@ -1094,6 +1104,8 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
   }, GATEWAY_WAIT_NOTICE_MS) : undefined
   waitNotice?.unref?.()
   const socketTimeoutMs = line.timeoutMs
+  // When it went out: a call this machine slept under is followed and sent again under its id (lost-call-follow.ts).
+  const startedAt = callStarted()
   try {
     resp = await requestRidingRestart(socketPath, line)
     // A server older than the run id refused it before anything ran: the same call without it.
@@ -1105,6 +1117,14 @@ export async function runWalnutCli(argv: string[]): Promise<number> {
       // The id is gone from the call: a stop now must not name it (2026-11-05 review).
       unarmRun()
       resp = await requestRidingRestart(socketPath, lineFor())
+    }
+    // Its answer lost while this machine slept under it (not a re-run the caller named): what it did, or the same call again under its id.
+    if (!resp.ok && resp.error.code === 'hub_timeout' && parsed.kind === 'tools.call' && !callIdNamed) {
+      const recovered = await recoverAcrossSleep(startedAt, callId, {
+        read: (id, ms) => requestRidingRestart(socketPath, toolsCallLineWithin(sid, { name: 'op_result', args: { call_id: id }, callId: newCallId(), client: 'cli' }, ms)),
+        resend: () => requestRidingRestart(socketPath, lineFor()),
+      })
+      if (recovered) resp = recovered
     }
   } catch (err) {
     if (err instanceof WalnutCliTimeoutError) {

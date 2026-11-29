@@ -22,6 +22,7 @@
 
 import { sendStartWithRefs, START_ARG_REFS_CAPABILITY } from './start-arg-refs.js'
 import { HOOK_FILES_CAPABILITY } from './hook-files.js'
+import { armAwake, awakeLeftMs } from '../lib/awake-deadline.js'
 
 /** triggers.configure answers a probe for the set it holds (daemon-capabilities.ts). */
 const TRIGGERS_PROBE_CAPABILITY = 'triggers-probe-v1'
@@ -3600,9 +3601,18 @@ export class DaemonConnection {
         resolveCmd(result)
       }
       const reject = (error: Error) => { reached ??= reachedNow(); rejectCmd(error) }
+      // When this window of the command's wait began: a window this machine slept through keeps its
+      // awake time after the wake (lib/awake-deadline.ts). 2026-11-28: host.preflight (14 s) and
+      // leader.claim (15 s) timed out 70 ms after a 679 s sleep ended, with no awake time to answer.
+      let windowAt = armAwake()
       const onTimeout = () => {
         const pending = this.pendingCommands.get(id)
         if (!pending) return
+        const awakeMore = awakeLeftMs(windowAt, timeoutMs)
+        if (awakeMore > 0) {
+          pending.timer = setTimeout(onTimeout, awakeMore)
+          return
+        }
         const socketStill = bulkSocket ? this.bulkWs === sentOn : this.ws === sentOn
         const open = socketStill && sentOn.readyState === WebSocket.OPEN
         const underCeiling = Date.now() - startedAt < DaemonConnection.COMMAND_PROGRESS_CEILING_MS
@@ -3617,6 +3627,7 @@ export class DaemonConnection {
           upMark = this.bulkUpBytes()
           progressMark = progressNow()
           linkMark = this._heardBytes
+          windowAt = armAwake()
           pending.timer = setTimeout(onTimeout, timeoutMs)
           return
         }
@@ -3628,6 +3639,7 @@ export class DaemonConnection {
           && this.bulkReplyInFlight(id)) {
           progressMark = progressNow()
           linkMark = this._heardBytes
+          windowAt = armAwake()
           pending.timer = setTimeout(onTimeout, timeoutMs)
           return
         }

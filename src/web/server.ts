@@ -1761,8 +1761,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // machine's sleep and when no server ran, and stamp from now on that this one is alive
     // (lib/sleep-ledger.ts), before any queued row is delivered. Only the server keeps it: a
     // CLI that runs sessions (walnut session start) would read as a server beside it.
-    await import('../lib/sleep-ledger.js')
-      .then((m) => m.loadSleepLedger(undefined, { onWriteError: (error) => log.web.warn('sleep ledger: write failed', { error }) }))
+    await Promise.all([import('../lib/sleep-ledger.js'), import('../constants.js')])
+      .then(([m, c]) => m.loadSleepLedger(
+        // A test's constants mock may not name them: then the ledger stays in memory, as before.
+        c.SLEEP_LEDGER_FILE && c.SERVER_ALIVE_FILE ? { ledger: c.SLEEP_LEDGER_FILE, alive: c.SERVER_ALIVE_FILE } : null,
+        { onWriteError: (error) => log.web.warn('sleep ledger: write failed', { error }) },
+      ))
       .catch(() => {})
     if (bootPolicy('foreign-db-guard')) {
       await assertNoForeignDbHolders()

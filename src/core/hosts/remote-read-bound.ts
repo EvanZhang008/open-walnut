@@ -45,6 +45,7 @@
  */
 
 import { SessionControlError } from '../sessions/session-controls.js'
+import { awakeLeftMs } from '../../lib/awake-deadline.js'
 import { log } from '../../logging/index.js'
 import { hostDisplayNameFor } from './host-display-name.js'
 import { ReadProgress, currentReadProgress, runWithReadProgress } from './read-progress.js'
@@ -285,7 +286,10 @@ export async function boundByProgress<T>(
     if (now >= 0 && mark >= 0 && now - mark >= HOST_READ_PROGRESS_BYTES) { mark = now; lastProgressAt = Date.now() }
     else if (now < 0 || mark < 0 || now < mark) mark = now
     const at = Date.now()
-    if (at - lastProgressAt >= opts.idleMs || at - startedAt >= opts.ceilingMs) {
+    // Counted awake (lib/awake-deadline.ts): a read this machine slept through is not cut at the wake
+    // (2026-11-28: "no data for 120s" 70 ms after a 679 s sleep ended).
+    const idle = at - lastProgressAt >= opts.idleMs && awakeLeftMs(lastProgressAt, opts.idleMs) === 0
+    if (idle || (at - startedAt >= opts.ceilingMs && awakeLeftMs(startedAt, opts.ceilingMs) === 0)) {
       abandon(work)
       throw new Error(opts.message)
     }

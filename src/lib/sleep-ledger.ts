@@ -95,6 +95,11 @@ export function noteSleepSinceLastLook(): void {
   }
 }
 
+/** The wall clock the ledger reads (the test clock when one is set): what its intervals are placed on. */
+export function sleepLedgerNow(): number {
+  return clocks.now()
+}
+
 function clipTo(list: Slept[], from: number, to: number): Slept[] {
   const out: Slept[] = []
   for (const s of list) {
@@ -155,19 +160,14 @@ function merged(list: Slept[]): Slept[] {
  * Never throws.
  */
 export async function loadSleepLedger(
-  named?: { ledger: string; alive: string },
+  named: { ledger: string; alive: string } | null,
   opts: { onWriteError?: (error: string) => void } = {},
 ): Promise<void> {
   onWriteError = opts.onWriteError ?? null
-  let f = named
-  if (!f) {
-    // A test's constants mock may not name them: then the ledger stays in memory, as before.
-    try {
-      const c = await import('../constants.js')
-      if (c.SLEEP_LEDGER_FILE && c.SERVER_ALIVE_FILE) f = { ledger: c.SLEEP_LEDGER_FILE, alive: c.SERVER_ALIVE_FILE }
-    } catch { /* none */ }
-    if (!f) return
-  }
+  // The caller names the files (the server, from constants.ts): this module imports nothing of
+  // Walnut, so the daemon and the CLI carry it (lib/awake-deadline.ts). None: in memory only.
+  const f = named
+  if (!f) return
   const now = clocks.now()
   let data: LedgerFile | null = null
   let aliveAt: number | null = null

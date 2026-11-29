@@ -33,6 +33,7 @@ import { awayLines, callerRunId, dropRunId, lostRunLines, neverSent, refusedRunI
 import { CALL_ID_ARG, callIdFor, lostCallLines, newCallId } from '../lib/op-call-id.js'
 import { withToolUseId } from '../lib/tool-use-id.js'
 import { NoAnswerLog, hubAnswered, spoolNoAnswer, tellSpooledNoAnswers } from '../lib/no-answer-report.js'
+import { callStarted, followLostCall, resendAcrossSleep } from './lost-call-follow.js'
 
 /** MCP protocol versions this server speaks; the first is offered when the client's is unknown. */
 export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'] as const
@@ -109,7 +110,7 @@ export interface WalnutMcpDeps {
   partialRetryMs?: number
   /** Where an answer too big for one tool result is written (tests); default tool-answer-fit's. */
   answerDir?: string
-  /** Overrides MCP_LOST_FOLLOW_MS (tests). */
+  /** Overrides LOST_FOLLOW_MS (lost-call-follow.ts; tests). */
   lostFollowMs?: number
   /** The last whole list this session was given, kept across its processes (fileToolListCache). */
   listCache?: ToolListCache
@@ -213,17 +214,6 @@ export function sweepToolListCache(dir: string, nowMs: number): void {
     try { if (nowMs - fs.statSync(file).mtimeMs > LIST_CACHE_STALE_MS) fs.unlinkSync(file) } catch { /* gone meanwhile */ }
   }
 }
-
-/**
- * How long a call whose answer did not come back (`hub_timeout`) is followed through op_result
- * before it reads as lost. 2026-11-20: brief_write took 9 to 18 s on a busy Mac, past the gateway's
- * 10 s, and came back as a failure although the write went through; read on, it answers what the
- * call really did.
- */
-export const MCP_LOST_FOLLOW_MS = 30_000
-const MCP_LOST_POLL_MS = 1_000
-
-type LostFollow = { ok: true; result: unknown } | { ok: false; message: string } | null
 
 interface JsonRpcRequest { jsonrpc?: string; id?: string | number | null; method?: unknown; params?: unknown }
 type JsonRpcReply = Record<string, unknown>
@@ -429,27 +419,11 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     return reply
   }
 
-  /** What a call whose answer was lost did, read with op_result until it ended (within
-   *  MCP_LOST_FOLLOW_MS); null while still running, lost, unknown, or no answer to the read. */
-  const followLost = async (callId: string): Promise<LostFollow> => {
-    const until = Date.now() + (deps.lostFollowMs ?? MCP_LOST_FOLLOW_MS)
-    for (;;) {
-      let read: GatewayResponse | null = null
-      // A read ends within what is left of the follow, and waits for a server only inside it.
-      try { read = await deps.request('tools.call', { name: 'op_result', args: { call_id: callId }, callId: newCallId(), client: 'mcp' }, Math.max(1, until - Date.now())) } catch { /* the daemon away: read as lost */ }
-      if (!read) return null
-      if (read.ok) {
-        const b = (read.result ?? {}) as { state?: unknown; ok?: unknown; result?: unknown; message?: unknown; answer_withheld?: unknown }
-        // Its answer is not ours to read: only where it stands.
-        if (b.answer_withheld) return null
-        if (b.state === 'done' && b.ok === true) return { ok: true, result: b.result !== undefined ? b.result : read.result }
-        if (b.state === 'done' && b.ok === false) return { ok: false, message: typeof b.message === 'string' && b.message ? b.message : 'the call ran and failed' }
-        if (b.state !== 'running') return null
-      } else if (read.error.code !== 'hub_timeout') return null
-      if (Date.now() + MCP_LOST_POLL_MS > until) return null
-      await new Promise((r) => setTimeout(r, MCP_LOST_POLL_MS))
-    }
-  }
+  /** What a call whose answer was lost did, read with op_result (lost-call-follow.ts). */
+  const followLost = (callId: string) => followLostCall(callId, {
+    read: (_id, ms) => deps.request('tools.call', { name: 'op_result', args: { call_id: callId }, callId: newCallId(), client: 'mcp' }, ms),
+    ...(deps.lostFollowMs !== undefined ? { followMs: deps.lostFollowMs } : {}),
+  })
 
   /** One progress notification after GATEWAY_WAIT_NOTICE_MS, only for a call whose client gave a progressToken. */
   const waitingNotice = (meta: unknown): ReturnType<typeof setTimeout> | undefined => {
@@ -515,6 +489,8 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     // While the daemon holds the call for a server (a restart), a client that asked for progress
     // hears it is waiting. Out of band only: the model's answer never carries a notice.
     const notice = waitingNotice(params._meta)
+    // When it went out: a call this machine slept under is sent again under its id (resendAcrossSleep).
+    const startedAt = callStarted()
     try {
       // `client` lets the hub measure the answer as this server prints it (lib/tool-answer-size.ts).
       let resp = await deps.request('tools.call', spilled ? { name, argsFile: spilled, callId, client: 'mcp' } : { name, args, callId, client: 'mcp' }, undefined, signal)
@@ -533,12 +509,18 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
         if (hubAnswered(resp)) tellNoAnswers()
         return { content: [{ type: 'text', text: fitToolAnswer(resp.result, { op: name, dir: deps.answerDir }) }] }
       }
+      if (resp.error.code === 'hub_timeout' && !rerun) {
+        // The call may have run: what it did is the answer, a success included.
+        const followed = await followLost(callId)
+        // Ended unanswered while this machine slept under it: the same call again, under its id.
+        const again = followed?.kind === 'done' ? followed.resp
+          : await resendAcrossSleep(followed, startedAt, () => signal?.aborted ? Promise.reject(new Error('cancelled')) : deps.request('tools.call', spilled ? { name, argsFile: spilled, callId, client: 'mcp' } : { name, args, callId, client: 'mcp' }, undefined, signal))
+        if (again?.ok) return { content: [{ type: 'text', text: fitToolAnswer(again.result, { op: name, dir: deps.answerDir }) }] }
+        if (again && !again.ok && followed?.kind === 'done') return toolError(again.error.message)
+        if (again) resp = again
+      }
       const message = deps.formatError(resp.error).join('\n')
       if (resp.error.code === 'hub_timeout') {
-        // The call may have run: what it did is the answer, a success included.
-        const followed = rerun ? null : await followLost(callId)
-        if (followed?.ok) return { content: [{ type: 'text', text: fitToolAnswer(followed.result, { op: name, dir: deps.answerDir }) }] }
-        if (followed) return toolError(followed.message)
         noAnswer(name, 'hub_timeout')
         return toolError(lost(message), resp.error.detail)
       }
