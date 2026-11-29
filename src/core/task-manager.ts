@@ -2936,6 +2936,17 @@ async function autoPushIfConfiguredImpl(task: Task): Promise<SyncResult> {
     if (changed && stamped) bus.emit(EventNames.TASK_UPDATED, { task: stamped }, ['web-ui'], { source: 'sync' });
     return { success: false, error: message };
   }
+  // Held here because its backend runs on another machine (experiment plugin_backend_on_host): no
+  // error and no card. The stamp is the hand-off: the placed backend's poll pushes every task that
+  // carries a sync_error (plugins/placed-push.ts), and so does this server once it runs it again.
+  const heldWhy = plugin ? null : (await import('./plugins/backend-elsewhere.js')).pluginBackendElsewhere(task.source);
+  if (heldWhy) {
+    const message = `"${task.source}" does not run on this machine now (${heldWhy}); this change goes out from where it runs`;
+    log.task.info('sync left to where the plugin runs: its backend is held here', { task: task.id, source: task.source });
+    const { changed, task: stamped } = await updateTaskRaw(task.id, { sync_error: message });
+    if (changed && stamped) bus.emit(EventNames.TASK_UPDATED, { task: stamped }, ['web-ui'], { source: 'sync' });
+    return { success: false, error: message, deferred: true };
+  }
   if (!plugin) {
     // Plugin not loaded — set sync_error so the user sees something went wrong
     const message = `Plugin "${task.source}" not loaded — task not synced`;
