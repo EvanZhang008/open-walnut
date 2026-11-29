@@ -145,7 +145,7 @@ describe('a credential saved here for a plugin that runs elsewhere', () => {
     expect(credentialsNotSentWords(before, newToken, names)).toEqual([])
     away.add('jira')
     expect(credentialsNotSentWords(before, newToken, names)).toEqual([
-      'Jira runs on Old Mac now, which keeps using the credential it has there: the one you saved here does not reach that machine. Jira uses it once it runs here again.',
+      'Saved here. Old Mac still uses its own sign-in for Jira.',
     ])
     // Another setting of it, or a plugin with no credential in its settings: nothing to say.
     expect(credentialsNotSentWords(before, { jira: { ...before.jira, base_url: 'https://other.example.test' } }, names)).toEqual([])

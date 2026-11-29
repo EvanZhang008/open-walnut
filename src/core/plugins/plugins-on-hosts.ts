@@ -27,21 +27,42 @@ export interface PluginOnHosts {
  */
 export function formerLeaderHost(home: string = WALNUT_HOME): string | null {
   const dir = path.join(home, 'local', 'leader-switch')
-  let best: { at: number; host: string } | null = null
   try {
-    for (const f of fs.readdirSync(dir)) {
-      if (!/^machine-facts-.+\.json$/.test(f)) continue
+    return newestFormerLeader(fs.readdirSync(dir).filter(isFactsFile).map((f) => {
       const file = path.join(dir, f)
-      const rec = JSON.parse(fs.readFileSync(file, 'utf8')) as { done?: boolean; oldMachine?: unknown; oldHost?: unknown; at?: unknown }
-      if (!rec.done || typeof rec.oldMachine !== 'string') continue
-      // The key its row has (found by its network id under another name), else its host key.
-      const host = typeof rec.oldHost === 'string' ? rec.oldHost : rec.oldMachine
-      // The step's own time; an older record has none, and its file's time stands in.
-      const stamped = typeof rec.at === 'string' ? Date.parse(rec.at) : NaN
-      const at = Number.isFinite(stamped) ? stamped : fs.statSync(file).mtimeMs
-      if (!best || at > best.at) best = { at, host }
-    }
-  } catch { /* no switch here */ }
+      return { text: fs.readFileSync(file, 'utf8'), mtime: () => fs.statSync(file).mtimeMs }
+    }))
+  } catch { return null /* no switch here */ }
+}
+
+/** formerLeaderHost, read without blocking the event loop (a page's read: plugin-runs-on-route.ts). */
+export async function readFormerLeaderHost(home: string = WALNUT_HOME): Promise<string | null> {
+  const dir = path.join(home, 'local', 'leader-switch')
+  try {
+    const files = (await fs.promises.readdir(dir)).filter(isFactsFile).map((f) => path.join(dir, f))
+    const read = await Promise.all(files.map(async (file) => {
+      const [text, stat] = await Promise.all([fs.promises.readFile(file, 'utf8'), fs.promises.stat(file)])
+      return { text, mtime: () => stat.mtimeMs }
+    }))
+    return newestFormerLeader(read)
+  } catch { return null /* no switch here */ }
+}
+
+const isFactsFile = (f: string) => /^machine-facts-.+\.json$/.test(f)
+
+/** The newest finished switch's machine, from its records (a bad record ends the read there, as it always did). */
+function newestFormerLeader(records: { text: string; mtime: () => number }[]): string | null {
+  let best: { at: number; host: string } | null = null
+  try { for (const r of records) {
+    const rec = JSON.parse(r.text) as { done?: boolean; oldMachine?: unknown; oldHost?: unknown; at?: unknown }
+    if (!rec.done || typeof rec.oldMachine !== 'string') continue
+    // The key its row has (found by its network id under another name), else its host key.
+    const host = typeof rec.oldHost === 'string' ? rec.oldHost : rec.oldMachine
+    // The step's own time; an older record has none, and its file's time stands in.
+    const stamped = typeof rec.at === 'string' ? Date.parse(rec.at) : NaN
+    const at = Number.isFinite(stamped) ? stamped : r.mtime()
+    if (!best || at > best.at) best = { at, host }
+  } } catch { /* a record that cannot be read */ }
   return best?.host ?? null
 }
 

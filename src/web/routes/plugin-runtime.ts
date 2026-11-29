@@ -459,7 +459,7 @@ export function createPluginRuntimeRouter(deps: PluginRuntimeRouterDeps): Router
 
   // Before every `/:pluginId/...` route, so `bundled` is never read as a plugin id.
   mountPluginJobsRoutes(router, { cloudMode })
-  mountPluginRunsOnRoute(router, { cloudMode })
+  mountPluginRunsOnRoute(router)
   mountBundledPluginRoutes(router, {
     cloudMode,
     list: () => deps.list(),

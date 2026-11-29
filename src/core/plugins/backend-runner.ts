@@ -140,14 +140,14 @@ export interface BackendWhere {
  * host's spec use (backendPlaceOf, with Automatic read as readPlacedBackends reads it), and whether
  * that machine runs it now (the runner's hold). The experiment off: the leader, as before.
  */
-export async function whereBackendRuns(pluginId: string, deps: AutomaticDeps & { placeable?: (pluginId: string) => boolean } = {}): Promise<BackendWhere> {
+export async function whereBackendRuns(pluginId: string, deps: AutomaticDeps & { placeable?: (pluginId: string) => boolean; formerLeader?: string | null } = {}): Promise<BackendWhere> {
   const [{ getConfig }, { registry }, { pluginBackendPlaceable }, { pluginBackendHeldOn }] = await Promise.all([
     import('../config-manager.js'), import('../integration-registry.js'), import('../integration-loader.js'), import('./backend-elsewhere.js'),
   ])
   const config = await getConfig() as BackendPlacementConfig
   const here: BackendWhere = { pluginId, placedOn: null, automatic: false, runsOn: '__local__' }
   if (!backendExperimentOn(config)) return here
-  const former = formerLeaderHost()
+  const former = deps.formerLeader !== undefined ? deps.formerLeader : formerLeaderHost()
   const place = backendPlaceOf(pluginId, {
     experimentOn: true, formerLeader: former, runOn: config.plugin_jobs?.[pluginId]?.run_on, enabled: config.plugins?.[pluginId]?.enabled,
     placeable: (deps.placeable ?? ((id: string) => pluginBackendPlaceable(registry, id)))(pluginId), automatic: (await automaticBackendHosts(config, former, deps)).get(pluginId) ?? null,

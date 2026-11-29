@@ -85,7 +85,8 @@ export function credentialsNotSentWords(
     const changed = keys.some((k) => JSON.stringify(getByPath(section(before, id), k)) !== JSON.stringify(getByPath(section(after, id), k)))
     if (!changed) continue
     const name = names.plugin(id)
-    out.push(`${name} runs on ${names.host(host)} now, which keeps using the credential it has there: the one you saved here does not reach that machine. ${name} uses it once it runs here again.`)
+    // One sentence beside the save (review of the Runs on row, 11): saved, and which machine still uses its own.
+    out.push(`Saved here. ${names.host(host)} still uses its own sign-in for ${name}.`)
   }
   return out
 }

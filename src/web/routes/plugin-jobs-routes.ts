@@ -17,6 +17,7 @@ import type { Request, Response, Router } from 'express'
 import { validatePluginId } from '../../core/plugins/ids.js'
 import { linkFailureAnswer } from '../middleware/link-failure-answer.js'
 import type { BackendPlacementConfig } from '../../core/plugins/backend-runner.js'
+import type { BackendReceipt } from '../../core/plugins/backend-placement.js'
 
 function idOf(value: string | string[] | undefined): string {
   return validatePluginId(Array.isArray(value) ? value[0] ?? '' : value ?? '')
@@ -46,10 +47,10 @@ function answerError(req: Request, res: Response, error: unknown): void {
  * on the machine that led before), or refused with why (another machine; back here after it wrote a
  * newer credential there). Nothing is copied either way.
  */
-async function backendPlacement(pluginId: string, runOn: string, config: { hosts?: Record<string, { label?: string }> } & BackendPlacementConfig): Promise<{ ok: true; words?: string } | { ok: false; why: string } | null> {
+async function backendPlacement(pluginId: string, runOn: string, config: { hosts?: Record<string, { label?: string }> } & BackendPlacementConfig): Promise<{ ok: true; receipt?: BackendReceipt } | { ok: false; why: string } | null> {
   const { backendExperimentOn } = await import('../../core/plugins/backend-runner.js')
   if (!backendExperimentOn(config) || pluginId === 'local') return null
-  const [{ registry }, { pluginBackendPlaceable, pluginBackendPlacementRefusal, getPluginLifecycleRecords }, { checkBackendPlacement, formerLeaderPlacementWords, moveBackRefusal }, { formerLeaderHost }, { pluginBackendWroteSecretOn }] = await Promise.all([
+  const [{ registry }, { pluginBackendPlaceable, pluginBackendPlacementRefusal, getPluginLifecycleRecords }, { checkBackendPlacement, moveBackRefusal }, { formerLeaderHost }, { pluginBackendWroteSecretOn }] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'),
     import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'), import('../../core/plugins/backend-elsewhere.js'),
   ])
@@ -68,7 +69,7 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   if (check.where === 'leader' && !refusal) {
     const { automaticBackendHosts } = await import('../../core/plugins/backend-runner.js')
     const auto = (await automaticBackendHosts(config, former)).get(pluginId)
-    if (auto) return { ok: true, words: formerLeaderPlacementWords(name, config.hosts?.[auto]?.label?.trim() || auto, { automatic: runOn === '__local__' ? 'this-machine' : 'none' }) }
+    if (auto) return { ok: true, receipt: await receiptOf(name, pluginId, auto, config, { runsHere: false, automatic: runOn === '__local__' ? 'this-machine' : 'none' }) }
   }
   if (check.where === 'former-leader' && refusal) {
     return { ok: false, why: `${name} cannot run on ${label?.trim() || check.host}: ${refusal.replace(/\.$/, '')}. Nothing was copied.` }
@@ -76,7 +77,20 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   // Back to the leader, after it wrote a credential of its own there: refused, nothing copied.
   const wroteOn = check.where === 'leader' ? pluginBackendWroteSecretOn(pluginId) : null
   if (wroteOn) return { ok: false, why: moveBackRefusal(name, config.hosts?.[wroteOn]?.label?.trim() || wroteOn) }
-  return check.where === 'former-leader' ? { ok: true, words: formerLeaderPlacementWords(name, label?.trim() || check.host) } : { ok: true }
+  if (check.where !== 'former-leader') return { ok: true }
+  // Whether this machine runs it until that one does: not when it needs what this machine lacks.
+  const { automaticBackendHosts } = await import('../../core/plugins/backend-runner.js')
+  const lacksHere = (await automaticBackendHosts(config, former)).has(pluginId)
+  return { ok: true, receipt: await receiptOf(name, pluginId, check.host, config, { runsHere: !lacksHere }) }
+}
+
+/** The receipt of a placement on `host`, by where the plugin stands there now (backend-placement.ts placementReceipt). */
+async function receiptOf(name: string, pluginId: string, host: string, config: { hosts?: Record<string, { label?: string }> }, o: { runsHere: boolean; automatic?: 'none' | 'this-machine' }): Promise<BackendReceipt> {
+  const [{ placementReceipt, placedNowOf }, { peekHostServerViews }] = await Promise.all([
+    import('../../core/plugins/backend-placement.js'), import('../../core/host-server/index.js'),
+  ])
+  const view = peekHostServerViews().find((v) => v.hostKey === host)
+  return placementReceipt(name, config.hosts?.[host]?.label?.trim() || host, { now: placedNowOf(view, pluginId), ...o })
 }
 
 export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean }): void {
@@ -143,7 +157,8 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       const { emitConfigChanged } = await import('../../core/config-broadcast.js')
       // The whole config, as every writer sends it: a client takes the payload as its config.
       emitConfigChanged(await getConfig(), ['web-ui'], { source: 'api' })
-      res.json({ pluginId, runOn: runOn || '__local__', ...(backend?.ok && backend.words ? { backend: backend.words } : {}) })
+      // `backend`: one short line by where it stands now; `backendMore`: the detail the page opens on request.
+      res.json({ pluginId, runOn: runOn || '__local__', ...(backend?.ok && backend.receipt ? { backend: backend.receipt.words, backendMore: backend.receipt.more } : {}) })
     } catch (error) {
       answerError(req, res, error)
     }
@@ -183,7 +198,8 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       // Automatic may still place it there (it needs what this machine lacks): then it says so.
       const { whereBackendRuns } = await import('../../core/plugins/backend-runner.js')
       const where = await whereBackendRuns(pluginId)
-      res.json({ pluginId, runOn: '__local__', backend: where.placedOn === host ? signedInHereWords(name, label, { stays: true }) : signedInHereWords(name, label) })
+      const receipt = signedInHereWords(name, label, { stays: where.placedOn === host })
+      res.json({ pluginId, runOn: '__local__', backend: receipt.words, backendMore: receipt.more })
     } catch (error) {
       answerError(req, res, error)
     }

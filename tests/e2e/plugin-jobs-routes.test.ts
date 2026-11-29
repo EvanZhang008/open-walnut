@@ -173,7 +173,7 @@ describe('plugin jobs routes', () => {
     setPluginBackendAnswers({ elsewhere: (id) => (id === 'jira' ? 'Its backend runs on oldmac.' : null), heldOn: (id) => (id === 'jira' ? 'oldmac' : null) })
     try {
       const saved = await api('PUT', '/api/config', { plugins: { jira: { base_url: 'https://tracker.example.test', auth: { type: 'pat', token: 'fake-token-b' } } } })
-      expect(saved).toEqual({ status: 200, data: { ok: true, notices: [expect.stringMatching(/^Jira runs on Old Mac now, which keeps using the credential it has there: the one you saved here does not reach that machine\./)] } })
+      expect(saved).toEqual({ status: 200, data: { ok: true, notices: ['Saved here. Old Mac still uses its own sign-in for Jira.'] } })
       const other = await api('PUT', '/api/config', { plugins: { jira: { base_url: 'https://other.example.test', auth: { type: 'pat', token: 'fake-token-b' } } } })
       expect(other).toEqual({ status: 200, data: { ok: true } })
     } finally {

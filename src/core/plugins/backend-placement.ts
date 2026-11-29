@@ -99,29 +99,49 @@ export function wroteSecretHoldWords(host: string): string {
   return `Its sign-in changed on ${host} while it ran there, and the new one is only on ${host}, so it runs there and not here. Ask Walnut to sign it in here again to run it here with this machine's own sign-in; carrying the one from ${host} over means copying credentials, which is your own decision.`
 }
 
-/**
- * What the person is told once they sign `pluginName` in here again. `stays`: Automatic still places
- * it on `host` (this machine lacks what it needs), so it keeps running there.
- */
-export function signedInHereWords(pluginName: string, host: string, o: { stays?: boolean } = {}): string {
-  if (o.stays) return `${pluginName} may run here again with this machine's own sign-in, but it needs what this machine lacks, so it keeps running on ${host} (automatic) and runs here only while ${host} does not. Nothing was copied.`
-  return `${pluginName} runs here again with this machine's own sign-in, which is older than the one on ${host}; if it no longer works, ${pluginName} asks you to sign in here. Nothing was copied.`
+/** One short line the page shows right after a write, and the detail it opens on request. */
+export interface BackendReceipt {
+  words: string
+  more: string
 }
 
 /**
- * The words a placement on the machine that led before says until that machine reports it live.
+ * What the person is told once they sign `pluginName` in here again. `stays`: Automatic still places
+ * it on `host` (this machine lacks what it needs), so nothing about where it runs changes.
+ */
+export function signedInHereWords(pluginName: string, host: string, o: { stays?: boolean } = {}): BackendReceipt {
+  if (o.stays) {
+    return {
+      words: `Saved. ${pluginName} still runs on ${host}: this machine lacks what it needs.`,
+      more: `${pluginName} may use this machine's own sign-in, which is older than the one on ${host}, if it ever runs here. Nothing was copied.`,
+    }
+  }
+  return {
+    words: `${pluginName} runs here again with this machine's own sign-in.`,
+    more: `That sign-in is older than the one on ${host}; if it no longer works, ${pluginName} asks you to sign in here. Nothing was copied.`,
+  }
+}
+
+/** Where a plugin placed on another machine stands now, as its host's last report says it (backend-runner.ts). */
+export type PlacedNow = 'running' | 'starting' | 'away'
+
+/**
+ * The receipt of a placement on the machine that led before, worded by where the plugin really stands
+ * (`now`) and whether this machine can run it meanwhile (`runsHere`: the leader runs it until that
+ * machine reports it live; false: it needs what this machine lacks, so nothing runs it meanwhile).
  * `automatic`: placed there with no pick, since it needs what this machine lacks (backendPlaceOf):
  * `'none'` for Automatic, `'this-machine'` for a pick of this machine, which then counts as Automatic
  * (design 1b; review of the Automatic commit, A2): the only way to keep it off that machine is to
- * turn it off.
+ * turn it off. The detail is what a sign-in there does.
  */
-export function formerLeaderPlacementWords(pluginName: string, host: string, o: { automatic?: 'none' | 'this-machine' } = {}): string {
-  const why = o.automatic === 'this-machine'
-    ? `${pluginName} needs what this machine lacks, so choosing this machine counts as Automatic while plugin backends run on hosts: it runs on ${host} (automatic), where Walnut ran before the switch. To keep it off ${host}, turn ${pluginName} off. `
-    : o.automatic === 'none'
-      ? `Automatic: ${pluginName} needs what this machine lacks, so it runs on ${host} (automatic), where Walnut ran before the switch. `
-      : ''
-  return `${why}${pluginName} moves to ${host} once that machine says its handed-over home holds the plugin's settings; until then it runs here. ${placedSignInWords(host, pluginName)}`
+export function placementReceipt(pluginName: string, host: string, o: { now: PlacedNow; runsHere: boolean; automatic?: 'none' | 'this-machine' }): BackendReceipt {
+  const meanwhile = o.runsHere ? `until then it runs here` : `until then nothing runs ${pluginName}`
+  const where = o.now === 'running' ? `${pluginName} runs on ${host}.`
+    : o.now === 'starting' ? `Waiting for ${host} to start ${pluginName}; ${meanwhile}.`
+      : `Waiting for ${host}, which is not answering; ${meanwhile}.`
+  const saved = o.automatic === 'this-machine' ? 'Saved as Automatic: this machine lacks what it needs.' : 'Saved.'
+  const off = o.automatic === 'this-machine' ? ` To keep it off ${host}, turn ${pluginName} off.` : ''
+  return { words: `${saved} ${where}`, more: `${placedSignInWords(host, pluginName)}${off}` }
 }
 
 /** A plugin id list as a spec carries it: valid ids only, sorted, deduplicated. */
@@ -227,6 +247,17 @@ export function backendReportStands(view: BackendHostView | undefined, now: numb
   if (view.phase === 'running') return true
   if (view.phase !== 'checking' && view.phase !== 'starting') return false
   return typeof view.lastReportAt === 'number' && now - view.lastReportAt <= BACKEND_REPORT_FRESH_MS
+}
+
+/**
+ * Where `pluginId`, placed on the host `view` is of, stands now: live there (its replica's report
+ * stands and names it live), starting (the replica answers, not live yet), or away (no report stands).
+ * The receipt of a pick and the page's row read it alike (plugin-jobs-routes.ts, plugin-runs-on-route.ts).
+ */
+export function placedNowOf(view: BackendHostView | undefined, pluginId: string, now: number = Date.now()): PlacedNow {
+  if (!view || view.program !== 'replica' || !backendReportStands(view, now)) return 'away'
+  const reports = view.server?.pluginBackends as Record<string, { state?: unknown } | undefined> | undefined
+  return reports?.[pluginId]?.state === 'live' ? 'running' : 'starting'
 }
 
 /**

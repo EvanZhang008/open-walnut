@@ -17,6 +17,7 @@ import { validatePluginId } from '../../core/plugins/ids.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { RUNS_ON_LOCAL, runsOnView, type RunsOnHost, type RunsOnInput } from '../../core/plugins/runs-on-view.js'
 import type { BackendPlacementConfig } from '../../core/plugins/backend-runner.js'
+import { isFollower } from '../../core/server-role.js'
 
 const READ_DEADLINE_MS = 4_000
 
@@ -56,7 +57,7 @@ const SYSTEMS = ['macos', 'linux', 'windows'] as const
 
 /** What the view is built from, for one plugin; null for a plugin this server did not find. */
 export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | null> {
-  const [{ registry }, loader, { getConfig }, runner, { backendReportStands }, { formerLeaderHost }, { pluginBackendWroteSecretOn }, hostServer] = await Promise.all([
+  const [{ registry }, loader, { getConfig }, runner, { placedNowOf }, { readFormerLeaderHost }, { pluginBackendWroteSecretOn }, hostServer] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'), import('../../core/config-manager.js'),
     import('../../core/plugins/backend-runner.js'), import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'),
     import('../../core/plugins/backend-elsewhere.js'), import('../../core/host-server/index.js'),
@@ -65,13 +66,15 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
   const record = loader.getPluginLifecycleRecords(registry).find((r) => r.id === pluginId)
   if (!facts || !record || pluginId === 'local') return null
   const config = await getConfig()
-  const former = formerLeaderHost()
+  // Read once, without blocking, and handed to the runner's own read (L6 of the review).
+  const former = await readFormerLeaderHost()
   const [hosts, where, automatic] = await Promise.all([
-    runsOnHosts(), runner.whereBackendRuns(pluginId), runner.automaticBackendHosts(config as BackendPlacementConfig, former),
+    runsOnHosts(), runner.whereBackendRuns(pluginId, { formerLeader: former }), runner.automaticBackendHosts(config as BackendPlacementConfig, former),
   ])
   const placedOn = where.placedOn
   const view = placedOn ? hostServer.peekHostServerViews().find((v) => v.hostKey === placedOn) : undefined
   const report = view?.server?.pluginBackends?.[pluginId]
+  const now = placedOn ? placedNowOf(view, pluginId) : null
   return {
     plugin: { id: pluginId, name: record.name, requires: facts.requires, hasBackend: facts.hasBackend, hasJobs: facts.hasJobs },
     chosen: config.plugin_jobs?.[pluginId]?.run_on ?? null,
@@ -83,13 +86,15 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     placedOn,
     automaticOn: automatic.get(pluginId) ?? null,
     liveThere: !!placedOn && where.runsOn === placedOn,
-    reportStands: !!view && backendReportStands(view) && view.program === 'replica',
+    reportStands: now !== null && now !== 'away',
     notLiveWhy: report && report.state !== 'live' ? report.why ?? null : null,
     heldBy: pluginBackendWroteSecretOn(pluginId),
+    // Whether this server runs it now (its lifecycle), so "away" says whether anything runs it meanwhile.
+    runsHereNow: record.state === 'active',
   }
 }
 
-export function mountPluginRunsOnRoute(router: Router, opts: { cloudMode: boolean }): void {
+export function mountPluginRunsOnRoute(router: Router): void {
   router.get('/:pluginId/runs-on', async (req, res) => {
     let pluginId: string
     try {
@@ -100,7 +105,9 @@ export function mountPluginRunsOnRoute(router: Router, opts: { cloudMode: boolea
     }
     // The page asks while it is open: a normal state is a 200 that says the row does not apply.
     const none = (reason: string) => ({ pluginId, applies: false, reason })
-    if (opts.cloudMode) { res.json(none('only the Mac says where a plugin runs')); return }
+    // A replica (the companion, a host's own server) reads its own config, not the leader's: it says
+    // nothing about where a plugin runs, so its console never claims a machine is away (review, M3).
+    if (isFollower()) { res.json(none('only the leader says where a plugin runs')); return }
     try {
       const answer = await withDeadline(
         runsOnInputOf(pluginId).then((input) => (input ? runsOnView(input) : none('this plugin is not on this computer'))),

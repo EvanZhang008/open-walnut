@@ -57,6 +57,8 @@ export interface RunsOnInput {
   notLiveWhy?: string | null
   /** The machine where its sign-in changed while it ran there (backend-record.ts), or null. */
   heldBy: string | null
+  /** This server runs the plugin now (its lifecycle is active here). */
+  runsHereNow?: boolean
 }
 
 export type RunsOnState = 'automatic' | 'chosen' | 'misfit' | 'choose' | 'none'
@@ -85,13 +87,21 @@ export interface RunsOnView {
   runsOnLabel: string | null
   /** Its machine is another than Walnut's and can do its work there. */
   elsewhere: boolean
+  /** Its backend is placed on another machine: it is on (a plugin turned off is placed nowhere), wherever it runs now. */
+  placedElsewhere: boolean
   button: { label: string; disabled: boolean }
   help: { text: string; tone: 'warning' | null }
   options: RunsOnOption[]
-  /** The machine it runs on does not run it now. */
+  /** The machine it runs on does not run it now, and nothing runs it meanwhile: what needs it rests. */
   away: { host: string; label: string; words: string; needs: string } | null
-  /** Its sign-in changed on another machine, so it runs only there until it is signed in here again. */
-  hold: { host: string; label: string; words: string; action: string; actionTitle: string } | null
+  /**
+   * Its sign-in changed on another machine, so it runs only there. `action`: the key that runs it
+   * here again with this machine's own sign-in (null where it stays there anyway: this machine lacks
+   * what it needs); `actionTitle`: what that key does, for its tip and a screen reader.
+   */
+  hold: { host: string; label: string; words: string; action: string | null; actionTitle: string } | null
+  /** A line under the menu's rows: what a pick of this machine means when it counts as Automatic. */
+  menuNote: string | null
   /** For the plugin's own rows that need the machine (Calendar's Accounts), when it cannot work yet. */
   needs: string | null
 }
@@ -213,14 +223,19 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     }
   }
 
-  // Away: the machine it is placed on does not run it now (this server runs it meanwhile, or, held, nothing does).
+  // Away: the machine it is placed on does not run it now. When this server runs it meanwhile, nothing
+  // rests and the line says so; otherwise nothing runs it, and every view that needs it rests.
   const placedElsewhere = placesBackend && input.placedOn && input.placedOn !== RUNS_ON_LOCAL ? input.placedOn : null
-  const away = placedElsewhere && !input.liveThere ? {
-    host: placedElsewhere,
-    label: labelOf(placedElsewhere),
-    words: !input.reportStands ? `${labelOf(placedElsewhere)} is not answering.`
-      : `${labelOf(placedElsewhere)} does not run it${input.notLiveWhy ? `: ${input.notLiveWhy.replace(/\.$/, '')}` : ''}.`,
-    needs: !input.reportStands ? `Needs ${labelOf(placedElsewhere)}, which is not answering` : `Needs ${labelOf(placedElsewhere)}, which does not run it now`,
+  const notThere = !!placedElsewhere && !input.liveThere
+  if (notThere && input.runsHereNow && (state === 'automatic' || state === 'chosen')) {
+    help = !input.reportStands ? `${labelOf(placedElsewhere)} is not answering, so ${name} runs here for now.` : `${labelOf(placedElsewhere)} does not run it yet, so ${name} runs here for now.`
+  }
+  const away = notThere && !input.runsHereNow ? {
+    host: placedElsewhere!,
+    label: labelOf(placedElsewhere!),
+    words: !input.reportStands ? `${labelOf(placedElsewhere!)} is not answering.`
+      : `${labelOf(placedElsewhere!)} does not run it${input.notLiveWhy ? `: ${input.notLiveWhy.replace(/\.$/, '')}` : ''}.`,
+    needs: !input.reportStands ? `Needs ${labelOf(placedElsewhere!)}, which is not answering` : `Needs ${labelOf(placedElsewhere!)}, which does not run it now`,
   } : null
   if (away && (state === 'automatic' || state === 'chosen')) help = away.words
 
@@ -233,14 +248,17 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   // it needs what this one lacks: then it only may run here while that machine does not
   // (backend-placement.ts signedInHereWords, whose words the route answers).
   const stays = !!held && placesBackend && autoWhere === held
+  // The key is named by what it does (POST .../backend/sign-in-here: it lifts the hold and runs the
+  // plugin here with this machine's own, older sign-in; it starts no sign-in). Where the plugin stays
+  // there anyway, the key would change nothing the person sees, so the line only says why it stays.
   const hold = held ? {
     host: held,
     label: labelOf(held),
-    words: stays ? `Its sign-in changed on ${labelOf(held)}, so it runs only there.` : `Its sign-in changed on ${labelOf(held)}, so it runs only there. Sign in here to run it on ${localLabel}.`,
-    action: 'Sign in here',
-    actionTitle: stays
-      ? `Lets ${name} use this machine's own sign-in, older than the one on ${labelOf(held)}, when it runs here: it keeps running on ${labelOf(held)}, which has ${needs}, and runs here only while ${labelOf(held)} does not. Nothing is copied.`
-      : `Runs ${name} on ${localLabel} with this machine's own sign-in, which is older than the one on ${labelOf(held)}; ${name} asks you to sign in if it no longer works. Nothing is copied.`,
+    words: stays
+      ? `Its sign-in changed on ${labelOf(held)}, and ${name} stays there: ${localLabel} lacks ${needs}.`
+      : `Its sign-in changed on ${labelOf(held)}, so ${name} stays there until you use this machine's own sign-in.`,
+    action: stays ? null : 'Use this machine\'s sign-in',
+    actionTitle: stays ? '' : `Runs ${name} on ${localLabel} again with this machine's own sign-in, older than the one on ${labelOf(held)}. Nothing is copied; if it no longer works, ${name} asks you to sign in.`,
   } : null
   if (hold) { help = hold.words; tone = 'warning' }
 
@@ -249,7 +267,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const autoHeld = !!hold && placesBackend && !stays
   const autoNow = !chosen ? (works ? runsOn : null) : autoWhere
   const lack = lacksHere.length ? `${localLabel} lacks ${needs}` : `${localLabel} has not said it has ${needs}`
-  const autoDetail = autoHeld ? `Sign in here first: its sign-in changed on ${hold!.label}`
+  const autoDetail = autoHeld ? `Use this machine's sign-in first: its sign-in changed on ${hold!.label}`
     : !chosen
       ? autoNow === RUNS_ON_LOCAL ? `In use: ${localLabel}, where Walnut runs`
         : autoNow ? `In use: ${labelOf(autoNow)}, because ${lack}`
@@ -276,6 +294,12 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     options.push({ key: h.key, name: h.label, detail, enabled, picked, dot: enabled ? (h.connected ? 'on' : 'off') : null })
   }
 
+  // A pick of this machine counts as Automatic for a plugin Automatic keeps on the machine that led
+  // before (backend-placement.ts placementReceipt): the menu says so, and how to keep it off there.
+  const menuNote = placesBackend && autoWhere && autoWhere !== RUNS_ON_LOCAL && !fits(local)
+    ? `Choosing ${localLabel} counts as Automatic: it lacks ${needs}. To keep it off ${labelOf(autoWhere)}, turn ${name} off.`
+    : null
+
   const button = state === 'automatic' ? `${labelOf(runsOn)} (automatic)`
     : state === 'chosen' || state === 'misfit' ? labelOf(chosen!)
       : 'Choose a machine'
@@ -291,11 +315,13 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     runsOn: works ? runsOn : null,
     runsOnLabel: works ? labelOf(runsOn) : null,
     elsewhere: works && runsOn !== RUNS_ON_LOCAL,
+    placedElsewhere: !!placedElsewhere,
     button: { label: button, disabled },
     help: { text: help, tone },
     options,
     away,
     hold,
+    menuNote,
     needs: needsLine,
   }
 }
