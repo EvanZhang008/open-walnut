@@ -22,6 +22,7 @@ import { Chips, FleetFacts, FleetHistory, Ring } from './HostFleetVitals';
 import type { ActionState } from './useHostFleet';
 import { RETRY_FAILED_TEXT, useHostActions } from '@/hooks/useHostActions';
 import { useHostStatus } from '@/hooks/useHostStatus';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 /** How old the card is, or that a read of it runs now. */
 function ReadMark({ host, now }: { host: FleetHost; now: number }) {
@@ -57,6 +58,7 @@ function DetailsToggle({ open, onToggle, label }: { open: boolean; onToggle: () 
 export function HostFleetCard({ host, now, action, onBootStart, onDetails }: {
   host: FleetHost; now: number; action?: ActionState; onBootStart: (host: string) => void; onDetails?: (host: string) => void;
 }) {
+  useServerPlatform();
   const [open, toggle] = useDetails(host.host, onDetails);
   // A read that failed says so in its own line, so the stale reading's line would only repeat it.
   const problems = problemsOf(host, now).filter((p) => !(host.readError && p.key === 'stale'));

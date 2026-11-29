@@ -55,6 +55,7 @@ import '@/styles/engine-settings-popover.css';
 import '@/styles/engine-settings-popover-rows.css';
 import '@/styles/engine-settings-popover-footer.css';
 import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 export type EngineSettingsCloseReason = 'escape' | 'close' | 'outside' | 'link' | 'anchor-lost';
 
@@ -78,6 +79,7 @@ const DRAFT_GUARD_SENTENCE = 'Press Enter to save the value first, or Escape to 
 const DRAFT_GUARD_MS = 3000;
 
 export function EngineSettingsPopover(props: EngineSettingsPopoverProps) {
+  useServerPlatform();
   const { sessionId, engine, displayName, host, cwd, anchorRef, composerRef, open, onClose, onOpenPath } = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const rowsRef = useRef<HTMLDivElement>(null);

@@ -43,6 +43,7 @@ import { DisclosureButton, DisclosureChevron } from '@/components/controls'
 import { LoadingState } from '../common/EmptyState'
 import { CopyButton } from './inputs/CopyButton'
 import { SettingsButtonSize } from './inputs/SettingsButton'
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel'
 import '@/styles/settings-shell.css'
 import '@/styles/settings-controls.css'
 
@@ -69,6 +70,7 @@ export interface SettingsSectionProps {
 const hasContent = (n: ReactNode) => n !== undefined && n !== null && n !== false && n !== ''
 
 function PaneHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+  useServerPlatform()
   const { paneId, leadSectionId, metaFor, compact } = useSettingsPane()
   const { setLeadHeader, stickyActionsHost } = useSettingsPaneChrome()
   // A Phones & Cloud tab wears its entry's tile and title; its tab bar names the tab.

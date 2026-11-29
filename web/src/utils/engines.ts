@@ -257,6 +257,24 @@ export function launchEngineForHost(
 }
 
 /**
+ * Why this engine can't run anywhere right now (switched off, or not installed on
+ * this machine), or null: the host-independent half of the lock rule, which names
+ * no machine.
+ */
+export function engineAvailabilityReason(entry: EngineCatalogEntry): string | null {
+  if (entry.off) return entry.off;
+  if (!entry.availability.installed) {
+    return entry.availability.reason ?? `${entry.displayName} is not installed`;
+  }
+  return null;
+}
+
+/** The local-only lock, said on another host's tab ("Custom runs on this Mac only" on a Mac). */
+function localOnlyReason(entry: EngineCatalogEntry): string {
+  return `${entry.displayName} runs on ${localHostWords()} only`;
+}
+
+/**
  * Why this engine can't be picked right now, or null when it can. Availability
  * first (a missing binary is the more actionable answer), then the local-only
  * lock on a remote host tab.
@@ -265,14 +283,7 @@ export function engineLockReason(
   entry: EngineCatalogEntry,
   host: string | null | undefined,
 ): string | null {
-  if (entry.off) return entry.off;
-  if (!entry.availability.installed) {
-    return entry.availability.reason ?? `${entry.displayName} is not installed`;
-  }
-  if (entry.localOnly && isRemoteHost(host)) {
-    return `${entry.displayName} runs on ${localHostWords()} only`;
-  }
-  return null;
+  return engineAvailabilityReason(entry) ?? (entry.localOnly && isRemoteHost(host) ? localOnlyReason(entry) : null);
 }
 
 /**
@@ -312,8 +323,8 @@ export function hostEngineLockReason(
   hostAvailability: HostEngineAvailability | null | undefined,
 ): string | null {
   if (entry.off) return entry.off;
-  if (!isRemoteHost(host)) return engineLockReason(entry, undefined);
-  if (entry.localOnly) return `${entry.displayName} runs on ${localHostWords()} only`;
+  if (!isRemoteHost(host)) return engineAvailabilityReason(entry);
+  if (entry.localOnly) return localOnlyReason(entry);
   const row = hostAvailability?.[entry.id];
   if (!row || row.installed || (row.reason && PENDING_REASONS.has(row.reason))) return null;
   return `Not available on ${host}${row.reason ? `: ${row.reason}` : ''}`;

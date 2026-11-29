@@ -14,6 +14,7 @@ import { useLinkedHostRow } from './useLinkedHostRow';
 import { hostRowId } from '@/utils/host-settings-nav';
 import { alsoReachedLabel, type AlsoReached } from './remote-hosts-model';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 /** `linux-x64` -> `Linux x86_64`. */
 export function platformLabel(p?: string): string {
@@ -38,6 +39,7 @@ export function NetMachineRow({ machine: m, name, relay, error, card, now, detai
   also?: readonly AlsoReached[];
   detailsOpen: boolean; onDetails: (open: boolean) => void; onRemove: () => void | Promise<unknown>;
 }) {
+  useServerPlatform();
   // "Linux x86_64, direct, 31 ms": the path reads on in the platform's sentence.
   const path = pathLabel(m, relay);
   const sub = [platformLabel(m.platform), path && path[0].toLowerCase() + path.slice(1)].filter(Boolean).join(', ');

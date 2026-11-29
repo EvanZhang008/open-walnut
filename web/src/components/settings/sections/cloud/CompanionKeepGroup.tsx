@@ -18,6 +18,7 @@ import { ReplicaCopyRows } from '../ReplicaCopyRows';
 import { copyChoiceOf, type HostCopyChoice } from '../host-servers-status';
 import { log } from '@/utils/log';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 interface Props {
   config: Config;
@@ -30,6 +31,7 @@ const excludeOf = (keep: ReplicaKeep | undefined): string => (keep?.notes_exclud
 const sameList = (a: readonly string[] | undefined, b: readonly string[] | undefined): boolean => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
 export function CompanionKeepGroup({ config, onSave }: Props) {
+  useServerPlatform();
   const savedKeep = companionKeepOf(config);
   const savedCopies = companionCopiesOf(config);
   const savedKey = JSON.stringify([savedKeep ?? null, savedCopies ?? null]);

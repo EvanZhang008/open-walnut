@@ -20,6 +20,7 @@ import { draftKey } from '@/utils/drafts';
 import { useSerialSave, type OnSave } from './GeneralSection';
 import { ComponentDownloadButton, componentHelp, useComponentStatus } from './component-download';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 interface Props {
   config: Config;
@@ -114,6 +115,7 @@ export function indexedSummary(stores: Record<string, StoreStats | null>): strin
 
 /** Hybrid keyword and semantic index: its health, a rebuild, the excluded folders. */
 export function SearchSection({ config, onSave }: Props) {
+  useServerPlatform();
   const confirm = useConfirm();
   const [indexStatus, setIndexStatus] = useState<IndexStatus | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);

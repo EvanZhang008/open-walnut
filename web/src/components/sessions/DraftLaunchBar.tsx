@@ -72,6 +72,7 @@ import { serverNow, useAllHostStatus, useHostStatusHydration } from '@/hooks/use
 import { hostDotOf, type HostDot } from '@open-walnut/host-problem';
 import { HostStatusDot } from './path-selector/HostStatusDot';
 import { hostDisplayLabel, localHostLabel } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { SessionPathSelector, type QuickStartPath, type QuickStartTaskMeta } from './SessionPathSelector';
 import {
   applyLaunchMemory, quickDirsFor,
@@ -141,6 +142,7 @@ export function DraftLaunchBar({
   onPathChange, onProjectChange, isKnownProject, onBoundProjectMove, onAfterQuickPick,
   onTaskFieldChange, onReturnFieldToWalnut, composerText, getComposer, openMenuNonce, emptyFolder, alwaysProject, onClearFolder, workspaces = true,
 }: Props) {
+  useServerPlatform();
   // Anchor for the folder picker's POPOUT: the panel portals to <body> (so the
   // column can't clip it and siblings can't paint over it) but opens FROM this
   // pill: "pops from where you clicked", not a centered modal.
@@ -391,6 +393,7 @@ export function DraftLaunchBar({
  */
 function useQuickChipHostLabels(chips: readonly WorkingDirEntry[]): (d: WorkingDirEntry) => string {
   const statuses = useAllHostStatus();
+  const platform = useServerPlatform();
   return useMemo(() => {
     const live = new Map(statuses.map((s) => [s.host, s.label]));
     const names = new Map<string, number>();
@@ -402,7 +405,7 @@ function useQuickChipHostLabels(chips: readonly WorkingDirEntry[]): (d: WorkingD
       if ((names.get(chipName(d).toLowerCase()) ?? 0) < 2) return '';
       return d.host ? hostDisplayLabel(d.host, live.get(d.host), d.hostLabel) : localHostLabel();
     };
-  }, [statuses, chips]);
+  }, [statuses, chips, platform]);
 }
 
 /** Dots worth drawing on a chip: a healthy host stays quiet (no row of green dots). */
@@ -412,6 +415,7 @@ const CHIP_DOT_KINDS: readonly string[] = ['warn', 'failed', 'off', 'connecting'
 function useQuickChipHostDots(): (host: string, label?: string) => HostDot | null {
   const statuses = useAllHostStatus();
   const hydration = useHostStatusHydration();
+  const platform = useServerPlatform();
   return useMemo(() => {
     const byHost = new Map(statuses.map((s) => [s.host, s]));
     const hydrating = hydration === 'never' || hydration === 'pending';
@@ -420,5 +424,5 @@ function useQuickChipHostDots(): (host: string, label?: string) => HostDot | nul
       if (!s) return null;
       return hostDotOf(s, { hydrating, now: serverNow(), label: hostDisplayLabel(host, s.label, label) });
     };
-  }, [statuses, hydration]);
+  }, [statuses, hydration, platform]);
 }

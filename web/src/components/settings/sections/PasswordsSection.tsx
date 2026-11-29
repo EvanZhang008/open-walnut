@@ -25,6 +25,7 @@ import { HINT_MAX } from '../../../../../src/core/vault/hint'
 import { SWITCH } from '@/components/passwords/AgentActivity'
 import { GRANT_OPTIONS, UNLOCK_OPTIONS, unlockFootText, unlockOptionLabel } from '@/components/passwords/unlock-words'
 import { localHostWords } from '@/utils/host-display-label'
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel'
 import '@/styles/passwords.css'
 
 /** How long a revealed Secret Key stays on screen. */
@@ -39,6 +40,7 @@ interface Props {
 const UNLOCK_CHANGE_WHEN = 'A shorter time applies at once; a longer one from your next unlock.'
 
 export function PasswordsSection({ config, onSave }: Props) {
+  useServerPlatform()
   const navigate = useNavigate()
   const here = localHostWords()
   const [status, setStatus] = useState<VaultStatus | null>(null)

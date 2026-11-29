@@ -31,6 +31,7 @@ import { useConfirm } from '@/hooks/useConfirm';
 import { clearSttSetupJob, startSttSetupJob, useSttSetupJob } from './stt-setup-job';
 import { SetupProgress } from '@/components/common/SetupProgress';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 export function formatSize(bytes: number): string {
   if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`;
@@ -177,6 +178,7 @@ export function WhisperModelRows({ detection, config, engine, onSave, onRefresh 
   onSave: OnSave;
   onRefresh: () => void;
 }) {
+  useServerPlatform();
   const [source, setSource] = useState<Source>('prebuilt');
   const [showAll, setShowAll] = useState(false);
   const actions = useModelActions('ggml', onRefresh);
@@ -291,6 +293,7 @@ export function QwenModelRow({ detection, config, onRefresh }: {
 }
 
 export function SherpaModelRows({ config, onSave, onRefresh }: { config: Config; onSave: OnSave; onRefresh: () => void }) {
+  useServerPlatform();
   const [source, setSource] = useState<Source>('prebuilt');
   const [downloaded, setDownloaded] = useState<Set<string>>(new Set());
   const loadDownloaded = useCallback(async () => {

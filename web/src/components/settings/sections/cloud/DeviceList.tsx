@@ -46,6 +46,7 @@ import { DEVICES_TAB, WAY_PANES } from '../../settings-way-panes';
 import { useTunnelName } from './tunnel-name';
 import { mergeDeviceRows, pairTargetForScope, removePhoneWarning, rowsForScope, wayTags, type DeviceRow, type DeviceScope } from './device-scope';
 import { localHostLabel, localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import '@/styles/settings-sections-addons.css';
 
 type RowError = { name: string; verb: 'remove' | 're-pair' | 'unpair'; message: string };
@@ -104,6 +105,7 @@ const PHONES_ALL_PAIR = (
 );
 
 export function DeviceList({ scope }: { scope: DeviceScope }) {
+  useServerPlatform();
   const replica = useIsReplicaServer();
   const tunnelName = useTunnelName()?.title ?? 'the tunnel';
   const data = useDevicesData({ replica });

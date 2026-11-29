@@ -9,6 +9,7 @@
  */
 import { useState } from 'react';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import type { ExecGrant } from '@/api/host-exec';
 import { SettingsRow } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
@@ -62,6 +63,7 @@ export function HostThisPart({ host, name, limitKey, server = false, secrets = t
   /** Secrets can be copied to it (this Mac, or a host saved here). */
   secrets?: boolean;
 }) {
+  useServerPlatform();
   const ctx = useHostSettings();
   // A copy change the server refused, said under that secret's row.
   const [copyError, setCopyError] = useState<{ name: string; text: string } | null>(null);

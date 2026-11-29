@@ -20,10 +20,12 @@ import { ToggleSwitch } from '../../inputs/ToggleSwitch';
 import { saveErrorMessage } from '../../settings-pane-context';
 import { companionUpdatesSentence } from './companion-updates-copy';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 const POLL_MS = 10_000;
 
 export function CompanionUpdatesRow() {
+  useServerPlatform();
   const [view, setView] = useState<CompanionBuildView | null>(null);
   const [on, setOn] = useState(true);
   const [busy, setBusy] = useState(false);

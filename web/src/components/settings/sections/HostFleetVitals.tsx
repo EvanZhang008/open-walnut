@@ -17,6 +17,7 @@ import { readFailure, readLabel } from './host-fleet-read-model';
 import { fullTime } from '@/utils/time';
 import { FleetNumber, UNKNOWN_MARK } from './FleetNumber';
 import { badge, type BadgeTone } from '@/components/common/badge';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 /** A reason names a command in backticks (the same text an agent reads): shown as code. */
 export function withCode(text: string) {
@@ -81,6 +82,7 @@ export interface SystemLine { text: string; meta?: ReactNode; action?: ReactNode
 
 /** The reading: system, rings, the last 12 hours, sessions and spend, what it can do. */
 export function FleetVitals({ host, now, system }: { host: FleetHost; now: number; system?: SystemLine }) {
+  useServerPlatform();
   const read = readLabel(host, now);
   const failure = readFailure(host, now);
   return (
@@ -138,6 +140,7 @@ export function FleetProblems({ host, now, skip }: { host: FleetHost; now: numbe
  * false for a host Walnut cannot reach, which fits nothing.
  */
 export function FleetFacts({ host, now, omit = [], fit: judge = true }: { host: FleetHost; now: number; omit?: string[]; fit?: boolean }) {
+  useServerPlatform();
   const fit = host.placement.longRunning;
   // The reboot reason is already a problem line; the fit says only what it alone says, and never
   // "starts again after a reboot" beside that line (a reading older than the fit's).

@@ -31,6 +31,7 @@ import '@/styles/settings-nav-state.css'
 import '@/styles/pick-and-nav.css'
 import { SearchField } from '@/components/common/SearchField'
 import { EmptyState } from '@/components/common/EmptyState'
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel'
 
 export { NAV_OWNER, resolvePane } from './settings-routing'
 
@@ -189,6 +190,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
 export function SettingsNav({ model, activePane, onOpenPane }: SettingsNavProps) {
   const navigate = useNavigate()
   const failedPanes = useFailedPanes()
+  const platform = useServerPlatform()
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState<string | null>(null)
   const [overlay, setOverlay] = useState(false)
@@ -198,7 +200,8 @@ export function SettingsNav({ model, activePane, onOpenPane }: SettingsNavProps)
   const navRef = useRef<HTMLElement>(null)
 
   const filtering = query.trim() !== ''
-  const hits = useMemo(() => filterEntries(model.rows.map((r) => r.filter), query), [model.rows, query])
+  // A hint quotes a pane's description, which names the server's machine by its platform.
+  const hits = useMemo(() => filterEntries(model.rows.map((r) => r.filter), query), [model.rows, query, platform])
   const hitByKey = useMemo(() => new Map<string, FilterHit>(hits.map((h) => [h.key, h])), [hits])
 
   // Display order: groups keep their order; inside a group, rank order while filtering.

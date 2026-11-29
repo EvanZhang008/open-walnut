@@ -22,11 +22,13 @@ import { describeExpose, optionFits } from './cloud/browser-access-status';
 import { copiesSummary, COPYLESS_OFF_TEXT, describeHostServer, HOST_SERVER_BY_DEFAULT_TITLE, hostServerSwitchWords } from './host-servers-status';
 import { ReplicaCopyRows } from './ReplicaCopyRows';
 import { useHostSettings } from './host-settings-data';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import '@/styles/browser-access.css';
 
 const PATH = '/api/host-servers';
 
 export function HostServerPart({ hostKey }: { hostKey: string }) {
+  useServerPlatform();
   const ctx = useHostSettings();
   // Which button's press the host's write is: only that one says Updating... or Restarting...;
   // a switch flipped on the same host keeps the others still (review: a "Kept on this host" switch

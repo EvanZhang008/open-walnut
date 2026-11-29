@@ -30,6 +30,7 @@ import { engineOptionsFor, planSetup, recommendedEngine, setupConfigPatch, type 
 import {
   claimSttSetupJob, clearSttSetupJob, cancelSttSetupJob, startSttSetupJob, useSttSetupJob, type SttSetupJob,
 } from './stt-setup-job';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 export type { SttEngine } from './stt-setup-plan';
 export { formatSize } from './SttModelRows';
@@ -97,6 +98,7 @@ interface Props {
 }
 
 export function SttDetectionPanel({ config, onSave, onConfigured, draft, onDraft }: Props) {
+  useServerPlatform();
   const [detection, setDetection] = useState<DetectionResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

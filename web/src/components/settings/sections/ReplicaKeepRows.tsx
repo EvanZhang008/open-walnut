@@ -8,6 +8,7 @@ import type { Config } from '@open-walnut/core';
 import { SettingsRow, SettingsTag } from '../SettingsSection';
 import { ToggleSwitch } from '../inputs/ToggleSwitch';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 export type ReplicaKeep = NonNullable<NonNullable<Config['hosts']>[string]['keep']>;
 
@@ -48,6 +49,7 @@ interface Props {
 }
 
 export function ReplicaKeepRows({ idOf, name, keep, excludeText, onKeep, onExcludeText, onExcludeCommit, ownWork, disabled }: Props) {
+  useServerPlatform();
   const here = localHostWords();
   return (
     <>

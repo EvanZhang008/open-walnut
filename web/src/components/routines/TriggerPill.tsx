@@ -22,6 +22,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import type { Routine } from '@/api/routines';
@@ -82,6 +83,7 @@ function promptOf(routine: Routine): string {
 }
 
 function TriggerRow({ routine, onOpenSession }: { routine: Routine; onOpenSession: (sessionId: string) => void }) {
+  useServerPlatform();
   const [busy, setBusy] = useState<'run' | 'pause' | 'resume' | 'delete' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -249,6 +251,7 @@ export function triggerFoot(triggers: readonly Routine[]): string {
 }
 
 export function TriggerPill({ taskId }: TriggerPillProps) {
+  useServerPlatform();
   const triggers = useTaskTriggers(taskId);
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);

@@ -17,6 +17,7 @@ import { serverNow, useHostStatus, useHostStatusHydration } from '@/hooks/useHos
 import { hostDotOf } from '@open-walnut/host-problem';
 import { HostStatusDot } from './path-selector/HostStatusDot';
 import { CLOUD_BOX_ALIAS, hostDisplayLabel, localHostLabel } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import type { DraftColumn } from './draft-column';
 import { homeFolderWords, shownFolderName } from '@/utils/home-folder';
 import type { DraftDecisionMenu } from './DraftDecisionRow';
@@ -40,6 +41,7 @@ export function DraftFolderPill({ draft, pillRef, pickerOpen, ai, onOpenPicker, 
   emptyFolder?: string;
 }) {
   const isFork = !!draft.forkOf;
+  useServerPlatform();
   const status = useHostStatus(draft.host);
   const hydration = useHostStatusHydration();
   const hostName = hostDisplayLabel(draft.host, status?.label, draft.hostLabel);

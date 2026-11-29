@@ -21,6 +21,7 @@ import { HostStatusDot } from './HostStatusDot';
 import { isMoreRow, moreRowText } from './history-cap';
 import { hostTagTitle } from './host-tag';
 import { localHostLabel } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { ICON_PLUS } from '@/components/common/Icons';
 
 interface PathParts {
@@ -120,6 +121,7 @@ export const PathList = forwardRef<HTMLDivElement, Props>(function PathList(
   ref,
 ) {
   const totalItems = sections.reduce((n, s) => n + s.items.length, 0);
+  useServerPlatform();
 
   // Per-host live diagnostics (path mode): missing dir, empty dir, host still
   // connecting (with the connect step), host down (with cause + next step).

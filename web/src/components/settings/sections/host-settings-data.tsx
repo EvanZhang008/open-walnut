@@ -14,6 +14,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { localHostLabel } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import type { Config } from '@open-walnut/core';
 import { apiGet, apiPut } from '@/api/client';
 import { allowExecGrant, fetchExecGrants, revokeExecGrant, setExecHostClosed, type ExecDenied, type ExecGrant } from '@/api/host-exec';
@@ -285,8 +286,9 @@ export function HostSettingsProvider({ hosts, labels, limits, onLimits, children
   const exec = useExec();
   const secrets = useSecretsData();
   const labelsKey = JSON.stringify(labels);
+  const platform = useServerPlatform();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const label = useCallback((host: string) => (host === '__local__' || host === 'local' ? localHostLabel() : labels[host] || host), [labelsKey]);
+  const label = useCallback((host: string) => (host === '__local__' || host === 'local' ? localHostLabel() : labels[host] || host), [labelsKey, platform]);
   const limitsValue = useMemo(() => ({ values: limits, set: onLimits }), [limits, onLimits]);
   const value = useMemo(() => ({ servers, exec, secrets, limits: limitsValue, label }), [servers, exec, secrets, limitsValue, label]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

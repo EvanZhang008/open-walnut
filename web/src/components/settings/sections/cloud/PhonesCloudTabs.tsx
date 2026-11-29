@@ -21,6 +21,7 @@ import { WalnutServersStrip } from './WalnutServersStrip';
 import { AgentsFollowCard } from './AgentsFollowCard';
 import { DEVICES_INTRO, deriveWays, landingWay, type NowLine, type Way, type WayDot } from './ways-model';
 import { badge, type BadgeTone } from '@/components/common/badge';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import '@/styles/devices-ways.css';
 import '@/styles/notice-card.css';
 
@@ -72,6 +73,7 @@ let lastTabs: TabView[] | null = null;
 
 /** What the bar and the intros say, from the same reads the Devices tab makes (shared in flight). */
 export function usePhonesCloudView(): PhonesCloudView {
+  useServerPlatform();
   const replica = useIsReplicaServer();
   const publicDoor = useServerCapability('public-door');
   const { devices, cloudDevices, targets, listState, tailscale, tailscaleStale, tailscaleAt, cloudError, cloudUnpaired, cloudWithheld, settled } = useDevicesData({ replica });

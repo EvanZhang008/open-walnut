@@ -16,6 +16,7 @@ import { useFocusAcrossRemount } from '@/utils/focus-across-remount';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { MenuCaret } from '@/components/controls';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 function Item({ title, sub }: { title: string; sub: string }) {
   return (
@@ -27,6 +28,7 @@ function Item({ title, sub }: { title: string; sub: string }) {
 }
 
 export function AddHostButton({ onJoin, onSsh, onPick }: { onJoin: () => void; onSsh: () => void; onPick?: () => void }) {
+  useServerPlatform();
   const anchor = useRef<HTMLSpanElement>(null);
   const button = useCallback(() => anchor.current?.querySelector<HTMLButtonElement>('button') ?? null, []);
   const { menu, buttonProps, close } = useMenuButton(button);

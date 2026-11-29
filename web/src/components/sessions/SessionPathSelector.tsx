@@ -43,6 +43,7 @@ import { GhostTextInput } from './path-selector/GhostTextInput';
 import { PathList, type PathListEmpty } from './path-selector/PathList';
 import { freshLauncherMeta } from './task-meta-constants';
 import { localHostLabel } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { KeyHints } from '@/components/common/KeyHints';
 
 export interface QuickStartPath {
@@ -135,6 +136,7 @@ export function SessionPathSelector({
   open, onClose, onSelect, initialMeta, lockLaunchMemory = false, initialPath, confirmOnDismiss = true, popoutAnchor,
 }: Props) {
   const navigate = useNavigate();
+  const platform = useServerPlatform();
   // History + all hosts from config.hosts (a freshly added remote host must show
   // as a tab even before its first session exists, else the user can't ever start
   // one). Cached answer at once, refetched on every open and on a host change.
@@ -285,7 +287,7 @@ export function SessionPathSelector({
   const hostView = usePickerHostView(open, configuredLabels);
   const tabsModel = useMemo(
     () => buildHostTabs({ configured: configuredHosts, dirs, gone: hostView.gone, found: foundHosts }),
-    [configuredHosts, dirs, hostView.gone, foundHosts]);
+    [configuredHosts, dirs, hostView.gone, foundHosts, platform]);
   foundTabsRef.current = tabsModel.foundHosts;
   // A host found in ~/.ssh/config and not added: its tab offers Connect, and nothing lists or starts there.
   const onFoundTab = tabsModel.foundHosts.has(hostFilter);
@@ -456,7 +458,7 @@ export function SessionPathSelector({
       perHost: hostFilter === 'all',
     });
     return home.length ? [...built, ...home] : built;
-  }, [dirs, hostFilter, inputState, pathMode, byHost, hostTabs, homeWord, hostLabels, tabsModel.removedHosts, tabsModel.foundHosts, rowHomes]);
+  }, [dirs, hostFilter, inputState, pathMode, byHost, hostTabs, homeWord, hostLabels, tabsModel.removedHosts, tabsModel.foundHosts, rowHomes, platform]);
 
   // History cap (path-selector/history-cap.ts): up to 8 rows (as many as fit above
   // the HOME FOLDERS header, at least 3) + 'Show N more' when home folders follow.

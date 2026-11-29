@@ -26,6 +26,7 @@ import { hostRowFor, type BannerRow } from '@/utils/attention-banner-model';
 import { useUserRetryingHosts } from '@/utils/host-user-retrying';
 import { HostStatusDot } from '@/components/sessions/path-selector/HostStatusDot';
 import { hostDisplayLabel } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { SingleHostRow } from './HostProblemRows';
 
 /** A host switched off in Settings. */
@@ -33,6 +34,7 @@ const DISABLED_TEXT = 'Disabled';
 
 /** A host with nothing to fix: the dot, the name, the status sentence. */
 function HostStatusLine({ daemon, disabled }: { daemon: DaemonHealth; disabled: boolean }): ReactNode {
+  useServerPlatform();
   const status = useHostStatus(daemon.host);
   // The live frame is the authority when there is one: the health poll lags it
   // (and knows nothing of a host the pool never dialed), so the two would disagree.

@@ -16,6 +16,7 @@ import { useEvent } from '../../hooks/useWebSocket';
 import { getErrorSuggestion } from '@/utils/error-suggestions';
 import { ErrorSuggestionLink } from '@/components/common/ErrorSuggestionLink';
 import { hostDisplayLabel } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { NoticeStatus } from '@/components/common/NoticeCard';
 import '@/styles/header-fit.css';
 
@@ -78,6 +79,7 @@ export function PendingHeader({ cwd, dirName, hostTag, status, onClose }: {
 }
 
 export function PendingSessionPanel({ cwd, host, hostLabel, label, message, realTaskId, initialError, onRetry, onClose }: PendingSessionPanelProps) {
+  useServerPlatform();
   // The host's home reads `~`, never its id or user name (utils/home-folder.ts).
   const dirName = shownFolderName(cwd, host);
   const hostTag = host ? hostDisplayLabel(host, undefined, hostLabel) : undefined;

@@ -24,6 +24,7 @@ import { SegmentedControl } from '../inputs/SegmentedControl';
 import { SpinnerGlyph } from '../settings-glyphs';
 import { DisclosureButton } from '@/components/controls';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 type JoinOs = 'mac' | 'linux' | 'windows';
 const isOs = oneOf(['mac', 'linux', 'windows'] as const);
@@ -188,6 +189,7 @@ export function HostJoinClosed({ invite, cancelling, error, onCancel, onDone }: 
 }
 
 export function HostJoinLink({ invite, companion, relay, making, onNewLink, onDone, onTouched }: Props) {
+  useServerPlatform();
   // The countdown ticks here, so only this row re-renders each second.
   const [now, setNow] = useState(() => Date.now());
   const waiting = invite.state === 'waiting';

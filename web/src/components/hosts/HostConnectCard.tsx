@@ -31,6 +31,7 @@ import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import {
   commitBackgroundConnectMemory, pillParts, pillText, stepBackgroundConnects, useBackgroundConnectMemory, type BackgroundConnectRow,
 } from './background-connect';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import '@/components/approvals/approvals.css';
 import './host-connect-card.css';
 
@@ -63,6 +64,7 @@ function Row({ row }: { row: BackgroundConnectRow }) {
 }
 
 export function HostConnectCard() {
+  useServerPlatform();
   const statuses = useAllHostStatus();
   const memory = useBackgroundConnectMemory();
   // Re-read when a connected line's hold runs out; the step itself always reads the clock now.

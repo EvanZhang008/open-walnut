@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { getLeaderPresence, subscribeLeaderPresence } from '@/api/leader-presence';
 import { useSyncExternalStore } from 'react';
@@ -22,6 +23,7 @@ export function ItemConfirmation({ draftKey, item, actionId, target, retry, agai
   onClose: () => void; onFind: () => void; onNavigate: (to: string) => void;
 }) {
   const presence = useSyncExternalStore(subscribeLeaderPresence, getLeaderPresence, getLeaderPresence);
+  useServerPlatform();
   const root = useRef<HTMLDivElement>(null);
   const goalId = useId();
   const goalBox = useRef<HTMLTextAreaElement | null>(null);

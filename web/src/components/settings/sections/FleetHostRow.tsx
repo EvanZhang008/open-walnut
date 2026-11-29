@@ -14,10 +14,12 @@ import { localMachineName, statusKind } from './host-fleet-model';
 import { liveLine, needsLook } from './host-row-model';
 import type { ActionState } from './useHostFleet';
 import { hostRowId } from '@/utils/host-settings-nav';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 export function FleetHostRow({ card, now, detailsOpen, onDetails, boot, onBootStart }: {
   card: FleetHost; now: number; detailsOpen: boolean; onDetails: (open: boolean) => void; boot?: ActionState; onBootStart: () => void;
 }) {
+  useServerPlatform();
   const name = card.local ? localMachineName(card) : card.label;
   const live = isLive(card);
   const kind = statusKind(card);

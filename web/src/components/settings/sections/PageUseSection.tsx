@@ -16,6 +16,7 @@ import '@/styles/settings-sections-addons.css';
 import '@/styles/page-use.css';
 import { dayDate, fullTime, timeAgo } from '@/utils/time';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 /** The pane's lead sentence; it names the server's machine by its platform. */
 export function pageUseBlurb(): string {
@@ -30,6 +31,7 @@ function lastDays(days: Record<string, number>, n: number, now: number): number 
 }
 
 export function PageUseSection({ corePanes }: { corePanes: ReadonlyArray<PaneName> }) {
+  useServerPlatform();
   const apps = useAppCatalog();
   const [armed, setArmed] = useState(false);
   const [store, setStore] = useState<VisitStore | null>(null);

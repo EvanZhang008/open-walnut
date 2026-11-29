@@ -25,6 +25,7 @@ import { useSerialSave, type OnSave } from './GeneralSection';
 import { resolveMainProvider } from './main-provider';
 import { pointInTime } from '@/utils/time';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 // Providers we actively test and support. `api` matches ProviderConfig.api.
 type ProviderApi = 'anthropic-messages' | 'openai-chat' | 'bedrock' | 'google-generative-ai' | 'ollama' | 'claude-cli';
@@ -555,6 +556,7 @@ export function providersSummary(mode: 'claude' | 'custom' | undefined, label: s
 }
 
 export function ProvidersSection({ config, onSave }: Props) {
+  useServerPlatform();
   const location = useLocation();
   const [providers, setProviders] = useState<Record<string, ProviderStatus>>({});
   const [loading, setLoading] = useState(true);

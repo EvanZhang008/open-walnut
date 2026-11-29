@@ -17,6 +17,7 @@ import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterD
 import type { PairingTarget, PairTargetKind } from './usePairDevice';
 import type { DeviceScope } from './device-scope';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 /** What a tab's Pair row says: where its code points the phone (the server's machine named by its platform). */
 function pairHelp(kind: PairTargetKind): string {
@@ -48,6 +49,7 @@ interface Props {
 }
 
 export function PairPhoneGroup({ scope, fixedTarget, targets, listState, busy, onPair }: Props) {
+  useServerPlatform();
   // A device name typed and not paired yet survives leaving the pane, one per tab; a pairing ends it.
   const nameDraft = useDraft(draftKey('pair-device-name', scope === 'all' ? 'new' : scope));
   const { text: newName, setText: setNewName } = nameDraft;

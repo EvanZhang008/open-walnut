@@ -12,6 +12,7 @@ import { taskPath } from '@/utils/task-path';
 import { lineStart } from '@/utils/time';
 import { AgentText } from '@/components/common/AgentText';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 export function EmailItem({ letterId, item, duplicateLabels, canOpenMail = false, onNavigate, sender }: {
   letterId: string; item: InboxLetterItem; duplicateLabels: ReadonlySet<string>; canOpenMail?: boolean; onNavigate: (to: string) => void;
@@ -19,6 +20,7 @@ export function EmailItem({ letterId, item, duplicateLabels, canOpenMail = false
   sender?: { host?: string; sessionId?: string; unknownSource?: boolean };
 }) {
   const { state, prepare, execute, direct, check } = useItemExecution(letterId, item);
+  useServerPlatform();
   const [copied, setCopied] = useState('');
   const draftKey = JSON.stringify([letterId, item.id]);
   const [selector, setSelector] = useItemDraft<InboxItemAction | undefined>(draftKey, 'selector', undefined);

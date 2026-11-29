@@ -12,6 +12,7 @@ import { startQueueWords } from '@/utils/start-queue-words';
 import { cancelQueuedStart, startQueuedNow, startTaskAsPerson } from '@/api/tasks';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useNoticeDismiss } from '@/utils/notice-dismiss';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 /** The status words of a start that did not happen, or ''. */
 export function refusedStartWords(task: Pick<Task, 'user_status'>): string {
@@ -20,6 +21,7 @@ export function refusedStartWords(task: Pick<Task, 'user_status'>): string {
 }
 
 export function StartQueueLine({ task, onError }: { task: Task; onError?: (message: string) => void }) {
+  useServerPlatform();
   const [busy, setBusy] = useState(false);
   const q = task.start_queue;
   const refused = q ? '' : refusedStartWords(task);

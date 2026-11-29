@@ -11,6 +11,7 @@ import { ToggleSwitch } from '../../inputs/ToggleSwitch';
 import { saveErrorMessage } from '../../settings-pane-context';
 import { log } from '@/utils/log';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 interface Props {
   config: Config;
@@ -18,6 +19,7 @@ interface Props {
 }
 
 export function BackupLeaderGroup({ config, onSave }: Props) {
+  useServerPlatform();
   const saved = config.cloud_bridge?.backup_leader !== false;
   const [on, setOn] = useState(saved);
   const [busy, setBusy] = useState(false);

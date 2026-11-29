@@ -29,6 +29,7 @@ import { Checkbox } from '@/components/controls';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import '@/styles/transfer.css';
 import { ICON_CLOSE } from '../common/Icons';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import '@/styles/header-fit.css';
 
 interface Props {
@@ -53,6 +54,7 @@ function Group({ label, children, wide }: { label: string; children: ReactNode; 
 }
 
 export function TransferDialog({ options, loadError, form, busy, error, onChange, onSubmit, onClose, onRetryLoad }: Props) {
+  useServerPlatform();
   useModalOverlay(onClose);
   const customRef = useRef<HTMLInputElement>(null);
   const messageBox = useRef<HTMLTextAreaElement | null>(null);

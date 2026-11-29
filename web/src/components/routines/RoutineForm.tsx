@@ -17,6 +17,7 @@ import { editKey } from './routine-groups';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { Radio, SegmentedControl, type SegmentedOption } from '@/components/controls';
 import { localHostLabel } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 interface RoutineFormProps {
   /** Prefill from an AI draft or an existing routine (edit mode). */
@@ -242,6 +243,7 @@ function withCurrent(opts: Array<{ value: string; label: string }>, value: unkno
 }
 
 export function RoutineForm({ draft, routine, executors, options, onSave, onCancel }: RoutineFormProps) {
+  useServerPlatform();
   const source: CreateRoutineInput | undefined = routine
     ? {
         name: routine.name, description: routine.description, schedule: routine.schedule,

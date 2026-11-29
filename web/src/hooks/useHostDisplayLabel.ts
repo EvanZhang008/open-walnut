@@ -5,28 +5,38 @@
  * file's host renders this, never the raw `host` field
  * (tests/web/host-alias-render-ratchet.test.ts).
  *
- * Reads the host status store directly, with a server snapshot as well: a card
- * rendered outside the browser (renderToString) names its host too, where
- * useHostStatus has no server snapshot and throws.
+ * Reads the host status store and the server's platform directly, each with a
+ * server snapshot as well: a card rendered outside the browser (renderToString)
+ * names its host too, where useHostStatus has no server snapshot and throws.
  */
 import { useCallback, useSyncExternalStore } from 'react';
 import { getAllHostStatus, getHostStatus, subscribeHostStatus } from '@/hooks/useHostStatus';
 import { getServerPlatform, hostDisplayLabel, hostRoute, subscribeServerPlatform, type HostRoute } from '@/utils/host-display-label';
+
+/**
+ * The platform of the server's own machine (utils/host-display-label.ts getServerPlatform), live:
+ * the ONE subscription behind every word for that machine ("this Mac", "this computer"). The server
+ * names its platform on its first config answer, so a component that shows those words, itself or
+ * through a model or copy function, calls this (or a hook built on it) and draws again then; a value
+ * it memoizes from them lists the platform in its deps (tests/web/server-platform-render-guard.test.ts).
+ */
+export function useServerPlatform(): string {
+  return useSyncExternalStore(subscribeServerPlatform, getServerPlatform, getServerPlatform);
+}
 
 /** One host's name. No host, or `__local__`, is the server's machine ("This Mac", "This computer"). */
 export function useHostDisplayLabel(alias: string | null | undefined): string {
   const remote = alias && alias !== '__local__' ? alias : null;
   const read = () => (remote ? getHostStatus(remote)?.label : undefined);
   const label = useSyncExternalStore(subscribeHostStatus, read, read);
-  // The server names its platform on its first config answer: the local name follows it.
-  useSyncExternalStore(subscribeServerPlatform, getServerPlatform, getServerPlatform);
+  useServerPlatform();
   return hostDisplayLabel(alias, label);
 }
 
 /** For a list of rows on different hosts: one subscription, a name for any alias. */
 export function useHostDisplayLabels(): (alias: string | null | undefined) => string {
   const all = useSyncExternalStore(subscribeHostStatus, getAllHostStatus, getAllHostStatus);
-  const platform = useSyncExternalStore(subscribeServerPlatform, getServerPlatform, getServerPlatform);
+  const platform = useServerPlatform();
   return useCallback(
     (alias: string | null | undefined) => hostDisplayLabel(alias, alias ? all.find((s) => s.host === alias)?.label : undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `platform`: the local name reads it

@@ -17,7 +17,8 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useYieldsToTaskOpen } from '@/hooks/useOpenTask';
 import { useAllHostStatus } from '@/hooks/useHostStatus';
-import { hostDisplayLabel, LOCAL_HOST_LABEL } from '@/utils/host-display-label';
+import { hostDisplayLabel, localHostLabel } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { SettingsGroup, SettingsRow } from '../../SettingsSection';
 import { SettingsButton } from '../../inputs/SettingsButton';
 import { AgentsFollowDialog } from './AgentsFollowDialog';
@@ -64,7 +65,7 @@ type HostStatuses = ReturnType<typeof useAllHostStatus>;
 
 /** Built outside the render, so the names' `host` closure keeps only what it reads (lean-callback-ratchet.test.ts). */
 function namesOf(statuses: HostStatuses, here: AgentsFollowAnswer['here'], current: CurrentSwitch | null | undefined): Names {
-  const me = hereName(here, current, LOCAL_HOST_LABEL);
+  const me = hereName(here, current, localHostLabel());
   const host = (key: string) => (!key || key === '__local__' ? me : hostDisplayLabel(key, statuses.find((s) => s.host === key)?.label));
   return { here: me, old: host(current?.oldMachineHost ?? ''), host };
 }
@@ -72,9 +73,11 @@ function namesOf(statuses: HostStatuses, here: AgentsFollowAnswer['here'], curre
 /** The machines by the names Settings gives them: this one as Settings names it, any other by its Remote Hosts label. */
 function useNames(r: FollowReads): Names {
   const statuses = useAllHostStatus();
+  const platform = useServerPlatform();
   const here = r.last?.here;
   const current = r.last?.current;
-  return useMemo(() => namesOf(statuses, here, current), [statuses, here, current]);
+  // The platform is a dependency: this machine's name follows it when the server notes it (useServerPlatform).
+  return useMemo(() => namesOf(statuses, here, current), [statuses, here, current, platform]);
 }
 
 export function AgentsFollowCard() {

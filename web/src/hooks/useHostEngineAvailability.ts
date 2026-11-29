@@ -10,6 +10,7 @@ import { apiGet } from '@/api/client';
 import { isRemoteHost, type HostEngineAvailability } from '@/utils/engines';
 import { log } from '@/utils/log';
 import { refreshEngineCatalog } from './useEngineCatalog';
+import { useServerPlatform } from './useHostDisplayLabel';
 
 const TTL_MS = 60_000;
 const answers = new Map<string, { at: number; engines: HostEngineAvailability }>();
@@ -59,8 +60,13 @@ export function engineSetupChanged(host: string | null | undefined): void {
   if (listeners.size > 0) pull(host!);
 }
 
-/** The host's answer, or null for this machine and while none has come. */
+/**
+ * The host's answer, or null for this machine and while none has come. Its caller draws the
+ * lock sentence from it (hostEngineLockReason), which names the server's machine: the platform
+ * is subscribed here too, so that sentence draws again when it is noted.
+ */
 export function useHostEngineAvailability(host: string | null | undefined): HostEngineAvailability | null {
+  useServerPlatform();
   const remote = isRemoteHost(host) ? host! : null;
   useEffect(() => { if (remote) pull(remote); }, [remote]);
   return useSyncExternalStore(subscribe, () => (remote ? answers.get(remote)?.engines ?? null : null));

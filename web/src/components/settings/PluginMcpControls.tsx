@@ -8,9 +8,11 @@ import { noteMcpStatus, restartMcpServer, useMcpServers, type McpServerStatus } 
 import { MCP_STATE_TAG, mcpServerHelp } from './plugin-mcp-model'
 import { SettingsRow, SettingsTag } from './SettingsSection'
 import { SettingsButton } from './inputs/SettingsButton'
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel'
 import '@/styles/settings-sections-addons.css'
 
 function McpServerRow({ server }: { server: McpServerStatus }) {
+  useServerPlatform()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const tag = MCP_STATE_TAG[server.state]

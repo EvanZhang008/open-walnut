@@ -56,6 +56,7 @@ import { DeviceList } from './cloud/DeviceList';
 import { useIsReplicaServer } from '@/hooks/useServerRole';
 import { cloudUnpairedNotice, DEVICES_CHANGED_EVENT } from './cloud/device-rows-copy';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 /** The companion refuses this Mac's token: said on the Cloud card in place of "Connected" (the server's machine named by its platform). */
 export function cloudRefusedNotice(): string {
@@ -85,6 +86,7 @@ function isLive(job: CloudSetupJob | null): boolean {
  * settings under its status (CloudWayExtras), shown once one is set up.
  */
 export function CloudSection({ config, onSave }: { config?: Config; onSave?: (partial: Partial<Config>) => Promise<void> } = {}) {
+  useServerPlatform();
   const tabView = usePhonesCloudView();
   // A companion's own console lists its phones on All devices: its records are this box's own.
   const replica = useIsReplicaServer();

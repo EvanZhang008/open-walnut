@@ -10,6 +10,7 @@
  */
 import { clip, NAME_CHARS, nameLines, nodeHeight, topologyLayout, TOPO, type TopoNode } from './host-fleet-dashboard-model';
 import { mapLinkLabel, type RowReport } from './host-row-model';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 /** A node's colour, as its row's dot says it. */
 export function topoKind(r: RowReport): 'connected' | 'warn' | 'failed' | 'off' {
@@ -34,6 +35,7 @@ export function nodeSub(row: RowReport): string {
 }
 
 function Node({ node, row, h, onPick }: { node: TopoNode; row: RowReport; h: number; onPick: (host: string) => void }) {
+  useServerPlatform();
   const w = TOPO.nodeW;
   const kind = topoKind(row);
   const mark = markOf(row);
@@ -67,6 +69,7 @@ function Node({ node, row, h, onPick }: { node: TopoNode; row: RowReport; h: num
 }
 
 export function HostFleetTopology({ rows, onPick }: { rows: RowReport[]; onPick: (host: string) => void }) {
+  useServerPlatform();
   const shown = rows.filter((r) => r.counted);
   const nodeH = Math.max(TOPO.nodeH, ...shown.map((r) => nodeHeight(linesOf(r).length)));
   const { height, centre, nodes } = topologyLayout(shown.map((r) => ({ host: r.host, local: r.local, live: r.local || (!r.off && r.online) })), nodeH);

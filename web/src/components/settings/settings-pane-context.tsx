@@ -24,6 +24,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertGlyph, CheckGlyph } from './settings-glyphs'
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel'
 import '@/styles/settings-shell.css'
 import '@/styles/settings-controls.css'
 
@@ -461,6 +462,7 @@ export function SettingsPaneTile({ meta, size = 40 }: { meta: SettingsPaneMeta; 
 
 /** Pane placeholder while config loads: real header from meta + 3 quiet blocks. */
 export function SettingsPaneSkeleton({ meta }: { meta: SettingsPaneMeta }) {
+  useServerPlatform()
   return (
     <div className="settings-pane-skeleton" data-testid="settings-pane-skeleton" aria-busy="true">
       <header className="settings-pane-header">

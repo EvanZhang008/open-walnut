@@ -17,6 +17,7 @@ import { keepLastGood, readLastGood } from '@/utils/last-good';
 import type { HostServerEntry, HostServersResponse } from '../host-servers-status';
 import { TUNNEL_TITLE, useTunnelName } from './tunnel-name';
 import { walnutServerRows, type WalnutServerRow } from './walnut-servers';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import '@/styles/browser-access.css';
 
 const KEPT_KEY = 'walnut:last-good:host-servers:v1';
@@ -68,6 +69,7 @@ function ServerPill({ row }: { row: WalnutServerRow }) {
 }
 
 export function WalnutServersStrip({ companion, companionError }: { companion: { origin: string } | null; companionError: string | null }) {
+  useServerPlatform();
   const hosts = useHostServers();
   const name = useTunnelName();
   const rows = walnutServerRows({ companion, companionError, hosts, tunnelTitle: name?.title ?? TUNNEL_TITLE });

@@ -17,7 +17,7 @@ import { fetchCodexModelCatalog, fetchEngineModelCatalog, getCachedEngineModelCa
 import type { CodexModelInfo, SessionLiveSettings, SessionModelCatalog } from '@/api/sessions';
 import type { SessionEngine } from '@/types/session';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
-import { engineLockReason, pickerRailEngines, shortLockReason } from '@/utils/engines';
+import { engineAvailabilityReason, pickerRailEngines, shortLockReason } from '@/utils/engines';
 import { engineCaps, engineLabel } from '@/utils/engine-capabilities';
 import { useHostModelCatalog, seedHostCatalog } from '@/hooks/useModelCatalog';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
@@ -217,7 +217,7 @@ export function ProviderRail({ active, onSwitch, lockReason, onClose, onLockedPi
       label: engineLabel(entry),
       // Host-less: only the availability half of the lock applies here, the
       // local-only half arrives from the caller's lockReason (it knows the host).
-      unavailable: engineLockReason(entry, undefined),
+      unavailable: engineAvailabilityReason(entry),
     }));
     // The ACTIVE engine always gets a row, even when this build's catalog has
     // no record for it (a session record written by a newer server).

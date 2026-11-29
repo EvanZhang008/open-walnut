@@ -17,6 +17,7 @@
  */
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { localHostLabel, localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import type { FleetSecret, SecretChange } from '@/api/secrets';
 import { SettingsGroup, SettingsRow } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
@@ -92,6 +93,7 @@ export function secretRefusal(d: { name: string; value: string; sessions: boolea
 }
 
 export function SecretsGroup({ hostLabels }: { hostLabels: Record<string, string> }) {
+  useServerPlatform();
   const ctx = useHostSettings();
   const data = ctx?.secrets;
   const state = data?.state ?? null;

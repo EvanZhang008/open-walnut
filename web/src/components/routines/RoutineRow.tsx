@@ -25,6 +25,7 @@ import {
 } from './routine-groups';
 import '@/styles/routine-description.css';
 import { NoticeClose } from '@/components/common/NoticeClose';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 interface RoutineRowProps {
   routine: Routine;
@@ -68,6 +69,7 @@ export function RoutineRow({
   actionError, onDismissError,
 }: RoutineRowProps) {
   const navigate = useNavigate();
+  useServerPlatform();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showPrompt, setShowPrompt] = useState(false);
   const [showHistory, setShowHistory] = useState(false);

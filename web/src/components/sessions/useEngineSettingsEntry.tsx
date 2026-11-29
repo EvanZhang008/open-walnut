@@ -18,6 +18,7 @@ import type { EngineUiCaps } from '@/utils/engine-capabilities';
 import { hostLabel, menuActionTitle, shortenCwd } from '@/utils/engine-settings-copy';
 import { log } from '@/utils/log';
 import { EngineSettingsPopover, type EngineSettingsCloseReason } from './EngineSettingsPopover';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 export const ENGINE_SETTINGS_ACTION_ID = 'engine-settings';
 export const ENGINE_SETTINGS_PENDING_TITLE = 'Checking what this engine supports';
@@ -40,6 +41,7 @@ export interface EngineSettingsEntry {
 
 export function useEngineSettingsEntry({ sessionId, session, engineUi, onOpenPath }: EngineSettingsEntryInput): EngineSettingsEntry {
   const hydration = useEngineCatalogHydration();
+  const platform = useServerPlatform();
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLElement | null>(null);
   /** The composer box the "+" sits in, when short enough to anchor the popover's bottom to (see openPopover). */
@@ -75,7 +77,7 @@ export function useEngineSettingsEntry({ sessionId, session, engineUi, onOpenPat
     if (!engineUi.ownSettings) return undefined;
     const cwdShort = cwd ? shortenCwd(cwd) : '';
     return [{ ...base, title: menuActionTitle(engineUi.displayName, cwdShort, hostLabel(host)), onSelect: openPopover }];
-  }, [hydration, engineUi.ownSettings, engineUi.displayName, cwd, host, openPopover]);
+  }, [hydration, engineUi.ownSettings, engineUi.displayName, cwd, host, openPopover, platform]);
 
   const popover = open && sessionId ? (
     <EngineSettingsPopover

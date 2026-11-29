@@ -18,6 +18,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import type { Task } from '@open-walnut/core';
 import type { SessionRecord } from '@/types/session';
 import { cancelEngineSwitch, switchTaskEngine, SwitchSuperseded } from '@/api/engine-switch';
@@ -94,9 +95,10 @@ export function useEngineSwitchPick(opts: {
   }, [current]);
   // Greyed out: an engine the session's host cannot run (this Mac: its own probe).
   const hostEngines = useHostEngineAvailability(session?.host);
+  const platform = useServerPlatform();
   const providerLockReason = useCallback((provider: string) => (
     hostEngineLockReason(engineEntry(catalog as never, provider), session?.host, hostEngines)
-  ), [catalog, session?.host, hostEngines]);
+  ), [catalog, session?.host, hostEngines, platform]);
   const armed = !!pick;
   const sendOptions: SessionSendOptions | undefined = pick ? {
     switchEngine: {
@@ -219,6 +221,7 @@ export function EngineSwitchLine({ pick, server, refused, sending, catalog, task
   taskId?: string;
   onUndo: () => void;
 }) {
+  useServerPlatform();
   const [busy, setBusy] = useState(false);
   const [dismissedFail, setDismissedFail] = useState<string | null>(null);
   const cancel = useCallback(async (deliver: boolean) => {

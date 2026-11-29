@@ -28,10 +28,12 @@ import { RemoveConfirmRow } from './RemoveConfirmRow';
 import { saveErrorMessage } from '../settings-pane-context';
 import { replicaRemovalRows, type ReplicaRemovalRow, type ReplicasStatusResponse, type ReplicaTargetKind } from './replica-removal-status';
 import { localHostWords } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
 const PATH = '/api/replicas/status';
 
 export function ReplicaRemovalGroup({ only, labels }: { only?: ReplicaTargetKind; labels?: Record<string, string> }) {
+  const platform = useServerPlatform();
   const [data, setData] = useState<ReplicasStatusResponse | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   /** The row whose "Remove them there" asks now. */
@@ -72,7 +74,7 @@ export function ReplicaRemovalGroup({ only, labels }: { only?: ReplicaTargetKind
       for (const id of stale) if (now.get(id) !== next[id]?.about) delete next[id];
       return next;
     });
-  }, [data, only, errors]);
+  }, [data, only, errors, platform]);
 
   const interval = rows.some((r) => r.state === 'armed') ? 5_000 : 30_000;
   useEffect(() => {

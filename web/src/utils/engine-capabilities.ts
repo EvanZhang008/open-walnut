@@ -15,8 +15,8 @@
  * string this build doesn't know at all degrades to the default engine.
  */
 import {
+  engineAvailabilityReason,
   engineEntry,
-  engineLockReason,
   engineRunsHere,
   type EngineCatalog,
   type EngineCatalogEntry,
@@ -75,6 +75,6 @@ export function engineCaps(engine: unknown, catalog: EngineCatalog): EngineUiCap
     installed: engineRunsHere(entry),
     // Host-independent half of the lock rule: availability only. The local-only
     // half needs a host, which only the launch surfaces have.
-    unavailableReason: engineLockReason(entry, undefined),
+    unavailableReason: engineAvailabilityReason(entry),
   };
 }

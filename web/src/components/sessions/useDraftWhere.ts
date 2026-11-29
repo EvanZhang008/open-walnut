@@ -19,6 +19,7 @@ import { useAllHostStatus } from '@/hooks/useHostStatus';
 import { useTaskListSelect } from '@/contexts/TasksContext';
 import { projectDisplayName } from '@/utils/project-display';
 import { hostDisplayLabel, localHostLabel } from '@/utils/host-display-label';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { isHomeFolder, knownHomeOf, tildePath } from '@/utils/home-folder';
 import { log } from '@/utils/log';
 import { useWorkingDirs } from './path-selector/useWorkingDirs';
@@ -123,6 +124,7 @@ export function useDraftWhere(draft: DraftColumn, opts: {
   const { rows, projectDefaults } = useProjectRegistry();
   const { dirs } = useWorkingDirs(true);
   const statuses = useAllHostStatus();
+  const platform = useServerPlatform();
   const rootsKey = useTaskListSelect(({ tasks }) => workspaceRootsKey(tasks)) ?? '';
   const roots = useMemo(() => parseWorkspaceRoots(rootsKey), [rootsKey]);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
@@ -133,11 +135,11 @@ export function useDraftWhere(draft: DraftColumn, opts: {
   const savedLabel = useLeanCallback((key: string) => dirs.find((d) => whereHostKey(d.host) === key && d.hostLabel)?.hostLabel, [dirs]);
   const hostName = useLeanCallback((key: string) => (key === LOCAL ? localHostLabel()
     : hostDisplayLabel(key, statuses.find((s) => s.host === key)?.label, savedLabel(key) ?? (key === hostKey ? draft.hostLabel : undefined))),
-  [statuses, savedLabel, hostKey, draft.hostLabel]);
+  [statuses, savedLabel, hostKey, draft.hostLabel, platform]);
   const hosts = useMemo<WhereHost[]>(() => [
     { key: LOCAL, name: localHostLabel(), local: true, connected: true, title: localHostLabel() },
     ...statuses.map((s) => ({ key: s.host, name: hostName(s.host), local: false, connected: !!s.connected, title: s.hostname || s.host })),
-  ], [statuses, hostName]);
+  ], [statuses, hostName, platform]);
 
   const home = knownHomeOf(draft.host);
   const what = autoWhat(row, row?.defaultCwd ? folderNameOf(row.defaultCwd) : undefined);
