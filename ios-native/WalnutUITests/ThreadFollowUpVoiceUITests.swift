@@ -183,12 +183,11 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         input.typeText("A long existing follow up that stays editable while voice input is running.")
         let mic = box("voice-mic.thread-follow-up")
         XCTAssertTrue(mic.isHittable)
-        let keyboard = app.keyboards.firstMatch
-        if keyboard.exists { XCTAssertLessThanOrEqual(mic.frame.maxY, keyboard.frame.minY + 1) }
+        if let top = keyboardTop(app) { XCTAssertLessThanOrEqual(mic.frame.maxY, top + 1) }
         record()
         let stop = box("voice.thread-follow-up.voiceStop")
         XCTAssertTrue(stop.isHittable)
-        if keyboard.exists { XCTAssertLessThanOrEqual(stop.frame.maxY, keyboard.frame.minY + 1) }
+        if let top = keyboardTop(app) { XCTAssertLessThanOrEqual(stop.frame.maxY, top + 1) }
         shot("largest-type-recording")
         stop.tap()
         XCTAssertTrue(poll(20) { (input.value as? String ?? "").hasSuffix(self.spoken) })
@@ -215,8 +214,7 @@ final class ThreadFollowUpVoiceUITests: ThreadPushUITestCase {
         XCTAssertTrue(mic.waitForExistence(timeout: 10))
         XCTAssertTrue(mic.isHittable)
         XCTAssertGreaterThanOrEqual(mic.frame.width, 44)
-        let keyboard = app.keyboards.firstMatch
-        if keyboard.exists { XCTAssertLessThanOrEqual(mic.frame.maxY, keyboard.frame.minY + 1) }
+        if let top = keyboardTop(app) { XCTAssertLessThanOrEqual(mic.frame.maxY, top + 1) }
         mic.tap()
         let stop = el("voice.tasks-search.voiceStop")
         XCTAssertTrue(stop.waitForExistence(timeout: 10))

@@ -99,7 +99,7 @@ final class AskQuestionCardUITests: XCTestCase {
     /// the page cut it off, so the later options and Submit could not be reached
     /// by any swipe. The cards now scroll in a box of at most ~60% of the page,
     /// and the transcript stays visible under them.
-    func testTallCardScrollsWithinCapAndKeepsTranscriptVisible() {
+    func testTallCardScrollsWithinCapAndKeepsTranscriptVisible() throws {
         let app = launch()
         let stack = id("session.permissionStack", in: app)
         XCTAssertTrue(stack.waitForExistence(timeout: 30))
@@ -137,7 +137,7 @@ final class AskQuestionCardUITests: XCTestCase {
         wait(for: [settled], timeout: 15)
         XCTAssertTrue(lastOther.isHittable, "the focused field stays visible above the keyboard")
         XCTAssertLessThanOrEqual(
-            lastOther.frame.maxY, app.keyboards.firstMatch.frame.minY + 1,
+            lastOther.frame.maxY, try XCTUnwrap(keyboardTop(app), "no keyboard up") + 1,
             "the focused field must not sit under the keyboard"
         )
         let shot = XCTAttachment(screenshot: app.screenshot())

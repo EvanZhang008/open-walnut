@@ -34,15 +34,15 @@ final class ThreadFollowUpKeyboardUITests: ThreadPushUITestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 10), "the box took no focus", file: file, line: line)
         let send = followUp(ids[0], "send")
         func clears() -> Bool {
-            let top = keyboard.frame.minY
+            guard let top = keyboardTop(app) else { return false }
             return input.frame.maxY <= top + 1 && send.exists && send.frame.maxY <= top + 1 && send.isHittable
         }
-        XCTAssertTrue(poll(10, clears), "focused, the box is under the keyboard: field \(input.frame), Send \(send.frame), keyboard \(keyboard.frame)",
+        XCTAssertTrue(poll(10, clears), "focused, the box is under the keyboard: field \(input.frame), Send \(send.frame), keyboard from y \(String(describing: keyboardTop(app)))",
                       file: file, line: line)
         shot("\(name)-focused")
         // Four lines: the field grows to its tallest, and its keys stay above the keyboard.
         input.typeText("A long follow up that grows the box line by line while he keeps on writing more words into it.")
-        XCTAssertTrue(poll(10, clears), "grown, the box is under the keyboard: field \(input.frame), Send \(send.frame), keyboard \(keyboard.frame)",
+        XCTAssertTrue(poll(10, clears), "grown, the box is under the keyboard: field \(input.frame), Send \(send.frame), keyboard from y \(String(describing: keyboardTop(app)))",
                       file: file, line: line)
         XCTAssertGreaterThanOrEqual(input.frame.minY, el("org.threads").frame.minY, "the box went above the page's top", file: file, line: line)
         shot("\(name)-grown")

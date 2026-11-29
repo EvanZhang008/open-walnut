@@ -511,7 +511,7 @@ final class DemoModeUITests: XCTestCase {
         XCTAssertTrue(waitForValue(composer, message.trimmingCharacters(in: .whitespaces)))
         XCTAssertEqual(composer.value as? String, message.trimmingCharacters(in: .whitespaces))
         XCTAssertTrue(send.isHittable)
-        XCTAssertLessThanOrEqual(send.frame.maxY, app.keyboards.firstMatch.frame.minY,
+        XCTAssertLessThanOrEqual(send.frame.maxY, try XCTUnwrap(keyboardTop(app), "no keyboard up"),
                                  "Retry must remain above the keyboard, not merely in the accessibility tree")
         _ = try await fixture("__stub/mode?fail=0&delay=4000")
         send.tap()

@@ -142,7 +142,9 @@ class ThreadPushUITestCase: XCTestCase {
     /// The box is on the card since bb0a87a737 (it was a sheet over the keyboard): with another card's
     /// box still focused, the keyboard covers the page from its top, so the box must clear the
     /// keyboard, and a drag that starts on the keyboard never scrolls the list (2026-11-26, CI: 24
-    /// drags from y 734 under a keyboard from y 540 left the box at y 1111).
+    /// drags from y 734 under a keyboard from y 540 left the box at y 1111). The keyboard begins at
+    /// the predictions bar over its keys (`keyboardTop`): placed above the keys alone, 24 drags from
+    /// y 541 landed on that bar and left the box at y 1002 (2026-11-28, run 46105099856).
     func reachFollowUp(_ threadId: String, file: StaticString = #filePath, line: UInt = #line) {
         let follow = followUpInput(threadId)
         // At accessibility text sizes the view switch is a menu, not the
@@ -156,7 +158,9 @@ class ThreadPushUITestCase: XCTestCase {
         }
         // The drags start under the header, and the aim is a point inside the band's own edges:
         // `distanceIntoBand` calls a frame within 1 pt of them in place.
-        scrollList(app, follow, tries: 24, band: band) { frame in
+        // Another card's box may still be the one typed in: no drag starts on it (`dragList`).
+        let typing = app.descendants(matching: .any).matching(NSPredicate(format: "hasKeyboardFocus == true")).firstMatch
+        scrollList(app, follow, tries: 24, band: band, avoiding: typing) { frame in
             let b = band()
             return distanceIntoBand(frame, (b.lowerBound + 1)...max(b.lowerBound + 2, b.upperBound - 1), margin: 12)
         }

@@ -875,8 +875,8 @@ final class LetterReplyUITests: XCTestCase {
             return
         }
         XCTAssertLessThanOrEqual(line.frame.maxY, composer.minY + 0.5, "the line (\(line.frame)) is under the reply box (\(composer))")
-        if app.keyboards.element.exists {
-            XCTAssertLessThanOrEqual(line.frame.maxY, app.keyboards.element.frame.minY, "the line is under the keyboard")
+        if let top = keyboardTop(app) {
+            XCTAssertLessThanOrEqual(line.frame.maxY, top, "the line is under the keyboard")
         }
     }
 

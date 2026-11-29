@@ -17,13 +17,13 @@ import XCTest
 /// (iOS 26's tab bar floats over the list, and a tap on a row under it lands on the bar) and of
 /// the keyboard while one is up: a drag that starts on the keyboard never scrolls the list
 /// (2026-11-26, CI: 24 drags from y 734 under a keyboard from y 540 left a thread's Follow up box
-/// at y 1111).
+/// at y 1111), and the keyboard starts at the predictions bar over its keys (`keyboardTop`).
 func listBand(_ app: XCUIApplication, clearOfTabBar: CGFloat = 8) -> ClosedRange<CGFloat> {
     let nav = app.navigationBars.firstMatch
     let tabs = app.tabBars.firstMatch
-    let keyboard = app.keyboards.firstMatch
     let top = nav.exists ? nav.frame.maxY : app.frame.minY
-    let cover = min(tabs.exists ? tabs.frame.minY : app.frame.maxY, keyboard.exists ? keyboard.frame.minY : .infinity)
+    // The keyboard from the bar over its keys (`keyboardTop`): a drag on that bar moves no list.
+    let cover = min(tabs.exists ? tabs.frame.minY : app.frame.maxY, keyboardTop(app) ?? .infinity)
     let bottom = cover - clearOfTabBar
     return top...max(top + 1, bottom)
 }
@@ -44,13 +44,38 @@ func distanceIntoBand(_ frame: CGRect, _ band: ClosedRange<CGFloat>, margin: CGF
 
 /// Drags the list `dy` points (down positive) in the middle of the list band (`shown`, else
 /// `listBand`): a slow drag that holds before it lifts, so the list stops about where the finger does.
-func dragList(_ app: XCUIApplication, by dy: CGFloat, in shown: ClosedRange<CGFloat>? = nil) {
+/// A drag never starts on `field` (the view being typed in): a touch on the focused field is that
+/// field's first and may move nothing (`KeyboardAwayDrag.swift`), so the drag starts above or below
+/// it, shortened when the band leaves it less room there. Returns the drag it made (points, down positive).
+@discardableResult
+func dragList(_ app: XCUIApplication, by dy: CGFloat, in shown: ClosedRange<CGFloat>? = nil,
+              avoiding field: XCUIElement? = nil) -> CGFloat {
     let band = shown ?? listBand(app)
     let mid = (band.lowerBound + band.upperBound) / 2
+    var start = mid - dy / 2, length = dy
+    if let field, field.exists, !field.frame.isEmpty {
+        (start, length) = dragOffField(start: start, dy: dy, band: band, field: field.frame.insetBy(dx: 0, dy: -8))
+    }
     let origin = app.coordinate(withNormalizedOffset: .zero)
-    let from = origin.withOffset(CGVector(dx: app.frame.midX, dy: mid - dy / 2))
-    let to = origin.withOffset(CGVector(dx: app.frame.midX, dy: mid + dy / 2))
+    let from = origin.withOffset(CGVector(dx: app.frame.midX, dy: start))
+    let to = origin.withOffset(CGVector(dx: app.frame.midX, dy: start + length))
     from.press(forDuration: 0.1, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.5)
+    return length
+}
+
+/// Where a drag of `dy` inside `band` starts, and how long it is, so its start is off `field`:
+/// `start` when it already is, else the nearest start below or above the field that keeps the
+/// most of the drag inside the band.
+func dragOffField(start: CGFloat, dy: CGFloat, band: ClosedRange<CGFloat>, field: CGRect) -> (CGFloat, CGFloat) {
+    guard start >= field.minY, start <= field.maxY else { return (start, dy) }
+    let lo = band.lowerBound, hi = band.upperBound, up = dy < 0, size = abs(dy)
+    // Below the field: an upward drag needs `size` above its start, a downward one below it.
+    let below = max(field.maxY, lo)
+    let belowSize = below > hi ? 0 : min(size, up ? below - lo : hi - below)
+    let above = min(field.minY, hi)
+    let aboveSize = above < lo ? 0 : min(size, up ? above - lo : hi - above)
+    let pick = belowSize >= aboveSize ? (below, belowSize) : (above, aboveSize)
+    return (pick.0, up ? -pick.1 : pick.1)
 }
 
 /// Scrolls the list until `need(frame)` reads 0 for `target`, in at most `tries` drags that aim
@@ -59,11 +84,12 @@ func dragList(_ app: XCUIApplication, by dy: CGFloat, in shown: ClosedRange<CGFl
 /// downward, a band's height a drag for up to `searches` drags (at the largest text sizes a list
 /// is a dozen screens long); one a drag carried out of the list (a lazy list drops it) is looked
 /// for back the way it came. `band` is where the drags start and how far they go, when the list
-/// shows less than `listBand` (a sticky header over its top).
+/// shows less than `listBand` (a sticky header over its top). No drag starts on `field`, the view
+/// being typed in (`dragList`).
 @discardableResult
 func scrollList(_ app: XCUIApplication, _ target: XCUIElement, up: Bool = false, tries: Int = 16,
                 searches: Int = 30, band shown: (() -> ClosedRange<CGFloat>)? = nil,
-                need: (CGRect) -> CGFloat) -> Bool {
+                avoiding field: XCUIElement? = nil, need: (CGRect) -> CGFloat) -> Bool {
     // Content moved per point of drag, learned from the element's own moves: under 1 for the
     // touch slop, over 1 when the simulator lets a held drag glide on.
     var gain: CGFloat = 1
@@ -77,7 +103,7 @@ func scrollList(_ app: XCUIApplication, _ target: XCUIElement, up: Bool = false,
         let room = max(60, band.upperBound - band.lowerBound - 60)
         guard target.exists, !target.frame.isEmpty else {
             // Not built yet: about a band's height a drag, so the row comes into the band.
-            dragList(app, by: toward * room / max(1, gain), in: band)
+            dragList(app, by: toward * room / max(1, gain), in: band, avoiding: field)
             searched += 1
             continue
         }
@@ -89,7 +115,8 @@ func scrollList(_ app: XCUIApplication, _ target: XCUIElement, up: Bool = false,
         if wanted == 0 { return true }
         toward = wanted > 0 ? 1 : -1
         let command = toward * min(room, max(least, abs(wanted) / gain))
-        dragList(app, by: command, in: band)
+        // The gain is learned from the drag made, which is shorter when it started off the field.
+        let dragged = dragList(app, by: command, in: band, avoiding: field)
         waitStill(target, timeout: 3)
         guard target.exists, !target.frame.isEmpty else {
             // Carried past the band and out of the list: back the other way, in shorter drags.
@@ -98,8 +125,8 @@ func scrollList(_ app: XCUIApplication, _ target: XCUIElement, up: Bool = false,
             continue
         }
         let moved = target.frame.midY - start.midY
-        if moved * command > 0, abs(moved) >= 4 {
-            gain = min(4, max(0.25, moved / command))
+        if moved * dragged > 0, abs(moved) >= 4 {
+            gain = min(4, max(0.25, moved / dragged))
         } else {
             least = min(room, least * 2)
         }

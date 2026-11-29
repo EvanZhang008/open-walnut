@@ -17,9 +17,8 @@ func keyboardAwayDragY(
     clearance: CGFloat = 8, minRoom: CGFloat = 32, file: StaticString = #filePath, line: UInt = #line
 ) -> CGFloat {
     let nav = app.navigationBars.firstMatch
-    let keyboard = app.keyboards.firstMatch
     let top = max(area.minY, nav.exists ? nav.frame.maxY : area.minY)
-    let bottom = min(area.maxY, keyboard.exists ? keyboard.frame.minY : area.maxY)
+    let bottom = min(area.maxY, keyboardTop(app) ?? area.maxY)
     let taken = field.exists ? field.frame.insetBy(dx: 0, dy: -clearance) : .null
     if taken.isNull || preferredY < taken.minY || preferredY > taken.maxY { return preferredY }
     let above = (top, min(bottom, taken.minY))
