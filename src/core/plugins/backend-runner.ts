@@ -11,9 +11,12 @@
  * running it), the plugin runs here again. Every change of a host's view, every config change and a
  * slow clock look again; a look that changes nothing does nothing.
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
 import { formerLeaderHost } from './plugins-on-hosts.js'
-import { BACKEND_BOOT_GRACE_MS, backendReportStands, backendsPlacedOn, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
+import { BACKEND_BOOT_GRACE_MS, backendPlaceOf, backendReportStands, backendsPlacedOn, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
+import { placePlugin, type PlacementHost } from './plugin-placement.js'
 import { backendRecordNamesAny, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
 import { withoutConfigKeys } from './credential-places.js'
 
@@ -29,22 +32,118 @@ export function backendExperimentOn(config: BackendPlacementConfig): boolean {
 }
 
 /**
- * Every placed plugin and the host it is placed on (only the machine that led before can be one).
- * Empty with the experiment off: then nothing is read from disk.
+ * Every placed plugin and the host it is placed on (only the machine that led before can be one):
+ * picked there, or there by Automatic (`automatic`, automaticBackendHosts). Empty with the
+ * experiment off: then nothing is read from disk.
  */
-export function placedBackends(config: BackendPlacementConfig, o: { placeable: (pluginId: string) => boolean; formerLeader?: () => string | null }): Map<string, string> {
+export function placedBackends(config: BackendPlacementConfig, o: { placeable: (pluginId: string) => boolean; formerLeader?: () => string | null; automatic?: ReadonlyMap<string, string> }): Map<string, string> {
   if (!backendExperimentOn(config)) return new Map()
   const former = (o.formerLeader ?? (() => formerLeaderHost()))()
   if (!former) return new Map()
-  const ids = backendsPlacedOn(former, { experimentOn: true, formerLeader: former, runOn: config.plugin_jobs, plugins: config.plugins, placeable: o.placeable })
+  const ids = backendsPlacedOn(former, { experimentOn: true, formerLeader: former, runOn: config.plugin_jobs, plugins: config.plugins, placeable: o.placeable, ...(o.automatic ? { automatic: o.automatic } : {}) })
   return new Map(ids.map((id) => [id, former]))
+}
+
+/** What Automatic reads (tests hand their own). */
+export interface AutomaticDeps {
+  /** Each built-in plugin that needs something of its machine (its manifest's `requires`). */
+  needs?: () => Promise<ReadonlyArray<{ id: string; requires: readonly string[] }>>
+  /** A machine's capability words from its durable facts (core/hosts/capability-reader.ts). */
+  capabilities?: (host: string) => Promise<{ tags: readonly string[]; unknown?: readonly string[]; os?: string | null } | null>
+}
+
+let builtinNeeds: Promise<Array<{ id: string; requires: string[] }>> | null = null
+
+/** The built-in plugins whose manifest says what they need of their machine, read once from the build's folder. */
+function builtinPluginNeeds(): Promise<Array<{ id: string; requires: string[] }>> {
+  return builtinNeeds ??= (async () => {
+    const [{ getBuiltinPluginDir }, { parseManifestRequires }] = await Promise.all([import('../integration-loader.js'), import('./plugin-requires.js')])
+    const dir = getBuiltinPluginDir()
+    const out: Array<{ id: string; requires: string[] }> = []
+    for (const name of (await fs.promises.readdir(dir).catch(() => [] as string[])).sort()) {
+      try {
+        const m = JSON.parse(await fs.promises.readFile(path.join(dir, name, 'manifest.json'), 'utf8')) as { id?: unknown; requires?: unknown }
+        const requires = parseManifestRequires(m.requires).requires
+        if (typeof m.id === 'string' && requires?.length) out.push({ id: m.id, requires })
+      } catch { /* no manifest: not a plugin */ }
+    }
+    return out
+  })().catch((err) => { builtinNeeds = null; throw err })
+}
+
+/** This machine's system as a capability word, for a machine whose own facts were never probed. */
+const OWN_SYSTEM = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux'
+
+/**
+ * Automatic (no "Runs on" pick): each built-in plugin that belongs on the machine that led before by
+ * what it needs, where plugin-placement.ts placePlugin puts it with nothing chosen (rule 4: this
+ * machine lacks a word, that one has them all). Read from each machine's durable facts, never a
+ * network read, so it answers the same at boot. Empty with the experiment off or no such machine.
+ */
+export async function automaticBackendHosts(config: BackendPlacementConfig, former: string | null, deps: AutomaticDeps = {}): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  if (!backendExperimentOn(config) || !former || former === '__local__') return out
+  const needs = await (deps.needs ?? builtinPluginNeeds)()
+  if (needs.length === 0) return out
+  const capabilities = deps.capabilities ?? (async (host: string) => (await import('../hosts/capability-reader.js')).readHostCapabilities(host))
+  const [here, there] = await Promise.all([capabilities('__local__').catch(() => null), capabilities(former).catch(() => null)])
+  const hereTags = here?.tags ?? []
+  const hosts: PlacementHost[] = [
+    { host: '__local__', local: true, tags: here?.os ? hereTags : [...hereTags, OWN_SYSTEM], ...(here?.unknown ? { unknown: here.unknown } : {}) },
+    { host: former, local: false, tags: there?.tags ?? [], unknown: there?.unknown ?? ['*'] },
+  ]
+  for (const p of needs) {
+    if (placePlugin({ id: p.id, requires: p.requires }, null, hosts, { formerLeader: former }).placeOn === former) out.set(p.id, former)
+  }
+  return out
+}
+
+/** placedBackends with Automatic read first: what the runner, a host's spec and the boot hold use. */
+export async function readPlacedBackends(config: BackendPlacementConfig, o: { placeable: (pluginId: string) => boolean; formerLeader?: () => string | null; deps?: AutomaticDeps }): Promise<Map<string, string>> {
+  if (!backendExperimentOn(config)) return new Map()
+  const former = (o.formerLeader ?? (() => formerLeaderHost()))()
+  if (!former) return new Map()
+  const automatic = await automaticBackendHosts(config, former, o.deps)
+  return placedBackends(config, { placeable: o.placeable, formerLeader: () => former, automatic })
+}
+
+/** Where a plugin's backend is placed and where it really runs now (whereBackendRuns). */
+export interface BackendWhere {
+  pluginId: string
+  /** The machine it is placed on (the machine that led before), or null: the leader runs it. */
+  placedOn: string | null
+  /** Placed by Automatic, with no pick of the person's ("Home Mac (automatic)"). */
+  automatic: boolean
+  /** Where it runs now: `placedOn` once that machine reports it live (held here), else `__local__`, the leader. */
+  runsOn: string
+}
+
+/**
+ * Where `pluginId`'s backend really runs, for a page or an agent: the same rule the runner and a
+ * host's spec use (backendPlaceOf, with Automatic read as readPlacedBackends reads it), and whether
+ * that machine runs it now (the runner's hold). The experiment off: the leader, as before.
+ */
+export async function whereBackendRuns(pluginId: string, deps: AutomaticDeps & { placeable?: (pluginId: string) => boolean } = {}): Promise<BackendWhere> {
+  const [{ getConfig }, { registry }, { pluginBackendPlaceable }, { pluginBackendHeldOn }] = await Promise.all([
+    import('../config-manager.js'), import('../integration-registry.js'), import('../integration-loader.js'), import('./backend-elsewhere.js'),
+  ])
+  const config = await getConfig() as BackendPlacementConfig
+  const here: BackendWhere = { pluginId, placedOn: null, automatic: false, runsOn: '__local__' }
+  if (!backendExperimentOn(config)) return here
+  const former = formerLeaderHost()
+  const place = backendPlaceOf(pluginId, {
+    experimentOn: true, formerLeader: former, runOn: config.plugin_jobs?.[pluginId]?.run_on, enabled: config.plugins?.[pluginId]?.enabled,
+    placeable: (deps.placeable ?? ((id: string) => pluginBackendPlaceable(registry, id)))(pluginId), automatic: (await automaticBackendHosts(config, former, deps)).get(pluginId) ?? null,
+  })
+  if (!place.host) return here
+  return { pluginId, placedOn: place.host, automatic: place.automatic, runsOn: pluginBackendHeldOn(pluginId) === place.host ? place.host : '__local__' }
 }
 
 /** The built-in plugins `hostKey`'s replica is told to run (its spec's settings.pluginBackends); [] for none. */
 export async function pluginBackendsForHost(hostKey: string, config: BackendPlacementConfig): Promise<string[]> {
   if (!backendExperimentOn(config)) return []
   const [{ registry }, { pluginBackendPlaceable }] = await Promise.all([import('../integration-registry.js'), import('../integration-loader.js')])
-  const placed = placedBackends(config, { placeable: (id) => pluginBackendPlaceable(registry, id) })
+  const placed = await readPlacedBackends(config, { placeable: (id) => pluginBackendPlaceable(registry, id) })
   return [...placed].filter(([, host]) => host === hostKey).map(([id]) => id).sort()
 }
 
@@ -219,7 +318,7 @@ let bootHeld = new Map<string, string>()
 export async function holdPlacedBackendsAtBoot(): Promise<void> {
   const [{ getConfig }, { setPluginBackendAnswers }] = await Promise.all([import('../config-manager.js'), import('./backend-elsewhere.js')])
   const config = await getConfig()
-  bootHeld = placedBackends(config, { placeable: () => true })
+  bootHeld = await readPlacedBackends(config, { placeable: () => true })
   if (bootHeld.size === 0) return
   const held = new Map(bootHeld)
   setPluginBackendAnswers({ elsewhere: (id) => (held.has(id) ? bootHoldWords(held.get(id)!) : null), heldOn: () => null })
@@ -313,7 +412,7 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
   let placed: Promise<Map<string, string>> | null = null
   let off = false
   const runner = createLeaderBackendRunner({
-    placed: () => (off ? Promise.resolve(new Map<string, string>()) : (placed ??= getConfig().then((c) => placedBackends(c, { placeable: (id) => pluginBackendPlaceable(registry, id) }))
+    placed: () => (off ? Promise.resolve(new Map<string, string>()) : (placed ??= getConfig().then((c) => readPlacedBackends(c, { placeable: (id) => pluginBackendPlaceable(registry, id) }))
       .catch((err) => { placed = null; throw err }))),
     view: (hostKey) => hosts.peekHostServerViews().find((v) => v.hostKey === hostKey),
     settle: o.settle,

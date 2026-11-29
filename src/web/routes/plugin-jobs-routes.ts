@@ -59,8 +59,16 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   if (!refusal && !pluginBackendPlaceable(registry, pluginId)) return null
   const name = getPluginLifecycleRecords(registry).find((r) => r.id === pluginId)?.name ?? pluginId
   const label = runOn ? config.hosts?.[runOn]?.label : undefined
-  const check = checkBackendPlacement({ pluginName: name, host: runOn, ...(label ? { hostLabel: label } : {}), formerLeader: formerLeaderHost() })
+  const former = formerLeaderHost()
+  const check = checkBackendPlacement({ pluginName: name, host: runOn, ...(label ? { hostLabel: label } : {}), formerLeader: former })
   if (!check.ok) return check
+  // Automatic (no pick) for a plugin that belongs on the machine that led before by what it needs:
+  // it goes there, as a pick of it would (backend-placement.ts backendPlaceOf).
+  if (check.where === 'leader' && !refusal) {
+    const { automaticBackendHosts } = await import('../../core/plugins/backend-runner.js')
+    const auto = (await automaticBackendHosts(config, former)).get(pluginId)
+    if (auto) return { ok: true, words: formerLeaderPlacementWords(name, config.hosts?.[auto]?.label?.trim() || auto) }
+  }
   if (check.where === 'former-leader' && refusal) {
     return { ok: false, why: `${name} cannot run on ${label?.trim() || check.host}: ${refusal.replace(/\.$/, '')}. Nothing was copied.` }
   }
@@ -167,7 +175,10 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       if (placed === host) await setPluginJobsRunOn(pluginId, '')
       emitConfigChanged(await getConfig(), ['web-ui'], { source: 'api' })
       await settleBackendHere(pluginId)
-      res.json({ pluginId, runOn: '__local__', backend: signedInHereWords(name, label) })
+      // Automatic may still place it there (it needs what this machine lacks): then it says so.
+      const { whereBackendRuns } = await import('../../core/plugins/backend-runner.js')
+      const where = await whereBackendRuns(pluginId)
+      res.json({ pluginId, runOn: '__local__', backend: where.placedOn === host ? signedInHereWords(name, label, { stays: true }) : signedInHereWords(name, label) })
     } catch (error) {
       answerError(req, res, error)
     }

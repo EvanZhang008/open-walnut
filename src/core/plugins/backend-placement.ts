@@ -11,6 +11,12 @@
  *                           once, and nothing is copied: copying credentials is the person's own
  *                           decision. Whether that home really holds the plugin's settings is read
  *                           on that machine (replica/plugin-backends.ts) and comes back in its report.
+ *   backendPlaceOf          the one rule of where a plugin's backend is placed, for the runner, a
+ *                           host's spec and the UI alike: the person's pick of the machine that led
+ *                           before, or with no pick ("Automatic") that machine when the plugin
+ *                           belongs there by what it needs (plugin-placement.ts placePlugin, rule 4:
+ *                           Calendar needs macOS, the leader is a Linux box). Either way through the
+ *                           same hold-until-live, op ids and refusals.
  *   backendsPlacedOn        the plugins a host's replica is told to run (its spec's
  *                           `settings.pluginBackends`; a plugin turned off is placed nowhere):
  *                           sorted and deduplicated, so the spec is the same bytes for the same
@@ -93,8 +99,12 @@ export function wroteSecretHoldWords(host: string): string {
   return `Its sign-in changed on ${host} while it ran there, and the new one is only on ${host}, so it runs there and not here. Ask Walnut to sign it in here again to run it here with this machine's own sign-in; carrying the one from ${host} over means copying credentials, which is your own decision.`
 }
 
-/** What the person is told once they sign `pluginName` in here again. */
-export function signedInHereWords(pluginName: string, host: string): string {
+/**
+ * What the person is told once they sign `pluginName` in here again. `stays`: Automatic still places
+ * it on `host` (this machine lacks what it needs), so it keeps running there.
+ */
+export function signedInHereWords(pluginName: string, host: string, o: { stays?: boolean } = {}): string {
+  if (o.stays) return `${pluginName} may run here again with this machine's own sign-in, but it needs what this machine lacks, so it keeps running on ${host} (automatic) and runs here only while ${host} does not. Nothing was copied.`
   return `${pluginName} runs here again with this machine's own sign-in, which is older than the one on ${host}; if it no longer works, ${pluginName} asks you to sign in here. Nothing was copied.`
 }
 
@@ -113,9 +123,42 @@ export function backendIdList(ids: Iterable<unknown>): string[] {
   return [...out].sort()
 }
 
+/** Where one plugin's backend is placed: on `host` (the machine that led before), or null (the leader runs it). */
+export interface BackendPlace {
+  host: string | null
+  /** Placed with no pick of the person's ("Automatic"): where it belongs by what it needs. */
+  automatic: boolean
+}
+
+const NOT_PLACED: BackendPlace = { host: null, automatic: false }
+
 /**
- * The built-in plugins whose backend `hostKey`'s replica is told to run. Empty unless the
- * experiment is on and `hostKey` is the machine that led before the switch.
+ * Where `pluginId`'s backend is placed (the module comment's rule). `automatic`: where
+ * plugin-placement.ts placePlugin puts it with nothing chosen (its `placeOn`), or null; only the
+ * machine that led before counts. A pick of any other machine places nothing here (checkBackendPlacement
+ * refuses it when it is made; a plugin the person installed keeps it as where its jobs run).
+ */
+export function backendPlaceOf(pluginId: string, o: {
+  experimentOn: boolean
+  formerLeader: string | null
+  /** Its "Runs on" choice (`plugin_jobs.<id>.run_on`): empty or `__local__` is Automatic. */
+  runOn: unknown
+  /** `plugins.<id>.enabled` of the leader's config: a plugin turned off is placed nowhere. */
+  enabled?: unknown
+  /** Whether its backend may be placed elsewhere (integration-loader.ts pluginBackendPlaceable). */
+  placeable: boolean
+  automatic?: string | null
+}): BackendPlace {
+  const former = o.formerLeader
+  if (!o.experimentOn || !former || isLeaderHost(former) || pluginId === 'local' || o.enabled === false || !o.placeable) return NOT_PLACED
+  const on = typeof o.runOn === 'string' ? o.runOn.trim() : ''
+  if (on && on !== '__local__') return on === former ? { host: former, automatic: false } : NOT_PLACED
+  return o.automatic === former ? { host: former, automatic: true } : NOT_PLACED
+}
+
+/**
+ * The built-in plugins whose backend `hostKey`'s replica is told to run (backendPlaceOf for each).
+ * Empty unless the experiment is on and `hostKey` is the machine that led before the switch.
  */
 export function backendsPlacedOn(hostKey: string, o: {
   experimentOn: boolean
@@ -126,13 +169,17 @@ export function backendsPlacedOn(hostKey: string, o: {
   plugins?: Readonly<Record<string, { enabled?: unknown } | undefined>> | undefined
   /** Whether its backend may be placed elsewhere (integration-loader.ts pluginBackendPlaceable). */
   placeable: (pluginId: string) => boolean
+  /** Where each plugin with no pick belongs by what it needs (placePlugin's placeOn), by id. */
+  automatic?: ReadonlyMap<string, string>
 }): string[] {
   if (!o.experimentOn || !o.formerLeader || isLeaderHost(hostKey) || hostKey !== o.formerLeader) return []
   const ids: string[] = []
-  for (const [id, entry] of Object.entries(o.runOn ?? {})) {
-    const on = typeof entry?.run_on === 'string' ? entry.run_on.trim() : ''
-    if (on !== hostKey || id === 'local' || o.plugins?.[id]?.enabled === false || !o.placeable(id)) continue
-    ids.push(id)
+  for (const id of new Set([...Object.keys(o.runOn ?? {}), ...(o.automatic?.keys() ?? [])])) {
+    const place = backendPlaceOf(id, {
+      experimentOn: true, formerLeader: o.formerLeader, runOn: o.runOn?.[id]?.run_on, enabled: o.plugins?.[id]?.enabled,
+      placeable: o.placeable(id), automatic: o.automatic?.get(id) ?? null,
+    })
+    if (place.host === hostKey) ids.push(id)
   }
   return backendIdList(ids)
 }
