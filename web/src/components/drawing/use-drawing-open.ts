@@ -44,7 +44,7 @@ export function useProjectOpening(input: {
 }
 
 /** Where the drawing at `path` was left, and the way to keep where it is now. */
-export function useDrawingView(path: string | null): { initialView: CanvasView | null; onView(view: CanvasView): void } {
+export function useDrawingView(path: string | null): { initialView: CanvasView | null; onView(view: CanvasView): void; renamed(): void } {
   const [text, setText] = usePageViewOf<string>('drawing', 'viewOf', path ?? '', '', isText);
   const initialView = useMemo(() => (path ? parseView(text) : null), [path, text]);
   // The last view waits a moment (a pan reports every frame); leaving the drawing writes it at once.
@@ -57,12 +57,21 @@ export function useDrawingView(path: string | null): { initialView: CanvasView |
     p.write();
   };
   useEffect(() => flush, [path]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A rename moves the drawing to a new path: the view it was left at goes with it.
+  const latest = useRef<CanvasView | null>(null);
+  const carry = useRef(false);
+  useEffect(() => {
+    if (!carry.current || !path) return;
+    carry.current = false;
+    if (!text && latest.current) setText(viewText(latest.current));
+  }, [path]); // eslint-disable-line react-hooks/exhaustive-deps
   const onView = (view: CanvasView) => {
+    latest.current = view;
     if (!path) return;
     if (pending.current) window.clearTimeout(pending.current.timer);
     const set = setText;
     const write = () => set(viewText(view));
     pending.current = { write, timer: window.setTimeout(() => { pending.current = null; write(); }, VIEW_WRITE_MS) };
   };
-  return { initialView, onView };
+  return { initialView, onView, renamed: () => { carry.current = true; } };
 }

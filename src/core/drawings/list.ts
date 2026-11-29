@@ -10,6 +10,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { getNotesTree, type TreeNode } from '../notes-tree.js'
 import { isTaskFolder, taskFolderFor, taskIdOfPath, titleOfScenePath, type TaskPlacement } from './paths.js'
+import { companionPathFor } from './companion.js'
 import { isLargeScene, runCodec } from './scene-codec.js'
 import { DrawingInputError, MAX_SCENE_BYTES, SCENE_EXT } from './scene.js'
 import { isInside, noteAbs, realNotesRoot } from '../notes/note-paths.js'
@@ -81,6 +82,45 @@ export async function locateTaskFolder(task: TaskPlacement): Promise<string> {
 
 const revisionCache = new Map<string, { mtimeMs: number; size: number; revision: string }>()
 
+/**
+ * When a drawing was made. A save replaces the scene file (write, then rename), so its own birth
+ * time is its last save's. Its companion note's id is stamped once, when the drawing is made, and
+ * starts with that time (`n_` + base36 ms, parse-frontmatter.ts generateNoteId): that is read first,
+ * cached by the companion's mtime; a drawing without one falls back to the file's birth time.
+ */
+const madeCache = new Map<string, { mtimeMs: number; madeMs: number | null }>()
+const NOTE_ID_TIME = /^id:\s*n_([0-9a-z]{8,9})[0-9a-z]{3}\s*$/m
+
+async function madeMs(sceneAbs: string): Promise<number | null> {
+  const md = companionPathFor(sceneAbs)
+  let stat
+  try {
+    stat = await fsp.stat(md)
+  } catch {
+    return null
+  }
+  const hit = madeCache.get(md)
+  if (hit && hit.mtimeMs === stat.mtimeMs) return hit.madeMs
+  let head = ''
+  try {
+    const fh = await fsp.open(md, 'r')
+    try {
+      const buf = Buffer.alloc(512)
+      const { bytesRead } = await fh.read(buf, 0, buf.length, 0)
+      head = buf.toString('utf8', 0, bytesRead)
+    } finally {
+      await fh.close()
+    }
+  } catch {
+    return null
+  }
+  const m = NOTE_ID_TIME.exec(head)
+  const ms = m ? parseInt(m[1]!, 36) : NaN
+  const value = Number.isFinite(ms) && ms > Date.UTC(2020, 0, 1) && ms < Date.now() + 86_400_000 ? ms : null
+  madeCache.set(md, { mtimeMs: stat.mtimeMs, madeMs: value })
+  return value
+}
+
 async function cachedRevision(abs: string): Promise<{ revision: string; mtimeMs: number; birthtimeMs: number } | null> {
   let stat
   try {
@@ -101,6 +141,7 @@ async function cachedRevision(abs: string): Promise<{ revision: string; mtimeMs:
 /** For tests: forget the cached revisions. */
 export function resetRevisionCache(): void {
   revisionCache.clear()
+  madeCache.clear()
 }
 
 /**
@@ -116,7 +157,11 @@ export async function listDrawings(input: { taskId?: unknown; sessionId?: unknow
 export async function listDrawingsIn(input: { taskId?: unknown; sessionId?: unknown; within?: 'task' | 'project' }): Promise<{ drawings: DrawingListEntry[]; projectFolder?: string }> {
   const task = await resolveDrawingTask(input)
   const { tree } = await getNotesTree()
-  const projectFolder = task && input.within === 'project' ? path.posix.dirname(taskFolderFor(task)) : undefined
+  // A project whose name cannot be a folder lists the task's own drawings only.
+  let projectFolder: string | undefined
+  if (task && input.within === 'project') {
+    try { projectFolder = path.posix.dirname(taskFolderFor(task)) } catch { projectFolder = undefined }
+  }
   const roots = task ? [...taskFolders(tree, task.id), ...(projectFolder ? [projectFolder] : [])].map((p) => `${p}/`) : null
   const candidates: string[] = []
   walkFiles(tree, (node) => {
@@ -136,7 +181,8 @@ export async function listDrawingsIn(input: { taskId?: unknown; sessionId?: unkn
     const rev = await cachedRevision(abs)
     if (!rev) return null
     const taskId = taskIdOfPath(rel)
-    return { path: rel, title: titleOfScenePath(rel), revision: rev.revision, updatedAt: new Date(rev.mtimeMs).toISOString(), createdAt: new Date(rev.birthtimeMs).toISOString(), ...(taskId ? { taskId } : {}) }
+    const made = (await madeMs(abs)) ?? rev.birthtimeMs
+    return { path: rel, title: titleOfScenePath(rel), revision: rev.revision, updatedAt: new Date(rev.mtimeMs).toISOString(), createdAt: new Date(made).toISOString(), ...(taskId ? { taskId } : {}) }
   })
   // Every drawing, newest first: none is hidden behind a cap.
   const drawings = entries

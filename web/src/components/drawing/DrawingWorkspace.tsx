@@ -331,6 +331,8 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
   // The file shown (a sketch becomes one with its first content): remembered for this place, and
   // told to the host so its pane opens the same one next time.
   const shownPath = snap?.path ?? null;
+  // Each drawing opens where it was left (drawing-open-rule.ts).
+  const drawingView = useDrawingView(snap?.path ?? null);
   // The path shown last and its controller (the rename effect below keeps it).
   const shownPathOf = useRef<{ controller: DrawingSync | null; path: string | null }>({ controller: null, path: null });
   const reportPath = useRef(onDocumentPathChange);
@@ -343,6 +345,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
     // holds the path it showed before: it is updated after this effect).
     const before = shownPathOf.current;
     const renamed = before.controller !== null && before.controller === sync.current && before.path && before.path !== shownPath;
+    if (renamed) drawingView.renamed();
     reportPath.current?.(shownPath, renamed ? { renamedFrom: before.path! } : undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- per file shown
   }, [shownPath]);
@@ -376,8 +379,6 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
       ? (path ? { kind: 'sketch', key: sketchKey, open: path } : { kind: 'sketch', key: sketchKey })
       : (path ? { kind: 'file', path } : { kind: 'sketch', key: newKey, fresh: Date.now() }))),
   });
-  // Each drawing opens where it was left (drawing-open-rule.ts).
-  const drawingView = useDrawingView(snap?.path ?? null);
   const savedRevision = snap?.state === 'saved' ? snap.revision : null;
   useEffect(() => { if (savedRevision) refreshList(); }, [savedRevision, refreshList]);
 

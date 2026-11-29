@@ -104,6 +104,13 @@ describe('placement', () => {
     for (const d of own.drawings) expect(paths).toContain(d.path)
     expect(theirs.path.startsWith(`${project.projectFolder}/`)).toBe(true)
     for (const d of project.drawings) expect(Date.parse(d.createdAt)).toBeGreaterThan(0)
+    // A save replaces the file (a new birth time); when it was made stays.
+    const made = project.drawings.find((d) => d.path === theirs.path)!.createdAt
+    await new Promise((r) => setTimeout(r, 1100))
+    await appendToDrawing(theirs.path, theirs.revision, [{ type: 'text', x: 0, y: 0, text: 'later' }])
+    const after = (await listDrawingsIn({ taskId, within: 'project' })).drawings.find((d) => d.path === theirs.path)!
+    expect(after.updatedAt > made).toBe(true)
+    expect(after.createdAt).toBe(made)
   })
 
   it('answers 404 for a task or session that does not exist, never Inbox', async () => {

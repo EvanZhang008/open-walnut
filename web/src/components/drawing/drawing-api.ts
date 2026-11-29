@@ -62,7 +62,7 @@ export interface DrawingApi {
 }
 
 export interface ProjectDrawings {
-  /** The project's drawings folder: the key its last used drawing is kept under. */
+  /** The project's drawings folder: the key its last used drawing is kept under ('' when unknown). */
   folder: string;
   drawings: DrawingListItem[];
 }
@@ -136,7 +136,9 @@ export const drawingApi: DrawingApi = {
     if (scope.taskId) params.taskId = scope.taskId;
     if (scope.sessionId) params.sessionId = scope.sessionId;
     const value = await apiGet<{ drawings?: unknown; projectFolder?: unknown }>('/api/drawings', params);
-    return typeof value?.projectFolder === 'string' ? { folder: value.projectFolder, drawings: listRows(value) } : null;
+    // An older server (or a project with no folder of its own) answers the task's list alone: the
+    // newest of it still opens, with no last used kept.
+    return { folder: typeof value?.projectFolder === 'string' ? value.projectFolder : '', drawings: listRows(value) };
   },
 };
 
