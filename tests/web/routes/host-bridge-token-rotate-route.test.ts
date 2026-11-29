@@ -300,7 +300,18 @@ describe('host_bridge_token_rotate', () => {
   it('the companion hanging: answers running within its deadline, and a call meanwhile joins that rotation', async () => {
     _setRotateAnswerMsForTesting(1_500)
     const sockets = new Set<net.Socket>()
-    const blackhole = net.createServer((s) => { sockets.add(s) })
+    // Counts the deletes it is asked for, never the sockets: the host's own bridge pushes (their mint
+    // retries) dial this companion too, and how many of them land here depends on the machine's pace.
+    let deletes = 0
+    const blackhole = net.createServer((s) => {
+      sockets.add(s)
+      let head = ''
+      s.on('data', (b) => {
+        if (head.includes('\r\n')) return
+        head += b.toString('latin1')
+        if (/^DELETE \/api\/devices\/bridge-devbox /.test(head)) deletes++
+      })
+    })
     await new Promise<void>((r) => blackhole.listen(0, '127.0.0.1', () => r()))
     cloud.domain = `127.0.0.1:${(blackhole.address() as net.AddressInfo).port}`
     try {
@@ -311,8 +322,9 @@ describe('host_bridge_token_rotate', () => {
       expect(res.status, JSON.stringify(body)).toBe(200)
       expect(body).toMatchObject({ host: HOST, phase: 'running' })
       await (await rotate()).json()
-      // The second call joined: the hanging companion saw one delete.
-      expect(sockets.size).toBe(1)
+      // The second call joined: the hanging companion was asked one delete.
+      await vi.waitFor(() => expect(deletes).toBeGreaterThan(0))
+      expect(deletes).toBe(1)
     } finally {
       for (const s of sockets) s.destroy()
       await new Promise<void>((r) => blackhole.close(() => r()))
