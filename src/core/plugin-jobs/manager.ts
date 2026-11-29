@@ -35,6 +35,7 @@ import { servingJobOf, type PluginJobDeclaration } from './manifest.js'
 import { assertOutwardDoor, holdUntilDoorsOpen, isPermitRefusal, leaderPermitActive } from '../leader/switch/doors.js'
 import type { PluginJobSpec, PluginJobStatus } from '../../providers/plugin-jobs-core.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
+import { markLinkFailure } from '../../providers/link-failure.js'
 
 export const PLUGIN_JOBS_CAPABILITY = 'plugin-jobs-v1'
 /** `jobs.http`: a daemon that forwards a plugin's routes to its serving job (plugin-jobs-core.ts). */
@@ -134,10 +135,26 @@ interface HostRecord {
   keeper?: string
   /** When this record was made (its host's first connect since this server started). */
   since: number
+  /**
+   * This link was set up for this Walnut (`connected`, after its leader.configure) and has not
+   * dropped since. A link that is back but not set up yet takes no job command (the daemon refuses
+   * it), so until then the host reads as away (2026-11-28: such refusals answered a job's route 502).
+   */
+  linked: boolean
   /** Something this pass could not finish (a failure, an upload, a refused job): tried again after `retryMs`. */
   retryWanted: boolean
   retryMs: number
   retryArmed: boolean
+}
+
+/** The host takes job commands now: its link is up and was set up for this Walnut since it last dropped. */
+function linkUp(rec: HostRecord): boolean {
+  return rec.handle.connected && rec.linked
+}
+
+/** Why a host whose link is not up takes none: its link is back and being set up, or it is not there. */
+function awayWords(rec: { handle: JobsHost } | undefined): string {
+  return rec?.handle.connected ? 'still connecting' : 'not connected'
 }
 
 export interface PluginJobsHostView { key: string; label: string; connected: boolean; supported: boolean }
@@ -379,17 +396,22 @@ export function createPluginJobsManager(deps: ManagerDeps) {
       // The same record, so a pass still running on the old connection is followed by one
       // on this one, never run beside it.
       prev.handle = handle
+      prev.linked = true
       prev.phase = 'checking'
       prev.message = undefined
     } else {
-      hosts.set(handle.hostKey, { handle, since: deps.now(), phase: 'checking', jobs: [], bundleErrors: {}, limitErrors: {}, running: false, again: false, waiters: [], retryWanted: false, retryMs: 0, retryArmed: false })
+      hosts.set(handle.hostKey, { handle, since: deps.now(), phase: 'checking', jobs: [], bundleErrors: {}, limitErrors: {}, running: false, again: false, waiters: [], retryWanted: false, retryMs: 0, retryArmed: false, linked: true })
     }
     return reconcile(handle.hostKey)
   }
 
   function disconnected(hostKey: string): void {
     const rec = hosts.get(hostKey)
-    if (rec) { rec.phase = 'checking'; rec.message = 'not connected' }
+    if (!rec) return
+    // Only this record's own link: the drop of another connection to the same host (one replaced
+    // or released earlier) says nothing of the one in use, and would leave it reading as away.
+    if (rec.handle.connected) return
+    rec.linked = false; rec.phase = 'checking'; rec.message = 'not connected'
   }
 
   async function reconcileAll(): Promise<void> {
@@ -472,7 +494,8 @@ export function createPluginJobsManager(deps: ManagerDeps) {
     const p = plugins?.find((x) => x.id === pluginId)
     const target = host || p?.runOn || LOCAL_HOST
     const rec = hosts.get(target)
-    if (!rec?.handle.connected) throw Object.assign(new Error(`${target === LOCAL_HOST ? 'this computer\'s daemon' : target} is not connected`), { status: 503 })
+    // The machine away is a link failure, answered as one (no status of its own: plugin-jobs-routes.ts).
+    if (!rec || !linkUp(rec)) throw markLinkFailure(new Error(`${target === LOCAL_HOST ? 'this computer\'s daemon' : target} is ${awayWords(rec)}`), 'no-link')
     if (!needCapability(rec.handle, PLUGIN_JOBS_CAPABILITY)) throw Object.assign(new Error('that daemon is older than plugin jobs'), { status: 409 })
     const r = await rec.handle.send('jobs.logs', { home: deps.home, plugin: pluginId, job, lines }, 10_000)
     if (r.ok !== true) throw Object.assign(new Error(String(r.error ?? 'no answer')), { status: 404 })
@@ -480,7 +503,7 @@ export function createPluginJobsManager(deps: ManagerDeps) {
   }
 
   /** The daemon to ask for a plugin's routes its job serves (serve.ts), or why there is none now (and when to ask again). */
-  async function serveTarget(pluginId: string): Promise<{ handle: JobsHost; where: string } | { error: string; retryAfterS?: number }> {
+  async function serveTarget(pluginId: string): Promise<{ handle: JobsHost; where: string } | { error: string; retryAfterS?: number; away?: true }> {
     const plugins = await deps.plugins(0)
     if (!plugins) return { error: 'the plugins are still loading', retryAfterS: 2 }
     const p = plugins.find((x) => x.id === pluginId)
@@ -488,7 +511,7 @@ export function createPluginJobsManager(deps: ManagerDeps) {
     if (jobsVerdict(p.state) === 'stop') return { error: `the plugin is ${p.state === 'disabled' ? 'turned off' : p.state.replace(/-/g, ' ')}, so its job serves no routes` }
     const where = p.runOn === LOCAL_HOST ? 'this computer' : labelOf(await deps.hosts(), p.runOn)
     const rec = hosts.get(p.runOn)
-    if (!rec?.handle.connected) return { error: `${p.runOn === LOCAL_HOST ? 'the daemon of this computer' : where} is not connected, so the job's routes cannot be reached`, retryAfterS: 5 }
+    if (!rec || !linkUp(rec)) return { error: `${p.runOn === LOCAL_HOST ? 'the daemon of this computer' : where} is ${awayWords(rec)}, so the job's routes cannot be reached`, retryAfterS: 5, away: true }
     if (!needCapability(rec.handle, PLUGIN_JOBS_SERVE_CAPABILITY)) return { error: `the daemon on ${where} is older than jobs that serve routes; it is upgraded on its next connect` }
     return { handle: rec.handle, where }
   }

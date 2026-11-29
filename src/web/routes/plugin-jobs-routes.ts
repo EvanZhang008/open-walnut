@@ -11,8 +11,9 @@
  * with no jobs, a replica, a test server, which places none) answers 200 with no
  * jobs and the reason, never an error status the browser logs on every read.
  */
-import type { Router } from 'express'
+import type { Request, Response, Router } from 'express'
 import { validatePluginId } from '../../core/plugins/ids.js'
+import { linkFailureAnswer } from '../middleware/link-failure-answer.js'
 
 function idOf(value: string | string[] | undefined): string {
   return validatePluginId(Array.isArray(value) ? value[0] ?? '' : value ?? '')
@@ -21,6 +22,18 @@ function idOf(value: string | string[] | undefined): string {
 function statusOf(error: unknown): number {
   const s = (error as { status?: unknown } | null)?.status
   return typeof s === 'number' && s >= 400 && s < 600 ? s : 400
+}
+
+/**
+ * A caught error as the answer, in its own words (the page shows them, and they name the machine):
+ * the job's machine away first, with the status and code of every host link failure (503
+ * host_reconnecting; 504 host_no_answer for a write that went out), else its own status, else 400.
+ */
+function answerError(req: Request, res: Response, error: unknown): void {
+  const words = error instanceof Error ? error.message : String(error)
+  const link = (error as { status?: unknown } | null)?.status === undefined ? linkFailureAnswer(error, req.method) : null
+  if (link) { res.status(link.status).json({ error: words, code: link.code }); return }
+  res.status(statusOf(error)).json({ error: words })
 }
 
 export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean }): void {
@@ -40,7 +53,7 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       if (!m) { res.json(none(pluginJobsOffReason() ?? 'plugin jobs are not available here')); return }
       res.json(await m.status(pluginId) ?? none('this plugin has no jobs'))
     } catch (error) {
-      res.status(statusOf(error)).json({ error: error instanceof Error ? error.message : String(error) })
+      answerError(req, res, error)
     }
   })
 
@@ -57,7 +70,7 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       if (!m) { res.status(503).json({ error: pluginJobsOffReason() ?? 'plugin jobs are not available here' }); return }
       res.json(await m.logs(pluginId, job, lines, host))
     } catch (error) {
-      res.status(statusOf(error)).json({ error: error instanceof Error ? error.message : String(error) })
+      answerError(req, res, error)
     }
   })
 
@@ -81,7 +94,7 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       emitConfigChanged(await getConfig(), ['web-ui'], { source: 'api' })
       res.json({ pluginId, runOn: runOn || '__local__' })
     } catch (error) {
-      res.status(statusOf(error)).json({ error: error instanceof Error ? error.message : String(error) })
+      answerError(req, res, error)
     }
   })
 }

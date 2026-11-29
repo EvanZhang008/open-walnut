@@ -24,6 +24,11 @@ export function noteFinalAnswer(key: string, now = Date.now()): number {
   return repeats
 }
 
+/** The thing answered differently since (a route whose host is back): its next such answer is a first one again. */
+export function forgetFinalAnswer(key: string): void {
+  seen.delete(key)
+}
+
 /** Tests: forget every answer. */
 export function resetFinalAnswersForTest(): void {
   seen.clear()

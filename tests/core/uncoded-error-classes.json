@@ -128,7 +128,6 @@
   "InheritedSessionRefusedError",
   "InstanceLockError",
   "InvalidCloudSessionPayloadError",
-  "JobRouteError",
   "JobsNotKnownYetError",
   "KeepFailedError",
   "LateError",

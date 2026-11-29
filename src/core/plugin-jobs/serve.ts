@@ -13,9 +13,18 @@
  * at most 256 KB (an upload to the job's machine; the answer may be 2 MB), and its answer never
  * sets a cookie on Walnut's origin. The daemon gives the job 9 s (providers/plugin-job-door.ts);
  * the leader waits 10 s for the daemon, inside the 12 s the Mac gives a request the companion
- * relayed, so a browser connection is never held. No machine to ask, a daemon without
- * `plugin-jobs-serve-v1`, or a job that is not running answers 503 with a plain reason, at once.
- * A link that went away while it waited answers 502 (the request may have run: never resent).
+ * relayed, so a browser connection is never held. A daemon without `plugin-jobs-serve-v1`, or
+ * a job that is not running, answers 503 with a plain reason, at once: the route's own state.
+ *
+ * The job's machine away is not this route's failure. No link to it, a link still being set up,
+ * one that closed while the request waited, or one that gave no answer in time is answered as
+ * every route answers a host link failure (core/hosts/link-answer.ts), in this door's
+ * words: 503 `host_reconnecting` for a read and for a request that never went out, 504
+ * `host_no_answer` for a write that went out (it may have run: never resent). The request logger
+ * reads the coded 503 as the machine unreachable (`hostAway` on its log line, and what real use
+ * counts for a route it names), and a browser client as an answer that is coming back (2026-11-28:
+ * the link to a job's host was down for a day, and a status route polled every few minutes was
+ * counted from the log as 190 server errors of that route).
  */
 
 import {
@@ -27,7 +36,8 @@ import {
   relayedPluginHeaders,
 } from '../plugins/plugin-http-rules.js'
 import { withDeadline } from '../../lib/with-deadline.js'
-import { linkFailureKind } from '../../providers/link-failure.js'
+import { linkFailureKind, type LinkFailureKind } from '../../providers/link-failure.js'
+import { linkFailureAnswerOf } from '../hosts/link-answer.js'
 import { jobsVerdict, type JobsHost } from './manager.js'
 import { servingJobOf, type PluginJobDeclaration } from './manifest.js'
 
@@ -53,9 +63,12 @@ export interface JobRouteResponse {
   body: Buffer
 }
 
-/** Why a request did not reach the job, as the HTTP answer the browser gets. */
+/**
+ * Why a request did not reach the job, as the HTTP answer the browser gets. `code` is set when
+ * the job's machine is not reachable now (awayError): the dispatcher writes it in the body.
+ */
 export class JobRouteError extends Error {
-  constructor(message: string, readonly status: number, readonly retryAfterS?: number) {
+  constructor(message: string, readonly status: number, readonly retryAfterS?: number, readonly code?: string) {
     super(message)
     this.name = 'JobRouteError'
   }
@@ -63,7 +76,8 @@ export class JobRouteError extends Error {
 
 export interface JobRouteDeps {
   home: string
-  serveTarget(pluginId: string): Promise<{ handle: JobsHost; where: string } | { error: string; retryAfterS?: number }>
+  /** `away`: there is none because the job's machine is not connected (or its link is still being set up). */
+  serveTarget(pluginId: string): Promise<{ handle: JobsHost; where: string } | { error: string; retryAfterS?: number; away?: true }>
   timeoutMs?: number
 }
 
@@ -82,13 +96,25 @@ function refusalOf(r: Record<string, unknown>): JobRouteError {
   return new JobRouteError(String(r.error ?? 'the job did not answer'), STATUS_OF[code] ?? 502, retry)
 }
 
+/**
+ * The job's machine is not reachable now, in this door's words, with the status and code every
+ * route gives a host link failure of that kind: 503 `host_reconnecting` (ask again) or, for a
+ * write that went out, 504 `host_no_answer`.
+ */
+function awayError(words: string, kind: LinkFailureKind, method: string, retryAfterS = RETRY_AFTER_S): JobRouteError {
+  const link = linkFailureAnswerOf(kind, method)
+  return new JobRouteError(words, link.status, link.status === 503 ? retryAfterS : undefined, link.code)
+}
+
+const notAnswered = (where: string, timeoutMs: number): string => `${where} did not answer within ${Math.round(timeoutMs / 1000)} s`
+
 /** A send that failed: the link's failure by its kind (providers/link-failure.ts), never by its words. */
-function linkErrorOf(error: unknown, where: string, timeoutMs: number): JobRouteError {
+function linkErrorOf(error: unknown, where: string, timeoutMs: number, method: string): JobRouteError {
   const message = error instanceof Error ? error.message : String(error)
   switch (linkFailureKind(error)) {
-    case 'no-link': return new JobRouteError(`${where} could not be reached: ${message}`, 503, RETRY_AFTER_S)
-    case 'lost': return new JobRouteError(`the link to ${where} closed before it answered; the request may have run there`, 502)
-    case 'no-answer': return new JobRouteError(`${where} did not answer within ${Math.round(timeoutMs / 1000)} s`, 504)
+    case 'no-link': return awayError(`${where} could not be reached: ${message}`, 'no-link', method)
+    case 'lost': return awayError(`the link to ${where} closed before it answered; the request may have run there`, 'lost', method)
+    case 'no-answer': return awayError(notAnswered(where, timeoutMs), 'no-answer', method)
     default: return new JobRouteError(`${where} could not be asked: ${message}`, 502)
   }
 }
@@ -110,7 +136,7 @@ export async function forwardJobRoute(deps: JobRouteDeps, request: JobRouteReque
     throw error
   }
   const target = await deps.serveTarget(request.pluginId)
-  if ('error' in target) throw new JobRouteError(target.error, 503, target.retryAfterS)
+  if ('error' in target) throw target.away ? awayError(target.error, 'no-link', method, target.retryAfterS) : new JobRouteError(target.error, 503, target.retryAfterS)
   const timeoutMs = deps.timeoutMs ?? JOB_ROUTE_TIMEOUT_MS
   let r: Record<string, unknown>
   try {
@@ -121,11 +147,11 @@ export async function forwardJobRoute(deps: JobRouteDeps, request: JobRouteReque
         size: request.body.byteLength, data: request.body.toString('base64'),
       }, timeoutMs),
       timeoutMs + 500,
-      () => { throw new JobRouteError(`${target.where} did not answer within ${Math.round(timeoutMs / 1000)} s`, 504) },
+      () => { throw awayError(notAnswered(target.where, timeoutMs), 'no-answer', method) },
     )
   } catch (error) {
     if (error instanceof JobRouteError) throw error
-    throw linkErrorOf(error, target.where, timeoutMs)
+    throw linkErrorOf(error, target.where, timeoutMs, method)
   }
   if (r.ok !== true) throw refusalOf(r)
   const { status, size, data } = r

@@ -314,6 +314,10 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     // latency series keeps meaning what it says.
     const isStream = String(res.getHeader('content-type') ?? '').startsWith('text/event-stream')
     if (isStream) meta.stream = true
+    // A 503 that says the machine its answer lives on is away: a reader of this log tells it from
+    // a failure of the route by this field (a count of `→ 5xx` lines took a day of them for 190
+    // server errors of one polled plugin route, 2026-11-28).
+    if (isHostUnreachableAnswer(res)) meta.hostAway = true
     // Real use (core/usage-watch): a request from a browser, the phone (direct or through the cloud
     // relay), a plugin or another client, under the route template Express matched. An op's own call
     // to the API (ops/executor.ts OP_CALL_HEADER) is counted under its tool instead; a test run's
@@ -385,7 +389,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // visible when reading the log, invisible to the notification sink (which
       // only receives error level).
       // A 4xx the route marked as the same answer again (a poll of a gone job) is info: one warn per cause.
-      if (status >= 400 && !(status < 500 && isRepeatAnswer(res))) log.web.warn(line, meta)
+      // So is a 503 saying its host is away that its route marked as a repeat (a poll through an outage).
+      if (status >= 400 && !((status < 500 || isHostUnreachableAnswer(res)) && isRepeatAnswer(res))) log.web.warn(line, meta)
       else if (isQuietPath(req.path)) log.web.debug(line, meta)
       else log.web.info(line, meta)
       // Recovery edge: this endpoint answered. A 4xx (or a designed 501, or a

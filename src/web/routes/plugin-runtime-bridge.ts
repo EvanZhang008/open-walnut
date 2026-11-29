@@ -110,7 +110,10 @@ const DEPENDENTS_ENVELOPE = /^has-dependents\[([^\]]*)\]\s*/
 
 function relayError(failure: RelayFailure): PluginRuntimeRelayError {
   if (failure.kind === 'needs_upgrade') return new PluginRuntimeRelayError(failure.message, 501)
-  if (failure.kind === 'bridge_offline') return new PluginRuntimeRelayError(failure.message, 503)
+  // The Mac is away and the request never went (notSent): coded, so the plugin route dispatcher's
+  // answer reads as that (HOST_AWAY_CODES). One that went out and then failed may have run there:
+  // it keeps no code, so no client reads it as "nothing happened, ask again".
+  if (failure.kind === 'bridge_offline') return new PluginRuntimeRelayError(failure.message, 503, failure.notSent ? { code: 'bridge_offline' } : undefined)
   // A refusal that names the dependents arrives inside the message, because the hops in
   // between carry nothing else. Decode it here so the route can answer the same 409 body
   // the primary produced; the status is forced rather than trusted, since the generic

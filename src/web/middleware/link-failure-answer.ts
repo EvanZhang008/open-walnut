@@ -25,33 +25,19 @@
  */
 
 import type { Request, Response } from 'express'
-import { linkFailureKind, type LinkFailureKind } from '../../providers/link-failure.js'
+import { linkFailureKind } from '../../providers/link-failure.js'
+import { linkFailureAnswerOf, type LinkFailureAnswer } from '../../core/hosts/link-answer.js'
 import { isNeedsLeaderError } from '../../core/replication/needs-leader.js'
 import { codedRefusalOf } from '../../lib/coded-refusal.js'
 import { log } from '../../logging/index.js'
 import { routeLogMessage } from '../../core/notifications/route-condition.js'
 
-export interface LinkFailureAnswer {
-  status: 503 | 504
-  code: 'host_reconnecting' | 'host_no_answer'
-  kind: LinkFailureKind
-  message: string
-}
-
-const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+export type { LinkFailureAnswer }
 
 /** The answer for a host link failure, or null when `err` is the work's own error. */
 export function linkFailureAnswer(err: unknown, method = 'GET'): LinkFailureAnswer | null {
   const kind = linkFailureKind(err)
-  if (!kind) return null
-  if (kind === 'no-link') {
-    return { status: 503, code: 'host_reconnecting', kind, message: 'The host is not connected right now. Try again in a moment.' }
-  }
-  const words = kind === 'lost' ? 'The connection to the host dropped before it answered.' : 'The host did not answer in time.'
-  if (READ_METHODS.has(method.toUpperCase())) {
-    return { status: 503, code: 'host_reconnecting', kind, message: `${words} Try again in a moment.` }
-  }
-  return { status: 504, code: 'host_no_answer', kind, message: `${words} The change may have gone through there; check before trying again.` }
+  return kind ? linkFailureAnswerOf(kind, method) : null
 }
 
 /**

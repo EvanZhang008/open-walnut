@@ -1,9 +1,12 @@
 import express, { Router, type Request, type RequestHandler } from 'express'
 import type { IntegrationRegistry } from '../core/integration-registry.js'
 import { JobRouteError } from '../core/plugin-jobs/serve.js'
+import { forgetFinalAnswer, noteFinalAnswer } from '../core/hosts/repeat-answers.js'
 import { ORIGIN_HEADER, withCallerOrigin } from '../lib/caller-origin.js'
 import { stampUnproven } from './routes/local-person-proof.js'
 import { classifyLocalRequest } from './middleware/local-trust.js'
+import { markRepeatAnswer } from './middleware/handled-failure.js'
+import { HOST_AWAY_CODES } from './middleware/host-unreachable-answer.js'
 import { requestOrigin } from './middleware/request-origin.js'
 import {
   PluginRuntimeRelayError,
@@ -89,11 +92,17 @@ function requestHeaders(request: Request): Record<string, string> {
   )
 }
 
-/** An error that says its own HTTP answer: a relay's refusal, or a job route's (with its Retry-After). */
-function httpErrorOf(error: unknown): { status: number; message: string; retryAfterS?: number } | null {
-  if (error instanceof JobRouteError) return { status: error.status, message: error.message, ...(error.retryAfterS ? { retryAfterS: error.retryAfterS } : {}) }
-  if (error instanceof PluginRuntimeRelayError) return { status: error.status, message: error.message }
-  return null
+/**
+ * An error that says its own HTTP answer: a relay's refusal, or a job route's (with its
+ * Retry-After). Its `code` goes in the body: an answer that the machine the route lives on is away
+ * (the job's host: host_reconnecting, host_no_answer; a replica's Mac: bridge_offline) is read by
+ * its code, by the request logger and by the browser, and never taken for this route's own server
+ * error (web/middleware/host-unreachable-answer.ts; tests/web/plugin-route-away-answer.test.ts).
+ */
+export function pluginRouteErrorAnswer(error: unknown): { status: number; body: { error: string; code?: string }; retryAfterS?: number } | null {
+  if (!(error instanceof JobRouteError) && !(error instanceof PluginRuntimeRelayError)) return null
+  const retryAfterS = error instanceof JobRouteError ? error.retryAfterS : undefined
+  return { status: error.status, body: { error: error.message, ...(error.code ? { code: error.code } : {}) }, ...(retryAfterS ? { retryAfterS } : {}) }
 }
 
 function requestBody(request: Request): Buffer {
@@ -132,6 +141,8 @@ export function createPluginRouteDispatcher(
     // the plugin marked as an automation (the /api middleware stamps it too; this mount may stand
     // alone), so every plugin's person-only check refuses it as the host's routes do.
     stampUnproven(req, origin, classifyLocalRequest(req).trusted)
+    // One away answer per plugin is the signal; the ones a page or a check polls after it are repeats.
+    const awayKey = `plugin-route-away\u0000${pluginId}`
     const forward = async (send: (request: PluginHttpRelayRequest) => Promise<PluginHttpRelayResponse>) => {
       try {
         const response = await send({
@@ -141,14 +152,19 @@ export function createPluginRouteDispatcher(
           headers: requestHeaders(req),
           body: requestBody(req),
         })
+        // The machine answered: its next away answer is a first one again.
+        forgetFinalAnswer(awayKey)
         res.status(response.status)
         for (const [name, value] of Object.entries(response.headers)) res.setHeader(name, value)
         res.send(response.body)
       } catch (error) {
-        const http = httpErrorOf(error)
+        const http = pluginRouteErrorAnswer(error)
         if (!http) { next(error); return }
         if (http.retryAfterS) res.set('Retry-After', String(http.retryAfterS))
-        res.status(http.status).json({ error: http.message })
+        // A page or a check that polls a route whose machine stays away gets the same answer each
+        // time: the first is the signal (warn), the next ones log at info until it answers again.
+        if (http.body.code && HOST_AWAY_CODES.has(http.body.code) && noteFinalAnswer(awayKey) > 0) markRepeatAnswer(res)
+        res.status(http.status).json(http.body)
       }
     }
     // The leader: what the server half does not answer, the plugin's serving job may.

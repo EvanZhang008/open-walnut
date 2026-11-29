@@ -18,6 +18,7 @@ import {
 } from '../../src/core/plugin-jobs/manager.js'
 import type { PluginJobSpec, PluginJobsSpec, PluginJobStatus } from '../../src/providers/plugin-jobs-core.js'
 import { isSecretKey } from '../../src/core/config-secret-shape.js'
+import { linkFailureKind } from '../../src/providers/link-failure.js'
 import { notifyOutwardDoorsOpened, setOutwardDoorChecker } from '../../src/core/leader/switch/doors.js'
 
 const HOME = '/home/tester/.open-walnut'
@@ -762,7 +763,7 @@ describe('plugin jobs manager: logs', () => {
     expect(logCalls(devbox)).toHaveLength(1)
   })
 
-  it('a disconnected machine: 503, and nothing is sent', async () => {
+  it('a disconnected machine: a link failure (no link) for its route to answer, and nothing is sent', async () => {
     const h = harness({ plugins: [acmePlugin({ runOn: 'devbox' })] })
     const devbox = fakeDaemon('devbox')
     const mgr = h.manager()
@@ -773,12 +774,15 @@ describe('plugin jobs manager: logs', () => {
 
     const err = await mgr.logs('acme-jobs', 'poll', 50).then(() => null, (e: unknown) => e)
     expect(err).toBeInstanceOf(Error)
-    expect((err as { status?: number }).status).toBe(503)
+    // No status of its own: the route answers it as every host link failure (503 host_reconnecting).
+    expect(linkFailureKind(err)).toBe('no-link')
+    expect((err as { status?: number }).status).toBeUndefined()
     expect(devbox.sent).toEqual([])
 
     // A machine the manager never saw is not connected either.
     const never = await mgr.logs('acme-jobs', 'poll', 50, 'other-box').then(() => null, (e: unknown) => e)
-    expect((never as { status?: number }).status).toBe(503)
+    expect(linkFailureKind(never)).toBe('no-link')
+    expect((never as { status?: number }).status).toBeUndefined()
   })
 
   it('an older daemon: 409; a job the daemon does not know: 404', async () => {

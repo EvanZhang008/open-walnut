@@ -17,7 +17,7 @@ import {
 } from '../../src/core/plugin-jobs/manager.js'
 import { forwardJobRoute, JobRouteError, servesFromJob, type JobRouteRequest } from '../../src/core/plugin-jobs/serve.js'
 import type { PluginJobsSpec, PluginJobStatus } from '../../src/providers/plugin-jobs-core.js'
-import { markLinkFailure } from '../../src/providers/link-failure.js'
+import { LINK_FAILURE_KINDS, linkFailureKind, markLinkFailure } from '../../src/providers/link-failure.js'
 
 const HOME = '/home/tester/.open-walnut'
 const BUNDLES = '/d/plugin-jobs/bundles'
@@ -54,7 +54,7 @@ function daemon(hostKey: string, caps: string[], rows: PluginJobStatus[] = []) {
     },
     uploadFile: async () => ({ ok: true }),
   }
-  return { handle, sent, down: () => { up = false }, specs: () => sent.filter((s) => s.cmd === 'jobs.configure').map((s) => s.params.spec as PluginJobsSpec) }
+  return { handle, sent, down: () => { up = false }, up: () => { up = true }, specs: () => sent.filter((s) => s.cmd === 'jobs.configure').map((s) => s.params.spec as PluginJobsSpec) }
 }
 
 function manager(plugins: JobPlugin[] | null) {
@@ -119,7 +119,7 @@ describe('the manager and serving jobs', () => {
     expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'the plugins are still loading', retryAfterS: 2 })
     state.plugins = [plugin(), plugin({ id: 'acme-plain', jobs: { poll: { kind: 'every', everyMs: 300_000, every: '5m' } } })]
     expect(await mgr.serveTarget('acme-plain')).toEqual({ error: 'no job of acme-plain serves routes' })
-    expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'Dev box is not connected, so the job\'s routes cannot be reached', retryAfterS: 5 })
+    expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'Dev box is not connected, so the job\'s routes cannot be reached', retryAfterS: 5, away: true })
     const old = daemon('devbox', [PLUGIN_JOBS_CAPABILITY])
     await mgr.connected(old.handle)
     expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'the daemon on Dev box is older than jobs that serve routes; it is upgraded on its next connect' })
@@ -131,7 +131,39 @@ describe('the manager and serving jobs', () => {
     state.plugins = [plugin({ state: 'disabled' })]
     expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'the plugin is turned off, so its job serves no routes' })
     state.plugins = [plugin({ runOn: LOCAL_HOST })]
-    expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'the daemon of this computer is not connected, so the job\'s routes cannot be reached', retryAfterS: 5 })
+    expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'the daemon of this computer is not connected, so the job\'s routes cannot be reached', retryAfterS: 5, away: true })
+  })
+
+  it('a link that is back but not set up for this Walnut yet is still away: the daemon takes no job command on it', async () => {
+    // 2026-11-28: between a reconnect and its leader.configure the daemon refused jobs.http
+    // ("send leader.configure for this Walnut first"), and the route answered 502.
+    const { mgr } = manager([plugin()])
+    const d = daemon('devbox', BOTH)
+    await mgr.connected(d.handle)
+    expect(await mgr.serveTarget('acme-door')).toEqual({ handle: d.handle, where: 'Dev box' })
+    d.down()
+    mgr.disconnected('devbox')
+    // The socket reads connected again before the manager hears of the new link.
+    d.up()
+    expect(d.handle.connected).toBe(true)
+    expect(await mgr.serveTarget('acme-door')).toEqual({ error: 'Dev box is still connecting, so the job\'s routes cannot be reached', retryAfterS: 5, away: true })
+    const before = d.sent.length
+    const err = await mgr.logs('acme-door', 'worker', 10).catch((e) => e)
+    expect(linkFailureKind(err)).toBe('no-link')
+    expect((err as Error).message).toBe('devbox is still connecting')
+    expect((err as { status?: unknown }).status).toBeUndefined()
+    expect(d.sent.length).toBe(before)
+    await mgr.connected(d.handle)
+    expect(await mgr.serveTarget('acme-door')).toEqual({ handle: d.handle, where: 'Dev box' })
+  })
+
+  it('the drop of another connection to the same host never makes the one in use read as away', async () => {
+    const { mgr } = manager([plugin()])
+    const d = daemon('devbox', BOTH)
+    await mgr.connected(d.handle)
+    // A connection replaced earlier goes down late: this record's own link is still up.
+    mgr.disconnected('devbox')
+    expect(await mgr.serveTarget('acme-door')).toEqual({ handle: d.handle, where: 'Dev box' })
   })
 
   it('servesFromJob: a plugin with a serving job that is not off', () => {
@@ -205,26 +237,48 @@ describe('forwardJobRoute', () => {
     expect((await forwardJobRoute(t.deps, request()).catch((e) => e)).retryAfterS).toBeUndefined()
   })
 
-  it('no machine to ask answers 503 with its reason, without asking anyone', async () => {
-    const err = await forwardJobRoute({ home: HOME, serveTarget: async () => ({ error: 'Dev box is not connected', retryAfterS: 5 }) }, request()).catch((e) => e)
-    expect(err).toMatchObject({ status: 503, message: 'Dev box is not connected', retryAfterS: 5 })
+  it('no machine to ask answers 503 host_reconnecting with its reason, without asking anyone; a reason that is the route\'s own state has no code', async () => {
+    const away = await forwardJobRoute({ home: HOME, serveTarget: async () => ({ error: 'Dev box is not connected', retryAfterS: 5, away: true as const }) }, request()).catch((e) => e)
+    expect(away).toMatchObject({ status: 503, message: 'Dev box is not connected', retryAfterS: 5, code: 'host_reconnecting' })
+    const own = await forwardJobRoute({ home: HOME, serveTarget: async () => ({ error: 'the plugins are still loading', retryAfterS: 2 }) }, request()).catch((e) => e)
+    expect(own).toMatchObject({ status: 503, message: 'the plugins are still loading', retryAfterS: 2 })
+    expect(own.code).toBeUndefined()
   })
 
-  it('a link failure answers by its kind: no link 503 (ask again), lost 502 (may have run), no answer 504; one that never answers is cut', async () => {
-    const failing = (kind: 'no-link' | 'lost' | 'no-answer' | null) => target(() => {
-      const err = new Error(`link trouble ${kind}`)
-      throw kind ? markLinkFailure(err, kind) : err
-    })
-    expect(await forwardJobRoute(failing('no-link').deps, request()).catch((e) => e)).toMatchObject({ status: 503, retryAfterS: 5, message: 'Dev box could not be reached: link trouble no-link' })
+  const failing = (kind: 'no-link' | 'lost' | 'no-answer' | null) => target(() => {
+    const err = new Error(`link trouble ${kind}`)
+    throw kind ? markLinkFailure(err, kind) : err
+  })
+  const read = (method = 'GET') => request({ method, body: Buffer.alloc(0) })
+
+  // Every kind the source names: a new one fails here until the door says what it answers.
+  it.each(LINK_FAILURE_KINDS)('a read that met a link failure (%s) answers 503 host_reconnecting, to be asked again', async (kind) => {
+    for (const method of ['GET', 'HEAD']) {
+      const err = await forwardJobRoute(failing(kind).deps, read(method)).catch((e) => e)
+      expect(err).toBeInstanceOf(JobRouteError)
+      expect(err).toMatchObject({ status: 503, code: 'host_reconnecting', retryAfterS: 5 })
+    }
+  })
+
+  it('a write answers by the kind: one that never went out 503 (ask again), one that went out 504 host_no_answer (it may have run)', async () => {
+    expect(await forwardJobRoute(failing('no-link').deps, request()).catch((e) => e)).toMatchObject({ status: 503, code: 'host_reconnecting', retryAfterS: 5, message: 'Dev box could not be reached: link trouble no-link' })
     const lost = await forwardJobRoute(failing('lost').deps, request()).catch((e) => e)
-    expect(lost).toMatchObject({ status: 502, message: 'the link to Dev box closed before it answered; the request may have run there' })
+    expect(lost).toMatchObject({ status: 504, code: 'host_no_answer', message: 'the link to Dev box closed before it answered; the request may have run there' })
     expect(lost.retryAfterS).toBeUndefined()
-    expect(await forwardJobRoute(failing('no-answer').deps, request()).catch((e) => e)).toMatchObject({ status: 504, message: 'Dev box did not answer within 10 s' })
-    expect(await forwardJobRoute(failing(null).deps, request()).catch((e) => e)).toMatchObject({ status: 502, message: 'Dev box could not be asked: link trouble null' })
+    expect(await forwardJobRoute(failing('no-answer').deps, request()).catch((e) => e)).toMatchObject({ status: 504, code: 'host_no_answer', message: 'Dev box did not answer within 10 s' })
+  })
+
+  it('an error that is not the link\'s is the route\'s own 502, with no code; a daemon that never answers is cut as no answer', async () => {
+    const own = await forwardJobRoute(failing(null).deps, request()).catch((e) => e)
+    expect(own).toMatchObject({ status: 502, message: 'Dev box could not be asked: link trouble null' })
+    expect(own.code).toBeUndefined()
     const silent = target(() => new Promise(() => {}))
-    const started = Date.now()
+    let started = Date.now()
     const err = await forwardJobRoute({ ...silent.deps, timeoutMs: 100 }, request()).catch((e) => e)
-    expect(err).toMatchObject({ status: 504, message: 'Dev box did not answer within 0 s' })
+    expect(err).toMatchObject({ status: 504, code: 'host_no_answer', message: 'Dev box did not answer within 0 s' })
+    expect(Date.now() - started).toBeLessThan(2_000)
+    started = Date.now()
+    expect(await forwardJobRoute({ ...target(() => new Promise(() => {})).deps, timeoutMs: 100 }, read()).catch((e) => e)).toMatchObject({ status: 503, code: 'host_reconnecting' })
     expect(Date.now() - started).toBeLessThan(2_000)
   })
 
