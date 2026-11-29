@@ -121,15 +121,34 @@ export interface BackendHostView {
   phase: string
   program?: string
   server?: { pluginBackends?: unknown } | null
+  /** When its replica last reported (ms since the epoch). */
+  lastReportAt?: number
+}
+
+/**
+ * How long a report stays the replica's own while the leader looks at the host again ('checking',
+ * 'starting': a settings change of its spec, a reconnect's reconcile). Past it, or in any other
+ * phase, the report is gone. 2026-11-29, the plugin backend rehearsal: a settings change on the
+ * leader set the phase to 'checking' for a moment, the leader ran both placed plugins itself for a
+ * fifth of a second while the machine that led before still ran them.
+ */
+export const BACKEND_REPORT_FRESH_MS = 75_000
+
+/** Whether `view` holds a report of its replica that still stands at `now`. */
+export function backendReportStands(view: BackendHostView | undefined, now: number = Date.now()): boolean {
+  if (!view || !view.server) return false
+  if (view.phase === 'running') return true
+  if (view.phase !== 'checking' && view.phase !== 'starting') return false
+  return typeof view.lastReportAt === 'number' && now - view.lastReportAt <= BACKEND_REPORT_FRESH_MS
 }
 
 /**
  * Whether the leader runs `pluginId`'s backend itself: yes, unless it is placed on a host whose
  * replica reports it live now. `placedOn` null: not placed (the experiment off, or the leader).
  */
-export function leaderRunsBackend(pluginId: string, placedOn: string | null, view: BackendHostView | undefined): { runs: boolean; why: string } {
+export function leaderRunsBackend(pluginId: string, placedOn: string | null, view: BackendHostView | undefined, now: number = Date.now()): { runs: boolean; why: string } {
   if (!placedOn) return { runs: true, why: 'it is not placed on another machine' }
-  if (!view || view.phase !== 'running' || !view.server) return { runs: true, why: `${placedOn} has no fresh report` }
+  if (!view || !view.server || !backendReportStands(view, now)) return { runs: true, why: `${placedOn} has no fresh report` }
   if (view.program !== 'replica') return { runs: true, why: `${placedOn} runs ${view.program === 'fallback' ? 'its fallback program' : 'no Walnut replica'}` }
   const reports = view.server.pluginBackends
   const report = reports && typeof reports === 'object' && !Array.isArray(reports) ? (reports as Record<string, PluginBackendReport | undefined>)[pluginId] : undefined

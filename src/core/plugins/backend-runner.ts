@@ -13,7 +13,7 @@
  */
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
 import { formerLeaderHost } from './plugins-on-hosts.js'
-import { backendsPlacedOn, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
+import { backendReportStands, backendsPlacedOn, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
 import { noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
 import { withoutConfigKeys } from './credential-places.js'
 
@@ -103,8 +103,8 @@ function reportOf(view: BackendHostView | undefined, pluginId: string): { wroteS
 }
 
 /** A host's view that is a fresh report of its replica (whatever it says of each plugin). */
-function reported(view: BackendHostView | undefined): boolean {
-  return !!view && view.phase === 'running' && !!view.server && view.program === 'replica'
+function reported(view: BackendHostView | undefined, now: number): boolean {
+  return !!view && backendReportStands(view, now) && view.program === 'replica'
 }
 
 export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): LeaderBackendRunner {
@@ -121,14 +121,14 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
 
   /** Where `id` runs now: here (null), or held with why and the host that runs it. */
   function decide(id: string, host: string | null, view: BackendHostView | undefined): { why: string; host: string | null } | null {
-    const d = leaderRunsBackend(id, host, view)
+    const d = leaderRunsBackend(id, host, view, now())
     if (!d.runs && host) return { why: d.why, host }
     // Once it wrote a credential on a machine, never here: not while that machine is away, not on a
     // plugin error there, not with the experiment off, not after this server restarts.
     const kept = recordHold(id, deps.home)
     if (kept) return { why: kept.why, host: null }
     const boot = deps.bootHeld?.get(id)
-    if (boot && boot === host && !reported(view) && now() - started < grace) return { why: bootHoldWords(boot), host: null }
+    if (boot && boot === host && !reported(view, now()) && now() - started < grace) return { why: bootHoldWords(boot), host: null }
     return null
   }
 
@@ -154,7 +154,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     for (const id of new Set([...placed.keys(), ...away.keys()])) {
       const host = placed.get(id) ?? null
       const view = host ? deps.view(host) : undefined
-      if (host && reported(view) && reportOf(view, id)?.wroteSecret === true) noteBackendWroteSecret(id, host, deps.home)
+      if (host && reported(view, now()) && reportOf(view, id)?.wroteSecret === true) noteBackendWroteSecret(id, host, deps.home)
       const next = decide(id, host, view)
       if (next?.host) noteBackendHeld(id, next.host, deps.home)
       const was = away.get(id)

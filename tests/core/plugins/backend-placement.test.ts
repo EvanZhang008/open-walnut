@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import {
-  backendIdList, backendsPlacedOn, checkBackendPlacement, formerLeaderPlacementWords, leaderRunsBackend, type BackendHostView,
+  BACKEND_REPORT_FRESH_MS, backendIdList, backendsPlacedOn, checkBackendPlacement, formerLeaderPlacementWords, leaderRunsBackend, type BackendHostView,
 } from '../../../src/core/plugins/backend-placement.js'
 import { createLeaderBackendRunner, placedBackends, pluginBackendSettingsFor } from '../../../src/core/plugins/backend-runner.js'
 import { backendRecordFile, backendRecordOf, noteBackendSignedInHere, _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
@@ -95,6 +95,19 @@ describe('one runner: the leader runs it until the host reports it live there', 
     expect(leaderRunsBackend('jira', 'oldmac', { phase: 'running', program: 'replica', server: {} }).runs).toBe(true)
     const notLoaded = leaderRunsBackend('jira', 'oldmac', { phase: 'running', program: 'replica', server: { pluginBackends: { jira: { state: 'not-loaded', why: 'no settings for it in the handed-over home' } } } })
     expect(notLoaded).toEqual({ runs: true, why: 'oldmac does not run it: no settings for it in the handed-over home' })
+  })
+
+  // 2026-11-29, the plugin backend rehearsal: a settings change on the leader re-checks the host
+  // ('checking'), and the leader ran both placed plugins for a fifth of a second beside the old machine.
+  it('a look at the host again (checking, starting) keeps a fresh report standing; a stale one or another phase does not', () => {
+    const at = 1_000_000
+    const view = { ...live(), lastReportAt: at }
+    for (const phase of ['checking', 'starting']) {
+      expect(leaderRunsBackend('jira', 'oldmac', { ...view, phase }, at + 30_000).runs).toBe(false)
+      expect(leaderRunsBackend('jira', 'oldmac', { ...view, phase }, at + BACKEND_REPORT_FRESH_MS + 1).runs).toBe(true)
+      expect(leaderRunsBackend('jira', 'oldmac', { ...live(), phase }, at).runs).toBe(true)
+    }
+    for (const phase of ['waiting-for-host', 'error', 'off', 'installing', 'unsupported']) expect(leaderRunsBackend('jira', 'oldmac', { ...view, phase }, at + 1).runs).toBe(true)
   })
 
   it('skips it only while that host\'s fresh replica report says it is live', () => {
