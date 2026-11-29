@@ -155,6 +155,8 @@ export async function takeoverFault(c: Checks, s: TakeoverStage, fault: Takeover
     // The fault.
     const t0 = Date.now()
     if (fault === 'kill') await ioA.op('signal', pidA, 'SIGKILL')
+    // What the killed pid is a moment later (gone, as a crash leaves it), for the restart's check below.
+    const killedThen = fault === 'kill' ? await sleep(2_000).then(() => ioA.op('procInfo', pidA)) : ''
     if (fault === 'cut') await ioA.op('write', cutFile(A), `cut at ${new Date(t0).toISOString()}\n`)
     if (fault === 'sleep') await ioA.op('signal', pidA, 'SIGSTOP')
     log(`${label}: fault at ${new Date(t0).toISOString()}`)
@@ -204,7 +206,7 @@ export async function takeoverFault(c: Checks, s: TakeoverStage, fault: Takeover
     const after = await ioA.op('readMarker', A.home)
     c.add(`${label}: A started again comes up as the standby of its home, naming B, marked as taken over`,
       aAgain.ok && st?.json?.standby === true && st.json.leader === B.id && st.json.permit?.mayAct !== true && !!after?.takeover,
-      aAgain.ok ? JSON.stringify({ standby: st?.json?.standby, leader: st?.json?.leader, marker: after ? { to: after.to, takeover: after.takeover, switchId: after.switchId } : null, watch: st?.json?.takeover?.state }) : lastLines(await aAgain.logText(), 4))
+      aAgain.ok ? JSON.stringify({ standby: st?.json?.standby, leader: st?.json?.leader, marker: after ? { to: after.to, takeover: after.takeover, switchId: after.switchId } : null, watch: st?.json?.takeover?.state }) : `${lastLines(await aAgain.logText(), 4)} | 2 s after the fault: ${killedThen || '(no kill)'} | now: ${await ioA.op('procInfo', pidA)}`)
     const write = aAgain.ok ? await s.api(A, 'POST', '/api/tasks', { title: 'written on the old leader', project: 'Rehearsal' }).catch(() => null) : null
     c.add(`${label}: a write on A is refused (handed over)`, write?.status === 409, `${write?.status} ${JSON.stringify(write?.json)?.slice(0, 160)}`)
 

@@ -269,6 +269,18 @@ export const OPS = {
   envOfPid,
   alive: (pid: number): boolean => alive(pid),
   /**
+   * What pid `pid` is now, for a check that finds it still answering: gone, or its state (Z a zombie), parent, thread
+   * group (another process's thread when not `pid`), start tick against the one recorded at its start here, command.
+   */
+  procInfo: (pid: number): string => {
+    if (!alive(pid)) return `pid ${pid}: gone`
+    const status = (() => { try { return fs.readFileSync(`/proc/${pid}/status`, 'utf8') } catch { return '' } })()
+    const field = (k: string) => new RegExp(`^${k}:\\s*(.*)$`, 'm').exec(status)?.[1]?.trim() ?? '?'
+    const cmd = (() => { try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ').trim().slice(0, 160) } catch { return '?' } })()
+    const known = startedHere.get(pid)
+    return `pid ${pid}: state ${field('State')}, ppid ${field('PPid')}, tgid ${field('Tgid')}, start tick ${startTick(pid)}${known === undefined ? ' (not started here)' : ` (recorded ${known}: ${startTick(pid) === known ? 'the same process' : 'another process'})`}, cmd ${cmd || '(none)'}`
+  },
+  /**
    * Which daemon shape the servers of one machine ran, from their own logs (every server and standby of a
    * machine logs into its daemon dir): how many times a server started the daemon in its own process, and how
    * many times one used a daemon program (its `local daemon ready` with a port).
