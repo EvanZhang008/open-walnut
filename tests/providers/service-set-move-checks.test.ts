@@ -4,7 +4,7 @@
  * Guards review round 1: B4 (a stop counts only when the CLI is proven gone; sessions whose record
  * reads error or a stale stopped while their CLI lives are listed), B5 (work after the turn and a
  * fresh read of the host, never the stored status alone), B6 (this Walnut's triggers and plugin jobs
- * on the shared daemon emptied for its home), should-fix 7 (the follower stop is checked) and
+ * on the shared daemon emptied for its home, and its bridge there turned off), should-fix 7 (the follower stop is checked) and
  * should-fix 12 (host_exec runs of this Walnut's tasks hold the move).
  */
 import { describe, expect, it } from 'vitest'
@@ -171,13 +171,36 @@ describe('openWorkThere (should-fix 12)', () => {
 })
 
 describe('dropWalnutScope (B6)', () => {
-  it('empties this Walnut\'s triggers and plugin jobs for its home, the way the leader configures them', async () => {
+  it('empties this Walnut\'s triggers and plugin jobs and turns its bridge off, for its home, the way the leader configures them', async () => {
     const { l, sent } = link({ caps: ['plugin-jobs-v1', 'walnut-scope-v1'] })
     await dropWalnutScope(l)
     expect(sent).toEqual([
       { cmd: 'triggers.configure', params: { config: { version: 1, triggers: [] }, home: HOME } },
       { cmd: 'jobs.configure', params: { home: HOME, spec: { v: 1, home: HOME, walnutId: '0123456789abcdef0123', jobs: [] } } },
+      // 2026-11-29: left on, the shared daemon and the set's took the companion's bridge from each other every ~1.5 s.
+      { cmd: 'bridge.configure', params: { home: HOME, enabled: false } },
     ])
+  })
+
+  it('turns the bridge off on a daemon without plugin jobs too; one that does not know the command has no bridge to turn off', async () => {
+    const noJobs = link({ caps: ['walnut-scope-v1'] })
+    await dropWalnutScope(noJobs.l)
+    expect(noJobs.sent.map((s) => s.cmd)).toEqual(['triggers.configure', 'bridge.configure'])
+    const older = link({ caps: ['walnut-scope-v1'], replies: { 'bridge.configure': { ok: false, error: 'unknown command: bridge.configure' } } })
+    await expect(dropWalnutScope(older.l)).resolves.toBeUndefined()
+  })
+
+  it('a bridge that was not turned off is no drop, and says which home on which host (the move gives up this try and tries again later)', async () => {
+    await expect(dropWalnutScope(link({ caps: ['walnut-scope-v1'], replies: { 'bridge.configure': { ok: false, error: 'disk full' } } }).l))
+      .rejects.toThrow(`did not turn this Walnut's bridge off for home ${HOME} on h (disk full)`)
+    // A daemon gone mid-move: the send's own bound ends it, and that is no drop either.
+    const gone = link({ caps: ['walnut-scope-v1'] })
+    const send = gone.l.send
+    gone.l.send = async (cmd, p, t) => {
+      if (cmd === 'bridge.configure') { expect(t).toBe(20_000); throw new Error('daemon command timeout: bridge.configure (20000ms)') }
+      return send(cmd, p, t)
+    }
+    await expect(dropWalnutScope(gone.l)).rejects.toThrow(/bridge off .*timeout/)
   })
 
   it('a released clock with fires still to deliver, or a refusal, is no drop', async () => {

@@ -231,22 +231,24 @@ export async function configureOldMachineHostService(o: OldMachineHostServiceInp
 // ---- before the stop ------------------------------------------------------------------------
 
 /**
- * This machine's daemon drops this Walnut's trigger set and its bridge (and this server pushes
- * neither again until it exits: own-bridge-hold.ts; a trigger push past the handover is refused by
- * the outward door 'trigger-arm'). Both answers are returned; one that failed says so.
+ * This machine's daemon drops this Walnut's trigger set and its bridge (the switch's part of the
+ * leaving duties, providers/daemon-leave.ts SWITCH_DROPS; and this server pushes neither again until
+ * it exits: own-bridge-hold.ts; a trigger push past the handover is refused by the outward door
+ * 'trigger-arm'). Both answers are returned; one that failed says so.
  */
 export async function dropOwnDaemonDuties(o: { daemon?: OwnDaemon; home: string }): Promise<HookResult<{ triggers: boolean; bridge: boolean }>> {
-  const { holdOwnBridge } = await import('../own-bridge-hold.js')
+  const [{ holdOwnBridge }, { sendOff, SWITCH_DROPS }] = await Promise.all([import('../own-bridge-hold.js'), import('../../../providers/daemon-leave.js')])
   holdOwnBridge(true)
   const d = await ownDaemon(o.daemon)
   const home = path.resolve(o.home)
-  const [t, b] = await Promise.all([
-    d.send('triggers.configure', { home, config: { version: 1, triggers: [] } }, 20_000).catch((err: unknown) => ({ ok: false, error: why(err) })),
-    d.send('bridge.configure', { home, enabled: false }, 20_000).catch((err: unknown) => ({ ok: false, error: why(err) })),
-  ])
-  if (t.ok === true && b.ok === true) return { ok: true, triggers: true, bridge: true }
-  return { ok: false, why: [t.ok === true ? '' : `the trigger set: ${String(t.error ?? 'refused')}`, b.ok === true ? '' : `the bridge: ${String(b.error ?? 'refused')}`].filter(Boolean).join('; ') }
+  const replies = await Promise.all(SWITCH_DROPS.map((id) => sendOff(d, id, home, { timeoutMs: 20_000 })))
+  const failed = SWITCH_DROPS.flatMap((id, i) => (replies[i]!.ok === true ? [] : [`${SWITCH_WORDS[id]}: ${String(replies[i]!.error ?? 'refused')}`]))
+  if (!failed.length) return { ok: true, triggers: true, bridge: true }
+  return { ok: false, why: failed.join('; ') }
 }
+
+/** How the switch names each duty it drops in its answer. */
+const SWITCH_WORDS: Readonly<Record<string, string>> = { triggers: 'the trigger set', bridge: 'the bridge' }
 
 /**
  * The switch rolled back while this server runs on (its handover cancelled before the stop): the

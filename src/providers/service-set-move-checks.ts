@@ -17,9 +17,11 @@
  *                   or a daemon that cannot answer cli.holder is no proof.
  *   openWorkThere   other work of this Walnut there: commands under way on the link, and the
  *                   host_exec runs of this Walnut's tasks (exec.list).
- *   dropWalnutScope this Walnut's triggers and plugin jobs on the shared daemon emptied, the way the
- *                   leader configures them (triggers.configure, jobs.configure for its home), so
- *                   that daemon neither checks nor fires them nor resumes a session for a fire;
+ *   dropWalnutScope this Walnut's triggers and plugin jobs on the shared daemon emptied, and its
+ *                   bridge there turned off, the way the leader configures them (the leaving
+ *                   duties, daemon-leave.ts), so that daemon neither checks nor fires them nor
+ *                   resumes a session for a fire, and dials this Walnut's companion no more (it
+ *                   and the set's daemon would take the companion's bridge from each other);
  *                   none left armed (a trigger a journal record holds is armed again by the daemon)
  *                   and no fire undelivered.
  *   moveBlocker     a shared daemon the move must not touch at all: one older than the per-Walnut
@@ -41,6 +43,7 @@ import { judgedHereRecords } from '../core/sessions/judge-of.js'
 import type { CliHolderAnswer } from './remote-session-manager.js'
 import type { MoveSession, StopResult } from './service-set-move.js'
 import { HostRevokedError, revokedAs } from '../core/session-channel/revoked-hosts.js'
+import { sendOff, unknownCommand } from './daemon-leave.js'
 
 /** The link's part these checks use (service-set-move-link.ts SetLinkConn). */
 export interface MoveCheckLink {
@@ -264,7 +267,12 @@ export async function moveBlocker(link: Pick<MoveCheckLink, 'hasCapability'>, tr
   return null
 }
 
-/** Empty this Walnut's triggers and plugin jobs on the shared daemon (for its home only). Throws when not done. */
+/**
+ * Turn this Walnut's leaving duties off on the shared daemon (for its home only, daemon-leave.ts):
+ * its triggers and plugin jobs emptied, its bridge off (the follower is stopped before, in the wait:
+ * stopFollowerThere). Throws when one is not done; the move then gives up this try, the redial gives
+ * the shared daemon all of them back, and the move tries again later.
+ */
 export async function dropWalnutScope(link: MoveCheckLink): Promise<void> {
   const home = link.home
   // The outward doors (leader/switch/doors.ts): only the machine holding the write permission changes
@@ -274,7 +282,7 @@ export async function dropWalnutScope(link: MoveCheckLink): Promise<void> {
     assertOutwardDoor('plugin-jobs', link.hostKey)
   }
   if (!link.hasCapability(WALNUT_SCOPE_CAPABILITY)) throw new Error(`the shared daemon has no ${WALNUT_SCOPE_CAPABILITY}`)
-  const t = await link.send('triggers.configure', { config: { version: 1, triggers: [] }, home }, 30_000)
+  const t = await sendOff(link, 'triggers', home, { timeoutMs: 30_000 })
   if (t.ok !== true) throw new Error(`the shared daemon did not drop this Walnut's triggers (${String(t.error ?? 'no answer')})`)
   const pending = (Array.isArray(t.released) ? t.released as Array<{ pending?: unknown }> : []).filter((r) => Number(r?.pending) > 0)
   // A released clock with fires nobody acked would be started there by the daemon itself.
@@ -283,10 +291,13 @@ export async function dropWalnutScope(link: MoveCheckLink): Promise<void> {
   // (A daemon that does not count them answers neither: its journal was drained before, M3.)
   if (Number(t.armed) > 0) throw new Error(`${Number(t.armed)} of this Walnut's triggers there stay armed (held by its offline journal)`)
   if (Number(t.draining) > 0) throw new Error(`${Number(t.draining)} of this Walnut's triggers there still have fires to deliver`)
-  if (!link.hasCapability('plugin-jobs-v1')) return
-  const walnutId = await link.walnutId()
-  const j = await link.send('jobs.configure', { home, spec: { v: 1, home, walnutId, jobs: [] } }, 30_000)
-  if (j.ok !== true) throw new Error(`the shared daemon did not drop this Walnut's plugin jobs (${String(j.error ?? 'no answer')})`)
+  if (link.hasCapability('plugin-jobs-v1')) {
+    const j = await sendOff(link, 'jobs', home, { walnutId: await link.walnutId(), timeoutMs: 30_000 })
+    if (j.ok !== true) throw new Error(`the shared daemon did not drop this Walnut's plugin jobs (${String(j.error ?? 'no answer')})`)
+  }
+  // Every daemon with walnut-scope-v1 keeps one bridge per home; one that does not know the command has none.
+  const b = await sendOff(link, 'bridge', home, { timeoutMs: 20_000 })
+  if (b.ok !== true && !unknownCommand(b)) throw new Error(`the shared daemon did not turn this Walnut's bridge off for home ${home} on ${link.hostKey} (${String(b.error ?? 'no answer')})`)
 }
 
 /** One disarmed trigger's exact state on the shared daemon (a triggers.state.snapshot reply's state and digest). */
@@ -387,9 +398,9 @@ export async function stopFollowerThere(link: MoveCheckLink, sleep: (ms: number)
   // A daemon with no followers at all has none of this Walnut's to stop.
   if (!link.hasCapability('host-server-v1')) return
   const home = link.home
-  const r = await link.send('server.configure', { home, spec: null }, 15_000)
+  const r = await sendOff(link, 'follower', home, { timeoutMs: 15_000 })
   if (r.ok !== true) {
-    if (/unknown command/i.test(String(r.error ?? ''))) return
+    if (unknownCommand(r)) return
     throw new Error(`server.configure was refused (${String(r.error ?? 'no answer')})`)
   }
   let state = ''

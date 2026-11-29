@@ -183,6 +183,17 @@ describe('a leader restart mid-move keeps the triggers\' memory', () => {
     expect(done?.memory).toBeUndefined()
   })
 
+  it('a move turns this Walnut\'s bridge off on the shared daemon before its flip, past its own hold (2026-11-29: left on, both daemons dialled the companion)', async () => {
+    const m = machine()
+    const l = await leader(m)
+    await l.connect()
+    await l.link.check()
+    expect((await kept())?.phase).toBe('done')
+    const off = m.log.indexOf('bridge.configure@shared')
+    expect(off, m.log.join(' ')).toBeGreaterThan(-1)
+    expect(off).toBeLessThan(m.log.indexOf('relink:set'))
+  })
+
   it('restart after the drop (holding): the shared daemon no longer gives it, and the set is seeded with the kept copy', async () => {
     const m = machine()
     await runUntilCut(m, 'stop')

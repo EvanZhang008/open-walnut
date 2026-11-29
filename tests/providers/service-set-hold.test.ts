@@ -21,7 +21,8 @@ describe('setHoldKind: every command that starts work there is held', () => {
   it('send is refused (the runner keeps it pending); a start, every other work command and the pushes that start work wait', () => {
     expect(setHoldKind('send', {})).toBe('refuse')
     for (const cmd of ['start', 'acpStart', 'acpNewSession', 'acpSend', 'acpSteer', 'acpRespond', 'oneshot.run', 'oneshot.prewarm', 'exec.run', 'exec.script', 'sendRaw', 'bridgeResume',
-      'server.configure', 'triggers.configure', 'jobs.configure']) {
+      // The bridge too: a re-push (its tick) must not turn it back on on the shared daemon before the flip.
+      'server.configure', 'triggers.configure', 'jobs.configure', 'bridge.configure']) {
       expect(setHoldKind(cmd, {}), cmd).toBe('wait')
     }
     // An agent.<op> frame by the command it runs.

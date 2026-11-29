@@ -227,7 +227,7 @@ describe('ServiceSetLink', () => {
     await t.link.check()
     // The follower is stopped and seen off first, then the session, then this Walnut's triggers there.
     // Review round 2, M-L1: this Walnut's triggers there go before any session stops (no fire there resumes one).
-    expect(t.calls).toEqual(['provision', 'hold', 'server.configure', 'server.status', 'triggers.configure', 'stop:s1', 'relink', 'release', 'redeliver', 'notice-clear'])
+    expect(t.calls).toEqual(['provision', 'hold', 'server.configure', 'server.status', 'triggers.configure', 'bridge.configure', 'stop:s1', 'relink', 'release', 'redeliver', 'notice-clear'])
     expect(await serviceSetMoves.read('ssh:h')).toMatchObject({ phase: 'done', set: SET })
     expect(await t.link.sshDir()).toEqual({ dir: rt, set: SET })
     expect(t.link.standing).toBe('own')
@@ -275,7 +275,7 @@ describe('ServiceSetLink', () => {
       'provision',
       // Pairing over the link to the shared daemon: the set's walnut-net takes this leader's list, the relay and this machine's walnut-net list it.
       'net-id', `register:${SET_EP.slice(0, 4)}:h-set`, 'apply',
-      'hold', 'server.configure', 'server.status', 'triggers.configure', 'stop:s1',
+      'hold', 'server.configure', 'server.status', 'triggers.configure', 'bridge.configure', 'stop:s1',
       'relink',
       // Done: the held work goes at once (review round 2, X1), then this leader dials the shared
       // endpoint no more and takes only itself off its list.
@@ -505,7 +505,7 @@ describe('ServiceSetLink', () => {
       }
       await t.link.check()
       expect(await serviceSetMoves.read('ssh:h')).toMatchObject({ phase: 'done' })
-      expect(t.calls).toEqual(['provision', 'hold', 'server.configure', 'server.status', 'triggers.configure', 'triggers.state.snapshot', 'stop:s1', 'drain-journal', 'relink', 'triggers.state.seed', 'release', 'redeliver', 'notice-clear'])
+      expect(t.calls).toEqual(['provision', 'hold', 'server.configure', 'server.status', 'triggers.configure', 'bridge.configure', 'triggers.state.snapshot', 'stop:s1', 'drain-journal', 'relink', 'triggers.state.seed', 'release', 'redeliver', 'notice-clear'])
       expect(seeds).toEqual([{ on: SET, params: { home: '/home/u/.open-walnut', triggerId: 't1', state: STATE, digest: 'dg' } }])
     })
 
@@ -567,8 +567,8 @@ describe('ServiceSetLink', () => {
       await t.link.check()
       expect((await hostServiceSets.read('ssh:h'))?.movedAt).toBeUndefined()
       expect(await serviceSetMoves.read('ssh:h')).toBe(null)
-      // Round 3, S3: what this leader pushed to the daemon that answered there goes first (triggers, follower).
-      expect(t.calls).toEqual(['triggers.configure', 'server.configure', 'server.status', 'relink'])
+      // Round 3, S3: what this leader pushed to the daemon that answered there goes first (triggers, bridge, follower).
+      expect(t.calls).toEqual(['triggers.configure', 'bridge.configure', 'server.configure', 'server.status', 'relink'])
       // The redial goes to today's dir: the set's dir only while a move points there.
       expect(await t.link.sshDir()).toBe(null)
     })

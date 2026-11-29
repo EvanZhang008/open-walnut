@@ -1,25 +1,26 @@
 /**
  * The hold a service set move puts on one host link (service-set-move.ts): while it is on, no work
  * of this Walnut reaches the daemon the link reaches now (another Walnut's shared daemon), and no
- * setting that would start work there (this Walnut's follower, its triggers, its plugin jobs) is
- * pushed there again. One gate, by the kind of the command, in DaemonConnection.send: every caller
- * goes through it, so no caller is missed (review round 1, B3: the hold covered only `start` and
- * `send`, and an ACP start, a one-shot or a host_exec run went on to the shared daemon).
+ * setting that would make that daemon act by itself (this Walnut's follower, its triggers, its plugin
+ * jobs, its bridge) is pushed there again. One gate, by the kind of the command, in
+ * DaemonConnection.send: every caller goes through it, so no caller is missed (review round 1,
+ * B3: the hold covered only `start` and `send`, and an ACP start, a one-shot or a host_exec run went on to the shared daemon).
  *
  *   refuse  `send`: refused in the words of a link that is down, so the runner keeps the rows
  *           pending under its host-away words and sends them on the release (its contract).
  *   wait    a `start` (a session started during the hold has no runner row to keep it: refused, it
  *           ended in error and never ran; drill round 3, R3-1), and every other command that starts
  *           or feeds work (ACP, one-shot, host_exec, a raw write)
- *           and the per-Walnut pushes that start work there (server.configure, triggers.configure,
- *           jobs.configure): it waits for the release and then goes to whatever the link reaches,
- *           the set's service after a move, the shared daemon after a put-back. The move's own
+ *           and the per-Walnut pushes that make the daemon act by itself (server.configure,
+ *           triggers.configure, jobs.configure, bridge.configure: the leaving duties): it waits
+ *           for the release and then goes to whatever the link reaches, the set's service after a move, the shared daemon after a put-back. The move's own
  *           commands pass (pastSetHold).
  *
  * It also counts the work commands under way, so the move waits for the ones that passed the gate
  * just before the hold (drained) before it judges the sessions quiet.
  */
 import { resolveAgentCommand } from './agent-command-map.js'
+import { LEAVING_COMMANDS } from './daemon-leave.js'
 
 /** Marks a command the move itself sends during its hold. A symbol: JSON never carries it. */
 export const PAST_SET_HOLD: unique symbol = Symbol('past-service-set-hold')
@@ -35,8 +36,12 @@ const WORK = new Set([
   'acpStart', 'acpNewSession', 'acpSend', 'acpSteer', 'acpRespond', 'acpSetConfigOption',
   'oneshot.run', 'oneshot.prewarm', 'exec.run', 'exec.script',
 ])
-/** This Walnut's pushes that start work on the daemon by themselves (its follower, triggers, plugin jobs). */
-const STARTS_WORK_THERE = new Set(['server.configure', 'triggers.configure', 'jobs.configure'])
+/**
+ * This Walnut's pushes that make the daemon act by itself (its follower, triggers, plugin jobs,
+ * bridge): the leaving duties (daemon-leave.ts), which the move turns off there. One held now waits,
+ * so a re-push (the bridge's tick) cannot turn one back on before the flip.
+ */
+const STARTS_WORK_THERE = LEAVING_COMMANDS
 
 /** Longest a held command waits: past every bound of one move (the stops, the flip, two reconnects). */
 export const SET_HOLD_MAX_WAIT_MS = 15 * 60_000

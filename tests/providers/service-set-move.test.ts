@@ -313,7 +313,7 @@ describe('service set move', () => {
     h.live.shared.set('s1', false)
     const out = await runMove(h.deps({ dropScope: async () => { h.log.push('drop-scope'); throw new Error('1 clock routine there still had fires to deliver') } }))
     expect(out).toMatchObject({ result: 'gave_up' })
-    expect((out as { why: string }).why).toMatch(/triggers and plugin jobs .* were not dropped \(1 clock routine/)
+    expect((out as { why: string }).why).toMatch(/triggers, plugin jobs and bridge .* were not all turned off \(1 clock routine/)
     const seq = h.log.filter((l) => !l.startsWith('store:'))
     expect(seq.slice(seq.indexOf('drop-scope'))).toEqual(['drop-scope', 'restore', 'release', 'report:gave_up'])
   })

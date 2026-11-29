@@ -111,12 +111,19 @@ describe('every outward primitive is called only where a door guards it (source)
   })
 
   it('a daemon is armed with triggers and plugin jobs only from the guarded passes', () => {
-    // service-set-move-checks.ts dropWalnutScope: a service set move empties this Walnut's sets on the shared daemon.
-    // host-follow.ts sends only the EMPTY set (the old leader's own daemon disarms before the switch's
-    // stop, also once this machine may no longer act): it arms nothing, so it passes no door.
-    expect(sites(/\.send(?:\?\.)?\('triggers\.configure'/), NEW_SITE).toEqual({ 'providers/daemon-connection.ts': 3, 'providers/service-set-move-checks.ts': 1, 'core/leader/switch/host-follow.ts': 1 })
-    expect(code(path.join(SRC, 'core/leader/switch/host-follow.ts'))).toMatch(/\.send\('triggers\.configure', \{ home, config: \{ version: 1, triggers: \[\] \} \}/)
-    expect(sites(/\.send(?:\?\.)?\('jobs\.configure'/), NEW_SITE).toEqual({ 'core/plugin-jobs/manager.ts': 1, 'providers/service-set-move-checks.ts': 1 })
+    // The leavers (service-set-move-checks.ts dropWalnutScope: a service set move empties this Walnut's
+    // sets on the shared daemon; host-follow.ts dropOwnDaemonDuties: the old leader's own daemon
+    // disarms before the switch's stop, also once this machine may no longer act) send through
+    // daemon-leave.ts sendOff, whose every setting is EMPTY: it arms nothing, so it passes no door.
+    expect(sites(/\.send(?:\?\.)?\('triggers\.configure'/), NEW_SITE).toEqual({ 'providers/daemon-connection.ts': 3 })
+    expect(sites(/\.send(?:\?\.)?\('jobs\.configure'/), NEW_SITE).toEqual({ 'core/plugin-jobs/manager.ts': 1 })
+    expect(callSites('sendOff'), NEW_SITE).toEqual({ 'providers/service-set-move-checks.ts': 4, 'core/leader/switch/host-follow.ts': 1 })
+    const leave = code(path.join(SRC, 'providers/daemon-leave.ts'))
+    expect(leave).toMatch(/off: \(home\) => \(\{ home, config: \{ version: 1, triggers: \[\] \} \}\)/)
+    expect(leave).toMatch(/off: \(home, walnutId\) => \(\{ home, spec: \{ v: 1, home, walnutId, jobs: \[\] \} \}\)/)
+    // sendOff sends nothing but a duty's `off` setting.
+    expect(leave).toMatch(/return to\.send\(duty\.cmd, duty\.off\(home, o\.walnutId \?\? ''\), /)
+    expect(leave.match(/\.send\(/g)?.length).toBe(1)
   })
 
   it('a routine runs only through executeJob, from the guarded entries', () => {
@@ -381,7 +388,7 @@ const PRIMITIVE_OF: Record<string, RegExp | null> = {
   'core/routines/trigger-events.ts#sweepOwedFires': /applyTriggerFired\(/,
   'providers/daemon-connection.ts#pushTriggersOnce': /\.send\('triggers\.configure'/,
   'core/plugin-jobs/manager.ts#reconcileOnce': /handle\.send\(|uploadFile\(/,
-  'providers/service-set-move-checks.ts#dropWalnutScope': /\.send\('(triggers|jobs)\.configure'/,
+  'providers/service-set-move-checks.ts#dropWalnutScope': /sendOff\(link, '(triggers|jobs)'/,
   'integrations/calendar/service.ts#updateEvent': /source\.updateEvent\(/,
   'integrations/calendar/service.ts#createEvent': /source\.createEvent\(/,
   'integrations/calendar/service.ts#deleteEvent': /source\.deleteEvent\(/,

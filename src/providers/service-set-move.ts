@@ -14,7 +14,8 @@
  *             itself), and look again. A running turn is never stopped. At the bound, or on an
  *             ACP session (its stop cannot be proven): give up, keep everything as it is, report.
  *   holding   this Walnut's triggers and plugin jobs there are emptied first (so no fire there
- *             resumes a session about to stop: review round 2, M-L1), and each trigger's memory is
+ *             resumes a session about to stop: review round 2, M-L1) and its bridge there is turned
+ *             off (it would dial the companion beside the set's: daemon-leave.ts), each trigger's memory is
  *             taken (its seen items and cursor); each session is judged again and stopped the
  *             normal way, and its CLI proven gone (the daemon's cli.holder: pid and start time);
  *             then this Walnut's offline journal there is drained to empty (M3). Sessions this
@@ -195,7 +196,7 @@ export interface MoveDeps {
   blocker?(): Promise<string | null>
   /** Stop this Walnut's follower on the shared daemon and see it off; throws when it may still run. */
   stopFollower(): Promise<void>
-  /** Empty this Walnut's triggers and plugin jobs on the shared daemon; throws when not done. */
+  /** Turn this Walnut's leaving duties off on the shared daemon (triggers, plugin jobs, bridge: daemon-leave.ts); throws when not done. */
   dropScope(): Promise<void>
   /** Right after the drop: each of those triggers' memory there; throws when one cannot be taken (the move gives up). */
   takeMemory?(): Promise<TriggerMemory[]>
@@ -324,7 +325,7 @@ export async function runMove(d: MoveDeps): Promise<MoveOutcome> {
     await d.sleep(d.pollMs ?? POLL_MS)
   }
 
-  // holding: the work waits. This Walnut's triggers and plugin jobs there are emptied first (no fire
+  // holding: the work waits. This Walnut's triggers, plugin jobs and bridge there are turned off first (no fire
   // there resumes a session about to stop), then each session stops the normal way and its CLI is
   // proven gone, judged again right before its stop, then its offline journal there is drained.
   const giveUp = async (why: string): Promise<MoveOutcome> => {
@@ -339,7 +340,7 @@ export async function runMove(d: MoveDeps): Promise<MoveOutcome> {
     try {
       await d.dropScope()
     } catch (e) {
-      return await giveUp(`this Walnut's triggers and plugin jobs on the shared daemon were not dropped (${errText(e)}); nothing was stopped`)
+      return await giveUp(`this Walnut's triggers, plugin jobs and bridge on the shared daemon were not all turned off (${errText(e)}); nothing was stopped`)
     }
     let taken: TriggerMemory[]
     try {

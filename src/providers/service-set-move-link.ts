@@ -527,7 +527,7 @@ export class ServiceSetLink {
       liveTriggerIds: () => (this.c.triggersPushed?.() ? ids : null),
       drainJournal: () => (this.d.drainJournal ?? (() => this.c.drainJournal(JOURNAL_DRAIN_MS)))(),
       carry: (memory) => this.seeder.seed(memory),
-      // Dialled again, the shared daemon gets this Walnut's follower, triggers and plugin jobs back from
+      // Dialled again, the shared daemon gets this Walnut's follower, triggers, plugin jobs and bridge back from
       // the connect's own pushes (they wait for the release, then go there).
       restore: async () => { await this.c.relink(moveReconnectMs()) },
       flip: async () => {
