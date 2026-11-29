@@ -5,7 +5,9 @@
  * backend-leader-door.ts) knowing which host it came from. One HTTP request on it, JSON both ways.
  *
  * The leader away (no link, a stream refused or cut, no answer within the deadline) throws
- * LeaderAway: the caller did nothing and says so. Its words never claim a write or a send happened.
+ * LeaderAway. Its words never claim a write or a send happened; `reached` says whether the request
+ * may have reached the leader (it was on its way when the answer failed), so a caller tells "surely
+ * never left" from "not known" (plugin-write-forward.ts reads the op's status before a resend).
  */
 import type { Duplex } from 'node:stream'
 import { requestOver } from '../core/host-server/request-over.js'
@@ -17,7 +19,8 @@ export const BACKEND_LEADER_TIMEOUT_MS = 10_000
 
 export class LeaderAway extends Error {
   readonly code = 'leader_away'
-  constructor(readonly detail: string) {
+  /** `reached`: false only when the request surely never left this machine (no link, no stream). */
+  constructor(readonly detail: string, readonly reached: boolean = true) {
     super(`the leader is away (${detail})`)
     this.name = 'LeaderAway'
   }
@@ -36,9 +39,9 @@ export function createBackendLeaderClient(o: {
 }): BackendLeaderClient {
   return {
     async call(route, body, timeoutMs = BACKEND_LEADER_TIMEOUT_MS) {
-      if (!o.linked()) throw new LeaderAway('this machine has no link to it')
+      if (!o.linked()) throw new LeaderAway('this machine has no link to it', false)
       let stream: Duplex
-      try { stream = await o.open() } catch (err) { throw new LeaderAway(err instanceof Error ? err.message : String(err)) }
+      try { stream = await o.open() } catch (err) { throw new LeaderAway(err instanceof Error ? err.message : String(err), false) }
       stream.on('error', () => { /* answered by the request's own error */ })
       try {
         // Walnut's own request, though a plugin's code awaits it: the network guard never takes it for the plugin's write.

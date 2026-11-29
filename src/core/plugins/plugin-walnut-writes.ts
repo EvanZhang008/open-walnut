@@ -317,7 +317,3 @@ export const PLUGIN_WRITES = {
 export type PluginWriteName = keyof typeof PLUGIN_WRITES
 export type PluginWriteArgs<K extends PluginWriteName> = Parameters<(typeof PLUGIN_WRITES)[K]> extends [PluginWriteScope, ...infer A] ? A : never
 export type PluginWriteResult<K extends PluginWriteName> = Awaited<ReturnType<(typeof PLUGIN_WRITES)[K]>>
-
-export function isPluginWriteName(name: unknown): name is PluginWriteName {
-  return typeof name === 'string' && Object.prototype.hasOwnProperty.call(PLUGIN_WRITES, name)
-}

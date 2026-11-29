@@ -18,7 +18,7 @@ import { IntegrationRegistry } from '../../../src/core/integration-registry.js'
 import { PluginContext, type PluginLogger } from '../../../src/core/plugins/plugin-context.js'
 import { createServerPluginApi } from '../../../src/core/plugins/server-api.js'
 import { syncTaskWrites } from '../../../src/core/plugins/plugin-sync-writes.js'
-import { needsLeader, writeForwardTuning } from '../../../src/core/plugins/plugin-write-forward.js'
+import { _forgetUnsettledWritesForTesting, needsLeader, writeForwardTuning } from '../../../src/core/plugins/plugin-write-forward.js'
 import { LeaderAway, setBackendLeaderClient, type BackendLeaderClient } from '../../../src/replica/backend-leader-client.js'
 import { addTask, listTasks } from '../../../src/core/task-manager.js'
 import * as taskManager from '../../../src/core/task-manager.js'
@@ -69,6 +69,7 @@ beforeEach(() => { writeForwardTuning.retryDelayMs = 0 })
 
 afterEach(async () => {
   setBackendLeaderClient(null)
+  _forgetUnsettledWritesForTesting()
   for (const k of ENV_KEYS) delete process.env[k]
   bus.unsubscribe('test-observer')
   for (const c of contexts.splice(0)) await c.dispose().catch(() => undefined)
@@ -116,7 +117,7 @@ describe('a placed backend\'s writes go to the leader and change nothing here', 
   })
 
   it('with the leader away every write says it did not go through, writes nothing here, and is sent twice with one op id', async () => {
-    const { client, sent } = fakeClient(() => new LeaderAway('no answer within 10 s'))
+    const { client, sent } = fakeClient(() => new LeaderAway('the link is down', false))
     setBackendLeaderClient(client)
     replicaEnv()
     const api = pluginApi()
@@ -129,7 +130,7 @@ describe('a placed backend\'s writes go to the leader and change nothing here', 
       () => api.notes.write('Mail/lost', 'x'),
       () => api.config.patch({ a: 1 }),
     ]) {
-      await expect(call()).rejects.toThrow(/did not go through: the leader is away \(no answer within 10 s\); nothing was written on this machine/)
+      await expect(call()).rejects.toThrow(/did not go through: the leader is away \(the link is down\); nothing was written on this machine/)
     }
     expect(sent).toHaveLength(8)
     expect(sent[0]!.body.opId).toBe(sent[1]!.body.opId)
@@ -147,14 +148,36 @@ describe('a placed backend\'s writes go to the leader and change nothing here', 
     expect((await listTasks()).some((t) => t.title === 'No link')).toBe(false)
   })
 
-  it('a resend after a lost answer reaches the leader with the same op id and returns the leader\'s answer', async () => {
+  it('a resend after a lost answer first asks the op\'s status, then reaches the leader with the same op id and key', async () => {
     let n = 0
-    const { client, sent } = fakeClient(() => (++n === 1 ? new LeaderAway('cut') : { status: 200, json: { result: { id: 'remote-9' } } }))
+    const { client, sent } = fakeClient(({ route }) => (route === 'write/status' ? { status: 200, json: { state: 'unknown' } }
+      : ++n === 1 ? new LeaderAway('cut') : { status: 200, json: { result: { id: 'remote-9' } } }))
     setBackendLeaderClient(client)
     replicaEnv()
     expect(await pluginApi().tasks.create({ title: 'Once' })).toEqual({ id: 'remote-9' })
-    expect(sent[0]!.body.opId).toBe(sent[1]!.body.opId)
-    expect(sent[0]!.body.args[0].idempotency_key).toBe(sent[1]!.body.args[0].idempotency_key)
+    expect(sent.map((s) => s.route)).toEqual(['write', 'write/status', 'write'])
+    expect(new Set(sent.map((s) => s.body.opId)).size).toBe(1)
+    expect(sent[0]!.body.args[0].idempotency_key).toBe(sent[2]!.body.args[0].idempotency_key)
+  })
+
+  it('a request that may have reached the leader says its outcome is not known; the same call again keeps its op id and returns what the leader did', async () => {
+    let cut = true
+    const { client, sent } = fakeClient(({ route }) => {
+      if (cut) return new LeaderAway('no answer within 10 s')
+      return route === 'write/status' ? { status: 200, json: { state: 'done', answer: { status: 200, json: { result: { id: 'remote-3' } } } } } : new Error('never sent again')
+    })
+    setBackendLeaderClient(client)
+    replicaEnv()
+    const api = pluginApi()
+    await expect(api.tasks.create({ title: 'Maybe made' })).rejects.toMatchObject({ code: 'outcome_unknown', message: expect.stringMatching(/its outcome is not known \(the leader is away \(no answer within 10 s\)\)/) })
+    const opId = sent[0]!.body.opId
+    cut = false
+    expect(await api.tasks.create({ title: 'Maybe made' })).toEqual({ id: 'remote-3' })
+    expect(sent.at(-1)).toMatchObject({ route: 'write/status', body: { opId } })
+    // Another call (other arguments) is another write: a new op id.
+    cut = true
+    await expect(api.tasks.create({ title: 'Something else' })).rejects.toMatchObject({ code: 'outcome_unknown' })
+    expect(sent.at(-1)!.body.opId).not.toBe(opId)
   })
 
   it('what the leader answers is the plugin\'s own error: a failed write, a refusal, an older leader, a note conflict', async () => {

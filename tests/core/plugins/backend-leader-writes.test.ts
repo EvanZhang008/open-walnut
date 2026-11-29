@@ -22,8 +22,9 @@ import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsew
 import { answerBackendLeader, type BackendCaller } from '../../../src/core/plugins/backend-leader-door.js'
 import { _resetBackendWritesForTesting, installBackendLeaderWrites } from '../../../src/core/plugins/backend-leader-writes.js'
 import { _flushSyncEventsForTesting, syncTaskWrites } from '../../../src/core/plugins/plugin-sync-writes.js'
-import { writeForwardTuning } from '../../../src/core/plugins/plugin-write-forward.js'
-import { setBackendLeaderClient, type BackendLeaderClient } from '../../../src/replica/backend-leader-client.js'
+import { _forgetUnsettledWritesForTesting, writeForwardTuning } from '../../../src/core/plugins/plugin-write-forward.js'
+import { PLUGIN_WRITES } from '../../../src/core/plugins/plugin-walnut-writes.js'
+import { LeaderAway, setBackendLeaderClient, type BackendLeaderClient } from '../../../src/replica/backend-leader-client.js'
 import { addTask, getTask, listTasks } from '../../../src/core/task-manager.js'
 import { createTestPluginApi } from '../plugin-test-utils.js'
 
@@ -84,6 +85,7 @@ afterEach(async () => {
   setBackendLeaderClient(null)
   leaderEnv()
   _resetBackendWritesForTesting()
+  _forgetUnsettledWritesForTesting()
   _flushSyncEventsForTesting()
   bus.unsubscribe('test-observer')
   for (const c of contexts.splice(0)) await c.dispose().catch(() => undefined)
@@ -193,7 +195,7 @@ describe('from the plugin\'s call on the replica to the leader\'s store', () => 
     setBackendLeaderClient({
       async call(route, body) {
         const answer = await inner.call(route, body)
-        if (lose) { lose = false; const { LeaderAway } = await import('../../../src/replica/backend-leader-client.js'); throw new LeaderAway('answer lost') }
+        if (lose) { lose = false; throw new LeaderAway('answer lost') }
         return answer
       },
     })
@@ -204,6 +206,88 @@ describe('from the plugin\'s call on the replica to the leader\'s store', () => 
     expect(calls[0]!.opId).toBe(calls[1]!.opId)
     expect((calls[0]!.args as Array<{ idempotency_key: string }>)[0]!.idempotency_key).toMatch(/^plugin-backend:acme-mail:/)
     expect((await listTasks()).filter((t) => t.title === 'Lost answer').map((t) => t.id)).toEqual([task.id])
+  })
+
+  it('a note whose answer is lost is appended once: the resend reads the op\'s status and returns what the leader did', async () => {
+    const { task } = await addTask({ title: 'Invoice thread', project: 'Mail' })
+    const calls: Array<{ route: string; body: Record<string, unknown> }> = []
+    let lose = true
+    const inner = clientToDoor(HOST)
+    setBackendLeaderClient({
+      async call(route, body) {
+        calls.push({ route, body })
+        const answer = await inner.call(route, body)
+        if (route === 'write' && lose) { lose = false; throw new LeaderAway('answer lost') }
+        return answer
+      },
+    })
+    replicaEnv()
+    await pluginApi().tasks.appendNote(task.id, 'Paid on the 3rd.')
+    expect(calls.map((c) => c.route)).toEqual(['write', 'write/status'])
+    leaderEnv()
+    expect(((await getTask(task.id)).note ?? '').split('Paid on the 3rd.').length - 1).toBe(1)
+  })
+
+  it('a write that runs longer than the wait is waited for through its status and runs once', async () => {
+    const { task } = await addTask({ title: 'Long filing', project: 'Mail' })
+    writeForwardTuning.pollMs = 5
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const original = PLUGIN_WRITES['tasks.appendNote']
+    let runs = 0
+    const spy = vi.spyOn(PLUGIN_WRITES, 'tasks.appendNote').mockImplementation(async (...a) => { runs++; await gate; return original(...a) })
+    const routes: string[] = []
+    const inner = clientToDoor(HOST)
+    setBackendLeaderClient({
+      async call(route, body) {
+        routes.push(route)
+        if (route !== 'write') return inner.call(route, body)
+        // The leader is still working when the replica's wait ends: no answer within it.
+        void inner.call(route, body)
+        await new Promise((r) => setTimeout(r, 20))
+        throw new LeaderAway('no answer within 10 s')
+      },
+    })
+    setTimeout(release, 80)
+    replicaEnv()
+    try {
+      await pluginApi().tasks.appendNote(task.id, 'Filed after a while.')
+    } finally { spy.mockRestore(); writeForwardTuning.pollMs = 1_000 }
+    expect(runs).toBe(1)
+    expect(routes[0]).toBe('write')
+    expect(routes.slice(1).every((r) => r === 'write/status')).toBe(true)
+    expect(routes.length).toBeGreaterThan(2)
+    leaderEnv()
+    expect((await getTask(task.id)).note).toContain('Filed after a while.')
+  })
+
+  it('after an outcome that is not known, the plugin\'s retry of the same call makes no second task and no second note', async () => {
+    const { task } = await addTask({ title: 'Retry thread', project: 'Mail' })
+    let cut = true
+    const writes: string[] = []
+    const inner = clientToDoor(HOST)
+    setBackendLeaderClient({
+      async call(route, body) {
+        if (route === 'write') writes.push(String(body.opId))
+        if (cut && route === 'write/status') throw new LeaderAway('the link dropped')
+        const answer = await inner.call(route, body)
+        if (cut) throw new LeaderAway('the link dropped')
+        return answer
+      },
+    })
+    replicaEnv()
+    const api = pluginApi()
+    await expect(api.tasks.create({ title: 'Made once', project: 'Mail' })).rejects.toMatchObject({ code: 'outcome_unknown' })
+    await expect(api.tasks.appendNote(task.id, 'Noted once.')).rejects.toMatchObject({ code: 'outcome_unknown', message: expect.stringMatching(/outcome is not known/) })
+    const sentBefore = writes.length
+    cut = false
+    const made = await api.tasks.create({ title: 'Made once', project: 'Mail' })
+    await api.tasks.appendNote(task.id, 'Noted once.')
+    // The retries found what the leader did: no write was sent again.
+    expect(writes.length).toBe(sentBefore)
+    leaderEnv()
+    expect((await listTasks()).filter((t) => t.title === 'Made once').map((t) => t.id)).toEqual([made.id])
+    expect(((await getTask(task.id)).note ?? '').split('Noted once.').length - 1).toBe(1)
   })
 
   it('the sync poll\'s task writes go to the leader, which keeps a task kept local out of a pull and announces what changed', async () => {
