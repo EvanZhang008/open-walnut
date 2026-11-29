@@ -49,6 +49,7 @@ const OWN_503_UNCODED: Record<string, string> = {
   'org-avatars-v1.ts|no_renderer': 'this server cannot draw PNGs',
   'org-v1.ts|status check timed out': "the org status check's own deadline",
   'plugin-jobs-routes.ts|plugin jobs are': 'plugin jobs are not run on this server',
+  'plugin-runs-on-route.ts|could not read where this plugin runs in time': "the Runs on row's own read deadline: it dials no host",
   'sessions.ts|fork ancestor history unavailable': "a fork ancestor's history could not be joined",
   'system.ts|The local daemon': "this machine's own daemon is older or missing",
   'system.ts|Could not request the app restart': 'the app restart request failed here',

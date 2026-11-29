@@ -63,11 +63,14 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     expect(v.applies).toBe(true)
     expect(v.options.map((o) => [o.key, o.enabled])).toEqual([['', true], ['home-mac', true], ['home-pc', false]])
     expect(v.options.find((o) => o.key === 'home-pc')?.detail).toBe('Windows: needs macOS')
-    // This machine (Linux in the test container) lacks macOS, so Automatic waits for a choice until
-    // the backend places it on the machine that led before.
+    // This machine (Linux in the test container) lacks macOS, so Automatic places it on Home Mac, the
+    // machine that led before (backend-runner.ts whereBackendRuns), which does not answer here.
     if (process.platform !== 'darwin') {
-      expect(v.button.label).toBe('Choose a machine')
-      expect(v.help.tone).toBe('warning')
+      expect(v.state).toBe('automatic')
+      expect(v.button.label).toBe('Home Mac (automatic)')
+      expect(v.options[0]?.detail).toMatch(/^In use: Home Mac, because \S+ lacks macOS$/)
+      expect(v.away?.words).toBe('Home Mac is not answering.')
+      expect(v.help.text).toBe('Home Mac is not answering.')
     }
   })
 
@@ -117,6 +120,15 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
       expect((await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: '' })).status).toBe(400)
       expect((await api('POST', '/api/plugin-runtime/jira/backend/sign-in-here')).status).toBe(200)
       expect((await view('jira')).hold).toBeNull()
+      // Calendar needs macOS, which this machine lacks: held on Home Mac, Automatic keeps it there,
+      // so the menu offers Automatic and the write takes it.
+      await writeConfig({ on: true, extra: 'plugin_jobs:\n  calendar:\n    run_on: home-mac\n' })
+      record.noteBackendWroteSecret('calendar', 'home-mac')
+      const held = await view('calendar')
+      expect(held.hold?.words).toBe('Its sign-in changed on Home Mac, so it runs only there.')
+      const automatic = held.options.find((o) => o.key === '')!
+      expect((await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '' })).status).toBe(automatic.enabled ? 200 : 400)
+      if (process.platform !== 'darwin') expect(automatic.enabled).toBe(true)
     } finally {
       await fs.rm(path.join(WALNUT_HOME, 'cache', 'plugin-backend-record.json'), { force: true })
       record._forgetBackendRecordForTesting()

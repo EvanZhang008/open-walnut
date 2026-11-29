@@ -58,7 +58,8 @@ describe('a plugin page has one Runs on row', () => {
     const page = read('components/apps-page/PluginDetail.tsx')
     expect(page).toMatch(/const runsOnShown = usePluginRunsOnRowShown\(row\.id\)/)
     expect(page).toMatch(/<PluginJobsControls pluginId=\{row\.id\} \{\.\.\.\(runsOnShown \? \{ runsOnElsewhere: true,/)
-    expect(page).toMatch(/\{runsOnShown && row\.installed && on && <PluginRunsOnGroup /)
+    expect(page).toMatch(/const machineGroup = runsOnShown && row\.installed && /)
+    expect(page).toMatch(/\{machineGroup && <PluginRunsOnGroup /)
     // Rendered once each, and nowhere else.
     expect(page.match(/<PluginRunsOnGroup /g)).toHaveLength(1)
     expect(page.match(/<PluginJobsControls /g)).toHaveLength(1)

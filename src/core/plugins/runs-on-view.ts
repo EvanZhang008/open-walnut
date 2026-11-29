@@ -8,9 +8,9 @@
  * (plugin-jobs-routes.ts backendPlacement: with the experiment on, a plugin whose choice moves its
  * backend goes only to the machine that led before the switch, where its settings and sign-in
  * already are; nothing is ever copied), and only when it has what the plugin needs
- * (plugin-placement.ts). Where it runs is where the backend really runs (backend-runner.ts
- * placedBackends), never where the rules say it belongs, so the row never says a machine runs it
- * while this server still does. Walnut's own machine has no row: picking it is Automatic
+ * (plugin-placement.ts). Where it is placed and runs is the runner's own answer (backend-runner.ts
+ * whereBackendRuns), and where Automatic puts it the runner's rule too (automaticBackendHosts), so
+ * the row never says a machine runs it while this server still does. Walnut's own machine has no row: picking it is Automatic
  * (config-manager.ts setPluginJobsRunOn clears the choice).
  *
  * Every sentence the row, its menu and the plugin's own rows (Calendar's Accounts) show is here.
@@ -45,9 +45,11 @@ export interface RunsOnInput {
   movesBackend: boolean
   /** Why its backend cannot run on another machine in this version (integration-loader.ts pluginBackendPlacementRefusal), or null. */
   refusal: string | null
-  /** The host its backend is placed on now (backend-runner.ts placedBackends), or null: Walnut's own machine. */
+  /** The host its backend is placed on now (backend-runner.ts whereBackendRuns), or null: Walnut's own machine. */
   placedOn: string | null
-  /** That host's replica reports it running now. */
+  /** Where Automatic places its backend (backend-runner.ts automaticBackendHosts): the machine that led before, or null: here. */
+  automaticOn: string | null
+  /** That host runs it now (whereBackendRuns `runsOn` is that host). */
   liveThere: boolean
   /** That host's last report stands (it answers). */
   reportStands: boolean
@@ -129,7 +131,9 @@ function osOf(h: RunsOnHost): string | null {
 /** A word the machine has not reported yet (plugin-placement.ts notReported); a system the user
     declared for it counts as said. */
 function notReported(h: RunsOnHost, w: string): boolean {
-  return h.unknown.some((u) => u === '*' || u === w || (u === 'system' && w in OS_WORD && !osOf(h)) || (u === 'mcp' && w.startsWith('mcp:')))
+  // A system is said once it is known (Walnut's own machine's always is: its process says it).
+  if (w in OS_WORD) return !osOf(h) && h.unknown.some((u) => u === '*' || u === 'system' || u === w)
+  return h.unknown.some((u) => u === '*' || u === w || (u === 'mcp' && w.startsWith('mcp:')))
 }
 
 export function runsOnView(input: RunsOnInput): RunsOnView {
@@ -220,20 +224,32 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   } : null
   if (away && (state === 'automatic' || state === 'chosen')) help = away.words
 
+  // Where Automatic puts it: for a backend, the runner's own rule; for jobs, placePlugin's (here, else the machine that led before).
+  const autoWhere = placesBackend
+    ? input.automaticOn ?? (fits(local) ? RUNS_ON_LOCAL : null)
+    : fits(local) ? RUNS_ON_LOCAL : input.formerLeader && fits(byKey.get(input.formerLeader)) ? input.formerLeader : null
+
+  // The hold. Signed in here again, it runs here, unless Automatic keeps it on that machine because
+  // it needs what this one lacks: then it only may run here while that machine does not
+  // (backend-placement.ts signedInHereWords, whose words the route answers).
+  const stays = !!held && placesBackend && autoWhere === held
   const hold = held ? {
     host: held,
     label: labelOf(held),
-    words: `Its sign-in changed on ${labelOf(held)}, so it runs only there. Sign in here to run it on ${localLabel}.`,
+    words: stays ? `Its sign-in changed on ${labelOf(held)}, so it runs only there.` : `Its sign-in changed on ${labelOf(held)}, so it runs only there. Sign in here to run it on ${localLabel}.`,
     action: 'Sign in here',
-    actionTitle: `Runs ${name} on ${localLabel} with this machine's own sign-in, which is older than the one on ${labelOf(held)}; ${name} asks you to sign in if it no longer works. Nothing is copied.`,
+    actionTitle: stays
+      ? `Lets ${name} use this machine's own sign-in, older than the one on ${labelOf(held)}, when it runs here: it keeps running on ${labelOf(held)}, which has ${needs}, and runs here only while ${labelOf(held)} does not. Nothing is copied.`
+      : `Runs ${name} on ${localLabel} with this machine's own sign-in, which is older than the one on ${labelOf(held)}; ${name} asks you to sign in if it no longer works. Nothing is copied.`,
   } : null
   if (hold) { help = hold.words; tone = 'warning' }
 
   // The menu: Automatic, then every other machine, each with why it can or cannot be picked.
-  const autoWhere = fits(local) ? RUNS_ON_LOCAL : input.formerLeader && fits(byKey.get(input.formerLeader)) && accepted(input.formerLeader) ? input.formerLeader : null
+  // The hold refuses Automatic only where Automatic would bring it back here (plugin-jobs-routes.ts backendPlacement).
+  const autoHeld = !!hold && placesBackend && !stays
   const autoNow = !chosen ? (works ? runsOn : null) : autoWhere
   const lack = lacksHere.length ? `${localLabel} lacks ${needs}` : `${localLabel} has not said it has ${needs}`
-  const autoDetail = hold ? `Sign in here first: its sign-in changed on ${hold.label}`
+  const autoDetail = autoHeld ? `Sign in here first: its sign-in changed on ${hold!.label}`
     : !chosen
       ? autoNow === RUNS_ON_LOCAL ? `In use: ${localLabel}, where Walnut runs`
         : autoNow ? `In use: ${labelOf(autoNow)}, because ${lack}`
@@ -241,7 +257,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       : autoWhere === RUNS_ON_LOCAL ? `Moves with Walnut, now ${localLabel}`
         : autoWhere ? `Uses ${labelOf(autoWhere)}, because ${lack}`
           : `Waits for you to choose, as ${lack}`
-  const options: RunsOnOption[] = [{ key: '', name: 'Automatic', detail: autoDetail, enabled: !(hold && placesBackend), picked: !chosen, dot: null }]
+  const options: RunsOnOption[] = [{ key: '', name: 'Automatic', detail: autoDetail, enabled: !autoHeld, picked: !chosen, dot: null }]
   for (const h of remote) {
     const os = osOf(h) ? OS_WORD[osOf(h)!]! : null
     const missing = missingRequires(requires, h.tags)

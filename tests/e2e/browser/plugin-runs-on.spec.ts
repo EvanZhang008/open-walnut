@@ -35,7 +35,7 @@ function viewOf(over: Partial<RunsOnInput> = {}): RunsOnView {
   return runsOnView({
     plugin: calendar, chosen: null, hosts: [cloudBox, homeMac, homePc], formerLeader: 'home-mac',
     experimentOn: true, movesBackend: true, refusal: null,
-    placedOn: 'home-mac', liveThere: true, reportStands: true, heldBy: null,
+    placedOn: 'home-mac', automaticOn: 'home-mac', liveThere: true, reportStands: true, heldBy: null,
     ...over,
   })
 }
@@ -45,19 +45,22 @@ const STATES = {
   automatic: () => viewOf(),
   /** 1f: chosen. */
   chosen: () => viewOf({ chosen: 'home-mac' }),
-  /** 1e: nothing places it yet; Home Mac can run it. */
-  choose: () => viewOf({ placedOn: null }),
+  /** 1e: Automatic places nothing yet; Home Mac can run it. */
+  choose: () => viewOf({ placedOn: null, automaticOn: null }),
   /** 1g: no machine has macOS. */
-  none: () => viewOf({ hosts: [cloudBox, homePc], formerLeader: null, placedOn: null }),
+  none: () => viewOf({ hosts: [cloudBox, homePc], formerLeader: null, placedOn: null, automaticOn: null }),
   /** 2d: chosen, and Home Mac does not answer. */
   away: () => viewOf({ chosen: 'home-mac', liveThere: false, reportStands: false }),
-  /** The hold: its sign-in changed on Home Mac. */
+  /** The hold: its sign-in changed on Home Mac, where it was picked. */
   hold: () => viewOf({ chosen: 'home-mac', heldBy: 'home-mac' }),
-  /** After "Sign in here": it runs here again, which lacks macOS, so it waits for a choice. */
-  signedIn: () => viewOf({ placedOn: null, formerLeader: null }),
+  /** After "Sign in here": the pick is cleared, and Automatic keeps it on Home Mac (it needs macOS). */
+  signedIn: () => viewOf(),
   /** 1d: IMAP Mail, which cannot be placed in this version. */
-  imap: () => viewOf({ plugin: { id: 'mail-imap', name: 'IMAP Mail', requires: [], hasBackend: true, hasJobs: false }, refusal: 'Its writes to your accounts cannot run on another machine yet', placedOn: null }),
+  imap: () => viewOf({ plugin: { id: 'mail-imap', name: 'IMAP Mail', requires: [], hasBackend: true, hasJobs: false }, refusal: 'Its writes to your accounts cannot run on another machine yet', placedOn: null, automaticOn: null }),
 } satisfies Record<string, () => RunsOnView>
+
+/** The route's answer for Calendar (backend-placement.ts signedInHereWords with `stays`). */
+const SIGNED_IN_WORDS = 'Calendar may run here again with this machine\'s own sign-in, but it needs what this machine lacks, so it keeps running on Home Mac (automatic) and runs here only while Home Mac does not. Nothing was copied.'
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -86,7 +89,7 @@ async function fakeRunsOn(page: Page, pluginId: string, first: RunsOnView) {
   await page.route(`**/api/plugin-runtime/${pluginId}/backend/sign-in-here`, async (route) => {
     state.signIns += 1
     state.view = STATES.signedIn()
-    await json(route, { pluginId, runOn: '__local__', backend: 'Calendar runs here again with this machine\'s own sign-in, which is older than the one on Home Mac; if it no longer works, Calendar asks you to sign in.' })
+    await json(route, { pluginId, runOn: '__local__', backend: SIGNED_IN_WORDS })
   })
   return state
 }
@@ -330,15 +333,17 @@ test('the hold: Sign in here, its hover and focus say what happens, and the answ
   const group = page.getByTestId('plugin-machine-calendar')
   const signIn = page.getByTestId('plugin-runs-on-sign-in-calendar')
   await expect(signIn).toHaveText('Sign in here', { timeout: 30_000 })
-  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Its sign-in changed on Home Mac, so it runs only there. Sign in here to run it on cloud-box.')
+  // Calendar needs macOS, which cloud-box lacks: signed in here again it still runs on Home Mac, and
+  // the line and the key's hover say so (a plugin that would come back here: runs-on-view.test.ts).
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Its sign-in changed on Home Mac, so it runs only there.')
   await expect(page.getByTestId('plugin-runs-on-calendar')).toHaveAttribute('data-state', 'warning')
   await signIn.hover()
-  await expect(page.getByTestId('hover-tip')).toHaveText(/^Runs Calendar on cloud-box with this machine's own sign-in, .* Nothing is copied\.$/)
-  // Automatic waits for the sign-in: greyed in the menu, with why.
+  await expect(page.getByTestId('hover-tip')).toHaveText(/^Lets Calendar use this machine's own sign-in, .* it keeps running on Home Mac, which has macOS, .* Nothing is copied\.$/)
+  // Automatic keeps it on Home Mac, so it stays offered.
   await page.getByTestId('plugin-runs-on-key-calendar').click()
   const automatic = page.getByTestId('plugin-runs-on-key-calendar-option-automatic')
-  await expect(automatic).toHaveAttribute('aria-disabled', 'true')
-  await expect(automatic).toContainText('Sign in here first: its sign-in changed on Home Mac')
+  await expect(automatic).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(automatic).toContainText('Uses Home Mac, because cloud-box lacks macOS')
   await page.keyboard.press('Escape')
   await shot(page, group, '1h-hold')
   // By keyboard: Tab reaches it first, Enter signs in.
@@ -348,8 +353,9 @@ test('the hold: Sign in here, its hover and focus say what happens, and the answ
   await expect(page.getByTestId('hover-tip')).toHaveText(/Nothing is copied\.$/)
   await page.keyboard.press('Enter')
   await expect.poll(() => fake.signIns).toBe(1)
-  await expect(page.getByTestId('plugin-runs-on-said-calendar')).toContainText('Calendar runs here again with this machine\'s own sign-in')
+  await expect(page.getByTestId('plugin-runs-on-said-calendar')).toHaveText(SIGNED_IN_WORDS)
   await expect(signIn).toHaveCount(0)
+  await expect(page.getByTestId('plugin-runs-on-key-calendar')).toHaveText('Home Mac (automatic)')
   await shot(page, group, '1h-signed-in')
 })
 

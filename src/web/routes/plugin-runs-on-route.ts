@@ -5,15 +5,18 @@
  * POST /:pluginId/backend/sign-in-here.
  *
  * Read only from what this server holds (the config, the plugins it found, each host's link and
- * last probe, the host-server views): no host is dialled, and the whole read has a deadline, so a
- * slow file never pins the page's request. A replica answers that the row does not apply: only the
- * leader says what runs where.
+ * durable facts, the host-server views): no host is dialled, and the whole read has a deadline, so a
+ * slow file never pins the page's request. Where the backend is placed and runs is the runner's own
+ * answer (backend-runner.ts whereBackendRuns), and each machine's capabilities are the ones Automatic
+ * reads (hosts/capability-reader.ts), so the row never says another thing than what runs. A replica
+ * answers that the row does not apply: only the leader says what runs where.
  */
 import os from 'node:os'
 import type { Router } from 'express'
 import { validatePluginId } from '../../core/plugins/ids.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { RUNS_ON_LOCAL, runsOnView, type RunsOnHost, type RunsOnInput } from '../../core/plugins/runs-on-view.js'
+import type { BackendPlacementConfig } from '../../core/plugins/backend-runner.js'
 
 const READ_DEADLINE_MS = 4_000
 
@@ -25,30 +28,35 @@ export function localMachineName(): string {
 
 /** Every machine a plugin may run on, as this server knows it now: never the cloud box, no host asked. */
 async function runsOnHosts(): Promise<RunsOnHost[]> {
-  const [fleet, { getConfig }] = await Promise.all([import('../../core/hosts/fleet.js'), import('../../core/config-manager.js')])
+  const [fleet, { getConfig }, { readHostCapabilities }, { ownCapabilityWords }] = await Promise.all([
+    import('../../core/hosts/fleet.js'), import('../../core/config-manager.js'), import('../../core/hosts/capability-reader.js'), import('../../core/plugins/backend-runner.js'),
+  ])
   const config = await getConfig()
   const conns = await fleet.fleetConnections()
-  const now = Date.now()
   const entries = fleet.fleetEntries(config).filter((e) => e.kind !== 'bridge')
   return Promise.all(entries.map(async (e) => {
-    const conn = (conns.get(e.host) ?? [])[0]
-    const parts = await fleet.localParts(e, conn)
-    const card = fleet.assembleCard(e, conn, parts, { vitals: null, load: null, spend: null, now })
+    const caps = await readHostCapabilities(e.local ? RUNS_ON_LOCAL : e.host).catch(() => null)
+    // This machine's system is its process's, as Automatic reads it (backend-runner.ts ownCapabilityWords).
+    const own = e.local ? ownCapabilityWords(caps) : null
+    const tags = own ? own.tags : caps?.tags ?? []
     return {
       key: e.local ? RUNS_ON_LOCAL : e.host,
       label: e.local ? localMachineName() : e.label,
       local: e.local,
-      os: card.capabilities.os,
-      tags: card.capabilities.tags,
-      unknown: card.capabilities.unknown,
-      connected: card.connection.connected,
+      os: own ? (SYSTEMS.find((s) => tags.includes(s)) ?? null) : caps?.os ?? null,
+      tags,
+      unknown: own?.unknown ?? (caps ? caps.unknown : ['*']),
+      // Its link as its card in Remote Hosts says it (fleet.ts connectionStatus): read from memory.
+      connected: fleet.connectionStatus(e, (conns.get(e.host) ?? [])[0]).connected,
     }
   }))
 }
 
+const SYSTEMS = ['macos', 'linux', 'windows'] as const
+
 /** What the view is built from, for one plugin; null for a plugin this server did not find. */
 export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | null> {
-  const [{ registry }, loader, { getConfig }, runner, placement, { formerLeaderHost }, { pluginBackendWroteSecretOn }, hostServer] = await Promise.all([
+  const [{ registry }, loader, { getConfig }, runner, { backendReportStands }, { formerLeaderHost }, { pluginBackendWroteSecretOn }, hostServer] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'), import('../../core/config-manager.js'),
     import('../../core/plugins/backend-runner.js'), import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'),
     import('../../core/plugins/backend-elsewhere.js'), import('../../core/host-server/index.js'),
@@ -57,22 +65,25 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
   const record = loader.getPluginLifecycleRecords(registry).find((r) => r.id === pluginId)
   if (!facts || !record || pluginId === 'local') return null
   const config = await getConfig()
-  const hosts = await runsOnHosts()
-  const placedOn = runner.placedBackends(config, { placeable: (id) => loader.pluginBackendPlaceable(registry, id) }).get(pluginId) ?? null
+  const former = formerLeaderHost()
+  const [hosts, where, automatic] = await Promise.all([
+    runsOnHosts(), runner.whereBackendRuns(pluginId), runner.automaticBackendHosts(config as BackendPlacementConfig, former),
+  ])
+  const placedOn = where.placedOn
   const view = placedOn ? hostServer.peekHostServerViews().find((v) => v.hostKey === placedOn) : undefined
-  const decision = placedOn ? placement.leaderRunsBackend(pluginId, placedOn, view) : null
   const report = view?.server?.pluginBackends?.[pluginId]
   return {
     plugin: { id: pluginId, name: record.name, requires: facts.requires, hasBackend: facts.hasBackend, hasJobs: facts.hasJobs },
     chosen: config.plugin_jobs?.[pluginId]?.run_on ?? null,
     hosts,
-    formerLeader: formerLeaderHost(),
+    formerLeader: former,
     experimentOn: runner.backendExperimentOn(config),
     movesBackend: facts.movesBackend,
     refusal: loader.pluginBackendPlacementRefusal(registry, pluginId),
     placedOn,
-    liveThere: decision ? !decision.runs : false,
-    reportStands: !!view && placement.backendReportStands(view) && view.program === 'replica',
+    automaticOn: automatic.get(pluginId) ?? null,
+    liveThere: !!placedOn && where.runsOn === placedOn,
+    reportStands: !!view && backendReportStands(view) && view.program === 'replica',
     notLiveWhy: report && report.state !== 'live' ? report.why ?? null : null,
     heldBy: pluginBackendWroteSecretOn(pluginId),
   }

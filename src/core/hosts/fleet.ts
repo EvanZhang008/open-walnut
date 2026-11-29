@@ -361,17 +361,20 @@ function recordedFor(host: string, local: boolean, counts: Record<string, number
   return local ? (counts.local ?? 0) + (counts[LOCAL_HOST] ?? 0) : (counts[host] ?? 0)
 }
 
-export async function localParts(e: HostEntry, conn: VitalsConn | undefined): Promise<LocalParts> {
-  let status: LocalParts['status']
+/** A machine's link as its card says it: read from memory, no host asked (also the "Runs on" row's). */
+export function connectionStatus(e: HostEntry, conn: VitalsConn | undefined): LocalParts['status'] {
   if (e.local) {
-    status = conn?.connected
+    return conn?.connected
       ? { connected: true, phase: 'connected', phaseLabel: `Running on ${thisMachine()}` }
       : { connected: false, phase: 'idle', phaseLabel: 'The local daemon is not connected' }
-  } else {
-    const f = hostStatusFrame(e.host, e.def!)
-    // A door host is connected while it is dialed in: the card says so through its door (fleet-model.ts CONNECTION_KIND_WORDS).
-    status = { connected: f.connected || f.door?.linked === true, phase: f.phase, phaseLabel: f.phaseLabel, connectedAt: f.connectedAt, error: f.error ?? f.lastError ?? null, ...(f.drops?.length ? { drops: f.drops } : {}) }
   }
+  const f = hostStatusFrame(e.host, e.def!)
+  // A door host is connected while it is dialed in: the card says so through its door (fleet-model.ts CONNECTION_KIND_WORDS).
+  return { connected: f.connected || f.door?.linked === true, phase: f.phase, phaseLabel: f.phaseLabel, connectedAt: f.connectedAt, error: f.error ?? f.lastError ?? null, ...(f.drops?.length ? { drops: f.drops } : {}) }
+}
+
+export async function localParts(e: HostEntry, conn: VitalsConn | undefined): Promise<LocalParts> {
+  const status = connectionStatus(e, conn)
   const [profile, server, counts] = await Promise.all([
     readHostProfile(e.host).catch(() => null),
     serverOf(e.host, e.def).catch(() => null),

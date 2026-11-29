@@ -26,7 +26,7 @@ import { PluginMcpControls } from '@/components/settings/PluginMcpControls'
 import { PluginAiControls } from '@/components/settings/PluginAiControls'
 import { PluginJobsControls } from '@/components/settings/PluginJobsControls'
 import { PluginRunsOnGroup } from './PluginRunsOnGroup'
-import { usePluginRunsOnRowShown } from '@/hooks/usePluginRunsOn'
+import { usePluginRunsOn, usePluginRunsOnRowShown } from '@/hooks/usePluginRunsOn'
 import { PluginConnectionPanel, CONNECTION_BADGE } from '@/components/settings/PluginConnectionPanel'
 import { PluginConfigCards } from '@/components/settings/sections/PluginConfigCards'
 import { PluginAlsoNeeds, PluginCascadeConfirm, PluginDependencyNeeds, PluginPendingDependencies, dependencyBusyKey } from '@/components/settings/sections/PluginDependencyRows'
@@ -130,6 +130,10 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
   // Experiment plugin_backend_on_host: the page's one "Runs on" row is the Machine group's, for
   // its backend and its jobs alike; off (or a server with no such row), the jobs keep their own.
   const runsOnShown = usePluginRunsOnRowShown(row.id)
+  const runsOn = usePluginRunsOn(row.id)
+  // The Machine group shows while the plugin runs here, and while its backend is placed on another
+  // machine, where this server holds it (it reads Off here): that is when its machine matters most.
+  const machineGroup = runsOnShown && row.installed && (on || !!runsOn?.elsewhere || !!runsOn?.away)
   const [jobsLine, setJobsLine] = useState<string | null>(null)
   // The home screen's Remove... opens this page at its Remove row (`?panel=remove`), lit once.
   useEffect(() => {
@@ -446,7 +450,7 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
       {needsSetup && settings}
       {/* An app's parts lead its page; a plugin's own Apps follow what it is. */}
       {held && appsSection}
-      {runsOnShown && row.installed && on && <PluginRunsOnGroup pluginId={row.id} jobsLine={jobsLine} />}
+      {machineGroup && <PluginRunsOnGroup pluginId={row.id} jobsLine={jobsLine} />}
       {coreSections && <CorePluginSections pluginId={row.id} />}
       {about}
       {!held && appsSection}

@@ -18,7 +18,7 @@ function input(over: Partial<RunsOnInput> = {}): RunsOnInput {
   return {
     plugin: calendar, chosen: null, hosts: [cloudBox, homeMac, homePc], formerLeader: 'home-mac',
     experimentOn: true, movesBackend: true, refusal: null,
-    placedOn: 'home-mac', liveThere: true, reportStands: true, heldBy: null,
+    placedOn: 'home-mac', automaticOn: 'home-mac', liveThere: true, reportStands: true, heldBy: null,
     ...over,
   }
 }
@@ -57,7 +57,7 @@ describe('the Runs on row', () => {
   })
 
   it('1d: a plugin that needs nothing follows Walnut; IMAP Mail cannot be placed in this version, so the others are greyed with why', () => {
-    const v = runsOnView(input({ plugin: imap, refusal: 'Its writes to your accounts cannot run on another machine yet', placedOn: null }))
+    const v = runsOnView(input({ plugin: imap, refusal: 'Its writes to your accounts cannot run on another machine yet', placedOn: null, automaticOn: null }))
     expect(v.state).toBe('automatic')
     expect(v.button.label).toBe('cloud-box (automatic)')
     expect(v.help.text).toBe('Runs where Walnut runs, now cloud-box, and moves with it.')
@@ -67,14 +67,14 @@ describe('the Runs on row', () => {
   })
 
   it('1d: a plugin that can be placed offers the machine that led before, and greys every other one (its settings and sign-in are not there)', () => {
-    const v = runsOnView(input({ plugin: { ...imap, id: 'jira', name: 'Jira' }, placedOn: null }))
+    const v = runsOnView(input({ plugin: { ...imap, id: 'jira', name: 'Jira' }, placedOn: null, automaticOn: null }))
     expect(option(v, 'home-mac')).toMatchObject({ enabled: true, detail: 'macOS. Keeps Jira here if Walnut moves', dot: 'on' })
     expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: 'Windows: Jira\'s settings and sign-in are not there' })
   })
 
   it('1e: nothing places it yet and Home Mac can run it: choose it, in the warning tone', () => {
     // A plugin whose choice moves only its jobs: any machine that has what it needs can take them.
-    const v = runsOnView(input({ plugin: { ...calendar, id: 'mac-notes', name: 'Mac Notes', hasJobs: true }, movesBackend: false, formerLeader: null, placedOn: null }))
+    const v = runsOnView(input({ plugin: { ...calendar, id: 'mac-notes', name: 'Mac Notes', hasJobs: true }, movesBackend: false, formerLeader: null, placedOn: null, automaticOn: null }))
     expect(v.state).toBe('choose')
     expect(v.button).toEqual({ label: 'Choose a machine', disabled: false })
     expect(v.help).toEqual({ text: 'Needs macOS, which cloud-box lacks. Only Home Mac has it: choose it to run there.', tone: 'warning' })
@@ -82,15 +82,15 @@ describe('the Runs on row', () => {
     expect(option(v, 'home-mac').enabled).toBe(true)
   })
 
-  it('1e before the backend places an Automatic plugin: the machine that led before is offered, never claimed', () => {
-    const v = runsOnView(input({ placedOn: null }))
+  it('1e while Automatic places nothing yet (the runner has not placed it): the machine that led before is offered, never claimed', () => {
+    const v = runsOnView(input({ placedOn: null, automaticOn: null }))
     expect(v.state).toBe('choose')
     expect(v.help.text).toBe('Needs macOS, which cloud-box lacks. Only Home Mac has it: choose it to run there.')
     expect(option(v, '').detail).toBe('In use: nowhere yet, as cloud-box lacks macOS')
   })
 
   it('1e for Calendar where Walnut never ran on a Mac: Home Mac has macOS but not its sign-in, so nothing can be picked', () => {
-    const v = runsOnView(input({ formerLeader: null, placedOn: null }))
+    const v = runsOnView(input({ formerLeader: null, placedOn: null, automaticOn: null }))
     expect(v.state).toBe('none')
     expect(v.help.text).toBe('Needs macOS, which cloud-box lacks. Home Mac has it, but Calendar\'s settings and sign-in are not there.')
     expect(option(v, 'home-mac')).toMatchObject({ enabled: false, detail: 'macOS: Calendar\'s settings and sign-in are not there', dot: null })
@@ -99,7 +99,7 @@ describe('the Runs on row', () => {
 
   it('Walnut\'s own machine that has not said its system: the row and Automatic say the same', () => {
     const quiet = { ...cloudBox, os: null, tags: ['cloud'], unknown: ['system'] }
-    const v = runsOnView(input({ hosts: [quiet, homeMac, homePc], placedOn: null }))
+    const v = runsOnView(input({ hosts: [quiet, homeMac, homePc], placedOn: null, automaticOn: null }))
     expect(v.help.text).toBe('Needs macOS, which cloud-box has not said it has. Only Home Mac has it: choose it to run there.')
     expect(option(v, '').detail).toBe('In use: nowhere yet, as cloud-box has not said it has macOS')
   })
@@ -114,7 +114,7 @@ describe('the Runs on row', () => {
   })
 
   it('1g: no machine has macOS: the key rests and the line says what to do', () => {
-    const v = runsOnView(input({ hosts: [cloudBox, homePc], formerLeader: null, placedOn: null }))
+    const v = runsOnView(input({ hosts: [cloudBox, homePc], formerLeader: null, placedOn: null, automaticOn: null }))
     expect(v.state).toBe('none')
     expect(v.button).toEqual({ label: 'Choose a machine', disabled: true })
     expect(v.help).toEqual({ text: 'Needs macOS, and no machine Walnut knows has it. Add a Mac in Settings > Remote Hosts.', tone: 'warning' })
@@ -123,7 +123,7 @@ describe('the Runs on row', () => {
 
   it('1g with a machine that has not said its system: the key stays open, so the menu can say which', () => {
     const silent = { ...homePc, os: null, tags: [], unknown: ['*'] }
-    expect(runsOnView(input({ hosts: [cloudBox, silent], formerLeader: null, placedOn: null })).button.disabled).toBe(false)
+    expect(runsOnView(input({ hosts: [cloudBox, silent], formerLeader: null, placedOn: null, automaticOn: null })).button.disabled).toBe(false)
   })
 
   it('a choice that lacks what it needs: set there, choose another', () => {
@@ -146,21 +146,29 @@ describe('the Runs on row', () => {
     expect(v.away?.words).toBe('Home Mac does not run it: its handed-over home has no settings for it.')
   })
 
-  it('the hold: its sign-in changed on Home Mac, so the line names it and offers Sign in here; Automatic waits for it', () => {
-    const v = runsOnView(input({ chosen: 'home-mac', heldBy: 'home-mac' }))
+  it('the hold of a plugin Automatic would bring back here: the line offers Sign in here, and Automatic waits for it', () => {
+    const v = runsOnView(input({ plugin: { ...imap, id: 'jira', name: 'Jira' }, chosen: 'home-mac', heldBy: 'home-mac', automaticOn: null }))
     expect(v.hold).toEqual({
       host: 'home-mac', label: 'Home Mac',
       words: 'Its sign-in changed on Home Mac, so it runs only there. Sign in here to run it on cloud-box.',
       action: 'Sign in here',
-      actionTitle: 'Runs Calendar on cloud-box with this machine\'s own sign-in, which is older than the one on Home Mac; Calendar asks you to sign in if it no longer works. Nothing is copied.',
+      actionTitle: 'Runs Jira on cloud-box with this machine\'s own sign-in, which is older than the one on Home Mac; Jira asks you to sign in if it no longer works. Nothing is copied.',
     })
     expect(v.help).toEqual({ text: v.hold!.words, tone: 'warning' })
     expect(option(v, '')).toMatchObject({ enabled: false, detail: 'Sign in here first: its sign-in changed on Home Mac' })
   })
 
+  it('the hold of a plugin that needs what this machine lacks: it stays on Home Mac, and the key says so', () => {
+    const v = runsOnView(input({ chosen: 'home-mac', heldBy: 'home-mac' }))
+    expect(v.hold?.words).toBe('Its sign-in changed on Home Mac, so it runs only there.')
+    expect(v.hold?.actionTitle).toBe('Lets Calendar use this machine\'s own sign-in, older than the one on Home Mac, when it runs here: it keeps running on Home Mac, which has macOS, and runs here only while Home Mac does not. Nothing is copied.')
+    // Automatic keeps it on Home Mac, so the write takes it (plugin-jobs-routes.ts backendPlacement).
+    expect(option(v, '')).toMatchObject({ enabled: true, detail: 'Uses Home Mac, because cloud-box lacks macOS' })
+  })
+
   it('every help line stays one short line (standard: 120 characters)', () => {
-    const lines = [input(), input({ placedOn: null }), input({ formerLeader: null, placedOn: null }), input({ chosen: 'home-mac' }),
-      input({ hosts: [cloudBox, homePc], formerLeader: null, placedOn: null }), input({ liveThere: false, reportStands: false }), input({ heldBy: 'home-mac' })]
+    const lines = [input(), input({ placedOn: null, automaticOn: null }), input({ formerLeader: null, placedOn: null, automaticOn: null }), input({ chosen: 'home-mac' }),
+      input({ hosts: [cloudBox, homePc], formerLeader: null, placedOn: null, automaticOn: null }), input({ liveThere: false, reportStands: false }), input({ heldBy: 'home-mac' })]
       .map((i) => runsOnView(i).help.text)
     for (const line of lines) expect(line.length, line).toBeLessThanOrEqual(120)
   })
