@@ -1246,7 +1246,7 @@ old leader's server prepares both while it still leads. Each step is a named hoo
 |---|---|---|
 | before the handover record | `prepareOldMachineAsHost({walnutId, machineId, hostKey, doors, standing?})` | behind the outward door `host-credential`: mints this machine's door credential (`mintHostCredential`). The record goes into `auth.json` (leader data, so the final batch carries it to the new leader) and the host side into this machine's state dir (`writeHostCredentialFile`). Bad doors or another machine id: nothing is minted. A refused host side takes the record back |
 | before the handover record | `pushNewLeaderDoors(doors)` | every host hears the new leader's doors (`pushHostDoors`) under this leader's standing |
-| before the handover record | `configureOldMachineHostService({home, walnutId, hostKey, port, ...})` | `server.configure` on this machine's own daemon: the ordinary host replica spec (`src/core/host-server/replica-run.ts`, the program and environment the host-server manager sends any host, with the settings of a host that carries no tunnel), under this home, in the dirs the manager would pick on this machine (`oldMachineHostDirs`, `install.ts walnutDirsOf`: under `WALNUT_HOST_SERVER_ROOT` or `~/.open-walnut-host`, the shared dirs from before the split only while this Walnut marked them). Its settings carry the switch's own words for a service that gets no config copy: `leaderRelay`, and `dialLeaderDoor` when the new leader opens its door (`newLeaderOpensItsDoor`, below). Its record is `local/leader-switch/host-service.json` (machine data) |
+| before the handover record | `configureOldMachineHostService({home, walnutId, hostKey, port, ...})` | `server.configure` on this machine's own daemon: the ordinary host replica spec (`src/core/host-server/replica-run.ts`, the program and environment the host-server manager sends any host, with the settings of a host that carries no tunnel), kept under the new leader's data dir (`leaderHome`: the switch's target home, the same string its service role on this machine names, and the home the follower names in its hello), in the dirs the manager would pick on this machine (`oldMachineHostDirs`, `install.ts walnutDirsOf`: under `WALNUT_HOST_SERVER_ROOT` or `~/.open-walnut-host`, the shared dirs from before the split only while this Walnut marked them). Its settings carry the switch's own words for a service that gets no config copy: `leaderRelay`, and `dialLeaderDoor` when the new leader opens its door (`newLeaderOpensItsDoor`, below). A daemon without `host-server-other-home-v1` keeps a follower only under its socket's own home: it gets the spec under this home, as before. Its record is `local/leader-switch/host-service.json` (machine data), naming the home the spec is kept under (`specHome`), the one every take-back sends |
 | last, right before the handover record | `announceSwitchStop(commitWindowMs)` | the restart heartbeat goes now with `restartingMs` = the commit window, capped at 5 minutes, and the regular heartbeats stop, so the companion's backup lead waits. It must go before the record: from then on this machine may not act, and the outward door `companion-upload` refuses every heartbeat (a notice sent at the stop never left, measured). `withdrawSwitchStop()` when the handover does not happen after all: the notice is withdrawn, and the heartbeats start again only if this call stopped them. A hint, not a safety argument: the hosts' fences decide |
 | after the handover record, before the stop | `retellNetMembers({endpoints?})` → `{told, missed, newLeaderLetIn}` | the host network's member lists again, in a sync of its own, every host's answer waited for (`net-mac.ts retellNet`): the record now names the new holder, handed from this machine, so every host and this machine's own walnut-net let the new leader in (below). `missed` lists each net host that did not take the list (not connected, refused, too old) and `newLeaderLetIn` is false when the new holder's network id is not known here (no hello from it over the network; the flow can name it in `endpoints`). A net host that misses this push lets in only this leader, and once this leader stops nobody tells it again, so the flow waits or refuses before the stop. The flow must check both: `newLeaderLetIn` says nothing about whether the hosts took the lists, so it goes on to the stop only when `missed` is empty and `newLeaderLetIn` is not false |
 | after the handover record, before the stop | `dropOwnDaemonDuties({home})` | this machine's daemon drops this Walnut's trigger set (`triggers.configure` with the empty set) and its bridge (`bridge.configure {enabled: false}`); the server pushes its own bridge no more until it exits (`src/core/leader/own-bridge-hold.ts`). |
@@ -1314,10 +1314,28 @@ link and keeps on disk with the spec (a daemon restart says them again):
   daemon restarts). Not checked on real machines; the rehearsal check that would show it is a switch
   whose new leader cannot dial the old machine's daemon, the old machine's service dialing in, and the
   new leader's permit reaching the old machine's witness over that socket (way c).
-- Not yet: on a real switch the old machine's follower spec is kept under the old home while its
-  service mode names the new leader's data dir, so the service does not start in serve mode
-  (`setServiceRole` answers `no_follower_spec`); the fix waits on how the old machine's daemon takes a
-  spec for the new leader's home.
+- The old machine's one Walnut service starts from what the switch writes alone. Its follower spec is
+  kept under the new leader's data dir, the home its service role names (`source-job.ts`), so the
+  launcher's next start serves it (`service-entry.ts decideServiceEntry`). The old leader's socket may
+  set that up on its own daemon (`host-server-other-home-v1`, `daemon-standalone.ts otherHomeRefusal`):
+  another home is taken only when the spec's Walnut is the one the socket speaks for and that home has
+  no leader record of another Walnut here, and no record is made for it, so the new leader's declared
+  move later is taken as for any moved home. Until then the follower of that home reads its Walnut's
+  record under the old home (`follower-entry-core.ts recordHomeOf`). The daemon's supervisor takes one
+  home by its alias and its real path (`host-server-core.ts homeOf`), keeps each server under the home
+  it was set up with and in the file it was first saved to, so the new leader's own configure after its
+  move finds that same server (one spec file, one process). The leader side writes the home strings as
+  they are (the switch's target home; a manager's `WALNUT_HOME`), never resolved again: the switch
+  starts the new leader on that very string (`side.ts`), and resolving `~` through a link (`/home` to
+  `/local/home`) on a running leader would rename every host's follower. A daemon older than the
+  capability keeps the spec under the old home, as before; the service role then answers
+  `no_follower_spec` with words saying the daemon is too old (`service-mode.ts noFollowerSpecWhy`).
+  Tests: `tests/core/leader/switch/old-machine-serve.test.ts` (the guard: the real spec and the real
+  role on a real daemon, `serve`, the word in the follower's hello, the dialer let in),
+  `tests/core/leader/switch/old-machine-other-home.test.ts` (kept there, the new leader's move and
+  configure finding the same server, the refusals, the take-back after a daemon restart, an older
+  daemon) and `tests/providers/host-server-one-home.test.ts` (one home, one server: the link, the race
+  of the new leader's configure before the service serves, the removal).
 
 **The permit number hosts are told** (`leaderPermitNumberForHosts()`,
 `src/core/session-channel/leader-permit.ts`): the running permit's record number; with the permit
@@ -2678,6 +2696,10 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
 (the fault signal), `tests/scripts/takeover-rehearsal-doors.test.ts` (how the door lines are read).
 
 ## Not built yet
+
+- **The old machine's word to dial is read once, at the handover.** `newLeaderOpensItsDoor` reads the old leader's config
+  in its own process; if the new leader turns `host_runs_sessions` on later, the old machine's spec does not follow until
+  the new leader's host-server manager configures that host again, which takes a daemon link to it (never the door).
 
 - **Plugin backends on the machine that led before** (experiment `plugin_backend_on_host`,
   [plugin development](./plugin-development.md#storage-and-secrets)): on that machine a write made outside any plugin's

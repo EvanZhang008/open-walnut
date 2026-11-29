@@ -439,6 +439,14 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // across exits and adopts it after its own restart. Not bridge-reachable. Optional: without
   // it the Mac says the host's daemon needs an update.
   'host-server-v1',
+  // 'host-server-other-home-v1' (daemon-standalone.ts otherHomeRefusal, host-server-core.ts homeOf):
+  // `server.configure` and `server.status` take another home than the socket's own when it is a home of
+  // the same Walnut with no leader record of another one here (a leader switch's old machine sets up the
+  // follower of the new leader's data dir before its handover: core/leader/switch/host-follow.ts), and no
+  // record is made for it; every lookup takes one home by its alias and real path, so the new leader's
+  // own configure after its declared move finds that same server. Optional: without it the old machine
+  // keeps the follower under its own home, as before, and its service role says the daemon is too old.
+  'host-server-other-home-v1',
   // 'stream-relay-v1' (stream-relay-core.ts): byte streams between two servers
   // linked to this daemon (`stream.open {sid, to}`, then accept / data / ack /
   // end / close frames, never answered by id). The follower opens to the primary

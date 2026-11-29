@@ -138,6 +138,17 @@ export function followerSpecsFor(stateDir: string, home: string, f: FsLike = fs)
   return followerSpecs(stateDir, (spec) => spec.home === home, f)
 }
 
+/**
+ * Why no follower spec here names `home`, in words a person acts on: when one of the same Walnut names another
+ * home, the daemon that keeps it is older than host-server-other-home-v1 (a leader switch's old machine then
+ * keeps its follower under the old leader's home, not the new leader's the role names), and it says so.
+ */
+export function noFollowerSpecWhy(stateDir: string, home: string, walnutId: string | undefined, f: FsLike = fs): string {
+  const elsewhere = walnutId ? followerSpecsOfWalnut(stateDir, walnutId, f).map((s) => s.saved.spec?.home).filter((h): h is string => typeof h === 'string' && h !== home) : []
+  if (!elsewhere.length) return `no follower spec for ${home}`
+  return `no follower spec for ${home}; this Walnut's follower spec here names ${elsewhere.join(', ')}: this machine's daemon is too old to keep it under the new leader's home (host-server-other-home-v1), update Walnut on this machine`
+}
+
 /** The follower specs of Walnut `walnutId`, whatever home they follow (none when the dir does not read). */
 export function followerSpecsOfWalnut(stateDir: string, walnutId: string, f: FsLike = fs): FollowerSpecFile[] {
   const found = followerSpecs(stateDir, (spec) => specWalnutIdOf(spec) === walnutId, f)
@@ -220,7 +231,7 @@ function setServiceRoleHeld(installRoot: string, next: { role: ServiceRole; home
   if (next.role === 'replica') {
     const specs = followerSpecsFor(installRoot, next.home, f)
     if (!Array.isArray(specs) || specs.length !== 1) {
-      throw new ServiceRoleError('no_follower_spec', Array.isArray(specs) && specs.length ? `${specs.length} follower specs name ${next.home}` : `no follower spec for ${next.home}`)
+      throw new ServiceRoleError('no_follower_spec', Array.isArray(specs) && specs.length ? `${specs.length} follower specs name ${next.home}` : noFollowerSpecWhy(installRoot, next.home, next.walnutId, f))
     }
     const id = specWalnutId(specs[0]!)
     if (id && id !== next.walnutId) throw new ServiceRoleError('not_service_owner', `the follower spec for ${next.home} is Walnut ${id}'s, not ${next.walnutId}'s`)

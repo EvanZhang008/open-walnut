@@ -43,6 +43,12 @@
  * service's own, and its spec keeps the service's home, the one service-mode.json names, so the
  * next `--service` start finds it (review A3b S34-L3: a second follower, then a daemon start).
  *
+ * Every server, the service's or a child, is kept by that rule (`homeOf`: the alias, then the real
+ * path): one entry per home, kept under the home it was set up with, in the spec file it was first
+ * saved to. A leader switch's old machine sets up the follower of the new leader's home before that
+ * leader declares its move here (daemon-standalone.ts, host-server-other-home-v1); the new leader's
+ * own configure afterwards names the Walnut's first home and finds that same entry, never a second.
+ *
  * Imported by daemon-standalone.ts (createHostServerSupervisor). The factory body references NOTHING at module scope; every side effect arrives through deps.
  */
 
@@ -164,6 +170,8 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
 
   interface Entry {
     spec: HostServerSpec
+    /** Its spec file, kept for its life: a declared move later changes the key of its home (keyOf), never its file. */
+    file: string
     token: string
     report?: Record<string, unknown>
     reportedAt?: number
@@ -191,17 +199,40 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
   }
   const entries = new Map<string, Entry>()
 
-  /** `home` names the service's own Walnut (the home it serves, or a home a declared move made the same). */
+  /**
+   * The one name of a home here, which every comparison of two homes in this file goes through: the
+   * Walnut's first home when a declared move made `h` (or its real path) an alias (`canonical`), as a
+   * real path (`same`). So a home written through a link (`/home` for `/local/home`) is the same home,
+   * and so is the new leader's home a leader switch's old machine set up here before the new leader
+   * declared its move (host-server-other-home-v1). An entry stays under the home it was set up with.
+   */
+  function homeOf(h: string): string {
+    if (!h) return h
+    const c = deps.canonical ? deps.canonical(h) : h
+    if (c !== h) return same(c)
+    const real = same(h)
+    return deps.canonical && real !== h ? same(deps.canonical(real)) : real
+  }
+  function sameHome(a: string, b: string): boolean {
+    return a === b || (!!a && !!b && homeOf(a) === homeOf(b))
+  }
+
+  /** `home` names the service's own Walnut (the home it serves, or one that is the same home: homeOf). */
   function isSelf(home: string): boolean {
-    const self = deps.self
-    if (!self) return false
-    if (self.home === home) return true
-    return !!deps.canonical && !!home && deps.canonical(home) === deps.canonical(self.home)
+    return !!deps.self && sameHome(home, deps.self.home)
+  }
+
+  /** The key of the entry kept for `home` (the home it was set up with), whichever of its names is given. */
+  function keyFor(home: string): string | undefined {
+    if (entries.has(home)) return home
+    for (const k of entries.keys()) if (sameHome(k, home)) return k
+    return undefined
   }
 
   /** The entry for `home`: the service's own under its own home, whichever of its homes is named. */
   function entryOf(home: string): Entry | undefined {
-    return entries.get(home) ?? (isSelf(home) ? entries.get(deps.self!.home) : undefined)
+    const k = keyFor(home)
+    return k === undefined ? undefined : entries.get(k)
   }
 
   // ── A server's data dir as its Walnut's (walnutOf) ──
@@ -274,7 +305,8 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
   }
 
   function specFile(home: string): string { return path.join(deps.dir, `server-${deps.keyOf(home)}.json`) }
-  function pidFile(home: string): string { return path.join(deps.dir, `server-${deps.keyOf(home)}.pid`) }
+  /** An entry's pid file, beside its spec file (the service's start finds it so: service-entry.ts). */
+  function pidFile(e: Entry): string { return e.file.replace(/\.json$/, '.pid') }
 
   function writeAtomic(file: string, body: string): void {
     fs.mkdirSync(deps.dir, { recursive: true, mode: 0o700 })
@@ -325,7 +357,7 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
 
   function save(e: Entry): void {
     // The program in use rides along, so a new daemon adopting the fallback knows it.
-    writeAtomic(specFile(e.spec.home), JSON.stringify({ spec: e.spec, token: e.token, ...(e.fallback ? { fallback: e.fallback } : {}) }))
+    writeAtomic(e.file, JSON.stringify({ spec: e.spec, token: e.token, ...(e.fallback ? { fallback: e.fallback } : {}) }))
   }
 
   /** Everything that needs a restart when it changes (the settings do not). */
@@ -439,7 +471,7 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
     e.startTime = undefined
     e.report = undefined
     e.reportedAt = undefined
-    try { fs.unlinkSync(pidFile(e.spec.home)) } catch { /* none */ }
+    try { fs.unlinkSync(pidFile(e)) } catch { /* none */ }
     if (ranMs >= STEADY_MS) e.attempt = 0
     if (e.program === 'primary' && e.spec.fallback) {
       const now = deps.now()
@@ -508,7 +540,7 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
     e.startTime = deps.startTimeOf(child.pid)
     e.startedAt = deps.now()
     e.lastError = undefined
-    try { writeAtomic(pidFile(e.spec.home), JSON.stringify({ pid: e.pid, startTime: e.startTime })) } catch { /* adoption only */ }
+    try { writeAtomic(pidFile(e), JSON.stringify({ pid: e.pid, startTime: e.startTime })) } catch { /* adoption only */ }
     setState(e, 'running')
     watchLog(e, gen)
     deps.log('info', 'host server: started', { home: e.spec.home, pid: e.pid, port: e.spec.port, ...(e.spec.fallback ? { program: e.program } : {}) })
@@ -530,7 +562,7 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
     }
     e.pid = undefined
     e.startTime = undefined
-    try { fs.unlinkSync(pidFile(e.spec.home)) } catch { /* none */ }
+    try { fs.unlinkSync(pidFile(e)) } catch { /* none */ }
   }
 
   function statusOf(e: Entry | undefined): HostServerStatus {
@@ -553,8 +585,13 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
    * `from.freshLink`: the first configure on this leader connection (the twins say).
    */
   /** The service's own home: its spec is kept, nothing is started or stopped for it. */
-  function selfEntry(spec: HostServerSpec, token: string): Entry {
-    return { spec, token, state: 'running', since: deps.now(), pid: deps.self!.pid, restarts: 0, attempt: 0, gen: 0, program: 'primary', exitTimes: [] }
+  function selfEntry(spec: HostServerSpec, token: string, file: string): Entry {
+    return { spec, file, token, state: 'running', since: deps.now(), pid: deps.self!.pid, restarts: 0, attempt: 0, gen: 0, program: 'primary', exitTimes: [] }
+  }
+
+  /** The spec files of `home` that go with its entry: the entry's own, and the one its key names now. */
+  function unlinkSpecs(home: string, e: Entry | undefined): void {
+    for (const f of new Set([...(e ? [e.file] : []), specFile(home)])) { try { fs.unlinkSync(f) } catch { /* none */ } }
   }
 
   function configureSelf(named: string, raw: unknown): HostServerStatus {
@@ -562,14 +599,14 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
     const prev = entries.get(home)
     if (raw === null || raw === undefined) {
       entries.delete(home)
-      try { fs.unlinkSync(specFile(home)) } catch { /* none */ }
+      unlinkSpecs(home, prev)
       deps.log('info', 'host server: removed (the service\'s own)', { home })
       // A leading service runs no follower from it: nothing to restart.
       if (!deps.leads) deps.self!.changed('the leader removed the follower')
       return statusOf(undefined)
     }
     const asked = validate(raw)
-    if (asked.home !== named) throw new Error('server.configure: the spec belongs to another Walnut')
+    if (!sameHome(asked.home, named)) throw new Error('server.configure: the spec belongs to another Walnut')
     // As for any other home (configure): a leading service never takes a follower spec of the Walnut
     // it leads. Kept, it restarted the service, whose start skips that spec (boot), at every retry.
     if (deps.leads && asked.walnutId === deps.leads) throw new Error(`server.configure: this machine leads Walnut ${deps.leads}; no follower of it runs here`)
@@ -580,7 +617,7 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
       if (JSON.stringify(prev.spec.settings) !== JSON.stringify(spec.settings)) { prev.spec = spec; save(prev) }
       return statusOf(prev)
     }
-    const e = selfEntry(spec, deps.randomToken())
+    const e = selfEntry(spec, deps.randomToken(), prev?.file ?? specFile(home))
     e.state = 'starting'
     save(e)
     entries.set(home, e)
@@ -591,21 +628,25 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
   function configure(home: string, raw: unknown, from?: { freshLink?: boolean }): HostServerStatus {
     if (typeof home !== 'string' || !home) throw new Error('server.configure: missing home')
     if (isSelf(home)) return configureSelf(home, raw)
-    const prev = entries.get(home)
+    // The entry kept for this home under the home it was set up with (homeOf): one entry, one process.
+    const key = keyFor(home) ?? home
+    const prev = entries.get(key)
     if (raw === null || raw === undefined) {
       if (prev) {
         if (prev.backTimer) { deps.clearTimer(prev.backTimer); prev.backTimer = undefined }
         stopRun(prev)
-        entries.delete(home)
-        deps.log('info', 'host server: removed', { home })
+        entries.delete(key)
+        deps.log('info', 'host server: removed', { home: key })
       }
-      try { fs.unlinkSync(specFile(home)) } catch { /* none */ }
+      unlinkSpecs(key, prev)
       return statusOf(undefined)
     }
-    const spec = validate(raw)
-    if (spec.home !== home) throw new Error('server.configure: the spec belongs to another Walnut')
+    const asked = validate(raw)
+    if (!sameHome(asked.home, home)) throw new Error('server.configure: the spec belongs to another Walnut')
+    // Kept under the home it was set up with: the one a service's mode file names (service-mode.ts).
+    const spec: HostServerSpec = { ...asked, home: key }
     if (deps.leads && spec.walnutId === deps.leads) throw new Error(`server.configure: this machine leads Walnut ${deps.leads}; no follower of it runs here`)
-    checkDataDirs(spec, home)
+    checkDataDirs(spec, key)
     if (prev && runKey(prev.spec) === runKey(spec)) {
       if (JSON.stringify(prev.spec.settings) !== JSON.stringify(spec.settings)) {
         prev.spec = spec
@@ -626,11 +667,11 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
       stopRun(prev)
     }
     const e: Entry = {
-      spec, token: deps.randomToken(), state: 'off', since: deps.now(), restarts: 0, attempt: 0, gen: prev ? prev.gen + 1 : 0,
+      spec, file: prev?.file ?? specFile(key), token: deps.randomToken(), state: 'off', since: deps.now(), restarts: 0, attempt: 0, gen: prev ? prev.gen + 1 : 0,
       program: 'primary', exitTimes: [],
     }
     save(e)
-    entries.set(home, e)
+    entries.set(key, e)
     start(e)
     return statusOf(e)
   }
@@ -644,15 +685,20 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
       let spec: HostServerSpec
       let token: string
       let fallback: Entry['fallback']
+      const file = path.join(deps.dir, name)
       try {
-        const saved = JSON.parse(fs.readFileSync(path.join(deps.dir, name), 'utf8')) as { spec?: unknown; token?: unknown; fallback?: unknown }
+        const saved = JSON.parse(fs.readFileSync(file, 'utf8')) as { spec?: unknown; token?: unknown; fallback?: unknown }
         spec = validate(saved.spec)
         if (typeof saved.token !== 'string' || saved.token.length < 32) continue
         token = saved.token
         const f = saved.fallback as Entry['fallback'] | undefined
         if (spec.fallback && f && typeof f.since === 'number' && typeof f.until === 'number') fallback = f
       } catch { continue }
-      if (entries.has(spec.home)) continue
+      // One entry per home (homeOf): a second file naming the same home is left as it is.
+      if (keyFor(spec.home) !== undefined) {
+        deps.log('warn', 'host server: a second spec file names a home already kept; it is not started', { home: spec.home, file: name })
+        continue
+      }
       if (deps.leads && spec.walnutId === deps.leads) {
         deps.log('info', 'host server: this machine leads this Walnut; its follower is not started', { home: spec.home, walnutId: spec.walnutId })
         continue
@@ -660,11 +706,11 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
       if (isSelf(spec.home)) {
         const home = deps.self!.home
         if (entries.has(home)) continue
-        entries.set(home, selfEntry({ ...spec, home }, token))
+        entries.set(home, selfEntry({ ...spec, home }, token, file))
         deps.log('info', 'host server: this service is the follower', { home, pid: deps.self!.pid })
         continue
       }
-      const e: Entry = { spec, token, state: 'off', since: deps.now(), restarts: 0, attempt: 0, gen: 0, program: 'primary', exitTimes: [] }
+      const e: Entry = { spec, file, token, state: 'off', since: deps.now(), restarts: 0, attempt: 0, gen: 0, program: 'primary', exitTimes: [] }
       // The fallback hour an earlier daemon began keeps its end (one already over ends at once).
       if (fallback) {
         e.program = 'fallback'
@@ -672,7 +718,7 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
         e.backTimer = deps.setTimer(() => { e.backTimer = undefined; toPrimary(e, 'the fallback hour is over') }, Math.max(0, fallback.until - deps.now()))
       }
       entries.set(spec.home, e)
-      const { pid, startTime } = deps.heldAt(fs, pidFile(spec.home))
+      const { pid, startTime } = deps.heldAt(fs, pidFile(e))
       if (pid > 1 && startTime !== null && deps.startTimeOf(pid) === startTime) {
         e.pid = pid
         e.startTime = startTime
@@ -761,6 +807,10 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
       return true
     },
     homes: (): string[] => [...entries.keys()],
+    /** The Walnut whose server is kept for `home` (by any of its names), or null when none is. */
+    keptWalnutId: (home: string): string | null => entryOf(home)?.spec.walnutId ?? null,
+    /** Whether two names are one home here (homeOf: an alias, a real path), as every lookup of this supervisor reads them. */
+    isSameHome: (a: string, b: string): boolean => sameHome(a, b),
     /**
      * The Walnut (its leader's home) whose server here runs on data dir `home`, or undefined.
      * A host's server starts its own sessions naming its data dir as their home (origin.home

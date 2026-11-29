@@ -673,7 +673,7 @@ describe('the pid file has one reader (heldServerAt)', () => {
   it('the supervisor and stopRecordedServer both read through it (no second parser)', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../src/providers/host-server-core.ts'), 'utf8')
     expect(src.match(/typeof held\?\.startTime === 'string'/g)).toHaveLength(1)
-    expect(src).toContain('deps.heldAt(fs, pidFile(spec.home))')
+    expect(src).toContain('deps.heldAt(fs, pidFile(e))')
     expect(src).toContain('heldServerAt(o.fs, o.pidFile)')
   })
 })

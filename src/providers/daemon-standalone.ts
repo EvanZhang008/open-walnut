@@ -3406,13 +3406,44 @@ function freshServerLink(ws: object): boolean {
   return true
 }
 
-/** The leader, on the socket its leader.configure tagged, sets what runs here for its Walnut. */
+/**
+ * Why a server socket bound to `bound` may not set or read the host server of `home`, another home than
+ * its own ('host-server-other-home-v1'), or null when it may: a leader switch's old machine sets up, before
+ * its handover, the follower of the new leader's data dir it will follow (core/leader/switch/host-follow.ts).
+ * All must hold: (1) the Walnut named (the spec's; with none, the one kept for `home`) is the one `bound`'s
+ * leader record names; (2) `home` has no leader record here, or one of that same Walnut, and no server of
+ * another Walnut is kept for it; (3) nothing makes a leader record for it (only leader.configure does), so the
+ * new leader's own declared move later makes it an alias of `bound` as for any moved home.
+ */
+function otherHomeRefusal(bound: string, home: string, specWalnutId?: unknown): string | null {
+  const own = leaderBook.recordOf(bound)?.walnutId
+  if (!own) return 'send leader.configure for this Walnut first'
+  const kept = hostServers.keptWalnutId(home)
+  const named = specWalnutId === undefined ? kept ?? own : specWalnutId
+  if (named !== own) return `the spec names Walnut ${String(named)}, and this socket speaks for Walnut ${own}`
+  // Every leader record here whose home is `home` by the supervisor's one rule (an alias, a real path).
+  for (const h of leaderBook.homes()) {
+    const there = leaderBook.recordOf(h)?.walnutId
+    if (there && there !== own && hostServers.isSameHome(h, home)) return `${home} is the data dir of another Walnut here (${there})`
+  }
+  if (kept && kept !== own) return `the server kept for ${home} is another Walnut's (${kept})`
+  return null
+}
+
+/** The leader, on the socket its leader.configure tagged, sets what runs here for its Walnut (its own home, or otherHomeRefusal's). */
 function cmdServerConfigure(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   if (!isServerClient(ws)) return sendError(ws, id, 'server.configure: the leader only')
   const home = typeof cmd.home === 'string' ? cmd.home : ''
-  if (!home || gatewayClientHomes.get(ws) !== home) return sendError(ws, id, 'server.configure: send leader.configure for this Walnut first')
+  const bound = gatewayClientHomes.get(ws)
+  if (!home || !bound) return sendError(ws, id, 'server.configure: send leader.configure for this Walnut first')
   const spec = cmd.spec as { walnutId?: unknown } | null | undefined
-  if (spec && spec.walnutId !== leaderBook.recordOf(home)?.walnutId) return sendError(ws, id, 'server.configure: the spec names another Walnut')
+  if (home !== bound) {
+    const why = otherHomeRefusal(bound, home, spec ? spec.walnutId : undefined)
+    if (why) {
+      logMsg('warn', 'host server: a configure for another home was refused', { walnut: walnutScope.label(bound), home: walnutScope.pathKeyOf(home), why })
+      return sendError(ws, id, `server.configure: ${why}`, { errorKind: 'not_owner' })
+    }
+  } else if (spec && spec.walnutId !== leaderBook.recordOf(home)?.walnutId) return sendError(ws, id, 'server.configure: the spec names another Walnut')
   try {
     const status = hostServers.configure(home, spec ?? null, { freshLink: freshServerLink(ws) })
     // Its follower is removed: what it last said about same-host sends goes with it.
@@ -3426,7 +3457,12 @@ function cmdServerConfigure(ws: ServerWebSocket<WsData>, id: number, cmd: Record
 function cmdServerStatus(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const home = ws.data?.origin === 'follower' ? ws.data.followerHome : typeof cmd.home === 'string' ? cmd.home : ''
   if (!home) return sendError(ws, id, 'server.status: missing home')
-  if (ws.data?.origin !== 'follower' && refuseForeignHome(ws, id, cmd, 'server.status')) return
+  const bound = gatewayClientHomes.get(ws)
+  if (ws.data?.origin !== 'follower' && isServerClient(ws) && bound && walnutScope.foreign(cmd, bound)) {
+    // Another home of this socket's Walnut reads as server.configure sets it (otherHomeRefusal).
+    const why = otherHomeRefusal(bound, home)
+    if (why) return sendError(ws, id, `server.status: ${why}`, { errorKind: 'not_owner' })
+  } else if (ws.data?.origin !== 'follower' && refuseForeignHome(ws, id, cmd, 'server.status')) return
   // The daemon's own away answers given while a follower was there for them (followerGateway.noteOwnOffline).
   sendOk(ws, id, { status: hostServers.status(home), offlineAnswers: followerGateway.ownAnswers() })
 }
@@ -3838,6 +3874,11 @@ const followerEntry = createFollowerEntry<ServerWebSocket<WsData>>({
   followerLinked: (home) => followerSockets.has(home),
   bridgeLink: (home) => bridgeLinkFor(home),
   settingsOf: (home) => hostServers.settingsOf(home),
+  // A home with no record whose server is kept for a Walnut known here under another home (otherHomeRefusal).
+  recordHomeOf: (home) => {
+    const id = hostServers.keptWalnutId(home)
+    return id ? leaderBook.homes().find((h) => leaderBook.recordOf(h)?.walnutId === id) ?? null : null
+  },
   reportServer: (home, said) => hostServers.report(home, said),
   offlineAnswers: () => followerGateway.ownAnswers(),
   triggerAnswer: (ws, cmd) => followerTriggers.answer(ws, cmd),

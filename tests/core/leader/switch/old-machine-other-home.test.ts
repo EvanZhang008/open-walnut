@@ -1,0 +1,157 @@
+/**
+ * The old machine's host service kept under the new leader's home (F1; host-follow.ts
+ * configureOldMachineHostService, daemon-standalone.ts otherHomeRefusal, host-server-other-home-v1),
+ * against a REAL daemon twin over the link a server has (leader.configure first):
+ *
+ *   kept there        the old leader's socket sets up the follower of the new leader's data dir (the
+ *                     home the switch's service role names), the follower names that home in its
+ *                     hello, and no leader record is made for it: the new leader's declared move later
+ *                     is taken as for any moved home (an alias, no Walnut Health item) and its own
+ *                     configure finds that same server (one spec file, one process)
+ *   refused           another Walnut's home, a spec of another Walnut, a socket that named no Walnut
+ *   taken back        by the home the record names: after a rollback, the old home's next lead boot
+ *                     removes it, also after the daemon restarted, and no spec file is left
+ *   an older daemon   (no host-server-other-home-v1 in its hello): the spec stays under the old home
+ *                     as before, and the service role says the daemon is too old
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createMockConstants } from '../../../helpers/mock-constants.js'
+
+vi.mock('../../../../src/constants.js', () => createMockConstants('walnut-old-machine-other-home'))
+
+import { configureOldMachineHostService, hostServiceRecordFile, OTHER_HOME_CAPABILITY, removeSwitchHostService, type OwnDaemon } from '../../../../src/core/leader/switch/host-follow.js'
+import { setServiceRole } from '../../../../src/binary/service-mode.js'
+import { bootStandbyTwin, type StandbyTwin } from '../../standby/twin-link.js'
+import { testBun } from '../../../helpers/bun-runtime.js'
+
+const BUN = testBun()
+const WALNUT = 'feedbeef'.repeat(4)
+const OTHER = 'c0ffee00'.repeat(4)
+
+describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s home (a real daemon twin)', () => {
+  let dir = ''
+  let twin: StandbyTwin
+  let oldHome = ''
+  let newHome = ''
+  let daemon: OwnDaemon & { hasCapability(name: string): boolean }
+
+  beforeAll(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-machine-other-home-'))
+    twin = await bootStandbyTwin(dir, BUN!)
+  }, 90_000)
+  afterAll(async () => {
+    await twin?.stop()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  /** A fresh server socket that speaks for `home` (as a server's link does at connect). */
+  async function socketFor(home: string, walnutId = WALNUT, extra: Record<string, unknown> = {}): Promise<OwnDaemon & { hasCapability(name: string): boolean; said: Record<string, unknown> }> {
+    twin.drop()
+    const link = await twin.connect()
+    const said = await link.send('leader.configure', { home, walnutId, backup: false, ...extra }, 10_000) as Record<string, unknown>
+    expect(said.ok, String(said.error ?? '')).toBe(true)
+    return { send: (cmd, payload, ms) => link.send(cmd, payload, ms) as Promise<Record<string, unknown>>, hasCapability: (n) => link.hasCapability!(n), said }
+  }
+
+  beforeEach(async () => {
+    oldHome = fs.mkdtempSync(path.join(dir, 'old-home-'))
+    newHome = path.join(dir, `new-home-${path.basename(oldHome).slice(-6)}`)
+    daemon = await socketFor(oldHome)
+  })
+
+  const specDir = () => path.join(dir, 'daemon', 'host-server')
+  /** The spec files in the daemon's host server dir of this test's two homes (any Walnut's), each with the home it keeps. */
+  const specsOf = (walnutId?: string) => (fs.existsSync(specDir()) ? fs.readdirSync(specDir()) : [])
+    .filter((n) => n.endsWith('.json'))
+    .map((n) => ({ name: n, ...(JSON.parse(fs.readFileSync(path.join(specDir(), n), 'utf8')) as { spec: { home: string; walnutId: string; env: Record<string, string> }; token: string }) }))
+    .filter((s) => [oldHome, newHome].includes(s.spec.home) && (!walnutId || s.spec.walnutId === walnutId))
+  const program = (out: string) => ({ command: '/bin/sh', prefix: ['-c', `env > ${out}; exec sleep 600`, 'walnut'] })
+  const dirsFor = (name: string) => ({ dataDir: path.join(dir, name, 'data'), logFile: path.join(dir, name, 'logs', 'server.log'), runDir: path.join(dir, name, 'run') })
+  const stateOf = async (d: OwnDaemon, home: string) => ((await d.send('server.status', { home }, 10_000)).status as { state: string; pid?: number })
+
+  it('kept under the new leader\'s home, found by its follower, and the new leader\'s own declared move and configure find that same server', async () => {
+    expect(daemon.hasCapability(OTHER_HOME_CAPABILITY)).toBe(true)
+    const out = path.join(dir, `env-${path.basename(oldHome)}`)
+    const r = await configureOldMachineHostService({ daemon, home: oldHome, leaderHome: newHome, walnutId: WALNUT, hostKey: 'mac', port: 41_301, dirs: dirsFor('svc1'), program: program(out), switchId: 'sw-1', dialLeaderDoor: true })
+    expect(r.ok, r.ok ? '' : r.why).toBe(true)
+    expect(JSON.parse(fs.readFileSync(hostServiceRecordFile(oldHome), 'utf8'))).toMatchObject({ home: oldHome, specHome: newHome, switchId: 'sw-1' })
+    expect(specsOf().map((s) => s.spec.home)).toEqual([newHome])
+    await vi.waitFor(() => expect(fs.existsSync(out) && fs.readFileSync(out, 'utf8')).toMatch(/WALNUT_FOLLOWER_TOKEN=/), { timeout: 20_000 })
+    // The follower names the home it follows: the new leader's.
+    expect(fs.readFileSync(out, 'utf8')).toMatch(new RegExp(`^WALNUT_LEADER_HOME=${newHome}$`, 'm'))
+    const token = /^WALNUT_FOLLOWER_TOKEN=(.+)$/m.exec(fs.readFileSync(out, 'utf8'))![1]!
+    twin.drop()
+    const hello = await (await twin.connect()).send('follower.hello', { home: newHome, walnutId: WALNUT, token }, 10_000) as { ok?: boolean; settings?: Record<string, unknown>; error?: string }
+    expect(hello.ok, hello.error).toBe(true)
+    expect(hello.settings).toMatchObject({ dialLeaderDoor: true })
+    const before = await stateOf(await socketFor(oldHome), newHome)
+    expect(before.pid).toBeGreaterThan(1)
+    // The new leader reaches this daemon and declares its move: taken (no record was made for its home), no Walnut Health item.
+    const lead = await socketFor(newHome, WALNUT, { movedFrom: oldHome, formerHomes: [oldHome] })
+    expect(lead.said).toMatchObject({ homeHere: oldHome })
+    expect(lead.said.moveNotTaken).toBeUndefined()
+    // Its manager configures its home with the same program: the same server, the same process, one spec file.
+    const same = specsOf()[0]!.spec
+    expect((await lead.send('server.configure', { home: newHome, spec: { ...same, settings: { ...(same as { settings?: object }).settings, expose: null } } }, 15_000)).ok).toBe(true)
+    expect(await stateOf(lead, newHome)).toMatchObject({ pid: before.pid })
+    expect(specsOf().map((s) => s.spec.home)).toEqual([newHome])
+    // A program of its own: the one process is replaced, never doubled.
+    expect((await lead.send('server.configure', { home: newHome, spec: { ...same, args: [...(same as { args: string[] }).args, '--next'] } }, 15_000)).ok).toBe(true)
+    await vi.waitFor(async () => expect((await stateOf(lead, newHome)).pid).not.toBe(before.pid), { timeout: 20_000 })
+    expect(specsOf()).toHaveLength(1)
+    expect((await lead.send('server.configure', { home: newHome, spec: null }, 15_000)).ok).toBe(true)
+    expect(specsOf()).toEqual([])
+  }, 90_000)
+
+  it('refuses another Walnut\'s home, a spec of another Walnut, and a socket that named no Walnut', async () => {
+    const otherHome = fs.mkdtempSync(path.join(dir, 'other-walnut-'))
+    await socketFor(otherHome, OTHER)
+    daemon = await socketFor(oldHome)
+    const spec = (home: string, walnutId = WALNUT) => ({ v: 1, home, walnutId, command: '/bin/true', args: [], cwd: path.join(dir, 'svc2', 'data'), env: {}, log: path.join(dir, 'svc2', 'server.log'), port: 41_302, settings: {} })
+    const onOther = await daemon.send('server.configure', { home: otherHome, spec: spec(otherHome) }, 15_000)
+    expect(onOther).toMatchObject({ ok: false, errorKind: 'not_owner' })
+    expect(String(onOther.error)).toMatch(/data dir of another Walnut here/)
+    expect(String((await daemon.send('server.status', { home: otherHome }, 10_000)).error)).toMatch(/another Walnut/)
+    const notOurs = await daemon.send('server.configure', { home: newHome, spec: spec(newHome, OTHER) }, 15_000)
+    expect(notOurs).toMatchObject({ ok: false })
+    expect(String(notOurs.error)).toMatch(/names Walnut c0ffee00/)
+    twin.drop()
+    const bare = await twin.connect()
+    expect(String((await bare.send('server.configure', { home: newHome, spec: spec(newHome) }, 15_000) as { error?: string }).error)).toMatch(/send leader.configure for this Walnut first/)
+    expect(specsOf()).toEqual([])
+    expect((await stateOf(await socketFor(otherHome, OTHER), otherHome)).state).toBe('off')
+  }, 60_000)
+
+  it('taken back by the home its record names: the old home\'s next lead boot removes it, after a daemon restart too, and no spec is left', async () => {
+    const r = await configureOldMachineHostService({ daemon, home: oldHome, leaderHome: newHome, walnutId: WALNUT, hostKey: 'mac', port: 41_303, dirs: dirsFor('svc3'), program: program(path.join(dir, 'env-svc3')) })
+    expect(r.ok, r.ok ? '' : r.why).toBe(true)
+    expect(specsOf()).toHaveLength(1)
+    // The rollback reboots this machine's daemon, then the old home leads again.
+    await twin.kill()
+    await twin.start()
+    const back = await removeSwitchHostService({ daemon: await socketFor(oldHome), home: oldHome })
+    expect(back).toEqual({ ok: true, removed: true })
+    expect(specsOf()).toEqual([])
+    expect(fs.existsSync(hostServiceRecordFile(oldHome))).toBe(false)
+    expect((await stateOf(await socketFor(oldHome), newHome)).state).toBe('off')
+  }, 90_000)
+
+  it('an older daemon: the spec stays under the old home as before, and the service role says the daemon is too old', async () => {
+    const older = { send: daemon.send, hasCapability: (n: string) => n !== OTHER_HOME_CAPABILITY }
+    const r = await configureOldMachineHostService({ daemon: older, home: oldHome, leaderHome: newHome, walnutId: WALNUT, hostKey: 'mac', port: 41_304, dirs: dirsFor('svc4'), program: program(path.join(dir, 'env-svc4')) })
+    expect(r.ok, r.ok ? '' : r.why).toBe(true)
+    expect(JSON.parse(fs.readFileSync(hostServiceRecordFile(oldHome), 'utf8'))).toMatchObject({ specHome: oldHome, olderDaemon: OTHER_HOME_CAPABILITY })
+    expect(specsOf().map((s) => s.spec.home)).toEqual([oldHome])
+    // The switch's service role for this machine names the new leader's home (source-job.ts).
+    const root = path.join(dir, 'daemon')
+    fs.mkdirSync(path.join(root, 'launcher'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'launcher', 'state'), `current=${process.execPath}\n`)
+    expect(() => setServiceRole(root, { role: 'replica', home: newHome, walnutId: WALNUT })).toThrow(/no_follower_spec: no follower spec for .*daemon is too old.*host-server-other-home-v1/)
+    expect((await removeSwitchHostService({ daemon, home: oldHome })).ok).toBe(true)
+    expect(specsOf()).toEqual([])
+    fs.rmSync(path.join(root, 'launcher'), { recursive: true, force: true })
+  }, 60_000)
+})

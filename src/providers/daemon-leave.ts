@@ -99,7 +99,7 @@ export const HOME_FILE_SITES: Readonly<Record<string, { sites: number; state: Le
   'daemon-trigger-set.ts': { sites: 2, state: 'triggers' },
   'daemon-trigger-store.ts': { sites: 3, state: { stays: 'the triggers\' set and memory (seen items, cursor): read only by armed triggers, and the move empties the set; a put-back re-arms them with this memory' } },
   'plugin-jobs-core.ts': { sites: 3, state: 'jobs' },
-  'host-server-core.ts': { sites: 3, state: 'follower' },
+  'host-server-core.ts': { sites: 2, state: 'follower' },
   'daemon-hooks.ts': { sites: 4, state: { stays: 'hooks.json: run only inside this Walnut\'s sessions there, which the move stops' } },
   'daemon-standalone.ts': { sites: 4, state: { stays: 'the notes\' attachments copy, the leader record\'s key, the hooks fold of a declared home move, the service sets\' base dir: data read when asked, never on a clock' } },
   'daemon-transcripts.ts': { sites: 1, state: { stays: 'turn-snapshots.json: applied only at the turn ends of this Walnut\'s sessions there, which the move stops' } },

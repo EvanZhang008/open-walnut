@@ -50,6 +50,13 @@ export interface FollowerEntryDeps<L> {
   followerLinked(home: string): boolean
   /** The companion's link for `home` (bridgeLinkFor). */
   bridgeLink(home: string): { config?: { enabled?: boolean; url?: string } | null; adapter?: unknown } | null | undefined
+  /**
+   * The home whose leader record a follower of `home` reads when `home` has none of its own: a home of a
+   * Walnut this daemon keeps a server for and knows under another home (a leader switch's old machine sets
+   * up the follower of the new leader's data dir before that leader ever connects here: daemon-standalone.ts
+   * otherHomeRefusal, host-server-other-home-v1). Null: none.
+   */
+  recordHomeOf?(home: string): string | null
   /** What the leader set for the host server of `home` (hostServers.settingsOf). */
   settingsOf(home: string): unknown
   /** The follower says how it is (hostServers.report). */
@@ -126,11 +133,13 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
 
   /** What a follower of `home` is told about its leader (the leader book's view, plus its settings). */
   function view(home: string): Record<string, unknown> | null {
-    const rec = leaderBook.recordOf(home)
-    if (!rec) return null
-    const age = leaderBook.primaryAgeMs(home)
+    // Its own record, else its Walnut's under the home that set its server up (recordHomeOf): the leader, its presence and its companion are that record's.
+    const at = leaderBook.recordOf(home) ? home : deps.recordHomeOf?.(home) ?? null
+    const rec = at ? leaderBook.recordOf(at) : null
+    if (!at || !rec) return null
+    const age = leaderBook.primaryAgeMs(at)
     let companion: string | null = null
-    const link = deps.bridgeLink(home)
+    const link = deps.bridgeLink(at)
     try { if (link?.config?.enabled && link.config.url) companion = new URL(link.config.url.replace(/^ws/, 'http')).origin } catch { companion = null }
     const stats = offline.journalStats(home)
     return {
@@ -141,9 +150,9 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
       backup: rec.backup,
       // A primary this daemon has not heard since it started is not answering yet (D14);
       // the companion's takeover still waits takeoverMs from boot (leader-core.ts).
-      primaryConnected: deps.primarySocketOpen(home) && leaderBook.heardSinceBoot(home) && age < deps.takeoverMs,
+      primaryConnected: deps.primarySocketOpen(at) && leaderBook.heardSinceBoot(at) && age < deps.takeoverMs,
       primaryHeardAgoMs: age,
-      heardSinceBoot: leaderBook.heardSinceBoot(home),
+      heardSinceBoot: leaderBook.heardSinceBoot(at),
       takeoverMs: deps.takeoverMs,
       // The window this daemon calls the Mac away by (the replica's presence reads it).
       quietMs: deps.quietMs,

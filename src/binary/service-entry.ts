@@ -24,7 +24,7 @@
 import fs from 'node:fs'
 import { stopOldFollowers, type StopFollowerDeps } from '../providers/stop-followers.js'
 import path from 'node:path'
-import { absolute, followerSpecsFor, followerSpecsOfWalnut, readServiceMode, readServiceRoleFallback, serviceRoleOf, type FsLike, type ServiceMode } from './service-mode.js'
+import { absolute, followerSpecsFor, followerSpecsOfWalnut, noFollowerSpecWhy, readServiceMode, readServiceRoleFallback, serviceRoleOf, type FsLike, type ServiceMode } from './service-mode.js'
 
 interface ServiceRun {
   /** The server's whole env (never the runtime's state dir). */
@@ -110,7 +110,7 @@ export function decideServiceEntry(env: NodeJS.ProcessEnv, execPath: string, f: 
 
   const found = followerSpecsFor(stateDir, mode.home, f)
   if (!Array.isArray(found)) return { kind: 'daemon', why: found.why }
-  if (found.length !== 1) return { kind: 'daemon', why: found.length ? `${found.length} follower specs name ${mode.home}` : `no follower spec for ${mode.home}` }
+  if (found.length !== 1) return { kind: 'daemon', why: found.length ? `${found.length} follower specs name ${mode.home}` : noFollowerSpecWhy(stateDir, mode.home, mode.walnutId, f) }
   const { file, saved } = found[0]!
   const spec = saved.spec!
   const specEnv = spec.env && typeof spec.env === 'object' ? spec.env as Record<string, unknown> : {}

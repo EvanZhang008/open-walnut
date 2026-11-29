@@ -11,7 +11,9 @@
  *   configureOldMachineHostService
  *                             this machine's own daemon runs this Walnut's host service (an ordinary
  *                             host replica spec, replica-run.ts) for when the new leader cannot dial
- *                             this machine's daemon: when the new leader opens its door
+ *                             this machine's daemon, kept under the new leader's data dir (the home
+ *                             the switch's service role here names: source-job.ts, so this machine's
+ *                             one Walnut service starts from it; host-server-other-home-v1): when the new leader opens its door
  *                             (newLeaderOpensItsDoor), its settings say `dialLeaderDoor`, so it runs
  *                             its session side and dials that door with the credential above (the new
  *                             leader lets it in through the hosts row the switch gives it:
@@ -59,7 +61,12 @@ import { checkHostRoot, HOST_ROOT, walnutDirs, walnutDirsOf, type WalnutHostDirs
 /** What a hook sends to this machine's own daemon (a DaemonConnection does). */
 export interface OwnDaemon {
   send(cmd: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>>
+  /** What its hello said it can do (a DaemonConnection's); without it every capability is taken as there. */
+  hasCapability?(name: string): boolean
 }
+
+/** A daemon that keeps a follower under another home of the socket's Walnut (daemon-capabilities.ts). */
+export const OTHER_HOME_CAPABILITY = 'host-server-other-home-v1'
 
 export type HookResult<T extends object = object> = ({ ok: true } & T) | { ok: false; why: string }
 
@@ -163,8 +170,16 @@ export function hostServiceRecordFile(home: string): string {
 
 export interface OldMachineHostServiceInput {
   daemon?: OwnDaemon
-  /** This home (the leader home the daemon keeps the spec under; a declared move makes it the new leader's). */
+  /** This home: the record beside it (hostServiceRecordFile) says what this handover set up. */
   home: string
+  /**
+   * The new leader's data dir (the switch's target home), as the switch writes it everywhere: the home
+   * the service follows (its WALNUT_LEADER_HOME, follower.hello's), the home this machine's daemon keeps
+   * its spec under, and the one the switch's service role for this machine names (source-job.ts), so
+   * the service's start finds the spec (service-mode.ts). The same string, never resolved again: the
+   * new leader's own server runs on it (side.ts) and its manager names it. Absent: this home.
+   */
+  leaderHome?: string
   walnutId: string
   /** The new leader's name for this machine (the replica's WALNUT_HOST_KEY). */
   hostKey: string
@@ -182,6 +197,11 @@ export interface OldMachineHostServiceInput {
   doors?: readonly string[]
   /** Its settings tell it to dial the new leader's door (default: newLeaderOpensItsDoor). */
   dialLeaderDoor?: boolean
+}
+
+/** The home the old machine's service follows and is kept under: the new leader's data dir as the switch names it, else this home. */
+function followedHome(o: Pick<OldMachineHostServiceInput, 'home' | 'leaderHome'>): string {
+  return o.leaderHome || path.resolve(o.home)
 }
 
 /**
@@ -221,9 +241,10 @@ export async function oldMachineHostServiceSpec(o: OldMachineHostServiceInput): 
   ])
   const dirs = o.dirs ?? await oldMachineHostDirs(o.walnutId)
   const [command, ...prefix] = o.program ? [o.program.command, ...o.program.prefix] : serverCommand([])
-  const env = hostServerEnvOf({ dataDir: dirs.dataDir, runDir: dirs.runDir, port: o.port, leaderHome: path.resolve(o.home), walnutId: o.walnutId, label: o.label ?? (os.hostname().split('.')[0] || 'host') })
+  const leaderHome = followedHome(o)
+  const env = hostServerEnvOf({ dataDir: dirs.dataDir, runDir: dirs.runDir, port: o.port, leaderHome, walnutId: o.walnutId, label: o.label ?? (os.hostname().split('.')[0] || 'host') })
   const run = hostProgramRun({ prefix, env, replica: true, hostKey: o.hostKey, gateway: o.gateway === true })
-  return { v: 1, home: path.resolve(o.home), walnutId: o.walnutId, command: command!, args: run.args, cwd: dirs.dataDir, env: run.env, ...(run.fallback ? { fallback: run.fallback } : {}), log: dirs.logFile, port: o.port,
+  return { v: 1, home: leaderHome, walnutId: o.walnutId, command: command!, args: run.args, cwd: dirs.dataDir, env: run.env, ...(run.fallback ? { fallback: run.fallback } : {}), log: dirs.logFile, port: o.port,
     // The manager's settings for a host with no tunnel placed there (manager.ts specOf), and the switch's own words
     // (replica/leader-switch-settings.ts): this service gets no config copy, so it serves the leader relay
     // (replica/leader-relay-entry.ts) for this machine, and, when the new leader opens its door, runs its session
@@ -234,21 +255,37 @@ export async function oldMachineHostServiceSpec(o: OldMachineHostServiceInput): 
 
 /**
  * This machine's daemon runs this Walnut's host service (B3's console replica is this service plus its
- * console door). The record beside the home is written first, so a crash after the configure still
- * leaves this home's next lead boot what to take back.
+ * console door), kept under the new leader's home (`leaderHome`), the home the switch's service role
+ * for this machine names, so this machine's one Walnut service starts from that spec alone. A daemon
+ * older than OTHER_HOME_CAPABILITY keeps a follower only under its socket's own home: it gets the spec
+ * under this home, as before (it runs as the daemon's child), and the service role then says the daemon
+ * is too old (service-mode.ts). The record beside the home is written first and names the home the spec
+ * is kept under (`specHome`), so a crash after the configure still leaves this home's next lead boot
+ * what to take back, and where.
  */
-export async function configureOldMachineHostService(o: OldMachineHostServiceInput): Promise<HookResult<{ status: unknown }>> {
+export async function configureOldMachineHostService(o: OldMachineHostServiceInput): Promise<HookResult<{ status: unknown; specHome: string }>> {
   if (!Number.isInteger(o.port) || o.port <= 0 || o.port > 65_535) return { ok: false, why: `not a port: ${o.port}` }
-  const spec = await oldMachineHostServiceSpec({ ...o, dialLeaderDoor: o.dialLeaderDoor ?? await newLeaderOpensItsDoor(o.doors) })
   try {
+    const daemon = await ownDaemon(o.daemon)
+    const older = !!o.leaderHome && typeof daemon.hasCapability === 'function' && !daemon.hasCapability(OTHER_HOME_CAPABILITY)
+    const spec = await oldMachineHostServiceSpec({ ...o, ...(older ? { leaderHome: undefined } : {}), dialLeaderDoor: o.dialLeaderDoor ?? await newLeaderOpensItsDoor(o.doors) })
+    const specHome = String(spec.home)
     for (const d of [spec.cwd, path.dirname(spec.log), String((spec.env as Record<string, string>).WALNUT_DAEMON_DIR)]) fs.mkdirSync(d, { recursive: true, mode: 0o700 })
     const file = hostServiceRecordFile(o.home)
     fs.mkdirSync(path.dirname(file), { recursive: true })
-    fs.writeFileSync(file, JSON.stringify({ v: 1, home: path.resolve(o.home), walnutId: o.walnutId, hostKey: o.hostKey, port: o.port, ...(o.switchId ? { switchId: o.switchId } : {}), at: new Date().toISOString() }))
-    const reply = await (await ownDaemon(o.daemon)).send('server.configure', { home: path.resolve(o.home), spec }, 15_000)
+    fs.writeFileSync(file, JSON.stringify({ v: 1, home: path.resolve(o.home), specHome, walnutId: o.walnutId, hostKey: o.hostKey, port: o.port, ...(older ? { olderDaemon: OTHER_HOME_CAPABILITY } : {}), ...(o.switchId ? { switchId: o.switchId } : {}), at: new Date().toISOString() }))
+    const reply = await daemon.send('server.configure', { home: specHome, spec }, 15_000)
     if (reply.ok !== true) return { ok: false, why: `this machine's daemon refused the host service: ${String(reply.error ?? 'refused')}` }
-    return { ok: true, status: reply.status }
+    return { ok: true, status: reply.status, specHome }
   } catch (err) { return { ok: false, why: why(err) } }
+}
+
+/** The home the record beside `home` says its host service is kept under (`specHome`; a record from before it: `home`). */
+async function recordedSpecHome(home: string): Promise<string> {
+  try {
+    const r = JSON.parse(await fs.promises.readFile(hostServiceRecordFile(home), 'utf8')) as { specHome?: unknown }
+    return typeof r.specHome === 'string' && r.specHome ? r.specHome : home
+  } catch { return home }
 }
 
 // ---- before the stop ------------------------------------------------------------------------
@@ -410,14 +447,15 @@ export async function removeSwitchHostService(o: { daemon?: OwnDaemon; home: str
   return takeBackHostService(o.daemon, home)
 }
 
-/** The host service of `home` on this machine's daemon goes, and the record beside the home with it. */
+/** The host service of `home` on this machine's daemon goes (under the home its record names), and the record beside the home with it. */
 async function takeBackHostService(daemon: OwnDaemon | undefined, home: string): Promise<HookResult<{ removed: boolean }>> {
   try {
     const d = await ownDaemon(daemon)
-    const st = await d.send('server.status', { home }, 10_000)
+    const at = await recordedSpecHome(home)
+    const st = await d.send('server.status', { home: at }, 10_000)
     if (st.ok !== true) return { ok: false, why: `this machine's daemon did not say what runs for this home: ${String(st.error ?? 'no answer')}` }
     // Sent whatever the state says: a spec adopted and not started yet reads 'off' (host-server-core.ts statusOf).
-    const r = await d.send('server.configure', { home, spec: null }, 15_000)
+    const r = await d.send('server.configure', { home: at, spec: null }, 15_000)
     if (r.ok !== true) return { ok: false, why: `this machine's daemon kept the host service: ${String(r.error ?? 'refused')}` }
     fs.rmSync(hostServiceRecordFile(home), { force: true })
     return { ok: true, removed: ((st.status as { state?: string } | undefined)?.state ?? 'off') !== 'off' }
