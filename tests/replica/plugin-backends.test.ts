@@ -62,21 +62,26 @@ describe('the handed-over home of this machine', () => {
 })
 
 describe('a plugin\'s settings and credentials, read raw from the home', () => {
+  const none = { files: [], coreConfig: {} }
+
   it('its `plugins.<id>` without `enabled`, and its string credentials', async () => {
     fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins:\n  acme:\n    enabled: true\n    base_url: https://tracker.example.test\n  other:\n    x: 1\n')
     fs.mkdirSync(path.join(home, 'secrets', 'plugins'), { recursive: true })
     fs.writeFileSync(path.join(home, 'secrets', 'plugins', 'acme.json'), JSON.stringify({ token: 'fake-token', n: 3 }))
-    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ config: { base_url: 'https://tracker.example.test' }, secrets: { token: 'fake-token' } })
+    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ config: { base_url: 'https://tracker.example.test' }, secrets: { token: 'fake-token' }, ...none })
     // No credentials file: none.
-    expect(await readHandedOverPlugin(home, 'other')).toEqual({ config: { x: 1 }, secrets: {} })
+    expect(await readHandedOverPlugin(home, 'other')).toEqual({ config: { x: 1 }, secrets: {}, ...none })
   })
 
   it('the leader says whether it is on: turned off in the home still reads; with no settings, a credential there is enough', async () => {
     fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins:\n  acme:\n    enabled: false\n    a: 1\n')
-    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ config: { a: 1 }, secrets: {} })
-    fs.mkdirSync(path.join(home, 'secrets', 'plugins'), { recursive: true })
-    fs.writeFileSync(path.join(home, 'secrets', 'plugins', 'beta.json'), JSON.stringify({ token: 'fake-token' }))
-    expect(await readHandedOverPlugin(home, 'beta')).toEqual({ config: {}, secrets: { token: 'fake-token' } })
+    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ config: { a: 1 }, secrets: {}, ...none })
+    // ms-todo has no settings entry here, only its sign-in cache: it ran here, so it reads.
+    fs.mkdirSync(path.join(home, 'secrets'), { recursive: true })
+    fs.writeFileSync(path.join(home, 'secrets', 'ms-todo-tokens.json'), '{"accessToken":"fake-access","expiresAt":"2026-11-29T00:00:00Z","msalCache":"{}"}')
+    const r = await readHandedOverPlugin(home, 'ms-todo')
+    expect(r).toMatchObject({ config: {}, secrets: {} })
+    expect('files' in r && r.files.map((f) => f.rel)).toEqual(['secrets/ms-todo-tokens.json'])
     // Neither settings nor a credential: it never ran there.
     expect(await readHandedOverPlugin(home, 'zeta')).toEqual({ why: 'no settings for it in the handed-over home' })
   })

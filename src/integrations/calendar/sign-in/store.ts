@@ -11,7 +11,6 @@
  * the grant revoked or expired, the client it was made with no longer set) is `needs-sign-in`,
  * which the account's row shows with "Sign in again"; the events already read stay meanwhile.
  */
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CalendarHelperError } from '../../../core/calendar/helper-error.js';
 import {
@@ -19,6 +18,7 @@ import {
   type OAuthClient, type OAuthTokens,
 } from '../../../core/oauth/desktop-oauth.js';
 import { calendarSignInDir } from '../../../core/oauth/google-grants.js';
+import { credentialFileNames } from '../../../core/plugins/credential-overlay.js';
 import type { DavBearer } from '../caldav/dav.js';
 import type { SignInProvider } from '../sign-in-provider.js';
 import { CALENDAR_SIGN_INS, tokenHosts } from './providers.js';
@@ -63,7 +63,8 @@ export class CalendarSignInStore {
   async load(): Promise<void> {
     let names: string[] = [];
     try {
-      names = await fs.readdir(this.dir);
+      // This machine's sign-ins, and on the machine that led before the handed-over ones (in memory).
+      names = await credentialFileNames(this.dir);
     } catch {
       return;
     }

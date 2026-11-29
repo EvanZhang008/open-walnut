@@ -19,6 +19,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createHash, randomBytes } from 'node:crypto';
 import { clause } from '../../utils/format.js';
+import { noteCredentialFileRemoved, readCredentialFile } from '../plugins/credential-overlay.js';
 
 const TOKEN_TIMEOUT_MS = 30_000;
 const EXPIRY_MARGIN_MS = 60_000;
@@ -63,13 +64,11 @@ export interface OAuthTokens {
 // ── Token files ──
 
 export async function readTokenFile<T extends OAuthTokens>(file: string): Promise<T | null> {
-  let raw: string;
-  try {
-    raw = await fs.readFile(file, 'utf-8');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw err;
-  }
+  // This machine's file, else (a placed calendar on the machine that led before) the handed-over
+  // one, held in memory only: plugins/credential-overlay.ts. Elsewhere the plain read.
+  const bytes = await readCredentialFile(file);
+  if (bytes === null) return null;
+  const raw = bytes.toString('utf-8');
   try {
     const t = JSON.parse(raw) as T;
     return t && typeof t.refresh_token === 'string' && t.refresh_token ? t : null;
@@ -103,7 +102,11 @@ async function writeNow(file: string, t: OAuthTokens): Promise<void> {
 }
 
 export const writeTokenFile = (file: string, t: OAuthTokens): Promise<void> => onFile(file, () => writeNow(file, t));
-export const deleteTokenFile = (file: string): Promise<void> => onFile(file, () => fs.rm(file, { force: true }));
+export const deleteTokenFile = (file: string): Promise<void> => onFile(file, async () => {
+  await fs.rm(file, { force: true });
+  // A handed-over sign-in it removed stays gone here.
+  await noteCredentialFileRemoved(file);
+});
 
 /**
  * Read, change and write a token file in its queue: `change` gets what is there now (null: none)

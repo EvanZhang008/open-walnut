@@ -20,6 +20,7 @@ import yaml from 'js-yaml'
 import { consoleDir, readConsoleFileAsync } from '../core/handed-over-console.js'
 import { readHandOverStrict } from '../lib/leader-home-gate.js'
 import { validatePluginId } from '../core/plugins/ids.js'
+import { credentialFilePlaces, credentialPlacesOf } from '../core/plugins/credential-places.js'
 
 export type HandedOverHome = { home: string } | { why: string }
 
@@ -40,7 +41,14 @@ export async function handedOverHomeOf(walnutId: string, dir: string = consoleDi
 }
 
 export type HandedOverPlugin =
-  | { config: Record<string, unknown>; secrets: Record<string, string> }
+  | {
+    config: Record<string, unknown>
+    secrets: Record<string, string>
+    /** Every credential file of the plugin's other places (core/plugins/credential-places.ts), as read. */
+    files: Array<{ rel: string; bytes: Buffer; mtimeMs: number }>
+    /** Every `core-config` place, as its place picks it. */
+    coreConfig: Record<string, unknown>
+  }
   | { why: string }
 
 async function readIfThere(file: string): Promise<string | null> {
@@ -52,11 +60,57 @@ async function readIfThere(file: string): Promise<string | null> {
   }
 }
 
+/** The most one credential file may hold, and how many one folder of them may: past it, it is left out. */
+const MAX_CREDENTIAL_FILE_BYTES = 1024 * 1024
+const MAX_CREDENTIAL_FILES = 200
+
+/** One credential file of the home, a plain file only (a link is never followed), with its place's pick. */
+async function readCredentialFileOf(home: string, rel: string, pick?: (json: unknown) => unknown): Promise<{ rel: string; bytes: Buffer; mtimeMs: number } | null> {
+  const file = path.join(home, ...rel.split('/'))
+  const st = await fs.promises.lstat(file).catch(() => null)
+  if (!st?.isFile() || st.size > MAX_CREDENTIAL_FILE_BYTES) return null
+  let bytes = await fs.promises.readFile(file)
+  if (pick) {
+    let picked: unknown
+    try { picked = pick(JSON.parse(bytes.toString('utf8'))) } catch { return null }
+    if (picked === undefined) return null
+    bytes = Buffer.from(JSON.stringify(picked))
+  }
+  return { rel, bytes, mtimeMs: st.mtimeMs }
+}
+
+/** Every file of `pluginId`'s credential places in `home` but its secret store (read as `secrets`). */
+async function credentialFilesIn(home: string, pluginId: string): Promise<{ files: Array<{ rel: string; bytes: Buffer; mtimeMs: number }>; own: boolean }> {
+  const files: Array<{ rel: string; bytes: Buffer; mtimeMs: number }> = []
+  let own = false
+  for (const place of credentialFilePlaces(pluginId)) {
+    if (place.rel === `secrets/plugins/${pluginId}.json`) continue
+    const found: Array<{ rel: string; bytes: Buffer; mtimeMs: number }> = []
+    if (place.kind === 'file') {
+      const f = await readCredentialFileOf(home, place.rel, place.pick)
+      if (f) found.push(f)
+    } else {
+      const dir = path.join(home, ...place.rel.split('/'))
+      const st = await fs.promises.lstat(dir).catch(() => null)
+      if (!st?.isDirectory()) continue
+      const names = (await fs.promises.readdir(dir)).filter((n) => place.names.test(n)).sort().slice(0, MAX_CREDENTIAL_FILES)
+      for (const name of names) {
+        const f = await readCredentialFileOf(home, `${place.rel}/${name}`)
+        if (f) found.push(f)
+      }
+    }
+    files.push(...found)
+    if (found.length && !(place.kind === 'file' && place.shared)) own = true
+  }
+  return { files, own }
+}
+
 /**
  * `pluginId`'s settings (`plugins.<id>` of the home's config.yaml, `enabled` taken out: the leader
- * says whether it is on) and its credentials (`secrets/plugins/<id>.json`), read as they are, or why
- * they cannot be used. Settings the home does not hold read as none, so long as it holds a credential
- * of the plugin; with neither, the plugin never ran there.
+ * says whether it is on) and every credential it keeps there (its secret store, and the files and
+ * config parts credential-places.ts names), read as they are, or why they cannot be used. Settings
+ * the home does not hold read as none, so long as it holds a credential of the plugin; with neither,
+ * the plugin never ran there.
  */
 export async function readHandedOverPlugin(home: string, pluginId: string): Promise<HandedOverPlugin> {
   let id: string
@@ -85,9 +139,22 @@ export async function readHandedOverPlugin(home: string, pluginId: string): Prom
   } catch {
     return { why: 'its credentials in the handed-over home do not read' }
   }
-  // Neither settings nor a credential here: it never ran on this machine.
-  if (!hasEntry && Object.keys(secrets).length === 0) return { why: 'no settings for it in the handed-over home' }
-  return { config, secrets }
+  let files: Array<{ rel: string; bytes: Buffer; mtimeMs: number }>
+  let ownFiles: boolean
+  try {
+    ({ files, own: ownFiles } = await credentialFilesIn(home, id))
+  } catch {
+    return { why: 'its credentials in the handed-over home do not read' }
+  }
+  const coreConfig: Record<string, unknown> = {}
+  for (const place of credentialPlacesOf(id) ?? []) {
+    if (place.kind !== 'core-config') continue
+    const picked = place.pick(doc && typeof doc === 'object' ? (doc as Record<string, unknown>)[place.key] : undefined)
+    if (picked !== undefined) coreConfig[place.key] = picked
+  }
+  // Neither settings nor a credential here (in any of its places): it never ran on this machine.
+  if (!hasEntry && Object.keys(secrets).length === 0 && !ownFiles) return { why: 'no settings for it in the handed-over home' }
+  return { config, secrets, files, coreConfig }
 }
 
 /** The most a plugin's carried state may hold: past it nothing is carried and the plugin starts empty. */

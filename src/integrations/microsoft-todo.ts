@@ -6,6 +6,7 @@ import { SYNC_DIR, WALNUT_HOME } from '../constants.js';
 import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { getConfig } from '../core/config-manager.js';
 import { settingsAsLoaded } from '../core/plugins/backend-load.js';
+import { seededCredentialFile } from '../core/plugins/credential-overlay.js';
 import { log } from '../logging/index.js';
 import type { Task, TaskPhase, TaskPriority, TaskStatus } from '../core/types.js';
 import { deriveStatusFromPhase, migratePhase } from '../core/phase.js';
@@ -76,17 +77,35 @@ const LEGACY_TOKENS_FILE = path.join(SYNC_DIR, 'ms-todo-tokens.json');
  * of the data repo, and nothing here writes a temp beside it any more).
  */
 async function readTokenCache(): Promise<TokenCache | null> {
-  const [current, legacy] = await Promise.all([TOKENS_FILE, LEGACY_TOKENS_FILE].map(async (file) => ({
-    cache: await readJsonFile<TokenCache | null>(file, null),
-    mtime: await fs.stat(file).then((st) => st.mtimeMs, () => 0),
-  })));
+  const [current, legacy] = await Promise.all([TOKENS_FILE, LEGACY_TOKENS_FILE].map(readTokenCacheAt));
   if (legacy.cache && (!current.cache || legacy.mtime > current.mtime)) {
-    await writeTokenCacheFile(legacy.cache).catch((err) => {
-      log.web.warn('ms-todo: could not copy the sign-in cache into secrets/', { error: err instanceof Error ? err.message : String(err) });
-    });
+    // A handed-over cache (on the machine that led before) is used from memory, never written here.
+    if (!legacy.handedOver) {
+      await writeTokenCacheFile(legacy.cache).catch((err) => {
+        log.web.warn('ms-todo: could not copy the sign-in cache into secrets/', { error: err instanceof Error ? err.message : String(err) });
+      });
+    }
     return legacy.cache;
   }
   return current.cache;
+}
+
+/**
+ * One cache file and its time: this machine's, else, for this plugin placed on the machine that led
+ * before, the handed-over home's bytes held in memory (core/plugins/credential-overlay.ts).
+ */
+async function readTokenCacheAt(file: string): Promise<{ cache: TokenCache | null; mtime: number; handedOver: boolean }> {
+  const seeded = await seededCredentialFile(file);
+  if (seeded) {
+    let cache: TokenCache | null = null;
+    try { cache = JSON.parse(seeded.bytes.toString('utf-8')) as TokenCache; } catch { cache = null; }
+    return { cache, mtime: seeded.mtimeMs, handedOver: true };
+  }
+  return {
+    cache: await readJsonFile<TokenCache | null>(file, null),
+    mtime: await fs.stat(file).then((st) => st.mtimeMs, () => 0),
+    handedOver: false,
+  };
 }
 
 /** Test seam: the cache read, legacy location included. */

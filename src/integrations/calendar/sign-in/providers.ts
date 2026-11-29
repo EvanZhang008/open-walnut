@@ -20,6 +20,7 @@ import { BUILTIN_GOOGLE_CLIENT, oauthEndpoints, resolveOAuthClient } from '../..
 import type { OAuthClient, OAuthProvider } from '../../../core/oauth/desktop-oauth.js';
 import { grantHeldElsewhere } from '../../../core/oauth/google-grants.js';
 import type { SignInProvider } from '../sign-in-provider.js';
+import { seededCoreConfig } from '../../../core/plugins/credential-overlay.js';
 
 export const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar';
 export const MICROSOFT_CALENDAR_SCOPE = 'Calendars.ReadWrite';
@@ -104,7 +105,10 @@ async function ownGoogle(secrets: ClientSecrets): Promise<OAuthClient | null> {
 
 /** Drive backups' Google client: its own setting (in use or kept for later), the environment, this machine's file. */
 async function driveGoogle(dataDir: string): Promise<OAuthClient | null> {
-  const backup = ((await getConfig()) as { backup?: { destination?: Record<string, unknown>; other_destinations?: Array<Record<string, unknown>> } }).backup;
+  type Backup = { destination?: Record<string, unknown>; other_destinations?: Array<Record<string, unknown>> };
+  // On the machine that led before, running this plugin for the leader: the handed-over home's Drive
+  // clients, held in memory (core/plugins/credential-overlay.ts). Elsewhere this server's settings.
+  const backup = (seededCoreConfig('backup') as Backup | undefined) ?? ((await getConfig()) as { backup?: Backup }).backup;
   const dest = backup?.destination?.type === 'gdrive' ? backup.destination : backup?.other_destinations?.find((o) => o.type === 'gdrive');
   const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
   return resolveOAuthClient({ client_id: str(dest?.client_id), client_secret: str(dest?.client_secret) }, dataDir);

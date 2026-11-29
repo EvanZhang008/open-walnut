@@ -8,9 +8,9 @@
  * same grant: Remove on one must never revoke what the other still uses. Each forgets only its own
  * file then, and the grant is revoked only by the last holder.
  */
-import fs from 'node:fs/promises';
 import path from 'node:path';
 import { readTokenFile, type OAuthTokens } from './desktop-oauth.js';
+import { credentialFileNames } from '../plugins/credential-overlay.js';
 
 /** Drive backups' Google token. */
 export function driveTokenPath(dataDir: string): string {
@@ -25,7 +25,7 @@ export function calendarSignInDir(dataDir: string): string {
 /** Every Google token file on this machine: Drive's, and the calendar's Google sign-ins. */
 async function googleTokenFiles(dataDir: string): Promise<string[]> {
   const dir = calendarSignInDir(dataDir);
-  const names = await fs.readdir(dir).catch(() => [] as string[]);
+  const names = await credentialFileNames(dir).catch(() => [] as string[]);
   return [driveTokenPath(dataDir), ...names.filter((n) => /^sign-in-.+\.json$/.test(n)).map((n) => path.join(dir, n))];
 }
 

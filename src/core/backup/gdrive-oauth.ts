@@ -11,7 +11,7 @@
  * both scopes): the calendar's sign-in falls back to `resolveOAuthClient` when it has none of
  * its own.
  */
-import { readFileSync } from 'node:fs';
+import { readCredentialFileSync } from '../plugins/credential-overlay.js';
 import path from 'node:path';
 import { log } from '../../logging/index.js';
 import {
@@ -47,7 +47,10 @@ export function machineClientPath(dataDir: string): string {
 
 export function readMachineClient(dataDir: string): OAuthClient | null {
   try {
-    const raw = JSON.parse(readFileSync(machineClientPath(dataDir), 'utf-8')) as Record<string, unknown>;
+    // This machine's file, else (a placed calendar on the machine that led before) the handed-over one.
+    const bytes = readCredentialFileSync(machineClientPath(dataDir));
+    if (!bytes) return null;
+    const raw = JSON.parse(bytes.toString('utf-8')) as Record<string, unknown>;
     const c = (raw.installed ?? raw) as { client_id?: unknown; client_secret?: unknown };
     const clientId = typeof c.client_id === 'string' ? c.client_id.trim() : '';
     if (!clientId) return null;
