@@ -525,7 +525,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       if (readable) {
         stage('historyReady');
         if (source) noteSessionOpenSource(sessionId, source);
-      }
+      } else stage('historyUnreadable'); // answered with nothing to read (empty, or only tool runs)
       return readable;
     };
 

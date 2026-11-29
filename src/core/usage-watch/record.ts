@@ -10,7 +10,8 @@
  */
 import { count } from '../observability/metrics.js'
 import { reportGauge } from '../health-monitor/gauges.js'
-import { addCall, emptyAgg, type Agg, type OutcomeClass, type UsageKind } from './agg.js'
+import { addCall, emptyAgg, mergeAgg, type Agg, type OutcomeClass, type UsageKind } from './agg.js'
+import type { BudgetReport } from './client-budgets.js'
 import { addClientFailures, addEvents, addHours, addPageUses, addSlept, addToolErrors, clientFailureKnown, markAlive, pruneStore, readHours, readToolErrors, type ToolErrorRow, type UsageEvent } from './store.js'
 import { NO_ANSWER_CODES } from '../../lib/no-answer-report.js'
 import { ASLEEP_CODE, TemplateMatcher, pageKindIsPagesOwn, type PageErrorKind } from './normalize.js'
@@ -332,6 +333,18 @@ export function recordHttp(r: HttpRequest): void {
     routeTroubleAt.set(name, now)
     count('usage.http.slow', 1, labels)
     event({ at: now, kind: 'http', name, problem: 'slow', ms: r.ms })
+  }
+}
+
+/**
+ * A page's speed budgets window (client-budgets.ts) into its budgets' hours: uses, over-budget
+ * count (`slow`), the time histogram and max, so the hour's percentiles read like a route's.
+ */
+export function recordClientBudgets(report: BudgetReport, now = Date.now()): void {
+  if (!active) return
+  for (const [name, s] of Object.entries(report.stats)) {
+    const agg = bucket('budget', name, now)
+    Object.assign(agg, mergeAgg(agg, { ...emptyAgg(), calls: s.n, slow: s.over, msSum: s.sum, msMax: s.max, msHist: s.hist }))
   }
 }
 

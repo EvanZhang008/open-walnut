@@ -3,7 +3,8 @@
  * go into a log-scale histogram (ratio 1.25, so a percentile read from it is within about 12%).
  */
 
-export type UsageKind = 'op' | 'http' | 'page'
+/** A tool op, a request, a page error kind, or one of the page's speed budgets (client-budgets.ts). */
+export type UsageKind = 'op' | 'http' | 'page' | 'budget'
 
 /**
  * How a call ended. Walnut's own faults are `error` and `timeout`: only they make a failure rate.

@@ -6,6 +6,7 @@
 import { lastShipOf, recordShip } from './ships.js'
 import { readRange, usageReport, targetEvents, type ReportRow } from './report.js'
 import { callerSide, ownFaults } from './agg.js'
+import { BUDGET_NAMES, CLIENT_BUDGETS, isBudgetName } from './client-budgets.js'
 import { ERROR_GROUPS, toolErrorsReport, type ErrorGroup } from './tool-errors.js'
 import { isCountedPlace, pageTargetProblem, placeUseOf } from './page-uses.js'
 import { readHourNames, readPageUseKeys } from './store.js'
@@ -91,6 +92,8 @@ function rowView(r: ReportRow): Record<string, unknown> {
     return { ...base, failed: ownFaults(r), caller_side: callerSide(r), refused: r.refused, bad_args: r.badArgs, errors: r.errors + r.timeouts, unreachable: r.unreachable, cut: r.cut, over_limit: r.overLimit, answer_p95: r.sizeP95, largest: r.largest, codes: r.codes }
   }
   if (r.kind === 'http') return { ...base, slow: r.slow, server_errors: r.serverErrors, unreachable: r.unreachable, p95_ms: r.msP95, codes: r.codes }
+  // A page's speed budget (client-budgets.ts): its samples, the ones over it, and their times.
+  if (r.kind === 'budget') return { ...base, budget_ms: isBudgetName(r.name) ? CLIENT_BUDGETS[r.name] : null, over: r.slow, p50_ms: r.msP50, p95_ms: r.msP95, max_ms: r.msMax }
   return base
 }
 
@@ -99,6 +102,11 @@ function callerTop(rows: readonly ReportRow[]): Array<Record<string, unknown>> {
   return rows.filter((r) => r.kind === 'op' && callerSide(r) > 0)
     .sort((a, b) => callerSide(b) - callerSide(a) || b.calls - a.calls).slice(0, 5)
     .map((r) => ({ name: r.name, calls: r.calls, bad_args: r.badArgs, refused: r.refused, pct: Math.round((callerSide(r) / Math.max(1, r.calls)) * 1000) / 10 }))
+}
+
+/** The budgets in their table's order (key, Cmd+N, chat open, send); an unknown name last. */
+function budgetOrder(name: string): number {
+  return isBudgetName(name) ? BUDGET_NAMES.indexOf(name) : BUDGET_NAMES.length
 }
 
 function problemScore(r: ReportRow): number {
@@ -234,15 +242,20 @@ export async function runUsageWatchAction(body: Record<string, unknown>, ctx: Ac
       // A page's uses are its visits, kept apart from the rows (page-uses.ts).
       const placeKey = target ? visitKeyOfTarget(target) : null
       const placeUse = placeKey && isCountedPlace(placeKey) ? placeUseOf(placeKey, rep.from, now) : null
-      const rows = rep.rows.sort((a, b) => problemScore(b) - problemScore(a) || b.calls - a.calls).slice(0, 15)
+      // The pages' speed budgets are no tool's or route's problem: listed apart, all of them, never
+      // crowding the 15 rows with the most problems.
+      const budgets = rep.rows.filter((r) => r.kind === 'budget').sort((a, b) => budgetOrder(a.name) - budgetOrder(b.name))
+      const own = rep.rows.filter((r) => r.kind !== 'budget')
+      const rows = own.sort((a, b) => problemScore(b) - problemScore(a) || b.calls - a.calls).slice(0, 15)
       return {
         range, from: new Date(rep.from).toISOString(), recorded: rep.recorded,
         rows: rows.map(rowView),
+        ...(budgets.length ? { budgets: budgets.map(rowView) } : {}),
         ...(placeUse ? { page: { visits: placeUse.visits, errors: placeUse.errors } } : {}),
         // The caller's side, reported apart: the tools agents most often call wrong or a rule refuses.
         ...(target ? {} : { caller_side: callerTop(rep.rows) }),
         ...(target ? { recent_problems: targetEvents(target, 10).map((e) => ({ at: new Date(e.at).toISOString(), problem: e.problem, ...(e.code ? { code: e.code } : {}), ...(e.chars ? { size: e.chars } : {}), ...(e.ms ? { ms: e.ms } : {}) })) } : {}),
-        outcome: `${rep.rows.length} name(s) recorded in ${range}${rep.rows.length > 15 ? '; the 15 with the most problems listed' : ''}.`,
+        outcome: `${own.length} name(s) recorded in ${range}${own.length > 15 ? '; the 15 with the most problems listed' : ''}${budgets.length ? `; ${budgets.length} speed budget(s) under budgets` : ''}.`,
       }
     }
     case 'errors': {

@@ -104,9 +104,11 @@ describe('the box', () => {
     expect(companionUsesWaiting()).toEqual({ waiting: 0, inflight: 0 })
   })
 
-  it('keeps rows at most 48 hours, and only requests', async () => {
-    noteCompanionRows([row(TRANSCRIPT, 1, HOUR - 49 * H), row('GET /api/v1/tasks', 1), { ...row('task_get', 1), kind: 'op' }], NOW)
-    expect(companionUsesWaiting().waiting).toBe(1)
+  it('keeps rows at most 48 hours, and only requests and its pages\' speed budgets', async () => {
+    noteCompanionRows([row(TRANSCRIPT, 1, HOUR - 49 * H), row('GET /api/v1/tasks', 1), { ...row('task_get', 1), kind: 'op' }, { ...row('key', 3), kind: 'budget' }], NOW)
+    expect(companionUsesWaiting().waiting).toBe(2)
+    expect(await flushCompanionUses('test', NOW)).toBe(2)
+    expect(mac.calls[0]!.params.rows.map((r: UseRow) => `${r.kind} ${r.name}`).sort()).toEqual(['budget key', 'http GET /api/v1/tasks'])
   })
 })
 
@@ -128,6 +130,13 @@ describe('the Mac', () => {
     closeUsageWatchStore()
     expect(await send({ batch: 'cu-2', rows: [row(TRANSCRIPT, 1)] })).toMatchObject({ ok: true, result: { duplicate: true } })
     expect(readHours(0, { kind: 'http', name: TRANSCRIPT })[0]!.agg.calls).toBe(5)
+  })
+
+  it('adds a page\'s speed budget rows under the budget\'s name; a name that is no budget is refused', async () => {
+    const budget = (name: string): UseRow => ({ ...row(name, 6), kind: 'budget', agg: { ...emptyAgg(), calls: 6, slow: 1, msMax: 90, msHist: { '12': 6 } } })
+    expect(await send({ batch: 'cu-b', rows: [budget('send'), budget('GET /api/v1/tasks')] })).toMatchObject({ ok: true, result: { added: 1, refused: 1 } })
+    expect(readHours(0, { kind: 'budget', name: 'send' })[0]!.agg).toMatchObject({ calls: 6, slow: 1, msMax: 90 })
+    expect(readHours(0, { kind: 'http' })).toEqual([])
   })
 
   it('counts a name past the hour\'s bound as other, as the recorder does', async () => {

@@ -34,7 +34,10 @@ export interface ReportRow {
   largest: number
   slow: number
   serverErrors: number
+  /** Requests and speed budgets: time percentiles (a bucket's upper edge) and the longest, ms. */
+  msP50: number | null
   msP95: number | null
+  msMax: number | null
   codes: Record<string, number>
   /** One point per day (7 days) or per 4 hours (24 hours): uses, and the failures that matter for the kind. */
   series: Array<{ at: number; uses: number; bad: number }>
@@ -55,6 +58,8 @@ function badOf(kind: UsageKind, a: Agg): number {
   // Walnut's own faults and cut answers; the caller's side is not a problem of the tool's (agg.ts).
   if (kind === 'op') return ownFaults(a) + a.cut
   if (kind === 'http') return a.slow + a.serverErrors
+  // A speed budget's problems are its samples over the budget (record.ts recordClientBudgets).
+  if (kind === 'budget') return a.slow
   return a.calls
 }
 
@@ -87,7 +92,10 @@ export function usageReport(range: ReportRange, opts: { now?: number; target?: s
     kind, name, calls: a.calls, fails: a.fails, refused: a.refused, badArgs: a.badArgs, errors: a.errors, timeouts: a.timeouts,
     unreachable: a.unreachable, cut: a.cut, overLimit: a.overLimit, spilled: a.spilled, over10k: a.over10k,
     sizeP50: kind === 'op' ? sizePercentile(a, 50) : null, sizeP95: kind === 'op' ? sizePercentile(a, 95) : null, largest: a.charsMax,
-    slow: a.slow, serverErrors: a.serverErrors, msP95: kind === 'http' ? msPercentile(a, 95) : null, codes: a.codes, series,
+    slow: a.slow, serverErrors: a.serverErrors, codes: a.codes, series,
+    msP50: kind === 'http' || kind === 'budget' ? msPercentile(a, 50) : null,
+    msP95: kind === 'http' || kind === 'budget' ? msPercentile(a, 95) : null,
+    msMax: kind === 'http' || kind === 'budget' ? a.msMax : null,
   }))
   // Recorded since this server first recorded in the range: a fresh install is not "mostly missing".
   // The first hour counts from its first recorded minute (its minutes, back from its end), not

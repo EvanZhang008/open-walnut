@@ -60,6 +60,42 @@ describe('POST /api/browser-logs', () => {
     expect(written.map((e) => e.subsystem)).toEqual(['browser', 'browser']);
   });
 
+  it('a body with the page\'s speed budgets writes one `client budgets` line', async () => {
+    const res = await request(createApp()).post('/api/browser-logs').send({
+      entries: [],
+      budgets: {
+        windowMs: 60_400, client: 'mac-app', tab: 'ab12cd34',
+        stats: {
+          key: { n: 40, p50: 9, p95: 31, max: 64, over: 1, sum: 480, hist: { 10: 30, 15: 9, 18: 1 } },
+          send: { n: 2, p50: 120, p95: 260, max: 260, over: 1, sum: 380, hist: { 21: 1, 24: 1 } },
+          bogus: { n: 1, p50: 1, p95: 1, max: 1, over: 0, sum: 1, hist: {} },
+        },
+      },
+    });
+    expect(res.status).toBe(204);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toEqual(expect.objectContaining({
+      subsystem: 'browser', level: 'info', message: 'client budgets', client: 'mac-app', tab: 'ab12cd34', windowSec: 60,
+      key: { budget: 50, n: 40, p50: 9, p95: 31, max: 64, over: 1 },
+      send: { budget: 200, n: 2, p50: 120, p95: 260, max: 260, over: 1 },
+    }));
+    expect(written[0]).not.toHaveProperty('bogus');
+  });
+
+  it('the REST path takes a few budget windows per 10 s, not a flood', async () => {
+    const app = createApp();
+    const body = { entries: [], budgets: { windowMs: 60_000, stats: { key: { n: 1, p50: 9, p95: 9, max: 9, over: 0, sum: 9, hist: { 9: 1 } } } } };
+    for (let i = 0; i < 30; i++) expect((await request(app).post('/api/browser-logs').send(body)).status).toBe(204);
+    expect(written.length).toBeGreaterThan(0);
+    expect(written.length).toBeLessThanOrEqual(20);
+  });
+
+  it('budgets that are not a report write nothing', async () => {
+    await request(createApp()).post('/api/browser-logs').send({ entries: [], budgets: { stats: { key: { n: 'x' } } } });
+    await request(createApp()).post('/api/browser-logs').send({ entries: [], budgets: 'nope' });
+    expect(written).toHaveLength(0);
+  });
+
   it('rejects a body without an entries array', async () => {
     const res = await request(createApp()).post('/api/browser-logs').send({ entries: 'nope' });
     expect(res.status).toBe(400);

@@ -65,7 +65,9 @@ usageWatchV1Router.get('/usage-watch', async (req: Request, res: Response) => {
   const { realUseOn } = await import('../../core/usage-watch/runtime.js')
   res.json({
     ...rep,
-    rows: rep.rows.map((r) => ({ ...r, alarm: alarms.get(`${r.kind}\t${r.name}`) ?? null })),
+    // The speed budgets' rows (kind budget) have no table on this page yet, and the page reads any
+    // row it does not know as a page error: they stay in the usage_watch report only.
+    rows: rep.rows.filter((r) => r.kind !== 'budget').map((r) => ({ ...r, alarm: alarms.get(`${r.kind}\t${r.name}`) ?? null })),
     watches: watches.map((w) => ({ ...w, taskTitle: titles.get(w.taskId) ?? null })),
     notes: notes.map((n) => ({ ...n, recipientTitle: titles.get(n.recipient) ?? null })),
     alarmsOn: await realUseOn(),

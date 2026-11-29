@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 vi.mock('../../web/src/utils/log', () => ({ log: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 import { log } from '../../web/src/utils/log';
+const budgetRecord = vi.hoisted(() => vi.fn());
+vi.mock('../../web/src/utils/client-budgets', () => ({ clientBudgets: () => ({ record: budgetRecord }) }));
 import { beginSessionOpen, noteSessionOpenSource, observeSessionOpen, hasVisibleSessionContent, hasReadableOpenRows, sessionOpenStageRecorder, sessionOpenCurrentRecorder, rowsChange } from '../../web/src/utils/session-open-latency';
 
 const stops: Array<() => void> = [];
@@ -375,5 +377,43 @@ describe('chat open: click to current', () => {
     expect(change).not.toHaveProperty('lost');
     const far = rowsChange([sent('2026-11-18T19:47:26.320Z')], [sent('2026-11-18T19:47:36.320Z')], 'current');
     expect(far.lost).toHaveLength(1);
+  });
+});
+
+describe('the chat-open speed budget', () => {
+  const opened = () => budgetRecord.mock.calls.filter(([name]) => name === 'chatOpen').map(([, ms]) => ms as number);
+
+  it('a person\'s slow open counts, its read never answered: the 30 s timeout is a sample', async () => {
+    const h = harness();
+    beginSessionOpen('budget-slow', 'home-column');
+    h.paint(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(opened()).toEqual([30_000]);
+  });
+
+  it('an open with nothing to show is no sample: only tool runs, a failed read, or the empty state', async () => {
+    const h = harness();
+    beginSessionOpen('budget-tools-only', 'home-column');
+    sessionOpenStageRecorder('budget-tools-only')('historyUnreadable');
+    beginSessionOpen('budget-failed', 'home-column');
+    sessionOpenCurrentRecorder('budget-failed')({ rowsBefore: 0, rowsAfter: 0, keptRows: 0, outcome: 'error' });
+    beginSessionOpen('budget-empty', 'home-column');
+    (h.panel as unknown as { querySelector: (s: string) => unknown }).querySelector = (s: string) => (s === '.session-history-empty' ? {} : null);
+    stops.push(observeSessionOpen(h.panel, 'budget-empty', () => 'claude'));
+    h.paint(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(log.info).toHaveBeenCalledWith('session-open', expect.stringContaining('first content budget-empty'), expect.objectContaining({ outcome: 'timeout' }));
+    expect(opened()).toEqual([]);
+  });
+
+  it('rows adopted but slow to paint still count, and a boot mount never does', async () => {
+    const h = harness();
+    beginSessionOpen('budget-adopted', 'home-column');
+    sessionOpenStageRecorder('budget-adopted')('historyUnreadable');
+    sessionOpenStageRecorder('budget-adopted')('historyAdopted');
+    stops.push(observeSessionOpen(h.panel, 'budget-mount', () => 'claude'));
+    h.paint(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(opened()).toEqual([30_000]);
   });
 });

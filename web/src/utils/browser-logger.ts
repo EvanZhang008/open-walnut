@@ -176,6 +176,39 @@ function addEntry(level: BrowserLogEntry['level'], args: unknown[]): void {
 let lastRestFlush = 0
 const REST_FLUSH_MIN_INTERVAL_MS = 5000
 
+/** What the page posts to the server's log: console entries, and the speed budgets' window (client-budgets.ts). */
+export interface BrowserReport { entries: BrowserLogEntry[]; budgets?: unknown }
+
+/**
+ * One report to the server. `live`: over the socket when it is up, else one keepalive POST (with
+ * the device token cloud mode needs). `beacon`: the page is going away (pagehide, a deliberate
+ * reload), so sendBeacon, which outlives it.
+ */
+export function sendBrowserReport(report: BrowserReport, how: 'live' | 'beacon'): void {
+  try {
+    if (how === 'live' && wsClient.state === 'connected') {
+      // Fire-and-forget: a lost batch is acceptable for debug logs and one minute of budgets.
+      wsClient.sendRpc('browser:logs', report).catch(() => {})
+      return
+    }
+    if (how === 'beacon') {
+      navigator.sendBeacon('/api/browser-logs', new Blob([JSON.stringify(report)], { type: 'application/json' }))
+      return
+    }
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+    // Cloud mode requires the device token; on a trusted LAN none is stored.
+    const token = getDeviceToken()
+    if (token) headers['Authorization'] = `Bearer ${token}`
+    void fetch('/api/browser-logs', { method: 'POST', headers, body: JSON.stringify(report), keepalive: true })
+      .catch(() => { /* server down: lost, nothing else to try */ })
+  } catch { /* best effort: the page may be unloading */ }
+}
+
+/** This page's identity on its lines: the client (the Mac app or a browser) and the tab. */
+export function browserLogIdentity(): { client?: string; tab?: string } {
+  return { ...(CLIENT_TAG ? { client: CLIENT_TAG } : {}), ...(TAB_ID ? { tab: TAB_ID } : {}) }
+}
+
 function flush(): void {
   if (buffer.length === 0) return
 
@@ -189,28 +222,12 @@ function flush(): void {
     const now = Date.now()
     if (hasError && now - lastRestFlush >= REST_FLUSH_MIN_INTERVAL_MS) {
       lastRestFlush = now
-      const entries = buffer.splice(0, buffer.length)
-      try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-        // Cloud mode requires the device token; on a trusted LAN none is stored.
-        const token = getDeviceToken()
-        if (token) headers['Authorization'] = `Bearer ${token}`
-        void fetch('/api/browser-logs', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ entries }),
-          keepalive: true,
-        }).catch(() => { /* server down — logs lost, nothing else to try */ })
-      } catch { /* fetch unavailable — ignore */ }
+      sendBrowserReport({ entries: buffer.splice(0, buffer.length) }, 'live')
     }
     return
   }
 
-  const entries = buffer.splice(0, buffer.length)
-  // Fire-and-forget — don't await
-  wsClient.sendRpc('browser:logs', { entries }).catch(() => {
-    // WS send failed — entries are lost (acceptable for debug logs)
-  })
+  sendBrowserReport({ entries: buffer.splice(0, buffer.length) }, 'live')
 }
 
 /**
@@ -222,13 +239,7 @@ function flush(): void {
  */
 export function beaconFlush(): void {
   if (buffer.length === 0) return
-  const entries = buffer.splice(0, buffer.length)
-  try {
-    const blob = new Blob([JSON.stringify({ entries })], { type: 'application/json' })
-    navigator.sendBeacon('/api/browser-logs', blob)
-  } catch {
-    // Best-effort — page is unloading anyway
-  }
+  sendBrowserReport({ entries: buffer.splice(0, buffer.length) }, 'beacon')
 }
 
 // ── Monkey-patching ──

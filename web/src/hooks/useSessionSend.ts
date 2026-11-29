@@ -23,6 +23,7 @@ import { dictationField } from '@/utils/dictation-takes';
 import { applyLateKept, composerSendError, shownSendError, type SendErrorState } from '@/components/sessions/send-acceptance';
 import { parseNotSignedIn } from '../../../src/core/agents/engine-sign-in-words';
 import { dueForAutoRetry, expiredAutoRetry, nextAutoRetryExpiry, sameWaitingSend, waitsForConnectionAfter } from './send-auto-retry';
+import { clientBudgets, eventStart } from '@/utils/client-budgets';
 
 /** How long after the connection is back a waiting send goes out (the stores refetch first). */
 const AUTO_RETRY_DELAY_MS = 1_000;
@@ -430,6 +431,9 @@ export function useSessionSend(activeSessionId: string | null, options?: {
   }, []);
 
   const send = useCallback(async (sessionId: string, message: string, images?: ImageAttachment[], opts?: SessionSendOptions): Promise<boolean> => {
+    // The send speed budget, from Enter or the click (this runs inside its handler) to the
+    // server's answer on screen (client-budgets.ts). Words only: images upload over HTTP first.
+    const acked = images?.length ? null : clientBudgets().start('send', eventStart());
     setSendError(null);
     // The same words from the same box while that send waits to go out by itself (its words came
     // back to the box when it failed): it is that send, now, never a second copy under a new uuid.
@@ -494,6 +498,8 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       };
       // The recordings dictated into the draft and its own text: Voice Accuracy pairs them exactly.
       const res = await sendSessionMessage({ ...rpcPayload, ...dictationField(opts?.draftOrigin?.dictation) } as typeof rpcPayload & { sessionId: string; message: string });
+      // Accepted: what the answer changes below draws in the next frame, where the measure ends.
+      acked?.done();
       if (followRedirect(res, tempId, sessionId)) return true;
       if (res?.answeredLetter) {
         // His words answered the letter its thread holds: the session gets them as its answer.
@@ -532,6 +538,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
   }, [touch, autoResend]);
 
   const interruptSend = useCallback(async (sessionId: string, message: string, images?: ImageAttachment[], opts?: SessionSendOptions): Promise<boolean> => {
+    const acked = images?.length ? null : clientBudgets().start('send', eventStart());
     setSendError(null);
     // The same words that wait to go out: that message goes now, never a second copy (as in send).
     const waiting = !images?.length ? sameWaitingSend(msgsRef.current, message, opts?.draftOrigin?.key) : undefined;
@@ -581,6 +588,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
         ...(opts?.hints ? { hints: opts.hints } : {}),
       };
       const res = await sendSessionMessage({ ...rpcPayload, ...dictationField(opts?.draftOrigin?.dictation) } as typeof rpcPayload & { sessionId: string; message: string });
+      acked?.done();
       if (followRedirect(res, tempId, sessionId)) return true;
       if (res?.messageId) adoptAnswer(tempId, res);
       return true;

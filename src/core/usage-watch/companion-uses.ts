@@ -18,6 +18,7 @@
  *
  * The Mac: applyCompanionUses checks each row (an /api route's name, an hour of the last week,
  * numbers only) and adds it to the hours under the route's own name, as its own requests are.
+ * The speed budgets its pages reported (kind `budget`, client-budgets.ts) go the same way.
  * What the Mac ran for the box (a forwarded call) is the Mac's own count: the box leaves it out
  * (web/v1-forward/counted-on-mac.ts).
  */
@@ -25,6 +26,7 @@ import { randomUUID } from 'node:crypto'
 import { log } from '../../logging/index.js'
 import { emptyAgg, mergeAgg, type Agg, type UsageKind } from './agg.js'
 import { looksLikeId } from './normalize.js'
+import { isBudgetName } from './client-budgets.js'
 
 export const MAX_ROWS_PER_CALL = 500
 const MAX_WAITING = 2_000
@@ -42,11 +44,14 @@ const waiting = new Map<string, UseRow>()
 let inflight: { id: string; rows: UseRow[] } | null = null
 let flushing = false
 
+const waitingKey = (r: Pick<UseRow, 'hour' | 'kind' | 'name'>) => `${r.hour}\t${r.kind}\t${r.name}`
+
 /** The recorder's minute of rows (record.ts flushUsage), kept until the Mac takes them. */
 export function noteCompanionRows(rows: readonly UseRow[], now = Date.now()): void {
   for (const r of rows) {
-    if (r.kind !== 'http' || r.agg.calls <= 0) continue
-    const key = `${r.hour}\t${r.name}`
+    // Its requests, and the speed budgets of the pages it served (client-budgets.ts).
+    if ((r.kind !== 'http' && r.kind !== 'budget') || r.agg.calls <= 0) continue
+    const key = waitingKey(r)
     const was = waiting.get(key)
     waiting.set(key, was ? { ...was, agg: mergeAgg(was.agg, r.agg) } : { ...r, agg: { ...r.agg } })
   }
@@ -68,7 +73,7 @@ export async function flushCompanionUses(why: string, now = Date.now()): Promise
     if (!inflight) {
       const rows = [...waiting.values()].sort((a, b) => a.hour - b.hour).slice(0, MAX_ROWS_PER_CALL)
       if (!rows.length) return 0
-      for (const r of rows) waiting.delete(`${r.hour}\t${r.name}`)
+      for (const r of rows) waiting.delete(waitingKey(r))
       inflight = { id: `cu-${randomUUID()}`, rows }
     }
     const batch = inflight
@@ -145,7 +150,9 @@ function isRouteName(name: string): boolean {
 function checkedRow(v: unknown, now: number): UseRow | null {
   if (!v || typeof v !== 'object') return null
   const r = v as Record<string, unknown>
-  if (r.kind !== 'http' || typeof r.name !== 'string' || !isRouteName(r.name)) return null
+  const kind = r.kind === 'http' && typeof r.name === 'string' && isRouteName(r.name) ? 'http'
+    : r.kind === 'budget' && isBudgetName(r.name) ? 'budget' : null
+  if (!kind || typeof r.name !== 'string') return null
   const hour = r.hour
   if (typeof hour !== 'number' || !Number.isInteger(hour) || hour % HOUR_MS !== 0 || hour < now - 8 * 24 * HOUR_MS || hour > now + HOUR_MS) return null
   if (!r.agg || typeof r.agg !== 'object') return null
@@ -167,7 +174,7 @@ function checkedRow(v: unknown, now: number): UseRow | null {
       agg[m][k] = n
     }
   }
-  return agg.calls > 0 ? { hour, kind: 'http', name: r.name, agg } : null
+  return agg.calls > 0 ? { hour, kind, name: r.name, agg } : null
 }
 
 /**

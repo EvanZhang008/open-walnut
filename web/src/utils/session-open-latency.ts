@@ -1,13 +1,14 @@
 import { log } from './log';
 import { detectInputClient } from './input-latency-monitor';
+import { clientBudgets } from './client-budgets';
 import { isHistoryUserTurn } from '@open-walnut/history-turn-window';
 import { readTurnMarker } from './turn-end-marker';
 import type { SessionHistoryMessage } from '@/types/session';
 import { isSameSend } from '../../../src/core/history-same-send';
 
 export type OpenHistorySource = 'memory' | 'idb' | 'snapshot' | 'ready' | 'preview' | 'network' | 'stream' | 'unknown';
-export type OpenHistoryStage = 'historyEffect' | 'idbStart' | 'idbReady' | 'historyReady' | 'historyAdopted' | 'contentDetected' | 'historyCurrent';
-interface OpenAttempt { at: number; source?: OpenHistorySource; entry: string; id: number; stages: Partial<Record<OpenHistoryStage, number>>; timeout?: ReturnType<typeof setTimeout>; engine?: () => string; settle?: () => void; hiddenDuringOpen?: boolean; viewportSeen?: boolean; outsideViewportAtAttach?: boolean; viewportEnteredMs?: number; longestFrameGap?: { ms: number; endedMs: number }; notVisible?: NotVisibleProbe; chatHiddenNow?: () => boolean; hiddenByPage?: boolean }
+export type OpenHistoryStage = 'historyEffect' | 'idbStart' | 'idbReady' | 'historyReady' | 'historyUnreadable' | 'historyFailed' | 'historyAdopted' | 'contentDetected' | 'historyCurrent';
+interface OpenAttempt { at: number; source?: OpenHistorySource; entry: string; id: number; stages: Partial<Record<OpenHistoryStage, number>>; timeout?: ReturnType<typeof setTimeout>; engine?: () => string; settle?: () => void; hiddenDuringOpen?: boolean; viewportSeen?: boolean; outsideViewportAtAttach?: boolean; viewportEnteredMs?: number; longestFrameGap?: { ms: number; endedMs: number }; notVisible?: NotVisibleProbe; chatHiddenNow?: () => boolean; hiddenByPage?: boolean; emptyShown?: () => boolean }
 const attempts = new Map<string, OpenAttempt>();
 /** Opens whose first content was logged, kept until their full read lands (noteSessionOpenCurrent). */
 interface SettledOpen { at: number; id: number; firstMs: number; entry: string; source: OpenHistorySource; outcome: string }
@@ -17,6 +18,21 @@ const sources = new Map<string, OpenHistorySource>();
 const OPEN_EVENT = 'walnut:session-open-measure';
 const MAX_OPEN_WAIT_MS = 30_000;
 let sequence = 0;
+
+/** An open a person asked for: not the page mounting its columns or restoring one, nor a chat already shown. */
+function isPersonsOpen(entry: string): boolean {
+  return entry !== 'mount' && entry !== 'restore' && !entry.endsWith(':visible');
+}
+
+/**
+ * An open that timed out with nothing to show is no slow open: its history is empty (the empty
+ * state is on screen), holds only tool runs or notices (a read answered, no readable rows), or its
+ * read failed. A read that never answered is a slow open and counts.
+ */
+function nothingToShow(attempt: OpenAttempt): boolean {
+  if (attempt.stages.historyAdopted !== undefined) return false;
+  return attempt.emptyShown?.() === true || attempt.stages.historyUnreadable !== undefined || attempt.stages.historyFailed !== undefined;
+}
 
 function finishAttempt(sessionId: string, attempt: OpenAttempt, outcome: 'content' | 'timeout'): void {
   if (attempts.get(sessionId) !== attempt) return;
@@ -38,6 +54,13 @@ function finishAttempt(sessionId: string, attempt: OpenAttempt, outcome: 'conten
     ...(attempt.longestFrameGap ? { longestFrameGap: attempt.longestFrameGap } : {}),
     ...(attempt.notVisible ? { notVisible: attempt.notVisible } : {}),
   });
+  // The chat-open speed budget: a person's open (a click, not a boot mount or a column restored,
+  // nor a chat already on screen) to its first painted rows; a visible open that timed out counts
+  // too, unless it had nothing to show (nothingToShow).
+  const hidden = attempt.hiddenDuringOpen === true || document.visibilityState === 'hidden' || attempt.hiddenByPage === true;
+  if (!hidden && measuredOutcome !== 'not-visible' && isPersonsOpen(attempt.entry) && !(outcome === 'timeout' && nothingToShow(attempt))) {
+    clientBudgets().record('chatOpen', performance.now() - attempt.at);
+  }
   clearTimeout(attempt.timeout);
   attempts.delete(sessionId);
   // Its full read already landed (the historyCurrent stage): no later read is this open's.
@@ -72,6 +95,8 @@ export function sessionOpenCurrentRecorder(sessionId: string): (change: OpenCurr
     done = true;
     if (attempts.get(sessionId) === attempt) {
       if (change.outcome === 'current' && attempt.stages.historyCurrent === undefined) attempt.stages.historyCurrent = Math.round(performance.now() - attempt.at);
+      // The open's full read failed before anything showed: a timeout then had nothing to show.
+      if (change.outcome === 'error' && attempt.stages.historyFailed === undefined) attempt.stages.historyFailed = Math.round(performance.now() - attempt.at);
       return;
     }
     const open = settled.get(sessionId);
@@ -274,7 +299,7 @@ export function observeSessionOpen(panel: HTMLElement, sessionId: string, engine
   };
   const attachEngine = () => {
     const attempt = attempts.get(sessionId);
-    if (attempt) { attempt.engine = engine; attempt.settle = disconnect; attempt.chatHiddenNow = () => chatHiddenByPage(panel); noteViewport(attempt); }
+    if (attempt) { attempt.engine = engine; attempt.settle = disconnect; attempt.chatHiddenNow = () => chatHiddenByPage(panel); attempt.emptyShown = () => !!panel.querySelector?.('.session-history-empty'); noteViewport(attempt); }
   };
   const report = (attempt: OpenAttempt) => {
     if (stopped || reported === attempt.id || attempts.get(sessionId) !== attempt) return;

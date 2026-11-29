@@ -7,6 +7,7 @@
  *
  * Writes each entry to the shared log file via writeLogEntry()
  * with subsystem='browser'. View with: `open-walnut logs -s browser`
+ * A body may also carry `budgets`, the page's speed budgets window (writeBudgets).
  *
  * Rate limiting: 500 entries per 10s window per WS client (silent drop).
  */
@@ -18,6 +19,8 @@ import { log } from '../../logging/index.js'
 import { writeLogEntry } from '../../logging/logger.js'
 import type { LogLevel } from '../../logging/levels.js'
 import { recordPageLine } from '../../core/usage-watch/page-record.js'
+import { budgetLogFields, readBudgetReport } from '../../core/usage-watch/client-budgets.js'
+import { recordClientBudgets } from '../../core/usage-watch/record.js'
 
 // ── Types ──
 
@@ -118,6 +121,40 @@ function writeEntries(entries: BrowserLogEntry[]): void {
   }
 }
 
+/**
+ * A page's speed budgets window (web/src/utils/client-budgets.ts, at most one a minute and one at
+ * pagehide): one `client budgets` line, and the real-use hours (kind `budget`).
+ */
+/** A page sends one window a minute and one at pagehide: a few per 10 s from one caller is plenty. */
+const BUDGET_RATE_LIMIT = 5
+/** Every REST caller shares one limit (a beacon carries no identity to tell pages apart). */
+const REST_BUDGETS = {}
+const REST_BUDGET_RATE_LIMIT = 20
+const budgetRates = new WeakMap<object, { count: number; windowStart: number }>()
+
+function checkBudgetRate(caller: object, limit: number): boolean {
+  const now = Date.now()
+  let state = budgetRates.get(caller)
+  if (!state || now - state.windowStart > RATE_WINDOW_MS) { state = { count: 0, windowStart: now }; budgetRates.set(caller, state) }
+  if (state.count >= limit) return false
+  state.count++
+  return true
+}
+
+function writeBudgets(raw: unknown, caller: object, limit: number): void {
+  if (!checkBudgetRate(caller, limit)) return
+  const report = readBudgetReport(raw)
+  if (!report) return
+  const who = raw as Record<string, unknown>
+  log.browser.info('client budgets', {
+    ...(who.client === 'mac-app' ? { client: 'mac-app' } : { client: 'browser' }),
+    ...(typeof who.tab === 'string' && /^[a-z0-9]{1,16}$/.test(who.tab) ? { tab: who.tab } : {}),
+    windowSec: Math.round(report.windowMs / 1000),
+    ...budgetLogFields(report),
+  })
+  recordClientBudgets(report)
+}
+
 // ── WebSocket RPC handler ──
 
 export function registerBrowserLogsRpc(): void {
@@ -128,6 +165,7 @@ export function registerBrowserLogsRpc(): void {
     }
 
     const entries = data.entries as BrowserLogEntry[]
+    if (data.budgets !== undefined) writeBudgets(data.budgets, client, BUDGET_RATE_LIMIT)
     if (entries.length === 0) return
 
     // Rate limit per client
@@ -150,11 +188,12 @@ export const browserLogsRouter = Router()
 
 browserLogsRouter.post('/', (req, res) => {
   try {
-    const { entries } = req.body ?? {}
+    const { entries, budgets } = req.body ?? {}
     if (!Array.isArray(entries)) {
       res.status(400).json({ error: 'entries must be an array' })
       return
     }
+    if (budgets !== undefined) writeBudgets(budgets, REST_BUDGETS, REST_BUDGET_RATE_LIMIT)
 
     // Limit entries per request to prevent abuse
     const capped = entries.length > REST_MAX_ENTRIES ? entries.slice(0, REST_MAX_ENTRIES) : entries

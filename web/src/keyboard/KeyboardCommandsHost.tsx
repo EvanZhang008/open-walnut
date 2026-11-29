@@ -10,6 +10,9 @@ import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
 import { isTypingTarget } from '@/components/tasks/useHomeFilters';
 import { commandAt } from './shortcut-overrides';
 import { detectKeyEnv } from './shortcuts';
+import { clientBudgets } from '@/utils/client-budgets';
+
+import { newTaskComposerReady } from './new-task-ready';
 
 export function KeyboardCommandsHost() {
   const navigate = useNavigate();
@@ -30,6 +33,8 @@ export function KeyboardCommandsHost() {
           if (e.repeat) return;
           // Cmd+N to the first frame drawn after it, from the key's own time (it may have waited).
           traceInteraction('task-new', { from: onHome ? 'home' : 'other-page' }, {}, e.timeStamp);
+          // The Cmd+N speed budget: to the new-task composer visible and focused, drawn.
+          clientBudgets().until('newTask', e.timeStamp, newTaskComposerReady(document.activeElement));
           // Home stays mounted behind every other page: its draft column opens there.
           if (!onHome) navigate('/');
           window.dispatchEvent(new CustomEvent('task-composer:open'));
