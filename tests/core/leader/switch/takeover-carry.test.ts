@@ -10,7 +10,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { homeFolderOfCarry, takeoverCarry } from '../../../../src/core/leader/switch/takeover-carry.js'
 import { promoteFenced } from '../../../../src/core/leader/switch/takeover-job.js'
-import { carryPlace } from '../../../../src/core/leader/switch/session-carry.js'
+import { carryPlace, placeCarriedRecords } from '../../../../src/core/leader/switch/session-carry.js'
+import { engineFolderName } from '../../../../src/core/leader/switch/home-sessions.js'
+import { moveSessionHosts } from '../../../../src/core/leader/switch/session-hosts.js'
+import Database from '../../../../src/lib/sqlite.js'
+import type { SessionRecord } from '../../../../src/core/types.js'
 import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
 import { carryTargetDir, removeTree } from '../../../../src/core/standby/target-files.js'
@@ -86,6 +90,47 @@ describe('takeoverCarry', () => {
     expect(readFence(carryTargetDir(standby()))).toBeNull()
     expect(readFence(standby())).toBeNull()
     expect((await carryBatch()).ok).toBe(true)
+  }, 30_000)
+
+  it('end to end on the data: the rows the old leader never stamped move here and their transcripts land under this home\'s folder', async () => {
+    write(`projects/${HOME_FOLDER}/memory/MEMORY.md`, '# memory\n')
+    expect((await carryBatch()).ok).toBe(true)
+    const st = { id: 'takeover-e', from: 'machine-a', sourceHome: OLD_HOME, finalBatch: 1, takeover: { record: 1, batch: 1, takenAt: null } } as unknown as TargetState
+    const carry = await takeoverCarry(standby(), st)
+    expect(carry).toEqual({ batch: 1, homeFolder: HOME_FOLDER })
+    // The promoted home: its sessions store as the copy holds it (rows as the old leader ran them, no stamp).
+    const home = path.join(root, 'b', 'home')
+    fs.mkdirSync(home, { recursive: true })
+    const db = new Database(path.join(home, 'sessions.sqlite'))
+    db.exec('CREATE TABLE sessions (claude_session_id TEXT PRIMARY KEY, host TEXT, cwd TEXT, provider TEXT, archived INTEGER DEFAULT 0, archive_reason TEXT, process_status TEXT, payload TEXT)')
+    const ins = db.prepare('INSERT INTO sessions VALUES (?, NULL, ?, \'claude\', 0, NULL, ?, ?)')
+    ins.run(SID, OLD_HOME, 'idle', '{}')
+    ins.run(SUB_SID, `${OLD_HOME}/projects/a`, 'running', '{}')
+    // Begun after the carry's last batch: its transcript never came.
+    ins.run('99999999-9999-4999-8999-999999999999', OLD_HOME, 'idle', '{}')
+    db.close()
+    const r = moveSessionHosts(home, st.id, { oldMachine: 'machine-a', newMachine: 'machine-b', homes: { from: OLD_HOME, to: home, fromMachine: 'machine-a', toMachine: 'machine-b', carry: { standbyDir: standby(), homeFolder: carry!.homeFolder } } })
+    expect(r).toMatchObject({ homeMoved: 3, homeEnded: 0 })
+    const rows = (): SessionRecord[] => {
+      const d = new Database(path.join(home, 'sessions.sqlite'), { readonly: true })
+      try {
+        return (d.prepare('SELECT * FROM sessions').all() as Array<Record<string, any>>).map((x) => ({ claudeSessionId: x.claude_session_id, cwd: x.cwd, host: x.host, archived: !!x.archived, leaderSwitch: JSON.parse(x.payload).leaderSwitch }) as unknown as SessionRecord)
+      } finally { d.close() }
+    }
+    const ended = new Map<string, string>()
+    const saved = new Map<string, Partial<SessionRecord>>()
+    const engineB = path.join(root, 'b', 'claude')
+    const out = await placeCarriedRecords({
+      switchId: st.id, home, standbyDir: standby(), homeFolderFrom: carry!.homeFolder, engineDir: engineB,
+      deps: { list: async () => rows(), save: async (sid, patch) => { saved.set(sid, patch) }, end: async (sid, why) => { ended.set(sid, why) }, release: async () => {}, startIdle: async () => {}, log: () => {} },
+    })
+    const here = engineFolderName(home)!
+    expect(fs.readFileSync(path.join(engineB, 'projects', here, `${SID}.jsonl`), 'utf8')).toBe('{"type":"user"}\n')
+    expect(fs.existsSync(path.join(engineB, 'projects', engineFolderName(path.join(home, 'projects', 'a'))!, `${SUB_SID}.jsonl`))).toBe(true)
+    expect(fs.readFileSync(path.join(engineB, 'projects', here, 'memory', 'MEMORY.md'), 'utf8')).toBe('# memory\n')
+    expect(out).toMatchObject({ sessions: 2, missing: ['99999999-9999-4999-8999-999999999999'] })
+    expect(ended.get('99999999-9999-4999-8999-999999999999')).toMatch(/its history could not be put in place on this machine/)
+    expect(saved.get(SID)?.leaderSwitch?.moved?.records).toBe('placed')
   }, 30_000)
 
   it('a carry with no complete batch, or whose home folder does not show, gives none', async () => {
