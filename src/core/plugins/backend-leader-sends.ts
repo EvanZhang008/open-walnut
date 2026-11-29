@@ -99,7 +99,7 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}): ()
     fromReplica.delete(opId)
     permit.runtime.reportSend(opId, outcome)
     return { status: 200, json: { ok: true } }
-  })
+  }, { settles: true })
 
   const removeStatus = registerBackendLeaderRoute('send/status', async ({ pluginId, body }) => {
     const problem = pluginSendIdProblem(body.opId)
@@ -107,7 +107,7 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}): ()
     const permit = await permitNow()
     if (!permit || permit.trial) return refuse(503, NO_PERMIT, { refused: 'no-permit' })
     return { status: 200, json: { ok: true, state: permit.runtime.sendStatus(pluginSendOpId(pluginId, body.opId as string)) } }
-  })
+  }, { settles: true })
 
   return () => { removeBegin(); removeReport(); removeStatus() }
 }

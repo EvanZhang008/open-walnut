@@ -216,6 +216,32 @@ describe('a send asks the leader and goes once', () => {
   })
 })
 
+describe('the plugin moved back to the leader while a send of the old machine was open', () => {
+  // 2026-11-29, the sends fork: the door took a call only from the host the plugin runs on now, so a
+  // report or a status read the old machine owed after a move back was refused and the op stayed open.
+  it('the machine the record says it ran on may still report and read it; it may begin nothing', async () => {
+    const { noteBackendHeld, backendRecordFile, _forgetBackendRecordForTesting } = await import('../../src/core/plugins/backend-record.js')
+    const ask = (route: string, body: Record<string, unknown>) => answerBackendLeader(FROM, 'POST', `${BACKEND_LEADER_PREFIX}${route}`, async () => body)
+    expect((await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'create:moved' })).status).toBe(200)
+    // It moves back: no host holds it now.
+    setPluginBackendAnswers({ elsewhere: () => null, heldOn: () => null })
+    expect(await ask('send/report', { pluginId: 'acme', opId: 'create:moved', outcome: 'sent' })).toMatchObject({ status: 403 })
+    noteBackendHeld('acme', FROM.hostKey)
+    try {
+      expect(await ask('send/status', { pluginId: 'acme', opId: 'create:moved' })).toMatchObject({ status: 200, json: { state: 'sending' } })
+      expect(await ask('send/report', { pluginId: 'acme', opId: 'create:moved', outcome: 'sent' })).toMatchObject({ status: 200 })
+      expect(states.get('plugin-backend:acme:create:moved')).toBe('sent')
+      expect((await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'create:other' })).status).toBe(403)
+      // Another host never may.
+      const other = await answerBackendLeader({ hostKey: 'host-b', machineId: null }, 'POST', `${BACKEND_LEADER_PREFIX}send/report`, async () => ({ pluginId: 'acme', opId: 'create:moved', outcome: 'not-sent' }))
+      expect(other.status).toBe(403)
+    } finally {
+      (await import('node:fs')).default.rmSync(backendRecordFile(), { force: true })
+      _forgetBackendRecordForTesting()
+    }
+  })
+})
+
 describe('the leader away', () => {
   it('sends nothing and says the leader is away', async () => {
     install()

@@ -209,7 +209,7 @@ export const backendWriteStatusRoute: BackendLeaderRoute = async ({ from, plugin
 export function installBackendLeaderWrites(): () => void {
   const off = [
     registerBackendLeaderRoute('write', backendWriteRoute),
-    registerBackendLeaderRoute('write/status', backendWriteStatusRoute),
+    registerBackendLeaderRoute('write/status', backendWriteStatusRoute, { settles: true }),
     registerBackendLeaderRoute('write/part', backendWritePartRoute),
   ]
   return () => { for (const f of off) f() }

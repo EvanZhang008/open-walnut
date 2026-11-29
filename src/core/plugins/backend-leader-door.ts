@@ -8,6 +8,9 @@
  * The one rule every route keeps: a call for plugin P is taken only from the host P runs on now, by
  * the leader's runner (backend-elsewhere.ts pluginBackendHeldOn: placed there, reported live, so held
  * here). Any other caller, a plugin held on no host, or the experiment off gets 403 and nothing runs.
+ * One exception: a route that only settles what that host began (`settles`: a send's report, a
+ * send's or a write's status) is also taken from the host the leader's record says P ran on
+ * (backend-record.ts), after P moved back, so an op it began there never stays open on the leader.
  * The routes themselves (the plugin's Walnut writes, its outward sends against the write permission)
  * register here (registerBackendLeaderRoute); one HTTP exchange per stream, JSON both ways.
  */
@@ -16,6 +19,7 @@ import type { Duplex } from 'node:stream'
 import { BACKEND_LEADER_PREFIX } from '../../lib/plugin-backend-names.js'
 import { validatePluginId } from './ids.js'
 import { pluginBackendHeldOn } from './backend-elsewhere.js'
+import { backendRecordOf } from './backend-record.js'
 
 /** Who opened the stream: this leader's key of that host, and its daemon's machine id. */
 export interface BackendCaller { hostKey: string; machineId: string | null }
@@ -28,13 +32,19 @@ export type BackendLeaderRoute = (call: { from: BackendCaller; pluginId: string;
 /** The largest request a route takes: a plugin's write (a task, a note) is far below it. */
 export const BACKEND_LEADER_MAX_BODY = 1024 * 1024
 
-const routes = new Map<string, BackendLeaderRoute>()
+interface RouteEntry { route: BackendLeaderRoute; settles: boolean }
 
-/** Serve `name` at BACKEND_LEADER_PREFIX + name (POST). Returns its removal. */
-export function registerBackendLeaderRoute(name: string, route: BackendLeaderRoute): () => void {
+const routes = new Map<string, RouteEntry>()
+
+/**
+ * Serve `name` at BACKEND_LEADER_PREFIX + name (POST). Returns its removal. `settles`: it only ends
+ * or reads an op the caller began (it sends and writes nothing), so the host P ran on may still call it.
+ */
+export function registerBackendLeaderRoute(name: string, route: BackendLeaderRoute, opts: { settles?: boolean } = {}): () => void {
   if (!/^[a-z][a-z0-9/-]*$/.test(name)) throw new Error(`bad plugin backend route name: ${name}`)
-  routes.set(name, route)
-  return () => { if (routes.get(name) === route) routes.delete(name) }
+  const entry = { route, settles: opts.settles === true }
+  routes.set(name, entry)
+  return () => { if (routes.get(name) === entry) routes.delete(name) }
 }
 
 let server: http.Server | null = null
@@ -94,9 +104,9 @@ export async function answerBackendLeader(from: BackendCaller | undefined, metho
     return { status: 400, json: { error: err instanceof Error ? err.message : String(err) } }
   }
   const refused = backendCallerRefusal(from, pluginId)
-  if (refused) return { status: 403, json: { error: refused, code: 'not_placed_here' } }
+  if (refused && !(route.settles && backendRecordOf(pluginId)?.host === from.hostKey)) return { status: 403, json: { error: refused, code: 'not_placed_here' } }
   try {
-    return await route({ from, pluginId, body })
+    return await route.route({ from, pluginId, body })
   } catch (err) {
     return { status: 500, json: { error: err instanceof Error ? err.message : String(err) } }
   }
