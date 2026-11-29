@@ -417,6 +417,10 @@ for (const theme of ['light', 'dark'] as const) {
     await page.mouse.click(slot.x, slot.y)
     await expect(popover(page)).toBeVisible()
     await page.locator('.cal-event-form-title').fill('Design review')
+    // Add event is the family's main key now: it eases from off to blue, so read it once that has run.
+    const add = page.locator('.cal-event-form-create')
+    await expect(add).toBeEnabled()
+    await add.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
     const report = await page.evaluate(withCssColor((toRgba) => () => {
       // Channels in 0..1 for the contrast sums below; the shared parser reads every form an engine computes.
       const parse = (c: string): [number, number, number, number] => {

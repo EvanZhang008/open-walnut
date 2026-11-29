@@ -715,14 +715,21 @@ test('Fork, Board and Locate wait disabled in their places, then work once the r
     // Changed and Files need nothing from the record and stay live.
     await expect(panel.locator('button[data-header-id="changed"]')).toBeEnabled()
     await expect(panel.locator('button[data-header-id="files"]')).toBeEnabled()
-    // It looks like it waits: dimmed, no pointer cursor, and no hover wash under the mouse.
+    // It looks like it waits: the off key (its words in the off grey at full strength, never faded),
+    // no pointer cursor, and no hover wash under the mouse.
     const forkBox = (await fork.boundingBox())!
     await page.mouse.move(forkBox.x + forkBox.width / 2, forkBox.y + forkBox.height / 2)
     const look = await fork.evaluate((el) => {
       const cs = getComputedStyle(el)
-      return { opacity: Number(cs.opacity), cursor: cs.cursor, bg: cs.backgroundColor }
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--btn-off-text)'
+      el.parentElement!.appendChild(probe)
+      const offText = getComputedStyle(probe).color
+      probe.remove()
+      return { opacity: Number(cs.opacity), color: cs.color, offText, cursor: cs.cursor, bg: cs.backgroundColor }
     })
-    expect(look.opacity, 'a waiting chip is dimmed').toBeLessThan(0.6)
+    expect(look.opacity, 'a waiting chip is drawn at full strength').toBe(1)
+    expect(look.color, 'a waiting chip reads in the off grey').toBe(look.offText)
     expect(look.cursor).toBe('default')
     expect(look.bg, 'no hover wash on a waiting chip').toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
     await shootHeader(page, panel, '1-waiting')

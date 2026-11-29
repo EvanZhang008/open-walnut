@@ -193,7 +193,9 @@ describe('the picker draws with theme colors that exist', () => {
   // fell back to the label's muted grey and looked like a placeholder.
   it('every var() without a fallback in a .dp- rule is a defined custom property', () => {
     const css = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/styles/globals.css'), 'utf8');
-    const defined = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]));
+    // The button family's tokens (the off key's --btn-off-text) live in buttons.css.
+    const buttons = fs.readFileSync(path.resolve(import.meta.dirname, '../../web/src/styles/buttons.css'), 'utf8');
+    const defined = new Set([...`${css}\n${buttons}`.matchAll(/(--[\w-]+)\s*:/g)].map(m => m[1]));
     const rules = [...css.matchAll(/(^|\n)(\.dp-[^{]*)\{([^}]*)\}/g)];
     expect(rules.length).toBeGreaterThan(10);
     const missing: string[] = [];

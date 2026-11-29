@@ -36,7 +36,10 @@ async function openCalendar(page: Page): Promise<void> {
 }
 
 type Look = { cls: string; opacity: string; color: string; bg: string; radius: number; height: number }
+/** The key's settled look: a family key eases between its states (its colour transition), so the
+ *  look is read once that has run. */
 async function look(key: Locator): Promise<Look> {
+  await key.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => undefined))))
   return key.evaluate((el) => {
     const cs = getComputedStyle(el)
     return { cls: el.className, opacity: cs.opacity, color: cs.color, bg: cs.backgroundColor, radius: parseFloat(cs.borderTopLeftRadius), height: el.getBoundingClientRect().height }
@@ -133,6 +136,7 @@ test('an event: Hide event, Save and Delete are the family keys; Save off reads 
     // Delete's first press arms it: the solid red confirm. Escape leaves the event as it was.
     await del.click()
     await expect(del).toHaveText('Really delete?')
+    await page.mouse.move(2, 2) // off the key: its look at rest, not under the pointer
     expect((await look(del)).bg).toBe(fam.dangerFill)
     await page.keyboard.press('Escape')
     await expect(popover).toHaveCount(0)

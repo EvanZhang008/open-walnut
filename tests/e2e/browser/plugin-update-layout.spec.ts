@@ -352,7 +352,11 @@ test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update reads off in both themes; hover,
   await expect(status).toHaveText('Checking for updates...')
   await expect(checkNow).toBeDisabled()
   const [statusStyle, verbStyle] = [await styleOf(status), await styleOf(checkNow)]
-  expect(verbStyle.color, 'busy Check now is not the status colour').not.toBe(statusStyle.color)
+  // The off key's words are the status line's grey (--btn-off-text is --fg-muted): what keeps it a key,
+  // not the sentence's tail, is the plain key's fill, at full strength.
+  expect(verbStyle.opacity, 'busy Check now is drawn at full strength').toBe('1')
+  expect(alphaOf(verbStyle.background), 'busy Check now keeps the plain key\'s fill').toBeGreaterThan(0)
+  expect(verbStyle.background, 'busy Check now is not drawn like the status words').not.toBe(statusStyle.background)
   await expect(status).toHaveText(/^Checked /, { timeout: 30_000 })
 
   // Back to a clean checkout for the tests after this one.
