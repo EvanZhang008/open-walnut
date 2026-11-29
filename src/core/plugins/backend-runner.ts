@@ -9,7 +9,9 @@
  * reason, not run, nothing written to config.yaml). When the report goes (the host away, its daemon
  * running the fallback program, the experiment or the choice turned off, the replica no longer
  * running it), the plugin runs here again. Every change of a host's view, every config change and a
- * slow clock look again; a look that changes nothing does nothing.
+ * slow clock look again; a look that changes nothing does nothing. A look that places another set on
+ * a host than before asks for that host's spec again (respec), so the spec follows what is placed
+ * there also with no config change (Automatic, once that machine's facts arrive).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -184,6 +186,12 @@ export interface LeaderBackendRunnerDeps {
   now?(): number
   /** The durable record (backend-record.ts); tests give their own home. */
   home?: string
+  /**
+   * Build and send `hostKey`'s spec again (host-server/index.ts reconcileHostServer): asked whenever
+   * the set placed there changes, also with no config change (Automatic, once that machine's facts
+   * arrive after it connected: its spec was built without the plugin, and nothing else sends it again).
+   */
+  respec?(hostKey: string): Promise<void>
 }
 
 export interface LeaderBackendRunner {
@@ -206,6 +214,8 @@ function reported(view: BackendHostView | undefined, now: number): boolean {
   return !!view && backendReportStands(view, now) && view.program === 'replica'
 }
 
+const SPEC_UNSENT = '\u0000'
+
 export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): LeaderBackendRunner {
   const now = () => deps.now?.() ?? Date.now()
   const started = now()
@@ -217,6 +227,27 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
   const forwarded = new Map<string, string>()
   let busy: Promise<void> | null = null
   let again = false
+  /** What each host's spec was last asked to name (respec): a change asks again. */
+  const specNamed = new Map<string, string>()
+
+  /** Ask for the spec of each host whose placed set changed since the last look (the first look: every host it names). */
+  function respecChanged(placed: ReadonlyMap<string, string>): void {
+    if (!deps.respec) return
+    const byHost = new Map<string, string[]>()
+    for (const [id, host] of placed) byHost.set(host, [...(byHost.get(host) ?? []), id])
+    for (const host of new Set([...specNamed.keys(), ...byHost.keys()])) {
+      const ids = (byHost.get(host) ?? []).sort().join(',')
+      if (specNamed.get(host) === ids) continue
+      if (ids) specNamed.set(host, ids)
+      else specNamed.delete(host)
+      // Not awaited: a host's setup can take long, and the look goes on. A failure asks again at the
+      // next look (unless a newer change asked already): no id list is ever SPEC_UNSENT.
+      void deps.respec(host).catch((err) => {
+        if ((specNamed.get(host) ?? '') === ids) specNamed.set(host, SPEC_UNSENT)
+        deps.log('warn', 'plugin backend: the host\'s spec was not sent again; the next look tries again', { host, error: err instanceof Error ? err.message : String(err) })
+      })
+    }
+  }
 
   /** Where `id` runs now: here (null), or held with why and the host that runs it. */
   function decide(id: string, host: string | null, view: BackendHostView | undefined): { why: string; host: string | null } | null {
@@ -250,6 +281,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
 
   async function lookOnce(): Promise<void> {
     const placed = await deps.placed()
+    respecChanged(placed)
     for (const id of new Set([...placed.keys(), ...away.keys()])) {
       const host = placed.get(id) ?? null
       const view = host ? deps.view(host) : undefined
@@ -421,6 +453,7 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
     log: o.log,
     bootHeld,
     bootGraceMs: BACKEND_BOOT_GRACE_MS,
+    respec: (hostKey) => hosts.reconcileHostServer(hostKey),
   })
   // A boot hold whose host never reports ends at its grace: one look then (the minute clock may be later).
   const graceEnd = bootHeld.size ? setTimeout(() => { void runner.look() }, BACKEND_BOOT_GRACE_MS + 1_000) : null

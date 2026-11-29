@@ -366,6 +366,15 @@ export async function reconcileAllHostServers(): Promise<void> {
   })))
 }
 
+/**
+ * Build `hostKey`'s settings again and send them if they changed (a soft reconcile, as a config change
+ * does): the plugin backend runner asks it when what it places there changes with no config change
+ * (plugins/backend-runner.ts respec). Nothing while no manager runs (a replica, a server with no hosts yet).
+ */
+export function reconcileHostServer(hostKey: string): Promise<void> {
+  return manager?.reconcile(hostKey, { soft: true }) ?? Promise.resolve()
+}
+
 export function hostServerConnected(host: HostServerHost): Promise<void> {
   return getHostServerManager()?.connected(host) ?? Promise.resolve()
 }
