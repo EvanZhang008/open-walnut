@@ -78,6 +78,7 @@ import { createHostCallTokens } from './host-call-token-core.js'
 import { createFollowerTriggerDelivery, type TriggerDeliveryResult, type TriggerFire } from './follower-trigger-delivery-core.js'
 import { pickHostTriggerTarget } from '../core/routines/host-trigger-target.js'
 import { createHostServerSupervisor, heldServerAt } from './host-server-core.js'
+import { createDaemonStandbyWatch } from './daemon-standby-watch.js'
 import { createPluginJobSupervisor } from './plugin-jobs-core.js'
 import { createPluginJobDoor } from './plugin-job-door.js'
 import { createStreamRelay } from './stream-relay-core.js'
@@ -267,6 +268,10 @@ const execFile = childProcess.execFile
 const execFileSync = childProcess.execFileSync
 const execSync = childProcess.execSync
 const execFileCb = execFile
+/** Signals (or probes, 0) the process group of a child this runtime started (its own group, `detached`); never a pid <= 1, whose group is everyone's. */
+const signalGroup = (pid: number, signal: NodeJS.Signals | 0): void => { if (pid > 1) process.kill(-pid, signal) }
+/** Whether a pid names any process (signal 0); EPERM is a process too. */
+const pidExists = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' } }
 /**
  * What every module this runtime imports starts its children with: these functions and this env,
  * never node's own and process.env (tests/providers/daemon-runtime-child-process-ratchet.test.ts).
@@ -2854,7 +2859,7 @@ const hostServers = createHostServerSupervisor({
   clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
   log: (level, msg, data) => logMsg(level, msg, data),
   startTimeOf: readStartTime,
-  killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal) },
+  killGroup: signalGroup,
   heldAt: heldServerAt,
   baseEnv: () => ({
     PATH: daemonEnv.PATH ?? '',
@@ -2877,6 +2882,27 @@ const hostServers = createHostServerSupervisor({
   // A server's data dir names its Walnut (walnutOf) only by real path, and never a Walnut's own home.
   realpath: (p) => { try { return fs.realpathSync(p) } catch { return null } },
   walnutHomes: () => [...leaderBook.homes(), path.join(HOME_DIR, '.open-walnut')],
+})
+
+// This machine's standby watch (daemon-standby-watch.ts): `walnut leader watch` on a machine that receives the
+// leader's standby copy and never led. Only the machine's own daemon keeps it: never a leading service, a service
+// set (the machine's single copies stay the default set's), a trial, or an isolated daemon (a test's), unless that
+// one names a machine id file of its own (a one-computer rehearsal's "machine").
+const STANDBY_WATCH_HERE = !options.leadsWalnut && SET_ID === '' && !daemonEnv.WALNUT_DAEMON_LIFETIME_SECONDS
+  && (IS_PROD_DAEMON_DIR || !!daemonEnv.WALNUT_MACHINE_ID_FILE)
+const standbyWatch = createDaemonStandbyWatch({
+  fsp: fs.promises,
+  env: { ...daemonEnv, HOME: HOME_DIR },
+  cwd: HOME_DIR,
+  notTheCli: [GATEWAY_SHIM_DIR],
+  spawn: (command, args, opts) => spawn(command, args, opts),
+  startTimeOf: (pid) => readStartTimeAsync(pid),
+  exists: pidExists,
+  killGroup: signalGroup,
+  now: () => Date.now(),
+  setTimer: (fn, ms) => { const t = setTimeout(fn, ms); (t as { unref?: () => void }).unref?.(); return t },
+  clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+  logMsg,
 })
 
 // ── logs.tail ('replica-logs-v1', replica-logs-core.ts; WP14) ──
@@ -3428,10 +3454,10 @@ const pluginJobs = createPluginJobSupervisor({
   clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
   log: (level, msg, data) => logMsg(level, msg, data),
   startTimeOf: readStartTime,
-  alive: (pid) => { try { process.kill(pid, 0); return true } catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM' } },
+  alive: pidExists,
   bootTime: () => { const up = os.uptime(); return up > 0 ? Date.now() - up * 1000 : null },
   randomToken: () => crypto.randomBytes(32).toString('hex'),
-  killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal) },
+  killGroup: signalGroup,
   program: () => ({ command: walnutCliArgv[0]!, args: [...walnutCliArgv.slice(1), 'walnut', 'plugin-job'] }),
   baseEnv: pluginJobBaseEnv,
   gatewaySocket: () => GATEWAY_SOCK_PATH,
@@ -5776,7 +5802,7 @@ function hostExecEnv(): Record<string, string> {
 }
 const hostExec = createHostExec({
   spawn: (command, args, opts) => spawn(command, args, opts),
-  killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal) },
+  killGroup: signalGroup,
   shell: sessionShell(),
   home: HOME_DIR,
   taskDirRoot: TASK_DIR_ROOT,
@@ -5811,7 +5837,7 @@ function hostMcpEnv(): Record<string, string> {
 }
 const hostMcp = createHostMcp({
   spawn: (command, args, opts) => spawn(command, args, opts),
-  killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal) },
+  killGroup: signalGroup,
   shell: sessionShell(),
   home: HOME_DIR,
   env: hostMcpEnv(),
@@ -6722,6 +6748,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   servedWalnuts.write()
   // The plugin jobs an earlier daemon ran here (plugin-jobs-core.ts): adopt, schedule or start them.
   try { pluginJobs.boot() } catch (err) { logMsg('warn', 'plugin jobs: boot failed', { error: (err as Error).message }) }
+  // The standby watch an earlier runtime here ran: adopted, or started while this machine still holds a standby copy.
+  if (STANDBY_WATCH_HERE) standbyWatch.start()
   hostVitals.start()
   if (LISTEN) options.onListening?.(port) // the process entry prints it for its parent
   logMsg('info', 'daemon started', {
@@ -6868,6 +6896,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // Its socket closes and its timers end with it; the process entry then exits.
   function endSelf(code: number): void {
     try { server?.stop(true) } catch {}
+    // Its own child ends at once (its pid is still its); an adopted one is checked first.
+    void standbyWatch.stop().catch(() => {})
     const released = daemonInstanceLock?.release().catch(() => {})
     clearRuntimeTimers()
     if (LISTEN) { exitRuntime(code); return }
@@ -6899,7 +6929,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       let drainTimer: ReturnType<typeof setTimeout> | undefined
       const drainCap = new Promise<'cap'>((resolve) => { drainTimer = setTimeout(() => resolve('cap'), SHUTDOWN_DRAIN_MAX_MS) })
       // The resumable runs it ended answer the reads waiting on them before the sockets close.
-      const settled = await Promise.race([Promise.allSettled([daemonCommands.close(), cronRuntime?.close(), netSupervisor.stop(), hostExec.untilEnded(3_000)]), drainCap])
+      // The standby watch ends with this runtime (a failure of its stop fails no stop): the next one starts it again on its own program.
+      const settled = await Promise.race([Promise.allSettled([daemonCommands.close(), cronRuntime?.close(), netSupervisor.stop(), hostExec.untilEnded(3_000), standbyWatch.stop().catch(() => {})]), drainCap])
       clearTimeout(drainTimer)
       if (settled === 'cap') logMsg('warn', 'daemon shutdown: work still running after the drain limit; exiting without it', { limitMs: SHUTDOWN_DRAIN_MAX_MS })
       const drained = settled === 'cap' ? [] : settled
@@ -7063,6 +7094,7 @@ function releaseWhatAnExitWould(): void {
   for (const client of [...inProcessClients]) client.close()
   try { hubForwards.stop() } catch {}
   try { hostVitals.stop() } catch {}
+  void standbyWatch.stop().catch(() => {})
   try { launcherBeat?.stop() } catch {}
   launcherBeat = null
   try { historyReadyExecutor.close() } catch {}

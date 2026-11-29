@@ -67,6 +67,17 @@ export function carryOrgTargetDir(dir: string): string {
   return path.join(dir, 'carry-org')
 }
 
+/** Every target a standby folder holds inside it, beside its copy (a new one is added here: the fence and the pointer read this list). */
+export function nestedTargetDirs(dir: string): string[] {
+  return [carryTargetDir(dir), carryOrgTargetDir(dir)]
+}
+
+/** Whether `dir` is one of the targets inside a standby folder, not a standby folder itself. */
+export function isNestedTarget(dir: string): boolean {
+  const d = path.resolve(dir)
+  return nestedTargetDirs(path.dirname(d)).includes(d)
+}
+
 export function chunkPath(t: TargetPaths, id: string): string {
   if (!CHUNK_ID.test(id)) throw new Error(`not a chunk id: ${id}`)
   return path.join(t.chunks, id.slice(0, 2), id)

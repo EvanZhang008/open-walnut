@@ -17,7 +17,10 @@
  *   job       an apply job's status, and whether its process still lives here (remote-apply.ts)
  *
  * Each op prints one line, RECEIVE_MARK and its JSON answer, and nothing in the answer is the
- * copy's content. It reads and writes only `dir`: never this machine's own Walnut home.
+ * copy's content. It reads and writes only `dir`: never this machine's own Walnut home. One
+ * exception, outside every home: `init` keeps this machine's standby pointer beside its machine id
+ * (providers/standby-watch-files.ts, `standby-watch.json`), from which the daemon starts the
+ * takeover watch on a machine that never led (providers/daemon-standby-watch.ts).
  */
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -27,9 +30,10 @@ import { probeJob, refuseWhileApplying, withStatus } from './apply-status.js'
 import { CHUNK_ID, sha256 } from './chunks.js'
 import { reportPendingDrift, type DriftReport } from './drift.js'
 import { StandbyTarget, type CommitHooks } from './target.js'
-import { checkTargetPlace, currentFiles, manifestPath, readState, writeDurable, type TargetPaths } from './target-files.js'
+import { checkTargetPlace, currentFiles, isNestedTarget, manifestPath, readState, writeDurable, type TargetPaths } from './target-files.js'
 import { compareBatchPaths, type BatchFile, type BatchManifest, type BatchUpload, type CommitResult, type StandbyState } from './types.js'
 import { verifyStandby, type VerifyResult } from './verify.js'
+import { parseStandbyWatchPointer, standbyPointerFresh, standbyWatchFiles, type StandbyWatchPointer } from '../../providers/standby-watch-files.js'
 
 const gzip = promisify(zlib.gzip)
 const gunzip = promisify(zlib.gunzip)
@@ -117,13 +121,32 @@ export const sameManifestRef = (a: ManifestRef | null | undefined, b: ManifestRe
   !!a && !!b && a.n === b.n && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ino === b.ino
 
 /**
- * `files` exports the current batch's files unless they are the ones the leader already holds
- * (`haveManifest`, the manifest file it read them from, unchanged since).
+ * This machine's standby pointer names `dir` (the header's one exception): written when it named another folder,
+ * did not read, or is an hour old; otherwise left as it is, so a batch's init costs one small read. Durable, owner-only.
  */
-export async function receiveInit(dir: string, opts: { exportTo?: string; chunks?: boolean; files?: boolean; haveManifest?: ManifestRef | null; now?: number } = {}): Promise<InitAnswer> {
+async function keepStandbyPointer(dir: string, env: NodeJS.ProcessEnv, now: number): Promise<void> {
+  const standbyDir = path.resolve(dir)
+  // A target inside the standby folder (the carry of the sessions' records) has its own init: the pointer stays on
+  // the folder (else it would flip between the two at every batch).
+  if (isNestedTarget(standbyDir)) return
+  const file = standbyWatchFiles(env).pointer
+  if (standbyPointerFresh(parseStandbyWatchPointer(await fs.readFile(file, 'utf8').catch(() => '')), standbyDir, now)) return
+  const pointer: StandbyWatchPointer = { v: 1, standbyDir, at: new Date(now).toISOString() }
+  await writeDurable(file, `${JSON.stringify(pointer, null, 2)}\n`, 0o600)
+}
+
+/**
+ * `files` exports the current batch's files unless they are the ones the leader already holds
+ * (`haveManifest`, the manifest file it read them from, unchanged since). `env`: where this machine's
+ * standby pointer goes (default this process's: its HOME, WALNUT_MACHINE_ID_FILE).
+ */
+export async function receiveInit(dir: string, opts: { exportTo?: string; chunks?: boolean; files?: boolean; haveManifest?: ManifestRef | null; now?: number; env?: NodeJS.ProcessEnv } = {}): Promise<InitAnswer> {
   const target = new StandbyTarget(dir)
   await target.init()
   const t = target.t
+  // The target exists: the pointer may name it. A pointer that cannot be written fails no batch (the watch then
+  // keeps the folder it knew, or none).
+  await keepStandbyPointer(t.root, opts.env ?? process.env, opts.now ?? Date.now()).catch(() => {})
   const incoming = path.join(t.root, INCOMING)
   await fs.mkdir(incoming, { recursive: true, mode: 0o700 })
   await sweepIncoming(incoming, opts.now ?? Date.now())

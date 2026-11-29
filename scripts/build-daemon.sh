@@ -353,6 +353,8 @@ SOURCES=(
   src/providers/host-call-client-core.ts
   src/providers/follower-trigger-delivery-core.ts
   src/providers/host-server-core.ts
+  src/providers/daemon-standby-watch.ts
+  src/providers/standby-watch-files.ts
   src/providers/plugin-jobs-core.ts
   src/providers/plugin-job-harness.ts
   src/providers/plugin-job-door.ts

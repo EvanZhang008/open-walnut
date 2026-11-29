@@ -11,7 +11,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { carryTargetDir } from './target-files.js'
+import { nestedTargetDirs } from './target-files.js'
 
 export interface StandbyFence { v: 1; id: string; from: string; at: string; why: string }
 
@@ -21,7 +21,7 @@ const fenceFile = (standbyDir: string) => path.join(standbyDir, FENCE_NAME)
 
 /** The targets of a standby dir that a takeover fences: the copy's (the dir itself), and each other one that exists. */
 export function fencedTargets(standbyDir: string): string[] {
-  return [standbyDir, ...[carryTargetDir(standbyDir)].filter((d) => fs.existsSync(d))]
+  return [standbyDir, ...nestedTargetDirs(standbyDir).filter((d) => fs.existsSync(d))]
 }
 
 export function readFence(standbyDir: string): StandbyFence | null {

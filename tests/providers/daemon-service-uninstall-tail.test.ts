@@ -14,6 +14,7 @@ import { serviceSet, serviceSetBase } from '../../src/providers/service-set.js'
 import { LAUNCHER_DIR_NAME, LAUNCHER_SCRIPT_NAME } from '../../src/providers/service-launcher-script.js'
 import { SERVES_FILE, walnutKeyOf } from '../../src/providers/daemon-shared.js'
 import { HOST_SERVER_STATE_DIR } from '../../src/providers/daemon-service-state-move.js'
+import { standbyWatchFiles } from '../../src/providers/standby-watch-files.js'
 
 const A = 'aaaaaaaaaaaaaaaa00000000000000aa'
 const OLD_HOME = '/home/u/.open-walnut-old'
@@ -105,6 +106,25 @@ describe('afterServiceUninstall', () => {
     expect(await afterServiceUninstall({ home, uid: 501, platform: 'darwin', set, unitConfig: null, say, removeDeps, stopFollowers: async () => false }))
       .toMatchObject({ removed: false, why: 'its follower still runs (pid 4243)' })
     expect(said.join('')).toMatch(/a follower of the service may still run/)
+  })
+
+  it('the default set\'s uninstall stops the machine\'s standby watch its pid file names; a set\'s never does', async () => {
+    const machineIdFile = path.join(home, 'machine', 'machine-id')
+    const pidFile = standbyWatchFiles({ HOME: home, WALNUT_MACHINE_ID_FILE: machineIdFile }).pid
+    fs.mkdirSync(path.dirname(pidFile), { recursive: true })
+    fs.writeFileSync(pidFile, JSON.stringify({ pid: 4244, startTime: 's' }))
+    const asked: string[] = []
+    const stopStandbyWatch = async (file: string) => { asked.push(file); return true }
+    const set = serviceSet('linux', home, 'd0d0d0d0d0d0d0d0', { uid: 1000 })
+    await afterServiceUninstall({ home, uid: 1000, platform: 'linux', set, unitConfig: null, say, removeDeps: none, machineIdFile, stopStandbyWatch })
+    expect(asked).toEqual([])
+    const def = serviceSet('linux', home, '', { runtimeDir: runtime })
+    await afterServiceUninstall({ home, uid: 1000, platform: 'linux', set: def, unitConfig: null, say, machineIdFile, stopStandbyWatch })
+    expect(asked).toEqual([pidFile])
+    // One that may still run says so, and its pid file stays for the next stop.
+    await afterServiceUninstall({ home, uid: 1000, platform: 'linux', set: def, unitConfig: null, say, machineIdFile, stopStandbyWatch: async () => false })
+    expect(said.join('')).toMatch(/the standby watch of the service may still run/)
+    expect(fs.existsSync(pidFile)).toBe(true)
   })
 
   it('a service with no follower pid files asks no stop', async () => {

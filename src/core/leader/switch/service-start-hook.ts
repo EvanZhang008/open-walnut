@@ -1,7 +1,8 @@
 /**
  * The leader switch's start hook of the host's one Walnut service (src/binary/service-start-hooks.ts
  * SERVICE_START_HOOKS): it runs in `<exe> --service` before any home opens, under the hooks' shared
- * 5 s, and reads local files only (node:fs, node:path, node:os: nothing else loads on that path).
+ * 5 s, and reads local files only (node:fs, node:path, and providers/standby-watch-files.ts, which imports
+ * node:path and node:os only: nothing else loads on that path).
  *
  *   - A kill between a switch job's record of the role it wants and the mode write (service-role.ts
  *     applyServiceRole: records first, mode second) is healed here: the job's state is still at its role
@@ -16,14 +17,13 @@
  * the truth of who leads: the server's boot reads the witnesses (boot.ts); a hook only says it sooner.
  */
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import type { ServiceStartContext, ServiceStartResult } from '../../../binary/service-start-hooks.js'
+import { machineStateDir } from '../../../providers/standby-watch-files.js'
 
-/** This machine's pointer file: beside its machine id (switch/machine-id.ts machineIdFile, without its imports). */
+/** This machine's pointer file: beside its machine id, as the standby watch's pointer is (standby-watch-files.ts). */
 export function switchPointerFile(env: NodeJS.ProcessEnv = process.env): string {
-  const idFile = env.WALNUT_MACHINE_ID_FILE || path.join(os.homedir(), '.local', 'state', 'open-walnut', 'machine-id')
-  return path.join(path.dirname(idFile), 'leader-switch-pointer.json')
+  return path.join(machineStateDir(env), 'leader-switch-pointer.json')
 }
 
 export interface SwitchPointer { switchId: string; side: 'source' | 'target'; stateFile: string; at: string }

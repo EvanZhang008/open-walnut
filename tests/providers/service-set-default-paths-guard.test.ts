@@ -92,6 +92,7 @@ const PLACES: Array<['binary' | 'daemon', string, Verdict]> = [
   ['daemon', "path.join(deps.home, '.open-walnut', 'local', 'host-mcp.json')", 'read only, on a host MCP call'],
   ['daemon', "io.join(io.home, '.local', 'state', 'open-walnut'", 'shared by the spec: the machine id'],
   ['daemon', "io.join(io.home, '.open-walnut', 'local', 'machine-id')", 'shared by the spec: the machine id (an old seed, read only)'],
+  ['daemon', "path.join(env.HOME || os.homedir(), '.local', 'state', 'open-walnut', 'machine-id')", 'default set only: the machine\'s standby watch files beside its id, which a set\'s daemon never reads (daemon-standalone.ts STANDBY_WATCH_HERE needs SET_ID empty)'],
   ['daemon', "path.join(homeDir(), '.open-walnut', 'code-server')", 'on a request only: the account\'s one code-server, adopted by whichever daemon starts it'],
   ['daemon', "opts.join(opts.home, '.local', 'state', 'open-walnut', 'net')", 'default set and prod dir only: a set\'s net identity is its own dir (the rule above it, serviceSetBase/net)'],
 ]

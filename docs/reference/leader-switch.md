@@ -2282,8 +2282,18 @@ What the standby adds is when it asks (`judgeTakeover`):
   `--accept-behind --gone-for-good` takes over anyway; Walnut must then never start on its home again.
 
 **Where the watch runs.** In the standby of a handed-over home (`serveHandedOverHome`, by itself), and on a
-machine that holds the copy and no home of this Walnut as `walnut leader watch [--standby-dir <dir>]` (a
-service runs it; it ends once its takeover made the machine the leader). It reads the witnesses read only,
+machine that holds the copy and no home of this Walnut as `walnut leader watch [--standby-dir <dir>]` (it ends
+once its takeover made the machine the leader). There the machine's own daemon starts it by itself
+(`src/providers/daemon-standby-watch.ts`; on today's machines inside the one Walnut service, so it comes back after
+a reboot): each `walnut standby receive init` keeps a pointer beside the machine id (`standby-watch.json`), and
+while that folder holds a copy and no takeover of it is `done`, the daemon runs the `walnut` on its PATH (the one
+`walnut standby receive` runs as) as `walnut leader watch --standby-dir <dir>`, with its pid, start time and log
+beside the pointer (a target inside the folder, the carry, leaves the pointer on the folder). A watch whose copy does
+not name this machine yet (no `leader_switch` section, this machine not in it, another standby folder) waits and looks
+again once a minute instead of ending. The daemon starts it again after 5 s doubling to 5 min, adopts one already
+running, never starts a second, and ends it with its own stop, so an update starts it again on the new program. Not in a leading service,
+a service set, a trial or a test's daemon, nor while a handed-over home's standby runs there (it keeps its own);
+`walnut daemon uninstall` stops one left running. It reads the witnesses read only,
 and writes only its standby folder: the ticket and the job's files. One takeover at a time per standby folder and
 per home: a takeover under way is looked for first, before the copy's config (after its promotion the copy is the
 home), and one whose job ended part way (a reboot, a kill) is started again on its state, once a minute and three
@@ -2451,10 +2461,11 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
   sent its host-network id; not run with a real walnut-net network either.
 - **The automatic takeover, as built** ([Automatic takeover](#automatic-takeover)): rehearsed on one computer
   only, not between two machines, and a sleep only as SIGSTOP (a real suspend stops the monotonic clock too);
-  nothing starts `walnut leader watch` by itself on a machine that never led: the usual setup (a cloud box that
-  holds the copy and never led) needs a service that runs `walnut leader watch --standby-dir <dir>` and starts it
-  again when it ends (a systemd unit or a launchd agent; none is installed by Walnut yet). Without it
-  `takeover.enabled: true` takes over only from a machine that once led and handed over. The data home's sessions
+  on a machine that never led, the daemon starts `walnut leader watch` by itself ([Where the watch
+  runs](#automatic-takeover)), tested with an injected clock and processes only
+  (`tests/providers/daemon-standby-watch.test.ts`), not yet on a real standby box; it needs the full `walnut`
+  CLI on the daemon's PATH, so a leader whose `standby.walnut` names a program off that PATH gets batches and no
+  watch. The data home's sessions
   follow with the last periodic carry, so their turns after it are lost, and the org nodes come without Claude Code's
   own records (only Walnut's copy of the conversation); the old home's writes after the copy are saved apart and listed,
   never merged; a trigger's fire the old leader claimed and did not ack is replayed by its daemon to the new
