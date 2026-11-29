@@ -3037,7 +3037,7 @@ async function autoPushIfConfiguredImpl(task: Task): Promise<SyncResult> {
  * Compares the stored list_id in ext with the list_id resolved from the task's
  * current project (via remoteListNameFor → the remote_list alias or the name).
  */
-async function detectListMigration(task: Task): Promise<boolean> {
+export async function detectListMigration(task: Task): Promise<boolean> {
   if (task.source !== 'ms-todo') return false;
   const currentListId = (task.ext?.['ms-todo'] as Record<string, unknown>)?.list_id as string | undefined;
   if (!currentListId) return false;
@@ -4604,7 +4604,7 @@ interface MigratedTask {
  * falls back to the `ext[source].id` / `.previous_ids` convention so the
  * ledger still gets written when a plugin failed to load.
  */
-function remoteIdsFromExt(
+export function remoteIdsFromExt(
   source: string,
   ext: Record<string, unknown> | undefined,
 ): { ids: string[]; remoteList: string | null } {

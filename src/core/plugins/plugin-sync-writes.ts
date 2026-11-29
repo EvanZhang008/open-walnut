@@ -1,7 +1,7 @@
 /**
  * The task writes of a sync plugin's poll (web/server.ts startPluginSyncPolling): what a pull
- * applies to Walnut's tasks. `syncTaskWrites(pluginId)` returns the five functions the poll's context
- * calls. On every server but a host replica that runs a placed plugin backend (the experiment
+ * applies to Walnut's tasks, and what its push direction writes. `syncTaskWrites(pluginId)` returns the
+ * functions the poll calls. On every server but a host replica that runs a placed plugin backend (the experiment
  * plugin_backend_on_host, capability plugin-backends) they are the task manager's own, unchanged. On
  * that replica they go to the leader, which runs them as that plugin (SYNC_WRITES below, through
  * backend-leader-writes.ts); this machine's copies change only by replication.
@@ -12,19 +12,25 @@
  */
 import { bus, EventNames } from '../event-bus.js'
 import type { Task, TaskRawPatch } from '../types.js'
+import type { SyncResult } from '../task-manager.js'
+import type { PushOutcome } from './placed-push.js'
 import { mayWrite, type PluginWriteScope } from './plugin-walnut-writes.js'
 import { writesGoToLeader, leaderWrite } from './plugin-write-forward.js'
 import { SEND_LIMIT, chunksUnder } from './plugin-write-wire.js'
 
 type TaskManager = typeof import('../task-manager.js')
 
-/** The poll's five task writes, as the task manager has them (a patch is data: no function form). */
+/** The poll's five task writes, as the task manager has them (a patch is data: no function form), and its push of a task. */
 export interface SyncTaskWrites {
   updateTaskRaw(id: string, updates: TaskRawPatch, opts?: { pulledTags?: boolean }): Promise<{ changed: boolean; task?: Task }>
   addTaskFull: TaskManager['addTaskFull']
   deleteTask(id: string): Promise<{ task?: Task }>
   updateTasksBulk: TaskManager['updateTasksBulk']
   approveOutsideText(taskId: string, fields: Record<string, string>, target?: string): Promise<void>
+  /** The poll's retry of a push (autoPushIfConfigured): on a placed backend, pushed here and recorded on the leader. */
+  autoPush(task: Task): Promise<SyncResult>
+  /** The remote copy of a deleted task is gone: its ledger row says so (task-remote-links.ts). */
+  confirmRemoteDelete(remoteId: string): Promise<void>
 }
 
 /** The scope of a pull: it is always a plugin that syncs. */
@@ -40,8 +46,11 @@ export async function syncTaskWrites(pluginId: string): Promise<SyncTaskWrites> 
       deleteTask: tm.deleteTask,
       updateTasksBulk: tm.updateTasksBulk,
       approveOutsideText: (id, fields, target) => approveOutsideText(id, fields, target),
+      autoPush: tm.autoPushIfConfigured,
+      confirmRemoteDelete: async (remoteId) => (await import('../task-remote-links.js')).confirmRemoteDelete(pluginId, remoteId),
     }
   }
+  const { placedAutoPush } = await import('./placed-push.js')
   const scope = syncScope(pluginId)
   const send = <T>(call: string, ...args: unknown[]) => leaderWrite(scope, call, args) as Promise<T>
   return {
@@ -62,6 +71,8 @@ export async function syncTaskWrites(pluginId: string): Promise<SyncTaskWrites> 
     },
     // The leader takes the plugin from the caller (the door's check), never from the arguments.
     approveOutsideText: (id, fields) => send('sync.approveOutsideText', id, fields),
+    autoPush: (task) => placedAutoPush(task, (id, outcome) => send('sync.recordPush', id, outcome)),
+    confirmRemoteDelete: (remoteId) => send('sync.confirmRemoteDelete', remoteId),
   }
 }
 
@@ -156,6 +167,40 @@ export const SYNC_WRITES = {
     const res = await updateTasksBulk(mine, { pulledTags: opts.pulledTags === true })
     for (const task of res.changed) announce(scope.pluginId, EventNames.TASK_UPDATED, { task })
     return res
+  },
+  /** What a push from the plugin's machine did (placed-push.ts): merged into this leader's row, as a push here records it. */
+  async 'sync.recordPush'(scope: PluginWriteScope, id: string, outcome: PushOutcome) {
+    mayWrite('sync.recordPush')
+    if (!outcome || typeof outcome !== 'object') throw new TypeError('sync.recordPush takes what the push did')
+    if (await keptLocal(id)) return { changed: false }
+    const tm = await import('../task-manager.js')
+    const current = await tm.getTask(id).catch(() => null)
+    if (!current) return { changed: false }
+    // Only the plugin's own task: another service's row is never written by this plugin's push.
+    if (current.source !== scope.pluginId) throw new Error(`sync.recordPush: task ${id} is not synced by ${scope.pluginId}`)
+    const res = outcome.ok
+      ? await tm.updateTaskRaw(id, (cur) => {
+        const patch: Record<string, unknown> = { ext: { ...cur.ext, ...(outcome.ext ?? {}) } }
+        if (typeof outcome.serverTimestamp === 'string') patch._syncedAt = outcome.serverTimestamp
+        if (cur.sync_error) patch.sync_error = null
+        if (!cur.external_url && typeof outcome.externalUrl === 'string') patch.external_url = outcome.externalUrl
+        return patch as TaskRawPatch
+      })
+      : await tm.updateTaskRaw(id, { sync_error: String(outcome.error).slice(0, 4000) })
+    if (outcome.ok && Array.isArray(outcome.remote?.ids)) {
+      const { recordRemoteLink } = await import('../task-remote-links.js')
+      for (const remoteId of outcome.remote.ids) {
+        if (typeof remoteId === 'string' && remoteId) recordRemoteLink({ source: scope.pluginId, remoteId, taskId: id, remoteList: outcome.remote.remoteList ?? null, state: 'owned' })
+      }
+    }
+    if (res.changed && res.task) announce(scope.pluginId, EventNames.TASK_UPDATED, { task: res.task })
+    return { changed: res.changed }
+  },
+  async 'sync.confirmRemoteDelete'(scope: PluginWriteScope, remoteId: string) {
+    mayWrite('sync.confirmRemoteDelete')
+    if (typeof remoteId !== 'string' || !remoteId) throw new TypeError('sync.confirmRemoteDelete takes a remote id')
+    const { confirmRemoteDelete } = await import('../task-remote-links.js')
+    confirmRemoteDelete(scope.pluginId, remoteId)
   },
   async 'sync.approveOutsideText'(scope: PluginWriteScope, taskId: string, fields: Record<string, string>) {
     mayWrite('sync.approveOutsideText')

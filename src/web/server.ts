@@ -7824,11 +7824,11 @@ function startPluginSyncPolling(): void {
           listTasks,
           listUnsyncedTasks,
           listSyncErrorTasks,
-          autoPushIfConfigured,
         } = await import('../core/task-manager.js')
-        // The task manager's own writes; on a host replica running a placed backend, the leader's.
+        // The task manager's own writes and push; on a host replica running a placed backend, the
+        // leader's writes, and the push run here with what it writes recorded on the leader.
         const { syncTaskWrites } = await import('../core/plugins/plugin-sync-writes.js')
-        const { updateTaskRaw, updateTasksBulk, addTaskFull, deleteTask, approveOutsideText } = await syncTaskWrites(plugin.id)
+        const { updateTaskRaw, updateTasksBulk, addTaskFull, deleteTask, approveOutsideText, autoPush, confirmRemoteDelete } = await syncTaskWrites(plugin.id)
 
         // Step 1: Retry unsynced tasks (source matches plugin but no ext data yet).
         // Was `listTasks().filter(...)` — now pushed into SQL so we don't
@@ -7879,7 +7879,7 @@ function startPluginSyncPolling(): void {
           }
           errorRetryCounter++
           try {
-            const result = await autoPushIfConfigured(task)
+            const result = await autoPush(task)
             if (result.success) {
               pushRetrySchedule.noteSuccess(task.id)
               log.web.info(`${plugin.id} sync: error retry push succeeded`, { taskId: task.id, phase: task.phase })
@@ -7905,12 +7905,12 @@ function startPluginSyncPolling(): void {
         // itself already blocks re-import while unconfirmed.
         if (plugin.sync.confirmRemoteDeleted) {
           try {
-            const { listUnconfirmedRemoteDeletes, confirmRemoteDelete } = await import('../core/task-remote-links.js')
+            const { listUnconfirmedRemoteDeletes } = await import('../core/task-remote-links.js')
             const pending = listUnconfirmedRemoteDeletes(plugin.id, 5)
             for (const link of pending) {
               try {
                 const gone = await plugin.sync.confirmRemoteDeleted(link.remote_id, link.remote_list)
-                if (gone) confirmRemoteDelete(plugin.id, link.remote_id)
+                if (gone) await confirmRemoteDelete(link.remote_id)
               } catch (err) {
                 log.web.debug(`${plugin.id} sync: remote delete retry failed`, {
                   remoteId: link.remote_id,
