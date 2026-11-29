@@ -231,7 +231,7 @@ export function EngineSignInRow({ engine, status, onStatus, onUseKey, request }:
           indent
           label={link
             ? <a className="btn btn-sm btn-link" href={link.link} target="_blank" rel="noopener noreferrer" data-testid="engine-sign-in-link"
-                onClick={() => log.info('settings', 'engine sign-in link opened', { ...ctx, id: link.id })}>Open {ui.account} sign-in ↗</a>
+                onClick={() => log.info('settings', 'engine sign-in link opened', { ...ctx, id: link.id })}>Open {ui.account} sign-in</a>
             : <span className="settings-addons-muted">Getting a new link...</span>}
           help={<>Paste the code it shows.{' '}
             <SettingsButton variant="text" onClick={useKey} data-testid="engine-sign-in-use-key">Use a {ui.keyName} instead</SettingsButton></>}

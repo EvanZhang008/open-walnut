@@ -87,7 +87,7 @@ test('signs this computer in with Google, through a wrong code and the key row, 
   await video.caption('Sign in with Google opens one row: the link, the code and Finish')
   await row.getByTestId('engine-sign-in-action').click()
   const link = row.getByTestId('engine-sign-in-link')
-  await expect(link).toHaveText('Open Google sign-in ↗', { timeout: 30_000 })
+  await expect(link).toHaveText('Open Google sign-in', { timeout: 30_000 })
   await expect(link).toHaveAttribute('href', /^https:\/\/accounts\.google\.com\//)
   await expect(link).toHaveAttribute('target', '_blank')
   await expect(row.getByTestId('engine-sign-in-finish')).toBeDisabled()

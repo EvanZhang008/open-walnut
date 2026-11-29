@@ -359,4 +359,15 @@ describe('primitive sources (C10, C11, C20, C80)', () => {
     expect(text).not.toMatch(/window\.confirm|\bconfirm\(|\balert\(/)
     expect(text).not.toMatch(/console\.(log|warn|error|debug)/)
   })
+
+  // Every Settings component, not only the primitives: the browser check (settings-panes-configure
+  // C20) reads the panes' text for emoji, and a pane it does not open could still hold one. 2026-11-29:
+  // a "\u2197" after an outside link in the Antigravity sign-in group turned main's browser baseline red.
+  const walk = (dir: string): string[] => readdirSync(join(root, dir), { withFileTypes: true })
+    .flatMap((e) => e.isDirectory() ? walk(`${dir}/${e.name}`) : /\.tsx$/.test(e.name) ? [`${dir}/${e.name}`] : [])
+  it('no Settings component holds an emoji or pictograph', () => {
+    const hits = walk('components/settings').flatMap((file) => readFileSync(join(root, file), 'utf8').split('\n')
+      .flatMap((line, i) => /\p{Extended_Pictographic}/u.test(line) ? [`${file}:${i + 1}`] : []))
+    expect(hits).toEqual([])
+  })
 })
