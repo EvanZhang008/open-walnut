@@ -186,7 +186,7 @@ describe('every use of the shim dir in the daemon is a known one', () => {
     [/^(const|var) GATEWAY_SHIM_DIR = path\.join\(path\.dirname\(GATEWAY_SOCK_PATH\), 'bin'\);?$/, 'definition'],
     [/path\.join\(GATEWAY_SHIM_DIR, /, 'a file in it'],
     [/fs\.(readdirSync|mkdirSync)\(GATEWAY_SHIM_DIR[,)]/, 'its own upkeep'],
-    [/templateShimDir: GATEWAY_SHIM_DIR,$/, 'trigger checks (trigger-check-core.ts puts it first)'],
+    [/templateShimDir: GATEWAY_SHIM_DIR, walnutFirst \}$/, 'trigger checks (trigger-check-core.ts puts it first)'],
     // Handed to the trigger modules, whose checks use it as above (daemon-trigger-runs.ts, daemon-trigger-commands.ts).
     [/^const trigger(Runs|Commands) = createDaemonTrigger(Runs|Commands)\(\{[^}]*\bGATEWAY_SHIM_DIR\b/, 'handed to the trigger checks'],
     // Handed to the session shell (daemon-session-shell.ts), which holds the rule and the preamble below.
@@ -196,11 +196,19 @@ describe('every use of the shim dir in the daemon is a known one', () => {
     [/touchDirs: \[\{ dir: GATEWAY_SHIM_DIR, /, 'kept alive in a swept /tmp'],
     // The one rule (sessionPathWithShim) and the preamble that applies it in the shell
     // (session-shell.ts buildSessionPreamble, checked below).
-    [/^return throughGateway \? GATEWAY_SHIM_DIR \+ path\.delimiter \+ base : base \+ path\.delimiter \+ GATEWAY_SHIM_DIR;?$/, 'rule'],
+    [/^return pathWithShim\(base, GATEWAY_SHIM_DIR, throughGateway\);?$/, 'rule'],
     [/^return buildSessionPreamble\(\{ shimDir: GATEWAY_SHIM_DIR, installHomeBin: INSTALL_HOME_BIN, fallbackPathStep: spawnFallbackPath\(\), \.\.\.o \}\);?$/, 'preamble'],
     [/^\+ GATEWAY_SHIM_DIR \+ '"'$/, 'the fallback dirs, then the shim dir (spawnFallbackPath)'],
-    // A plugin job is no session: it carries no OPEN_WALNUT_API_URL to judge by.
-    [/^env\.PATH = \(process\.env\.PATH \|\| ''\) \+ path\.delimiter \+ GATEWAY_SHIM_DIR;?$/, 'plugin job'],
+    // A plugin job is no session: it carries no OPEN_WALNUT_API_URL to judge by. A service set's
+    // daemon puts the shim first, every other daemon appends it (own-walnut-first.ts, whose
+    // tests/providers/own-walnut-first.test.ts classifies each of the lines below).
+    [/^env\.PATH = pathWithShim\(process\.env\.PATH, GATEWAY_SHIM_DIR, ownWalnutFirst\(SET_ID\)\);?$/, 'plugin job'],
+    [/^PATH: ownWalnutFirst\(SET_ID\) \? pathWithShim\(process\.env\.PATH, GATEWAY_SHIM_DIR, true\) : process\.env\.PATH \?\? '',$/, 'the host server: own walnut first in a service set'],
+    [/^\.\.\.\(ownWalnutFirst\(SET_ID\) \? \{ pathFirst: GATEWAY_SHIM_DIR \} : \{\}\),$/, 'host_exec and host MCP: own walnut first in a service set'],
+    [/^\.\.\.\(ownWalnutFirst\(SET_ID\) \? \{ scriptLine: \(command: string\) => pathFirstScript\(command, GATEWAY_SHIM_DIR\) \} : \{\}\),$/, 'project scripts: own walnut first in a service set'],
+    [/^const hostServices = createDaemonHostServices\(\{[^}]*\bGATEWAY_SHIM_DIR\b/, 'handed to the host services (project scripts)'],
+    // The takeover watch skips the daemon's own shim when it looks for the installed CLI.
+    [/^notTheCli: \[GATEWAY_SHIM_DIR\],$/, 'not the CLI the takeover watch looks for'],
   ]
   // The whole runtime: daemon-standalone.ts and its area modules (the trigger checks are daemon-trigger-*.ts).
   const STANDALONE_TEXT = readTwinText(path.resolve(__dirname, '../../src/providers/daemon-standalone.ts'))
@@ -232,7 +240,7 @@ describe('every use of the shim dir in the daemon is a known one', () => {
   })
   it('the rule asks whether a follower of the start\'s Walnut is here: linked, or its server kept by this daemon', () => {
     const shell = fs.readFileSync(path.resolve(__dirname, '../../src/providers/daemon-session-shell.ts'), 'utf8')
-    expect(shell).toMatch(/if \(sessionWalnutApiUrl\(env\) === undefined\) return true\n\s+return typeof home === 'string' && home !== '' && followsHere\(home\)/)
+    expect(shell).toMatch(/if \(walnutFirst \|\| sessionWalnutApiUrl\(env\) === undefined\) return true\n\s+return typeof home === 'string' && home !== '' && followsHere\(home\)/)
     expect(STANDALONE_TEXT).toMatch(/followsHere: \(home\) => followerHere\(home\)\.here,/)
     // The kept spec counts, so a start replayed after a handover, before the follower's hello, runs the
     // shim; and so does this very process being the follower (a host's one Walnut service, no spec or

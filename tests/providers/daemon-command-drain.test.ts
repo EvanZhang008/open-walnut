@@ -20,6 +20,7 @@ import {
 import { missingNames } from '../helpers/extracted-free-names.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { fail, settleAnswer } from '../../src/providers/daemon-module-deps.js'
+import { pathWithShim } from '../../src/providers/own-walnut-first.js'
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void
@@ -151,10 +152,12 @@ const idleHostExec = () => ({ stuck: () => false, endForUpdate: vi.fn(), untilEn
 const STANDALONE_SHUTDOWN = 'requestDaemonShutdown = () => { if (exitAsked) return; exitAsked = true; void stopDaemon().then((code) => exitRuntime(code)) }'
 // A production dir's stop never reaps (tests/providers/in-process-stop-reap.test.ts covers the reap).
 const STOP_REAP_OFF = 'const shouldReapOnExit = () => false; const ownsDaemonDir = () => true; const reapAllSessionGroups = async () => {};'
+// The takeover standby watch ends with the runtime (daemon-standby-watch.ts); none runs in these stops.
+const NO_STANDBY_WATCH = 'const standbyWatch = { stop: async () => {} };'
 const stopDaemonSource = (source: string) => {
   if (!source.includes(STANDALONE_SHUTDOWN)) throw new Error('standalone: requestDaemonShutdown no longer exits with stopDaemon\'s code')
   const options = "const options = { exit: (code) => process.exit(code), hardExit: () => process.kill(process.pid, 'SIGKILL') };"
-  return `${options} const exitRuntime = (code) => options.exit(code); const daemonEnv = process.env; let shutdown = null; let requestDaemonShutdown = null; let exitAsked = false; ${STOP_REAP_OFF} const stopDaemon = ${extract(source, 'stopDaemon')}; ${STANDALONE_SHUTDOWN}; return requestDaemonShutdown;`
+  return `${options} const exitRuntime = (code) => options.exit(code); const daemonEnv = process.env; let shutdown = null; let requestDaemonShutdown = null; let exitAsked = false; ${STOP_REAP_OFF} ${NO_STANDBY_WATCH} const stopDaemon = ${extract(source, 'stopDaemon')}; ${STANDALONE_SHUTDOWN}; return requestDaemonShutdown;`
 }
 describe('daemon command drain', () => {
   const source = standalone
@@ -936,7 +939,8 @@ describe('standalone ACP command lifetime', () => {
       acp: { acpStart: () => operation.promise, acpOp: () => operation.promise, acpStop: () => operation.promise },
       sendOk: vi.fn(), sendError: vi.fn(), safeSend: vi.fn(), GATEWAY_SOCK_PATH: '/fixture/gateway',
       // The runtime reads its env as daemonEnv (createDaemonRuntime's options.env).
-      GATEWAY_SHIM_DIR: '/fixture/bin', process: { env: {} }, daemonEnv: {}, path,
+      // walnutFirst: a service set's daemon (own-walnut-first.ts); this one is the default set's.
+      GATEWAY_SHIM_DIR: '/fixture/bin', walnutFirst: false, pathWithShim, process: { env: {} }, daemonEnv: {}, path,
       sessionStartGate: new DaemonSessionGate(), cancelledStartPath: () => '/fixture/cancelled-starts/fixture',
       fs: { existsSync: () => false },
       // acpStart binds a resumed session's budget first; this frame names no provider session.
