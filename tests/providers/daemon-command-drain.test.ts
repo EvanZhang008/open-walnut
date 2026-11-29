@@ -18,10 +18,11 @@ import {
   applyTurnRetry, clearTurnRetryStreak, decideTurnRetry, newTurnRetryState, parseTurnErrorLine,
   turnRetryGiveUpText, turnRetryMarkerText, turnRetryMessage, TURN_RETRY_DEFAULTS,
 } from '../../src/providers/daemon-core.js'
-import { missingNames } from '../helpers/extracted-free-names.js'
+import { compileExtracted as compile } from '../helpers/extracted-free-names.js'
+import { pathWithShim } from '../../src/providers/own-walnut-first.js'
+import { busyOpenWords } from '../../src/providers/daemon-busy-words.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { fail, settleAnswer } from '../../src/providers/daemon-module-deps.js'
-import { pathWithShim } from '../../src/providers/own-walnut-first.js'
 
 function deferred<T = void>() {
   let resolve!: (value: T) => void
@@ -65,11 +66,6 @@ function claudeFixInFlight() {
     claudeInstall: createClaudeInstall, claudeDownload: createClaudeDownload, dtachBuild: createDtachBuild,
   })
   return { fix, native: () => { installed = true } }
-}
-
-function compile<T>(source: string, environment: Record<string, unknown>): T {
-  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-  return new Function(...Object.keys(environment), js)(...Object.values(environment)) as T
 }
 
 /** The daemon's `NAME = new Set([...])` literal. */
@@ -134,8 +130,9 @@ function compileHandle(source: string, environment: Record<string, unknown>): (w
       ;(env.safeSend as (ws: unknown, text: string) => void)(ws, JSON.stringify(frame))
     }
   }
-  expect(missingNames(text, [...Object.keys(env), 'dispatchCommand', ...COMMAND_PATH]), 'names handleCommand reads that this run lacks').toEqual([])
-  return compile(`${text}\n${extract(source, 'dispatchCommand')}\nreturn handleCommand;`, env)
+  // dispatchCommand reads every command's handler, and a run hands in only those it drives: the
+  // names checked are the command path's own.
+  return compile(`${text}\n${extract(source, 'dispatchCommand')}\nreturn handleCommand;`, env, { text, declared: ['dispatchCommand', ...COMMAND_PATH] })
 }
 
 // The whole runtime: daemon-standalone.ts and its area modules (the process-group helpers are daemon-process-groups.ts).
@@ -153,12 +150,21 @@ const idleHostExec = () => ({ stuck: () => false, endForUpdate: vi.fn(), untilEn
 const STANDALONE_SHUTDOWN = 'requestDaemonShutdown = () => { if (exitAsked) return; exitAsked = true; void stopDaemon().then((code) => exitRuntime(code)) }'
 // A production dir's stop never reaps (tests/providers/in-process-stop-reap.test.ts covers the reap).
 const STOP_REAP_OFF = 'const shouldReapOnExit = () => false; const ownsDaemonDir = () => true; const reapAllSessionGroups = async () => {};'
-// The takeover standby watch ends with the runtime (daemon-standby-watch.ts); none runs in these stops.
-const NO_STANDBY_WATCH = 'const standbyWatch = { stop: async () => {} };'
+/**
+ * What every stop run reads that no stop test is about: the standby watch it stops beside the drain,
+ * no launcher (its beat is told only on a service update), the sync registry write past the drain
+ * cap, and the exit reap off (STOP_REAP_OFF), so its registry hold is never asked for.
+ */
+const stopRunDefaults = () => ({
+  standbyWatch: { stop: vi.fn(async () => {}) },
+  launcherBeat: null,
+  persistRegistryNow: vi.fn(),
+  core: { holdRegistryForExit: () => { throw new Error('the exit reap is off in this run') } },
+})
 const stopDaemonSource = (source: string) => {
   if (!source.includes(STANDALONE_SHUTDOWN)) throw new Error('standalone: requestDaemonShutdown no longer exits with stopDaemon\'s code')
   const options = "const options = { exit: (code) => process.exit(code), hardExit: () => process.kill(process.pid, 'SIGKILL') };"
-  return `${options} const exitRuntime = (code) => options.exit(code); const daemonEnv = process.env; let shutdown = null; let requestDaemonShutdown = null; let exitAsked = false; ${STOP_REAP_OFF} ${NO_STANDBY_WATCH} const stopDaemon = ${extract(source, 'stopDaemon')}; ${STANDALONE_SHUTDOWN}; return requestDaemonShutdown;`
+  return `${options} const exitRuntime = (code) => options.exit(code); const daemonEnv = process.env; let shutdown = null; let requestDaemonShutdown = null; let exitAsked = false; ${STOP_REAP_OFF} const stopDaemon = ${extract(source, 'stopDaemon')}; ${STANDALONE_SHUTDOWN}; return requestDaemonShutdown;`
 }
 describe('daemon command drain', () => {
   const source = standalone
@@ -175,6 +181,8 @@ describe('daemon command drain', () => {
         sessions: new Map(), acp: { hasWorker: () => false }, process: { kill },
         fs: { existsSync: (p: string) => cancelled.has(p), promises: { mkdir: async () => {}, writeFile: async (p: string) => { cancelled.add(p); } } },
         sessionStopVersions: new Map(), cronRuntime: () => null, startSessionProcess, addSubscriber: vi.fn(), sendOk, sendError: vi.fn(),
+        // The frame names no arguments, so no argv file is read (cli-argv-files.ts).
+        cliArgvFiles: { resolveRefs: (args: string[]) => ({ args, missing: [] }), rememberRefs: vi.fn() }, logMsg: vi.fn(),
       });
     await commands.cancel({}, 1, { sid: 'late-start' });
     expect(sendOk).toHaveBeenCalledWith({}, 1, { cancelled: true, alive: false });
@@ -382,11 +390,12 @@ describe('daemon command drain', () => {
       if (fault === 'prepare') throw new Error('snapshot refused')
       if (fault === 'published') throw Object.assign(new Error('snapshot sync failed'), { code: 'handover-published' })
     })
+    const handover = `let handoverPrepared = false; let serviceUpdateRequested = false; let hostFixWork; const execHolds = ${extract(source, 'execHolds')}; ${extract(source, 'cmdServiceHandover')};`
     const result = compile<{ handle: (ws: unknown, id: number, cmd: unknown) => Promise<void>; prepared: () => boolean; dispatch: (ws: unknown, id: number, cmd: unknown) => unknown }>(
-      `let handoverPrepared = false; let serviceUpdateRequested = false; let hostFixWork; const execHolds = ${extract(source, 'execHolds')}; ${extract(source, 'cmdServiceHandover')};
+      `${handover}
       ${extract(source, 'dispatchCommand')}
       return { handle: cmdServiceHandover, prepared: () => handoverPrepared, dispatch: dispatchCommand };`, {
-        daemonCommands, SERVICE_MODE: updating, DAEMON_INSTANCE_ID: 'old-instance', HOME_DIR: '/fixture', REGISTRY_FILE: '/fixture/sessions.json',
+        daemonCommands, busyOpenWords, SERVICE_MODE: updating, DAEMON_INSTANCE_ID: 'old-instance', HOME_DIR: '/fixture', REGISTRY_FILE: '/fixture/sessions.json',
         setTimeout, clearTimeout, hostFix, logMsg: vi.fn(), BRIDGE_ALLOWED_COMMANDS: new Set(), resolveAgentCommand,
         // host.fix is a case of the dispatcher, no command of its table.
         answerFnOf: () => null,
@@ -420,6 +429,7 @@ describe('daemon command drain', () => {
         waitForHandoverReceipt: async () => { order.push('receipt') },
         requestDaemonShutdown: () => { order.push('shutdown'); hostFix.cancel(); closing = daemonCommands.close() },
       },
+      { text: handover, declared: ['dispatchCommand'] },
     )
     return {
       ...result, daemonCommands, order, prepare, fixReplies, mark, closing: () => closing,
@@ -629,7 +639,10 @@ describe('daemon command drain', () => {
     const order: string[] = []
     const exit = vi.fn((code: number) => { order.push(`exit:${code}`); exited.resolve(code) })
     const hostFix = { cancel: vi.fn(() => false) }
+    const standbyWatch = { stop: vi.fn(async () => {}) }
+    const launcherBeat = { leaving: vi.fn() }
     const stop = compile<() => void>(stopDaemonSource(source), {
+      ...stopRunDefaults(), standbyWatch, launcherBeat,
       daemonCommands, hostFix, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(),
       releaseGatewayRelays: () => { order.push('relays') },
       noteRestarting: () => { order.push('mark') },
@@ -657,6 +670,8 @@ describe('daemon command drain', () => {
     expect(order).toEqual(['mark', 'relays', 'persist', 'cleanup', 'server', 'release', `exit:${cronFails || updating ? 1 : 0}`])
     expect(exit).toHaveBeenCalledTimes(1)
     expect(hostFix.cancel).toHaveBeenCalledTimes(1)
+    expect(standbyWatch.stop).toHaveBeenCalledTimes(1)
+    expect(launcherBeat.leaving).toHaveBeenCalledTimes(updating ? 1 : 0)
   })
 
   // S7-H1 (2026-11-22 review): past the cap the file pool may be wedged (the very case the cap is
@@ -668,6 +683,7 @@ describe('daemon command drain', () => {
     const order: string[] = []
     const logMsg = vi.fn()
     const stop = compile<() => void>(stopDaemonSource(source), {
+      ...stopRunDefaults(),
       daemonCommands, hostFix: { cancel: vi.fn(() => false) }, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(),
       releaseGatewayRelays: () => { order.push('relays') }, noteRestarting: () => { order.push('mark') },
       cronRuntime: { close: vi.fn(async () => {}) }, netSupervisor: { stop: vi.fn(async () => {}) },
@@ -697,6 +713,7 @@ describe('daemon command drain', () => {
     const order: string[] = []
     const logMsg = vi.fn()
     const stop = compile<() => void>(stopDaemonSource(source), {
+      ...stopRunDefaults(),
       daemonCommands: createDrain(), hostFix: { cancel: vi.fn(() => false) }, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(),
       releaseGatewayRelays: vi.fn(), noteRestarting: vi.fn(),
       cronRuntime: { close: vi.fn(async () => {}) }, netSupervisor: { stop: vi.fn(async () => {}) },
@@ -722,6 +739,7 @@ describe('daemon command drain', () => {
     const logMsg = vi.fn()
     const hostFix = throws ? { cancel: () => { throw new Error('cancel exploded') } } : claude.fix
     const stop = compile<() => void>(stopDaemonSource(source), {
+      ...stopRunDefaults(),
       daemonCommands, hostFix, hostExec: idleHostExec(), RESUMABLE_RUN_ENDED: 'resumable run ended', releaseGatewayWaiters: vi.fn(), noteRestarting: vi.fn(), releaseGatewayRelays: vi.fn(),
       cronRuntime: { close: async () => {} }, netSupervisor: { stop: async () => {} },
       persistRegistryDurable: async () => {}, cleanup: () => {}, server: { stop: () => {} }, httpServer: { close: () => {} },
@@ -759,14 +777,15 @@ describe('daemon command drain', () => {
     const usageBudget = { close: vi.fn(() => { order.push('budget-close') }) }
     const budgetControl = { close: vi.fn(() => { order.push('budget-control-close') }) }
     const cleanup = compile<() => void>(`${extract(source, 'stopSessionWatcher')}\n${extract(source, 'cleanup')}\nreturn cleanup;`, {
-      sessions, cronRuntime: null, usageBudget, budgetControl, stopBridge: vi.fn(), vscodeServerCore: null, triggerRuns: { stopTriggers: vi.fn() },
-      runtimeKeepTimer: null,
+      sessions, cronRuntime: null, usageBudget, budgetControl, stopBridges: vi.fn(), vscodeServerCore: null, triggerRuns: { stopTriggers: vi.fn() },
+      runtimeKeepTimer: null, daemonStopping: false, oneShot: { disposeAll: vi.fn() }, hostMcp: { closeAll: vi.fn() },
+      codeServer: { stopCodeServer: vi.fn() }, checkpointSessionFold: vi.fn(), pushSnapshot: vi.fn(),
       shouldReapOnExit: () => false, reapAllSessionGroupsSync, persistRegistryNow: persistRegistry, logAppender: null,
       clearInterval: (timer: unknown) => { cleared.add(timer); order.push(String(timer)) },
       fs: { readFileSync: () => '4242', unlinkSync: vi.fn() }, process: { pid: 4242, kill },
       path, agentSubs: new Map(), logMsg: vi.fn(), DAEMON_START_TS: 0,
       PID_FILE: '/fixture/pid', PORT_FILE: '/fixture/port', INSTANCE_ID_FILE: '/fixture/instance',
-      SERVICE_FILE: '/fixture/service', VERSION_FILE: '/fixture/version',
+      SERVICE_FILE: '/fixture/service', VERSION_FILE: '/fixture/version', STAMP_FILE: '/fixture/stamp',
       GATEWAY_SOCK_PATH: '/fixture/gateway.sock', GATEWAY_SHIM_PATH: '/fixture/walnut', GATEWAY_SHIM_DIR: '/fixture',
     })
     cleanup()
@@ -940,8 +959,7 @@ describe('standalone ACP command lifetime', () => {
       acp: { acpStart: () => operation.promise, acpOp: () => operation.promise, acpStop: () => operation.promise },
       sendOk: vi.fn(), sendError: vi.fn(), safeSend: vi.fn(), GATEWAY_SOCK_PATH: '/fixture/gateway',
       // The runtime reads its env as daemonEnv (createDaemonRuntime's options.env).
-      // walnutFirst: a service set's daemon (own-walnut-first.ts); this one is the default set's.
-      GATEWAY_SHIM_DIR: '/fixture/bin', walnutFirst: false, pathWithShim, process: { env: {} }, daemonEnv: {}, path,
+      GATEWAY_SHIM_DIR: '/fixture/bin', process: { env: {} }, daemonEnv: {}, path,
       sessionStartGate: new DaemonSessionGate(), cancelledStartPath: () => '/fixture/cancelled-starts/fixture',
       fs: { existsSync: () => false },
       // acpStart binds a resumed session's budget first; this frame names no provider session.
@@ -957,6 +975,11 @@ describe('standalone ACP command lifetime', () => {
       // A started worker's owner goes on its record (daemon-spawn-journal.ts recordAcpRuntime).
       recordAcpRuntime: async () => {},
       demoQuiesce: noDemoQuiesce(),
+      // The session shell's own deps (daemon-session-shell.ts): no service set's own Walnut first,
+      // no followed home, and the real PATH rule.
+      walnutFirst: false, followsHere: () => false, pathWithShim,
+      // The branches this frame does not take: a refusal frame, and getState passes no budget gate.
+      sendFrame: vi.fn(), budgetGate: vi.fn(), BUDGET_CHECKING_TEXT: 'checking the session budget', logMsg: vi.fn(),
     })
     const result = handle({}, 1, { sid: 'fixture', cwd: '/fixture' }, 'getState')
     expect(typeof result?.then).toBe('function')

@@ -1,7 +1,7 @@
 // demo.quiesce: only a Demo's own daemon fences, the fence never reopens, and the reply comes after accepted work settled.
 import fs from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { createDemoDaemonQuiesce, type DemoQuiesceDeps } from '../../src/providers/demo-daemon-quiesce-core.js'
 import { createDaemonCommandDrain } from '../../src/providers/daemon-command-drain.js'
 import { EventEmitter } from 'node:events'
@@ -11,6 +11,7 @@ import { spawn } from 'node:child_process'
 import ts from 'typescript'
 import { createHostJournal } from '../../src/providers/host-journal-core.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
+import { compileExtracted, offPath } from '../helpers/extracted-free-names.js'
 
 const ROOT = '/fixture/share/open-walnut-demo'
 const GEN = 'gen-1'
@@ -275,6 +276,7 @@ setTimeout(() => process.exit(0), 60000)
       const fenced = { fenced: false }
       const sessions = new Map<string, Record<string, unknown>>([['memory-row', { state: 'dead', pid: leaderPid, exitCode: 0 }]])
       const replies: Array<{ id: number; ok: boolean; data: Record<string, unknown> }> = []
+      const off = offPath(['cancelTurnRetry', 'clearTurnRetryStreak', 'killProcessGroup', 'leaderGoneWithGroup', 'persistRegistryDurable', 'pidNowRunsAnotherProgram', 'readStartTime', 'wsId'])
       const env: Record<string, unknown> = {
         fs, path, STREAMS_DIR: streams, sessions, demoQuiesce: fenced,
         followerReads: { ownRows: (_h: unknown, rows: unknown) => rows }, followerHomeOf: () => '',
@@ -282,13 +284,14 @@ setTimeout(() => process.exit(0), 60000)
         sendError: (_ws: unknown, id: number, error: string) => replies.push({ id, ok: false, data: { error } }),
         cronRuntime: null, daemonBootId: undefined, SERVICE_MODE: false, logMsg: () => {},
         reapSession: () => {}, persistRegistry: () => {}, recordMissingStartTime: () => {},
+        // A stop that goes ahead (killing the group, its retry state, its start time) is not this run's.
+        ...off.env,
       }
       const text = ['isProcessGroupAlive', 'cmdList', 'stopSessionProcess'].map((n) => extract(daemonText, n)).join('\n')
-      const js = ts.transpileModule(text + '\nreturn { cmdList, stopSessionProcess };', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-      const daemon = new Function(...Object.keys(env), js)(...Object.values(env)) as {
+      const daemon = compileExtracted<{
         cmdList: (ws: unknown, id: number) => void
         stopSessionProcess: (ws: unknown, id: number, sid: string) => void
-      }
+      }>(text + '\nreturn { cmdList, stopSessionProcess };', env)
       const list = (id: number) => {
         daemon.cmdList({}, id)
         const rows = replies.find((r) => r.id === id)!.data.sessions as Array<{ sid: string; alive: boolean }>
@@ -306,6 +309,7 @@ setTimeout(() => process.exit(0), 60000)
       fs.writeFileSync(release, '')
       expect(await until(() => !alive(childPid), 10_000)).toBe(true)
       expect(list(4)).toEqual({ 'pgid-row': false, 'memory-row': false })
+      expect(off.reached).toEqual([])
     } finally {
       fs.writeFileSync(release, '')
       if (childPid) await until(() => !alive(childPid), 10_000)
@@ -552,6 +556,8 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
     let holders: unknown[] = []
     const entry = { home: '/h', def: { id: 't1', name: 'T', everyMs: 60_000, check: { run: 'stub' } }, state: core.emptyHostState(1), nextRunAtMs: 0, running: false, fireSentAt: new Map(), armedAtMs: 0 }
     const armedTriggers = new Map([['/h\nt1', entry]])
+    const off = offPath(['applyMachineFault', 'buildScheduledMessage', 'buildTriggerMessage', 'checkIdleOf', 'followerTriggers', 'heldTrigger', 'hostBatch',
+      'keepUnsentCheck', 'markHostBatch', 'markHostDelivered', 'readTriggerState', 'reportCheck', 'triggerChecksEnded'])
     const env: Record<string, unknown> = {
       demoQuiesce: fence, armedTriggers, triggerKey: (h: string, id: string) => `${h}\n${id}`,
       // The bun binary's checkRunFence hands its runtime's child-process use to the check.
@@ -575,18 +581,16 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       fireDueOnHost: () => true, HOST_DELIVERY_RETRY_MS: 0,
       offlineHost: { deliverTrigger: () => { delivered.push('deliver'); return new Promise(() => {}) } },
       clockHostStart: { start: () => { delivered.push('routine'); return new Promise(() => {}) } },
+      // What a check's outcome goes on to (a fire's message, a host batch, a follower, a machine fault) is not this run's.
+      ...off.env,
     }
     const names = ['checkRunFence', 'runTrigger', 'tickTriggers', 'deliverUnclaimedFires', 'startUnclaimedRun']
-    const js = ts.transpileModule(extract(text, names) + '\nreturn { checkRunFence, runTrigger, tickTriggers, deliverUnclaimedFires, startUnclaimedRun, inFlight: () => triggerChecksRunning.size };', {
-      compilerOptions: { target: ts.ScriptTarget.ES2022 },
-    }).outputText
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
-    const daemon = new Function(...Object.keys(env), js)(...Object.values(env)) as {
+    const daemon = compileExtracted<{
       tickTriggers: () => void
       startUnclaimedRun: (e: unknown, f: unknown, now: number) => void
       deliverUnclaimedFires: (now: number) => void
       inFlight: () => number
-    }
+    }>(extract(text, names) + '\nreturn { checkRunFence, runTrigger, tickTriggers, deliverUnclaimedFires, startUnclaimedRun, inFlight: () => triggerChecksRunning.size };', env)
     const pids = env.demoTriggerCheckPids as Set<number>
     const abort = env.demoTriggerChecks as AbortController
     const background = () => ({ triggerChecks: pids.size, triggerRuns: daemon.inFlight() })
@@ -627,6 +631,7 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
     // Its real close: all counts 0.
     pids.delete(4000)
     expect(background()).toEqual({ triggerChecks: 0, triggerRuns: 0 })
+    expect(off.reached).toEqual([])
   })
 })
 
@@ -645,6 +650,8 @@ describe('offline host sweep and delivery in a fenced Demo', () => {
     return names.map((n) => found.get(n)!).join('\n')
   }
   const daemonText = daemonRuntimeText()
+  const offs: Array<{ reached: string[] }> = []
+  afterEach(() => { for (const off of offs.splice(0)) expect(off.reached).toEqual([]) })
 
   function build(text: string, isDemo: boolean) {
     // The daemon reads its fence through this view, so a test can point it at a real quiesce.
@@ -655,6 +662,8 @@ describe('offline host sweep and delivery in a fenced Demo', () => {
     const sweeps: number[] = []
     const gateOpen = deferred()
     const sendDone = deferred()
+    const off = offPath(['fireLineUuid'])
+    offs.push(off)
     const send = async (sid: string, msg: string) => { sends.push(`${sid}:${msg}`); await sendDone.promise; return { ok: true } }
     const env: Record<string, unknown> = {
       demoQuiesce: fence, daemonCommands: drain,
@@ -662,14 +671,12 @@ describe('offline host sweep and delivery in a fenced Demo', () => {
       sessionStartGate: { run: async (_sid: string, work: () => Promise<unknown>) => { await gateOpen.promise; return work() } },
       cancelTurnRetry: () => {},
       core: { handleSendCommand: send }, handleSendCommand: send,
+      // Only a resend names its line (fireLineUuid): no delivery here resends.
+      ...off.env,
     }
-    const js = ts.transpileModule(extract(text, ['deliverFromOfflineHost']) + '\nreturn { deliverFromOfflineHost };', {
-      compilerOptions: { target: ts.ScriptTarget.ES2022 },
-    }).outputText
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
-    const delivery = new Function(...Object.keys(env), js)(...Object.values(env)) as {
+    const delivery = compileExtracted<{
       deliverFromOfflineHost: (sid: string, text: string, messageId: string) => Promise<{ ok: boolean; reason?: string }>
-    }
+    }>(extract(text, ['deliverFromOfflineHost']) + '\nreturn { deliverFromOfflineHost };', env)
     // The minute sweep is the host journal's (host-journal-core.ts), as the daemon wires it.
     const journal = createHostJournal({
       fenced: () => fence.fenced,

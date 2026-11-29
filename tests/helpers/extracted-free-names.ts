@@ -10,6 +10,7 @@
  * by name, whichever branch reads it.
  */
 import ts from 'typescript'
+import { expect } from 'vitest'
 
 /** True for a node in a type position (annotations, `as T`, generics): no runtime name there. */
 function isTypePosition(node: ts.Node): boolean {
@@ -69,4 +70,41 @@ export function freeNames(code: string, globals: object = globalThis): string[] 
 export function missingNames(code: string, provided: Iterable<string>, globals: object = globalThis): string[] {
   const have = new Set(provided)
   return freeNames(code, globals).filter((name) => !have.has(name))
+}
+
+/**
+ * Extracted daemon source, run alone with `environment` as its module scope. Every name the text
+ * reads that the run does not hand in fails here first, by name, whichever branch reads it: a new
+ * module-level name would otherwise throw a ReferenceError mid-test, or, inside a guarded step of
+ * the code, be swallowed (2026-11-29: stopDaemon's new standbyWatch ended every stop run of
+ * daemon-command-drain.test.ts with a silent exit:1). `checked` narrows the check to the part of
+ * the text a run drives (dispatchCommand reads every command's handler) and names what the rest
+ * declares.
+ */
+export function compileExtracted<T>(source: string, environment: Record<string, unknown>, checked: { text?: string; declared?: string[] } = {}): T {
+  expect(missingNames(checked.text ?? source, [...Object.keys(environment), ...(checked.declared ?? [])]), 'names the extracted source reads that this run lacks').toEqual([])
+  const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
+  // eslint-disable-next-line @typescript-eslint/no-implied-eval
+  return new Function(...Object.keys(environment), js)(...Object.values(environment)) as T
+}
+
+/**
+ * Stand-ins for the names an extracted run reads only on branches it does not take, so the run
+ * hands in every name it reads (compileExtracted) without pretending to be them. Each throws by
+ * name when reached (called, constructed or a property read), and `reached` lists it: a run
+ * asserts it empty, so a branch that starts reading one is seen even where the code's own
+ * try/catch would swallow the throw.
+ */
+export function offPath(names: readonly string[]): { env: Record<string, unknown>; reached: string[] } {
+  const reached: string[] = []
+  const hit = (what: string): never => { reached.push(what); throw new Error(`${what}: not on this run's path`) }
+  const env: Record<string, unknown> = {}
+  for (const name of names) {
+    env[name] = new Proxy(function offPathName() {}, {
+      apply: () => hit(name),
+      construct: () => hit(name),
+      get: (_target, key) => hit(`${name}.${String(key)}`),
+    })
+  }
+  return { env, reached }
 }
