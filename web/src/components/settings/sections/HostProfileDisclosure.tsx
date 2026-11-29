@@ -23,6 +23,7 @@ import { MenuCaret } from '@/components/controls';
 import { MicField, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
 import { focusLanded } from '@/utils/focus-landed';
+import { useExperimental } from '@/hooks/useExperimental';
 import '@/styles/settings-mic.css';
 
 const AUTO = 'auto';
@@ -135,6 +136,7 @@ export function profileSystemLine(hp: HostProfileState, fallback: string): { tex
 
 export function HostProfileDisclosure({ hp, alias, name }: { hp: HostProfileState; alias: string; name: string }) {
   const { profile, error, busy, note, setNote, patch } = hp;
+  const notesForAgents = useExperimental('machine_descriptions');
   const noteRef = useRef<HTMLInputElement | null>(null);
   const noteMic = useRef<BoxMicHandle | null>(null);
   const [picker, setPicker] = useState<CursorPoint | null>(null);
@@ -241,7 +243,9 @@ export function HostProfileDisclosure({ hp, alias, name }: { hp: HostProfileStat
                 indent
                 label="Your note"
                 htmlFor={`host-note-${alias}`}
-                help="Walnut uses it to describe this host."
+                // With the experiment machine_descriptions the note rides every agent's list of machines,
+                // cut at a word (src/core/hosts/fleet-prompt.ts promptNote, and shorter with many machines).
+                help={notesForAgents ? 'Agents see up to 120 characters when choosing a machine.' : 'Walnut uses it to describe this host.'}
                 control={
                   <MicField
                     inline
