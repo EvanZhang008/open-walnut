@@ -206,8 +206,9 @@ export const backendWriteStatusRoute: BackendLeaderRoute = async ({ from, plugin
 }
 
 /** Serve the plugins' writes on the leader's backend door, and their status. Returns their removal. */
-export function installBackendLeaderWrites(): () => void {
-  const off = [
+/** Serve the write routes on the backend door; with `settlesOnly`, only write/status. Returns their removal. */
+export function installBackendLeaderWrites(o: { settlesOnly?: boolean } = {}): () => void {
+  const off = o.settlesOnly ? [registerBackendLeaderRoute('write/status', backendWriteStatusRoute, { settles: true })] : [
     registerBackendLeaderRoute('write', backendWriteRoute),
     registerBackendLeaderRoute('write/status', backendWriteStatusRoute, { settles: true }),
     registerBackendLeaderRoute('write/part', backendWritePartRoute),

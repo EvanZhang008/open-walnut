@@ -14,7 +14,7 @@
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
 import { formerLeaderHost } from './plugins-on-hosts.js'
 import { backendReportStands, backendsPlacedOn, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
-import { noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
+import { backendRecordNamesAny, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
 import { withoutConfigKeys } from './credential-places.js'
 
 /** The parts of the config the placement reads. */
@@ -229,7 +229,8 @@ export async function holdPlacedBackendsAtBoot(): Promise<void> {
 
 /**
  * The leader's runner, wired, and only while the experiment is on: with it off nothing is started, no
- * door route is mounted and no clock ticks; one listener of config changes starts it when it is turned
+ * door route is mounted (but the settling ones, while the record names a plugin placed before) and
+ * no clock ticks; one listener of config changes starts it when it is turned
  * on, and when it is turned off again the runner gives back what it held (one last look with nothing
  * placed) and goes. While it runs: the placement from the config (read again on every config change
  * and every minute), each host's view from the host-server manager, the loader's question
@@ -255,6 +256,22 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
   let live: Running | null = null
   let lane: Promise<void> = Promise.resolve()
   let stopped = false
+  /**
+   * With the experiment off, the routes that only settle what a host began (a send's report, a
+   * send's or a write's status) stay while the leader's record names a plugin placed before: a
+   * report the machine it ran on still owes then ends its op here, instead of leaving it unknown.
+   * The door takes them only from the host the record names (backend-leader-door.ts).
+   */
+  let settles: (() => void) | null = null
+  const keepSettles = async (on: boolean) => {
+    const want = !on && !stopped && backendRecordNamesAny()
+    if (want && !settles) {
+      const [{ installBackendLeaderWrites }, { installBackendLeaderSends }] = await Promise.all([import('./backend-leader-writes.js'), import('./backend-leader-sends.js')])
+      const offWrites = installBackendLeaderWrites({ settlesOnly: true })
+      const offSends = installBackendLeaderSends({}, { settlesOnly: true })
+      settles = () => { offWrites(); offSends() }
+    } else if (!want && settles) { settles(); settles = null }
+  }
   const check = () => {
     lane = lane.then(async () => {
       if (stopped) return
@@ -263,6 +280,7 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
       else if (!on && live) { const was = live; live = null; await was.giveBack() }
       // Off at boot: what the loader held at boot runs here (the record's holds stay).
       else if (!on && bootHeld.size) { const ids = [...bootHeld.keys()]; bootHeld = new Map(); setPluginBackendAnswers(null); for (const id of ids) await o.settle(id).catch(() => {}) }
+      await keepSettles(on)
     }).catch((err) => o.log('warn', 'plugin backends: turning the runner on or off failed', { error: err instanceof Error ? err.message : String(err) }))
   }
   const name = 'plugin-backend-runner:switch'
@@ -274,6 +292,8 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
   return () => {
     stopped = true
     if (settleLane === settleHere) settleLane = null
+    settles?.()
+    settles = null
     bus.unsubscribe(name)
     live?.stop()
     live = null

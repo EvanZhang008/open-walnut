@@ -54,13 +54,22 @@ async function defaultPermit(): Promise<SendPermit | null> {
   return (await import('../leader/switch/boot.js')).currentLeaderPermit()
 }
 
-/** Serve send/begin and send/report on the backend door. Returns the removal of both. */
-export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}): () => void {
-  const permitNow = deps.permit ?? defaultPermit
-  /** Ops this route began and no report ended yet (the replica's sends in flight). */
-  const fromReplica = new Set<string>()
+/**
+ * Ops send/begin began and no report ended yet (the replica's sends in flight). Kept across the
+ * routes' installs: a report that arrives after the experiment was turned off (only the settling
+ * routes then, backend-runner.ts) still ends the op its begin counted.
+ */
+const fromReplica = new Set<string>()
 
-  const removeBegin = registerBackendLeaderRoute('send/begin', async ({ pluginId, body }) => {
+/**
+ * Serve send/begin, send/report and send/status on the backend door; with `settlesOnly`, only the
+ * two that settle what a host began (the experiment off, while the leader's record still names a
+ * plugin placed before). Returns their removal.
+ */
+export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}, o: { settlesOnly?: boolean } = {}): () => void {
+  const permitNow = deps.permit ?? defaultPermit
+
+  const removeBegin = o.settlesOnly ? () => {} : registerBackendLeaderRoute('send/begin', async ({ pluginId, body }) => {
     const kind = body.kind
     if (typeof kind !== 'string' || !(kind in DOOR_REACH) || DOOR_REACH[kind as OutwardDoorKind] !== 'account') {
       return refuse(400, `A plugin send is counted only for a door that reaches an account: ${JSON.stringify(kind)} is not one, so nothing was sent.`)

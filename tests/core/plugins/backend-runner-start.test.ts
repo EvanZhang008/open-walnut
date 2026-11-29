@@ -65,6 +65,40 @@ describe('the runner only while the experiment is on', () => {
   })
 })
 
+// Review round 2, item 4: a report the machine a plugin ran on still owes after the experiment was
+// turned off ends its op on the leader, instead of finding no route there.
+describe('the settling routes outlive the experiment while the record names a plugin placed before', () => {
+  it('off with such a record: only send/report, send/status and write/status answer, and only the record\'s host', { timeout: 90_000 }, async () => {
+    const record = await import('../../../src/core/plugins/backend-record.js')
+    const status = async (route: string, hostKey = 'oldmac') => (await answerBackendLeader({ hostKey, machineId: null }, 'POST', `/plugin-backend/${route}`, async () => ({ pluginId: 'jira', opId: 'calendar-1' }))).status
+    try {
+      await writeConfig(false)
+      record.noteBackendHeld('jira', 'oldmac')
+      stop = await startLeaderBackendRunner({ settle: async () => {}, log: () => {} })
+      expect(await status('write')).toBe(404)
+      expect(await status('send/begin')).toBe(404)
+      for (const route of ['send/report', 'send/status', 'write/status']) {
+        expect(await status(route), route).not.toBe(404)
+        expect(await status(route, 'devbox'), route).toBe(403)
+      }
+      // On: every route; off again: the settling ones stay.
+      await writeConfig(true)
+      bus.emit(EventNames.CONFIG_CHANGED, { config: {} }, [], { source: 'test' })
+      await vi.waitFor(async () => expect(await routeMounted()).toBe(true), { timeout: 30_000, interval: 100 })
+      await writeConfig(false)
+      bus.emit(EventNames.CONFIG_CHANGED, { config: {} }, [], { source: 'test' })
+      await vi.waitFor(async () => expect(await routeMounted()).toBe(false), { timeout: 30_000, interval: 100 })
+      expect(await status('send/report')).not.toBe(404)
+      // The server stops: they go too.
+      stop(); stop = null
+      expect(await status('send/report')).toBe(404)
+    } finally {
+      await fs.rm(path.join(WALNUT_HOME, 'cache', 'plugin-backend-record.json'), { force: true })
+      record._forgetBackendRecordForTesting()
+    }
+  })
+})
+
 describe('holds before the plugins load', () => {
   it('a plugin placed on the machine that led before is held from the first moment; the experiment off holds nothing', async () => {
     await fs.mkdir(path.dirname(FACTS()), { recursive: true })

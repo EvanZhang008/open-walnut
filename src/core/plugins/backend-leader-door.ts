@@ -10,7 +10,8 @@
  * here). Any other caller, a plugin held on no host, or the experiment off gets 403 and nothing runs.
  * One exception: a route that only settles what that host began (`settles`: a send's report, a
  * send's or a write's status) is also taken from the host the leader's record says P ran on
- * (backend-record.ts), after P moved back, so an op it began there never stays open on the leader.
+ * (backend-record.ts), after P moved back or the experiment was turned off (backend-runner.ts keeps
+ * those routes while the record names a plugin), so an op it began there never stays open here.
  * The routes themselves (the plugin's Walnut writes, its outward sends against the write permission)
  * register here (registerBackendLeaderRoute); one HTTP exchange per stream, JSON both ways.
  */

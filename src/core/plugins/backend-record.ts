@@ -73,6 +73,11 @@ export function backendPlacedEver(pluginId: string, home: string = WALNUT_HOME):
   return backendRecordOf(pluginId, home) !== null
 }
 
+/** Whether the record names any plugin: this leader once held one for another machine. */
+export function backendRecordNamesAny(home: string = WALNUT_HOME): boolean {
+  return Object.keys(entriesOf(home)).length > 0
+}
+
 /** The machine where `pluginId` wrote a credential of its own, as its report said, or null. */
 export function backendWroteSecretOn(pluginId: string, home: string = WALNUT_HOME): string | null {
   const e = backendRecordOf(pluginId, home)
