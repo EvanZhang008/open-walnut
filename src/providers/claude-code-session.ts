@@ -10991,12 +10991,14 @@ export class ClaudeCodeSession {
     if (this._walnutReconnecting || (key && this._walnutReconnects.has(key)) || !this._transport || this.pid !== pid) return false
     if (key) this._walnutReconnects.add(key)
     this._walnutReconnecting = true
-    let reply: unknown = null
+    // Strict: Claude Code's success answer carries no payload, so only an error or a timeout is a failure
+    // (2026-11-29, live: a restart that worked read as failed).
+    let error: string | undefined
     try {
-      reply = await this.readControlPayloadWithRequest(
+      await this.readControlPayloadWithRequest(
         `mcprc-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
-        { subtype: 'mcp_reconnect', serverName: 'walnut' }, 30_000,
-      ).catch(() => null)
+        { subtype: 'mcp_reconnect', serverName: 'walnut' }, 30_000, true,
+      ).catch((err: unknown) => { error = err instanceof Error ? err.message : String(err) })
     } finally {
       this._walnutReconnecting = false
       // The next turn start is the new server's first: judged at its turn end, not against the old one.
@@ -11006,8 +11008,8 @@ export class ClaudeCodeSession {
         if (this._walnutReconnectDue?.pid === pid) this._walnutReconnectDue = null
       }
     }
-    log.session.info('walnut MCP server restarted', { sessionId: this.claudeSessionId, taskId: this.taskId, pid, why, ok: reply !== null })
-    return reply !== null
+    log.session.info('walnut MCP server restarted', { sessionId: this.claudeSessionId, taskId: this.taskId, pid, why, ok: error === undefined, ...(error ? { error } : {}) })
+    return error === undefined
   }
 
   private ensureLiveWalnutMount(): Promise<void> {

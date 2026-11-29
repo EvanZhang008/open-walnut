@@ -29,6 +29,7 @@ import { ClaudeCodeSession } from '../../src/providers/claude-code-session.js'
 import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
+import { log } from '../../src/logging/index.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, 'mock-claude.mjs')
 let daemon: MockDaemon
@@ -121,10 +122,15 @@ describe('a turn that starts without its Walnut tools', () => {
   }
 
   it('after a turn that had them, is counted at its start and its server restarted; tools that stay gone are one drop', async () => {
+    const info = vi.spyOn(log.session, 'info')
     const session = await begin('t-turn-tools', 3)
     // 96 to 0, as in the 2026-11-29 audit.
     await turn(session, 2, 0)
     await waitUntil(() => sent('mcp_reconnect') >= 1, 8000, 'server restarted in the turn')
+    // Claude Code's success answer carries no payload: it reads as done (2026-11-29, live: read as failed).
+    await waitUntil(() => info.mock.calls.some(([m]) => m === 'walnut MCP server restarted'), 8000, 'restart logged')
+    expect(info.mock.calls.find(([m]) => m === 'walnut MCP server restarted')?.[1]).toEqual(expect.objectContaining({ ok: true }))
+    info.mockRestore()
     expect(gone()).toEqual([expect.objectContaining({ sid: session.sessionId, code: 'tools_gone' })])
     // Still none: the first turn after the restart is the new server's first, left to its turn end.
     await turn(session, 3, 0)
