@@ -31,8 +31,23 @@ function deferred<T = void>() {
   return { promise, resolve, reject }
 }
 
+/**
+ * One parse per source text: the runtime's text is a few MB, and parsing it again for every
+ * extract held a worker's thread for seconds at a time, long enough on a busy host for vitest's
+ * own worker calls to time out ("Timeout calling onTaskUpdate", 2026-11-29).
+ */
+const parsedSources = new Map<string, ts.SourceFile>()
+function parsedSource(source: string): ts.SourceFile {
+  let parsed = parsedSources.get(source)
+  if (!parsed) {
+    parsed = ts.createSourceFile('fixture.ts', source, ts.ScriptTarget.ES2022, true)
+    parsedSources.set(source, parsed)
+  }
+  return parsed
+}
+
 function extract(source: string, name: string): string {
-  const parsed = ts.createSourceFile('fixture.ts', source, ts.ScriptTarget.ES2022, true)
+  const parsed = parsedSource(source)
   // A function declaration of that name wins over a property or variable of it: a deps object
   // handed to an area module names a command (`cmdStart: (ws, id, cmd) => cmdStart(...)`).
   let found: ts.Node | undefined
