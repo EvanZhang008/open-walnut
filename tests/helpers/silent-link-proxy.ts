@@ -20,6 +20,15 @@
  *              order, with no rate and no queue behind it (a far link that keeps
  *              up): the delay stays the same however long the mode lasts, where
  *              the default one chunk at a time adds `delayMs` per chunk waiting.
+ *              Leaving slow, what the slow link already took stays on its way at
+ *              the slow pace (a reply in flight when the path died still lands, as
+ *              the daemon-connection tests need); `drain()` hands it to the mode
+ *              now instead: carried at once, or dropped by a silent mode. A spec
+ *              that ends a slow phase with pass and means a link that is fast again
+ *              drains (2026-11-29: a slow 600 KB read's tail, still paced at 8 KB/s
+ *              after the switch to pass, held the next test's 10-byte file read for
+ *              over a minute; cloud-host-silent-link.spec.ts failed on it about one
+ *              run in four). Guard: tests/helpers/silent-link-proxy-mode-switch.test.ts.
  *   severed    blackhole, and the far side never hears the near side go away: a
  *              client that gives up and closes leaves its upstream socket open.
  *              That is an SSH port forward whose client vanished (a Mac asleep, or
@@ -48,6 +57,8 @@ export interface SilentLinkProxy {
   port: number
   mode: () => LinkMode
   setMode: (mode: LinkMode, slow?: SlowLink) => void
+  /** What the slow link already took is handed to the mode now: carried at once, or dropped by a silent mode. */
+  drain: () => void
   /** Connections accepted so far (a reconnect is a new one). */
   accepted: () => number
   /** Far-end sockets a severed link left open after their near end went away. */
@@ -84,6 +95,12 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
   /** The shared slow link's queue per direction (`slow.shared`). */
   const SLOW_SLICE_BYTES = 4_096
   const sharedTail: Record<'up' | 'down', Promise<void>> = { up: Promise.resolve(), down: Promise.resolve() }
+  /** Chunks the slow link is carrying now, each a way to hand its rest to the mode now (drain calls them). */
+  const held = new Set<() => void>()
+  /** Bumped by drain: a chunk the slow link took before it is drained when its turn comes. */
+  let drains = 0
+  /** Whether the link carries this connection's bytes in the mode now. */
+  const carries = (p: Pair) => p.exempt || (!silent(mode) && !p.severed)
 
   /** One direction's writer: in order, with the slow link's delay and rate when it applies. */
   const writer = (to: net.Socket, dir: 'up' | 'down', from: net.Socket, pair: Pair) => {
@@ -93,9 +110,17 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
       if (!pair.exempt && (silent(mode) || pair.severed)) return
       if (mode !== 'slow' || pair.exempt) { tail = tail.then(() => { if (!to.destroyed) to.write(chunk) }); return }
       const { delayMs, bytesPerSec, shared, queueBytes, latencyOnly } = slow
+      const takenAt = drains
       if (latencyOnly) {
         const dueAt = Date.now() + delayMs
-        tail = tail.then(() => new Promise<void>((resolve) => setTimeout(() => { if (!to.destroyed) to.write(chunk); resolve() }, Math.max(0, dueAt - Date.now()))))
+        tail = tail.then(() => new Promise<void>((resolve) => {
+          let timer: ReturnType<typeof setTimeout> | undefined
+          const land = (drained: boolean) => { held.delete(drainNow); clearTimeout(timer); if ((!drained || carries(pair)) && !to.destroyed) to.write(chunk); resolve() }
+          const drainNow = () => land(true)
+          if (takenAt !== drains) { drainNow(); return }
+          held.add(drainNow)
+          timer = setTimeout(() => land(false), Math.max(0, dueAt - Date.now()))
+        }))
         return
       }
       if (queueBytes !== undefined) {
@@ -118,14 +143,29 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
         let off = 0
         const startAt = Date.now() + delayMs
         const dueAt = (bytes: number) => startAt + Math.ceil((bytes / bytesPerSec) * 1000)
-        const next = () => setTimeout(() => {
-          if (to.destroyed) { done(); resolve(); return }
-          const piece = chunk.subarray(off, off + SLOW_SLICE_BYTES)
-          off += piece.length
-          to.write(piece)
-          if (off >= chunk.length) { done(); resolve(); return }
-          next()
-        }, Math.max(0, dueAt(Math.min(off + SLOW_SLICE_BYTES, chunk.length)) - Date.now()))
+        let timer: ReturnType<typeof setTimeout> | undefined
+        // Drained: the rest goes as the mode now says, at once.
+        const rest = () => {
+          held.delete(rest)
+          clearTimeout(timer)
+          if (carries(pair) && !to.destroyed && off < chunk.length) to.write(chunk.subarray(off))
+          off = chunk.length
+          done()
+          resolve()
+        }
+        const next = () => {
+          if (takenAt !== drains) { rest(); return }
+          held.add(rest)
+          timer = setTimeout(() => {
+            held.delete(rest)
+            if (to.destroyed) { done(); resolve(); return }
+            const piece = chunk.subarray(off, off + SLOW_SLICE_BYTES)
+            off += piece.length
+            to.write(piece)
+            if (off >= chunk.length) { done(); resolve(); return }
+            next()
+          }, Math.max(0, dueAt(Math.min(off + SLOW_SLICE_BYTES, chunk.length)) - Date.now()))
+        }
         next()
       })
       // Shared: this connection's order AND the link's order (one queue for all).
@@ -195,6 +235,7 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
       }
       mode = next
     },
+    drain: () => { drains++; for (const release of [...held]) release() },
     accepted: () => accepted,
     orphans: () => orphaned.size,
     closeOrphans,

@@ -7,6 +7,7 @@
  * A switch, not a checkbox, for a setting that takes effect at once (ToggleSwitch); a checkbox for
  * picking items of a list or a choice a form applies on Save.
  */
+import { keepPress } from './press-keeps-target'
 import { useEffect, useRef, type InputHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { useLeanCallback } from '@/hooks/useLeanCallback'
 import '@/styles/choice-controls.css'
@@ -39,10 +40,16 @@ export interface RadioProps extends NativeProps {
   rowClassName?: string
 }
 
+const hasLabel = (label: ReactNode) => !(label === undefined || label === null || label === false)
+
 function Row({ label, detail, rowClassName, disabled, title, children }: { label?: ReactNode; detail?: ReactNode; rowClassName?: string; disabled?: boolean; title?: string; children: ReactNode }) {
-  if (label === undefined || label === null || label === false) return <>{children}</>
+  if (!hasLabel(label)) return <>{children}</>
   return (
-    <label className={`wn-check-row${rowClassName ? ` ${rowClassName}` : ''}`} aria-disabled={disabled ? true : undefined} title={title}>
+    <label
+      className={`wn-check-row${rowClassName ? ` ${rowClassName}` : ''}`} aria-disabled={disabled ? true : undefined} title={title}
+      // A press keeps this row even if the page moves it before the release (press-keeps-target.ts).
+      onPointerDown={(e) => { if (!e.defaultPrevented) keepPress(e.currentTarget, e) }}
+    >
       {children}
       {detail ? (
         <span className="wn-check-text">
@@ -81,6 +88,8 @@ export function Checkbox({ checked, onChange, indeterminate, label, detail, rowC
         aria-checked={indeterminate ? 'mixed' : undefined}
         className={`wn-check${className ? ` ${className}` : ''}`}
         onChange={(e) => onChange(e.target.checked)}
+        // A bare box (no row label) keeps its own press; a row's label keeps it otherwise.
+        onPointerDown={(e) => { rest.onPointerDown?.(e); if (!e.defaultPrevented && !hasLabel(label)) keepPress(e.currentTarget, e) }}
       />
     </Row>
   )
@@ -98,6 +107,7 @@ export function Radio({ checked, onChange, label, detail, rowClassName, classNam
         checked={checked}
         className={`wn-check${className ? ` ${className}` : ''}`}
         onChange={() => onChange()}
+        onPointerDown={(e) => { rest.onPointerDown?.(e); if (!e.defaultPrevented && !hasLabel(label)) keepPress(e.currentTarget, e) }}
       />
     </Row>
   )

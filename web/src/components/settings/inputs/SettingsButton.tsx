@@ -6,7 +6,7 @@
  * hidden pseudo-elements, `.btn-reserve`), busy, and holdFocus.
  */
 import { createContext, useContext, type ButtonHTMLAttributes, ReactNode } from 'react'
-import { keepPress } from './press-keeps-target'
+import { keepPress } from '../../controls/press-keeps-target'
 import '@/styles/settings-controls.css'
 
 /**

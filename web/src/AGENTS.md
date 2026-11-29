@@ -43,7 +43,7 @@ show inline after the open ones, other completed hits that show the query fold i
   A browser under automation sets `data-motion="off"` (nothing moves); a spec that checks the
   motion sets `localStorage['walnut.motion'] = 'full'`. Ratchets: `tests/web/motion.test.ts`,
   `tests/e2e/browser/motion.spec.ts`.
-- **A press keeps its control** (`components/settings/inputs/press-keeps-target.ts`). The browser
+- **A press keeps its control** (`components/controls/press-keeps-target.ts`). The browser
   clicks only what is under both the press and the release; a Settings row that changes height
   between them (a receipt's few seconds running out) moves the control from under a still
   pointer and the click is lost (2026-11-05: Remote Hosts' Revoke sent nothing in WebKit).

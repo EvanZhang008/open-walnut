@@ -29,7 +29,7 @@ import { HostProfileDisclosure, profileSystemLine, useHostProfile } from './Host
 import { HostThisPart } from './HostThisPart';
 import { SettingsButton } from '../inputs/SettingsButton';
 import '@/styles/header-fit.css';
-import { keepPress } from '../inputs/press-keeps-target';
+import { keepPress } from '../../controls/press-keeps-target';
 import { DisclosureChevron } from '@/components/controls';
 import { readDisclosureOpen, sessionStore, writeDisclosureOpen } from '../SettingsSection';
 import { hostKindLabel } from '@/components/transfer/transfer-model';

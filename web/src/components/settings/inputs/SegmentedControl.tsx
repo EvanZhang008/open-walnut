@@ -8,6 +8,7 @@ import { useSelectionSlide } from '@/utils/selection-slide'
 import { useStripEdges } from '@/utils/strip-edges'
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { useControlGroupOff } from '@/components/controls/ControlGroup'
+import { keepPress } from '@/components/controls/press-keeps-target'
 import '@/styles/choice-controls.css'
 
 export interface SegmentedOption<V extends string> {
@@ -157,6 +158,8 @@ export function SegmentedControl<V extends string>({
             aria-describedby={opt.describedBy}
             className={`wn-seg-item settings-segment${opt.icon ? ' wn-seg-icon' : ''}${selected ? ' is-selected' : ''}${opt.className ? ` ${opt.className}` : ''}`}
             onKeyDown={(e) => onKeyDown(e, i)}
+            // A press keeps this segment even if the bar reflows before the release (press-keeps-target.ts).
+            onPointerDown={(e) => { if (!e.defaultPrevented) keepPress(e.currentTarget, e) }}
           >
             <input
               type="radio"

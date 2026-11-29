@@ -5,7 +5,7 @@
  * while the row shrinks) is pinned in remote-hosts-every-button-host.ts; this pins the rule.
  */
 import { describe, expect, it } from 'vitest'
-import { SLOP_PX, releaseIsPress } from '../../web/src/components/settings/inputs/press-keeps-target'
+import { SLOP_PX, releaseIsPress } from '../../web/src/components/controls/press-keeps-target'
 import { readStillCurrent } from '../../web/src/components/settings/sections/host-settings-data'
 
 describe('releaseIsPress: a press released where it went down is the control\'s click', () => {

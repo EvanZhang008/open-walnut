@@ -17,7 +17,7 @@
  * first item highlighted, on the key going down (WebKit makes Space's click as the key comes up).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { keepPress } from '../inputs/press-keeps-target';
+import { keepPress } from '../../controls/press-keeps-target';
 
 export interface MenuAt { x: number; y: number; keys: boolean }
 /** Why a menu closed: `anchor` = a press on its own button (through the backdrop). */

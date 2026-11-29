@@ -50,7 +50,12 @@ const control = link ? http.createServer((req, res) => {
   const q = new URL(req.url ?? '/', 'http://x').searchParams
   const m = q.get('m')
   if (m === 'slow') link.setMode('slow', { delayMs: Number(q.get('ms') ?? 300), bytesPerSec: Number(q.get('bps') ?? 64 * 1024) })
-  else if (m === 'pass' || m === 'blackhole' || m === 'drop-hold') link.setMode(m as LinkMode)
+  else if (m === 'pass' || m === 'blackhole' || m === 'drop-hold') {
+    link.setMode(m as LinkMode)
+    // A spec's pass is a link that carries now: what a slow phase still held is not paced into the
+    // next test (tests/helpers/silent-link-proxy-mode-switch.test.ts).
+    if (m === 'pass') link.drain()
+  }
   res.writeHead(200, { 'content-type': 'application/json' })
   res.end(JSON.stringify({ mode: link.mode(), accepted: link.accepted() }))
 }) : null

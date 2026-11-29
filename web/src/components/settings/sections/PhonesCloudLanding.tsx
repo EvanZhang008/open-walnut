@@ -15,7 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import { SettingsSection, SettingsGroup } from '../SettingsSection';
 import { LoadingState } from '../../common/EmptyState';
 import { PHONES_CLOUD_PANE } from '../settings-way-panes';
-import { PRESS_MAX_MS } from '../inputs/press-keeps-target';
+import { PRESS_MAX_MS } from '../../controls/press-keeps-target';
 import { PANE_TITLE, TabBar, usePhonesCloudView } from './cloud/PhonesCloudTabs';
 import { landingMayReplace } from './cloud/ways-model';
 

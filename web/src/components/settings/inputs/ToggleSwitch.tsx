@@ -7,7 +7,7 @@
  * after each flip so native form listeners (autosave) still fire.
  */
 import { useEffect, useRef } from 'react'
-import { keepPress } from './press-keeps-target'
+import { keepPress } from '../../controls/press-keeps-target'
 import '@/styles/settings-controls.css'
 import '@/styles/choice-controls.css'
 

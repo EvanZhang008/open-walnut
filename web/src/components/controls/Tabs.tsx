@@ -9,6 +9,7 @@
  * large square cards (an icon, a title, a line), for a choice between two kinds of the same
  * thing at the top of a form (the new task draft's Start task / Quick chat); the keys stay.
  */
+import { keepPress } from './press-keeps-target'
 import { useRef, type ButtonHTMLAttributes, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react'
 import { useStripEdges } from '@/utils/strip-edges'
 import { useSelectionSlide } from '@/utils/selection-slide'
@@ -98,7 +99,7 @@ export interface TabProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 
   ref?: Ref<HTMLButtonElement>
 }
 
-export function Tab({ selected, count, trailing, detail, className, children, ...rest }: TabProps) {
+export function Tab({ selected, count, trailing, detail, className, children, onPointerDown, ...rest }: TabProps) {
   // A space before the count keeps it its own word in the tab's text ("Changes 12"); the
   // inline-flex row draws none of it.
   const countEl = count !== undefined && count !== null && count !== false && <>{' '}<span className="wn-tab-count">{count}</span></>
@@ -111,6 +112,10 @@ export function Tab({ selected, count, trailing, detail, className, children, ..
       tabIndex={selected ? 0 : -1}
       {...rest}
       className={`wn-tab${tall ? ' wn-tab-tall' : ''}${selected ? ' is-selected' : ''}${className ? ` ${className}` : ''}`}
+      // A press keeps this tab even if the bar reflows under it before the release: a tab's tag or
+      // count arriving mid-press (2026-11-29, Phones & Cloud: the press went down on All devices and
+      // came up on Tailscale, so nothing opened). press-keeps-target.ts.
+      onPointerDown={(e) => { onPointerDown?.(e); if (!e.defaultPrevented) keepPress(e.currentTarget, e) }}
     >
       {tall ? (
         <span className="wn-tab-text">

@@ -12,6 +12,7 @@
  * .btn-caret` in styles/buttons.css). Both are SVG, never a text triangle
  * (tests/web/disclosure-mark-guard.test.ts).
  */
+import { keepPress } from './press-keeps-target'
 import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
 import '@/styles/choice-controls.css'
 
@@ -60,7 +61,7 @@ export interface DisclosureButtonProps extends ButtonHTMLAttributes<HTMLButtonEl
  * square. The chevron turns by `expanded` itself, so a row that carries its open state another way
  * (a listbox option, which takes no aria-expanded: pass `aria-expanded={undefined}`) turns it too.
  */
-export function DisclosureButton({ expanded, block, trailing, inline, className, children, ...rest }: DisclosureButtonProps) {
+export function DisclosureButton({ expanded, block, trailing, inline, className, children, onPointerDown, ...rest }: DisclosureButtonProps) {
   const iconOnly = children === undefined || children === null || children === false
   return (
     <button
@@ -68,6 +69,8 @@ export function DisclosureButton({ expanded, block, trailing, inline, className,
       aria-expanded={expanded}
       {...rest}
       className={`wn-disclosure${block ? ' wn-disclosure-block' : ''}${inline ? ' wn-disclosure-inline' : ''}${iconOnly ? ' wn-disclosure-icon' : ''}${className ? ` ${className}` : ''}`}
+      // A press keeps this control even if the page moves it before the release (press-keeps-target.ts).
+      onPointerDown={(e) => { onPointerDown?.(e); if (!e.defaultPrevented) keepPress(e.currentTarget, e) }}
     >
       <DisclosureChevron open={expanded} />
       {!iconOnly && <span className="wn-disclosure-label">{children}</span>}

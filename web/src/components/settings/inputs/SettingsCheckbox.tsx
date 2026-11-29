@@ -5,6 +5,7 @@
  * checkbox (`.wn-check`, controls/Checkbox.tsx), so it stays focusable, Space
  * toggles it, and specs can `.check()` it.
  */
+import { keepPress } from '../../controls/press-keeps-target'
 import type { ReactNode } from 'react'
 import '@/styles/settings-controls.css'
 import '@/styles/choice-controls.css'
@@ -40,6 +41,8 @@ export function SettingsCheckbox({
       className={`settings-row settings-checkbox-row${checked ? ' is-checked' : ''}`}
       title={title}
       aria-disabled={disabled ? true : undefined}
+      // A press keeps this row even if the page moves it before the release (press-keeps-target.ts).
+      onPointerDown={(e) => { if (!e.defaultPrevented) keepPress(e.currentTarget, e) }}
     >
       <input
         id={id}
