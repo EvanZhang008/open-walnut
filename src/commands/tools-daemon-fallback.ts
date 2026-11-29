@@ -101,6 +101,11 @@ export function checkWithoutAddress(env: NodeJS.ProcessEnv = process.env): boole
   return hasCheckDaemon(env) && isServiceSetId(env.WALNUT_SERVICE_SET) && walnutApiTarget({ env, ownServer: false }).source === 'default'
 }
 
+/** The one gate every HTTP path of this CLI asks (api-client.ts, ops/executor.ts): the default address may be another Walnut's, so nothing goes there. */
+export function defaultAddressNotOurs(env: NodeJS.ProcessEnv = process.env): boolean {
+  return sessionWithoutAddress(env) || checkWithoutAddress(env)
+}
+
 /**
  * Hand the call to this session's host daemon. Returns the exit code, or null
  * when there is no daemon to ask (then the caller reports its own error).

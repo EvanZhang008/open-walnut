@@ -35,7 +35,7 @@ const explicitCallerScope = new AsyncLocalStorage<{ sid?: string; kind: 'person'
 interface KeepMark { notKept?: string; parent?: KeepMark }
 const keepScope = new AsyncLocalStorage<KeepMark>()
 import { getOp, getOpOwner, type AnswerReader, type HttpBinding, type WalnutOp } from './registry.js'
-import { defaultAddressNote, demoApiHeaders, getSelfApiRoot, getSelfCallToken, walnutApiTarget } from '../lib/self-api-root.js'
+import { DEFAULT_WALNUT_API_ROOT, defaultAddressNote, demoApiHeaders, getSelfApiRoot, getSelfCallToken, walnutApiTarget } from '../lib/self-api-root.js'
 import { fetchErrorCode } from '../lib/fetch-error.js'
 import {
   LOCAL_ORIGIN, ORIGIN_HEADER, REMOTE_HTTP_ORIGIN, UNKNOWN_ORIGIN, ambientCallerOrigin, isLocalOrigin, isRemoteHostOrigin, lowerOrigin, withCallerOrigin,
@@ -208,6 +208,11 @@ function notRunningMessage(base: string): string {
   return `Walnut server not running at ${base}${defaultAddressNote(base)} — start with \`open-walnut web\``
 }
 
+/** "Nothing sent": a caller with no address of its own, where the default may be another Walnut's (rawRequest). */
+function noAddressMessage(root: string): string {
+  return `Walnut: nothing was sent to ${root}: this session or check was given no OPEN_WALNUT_API_URL, and the default address may be another Walnut's; use \`walnut tools call <op>\`, which goes through this host's daemon`
+}
+
 /**
  * One raw request. `path` is normally relative to the /api/v1 base; a path
  * that itself starts with `/api/` is treated as SERVER-ROOT-absolute (the
@@ -222,6 +227,16 @@ async function rawRequest(
   prov: CallerProvenance,
 ): Promise<OpOutcome> {
   const serverRoot = base.replace(/\/api\/v1$/, '')
+  // A CLI in a session or a check whose Walnut named no address (tools-daemon-fallback.ts
+  // defaultAddressNotOurs): the default port may be another Walnut's on this account, so nothing
+  // is sent there; `walnut tools call` reaches its own Walnut through its daemon.
+  if (!getSelfApiRoot() && serverRoot === DEFAULT_WALNUT_API_ROOT) {
+    const { defaultAddressNotOurs } = await import('../commands/tools-daemon-fallback.js')
+    if (defaultAddressNotOurs(process.env)) {
+      prov.unreachedAny = true
+      return { ok: false, unreachable: true, message: noAddressMessage(serverRoot) }
+    }
+  }
   const url = path.startsWith('/api/') ? `${serverRoot}${path}` : `${base}${path}`
   // A call to this process's own server proves itself (a cloud-mode server has no
   // loopback waiver); the credential never goes to any other root.

@@ -33,6 +33,7 @@ import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { shellQuote } from './host-exec-core.js'
+import { HOST_EXEC_PATH_FIRST_ENV, execLineWithPathFirst } from './own-walnut-first.js'
 
 export const CALL_DEFAULT_MS = 60_000
 export const CALL_MAX_MS = 10 * 60_000
@@ -57,6 +58,8 @@ export interface HostMcpDeps {
   shell: string
   home: string
   env: NodeJS.ProcessEnv
+  /** A dir every stdio server finds first on PATH: a service set's own `walnut` shim (own-walnut-first.ts). */
+  pathFirst?: string
   fetch?: typeof fetch
   now?: () => number
 }
@@ -244,12 +247,12 @@ export function createHostMcp(deps: HostMcpDeps) {
   }
 
   function stdioConn(key: string, def: ServerDef, cwd: string): Conn {
-    const env = serverEnv(def)
+    const env = { ...serverEnv(def), ...(deps.pathFirst ? { [HOST_EXEC_PATH_FIRST_ENV]: deps.pathFirst } : {}) }
     const argv = [expandVars(def.command!, deps.env, def.root), ...(def.args ?? []).map((a) => expandVars(a, deps.env, def.root))]
     const pending = new Map<number, Pending>()
     let nextId = 1
     let stderr = ''
-    const child = deps.spawn(deps.shell || '/bin/sh', ['-l', '-c', 'exec ' + argv.map(shellQuote).join(' ')], {
+    const child = deps.spawn(deps.shell || '/bin/sh', ['-l', '-c', execLineWithPathFirst(argv.map(shellQuote).join(' '), deps.pathFirst, shellQuote)], {
       cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'], env,
     })
     const conn: Conn = {

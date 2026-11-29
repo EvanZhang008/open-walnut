@@ -22,7 +22,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import {
-  HOST_EXEC_PATH_FIRST_ENV, namesDefaultWalnutData, otherWalnutDataRefusal, ownWalnutFirst, pathWithShim,
+  HOST_EXEC_PATH_FIRST_ENV, execLineWithPathFirst, namesDefaultWalnutData, otherWalnutDataRefusal, ownWalnutFirst, pathFirstScript, pathWithShim,
 } from '../../src/providers/own-walnut-first.js'
 import { runCheckProcess, templateCheckEnv } from '../../src/providers/trigger-check-core.js'
 import { createHostExec, shellPlan } from '../../src/providers/host-exec-core.js'
@@ -56,7 +56,7 @@ describe('the rule', () => {
 })
 
 describe('a trigger check', () => {
-  const env = { PATH: `${OTHER}:${SYSTEM_PATH}`, HOME: root }
+  const env = { PATH: guardedPath([OTHER], '/usr/bin:/bin'), HOME: root }
   const spec = { run: 'walnut tools call walnut_status \'{}\'', timeoutSeconds: 10 }
 
   it('of a service set finds its own daemon\'s walnut, whatever the PATH it inherited', async () => {
@@ -116,25 +116,50 @@ describe('a host_exec run', () => {
   })
 })
 
+describe('a host MCP server and a project script', () => {
+  const home = path.join(root, 'login-home')
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(path.join(home, '.profile'), `export PATH=${OTHER}:$PATH\n`)
+  const login = (line: string, env: Record<string, string>) =>
+    spawnSync('/bin/sh', ['-l', '-c', line], { encoding: 'utf-8', env: { PATH: SYSTEM_PATH, HOME: home, ...env } }).stdout.trim()
+  const quote = (x: string) => `'${x.replace(/'/g, "'\\''")}'`
+
+  it('of a service set start with its own walnut first, after the login profile', () => {
+    expect(login(execLineWithPathFirst(quote('walnut'), OWN, quote), { [HOST_EXEC_PATH_FIRST_ENV]: OWN })).toContain('"who":"own"')
+    const script = pathFirstScript('walnut', OWN)
+    expect(login(script.command, script.env)).toContain('"who":"own"')
+  })
+
+  it('of the default set run as they always did', () => {
+    expect(execLineWithPathFirst("'srv' '--x'", undefined, quote)).toBe("exec 'srv' '--x'")
+    expect(pathFirstScript('make setup', undefined)).toEqual({ command: 'make setup', env: {} })
+    expect(login(execLineWithPathFirst(quote('walnut'), undefined, quote), {})).toContain('"who":"other"')
+  })
+})
+
 describe('the gateway shim', () => {
-  it('reaches the daemon that wrote it, even when the env names another daemon', () => {
+  it('reaches the daemon that wrote it when the caller names none; a caller\'s own WALNUT_DAEMON_DIR still wins', () => {
     const dir = path.join(root, 'shim-daemon')
     fs.mkdirSync(path.join(dir, 'bin'), { recursive: true })
     const core = path.join(dir, 'bin', 'walnut-core')
     fs.writeFileSync(core, '#!/bin/sh\necho "$WALNUT_DAEMON_DIR $*"\n', { mode: 0o755 })
     const shim = path.join(dir, 'bin', 'walnut')
     fs.writeFileSync(shim, gatewayShimScript([core], dir), { mode: 0o755 })
-    const res = spawnSync(shim, ['tools', 'list'], { encoding: 'utf-8', env: { PATH: SYSTEM_PATH, WALNUT_DAEMON_DIR: '/tmp/open-walnut' } })
-    expect(res.stdout.trim()).toBe(`${dir} walnut tools list`)
+    const run = (env: Record<string, string>) => spawnSync(shim, ['tools', 'list'], { encoding: 'utf-8', env: { PATH: SYSTEM_PATH, ...env } }).stdout.trim()
+    expect(run({})).toBe(`${dir} walnut tools list`)
+    expect(run({ WALNUT_DAEMON_DIR: '' })).toBe(`${dir} walnut tools list`)
+    expect(run({ WALNUT_DAEMON_DIR: '/x/isolated' })).toBe('/x/isolated walnut tools list')
     // The CLI then asks that daemon's socket only, never the first well-known one.
     expect(wellKnownGatewaySocketPaths({ WALNUT_DAEMON_DIR: dir, HOME: root })).toEqual([path.join(dir, 'agent-gateway.sock')])
   })
+
 })
 
 describe('a check script never goes into the other Walnut\'s data', () => {
   const home = '/Users/someone'
   it('names ~/.open-walnut in any spelling, never ~/.open-walnut-host', () => {
-    for (const t of ['bash ~/.open-walnut/triggers/x/check.sh', 'python3 $HOME/.open-walnut/triggers/y.py', 'sh ${HOME}/.open-walnut', `bash ${home}/.open-walnut/triggers/z.sh`]) {
+    for (const t of ['bash ~/.open-walnut/triggers/x/check.sh', 'python3 $HOME/.open-walnut/triggers/y.py', 'sh ${HOME}/.open-walnut', `bash ${home}/.open-walnut/triggers/z.sh`,
+      'bash "$HOME"/.open-walnut/x.sh', 'bash "${HOME}/.open-walnut/x.sh"', 'bash ~chen/.open-walnut/x.sh']) {
       expect(namesDefaultWalnutData(t, home), t).toBe(true)
     }
     for (const t of ['bash ~/.open-walnut-host/walnuts/x/check.sh', 'bash /tmp/.open-walnut/x', 'bash ~/.local/state/open-walnut/tasks/t/triggers/x/check.sh', `bash ${home}/.open-walnuts/x`]) {
@@ -151,34 +176,90 @@ describe('a check script never goes into the other Walnut\'s data', () => {
 // ── The class guard: every PATH a daemon hands a process takes a side ──
 
 const read = (f: string) => fs.readFileSync(path.join(process.cwd(), f), 'utf8')
-const DAEMON_FILES = fs.readdirSync(path.join(process.cwd(), 'src/providers'))
-  .filter((f) => /^(daemon-[\w-]+|trigger-check-core|host-exec-[\w-]+|plugin-jobs-core|session-shell)\.ts$/.test(f))
-  .map((f) => `src/providers/${f}`)
+/** Every source file bundled into the daemon (daemon-version-check.ts DAEMON_SOURCE_FILES). */
+const DAEMON_FILES = [...read('src/providers/daemon-version-check.ts').matchAll(/'(src\/[^']+\.ts)'/g)].map((m) => m[1])
+  .filter((f, i, all) => all.indexOf(f) === i && fs.existsSync(path.join(process.cwd(), f)))
 
 /**
  * Each place that sets a child's PATH, and why it is right. `own`: it runs the rule
  * (pathWithShim or the session rule). `walnut`: the child is Walnut's own program, which never
  * looks `walnut` up on PATH. A new place fails here until it is listed with its side.
  */
-const PATH_SITES: Array<{ file: string; has: string; side: 'own' | 'walnut' | 'daemon' }> = [
+const PATH_SITES: Array<{ file: string; has: string; side: 'own' | 'walnut' | 'daemon' | 'person' }> = [
   { file: 'src/providers/daemon-acp-sessions.ts', has: 'sessionPathWithShim(', side: 'own' },
   { file: 'src/providers/daemon-standalone.ts', has: 'pathWithShim(daemonEnv.PATH, GATEWAY_SHIM_DIR, ownWalnutFirst(SET_ID))', side: 'own' },
   { file: 'src/providers/trigger-check-core.ts', has: 'PATH: pathWithShim(env.PATH, shimDir, true)', side: 'own' },
   // The session preamble's fallback dirs: its gatewayFirst line (session-shell.ts) runs after it.
-  { file: 'src/providers/daemon-standalone.ts', has: '\'export PATH="$PATH:$HOME/.toolbox/bin', side: 'own' },
+  { file: 'src/providers/daemon-standalone.ts', has: "$HOME/.npm-global/bin:'", side: 'own' },
   // The daemon's own PATH, and its boot proof, cron line and the host server it starts (Walnut itself).
   { file: 'src/providers/daemon-standalone.ts', has: 'daemonEnv.PATH = withInstallHomeBin(', side: 'daemon' },
   { file: 'src/providers/daemon-cli-path.ts', has: 'env.PATH = withInstallHomeBin(', side: 'daemon' },
   { file: 'src/providers/daemon-boot-proof.ts', has: 'PATH: o.path', side: 'walnut' },
-  { file: 'src/providers/daemon-service-cron-host.ts', has: "PATH: '/usr/bin:/bin'", side: 'daemon' },
-  { file: 'src/providers/daemon-standalone.ts', has: "PATH: daemonEnv.PATH ?? '',", side: 'walnut' },
+  { file: 'src/providers/daemon-service-cron-host.ts', has: "'/usr/bin:/bin', SHELL: '/bin/sh'", side: 'daemon' },
+  { file: 'src/providers/daemon-standalone.ts', has: "PATH: ownWalnutFirst(SET_ID) ? pathWithShim(daemonEnv.PATH, GATEWAY_SHIM_DIR, true) : daemonEnv.PATH ?? '',", side: 'own' },
   // The session preamble (session-shell.ts): the install bin, then the gateway shim first when the rule says so.
   { file: 'src/providers/session-shell.ts', has: "'export PATH=\"$PATH\":' + shellQuote(o.installHomeBin)", side: 'daemon' },
-  { file: 'src/providers/session-shell.ts', has: "o.gatewayFirst ? ['export PATH=' + shellQuote(o.shimDir)", side: 'own' },
+  { file: 'src/providers/session-shell.ts', has: "+ shellQuote(o.shimDir) + ':\"$PATH\"'", side: 'own' },
   // A `ps` of the process groups, with a fixed system PATH.
-  { file: 'src/providers/host-exec-group.ts', has: "env: { PATH: '/bin:/usr/bin', LC_ALL: 'C' }", side: 'daemon' },
+  { file: 'src/providers/host-exec-group.ts', has: "'/bin:/usr/bin', LC_ALL: 'C' }", side: 'daemon' },
+  // Fixed programs with a fixed or tool PATH: ps, the opencode usage reader, the runtime and claude probes.
+  { file: 'src/providers/detached-registry.ts', has: "'/bin:/usr/bin', LC_ALL: 'C', TZ: 'UTC' }", side: 'daemon' },
+  { file: 'src/providers/session-cost-core.ts', has: "PATH: [base.PATH ?? '', ...extra].filter(Boolean).join(path.delimiter)", side: 'daemon' },
+  { file: 'src/providers/host-runtime-core.ts', has: "'/usr/bin:/bin', TERM: 'dumb' }", side: 'daemon' },
+  { file: 'src/providers/host-runtime-core.ts', has: "if (prefixDir) env.PATH = prefixDir + ':' + (deps.env.PATH || '')", side: 'daemon' },
+  { file: 'src/providers/claude-check-core.ts', has: "if (prefixDir) env.PATH = prefixDir + ':' + (deps.env.PATH || '')", side: 'daemon' },
+  { file: 'src/providers/host-fix-core.ts', has: "env: nodeDir ? { PATH: nodeDir + ':' + pathStr() } : undefined", side: 'daemon' },
+  // A person's own terminal on the host: the account's own login, as ssh gives (SHELL_SITES 'person').
+  { file: 'src/providers/pty-stream-core.ts', has: "PATH: deps.env.PATH || '/usr/local/bin:/usr/bin:/bin',", side: 'person' },
   // The wait_for matcher: this daemon's own program again.
   { file: 'src/providers/host-exec-matcher.ts', has: "PATH: env.PATH ?? '/usr/bin:/bin'", side: 'walnut' },
+]
+
+/**
+ * Each place in the daemon that starts a shell on a command line (`sh -c`, a login shell's `-l -c`),
+ * and which `walnut` that line finds. `own`: the rule runs (the shim first for a service set).
+ * `person`: a person's own terminal on the host, which, like ssh, gets the account's own login.
+ * `fixed`: Walnut's own probe or installer script, which never calls `walnut`. `flag`: a `-c` that
+ * is another program's flag (git, codex), no shell. A new one fails here until it takes a side.
+ */
+const SHELL_SITES: Array<{ file: string; has: string; side: 'own' | 'person' | 'fixed' | 'flag' }> = [
+  { file: 'src/providers/daemon-session-start.ts', has: "(userShell, ['-c', shellCmd]", side: 'own' },
+  { file: 'src/providers/host-exec-line.ts', has: "args: ['-l', '-c', line]", side: 'own' },
+  { file: 'src/providers/host-exec-line.ts', has: "['-l', '-c', hop] : ['-c', hop]", side: 'own' },
+  { file: 'src/providers/host-exec-line.ts', has: "args: ['-l', '-c', `exec ${shellQuote(inner)} -c ${shellQuote(line)}`]", side: 'own' },
+  { file: 'src/providers/host-mcp-core.ts', has: "['-l', '-c', execLineWithPathFirst(", side: 'own' },
+  { file: 'src/providers/trigger-check-core.ts', has: "('/bin/sh', ['-c', spec.run]", side: 'own' },
+  { file: 'src/providers/workspace-core.ts', has: "['-l', '-c', line.command]", side: 'own' },
+  // Wrappers around a line planned above: a detached host_exec run, a session's spawn barrier and umask.
+  { file: 'src/providers/detached-run.ts', has: "args: ['-c', WRAPPER, WRAPPER_NAME, exitFile, cmd, ...args]", side: 'own' },
+  { file: 'src/providers/daemon-spawn-barrier.ts', has: "('/bin/sh', ['-c', SCRIPT, 'walnut-start', executable, ...args]", side: 'own' },
+  { file: 'src/providers/spawn-pool.ts', has: "['/bin/sh', ['-c', 'umask '", side: 'own' },
+  { file: 'src/providers/pty-stream-core.ts', has: "spawn([user.shell, '-c', command]", side: 'person' },
+  { file: 'src/providers/acp-engine-install.ts', has: "deps.spawn(bash, ['-c', SCRIPT, 'walnut-install'", side: 'fixed' },
+  { file: 'src/providers/daemon-service-launchd.ts', has: "run('/bin/sh', ['-c', script]", side: 'fixed' },
+  { file: 'src/providers/daemon-service-cron.ts', has: "('/bin/sh', ['-c', CRON_BOOT_PROBE_SCRIPT])", side: 'fixed' },
+  { file: 'src/providers/daemon-service-scope.ts', has: "('/bin/sh', ['-c', CRON_BOOT_PROBE_SCRIPT])", side: 'fixed' },
+  { file: 'src/providers/daemon-service-system.ts', has: "'-I', '-c', SYSTEM_CONFIG_SCRIPT", side: 'fixed' },
+  { file: 'src/providers/host-runtime-core.ts', has: "['-c', 'source ' + JSON.stringify(rc)", side: 'fixed' },
+  { file: 'src/providers/host-runtime-core.ts', has: "run(shell, ['-c', script], timeoutMs || 8000)", side: 'fixed' },
+  { file: 'src/providers/host-runtime-core.ts', has: "run(userShell(), ['-c', script], timeoutMs)", side: 'fixed' },
+  { file: 'src/providers/host-runtime-core.ts', has: "run(userShell(), ['-c', viaShell + '; exec ' + qp + ' --version']", side: 'fixed' },
+  { file: 'src/providers/host-fix-core.ts', has: "run('/bin/sh', ['-c', 'command -v \"$1\"', 'sh', pm]", side: 'fixed' },
+  { file: 'src/providers/claude-check-core.ts', has: "run(shell, ['-c', script, input.path]", side: 'fixed' },
+  { file: 'src/providers/claude-check-core.ts', has: "run(shell, ['-c', script], left)", side: 'fixed' },
+  { file: 'src/providers/codex-model-probe.ts', has: "args.push('-c', ", side: 'flag' },
+  { file: 'src/providers/codex-model-probe.ts', has: "['app-server', '-c', trustArg", side: 'flag' },
+  { file: 'src/providers/codex-app-server/launch.ts', has: "'-c', `model_catalog_json=", side: 'flag' },
+  { file: 'src/providers/task-dir-core.ts', has: "['-c', 'core.quotePath=false'", side: 'flag' },
+  { file: 'src/providers/git-diff-core.ts', has: "'-c', 'core.quotePath=false'", side: 'flag' },
+  { file: 'src/providers/workspace-core.ts', has: "['-c', 'gc.auto=0', '-c'", side: 'flag' },
+  { file: 'src/providers/host-exec-guards.ts', has: "skipOptions(a, ['-c', '-n', '-p'])", side: 'flag' },
+  { file: 'src/providers/host-vitals-core.ts', has: "'-c', 'IOAccelerator'", side: 'flag' },
+  { file: 'src/providers/daemon-cron-supervision.ts', has: "'--continue', '-c'", side: 'flag' },
+  { file: 'src/core/bash-file-ops.ts', has: "'-c', '--config'", side: 'flag' },
+  { file: 'src/core/bash-file-ops.ts', has: "['-c', '--check'", side: 'flag' },
+  { file: 'src/lib/leader-home-gate.ts', has: "'-C', '-c', '--git-dir'", side: 'flag' },
+  { file: 'src/lib/leader-home-gate.ts', has: "'-m', '-M', '--move', '-c'", side: 'flag' },
 ]
 
 describe('every PATH a daemon hands a process is classified', () => {
@@ -194,6 +275,24 @@ describe('every PATH a daemon hands a process is classified', () => {
     }
     expect(found, 'a new process PATH: run own-walnut-first.ts pathWithShim, or list it here with why').toEqual([])
     for (const s of PATH_SITES) expect(read(s.file), s.has).toContain(s.has)
+  })
+
+  it('every shell the daemon starts on a command line takes a side', () => {
+    const found: string[] = []
+    for (const file of DAEMON_FILES) {
+      read(file).split('\n').forEach((text, i) => {
+        if (/^\s*(\/\/|\/?\*)/.test(text) || !/['"]-c['"]/.test(text)) return
+        if (SHELL_SITES.some((s) => s.file === file && text.includes(s.has))) return
+        found.push(`${file}:${i + 1}: ${text.trim()}`)
+      })
+    }
+    expect(found, 'a new shell line: give it own-walnut-first.ts (pathFirst / pathFirstScript), or list it here with why').toEqual([])
+    for (const s of SHELL_SITES) expect(read(s.file), s.has).toContain(s.has)
+    const standalone = read('src/providers/daemon-standalone.ts')
+    const mcps = standalone.split('createHostMcp({').slice(1)
+    expect(mcps).toHaveLength(1)
+    expect(mcps[0].slice(0, 500)).toContain('...(ownWalnutFirst(SET_ID) ? { pathFirst: GATEWAY_SHIM_DIR } : {})')
+    expect(read('src/providers/daemon-host-services.ts')).toContain('...(ownWalnutFirst(SET_ID) ? { scriptLine: (command: string) => pathFirstScript(command, GATEWAY_SHIM_DIR) } : {})')
   })
 
   it('every check run, host_exec run and plugin script takes the rule from the daemon', () => {

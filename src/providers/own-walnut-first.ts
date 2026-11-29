@@ -49,7 +49,8 @@ export const HOST_EXEC_PATH_FIRST_PREFIX =
  */
 export function namesDefaultWalnutData(text: string, home: string | undefined): boolean {
   const escaped = (home ?? '').replace(/\/+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const root = `(?:~|\\$HOME|\\$\\{HOME\\}${escaped ? `|${escaped}` : ''})`
+  // `~`, `~user`, `$HOME` and `${HOME}` (each quoted or not), or the home written out.
+  const root = `(?:~[\\w.-]*|"?\\$HOME"?|"?\\$\\{HOME\\}"?${escaped ? `|${escaped}` : ''})`
   return new RegExp(`${root}/\\.open-walnut(?![\\w.-])`).test(text)
 }
 
@@ -58,4 +59,20 @@ export function otherWalnutDataRefusal(check: { run: string; cwd?: string }, hom
   if (!namesDefaultWalnutData(`${check.run}\n${check.cwd ?? ''}`, home)) return null
   return 'triggers.test: this check names ~/.open-walnut, which on this host is another Walnut\'s data, not this Walnut\'s; '
     + 'write the script in your task directory ($WALNUT_TASK_DIR/triggers/<slug>/check.sh) and name its absolute path in run. Nothing ran'
+}
+
+/**
+ * The line a login shell runs to start `argvQuoted` (already shell-quoted words) with `pathFirst`
+ * first on PATH, after the login shell's own setup: a POSIX `sh` puts it there and execs the
+ * program (host-mcp-core.ts, a host's MCP servers). With no dir, the plain `exec` it always was.
+ */
+export function execLineWithPathFirst(argvQuoted: string, pathFirst: string | undefined, quote: (s: string) => string): string {
+  if (!pathFirst) return 'exec ' + argvQuoted
+  return 'exec /bin/sh -c ' + quote(HOST_EXEC_PATH_FIRST_PREFIX + 'exec "$@"') + ' sh ' + argvQuoted
+}
+
+/** A POSIX line a login shell runs (a project script, workspace-core.ts) with `pathFirst` first on PATH after its setup, and the env that carries it. */
+export function pathFirstScript(command: string, pathFirst: string | undefined): { command: string; env: Record<string, string> } {
+  if (!pathFirst) return { command, env: {} }
+  return { command: HOST_EXEC_PATH_FIRST_PREFIX + command, env: { [HOST_EXEC_PATH_FIRST_ENV]: pathFirst } }
 }

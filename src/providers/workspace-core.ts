@@ -49,6 +49,8 @@
 export interface WorktreeEntry { path: string; branch?: string }
 
 export interface WorkspaceCoreDeps {
+  /** A project script's line and the env it adds: a service set's daemon puts its own `walnut` first after the login shell (own-walnut-first.ts pathFirstScript). */
+  scriptLine?: (command: string) => { command: string; env: Record<string, string> }
   /** Why a writing git may not run in that folder now, or null (lib/leader-home-gate.ts daemonGitWriteRefusal: a Walnut data home under a leader switch). */
   gitWriteRefused?: (argv: string[], cwd: string) => string | null
   /** The env a git child runs with so its reads write nothing (lib/leader-home-gate.ts readOnlyGitEnv). */
@@ -1499,8 +1501,9 @@ export function createWorkspaceCore(deps: WorkspaceCoreDeps) {
       var exitTimer: ReturnType<typeof setTimeout> | null = null
       var shell = scriptShell()
       try {
-        child = deps.spawn(shell, ['-l', '-c', command], {
-          cwd: cwd, env: cleanEnv(env), stdio: ['pipe', 'pipe', 'pipe'], detached: true,
+        var line = deps.scriptLine ? deps.scriptLine(command) : { command: command, env: {} }
+        child = deps.spawn(shell, ['-l', '-c', line.command], {
+          cwd: cwd, env: cleanEnv(Object.assign({}, env, line.env)), stdio: ['pipe', 'pipe', 'pipe'], detached: true,
         })
       } catch (err) {
         reject(coded('could not start ' + shell + ': ' + errText(err), 'spawn_failed'))

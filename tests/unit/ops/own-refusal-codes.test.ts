@@ -82,7 +82,7 @@ describe('an executor refusal is read by its code everywhere', () => {
     // the server not running), the API's own answer, or a message the op itself gave (its result's,
     // its throw's): each already names what it is. Anything else is a refusal of the executor's own.
     // A handler's refusal it came to with no server answering is answered as unreachable, in its own words.
-    const known = /message: `Invalid arguments for|message: `Unknown op:|notRunningMessage\(|message: `Walnut request|API_ERROR_OPENING|^ok: false, message, result|message: err instanceof Error|message: own\.message, code: own\.code|message: own\.words, unreachable: true|\$\{outcome\.message\}/
+    const known = /message: `Invalid arguments for|message: `Unknown op:|notRunningMessage\(|noAddressMessage\(|message: `Walnut request|API_ERROR_OPENING|^ok: false, message, result|message: err instanceof Error|message: own\.message, code: own\.code|message: own\.words, unreachable: true|\$\{outcome\.message\}/
     expect(literals.length).toBeGreaterThan(10)
     expect(literals.filter((l) => !known.test(l))).toEqual([])
   })

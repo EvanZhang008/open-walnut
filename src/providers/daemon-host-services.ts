@@ -27,6 +27,7 @@ import type { ChildProcessFns, ChildProcessUse } from './daemon-child-spawn.js'
 import type { RuntimeTimers } from './daemon-runtime-timers.js'
 import { ok, fail, type Answer, type Answers, type DaemonEnv, type DaemonLog } from './daemon-module-deps.js'
 import { daemonGitWriteRefusal, readOnlyGitEnv } from '../lib/leader-home-gate.js'
+import { ownWalnutFirst, pathFirstScript } from './own-walnut-first.js'
 
 export interface DaemonHostServicesDeps<W extends object> {
   daemonEnv: DaemonEnv
@@ -38,6 +39,8 @@ export interface DaemonHostServicesDeps<W extends object> {
   IS_PROD_DAEMON_DIR: boolean
   /** The service set this runtime is, '' for the default one. */
   SET_ID: string
+  /** The `walnut` shim dir of this daemon's gateway (own-walnut-first.ts). */
+  GATEWAY_SHIM_DIR: string
   /** The daemon's port file (walnut-net reads it). */
   PORT_FILE: string
   /** The runtime's spawn (its children get the runtime's env and umask), and its child-process use. */
@@ -84,7 +87,7 @@ export function agentRootPids(
 }
 
 export function createDaemonHostServices<W extends object>(deps: DaemonHostServicesDeps<W>) {
-  const { daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, PORT_FILE, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg } = deps
+  const { daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, GATEWAY_SHIM_DIR, PORT_FILE, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg } = deps
 
   // ── The servers a session started (capability 'ports-v1', port-scan-core.ts) ──
   // PARITY: NOT in BRIDGE_ALLOWED_COMMANDS or
@@ -187,6 +190,8 @@ export function createDaemonHostServices<W extends object>(deps: DaemonHostServi
     randomId: () => crypto.randomBytes(6).toString('hex'),
     killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal as NodeJS.Signals) },
     log: (level, msg, data) => logMsg(level, msg, data),
+    // A service set's project scripts find its own `walnut` first (own-walnut-first.ts).
+    ...(ownWalnutFirst(SET_ID) ? { scriptLine: (command: string) => pathFirstScript(command, GATEWAY_SHIM_DIR) } : {}),
   })
 
   function cmdWorkspace(cmd: Record<string, unknown>, from: W): Answer | Promise<Answer> {

@@ -63,8 +63,8 @@ async function request<T>(method: string, path: string, body?: unknown, opts?: A
   // (tools-daemon-fallback.ts sessionWithoutAddress, checkWithoutAddress): the default port may be
   // another Walnut, so these commands send nothing there. `walnut tools call` reaches the caller's
   // own Walnut through its host daemon.
-  const { sessionWithoutAddress, checkWithoutAddress } = await import('../commands/tools-daemon-fallback.js');
-  if (sessionWithoutAddress(process.env) || checkWithoutAddress(process.env)) {
+  const { defaultAddressNotOurs } = await import('../commands/tools-daemon-fallback.js');
+  if (defaultAddressNotOurs(process.env)) {
     throw new ApiUnreachableError(base, NO_ADDRESS_REASON);
   }
   const timeoutMs = opts?.timeoutMs ?? REQUEST_TIMEOUT_MS;

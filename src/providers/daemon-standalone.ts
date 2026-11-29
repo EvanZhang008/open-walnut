@@ -2863,7 +2863,8 @@ const hostServers = createHostServerSupervisor({
   killGroup: signalGroup,
   heldAt: heldServerAt,
   baseEnv: () => ({
-    PATH: daemonEnv.PATH ?? '',
+    // A service set's own server (and what it starts) finds its own `walnut` first (own-walnut-first.ts).
+    PATH: ownWalnutFirst(SET_ID) ? pathWithShim(daemonEnv.PATH, GATEWAY_SHIM_DIR, true) : daemonEnv.PATH ?? '',
     HOME: daemonEnv.HOME ?? HOME_DIR,
     ...(daemonEnv.LANG ? { LANG: daemonEnv.LANG } : {}),
     WALNUT_HOST_DAEMON_DIR: DAEMON_DIR,
@@ -5844,11 +5845,13 @@ const hostMcp = createHostMcp({
   shell: sessionShell(),
   home: HOME_DIR,
   env: hostMcpEnv(),
+  // A service set's MCP servers find its own `walnut` first (own-walnut-first.ts), as its host_exec runs do.
+  ...(ownWalnutFirst(SET_ID) ? { pathFirst: GATEWAY_SHIM_DIR } : {}),
 })
 const hostHttp = createHostHttp()
 
 // ── A session's servers, the host network, hub forwards, shared secrets, task workspaces (daemon-host-services.ts) ──
-const hostServices = createDaemonHostServices({ daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, PORT_FILE, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg })
+const hostServices = createDaemonHostServices({ daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, GATEWAY_SHIM_DIR, PORT_FILE, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg })
 const { daemonPorts, DAEMON_MACHINE_ID, netSupervisor, hubForwards, hubLinksChanged, SECRETS_ROOT, secretStore, secretsSessionEnv, WORKSPACE_STATE_DIR } = hostServices
 
 // ── A session's first-paint view, parsed next to its transcript ('history-ready-v1') ──

@@ -551,13 +551,14 @@ export function shimQuote(s: string): string {
  * canonical keyword is appended so new shims never write the legacy `wn`.
  *
  * `daemonDir`: the dir of the daemon that wrote the shim (its gateway socket's dir). The shim
- * names it in WALNUT_DAEMON_DIR, so a call with no socket in its env reaches THAT daemon, never
+ * names it in WALNUT_DAEMON_DIR when the caller named none, so a call with no socket in its env
+ * reaches THAT daemon (a caller's own WALNUT_DAEMON_DIR still picks another daemon), never
  * the first well-known one (wellKnownGatewaySocketPaths). On a host where another Walnut keeps
  * the default places (service-set.ts), /tmp/open-walnut is that Walnut's daemon: a check or a
  * host_exec run of this Walnut that found this shim on PATH went there (2026-11-28).
  */
 export function gatewayShimScript(argv: string[], daemonDir?: string): string {
-  const pin = daemonDir ? 'WALNUT_DAEMON_DIR=' + shimQuote(daemonDir) + '; export WALNUT_DAEMON_DIR\n' : '';
+  const pin = daemonDir ? 'if [ -z "${WALNUT_DAEMON_DIR:-}" ]; then WALNUT_DAEMON_DIR=' + shimQuote(daemonDir) + '; export WALNUT_DAEMON_DIR; fi\n' : '';
   return '#!/bin/sh\n' + pin + 'exec ' + argv.map(shimQuote).join(' ') + ' ' + DAEMON_CLI_KEYWORD + ' "$@"\n';
 }
 

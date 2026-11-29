@@ -86,6 +86,8 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   function newArmedTrigger(home: string, def: TriggerDef, state: TriggerHostState, nextRunAtMs: number, now: number, keepFires = false): ArmedTrigger {
     const entry: ArmedTrigger = { home, def, state, nextRunAtMs, running: false, fireSentAt: new Map(), armedAtMs: now }
     if (def.clock) armClock(entry, now, nextRunAtMs - now, keepFires)
+    // Armed as it is (a trigger that runs keeps running), but said: its script sits in the other Walnut's data.
+    if (def.check && otherWalnutDataOf(def.check)) logMsg('warn', 'trigger check names ~/.open-walnut, another Walnut\'s data on this host', { id: def.id })
     return entry
   }
 
