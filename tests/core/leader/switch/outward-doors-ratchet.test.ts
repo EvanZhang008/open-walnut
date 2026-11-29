@@ -331,6 +331,7 @@ const PRIMITIVE_OF: Record<string, RegExp | null> = {
   'core/private-tasks/sync-guard.ts#guardSync': /\.apply\(target/,
   'core/plugins/server-api.ts#fetch': /await fetch\(url/,
   'core/plugins/copy-network-guard.ts#pluginNetworkRefusal': null,
+  'core/plugins/outward-send.ts#withOutwardSend': /scopes\.run\(scope, send\)/,
   'integrations/git-sync.ts#syncInner': /gitSafeAsync\(`push/,
   'integrations/git-compaction.ts#compactionDoorRefusal': null,
   'core/cloud-ingest.ts#postToCloudIngest': /\bfetch\(/,
@@ -416,7 +417,7 @@ describe('every door function checks the door (source)', () => {
     delete begun['core/leader/switch/doors.ts']
     expect(Object.keys(begun).filter((f) => !files.has(f)), 'a new op-id send: list its door with opIds: true').toEqual([])
     // A routine's scheduled slot begins its op only with the automatic takeover on (doors.ts registersOps).
-    expect(begun).toEqual({ 'integrations/mail/sends.ts': 1, 'core/cron/timer.ts': 1 })
+    expect(begun).toEqual({ 'integrations/mail/sends.ts': 1, 'core/cron/timer.ts': 1, 'core/plugins/outward-send.ts': 1 })
   })
 
   it('reads code the way the checks above need it', () => {

@@ -1,0 +1,87 @@
+/**
+ * The leader's side of a placed plugin's outward sends (the experiment plugin_backend_on_host):
+ * the two routes on the backend door (backend-leader-door.ts) a host replica asks before and after
+ * each send of a plugin it runs for this leader (replica/leader-sends.ts).
+ *
+ *   send/begin  {pluginId, kind, opId}          the leader's write permission counts the send, once
+ *   send/report {pluginId, opId, outcome}       how it ended: sent, not-sent or unknown
+ *
+ * The send is counted by the permit runtime exactly as a mail send is (runtime.ts beginSend): the op
+ * id is registered with a majority of the witnesses, marked sending, and its outcome kept in the
+ * permit record and in the data (cache/leader-op-outcomes.json), so an id is sent once across a
+ * retry, a handover and a restart of either machine. The op id is namespaced by plugin
+ * (`plugin-backend:<pluginId>:<opId>`), so a plugin can count nothing under another's name. The
+ * door already checked that the caller is the host this plugin is held on now.
+ *
+ * With no permit that can count it (the switchable leader off, a trial, no witnesses reached) a
+ * begin is refused with words that say so: a send from another machine cannot be counted once, so
+ * nothing was sent. Only account-reach kinds (doors.ts DOOR_REACH) are counted here.
+ */
+import { pluginSendIdProblem, pluginSendOpId } from '../../lib/plugin-backend-names.js'
+import { DOOR_REACH, isPermitRefusal, knownOpState, type OutwardDoorKind } from '../leader/switch/doors.js'
+import { registerBackendLeaderRoute, type BackendLeaderAnswer } from './backend-leader-door.js'
+
+/** The part of the permit the routes use (leader/switch/runtime.ts PermitRuntime). */
+export interface SendPermit {
+  runtime: {
+    beginSend(kind: OutwardDoorKind, opId: string): Promise<void>
+    reportSend(opId: string, outcome: 'sent' | 'not-sent' | 'unknown'): void
+  }
+  trial: boolean
+}
+
+export interface BackendLeaderSendsDeps {
+  /** The running permit of this server, or null (leader/switch/boot.ts currentLeaderPermit). */
+  permit?(): Promise<SendPermit | null>
+}
+
+const NO_PERMIT = "Walnut's leader cannot count a send from another machine once (it holds no write permission to count it against, or it runs as a trial), so nothing was sent."
+
+function refuse(status: number, message: string, extra: Record<string, unknown> = {}): BackendLeaderAnswer {
+  return { status, json: { ok: false, message, ...extra } }
+}
+
+async function defaultPermit(): Promise<SendPermit | null> {
+  return (await import('../leader/switch/boot.js')).currentLeaderPermit()
+}
+
+/** Serve send/begin and send/report on the backend door. Returns the removal of both. */
+export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}): () => void {
+  const permitNow = deps.permit ?? defaultPermit
+
+  const removeBegin = registerBackendLeaderRoute('send/begin', async ({ pluginId, body }) => {
+    const kind = body.kind
+    if (typeof kind !== 'string' || !(kind in DOOR_REACH) || DOOR_REACH[kind as OutwardDoorKind] !== 'account') {
+      return refuse(400, `A plugin send is counted only for a door that reaches an account: ${JSON.stringify(kind)} is not one, so nothing was sent.`)
+    }
+    const problem = pluginSendIdProblem(body.opId)
+    if (problem) return refuse(400, `This plugin send cannot be counted: ${problem}, so nothing was sent.`)
+    const permit = await permitNow()
+    if (!permit || permit.trial) return refuse(503, NO_PERMIT, { refused: 'no-permit' })
+    try {
+      await permit.runtime.beginSend(kind as OutwardDoorKind, pluginSendOpId(pluginId, body.opId as string))
+      return { status: 200, json: { ok: true } }
+    } catch (err) {
+      if (!isPermitRefusal(err)) throw err
+      const known = knownOpState(err)
+      const message = (err as Error).message
+      // A known op is never sent again under its id; any other refusal (no permission now) a later try may pass.
+      return known
+        ? refuse(409, `${message}. Nothing was sent now.`, { known, refused: 'known' })
+        : refuse(503, `${message}. Nothing was sent.`, { refused: 'permit' })
+    }
+  })
+
+  const removeReport = registerBackendLeaderRoute('send/report', async ({ pluginId, body }) => {
+    const outcome = body.outcome
+    if (outcome !== 'sent' && outcome !== 'not-sent' && outcome !== 'unknown') return refuse(400, 'A send ends as sent, not-sent or unknown.')
+    const problem = pluginSendIdProblem(body.opId)
+    if (problem) return refuse(400, `This plugin send cannot be reported: ${problem}.`)
+    const permit = await permitNow()
+    if (!permit || permit.trial) return refuse(503, NO_PERMIT, { refused: 'no-permit' })
+    permit.runtime.reportSend(pluginSendOpId(pluginId, body.opId as string), outcome)
+    return { status: 200, json: { ok: true } }
+  })
+
+  return () => { removeBegin(); removeReport() }
+}

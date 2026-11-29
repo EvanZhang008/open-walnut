@@ -968,6 +968,12 @@ export interface PluginFetchInit {
   headers?: Record<string, string>
   body?: string | Uint8Array
   timeoutMs?: number
+  /**
+   * One stable key of this logical send (a task id, a message key). Where the plugin's backend runs
+   * on another machine than Walnut's leader, the leader counts each write under it once and a write
+   * with none is refused there; everywhere else it is ignored. Older hosts ignore it too.
+   */
+  sendId?: string
 }
 
 export interface PluginFetchResponse {

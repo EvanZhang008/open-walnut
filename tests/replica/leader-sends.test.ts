@@ -1,0 +1,320 @@
+/**
+ * A host replica's outward sends for the plugins placed on it (replica/leader-sends.ts,
+ * core/plugins/outward-send.ts): each send asks the leader's write permission under its send id, so
+ * it goes once across a retry; while the leader is away it sends nothing and says so; the plugin's
+ * own network writes (the network guard) go only inside a counted send; and with the sender not
+ * installed every door behaves as before. The leader's side is the real route module on a fake
+ * permit runtime, reached through the backend door's own answer function.
+ */
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-replica-leader-sends'))
+
+const doors = await import('../../src/core/leader/switch/doors.js')
+const { answerBackendLeader } = await import('../../src/core/plugins/backend-leader-door.js')
+const { installBackendLeaderSends } = await import('../../src/core/plugins/backend-leader-sends.js')
+const { setPluginBackendAnswers } = await import('../../src/core/plugins/backend-elsewhere.js')
+const { installReplicaLeaderSends } = await import('../../src/replica/leader-sends.js')
+const { LeaderAway, createBackendLeaderClient } = await import('../../src/replica/backend-leader-client.js')
+const outward = await import('../../src/core/plugins/outward-send.js')
+const guard = await import('../../src/core/plugins/copy-network-guard.js')
+const { BACKEND_LEADER_PREFIX } = await import('../../src/lib/plugin-backend-names.js')
+type SendPermit = import('../../src/core/plugins/backend-leader-sends.js').SendPermit
+
+const FROM = { hostKey: 'host-a', machineId: 'machine-a' }
+const realFetch = globalThis.fetch
+const leaves: string[] = []
+// What leaves is recorded instead of sent: the guard wraps this when the sender is installed.
+globalThis.fetch = (async (input: unknown, init?: { method?: string }) => {
+  leaves.push(`${init?.method ?? 'GET'} ${String(input)}`)
+  return new Response('{}')
+}) as typeof fetch
+
+const states = new Map<string, string>()
+const reports: Array<[string, string]> = []
+const permit: SendPermit = {
+  trial: false,
+  runtime: {
+    async beginSend(_kind, opId) {
+      const known = states.get(opId)
+      if (known) throw doors.doorRefusal(`op ${opId} is ${known} already: never sent again`, known as 'sent')
+      states.set(opId, 'sending')
+    },
+    reportSend(opId, outcome) { reports.push([opId, outcome]); states.set(opId, outcome) },
+  },
+}
+
+let away = false
+let failReports = 0
+let calls: string[] = []
+const client = {
+  async call(route: string, body: Record<string, unknown>) {
+    calls.push(route)
+    if (away) throw new LeaderAway('no link')
+    if (route === 'send/report' && failReports > 0) { failReports -= 1; throw new LeaderAway('cut') }
+    const a = await answerBackendLeader(FROM, 'POST', `${BACKEND_LEADER_PREFIX}${route}`, async () => body)
+    return { status: a.status, json: a.json as Record<string, unknown> }
+  },
+}
+
+let removeRoutes: () => void
+let replica: ReturnType<typeof installReplicaLeaderSends> | null = null
+
+function install(): void {
+  replica = installReplicaLeaderSends(client, { retryMs: [0, 0] })
+}
+
+beforeEach(() => {
+  states.clear(); reports.length = 0; leaves.length = 0; calls = []; away = false; failReports = 0
+  setPluginBackendAnswers({ elsewhere: () => null, heldOn: (id) => (id === 'acme' ? 'host-a' : null) })
+  removeRoutes = installBackendLeaderSends({ permit: async () => permit })
+})
+afterEach(() => {
+  replica?.uninstall(); replica = null
+  removeRoutes(); setPluginBackendAnswers(null)
+  doors.holdAccountDoorsUntilLeader(null)
+})
+afterAll(() => { globalThis.fetch = realFetch })
+
+describe('the doors before and after the sender is installed', () => {
+  it('the hold refuses every account kind until the sender lifts it, and the hold stays the state until then', async () => {
+    doors.holdAccountDoorsUntilLeader('its plugins run here for the leader')
+    expect(() => doors.assertOutwardDoor('plugin-fetch', 'acme:POST')).toThrow(/does not change your accounts yet/)
+    await expect(doors.beginOutwardSend('plugin-fetch', 'x')).rejects.toThrow(/does not change your accounts yet/)
+    install()
+    expect(doors.replicaSendPathInstalled()).toBe(true)
+    // The hold is gone: the sync door now says a send needs an id, never the hold's words.
+    expect(() => doors.assertOutwardDoor('plugin-fetch', 'acme:POST')).toThrow(/counts each send under a send id/)
+    expect(doors.accountDoorsGuarded()).toBe(true)
+  })
+
+  it('every account kind refuses at the sync door on such a replica; every walnut kind still goes', () => {
+    install()
+    for (const [kind, reach] of Object.entries(doors.DOOR_REACH)) {
+      const call = () => doors.assertOutwardDoor(kind as never, 'op')
+      if (reach === 'account') expect(call, kind).toThrow(/send id/)
+      else expect(call, kind).not.toThrow()
+    }
+  })
+
+  it('a refusal is the permit kind, so each door does what its onRefusal says', () => {
+    install()
+    try { doors.assertOutwardDoor('mail-send', 'k') } catch (err) {
+      expect(doors.isPermitRefusal(err)).toBe(true)
+      expect(doors.doorRefusalMessage(err)).toMatch(/send id/)
+    }
+  })
+
+  it('with no sender installed nothing changes: the hold alone does not count, a send runs as it is', async () => {
+    expect(doors.replicaSendPathInstalled()).toBe(false)
+    expect(() => doors.assertOutwardDoor('plugin-fetch', 'acme:POST')).not.toThrow()
+    await expect(doors.beginOutwardSend('plugin-fetch', 'x')).resolves.toBeUndefined()
+    const send = vi.fn(async () => 'ok')
+    await expect(outward.withOutwardSend('k', send, { pluginId: 'acme' })).resolves.toBe('ok')
+    expect(send).toHaveBeenCalledOnce()
+    expect(calls).toEqual([])
+    expect(doors.accountDoorsClosedWhy()).toBeNull()
+  })
+
+  it('accountDoorsClosedWhy stays null under the hold and under the sender (it picks CLI arguments)', () => {
+    doors.holdAccountDoorsUntilLeader('why')
+    expect(doors.accountDoorsClosedWhy()).toBeNull()
+    install()
+    expect(doors.accountDoorsClosedWhy()).toBeNull()
+  })
+})
+
+describe('a send asks the leader and goes once', () => {
+  it('begins with the leader, sends, reports sent', async () => {
+    install()
+    const send = vi.fn(async () => { await globalThis.fetch('https://api.example.invalid/issue', { method: 'POST' }); return 'created' })
+    await expect(outward.withOutwardSend('create:t1', send, { pluginId: 'acme' })).resolves.toBe('created')
+    await replica!.settled()
+    expect(send).toHaveBeenCalledOnce()
+    expect(calls).toEqual(['send/begin', 'send/report'])
+    expect(reports).toEqual([['plugin-backend:acme:create:t1', 'sent']])
+    expect(leaves).toEqual(['POST https://api.example.invalid/issue'])
+  })
+
+  it('a repeat of the same send id is not sent, and says it was counted before', async () => {
+    install()
+    const send = vi.fn(async () => { await globalThis.fetch('https://api.example.invalid/issue', { method: 'POST' }); return 1 })
+    await outward.withOutwardSend('create:t1', send, { pluginId: 'acme' })
+    await replica!.settled()
+    const err = await outward.withOutwardSend('create:t1', send, { pluginId: 'acme' }).catch((e) => e as Error)
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).message).toMatch(/sent already.*never sent again/)
+    expect(doors.knownOpState(err)).toBe('sent')
+    expect(send).toHaveBeenCalledOnce()
+    expect(leaves).toHaveLength(1)
+  })
+
+  it('a send that failed after it left is never sent again; one a service rejected (4xx) may be tried again', async () => {
+    install()
+    const left = vi.fn(async () => { await globalThis.fetch('https://api.example.invalid/a', { method: 'POST' }); throw Object.assign(new Error('boom'), { statusCode: 502 }) })
+    await expect(outward.withOutwardSend('k-left', left, { pluginId: 'acme' })).rejects.toThrow('boom')
+    await replica!.settled()
+    expect(states.get('plugin-backend:acme:k-left')).toBe('unknown')
+    await expect(outward.withOutwardSend('k-left', left, { pluginId: 'acme' })).rejects.toThrow(/never sent again/)
+    expect(left).toHaveBeenCalledOnce()
+
+    let n = 0
+    const rejected = vi.fn(async () => {
+      n += 1
+      await globalThis.fetch('https://api.example.invalid/b', { method: 'POST' })
+      if (n === 1) throw Object.assign(new Error('bad request'), { statusCode: 400 })
+      return 'ok'
+    })
+    await expect(outward.withOutwardSend('k-bad', rejected, { pluginId: 'acme' })).rejects.toThrow('bad request')
+    await replica!.settled()
+    expect(states.get('plugin-backend:acme:k-bad')).toBe('not-sent')
+    await expect(outward.withOutwardSend('k-bad', rejected, { pluginId: 'acme' })).resolves.toBe('ok')
+    expect(states.get('plugin-backend:acme:k-bad#2')).toBe('sent')
+  })
+
+  it('a send with no write leaving reports not-sent', async () => {
+    install()
+    await outward.withOutwardSend('k-none', async () => 'nothing', { pluginId: 'acme' })
+    await replica!.settled()
+    expect(reports).toEqual([['plugin-backend:acme:k-none', 'not-sent']])
+  })
+
+  it('a report the leader missed is tried again; its outcome then stands', async () => {
+    install()
+    failReports = 1
+    await outward.withOutwardSend('k-r', async () => { await globalThis.fetch('https://api.example.invalid/c', { method: 'POST' }) }, { pluginId: 'acme' })
+    await replica!.settled()
+    expect(calls).toEqual(['send/begin', 'send/report', 'send/report'])
+    expect(reports).toEqual([['plugin-backend:acme:k-r', 'sent']])
+  })
+})
+
+describe('the leader away', () => {
+  it('sends nothing and says the leader is away', async () => {
+    install()
+    away = true
+    const send = vi.fn(async () => { await globalThis.fetch('https://api.example.invalid/d', { method: 'POST' }) })
+    const err = await outward.withOutwardSend('k-away', send, { pluginId: 'acme' }).catch((e) => e as Error)
+    expect((err as Error).message).toMatch(/leader is away.*nothing was sent/i)
+    expect(doors.isPermitRefusal(err)).toBe(true)
+    expect(send).not.toHaveBeenCalled()
+    expect(leaves).toEqual([])
+    // Back again: the same send id was never counted, so it goes now.
+    away = false
+    await expect(outward.withOutwardSend('k-away', send, { pluginId: 'acme' })).resolves.toBeUndefined()
+    expect(leaves).toHaveLength(1)
+  })
+
+  it('a leader with no permit that can count it refuses with its words, and nothing leaves', async () => {
+    install()
+    removeRoutes()
+    removeRoutes = installBackendLeaderSends({ permit: async () => null })
+    const send = vi.fn(async () => 1)
+    await expect(outward.withOutwardSend('k-np', send, { pluginId: 'acme' })).rejects.toThrow(/cannot count a send from another machine once.*nothing was sent/)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('beginOutwardSend directly: a plugin scope names the plugin, and no scope fails closed', async () => {
+    install()
+    await expect(doors.beginOutwardSend('mail-send', 'mail:k')).rejects.toThrow(/names none/)
+    await outward.runAsPlugin('acme', () => doors.beginOutwardSend('mail-send', 'mail:k'))
+    expect(states.get('plugin-backend:acme:mail:k')).toBe('sending')
+    doors.reportOutwardSend('mail:k', 'sent')
+    await replica!.settled()
+    expect(states.get('plugin-backend:acme:mail:k')).toBe('sent')
+  })
+})
+
+describe('refusals before the leader is asked', () => {
+  it('a write with no send id is refused with words that say so, and the leader is not asked', async () => {
+    install()
+    const send = vi.fn(async () => 1)
+    await expect(outward.withOutwardSend('', send, { pluginId: 'acme' })).rejects.toThrow(/no send id/)
+    expect(send).not.toHaveBeenCalled()
+    expect(calls).toEqual([])
+  })
+
+  it('a send for no known plugin fails closed', async () => {
+    install()
+    await expect(outward.withOutwardSend('k', async () => 1)).rejects.toThrow(/no plugin named/)
+    expect(calls).toEqual([])
+  })
+})
+
+describe("a placed plugin's own network writes (the guard)", () => {
+  it('refuses a write with no counted send and lets it through only inside one', async () => {
+    install()
+    const post = () => globalThis.fetch('https://api.example.invalid/e', { method: 'POST' })
+    await expect(outward.runAsPlugin('acme', post)).rejects.toThrow(/wrote to an account with no send id/)
+    expect(leaves).toEqual([])
+    // Inside a counted send, the same write goes: only after the leader said yes.
+    await outward.runAsPlugin('acme', () => outward.withOutwardSend('k-g', async () => { expect(states.get('plugin-backend:acme:k-g')).toBe('sending'); await post() }))
+    expect(leaves).toEqual(['POST https://api.example.invalid/e'])
+  })
+
+  it('a leader that refused leaves the plugin\'s own write with no way out', async () => {
+    install()
+    away = true
+    const post = () => globalThis.fetch('https://api.example.invalid/f', { method: 'POST' })
+    await expect(outward.runAsPlugin('acme', () => outward.withOutwardSend('k-g2', post))).rejects.toThrow(/leader is away/)
+    expect(leaves).toEqual([])
+  })
+
+  it('refuses a node:https write the same way, and leaves reads, local hosts and Walnut\'s own code alone', async () => {
+    install()
+    const https = (await import('node:https')).default
+    expect(() => outward.runAsPlugin('acme', () => https.request({ hostname: 'api.example.invalid', method: 'PATCH', path: '/x' }))).toThrow(/no send id/)
+    await outward.runAsPlugin('acme', () => globalThis.fetch('https://api.example.invalid/read'))
+    await outward.runAsPlugin('acme', () => globalThis.fetch('http://127.0.0.1:9/x', { method: 'POST' }))
+    // Not a plugin's code: no scope, so Walnut's own write is not this door's.
+    await globalThis.fetch('https://api.example.invalid/walnut', { method: 'POST' })
+    expect(leaves).toEqual(['GET https://api.example.invalid/read', 'POST http://127.0.0.1:9/x', 'POST https://api.example.invalid/walnut'])
+  })
+
+  // 2026-11-29, the plugin backend rehearsal: the real client's own HTTP request to the leader, made
+  // while the plugin's code awaited it, was refused by the guard as the plugin's write with no send id
+  // (the fakes above answer without HTTP), so no send and no task write ever reached the leader.
+  it('Walnut\'s own request to the leader, which the plugin\'s code awaits, is never taken for the plugin\'s write', async () => {
+    const http = (await import('node:http')).default
+    const net = (await import('node:net')).default
+    const door = http.createServer((req, res) => {
+      let text = ''
+      req.on('data', (c) => { text += String(c) })
+      req.on('end', async () => {
+        const a = await answerBackendLeader(FROM, req.method ?? 'POST', req.url ?? '/', async () => JSON.parse(text || '{}'))
+        res.writeHead(a.status, { 'content-type': 'application/json' })
+        res.end(JSON.stringify(a.json))
+      })
+    })
+    await new Promise<void>((r) => door.listen(0, '127.0.0.1', () => r()))
+    const port = (door.address() as import('node:net').AddressInfo).port
+    try {
+      const real = createBackendLeaderClient({ open: async () => net.connect(port, '127.0.0.1'), linked: () => true })
+      replica = installReplicaLeaderSends(real, { retryMs: [0, 0] })
+      const post = () => globalThis.fetch('https://api.example.invalid/real', { method: 'POST' })
+      await outward.runAsPlugin('acme', () => outward.withOutwardSend('k-real', post))
+      await replica.settled()
+      expect(leaves).toEqual(['POST https://api.example.invalid/real'])
+      expect(reports).toEqual([['plugin-backend:acme:k-real', 'sent']])
+    } finally {
+      await new Promise<void>((r) => { door.closeAllConnections(); door.close(() => r()) })
+    }
+  })
+
+  it('every function a placed plugin hands over runs as that plugin, awaits and timers included', async () => {
+    install()
+    const seen: Array<string | null> = []
+    const api = {
+      tool(spec: { execute: () => Promise<void> }) { void spec },
+      timers: { timeout(handler: () => void) { setTimeout(handler, 0) } },
+    }
+    const marked = guard.markPluginCallbacks(api, 'acme')
+    const done = new Promise<void>((resolve) => {
+      marked.timers.timeout(async () => { await null; await new Promise((r) => setTimeout(r, 1)); seen.push(outward.currentPluginId()); resolve() })
+    })
+    await done
+    expect(seen).toEqual(['acme'])
+    expect(outward.currentPluginId()).toBeNull()
+  })
+})

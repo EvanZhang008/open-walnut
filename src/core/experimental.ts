@@ -435,9 +435,9 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'plugin_backend_on_host',
-    name: 'Built-in plugins on the machine that led before',
-    description: 'After this Walnut moved to another machine, a built-in plugin whose "Runs on" is set to the machine that led before runs there, with the settings and credentials that machine still keeps; this machine runs it until that machine says it runs there. Any other machine is refused, and nothing is copied. For now its pages and tools are not reached from here while it runs there, and it sends nothing to your accounts from there. Off: every built-in plugin runs on this machine, as before. "Every experiment on" does not turn this on: it changes which machine uses a plugin\'s credentials, so it keeps its own switch.',
-    summary: 'A built-in plugin can run on the machine that led before a switch, with the credentials kept there.',
+    name: 'Plugins on the machine that led before',
+    description: 'After this Walnut moved to another machine, a plugin whose "Runs on" is set to the machine that led before runs there (a built-in plugin, or an installed one without jobs), with the settings and credentials that machine still keeps; this machine runs it until that machine says it runs there. Its pages and tools are reached through this machine, what it writes to Walnut is written here, and each message it sends to your accounts is counted here first, so it goes once and nothing goes while that machine cannot reach this one. Any other machine is refused, and nothing is copied. Off: every plugin runs on this machine, as before. "Every experiment on" does not turn this on: it changes which machine uses a plugin\'s credentials, so it keeps its own switch.',
+    summary: 'A plugin can run on the machine that led before a switch, with the credentials kept there.',
     default: false,
     ownSwitchOnly: true,
   },

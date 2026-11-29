@@ -133,10 +133,11 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
  * The leader's runner, wired: the placement from the config (read again on every config change and
  * every minute), each host's view from the host-server manager, and the loader's question
  * (backend-elsewhere.ts). `settle` is the server's own lane around the loader's
- * settlePluginBackend (its sync polling stops and starts around it). Returns the stop.
+ * settlePluginBackend (its sync polling stops and starts around it), and the backend door's routes
+ * (backend-leader-writes.ts, backend-leader-sends.ts). Returns the stop.
  */
-export async function startLeaderBackendRunner(o: { settle(pluginId: string): Promise<void>; log: LeaderBackendRunnerDeps['log'] }): Promise<() => void> {
-  const [{ registry }, { pluginIsBuiltin }, { getConfig }, hosts, { bus, EventNames }, { setPluginBackendElsewhere }] = await Promise.all([
+export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' | 'released' | 'log'>): Promise<() => void> {
+  const [{ registry }, { pluginBackendPlaceable }, { getConfig }, hosts, { bus, EventNames }, { setPluginBackendAnswers }] = await Promise.all([
     import('../integration-registry.js'), import('../integration-loader.js'), import('../config-manager.js'),
     import('../host-server/index.js'), import('../event-bus.js'), import('./backend-elsewhere.js'),
   ])
@@ -146,9 +147,15 @@ export async function startLeaderBackendRunner(o: { settle(pluginId: string): Pr
       .catch((err) => { placed = null; throw err })),
     view: (hostKey) => hosts.peekHostServerViews().find((v) => v.hostKey === hostKey),
     settle: o.settle,
+    ...(o.held ? { held: o.held } : {}),
+    ...(o.released ? { released: o.released } : {}),
     log: o.log,
   })
-  setPluginBackendElsewhere(runner.elsewhere)
+  setPluginBackendAnswers(runner)
+  // The backend door's routes: what a placed plugin writes to Walnut, and each of its outward sends
+  // counted once against this leader's write permission, come to this leader.
+  const offWrites = (await import('./backend-leader-writes.js')).installBackendLeaderWrites()
+  const offSends = (await import('./backend-leader-sends.js')).installBackendLeaderSends()
   const fresh = () => { placed = null; void runner.look() }
   const offView = hosts.onHostServerView(() => { void runner.look() })
   const name = 'plugin-backend-runner'
@@ -160,6 +167,8 @@ export async function startLeaderBackendRunner(o: { settle(pluginId: string): Pr
     offView()
     bus.unsubscribe(name)
     clearInterval(timer)
-    setPluginBackendElsewhere(null)
+    offWrites()
+    offSends()
+    setPluginBackendAnswers(null)
   }
 }

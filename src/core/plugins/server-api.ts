@@ -898,20 +898,33 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         contributions.httpRoutes.push(route)
         return own(toDisposable(() => removeIdentity(contributions.httpRoutes, route)))
       },
-      async fetch(url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; timeoutMs?: number } = {}) {
+      async fetch(url: string, init: { method?: string; headers?: Record<string, string>; body?: string | Uint8Array; timeoutMs?: number; sendId?: string } = {}) {
         // The outward door for a write (any method but a read): a machine without the write
         // permission throws to the plugin, which retries as it retries any failed request.
-        if (accountDoorsGuarded() && !READ_METHODS.has((init.method ?? 'GET').toUpperCase())) {
+        const write = accountDoorsGuarded() && !READ_METHODS.has((init.method ?? 'GET').toUpperCase())
+        // A host replica that runs this plugin for its leader sends a write only once the leader has
+        // counted it under `sendId` (outward-send.ts): the plugin names one stable key per logical send.
+        const viaLeader = write && (await import('../leader/switch/doors.js')).replicaSendPathInstalled()
+        if (write && !viaLeader) {
           // The op id names no URL: a query string may carry a secret.
           assertOutwardDoor('plugin-fetch', `${pluginId}:${init.method}`)
         }
-        const response = await fetch(url, {
-          method: init.method,
-          headers: labelPluginFetch(url, init.headers),
-          body: init.body as BodyInit | undefined,
-          signal: AbortSignal.timeout(init.timeoutMs ?? 30_000),
+        const send = async () => {
+          const response = await fetch(url, {
+            method: init.method,
+            headers: labelPluginFetch(url, init.headers),
+            body: init.body as BodyInit | undefined,
+            signal: AbortSignal.timeout(init.timeoutMs ?? 30_000),
+          })
+          return publicFetchResponse(response)
+        }
+        if (!viaLeader) return send()
+        const { withOutwardSend } = await import('./outward-send.js')
+        // A service that answered 4xx took nothing (the key may be tried again); a 5xx may have.
+        return withOutwardSend(init.sendId ?? '', send, {
+          pluginId,
+          settle: (r) => (r.status >= 500 ? 'unknown' : r.status >= 400 ? 'not-sent' : 'sent'),
         })
-        return publicFetchResponse(response)
       },
     },
 

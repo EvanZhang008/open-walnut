@@ -163,9 +163,32 @@ export function isJiraPushSuccess(r: JiraPushResult | JiraPushError): r is JiraP
 
 // ── Push: single task to Jira ──
 
+/**
+ * The stable id of one push, which a host replica running this plugin for its leader counts once
+ * before anything leaves (plugins/outward-send.ts): an issue is created at most once per Walnut task,
+ * an update at most once per revision of the task. Its own request retries (429, 5xx) stay inside
+ * the one counted send.
+ */
+function pushSendId(task: Task): string {
+  return ext(task)?.issue_key ? `jira-update:${task.id}:${task.updated_at}` : `jira-create:${task.id}`;
+}
+
 export async function autoPushTask(task: Task): Promise<JiraPushResult | JiraPushError> {
   try {
-    const config = await getConfig();
+    return await withOutwardSend(pushSendId(task), () => pushTaskToJira(task), {
+      pluginId: 'jira',
+      // Jira answered 4xx: it took nothing, so the key may be tried again; anything else that failed may have left.
+      settle: (r) => (isJiraPushSuccess(r) ? 'sent' : /→ 4\d\d:/.test(r.error) ? 'not-sent' : 'unknown'),
+    });
+  } catch (err) {
+    // The leader did not count the send (it is away, or counted this one before): nothing left.
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function pushTaskToJira(task: Task): Promise<JiraPushResult | JiraPushError> {
+  try {
+    const config = settingsAsLoaded('jira', await getConfig());
     const jiraConfig = getJiraConfig(config);
     if (!jiraConfig?.base_url) {
       return { error: 'Jira base_url not configured' };

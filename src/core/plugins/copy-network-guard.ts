@@ -18,6 +18,16 @@
  * `markPluginCallbacks`: every function the plugin gives Walnut (a route handler, an event handler,
  * a timer, its activate) runs inside a `walnutPluginCode` frame that no tail call removes.
  *
+ * On a host replica that runs a plugin for its leader (the experiment plugin_backend_on_host,
+ * replica/leader-sends.ts) the same wrappers refuse a write of a placed plugin's code, built-in
+ * plugins included, unless it runs inside a send the leader counted (outward-send.ts withOutwardSend).
+ * There the plugin is found by the scope (an AsyncLocalStorage) the loader runs every function the
+ * plugin hands to Walnut in (markPluginFn with a plugin id), not by a frame: a built-in plugin has
+ * no directory of its own in the compiled build, and a scope follows awaits and timers.
+ * Not covered there: a function the plugin hands over inside a class instance, an event listener it
+ * adds to an emitter of its own, and a request over a socket (node:net, node:http2) or a child
+ * process: the guard sees fetch and node:http(s) only.
+ *
  * Not covered: a child process a plugin starts itself (its own MCP server through `walnut.mcp` is
  * covered by the mcp-write door); a named import of `request` from `node:https` taken before the
  * guard was installed; and a sync tail call to fetch that runs where no marked frame is left: a
@@ -29,7 +39,8 @@ import http from 'node:http'
 import https from 'node:https'
 import fs from 'node:fs'
 import path from 'node:path'
-import { accountDoorsGuarded, outwardDoorRefusal } from '../leader/switch/doors.js'
+import { accountDoorsGuarded, outwardDoorRefusal, replicaSendPathInstalled } from '../leader/switch/doors.js'
+import { inWalnutCall, placedPluginWriteRefusal, runAsPlugin } from './outward-send.js'
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const pluginDirs = new Set<string>()
@@ -67,8 +78,11 @@ export function pluginFrameIn(stack: string | undefined): string | null {
 const PLUGIN_CODE_FRAME = 'walnutPluginCode'
 const marked = new WeakMap<object, unknown>()
 
-/** `fn`, run inside a `walnutPluginCode` frame (the same wrapper for the same function, so an off() finds it). */
-export function markPluginFn<F>(fn: F): F {
+/**
+ * `fn`, run inside a `walnutPluginCode` frame (the same wrapper for the same function, so an off() finds it).
+ * With `pluginId` (a placed plugin on a host replica) it also runs as that plugin's own code (runAsPlugin).
+ */
+export function markPluginFn<F>(fn: F, pluginId?: string): F {
   if (typeof fn !== 'function') return fn
   const known = marked.get(fn)
   if (known) return known as F
@@ -77,7 +91,7 @@ export function markPluginFn<F>(fn: F): F {
   const real = fn as unknown as (...a: unknown[]) => unknown
   // Not `return real.apply(...)`: a call in tail position would drop this very frame.
   const wrapper = function walnutPluginCode(this: unknown, ...args: unknown[]) {
-    const out = real.apply(this, args)
+    const out = pluginId ? runAsPlugin(pluginId, () => real.apply(this, args)) : real.apply(this, args)
     return out
   }
   // A caller that reads a handler's arity (an error handler's four arguments) or name sees the plugin's.
@@ -99,7 +113,7 @@ function isPlainObject(v: unknown): v is Record<string | symbol, unknown> {
  * own methods are marked in place, nested plain objects too (the object stays the same object).
  * A frozen or read-only property is left as it is.
  */
-function markSpecFns(spec: Record<string | symbol, unknown>, seen: WeakSet<object>, depth = 0): void {
+function markSpecFns(spec: Record<string | symbol, unknown>, seen: WeakSet<object>, pluginId: string | undefined, depth = 0): void {
   if (depth > 4 || seen.has(spec)) return
   seen.add(spec)
   for (const key of Reflect.ownKeys(spec)) {
@@ -107,15 +121,15 @@ function markSpecFns(spec: Record<string | symbol, unknown>, seen: WeakSet<objec
     if (!d || !('value' in d)) continue
     if (typeof d.value === 'function') {
       if (!d.writable) continue
-      const m = markPluginFn(d.value)
+      const m = markPluginFn(d.value, pluginId)
       if (m !== d.value) { try { spec[key] = m } catch { /* frozen: left as it is */ } }
-    } else if (isPlainObject(d.value)) markSpecFns(d.value, seen, depth + 1)
+    } else if (isPlainObject(d.value)) markSpecFns(d.value, seen, pluginId, depth + 1)
   }
 }
 
-function markArg(a: unknown): unknown {
-  if (typeof a === 'function') return markPluginFn(a)
-  if (isPlainObject(a)) markSpecFns(a, new WeakSet())
+function markArg(a: unknown, pluginId: string | undefined): unknown {
+  if (typeof a === 'function') return markPluginFn(a, pluginId)
+  if (isPlainObject(a)) markSpecFns(a, new WeakSet(), pluginId)
   return a
 }
 
@@ -124,9 +138,9 @@ function markArg(a: unknown): unknown {
  * method of a plain object it passes (a tool's execute, a sync's createTask). Its namespaces and the
  * plain objects its methods answer (a client, a service) are walked lazily the same way, every
  * method called on its own object; anything else (a store, a class instance, a value, a promise) is
- * handed back as it is. Used on a copy only.
+ * handed back as it is. Used on a copy, and on a host replica for a placed plugin (`pluginId`).
  */
-export function markPluginCallbacks<T extends object>(api: T): T {
+export function markPluginCallbacks<T extends object>(api: T, pluginId?: string): T {
   const proxies = new WeakMap<object, object>()
   const methods = new WeakMap<object, Map<string | symbol, unknown>>()
   const wrap = (target: Record<string | symbol, unknown>): object => {
@@ -144,7 +158,7 @@ export function markPluginCallbacks<T extends object>(api: T): T {
           const cached = byKey.get(key)
           if (cached && (cached as { real?: unknown }).real === value) return cached
           const method = Object.assign(function (...args: unknown[]) {
-            const out = (value as (...a: unknown[]) => unknown).apply(t, args.map(markArg))
+            const out = (value as (...a: unknown[]) => unknown).apply(t, args.map((a) => markArg(a, pluginId)))
             return isPlainObject(out) ? wrap(out) : out
           }, { real: value })
           byKey.set(key, method)
@@ -180,7 +194,16 @@ export function isLocalHost(hostname: string): boolean {
  */
 export function pluginNetworkRefusal(method: string, url: URL | null, stack: string | undefined): string | null {
   if (READ_METHODS.has(method.toUpperCase())) return null
-  if (url && (isLocalHost(url.hostname) || walnutOwnHost(url.hostname))) return null
+  const toAccount = !(url && (isLocalHost(url.hostname) || walnutOwnHost(url.hostname)))
+  // A host replica that runs a plugin for its leader: the plugin's write goes only inside a send the
+  // leader counted (outward-send.ts), found by the plugin scope the loader runs its code in.
+  if (replicaSendPathInstalled()) {
+    // Walnut's own call to its leader, which a plugin's code awaits (outward-send.ts asWalnut).
+    if (inWalnutCall()) return null
+    const placed = placedPluginWriteRefusal(toAccount)
+    if (placed !== undefined) return placed
+  }
+  if (!toAccount) return null
   if (!pluginFrameIn(stack)) return null
   // The op id names no URL path: a query string may carry a secret.
   return accountDoorsGuarded() ? outwardDoorRefusal('plugin-fetch', `own:${method.toUpperCase()}:${url?.hostname ?? '?'}`) : null
@@ -212,8 +235,9 @@ function requestTarget(args: unknown[]): { method: string; url: URL | null } {
 
 /**
  * Wraps the global fetch and node:http(s) request/get once, on a copy only (web/server.ts calls it
- * after closeAccountDoors closed the account doors). A refused fetch rejects with the door's
- * sentence; a refused http request throws it synchronously, as a bad argument does.
+ * after closeAccountDoors closed the account doors) or on a host replica that runs a plugin for its
+ * leader (replica/leader-sends.ts). A refused fetch rejects with the door's sentence; a refused
+ * http request throws it synchronously, as a bad argument does.
  */
 export function guardPluginNetworkOnCopy(): void {
   if (installed) return

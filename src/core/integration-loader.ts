@@ -35,7 +35,7 @@ import { readPluginWebModule, retainPluginWebModule, type PluginWebModule } from
 import { WALNUT_HOME, IS_EPHEMERAL, PLUGIN_STORES_DIR } from '../constants.js';
 import { remoteSyncIsolationReason } from './remote-sync-isolation.js';
 import { markPluginCallbacks, markPluginFn, notePluginCodeDir } from './plugins/copy-network-guard.js';
-import { accountDoorsClosedWhy } from './leader/switch/doors.js';
+import { accountDoorsClosedWhy, replicaSendPathInstalled } from './leader/switch/doors.js';
 import { getVersion, isVersionKnown } from './version.js';
 import { createSubsystemLogger } from '../logging/index.js';
 import { getConfig, migrateStoredConfig, updatePluginConfig } from './config-manager.js';
@@ -2028,8 +2028,12 @@ async function loadPlugin(
       // On a copy of the person's data a plugin that is not built in runs its callbacks in a frame the
       // network guard can see (plugins/copy-network-guard.ts): a tail call cannot hide it.
       const onCopy = !isBuiltin && accountDoorsClosedWhy() !== null;
-      const pluginApi = onCopy ? markPluginCallbacks(injectedApi) : injectedApi;
-      const activate = onCopy ? markPluginFn(registerFn) : registerFn;
+      // On a host replica that runs this plugin for its leader (replica/leader-sends.ts), every callback
+      // runs as the plugin's own code, built-in plugins included, so its outward writes are found by
+      // the plugin they belong to (plugins/outward-send.ts) and go only through the leader's count.
+      const placed = replicaSendPathInstalled();
+      const pluginApi = onCopy || placed ? markPluginCallbacks(injectedApi, placed ? pluginId : undefined) : injectedApi;
+      const activate = onCopy || placed ? markPluginFn(registerFn, placed ? pluginId : undefined) : registerFn;
       const activation = Promise.resolve()
         .then(() => activate!(pluginApi))
         .then((value) => {

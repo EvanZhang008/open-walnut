@@ -13,7 +13,7 @@
  * failed push.
  */
 import { log } from '../../logging/index.js';
-import { accountDoorsGuarded, assertOutwardDoor } from '../leader/switch/doors.js';
+import { accountDoorsGuarded, assertOutwardDoor, replicaSendPathInstalled } from '../leader/switch/doors.js';
 import type { IntegrationSync } from '../integration-types.js';
 import type { Task } from '../types.js';
 import { matchPrivateWords } from './private-words.js';
@@ -201,8 +201,11 @@ export function guardSync(pluginId: string, sync: IntegrationSync): IntegrationS
       // The outward door, before anything reaches the plugin: a machine without the write
       // permission changes nothing at the plugin's service. The push paths stamp the task for the
       // sync loop's retry (task-manager.ts); a remote delete stays pending in the ledger.
+      // On a host replica that runs the plugin for its leader the door is not asked here: this one
+      // cannot ask the leader, and the plugin's writes themselves go only inside a send the leader
+      // counted under the plugin's own send id (plugins/outward-send.ts, copy-network-guard.ts).
       const door = (args: unknown[]) => {
-        if (accountDoorsGuarded() && writesOut(prop)) {
+        if (accountDoorsGuarded() && !replicaSendPathInstalled() && writesOut(prop)) {
           assertOutwardDoor('task-sync', `${pluginId}:${prop}:${isTask(args[0]) ? args[0].id : ''}`);
         }
       };
