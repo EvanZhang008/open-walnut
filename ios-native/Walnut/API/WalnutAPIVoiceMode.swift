@@ -45,18 +45,10 @@ extension WalnutAPI {
         )
     }
 
-    struct VoiceAskBody: Encodable, Equatable {
-        let walnutAgent: Bool
-        let agentId: String?
-        let message: String
-        let voice: Bool
-    }
-
-    /// The wire body. `agentId` is omitted for Walnut itself ("general"), the
+    /// The wire body (`AskLaunchBody`). `agentId` is omitted for Walnut itself ("general"), the
     /// server's default, so an older Mac answers the same.
-    static func voiceAskBody(agentID: String, message: String) -> VoiceAskBody {
-        VoiceAskBody(
-            walnutAgent: true,
+    static func voiceAskBody(agentID: String, message: String) -> AskLaunchBody {
+        AskLaunchBody(
             agentId: agentID == "general" || agentID.isEmpty ? nil : agentID,
             message: message,
             voice: true

@@ -59,7 +59,7 @@ struct WhereSheet: View {
                     Button {
                         draft.switchHost(h.alias, ctx)
                     } label: {
-                        if ProjectFirst.hostAlias(h.alias) == draft.host { Image(systemName: "checkmark") }
+                        if PathRanking.hostAlias(h.alias) == draft.host { Image(systemName: "checkmark") }
                         Text(h.label.isEmpty ? ctx.label(h.alias) : h.label)
                         // The second line never repeats the name.
                         Text(h.alias.isEmpty ? "This computer" : "Remote host")
@@ -74,7 +74,9 @@ struct WhereSheet: View {
                 }
                 .padding(.horizontal, 12).frame(height: 32)
                 .background(Color(.tertiarySystemFill), in: Capsule())
+                .walnutTouchTarget()
             }
+            .walnutMenuTouch()
             .accessibilityIdentifier("where.host")
             .accessibilityLabel("Host: \(ctx.label(draft.host))")
             Spacer(minLength: 0)
@@ -173,7 +175,7 @@ struct WhereSheet: View {
     }
 
     private var hostDirs: [SessionLaunchOptions.Dir] {
-        (options?.dirs ?? []).filter { ProjectFirst.hostAlias($0.host) == draft.host }
+        (options?.dirs ?? []).filter { PathRanking.hostAlias($0.host) == draft.host }
     }
 
     @ViewBuilder
@@ -231,7 +233,7 @@ struct WhereSheet: View {
         if search.typedIsUsable {
             let typed = search.normalizedTyped
             let place = ProjectFirst.Place(cwd: typed, host: draft.host)
-            let missing = search.typedExists(on: PathSearchEngine.hostKey(draft.host)) == false
+            let missing = search.typedExists(on: PathRanking.hostKey(draft.host)) == false
             Section {
                 crumbRow(typed)
                 Button { useTyped() } label: {
@@ -246,7 +248,7 @@ struct WhereSheet: View {
         } else if search.text.hasPrefix("~") {
             Section {
                 ForEach(options?.hosts ?? []) { h in
-                    if let home = ProjectFirst.homeFolder(on: h.alias, dirs: options?.dirs ?? []) {
+                    if let home = ctx.home(on: h.alias) {
                         Button {
                             draft.switchHost(h.alias, ctx)
                             search.text = home + String(search.text.dropFirst()) + (search.text == "~" ? "/" : "")
@@ -282,7 +284,7 @@ struct WhereSheet: View {
 
     @ViewBuilder
     private var resultSections: some View {
-        let here = PathSearchEngine.hostKey(draft.host)
+        let here = PathRanking.hostKey(draft.host)
         let sections = search.sections(options: options)
         let ordered = sections.filter { $0.hostKey == here } + sections.filter { $0.hostKey != here }
         ForEach(ordered) { section in
@@ -371,7 +373,7 @@ struct WhereSheet: View {
     }
 
     private func useTyped() {
-        guard search.typedIsUsable, search.typedExists(on: PathSearchEngine.hostKey(draft.host)) != false else { return }
+        guard search.typedIsUsable, search.typedExists(on: PathRanking.hostKey(draft.host)) != false else { return }
         draft.pickFolder(ProjectFirst.Place(cwd: search.normalizedTyped, host: draft.host), ctx)
         dismiss()
     }

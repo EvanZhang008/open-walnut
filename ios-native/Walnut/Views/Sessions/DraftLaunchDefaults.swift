@@ -116,17 +116,20 @@ struct DraftLaunchDefaults: Equatable {
 extension DraftLaunchDefaults {
     /// The session of a launch answered without an id (`WalnutAPI.launchSession`: the project's
     /// engine issues its own ids): the task's newest session the list did not hold before the
-    /// launch, once the store sees it. nil when it has not appeared within `timeout`.
+    /// launch, once the store sees it. nil when it has not appeared within `timeout`, or once
+    /// `stop` answers true (the page that waits was left).
     @MainActor
     static func awaitSession(
         taskId: String, excluding known: Set<String>, in tasks: TasksStore,
-        timeout: Duration = .seconds(60), every interval: Duration = .milliseconds(1500)
+        timeout: Duration = .seconds(60), every interval: Duration = .milliseconds(1500),
+        stop: @MainActor () -> Bool = { false }
     ) async -> WalnutSession? {
         let deadline = ContinuousClock.now + timeout
         while true {
+            if stop() { return nil }
             await tasks.loadSessions()
             if let found = newSession(of: taskId, excluding: known, in: tasks.sessions) { return found }
-            if Task.isCancelled || ContinuousClock.now + interval > deadline { return nil }
+            if Task.isCancelled || stop() || ContinuousClock.now + interval > deadline { return nil }
             try? await Task.sleep(for: interval)
         }
     }

@@ -24,14 +24,21 @@ extension WalnutAPI {
         try await send("POST", "/sessions", body: Self.askLaunchBody(taskId: taskId, message: message), timeout: 60)
     }
 
+    /// The one body of every ask start (`POST /sessions { walnutAgent, ... }`): an ask that has a
+    /// task (`taskId`), a spoken one (`voice`, `agentId`), or the new-task sheet's Quick chat
+    /// (`model`, `mode`). A field left nil stays off the wire.
     struct AskLaunchBody: Encodable, Equatable {
-        let walnutAgent: Bool
-        let taskId: String
+        var walnutAgent = true
+        var agentId: String? = nil
+        var taskId: String? = nil
         let message: String
+        var model: String? = nil
+        var mode: String? = nil
+        var voice: Bool? = nil
     }
 
     static func askLaunchBody(taskId: String, message: String) -> AskLaunchBody {
-        AskLaunchBody(walnutAgent: true, taskId: taskId, message: message)
+        AskLaunchBody(taskId: taskId, message: message)
     }
 
     /// The request path. `q` is encoded as a query VALUE (a title search can hold

@@ -49,11 +49,7 @@ final class PathSearchEngine {
         return PathInput.resolveSpaceAmbiguity(state: state, childrenOfBase: children)
     }
 
-    var normalizedTyped: String {
-        var t = text.trimmingCharacters(in: .whitespaces)
-        while t.count > 1, t.hasSuffix("/") { t.removeLast() }
-        return t
-    }
+    var normalizedTyped: String { PathInput.trimmedDir(text) }
 
     /// Same absolute-path gate the server enforces, applied before Start so a doomed launch
     /// never becomes an opaque session error later.
@@ -70,23 +66,23 @@ final class PathSearchEngine {
         live.values.contains { $0.status == .loading }
     }
 
-    /// The typed folder's parent was listed on `key` and the folder is not in it: it does not
-    /// exist there. nil: no verdict (no listing, still loading, or it failed).
+    /// The typed folder's parent was listed on `key` and the folder is not in it (or the parent
+    /// itself is not there): it does not exist there. nil: no verdict (no listing, still loading,
+    /// it failed, or the listing is of another folder, one typed before this edit).
     func typedExists(on key: String) -> Bool? {
-        guard typedIsUsable, let listing = live[key], listing.status == .done else { return nil }
-        if !listing.exists { return false }
-        let typed = normalizedTyped
-        let parent = (typed as NSString).deletingLastPathComponent
-        let listed = PathSearchEngine.trimmed(listing.parent)
-        if listed == typed { return true }
-        guard listed == parent else { return nil }
-        return listing.dirs.contains { PathSearchEngine.trimmed($0) == typed }
+        Self.typedExists(typed: typedIsUsable ? normalizedTyped : nil, listing: live[key])
     }
 
-    private static func trimmed(_ path: String) -> String {
-        var p = path
-        while p.count > 1, p.hasSuffix("/") { p.removeLast() }
-        return p
+    /// `typedExists`'s rule on its own, for the tests: only a listing of the typed path's parent
+    /// or of the path itself gives a verdict.
+    nonisolated static func typedExists(typed: String?, listing: HostListing?) -> Bool? {
+        guard let typed, let listing, listing.status == .done else { return nil }
+        let parent = PathInput.trimmedDir((typed as NSString).deletingLastPathComponent)
+        let listed = PathInput.trimmedDir(listing.parent)
+        guard listed == typed || listed == parent else { return nil }
+        if !listing.exists { return false }
+        if listed == typed { return true }
+        return listing.dirs.contains { PathInput.trimmedDir($0) == typed }
     }
 
     // MARK: Candidates
@@ -97,7 +93,7 @@ final class PathSearchEngine {
         var out: [PathCandidate] = []
         var seen = Set<String>()
 
-        let historyEntries = (options?.dirs ?? []).filter { passesHostFilter(Self.hostKey($0.host)) }
+        let historyEntries = (options?.dirs ?? []).filter { passesHostFilter(PathRanking.hostKey($0.host)) }
         var historyByKey: [String: SessionLaunchOptions.Dir] = [:]
         for dir in historyEntries {
             historyByKey[PathRanking.pathChipKey(dir: dir)] = dir
@@ -147,7 +143,7 @@ final class PathSearchEngine {
         let ranked = PathRanking.rankCandidates(state: resolvedState, candidates: candidates(options: options))
         var activity: [String: Int] = [:]
         for dir in options?.dirs ?? [] {
-            activity[Self.hostKey(dir.host), default: 0] += dir.count
+            activity[PathRanking.hostKey(dir.host), default: 0] += dir.count
         }
         return PathRanking.buildSections(ranked: ranked, hostGrouping: hostFilter.isEmpty, hostActivity: activity)
     }
@@ -207,10 +203,6 @@ final class PathSearchEngine {
     }
 
     // MARK: Hosts
-
-    static func hostKey(_ wireHost: String) -> String {
-        wireHost.isEmpty ? PathRanking.localHostKey : wireHost
-    }
 
     func passesHostFilter(_ key: String) -> Bool {
         hostFilter.isEmpty || hostFilter == key

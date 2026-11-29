@@ -254,6 +254,8 @@ describe('iOS UI standard: one look per kind of control', () => {
       'Walnut/Views/Chat/ComposerControls.swift',
       'Walnut/Views/Chat/ComposerView.swift',
       'Walnut/Views/Sessions/NewSessionChatView.swift',
+      // The new-task sheet's row under its composer (model, mode, More).
+      'Walnut/Views/Sessions/ProjectFirstComposerExtras.swift',
     ]
     /** Where a key on those rows starts: a menu, a picker, the shared pill, the page's own keys. */
     const KEY_START = /\bMenu\s*[{(]|\bPicker\s*\(|\bPillChip\s*\(|\bstruct PillChip\b|\bfunc pill\s*\(|\bvar quickFolderRow\b|\bvar pillRow\b/

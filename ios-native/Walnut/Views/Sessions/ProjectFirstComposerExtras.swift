@@ -87,9 +87,10 @@ struct ProjectFirstComposerExtras: View {
                 Image(systemName: "chevron.up.chevron.down").font(Theme.Glyph.xs.font(.semibold))
             }
             .foregroundStyle(Color(uiColor: ComposerPillInk.enabled))
-            .padding(.horizontal, 9).padding(.vertical, 5)
-            .background(Color(uiColor: ComposerPillInk.capsule), in: Capsule())
+            // The composer row's key, drawn by the one helper (round, with its 44 pt touch).
+            .walnutPickerKey(active: !syncLocal)
         }
+        .walnutMenuTouch()
         .disabled(busy)
         .accessibilityIdentifier("newTask.more")
         .accessibilityLabel(syncLocal ? "More. Task source: Walnut" : "More. Task source: \(name)")

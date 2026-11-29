@@ -181,6 +181,14 @@ enum PathInput {
         return state
     }
 
+    /// A folder path without surrounding spaces and trailing slashes (the root stays "/"): the
+    /// one spelling every folder comparison uses (the Where sheet, the folder picker, the draft).
+    static func trimmedDir(_ path: String) -> String {
+        var p = Substring(path.trimmingCharacters(in: .whitespacesAndNewlines))
+        while p.count > 1, p.hasSuffix("/") { p = p.dropLast() }
+        return String(p)
+    }
+
     /// Option+Backspace: drop the last segment, keep the trailing slash.
     /// "/a/b/c" and "/a/b/c/" both give "/a/b/", "/a" gives "/", "/" stays "/",
     /// and a string with no slash at all clears to "".
@@ -259,7 +267,24 @@ struct PathSection: Identifiable, Equatable, Sendable {
 
 enum PathRanking {
 
+    /// The server's spelling of the primary box (the machine Walnut runs on).
     static let localHostKey = "__local__"
+
+    /// The app's host alias for a host as the wire or a listing names it: absent, "",
+    /// "__local__" and "local" are the primary box (""); any other is its hosts alias.
+    static func hostAlias(_ wire: String?) -> String {
+        guard let wire = wire?.trimmingCharacters(in: .whitespaces), !wire.isEmpty,
+              wire != localHostKey, wire != "local" else { return "" }
+        return wire
+    }
+
+    /// The other way: the key the listings and the ranker use for an app alias ("__local__" for
+    /// the primary box).
+    static func hostKey(_ alias: String) -> String {
+        let a = hostAlias(alias)
+        return a.isEmpty ? localHostKey : a
+    }
+
     static let historySectionLabel = "🕘 history"
     static let liveSectionLabel = "📁 subdirectories"
     static let localSectionLabel = "Local"

@@ -81,6 +81,9 @@ extension ProjectFirstDraft {
             let run: LineAction? = own != host && ctx.availability(project, on: own).isOK ? .runOn(host: own, label: ctx.label(own)) : nil
             return Line(kind: .cannot, text: reason, primary: run, secondary: .pickFolder)
         }
+        if folder == nil, available.isOK, case .home = ProjectFirst.kind(ctx.row(project)), ctx.home(on: host) == nil {
+            return Line(kind: .cannot, text: Self.homeUnknown(here), secondary: .pickFolder)
+        }
         if let note, noteKey == placeKey {
             switch note {
             case .lastUsedFolder(_, let name, _, let ago):
@@ -231,9 +234,16 @@ extension ProjectFirstDraft {
         case .folder(let home):
             return .folder(cwd: home.cwd, host: home.host, project: project)
         case .home:
-            guard let home = ProjectFirst.homeFolder(on: host, dirs: ctx.dirs) else { return .blocked("Pick a folder.") }
+            // Every host has a home folder, but a phone start must name it (the server takes only an
+            // absolute path): known from the folders and sessions of that host, else he picks one.
+            guard let home = ctx.home(on: host) else { return .blocked(Self.homeUnknown(ctx.label(host))) }
             return .folder(cwd: home, host: host, project: project)
         }
+    }
+
+    /// Auto in the home folder of a host whose home the phone has not seen yet.
+    static func homeUnknown(_ hostLabel: String) -> String {
+        "Walnut has not seen \(hostLabel)'s home folder yet. Pick a folder there."
     }
 }
 

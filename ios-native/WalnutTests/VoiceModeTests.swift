@@ -193,7 +193,7 @@ final class VoiceModeTests: XCTestCase {
     func testTheAskLaunchBody() {
         XCTAssertEqual(
             WalnutAPI.voiceAskBody(agentID: "general", message: "what is open"),
-            WalnutAPI.VoiceAskBody(walnutAgent: true, agentId: nil, message: "what is open", voice: true)
+            WalnutAPI.AskLaunchBody(walnutAgent: true, agentId: nil, message: "what is open", voice: true)
         )
         XCTAssertEqual(WalnutAPI.voiceAskBody(agentID: "mentor", message: "x").agentId, "mentor")
     }

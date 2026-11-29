@@ -10,14 +10,22 @@ struct ProjectFirstPage: View {
     let options: SessionLaunchOptions?
     /// The launch options could not be read: why, with Retry.
     let loadFailed: String?
+    /// Why the last start was refused. The page's banner says it, except at the accessibility
+    /// sizes, where it is not drawn: there this page says it.
+    var createError: String? = nil
     let onRetryLoad: () -> Void
     let onPickProject: () -> Void
+    var onDismissError: () -> Void = {}
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showWhere = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if let createError, dynamicTypeSize.isAccessibilitySize {
+                    NewSessionErrorNote(text: createError, onDismiss: onDismissError)
+                }
                 ProjectFirstModeTiles(mode: draft.mode) { draft.mode = $0 }
                 if draft.mode == .task {
                     VStack(spacing: 8) {
@@ -74,5 +82,27 @@ struct ProjectFirstPage: View {
         case .backTo(let host, _):
             draft.pickAuto(on: host, ctx)
         }
+    }
+}
+
+/// A refused start's reason with Dismiss, in the page itself: at the accessibility sizes, where the
+/// new-session pages draw no banner (today's draft and the new-task sheet both).
+struct NewSessionErrorNote: View {
+    let text: String
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(text)
+                .font(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            NoticeCloseButton("newSessionChat.createError.close", action: onDismiss)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.danger.opacity(0.12), in: Theme.Radius.shape(Theme.Radius.md))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("newSessionChat.createError")
     }
 }

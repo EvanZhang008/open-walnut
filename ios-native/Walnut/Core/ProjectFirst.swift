@@ -17,37 +17,23 @@ enum ProjectFirst {
 
         init(cwd: String, host: String) {
             self.cwd = cwd
-            self.host = ProjectFirst.hostAlias(host)
+            self.host = PathRanking.hostAlias(host)
         }
 
-        var key: String { "\(host)::\(ProjectFirst.normalized(cwd))" }
+        var key: String { "\(host)::\(PathInput.trimmedDir(cwd))" }
         var name: String { PathRanking.pathBasename(cwd) }
-    }
-
-    /// The app's host alias for a wire host: absent, "", "__local__" and "local" are the primary box.
-    static func hostAlias(_ wire: String?) -> String {
-        guard let wire = wire?.trimmingCharacters(in: .whitespaces), !wire.isEmpty,
-              wire != ProjectStartSource.localHost, wire != "local" else { return "" }
-        return wire
-    }
-
-    /// Trimmed, without trailing slashes (the root stays "/").
-    static func normalized(_ path: String) -> String {
-        var p = Substring(path.trimmingCharacters(in: .whitespacesAndNewlines))
-        while p.count > 1 && p.hasSuffix("/") { p = p.dropLast() }
-        return String(p)
     }
 
     /// `folder` is `root` or inside it.
     static func isInside(_ folder: String, _ root: String) -> Bool {
-        let f = normalized(folder), r = normalized(root)
+        let f = PathInput.trimmedDir(folder), r = PathInput.trimmedDir(root)
         guard !r.isEmpty else { return false }
         return f == r || f.hasPrefix(r == "/" ? "/" : r + "/")
     }
 
     /// A home folder: `~`, `/Users/<name>`, `/home/<name>`, `/local/home/<name>` (and the root).
     static func isHome(_ folder: String) -> Bool {
-        let path = normalized(folder)
+        let path = PathInput.trimmedDir(folder)
         if path == "~" || path == "/" { return true }
         let parts = path.split(separator: "/")
         guard path.hasPrefix("/") else { return false }
@@ -60,7 +46,7 @@ enum ProjectFirst {
 
     /// A folder Walnut made for one task (a worktree under `~/.open-walnut-worktrees/<repo>/`).
     static func isWalnutWorkspace(_ cwd: String) -> Bool {
-        worktreeRepo(normalized(cwd)) != nil
+        worktreeRepo(PathInput.trimmedDir(cwd)) != nil
     }
 
     /// `<repo>` of a folder inside `~/.open-walnut-worktrees/<repo>/` (a worktree below it, not the
@@ -89,9 +75,9 @@ enum ProjectFirst {
     ///   folder is named `<repo>`.
     /// Two or more different projects at the best length name none, and a home folder never matches.
     static func detectProject(cwd: String, host: String, rows: [WalnutProjectSource]) -> Detected? {
-        let folder = normalized(cwd)
+        let folder = PathInput.trimmedDir(cwd)
         guard !folder.isEmpty, !isHome(folder) else { return nil }
-        let here = hostAlias(host)
+        let here = PathRanking.hostAlias(host)
         var bestLength = -1
         var best: [WalnutProjectSource] = []
         func consider(_ row: WalnutProjectSource, _ length: Int) {
@@ -103,7 +89,7 @@ enum ProjectFirst {
             }
         }
         func root(_ place: Place) -> String? {
-            let r = normalized(place.cwd)
+            let r = PathInput.trimmedDir(place.cwd)
             guard place.host == here, !r.isEmpty, !isHome(r) else { return nil }
             return r
         }
@@ -177,16 +163,29 @@ enum ProjectFirst {
         }
     }
 
-    /// The home folder of `host` as the known folders show it (`/Users/<name>`, `/home/<name>`),
-    /// or nil when none of them is under one.
-    static func homeFolder(on host: String, dirs: [SessionLaunchOptions.Dir]) -> String? {
-        let here = hostAlias(host)
-        for dir in dirs where hostAlias(dir.host) == here {
-            let parts = normalized(dir.cwd).split(separator: "/").map(String.init)
+    /// The home folder of `host` as the known folders show it (`/Users/<name>`, `/home/<name>`):
+    /// the launch options' folders first, then the folders sessions ran in; nil when none is
+    /// under one.
+    static func homeFolder(on host: String, dirs: [SessionLaunchOptions.Dir], sessions: [WalnutSession] = []) -> String? {
+        let here = PathRanking.hostAlias(host)
+        let known = dirs.map { ($0.cwd, $0.host) } + sessions.compactMap { s in s.cwd.map { ($0, s.host) } }
+        for (cwd, at) in known where PathRanking.hostAlias(at) == here {
+            let parts = PathInput.trimmedDir(cwd).split(separator: "/").map(String.init)
             if parts.count >= 2, parts[0] == "Users" || parts[0] == "home" { return "/\(parts[0])/\(parts[1])" }
             if parts.count >= 3, parts[0] == "local", parts[1] == "home" { return "/local/home/\(parts[2])" }
         }
         return nil
+    }
+
+    /// The host a folder is known on when Walnut knows it on another host and not on `host`
+    /// (the web's folderElsewhere); nil otherwise. A home folder exists everywhere.
+    static func folderElsewhere(_ cwd: String, on host: String, dirs: [SessionLaunchOptions.Dir]) -> String? {
+        let dir = PathInput.trimmedDir(cwd)
+        guard !dir.isEmpty, !isHome(dir) else { return nil }
+        let here = PathRanking.hostAlias(host)
+        let same = dirs.filter { PathInput.trimmedDir($0.cwd) == dir }
+        if same.contains(where: { PathRanking.hostAlias($0.host) == here }) { return nil }
+        return same.first.map { PathRanking.hostAlias($0.host) }
     }
 
     // MARK: Can Auto run on a host
@@ -202,19 +201,20 @@ enum ProjectFirst {
         var isOK: Bool { if case .ok = self { return true } else { return false } }
     }
 
-    /// Whether Auto can run for `project` on `host` (the rule the web shares): the project's own
-    /// host always can; another host can make a worktree or plugin workspace only when one of its
-    /// known folders is the source's folder or inside it (the server makes it from that folder);
-    /// a project's own folder lives on its host only; the home folder needs the host's home known.
+    /// Whether Auto can run for `project` on `host` (the rule the web shares, `autoOn`): the
+    /// project's own host always can; another host can make a worktree or plugin workspace only
+    /// when one of its known folders is the source's folder or inside it (the server makes it
+    /// from that folder); a project's own folder lives on its host only; a project with neither
+    /// runs in the home folder, which every host has, so Auto runs anywhere and never "moved".
     static func availability(project: String, row: WalnutProjectSource?, on host: String,
                              dirs: [SessionLaunchOptions.Dir], label: (String) -> String) -> Availability {
         guard !project.isEmpty else { return .noProject }
-        let here = hostAlias(host), own = projectHost(row), hostName = label(here)
+        let here = PathRanking.hostAlias(host), own = projectHost(row), hostName = label(here)
         let display = AskProjectName.display(project)
         switch kind(row) {
         case .git(let anchor), .plugin(_, let anchor):
             if here == own { return .ok(moved: false) }
-            let known = dirs.contains { hostAlias($0.host) == here && isInside($0.cwd, anchor) }
+            let known = dirs.contains { PathRanking.hostAlias($0.host) == here && isInside($0.cwd, anchor) }
             if known { return .ok(moved: true) }
             if case .plugin(let makes, _) = kind(row) {
                 return .cannot(main: "No \(makes)", reason: "\(hostName) cannot make \(article(makes)) \(makes).")
@@ -224,8 +224,7 @@ enum ProjectFirst {
             if here == home.host { return .ok(moved: false) }
             return .cannot(main: "Its folder is on \(label(home.host))", reason: "\(home.name) is on \(label(home.host)), not on \(hostName).")
         case .home:
-            if homeFolder(on: here, dirs: dirs) != nil { return .ok(moved: here != own) }
-            return .cannot(main: "No home folder known", reason: "Walnut does not know \(hostName)'s home folder.")
+            return .ok(moved: false)
         }
     }
 
@@ -240,15 +239,15 @@ enum ProjectFirst {
 
     /// The project's last place, derived from what Walnut already keeps: its newest session with a
     /// folder, or a known folder of it, whichever is newer. A folder Walnut made for one task (a
-    /// worktree, or for a plugin source a folder outside its source's folder that is not one the
-    /// person picks) reads as Auto on that host. nil: the project never ran (first time).
+    /// worktree, or for a plugin source a folder outside its source's folder) reads as Auto on
+    /// that host. nil: the project never ran (first time).
     static func derivedMemory(project: String, sessions: [WalnutSession], dirs: [SessionLaunchOptions.Dir],
                               rows: [WalnutProjectSource]) -> Memory? {
         guard !project.isEmpty else { return nil }
         let key = project.lowercased()
         var seen: [(place: Place, at: Date?)] = []
         for s in sessions where (s.project ?? "").lowercased() == key {
-            guard let cwd = s.cwd, !normalized(cwd).isEmpty else { continue }
+            guard let cwd = s.cwd, !PathInput.trimmedDir(cwd).isEmpty else { continue }
             seen.append((Place(cwd: cwd, host: s.host), WalnutTask.parseISO(s.startedAt)))
         }
         for dir in dirs where detectProject(cwd: dir.cwd, host: dir.host, rows: rows)?.project.lowercased() == key {
@@ -257,17 +256,18 @@ enum ProjectFirst {
         guard let newest = seen.max(by: { ($0.at ?? .distantPast) < ($1.at ?? .distantPast) }) else { return nil }
         let row = rows.first { $0.name.lowercased() == key }
         let madeByWalnut = isWalnutWorkspace(newest.place.cwd)
-            || isPluginWorkspace(newest.place, source: row?.startSource, dirs: dirs)
+            || isPluginWorkspace(newest.place, source: row?.startSource)
         return Memory(place: madeByWalnut ? nil : newest.place, host: newest.place.host, at: newest.at)
     }
 
-    /// A folder a plugin source made for one task: outside the source's own folder, and not one
-    /// of the folders the person picks (the launch options' list). The phone sees no workspace
-    /// roots, so this is the closest it can tell.
-    static func isPluginWorkspace(_ place: Place, source: ProjectStartSource?, dirs: [SessionLaunchOptions.Dir]) -> Bool {
+    /// A folder a plugin source made for one task: any folder outside the source's own folder.
+    /// The web tells them by the tasks' workspace roots (draft-work-in.ts `derivedPlace`); the
+    /// phone has no roots, and the launch options' folders cannot tell either, since the server
+    /// records every session's folder there, workspaces included. So a folder of the project
+    /// outside its source's folder reads as Auto: a start never reuses another task's workspace.
+    static func isPluginWorkspace(_ place: Place, source: ProjectStartSource?) -> Bool {
         guard let source, !source.isGit else { return false }
-        let picked = dirs.contains { Place(cwd: $0.cwd, host: $0.host).key == place.key }
-        return !isInside(place.cwd, source.anchor) && !picked
+        return !isInside(place.cwd, source.anchor)
     }
 
     /// The projects of the newest sessions, newest first, each once; the Ask projects left out.
@@ -295,7 +295,7 @@ enum ProjectFirst {
     /// `path` as crumbs: its last `keep` parts, the parts before them folded into one "…" (a
     /// path under `~` starts with "~"). The folder name is always whole.
     static func crumbs(_ path: String, keep: Int) -> [Crumb] {
-        let p = normalized(path)
+        let p = PathInput.trimmedDir(path)
         let tilde = p == "~" || p.hasPrefix("~/")
         let rest = tilde ? String(p.dropFirst(min(2, p.count))) : p
         let segs = rest.split(separator: "/").map(String.init)

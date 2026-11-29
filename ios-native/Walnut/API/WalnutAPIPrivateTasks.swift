@@ -88,7 +88,7 @@ struct WalnutProjectSource: Codable, Equatable {
     /// none. "" is the primary box, as everywhere in the app.
     var home: ProjectFirst.Place? {
         guard let cwd = metadata?.defaultCwd?.trimmingCharacters(in: .whitespaces), !cwd.isEmpty else { return nil }
-        return ProjectFirst.Place(cwd: cwd, host: ProjectFirst.hostAlias(metadata?.defaultHost))
+        return ProjectFirst.Place(cwd: cwd, host: PathRanking.hostAlias(metadata?.defaultHost))
     }
 }
 

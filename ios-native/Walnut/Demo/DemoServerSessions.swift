@@ -342,10 +342,13 @@ extension DemoServer {
     // MARK: - Create / fork
 
     private func createSession(_ r: DemoRequest) -> DemoReply {
-        let ask = r.bool("walnutAgent") == true
+        // The new-task sheet's experiment (`DemoProjectStart`) only: an ask runs in Walnut's own
+        // folder under its own project, and a start from a project names the primary box
+        // "__local__". With it off, every launch answers as before it.
+        let sheet = DemoProjectStart.isOn
+        let ask = sheet && r.bool("walnutAgent") == true
         let cwd = ask ? "/Users/demo/.open-walnut" : r.string("cwd") ?? "\(DemoFixtures.macCodeRoot)/pebble"
-        // A start from a project names the primary box "__local__".
-        let host = ask ? "" : r.string("host").map { $0 == ProjectStartSource.localHost ? "" : $0 } ?? ""
+        let host = ask ? "" : sheet ? PathRanking.hostAlias(r.string("host")) : r.string("host") ?? ""
         let message = (r.string("message") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let created = withState { state -> SessionCreated in
             let now = nowISO

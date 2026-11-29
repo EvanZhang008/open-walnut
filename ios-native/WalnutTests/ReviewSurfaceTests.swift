@@ -118,7 +118,7 @@ final class ReviewSurfaceTests: XCTestCase {
         // waits for dictated words the sentence that says so.
         let label = String(composer[send.upperBound...].prefix(3_200))
         XCTAssertTrue(label.contains("sendGate.isWaiting ? DictationSendGate.waitingLabel")
-                      && label.contains("\"Queue message\" : \"Send\""),
+                      && label.contains("\"Queue message\" : sendTitle ?? \"Send\""),
                       "VoiceOver reads the chat send arrow as Up")
         XCTAssertTrue(composer.contains(".accessibilityLabel(quickAction.autoSendArmed ? \"Send\" : \"Stop Recording\")"))
         XCTAssertTrue(try source("Walnut/Views/Inbox/LetterReaderView.swift").contains(
@@ -265,9 +265,9 @@ final class ReviewSurfaceTests: XCTestCase {
     /// still opens with no folder picked.
     func testTheDraftKeepsItsPageAtTheAccessibilitySizes() throws {
         let draft = try source("Walnut/Views/Sessions/NewSessionChatView.swift")
-        XCTAssertTrue(draft.contains("disabledNotice: launchingMessage != nil || canLaunch || dynamicTypeSize.isAccessibilitySize ? nil : Self.folderNotice"))
+        XCTAssertTrue(draft.contains("disabledNotice: first || launchingMessage != nil || canLaunch || dynamicTypeSize.isAccessibilitySize ? nil : Self.folderNotice"))
         // The pills also move up whenever Save as todo shares the composer's row.
-        XCTAssertTrue(draft.contains("controlsAccessory: launchingMessage != nil || launchPillsInPillRow ? nil : AnyView(launchPills)"))
+        XCTAssertTrue(draft.contains("controlsAccessory: first || launchingMessage != nil || launchPillsInPillRow ? nil : AnyView(launchPills)"))
         XCTAssertTrue(draft.contains(
             "private var launchPillsInPillRow: Bool {\n        dynamicTypeSize.isAccessibilitySize || "
         ))

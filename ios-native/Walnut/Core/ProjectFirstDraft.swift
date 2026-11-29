@@ -18,7 +18,7 @@ struct ProjectFirstContext {
     /// A host's short name: the listed label, else the project source's own, else "This Mac" for
     /// the primary box and the alias for any other.
     func label(_ alias: String) -> String {
-        let a = ProjectFirst.hostAlias(alias)
+        let a = PathRanking.hostAlias(alias)
         if let listed = hosts.first(where: { $0.alias == a }), !listed.label.isEmpty { return listed.label }
         if let own = rows.values.compactMap(\.startSource).first(where: { $0.hostAlias == a })?.hostLabel, !own.isEmpty { return own }
         return a.isEmpty ? "This Mac" : a
@@ -26,6 +26,30 @@ struct ProjectFirstContext {
 
     func availability(_ project: String, on host: String) -> ProjectFirst.Availability {
         ProjectFirst.availability(project: project, row: row(project), on: host, dirs: dirs, label: label)
+    }
+
+    /// The home folder of `host` as the phone knows it (the folders listed, then the sessions').
+    func home(on host: String) -> String? {
+        ProjectFirst.homeFolder(on: host, dirs: dirs, sessions: sessions)
+    }
+}
+
+/// Which page a new-task draft shows, decided once per page (experiment `project_first_start`):
+/// the flag is read live (`ServerClientSettings`), and a flip while a draft is open must never
+/// carry the sheet's project into today's draft, or open an unseeded sheet. Until it latches the
+/// page follows the flag as read now, and nothing is seeded; once latched it never changes.
+struct ProjectFirstModeLatch: Equatable {
+    private(set) var latched: Bool?
+
+    /// The page draws the new-task sheet.
+    func isOn(live: Bool) -> Bool { latched ?? live }
+
+    /// The sheet may seed and write the task's project: only once it latched on.
+    var seeds: Bool { latched == true }
+
+    /// The first call decides; every later one keeps it.
+    mutating func latch(_ live: Bool) {
+        if latched == nil { latched = live }
     }
 }
 
@@ -107,7 +131,7 @@ struct ProjectFirstDraft: Equatable {
     /// Auto on `host` (the Where sheet's first row, its way out, "Back to Auto").
     mutating func pickAuto(on host: String, _ ctx: ProjectFirstContext) {
         folder = nil
-        self.host = ProjectFirst.hostAlias(host)
+        self.host = PathRanking.hostAlias(host)
         projectDetected = false
         remember(ctx)
     }
@@ -131,9 +155,19 @@ struct ProjectFirstDraft: Equatable {
         remember(ctx)
     }
 
-    /// The Where sheet's host pill: Auto follows the host; a folder stays and says it is elsewhere.
+    /// The Where sheet's host pill (the web's pickHost): Auto follows the host, and so does a
+    /// folder, a home folder to that host's home. A folder stays (the line says it is elsewhere)
+    /// only when it is known on another host and not on this one, or it is a home folder whose
+    /// home this host has none known for.
     mutating func switchHost(_ alias: String, _ ctx: ProjectFirstContext) {
-        host = ProjectFirst.hostAlias(alias)
+        host = PathRanking.hostAlias(alias)
+        if let place = folder, place.host != host {
+            if ProjectFirst.isHome(place.cwd) {
+                if let home = ctx.home(on: host) { folder = ProjectFirst.Place(cwd: home, host: host) }
+            } else if ProjectFirst.folderElsewhere(place.cwd, on: host, dirs: ctx.dirs) == nil {
+                folder = ProjectFirst.Place(cwd: place.cwd, host: host)
+            }
+        }
         remember(ctx)
     }
 

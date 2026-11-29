@@ -31,8 +31,6 @@ struct ProjectStartSource: Codable, Equatable {
     /// The provider's input schema when the server knows it.
     var inputSchema: JSONValue? = nil
 
-    /// The server's spelling of "the machine Walnut runs on".
-    static let localHost = "__local__"
     static let autoProvider = "auto"
     static let gitProvider = "git-worktree"
 
@@ -54,7 +52,7 @@ struct ProjectStartSource: Codable, Equatable {
         provider = try c.decode(String.self, forKey: .provider)
         anchor = try c.decode(String.self, forKey: .anchor)
         let rawHost: String? = try? c.decodeIfPresent(String.self, forKey: .host)
-        host = rawHost.flatMap { $0.isEmpty ? nil : $0 } ?? Self.localHost
+        host = rawHost.flatMap { $0.isEmpty ? nil : $0 } ?? PathRanking.localHostKey
         providerName = try? c.decodeIfPresent(String.self, forKey: .providerName)
         hostLabel = try? c.decodeIfPresent(String.self, forKey: .hostLabel)
         let rawInputs: JSONValue? = try? c.decodeIfPresent(JSONValue.self, forKey: .inputs)
@@ -72,7 +70,7 @@ struct ProjectStartSource: Codable, Equatable {
     }
 
     /// The app's host alias for this source's host: "" is the primary box.
-    var hostAlias: String { host == Self.localHost || host == "local" ? "" : host }
+    var hostAlias: String { PathRanking.hostAlias(host) }
 
     /// A git worktree start (the legacy "auto" source is the git checkout it claims).
     var isGit: Bool { provider == Self.gitProvider || provider == Self.autoProvider }
@@ -133,7 +131,7 @@ struct ProjectStartPick: Equatable {
 
     /// `host` on the wire: always named, so the start runs where the sheet says even when the
     /// project's default host changed meanwhile; the primary box is the server's "__local__".
-    var wireHost: String { host.isEmpty ? ProjectStartSource.localHost : host }
+    var wireHost: String { PathRanking.hostKey(host) }
 
     /// `workspaceInputs` on the wire: the source's inputs with each list field as ticked now, or nil
     /// when there are none (an "auto" source), so the field stays off the wire.
@@ -185,16 +183,9 @@ extension WalnutAPI {
         try await send("POST", "/sessions", body: Self.quickChatBody(message: message, model: model, mode: mode), timeout: 60)
     }
 
-    struct QuickChatBody: Encodable, Equatable {
-        let walnutAgent: Bool
-        let message: String
-        let model: String?
-        let mode: String?
-    }
-
-    static func quickChatBody(message: String, model: String?, mode: String?) -> QuickChatBody {
-        QuickChatBody(walnutAgent: true, message: message,
-                      model: (model?.isEmpty ?? true) || model == "default" ? nil : model, mode: mode)
+    /// Its body: the ask start's own (`AskLaunchBody`), the model only when one is picked.
+    static func quickChatBody(message: String, model: String?, mode: String?) -> AskLaunchBody {
+        AskLaunchBody(message: message, model: (model?.isEmpty ?? true) || model == "default" ? nil : model, mode: mode)
     }
 }
 

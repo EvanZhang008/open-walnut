@@ -143,9 +143,9 @@ final class ProjectFirstStartTests: XCTestCase {
                        .cannot(main: "No Package workspace", reason: "This Mac cannot make a Package workspace."))
         XCTAssertEqual(ctx().availability("Notes", on: "devbox"),
                        .cannot(main: "Its folder is on This Mac", reason: "notes is on This Mac, not on Devbox."))
-        XCTAssertEqual(ctx().availability("Errands", on: ""),
-                       .cannot(main: "No home folder known", reason: "Walnut does not know This Mac's home folder."))
-        XCTAssertEqual(ctx(dirs: [Self.dir("/Users/u/code/x")]).availability("Errands", on: ""), .ok(moved: false))
+        XCTAssertEqual(ctx().availability("Errands", on: ""), .ok(moved: false),
+                       "no source and no folder: the home folder, which every host has (the web's autoOn)")
+        XCTAssertEqual(ctx().availability("Errands", on: "devbox"), .ok(moved: false), "never said to have moved")
         XCTAssertEqual(ProjectFirst.homeFolder(on: "", dirs: [Self.dir("/Users/u/code/x")]), "/Users/u")
     }
 
@@ -264,7 +264,7 @@ final class ProjectFirstStartTests: XCTestCase {
     }
 
     func testAFolderOnAnotherHostBlocksStart() {
-        let c = ctx()
+        let c = ctx(dirs: [Self.dir("/home/u/scratch", "devbox")])
         var d = ProjectFirstDraft()
         d.pickFolder(ProjectFirst.Place(cwd: "/home/u/scratch", host: "devbox"), c)
         d.switchHost("", c)
@@ -300,5 +300,134 @@ final class ProjectFirstStartTests: XCTestCase {
         XCTAssertEqual(d.start(c), .folder(cwd: "/work/notes", host: "", project: "Notes"))
         d.pickProject("Errands", c)
         XCTAssertEqual(d.start(c), .folder(cwd: "/Users/u", host: "", project: "Errands"))
+    }
+
+    // MARK: Review fixes (2026-11-29)
+
+    /// The page's mode is decided once: a flag read later never switches an open draft.
+    func testThePageModeLatchesOnce() {
+        var latch = ProjectFirstModeLatch()
+        XCTAssertTrue(latch.isOn(live: true), "until it latches the page follows the flag as read now")
+        XCTAssertFalse(latch.seeds, "nothing is seeded before the latch")
+        latch.latch(false)
+        latch.latch(true)
+        XCTAssertFalse(latch.isOn(live: true), "a flag turned on later never switches the open page")
+        XCTAssertFalse(latch.seeds, "today's draft never takes the sheet's project")
+        var on = ProjectFirstModeLatch()
+        on.latch(true)
+        on.latch(false)
+        XCTAssertTrue(on.isOn(live: false), "a flag turned off later keeps the sheet it opened")
+        XCTAssertTrue(on.seeds)
+    }
+
+    /// The registry's rows and the case folding are the sheet's only: every other picker lists the
+    /// projects that hold tasks or folders, exactly as before the sheet.
+    @MainActor
+    func testTheProjectPickerListsTheRegistryOnlyForTheSheet() {
+        let held = ["Marina", "", "Acme"]
+        XCTAssertEqual(TaskProjectPicker.projectNames(current: "", held: held, registry: nil), ["Acme", "Marina"])
+        XCTAssertEqual(TaskProjectPicker.projectNames(current: "Notes", held: [], registry: nil), ["Notes"])
+        XCTAssertEqual(Set(TaskProjectPicker.projectNames(current: "", held: ["Marina", "marina"], registry: nil)), ["Marina", "marina"],
+                       "off: no case folding, as before the sheet")
+        XCTAssertEqual(TaskProjectPicker.projectNames(current: "", held: held, registry: ["Errands", "MARINA", "Ask Walnut"]),
+                       ["Acme", "Errands", "Marina"], "the sheet: registry rows too, one spelling per name, never an ask")
+    }
+
+    /// A plugin source's workspace folder is in the launch options' folders (the server records
+    /// every session's folder), yet it reads as Auto: the next start never reuses it.
+    func testAPluginWorkspaceListedAsAFolderStillReadsAsAuto() {
+        let ws = Self.session("Acme", cwd: "/home/u/ws/task-9", host: "devbox", at: "2026-11-21T10:00:00Z")
+        let memory = ProjectFirst.derivedMemory(project: "Acme", sessions: [ws], dirs: [Self.dir("/home/u/ws/task-9", "devbox")],
+                                                rows: Self.rows)
+        XCTAssertNil(memory?.place)
+        XCTAssertEqual(memory?.host, "devbox")
+        let own = Self.session("Acme", cwd: "/home/u/acme/web", host: "devbox", at: "2026-11-21T10:00:00Z")
+        XCTAssertEqual(ProjectFirst.derivedMemory(project: "Acme", sessions: [own], dirs: [], rows: Self.rows)?.place?.cwd,
+                       "/home/u/acme/web", "a folder inside the source's own folder is the person's")
+    }
+
+    /// Another host moves the picked folder there (the web's pickHost), unless the folder is known
+    /// on another host only.
+    func testSwitchingHostMovesTheFolderWhenThatHostCanHaveIt() {
+        let both = ctx(dirs: [Self.dir("/work/app"), Self.dir("/work/app", "devbox")])
+        var d = ProjectFirstDraft()
+        d.pickFolder(ProjectFirst.Place(cwd: "/work/app", host: ""), both)
+        d.switchHost("devbox", both)
+        XCTAssertEqual(d.folder, ProjectFirst.Place(cwd: "/work/app", host: "devbox"))
+        XCTAssertEqual(d.start(both), .folder(cwd: "/work/app", host: "devbox", project: ""))
+
+        var unknown = ProjectFirstDraft()
+        unknown.pickFolder(ProjectFirst.Place(cwd: "/work/typed", host: ""), ctx())
+        unknown.switchHost("devbox", ctx())
+        XCTAssertFalse(unknown.isOffHost, "a folder no host is known to hold moves too")
+
+        let homes = ctx(dirs: [Self.dir("/Users/u/code"), Self.dir("/home/u/x", "devbox")])
+        var home = ProjectFirstDraft()
+        home.pickFolder(ProjectFirst.Place(cwd: "/Users/u", host: ""), homes)
+        home.switchHost("devbox", homes)
+        XCTAssertEqual(home.folder, ProjectFirst.Place(cwd: "/home/u", host: "devbox"), "a home folder goes to that host's home")
+        home.switchHost("", homes)
+        XCTAssertEqual(home.folder, ProjectFirst.Place(cwd: "/Users/u", host: ""))
+    }
+
+    /// Auto in the home folder: the home comes from the folders sessions ran in too, and a host
+    /// whose home the phone never saw says so and offers a folder pick.
+    func testAHomeStartNamesTheHomeOrSaysItIsUnknown() {
+        let c = ctx(sessions: [Self.session("Marina", cwd: "/home/u/notes", host: "devbox", at: "2026-11-21T10:00:00Z")])
+        var d = ProjectFirstDraft()
+        d.pickProject("Errands", c)
+        XCTAssertEqual(d.host, "", "first time: its usual host, the primary box")
+        let text = "Walnut has not seen This Mac's home folder yet. Pick a folder there."
+        XCTAssertEqual(d.start(c), .blocked(text))
+        XCTAssertEqual(d.line(c), ProjectFirstDraft.Line(kind: .cannot, text: text, secondary: .pickFolder))
+        d.switchHost("devbox", c)
+        XCTAssertEqual(d.start(c), .folder(cwd: "/home/u", host: "devbox", project: "Errands"),
+                       "a session there shows that host's home")
+    }
+
+    /// A listing of another folder (one typed before the edit) gives no verdict on the typed path.
+    func testATypedPathIsJudgedOnlyByItsOwnParentsListing() {
+        typealias L = PathSearchEngine.HostListing
+        let gone = L(status: .done, parent: "/nope", exists: false, dirs: [])
+        XCTAssertNil(PathSearchEngine.typedExists(typed: "/Users/u/real", listing: gone), "a stale listing says nothing")
+        XCTAssertEqual(PathSearchEngine.typedExists(typed: "/nope/x", listing: gone), false)
+        let home = L(status: .done, parent: "/Users/u/", exists: true, dirs: ["/Users/u/code"])
+        XCTAssertEqual(PathSearchEngine.typedExists(typed: "/Users/u/code", listing: home), true)
+        XCTAssertEqual(PathSearchEngine.typedExists(typed: "/Users/u/other", listing: home), false)
+        XCTAssertEqual(PathSearchEngine.typedExists(typed: "/Users/u", listing: home), true, "the listed folder itself")
+        XCTAssertNil(PathSearchEngine.typedExists(typed: "/Users/u/code", listing: L(status: .loading)))
+        XCTAssertNil(PathSearchEngine.typedExists(typed: nil, listing: home))
+    }
+
+    /// One trailing-slash trim and one host mapping for every folder comparison.
+    func testOneFolderSpellingAndOneHostMapping() throws {
+        XCTAssertEqual(PathInput.trimmedDir(" /a/b// "), "/a/b")
+        XCTAssertEqual(PathInput.trimmedDir("/"), "/")
+        for primary in [nil, "", " ", "__local__", "local"] { XCTAssertEqual(PathRanking.hostAlias(primary), "") }
+        XCTAssertEqual(PathRanking.hostAlias("devbox"), "devbox")
+        XCTAssertEqual(PathRanking.hostKey(""), PathRanking.localHostKey)
+        XCTAssertEqual(PathRanking.hostKey("devbox"), "devbox")
+        XCTAssertEqual(ProjectStartPick(project: "Marina", source: try XCTUnwrap(Self.marina.startSource)).wireHost, "__local__")
+    }
+
+    /// Quick chat's body is the ask start's own: nothing of a task ask or a spoken one rides it.
+    func testQuickChatSharesTheAskLaunchBody() throws {
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: JSONEncoder().encode(WalnutAPI.quickChatBody(message: "hi", model: "opus", mode: "plan"))) as? [String: Any])
+        XCTAssertEqual(json["model"] as? String, "opus")
+        XCTAssertEqual(json["mode"] as? String, "plan")
+        XCTAssertNil(json["taskId"])
+        XCTAssertNil(json["voice"])
+        XCTAssertNil(json["agentId"])
+    }
+
+    /// A start whose workspace is being made waits in the background: the wait ends as soon as the
+    /// page is left, so a session found later never opens over another page.
+    @MainActor
+    func testTheSessionWaitStopsOnceThePageIsLeft() async {
+        let store = TasksStore(transport: MockTaskTransport())
+        let found = await DraftLaunchDefaults.awaitSession(taskId: "t1", excluding: [], in: store,
+                                                           timeout: .seconds(30), stop: { true })
+        XCTAssertNil(found)
     }
 }

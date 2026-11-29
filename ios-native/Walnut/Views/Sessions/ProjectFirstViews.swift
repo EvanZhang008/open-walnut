@@ -371,6 +371,7 @@ struct ProjectFirstChips: View {
                     .padding(.horizontal, 12).frame(height: 32)
                     .background(chip.on ? Theme.tintSoft : Color(.secondarySystemBackground), in: Capsule())
                     .overlay(Capsule().strokeBorder(chip.on ? Theme.tint.opacity(0.5) : Color(.separator), lineWidth: 1))
+                    .walnutTouchTarget()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(chip.title)

@@ -12,6 +12,9 @@ struct TaskProjectPicker: View {
     /// What is being filed, e.g. "task:<id>" or "new-session": the mic's surface key, so a take
     /// saved in one picker comes back only into the picker for the same thing.
     let voiceKey: String
+    /// The new-task sheet (experiment `project_first_start`): the registry's projects are listed
+    /// too, one spelling per name. Off, the list is the projects that hold tasks or folders.
+    var listsRegistry = false
     let onPick: (String) -> Void
 
     @Environment(TasksStore.self) private var tasks
@@ -119,19 +122,27 @@ struct TaskProjectPicker: View {
     /// projection; folders name the rest, including projects whose tasks are all
     /// out of the current window (an empty project is still a place to file to).
     /// The task's own project is always included so the checkmark has a row.
-    /// The registry's projects too (`GET /projects`), so one with no task yet (a project just set
-    /// up with a code source) is a place to file to; one spelling per name.
     private var projectNames: [String] {
+        Self.projectNames(
+            current: current, held: tasks.tasks.map(\.project) + tasks.taskFolders.map(\.project),
+            registry: listsRegistry ? tasks.projectSources.values.map(\.name) : nil
+        )
+    }
+
+    /// The list's names, sorted. `registry` (the new-task sheet only): the registry's projects
+    /// too (`GET /projects`), so one with no task yet (a project just set up with a code source)
+    /// is a place to file to, and one spelling per name. nil: exactly the projects `held` names.
+    static func projectNames(current: String, held: [String], registry: [String]?) -> [String] {
         var seen = Set<String>()
-        var lowered = Set<String>()
-        func add(_ name: String) {
-            guard !name.isEmpty, lowered.insert(name.lowercased()).inserted else { return }
-            seen.insert(name)
+        if let registry {
+            var lowered = Set<String>()
+            for name in [current] + held + registry.filter({ !AskProjectName.isAsk($0) }) where !name.isEmpty {
+                if lowered.insert(name.lowercased()).inserted { seen.insert(name) }
+            }
+        } else {
+            for name in held where !name.isEmpty { seen.insert(name) }
+            if !current.isEmpty { seen.insert(current) }
         }
-        if !current.isEmpty { add(current) }
-        for task in tasks.tasks { add(task.project) }
-        for folder in tasks.taskFolders { add(folder.project) }
-        for row in tasks.projectSources.values where !AskProjectName.isAsk(row.name) { add(row.name) }
         return seen.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 

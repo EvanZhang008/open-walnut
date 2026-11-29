@@ -146,7 +146,7 @@ struct SessionPathPicker: View {
                 if search.hostFilter.isEmpty { Label("All hosts", systemImage: "checkmark") } else { Text("All hosts") }
             }
             ForEach(options?.hosts ?? []) { host in
-                let key = host.alias.isEmpty ? PathRanking.localHostKey : host.alias
+                let key = PathRanking.hostKey(host.alias)
                 Button {
                     search.hostFilter = key
                 } label: {
@@ -280,8 +280,7 @@ struct SessionPathPicker: View {
         // A typed path has no host of its own, so it lands on whichever host the
         // filter names; "all hosts" means the primary box (the only host a path
         // can be assumed to exist on without a listing to prove otherwise).
-        let host = (search.hostFilter.isEmpty || search.hostFilter == PathRanking.localHostKey) ? "" : search.hostFilter
-        onSelect(search.normalizedTyped, host)
+        onSelect(search.normalizedTyped, PathRanking.hostAlias(search.hostFilter))
         dismiss()
     }
 

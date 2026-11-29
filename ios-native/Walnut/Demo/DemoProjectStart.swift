@@ -7,7 +7,7 @@ import Foundation
 //  - Pebble starts in a fresh git worktree of /Users/demo/code/pebble on the Mac; its newest
 //    place is a worktree Walnut made (Auto on the Mac). The build box has no Pebble checkout.
 //  - Acme Website starts in a fresh "Package workspace" (a plugin workspace provider, packages
-//    Alpha and Beta) on the build box; its newest place is the folder infra there. The Mac cannot
+//    Alpha and Beta) of infra on the build box; its newest place is that folder itself. The Mac cannot
 //    make one.
 //  - Learning has no code source and no folder: Auto is the home folder, and it was never used.
 // A start from a project answers `preparing` with no session id, as the server does while it
@@ -27,7 +27,9 @@ enum DemoProjectStart {
     static var experimental: [String: Bool] { isOn ? [projectFirstStartFlag: true] : [:] }
 
     static let pebbleAnchor = "\(DemoFixtures.macCodeRoot)/pebble"
-    static let acmeAnchor = "\(DemoFixtures.buildBoxRoot)/acme"
+    /// Acme's packages are made from infra on the build box, the folder it last ran in: a folder
+    /// inside a plugin source's own folder is the person's, so it comes back as "Last used: infra".
+    static let acmeAnchor = "\(DemoFixtures.buildBoxRoot)/infra"
     /// The worktree Walnut made for Pebble's newest task.
     static let pebbleWorktree = "/Users/demo/\(ProjectFirst.worktreesFolder)/pebble/grid-fix"
 
@@ -37,7 +39,7 @@ enum DemoProjectStart {
         switch project {
         case "Pebble":
             return ProjectStartSource(provider: ProjectStartSource.gitProvider, providerName: "Git worktree",
-                                      anchor: pebbleAnchor, host: ProjectStartSource.localHost, hostLabel: "Mac")
+                                      anchor: pebbleAnchor, host: PathRanking.localHostKey, hostLabel: "Mac")
         case "Acme Website":
             return ProjectStartSource(
                 provider: "packages", providerName: "Package workspace",

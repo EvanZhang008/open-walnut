@@ -88,10 +88,10 @@ const MEMBERS: Record<string, string[]> = {
     'accessibilityID: "session.lifecycleError"',
     'accessibilityID: "session.lifecycleConfirmation"',
   ],
-  'Views/Sessions/NewSessionChatView.swift': [
-    'accessibilityID: "newSessionChat.errorBanner"',
-    '"newSessionChat.createError.close"',
-  ],
+  'Views/Sessions/NewSessionChatView.swift': ['accessibilityID: "newSessionChat.errorBanner"'],
+  // The refused start's note at the accessibility sizes, shared by today's draft and the new-task
+  // sheet (NewSessionErrorNote).
+  'Views/Sessions/ProjectFirstPage.swift': ['"newSessionChat.createError.close"'],
   'Views/Tasks/TasksView.swift': ['accessibilityID: "tasks.offlineBanner"'],
   'Views/Tasks/TasksTabView.swift': ['accessibilityID: "calendar.offlineBanner"'],
   'Views/Notes/NotesView.swift': ['accessibilityID: "notes.offlineBanner"'],
