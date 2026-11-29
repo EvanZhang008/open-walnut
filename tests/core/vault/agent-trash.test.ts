@@ -65,6 +65,16 @@ describe('password_trash', () => {
     expect(await agentTrash(input(id), deps)).toMatchObject({ status: 'trashed' })
   })
 
+  it('restore takes an item back out of the trash (a wrong pick of which copy to keep), logged; Never stays the person\'s', async () => {
+    const id = await make()
+    await agentTrash(input(id), deps)
+    expect(await agentTrash(input(id, { restore: true }), deps)).toMatchObject({ status: 'restored', item: { id } })
+    expect((await getItem(id)).trashedAt).toBeFalsy()
+    expect((await readAgentLog(5))[0]).toMatchObject({ kind: 'restored', itemId: id })
+    const never = await make({ agentAccess: 'never' })
+    await expect(agentTrash(input(never, { restore: true }), deps)).rejects.toMatchObject({ code: 'agent_never' })
+  })
+
   it('names the item by its exact id only, never a title or a site', async () => {
     await make()
     await expect(agentTrash(input(`Example ${n}`), deps)).rejects.toMatchObject({ code: 'not_found' })

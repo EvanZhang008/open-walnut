@@ -72,7 +72,7 @@ export interface AgentGrant {
 export interface AgentPolicy { agents: AgentsSwitch; grantMs: number; bitwardenWhileLocked?: boolean; grants: AgentGrant[] }
 export interface AgentLogEntry {
   at: string
-  kind: 'released' | 'fill' | 'asked' | 'denied' | 'refused' | 'expired' | 'listed' | 'revoked' | 'synced' | 'trashed' | 'switched'
+  kind: 'released' | 'fill' | 'asked' | 'denied' | 'refused' | 'expired' | 'listed' | 'revoked' | 'synced' | 'trashed' | 'switched' | 'restored'
   itemId?: string; itemTitle?: string; fields?: string[]; purpose?: string
   via?: 'allow' | 'grant' | 'approval' | 'approvals-off'; reason?: string; approvalId?: string
   taskId?: string; taskTitle?: string; sessionId?: string; host?: string; command?: string

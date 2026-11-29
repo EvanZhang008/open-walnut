@@ -13,13 +13,14 @@
  * approved. Lock all ends every move still asked for (endAllTrashAsks, with agent.ts endAllGrants,
 whose caller cancels the cards), and a move of the switch since the ask, in this process, withdraws it (the epoch). The item is
  * named by its exact id only, never by a name or a site, so one call moves one item the agent chose
- * on purpose. Brakes: a few asks waiting at once, and a cap on moves in ten minutes. Asks and the
+ * on purpose. `restore` takes an item back out of the trash (the undo of a wrong pick of which
+ * duplicate to keep, 2026-11-29), under the same Off, Never and sensitive rules. Brakes: a few asks waiting at once, and a cap on moves in ten minutes. Asks and the
  * brake are kept across a restart (keptMap).
  */
 import { appendAgentLog } from './agent-log.js'
 // Types only: agent.ts imports this module (endAllTrashAsks), so its values are read in the call.
 import type { AgentRequester, AgentsSwitch, ApprovalCreator, ApprovalWaiter } from './agent.js'
-import { getItem, trashItem } from './items.js'
+import { getItem, restoreItem, trashItem } from './items.js'
 import { VaultError } from './state.js'
 import { TRASH_DAYS } from './types.js'
 import { keptMap } from '../kept-asks.js'
@@ -36,10 +37,13 @@ export interface TrashInput {
   agents: AgentsSwitch
   /** The approval a pending answer named, once the person answered it. */
   approval?: { id: string; token: string }
+  /** Take the item back out of the trash instead (the undo of a move, no approval: nothing is lost by it). */
+  restore?: boolean
 }
 
 export type TrashResult =
   | { status: 'trashed'; item: { id: string; title: string }; via: 'approvals-off' | 'approval' }
+  | { status: 'restored'; item: { id: string; title: string } }
   | { status: 'pending'; requestId: string; waitToken: string; expiresAt: string; item: { id: string; title: string } }
 
 /** Each asker's recent moves (the brake), and the approvals asked for: which item, asker and epoch each is for. */
@@ -93,6 +97,16 @@ export async function agentTrash(input: TrashInput, deps: { createApproval: Appr
   if (item.agentAccess === 'never' || item.sensitive) {
     await appendAgentLog({ kind: 'refused', reason: 'agent_never', ...logBase(view, purpose, r) })
     throw new VaultError(`"${item.title}" is kept from agents (Never or sensitive): ask the person to move it in Passwords.`, 403, 'agent_never')
+  }
+
+  if (input.restore) {
+    if (!item.trashedAt) return { status: 'restored', item: view }
+    const mine = (recent.get(asker) ?? []).filter((t) => now - t < TRASH_WINDOW_MS)
+    if (mine.length >= TRASH_MAX) throw new VaultError(`This task moved ${TRASH_MAX} items in ${TRASH_WINDOW_MS / 60_000} minutes; wait, or ask the person.`, 429, 'agent_rate')
+    recent.set(asker, [...mine, now])
+    await restoreItem(item.id)
+    await appendAgentLog({ kind: 'restored', ...logBase(view, purpose, r) })
+    return { status: 'restored', item: view }
   }
 
   let via: 'approvals-off' | 'approval' = 'approvals-off'

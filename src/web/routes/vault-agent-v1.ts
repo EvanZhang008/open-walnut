@@ -7,7 +7,7 @@
  *   POST /api/v1/vault/agent/use/:id/wait          { token, wait_ms? } → released | pending | expired | canceled (403 denied)
  *   POST /api/v1/vault/agent/use/:id/cancel        { token }
  *   POST /api/v1/vault/agent/bitwarden-while-locked { approval?: { id, token } } → on | pending (bitwarden-switch-ask.ts)
- *   POST /api/v1/vault/agent/trash                 { item: <id>, purpose, approval?: { id, token } } → trashed | pending (agent-trash.ts)
+ *   POST /api/v1/vault/agent/trash                 { item: <id>, purpose, approval?: { id, token }, restore? } → trashed | pending | restored (agent-trash.ts)
  *
  * and the person's own view of it (a vault session, vault-v1.ts's gate):
  *
@@ -171,6 +171,7 @@ vaultAgentV1Router.post('/vault/agent/trash', async (req, res, next) => {
       purpose: String(body.purpose ?? ''),
       requester: await requesterOf(req, body),
       agents: await agentsSwitch(),
+      ...(body.restore === true ? { restore: true } : {}),
       ...(a && typeof a.id === 'string' && typeof a.token === 'string' ? { approval: { id: a.id, token: a.token } } : {}),
     }, { createApproval, waitApproval, asksPerson: () => asksPerson() })
   })

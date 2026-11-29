@@ -156,16 +156,18 @@ defineOp({
     'Move one vault item to the trash, by its exact id (password_list), when the user asked for it (a duplicate, an old login). The trash is the '
     + 'undo: the item stays there 30 days, where the user can restore it, and is removed after. Approvals off: it goes ahead and is listed under what '
     + 'went ahead unasked; approvals on: `status: "pending"` with requestId and waitToken, then call again with `approval: {id, token}` once the '
-    + 'user approved. Refusals: agent_never (a Never or sensitive item stays theirs to move), agents_off, denied, withdrawn (Lock all since: ask again), too_many_asks, agent_rate, vault_locked, not_found.',
+    + 'user approved. `restore: true` takes an item back out of the trash (a wrong pick), no approval. Refusals: agent_never (a Never or sensitive item stays theirs to move), agents_off, denied, withdrawn (Lock all since: ask again), too_many_asks, agent_rate, vault_locked, not_found.',
   input: {
     item: z.string().min(1).max(200).describe('The item id from password_list'),
     purpose: z.string().min(4).max(200).describe('Why, in a few words the user reads'),
     approval: z.object({ id: z.string().min(1), token: z.string().min(1) }).optional().describe('The pending answer\'s requestId and waitToken, once the user approved'),
+    restore: z.boolean().optional().describe('true: take the item back out of the trash instead (the undo of a wrong move; no approval)'),
   },
   bind: { method: 'POST', path: '/vault/agent/trash' },
   mapResult: ({ body }) => {
     const b = (body ?? {}) as { status?: string; item?: { id: string; title: string } }
     const name = b.item ? `"${b.item.title}" [${b.item.id}]` : 'the item'
+    if (b.status === 'restored') return withOutcome(body as Record<string, unknown>, `Took ${name} back out of the trash.`, 'Tell the user.')
     return b.status === 'pending'
       ? withOutcome(body as Record<string, unknown>, `Waiting for the user to approve moving ${name} to the trash.`, 'Call password_trash again with approval {id: requestId, token: waitToken} after they answer.')
       : withOutcome(body as Record<string, unknown>, `Moved ${name} to the trash.`, 'Tell the user; they can restore it from the trash in Passwords.')
