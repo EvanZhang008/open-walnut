@@ -57,6 +57,30 @@ export interface DrawingApi {
   /** The file under a new name (same folder); a stale revision throws DrawingConflictError. */
   rename(path: string, revision: string, title: string): Promise<DrawingDocument>;
   list(scope: { taskId?: string; sessionId?: string }): Promise<DrawingListItem[]>;
+  /** A task's whole project: its drawings and the folder they go in (null: an older server). */
+  listProject?(scope: { taskId?: string; sessionId?: string }): Promise<ProjectDrawings | null>;
+}
+
+export interface ProjectDrawings {
+  /** The project's drawings folder: the key its last used drawing is kept under. */
+  folder: string;
+  drawings: DrawingListItem[];
+}
+
+function listRows(value: { drawings?: unknown } | null | undefined): DrawingListItem[] {
+  const rows = Array.isArray(value?.drawings) ? value.drawings : [];
+  return rows.flatMap((row): DrawingListItem[] => {
+    if (!row || typeof row !== 'object') return [];
+    const r = row as Record<string, unknown>;
+    if (typeof r.path !== 'string') return [];
+    return [{
+      path: r.path,
+      title: typeof r.title === 'string' && r.title.trim() ? r.title : 'Untitled drawing',
+      updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : '',
+      ...(typeof r.createdAt === 'string' ? { createdAt: r.createdAt } : {}),
+      ...(typeof r.taskId === 'string' ? { taskId: r.taskId } : {}),
+    }];
+  });
 }
 
 function asDocument(value: unknown): DrawingDocument {
@@ -105,19 +129,14 @@ export const drawingApi: DrawingApi = {
     const params: Record<string, string> = {};
     if (scope.taskId) params.taskId = scope.taskId;
     if (scope.sessionId) params.sessionId = scope.sessionId;
-    const value = await apiGet<{ drawings?: unknown }>('/api/drawings', params);
-    const rows = Array.isArray(value?.drawings) ? value.drawings : [];
-    return rows.flatMap((row): DrawingListItem[] => {
-      if (!row || typeof row !== 'object') return [];
-      const r = row as Record<string, unknown>;
-      if (typeof r.path !== 'string') return [];
-      return [{
-        path: r.path,
-        title: typeof r.title === 'string' && r.title.trim() ? r.title : 'Untitled drawing',
-        updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : '',
-        ...(typeof r.taskId === 'string' ? { taskId: r.taskId } : {}),
-      }];
-    });
+    return listRows(await apiGet<{ drawings?: unknown }>('/api/drawings', params));
+  },
+  async listProject(scope) {
+    const params: Record<string, string> = { within: 'project' };
+    if (scope.taskId) params.taskId = scope.taskId;
+    if (scope.sessionId) params.sessionId = scope.sessionId;
+    const value = await apiGet<{ drawings?: unknown; projectFolder?: unknown }>('/api/drawings', params);
+    return typeof value?.projectFolder === 'string' ? { folder: value.projectFolder, drawings: listRows(value) } : null;
   },
 };
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { continueList } from '../../web/src/components/drawing/text-lists';
 import { stylePanelWanted } from '../../web/src/components/drawing/style-panel';
+import { drawingToOpen, parseView, viewText } from '../../web/src/components/drawing/drawing-open-rule';
 
 /** Enter at the end of `value` (or at the `|` in it). */
 function enter(text: string) {
@@ -56,5 +57,29 @@ describe('the style panel key', () => {
     expect(stylePanelWanted(els, { ...base, activeTool: { type: 'eraser' } })).toBe(false);
     expect(stylePanelWanted(els, { ...base, selectedElementIds: { b: true } })).toBe(false);
     expect(stylePanelWanted(els, { ...base, viewModeEnabled: true, activeTool: { type: 'rectangle' } })).toBe(false);
+  });
+});
+
+describe('which drawing opens (last used in the project, else the newest made, else a new one)', () => {
+  const rows = [
+    { path: 'p/a.excalidraw', title: 'a', updatedAt: '2026-11-29T10:00:00Z', createdAt: '2026-11-01T00:00:00Z' },
+    { path: 'p/b.excalidraw', title: 'b', updatedAt: '2026-11-20T00:00:00Z', createdAt: '2026-11-20T00:00:00Z' },
+    { path: 'p/c.excalidraw', title: 'c', updatedAt: '2026-11-25T00:00:00Z' },
+  ];
+  it('opens the last used while it exists', () => {
+    expect(drawingToOpen('p/a.excalidraw', rows)).toBe('p/a.excalidraw');
+  });
+  it('else the one made last (an older server: its last change)', () => {
+    expect(drawingToOpen('p/gone.excalidraw', rows)).toBe('p/c.excalidraw');
+    expect(drawingToOpen('', rows.slice(0, 2))).toBe('p/b.excalidraw');
+  });
+  it('else none', () => {
+    expect(drawingToOpen('p/a.excalidraw', [])).toBeNull();
+  });
+  it('keeps a view as text and refuses a bad one', () => {
+    expect(parseView(viewText({ zoom: 1.5, scrollX: -120.4, scrollY: 33.6 }))).toEqual({ zoom: 1.5, scrollX: -120, scrollY: 34 });
+    expect(parseView('')).toBeNull();
+    expect(parseView('0|1|2')).toBeNull();
+    expect(parseView('x|1|2')).toBeNull();
   });
 });

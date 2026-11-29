@@ -51,6 +51,8 @@ export interface DrawingListItem {
   path: string;
   title: string;
   updatedAt: string;
+  /** When the file was made (older servers leave it out). */
+  createdAt?: string;
   taskId?: string;
 }
 

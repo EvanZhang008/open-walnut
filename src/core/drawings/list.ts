@@ -20,6 +20,8 @@ export interface DrawingListEntry {
   title: string
   revision: string
   updatedAt: string
+  /** When the file was made (its birth time; the change time where the file system has none). */
+  createdAt: string
   taskId?: string
 }
 
@@ -79,7 +81,7 @@ export async function locateTaskFolder(task: TaskPlacement): Promise<string> {
 
 const revisionCache = new Map<string, { mtimeMs: number; size: number; revision: string }>()
 
-async function cachedRevision(abs: string): Promise<{ revision: string; mtimeMs: number } | null> {
+async function cachedRevision(abs: string): Promise<{ revision: string; mtimeMs: number; birthtimeMs: number } | null> {
   let stat
   try {
     stat = await fsp.lstat(abs)
@@ -88,11 +90,12 @@ async function cachedRevision(abs: string): Promise<{ revision: string; mtimeMs:
   }
   if (!stat.isFile() || stat.size > MAX_SCENE_BYTES) return null
   const hit = revisionCache.get(abs)
-  if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return { revision: hit.revision, mtimeMs: stat.mtimeMs }
+  const birthtimeMs = stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.mtimeMs
+  if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) return { revision: hit.revision, mtimeMs: stat.mtimeMs, birthtimeMs }
   const bytes = await fsp.readFile(abs, 'utf-8')
   const revision = await runCodec<string>('hash', bytes, isLargeScene(bytes.length))
   revisionCache.set(abs, { mtimeMs: stat.mtimeMs, size: stat.size, revision })
-  return { revision, mtimeMs: stat.mtimeMs }
+  return { revision, mtimeMs: stat.mtimeMs, birthtimeMs }
 }
 
 /** For tests: forget the cached revisions. */
@@ -100,10 +103,21 @@ export function resetRevisionCache(): void {
   revisionCache.clear()
 }
 
-export async function listDrawings(input: { taskId?: unknown; sessionId?: unknown }): Promise<DrawingListEntry[]> {
+/**
+ * The drawings a request names, newest first: a task's (its folders), with `within: 'project'` its
+ * whole project's (the project's drawings folder and the task's own folders), or with no task every
+ * drawing.
+ */
+export async function listDrawings(input: { taskId?: unknown; sessionId?: unknown; within?: 'task' | 'project' }): Promise<DrawingListEntry[]> {
+  return (await listDrawingsIn(input)).drawings
+}
+
+/** The same, with the folder the project's drawings go in when the list is a project's. */
+export async function listDrawingsIn(input: { taskId?: unknown; sessionId?: unknown; within?: 'task' | 'project' }): Promise<{ drawings: DrawingListEntry[]; projectFolder?: string }> {
   const task = await resolveDrawingTask(input)
   const { tree } = await getNotesTree()
-  const roots = task ? taskFolders(tree, task.id).map((p) => `${p}/`) : null
+  const projectFolder = task && input.within === 'project' ? path.posix.dirname(taskFolderFor(task)) : undefined
+  const roots = task ? [...taskFolders(tree, task.id), ...(projectFolder ? [projectFolder] : [])].map((p) => `${p}/`) : null
   const candidates: string[] = []
   walkFiles(tree, (node) => {
     if (!node.path.toLowerCase().endsWith(SCENE_EXT)) return
@@ -122,10 +136,11 @@ export async function listDrawings(input: { taskId?: unknown; sessionId?: unknow
     const rev = await cachedRevision(abs)
     if (!rev) return null
     const taskId = taskIdOfPath(rel)
-    return { path: rel, title: titleOfScenePath(rel), revision: rev.revision, updatedAt: new Date(rev.mtimeMs).toISOString(), ...(taskId ? { taskId } : {}) }
+    return { path: rel, title: titleOfScenePath(rel), revision: rev.revision, updatedAt: new Date(rev.mtimeMs).toISOString(), createdAt: new Date(rev.birthtimeMs).toISOString(), ...(taskId ? { taskId } : {}) }
   })
   // Every drawing, newest first: none is hidden behind a cap.
-  return entries
+  const drawings = entries
     .filter((e): e is DrawingListEntry => e !== null)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.path.localeCompare(b.path))
+  return projectFolder ? { drawings, projectFolder } : { drawings }
 }

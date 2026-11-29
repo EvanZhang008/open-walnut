@@ -33,6 +33,15 @@ export function hasUnsavedSketch(store: DraftStore, key: string): boolean {
   return !!draft?.scene && sceneHasContent(draft.scene);
 }
 
+/** The composer's draft already has a drawing of its own: a file it made or opened, or content. */
+export function sketchHasOwn(store: DraftStore, key: string): boolean {
+  store.adopt?.(key);
+  const raw = store.read(key);
+  const value = raw ? parseJson(raw) : null;
+  const draft = value ? parseSketchDraft(value) : null;
+  return !!draft?.path || (!!draft?.scene && sceneHasContent(draft.scene));
+}
+
 export type FileDraft = { baseRevision: string; scene: DrawingScene };
 export type SketchDraft = { path?: string; baseRevision?: string; scene?: DrawingScene; createId?: string };
 

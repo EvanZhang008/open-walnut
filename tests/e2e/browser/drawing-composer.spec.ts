@@ -265,12 +265,13 @@ test.describe('Draw in the composer (drawing_app)', () => {
     expect(mine).toBeGreaterThan(added.x);
     expect(mine).not.toBe(THEIRS_X);
 
-    // Attach PNG: the picture joins the message, the file stays, the next Draw is new.
+    // Attach PNG: the picture joins the message, the file stays, and the next Draw opens it again
+    // (the project's last used drawing, drawing-open-rule.ts).
     await again.getByRole('button', { name: 'Attach PNG', exact: true }).click();
     await expect(again).toHaveCount(0);
     await expect(panel.locator('.chat-image-preview')).toHaveCount(1);
     const fresh = await openDraw(page, panel);
-    await expect(status(fresh)).toHaveText('Saved to Notes when you draw');
+    await expect(ws(fresh)).toHaveAttribute('data-drawing-path', filePath, { timeout: 30_000 });
     await shot(page, 'fresh-after-attach');
     const kept = await page.request.get(`/api/drawings/file?path=${encodeURIComponent(filePath)}`);
     expect(kept.ok()).toBe(true);
@@ -446,10 +447,10 @@ test.describe('Draw in the composer (drawing_app)', () => {
     await inA.getByRole('button', { name: 'Close drawing' }).click();
     await expect(inA).toHaveCount(0);
 
-    // B's Draw is B's own: a new one, with A's under "Other drawings" a click away.
+    // B's Draw, in the same project, opens the project's last used drawing (2026-11-29, the user:
+    // "default go to last used page for this proejct"), while B's own list stays B's.
     const inB = await openDraw(page, panelB);
-    await expect(status(inB)).toHaveText('Saved to Notes when you draw');
-    await expect(ws(inB)).not.toHaveAttribute('data-drawing-path', /./);
+    await expect(ws(inB)).toHaveAttribute('data-drawing-path', fileA, { timeout: 30_000 });
     await showList(inB);
     await expect(inB.locator('.drawing-workspace-files')).toContainText('No drawings in this task yet');
     await expect(inB.getByRole('list', { name: 'Other drawings' })).toBeVisible();
@@ -498,7 +499,7 @@ test.describe('Draw in the composer (drawing_app)', () => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const res = await page.request.post('/api/sessions/quick-start', {
-      data: { cwd: path.join(fixture.home(), 'projects'), message: 'Plan the review service', project: 'Drawing Fixture', engine: 'claude' },
+      data: { cwd: path.join(fixture.home(), 'projects'), message: 'Plan the review service', project: 'Drawing Names', engine: 'claude' },
     });
     expect(res.ok(), await res.text()).toBe(true);
     const { sessionId, taskId } = await res.json() as { sessionId: string; taskId: string };
@@ -527,7 +528,7 @@ test.describe('Draw in the composer (drawing_app)', () => {
       return res?.ok() ? (await res.json() as Doc).title : '';
     }, { timeout: 30_000 }).toMatch(/^Order/);
     const named = await onServer(page, dialog);
-    expect(named.path).toMatch(/^Projects\/Drawing Fixture\/[^/]+\/Order[^/]*\.excalidraw$/);
+    expect(named.path).toMatch(/^Projects\/Drawing Names\/[^/]+\/Order[^/]*\.excalidraw$/);
     expect(path.basename(path.dirname(named.path))).toMatch(new RegExp(`\\(${taskId.replace(/[^A-Za-z0-9_-]/g, '-')}\\)$`));
     const bar = dialog.locator('.drawing-workspace-bar');
     await expect(bar.locator('.drawing-workspace-title')).toHaveText(named.title);
@@ -556,7 +557,7 @@ test.describe('Draw in the composer (drawing_app)', () => {
     await expect(dialog).toHaveCount(0);
     if (await page.locator('.sidebar.collapsed').count()) await page.locator('.sidebar-collapse-btn').click();
     await page.getByTestId('sidebar-core-app-notes').click();
-    const folders = ['Projects', 'Projects/Drawing Fixture', path.dirname(renamed.path)];
+    const folders = ['Projects', 'Projects/Drawing Names', path.dirname(renamed.path)];
     for (const folder of folders) {
       const node = page.locator(`.notes-tree-folder[data-node-path="${folder}"]`);
       await expect(node).toBeVisible({ timeout: 30_000 });
@@ -574,7 +575,7 @@ test.describe('Draw in the composer (drawing_app)', () => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const res = await page.request.post('/api/sessions/quick-start', {
-      data: { cwd: path.join(fixture.home(), 'projects'), message: 'Sketch the checkout flow', project: 'Drawing Fixture', engine: 'claude' },
+      data: { cwd: path.join(fixture.home(), 'projects'), message: 'Sketch the checkout flow', project: 'Drawing Tab', engine: 'claude' },
     });
     expect(res.ok(), await res.text()).toBe(true);
     const { sessionId, taskId } = await res.json() as { sessionId: string; taskId: string };
@@ -591,9 +592,9 @@ test.describe('Draw in the composer (drawing_app)', () => {
     await open.getByTestId('session-menu-apps').click();
     const pane = page.getByTestId('session-app-pane');
     await expect(pane).toHaveAttribute('data-app-key', 'walnut-drawing:main', { timeout: 60_000 });
-    // A session with no drawing yet offers a new one.
-    await pane.getByRole('button', { name: 'New drawing' }).last().click({ timeout: 60_000 });
+    // A project with no drawing yet opens a new one.
     await expect(pane.locator('canvas.excalidraw__canvas.interactive')).toBeVisible({ timeout: 60_000 });
+    await expect(status(pane)).toHaveText('Saved to Notes when you draw');
     await expect(panel.locator('.session-panel-chat-col')).toBeVisible();
     const chip = panel.getByTestId('session-app-chip');
     await expect(chip).toHaveText('Drawing');

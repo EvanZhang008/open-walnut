@@ -1,7 +1,8 @@
 /**
  * Drawing routes: editable `.excalidraw` scenes in the Notes vault (core/drawings/store.ts).
  *
- *   GET  /api/drawings?taskId&sessionId   {drawings:[{path,title,revision,updatedAt,taskId?}]}
+ *   GET  /api/drawings?taskId&sessionId&within=project   {drawings:[{path,title,revision,updatedAt,createdAt,taskId?}],projectFolder?}
+ *        (within=project: the task's whole project, and the folder its drawings go in)
  *   POST /api/drawings {title?,taskId?,sessionId?,firstText?,clientId?}   a new empty drawing; with no
  *        title Walnut names it from firstText's first line, else the task's title, else the date; a
  *        repeat of the same clientId (a retry whose answer was lost) answers the file the first made
@@ -37,7 +38,7 @@ import { isFollower } from '../../core/server-role.js'
 import { isNeedsLeaderError, NeedsLeaderError } from '../../core/replication/needs-leader.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import {
-  appendToDrawing, createDrawing, DrawingConflictError, editDrawing, listDrawings, readDrawing, renameDrawing, renderDrawing,
+  appendToDrawing, createDrawing, DrawingConflictError, editDrawing, listDrawingsIn, readDrawing, renameDrawing, renderDrawing,
   sceneBytesOf, writeDrawing, writeDrawingBody, type DrawingDoc,
 } from '../../core/drawings/store.js'
 import { DrawingInputError, DrawingServiceError } from '../../core/drawings/scene.js'
@@ -148,7 +149,8 @@ function fail(res: Response, next: NextFunction, err: unknown): void {
 drawingsRouter.get('/', async (req, res, next) => {
   try {
     res.setHeader('Cache-Control', 'no-cache')
-    res.json({ drawings: await listDrawings({ taskId: req.query.taskId, sessionId: req.query.sessionId }) })
+    const within = req.query.within === 'project' ? 'project' : 'task'
+    res.json(await listDrawingsIn({ taskId: req.query.taskId, sessionId: req.query.sessionId, within }))
   } catch (err) {
     fail(res, next, err)
   }

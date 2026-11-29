@@ -17,7 +17,7 @@ import { closeDb } from '../../../src/core/task-db.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import {
-  appendToDrawing, createDrawing, DrawingConflictError, editDrawing, listDrawings, readDrawing, renderDrawing, resetDrawingCaches,
+  appendToDrawing, createDrawing, DrawingConflictError, editDrawing, listDrawings, listDrawingsIn, readDrawing, renderDrawing, resetDrawingCaches,
   sceneBytesOf, writeDrawing, writeDrawingBody, type DrawingDoc,
 } from '../../../src/core/drawings/store.js'
 import { DrawingInputError, emptyScene, MAX_SCENE_BYTES, sceneRevision } from '../../../src/core/drawings/scene.js'
@@ -87,6 +87,23 @@ describe('placement', () => {
     for (const d of listed) expect(d).toMatchObject({ taskId, revision: expect.any(String), updatedAt: expect.any(String) })
     const all = await listDrawings({})
     expect(all.length).toBeGreaterThanOrEqual(listed.length + 3)
+  })
+
+  it('lists a task\'s whole project with its folder, and when each drawing was made', async () => {
+    const { task: other } = await addTask({ title: 'Another task here', project: PROJECT })
+    const theirs = await createDrawing({ taskId: other.id, title: 'Theirs' })
+    const { task: elsewhere } = await addTask({ title: 'Somewhere else', project: 'Elsewhere' })
+    const away = await createDrawing({ taskId: elsewhere.id, title: 'Away' })
+    const own = await listDrawingsIn({ taskId })
+    expect(own.projectFolder).toBeUndefined()
+    expect(own.drawings.map((d) => d.path)).not.toContain(theirs.path)
+    const project = await listDrawingsIn({ taskId, within: 'project' })
+    const paths = project.drawings.map((d) => d.path)
+    expect(paths).toContain(theirs.path)
+    expect(paths).not.toContain(away.path)
+    for (const d of own.drawings) expect(paths).toContain(d.path)
+    expect(theirs.path.startsWith(`${project.projectFolder}/`)).toBe(true)
+    for (const d of project.drawings) expect(Date.parse(d.createdAt)).toBeGreaterThan(0)
   })
 
   it('answers 404 for a task or session that does not exist, never Inbox', async () => {

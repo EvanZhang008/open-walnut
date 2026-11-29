@@ -9,7 +9,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { seedColumns } from './draft-helpers';
-import { startSessionAt, panelFor } from './engine-settings-popover-helpers';
+import { panelFor, openPlusMenu } from './engine-settings-popover-helpers';
 import { useDrawingFixture } from './plugin-fixture';
 import { openKebabGroup } from './kebab-group-helpers';
 
@@ -59,7 +59,11 @@ async function press(page: Page, [x1, y1]: [number, number], [x2, y2]: [number, 
 test('the Drawing tab: lists and style fold away, the style sits bottom left, text lists and wrapping', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  const sid = await startSessionAt(page.request, path.join(fixture.home(), 'projects'), 'claude');
+  const res = await page.request.post('/api/sessions/quick-start', {
+    data: { cwd: path.join(fixture.home(), 'projects'), message: 'Design a cron scheduler', project: 'Drawing Panels', engine: 'claude' },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const { sessionId: sid } = await res.json() as { sessionId: string };
   await seedColumns(page, [sid]);
   await page.evaluate((url) => { location.href = url; }, `${fixture.base()}/`);
   const panel = panelFor(page, sid);
@@ -68,7 +72,7 @@ test('the Drawing tab: lists and style fold away, the style sits bottom left, te
   const open = await openKebabGroup(page.locator('.task-kebab-menu:visible'), 'session-kebab-open');
   await open.getByTestId('session-menu-apps').click();
   const pane = page.getByTestId('session-app-pane');
-  await pane.getByRole('button', { name: 'New drawing' }).last().click({ timeout: 60_000 });
+  // Nothing drawn in this project yet: a new drawing opens.
   const canvas = canvasOf(pane);
   await expect(canvas).toBeVisible({ timeout: 60_000 });
 
@@ -151,5 +155,70 @@ test('the Drawing tab: lists and style fold away, the style sits bottom left, te
   await keyOf(pane).click();
   await expect(panelOf(pane)).toBeHidden();
   await expect(keyOf(pane)).toHaveText('Style');
+  expect(errors).toEqual([]);
+});
+
+// 2026-11-29, the user: "default go to last used page for this proejct, if not found, go to last
+// created one for this page, if no, open new", then "alos I mean the same location of the drawing".
+test('a session opens its project\'s last used drawing, else its newest, where it was left', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const start = async (message: string) => {
+    const res = await page.request.post('/api/sessions/quick-start', {
+      data: { cwd: path.join(fixture.home(), 'projects'), message, project: 'Drawing Open Rule', engine: 'claude' },
+    });
+    expect(res.ok(), await res.text()).toBe(true);
+    return await res.json() as { sessionId: string; taskId: string };
+  };
+  const one = await start('Plan the order flow');
+  const two = await start('Plan the payment flow');
+  const make = async (title: string) => {
+    const res = await page.request.post('/api/drawings', { data: { title, taskId: one.taskId, firstText: title } });
+    expect(res.ok(), await res.text()).toBe(true);
+    return (await res.json() as { path: string }).path;
+  };
+  const older = await make('Older map');
+  await page.waitForTimeout(1100);
+  const newer = await make('Newer map');
+  await seedColumns(page, [two.sessionId]);
+  await page.evaluate((url) => { location.href = url; }, `${fixture.base()}/`);
+  const panel = panelFor(page, two.sessionId);
+  await expect(panel.locator('.task-kebab-btn')).toBeVisible({ timeout: 60_000 });
+
+  // Another task's session in the same project, nothing used yet: the newest made opens.
+  await panel.locator('.task-kebab-btn').click();
+  const open = await openKebabGroup(page.locator('.task-kebab-menu:visible'), 'session-kebab-open');
+  await open.getByTestId('session-menu-apps').click();
+  const pane = page.getByTestId('session-app-pane');
+  await expect(ws(pane)).toHaveAttribute('data-drawing-path', newer, { timeout: 60_000 });
+  await expect(canvasOf(pane)).toBeVisible({ timeout: 60_000 });
+
+  // The older one used, and moved to another spot.
+  const toggle = pane.locator('.drawing-workspace-files-toggle');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await pane.locator('.drawing-workspace-file').filter({ hasText: 'Older map' }).first().click();
+  await expect(ws(pane)).toHaveAttribute('data-drawing-path', older, { timeout: 30_000 });
+  await expect(canvasOf(pane)).toBeVisible({ timeout: 60_000 });
+  const host = pane.locator('.drawing-canvas-host');
+  const before = await host.getAttribute('data-scroll-x');
+  const box = (await canvasOf(pane).boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(240, 160);
+  await expect(host).not.toHaveAttribute('data-scroll-x', before ?? '');
+  await page.waitForTimeout(800);
+  const left = { x: await host.getAttribute('data-scroll-x'), y: await host.getAttribute('data-scroll-y'), zoom: await host.getAttribute('data-zoom') };
+  await panel.getByTestId('session-app-chip').click();
+  await expect(page.getByTestId('session-app-pane')).toHaveCount(0);
+
+  // The composer's Draw: the project's last used, at the spot it was left.
+  const menu = await openPlusMenu(panel);
+  await menu.getByRole('menuitem', { name: 'Draw', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Drawing', exact: true });
+  await expect(ws(dialog)).toHaveAttribute('data-drawing-path', older, { timeout: 60_000 });
+  const again = dialog.locator('.drawing-canvas-host');
+  await expect(again).toHaveAttribute('data-scroll-x', left.x!, { timeout: 30_000 });
+  await expect(again).toHaveAttribute('data-scroll-y', left.y!);
+  await expect(again).toHaveAttribute('data-zoom', left.zoom!);
+  await shot(page, '06-draw-opens-last-used');
   expect(errors).toEqual([]);
 });

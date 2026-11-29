@@ -30,6 +30,8 @@ import { useNoticeDismiss } from '@/utils/notice-dismiss';
 import { DrawingConflictError, drawingApi, drawingErrorMessage, requestDiagram, type DrawingApi } from './drawing-api';
 import { exportFileName, otherDrawings, sceneElementCount, sceneHasContent, sceneText, type DrawingListItem, type DrawingScene } from './drawing-scene';
 import { DrawingSync, NOT_SAVED_YET, hasUnsavedSketch, newSketchKey, sketchDraftKey, type DrawingSnapshot, type DrawingSource } from './drawing-sync';
+import { sketchHasOwn } from './drawing-drafts';
+import { useDrawingView, useProjectOpening } from './use-drawing-open';
 import { tabDrawingStore } from './drawing-store';
 import { drawingErrorWords } from './drawing-error-line';
 import { addCatalogLibrary, tabLibrary } from './drawing-library';
@@ -230,8 +232,14 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
   // Where "New drawing" sketches here: the composer's draft, else this place's own key.
   const newKey = sketchKey ?? newSketchKey(scopeId);
 
+  // A session's tab that names no drawing and the composer's Draw with an empty draft open what the
+  // project rule picks (drawing-open-rule.ts): its last used drawing, else its newest, else a new one.
+  const [ruleDecides] = useState(() => Boolean(scope.taskId || scope.sessionId) && (
+    view.place === 'beside' ? !documentPath && !hasUnsavedSketch(draftStore, newKey)
+      : view.place === 'composer' ? !!sketchKey && !sketchHasOwn(draftStore, sketchKey) : false));
   const firstSource = (): DrawingSource | null => {
     if (documentPath) return { kind: 'file', path: documentPath };
+    if (ruleDecides) return null;
     if (sketchKey) return { kind: 'sketch', key: sketchKey };
     // A new drawing not in Notes yet (a reload while offline) comes back first.
     if (hasUnsavedSketch(draftStore, newKey)) return { kind: 'sketch', key: newKey };
@@ -361,14 +369,15 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
     }).catch((err) => { if (mounted.current) setListError(drawingErrorMessage(err)); });
   }, [api, scope, scoped]);
   useEffect(() => { refreshList(); }, [refreshList]);
-  // A tab beside a session that kept no drawing opens its own newest one (the list puts the task's
-  // own first), so its drawing is there at once; with none, New drawing is offered as before.
-  const openedOwn = useRef(false);
-  useEffect(() => {
-    if (openedOwn.current || view.place !== 'beside' || !scoped || source || !list) return;
-    openedOwn.current = true;
-    if (list[0]) setSource({ kind: 'file', path: list[0].path });
-  }, [list, source, view.place, scoped]);
+  const { deciding } = useProjectOpening({
+    api, scope, decides: ruleDecides, shownPath: view.place === 'preview' ? null : snap?.path ?? null,
+    // Something opened meanwhile (a click in the list) stays.
+    onPick: (path) => setSource((s) => s ?? (sketchKey
+      ? (path ? { kind: 'sketch', key: sketchKey, open: path } : { kind: 'sketch', key: sketchKey })
+      : (path ? { kind: 'file', path } : { kind: 'sketch', key: newKey, fresh: Date.now() }))),
+  });
+  // Each drawing opens where it was left (drawing-open-rule.ts).
+  const drawingView = useDrawingView(snap?.path ?? null);
   const savedRevision = snap?.state === 'saved' ? snap.revision : null;
   useEffect(() => { if (savedRevision) refreshList(); }, [savedRevision, refreshList]);
 
@@ -786,7 +795,8 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
           </div>
         )}
         <div className="drawing-workspace-canvas">
-          {!source && (
+          {!source && deciding && <LoadingState size="pane" className="drawing-canvas-host" title="Opening…" />}
+          {!source && !deciding && (
             <EmptyState size="pane" className="drawing-canvas-host" title="No drawing open"
               hint={filesShown ? 'Open a drawing from the list, or start a new one.' : 'Start a new drawing, or show the list to open one.'}
               action={{ label: 'New drawing', disabled: !!busy, onClick: () => { void createNew(); } }} />
@@ -802,7 +812,8 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
               onLibrarySource={addLibrarySource}
               onScene={(scene: DrawingScene, key: number) => sync.current?.edit(scene, key)}
               onTextEditEnd={() => sync.current?.textEditEnded()}
-              onReady={(handle) => { canvas.current = handle; }} onActivity={onActivity} bottomRoom={overlayRoom} />
+              onReady={(handle) => { canvas.current = handle; }} onActivity={onActivity} bottomRoom={overlayRoom}
+              initialView={drawingView.initialView} onView={drawingView.onView} />
           )}
           {textDialogOpen && (
             <form className="drawing-text-diagram" aria-label="Text to diagram"

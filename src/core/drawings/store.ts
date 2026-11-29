@@ -47,7 +47,7 @@ import {
 } from './vault-files.js'
 
 export { renderDrawing, drawingRenderDir, type DrawingRender } from './render-file.js'
-export { listDrawings, resolveDrawingTask, type DrawingListEntry } from './list.js'
+export { listDrawings, listDrawingsIn, resolveDrawingTask, type DrawingListEntry } from './list.js'
 
 export interface DrawingDoc {
   path: string

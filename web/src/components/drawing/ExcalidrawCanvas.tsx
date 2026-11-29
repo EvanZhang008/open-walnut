@@ -32,6 +32,7 @@ import { applyDiagram, boundsOf, diagramSource, type Bounds, type DiagramEditor 
 import { ActivityTracker, type Activity, type ActivityElement } from './drawing-activity';
 import { pillTop, type SelectionPill } from './canvas-overlay';
 import { attachListContinuation } from './text-lists';
+import type { CanvasView } from './drawing-open-rule';
 import { StylePanelToggle, stylePanelWanted } from './style-panel';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 
@@ -76,6 +77,10 @@ export interface ExcalidrawCanvasProps {
   onReady(handle: DrawingCanvasHandle | null): void;
   /** The text box the person was typing in closed. */
   onTextEditEnd?(): void;
+  /** Where this drawing was left (its zoom and scroll): it opens there instead of fitting its content. */
+  initialView?: CanvasView | null;
+  /** The view moved (zoom or scroll). */
+  onView?(view: CanvasView): void;
   menu?: CanvasMenu;
   /** A diagram is being made: the selection button stays away meanwhile. */
   diagramBusy?: boolean;
@@ -173,13 +178,13 @@ const ICON_DOWNLOAD = 'M12 4v11m0 0-4-4m4 4 4-4M5 19h14';
 const ICON_DIAGRAM = 'M4 5h6v5H4zM14 14h6v5h-6zM7 10v4h7';
 const ICON_TEXT = 'M5 6h14M12 6v12M9 18h6';
 
-export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = false, onScene, onReady, onTextEditEnd, menu, diagramBusy = false, onBrowseLibraries, onLibrarySource, library = tabLibrary, onActivity, bottomRoom = 0 }: ExcalidrawCanvasProps) {
+export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = false, onScene, onReady, onTextEditEnd, initialView = null, onView, menu, diagramBusy = false, onBrowseLibraries, onLibrarySource, library = tabLibrary, onActivity, bottomRoom = 0 }: ExcalidrawCanvasProps) {
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const shownKey = useRef(sceneKey);
   const lastFp = useRef<string | null>(null);
-  const latest = useRef({ scene, sceneKey, onScene, onReady, onLibrarySource, onTextEditEnd, onActivity });
-  latest.current = { scene, sceneKey, onScene, onReady, onLibrarySource, onTextEditEnd, onActivity };
+  const latest = useRef({ scene, sceneKey, onScene, onReady, onLibrarySource, onTextEditEnd, onActivity, onView });
+  latest.current = { scene, sceneKey, onScene, onReady, onLibrarySource, onTextEditEnd, onActivity, onView };
   // The steps tracker, made the first time someone listens; `key` is the scene it diffs from.
   const activity = useRef<{ tracker: ActivityTracker; key: number; selected: unknown } | null>(null);
   const wasEditingText = useRef(false);
@@ -198,7 +203,9 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
   // The first scene only: later ones go in through loadScene, so the editor keeps its view.
   const initialData = useMemo(() => ({
     ...editorData(scene),
-    scrollToContent: true,
+    ...(initialView
+      ? { appState: { ...scene.appState, scrollX: initialView.scrollX, scrollY: initialView.scrollY, zoom: { value: initialView.zoom } } }
+      : { scrollToContent: true }),
     ...(library.isLoaded() ? { libraryItems: library.items() as never } : {}),
   }), []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -361,6 +368,7 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
         el.dataset.zoom = String(appState.zoom.value);
         el.dataset.scrollX = String(Math.round(appState.scrollX));
         el.dataset.scrollY = String(Math.round(appState.scrollY));
+        latest.current.onView?.({ zoom: appState.zoom.value, scrollX: appState.scrollX, scrollY: appState.scrollY });
       }
     }
     const wanted = stylePanelWanted(elements, appState);
