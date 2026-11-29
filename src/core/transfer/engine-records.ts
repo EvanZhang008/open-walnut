@@ -233,7 +233,9 @@ async function carryTasks(io: RecordsIo, i: CarryRecordsInput, from: string, to:
       if (!b) continue;
       await io.write(i.targetHost, join(to, f.name), b);
       n++;
-      try { items.push(JSON.parse(b.toString('utf8'))); } catch { /* kept as it is, not named */ }
+      // A torn item is kept as it is, not named.
+      const item = parseJson(b.toString('utf8'));
+      if (item !== undefined) items.push(item as never);
     } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`Task list item ${f.name} did not come: ${errClause(e)}.`); }
   }
   const order = (x: unknown) => Number((x as { id?: unknown })?.id) || 0;
@@ -349,16 +351,20 @@ async function findIn(io: RecordsIo, host: string, engineDir: string, sid: strin
   return hits.length === 1 ? { kind: 'one', path: hits[0]! } : { kind: hits.length ? 'many' : 'none' };
 }
 
+/** JSON text parsed, or undefined for a torn one (bytes already in hand: no daemon call). */
+function parseJson(text: string): unknown {
+  try { return JSON.parse(text); } catch { /* torn */ }
+  return undefined;
+}
+
 /** The newest time a transcript's user or assistant entry names (ms), or null. */
 function newestEntry(text: string): number | null {
   let newest: number | null = null;
   for (const line of text.split('\n')) {
     if (!line.includes('"timestamp"')) continue;
-    try {
-      const o = JSON.parse(line) as { type?: string; timestamp?: string };
-      const t = (o.type === 'user' || o.type === 'assistant') && o.timestamp ? Date.parse(o.timestamp) : NaN;
-      if (Number.isFinite(t) && (newest === null || t > newest)) newest = t;
-    } catch { /* a torn line */ }
+    const o = parseJson(line) as { type?: string; timestamp?: string } | undefined;
+    const t = o && (o.type === 'user' || o.type === 'assistant') && o.timestamp ? Date.parse(o.timestamp) : NaN;
+    if (Number.isFinite(t) && (newest === null || t > newest)) newest = t;
   }
   return newest;
 }
