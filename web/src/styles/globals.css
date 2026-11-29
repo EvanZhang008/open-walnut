@@ -1199,7 +1199,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   padding: 8px 4px;
   font-size: var(--font-size-md);
   font-weight: 600;
-  color: var(--fg-secondary);
+  color: var(--fg-muted);
   width: 100%;
   text-align: left;
   transition: color 0.15s;
@@ -5650,7 +5650,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   white-space: nowrap;
 }
 .task-group-header:hover .task-group-transcript { text-decoration: underline; }
-.task-group-header:disabled { color: var(--btn-off-text); cursor: default; }
+.task-group-header:disabled { cursor: default; }
 .task-group-header:disabled:hover { background: var(--accent-subtle); }
 /* An agent nested inside an open transcript: its row is a heading, its lane
    renders beneath it (depth is content inside the reader). */
@@ -11581,7 +11581,7 @@ body.walnut-dragging {
   margin-left: 6px;
   border: none;
   background: none;
-  color: var(--fg-secondary);
+  color: var(--fg-muted);
   cursor: pointer;
   font-size: var(--font-size-xs);
   padding: 0 2px;
@@ -11589,7 +11589,8 @@ body.walnut-dragging {
 }
 .detail-summary-refresh:hover:not(:disabled),
 .project-scripts-edit:hover:not(:disabled) { color: var(--fg); }
-.detail-summary-refresh:disabled { cursor: default; color: var(--btn-off-text); }
+/* Refresh is never off: it only waits for the new summary (aria-busy), its "…" says so. */
+.detail-summary-refresh[aria-busy='true'] { cursor: progress; }
 
 /* Tracking note — the project's vault note, rendered inline. The note body
    reuses .todo-detail-note.markdown-body (the same styling the task detail
@@ -11735,7 +11736,7 @@ body.walnut-dragging {
 .todo-group-action-btn {
   font-size: var(--font-size-md);
   line-height: 1;
-  color: var(--fg-secondary);
+  color: var(--fg-muted);
   padding: 2px 5px;
   border-radius: var(--radius-full);
   flex-shrink: 0;
@@ -15235,7 +15236,7 @@ html .sps-section-label.wn-menu-heading {
 .model-picker-refresh {
   background: none;
   border: none;
-  color: var(--fg-secondary);
+  color: var(--fg-muted);
   font-size: var(--font-size-lg);
   cursor: pointer;
   padding: 0 4px;
@@ -19915,6 +19916,9 @@ a.file-link:hover {
   cursor: pointer;
   line-height: 1.4;
 }
+/* The arrows can be off (no match), so they rest at the quiet key's colour and off reads off; the case
+   key and the close are never off and keep the quieter grey. */
+.fv-search-case, .fv-search-close { color: var(--fg-muted); }
 .fv-search-case:hover, .fv-search-nav:hover:not(:disabled), .fv-search-close:hover {
   background: var(--bg-hover);
   color: var(--fg);

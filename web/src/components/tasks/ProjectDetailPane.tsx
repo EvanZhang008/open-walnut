@@ -353,6 +353,7 @@ export function ProjectDetailPane({ project, tasks, onClose, style }: ProjectDet
             className="detail-summary-refresh"
             onClick={refreshSummary}
             disabled={summaryRefreshing}
+            aria-busy={summaryRefreshing || undefined}
             title="Regenerate the AI summary from the current task list"
           >
             {summaryRefreshing ? '…' : '↻'}
