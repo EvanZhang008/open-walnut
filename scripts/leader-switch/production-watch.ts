@@ -127,12 +127,12 @@ function globRe(g: string, uid: string): RegExp {
   return new RegExp(`^${body}${deep ? '/.+' : ''}$`)
 }
 /** The folders whose names `{new}` must not be one of (each listed at the start of the run). */
-export const newParents = (shape: UpdateShape, uid: string): string[] => [...new Set(shape.files.filter((g) => g.includes('/{new}')).map((g) => g.slice(0, g.indexOf('/{new}')).replaceAll('{uid}', uid)))]
+export const newParents = (shape: UpdateShape, uid: string): string[] => [...new Set(shape.files.filter((g) => g.includes('/{new}')).map((g) => g.slice(0, g.indexOf('/{new}')).replaceAll('{uid}', () => uid)))]
 export function matchUpdateFile(file: string, g: string, ctx: UpdateCtx): boolean {
   const m = globRe(g, ctx.uid).exec(file)
   if (!m) return false
   if (!g.includes('{new}')) return true
-  const parent = g.slice(0, g.indexOf('/{new}')).replaceAll('{uid}', ctx.uid)
+  const parent = g.slice(0, g.indexOf('/{new}')).replaceAll('{uid}', () => ctx.uid)
   const was = ctx.before.get(parent)
   // Not listed at the start: no file there can be shown to be new.
   if (was === undefined) return false
