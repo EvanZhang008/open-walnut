@@ -27,7 +27,7 @@ beforeEach(() => {
   fs.writeFileSync(TASKS_FILE, JSON.stringify({ version: 1, tasks: [] }))
   fs.writeFileSync(CONFIG_FILE, yaml.dump({ version: 1, user: { name: 'test' }, defaults: { priority: 'none' }, plugins: { jira: { base_url: 'https://tracker.example.test' } } }))
   away = new Set()
-  setPluginBackendAnswers({ elsewhere: (id) => (away.has(id) ? AWAY : null), heldOn: (id) => (away.has(id) ? 'oldmac' : null), wroteSecretOn: () => null })
+  setPluginBackendAnswers({ elsewhere: (id) => (away.has(id) ? AWAY : null), heldOn: (id) => (away.has(id) ? 'oldmac' : null) })
 })
 
 afterEach(async () => {

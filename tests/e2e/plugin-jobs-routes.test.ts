@@ -91,20 +91,23 @@ describe('plugin jobs routes', () => {
       expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: expect.stringMatching(/^Jira moves to oldmac once that machine says/) } })
       // It wrote a credential of its own on the old machine (that machine's report said so): moving it
       // back here is refused, and nothing is copied.
-      const { setPluginBackendAnswers } = await import('../../src/core/plugins/backend-elsewhere.js')
-      setPluginBackendAnswers({ elsewhere: () => null, heldOn: () => null, wroteSecretOn: (id) => (id === 'jira' ? 'oldmac' : null) })
+      const record = await import('../../src/core/plugins/backend-record.js')
+      record.noteBackendWroteSecret('jira', 'oldmac')
       const back = await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: '' })
       expect(back).toEqual({ status: 400, data: {
         code: 'backend_placement_refused',
         error: 'Jira cannot move back to this machine: while it ran on oldmac it wrote a newer credential there, and the copy here is older. Carrying the newer one over means copying credentials, which is your own decision. Nothing was copied.',
       } })
       expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).toContain('run_on: oldmac')
-      setPluginBackendAnswers(null)
+      // The person signs it in here again: the move back is taken.
+      record.noteBackendSignedInHere('jira')
       expect((await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: '' })).data).toEqual({ pluginId: 'jira', runOn: '__local__' })
       // A plugin the person installed keeps today's meaning: its jobs go to any host.
       expect((await api('PUT', '/api/plugin-runtime/acme-none/jobs/run-on', { runOn: 'devbox' })).data).toEqual({ pluginId: 'acme-none', runOn: 'devbox' })
     } finally {
       await fs.rm(facts, { force: true })
+      await fs.rm(path.join(WALNUT_HOME, 'cache', 'plugin-backend-record.json'), { force: true })
+      ;(await import('../../src/core/plugins/backend-record.js'))._forgetBackendRecordForTesting()
     }
   });
 

@@ -31,8 +31,10 @@ export interface PluginBackendReport {
   state: 'live' | 'not-loaded'
   /** Why it does not run there, in words a person reads. */
   why?: string
-  /** The plugin wrote a credential of its own there (its handed-over copy is older now). */
+  /** The plugin wrote a credential of its own there (its handed-over copy is older now), in any state. */
   wroteSecret?: true
+  /** When it was loaded there (live only): the leader forwards its tools again after a new load. */
+  loadedAt?: string
 }
 
 export type BackendPlacementCheck =
@@ -94,6 +96,8 @@ export function backendsPlacedOn(hostKey: string, o: {
   formerLeader: string | null
   /** `plugin_jobs` of the config: each plugin's "Runs on" choice. */
   runOn: Readonly<Record<string, { run_on?: unknown } | undefined>> | undefined
+  /** `plugins` of the leader's config: a plugin turned off there is placed nowhere and runs nowhere. */
+  plugins?: Readonly<Record<string, { enabled?: unknown } | undefined>> | undefined
   /** Whether its backend may be placed elsewhere (integration-loader.ts pluginBackendPlaceable). */
   placeable: (pluginId: string) => boolean
 }): string[] {
@@ -101,7 +105,7 @@ export function backendsPlacedOn(hostKey: string, o: {
   const ids: string[] = []
   for (const [id, entry] of Object.entries(o.runOn ?? {})) {
     const on = typeof entry?.run_on === 'string' ? entry.run_on.trim() : ''
-    if (on !== hostKey || id === 'local' || !o.placeable(id)) continue
+    if (on !== hostKey || id === 'local' || o.plugins?.[id]?.enabled === false || !o.placeable(id)) continue
     ids.push(id)
   }
   return backendIdList(ids)

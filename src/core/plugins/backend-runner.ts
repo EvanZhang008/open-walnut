@@ -14,11 +14,13 @@
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
 import { formerLeaderHost } from './plugins-on-hosts.js'
 import { backendsPlacedOn, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
+import { noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
 
 /** The parts of the config the placement reads. */
 export interface BackendPlacementConfig {
   experimental?: ExperimentalFlags
   plugin_jobs?: Record<string, { run_on?: unknown } | undefined>
+  plugins?: Record<string, { enabled?: unknown } | undefined>
 }
 
 export function backendExperimentOn(config: BackendPlacementConfig): boolean {
@@ -33,7 +35,7 @@ export function placedBackends(config: BackendPlacementConfig, o: { placeable: (
   if (!backendExperimentOn(config)) return new Map()
   const former = (o.formerLeader ?? (() => formerLeaderHost()))()
   if (!former) return new Map()
-  const ids = backendsPlacedOn(former, { experimentOn: true, formerLeader: former, runOn: config.plugin_jobs, placeable: o.placeable })
+  const ids = backendsPlacedOn(former, { experimentOn: true, formerLeader: former, runOn: config.plugin_jobs, plugins: config.plugins, placeable: o.placeable })
   return new Map(ids.map((id) => [id, former]))
 }
 
@@ -45,6 +47,23 @@ export async function pluginBackendsForHost(hostKey: string, config: BackendPlac
   return [...placed].filter(([, host]) => host === hostKey).map(([id]) => id).sort()
 }
 
+/**
+ * The leader's own settings of each plugin placed on a host, for that host's spec
+ * (`settings.pluginBackendSettings`): the leader is the source of a placed plugin's settings, and the
+ * handed-over home gives only its credentials. `enabled` is left out (a plugin turned off is placed
+ * nowhere), and so is every key that holds a credential (`credentialKeys`): nothing secret is sent.
+ */
+export function pluginBackendSettingsFor(ids: readonly string[], config: { plugins?: Record<string, unknown> }, credentialKeys: (pluginId: string) => readonly string[]): Record<string, Record<string, unknown>> {
+  const out: Record<string, Record<string, unknown>> = {}
+  for (const id of ids) {
+    const entry = config.plugins?.[id]
+    const { enabled: _on, ...rest } = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : {}
+    for (const k of credentialKeys(id)) delete rest[k]
+    out[id] = structuredClone(rest)
+  }
+  return out
+}
+
 export interface LeaderBackendRunnerDeps {
   /** Every placed plugin and its host, now. */
   placed(): Promise<Map<string, string>>
@@ -52,60 +71,105 @@ export interface LeaderBackendRunnerDeps {
   view(hostKey: string): BackendHostView | undefined
   /** Load the plugin again by where it runs now (integration-loader.ts settlePluginBackend). */
   settle(pluginId: string): Promise<void>
-  /** After it is held here: its agent tools forward to `host` (backend-op-forward.ts). */
+  /** While that host runs it: its agent tools forward to `host` (backend-op-forward.ts). */
   held?(pluginId: string, host: string): Promise<void>
-  /** Before it runs here again: its forwarded tools go (its own come back with its load). */
+  /** Before it runs here again, or once that host no longer runs it: its forwarded tools go. */
   released?(pluginId: string): Promise<void>
   log(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
+  /**
+   * The plugins the loader held from the start (bootBackendHolds), by host: each stays held until
+   * its host's first report says whether it runs it there, at most `bootGraceMs`.
+   */
+  bootHeld?: ReadonlyMap<string, string>
+  bootGraceMs?: number
+  now?(): number
+  /** The durable record (backend-record.ts); tests give their own home. */
+  home?: string
 }
 
 export interface LeaderBackendRunner {
-  /** Why `pluginId`'s backend runs on another machine now, or null: the loader's question. */
+  /** Why `pluginId`'s backend is not run here now, or null: the loader's question. */
   elsewhere(pluginId: string): string | null
-  /** The host it runs on now, or null (backend-elsewhere.ts pluginBackendHeldOn). */
+  /** The host that runs it now (its report says live), or null (backend-elsewhere.ts pluginBackendHeldOn). */
   heldOn(pluginId: string): string | null
-  /** The host whose report once said it wrote a credential there (kept while it stays placed there). */
-  wroteSecretOn(pluginId: string): string | null
   /** Look again now (serialized: a look while one runs makes it run once more). */
   look(): Promise<void>
 }
 
-/** Whether a host's last report says `pluginId` wrote a credential of its own there. */
-function wroteSecretIn(view: BackendHostView | undefined, pluginId: string): boolean {
+/** Its entry in a host's last report, or undefined. */
+function reportOf(view: BackendHostView | undefined, pluginId: string): { wroteSecret?: unknown; loadedAt?: unknown } | undefined {
   const reports = view?.server?.pluginBackends
-  const r = reports && typeof reports === 'object' ? (reports as Record<string, { wroteSecret?: unknown } | undefined>)[pluginId] : undefined
-  return r?.wroteSecret === true
+  return reports && typeof reports === 'object' ? (reports as Record<string, { wroteSecret?: unknown; loadedAt?: unknown } | undefined>)[pluginId] : undefined
+}
+
+/** A host's view that is a fresh report of its replica (whatever it says of each plugin). */
+function reported(view: BackendHostView | undefined): boolean {
+  return !!view && view.phase === 'running' && !!view.server && view.program === 'replica'
 }
 
 export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): LeaderBackendRunner {
-  const away = new Map<string, { why: string; host: string }>()
-  /** A credential it wrote on a host, as that host's report said once: the copy here is older. */
-  const wrote = new Map<string, string>()
+  const now = () => deps.now?.() ?? Date.now()
+  const started = now()
+  const grace = deps.bootGraceMs ?? 90_000
+  /** Held here now: why, and the host that runs it (null when none does: a boot hold, the record's). */
+  const away = new Map<string, { why: string; host: string | null }>()
+  for (const [id, host] of deps.bootHeld ?? []) away.set(id, { why: bootHoldWords(host), host: null })
+  /** The plugins whose tools forward now, by the load of theirs on that host they were read from. */
+  const forwarded = new Map<string, string>()
   let busy: Promise<void> | null = null
   let again = false
 
+  /** Where `id` runs now: here (null), or held with why and the host that runs it. */
+  function decide(id: string, host: string | null, view: BackendHostView | undefined): { why: string; host: string | null } | null {
+    const d = leaderRunsBackend(id, host, view)
+    if (!d.runs && host) return { why: d.why, host }
+    // Once it wrote a credential on a machine, never here: not while that machine is away, not on a
+    // plugin error there, not with the experiment off, not after this server restarts.
+    const kept = recordHold(id, deps.home)
+    if (kept) return { why: kept.why, host: null }
+    const boot = deps.bootHeld?.get(id)
+    if (boot && boot === host && !reported(view) && now() - started < grace) return { why: bootHoldWords(boot), host: null }
+    return null
+  }
+
+  async function forward(id: string, host: string | null, view: BackendHostView | undefined): Promise<void> {
+    if (!host) {
+      if (forwarded.delete(id)) await deps.released?.(id).catch(() => {})
+      return
+    }
+    // Its tools again when that host loaded it again (a replica restart may bring other tools), and
+    // until a forward succeeds: a failed one is tried at every look.
+    const load = String(reportOf(view, id)?.loadedAt ?? '')
+    if (forwarded.get(id) === load || !deps.held) return
+    try {
+      await deps.held(id, host)
+      forwarded.set(id, load)
+    } catch (err) {
+      deps.log('warn', 'plugin backend: its tools were not forwarded; the next look tries again', { pluginId: id, error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
   async function lookOnce(): Promise<void> {
     const placed = await deps.placed()
-    const changed: Array<{ id: string; was: { why: string; host: string } | undefined }> = []
-    for (const [id, host] of wrote) if (placed.get(id) !== host) wrote.delete(id)
     for (const id of new Set([...placed.keys(), ...away.keys()])) {
       const host = placed.get(id) ?? null
       const view = host ? deps.view(host) : undefined
-      if (host && wroteSecretIn(view, id)) wrote.set(id, host)
-      const d = leaderRunsBackend(id, host, view)
+      if (host && reported(view) && reportOf(view, id)?.wroteSecret === true) noteBackendWroteSecret(id, host, deps.home)
+      const next = decide(id, host, view)
+      if (next?.host) noteBackendHeld(id, next.host, deps.home)
       const was = away.get(id)
-      if (!d.runs && host && was === undefined) { away.set(id, { why: d.why, host }); changed.push({ id, was }) }
-      else if (d.runs && was !== undefined) { away.delete(id); changed.push({ id, was }) }
-    }
-    for (const { id, was } of changed) {
-      const now = away.get(id)
-      deps.log('info', now ? 'plugin backend: runs on another machine now, held here' : 'plugin backend: runs here again', { pluginId: id, host: now?.host ?? was?.host ?? null })
+      if (next && was) {
+        away.set(id, next)
+        await forward(id, next.host, view)
+        continue
+      }
+      if (!next && !was) continue
+      deps.log('info', next ? 'plugin backend: not run here now, held' : 'plugin backend: runs here again', { pluginId: id, host: next?.host ?? was?.host ?? null, why: next?.why ?? null })
       try {
-        if (!now) await deps.released?.(id)
+        if (next) away.set(id, next)
+        else { away.delete(id); await forward(id, null, undefined) }
         await deps.settle(id)
-        if (now) await deps.held?.(id, now.host).catch((err: unknown) => {
-          deps.log('warn', 'plugin backend: its tools were not forwarded; the next look tries again', { pluginId: id, error: err instanceof Error ? err.message : String(err) })
-        })
+        if (next) await forward(id, next.host, view)
       } catch (err) {
         // It stays as it ran: the next look tries again.
         if (was === undefined) away.delete(id)
@@ -126,31 +190,107 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     return busy
   }
 
-  return { elsewhere: (id) => away.get(id)?.why ?? null, heldOn: (id) => away.get(id)?.host ?? null, wroteSecretOn: (id) => wrote.get(id) ?? null, look }
+  return {
+    elsewhere: (id) => away.get(id)?.why ?? null,
+    heldOn: (id) => away.get(id)?.host ?? null,
+    look,
+  }
+}
+
+function bootHoldWords(host: string): string {
+  return `Placed on ${host}, the machine that led before the switch: it waits for that machine to say whether it runs it there.`
+}
+
+/** How long a plugin held at boot waits for its host's first report before it runs here. */
+const BOOT_GRACE_MS = 90_000
+
+/** The plugins the loader holds from the start of this server (holdPlacedBackendsAtBoot), by host. */
+let bootHeld = new Map<string, string>()
+
+/**
+ * Before the plugins load on a leader (web/server.ts): every plugin the config places on the machine
+ * that led before is held from the first moment, so it never runs here before that machine says
+ * whether it runs it (a first sync push here, then the same push there). The runner then decides
+ * (bootGraceMs). Whether a plugin may be placed at all is known only once the plugins are found: one
+ * that may not runs here at the runner's first look. The experiment off: nothing, and nothing read.
+ */
+export async function holdPlacedBackendsAtBoot(): Promise<void> {
+  const [{ getConfig }, { setPluginBackendAnswers }] = await Promise.all([import('../config-manager.js'), import('./backend-elsewhere.js')])
+  const config = await getConfig()
+  bootHeld = placedBackends(config, { placeable: () => true })
+  if (bootHeld.size === 0) return
+  const held = new Map(bootHeld)
+  setPluginBackendAnswers({ elsewhere: (id) => (held.has(id) ? bootHoldWords(held.get(id)!) : null), heldOn: () => null })
 }
 
 /**
- * The leader's runner, wired: the placement from the config (read again on every config change and
- * every minute), each host's view from the host-server manager, and the loader's question
- * (backend-elsewhere.ts). `settle` is the server's own lane around the loader's
- * settlePluginBackend (its sync polling stops and starts around it), and the backend door's routes
- * (backend-leader-writes.ts, backend-leader-sends.ts). Returns the stop.
+ * The leader's runner, wired, and only while the experiment is on: with it off nothing is started, no
+ * door route is mounted and no clock ticks; one listener of config changes starts it when it is turned
+ * on, and when it is turned off again the runner gives back what it held (one last look with nothing
+ * placed) and goes. While it runs: the placement from the config (read again on every config change
+ * and every minute), each host's view from the host-server manager, the loader's question
+ * (backend-elsewhere.ts), and the backend door's routes (backend-leader-writes.ts,
+ * backend-leader-sends.ts). `settle` is the server's own lane around the loader's settlePluginBackend
+ * (its sync polling stops and starts around it). Returns the stop (a server's stop: nothing is moved).
  */
 export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' | 'released' | 'log'>): Promise<() => void> {
+  const [{ getConfig }, { bus, EventNames }, { setPluginBackendAnswers }] = await Promise.all([
+    import('../config-manager.js'), import('../event-bus.js'), import('./backend-elsewhere.js'),
+  ])
+  let live: Running | null = null
+  let lane: Promise<void> = Promise.resolve()
+  let stopped = false
+  const check = () => {
+    lane = lane.then(async () => {
+      if (stopped) return
+      const on = backendExperimentOn(await getConfig())
+      if (on && !live) live = await startRunning(o)
+      else if (!on && live) { const was = live; live = null; await was.giveBack() }
+      // Off at boot: what the loader held at boot runs here (the record's holds stay).
+      else if (!on && bootHeld.size) { const ids = [...bootHeld.keys()]; bootHeld = new Map(); setPluginBackendAnswers(null); for (const id of ids) await o.settle(id).catch(() => {}) }
+    }).catch((err) => o.log('warn', 'plugin backends: turning the runner on or off failed', { error: err instanceof Error ? err.message : String(err) }))
+  }
+  const name = 'plugin-backend-runner:switch'
+  bus.subscribe(name, check, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+  check()
+  await lane
+  return () => {
+    stopped = true
+    bus.unsubscribe(name)
+    live?.stop()
+    live = null
+  }
+}
+
+interface Running {
+  /** The experiment was turned off: what it held runs here again, then everything goes. */
+  giveBack(): Promise<void>
+  /** The server stops: everything goes, nothing moves. */
+  stop(): void
+}
+
+async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' | 'released' | 'log'>): Promise<Running> {
   const [{ registry }, { pluginBackendPlaceable }, { getConfig }, hosts, { bus, EventNames }, { setPluginBackendAnswers }] = await Promise.all([
     import('../integration-registry.js'), import('../integration-loader.js'), import('../config-manager.js'),
     import('../host-server/index.js'), import('../event-bus.js'), import('./backend-elsewhere.js'),
   ])
   let placed: Promise<Map<string, string>> | null = null
+  let off = false
   const runner = createLeaderBackendRunner({
-    placed: () => (placed ??= getConfig().then((c) => placedBackends(c, { placeable: (id) => pluginBackendPlaceable(registry, id) }))
-      .catch((err) => { placed = null; throw err })),
+    placed: () => (off ? Promise.resolve(new Map<string, string>()) : (placed ??= getConfig().then((c) => placedBackends(c, { placeable: (id) => pluginBackendPlaceable(registry, id) }))
+      .catch((err) => { placed = null; throw err }))),
     view: (hostKey) => hosts.peekHostServerViews().find((v) => v.hostKey === hostKey),
     settle: o.settle,
     ...(o.held ? { held: o.held } : {}),
     ...(o.released ? { released: o.released } : {}),
     log: o.log,
+    bootHeld,
+    bootGraceMs: BOOT_GRACE_MS,
   })
+  // A boot hold whose host never reports ends at its grace: one look then (the minute clock may be later).
+  const graceEnd = bootHeld.size ? setTimeout(() => { void runner.look() }, BOOT_GRACE_MS + 1_000) : null
+  graceEnd?.unref?.()
+  bootHeld = new Map()
   setPluginBackendAnswers(runner)
   // The backend door's routes: what a placed plugin writes to Walnut, and each of its outward sends
   // counted once against this leader's write permission, come to this leader.
@@ -163,12 +303,21 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
   const timer = setInterval(fresh, 60_000)
   timer.unref?.()
   void runner.look()
-  return () => {
+  const stop = () => {
+    if (graceEnd) clearTimeout(graceEnd)
     offView()
     bus.unsubscribe(name)
     clearInterval(timer)
     offWrites()
     offSends()
     setPluginBackendAnswers(null)
+  }
+  return {
+    async giveBack() {
+      off = true
+      await runner.look()
+      stop()
+    },
+    stop,
   }
 }

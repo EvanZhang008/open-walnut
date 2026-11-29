@@ -3,11 +3,20 @@
  * the leader's placement check and its words, the list a host's spec carries, and the one-runner
  * rule (src/core/plugins/backend-placement.ts, backend-runner.ts). Fake hosts and plugins only.
  */
-import { describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import {
   backendIdList, backendsPlacedOn, checkBackendPlacement, formerLeaderPlacementWords, leaderRunsBackend, type BackendHostView,
 } from '../../../src/core/plugins/backend-placement.js'
-import { createLeaderBackendRunner, placedBackends } from '../../../src/core/plugins/backend-runner.js'
+import { createLeaderBackendRunner, placedBackends, pluginBackendSettingsFor } from '../../../src/core/plugins/backend-runner.js'
+import { backendRecordFile, backendRecordOf, noteBackendSignedInHere, _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
+
+/** Each runner keeps its durable record in a home of its own. */
+const homes: string[] = []
+const freshHome = () => { const h = fs.mkdtempSync(path.join(os.tmpdir(), 'backend-record-')); homes.push(h); return h }
+afterAll(() => { for (const h of homes) fs.rmSync(h, { recursive: true, force: true }) })
 
 const placeable = (id: string) => ['calendar', 'jira', 'mail', 'local'].includes(id)
 const on = { experimental: { plugin_backend_on_host: true } }
@@ -45,6 +54,20 @@ describe('what a host\'s spec names', () => {
   it('the id list a spec carries is valid ids only, sorted and deduplicated, so the same choice is the same bytes', () => {
     expect(backendIdList(['jira', 'calendar', 'jira', '../x', 7, 'Bad Id'])).toEqual(['calendar', 'jira'])
     expect(backendIdList([])).toEqual([])
+  })
+
+  it('a plugin turned off on the leader is placed nowhere', () => {
+    expect(backendsPlacedOn('oldmac', { experimentOn: true, formerLeader: 'oldmac', runOn, plugins: { jira: { enabled: false } }, placeable })).toEqual(['calendar'])
+    expect([...placedBackends({ ...on, plugin_jobs: runOn, plugins: { calendar: { enabled: false } } }, { placeable, formerLeader: () => 'oldmac' }).keys()]).toEqual(['jira'])
+  })
+
+  it('the settings a spec carries are the leader\'s own, without `enabled` and without a credential key', () => {
+    const config = { plugins: { jira: { enabled: true, site: 'acme.example.test', api_token: 'not-sent', nested: { a: 1 } }, calendar: { enabled: true } } }
+    const sent = pluginBackendSettingsFor(['jira', 'calendar', 'mail'], config, (id) => (id === 'jira' ? ['api_token'] : []))
+    expect(sent).toEqual({ jira: { site: 'acme.example.test', nested: { a: 1 } }, calendar: {}, mail: {} })
+    // A copy: changing what was sent never changes the config.
+    ;(sent.jira!.nested as { a: number }).a = 2
+    expect(config.plugins.jira.nested.a).toBe(1)
   })
 
   it('placedBackends reads no disk with the experiment off, and maps each placed plugin to its host', () => {
@@ -86,6 +109,7 @@ describe('one runner: the leader runs it until the host reports it live there', 
       // What the loader asks while it settles: the runner's answer is already the new one.
       settle: async (id) => { settled.push([id, runner.elsewhere(id)]) },
       log: () => {},
+      home: freshHome(),
     })
     await runner.look()
     expect(settled).toEqual([])
@@ -110,33 +134,128 @@ describe('one runner: the leader runs it until the host reports it live there', 
     expect(settled.map(([, why]) => why === null)).toEqual([false, true, false, true])
   })
 
-  it('its tools are forwarded after it is held and dropped before it runs here again; a credential it wrote there is remembered while it stays placed', async () => {
+  it('its tools are forwarded while that host runs it, again after a new load there, and a failed forward is tried at every look', async () => {
     let view: BackendHostView | undefined = live()
-    let placed = new Map([['jira', 'oldmac']])
+    let failForward = true
     const steps: string[] = []
     const runner = createLeaderBackendRunner({
-      placed: async () => placed,
+      placed: async () => new Map([['jira', 'oldmac']]),
       view: () => view,
       settle: async (id) => { steps.push(`settle ${id} ${runner.elsewhere(id) ? 'held' : 'here'}`) },
-      held: async (id, host) => { steps.push(`forward ${id} to ${host}`) },
+      held: async (id, host) => { steps.push(`forward ${id} to ${host}`); if (failForward) throw new Error('the host did not answer') },
       released: async (id) => { steps.push(`drop ${id}`) },
       log: () => {},
+      home: freshHome(),
     })
     await runner.look()
-    expect(runner.wroteSecretOn('jira')).toBeNull()
-    view = { phase: 'running', program: 'replica', server: { pluginBackends: { jira: { state: 'live', wroteSecret: true } } } }
+    expect(steps).toEqual(['settle jira held', 'forward jira to oldmac'])
+    // The forward failed: the next look tries again, with nothing settled again.
+    failForward = false
     await runner.look()
-    expect(runner.wroteSecretOn('jira')).toBe('oldmac')
-    expect(runner.heldOn('jira')).toBe('oldmac')
-    // The host goes away: it runs here again, and the write stays remembered.
+    expect(steps).toEqual(['settle jira held', 'forward jira to oldmac', 'forward jira to oldmac'])
+    await runner.look()
+    expect(steps).toHaveLength(3)
+    // The host loaded it again (its replica restarted): its tools are read again.
+    view = live({ jira: { state: 'live', loadedAt: '2026-11-29T10:00:00.000Z' } })
+    await runner.look()
+    expect(steps.at(-1)).toBe('forward jira to oldmac')
+    expect(steps).toHaveLength(4)
+    // The host goes away: the tools go before it runs here.
     view = undefined
     await runner.look()
-    expect(steps).toEqual(['settle jira held', 'forward jira to oldmac', 'drop jira', 'settle jira here'])
-    expect(runner.wroteSecretOn('jira')).toBe('oldmac')
-    // No longer placed there: forgotten.
+    expect(steps.slice(4)).toEqual(['drop jira', 'settle jira here'])
+  })
+
+  it('once that host reported a credential it wrote there, the leader never runs it itself: host away, a plugin error there, not placed, a restart', async () => {
+    const home = freshHome()
+    let view: BackendHostView | undefined = live()
+    let placed = new Map([['jira', 'oldmac']])
+    const settled: Array<string | null> = []
+    const make = () => {
+      const r = createLeaderBackendRunner({ placed: async () => placed, view: () => view, settle: async (id) => { settled.push(r.elsewhere(id)) }, log: () => {}, home })
+      return r
+    }
+    let runner = make()
+    await runner.look()
+    expect(backendRecordOf('jira', home)).toMatchObject({ host: 'oldmac' })
+    expect(backendRecordOf('jira', home)?.wroteSecretAt).toBeUndefined()
+    view = live({ jira: { state: 'live', wroteSecret: true } })
+    await runner.look()
+    expect(backendRecordOf('jira', home)?.wroteSecretAt).toEqual(expect.any(String))
+    const words = /wrote a newer credential of its own on oldmac while it ran there.*copying that credential, which is your own decision/
+    // The host goes away: still held here, with the words.
+    view = undefined
+    await runner.look()
+    expect(runner.elsewhere('jira')).toMatch(words)
+    expect(runner.heldOn('jira')).toBeNull()
+    // A plugin error there (not loaded): still held.
+    view = { phase: 'running', program: 'replica', server: { pluginBackends: { jira: { state: 'not-loaded', why: 'its backend did not load', wroteSecret: true } } } }
+    await runner.look()
+    expect(runner.elsewhere('jira')).toMatch(words)
+    // Not placed any more (moved back by hand, or the experiment off): still held.
     placed = new Map()
     await runner.look()
-    expect(runner.wroteSecretOn('jira')).toBeNull()
+    expect(runner.elsewhere('jira')).toMatch(words)
+    // This server restarts: the record is read from disk.
+    _forgetBackendRecordForTesting()
+    runner = make()
+    view = undefined
+    placed = new Map([['jira', 'oldmac']])
+    await runner.look()
+    expect(runner.elsewhere('jira')).toMatch(words)
+    expect(JSON.parse(fs.readFileSync(backendRecordFile(home), 'utf8')).jira.host).toBe('oldmac')
+    // Nothing ever settled it to run here.
+    expect(settled.every((why) => why !== null)).toBe(true)
+    // The person signs it in here again: it runs here again.
+    noteBackendSignedInHere('jira', home)
+    await runner.look()
+    expect(runner.elsewhere('jira')).toBeNull()
+    expect(settled.at(-1)).toBeNull()
+  })
+
+  it('a plugin held at boot waits for its host\'s first report: live keeps it there, a report without it or the grace\'s end runs it here', async () => {
+    let t = 0
+    let view: BackendHostView | undefined
+    const settled: Array<string | null> = []
+    const runner = createLeaderBackendRunner({
+      placed: async () => new Map([['jira', 'oldmac'], ['calendar', 'oldmac']]),
+      view: () => view,
+      settle: async (id) => { settled.push(`${id} ${runner.elsewhere(id) ? 'held' : 'here'}`) },
+      log: () => {},
+      bootHeld: new Map([['jira', 'oldmac'], ['calendar', 'oldmac']]),
+      bootGraceMs: 1_000,
+      now: () => t,
+      home: freshHome(),
+    })
+    expect(runner.elsewhere('jira')).toMatch(/waits for that machine to say whether it runs it there/)
+    // No report yet, within the grace: both stay held, nothing settled.
+    await runner.look()
+    expect(settled).toEqual([])
+    // The first report: jira live there (stays held, no settle), calendar not named (runs here).
+    view = live()
+    await runner.look()
+    expect(runner.heldOn('jira')).toBe('oldmac')
+    expect(settled).toEqual(['calendar here'])
+  })
+
+  it('a boot hold whose host never reports runs here once the grace is over', async () => {
+    let t = 0
+    const settled: string[] = []
+    const runner = createLeaderBackendRunner({
+      placed: async () => new Map([['jira', 'oldmac']]),
+      view: () => undefined,
+      settle: async (id) => { settled.push(`${id} ${runner.elsewhere(id) ? 'held' : 'here'}`) },
+      log: () => {},
+      bootHeld: new Map([['jira', 'oldmac']]),
+      bootGraceMs: 1_000,
+      now: () => t,
+      home: freshHome(),
+    })
+    await runner.look()
+    expect(settled).toEqual([])
+    t = 1_001
+    await runner.look()
+    expect(settled).toEqual(['jira here'])
   })
 
   it('a move that fails leaves the plugin where it ran, and the next look tries again', async () => {
@@ -146,6 +265,7 @@ describe('one runner: the leader runs it until the host reports it live there', 
       view: () => live(),
       settle: async () => { if (fail) throw new Error('still stopping') },
       log: () => {},
+      home: freshHome(),
     })
     await runner.look()
     expect(runner.elsewhere('jira')).toBeNull()

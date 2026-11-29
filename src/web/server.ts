@@ -7106,6 +7106,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   try {
     // A leader switch's trial start loads no plugin (its trial column): a plugin's own code may send outward.
     if (bootPolicy('plugins')) {
+      // A plugin placed on the machine that led before is held from the first moment (experiment
+      // plugin_backend_on_host): it never runs here before that machine says whether it runs it.
+      if (!isFollower()) {
+        await (await import('../core/plugins/backend-runner.js')).holdPlacedBackendsAtBoot()
+          .catch((err: unknown) => log.web.warn('plugin backends: boot holds not read; the runner decides', { error: err instanceof Error ? err.message : String(err) }))
+      }
       await loadPlugins(registry)
       log.web.info('integration plugins loaded', { plugins: registry.getAll().map(p => p.id) })
       // A built-in plugin placed on the machine that led before the switch (experiment
@@ -7115,14 +7121,15 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           const [{ startLeaderBackendRunner }, ops, { serverBackendForwardDeps }] = await Promise.all([
             import('../core/plugins/backend-runner.js'), import('../core/plugins/backend-op-forward.js'), import('../core/plugins/backend-forward.js'),
           ])
-          const forwardDeps = await serverBackendForwardDeps()
+          // Read only once a plugin is held (the runner starts nothing while the experiment is off).
+          let forwardDeps: Awaited<ReturnType<typeof serverBackendForwardDeps>> | null = null
           stopLeaderBackendRunner = await startLeaderBackendRunner({
             settle: (id) => runPluginMutation(async () => {
               await stopPluginSyncPolling(id)
               try { await settlePluginBackend(registry, id) } finally { startPluginSyncPolling() }
             }),
             // Its agent tools: forwards to the machine it runs on while it is held here (backend-op-forward.ts).
-            held: async (id) => { await ops.forwardPluginOps(forwardDeps, id) },
+            held: async (id) => { await ops.forwardPluginOps(forwardDeps ??= await serverBackendForwardDeps(), id) },
             released: async (id) => { ops.dropForwardedOps(id) },
             log: (level, msg, data) => log.web[level](msg, data),
           })
