@@ -296,6 +296,14 @@ Its test is `tests/e2e/leader-switch-console-e2e.test.ts`.
   phase's.
 - **Words that say Mac**: a write kept away says "Syncs when your Mac is back" and a refusal
   "Needs your Mac" on the console too.
+- **A session's own calls at the console**: a session the old leader started on this machine
+  keeps calling the port it was given (its `OPEN_WALNUT_API_URL`), now the console. The console
+  is a device to B, and B takes a session id as the caller of a browser call or an ask only from
+  the host that session runs on (`requesterOf`, src/web/routes/approvals-v1.ts): such a call
+  reaches the person's browser under the tabs of agents B cannot place, not its task's, and its
+  asks name no task. A session B starts on this machine calls through this machine's daemon
+  gateway, which carries its identity. The rehearsal checks the first
+  (scripts/leader-switch/console-borrow.ts).
 - **After a switch back** A's daemon still holds B's server spec (its replica runs, with B a
   standby); removing it is the cross-machine phase's.
 - **The Mac app at a switch back**: the standby ends when the promotion moves its home aside, and
