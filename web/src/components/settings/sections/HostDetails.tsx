@@ -122,7 +122,8 @@ function DetailsBody({ alias, name, card, now, linked, kind, rowProblem, system,
   // problem) does not say its connection again in the facts, nor "Up for: Not connected"; one with
   // no failure block (a fleet row) keeps its Connection row, the only place its reason is said.
   const problemType = hostProblemOf(status, { replica })?.type;
-  const saidAbove = !!failure && (problemType === 'connect' || problemType === 'reconnecting');
+  // A door host not dialed in: its block above says how it is reached and what makes it dial in.
+  const saidAbove = !!failure && (problemType === 'connect' || problemType === 'reconnecting' || (!!status?.door && !status.door.linked));
   const omit = live || !saidAbove ? [] : ['connection', 'online', ...(card?.daemon && !card.daemon.vitals ? [] : ['now'])];
   return (
     <div className="rh-details" data-testid="rh-details" data-host={alias} role="region" aria-label={`Details of ${name}`} onKeyDown={onKeyDown}>

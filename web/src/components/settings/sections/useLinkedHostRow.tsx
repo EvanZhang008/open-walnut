@@ -24,7 +24,6 @@ import { useHostActions } from '@/hooks/useHostActions';
 import { useServerTick } from '@/hooks/useServerTick';
 import { useIsReplicaServer } from '@/hooks/useServerRole';
 import { formatElapsed, hostStatusText } from '@/utils/host-connect';
-import { doorOnlySentence } from '@/utils/host-display-label';
 import { FIX_NOTE_MS, hostReadinessProblems } from '@/utils/host-readiness';
 import { useFixNotes } from '@/hooks/useFixNotes';
 import { getHostDismissed, hostHiddenFromBanner, restoreHost, subscribeHostDismissed } from '@/utils/host-banner-dismiss';
@@ -197,9 +196,10 @@ export function useLinkedHostRow({ alias, name, enabled, saved, card, now, boot,
     state = busy ? `Connecting to ${label}...` : hydrating ? 'Checking...' : 'Not connected';
     if (!hydrating || busy) primary = connect(false, 'connectNow');
   } else if (via === 'door' && problem?.type !== 'off') {
-    // It dials in by itself (core/hosts/host-transports.ts): connected while dialed in, else the door sentence; nothing to press.
+    // It dials in by itself (core/hosts/host-transports.ts): connected while dialed in, else the server's one short
+    // line (doorStateLine); the door sentence and what makes it dial in are its Details' (doorDetail). Nothing to press.
     const dialedIn = status?.door?.linked === true;
-    state = dialedIn ? `Connected through its door` : `${doorOnlySentence(label)}; it is not dialed in now.`;
+    state = dialedIn ? `Connected through its door` : status?.phaseLabel || 'Not dialed in';
     dot = dialedIn ? { kind: 'connected', title: `${label}: Connected through its door` } : { kind: 'unknown', title: `${label}: Not dialed in` };
   } else if (problem?.type === 'off') {
     state = OFF_PHASE_LABEL;
@@ -305,9 +305,10 @@ export function useLinkedHostRow({ alias, name, enabled, saved, card, now, boot,
   // Not while it connects, and never before anyone tried it (2026-11-05 review: a new host read
   // "Needs a look" and counted before the person had tried anything).
   const trying = busy || connecting || (asked && !status?.connected);
-  // A door host has no daemon reading of this Walnut's to judge: it needs a look only while it is not dialed in.
+  // A door host never needs a look: it has no daemon reading of this Walnut's to judge, and nothing on its row
+  // makes it dial in (it dials in by itself); its one short line says how it stands, its Details the rest.
   const look = via === 'door'
-    ? enabled && saved && status?.door?.linked !== true
+    ? false
     : !trying && (enabled && saved && (card ? cardNeedsLook(card, now) : !status?.connected) || (!!blocking && !justFixed));
   return {
     dot: <HostStatusDot dot={dot} host={alias} />,

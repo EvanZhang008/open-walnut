@@ -1,9 +1,11 @@
 /**
  * A door row on Settings > Remote Hosts (the old leader's machine after a switch: `transport: door`,
  * hostname `<key>.walnut-door.invalid`, src/core/hosts/host-transports.ts) reads as a host that dials
- * in, never as an SSH host: its tag says "Dials in", its state says it is reached only through its
- * door (and that it is not dialed in now), or "Connected through its door" while it is; it has no
- * Connect button (nothing here dials it) and its placeholder hostname is not shown.
+ * in, never as an SSH host: its tag says "Dials in", its state one short line (doorStateLine: not dialed
+ * in, and how it dials in, or that this Walnut's door is closed), or "Connected through its door" while it
+ * is dialed in; it never reads "Needs a look" and has no Connect button (nothing here dials it), its Details
+ * say the door sentence and what makes it dial in, and its placeholder hostname is not shown (2026-11-29
+ * review: the row not dialed in showed two dots, "Needs a look" and a two-line sentence at once).
  *
  * Against the SERVER's host fixture (src/core/hosts/host-fixture.ts): real frames from the real
  * buildHostStatus; `dialedIn` is the fixture's stand-in for a linked door socket.
@@ -13,13 +15,14 @@
  */
 import fs from 'node:fs'
 import { test, expect, type Page } from '@playwright/test'
-import { fixtureFile, hostRow, isolatePrefs, loadApp, loadFixture, openRemoteHosts, resetServerHostFixture } from './host-problems-fixture-helpers'
+import { fixtureFile, hostRow, isolatePrefs, loadApp, loadFixture, openHostDetails, openRemoteHosts, resetServerHostFixture } from './host-problems-fixture-helpers'
 
 const SHOTS = process.env.PW_SHOTS_DIR ?? 'test-results/door-host-row-shots'
 const FILE = fixtureFile({
   devbox: { label: 'Dev box', hostname: 'dev.example.com', phase: 'connected' },
-  'old-mac': { label: 'Old Mac', hostname: 'old-mac.walnut-door.invalid', phase: 'idle' },
-  'old-studio': { label: 'Old Studio', hostname: 'old-studio.walnut-door.invalid', phase: 'idle', dialedIn: true },
+  'old-mac': { label: 'Old Mac', hostname: 'old-mac.walnut-door.invalid', phase: 'idle', doorOpen: true },
+  'old-studio': { label: 'Old Studio', hostname: 'old-studio.walnut-door.invalid', phase: 'idle', dialedIn: true, doorOpen: true },
+  'old-box': { label: 'Old Box', hostname: 'old-box.walnut-door.invalid', phase: 'idle', doorOpen: false },
 })
 
 async function shot(page: Page, name: string, row?: string): Promise<void> {
@@ -47,15 +50,35 @@ test.describe('a door row on Remote Hosts', () => {
     await away.scrollIntoViewIfNeeded()
     await page.waitForTimeout(300)
     await expect(away).toContainText('Dials in')
-    await expect(away).toContainText('Old Mac is reached only through its door: it dials in to this Walnut, and Walnut has no link of its own to it; it is not dialed in now.')
+    // One status signal: the short line, no "Needs a look", no second line.
+    await expect(away).toContainText('Not dialed in: it dials in while Walnut runs on Old Mac')
+    await expect(away).not.toContainText('Needs a look')
+    await expect(away).not.toContainText('reached only through its door')
     await expect(away).not.toContainText('SSH')
     await expect(away).not.toContainText('walnut-door.invalid')
     await expect(away.getByTestId('rh-row-connect')).toHaveCount(0)
-    // The overview's Not connected list says the sentence too, with no Connect.
+    // The overview's Not connected list says the same line, with no Connect.
     const off = page.locator('[data-testid="hf-dash-offline"][data-host="old-mac"]')
-    await expect(off).toContainText('Old Mac is reached only through its door')
+    await expect(off).toContainText('Not dialed in: it dials in while Walnut runs on Old Mac')
     await expect(off.getByTestId('hf-dash-connect')).toHaveCount(0)
     await shot(page, '01-door-row-not-dialed-in', 'old-mac')
+    // A door this Walnut keeps closed: nothing to do on the row, said in its line.
+    const closed = hostRow(page, 'old-box')
+    await expect(closed).toContainText('Not dialed in: this Walnut\'s door is closed')
+    await expect(closed).not.toContainText('Needs a look')
+    await closed.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(300)
+    await shot(page, '03-door-row-door-closed', 'old-box')
+    // The detail is in Details: how it is reached, and what makes it dial in.
+    const details = await openHostDetails(page, 'old-mac')
+    await expect(details.getByTestId('rh-door-detail')).toContainText('Old Mac is reached only through its door: it dials in to this Walnut, and Walnut has no link of its own to it.')
+    await expect(details.getByTestId('rh-door-detail')).toContainText('It dials in by itself while Walnut runs on Old Mac: nothing here dials it.')
+    // Said once: the facts below leave the connection out (the block says it).
+    await expect(details).not.toContainText('It dials in to this Walnut: Not dialed in')
+    await details.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(300)
+    await shot(page, '04-door-row-details')
+    await details.getByTestId('rh-details-hide').click()
 
     const linked = hostRow(page, 'old-studio')
     await linked.scrollIntoViewIfNeeded()

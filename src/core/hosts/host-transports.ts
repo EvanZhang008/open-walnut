@@ -72,6 +72,16 @@ export class DoorOnlyHostError extends Error {
   }
 }
 
+/**
+ * A door host's status line (host-status.ts phaseLabel: its row, the overview's list, host_list): one short
+ * line, the door sentence and what to do being its Details' (web/src/utils/host-display-label.ts doorDetail).
+ * `open`: this Walnut's door lets hosts dial in now (it is open while a host runs its own sessions).
+ */
+export function doorStateLine(label: string, d: { linked: boolean; open: boolean }): string {
+  if (d.linked) return `Connected through its door: ${label} dialed in to this Walnut`
+  return d.open ? `Not dialed in: it dials in while Walnut runs on ${label}` : 'Not dialed in: this Walnut\'s door is closed'
+}
+
 let dialedIn: (host: string) => boolean = () => false
 
 /**

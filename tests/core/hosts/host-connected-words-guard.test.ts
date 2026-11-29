@@ -36,6 +36,7 @@ const NOT_A_HOST_LINK: Record<string, string> = {
   'src/web/routes/devices.ts': 'paired devices (a comment)',
   'web/src/components/settings/sections/HostFleetVitals.tsx': 'the uptime lane of the last 12 hours (FleetHistory: the card and the detail), not the link now',
   'web/src/components/settings/sections/useSshHostEditor.ts': 'a comment naming the row receipt',
+  'src/core/hosts/host-transports.ts': 'a door host dialed in: its door socket, which keeps no drops record for the flapping rule (`drops` are the daemon link\'s, which a door host has none of)',
 }
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -75,7 +76,6 @@ describe('a host that keeps dropping never reads plain "Connected"', () => {
       // host dialed in now: its door socket keeps no drops record (`drops` are the daemon link's, which a door
       // host has none of), so the rule has nothing to read there; the host's dialer redials by itself.
       'web/src/components/settings/sections/useLinkedHostRow.tsx': ['testId="host-fleet-action-note">Connected.</Line>', 'Connected through its door`'],
-      'src/core/hosts/host-status.ts': ['`Connected through its door: ${label} dialed in to this Walnut`'],
     }
     const bare: string[] = []
     for (const f of saying.filter((x) => !NOT_A_HOST_LINK[x])) {

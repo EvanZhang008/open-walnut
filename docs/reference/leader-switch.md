@@ -1295,10 +1295,13 @@ link and keeps on disk with the spec (a daemon restart says them again):
   It has no SSH route (`hostHasSshRoute`), the warmup skips it, and a row that lost its transport but
   kept the `.walnut-door.invalid` hostname reads the same. The features the door carries reach it
   while it is dialed in (below). Its status names the door and says "Connected through its door"
-  while its door socket is linked. On Remote Hosts its row's tag reads "Dials in", its line the
-  sentence or "Connected through its door", it offers no Connect (nor does the overview's list), it
-  needs a look only while it is not dialed in, its placeholder hostname is not shown, and an edit of
-  the row keeps `transport: door` (`tests/e2e/browser/door-host-row.spec.ts`). Every file that dials or asks for an SSH route says where a door
+  while its door socket is linked, else one short line (`doorStateLine`): "Not dialed in: it dials in
+  while Walnut runs on <name>" while this Walnut's door is open, "Not dialed in: this Walnut's door is
+  closed" while it is not (the frame's `door: { linked, open }`). On Remote Hosts its row's tag reads
+  "Dials in", its line that one line, it offers no Connect (nor does the overview's list) and never
+  reads "Needs a look" (nothing on the row makes it dial in); its Details say the door sentence and
+  what makes it dial in. Its placeholder hostname is not shown, and an edit of the row keeps
+  `transport: door` (`tests/e2e/browser/door-host-row.spec.ts`). Every file that dials or asks for an SSH route says where a door
   row stops (`tests/core/hosts/link-ratchet.test.ts` DOOR_STOP), and
   `tests/core/hosts/door-row-never-dialed.test.ts` proves each stop.
 - Its sessions are judged once (`tests/core/leader/switch/old-machine-sessions-once.test.ts`): the

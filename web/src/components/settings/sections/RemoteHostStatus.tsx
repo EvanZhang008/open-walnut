@@ -18,6 +18,7 @@ import { HostFailureText } from '@/components/hosts/HostFailureText';
 import { InlineCodeText } from '@/components/common/InlineCodeText';
 import { RemoteHostReadiness } from './RemoteHostReadiness';
 import { useIsReplicaServer } from '@/hooks/useServerRole';
+import { doorDetail } from '@/utils/host-display-label';
 import '@/styles/host-picker-settings.css';
 
 /** `hintOnRow`: the row above already says the failure's reason (useLinkedHostRow), so it is not said again here. */
@@ -27,6 +28,16 @@ export function RemoteHostDetail({ alias, name, hintOnRow = false }: { alias: st
   const replica = useIsReplicaServer();
   const label = status?.label || name || alias;
   const problem = hostProblemOf(status, { replica });
+  // A door host not dialed in: how it is reached and what makes it dial in (its row says only the short line).
+  if (status?.door && !status.door.linked) {
+    return (
+      <div className="rh-host-detail" data-host={alias}>
+        <div className="rh-failure" data-host={alias} data-kind="door" data-testid="rh-door-detail">
+          {doorDetail(label, status.door.open).map((line) => <div key={line} className="hft-hint">{line}</div>)}
+        </div>
+      </div>
+    );
+  }
 
   const failure = problem?.type === 'connect'
     ? (

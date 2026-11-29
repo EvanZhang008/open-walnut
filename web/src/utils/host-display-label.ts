@@ -68,6 +68,21 @@ export function doorOnlySentence(label: string, what?: string): string {
 }
 
 /**
+ * What a door host not dialed in says in its Details (its row and the overview say the server's short line,
+ * host-transports.ts doorStateLine): how it is reached, and what makes it dial in. `open === false`: this
+ * Walnut's door is closed now, so nothing dials in, and a machine handed over while it was closed was never
+ * told to dial (docs/reference/leader-switch.md "Not built yet").
+ */
+export function doorDetail(label: string, open: boolean | undefined): string[] {
+  if (open !== false) return [`${doorOnlySentence(label)}.`, `It dials in by itself while Walnut runs on ${label}: nothing here dials it.`];
+  return [
+    `${doorOnlySentence(label)}.`,
+    'This Walnut\'s door is open only while a host runs its own sessions ("Each computer runs its own sessions"), and no host does now.',
+    `A machine handed over while the door was closed never dials in: to reach ${label}, replace this row with one Walnut can dial (SSH or the host network).`,
+  ];
+}
+
+/**
  * The small host tag beside a remote file, terminal or editor, by the real connection:
  * "SSH: Dev box" over SSH, "Host network: Studio" on the host network, "Dials in: Old Mac"
  * for a door host, just "Cloud" for the cloud box.

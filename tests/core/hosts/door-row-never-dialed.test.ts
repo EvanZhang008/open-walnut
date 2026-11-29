@@ -4,8 +4,8 @@
  * stops first with the one sentence (DoorOnlyHostError, a coded refusal and a `no-link` failure): the
  * link and its target, the SSH destination and the dial, a terminal, VS Code, Connect now, a copy's
  * link (the transfer resolver). A row that lost its transport and kept the door's hostname stops the
- * same way. Its status says how it is reached, and that it is connected through its door while its door
- * socket is linked. Which files ask for an SSH route, and where each stops a door row, is the link
+ * same way. Its status says in one short line whether it is dialed in, and whether this Walnut's door is open,
+ * and that it is connected through its door while its door socket is linked. Which files ask for an SSH route, and where each stops a door row, is the link
  * ratchet's (tests/core/hosts/link-ratchet.test.ts DOOR_STOP).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -25,6 +25,7 @@ vi.mock('../../../src/core/config-manager.js', async (orig) => ({
 
 import { codedRefusalOf } from '../../../src/lib/coded-refusal.js'
 import { DoorOnlyHostError, doorDialedIn, setDoorDialedIn } from '../../../src/core/hosts/host-transports.js'
+import { setLeaderDoorOpen } from '../../../src/core/leader-doors.js'
 import { forgetLinkTarget, link, linkTarget } from '../../../src/core/hosts/link.js'
 import { buildHostStatus, hostHasSshRoute, hostTerminalNow } from '../../../src/core/hosts/host-status.js'
 import { sshDestination } from '../../../src/providers/session-io.js'
@@ -43,6 +44,7 @@ function isDoorRefusal(err: unknown, sentence: RegExp = /is reached only through
 
 afterEach(() => {
   setDoorDialedIn(() => false)
+  setLeaderDoorOpen('/host-door', false)
   for (const k of Object.keys(ROWS)) forgetLinkTarget(k)
 })
 
@@ -96,8 +98,11 @@ describe('a door row is never dialled', () => {
   it('its status says how it is reached, and connected through its door while its door socket is linked', () => {
     const state = { connected: false, phase: 'idle', phaseElapsedMs: 0, connectElapsedMs: 0 } as never
     const away = buildHostStatus('old-box', ROWS['old-box'] as never, state)
-    expect(away).toMatchObject({ connected: false, steps: [], door: { linked: false }, ssh: false, via: 'door' })
-    expect(away.phaseLabel).toMatch(/^Old box is reached only through its door: .*; it is not dialed in now$/)
+    // One short line; the door sentence and what makes it dial in are its Details' (web doorDetail).
+    expect(away).toMatchObject({ connected: false, steps: [], door: { linked: false, open: false }, ssh: false, via: 'door' })
+    expect(away.phaseLabel).toBe('Not dialed in: this Walnut\'s door is closed')
+    setLeaderDoorOpen('/host-door', true)
+    expect(buildHostStatus('old-box', ROWS['old-box'] as never, state)).toMatchObject({ door: { linked: false, open: true }, phaseLabel: 'Not dialed in: it dials in while Walnut runs on Old box' })
     // Its daemon is its own Walnut's to update: the door kind's sentence (daemon-update-paths.ts), never an SSH one.
     expect(away.daemonUpdateHow).toMatch(/^Old box is reached only through its door: .*, so Walnut on Old box updates its daemon there itself$/)
     setDoorDialedIn((h) => h === 'old-box')

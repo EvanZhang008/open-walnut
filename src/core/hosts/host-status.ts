@@ -10,7 +10,8 @@ import { twinMachineLabelOf } from './daemon-twins.js'
 import type { DaemonConnectPhase, DaemonConnectState } from '../../providers/daemon-connection.js'
 import { ptyStreamMissingSentence } from './terminal-link.js'
 import { daemonUpdateHowSentence, type DaemonLinkKind } from '../../providers/daemon-update-paths.js'
-import { doorDialedIn, doorOnlySentence, reachedOnlyThroughDoor } from './host-transports.js'
+import { doorDialedIn, doorOnlySentence, doorStateLine, reachedOnlyThroughDoor } from './host-transports.js'
+import { openLeaderDoor } from '../leader-doors.js'
 import { clockTime, daemonUpdateWaitSentence } from '../../providers/daemon-update-wait.js'
 import type { SeenRuntime } from '../../providers/remote-runtime.js'
 import { MIN_DAEMON_FREE_MB, daemonDirWarning, displayDaemonDir } from '../../providers/remote-daemon-dir.js'
@@ -93,8 +94,11 @@ export interface HostStatus {
   /** One sentence a first-time user can act on. */
   phaseLabel: string
   steps: ConnectStep[]
-  /** A host reached only through its door (host-transports.ts): is it dialed in now? `connected` stays the daemon link's. */
-  door?: { linked: boolean }
+  /**
+   * A host reached only through its door (host-transports.ts): is it dialed in now, and does this Walnut's door
+   * let hosts in now (`open`)? `connected` stays the daemon link's.
+   */
+  door?: { linked: boolean; open: boolean }
   /** Only on the slow first-connect steps. */
   note?: string
   /**
@@ -208,6 +212,8 @@ export interface HostStatusExtra {
   credentialRetryAt?: number
   /** A door host's dialed-in state when the caller knows it (the Playwright host fixture); else its door socket's. */
   doorLinked?: boolean
+  /** Whether this Walnut's door is open, when the caller knows it (the host fixture); else the door's own state. */
+  doorOpen?: boolean
 }
 
 export function buildHostStatus(
@@ -316,8 +322,9 @@ export function buildHostStatus(
   if (reachedOnlyThroughDoor(hostDef)) {
     status.steps = []
     const linked = extra.doorLinked ?? doorDialedIn(hostKey)
-    status.door = { linked }
-    status.phaseLabel = linked ? `Connected through its door: ${label} dialed in to this Walnut` : `${doorOnlySentence(label)}; it is not dialed in now`
+    const open = extra.doorOpen ?? openLeaderDoor('/host-door') !== null
+    status.door = { linked, open }
+    status.phaseLabel = doorStateLine(label, { linked, open })
   }
   foldDaemonUpdate(status, state, label)
   const terminal = hostTerminalNow(hostDef, state, label)

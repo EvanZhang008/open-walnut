@@ -86,8 +86,11 @@ export interface HostStatus {
   phaseLabel: string;
   /** The 6 user-visible steps, in order. */
   steps: HostConnectStep[];
-  /** A host reached only through its door: is it dialed in now (absent on other hosts and an older server)? */
-  door?: { linked: boolean };
+  /**
+   * A host reached only through its door: is it dialed in now, and does this Walnut's door let hosts in now
+   * (`open`; absent from a server before it)? Absent on other hosts and an older server.
+   */
+  door?: { linked: boolean; open?: boolean };
   /** First-connect explainer shown during upload. */
   note?: string;
   /**

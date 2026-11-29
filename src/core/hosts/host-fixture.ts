@@ -51,6 +51,8 @@ export interface FixtureHostSpec {
   usedForSessions?: boolean
   /** A door host (hostname `<key>.walnut-door.invalid`): it is dialed in to this Walnut's door now. */
   dialedIn?: boolean
+  /** A door host: this Walnut's door lets hosts in now (default: the fixture server's own door, closed). */
+  doorOpen?: boolean
   /** A connected host whose daemon update waits (daemon-update-wait.ts): why, and how many minutes ago it began. */
   daemonUpdateWait?: { kind: DaemonUpdateWaitKind; why: string; sinceMinutesAgo?: number }
 }
@@ -440,7 +442,7 @@ export function fixtureHostStatus(host: string, def: HostDef): HostStatus | null
   const now = fixtureNow()
   const credentialRetryAt = fixtureCredentialRetryAt(host)
   return buildHostStatus(host, def, state, undefined, now, state.connected ? fixtureReadinessView(host) : undefined, {
-    off: h.phase === 'off', ...(credentialRetryAt ? { credentialRetryAt } : {}), ...(h.spec.dialedIn !== undefined ? { doorLinked: h.spec.dialedIn } : {}),
+    off: h.phase === 'off', ...(credentialRetryAt ? { credentialRetryAt } : {}), ...(h.spec.dialedIn !== undefined ? { doorLinked: h.spec.dialedIn } : {}), ...(h.spec.doorOpen !== undefined ? { doorOpen: h.spec.doorOpen } : {}),
   })
 }
 
