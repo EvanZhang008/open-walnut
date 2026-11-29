@@ -135,14 +135,15 @@ export async function rehearseTakeover(root: string, fault: TakeoverFault, print
     const tailRel = 'plugins/rehearsal-plugin/data/after-copy.json'
     fs.writeFileSync(path.join(w.a.home, tailRel), JSON.stringify({ after: new Date().toISOString() }))
     const cutTask = fault === 'cut' ? await w.api(w.a, 'POST', '/api/tasks', { title: 'written on A while it is cut off', project: 'Rehearsal' }).catch(() => null) : null
-    if (fault === 'cut') log(`${label}: a task on A while cut off: ${cutTask?.status}`)
+    if (fault === 'cut') c.add(`${label}: cut off, A still takes a local write (its own data; it becomes A's tail)`, !!cutTask && cutTask.status < 300, `${cutTask?.status}`)
 
     // B takes over by itself.
     const led = await waitFor('B to lead', async () => (await status(w, w.b))?.mayAct === true, 240_000, 500).then(() => true, () => false)
     const tookMs = Date.now() - t0
     times[`${fault}: fault -> B leads`] = `${(tookMs / 1000).toFixed(1)} s`
     const rec = readTakeovers(w.b.home)[0]
-    const job = rec ? readTargetState(w.b.standbyDir, rec.id) : null
+    // B may act a moment before its job writes its last step.
+    const job = rec ? await waitFor('the takeover job to end', async () => { const j = readTargetState(w.b.standbyDir, rec.id); return j && (j.step === 'done' || j.step === 'rolled-back') ? j : null }, 60_000).catch(() => readTargetState(w.b.standbyDir, rec.id)) : null
     c.add(`${label}: B takes the lead by itself, within after_s + the lease + the job`, led && job?.step === 'done',
       `${(tookMs / 1000).toFixed(1)} s; job ${job?.step ?? 'none'}${job?.rollbackWhy ? ` (${job.rollbackWhy})` : ''}; watch: ${watch.text().trim().split('\n').slice(-3).join(' | ')}`)
     if (!led) return { checks: c, times }
@@ -176,7 +177,7 @@ export async function rehearseTakeover(root: string, fault: TakeoverFault, print
     const tail = rec ? await waitFor('A\'s tail', async () => readSwitchFile<TakeoverTail>(w.a.standbyDir, tailName(rec.id)), 180_000, 1_000).catch(() => null) : null
     const entry = tail?.files.find((f) => f.p === tailRel)
     c.add(`${label}: what A wrote after the copy is saved apart on A and listed`, !!entry?.saved && fs.existsSync(path.join(tail!.savedIn, ...tailRel.split('/'))),
-      tail ? `${tail.files.length} file(s): ${tail.files.slice(0, 6).map((f) => `${f.p} ${f.how}${f.saved ? ' saved' : ''}`).join(', ')}; sent ${tail.ops.sent.length}, begun ${tail.ops.begun.length}` : 'none captured')
+      tail ? `${tail.files.length} file(s): ${tail.files.slice(0, 12).map((f) => `${f.p} ${f.how}${f.saved ? ' saved' : ''}`).join(', ')}; sent ${tail.ops.sent.length}, begun ${tail.ops.begun.length}` : 'none captured')
     const settled = rec ? await waitFor('B to read A\'s tail', async () => readSettledTail(w.b.home, rec.id), 180_000, 1_000).catch(() => null) : null
     const health = (() => { try { return JSON.parse(fs.readFileSync(path.join(w.b.home, 'notifications.json'), 'utf8')).notifications as Array<{ dedupKey?: string; title?: string; body?: string }> } catch { return [] } })()
     const told = health.filter((n) => n.dedupKey?.startsWith('leader-takeover'))
@@ -188,7 +189,9 @@ export async function rehearseTakeover(root: string, fault: TakeoverFault, print
     await sleep(16_000)
     checkNeverTwo(c, label, readMayAct(w.a.home), readMayAct(w.b.home))
     const bLead = await status(w, w.b)
-    c.add(`${label}: B still leads at the end; A still the standby`, bLead?.mayAct === true && (await w.api(w.a, 'GET', '/api/leader/status').catch(() => null))?.json?.standby === true, JSON.stringify(bLead))
+    const aEnd = (await w.api(w.a, 'GET', '/api/leader/status').catch(() => null))?.json
+    c.add(`${label}: B still leads at the end; A still the standby, its watch now watching B from the copy B sends it`, bLead?.mayAct === true && aEnd?.standby === true && aEnd?.takeover?.state === 'watching',
+      JSON.stringify({ b: bLead, aWatch: aEnd?.takeover ? { state: aEnd.takeover.state, why: aEnd.takeover.why } : null }))
   } catch (err) {
     c.add(`${label}: ran to its end`, false, err instanceof Error ? err.message : String(err))
   } finally {
