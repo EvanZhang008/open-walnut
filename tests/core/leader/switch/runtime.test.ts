@@ -436,6 +436,20 @@ describe('outward sends: op ids registered first', () => {
     await b.beginSend('mail-send', 'mail:k4')
   })
 
+  it('a send this process reports unknown is listed at once (walnut leader status), never sent again; sendStatus reads where each op stands', async () => {
+    const a = await start('machine-a')
+    expect(a.sendStatus('mail:k5')).toBe('free')
+    await a.beginSend('mail-send', 'mail:k5')
+    expect(a.sendStatus('mail:k5')).toBe('sending')
+    a.reportSend('mail:k5', 'unknown')
+    expect(readUnresolvedOps(home('machine-a')).map((o) => o.id)).toEqual(['mail:k5'])
+    await expect(a.beginSend('mail-send', 'mail:k5')).rejects.toThrow()
+    await a.beginSend('mail-send', 'mail:k6')
+    a.reportSend('mail:k6', 'not-sent')
+    expect(a.sendStatus('mail:k6')).toBe('not-sent')
+    expect(readUnresolvedOps(home('machine-a')).map((o) => o.id)).toEqual(['mail:k5'])
+  })
+
   it('no permission, no send', async () => {
     for (const w of settings.witnesses.slice(0, 2)) fs.renameSync(w.dir, `${w.dir}.off`)
     const r = await start('machine-a')

@@ -16,6 +16,10 @@ const { answerBackendLeader } = await import('../../src/core/plugins/backend-lea
 const { installBackendLeaderSends } = await import('../../src/core/plugins/backend-leader-sends.js')
 const { setPluginBackendAnswers } = await import('../../src/core/plugins/backend-elsewhere.js')
 const { installReplicaLeaderSends } = await import('../../src/replica/leader-sends.js')
+const { openSendJournal, sendJournalFile } = await import('../../src/replica/send-journal.js')
+/** A journal of this test's own: none of an earlier test's sends is left over in it. */
+let journalSeq = 0
+const freshJournal = () => openSendJournal(`${sendJournalFile()}.${process.pid}.${++journalSeq}`)
 const { LeaderAway, createBackendLeaderClient } = await import('../../src/replica/backend-leader-client.js')
 const outward = await import('../../src/core/plugins/outward-send.js')
 const guard = await import('../../src/core/plugins/copy-network-guard.js')
@@ -42,6 +46,7 @@ const permit: SendPermit = {
       states.set(opId, 'sending')
     },
     reportSend(opId, outcome) { reports.push([opId, outcome]); states.set(opId, outcome) },
+    sendStatus(opId) { return (states.get(opId) ?? 'free') as never },
   },
 }
 
@@ -62,7 +67,7 @@ let removeRoutes: () => void
 let replica: ReturnType<typeof installReplicaLeaderSends> | null = null
 
 function install(): void {
-  replica = installReplicaLeaderSends(client, { retryMs: [0, 0] })
+  replica = installReplicaLeaderSends(client, { retryMs: [0, 0], journal: freshJournal() })
 }
 
 beforeEach(() => {
@@ -312,7 +317,7 @@ describe("a placed plugin's own network writes (the guard)", () => {
     const port = (door.address() as import('node:net').AddressInfo).port
     try {
       const real = createBackendLeaderClient({ open: async () => net.connect(port, '127.0.0.1'), linked: () => true })
-      replica = installReplicaLeaderSends(real, { retryMs: [0, 0] })
+      replica = installReplicaLeaderSends(real, { retryMs: [0, 0], journal: freshJournal() })
       const post = () => globalThis.fetch('https://api.example.invalid/real', { method: 'POST' })
       await outward.runAsPlugin('acme', () => outward.withOutwardSend('k-real', post))
       await replica.settled()

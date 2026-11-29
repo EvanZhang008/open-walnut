@@ -34,6 +34,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   mach('cache.journal', 'cache/journal', 'dir', 'A follower\'s offline journal waiting to drain'),
   mach('cache.revoke-queue', 'cache/revoke-queue', 'dir', 'Device revocations waiting for the leader', { sensitive: true }),
   mach('cache.replica-overlay', 'cache/replica-overlay.json', 'file', 'A follower\'s changes made while the leader was away'),
+  mach('cache.plugin-send-journal', 'cache/plugin-send-journal.json', 'file', 'A replica\'s plugin sends begun with its leader and not yet reported, so a lost answer is settled and none is sent twice'),
   mach('cache.companion-conversation-edits', 'cache/companion-conversation-edits.json', 'file', 'A follower\'s conversation edits waiting for the leader'),
   mach('cache.companion-notification-outbox', 'cache/companion-notification-outbox.json', 'file', 'A follower\'s notification cards waiting to send'),
   mach('cache.companion-notifications', 'cache/companion-notifications.json', 'file', 'A follower\'s own notification list'),

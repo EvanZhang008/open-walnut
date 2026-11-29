@@ -29,6 +29,7 @@ function fake(): Fake {
         f.begun.push(opId)
       },
       reportSend(opId, outcome) { f.reports.push([opId, outcome]); f.states.set(opId, outcome) },
+      sendStatus(opId) { return (f.states.get(opId) ?? 'free') as never },
     },
   }
   return f

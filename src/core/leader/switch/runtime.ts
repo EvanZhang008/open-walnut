@@ -43,6 +43,8 @@ import { generationToJoin } from '../permit/store.js'
 import { witnessHoldMs } from '../permit/rules.js'
 import { acquireInstanceLock, type InstanceLock } from '../permit/instance-lock.js'
 import type { PermitClient } from '../permit/client.js'
+import type { OpEntry } from '../permit/types.js'
+import type { OpStatus } from '../permit/ops.js'
 import type { PermitProgress } from '../permit/types.js'
 import { progressKeeper, type ProgressKeeper } from './progress.js'
 
@@ -96,6 +98,12 @@ export interface PermitRuntime {
    * for an op in any other state: never an outcome over one the witnesses or this process know.
    */
   settleUnknownOp(opId: string, sent: boolean): boolean
+  /**
+   * Where one op stands now, read only: its outcome in the data first, then what the witnesses and this process know
+   * ('free' never registered, 'pending', 'registered' not begun, 'sending' begun with no report, 'sent', 'not-sent',
+   * 'unknown'). A host replica that lost a begin's answer asks it before it sends again (backend-leader-sends.ts).
+   */
+  sendStatus(opId: string): OpStatus
   /**
    * A planned stop: the doors close at once, then the permission goes back to the witnesses
    * (a release, at most RELEASE_CAP_MS) so the next process of this machine holds at once.
@@ -440,11 +448,14 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   let unresolvedSig = ''
   /** Sends begun and not reported yet: a planned stop lets them end before its release carries their outcomes. */
   const inflight = new Set<string>()
+  /** Sends of this process reported 'unknown': never sent again, and listed for a person now, not only after a restart. */
+  const reportedUnknown = new Map<string, OpEntry>()
   /** What the witnesses told of outward ops: outcomes into the data, the unknown ones listed. */
   const learn = () => {
     try {
       recordOpOutcomes(home, h.client.learnedOutcomes())
-      const un = h.client.unresolvedOps()
+      const settled = reportedUnknown.size ? readOpOutcomes(home) : null
+      const un = [...h.client.unresolvedOps(), ...[...reportedUnknown.values()].filter((e) => !settled?.has(e.id))]
       const sig = un.map((e) => e.id).sort().join('\n')
       if (sig !== unresolvedSig) {
         unresolvedSig = sig
@@ -523,7 +534,11 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   const reportSend = (opId: string, outcome: 'sent' | 'not-sent' | 'unknown') => {
     inflight.delete(opId)
     // Unknown stays as it is: registered with no outcome, never sent again, listed for a person.
-    if (outcome !== 'unknown') h.client.reportOutcome(opId, outcome === 'sent')
+    if (outcome !== 'unknown') { h.client.reportOutcome(opId, outcome === 'sent'); return }
+    if (h.client.opStatus(opId) !== 'sending' || reportedUnknown.has(opId)) return
+    reportedUnknown.set(opId, { id: opId, state: 'registered', by: me, nonce: '' })
+    log('warn', 'leader permit: a send ended with no known outcome; it is never sent again (walnut leader status lists it)', { opId })
+    learn()
   }
 
 
@@ -820,6 +835,10 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     decision,
     beginSend,
     reportSend,
+    sendStatus: (opId) => {
+      const known = readOpOutcomes(home).get(opId)?.state
+      return known === 'sent' || known === 'not-sent' ? known : h.client.opStatus(opId)
+    },
     settleUnknownOp: (opId, sent) => {
       if (h.client.opStatus(opId) !== 'unknown') return false
       h.client.reportOutcome(opId, sent)

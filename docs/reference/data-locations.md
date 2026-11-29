@@ -173,6 +173,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cache/journal/` | machine | no | A follower's offline journal waiting to drain |
 | `~/.open-walnut/cache/revoke-queue/` | machine | yes | Device revocations waiting for the leader |
 | `~/.open-walnut/cache/replica-overlay.json` | machine | no | A follower's changes made while the leader was away |
+| `~/.open-walnut/cache/plugin-send-journal.json` | machine | no | A replica's plugin sends begun with its leader and not yet reported, so a lost answer is settled and none is sent twice |
 | `~/.open-walnut/cache/companion-conversation-edits.json` | machine | no | A follower's conversation edits waiting for the leader |
 | `~/.open-walnut/cache/companion-notification-outbox.json` | machine | no | A follower's notification cards waiting to send |
 | `~/.open-walnut/cache/companion-notifications.json` | machine | no | A follower's own notification list |

@@ -5,6 +5,8 @@
  *
  *   send/begin  {pluginId, kind, opId}          the leader's write permission counts the send, once
  *   send/report {pluginId, opId, outcome}       how it ended: sent, not-sent or unknown
+ *   send/status {pluginId, opId}                where the op stands now (read only): what a replica
+ *                                               that lost a begin's answer asks before it sends again
  *
  * The send is counted by the permit runtime exactly as a mail send is (runtime.ts beginSend): the op
  * id is registered with a majority of the witnesses, marked sending, and its outcome kept in the
@@ -16,9 +18,15 @@
  * With no permit that can count it (the switchable leader off, a trial, no witnesses reached) a
  * begin is refused with words that say so: a send from another machine cannot be counted once, so
  * nothing was sent. Only account-reach kinds (doors.ts DOOR_REACH) are counted here.
+ *
+ * A 'not-sent' report for an op still being sent is taken only for one this route began (the replica
+ * settling a begin whose answer it lost, replica/leader-sends.ts): an op the leader is sending itself
+ * under the same id (outward-send.ts, a plugin it once held for that machine) is never ended by the
+ * replica's word.
  */
 import { pluginSendIdProblem, pluginSendOpId } from '../../lib/plugin-backend-names.js'
 import { DOOR_REACH, isPermitRefusal, knownOpState, type OutwardDoorKind } from '../leader/switch/doors.js'
+import type { OpStatus } from '../leader/permit/ops.js'
 import { registerBackendLeaderRoute, type BackendLeaderAnswer } from './backend-leader-door.js'
 
 /** The part of the permit the routes use (leader/switch/runtime.ts PermitRuntime). */
@@ -26,6 +34,7 @@ export interface SendPermit {
   runtime: {
     beginSend(kind: OutwardDoorKind, opId: string): Promise<void>
     reportSend(opId: string, outcome: 'sent' | 'not-sent' | 'unknown'): void
+    sendStatus(opId: string): OpStatus
   }
   trial: boolean
 }
@@ -48,6 +57,8 @@ async function defaultPermit(): Promise<SendPermit | null> {
 /** Serve send/begin and send/report on the backend door. Returns the removal of both. */
 export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}): () => void {
   const permitNow = deps.permit ?? defaultPermit
+  /** Ops this route began and no report ended yet (the replica's sends in flight). */
+  const fromReplica = new Set<string>()
 
   const removeBegin = registerBackendLeaderRoute('send/begin', async ({ pluginId, body }) => {
     const kind = body.kind
@@ -59,7 +70,9 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}): ()
     const permit = await permitNow()
     if (!permit || permit.trial) return refuse(503, NO_PERMIT, { refused: 'no-permit' })
     try {
-      await permit.runtime.beginSend(kind as OutwardDoorKind, pluginSendOpId(pluginId, body.opId as string))
+      const opId = pluginSendOpId(pluginId, body.opId as string)
+      await permit.runtime.beginSend(kind as OutwardDoorKind, opId)
+      fromReplica.add(opId)
       return { status: 200, json: { ok: true } }
     } catch (err) {
       if (!isPermitRefusal(err)) throw err
@@ -79,9 +92,22 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}): ()
     if (problem) return refuse(400, `This plugin send cannot be reported: ${problem}.`)
     const permit = await permitNow()
     if (!permit || permit.trial) return refuse(503, NO_PERMIT, { refused: 'no-permit' })
-    permit.runtime.reportSend(pluginSendOpId(pluginId, body.opId as string), outcome)
+    const opId = pluginSendOpId(pluginId, body.opId as string)
+    if (outcome === 'not-sent' && !fromReplica.has(opId) && permit.runtime.sendStatus(opId) === 'sending') {
+      return refuse(409, 'This send is being made by the leader itself under the same id: the other machine cannot end it, and does not send it.', { known: 'sending', refused: 'known' })
+    }
+    fromReplica.delete(opId)
+    permit.runtime.reportSend(opId, outcome)
     return { status: 200, json: { ok: true } }
   })
 
-  return () => { removeBegin(); removeReport() }
+  const removeStatus = registerBackendLeaderRoute('send/status', async ({ pluginId, body }) => {
+    const problem = pluginSendIdProblem(body.opId)
+    if (problem) return refuse(400, `This plugin send cannot be looked up: ${problem}.`)
+    const permit = await permitNow()
+    if (!permit || permit.trial) return refuse(503, NO_PERMIT, { refused: 'no-permit' })
+    return { status: 200, json: { ok: true, state: permit.runtime.sendStatus(pluginSendOpId(pluginId, body.opId as string)) } }
+  })
+
+  return () => { removeBegin(); removeReport(); removeStatus() }
 }

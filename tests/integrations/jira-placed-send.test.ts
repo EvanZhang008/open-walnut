@@ -24,6 +24,10 @@ const { answerBackendLeader } = await import('../../src/core/plugins/backend-lea
 const { installBackendLeaderSends } = await import('../../src/core/plugins/backend-leader-sends.js')
 const { setPluginBackendAnswers } = await import('../../src/core/plugins/backend-elsewhere.js')
 const { installReplicaLeaderSends } = await import('../../src/replica/leader-sends.js')
+const { openSendJournal, sendJournalFile } = await import('../../src/replica/send-journal.js')
+/** A journal of this test's own: none of an earlier test's sends is left over in it. */
+let journalSeq = 0
+const freshJournal = () => openSendJournal(`${sendJournalFile()}.${process.pid}.${++journalSeq}`)
 const { LeaderAway } = await import('../../src/replica/backend-leader-client.js')
 const { BACKEND_LEADER_PREFIX } = await import('../../src/lib/plugin-backend-names.js')
 const { autoPushTask, isJiraPushSuccess } = await import('../../src/integrations/jira/sync.js')
@@ -39,6 +43,7 @@ const permit: SendPermit = {
       states.set(opId, 'sending')
     },
     reportSend(opId, outcome) { states.set(opId, outcome) },
+    sendStatus(opId) { return (states.get(opId) ?? 'free') as never },
   },
 }
 let away = false
@@ -81,7 +86,7 @@ const creates = () => hits.filter((h) => h === 'POST /rest/api/3/issue').length
 
 describe('a tracker push on a host replica', () => {
   it('creates an issue once however often the same task is pushed', async () => {
-    replica = installReplicaLeaderSends(client, { retryMs: [0] })
+    replica = installReplicaLeaderSends(client, { retryMs: [0], journal: freshJournal() })
     const first = await autoPushTask(task())
     expect(isJiraPushSuccess(first)).toBe(true)
     await replica.settled()
@@ -94,7 +99,7 @@ describe('a tracker push on a host replica', () => {
   })
 
   it('sends nothing while the leader is away, and says so', async () => {
-    replica = installReplicaLeaderSends(client, { retryMs: [0] })
+    replica = installReplicaLeaderSends(client, { retryMs: [0], journal: freshJournal() })
     away = true
     const r = await autoPushTask(task())
     expect((r as { error: string }).error).toMatch(/leader is away.*nothing was sent/i)
@@ -105,7 +110,7 @@ describe('a tracker push on a host replica', () => {
   })
 
   it('counts an update once per revision of the task, and a new revision as a new send', async () => {
-    replica = installReplicaLeaderSends(client, { retryMs: [0] })
+    replica = installReplicaLeaderSends(client, { retryMs: [0], journal: freshJournal() })
     const withKey = (rev: string) => task({ updated_at: rev, ext: { jira: { issue_key: 'PRJ-1', issue_id: '10001' } } })
     expect(isJiraPushSuccess(await autoPushTask(withKey('r1')))).toBe(true)
     await replica.settled()
