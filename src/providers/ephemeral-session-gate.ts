@@ -227,6 +227,9 @@ export function gateSessionCommand(scope: GateScope, cmd: string, params: Record
       // A fork copies the conversation it names: only a confirmed own one.
       if (fork && !own.has(k(host, resumed!))) refuse(resumed!, cmd)
       if (params.resume === true) refuse(sid, cmd)
+      // A fork that never wrote its conversation (its CLI ended before its first line) is forked again under its own
+      // id (untouched-fork.ts): an own source into an own id, both this server's conversation, so nothing new to own.
+      if (fork && minted === sid && own.has(k(host, minted))) return undefined
       if (!isValidSessionUuid(minted) || minted !== sid || isCopied(minted) || own.has(k(host, minted))) refuse(minted ?? sid, cmd)
       if (!scope.instance) refuse(sid, cmd)
       const attempt: GateAttempt = { kind: 'start', host, sid, instance: scope.instance }

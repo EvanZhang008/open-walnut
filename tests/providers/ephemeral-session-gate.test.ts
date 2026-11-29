@@ -144,6 +144,18 @@ describe('native starts', () => {
     refused(() => gate(A, 'start', fork(NEW, COPIED)))
   })
 
+  // 2026-11-29: a moved session's new CLI ended before its first line; the next message forked it again under its own
+  // id (untouched-fork.ts) and the gate refused that id as already own, so the message failed on a test server.
+  it('a fork that never wrote is forked again under its own id; another id or a source not own still is not', () => {
+    startOwn(A, NEW)
+    settle(A, 'start', spawned(FORK), gate(A, 'start', fork(NEW, FORK)))
+    allowed(() => gate(A, 'start', fork(NEW, FORK)))
+    expect(gate(A, 'start', fork(NEW, FORK))).toBeUndefined()
+    refused(() => gate(A, 'start', fork(NEW, FORK, OTHER)))
+    refused(() => gate(A, 'start', fork(COPIED, FORK)))
+    refused(() => gate(B, 'start', fork(NEW, FORK)))
+  })
+
   it('an own session the CLI renames stays own under its new id; a copied id is never taken', () => {
     startOwn(A, NEW)
     refused(() => gate(A, 'rename', { oldSid: NEW, newSid: COPIED }))
