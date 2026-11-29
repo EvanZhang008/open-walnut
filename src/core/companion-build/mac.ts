@@ -331,7 +331,9 @@ async function gate(): Promise<Gate> {
     const box = getCloudBoxState()
     if (!box || !isLoopbackDomain(box.domain)) return { open: false, state: 'no_companion', mine, autoUpdate }
   }
-  const ep = await cloudSessionEndpoint()
+  let ep: Awaited<ReturnType<typeof cloudSessionEndpoint>>
+  try { ep = await cloudSessionEndpoint() }
+  catch (err) { return { open: false, state: 'unreachable', message: err instanceof Error ? err.message : String(err), mine, autoUpdate } } // unread, not "none"
   if (!ep) return { open: false, state: 'no_companion', mine, autoUpdate }
   if (IS_EPHEMERAL && !isLoopbackDomain(new URL(ep.url).host)) return { open: false, state: 'no_companion', mine, autoUpdate }
   if (!mine) {

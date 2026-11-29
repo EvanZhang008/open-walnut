@@ -13,6 +13,7 @@ import { safeKillProcessGroup } from '../core/process-group-kill.js';
 import { gitQuietAt, oldestOwnGitStart, refuseGitInQuiet, trackOwnGit } from './git-children.js';
 import { log } from '../logging/index.js';
 import { gitConfigMemo } from './git-config-memo.js';
+import { forgetCompanionEndpoint } from '../core/companion-endpoint.js';
 import { SYNCED_FILE_EXTENSIONS, SYNCED_FILE_MAX_BYTES, SYNCED_FILES_DIR } from '../core/plugins/plugin-file-rules.js';
 import {
   healJsonFileFromHistory,
@@ -1891,8 +1892,10 @@ export function setRemote(url: string): void {
     git(`remote add origin ${url}`);
   }
   hardenGitConfigPerms(url);
-  // The pairing is kept per version of .git/config; a change made here is seen at once.
+  // The pairing is kept per version of .git/config; a change made here is seen at once,
+  // and the companion's address the lanes keep goes with it (companion-endpoint.ts).
   forgetCloudRemoteCredentials();
+  forgetCompanionEndpoint();
   // The async guard caches per-cwd; changing the remote is the one thing that
   // invalidates it (e.g. swapping a credentialed HTTPS URL for SSH).
   invalidateCredentialGuardCache();

@@ -24,6 +24,10 @@ import { log } from '../logging/index.js'
 import { fetchErrorCode, fetchErrorDetail, fetchErrorText, isFetchAbort } from '../lib/fetch-error.js'
 import { answered, noteRoundFailure, noteRoundReached } from './replication/round-outage.js'
 import { accountDoorsGuarded, assertOutwardDoor, outwardDoorRefusal } from './leader/switch/doors.js'
+import {
+  CompanionPairingUnreadable, _resetCompanionEndpointForTesting, forgetCompanionEndpoint, ingestUrlFromBridgeUrl,
+  resolveCompanionEndpoint as resolveEndpoint, type CompanionEndpoint,
+} from './companion-endpoint.js'
 
 const gzip = promisify(zlib.gzip)
 /** The outage scope of this lane's pushes (round-outage.ts): its lines read `cloud ingest: ...`. */
@@ -39,61 +43,32 @@ export type CloudIngestOutcome = 'sent' | 'unread' | 'failed' | 'unsupported'
 const INGEST_TIMEOUT_MS = 30_000
 const UNSUPPORTED_BACKOFF_MS = 10 * 60_000
 let timeoutMs = INGEST_TIMEOUT_MS
-const ENDPOINT_TTL_MS = 10 * 60_000
-const ENDPOINT_MISS_TTL_MS = 60_000
-
 let unsupportedUntil = 0
-let endpoint: { at: number; value: { url: string; token: string } | null } | null = null
-let endpointLookup: Promise<{ url: string; token: string } | null> | null = null
-let lookupGen = 0
+
+/** The ingest URL for a bridge URL (companion-endpoint.ts). */
+export { ingestUrlFromBridgeUrl }
+
+let unreadableNotedAt = 0
 
 /**
- * The ingest URL for a bridge URL: ws→http, wss→https, the `/bridge` path gains
- * `/ingest`. A bridge URL on another path means a proxy layout this side cannot
- * guess, so it answers the origin's /bridge/ingest. Null for anything unparseable.
+ * The companion's endpoint, 'none' when none is set up, or the failed read of its pairing
+ * (companion-endpoint.ts): a lane that cannot read it fails for now and never says "none",
+ * which would park the work as if no companion existed (2026-11-28). One info line a minute.
  */
-export function ingestUrlFromBridgeUrl(bridgeUrl: string): string | null {
-  let u: URL
-  try { u = new URL(bridgeUrl) } catch { return null }
-  const proto = u.protocol === 'wss:' || u.protocol === 'https:' ? 'https:'
-    : u.protocol === 'ws:' || u.protocol === 'http:' ? 'http:' : null
-  if (!proto) return null
-  const trimmed = u.pathname.replace(/\/+$/, '')
-  const path = trimmed.endsWith('/bridge') ? `${trimmed}/ingest` : '/bridge/ingest'
-  return `${proto}//${u.host}${path}`
-}
+const isAddress = (ep: CompanionEndpoint | 'none' | CompanionPairingUnreadable): ep is CompanionEndpoint =>
+  ep !== 'none' && !(ep instanceof CompanionPairingUnreadable)
 
-/**
- * Where and as whom: exactly what the local daemon's bridge is configured with
- * (getBridgeConfigForHost('__local__'): the companion's /bridge URL, honouring
- * `cloud_bridge.enabled` / `cloud_bridge.url`, and the `bridge-local` machine
- * token). Cached, 10 minutes when found and 1 minute when not; a refused token
- * drops the cache (see postToCloudIngest).
- *
- * One lookup at a time: concurrent cold pushes share it. With an empty token
- * cache the lookup MINTS the machine token, and parallel mints of one name
- * revoke each other on the companion's "already exists" path.
- */
-function resolveEndpoint(): Promise<{ url: string; token: string } | null> {
-  if (endpoint && Date.now() - endpoint.at < (endpoint.value ? ENDPOINT_TTL_MS : ENDPOINT_MISS_TTL_MS)) {
-    return Promise.resolve(endpoint.value)
-  }
-  if (endpointLookup) return endpointLookup
-  const gen = ++lookupGen
-  endpointLookup = lookupEndpoint(gen).finally(() => { if (gen === lookupGen) endpointLookup = null })
-  return endpointLookup
-}
-
-async function lookupEndpoint(gen: number): Promise<{ url: string; token: string } | null> {
-  let value: { url: string; token: string } | null = null
+async function endpointOrWhy(): Promise<CompanionEndpoint | 'none' | CompanionPairingUnreadable> {
   try {
-    const { getBridgeConfigForHost } = await import('../integrations/cloud-bridge-config.js')
-    const cfg = await getBridgeConfigForHost('__local__')
-    const url = cfg.enabled && cfg.url ? ingestUrlFromBridgeUrl(cfg.url) : null
-    if (url && cfg.token) value = { url, token: cfg.token }
-  } catch { value = null }
-  if (gen === lookupGen) endpoint = { at: Date.now(), value } // a reset in between wins
-  return value
+    return (await resolveEndpoint()) ?? 'none'
+  } catch (err) {
+    const why = err instanceof CompanionPairingUnreadable ? err : new CompanionPairingUnreadable(err)
+    if (Date.now() - unreadableNotedAt > 60_000) {
+      unreadableNotedAt = Date.now()
+      log.session.info('cloud ingest: the companion pairing could not be read; trying again on the next call', { error: why.message })
+    }
+    return why
+  }
 }
 
 function unreadAnswer(text: string): boolean {
@@ -128,8 +103,9 @@ export async function postToCloudIngest(
   // the self-heal sweep of a server that may send carries it.
   if (accountDoorsGuarded() && outwardDoorRefusal('companion-upload', kind)) return 'failed'
   if (cloudIngestResting()) return 'unsupported'
-  const ep = await resolveEndpoint()
-  if (!ep) return 'unsupported' // no companion configured: the legacy lane decides
+  const ep = await endpointOrWhy()
+  if (ep === 'none') return 'unsupported' // no companion configured: the legacy lane decides
+  if (ep instanceof CompanionPairingUnreadable) return 'failed' // the self-heal sweep carries it
   await acquireSlot()
   const started = Date.now()
   let status = 0
@@ -156,7 +132,7 @@ export async function postToCloudIngest(
     if (res.ok) return unreadAnswer(answer) ? 'unread' : 'sent'
     if (status === 404 || status === 405 || status === 401 || status === 403) {
       unsupportedUntil = Date.now() + UNSUPPORTED_BACKOFF_MS
-      endpoint = null // a refused token may be re-minted before the lane is tried again
+      forgetCompanionEndpoint() // a refused token may be re-minted before the lane is tried again
       log.session.info('cloud ingest: lane unavailable, using the bridge for 10 minutes', { kind, status })
       return 'unsupported'
     }
@@ -239,7 +215,9 @@ const stepError = fetchErrorText
 /** A companion is set up and the replica lane is not resting: worth building a manifest for. */
 export async function cloudReplicaAvailable(): Promise<boolean> {
   if (Date.now() < replicaUnsupportedUntil || cloudIngestResting()) return false
-  return (await resolveEndpoint()) !== null
+  // Only an address (found, or the one found before standing in): a pairing that cannot be
+  // read skips this round (a manifest built for a post that would fail costs a full one next).
+  return isAddress(await endpointOrWhy())
 }
 
 /**
@@ -258,8 +236,9 @@ export async function postToCloudReplica(payload: Record<string, unknown>, opts:
   const refused = accountDoorsGuarded() ? outwardDoorRefusal('companion-upload', 'replica') : null
   if (refused) return { ok: false, outcome: 'failed', error: refused }
   if (Date.now() < replicaUnsupportedUntil || cloudIngestResting()) return { ok: false, outcome: 'unsupported' }
-  const ep = await resolveEndpoint()
-  if (!ep) return { ok: false, outcome: 'unsupported' }
+  const ep = await endpointOrWhy()
+  if (ep === 'none') return { ok: false, outcome: 'unsupported' }
+  if (ep instanceof CompanionPairingUnreadable) return { ok: false, outcome: 'failed', error: ep.message }
   const url = ep.url.replace(/\/ingest$/, '/replica')
   await acquireSlot()
   let status = 0
@@ -286,7 +265,7 @@ export async function postToCloudReplica(payload: Record<string, unknown>, opts:
     }
     if (status === 401 || status === 403) {
       unsupportedUntil = Date.now() + UNSUPPORTED_BACKOFF_MS
-      endpoint = null
+      forgetCompanionEndpoint()
       return { ok: false, outcome: 'unsupported', status }
     }
     // The answer's own fields (a refusal names how many rows it would remove) go with it.
@@ -313,8 +292,9 @@ export async function postToCloudJournal(cmd: string, params: Record<string, unk
   // records are the leader's); the throw keeps them for the handover's next run.
   if (accountDoorsGuarded()) assertOutwardDoor('companion-upload', `journal:${cmd}`)
   if (cloudIngestResting()) throw new Error('the companion refused this Mac\'s credential')
-  const ep = await resolveEndpoint()
-  if (!ep) throw new Error('no cloud companion is set up')
+  const ep = await endpointOrWhy()
+  if (ep === 'none') throw new Error('no cloud companion is set up')
+  if (ep instanceof CompanionPairingUnreadable) throw ep // the handover keeps the records; the next ask reads again
   const url = ep.url.replace(/\/ingest$/, '/journal')
   await acquireSlot()
   try {
@@ -329,7 +309,7 @@ export async function postToCloudJournal(cmd: string, params: Record<string, unk
     const json = await res.json().catch(() => null) as Record<string, unknown> | null
     if (res.status === 401 || res.status === 403) {
       unsupportedUntil = Date.now() + UNSUPPORTED_BACKOFF_MS
-      endpoint = null
+      forgetCompanionEndpoint()
       throw new Error(`the companion refused this Mac's credential (${res.status})`)
     }
     if (!json) throw new Error(`the companion answered ${res.status} without a journal answer (an older build)`)
@@ -344,7 +324,7 @@ let hostReplicaUnsupportedUntil = 0
 /** The companion takes the notes, memory and skills copy: set up, not resting, and not an older build. */
 export async function cloudHostReplicaAvailable(): Promise<boolean> {
   if (Date.now() < hostReplicaUnsupportedUntil || cloudIngestResting()) return false
-  return (await resolveEndpoint()) !== null
+  return isAddress(await endpointOrWhy())
 }
 
 /**
@@ -361,8 +341,9 @@ export async function postToCloudHostReplica(cmd: string, params: Record<string,
   const refused = accountDoorsGuarded() ? outwardDoorRefusal('companion-upload', `host-replica:${cmd}`) : null
   if (refused) return { ok: false, error: refused, errorKind: 'not-permitted' }
   if (Date.now() < hostReplicaUnsupportedUntil || cloudIngestResting()) return { ok: false, error: 'the companion does not take this copy now', errorKind: 'unsupported' }
-  const ep = await resolveEndpoint()
-  if (!ep) return { ok: false, error: 'no cloud companion is set up', errorKind: 'unsupported' }
+  const ep = await endpointOrWhy()
+  if (ep === 'none') return { ok: false, error: 'no cloud companion is set up', errorKind: 'unsupported' }
+  if (ep instanceof CompanionPairingUnreadable) return { ok: false, error: ep.message }
   const url = ep.url.replace(/\/ingest$/, '/host-replica')
   await acquireSlot()
   try {
@@ -377,7 +358,7 @@ export async function postToCloudHostReplica(cmd: string, params: Record<string,
     const json = await res.json().catch(() => null) as Record<string, unknown> | null
     if (res.status === 401 || res.status === 403) {
       unsupportedUntil = Date.now() + UNSUPPORTED_BACKOFF_MS
-      endpoint = null
+      forgetCompanionEndpoint()
       return { ok: false, error: `the companion refused this Mac's credential (${res.status})`, errorKind: 'unsupported' }
     }
     if (res.status === 404 || res.status === 405 || !json || typeof json.ok !== 'boolean') {
@@ -411,7 +392,7 @@ export interface CloudSessionSend {
 let sendCredentialRecovery: Promise<void> | null = null
 
 export function recoverCloudSessionCredential(deadToken: string): Promise<void> {
-  endpoint = null
+  forgetCompanionEndpoint()
   sendCredentialRecovery ??= (async () => {
     const { getCloudRemoteCredentialsAsync } = await import('../integrations/git-sync.js')
     const cloud = await getCloudRemoteCredentialsAsync({ strict: true })
@@ -419,14 +400,20 @@ export function recoverCloudSessionCredential(deadToken: string): Promise<void> 
       const { recoverMachineToken } = await import('../integrations/cloud-bridge-config.js')
       await recoverMachineToken('__local__', deadToken, cloud)
     }
-  })().catch(() => {}).finally(() => { endpoint = null; sendCredentialRecovery = null })
+  })().catch(() => {}).finally(() => { forgetCompanionEndpoint(); sendCredentialRecovery = null })
   return sendCredentialRecovery
 }
 
+/**
+ * The companion's bridge base (`.../bridge`) and the machine token; null when no companion is
+ * set up. Rejects with CompanionPairingUnreadable when the pairing could not be read: a caller
+ * says so, never "no companion".
+ */
 export async function cloudSessionEndpoint(): Promise<{ url: string; token: string } | null> {
   if (sendCredentialRecovery) await sendCredentialRecovery
-  const ep = await resolveEndpoint()
-  return ep ? { url: ep.url.replace(/\/ingest$/, ''), token: ep.token } : null
+  const ep = await endpointOrWhy()
+  if (ep instanceof CompanionPairingUnreadable) throw ep
+  return ep === 'none' ? null : { url: ep.url.replace(/\/ingest$/, ''), token: ep.token }
 }
 
 export function postToCloudSessionSend(payload: CloudSessionSend): Promise<Record<string, unknown> | null> {
@@ -449,7 +436,8 @@ export function postToCloudSessionPermission(payload: CloudSessionPermission): P
 }
 
 async function postCloudSession(path: string, payload: CloudSessionSend | CloudSessionPermission): Promise<Record<string, unknown> | null> {
-  const ep = await cloudSessionEndpoint()
+  // An unreadable pairing sent nothing: the proven not-sent answer, as with no companion.
+  const ep = await cloudSessionEndpoint().catch(() => null)
   if (!ep) return null
   const { SendOutcomeUnknownError } = await import('../providers/delivery-failure.js')
   let body: string
@@ -465,7 +453,7 @@ async function postCloudSession(path: string, payload: CloudSessionSend | CloudS
     const reply = await res.json().catch(() => null) as Record<string, unknown> | null
     if (res.ok && reply && typeof reply.ok === 'boolean') return reply
     if (res.status === 401 || res.status === 403) {
-      endpoint = null
+      forgetCompanionEndpoint()
       if (res.status === 401) void recoverCloudSessionCredential(ep.token)
     }
     if ([401, 403, 404, 405, 413].includes(res.status) || reply?.sent === false) return null
@@ -545,10 +533,8 @@ export function _resetCloudIngestForTesting(opts: { timeoutMs?: number; stepRetr
   unsupportedUntil = 0
   replicaUnsupportedUntil = 0
   hostReplicaUnsupportedUntil = 0
-  endpoint = null
-  endpointLookup = null
+  _resetCompanionEndpointForTesting()
   sendCredentialRecovery = null
-  lookupGen++
   lanes.clear()
   inFlight = 0
   slotWaiters.length = 0

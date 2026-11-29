@@ -112,7 +112,9 @@ export async function setUpCompanionWitness(
   join?: number,
 ): Promise<{ ok: true; made: boolean } | { ok: false; error: string }> {
   if (!place.url || !place.key) return { ok: false, error: 'no url and key (run walnut leader witnesses init on the leader to mint the key)' }
-  const ep = await lane().catch(() => null)
+  let ep: Awaited<ReturnType<CompanionLane>>
+  try { ep = await lane() }
+  catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) } } // unread, not "unpaired"
   if (!ep) return { ok: false, error: 'this leader is not paired with a companion' }
   let origin: string
   let doorOrigin: string

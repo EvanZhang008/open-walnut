@@ -32,6 +32,7 @@ import { isFollower } from '../core/server-role.js'
 import { accountDoorsGuarded, outwardDoorRefusal } from '../core/leader/switch/doors.js'
 import { writeJsonFile } from '../utils/fs.js'
 import { withFileLock } from '../utils/file-lock.js'
+import { BridgeCredentialUnavailable, forgetCompanionEndpoint } from '../core/companion-endpoint.js'
 
 export interface BridgeConfigPayload {
   enabled: boolean
@@ -361,6 +362,8 @@ export async function recoverMachineToken(
   if (!cache) return 'failed'
   if (cache[deviceName] && cache[deviceName] !== deadToken) return 'reminted'
   if (cache[deviceName] === deadToken) {
+    // Whoever saw the refusal, no lane dials with it again (companion-endpoint.ts keeps the last address).
+    forgetCompanionEndpoint()
     // Left cached, the dead token would be what the mint below returns.
     const dropped = await updateTokenCache((now) => { if (now[deviceName] === deadToken) delete now[deviceName] }).then(() => true, () => false)
     if (!dropped) return 'failed'
@@ -512,7 +515,7 @@ export async function getBridgeConfigForHost(hostAlias: string): Promise<BridgeC
   const url = cfg?.cloud_bridge?.url
     ?? `${cloud.secure ? 'wss' : 'ws'}://${cloud.domain}/bridge`
   const token = await ensureMachineToken(hostAlias, cloud)
-  if (!token) throw new Error('Bridge credential unavailable; existing daemon configuration was not changed')
+  if (!token) throw new BridgeCredentialUnavailable()
 
   return { enabled: true, url, token, hostAlias }
 }

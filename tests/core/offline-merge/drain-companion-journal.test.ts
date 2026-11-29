@@ -56,9 +56,11 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 const constantsBase = createMockConstants('walnut-drain-companion-journal')
 
 let bridgeCfg: { enabled: boolean; url?: string; token?: string } = { enabled: false }
+/** The pairing read fails (git timed out on a loaded Mac). */
+let cfgError: Error | null = null
 vi.mock('../../../src/integrations/cloud-bridge-config.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/integrations/cloud-bridge-config.js')>()),
-  getBridgeConfigForHost: async () => bridgeCfg,
+  getBridgeConfigForHost: async () => { if (cfgError) throw cfgError; return bridgeCfg },
 }))
 vi.mock('../../../src/core/sessions/session-send-core.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/sessions/session-send-core.js')>()),
@@ -541,6 +543,24 @@ describe('the Mac drains the companion\'s journal', () => {
     ])
     const log = logs.map((n) => mac.conflicts.readConflictLog(n.slice(0, -5))).find((l) => l?.entries.some((e) => e.why === 'attachment-kept'))
     expect(mac.letter.buildConflictLetter(log!)?.markdown).toContain('a different picture or file is at this path on the Mac, so it stays; the one saved while away is [Acme/_attachment/three-')
+  })
+
+  // 2026-11-28: a pairing read that timed out was taken for "no companion" and kept a minute;
+  // the journal waited a median 44 minutes for the Mac that had come back.
+  it('a pairing read that fails holds an away write; the companion\'s next ask drains it, with no minute to wait out', async () => {
+    const id = (await mac.tm.addTask({ title: 'Fern care', project: 'Home' } as never)).task.id
+    const fields = { title: { base: 'Fern care', value: 'Fern care, water twice a week', at: Date.now() } }
+    expect(companion.journal.journalTaskFields({ opId: opId(), taskId: id, fields })).toMatchObject({ ok: true })
+    mac.ingest._resetCloudIngestForTesting() // a Mac that just restarted: no address found yet
+    cfgError = new Error('git timed out after 30000ms (process group killed): git remote')
+    try { await mac.drain.drainCompanionJournalNow() } finally { cfgError = null }
+    expect(companion.journal.companionJournalRecords()).toHaveLength(1)
+    expect((await mac.tm.getTask(id)).title).toBe('Fern care')
+    // The companion asks again on its next sweep (60 s); reads rest 10 s after a failed one.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 10_001 })
+    try { await mac.drain.drainCompanionJournalNow() } finally { vi.useRealTimers() }
+    expect((await mac.tm.getTask(id)).title).toBe('Fern care, water twice a week')
+    expect(companion.journal.companionJournalRecords()).toEqual([])
   })
 
   it('a drain with nothing waiting is quiet', async () => {

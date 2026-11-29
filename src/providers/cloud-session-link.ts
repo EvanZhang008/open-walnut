@@ -62,7 +62,10 @@ export class CloudSessionLink {
 
   private async openStream(generation: number): Promise<Record<string, unknown>> {
     if (this.closed || generation !== this.generation) throw new SendHeldError('The cloud session connection was cancelled')
-    const endpoint = await cloudSessionEndpoint()
+    // An unreadable pairing holds the send with its reason, never as "no companion".
+    const endpoint = await cloudSessionEndpoint().catch((err: unknown) => {
+      throw new SendHeldError(`No companion connection is available for this session yet: ${err instanceof Error ? err.message : String(err)}`)
+    })
     if (this.closed || generation !== this.generation) throw new SendHeldError('The cloud session connection was cancelled')
     if (!endpoint) throw new SendHeldError('No companion connection is available for this session')
     if (refusedCredential?.token === endpoint.token && refusedCredential.retryAt > Date.now()) {
