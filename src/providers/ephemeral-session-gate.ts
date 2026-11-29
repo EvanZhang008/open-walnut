@@ -284,6 +284,17 @@ export function gateSessionCommand(scope: GateScope, cmd: string, params: Record
   }
 }
 
+/**
+ * A task move placed a checked copy of an own session's transcript on another host, for the new session there to fork
+ * from (the second tier: core/transfer/engine-records.ts placeForResume). That copy is this server's own conversation,
+ * so the id is own on the target host too. Only a confirmed own session on the source host; a copied or merely minted
+ * id gains nothing.
+ */
+export function ownCarriedTranscript(fromHost: string, toHost: string, sid: string, enabled: boolean = IS_EPHEMERAL): void {
+  if (!enabled || !isValidSessionUuid(sid) || isCopied(sid) || !own.has(k(fromHost, sid))) return
+  own.add(k(toHost, sid))
+}
+
 /** Confirms what a well-formed ok reply proves for the attempt this send made, and nothing else. */
 export function settleSessionCommand(scope: GateScope, cmd: string, params: Record<string, unknown>, result: unknown, attempt: GateAttempt | undefined, enabled: boolean = IS_EPHEMERAL): Promise<void> | void {
   if (!IS_DEMO || !attempt || scope.host !== '__local__') { settleCommand(scope, cmd, params, result, attempt, enabled); return }

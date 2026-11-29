@@ -8,10 +8,16 @@
  * and crons are named for the new session; the old folder's cron file is carried and later set aside; what
  * did not come is said.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+// The test server's session gate hears of a placed copy; on this (not a test) server it would ignore it.
+const carried = vi.hoisted(() => [] as string[][]);
+vi.mock('../../../src/providers/ephemeral-session-gate.js', async (orig) => ({
+  ...(await orig<typeof import('../../../src/providers/ephemeral-session-gate.js')>()),
+  ownCarriedTranscript: (from: string, to: string, sid: string) => { carried.push([from, to, sid]); },
+}));
 import { carryEngineRecords, finishEngineRecords, mergeMemoryIndex, openTaskLines, recordsLines, sessionCronLines, setAsideName } from '../../../src/core/transfer/engine-records.js';
 import { encodeProjectPath } from '../../../src/core/session-file-reader.js';
 import { folderRecordsIo, type FolderHosts } from '../../helpers/records-io.js';
@@ -29,6 +35,7 @@ const put = (f: string, text: string) => { fs.mkdirSync(path.dirname(f), { recur
 const projects = (home: string, cwd: string) => path.join(home, '.claude', 'projects', encodeProjectPath(fs.realpathSync(cwd)));
 
 beforeEach(() => {
+  carried.length = 0;
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-engine-records-')));
   A = path.join(root, 'mac');
   B = path.join(root, 'cloud');
@@ -201,6 +208,8 @@ describe('carryEngineRecords: the second tier (the new session forks a placed co
     const { carry, lines } = await carryEngineRecords({ ...input(), resume: true });
     expect(carry.resumed).toEqual({ path: placedAt() });
     expect(carry.resumeRefused).toBeUndefined();
+    // A test server may then fork that copy on the target (ephemeral-session-gate.ts ownCarriedTranscript).
+    expect(carried).toEqual([['__local__', 'cloud', SID]]);
     expect(fs.readFileSync(placedAt())).toEqual(fs.readFileSync(path.join(projects(A, srcCwd), `${SID}.jsonl`)));
     expect(carry.transcript?.sha256).toMatch(/^[0-9a-f]{64}$/);
     const text = lines.join('\n');
@@ -219,12 +228,17 @@ describe('carryEngineRecords: the second tier (the new session forks a placed co
     seedSource();
     await carryEngineRecords({ ...input(), resume: true });
     hosts.writes.length = 0;
+    carried.length = 0;
     const again = await carryEngineRecords({ ...input(), resume: true });
     expect(again.carry.resumed).toEqual({ path: placedAt() });
+    expect(carried).toEqual([['__local__', 'cloud', SID]]);
     expect(hosts.writes.filter((w) => w === `cloud:${placedAt()}`)).toEqual([]);
     put(placedAt(), '{"type":"user","uuid":"other"}\n');
+    carried.length = 0;
     const other = await carryEngineRecords({ ...input(), resume: true });
     expect(other.carry.resumed).toBeUndefined();
+    // Another transcript of the id is not this server's copy: the gate hears nothing.
+    expect(carried).toEqual([]);
     expect(other.carry.resumeRefused).toContain('another transcript of this session is already at');
     expect(fs.readFileSync(placedAt(), 'utf8')).toContain('"other"');
   });
@@ -232,12 +246,15 @@ describe('carryEngineRecords: the second tier (the new session forks a placed co
   it('a transcript that did not come, or a copy that cannot be placed, leaves the move to the first tier with why', async () => {
     seedSource();
     hosts.failWrite!.add(placedAt());
+    carried.length = 0;
     const failed = await carryEngineRecords({ ...input(), resume: true });
     expect(failed.carry.resumed).toBeUndefined();
+    expect(carried).toEqual([]);
     expect(failed.carry.resumeRefused).toContain('could not be placed');
     expect(failed.lines.join('\n')).toContain('the text below lacks');
     const none = await carryEngineRecords({ ...input(), resume: true, io: { ...folderRecordsIo(hosts), find: async () => ({ kind: 'none' as const }) } });
     expect(none.carry.resumeRefused).toBe('the raw transcript did not come');
+    expect(carried).toEqual([]);
   });
 });
 

@@ -404,6 +404,8 @@ async function placeForResume(io: RecordsIo, i: CarryRecordsInput, from: { path:
       const r = await io.relay(i.targetHost, from.path, i.targetHost, to);
       if (r.sha256 !== from.sha256) { out.resumeRefused = `the copy at ${to} did not check out`; return; }
     }
+    // On a test server the fork there needs to know the copy is its own conversation (a no-op on any other server).
+    (await import('../../providers/ephemeral-session-gate.js')).ownCarriedTranscript(i.sourceHost, i.targetHost, i.sessionId);
     out.resumed = { path: to };
   } catch (e) {
     if (interruptedByShutdown(e)) throw e;

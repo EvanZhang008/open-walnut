@@ -8,6 +8,7 @@ import {
   InheritedSessionRefusedError,
   inheritedSessionText,
   isInheritedSessionText,
+  ownCarriedTranscript,
   refuseRealHomeWrite,
   resetEphemeralSessionGateForTests,
   settleSessionCommand,
@@ -161,6 +162,30 @@ describe('native starts', () => {
     refused(() => gate(B, 'start', resume(NEW)))
     refused(() => gate(B, 'send', { sid: NEW }))
     refused(() => gate(B, 'rename', { oldSid: NEW, newSid: NEW }))
+  })
+
+  // 2026-11-29: a task move's second tier on a test server placed the own session's transcript on the other host,
+  // and the gate refused the fork there (own on the source host only), so the move failed.
+  it('a move that carried an own transcript to another host may fork it there; a copied or unconfirmed one may not', () => {
+    startOwn(A, NEW)
+    refused(() => gate(B, 'start', fork(NEW, FORK)))
+    ownCarriedTranscript('__local__', 'devbox', NEW, true)
+    settle(B, 'start', spawned(FORK), gate(B, 'start', fork(NEW, FORK)))
+    allowed(() => gate(B, 'send', { sid: FORK }))
+    // Only what was own on the source host: a copied id, an id minted but never confirmed, or an own id named
+    // from the wrong host gains nothing.
+    ownCarriedTranscript('__local__', 'devbox', COPIED, true)
+    refused(() => gate(B, 'start', fork(COPIED, OTHER)))
+    settle(A, 'start', { ok: false, error: 'start: initial message not delivered (ENXIO)' }, gate(A, 'start', fresh(OTHER)))
+    ownCarriedTranscript('__local__', 'devbox', OTHER, true)
+    refused(() => gate(B, 'start', fork(OTHER, 'eeeeeeee-0000-4000-8000-000000000005')))
+    ownCarriedTranscript('devbox', 'elsewhere', 'ffffffff-0000-4000-8000-000000000006', true)
+    refused(() => gate({ ...B, host: 'elsewhere' }, 'start', resume('ffffffff-0000-4000-8000-000000000006')))
+    // Off (any server that is not a test server): nothing changes.
+    resetEphemeralSessionGateForTests([COPIED])
+    startOwn(A, NEW)
+    ownCarriedTranscript('__local__', 'devbox', NEW, false)
+    refused(() => gate(B, 'start', fork(NEW, FORK)))
   })
 
   it('an unarmed gate refuses every start', () => {
