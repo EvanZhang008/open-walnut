@@ -72,6 +72,7 @@ function install(): void {
 
 beforeEach(() => {
   states.clear(); reports.length = 0; leaves.length = 0; calls = []; away = false; failReports = 0
+  outward._forgetPlacedAccountHostsForTesting()
   setPluginBackendAnswers({ elsewhere: () => null, heldOn: (id) => (id === 'acme' ? 'host-a' : null) })
   removeRoutes = installBackendLeaderSends({ permit: async () => permit })
 })
@@ -327,20 +328,29 @@ describe("a placed plugin's own network writes (the guard)", () => {
   // 2026-11-29, review round 2 (N3): a push's list lookup, which Walnut runs for To-Do outside the
   // plugin's scope, made a list with a POST that no send counted (a built-in plugin has no frame of its
   // own to be judged by). On such a replica a write to an account outside every scope fails closed.
-  it('a write to an account outside every plugin scope is refused there; reads, local hosts and asWalnut still go', async () => {
+  // Review round 3: only to the hosts a placed plugin's accounts use. Walnut's own posts elsewhere (a
+  // model service at the person's own base URL) go as before.
+  it('a write to a placed plugin\'s account host outside every plugin scope is refused there; Walnut\'s own posts, reads, local hosts and asWalnut still go', async () => {
     install()
     const https = (await import('node:https')).default
-    await expect(globalThis.fetch('https://graph.example.invalid/me/todo/lists', { method: 'POST' }))
-      .rejects.toThrow(/A write to graph\.example\.invalid \(POST\) was made outside any plugin's counted send: .*so nothing was sent/)
+    // The built-in plugins' own services, from the start.
+    await expect(globalThis.fetch('https://graph.microsoft.com/v1.0/me/todo/lists', { method: 'POST' }))
+      .rejects.toThrow(/A write to graph\.microsoft\.com \(POST\) was made outside any plugin's counted send: .*so nothing was sent/)
+    // A host a placed plugin's own code wrote to here (a tracker's server), from then on too.
+    await outward.runAsPlugin('acme', () => outward.withOutwardSend('k-learn', () => globalThis.fetch('https://graph.example.invalid/me/todo/lists', { method: 'POST' })))
+    await expect(globalThis.fetch('https://graph.example.invalid/me/todo/lists', { method: 'POST' })).rejects.toThrow(/outside any plugin's counted send/)
     expect(() => https.request({ hostname: 'graph.example.invalid', method: 'DELETE', path: '/x' })).toThrow(/outside any plugin's counted send/)
     await globalThis.fetch('https://graph.example.invalid/me/todo/lists')
     await globalThis.fetch('http://127.0.0.1:9/no-scope', { method: 'POST' })
     await outward.asWalnut(() => globalThis.fetch('https://api.example.invalid/walnut-own', { method: 'POST' }))
-    // Walnut's own model call is no account write.
+    // Walnut's own model calls are no account write: a known service, and one at the person's own base URL.
     await globalThis.fetch('https://api.anthropic.com/v1/messages', { method: 'POST' })
+    await globalThis.fetch('https://llm.example.invalid/v1/chat/completions', { method: 'POST' })
     expect(leaves).toEqual([
+      'POST https://graph.example.invalid/me/todo/lists',
       'GET https://graph.example.invalid/me/todo/lists', 'POST http://127.0.0.1:9/no-scope',
       'POST https://api.example.invalid/walnut-own', 'POST https://api.anthropic.com/v1/messages',
+      'POST https://llm.example.invalid/v1/chat/completions',
     ])
     // With the sender removed, nothing of this machine's own changes: the same write goes as before.
     replica?.uninstall(); replica = null

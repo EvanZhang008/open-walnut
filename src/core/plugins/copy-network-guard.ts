@@ -46,7 +46,7 @@ import https from 'node:https'
 import fs from 'node:fs'
 import path from 'node:path'
 import { accountDoorsGuarded, outwardDoorRefusal, replicaSendPathInstalled } from '../leader/switch/doors.js'
-import { inWalnutCall, placedPluginWriteRefusal, runAsPlugin } from './outward-send.js'
+import { inWalnutCall, isPlacedAccountHost, placedPluginWriteRefusal, runAsPlugin } from './outward-send.js'
 import { guardPlacedPluginCode, isLocalHost, withJudgedRequest } from './placed-code-guard.js'
 
 export { isLocalHost }
@@ -204,10 +204,12 @@ export function pluginNetworkRefusal(method: string, url: URL | null, stack: str
     if (inWalnutCall()) return null
     const placed = placedPluginWriteRefusal(toAccount, { method, host: url?.hostname ?? null })
     if (placed !== undefined) return placed
-    // Outside any plugin's scope, fail closed: a built-in plugin's code that Walnut runs for it there
-    // (the push's list lookup making a To-Do list) has no frame of its own to be judged by, and a write
-    // it makes would be counted nowhere (2026-11-29, review round 2: createList from detectListMigration).
-    if (toAccount) return outsideScopeRefusal(method, url)
+    // Outside any plugin's scope, fail closed for a placed plugin's accounts: a built-in plugin's code
+    // Walnut runs for it there has no frame of its own to be judged by, and a write it makes would be
+    // counted nowhere (2026-11-29, review round 2: createList from detectListMigration). Only to the
+    // hosts those accounts use (review round 3): Walnut's own posts elsewhere (a model service at the
+    // person's own base URL) go as before.
+    if (toAccount && isPlacedAccountHost(url?.hostname)) return outsideScopeRefusal(method, url)
   }
   if (!toAccount) return null
   if (!pluginFrameIn(stack)) return null

@@ -13,6 +13,7 @@
  * sent against its own row.
  */
 import { log } from '../../logging/index.js'
+import { runAsPlugin } from './outward-send.js'
 import type { Task } from '../types.js'
 import type { SyncResult } from '../task-manager.js'
 
@@ -66,7 +67,9 @@ export async function placedAutoPush(task: Task, record: (id: string, outcome: P
     if (!work.ext || Object.keys(work.ext).length === 0) {
       outcome = done((await plugin.sync.createTask(work)) ?? undefined)
     } else {
-      if (await tm.detectListMigration(work)) {
+      // The list lookup is the plugin's own work (its token renewal, a list it makes), so it runs as the
+      // plugin: outside its scope a renewal's POST was refused here and the move went unseen (review round 3).
+      if (await runAsPlugin(work.source, () => tm.detectListMigration(work))) {
         // One push moves it between lists (a delete and a create inside the plugin): its new id first.
         await plugin.sync.updateTitle(work, work.title)
         if (JSON.stringify(work.ext ?? null) !== extBefore) {

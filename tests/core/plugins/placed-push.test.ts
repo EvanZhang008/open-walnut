@@ -21,6 +21,7 @@ import { _forgetUnrecordedPushesForTesting } from '../../../src/core/plugins/pla
 import { _forgetUnsettledWritesForTesting, writeForwardTuning } from '../../../src/core/plugins/plugin-write-forward.js'
 import { LeaderAway, setBackendLeaderClient } from '../../../src/replica/backend-leader-client.js'
 import * as tm from '../../../src/core/task-manager.js'
+import * as outwardSend from '../../../src/core/plugins/outward-send.js'
 import { getRemoteLink, recordRemoteLink, listUnconfirmedRemoteDeletes } from '../../../src/core/task-remote-links.js'
 import { createMockPlugin, createNoopSync } from '../plugin-test-utils.js'
 
@@ -121,6 +122,28 @@ describe('a placed sync plugin\'s push retry', () => {
     leaderEnv()
     row = await tm.getTask(id)
     expect(row.sync_error).toBe('the tracker refused the field')
+  })
+
+  // Review round 3 (R1): the list lookup Walnut runs for the push (task-manager.ts detectListMigration,
+  // To-Do's resolveListIdImpl) renews an expired token with MSAL's POST. Outside the plugin's scope the
+  // network guard refused it there, the lookup swallowed the refusal, and the task stayed in its old list.
+  it('the list lookup runs as the plugin: an expired token is renewed as a read there, and the move is still made', async () => {
+    const id = await seed({ [PLUGIN]: { id: 'ACME-7', rev: 1 } })
+    const seen: unknown[] = []
+    vi.spyOn(tm, 'detectListMigration').mockImplementation(async () => {
+      seen.push(outwardSend.currentPluginId())
+      // What To-Do's getAccessToken does with an expired token (microsoft-todo.ts): the renewal as a read.
+      seen.push(outwardSend.asAccountRead({ method: 'POST', host: 'login.microsoftonline.com' }, () => outwardSend.placedPluginWriteRefusal(true, { method: 'POST', host: 'login.microsoftonline.com' })))
+      return true
+    })
+    const titles: string[] = []
+    sync.updateTitle = async (_task, title) => { titles.push(title) }
+    replicaEnv()
+    const writes = await syncTaskWrites(PLUGIN)
+    expect(await writes.autoPush(await tm.getTask(id))).toEqual({ success: true })
+    // The plugin's scope, and the renewal goes as the read it names (null: no refusal).
+    expect(seen).toEqual([PLUGIN, null])
+    expect(titles).toEqual(['Ship the Acme fix'])
   })
 
   it('a create whose record was lost is recorded before the task is pushed again: no second create, one remote id', async () => {

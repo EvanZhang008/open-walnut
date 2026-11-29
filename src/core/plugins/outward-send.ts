@@ -113,11 +113,40 @@ export function placedPluginWriteRefusal(toAccount: boolean, request?: { method:
   if (scope.read) {
     if (request && request.method.toUpperCase() === scope.read.method && (request.host ?? '').toLowerCase() === scope.read.host) return null
     if (!toAccount) return undefined
+    notePlacedAccountHost(request?.host)
     return `${scope.pluginId} wrote to ${request?.host || 'an account'} inside a read of ${scope.read.method} ${scope.read.host}: only that request goes as a read on this machine, which runs it for Walnut's leader, so nothing was sent.`
   }
+  if (toAccount) notePlacedAccountHost(request?.host)
   if (scope.approved) { scope.writes += 1; return null }
   if (!toAccount) return undefined
   return `${scope.pluginId} wrote to an account with no send id: this machine runs it for Walnut's leader, which counts each send once under an id the plugin names (withOutwardSend), so nothing was sent.`
+}
+
+/**
+ * The hosts a placed plugin's accounts use (review round 3, R1): the fixed services of the built-in
+ * plugins' own writes (To-Do's and the calendar's Microsoft Graph, the calendar's Google API), and
+ * every host a placed plugin's own code wrote to on this machine (a tracker's server, a CalDAV
+ * server), learned in its scope. On a replica that runs placed plugins, a write outside every
+ * plugin's scope is refused only to one of these (copy-network-guard.ts): Walnut's own posts (a model
+ * service at a base URL of the person's) go as before.
+ */
+const BUILTIN_ACCOUNT_HOSTS: readonly string[] = ['graph.microsoft.com', 'www.googleapis.com']
+const learnedAccountHosts = new Set<string>()
+
+function notePlacedAccountHost(host: string | null | undefined): void {
+  const h = (host ?? '').toLowerCase()
+  if (h && learnedAccountHosts.size < 1000) learnedAccountHosts.add(h)
+}
+
+/** Whether `host` is one a placed plugin's accounts use (above); a request whose host is not known counts as one. */
+export function isPlacedAccountHost(host: string | null | undefined): boolean {
+  const h = (host ?? '').toLowerCase()
+  return !h || BUILTIN_ACCOUNT_HOSTS.includes(h) || learnedAccountHosts.has(h)
+}
+
+/** Tests: forget the hosts learned. */
+export function _forgetPlacedAccountHostsForTesting(): void {
+  learnedAccountHosts.clear()
 }
 
 /** How a failed send ended, when the error says it: a service that answered 4xx took nothing, a refused connection never left. */
