@@ -273,6 +273,7 @@
   }
   .app-shell-navigation .notes-editor-pane .notes-editor-meta {
     flex: 1 1 auto;
+    margin-left: 0;
     flex-wrap: nowrap;
     justify-content: flex-start;
     gap: 8px;

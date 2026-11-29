@@ -19254,6 +19254,14 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
   font-size: var(--font-size-md);
   color: var(--fg-muted);
   opacity: 0.7;
+  /* One line in a narrow pane (the Notes page beside the Scratchpad): the path gives up its room
+     first and the keys and time keep theirs (2026-11-29: at 1024 px it broke onto two lines, the
+     time onto three). */
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis; /* meta: a breadcrumb is one-line chrome; the note's name is the tab's, and its full path shows on hover */
 }
 
 .notes-breadcrumb-sep {
@@ -19287,6 +19295,8 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
 .notes-editor-meta {
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
+  margin-left: 12px;
   gap: 12px;
   font-size: var(--font-size-sm);
   color: var(--fg-muted);
@@ -19317,6 +19327,7 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
 
 .notes-editor-updated {
   font-size: var(--font-size-xs);
+  white-space: nowrap;
   /* Fixed-width digits: the timestamp re-renders after every save; proportional
      digits made its width wobble a few px → header micro-reflow while typing. */
   font-variant-numeric: tabular-nums;

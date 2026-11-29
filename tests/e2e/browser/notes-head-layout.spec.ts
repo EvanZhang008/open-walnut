@@ -75,7 +75,14 @@ function measure(page: Page) {
     // A leaf is a key (a button, the time, the save slot) or a breadcrumb part: what the row draws.
     const leaves = [...head.querySelectorAll('button, .notes-editor-updated, .notes-save-status, .notes-breadcrumb-sep')].filter(seen)
       .filter((e) => !e.parentElement?.closest('button'))
-      .map((e) => box(e, (e.getAttribute('aria-label') || e.className || e.tagName).toString().slice(0, 40)))
+      .map((e) => {
+        const b = box(e, (e.getAttribute('aria-label') || e.className || e.tagName).toString().slice(0, 40))
+        // A breadcrumb part past the path's cut is clipped there (overflow: hidden): what shows ends at the cut.
+        const clip = e.closest('.notes-editor-breadcrumb')
+        if (clip) b.r = Math.min(b.r, clip.getBoundingClientRect().right)
+        return b
+      })
+      .filter((b) => b.r - b.x > 0.5)
     const meta = head.querySelector('.notes-editor-meta')!
     const popOut = head.querySelector('[aria-label="Open note in a new window"]')
     return {
@@ -143,4 +150,33 @@ test('a hidden note under its cover keeps Open in new window, in a header row of
   } finally {
     await request.delete(notePath(p))
   }
+})
+
+test('in a narrow note pane the header row stays one line: the breadcrumb cuts, the keys and the time keep their room', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 768 })
+  await openNotes(page)
+  await openNote(page, LONG)
+  // Widen the tree with its handle until the note pane is about 440 px, as beside the Scratchpad.
+  const handle = page.locator('.notes-resize-handle').first()
+  const hb = (await handle.boundingBox())!
+  const pane0 = (await page.locator('.notes-editor-pane').first().boundingBox())!
+  await page.mouse.move(hb.x + hb.width / 2, hb.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(hb.x + hb.width / 2 + (pane0.width - 440), hb.y + 200, { steps: 10 })
+  await page.mouse.up()
+  const pane = (await page.locator('.notes-editor-pane').first().boundingBox())!
+  expect(pane.width, 'the pane narrowed').toBeLessThan(520)
+  const m = await measure(page)
+  const line = (what: string) => m.leaves.filter((l) => l.what.includes(what))
+  const time = line('notes-editor-updated')[0]
+  expect(time, 'the time is shown').toBeTruthy()
+  expect(time.b - time.y, 'the time on one line').toBeLessThanOrEqual(20)
+  const crumb = await page.locator('.notes-editor-pane .notes-editor-breadcrumb').first().boundingBox()
+  expect(crumb!.height, 'the breadcrumb on one line').toBeLessThanOrEqual(24)
+  for (const l of m.leaves) expect(l.r, `${l.what} inside the pane`).toBeLessThanOrEqual(pane.x + pane.width)
+  const hits: string[] = []
+  for (let i = 0; i < m.leaves.length; i++) for (let j = i + 1; j < m.leaves.length; j++) {
+    if (overlap(m.leaves[i], m.leaves[j])) hits.push(`${m.leaves[i].what} / ${m.leaves[j].what}`)
+  }
+  expect(hits).toEqual([])
 })
