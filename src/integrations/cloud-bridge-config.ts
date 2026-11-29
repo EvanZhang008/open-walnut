@@ -32,6 +32,7 @@ import { isFollower } from '../core/server-role.js'
 import { accountDoorsGuarded, assertLinkCutDoor, isPermitRefusal, isSwitchCommitHeld, linkCutDoorHeld, linkCutDoorRefusal, onceSwitchCommitConfirmed, outwardDoorRefusal } from '../core/leader/switch/doors.js'
 import { writeJsonFile } from '../utils/fs.js'
 import { withFileLock } from '../utils/file-lock.js'
+import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { BridgeCredentialUnavailable, forgetCompanionEndpoint } from '../core/companion-endpoint.js'
 import { trialDialRefusal } from '../providers/daemon-dial-gate.js'
 
@@ -366,6 +367,8 @@ export function _setHeldMintRetryForTesting(d: readonly number[] | null): void {
  * that one); after the last, the periodic push carries it.
  */
 async function releaseHeldMint(hostAlias: string, attempt: number): Promise<void> {
+  // A leader switch's stop under way (this home is being handed over): no mint, no cache write; the next leader mints.
+  if (homeWritesStopped()) return
   const cloud = await getCloudRemoteCredentialsAsync({ strict: true }).catch(() => null)
   const token = cloud ? await ensureMachineToken(hostAlias, cloud).catch(() => null) : null
   if (token) {

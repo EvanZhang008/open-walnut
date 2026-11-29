@@ -312,6 +312,7 @@ export const REARMING: Record<string, Clock[]> = {
     ['none', 'Backoff redial of the bulk channel\'s own SSH forward (network only, no home write).'],
     ['stopped', 'Reconnect backoff loop; stopServer calls closeDaemonDials() at its start and the callback and scheduleReconnect return on daemonDialsClosed().', 'closeDaemonDials('],
   ],
+  'src/integrations/cloud-bridge-config.ts': [['gated', 'A machine token a leader switch\'s commit held back, tried again after 2, 5, 10 and 20 s when its mint fails (releaseHeldMint, HELD_MINT_RETRY_MS): writes sync/bridge-tokens.json and pushes the host\'s bridge; it returns at once when homeWritesStopped(), and ends after its four tries.']],
   'src/providers/usage-budget-runtime.ts': [['not-server', 'Per-session budget check debounce inside the host daemon (createUsageBudgetRuntime is built by daemon-usage-budget.ts for daemon-standalone).']],
   'src/providers/host-exec-watch.ts': [['not-server', 'Prompt watcher of the host daemon\'s host-exec runs (created in host-exec-core.ts for daemon-standalone); polls running jobs for a macOS dialog.']],
   'src/providers/remote-boot-start-keeper.ts': [['none', 'Probes a remote host over SSH and sets up its boot start (6 h recheck, 10 min retry); acts on the host, writes no leader data here.']],

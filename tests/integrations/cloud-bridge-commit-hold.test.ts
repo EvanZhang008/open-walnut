@@ -35,11 +35,12 @@ vi.mock('../../src/integrations/git-sync.js', async (orig) => {
 })
 
 // The bridge push a held mint asks for once the commit stands: here it runs the push's own mint.
-const pushes = vi.hoisted(() => ({ hosts: [] as string[] }))
+// Each push's own mint is kept, and every test waits for its pushes (afterEach): one still running would mint in the next test.
+const pushes = vi.hoisted(() => ({ hosts: [] as string[], running: [] as Promise<unknown>[] }))
 vi.mock('../../src/providers/daemon-connection.js', () => ({
   pushBridgeConfigToHost: (host: string) => {
     pushes.hosts.push(host)
-    void import('../../src/integrations/cloud-bridge-config.js').then((m) => m.getBridgeConfigForHost(host)).catch(() => {})
+    pushes.running.push(import('../../src/integrations/cloud-bridge-config.js').then((m) => m.getBridgeConfigForHost(host)).catch(() => {}))
   },
 }))
 
@@ -131,7 +132,9 @@ beforeEach(async () => {
   await fs.rm(promotedFile(WALNUT_HOME), { force: true })
   resetMachineTokenStateForTest()
 })
-afterEach(() => {
+afterEach(async () => {
+  await Promise.all(pushes.running)
+  pushes.running = []
   setOutwardDoorChecker(null)
 })
 
@@ -148,7 +151,7 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     expect(pushes.hosts).toEqual([])
 
     commitStands()
-    // The token is kept, then the push goes (a dynamic import): wait for both, so no push lands in the next test.
+    // The token is kept, then the push goes (a dynamic import): wait for both.
     await until(async () => !!(await readCache())['bridge-machine-h'] && pushes.hosts.length > 0)
     expect(switchCommitUnconfirmed()).toBeNull()
     expect(pushes.hosts).toEqual(['machine-h'])
@@ -165,7 +168,7 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     await expect(getBridgeConfigForHost('machine-h')).rejects.toThrow('Bridge credential unavailable')
     expect(writes()).toEqual([])
     commitStands()
-    // The token is kept, then the push goes (a dynamic import): wait for both, so no push lands in the next test.
+    // The token is kept, then the push goes (a dynamic import): wait for both.
     await until(async () => !!(await readCache())['bridge-machine-h'] && pushes.hosts.length > 0)
     expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices'])
   })
@@ -177,7 +180,7 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     box.failCreates = 1
     const at = Date.now()
     commitStands()
-    // The token is kept, then the push goes (a dynamic import): wait for both, so no push lands in the next test.
+    // The token is kept, then the push goes (a dynamic import): wait for both.
     await until(async () => !!(await readCache())['bridge-machine-h'] && pushes.hosts.length > 0)
     expect(Date.now() - at).toBeLessThan(4_000)
     expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices', 'POST /api/devices'])
@@ -192,7 +195,7 @@ describe('a new leader before its switch\'s commit is confirmed', () => {
     expect(writes()).toEqual([])
     expect(machineTokensHeldForCommit()).toEqual(['machine-h'])
     commitStands()
-    // The token is kept, then the push goes (a dynamic import): wait for both, so no push lands in the next test.
+    // The token is kept, then the push goes (a dynamic import): wait for both.
     await until(async () => !!(await readCache())['bridge-machine-h'] && pushes.hosts.length > 0)
     expect(writes()).toEqual(['POST /api/devices', 'DELETE /api/devices/bridge-machine-h', 'POST /api/devices'])
   })

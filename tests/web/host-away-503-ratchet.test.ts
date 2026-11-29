@@ -40,6 +40,7 @@ const OWN_503_UNCODED: Record<string, string> = {
   'browser-v1.ts|isFollower()': 'a replica has no browser of its own',
   'human-inbox-items-v1.ts|status_unconfirmed': "a ternary: primary_unavailable (not sent, in HOST_AWAY_CODES) or status_unconfirmed (it may have gone)",
   'drafts.ts|drafts store is busy': 'the drafts store is busy',
+  'devices.ts|code: held.code': "linkCutDoorHeld's code: switch_commit_pending (a leader switch's commit to this machine not confirmed yet) or not_permitted (no write permission here); this server's own state, never a machine away",
   'files.ts|daemon needs upgrade': 'the host answers but runs an older daemon',
   'git-bundle-push.ts|disk critically full': "the data hub's disk is full",
   'git-http.ts|disk critically full': "the data hub's disk is full",

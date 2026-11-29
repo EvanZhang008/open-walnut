@@ -201,7 +201,7 @@
   "src/web/routes/cloud-setup.ts": 1,
   "src/web/routes/config.ts": 1,
   "src/web/routes/device-twins.ts": 1,
-  "src/web/routes/devices.ts": 5,
+  "src/web/routes/devices.ts": 4,
   "src/web/routes/engines.ts": 1,
   "src/web/routes/file-content-bridge-media.ts": 1,
   "src/web/routes/file-history.ts": 1,
