@@ -1170,7 +1170,7 @@ describe('task_move from a host that cannot be reached', () => {
   }, 60_000);
 
   /** The copy's conversation of a session on the lost host, as the move reads it, and what its record says. */
-  const LOST_TURN_CASES: Array<{ name: string; rows: unknown[]; running: boolean; note: boolean }> = [
+  const LOST_TURN_CASES: Array<{ name: string; rows: unknown[]; running: boolean; note: boolean; processing?: true }> = [
     { name: 'it ends on the person\'s message', running: false, note: true, rows: [
       { role: 'user', text: 'Make the parser faster' }, { role: 'assistant', text: 'Committed the fast path; the word is PETREL.' },
       { role: 'user', text: 'Now push it and tell the team' }] },
@@ -1179,13 +1179,20 @@ describe('task_move from a host that cannot be reached', () => {
       { role: 'user', text: '<walnut-message kind="peer-note" from="Lead">Now push it and tell the team</walnut-message>' }] },
     { name: 'its record says a turn runs, its last words were progress', running: true, note: true, rows: [
       { role: 'user', text: 'Now push it and tell the team' }, { role: 'assistant', text: 'Pushing now.' }] },
+    { name: 'its queue still holds the message its turn took, its record idle and its last words an answer', running: false, note: true, processing: true, rows: [
+      { role: 'user', text: 'Now push it and tell the team' }, { role: 'assistant', text: 'Pushed; the team knows.' }] },
     { name: 'its last turn was answered and nothing runs', running: false, note: false, rows: [
       { role: 'user', text: 'Now push it and tell the team' }, { role: 'assistant', text: 'Pushed; the team knows.' }] },
   ];
 
-  it.each(LOST_TURN_CASES)('off a lost host when $name: the outcome of a turn under way there is said unknown, and no turn runs', async ({ rows, running, note }) => {
+  it.each(LOST_TURN_CASES)('off a lost host when $name: the outcome of a turn under way there is said unknown, and no turn runs', async ({ rows, running, note, processing }) => {
     const { taskId, sid } = await taskOnLostCloud(`cloud-sid-${Math.random().toString(36).slice(2, 8)}`);
     await updateSessionRecord(sid, { process_status: running ? 'running' : 'idle' } as never);
+    if (processing) {
+      await mutateStore((st) => {
+        st.queues[sid] = [{ id: 'qm-lost', sessionId: sid, message: 'Now push it and tell the team', status: 'processing', enqueuedAt: new Date().toISOString() } as never];
+      }, false, true);
+    }
     writeHistoryCache(sid, rows.map((r, i) => ({ ...(r as object), timestamp: `2026-11-07T04:0${i}:00Z` })) as never);
     flushHistoryCacheWrites();
     await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(rows.length));
