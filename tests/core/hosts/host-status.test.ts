@@ -432,7 +432,7 @@ describe('buildHostStatus: the name the machine calls itself', () => {
 
 describe('buildHostStatus: how the host\'s daemon gets a newer build, in the one wording', () => {
   it('says it per connection kind, as DaemonConnection\'s refusals do', async () => {
-    const { daemonUpdateHowSentence } = await import('../../../src/providers/daemon-update-paths.js');
+    const { daemonUpdateHowSentence, DAEMON_LINK_KINDS } = await import('../../../src/providers/daemon-update-paths.js');
     const { hostDaemonLinkKind } = await import('../../../src/core/hosts/host-status.js');
     const net: HostDef = { hostname: 'studio.walnut-net.invalid', label: 'Studio', transport: 'net' };
     const cloud: HostDef = { hostname: 'box.example.test', label: 'Cloud', cloud_box: true };
@@ -444,6 +444,6 @@ describe('buildHostStatus: how the host\'s daemon gets a newer build, in the one
     // Its automatic update turned off on this Mac: the request is the way, and the sentence says so.
     expect(daemonUpdateHowSentence('net', 'Studio', { env: { WALNUT_NET_DAEMON_UPDATE: '0' } })).toMatch(/turned off on this Mac \(WALNUT_NET_DAEMON_UPDATE=0\): use "Update the daemon"/);
     // Never the old claim that it updates when this Mac reconnects.
-    for (const kind of ['local', 'ssh', 'net', 'cloud-tunnel', 'direct-url'] as const) expect(daemonUpdateHowSentence(kind, 'X')).not.toMatch(/reconnects to it/);
+    for (const kind of DAEMON_LINK_KINDS) expect(daemonUpdateHowSentence(kind, 'X')).not.toMatch(/reconnects to it/);
   });
 });

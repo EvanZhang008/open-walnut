@@ -80,7 +80,7 @@ const EXEMPT = new Set(['src/providers/daemon-standalone.ts'])
 /** Where a door row stops, each read in its file's source. */
 const STOPS = {
   link: ['src/core/hosts/link.ts', /if \(hit\.door\) throw markLinkFailure\(new DoorOnlyHostError\(/],
-  dial: ['src/providers/daemon-connection.ts', /if \(sshTarget\.via === 'door'\) throw markLinkFailure\(new DoorOnlyHostError\(/],
+  dial: ['src/providers/daemon-connection.ts', /if \(daemonLinkKind\(\{ hostKey, via: sshTarget\.via, dialledDirect: false \}, CLOUD_BOX_HOST_ALIAS\) === 'door'\) throw markLinkFailure\(new DoorOnlyHostError\(/],
   ssh: ['src/providers/session-io.ts', /if \(t\.via === 'door'\) throw markLinkFailure\(new DoorOnlyHostError\(/],
   route: ['src/core/hosts/host-status.ts', /export function hostHasSshRoute[^]*?&& !reachedOnlyThroughDoor\(def\)/],
   terminal: ['src/web/terminal/terminal-route.ts', /if \(reachedOnlyThroughDoor\(def\)\) throw markLinkFailure\(new DoorOnlyHostError\(/],

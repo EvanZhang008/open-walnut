@@ -15,8 +15,9 @@
  * has a request path that updates it now (host_daemon_update), or it names why not.
  */
 import type { SshTarget } from './session-io.js'
+import { doorOnlySentence } from '../core/hosts/host-transports.js'
 
-export const DAEMON_LINK_KINDS = ['local', 'ssh', 'net', 'cloud-tunnel', 'direct-url'] as const
+export const DAEMON_LINK_KINDS = ['local', 'ssh', 'net', 'cloud-tunnel', 'direct-url', 'door'] as const
 export type DaemonLinkKind = typeof DAEMON_LINK_KINDS[number]
 
 export interface DaemonLinkFacts {
@@ -34,7 +35,7 @@ export function daemonLinkKind(c: DaemonLinkFacts, cloudBoxAlias: string): Daemo
     case undefined: break
     case 'net': return 'net'
     // Never a connection: the pool refuses a door target before any dial (core/hosts/host-transports.ts).
-    case 'door': break
+    case 'door': return 'door'
     default: {
       // A new `via` fails to compile here until it is named (and so given a row below).
       // At run time an unknown value keeps the old reading (ssh), as before this table.
@@ -117,6 +118,14 @@ export const DAEMON_UPDATE_PATHS: Record<DaemonLinkKind, DaemonUpdatePath> = {
   'direct-url': {
     exempt: 'only tests dial a remote daemon straight by its URL (a MockDaemon or a twin they started); nothing deploys it, and the test owns its build',
   },
+  door: {
+    exempt: 'a door row is never dialled (the pool refuses its target before anything is dialled), so this Walnut holds no daemon link there and replaces nothing: '
+      + 'the machine\'s own Walnut runs that daemon and replaces it as its local one when it starts on a new build',
+    code: [
+      { file: 'src/providers/daemon-connection.ts', symbol: 'DoorOnlyHostError' },
+      { file: 'src/providers/local-daemon.ts', symbol: 'updateManagedDaemon' },
+    ],
+  },
 }
 
 /** WALNUT_NET_DAEMON_UPDATE=0 (or false/off/no): the automatic update of host network daemons is off. */
@@ -145,6 +154,7 @@ export function daemonUpdateHowSentence(
       return `Walnut updates the daemon on ${name} by itself after a deploy (unless its automatic fixes are off), or ${ask} to do it now`
     }
     case 'direct-url': return 'This is a test daemon reached by its URL: the test that started it owns its build'
+    case 'door': return doorOnlySentence(name, `Walnut on ${name} updates its daemon there itself`)
     case 'ssh': return `Walnut updates the daemon on ${name} by itself over SSH (at most once every 2 hours; a feature that needs the newer daemon starts it sooner), or host_daemon_update ${opts.host ?? name} does it now`
   }
 }

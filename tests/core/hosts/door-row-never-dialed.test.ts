@@ -98,6 +98,8 @@ describe('a door row is never dialled', () => {
     const away = buildHostStatus('old-box', ROWS['old-box'] as never, state)
     expect(away).toMatchObject({ connected: false, steps: [], door: { linked: false }, ssh: false, via: 'door' })
     expect(away.phaseLabel).toMatch(/^Old box is reached only through its door: .*; it is not dialed in now$/)
+    // Its daemon is its own Walnut's to update: the door kind's sentence (daemon-update-paths.ts), never an SSH one.
+    expect(away.daemonUpdateHow).toMatch(/^Old box is reached only through its door: .*, so Walnut on Old box updates its daemon there itself$/)
     setDoorDialedIn((h) => h === 'old-box')
     expect(doorDialedIn('old-box')).toBe(true)
     const linked = buildHostStatus('old-box', ROWS['old-box'] as never, state)

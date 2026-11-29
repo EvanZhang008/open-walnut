@@ -56,12 +56,11 @@ export function hostRouteFields(def: Pick<HostDef, 'cloud_box' | 'transport'>): 
   return { ssh: false, via: def.cloud_box === true ? 'cloud' : reachedOnlyThroughDoor(def) ? 'door' : 'host-network' }
 }
 
-/** The daemon link kind of a configured host, from its route alone (no connection needed); null for a door host, which has none of this Walnut's. */
-export function hostDaemonLinkKind(hostKey: string, def: Pick<HostDef, 'cloud_box' | 'transport'>): DaemonLinkKind | null {
+/** The daemon link kind of a configured host, from its route alone (no connection needed); `door` names a host with no link of this Walnut's. */
+export function hostDaemonLinkKind(hostKey: string, def: Pick<HostDef, 'cloud_box' | 'transport'>): DaemonLinkKind {
   if (hostKey === '__local__') return 'local'
   const via = hostRouteFields(def).via
-  if (via === 'door') return null
-  return via === 'cloud' ? 'cloud-tunnel' : via === 'host-network' ? 'net' : 'ssh'
+  return via === 'cloud' ? 'cloud-tunnel' : via === 'host-network' ? 'net' : via === 'door' ? 'door' : 'ssh'
 }
 
 /** The subset of a config.hosts entry this module needs. */
@@ -323,8 +322,7 @@ export function buildHostStatus(
   foldDaemonUpdate(status, state, label)
   const terminal = hostTerminalNow(hostDef, state, label)
   if (terminal !== true) { status.terminal = false; status.terminalWhy = terminal }
-  const linkKind = hostDaemonLinkKind(hostKey, hostDef)
-  status.daemonUpdateHow = linkKind ? daemonUpdateHowSentence(linkKind, label, { host: hostKey }) : doorOnlySentence(label, `Walnut on ${label} updates its daemon there itself`)
+  status.daemonUpdateHow = daemonUpdateHowSentence(hostDaemonLinkKind(hostKey, hostDef), label, { host: hostKey })
   // A readiness answer describes the daemon we are talking to now; while the
   // host is down the connect error is the thing to show.
   if (readiness && state.connected) {

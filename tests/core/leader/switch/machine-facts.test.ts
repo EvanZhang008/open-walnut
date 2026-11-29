@@ -88,8 +88,9 @@ describe('moveMachineFacts', () => {
     expect([...configuredHostKeys(hosts)].sort()).toEqual(['box', 'mac'])
     expect(dialRefusal(hosts.mac)).toBeNull()
     expect(reachedOnlyThroughDoor(hosts.mac)).toBe(true)
-    // An older Walnut or a replica reads the row as an SSH host whose name never resolves.
-    expect(linkTarget('mac', { hosts })).toEqual({ hostname: 'mac.walnut-door.invalid' })
+    // Its target names the door, which every dial refuses (door-row-never-dialed.test.ts); an older Walnut
+    // reads the row as an SSH host whose name never resolves.
+    expect(linkTarget('mac', { hosts })).toEqual({ hostname: 'mac.walnut-door.invalid', via: 'door' })
     // The same switch again: the same result, and the record names the row it added.
     expect(moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box' })).toMatchObject({ alreadyDone: true, addedRow: 'mac' })
     expect(config(h).hosts).toEqual(hosts)

@@ -11347,7 +11347,7 @@ export async function getDaemonConnection(hostKey: string, sshTarget: SshTarget)
     throw markLinkFailure(new NeedsLeaderError('other_hosts_need_mac'), 'no-link')
   }
   // A door host (core/hosts/host-transports.ts): nothing of this Walnut dials it, whoever asks.
-  if (sshTarget.via === 'door') throw markLinkFailure(new DoorOnlyHostError(hostKey), 'no-link')
+  if (daemonLinkKind({ hostKey, via: sshTarget.via, dialledDirect: false }, CLOUD_BOX_HOST_ALIAS) === 'door') throw markLinkFailure(new DoorOnlyHostError(hostKey), 'no-link')
   // Every failure here is the LINK's (no connection could be had), tagged so a
   // request path tells it from a command's own error by kind (link-failure.ts).
   return getDaemonConnectionOrThrow(hostKey, sshTarget).catch((err) => { throw markLinkFailure(err, 'no-link') })

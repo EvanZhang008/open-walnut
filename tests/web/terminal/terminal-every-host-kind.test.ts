@@ -77,6 +77,7 @@ const LINK_KIND_TERMINAL: Record<string, string> = {
   net: 'a terminal stream on the daemon link (pty-stream-v1)',
   'cloud-tunnel': 'a terminal stream on the daemon link (pty-stream-v1): the companion pipes every frame verbatim (web/ws/daemon-tunnel.ts)',
   'direct-url': 'a connection dialled straight to a daemon URL (tests, the replica check); its host\'s config row decides ssh or the link as for any host',
+  door: 'none: a door host has no link of this Walnut\'s, so the terminal route refuses it in the door sentence before anything is dialled (terminal-route.ts)',
 }
 
 const REMOTE_DTACH = '/home/u/.local/bin/walnut-dtach'

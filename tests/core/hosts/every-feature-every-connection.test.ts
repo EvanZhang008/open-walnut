@@ -56,6 +56,7 @@ const LINK_KIND_FEATURES: Record<DaemonLinkKind, { remote: boolean; why: string 
   net: { remote: true, why: 'port streams, exec and checked parts over the daemon link' },
   'cloud-tunnel': { remote: true, why: 'the same daemon link, through the companion\'s tunnel (frames pass verbatim)' },
   'direct-url': { remote: false, why: 'a connection dialled straight to a daemon URL (tests, the replica check); its host row decides as for any host' },
+  door: { remote: false, why: 'never a connection: the dial refuses a door target first (door-row-never-dialed.test.ts); what a door host lends rides its own door socket' },
 }
 
 /** A DaemonConnection of each remote kind, connected to a daemon with every capability. */

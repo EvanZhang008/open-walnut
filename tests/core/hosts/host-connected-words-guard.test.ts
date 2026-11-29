@@ -71,8 +71,11 @@ describe('a host that keeps dropping never reads plain "Connected"', () => {
       'web/src/components/settings/sections/host-row-model.ts': ["export function liveLine(card: FleetHost | undefined, online = 'Online')"], // reads connection.unstable on its next lines
       // The uptime share of the week, not the link now.
       'web/src/components/settings/sections/host-fleet-model.ts': ["rows.push({ key: 'online', label: 'Online'"],
-      // The receipt of a Connect now the person just pressed, for the moment after it connected.
-      'web/src/components/settings/sections/useLinkedHostRow.tsx': ['testId="host-fleet-action-note">Connected.</Line>'],
+      // The receipt of a Connect now the person just pressed, for the moment after it connected. And a door
+      // host dialed in now: its door socket keeps no drops record (`drops` are the daemon link's, which a door
+      // host has none of), so the rule has nothing to read there; the host's dialer redials by itself.
+      'web/src/components/settings/sections/useLinkedHostRow.tsx': ['testId="host-fleet-action-note">Connected.</Line>', 'Connected through its door`'],
+      'src/core/hosts/host-status.ts': ['`Connected through its door: ${label} dialed in to this Walnut`'],
     }
     const bare: string[] = []
     for (const f of saying.filter((x) => !NOT_A_HOST_LINK[x])) {
