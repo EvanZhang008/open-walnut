@@ -19,7 +19,7 @@
  */
 import { log } from '../../logging/index.js';
 import { accountDoorsGuarded, assertOutwardDoor, replicaSendPathInstalled } from '../../core/leader/switch/doors.js';
-import { stableSendId, withOutwardSend, type OutwardSendOptions } from '../../core/plugins/outward-send.js';
+import { actionSendId, stableSendId, withOutwardSend, type OutwardSendOptions } from '../../core/plugins/outward-send.js';
 // The error CLASS only, from its own leaf module: importing it from sources/eventkit.js
 // dragged the helper client and helper-build.js (Swift compile + codesign) into this
 // bundle. The source itself arrives through `core:calendar-source`, and classification goes
@@ -434,10 +434,13 @@ export class CalendarService {
   // Writes are NOT tracked: a write can go to another program than the reads (eventkit.ts
   // runSafeWrite), so its refusal says nothing about reads; latching it took the view down.
   //
-  // Each write is one counted send (plugins/outward-send.ts) under a stable id of what it writes: on
-  // the machine that led before, running the calendar for its leader, the leader counts it first
-  // (the sync door cannot ask it, so it is not asked there), and a leader that once held the calendar
-  // for that machine counts its own writes under the same ids. Elsewhere it is the write itself.
+  // Each write is one counted send (plugins/outward-send.ts): on the machine that led before, running
+  // the calendar for its leader, the leader counts it first (the sync door cannot ask it, so it is not
+  // asked there), and a leader that once held the calendar for that machine counts its own writes the
+  // same way. Elsewhere it is the write itself. A create or a move is one action of the person's or an
+  // agent's, under an id of its own call (actionSendId): the same move asked for again later (2pm to
+  // 3pm, back, and to 3pm again), or an event deleted and made again as it was, is a new send. A
+  // delete is keyed by the event, which is never deleted twice.
 
   /** Moves or renames in place: an event never changes calendar here, whatever the default is. */
   async updateEvent(id: string, patch: CalendarEventPatch, opts?: CalendarWriteOptions): Promise<CalendarEvent> {
@@ -448,7 +451,7 @@ export class CalendarService {
     this.writeGen++;
     // Only the fields an update may carry: nothing a caller adds can move it to another calendar.
     const fields = { start: patch.start, end: patch.end, ...(patch.title !== undefined ? { title: patch.title } : {}) };
-    const event = await withOutwardSend(stableSendId('calendar-update', id, fields), () => member.source.updateEvent(id, fields, opts), CALENDAR_SEND);
+    const event = await withOutwardSend(actionSendId('calendar-update'), () => member.source.updateEvent(id, fields, opts), CALENDAR_SEND);
     await this.writeThrough();
     return event;
   }
@@ -461,7 +464,7 @@ export class CalendarService {
     const member = this.sources.memberFor(calendarId);
     this.assertUsable(member);
     this.writeGen++;
-    const event = await withOutwardSend(stableSendId('calendar-create', { ...input, calendarId }), () => member.source.createEvent({ ...input, calendarId }), CALENDAR_SEND);
+    const event = await withOutwardSend(actionSendId('calendar-create'), () => member.source.createEvent({ ...input, calendarId }), CALENDAR_SEND);
     await this.writeThrough();
     return event;
   }

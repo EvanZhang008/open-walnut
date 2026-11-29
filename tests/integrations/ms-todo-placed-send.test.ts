@@ -22,6 +22,8 @@ async function graphWrite(what: string): Promise<void> {
 vi.mock('../../src/integrations/microsoft-todo.js', () => ({
   autoPushTask: async (task: { id: string }) => { await graphWrite(`push ${task.id}`); return { msTaskId: 'ms-1', listId: 'list-1' } },
   deleteMsTodoTask: async (listId: string, id: string) => { await graphWrite(`delete ${listId}/${id}`) },
+  renameListByName: async (from: string, to: string) => { await graphWrite(`rename ${from}->${to}`) },
+  deleteListForProject: async (args: { project: string }) => { await graphWrite(`delete-list ${args.project}`) },
   registerDeletedMsIds: async () => {},
 }))
 
@@ -113,6 +115,20 @@ describe('To-Do on the machine that led before', () => {
     await replica!.settled()
     expect(states.get('plugin-backend:ms-todo:ms-todo-create:task-0001#2')).toBe('sent')
     expect(graph).toEqual(['push task-0001'])
+  })
+
+  // 2026-11-29, review round 2 (N2): an id of the two names refused the third rename as the first,
+  // and a project's list deleted, made again and deleted again was refused the second time.
+  it('a list renamed A to B, back to A and to B again is three renames; one deleted, made again and deleted again is two deletes', async () => {
+    const s = sync()
+    await s.renameProjectRemote!({ oldRemoteName: 'Garden', newName: 'Yard' })
+    await s.renameProjectRemote!({ oldRemoteName: 'Yard', newName: 'Garden' })
+    await s.renameProjectRemote!({ oldRemoteName: 'Garden', newName: 'Yard' })
+    await s.deleteProjectRemote!({ project: 'Yard', remoteList: 'Yard', tasks: [] })
+    await s.deleteProjectRemote!({ project: 'Yard', remoteList: 'Yard', tasks: [] })
+    await replica!.settled()
+    expect(graph).toEqual(['rename Garden->Yard', 'rename Yard->Garden', 'rename Garden->Yard', 'delete-list Yard', 'delete-list Yard'])
+    expect([...states.values()].filter((v) => v === 'sent')).toHaveLength(5)
   })
 
   it('a delete and its later confirm are one send: the confirm finds it gone and deletes nothing again', async () => {

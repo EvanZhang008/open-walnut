@@ -1,8 +1,8 @@
 /**
  * The calendar's writes on a host replica that runs it for its leader (the experiment
- * plugin_backend_on_host): each create, move and delete is one counted send (plugins/outward-send.ts)
- * under a stable id of what it writes, so it goes once, a repeat of the same write is not made again,
- * and nothing is written while the leader is away. Before, the sync door refused every calendar write
+ * plugin_backend_on_host): each create, move and delete is one counted send (plugins/outward-send.ts),
+ * so it goes once and nothing is written while the leader is away; a create or a move is one action,
+ * so the same change asked for again later is made again (review round 2, N2). Before, the sync door refused every calendar write
  * there. With the sender not installed a write is what it was. The leader's side is the real route
  * module on a fake permit; the calendar source is the test's mock. Fake names only.
  */
@@ -84,12 +84,26 @@ describe('the calendar on the machine that led before', () => {
     expect([...states.values()]).toEqual(['sent', 'sent', 'sent'])
   })
 
-  it('the same create asked again is the same send: it is not made a second time', async () => {
+  // 2026-11-29, review round 2 (N2): an id of the fields named the third move as the first, and an
+  // event deleted and made again as it was as the first create: both refused for good.
+  it('a move to 3pm, back to 2pm and to 3pm again is three moves, each counted once', async () => {
     onReplica()
+    const made = await service.createEvent(block)
+    for (const [start, end] of [['15:00', '16:00'], ['14:00', '15:00'], ['15:00', '16:00']]) {
+      await service.updateEvent(made.id, { start: `2026-08-05T${start}:00`, end: `2026-08-05T${end}:00` })
+    }
+    await replica!.settled()
+    expect(writes()).toEqual(['createEvent', 'updateEvent', 'updateEvent', 'updateEvent'])
+    expect([...states.values()]).toEqual(['sent', 'sent', 'sent', 'sent'])
+  })
+
+  it('an event deleted and made again as it was is made again', async () => {
+    onReplica()
+    const made = await service.createEvent(block)
+    await service.deleteEvent(made.id)
     await service.createEvent(block)
     await replica!.settled()
-    await expect(service.createEvent(block)).rejects.toThrow(/never sent again/)
-    expect(writes()).toEqual(['createEvent'])
+    expect(writes()).toEqual(['createEvent', 'deleteEvent', 'createEvent'])
   })
 
   it('writes nothing while the leader is away, and says so', async () => {

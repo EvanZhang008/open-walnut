@@ -111,6 +111,13 @@ describe('which built-in plugins may run on the machine that led before (placed-
           if (/\bwithOutwardSend\(/.test(bodyOf(text, m[1]!) ?? '')) counting.add(m[1]!)
         }
       }
+      // ...under the name the index imports it by from the plugin's own folder (`msTodoSend as counted`).
+      for (const m of index.matchAll(/import \{([^}]+)\} from '\.\/[\w-]+\.js'/g)) {
+        for (const spec of m[1]!.split(',')) {
+          const [imported, local] = spec.trim().split(/\s+as\s+/)
+          if (imported && local && counting.has(imported)) counting.add(local)
+        }
+      }
       expect(counting.size, `${b.id} has no counting function`).toBeGreaterThan(0)
       for (const [method, body] of syncMethods(index)) {
         if (SYNC_METHOD_DOORS[method as keyof typeof SYNC_METHOD_DOORS] !== 'write') continue

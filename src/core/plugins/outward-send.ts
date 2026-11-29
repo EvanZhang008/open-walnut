@@ -24,7 +24,7 @@
  * good. Any other known state ('sent', 'unknown', 'sending') ends it: never sent again.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { pluginSendIdProblem, pluginSendOpId } from '../../lib/plugin-backend-names.js'
 import { beginOutwardSend, doorRefusal, knownOpState, permitCountsSends, replicaSendPathInstalled, reportOutwardSend, type OutwardDoorKind } from '../leader/switch/doors.js'
 import { backendPlacedEver } from './backend-record.js'
@@ -112,12 +112,28 @@ function errorOutcome(err: unknown): Outcome {
 }
 
 /**
- * A send id of one logical write named by what it writes: `name` and a short hash of `parts` (the
- * same write gives the same id, so a retry of it is the same send; a personal text never sits in a
- * ledger in the clear).
+ * A send id named by the object it writes: `name` and a short hash of `parts` (the same parts give
+ * the same id, so a retry of it is the same send; a personal text never sits in a ledger in the
+ * clear). Only for an object written once (a remote item's delete): the parts must never name two
+ * actions, or the second is refused as the first (actionSendId for an action asked for again).
  */
 export function stableSendId(name: string, ...parts: unknown[]): string {
   return `${name}:${createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 24)}`
+}
+
+/**
+ * The send id of one action a person or an agent asks for (an event made, moved or removed, a list
+ * renamed or deleted, a list made because a task needs one): `name` and a new random part, made once
+ * per call. That call's own retries keep it (withOutwardSend's attempts, the replica's journal
+ * resending after a lost answer), and the same change asked for again later is a new action, never
+ * refused as one counted before (2026-11-29, review round 2: an event moved 2pm to 3pm, back, and to
+ * 3pm again was refused for good, since an id of its fields named the third move as the first). A
+ * write a background loop repeats until it lands (a task's push) is keyed by the object and its
+ * revision instead; an id of an object that is never made again (a remote item's delete) by that
+ * object. Every send id site is listed in tests/core/plugins/send-ids-ratchet.test.ts.
+ */
+export function actionSendId(name: string): string {
+  return `${name}:${randomBytes(12).toString('hex')}`
 }
 
 /** The most attempts under one send id (each after a 'not-sent' one). */

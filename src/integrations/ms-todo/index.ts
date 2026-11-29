@@ -7,21 +7,15 @@ import type { Task } from '../../core/types.js';
 import type { WalnutServerPluginApi } from '../../core/plugins/server-api.js';
 import { createLegacyRegistrationAdapter } from '../../core/plugins/legacy-registration-adapter.js';
 import { knownOpState } from '../../core/leader/switch/doors.js';
-import { stableSendId, withOutwardSend } from '../../core/plugins/outward-send.js';
+import { actionSendId, stableSendId } from '../../core/plugins/outward-send.js';
+import { msTodoSend as counted } from './counted.js';
 
-/**
- * Each write to To-Do is one counted send under a stable id (plugins/outward-send.ts): on the machine
- * that led before, running this plugin for its leader, the leader counts it first, and a leader that
- * once held the plugin for that machine counts its own under the same ids, so a task is created at
- * most once, an update goes at most once per revision of the task, and a delete once. Elsewhere it is
- * the write itself. Graph answers 4xx in the error's words: it took nothing, so the id may go again.
+/*
+ * Each write to To-Do is one counted send (./counted.ts): a task is created at most once, an update
+ * goes at most once per revision of the task, and a remote item's delete once. A list renamed or
+ * deleted is one action of the person's, under an id of its own (actionSendId): the same rename asked
+ * for again later is a new send, never refused as the first.
  */
-function counted<T>(sendId: string, send: () => Promise<T>): Promise<T> {
-  return withOutwardSend(sendId, send, {
-    pluginId: 'ms-todo',
-    failed: (err) => (/returned 4\d\d\b/.test(err instanceof Error ? err.message : String(err)) ? 'not-sent' : undefined),
-  });
-}
 
 /** One push of a task: its create, keyed by the Walnut task, or an update, keyed by its revision. */
 function pushSendId(task: Task): string {
@@ -147,11 +141,11 @@ export default function register(api: PluginApi): void {
     },
     async renameProjectRemote({ oldRemoteName, newName }: { oldRemoteName: string; newName: string }) {
       const { renameListByName } = await import('../microsoft-todo.js');
-      await counted(stableSendId('ms-todo-rename-list', oldRemoteName, newName), () => renameListByName(oldRemoteName, newName));
+      await counted(actionSendId('ms-todo-rename-list'), () => renameListByName(oldRemoteName, newName));
     },
     async deleteProjectRemote(args: { project: string; remoteList?: string; tasks: Task[] }) {
       const { deleteListForProject } = await import('../microsoft-todo.js');
-      await counted(stableSendId('ms-todo-delete-list', args.project, args.remoteList ?? ''), () => deleteListForProject(args));
+      await counted(actionSendId('ms-todo-delete-list'), () => deleteListForProject(args));
       // The list AND the twins in it are gone — core detaches the local tasks.
       return { outcome: 'container-deleted' as const };
     },
