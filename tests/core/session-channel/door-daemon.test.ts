@@ -4,8 +4,12 @@
  *
  *   - the allowlist names every command the door features send and nothing else (a class guard over
  *     the feature files: a new command they send fails here until it is listed, or named below as one
- *     the door does not carry);
- *   - the experiment off answers exactly as a prefix nobody allowed did (403 not_callable);
+ *     the door does not carry); its one file read carries keep's pointer read and nothing else;
+ *   - only the door features dial a link that may be a door: the terminal and plugin scripts, and any
+ *     other importer of host-exec.ts, take `dialDaemon` (a class guard over src/);
+ *   - the experiment off answers exactly as a prefix nobody allowed did (403 not_callable): a config
+ *     copy that says off refuses even the leader's word; a host with no copy at all (the old machine's
+ *     service after a switch) follows the leader's word `enabled: true` and refuses a call without it;
  *   - a command off the list, the credential and doors routes, and a path with a dot segment are never
  *     answered, whatever is registered;
  *   - only the write permission's current holder is answered: the machine handing over, a stale
@@ -19,11 +23,18 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// Where a host's service reads the experiment: a host replica, with or without a config copy.
+const flagSource = vi.hoisted(() => ({ replica: true, copy: null as Record<string, unknown> | null }))
+vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/server-role.js')>()), isHostReplicaProgram: () => flagSource.replica }))
+vi.mock('../../../src/core/replication/kinds/config.js', () => ({ readConfigCopy: async () => flagSource.copy }))
+
 import {
-  DOOR_DAEMON_COMMANDS, DOOR_DAEMON_PREFIX, answerDoorDaemonCall, doorDaemonPath, isDoorDaemonCommand, serveDoorDaemonCalls, standingRefusal,
+  DOOR_DAEMON_COMMANDS, DOOR_DAEMON_PREFIX, answerDoorDaemonCall, doorCarries, doorDaemonPath, hostDoorDaemonFlag, isDoorDaemonCommand, serveDoorDaemonCalls, standingRefusal,
   type DoorDaemonDeps,
 } from '../../../src/core/session-channel/door-daemon.js'
+import { keepPointerRead } from '../../../src/core/hosts/host-exec-keep.js'
 import { _resetDoorCallPrefixesForTesting, answerDoorCall } from '../../../src/core/session-channel/door-calls.js'
 import { HOST_CREDENTIAL_PATH, HOST_DOORS_PATH } from '../../../src/core/session-channel/door-wire.js'
 import { EXPERIMENTAL_FEATURES, experimentalEnabled } from '../../../src/core/experimental.js'
@@ -36,9 +47,11 @@ const holder = { machine: 'mach-b', holder: 'mach-b', permitNumber: 3, epoch: 1 
 let sent: Array<{ cmd: string; params: Record<string, unknown>; timeoutMs?: number }> = []
 let reply: (cmd: string) => Promise<unknown> = async () => ({ ok: true })
 let tmp = ''
+const TASK_ROOT = '/srv/neutral/.local/state/open-walnut/tasks'
 const daemon = {
   send: async (cmd: string, params: Record<string, unknown>, timeoutMs?: number) => { sent.push({ cmd, params, timeoutMs }); return reply(cmd) },
   capabilityList: () => ['host-exec-v1', 'host-exec-v2', 'host-http-v1', 'host-mcp-v1', 'host-facts-v1'],
+  taskDirRoot: TASK_ROOT,
 }
 const deps = (over: Partial<DoorDaemonDeps> = {}): DoorDaemonDeps => ({
   enabled: async () => true,
@@ -73,7 +86,7 @@ afterEach(() => {
 describe('the allowlist', () => {
   /** Commands the door features name that the door does not carry, and why a door link never sends them. */
   const NOT_THROUGH_DOOR: Record<string, string> = {
-    'fs.readRange': 'keep reads its pointer file only with a task directory root, which a door link names none of (host-exec-keep.ts keptState)',
+    // The host service's own daemon, which the door reaches, is its own build: always host-exec-v2.
     'taskdir.ensure': 'only for a daemon without host-exec-v2, and its failure is ignored (host-exec-legacy.ts)',
   }
   const FEATURE_FILES = [
@@ -94,10 +107,48 @@ describe('the allowlist', () => {
   })
 
   it('never names a command that changes the host itself, starts a session or reaches its files', () => {
-    for (const c of ['exec.script', 'fs.write', 'fs.writePart', 'fs.readRange', 'start', 'send', 'server.configure', 'triggers.configure', 'offline.drain', 'daemon.update', 'capabilities', 'constructor', '__proto__']) {
+    for (const c of ['exec.script', 'fs.write', 'fs.writePart', 'fs.read', 'fs.ls', 'start', 'send', 'server.configure', 'triggers.configure', 'offline.drain', 'daemon.update', 'capabilities', 'constructor', '__proto__']) {
       expect(isDoorDaemonCommand(c), c).toBe(false)
     }
     expect(Object.isFrozen(DOOR_DAEMON_COMMANDS)).toBe(true)
+  })
+
+  it('carries one file read: keep\'s read of one task\'s pointer under the daemon\'s task directory root, exactly', () => {
+    const keep = keepPointerRead(TASK_ROOT, 't-door')!
+    expect(keep.path).toBe(`${TASK_ROOT}/t-door/host-exec/keep.current`)
+    expect(doorCarries('fs.readRange', keep, TASK_ROOT)).toBe(true)
+    for (const other of [
+      { ...keep, path: '/etc/passwd' }, { ...keep, path: `${TASK_ROOT}/t-door/host-exec/keep.d/x` }, { ...keep, path: `${TASK_ROOT}/../t-door/host-exec/keep.current` },
+      { ...keep, path: `${TASK_ROOT}/t-door/../../x/host-exec/keep.current` }, { ...keep, start: 1 }, { ...keep, length: keep.length + 1 }, { ...keep, gz: true }, { path: keep.path },
+    ]) expect(doorCarries('fs.readRange', other, TASK_ROOT), JSON.stringify(other)).toBe(false)
+    // No task directory root told: no file read at all.
+    expect(doorCarries('fs.readRange', keep, null)).toBe(false)
+    expect(doorCarries('exec.run', {}, null)).toBe(true)
+    expect(doorCarries('fs.write', {}, TASK_ROOT)).toBe(false)
+  })
+
+  it('only the door features dial a link that may be a door; the terminal, plugin scripts and every other importer take dialDaemon', () => {
+    // host-exec.ts `dial` may answer a door (DoorDaemonLink, which carries only the allowlist); `dialDaemon` never does.
+    const files: string[] = []
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (e.name.endsWith('.ts')) files.push(p)
+      }
+    }
+    walk(path.join(ROOT, 'src'))
+    const importsDial = (text: string) => [...text.matchAll(/(?:import\s*\{([^}]*)\}\s*from|const\s*\{([^}]*)\}\s*=\s*await\s+import\()\s*'(?:\.\.?\/)+(?:[\w-]+\/)*host-exec\.js'/g)]
+      .some((m) => (m[1] ?? m[2] ?? '').split(',').map((n) => n.trim()).includes('dial'))
+    const dialers = files.filter((f) => importsDial(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(ROOT, f)).sort()
+    const doorFeatures = new Set(FEATURE_FILES)
+    expect(dialers.filter((f) => !doorFeatures.has(f)), 'a file outside the door features takes host-exec.ts dial: use dialDaemon, or make it a door feature (allowlist its commands)').toEqual([])
+    expect(dialers.length).toBeGreaterThan(0)
+    for (const f of ['src/core/hosts/host-terminal.ts', 'src/core/hosts/host-script.ts']) {
+      const text = fs.readFileSync(path.join(ROOT, f), 'utf8')
+      expect(text, f).toMatch(/\bdialDaemon\(/)
+      expect(text, f).not.toMatch(/(?<![.\w])dial\(/)
+    }
   })
 
   it('the experiment is registered, off by default, with a short help line', () => {
@@ -120,6 +171,34 @@ describe('who is answered', () => {
     // A config that cannot be read counts as off.
     expect(await call('exec.run', { params: {}, standing: holder }, { enabled: async () => { throw new Error('torn') } })).toEqual(before)
     expect(sent).toEqual([])
+  })
+
+  it('a config copy that says off refuses even the leader\'s word; with no copy the leader\'s word lets the call in, and none refuses', async () => {
+    const off = { enabled: async () => false }
+    expect(await call('exec.run', { params: {}, standing: holder, enabled: true }, off)).toEqual({ status: 403, body: { ok: false, error: 'not_callable' } })
+    expect(await call('capabilities', { standing: holder, enabled: true }, off)).toMatchObject({ status: 403 })
+    const noCopy = { enabled: async () => null }
+    for (const word of [{}, { enabled: false }, { enabled: 'yes' }]) {
+      expect(await call('exec.run', { params: {}, standing: holder, ...word }, noCopy), JSON.stringify(word)).toEqual({ status: 403, body: { ok: false, error: 'not_callable' } })
+    }
+    expect(sent).toEqual([])
+    expect(await call('exec.run', { params: { command: 'echo hi' }, standing: holder, enabled: true }, noCopy)).toMatchObject({ status: 200 })
+    // Every other check stays: the handing-over machine is refused with the leader's word too.
+    expect(await call('exec.run', { params: {}, standing: { ...holder, machine: 'mach-a' }, enabled: true }, noCopy)).toMatchObject({ status: 403, body: { error: 'not_permit_holder' } })
+    expect(sent.map((x) => x.cmd)).toEqual(['exec.run'])
+  })
+
+  it('a host replica reads its config copy\'s word, and null with no copy at all', async () => {
+    flagSource.replica = true
+    flagSource.copy = null
+    expect(await hostDoorDaemonFlag()).toBeNull()
+    flagSource.copy = { experimental: { door_daemon_calls: true } }
+    expect(await hostDoorDaemonFlag()).toBe(true)
+    // A copy without the flag, or with every experiment on (this one keeps its own switch), is off.
+    for (const copy of [{}, { experimental: {} }, { experimental: { every_experiment: true } }]) {
+      flagSource.copy = copy
+      expect(await hostDoorDaemonFlag(), JSON.stringify(copy)).toBe(false)
+    }
   })
 
   it('a command off the list, a GET, a bad body: refused, the daemon hears nothing', async () => {
@@ -173,8 +252,22 @@ describe('who is answered', () => {
     // A refusal of the daemon's own is its reply too (200: the door carried it).
     reply = async () => ({ ok: false, error: 'exec.read failed: no such job', code: 'unknown_job' })
     expect(await call('exec.read', { params: { jobId: 'hx-9' }, standing: holder })).toEqual({ status: 200, body: { ok: false, error: 'exec.read failed: no such job', code: 'unknown_job' } })
-    // The capabilities the host's daemon named.
-    expect(await call('capabilities', { standing: holder })).toEqual({ status: 200, body: { ok: true, capabilities: daemon.capabilityList() } })
+    // The capabilities the host's daemon named, and where it keeps task directories.
+    expect(await call('capabilities', { standing: holder })).toEqual({ status: 200, body: { ok: true, capabilities: daemon.capabilityList(), taskDirRoot: TASK_ROOT } })
+    expect(await call('capabilities', { standing: holder }, { daemon: async () => ({ ...daemon, taskDirRoot: null }) })).toMatchObject({ status: 200, body: { taskDirRoot: null } })
+  })
+
+  it('a file read the door does not carry is not_callable on the host too, and the daemon hears nothing', async () => {
+    const keep = keepPointerRead(TASK_ROOT, 't-door')!
+    for (const params of [{ ...keep, path: '/etc/passwd' }, { ...keep, length: 1 << 20 }]) {
+      expect(await call('fs.readRange', { params, standing: holder }), JSON.stringify(params)).toEqual({ status: 403, body: { ok: false, error: 'not_callable' } })
+    }
+    // A daemon that names no task directory root: no file read.
+    expect((await call('fs.readRange', { params: keep, standing: holder }, { daemon: async () => ({ ...daemon, taskDirRoot: null }) })).status).toBe(403)
+    expect(sent).toEqual([])
+    reply = async () => ({ ok: true, data: '', fileSize: 0 })
+    expect((await call('fs.readRange', { params: keep, standing: holder })).status).toBe(200)
+    expect(sent).toEqual([{ cmd: 'fs.readRange', params: keep, timeoutMs: 60_000 }])
   })
 })
 
@@ -187,6 +280,15 @@ describe('a handed-over data home', () => {
       expect(r.status, `${cmd} ${cwd}`).toBe(409)
       expect(r.body, `${cmd} ${cwd}`).toMatchObject({ ok: false, code: HOME_HANDED_OVER_CODE, reason: 'home_handed_over' })
     }
+    expect(sent).toEqual([])
+  })
+
+  it('refuses keep\'s pointer read whose task directory root is inside one', async () => {
+    const done = markedHome('old-home', 'handed-over')
+    const root = path.join(done, 'tasks')
+    const keep = keepPointerRead(root, 't-door')!
+    const r = await call('fs.readRange', { params: keep, standing: holder }, { daemon: async () => ({ ...daemon, taskDirRoot: root }) })
+    expect(r).toMatchObject({ status: 409, body: { code: HOME_HANDED_OVER_CODE } })
     expect(sent).toEqual([])
   })
 

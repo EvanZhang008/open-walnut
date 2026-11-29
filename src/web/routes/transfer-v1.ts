@@ -184,8 +184,9 @@ transferV1Router.patch('/hosts/:host/profile', async (req: Request, res: Respons
     }
     const hp = await import('../../core/hosts/host-profile.js')
     if (body.refresh === true) {
-      const { probeHostFacts } = await import('../../core/transfer/daemon-transfer-client.js')
-      await hp.recordProbedFacts(host, await probeHostFacts(host))
+      const [{ probeHostFacts }, { hostFailure }] = await Promise.all([import('../../core/transfer/daemon-transfer-client.js'), import('../../core/transfer/transfer.js')])
+      // A host away (no link, no door) answers as a transfer's does: 502 host_offline, never a 500.
+      await hp.recordProbedFacts(host, await probeHostFacts(host).catch(async (err: unknown) => { throw await hostFailure(err) }))
     }
     const profile = await hp.updateHostProfile(host, (p) => {
       if (body.kind === null) {

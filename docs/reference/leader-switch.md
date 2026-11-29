@@ -1269,7 +1269,7 @@ carries with the experiment `door_daemon_calls` on (below).
 | The host's witness of the write permission | works | `/host-api/witness/*` on the call frames (above) |
 | Start prechecks (make the folder, check the cwd, the task dir, cancel an unconfirmed start) | no | `ensure-cwd.ts`, `cwd-check.ts`, `task-dir-place.ts`, `task-start.ts` send daemon commands before the start call |
 | Session start or resume of a session that is not host-judged | no | `remote-session-manager.ts` and `bridgeResume` are daemon commands |
-| `host_exec` and its read, stop, list, pinned | works, with the experiment `door_daemon_calls` on | `/host-api/daemon/exec.run`, `exec.read`, `exec.kill`, `exec.list` on the call frames (`door-daemon.ts`); `keep` starts with a shell `cd` (the door names no task directory root, so its pointer file is not read) |
+| `host_exec` and its read, stop, list, pinned | works, with the experiment `door_daemon_calls` on | `/host-api/daemon/exec.run`, `exec.read`, `exec.kill`, `exec.list` on the call frames (`door-daemon.ts`); `keep` reads its pointer file as on a daemon link (the capabilities answer names the host daemon's task directory root, and `fs.readRange` goes through only for that one file) |
 | `host_copy` | no | `host-copy.ts` relays chunks with `fs.readRange` and `fs.writePart` on both ends |
 | `host_http` | works, with the experiment `door_daemon_calls` on | `/host-api/daemon/http.request` on the call frames |
 | `host_mcp_*` | works, with the experiment `door_daemon_calls` on | `/host-api/daemon/mcp.list`, `mcp.tools`, `mcp.call`, `mcp.result` on the call frames |
@@ -1298,36 +1298,64 @@ can join the allowlist below instead.
 
 **Daemon commands through the door** (`src/core/session-channel/door-daemon.ts`, the host's half and
 the one allowlist `DOOR_DAEMON_COMMANDS`; `src/core/hosts/door-daemon-link.ts`, the leader's half).
-With the experiment `door_daemon_calls` on (default off; the host reads its copy of the leader's
-config), a host that has a linked door socket and no daemon link up gets a `DoorDaemonLink` from
-`host-exec.ts dial` and from the facts probe: its `send` carries one allowlisted command as
-`POST /host-api/daemon/<command>` `{params, timeoutMs, standing}`, and the host's service sends it to
-its own daemon (the own-sessions link) and answers the daemon's reply as it came. Any other command
-throws `needs_daemon_link` on the leader before anything leaves; the terminal and plugin scripts take
-`dialDaemon` (the daemon link only). The capabilities a caller checks are the host daemon's
-(`/host-api/daemon/capabilities`, asked again after 30 s). Who is answered, and what is checked:
+With the experiment `door_daemon_calls` on (default off), a host that has a linked door socket and
+no daemon link up at that moment gets a
+`DoorDaemonLink` from `host-exec.ts dial` and from the facts probe. Every host that runs sessions
+dials its leader's door, so this is any such host while its daemon link is down (a leader that just
+restarted, a link that is reconnecting), not only a host with no other way in. Its `send` carries one
+allowlisted command as `POST /host-api/daemon/<command>` `{params, timeoutMs, standing, enabled}` over the
+socket the host dialed (looked up again at each send), and the host's service sends it to its own
+daemon (the own-sessions link) and answers the daemon's reply as it came. The capabilities a caller
+checks, and the task directory root keep reads its pointer under, are the host daemon's
+(`/host-api/daemon/capabilities`, asked again after 30 s or after the door stopped serving). The
+terminal and plugin scripts take `dialDaemon` (the daemon link only).
+
+Which switch the host reads: its config copy's, when it has a copy of the leader's config (the copy
+says off: 403 `not_callable`, whatever the call says). The service a leader switch sets up on the old
+machine has no config copy (`host-follow.ts oldMachineHostServiceSpec`), so it follows the leader:
+with no copy at all, a call is answered only when it carries the leader's word `enabled: true`,
+which the leader sends only with the experiment on there (asked again at every send), and refused
+`not_callable` without it. Every other check below stays on that host.
+
+The door is an added way, so wherever it cannot be used the answer is exactly today's: the command
+goes on `link(host)` as before (for a host reached only through its door, today's 503 `host_offline`
+"Walnut cannot reach ... right now"), and a door that would refuse sends nothing. At the dial: this
+machine may not act or is not the holder its record names, or the capabilities call failed, timed out
+or was not served: the caller gets `link(host)`. At the send: a request the door does not carry, the
+experiment off here now, a standing that does not let it, no linked socket, a frame that could not be
+sent, 403 `not_callable` or `not_permit_holder`, or 503 `no_daemon_link` sends that same command on
+`link(host)`, once. Today's daemon link has no standing check, so this takes away nothing that was
+there. Once the host may have run it (504, 502, no answer, the socket closed while it waited) the
+error stands, as a lost daemon link's does, so nothing runs twice. Who is answered, and what is
+checked:
 
 - **The leader's own gate first, unchanged**: the person's grant per task and host, the host's hard
   stop, the caps, the sound and dialog guards run before the dial and again right before the send,
   as on a daemon link (`host-exec.ts`, `host-http.ts`, `host-mcp.ts`); the door adds no way past them.
 - **Only the socket the host dialed**: the call frame comes from the leader that proved this machine's
   door credential in the handshake (`door-wire.ts`); the credential and doors routes are never callable.
-- **Only the write permission's current holder**: every call carries the caller's standing (its own
-  machine, the holder its current record names, its pair). The leader sends nothing while its outward
-  doors are closed or while it is not that holder; the host refuses (403 `not_permit_holder`) a
-  standing whose machine is not its record's holder, or whose pair is below the highest the host has
-  seen or the one its socket's welcome proved. During a handover the record names the new holder, so
-  the machine handing over runs nothing through this prefix, though both are let in.
+- **The write permission's standing**: every call carries the caller's standing (its own machine, the
+  holder its current record names, its pair). The leader sends nothing through the door while its
+  outward doors are closed or while it is not that holder (it goes on `link(host)` instead). The host
+  refuses (403 `not_permit_holder`) a standing below the highest permit it has seen or below the one
+  its socket's welcome proved, and a caller that itself reports it is not the holder (during a
+  handover the machine handing over reports the new holder). The machine and the holder both come
+  from the call's body: the host keeps no record of its own to compare them with, and the machine is
+  not bound to the handshake, so the host cannot tell apart two holders of the door key at the same
+  permit.
 - **Never in a handed-over data home**: a command whose working folder (`cwd` of `exec.run` and
-  `mcp.*`; an absent one is the daemon's home) is inside a home with
+  `mcp.*`, the `path` of keep's pointer read; an absent cwd is the daemon's home) is inside a home with
   `local/leader-switch/handed-over.json` (either state) is refused 409 `HOME_HANDED_OVER`
-  (`lib/leader-home-gate.ts handedOverHomeAt`). A command line that itself writes there is not seen
-  by this check, as with the daemon's start guard.
+  (`lib/leader-home-gate.ts handedOverHomeAt`). The check reads only the folder parameter: a command
+  line that itself writes there is not seen, as with the daemon's start guard, and a `host_http`
+  request to `127.0.0.1:<the old Walnut's port>` on that machine reaches whatever Walnut serves there
+  now, under the person's `host_http` grant.
 - **A deadline on every call**: the daemon's reply by the call's `timeoutMs` (at most 15 minutes) and
   2 s more, else 504 `daemon_timeout`; no daemon link on the host, 503 `no_daemon_link`.
 
-With the experiment off on either side the door answers 403 `not_callable`, as a prefix nobody allowed
-did before, and every tool answers as it did (`link(host)`). Tests:
+With the experiment off on the leader nothing goes through the door; off on the host (its copy says
+off, or it has no copy and the call carries no word) the door answers 403 `not_callable`, as a prefix
+nobody allowed did before. Either way every tool answers as it did (`link(host)`). Tests:
 `tests/core/session-channel/door-daemon.test.ts`, `tests/core/hosts/door-daemon-link.test.ts`.
 
 ### What a person sees

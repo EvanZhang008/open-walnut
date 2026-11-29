@@ -116,8 +116,8 @@ export async function writeTargetFile(host: string, filePath: string, content: s
   await new DaemonFileReader(host).writeFile(filePath, content);
 }
 
-/** A daemon refusal as the HTTP answer it is (an old daemon, an absent host). */
-async function hostFailure(err: unknown): Promise<unknown> {
+/** A daemon refusal as the HTTP answer it is (an old daemon, an absent host); also the host profile's refresh (routes/transfer-v1.ts). */
+export async function hostFailure(err: unknown): Promise<unknown> {
   const { DaemonNeedsUpgradeError } = await import('../daemon-file-reader.js');
   const { TransferHostOfflineError, TransferServerStoppingError } = await import('./daemon-transfer-client.js');
   if (err instanceof DaemonNeedsUpgradeError) return new TransferError(err.message, 409, 'daemon_upgrade_required');

@@ -135,6 +135,7 @@ const VARIABLE_SENDS: Record<string, [number, string]> = {
   'src/core/link/daemon-connection-link.ts': [1, 'the follower link\'s requests (maintenance)'],
   'src/core/hosts/host-mcp.ts': [1, 'mcp.* (host-local work)'],
   'src/core/hosts/host-exec.ts': [1, 'exec.* (host-local work)'],
+  'src/core/hosts/door-daemon-link.ts': [1, 'viaLink: a command a door link was handed and carried nothing of (exec.*, http.request, mcp.*, keep\'s fs.readRange, host.facts: host-exec.ts, host-http.ts, host-mcp.ts and the facts probe), sent on link() as those callers send it (host-local work)'],
 }
 
 const ASKS_JUDGE = /\b(sessionCommandTarget|judgeOf|judgedHereRecords|judgedHereOnly|judgingHostOf|hostJudgedSessionOfRuntime)\(/

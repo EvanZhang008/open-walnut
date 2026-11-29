@@ -52,6 +52,7 @@ const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
   'src/core/routines/run-placement.ts': { calls: 1, kind: 'checks', why: 'reads whether a host\'s link is up, its capabilities and home; the one send (the run\'s folder, through ensureCwd) follows hostLinkAnswers' },
 
   // Sends without asking; the wake recheck and the ping loop find a dead link.
+  'src/core/hosts/door-daemon-link.ts': { calls: 4, kind: 'wake-recheck', why: 'linkOrDoor hands link() back to host-exec.ts dial, whose quiet check runs first; the pool lookup only asks whether a daemon link is up (then the door is not used); viaLink sends a command the door carried nothing of on link(), which was not up at the dial a moment before, so it is freshly dialled, and one lost on it answers as a lost daemon link (host-exec.ts ask, the transfer client)' },
   'src/core/agents/engine-sign-in.ts': { calls: 2, kind: 'wake-recheck', why: 'an engine CLI\'s sign-in, install or status a person asks for in Settings, each under its own deadline (a lost one answers 504, status unknown, and the person asks again); and the hosts list, which only looks up a link already open and dials none' },
   'src/core/agents/host-engines.ts': { calls: 3, kind: 'wake-recheck', why: 'a read under its own 4 s deadline; a lost one answers from its cache; and a synchronous look at an open link\'s capabilities that sends nothing' },
   'src/core/subagent-ready-view.ts': { calls: 2, kind: 'wake-recheck', why: 'read-only view of one subagent; each ask is bounded by its budget and the host-read deadline, and a lost read answers unavailable' },
@@ -141,7 +142,6 @@ const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
 
   // Sends nothing on the link it takes.
   'src/core/hosts/host-connect-action.ts': { calls: 2, kind: 'no-send', why: 'Connect now only dials (and wires the wake recheck)' },
-  'src/core/hosts/door-daemon-link.ts': { calls: 3, kind: 'no-send', why: 'linkOrDoor hands link() back to host-exec.ts dial, whose quiet check runs before any work goes on it; the pool lookup only asks whether a daemon link is up (then the door is not used)' },
   'src/core/org/agents-follow.ts': { calls: 2, kind: 'no-send', why: 'asks the pool whether the old machine\'s link is up before an org node\'s move; the move itself goes through the transfer client and its link wait' },
   'src/core/sessions/engine-switch.ts': { calls: 3, kind: 'no-send', why: 'asks the pool whether the old host\'s link is up (a move from a host that is gone)' },
   'src/core/sessions/host-lost.ts': { calls: 3, kind: 'no-send', why: 'asks the pool whether a link is up, and dials one under its own deadline to see whether the host answers; no work rides it' },

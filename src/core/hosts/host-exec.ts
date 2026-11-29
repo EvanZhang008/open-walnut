@@ -51,7 +51,8 @@ import { GRANT_ID_RE, assertStillGranted, grantFor, isOwnHost, pinnedGrant } fro
 import { HostExecError, callerOf, hostName, normHost, targetHost, type Caller } from './host-exec-target.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
-import { DoorDaemonLink, DoorDaemonRefusal } from './door-daemon-link.js'
+import { DoorDaemonLink } from './door-daemon-link.js'
+import { requestNotSent } from '../session-channel/leader-links.js'
 
 // Who asks and where it goes (host-exec-target.ts), for every host_exec-family call.
 export { HostExecError, callerOf, hostName, sameMachineAs, sameMachineNote, targetHost, type Caller } from './host-exec-target.js'
@@ -222,18 +223,20 @@ async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, ho
     return conn
   } catch (err) {
     if (err instanceof HostExecError) throw err
-    const refused = await doorRefused(err, host)
-    if (refused) throw refused
-    throw new HostExecError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}).`, 503, 'host_offline')
+    throw (await nothingSent(err, host)) ?? new HostExecError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}).`, 503, 'host_offline')
   } finally {
     timer?.clear()
   }
 }
 
-/** A host's door that did not carry the call (door-daemon-link.ts DoorDaemonRefusal): nothing was sent there. */
-async function doorRefused(err: unknown, host: string): Promise<HostExecError | null> {
-  if (!(err instanceof DoorDaemonRefusal)) return null
-  return new HostExecError(`${err.message}. Nothing was sent to ${await hostName(host)}.`, 503, err.code === 'not_permit_holder' ? 'not_permitted' : 'host_offline', { nothingSent: true })
+/**
+ * A request that never left, as the answer (`nothingSent`: a run's slot is free, and no job is named):
+ * HostRequestNotSent, from a host's door that carried nothing of it and then no daemon link either
+ * (door-daemon-link.ts viaLink).
+ */
+async function nothingSent(err: unknown, host: string): Promise<HostExecError | null> {
+  if (requestNotSent(err)) return new HostExecError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}). Nothing was sent there.`, 503, 'host_offline', { nothingSent: true })
+  return null
 }
 
 type QuietVerdict = 'heard' | 'alive' | 'dropped' | 'silent' | 'down'
@@ -283,9 +286,7 @@ export async function ask(conn: HostLink, host: string, cmd: string, params: Rec
   try {
     return await conn.send(cmd, params, timeoutMs) as Record<string, unknown>
   } catch (err) {
-    const refused = await doorRefused(err, host)
-    if (refused) throw refused
-    throw new HostExecError(`Walnut lost ${await hostName(host)} while it answered (${err instanceof Error ? err.message : String(err)}).`, 503, 'host_offline')
+    throw (await nothingSent(err, host)) ?? new HostExecError(`Walnut lost ${await hostName(host)} while it answered (${err instanceof Error ? err.message : String(err)}).`, 503, 'host_offline')
   }
 }
 
@@ -612,7 +613,7 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
   // The host may have started it: the job keeps its slot until its deadline, and the
   // answer names it, so the session reads it instead of running the command again.
   const mayHaveStarted = (err: unknown) => {
-    // A door that refused the run sent nothing (door-daemon-link.ts): its slot is free, and no job is named.
+    // Nothing reached the host (ask's nothingSent): its slot is free, and no job is named.
     if (err instanceof HostExecError && err.data.nothingSent === true) {
       release(jobId)
       return err
@@ -762,6 +763,11 @@ async function sameJob(caller: Caller, host: string, jobId: string, t0: number, 
   log.session.info('host exec: the same job id again, answered with its run', { taskId: caller.taskId, host, jobId })
   const out = { ...await jobAnswer(host, jobId, reply), sameJob: true, ...(other !== undefined ? { sameJobCommand: (await redact(other)).text } : {}) }
   return waitedFor ? { ...out, waitedFor: await waits.shownWait(reply, out, waitedFor, waits.readAtOf(conn, host, caller, jobId, t0)) } : out
+}
+
+/** Tests: how many runs hold a slot now. */
+export function hostExecSlotsForTest(): number {
+  return running.size
 }
 
 /** Tests: forget the in-flight runs. */

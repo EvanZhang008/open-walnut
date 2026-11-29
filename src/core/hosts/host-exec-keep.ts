@@ -266,6 +266,26 @@ export function pointerOf(bytes: Buffer): { gen: string; dir: string } | null {
 export type Kept = { gen: string | null; dir: string | null } | { shellCd: true }
 
 /**
+ * keep's one read of `taskId`'s pointer under the host's task directory root, the whole request
+ * (keptState sends it), or null with no root or no task directory id.
+ */
+export function keepPointerRead(taskDirRoot: string | null | undefined, taskId: string): { path: string; start: 0; length: number } | null {
+  const dir = typeof taskDirRoot === 'string' && taskDirRoot.startsWith('/') ? taskDirPath(taskDirRoot, taskId) : null
+  return dir ? { path: path.posix.join(dir, KEEP_POINTER), start: 0, length: 64 + 1 + KEEP_CWD_MAX + 1 } : null
+}
+
+/**
+ * Is `params` exactly keep's read of one task's pointer under `taskDirRoot` (keepPointerRead), and
+ * nothing else? The one file read a host's door carries (session-channel/door-daemon.ts).
+ */
+export function isKeepPointerRead(params: Record<string, unknown>, taskDirRoot: string | null): boolean {
+  if (typeof params.path !== 'string') return false
+  const want = keepPointerRead(taskDirRoot, path.posix.basename(path.posix.dirname(path.posix.dirname(params.path))))
+  return want !== null && Object.keys(params).every((k) => Object.hasOwn(want, k))
+    && params.path === want.path && params.start === want.start && params.length === want.length
+}
+
+/**
  * The snapshot this task's last keep call on the host saved, read there before the run: ONE
  * fs.readRange of keep.current (a required daemon command since long before host_exec; `read` bounds
  * its time). No file is no snapshot. A host that cannot hand it over (no fs.readRange, no task
@@ -273,9 +293,9 @@ export type Kept = { gen: string | null; dir: string | null } | { shellCd: true 
  * reading it. A read that fails on the way (`read` throws) ends the call: nothing ran yet.
  */
 export async function keptState(conn: { hasCapability: (c: string) => boolean; taskDirRoot?: string | null }, taskId: string, read: (params: Record<string, unknown>) => Promise<Record<string, unknown>>): Promise<Kept> {
-  const dir = typeof conn.taskDirRoot === 'string' && conn.taskDirRoot.startsWith('/') ? taskDirPath(conn.taskDirRoot, taskId) : null
-  if (!dir || !conn.hasCapability('fs.readRange')) return { shellCd: true }
-  const reply = await read({ path: path.posix.join(dir, KEEP_POINTER), start: 0, length: 64 + 1 + KEEP_CWD_MAX + 1 })
+  const request = keepPointerRead(conn.taskDirRoot, taskId)
+  if (!request || !conn.hasCapability('fs.readRange')) return { shellCd: true }
+  const reply = await read(request)
   if (reply.ok !== true) return /\((?:ENOENT|ENOTDIR|ENOTFILE)\)/.test(String(reply.error ?? '')) ? { gen: null, dir: null } : { shellCd: true }
   const data = typeof reply.data === 'string' ? Buffer.from(reply.data, 'base64') : Buffer.alloc(0)
   const p = typeof reply.fileSize === 'number' && reply.fileSize !== data.length ? null : pointerOf(data)

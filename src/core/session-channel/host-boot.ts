@@ -286,8 +286,8 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   })
   dialerRef = dialer
   // The leader's allowlisted daemon commands over the dialer's socket (door-daemon.ts, door_daemon_calls).
-  const { doorDaemonCallsOn, serveDoorDaemonCalls } = await import('./door-daemon.js')
-  const daemonCalls = serveDoorDaemonCalls({ enabled: doorDaemonCallsOn, seenPermit: () => log.permitPair, daemon: () => runtimeConn(), log: say })
+  const { hostDoorDaemonFlag, serveDoorDaemonCalls } = await import('./door-daemon.js')
+  const daemonCalls = serveDoorDaemonCalls({ enabled: hostDoorDaemonFlag, seenPermit: () => log.permitPair, daemon: () => runtimeConn(), log: say })
   const companion = startCompanionDialer({
     walnutId: o.walnutId, enabled: hostRunsSessionsAnyNow,
     channel: () => current?.channel ?? null,
@@ -451,7 +451,7 @@ export async function resumeNotAtRest(
   return cli === null ? 'this host\'s runtime did not say whether its CLI runs' : null
 }
 
-type RuntimeConn = { send(cmd: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>; capabilityList?(): readonly string[] }
+type RuntimeConn = { send(cmd: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>; capabilityList?(): readonly string[]; readonly taskDirRoot?: string | null }
 
 /** This host's own link to its runtime (the own-sessions link), or null when it did not come within a few seconds. */
 async function runtimeConn(given?: RuntimeConn | null): Promise<RuntimeConn | null> {

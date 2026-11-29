@@ -20,7 +20,8 @@ import type { PackReply, PackMeta, PackFile, PackUntracked, ScanReply, ApplyRepl
 import type { WritePartReply, ReachReply, FetchReply, FetchFileResult } from '../../providers/transfer-core.js'
 import type { HostFacts, HostLoad, ModelEndpointProbe } from '../../providers/host-facts-core.js'
 import { MAX_UPLOAD_FRAME_BYTES } from '../../providers/ssh-upload-budget.js'
-import { linkFailureKind } from '../../providers/link-failure.js'
+import { linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
+import { requestNotSent } from '../session-channel/leader-links.js'
 import { DIAL_WAIT_MS, awaitLink, awakeStopwatch, currentLinkWait, linkPollMs } from './link-wait.js'
 import { partRetry } from './part-retry.js'
 import { interruptedByShutdown, isServerStopping } from '../server-stopping.js'
@@ -103,7 +104,8 @@ async function connectionFor(host: string, capability: string, command?: string)
   // No dial while stopping (daemon-dial-gate.ts), and a link found now closes in a moment.
   if (isServerStopping()) throw new TransferServerStoppingError(host)
   // A host reached only through its door, for a command the door carries (host.facts here): over it,
-  // with the experiment door_daemon_calls on (core/hosts/door-daemon-link.ts); otherwise null.
+  // with the experiment door_daemon_calls on (core/hosts/door-daemon-link.ts). A door that does not
+  // answer is null here, so the host is looked for and waited for below as on any other day.
   const door = command !== undefined && isDoorDaemonCommand(command) ? await (await import('../hosts/door-daemon-link.js')).doorWhenNoDaemonLink(host) : null
   if (door) {
     if (!needCapability(door, capability)) throw new DaemonNeedsUpgradeError(host, capability)
@@ -121,12 +123,17 @@ async function connectionFor(host: string, capability: string, command?: string)
 /** Called right before a command leaves for `host`, after its link was found; a throw sends nothing. */
 export type SendGate = (host: string, command: string) => void
 
-/** Every command leaves here: a link the server's own stop closed under it reads as that stop. */
+/**
+ * Every command leaves here: a link the server's own stop closed under it reads as that stop, and a
+ * command that never left (a host's door that carried nothing, then no daemon link either:
+ * core/hosts/door-daemon-link.ts) reads as no link, the error a host away gives.
+ */
 async function sendOn(conn: TransferConn, host: string, command: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
   try {
     return await conn.send(command, params, timeoutMs)
   } catch (err) {
     if (isServerStopping()) throw new TransferServerStoppingError(host, command)
+    if (requestNotSent(err)) throw markLinkFailure(noLink(host), 'no-link')
     throw err
   }
 }
