@@ -41,6 +41,7 @@ import { createSubsystemLogger } from '../logging/index.js';
 import { getConfig, migrateStoredConfig, updatePluginConfig } from './config-manager.js';
 import { validateConfigValue } from './plugins/plugin-config-schema.js';
 import { isHostReplicaProgram } from './server-role.js';
+import { hasCapability } from './capabilities.js';
 import { bulkMigrateTasks } from './task-manager.js';
 import { ensureExtIndexes } from './task-db.js';
 import { setExtIndexes } from './ext-index-registry.js';
@@ -2711,6 +2712,13 @@ function migrateConfigDocToPlugins(raw: Record<string, unknown>, installedPlugin
  * Writes back to disk only if any migration modified the data.
  */
 export async function runPluginMigrations(registry: IntegrationRegistry): Promise<void> {
+  // A host replica running placed backends (experiment plugin_backend_on_host) holds only a copy of
+  // the leader's tasks: a migration there would rewrite the copy, racing the placed plugins' own
+  // load, and never reach the leader. The leader runs them where the plugin runs on it.
+  if (hasCapability('plugin-backends')) {
+    log.debug('Plugin migrations skipped on a host replica running placed backends');
+    return;
+  }
   const plugins = registry.getAll();
   const migrationsToRun = plugins.flatMap(p =>
     p.migrations.map(fn => ({ pluginId: p.id, fn }))

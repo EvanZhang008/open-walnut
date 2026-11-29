@@ -36,6 +36,7 @@ export const pluginBackends = defineCapability({
   doors: [],
   routes: [],
   reads: [
+    'src/core/integration-loader.ts',
     'src/core/plugins/plugin-write-forward.ts',
     'src/web/server.ts',
   ],

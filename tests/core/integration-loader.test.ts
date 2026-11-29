@@ -471,6 +471,24 @@ describe('runPluginMigrations', () => {
     await runPluginMigrations(registry);
   });
 
+  it('runs none on a host replica that runs placed backends: its tasks are a copy of the leader\'s', async () => {
+    const registry = new IntegrationRegistry();
+    const migrate = vi.fn((tasks: unknown[]) => tasks);
+    registry.register('acme-placed', { id: 'acme-placed', name: 'Acme Placed', config: {}, sync: makeNoopSync(), migrations: [migrate as never], httpRoutes: [] });
+    const keys = ['WALNUT_ROLE', 'WALNUT_PLACEMENT', 'WALNUT_CAPABILITIES'] as const;
+    const was = keys.map((k) => process.env[k]);
+    Object.assign(process.env, { WALNUT_ROLE: 'replica', WALNUT_PLACEMENT: 'host', WALNUT_CAPABILITIES: 'plugin-backends' });
+    try {
+      await runPluginMigrations(registry);
+      expect(migrate).not.toHaveBeenCalled();
+    } finally {
+      keys.forEach((k, i) => { if (was[i] === undefined) delete process.env[k]; else process.env[k] = was[i]; });
+    }
+    // Anywhere else they run as before.
+    await runPluginMigrations(registry);
+    expect(migrate).toHaveBeenCalledOnce();
+  });
+
   it('continues running other migrations when one fails', async () => {
     const store = {
       version: 1,
