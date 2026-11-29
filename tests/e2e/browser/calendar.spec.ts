@@ -925,7 +925,9 @@ test.describe('Calendar view', () => {
     const chip = cell.locator('.cal-chip').first()
     const id = await chip.getAttribute('data-item-id')
     const src = await chip.boundingBox()
-    const dstDay = localDay(8)
+    // The day after, or the day before when the grid ends at `day` (a week ahead can be the last
+    // day the month grid draws: on 2026-11-29 the day after was outside it and the drag had no target).
+    const dstDay = (await page.locator(`.cal-month-cell[data-day="${localDay(8)}"]`).count()) ? localDay(8) : localDay(6)
     const dstBox = await page.locator(`.cal-month-cell[data-day="${dstDay}"]`).boundingBox()
     if (!src || !dstBox) throw new Error('month drag geometry missing')
     await page.mouse.move(src.x + src.width / 2, src.y + src.height / 2)
