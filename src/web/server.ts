@@ -5195,19 +5195,20 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // A host replica that runs and judges its sessions (switch on, a runtime of its own): its port,
   // fact log, channel and routes, before the runner starts anything (core/session-channel/host-boot.ts).
   // Started here when the switch is on for any host (or this host ran sessions: its fact log), and
-  // later, with no restart, the first time a config copy turns it on (host-boot.ts followHostSwitch).
+  // later, with no restart, the first time a config copy or the leader switch's word in this
+  // service's settings turns it on (host-switch-follow.ts followHostSwitch).
   if (isHostReplica()) {
-    const boot = await import('../core/session-channel/host-boot.js')
+    const [boot, follow] = await Promise.all([import('../core/session-channel/host-boot.js'), import('../core/session-channel/host-switch-follow.js')])
     if (boot.hostCanRunSessions()) {
       hostSessionsRoutes = boot.hostSessionRoutes
       hostSessionsCaps = boot.hostSessionCapabilities
       hostSessionsSide = boot.hostSessionSideReport
-      stopHostSwitchFollow = await boot.followHostSwitch({
+      stopHostSwitchFollow = await follow.followHostSwitch({
         walnutId: (process.env.WALNUT_WALNUT_ID ?? '').trim(),
         hostKey: (process.env.WALNUT_HOST_KEY ?? '').trim(),
         log: (level, msg, data) => log.session[level](msg, data),
       })
-    }
+    } else void follow.sayWhenToldWithoutSessionSide((level, msg, data) => log.session[level](msg, data))
   }
 
   // -- Init SubagentRunner + SessionRunner --
@@ -8320,7 +8321,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   const searchCopy = searchCopyHandle
   await shutdownStep('search copy', () => searchCopy?.stop())
   searchCopyHandle = null
-  // A start still in flight finishes first, and what it brought up stops (host-boot.ts followSwitch).
+  // A start still in flight finishes first, and what it brought up stops (host-switch-follow.ts followSwitch).
   const stopFollow = stopHostSwitchFollow
   stopHostSwitchFollow = null
   if (stopFollow) await shutdownStep('host switch follow', stopFollow)

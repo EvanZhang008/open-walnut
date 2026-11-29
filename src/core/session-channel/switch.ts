@@ -21,6 +21,8 @@
  * A host replica reads the leader's config through the config copy, which never carries
  * `hosts.*.runs_sessions` (an older replica would refuse the whole hosts row): the leader's copy
  * says the hosts turned on as the copy-only row `hosts_run_sessions` (replication/config-allowlist.ts).
+ * A host replica that keeps no copy follows the leader's word in its own service settings instead
+ * (`dialLeaderDoor`, below): the one a leader switch leaves on the old leader's machine.
  *
  * `WALNUT_HOST_RUNS_SESSIONS=1|0` overrides both questions for one process (tests, an isolated service).
  */
@@ -104,26 +106,73 @@ export function hostRunsSessionsAny(config: Partial<SwitchConfig> | null | undef
 }
 
 /**
+ * The setting a leader switch gives the old leader's host service (core/leader/switch/host-follow.ts
+ * oldMachineHostServiceSpec): run the session side and dial the new leader's door. That service gets
+ * no config copy (the new leader may not reach its daemon to send one), so without this word it would
+ * never start the side that dials, and nothing else would reach it behind a router.
+ */
+export const DIAL_LEADER_DOOR_SETTING = 'dialLeaderDoor'
+
+let serviceSaysDial = false
+const serviceWordListeners = new Set<() => void>()
+
+/**
+ * This host service's settings as its daemon hands them in the follower link's view (replica/
+ * leader-switch-settings.ts, at every view): keeps the switch's word, and tells the listeners when it changed.
+ */
+export function noteServiceSettings(settings: unknown): void {
+  const next = !!settings && typeof settings === 'object' && (settings as Record<string, unknown>)[DIAL_LEADER_DOOR_SETTING] === true
+  if (next === serviceSaysDial) return
+  serviceSaysDial = next
+  for (const fn of [...serviceWordListeners]) { try { fn() } catch { /* a listener's failure is its own */ } }
+}
+
+/** Does this host service's own settings say it dials its leader's door (the leader switch's word)? */
+export function serviceSaysDialLeaderDoor(): boolean {
+  return serviceSaysDial
+}
+
+/** Called whenever that word changes; returns the undo. */
+export function onServiceWordChanged(fn: () => void): () => void {
+  serviceWordListeners.add(fn)
+  return () => { serviceWordListeners.delete(fn) }
+}
+
+/** Tests: no word heard, no listener. */
+export function _resetServiceWordForTesting(): void {
+  serviceSaysDial = false
+  serviceWordListeners.clear()
+}
+
+/** A host replica program that keeps no config copy (configNow): the leader's word decides, not a config. */
+const NO_COPY = Symbol('no config copy')
+
+/**
  * This server's config now, or null when it cannot be read. A host replica's config is the leader's
  * copy: before the first copy round it reads the defaults, where the experiment's registry default
  * (on) would start a session side the leader may have turned off, so a host with no copy yet reads
- * no config, and so off, until the leader's word comes (host-boot.ts followHostSwitch starts it then).
+ * no config (NO_COPY), and so off, until the leader's word comes: its first copy (host-switch-follow.ts
+ * followHostSwitch starts the side then), or the switch's word in this service's settings.
  */
-async function configNow(): Promise<Config | null> {
+async function configNow(): Promise<Config | typeof NO_COPY | null> {
   try {
     const [{ getConfig }, { isHostReplicaProgram }] = await Promise.all([import('../config-manager.js'), import('../server-role.js')])
-    if (isHostReplicaProgram() && !(await (await import('../replication/kinds/config.js')).readConfigCopy())) return null
+    if (isHostReplicaProgram() && !(await (await import('../replication/kinds/config.js')).readConfigCopy())) return NO_COPY
     return await getConfig()
   } catch {
     return null
   }
 }
 
-/** hostRunsSessionsAny on this server's config now (false when it cannot be read, or on a host before its first config copy). */
+/**
+ * hostRunsSessionsAny on this server's config now: false when it cannot be read; on a host that keeps
+ * no config copy, the leader switch's word in its own settings (serviceSaysDialLeaderDoor).
+ */
 export async function hostRunsSessionsAnyNow(): Promise<boolean> {
   const f = forced()
   if (f !== null) return f
   const config = await configNow()
+  if (config === NO_COPY) return serviceSaysDial
   return config ? hostRunsSessionsAny(config) : false
 }
 
@@ -132,5 +181,5 @@ export async function hostSwitchNow(): Promise<(hostKey: string) => boolean> {
   const f = forced()
   if (f !== null) return () => f
   const config = await configNow()
-  return config ? (hostKey) => hostRunsSessionsFor(config, hostKey) : () => false
+  return config && config !== NO_COPY ? (hostKey) => hostRunsSessionsFor(config, hostKey) : () => false
 }

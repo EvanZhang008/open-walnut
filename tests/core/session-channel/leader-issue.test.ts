@@ -238,4 +238,16 @@ describe('issuing a host its door credential', () => {
     } as never)
     expect([...keys].sort()).toEqual(['devbox', 'found-person-yes', 'plain'])
   })
+
+  // The old leader's machine after a switch, behind a router: the switch gave it no row (it dials in).
+  it('counts the machine that led before, under its credential\'s key, only while no row names it under either key', () => {
+    const hosts = { devbox: { enabled: true } }
+    expect([...configuredHostKeys(hosts as never, { hostKey: 'mac', rowKey: 'mac' })].sort()).toEqual(['devbox', 'mac'])
+    expect([...configuredHostKeys(hosts as never, null)]).toEqual(['devbox'])
+    // A row decides as for any host: turned off is out, a found host waits for the yes, on is on.
+    expect([...configuredHostKeys({ ...hosts, mac: { enabled: false } } as never, { hostKey: 'mac', rowKey: 'mac' })]).toEqual(['devbox'])
+    expect([...configuredHostKeys({ ...hosts, mac: { discovered: true } } as never, { hostKey: 'mac', rowKey: 'mac' })]).toEqual(['devbox'])
+    // Its row under the key its network id found: that row is the host, the credential's key is not let in beside it.
+    expect([...configuredHostKeys({ ...hosts, 'mac-net': { transport: 'net' } } as never, { hostKey: 'mac', rowKey: 'mac-net' })].sort()).toEqual(['devbox', 'mac-net'])
+  })
 })

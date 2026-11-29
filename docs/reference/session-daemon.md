@@ -743,8 +743,10 @@ the host's session routes and its dialers, the leader's door and credential issu
 listener door and the heartbeat. `tests/core/session-channel/switch-readers.test.ts` lists every
 caller of each and fails on a new one. A config write takes effect without a restart on either side: the
 leader reads the switch again at every write, and a host's service whose session side is not up
-starts it after the first config copy round that turns the switch on (`host-boot.ts`
+starts it after the first config copy round that turns the switch on (`host-switch-follow.ts`
 `followHostSwitch`); the leader links its channel once the host's report names `session-judge-v1`.
+A host service that keeps no config copy (the old leader's machine after a leader switch) follows the
+switch's word in its own service settings instead (`dialLeaderDoor`, `switch.ts noteServiceSettings`).
 Turned off again, the host keeps its session side: a new start there answers
 `host_runs_sessions_off`, its door and companion dialers do not dial again once their link drops, and
 the sessions it runs keep running and reporting over the leader's link.

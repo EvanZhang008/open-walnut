@@ -6,9 +6,7 @@
  * says so and names the machine it belongs on. Read from what this process already holds (the
  * plugin registry, the config, the last fleet read); never dials a host.
  */
-import fs from 'node:fs'
-import path from 'node:path'
-import { WALNUT_HOME } from '../../constants.js'
+import { formerLeader } from '../leader/former-leader.js'
 import { placePlugin, type PlacementHost, type PluginPlacement } from './plugin-placement.js'
 
 const LOCAL = '__local__'
@@ -19,30 +17,6 @@ export interface PluginOnHosts {
   /** Its background jobs' machine, when the person moved them (plugin_jobs.<id>.run_on). */
   jobsOn?: string
   placement: PluginPlacement
-}
-
-/**
- * The machine that led before the last switch into this home (machine-facts.ts's record of it),
- * or null: a plugin the new leader cannot run belongs there first.
- */
-export function formerLeaderHost(home: string = WALNUT_HOME): string | null {
-  const dir = path.join(home, 'local', 'leader-switch')
-  let best: { at: number; host: string } | null = null
-  try {
-    for (const f of fs.readdirSync(dir)) {
-      if (!/^machine-facts-.+\.json$/.test(f)) continue
-      const file = path.join(dir, f)
-      const rec = JSON.parse(fs.readFileSync(file, 'utf8')) as { done?: boolean; oldMachine?: unknown; oldHost?: unknown; at?: unknown }
-      if (!rec.done || typeof rec.oldMachine !== 'string') continue
-      // The key its row has (found by its network id under another name), else its host key.
-      const host = typeof rec.oldHost === 'string' ? rec.oldHost : rec.oldMachine
-      // The step's own time; an older record has none, and its file's time stands in.
-      const stamped = typeof rec.at === 'string' ? Date.parse(rec.at) : NaN
-      const at = Number.isFinite(stamped) ? stamped : fs.statSync(file).mtimeMs
-      if (!best || at > best.at) best = { at, host }
-    }
-  } catch { /* no switch here */ }
-  return best?.host ?? null
 }
 
 /** The machines as the last fleet read saw them (none read yet: this machine alone, its tags unknown). */
@@ -58,7 +32,7 @@ export async function pluginsOnHosts(): Promise<PluginOnHosts[]> {
   const [{ registry }, { getConfig }] = await Promise.all([import('../integration-registry.js'), import('../config-manager.js')])
   const config = await getConfig()
   const hosts = await placementHosts()
-  const former = formerLeaderHost()
+  const former = formerLeader()?.rowKey ?? null
   return registry.getAll().filter((p) => p.id !== 'local').map((p) => {
     const jobsOn = config.plugin_jobs?.[p.id]?.run_on?.trim()
     return {

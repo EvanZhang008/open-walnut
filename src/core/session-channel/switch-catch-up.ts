@@ -9,7 +9,7 @@
  *
  * Then, once: the config copy goes to that host now, to it alone (replication/kinds/copy-kind.ts
  * copyKindNow) and the leader waits for the host's answer to it; a host whose session side was not up yet (its
- * routes come up with the copy, host-boot.ts followHostSwitch) is waited for until its channel
+ * routes come up with the copy, host-switch-follow.ts followHostSwitch) is waited for until its channel
  * links. Then the same start is asked once more. The refusal is the host's first step of a start
  * (host-routes.ts), so nothing of the first ask ran there and the second is the only one. Never a
  * third: a host that still says off is off, and the caller goes on as before (a start fails, a

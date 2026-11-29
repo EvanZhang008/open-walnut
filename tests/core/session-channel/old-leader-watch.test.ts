@@ -273,7 +273,7 @@ describe('standing down in judge-of: a host judges none of its own rows, the lea
 
 describe('N1: the stop of the switch following waits for a late start and stops what it brought up', () => {
   it('a stop while a start is in flight leaves nothing up', async () => {
-    const { followSwitch } = await import('../../../src/core/session-channel/host-boot.js')
+    const { followSwitch } = await import('../../../src/core/session-channel/host-switch-follow.js')
     let up = false
     let on = false
     let change: (() => void) | null = null
@@ -301,11 +301,51 @@ describe('N1: the stop of the switch following waits for a late start and stops 
   })
 
   it('a stop with nothing started stops nothing', async () => {
-    const { followSwitch } = await import('../../../src/core/session-channel/host-boot.js')
+    const { followSwitch } = await import('../../../src/core/session-channel/host-switch-follow.js')
     const calls: string[] = []
     const stop = await followSwitch({ isOn: async () => false, isUp: () => false, start: async () => { calls.push('start') }, stop: async () => { calls.push('stop') }, onChange: () => () => {} })
     await stop()
     expect(calls).toEqual([])
+  })
+})
+
+describe('the switch following hears a change that came during a look', () => {
+  it('a change heard while a look still reads the switch is looked at again, not lost', async () => {
+    const { followSwitch } = await import('../../../src/core/session-channel/host-switch-follow.js')
+    let up = false
+    let on = false
+    let change: (() => void) | null = null
+    let releaseRead!: () => void
+    let reads = 0
+    const calls: string[] = []
+    const stop = await followSwitch({
+      // The first read after the start answers late, with what it saw before the word came.
+      isOn: async () => {
+        reads++
+        if (reads === 2) { const seen = on; await new Promise<void>((r) => { releaseRead = r }); return seen }
+        return on
+      },
+      isUp: () => up,
+      start: async () => { calls.push('start'); up = true },
+      stop: async () => { calls.push('stop'); up = false },
+      onChange: (fn) => { change = fn; return () => { change = null } },
+    })
+    expect(reads).toBe(1)
+    // A first change starts a look whose read is slow and saw "off".
+    change!()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(reads).toBe(2)
+    // The word comes while that read is still out: its change joins the running look.
+    on = true
+    change!()
+    releaseRead()
+    await new Promise((r) => setTimeout(r, 0))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(calls).toEqual(['start'])
+    expect(up).toBe(true)
+    expect(change).toBeNull()
+    await stop()
+    expect(calls).toEqual(['start', 'stop'])
   })
 })
 

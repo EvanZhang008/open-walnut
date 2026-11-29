@@ -690,7 +690,7 @@ of it runs (`status`, `acpState` only; the gate checks the hand-over mark on dis
 
 The switch decides only where a new session runs. A session a host already runs and judges stays that host's
 with the switch off: the leader side runs on every leader, and the host keeps its channel, its routes (all but
-`start`) and its capabilities while its fact log exists (`host-boot.ts` followHostSwitch, `hostRanSessions`).
+`start`) and its capabilities while its fact log exists (`host-switch-follow.ts` followHostSwitch, `hostRanSessions`).
 So the gate keeps sending such a session's probes, stops and checks to its host's service, never to the daemon;
 `tests/e2e/host-judged-session-commands-e2e.test.ts` C6 proves a probe, a stop and a task-complete stop after
 the switch went off.

@@ -31,6 +31,7 @@ import YAML from 'yaml'
 import { writeAtomic } from './home-paths.js'
 import { normalizeTag } from '../../hosts/capabilities.js'
 import { netHostname, netRows } from '../../net/net-rows.js'
+import { machineFactsFile } from '../former-leader.js'
 
 const LOCAL = '__local__'
 /** A host key as config.yaml's hosts take it (settings.ts host_key, host-profile.ts SAFE_ALIAS). */
@@ -61,16 +62,15 @@ interface Kept {
   localProfile: string | null
   newProfile: string | null
   oldProfile: string | null
-  /** When the step first ran (formerLeaderHost picks the newest by it). */
+  /** When the step first ran (former-leader.ts formerLeader picks the newest by it). */
   at?: string
   /** With `done`: the files it wrote. */
   files?: string[]
   done?: true
 }
 
-export function machineFactsFile(home: string, switchId: string): string {
-  return path.join(home, 'local', 'leader-switch', `machine-facts-${switchId}.json`)
-}
+/** The step's record (former-leader.ts reads the newest finished one: the machine that led before). */
+export { machineFactsFile }
 
 /**
  * The host profiles this switch's step rewrote in `home` (relative), for the trial's self-check: there

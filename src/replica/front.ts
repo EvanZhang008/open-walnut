@@ -81,6 +81,7 @@ import { createHostCallEntry, listenHostCallEntry, type HostCallEntry, type Host
 import { HOST_CALL_PATH } from '../providers/host-call-client-core.js'
 import { hostCallSocketPath } from '../providers/host-call-token-core.js'
 import { experimentalEnabled } from '../core/experimental.js'
+import { followLeaderSwitchSettings } from './leader-switch-settings.js'
 
 /** The /_alone/ path the alone page of the plain host server polls (host-server/alone-api.ts). */
 const ALONE_STATE_PATH = '/_alone/state'
@@ -229,52 +230,6 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
       }
     }, () => { /* the next tick reads it again */ })
   }
-  // The leader relay (leader-relay-entry.ts): this machine's processes reach the leader over this server's follower link
-  // (a switch begun here, the leader machine's witness door for a candidate). Behind the experiment `switchable_leader`:
-  // read from this server's config copy, or told by the leader in this server's settings (`leaderRelay`, set by a
-  // switch's handover for the old machine's host service, which gets no config copy). Off, its socket is closed and removed.
-  // The same switch also parks witness relay streams at the companion over this machine's bridge (witness-relay.ts), when
-  // this server opens the witness door (capability witness-door) and this machine keeps a witness of this Walnut: a
-  // candidate that can dial only the companion reaches this machine's witness through it, whatever any leader's server does.
-  let relay: { on: boolean; listener: import('./leader-relay-entry.js').LeaderRelayListener | null; parker: import('../core/leader/switch/witness-relay.js').RelayParker | null; busy: Promise<void> | null } = { on: false, listener: null, parker: null, busy: null }
-  const refreshLeaderRelay = (): void => {
-    if (!env.daemonDir || !env.walnutId || relay.busy) return
-    relay.busy = (async () => {
-      const c = await (await import('../core/config-manager.js')).getConfig()
-      const told = (link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.leaderRelay === true
-      const on = (experimentalEnabled(c.experimental, 'switchable_leader') || told) && !stopped
-      if (on && !relay.listener) {
-        const [{ listenLeaderRelay }, { leaderRelaySocketPath }] = await Promise.all([import('./leader-relay-entry.js'), import('../lib/leader-relay-names.js')])
-        const l = await listenLeaderRelay({
-          openToLeader: () => link.openStream('primary', 'leader-relay'),
-          linked: () => link.linkState() === 'following',
-          log: (level, msg, data) => log.web[level](msg, { host: env.label, ...data }),
-        }, { socketPath: leaderRelaySocketPath(env.daemonDir, env.walnutId), uid: typeof process.getuid === 'function' ? process.getuid() : null })
-        if (stopped) await l?.close()
-        else relay.listener = l
-      } else if (!on && relay.listener) {
-        const l = relay.listener
-        relay.listener = null
-        await l.close()
-      }
-      const park = on && (await import('../core/capabilities.js')).hasCapability('witness-door')
-      if (park && !relay.parker) {
-        const { startHostWitnessRelay, WITNESS_RELAY_PURPOSE } = await import('../core/leader/switch/witness-relay.js')
-        const walnutId = env.walnutId!
-        const p = startHostWitnessRelay({
-          walnutId,
-          open: () => link.openStream('companion', WITNESS_RELAY_PURPOSE),
-          log: (level, msg, data) => log.web[level](msg, { host: env.label, ...data }),
-        })
-        if (stopped) p.stop()
-        else relay.parker = p
-      } else if (!park && relay.parker) {
-        relay.parker.stop()
-        relay.parker = null
-      }
-      relay.on = on
-    })().catch(() => { /* the next report reads it again */ }).finally(() => { relay.busy = null })
-  }
   /** The entry's socket the daemon gives new sessions and plugin jobs, or null. */
   const callSocket = (): string | null => (opts.localCalls && callEntryOn && callListener ? callListener.socketPath : null)
 
@@ -312,11 +267,13 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
   // In a host's one Walnut service too: the stand-in goes through the in-process follower seat, whose
   // follower origin keeps the owner scope (a real local connection would read every Walnut's sessions).
   installSelfHost({ aliases: env.hostKey ? [env.hostKey] : [], link })
+  // What a leader switch says in this server's settings: the leader relay, and the dial of the leader's door.
+  const switchSettings = followLeaderSwitchSettings({ env, link })
   log.web.info('replica: self host', { host: env.label, hostKey: env.hostKey ?? null, home: env.leaderHome })
   link.on('view', (view) => {
     const settings = (view as { settings: Record<string, unknown> }).settings
     followSettings(settings)
-    if (settings?.leaderRelay === true && !relay.listener) refreshLeaderRelay()
+    switchSettings.onView(settings)
     // This host's own calls (host-local-calls): a plugin job's away create is stamped as the
     // Mac stamps it, by the Mac's word on which plugins keep their tasks (plugin-task-visibility.ts).
     if (opts.localCalls) setPluginsKeepingTasksFromLeader(settings?.pluginsKeepTasks)
@@ -486,9 +443,9 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
   }
 
   refreshCallEntry()
-  refreshLeaderRelay()
+  switchSettings.refresh()
   link.start()
-  const reportTimer = setInterval(() => { refreshCallEntry(); refreshLeaderRelay(); link.report(status()) }, REPORT_MS)
+  const reportTimer = setInterval(() => { refreshCallEntry(); switchSettings.refresh(); link.report(status()) }, REPORT_MS)
   reportTimer.unref?.()
   const tick = setInterval(() => { look() }, PRESENCE_TICK_MS)
   tick.unref?.()
@@ -546,11 +503,7 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
       await callListening?.catch(() => {})
       await callListener?.close()
       callListener = null
-      await relay.busy?.catch(() => {})
-      await relay.listener?.close()
-      relay.listener = null
-      relay.parker?.stop()
-      relay.parker = null
+      await switchSettings.stop()
       link.stop()
       clearSelfHost()
       await expose.stop()

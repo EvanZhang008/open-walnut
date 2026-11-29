@@ -25,6 +25,7 @@ import { NOT_OWN_SESSION } from './host-api.js'
 import type { PermitPair } from './channel.js'
 import { leaderPermitNumberForHosts, runningLeaderPermit } from './leader-permit.js'
 import { HELD_SAY_AGAIN_MS } from './stand-down-held.js'
+import { formerLeader } from '../leader/former-leader.js'
 
 /** How often the ban is read again from the credential records (another process may write it). */
 const REVOKED_RECHECK_MS = 60_000
@@ -219,10 +220,11 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
   })
   const recheckRevoked = revokedWatch.recheck
   const doorUrls = async (): Promise<string[]> => cleanDoorUrls((await getConfig()).session?.host_door_urls)
-  // The hosts in this leader's config now: only they are issued, let in and kept linked at the door.
+  // The hosts in this leader's config now, and the machine that led before when no row names it (it
+  // dials in with the credential the switch left it): only they are issued, let in and kept linked at the door.
   let configured: Set<string> | null = null
   const readConfigured = async (): Promise<Set<string> | null> => {
-    try { configured = issue.configuredHostKeys((await getConfig()).hosts) } catch { /* the last one read stands */ }
+    try { configured = issue.configuredHostKeys((await getConfig()).hosts, formerLeader()) } catch { /* the last one read stands */ }
     return configured
   }
   await readConfigured()

@@ -233,12 +233,25 @@ export async function revokeHostsGone(configured: ReadonlySet<string>): Promise<
 }
 
 /**
- * The host keys of this leader's config a credential may be issued to: a host not turned off, and,
- * for a host found in ~/.ssh/config, only once the person said yes to it (found-hosts.ts
- * foundHostUnadopted, the rule the follower default and the host status use).
+ * The host keys of this leader's config a credential may be issued to, and that its door lets in and
+ * keeps (revokeHostsGone): a host not turned off, and, for a host found in ~/.ssh/config, only once the
+ * person said yes to it (found-hosts.ts foundHostUnadopted, the rule the follower default and the host
+ * status use).
+ *
+ * Plus the machine that led before the last switch into this home (`former`, leader/former-leader.ts,
+ * the switch's own record), under the key its credential is bound to, while the config has no row for
+ * it under either of its keys: behind a router this leader cannot dial it, so the switch gave it no row
+ * and it reaches this leader only by dialing its door, with the credential the old leader minted for it
+ * under the write permission before the handover (switch/host-follow.ts prepareOldMachineAsHost). Only
+ * that record is bound to that key (this issuer mints only for a host with a manager view, which a key
+ * with no row never has), so no other machine gets in by it. Once a row names the machine, the row
+ * decides, as for any host (turned off: out).
  */
-export function configuredHostKeys(hosts: Record<string, ({ enabled?: boolean } & FoundFlags) | null | undefined> | undefined): Set<string> {
-  return new Set(Object.entries(hosts ?? {}).filter(([, h]) => !!h && h.enabled !== false && !foundHostUnadopted(h)).map(([k]) => k))
+export function configuredHostKeys(hosts: Record<string, ({ enabled?: boolean } & FoundFlags) | null | undefined> | undefined, former?: { hostKey: string; rowKey: string } | null): Set<string> {
+  const keys = new Set(Object.entries(hosts ?? {}).filter(([, h]) => !!h && h.enabled !== false && !foundHostUnadopted(h)).map(([k]) => k))
+  const rows = hosts ?? {}
+  if (former?.hostKey && !Object.hasOwn(rows, former.hostKey) && !Object.hasOwn(rows, former.rowKey)) keys.add(former.hostKey)
+  return keys
 }
 
 /** What the leader's boot gives a revoke and an allow made from a route (null: no leader side runs). */

@@ -1,7 +1,8 @@
 /**
  * A host replica that runs and judges its sessions (docs/plan/one-service-every-host.md, phase 2),
  * put together when the switch is on (switch.ts) and this host can run sessions: at boot, or the
- * moment a config copy turns it on (followHostSwitch):
+ * moment a config copy, or the leader switch's word in this service's settings, turns it on
+ * (host-switch-follow.ts followHostSwitch):
  *
  *   the fact log    one per Walnut, keyed by its instance id (WALNUT_WALNUT_ID), under this host's
  *                   own state dir
@@ -27,7 +28,6 @@
  * assertLocalDialAllowed), the one '__local__' connection a replica may hold; a plain host server
  * (a daemon program beside it) runs none and the leader runs this host's sessions as before.
  */
-import fs from 'node:fs'
 import path from 'node:path'
 import { FactLog } from './fact-log.js'
 import { GoneRows } from './gone-rows.js'
@@ -63,6 +63,8 @@ export interface HostSessions {
   dialer: HostDialer
   /** The undo of the `/host-api/daemon/` prefix on the dialer's socket (door-daemon.ts). */
   daemonCalls: () => void
+  /** The undo of the dialer's poke when the switch's word in this service's settings changes. */
+  dialWord: () => void
   companion: CompanionDialer
   stranded: StrandedSweep
   oldLeader: OldLeaderWatch
@@ -94,15 +96,6 @@ export function hostSessionSideReport(): { state: SessionSideState; since: numbe
 
 export function hostSessionsRunning(): HostSessions | null {
   return current
-}
-
-/**
- * Has this host run sessions of its own for this Walnut (its fact log exists)? The log lives under
- * this host's own home, `session-channel/` (home manifest: session-channel, a machine's place).
- */
-export function hostRanSessions(walnutId: string, stateDir: string = WALNUT_HOME): boolean {
-  if (!walnutId) return false
-  return fs.existsSync(path.join(stateDir, 'session-channel', `facts-${walnutId}.ndjson`))
 }
 
 /** Can this host replica run sessions itself (see the header)? */
@@ -212,7 +205,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   setLeaderDisownNotice(() => stranded.poke())
   // Before the emitter subscribes: at a turn end each retrier takes it first, then the emitter stamps it.
   const resend = await startHostResendFamily({ say })
-  const [{ hostRunsSessionsAnyNow }, { bus }, { readMachineId }] = await Promise.all([import('./switch.js'), import('../event-bus.js'), import('../machine-id.js')])
+  const [{ hostRunsSessionsAnyNow, onServiceWordChanged }, { bus }, { readMachineId }] = await Promise.all([import('./switch.js'), import('../event-bus.js'), import('../machine-id.js')])
   const [{ leaderPresence }, { setHostStandsDown, hostStandsDown }, { getConfig }] = await Promise.all([import('../server-role.js'), import('../sessions/judge-of.js'), import('../config-manager.js')])
   // The turn ends the family skipped while standing down, for its stand-up; on the bus before the
   // emitter, so the emitter's stamp marks only an end it keeps (stand-down-held.ts).
@@ -285,6 +278,8 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
     log: say,
   })
   dialerRef = dialer
+  // The leader switch's word, heard after this side came up (a restart where the fact log started it): dial at once.
+  const dialWord = onServiceWordChanged(() => dialer.poke())
   // The leader's allowlisted daemon commands over the dialer's socket (door-daemon.ts, door_daemon_calls).
   const { hostDoorDaemonFlag, serveDoorDaemonCalls } = await import('./door-daemon.js')
   const daemonCalls = serveDoorDaemonCalls({ enabled: hostDoorDaemonFlag, seenPermit: () => log.permitPair, daemon: () => runtimeConn(), log: say })
@@ -313,7 +308,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
     log: say,
   })
   watchRef = oldLeader
-  const up: HostSessions = { log, gone, channel, emitter, routes, bundles, resend, dialer, daemonCalls, companion, stranded, oldLeader, standDown, ownAttach: () => {} }
+  const up: HostSessions = { log, gone, channel, emitter, routes, bundles, resend, dialer, daemonCalls, dialWord, companion, stranded, oldLeader, standDown, ownAttach: () => {} }
   current = up
   // The session runner may reach the runtime in this process from now on (the own-sessions link).
   ;(await import('../../providers/daemon-connection.js')).setOwnSessionsLink(true)
@@ -342,73 +337,6 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   return up
 }
 
-/**
- * The session side follows the switch (switch.ts hostRunsSessionsAny on this host's config copy):
- * started now when the switch is on for any host or this host ran sessions before (its fact log, so
- * the sessions it ran keep reporting after the switch went off), and else started, with no restart,
- * after the first copy round that turns it on. Once up it stays up when the switch goes off again:
- * a new start answers host_runs_sessions_off (host-routes.ts), and the door and companion dialers do
- * not dial again once their link drops (host-dialer.ts, companion-dialer.ts); the sessions it runs,
- * its fact log and the leader's own link to its channel go on. Returns the stop of the following.
- */
-export async function followHostSwitch(o: StartHostSessionsOptions): Promise<() => Promise<void>> {
-  const say = o.log ?? (() => {})
-  const [{ hostRunsSessionsAnyNow }, { onConfigCopyChanged }] = await Promise.all([
-    import('./switch.js'), import('../replication/kinds/config.js'),
-  ])
-  return followSwitch({
-    // Off until the leader's first config copy (switch.ts configNow): a host does not start its
-    // session side on the registry default before it knows whether its leader turned it off.
-    isOn: async () => (await hostRunsSessionsAnyNow().catch(() => false)) || hostRanSessions(o.walnutId, o.stateDir),
-    isUp: () => current !== null,
-    start: async () => { await startHostSessions(o) },
-    stop: stopHostSessions,
-    onChange: onConfigCopyChanged,
-    log: say,
-  })
-}
-
-/**
- * The following itself (followHostSwitch), over seams for tests: look now, and at every change
- * until up. Its stop waits for a start still in flight and then stops what it brought up, so a
- * stop of the server during a late start leaves no dialer or timer running (review round 1, N1).
- */
-export async function followSwitch(d: {
-  isOn(): Promise<boolean>
-  isUp(): boolean
-  start(): Promise<void>
-  stop(): Promise<void>
-  onChange(fn: () => void): () => void
-  log?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
-}): Promise<() => Promise<void>> {
-  let starting: Promise<void> | null = null
-  let stopped = false
-  let startedHere = false
-  const look = (): Promise<void> => {
-    if (stopped || d.isUp()) return Promise.resolve()
-    starting ??= (async () => {
-      const on = await d.isOn()
-      if (!on || stopped || d.isUp()) return
-      await d.start()
-      startedHere = d.isUp()
-    })().catch((err: unknown) => {
-      d.log?.('warn', 'host sessions: not started; the leader runs this host\'s sessions as before', { error: err instanceof Error ? err.message : String(err) })
-    }).finally(() => { starting = null })
-    return starting
-  }
-  await look()
-  let off: (() => void) | null = null
-  if (!d.isUp()) off = d.onChange(() => { void look().then(() => { if (d.isUp()) { off?.(); off = null } }) })
-  return async () => {
-    stopped = true
-    off?.(); off = null
-    const inFlight = starting
-    if (inFlight) await inFlight
-    // A start that finished after the stop began: what it brought up goes too.
-    if (startedHere && d.isUp()) await d.stop()
-  }
-}
-
 export async function stopHostSessions(): Promise<void> {
   const c = current
   current = null
@@ -418,6 +346,7 @@ export async function stopHostSessions(): Promise<void> {
   c.oldLeader.stop()
   c.standDown.stop()
   ;(await import('../sessions/judge-of.js')).setHostStandsDown(false)
+  c.dialWord()
   c.dialer.stop()
   c.daemonCalls()
   c.companion.stop()
