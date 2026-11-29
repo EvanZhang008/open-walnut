@@ -28,6 +28,7 @@ import { pluginSendIdProblem, pluginSendOpId } from '../../lib/plugin-backend-na
 import { DOOR_REACH, isPermitRefusal, knownOpState, type OutwardDoorKind } from '../leader/switch/doors.js'
 import type { OpStatus } from '../leader/permit/ops.js'
 import { registerBackendLeaderRoute, type BackendLeaderAnswer } from './backend-leader-door.js'
+import { clause } from '../../utils/format.js'
 
 /** The part of the permit the routes use (leader/switch/runtime.ts PermitRuntime). */
 export interface SendPermit {
@@ -89,8 +90,8 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}, o: 
       const message = (err as Error).message
       // A known op is never sent again under its id; any other refusal (no permission now) a later try may pass.
       return known
-        ? refuse(409, `${message}. Nothing was sent now.`, { known, refused: 'known' })
-        : refuse(503, `${message}. Nothing was sent.`, { refused: 'permit' })
+        ? refuse(409, `${clause(message)}. Nothing was sent now.`, { known, refused: 'known' })
+        : refuse(503, `${clause(message)}. Nothing was sent.`, { refused: 'permit' })
     }
   })
 
@@ -98,7 +99,7 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}, o: 
     const outcome = body.outcome
     if (outcome !== 'sent' && outcome !== 'not-sent' && outcome !== 'unknown') return refuse(400, 'A send ends as sent, not-sent or unknown.')
     const problem = pluginSendIdProblem(body.opId)
-    if (problem) return refuse(400, `This plugin send cannot be reported: ${problem}.`)
+    if (problem) return refuse(400, `This plugin send cannot be reported: ${clause(problem)}.`)
     const permit = await permitNow()
     if (!permit || permit.trial) return refuse(503, NO_PERMIT, { refused: 'no-permit' })
     const opId = pluginSendOpId(pluginId, body.opId as string)
@@ -112,7 +113,7 @@ export function installBackendLeaderSends(deps: BackendLeaderSendsDeps = {}, o: 
 
   const removeStatus = registerBackendLeaderRoute('send/status', async ({ pluginId, body }) => {
     const problem = pluginSendIdProblem(body.opId)
-    if (problem) return refuse(400, `This plugin send cannot be looked up: ${problem}.`)
+    if (problem) return refuse(400, `This plugin send cannot be looked up: ${clause(problem)}.`)
     const permit = await permitNow()
     if (!permit || permit.trial) return refuse(503, NO_PERMIT, { refused: 'no-permit' })
     return { status: 200, json: { ok: true, state: permit.runtime.sendStatus(pluginSendOpId(pluginId, body.opId as string)) } }

@@ -11,6 +11,8 @@
  * calls, which the guards count or refuse (copy-network-guard.ts, placed-code-guard.ts).
  */
 
+import { clause } from '../../utils/format.js'
+
 type Wiring = { wired: true; how: string } | { wired: false; why: string }
 
 export const PLACED_SENDS: Readonly<Record<string, Wiring>> = {
@@ -30,5 +32,5 @@ export const PLACED_SENDS: Readonly<Record<string, Wiring>> = {
 export function placedSendsWired(pluginId: string): string | null {
   const w = PLACED_SENDS[pluginId]
   if (!w || w.wired) return null
-  return `Its writes to your accounts cannot run on another machine yet: ${w.why}.`
+  return `Its writes to your accounts cannot run on another machine yet: ${clause(w.why)}.`
 }

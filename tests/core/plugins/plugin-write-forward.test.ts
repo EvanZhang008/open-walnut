@@ -98,7 +98,7 @@ describe('a placed backend\'s writes go to the leader and change nothing here', 
     expect(await api.notes.write('Mail/digest', '# Digest\n')).toMatchObject({ created: true })
     await api.config.patch({ cursor: 'c-1' })
     api.events.emit('inbox.changed', { n: 1 })
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await vi.waitFor(() => expect(sent).toHaveLength(8))
 
     expect(sent.map((s) => `${s.route}:${s.body.call}`)).toEqual([
       'write:tasks.create', 'write:tasks.update', 'write:tasks.appendNote', 'write:tasks.complete', 'write:tasks.delete',

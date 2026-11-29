@@ -33,6 +33,7 @@ import {
   PLUGIN_WRITES, emitPluginEvent,
   type PluginWriteArgs, type PluginWriteName, type PluginWriteResult, type PluginWriteScope,
 } from './plugin-walnut-writes.js'
+import { clause } from '../../utils/format.js'
 
 /** Whether this server's plugin writes go to the leader: a host replica running a placed plugin backend. */
 export function writesGoToLeader(): boolean {
@@ -198,7 +199,7 @@ export async function leaderWrite(scope: PluginWriteScope, call: string, args: u
 /** A call this server's placed plugin cannot make: it needs the leader, and writes no copy. `why` says why it is not carried. */
 export function needsLeader(call: string, why = 'this call is not sent there'): void {
   if (!writesGoToLeader()) return
-  throw Object.assign(new Error(`${call} needs the leader: this plugin runs on another machine than the one that holds Walnut's data, and ${why}.`), { code: 'needs_leader' })
+  throw Object.assign(new Error(`${call} needs the leader: this plugin runs on another machine than the one that holds Walnut's data, and ${clause(why)}.`), { code: 'needs_leader' })
 }
 
 /**
