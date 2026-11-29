@@ -145,7 +145,7 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
   'src/providers/remote-session-manager.ts': {
     'ensureCloudLink dial': 'outside', 'connectTransport dial': 'link', 'connectTransport dial #2': 'link', 'confirmSend timer': 'call',
   },
-  'src/providers/service-set-hold.ts': { 'admit timer': 'call', 'drained timer': 'call' },
+  'src/providers/service-set-hold.ts': { 'admit timer': 'call', 'drained timer': 'call', 'whenReleased timer': 'call' },
   // The lane: made in DaemonConnection.ensureLane, outside the mark; its redials come from its own events.
   'src/providers/stream-lane.ts': {
     'waitReady timer': 'call', 'connect socket': 'link', 'connect timer': 'call', 'startBeat interval': 'link',

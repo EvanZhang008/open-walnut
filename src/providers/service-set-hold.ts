@@ -128,6 +128,23 @@ export class SetHold {
     return this.track(cmd, params)
   }
 
+  /**
+   * Resolves once the hold is off (at once when it is), or at `maxWaitMs`: true when it was released.
+   * A push that builds its content from the link (the bridge's) waits here first, so what it sends
+   * is read after the release, from wherever the link reaches then.
+   */
+  async whenReleased(maxWaitMs = SET_HOLD_MAX_WAIT_MS): Promise<boolean> {
+    if (!this.released) return true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<'late'>((r) => { timer = setTimeout(() => r('late'), maxWaitMs); timer.unref?.() })
+    try {
+      while (this.released) {
+        if (await Promise.race([this.released.promise.then(() => 'ok' as const), late]) === 'late') return false
+      }
+      return true
+    } finally { clearTimeout(timer) }
+  }
+
   /** Count a work command that goes now (no hold, or past it); the answer is called when its reply came. Sync. */
   track(cmd: string, params: Record<string, unknown>): () => void {
     if (!isWork(cmd, params)) return () => {}

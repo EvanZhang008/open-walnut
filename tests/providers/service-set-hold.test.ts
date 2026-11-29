@@ -10,7 +10,7 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-set-hold-test'))
 
-import { DaemonConnection } from '../../src/providers/daemon-connection.js'
+import { DaemonConnection, setPooledConnectionForTest } from '../../src/providers/daemon-connection.js'
 import { pastSetHold, SetHold, setHoldKind } from '../../src/providers/service-set-hold.js'
 import { setServiceConfigPaths } from '../../src/providers/service-set-leader.js'
 import { linkFailureKind } from '../../src/providers/link-failure.js'
@@ -92,6 +92,68 @@ describe('DaemonConnection.send holds by kind (the one place)', () => {
     hold.set(false)
     await Promise.all([start, acp, push, exec])
     expect(went.slice(2).sort()).toEqual(['acpStart', 'agent.start', 'start', 'triggers.configure'])
+  })
+})
+
+describe('a move holds every alias link up on the same daemon (review of the bridge-off fix, 2026-11-29)', () => {
+  type Faked = { _connected: boolean; _helloConfirmed: boolean; _daemonInstanceId: string | null; holdForServiceSet(on: boolean): void; sendAdmitted(cmd: string): Promise<unknown> }
+  /** A pooled link that reads as up on daemon process `instance`, recording what reaches its daemon. */
+  const up = (host: string, instance: string) => {
+    const conn = new DaemonConnection(host, null)
+    const c = conn as unknown as Faked
+    c._connected = true
+    c._helloConfirmed = true
+    c._daemonInstanceId = instance
+    const went: string[] = []
+    vi.spyOn(c, 'sendAdmitted').mockImplementation(async (cmd: string) => { went.push(cmd); return { ok: true } })
+    setPooledConnectionForTest(host, conn)
+    return { conn, c, went }
+  }
+  afterEach(() => { for (const h of ['clouddev', 'newdev', 'lab']) setPooledConnectionForTest(h, null) })
+
+  it('an alias\'s bridge or trigger push waits through the move\'s hold and goes only after its release; another daemon\'s link is not held', async () => {
+    const moving = up('clouddev', 'inst-1')
+    const alias = up('newdev', 'inst-1')
+    const elsewhere = up('lab', 'inst-2')
+    moving.c.holdForServiceSet(true)
+    expect(alias.conn.serviceSetHeld).toBe(true)
+    expect(elsewhere.conn.serviceSetHeld).toBe(false)
+    // Before the fix only the moving link was held: the alias's 5-minute bridge tick turned on again
+    // on the shared daemon what the move had just turned off there.
+    const bridge = alias.conn.send('bridge.configure', { home: '/h', enabled: true, url: 'wss://c', token: 't', hostAlias: 'newdev' })
+    const triggers = alias.conn.send('triggers.configure', { home: '/h', config: { version: 1, triggers: [{ id: 'x' }] } })
+    await elsewhere.conn.send('bridge.configure', { home: '/h', enabled: true })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(alias.went).toEqual([])
+    expect(elsewhere.went).toEqual(['bridge.configure'])
+    moving.c.holdForServiceSet(false)
+    await Promise.all([bridge, triggers])
+    expect(alias.conn.serviceSetHeld).toBe(false)
+    expect(alias.went.sort()).toEqual(['bridge.configure', 'triggers.configure'])
+  })
+
+  it('an alias holding for a move of its own keeps its hold when this move releases', () => {
+    const moving = up('clouddev', 'inst-1')
+    const alias = up('newdev', 'inst-1')
+    alias.c.holdForServiceSet(true)
+    moving.c.holdForServiceSet(true)
+    moving.c.holdForServiceSet(false)
+    expect(moving.conn.serviceSetHeld).toBe(false)
+    expect(alias.conn.serviceSetHeld).toBe(true)
+    alias.c.holdForServiceSet(false)
+  })
+
+  it('a bridge push asked for during the hold reads its setting only after the release', async () => {
+    // Loaded first, so the push's own import does not delay it past the look below.
+    await import('../../src/integrations/cloud-bridge-config.js')
+    const moving = up('clouddev', 'inst-1')
+    const names = vi.spyOn(moving.conn as unknown as { daemonNames(): Promise<unknown> }, 'daemonNames').mockRejectedValue(new Error('stop here'))
+    moving.c.holdForServiceSet(true)
+    moving.conn.pushBridgeConfig()
+    await new Promise((r) => setTimeout(r, 50))
+    expect(names).not.toHaveBeenCalled()
+    moving.c.holdForServiceSet(false)
+    await vi.waitFor(() => expect(names).toHaveBeenCalled())
   })
 })
 

@@ -19,6 +19,9 @@
  *
  * Every send here is an empty setting: it arms nothing, so it passes no outward door
  * (core/leader/switch/doors.ts guards the callers that may arm).
+ *
+ * A move completed before this fix left its bridge on at the daemon it left; that bridge is stopped
+ * by rotating the host alias's bridge token (host_bridge_token_rotate), not from here.
  */
 
 export type LeavingDutyId = 'triggers' | 'jobs' | 'follower' | 'bridge'
@@ -95,11 +98,14 @@ export const HOME_FILE_SITES: Readonly<Record<string, { sites: number; state: Le
 }
 
 /**
- * The leader's other per-home commands (daemon-connection.ts LEADER_ONLY_COMMANDS) that are not a
- * setting of their own: each writes one item into the state of a DAEMON_TWIN_STATE entry (whose
- * `leave` covers it), or acts once when sent and keeps nothing that acts later.
+ * The other daemon commands that write per-home or per-session state, which are not a setting of
+ * their own: the leader's item commands (daemon-connection.ts LEADER_ONLY_COMMANDS) and the others
+ * that write state. Each writes into the state of a DAEMON_TWIN_STATE entry (whose `leave` covers it),
+ * acts once when sent and keeps nothing that acts later, or says why what it keeps may stay. The
+ * rule: any command that writes state the daemon acts on by itself, whatever its name, is listed
+ * here or in DAEMON_TWIN_STATE.
  */
-export const LEADER_ITEM_COMMANDS: Readonly<Record<string, { into: string } | { once: string }>> = {
+export const LEADER_ITEM_COMMANDS: Readonly<Record<string, { into: string } | { once: string } | { stays: string }>> = {
   'replica.put': { into: 'replica.sync' },
   'replica.drop': { into: 'replica.sync' },
   'attachments.put': { into: 'attachments.sync' },
@@ -107,6 +113,9 @@ export const LEADER_ITEM_COMMANDS: Readonly<Record<string, { into: string } | { 
   'secrets.put': { into: 'secrets.sync' },
   'secrets.remove': { into: 'secrets.sync' },
   'leader.claim': { into: 'leader.configure' },
+  'triggers.state.seed': { into: 'triggers.configure' },
   'triggers.claim': { once: 'claims one fire for the asking server' },
   'taskdir.remove': { once: 'removes one task directory' },
+  'taskdir.ensure': { once: 'makes one task directory, which does nothing by itself' },
+  'cron.supervision': { stays: 'one session\'s cron supervision (it restarts that CLI on its crons): the move stops no session whose crons run (its look reads a session with crons armed as busy, and a stop of a cron owner is refused), so none it moves has supervision on there' },
 }

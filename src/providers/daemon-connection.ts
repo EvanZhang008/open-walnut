@@ -954,6 +954,8 @@ export class DaemonConnection {
   private _netDialled: string | null = null
   /** A service set move holds this host's work (service-set-hold.ts): starts and sends wait as for a host that is away. */
   private readonly _setHold = new SetHold()
+  /** Alias links (same daemon process) this link's move holds too (holdForServiceSet), released with it. */
+  private readonly _heldAliases: DaemonConnection[] = []
   private _serviceSetLink: ServiceSetLink | null = null
   /** The home the host keeps this Walnut under after a declared move (leader.configure's homeHere), this connection. */
   private _homeHere: string | null = null
@@ -1863,7 +1865,7 @@ export class DaemonConnection {
         : this.sshExec(command, timeoutMs)),
       provision: (ask, opts) => this.provisionServiceSet(ask, opts),
       relink: (boundMs) => this.relinkForServiceSet(boundMs),
-      setHold: (on) => { this._setHold.set(on) },
+      setHold: (on) => { this.holdForServiceSet(on) },
       // Only the runner's delivery of what waited (review round 1, low 12): not every connect listener.
       redeliver: () => { if (this._connected && !this._destroyed) redeliverHostRows(this.hostKey, this) },
       dialled: () => (this.setLinkKind === 'net' ? this._netDialled : this._remoteDir || null),
@@ -1876,6 +1878,34 @@ export class DaemonConnection {
       triggersPushed: () => this.lastTriggersPushHash !== null,
     }, {}, () => this.getExpectedDaemonVersion())
     return this._serviceSetLink
+  }
+
+  /**
+   * The move's hold, on this link and on every other alias's link up on the same daemon process (its
+   * hello named the same instance: one machine in Settings under two names, daemon-twins.ts). Each
+   * link pushes this Walnut's bridge and triggers to that daemon by itself, so a hold on this link
+   * alone let an alias's next push (the bridge's 5-minute tick) turn on again on the shared daemon
+   * what the move had just turned off there (review of the bridge-off fix, 2026-11-29). An alias
+   * holding for a move of its own is left to that move. The release lets out the same links, and
+   * each delivers what waited for it.
+   */
+  private holdForServiceSet(on: boolean): void {
+    if (on) {
+      this._setHold.set(true)
+      const live = this.liveInstanceId
+      if (!live) return
+      for (const c of new Set(connectionPool.values())) {
+        if (c === this || c._destroyed || c.liveInstanceId !== live || c._setHold.on) continue
+        c._setHold.set(true)
+        this._heldAliases.push(c)
+      }
+      return
+    }
+    this._setHold.set(false)
+    for (const c of this._heldAliases.splice(0)) {
+      c._setHold.set(false)
+      if (c._connected && !c._destroyed) redeliverHostRows(c.hostKey, c)
+    }
   }
 
   /**
@@ -2297,6 +2327,12 @@ export class DaemonConnection {
     this.bridgePushInFlight = true
     void (async () => {
       try {
+        // A move holds this link: the setting is read after its release, for whichever daemon the link
+        // reaches then (the set's after a flip), never the one read before it (review of the bridge-off fix).
+        if (this._setHold.on) {
+          await this._setHold.whenReleased()
+          if (!this._connected || this._destroyed) return
+        }
         const { getBridgeConfigForHost } = await import('../integrations/cloud-bridge-config.js')
         // One bridge per daemon, under one name from every link to it (daemonKeeperAlias).
         const { keeper } = await this.daemonNames()

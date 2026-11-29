@@ -30,6 +30,8 @@ const PROVIDERS = path.join(ROOT, 'src/providers')
 const HOME = '/home/u/.open-walnut'
 const WALNUT = '0123456789abcdef0123'
 const DUTY_IDS = Object.keys(LEAVING_DUTIES) as LeavingDutyId[]
+/** The rule every message here states. */
+const RULE = 'Any daemon command that writes state the daemon acts on by itself (on a clock, or dialling out), whatever its name, must say what a leaving Walnut does with it: a leaving duty (daemon-leave.ts LEAVING_DUTIES), the state it writes into, or why it may stay (daemon-twin-state.ts leave, daemon-leave.ts LEADER_ITEM_COMMANDS).'
 
 /** The commands that set what a daemon keeps per Walnut. */
 function perHomeCommands(): string[] {
@@ -76,10 +78,17 @@ describe('what a Walnut that leaves a daemon does with each per-home state there
     const cmds = perHomeCommands()
     expect(cmds.length).toBeGreaterThan(15)
     const missing = cmds.filter((c) => !DAEMON_TWIN_STATE[c] && !LEADER_ITEM_COMMANDS[c])
-    expect(missing, `say what a leaving Walnut does with these (daemon-twin-state.ts leave, or daemon-leave.ts LEADER_ITEM_COMMANDS): ${missing.join(', ')}`).toEqual([])
+    expect(missing, `${RULE} Not said yet: ${missing.join(', ')}`).toEqual([])
+    // Commands whose name the enumeration cannot see that write state: listed by hand (review of the
+    // bridge-off fix). Each is one the daemon takes.
+    const taken = new Set(daemonCommandNames())
+    for (const cmd of ['cron.supervision', 'triggers.state.seed', 'taskdir.ensure']) {
+      expect(LEADER_ITEM_COMMANDS[cmd], `${RULE} ${cmd}`).toBeDefined()
+      expect(taken.has(cmd), cmd).toBe(true)
+    }
     for (const [cmd, item] of Object.entries(LEADER_ITEM_COMMANDS)) {
       if ('into' in item) expect(DAEMON_TWIN_STATE[item.into], `${cmd} writes into ${item.into}`).toBeDefined()
-      else expect(item.once.length, cmd).toBeGreaterThan(10)
+      else expect(('once' in item ? item.once : item.stays).length, cmd).toBeGreaterThan(10)
     }
   })
 
@@ -95,7 +104,10 @@ describe('what a Walnut that leaves a daemon does with each per-home state there
 
   it('every module that keys a file by a home is listed with its sites and what that state is', () => {
     const want = Object.fromEntries(Object.entries(HOME_FILE_SITES).map(([f, e]) => [f, e.sites]))
-    expect(homeFileSites(), 'a per-home file or dir was added or removed: list it in daemon-leave.ts HOME_FILE_SITES (a leaving duty, or why it stays) and update its count').toEqual(want)
+    const found = homeFileSites()
+    const moved = [...new Set([...Object.keys(want), ...Object.keys(found)])].filter((f) => want[f] !== found[f])
+      .map((f) => `${f}: ${want[f] ?? 'not listed'} -> ${found[f] ?? 0} sites${HOME_FILE_SITES[f] && typeof HOME_FILE_SITES[f]!.state !== 'string' ? ` (read its stays reason again: is "${(HOME_FILE_SITES[f]!.state as { stays: string }).stays}" still true of every site?)` : ''}`)
+    expect(moved, `a per-home file or dir was added or removed: list it in daemon-leave.ts HOME_FILE_SITES (a leaving duty, or why it stays) and update its count. ${moved.join('; ')}`).toEqual([])
     for (const [f, e] of Object.entries(HOME_FILE_SITES)) {
       if (typeof e.state === 'string') expect(LEAVING_DUTIES[e.state], f).toBeDefined()
       else expect(e.state.stays.length, f).toBeGreaterThan(20)
