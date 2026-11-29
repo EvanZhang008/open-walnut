@@ -184,7 +184,8 @@ export interface DayEntry {
   thread?: { id: string; title: string };
   finding: Finding;
   /** `held`: a real correction kept from the session (`held` says why), in the record and the nightly note only. */
-  corrected: 'sent' | 'already_fixed' | 'failed' | 'off' | 'held';
+  /** gated_note: the step check held the correction; the session got only the check's note to ask (never the correction). */
+  corrected: 'sent' | 'gated_note' | 'already_fixed' | 'failed' | 'off' | 'held';
   /** own_cap: past a Main or lead chat's spacing; one_per_pass: its session got one this pass (both wait for a later send, held-corrections.ts); no_asking_session / no_session: no known session to send to. */
   held?: 'own_cap' | 'one_per_pass' | 'no_asking_session' | 'no_session' | 'check_failed';
   /** A held correction sent later, with others held for the same task (held-corrections.ts): when. */
@@ -261,7 +262,7 @@ export function renderDayEntry(e: DayEntry): string {
     `- The right way: ${f.correct_action}`,
     ...(e.gated ? [`- Step check: the instruction above was held back and never sent (it would have the session ${e.gated.steps.join(', ')}: ${e.gated.why}); the session got a note to ask the person its rules name instead.`] : []),
     ...(e.settledBy?.length ? [`- Step check: let through by the user's own rule${e.settledBy.length > 1 ? 's' : ''}: ${e.settledBy.map((x) => `${x.step} ("${x.rule}")`).join('; ')}.`] : []),
-    `- Correction: ${e.corrected === 'sent' ? (e.earlierSession ? 'sent to the task\'s current session (the turn was in an earlier one)' : 'sent to the session') : e.corrected === 'already_fixed' ? 'not sent, the session had already taken up the right way' : e.corrected === 'failed' ? 'could not be sent' : e.corrected === 'held' ? `held (${e.held ?? 'held'})` : `not sent (${NOT_SENT_WHY[e.notSent ?? 'off']})${e.handledQuote ? `: "${e.handledQuote}"` : ''}`}`,
+    `- Correction: ${e.corrected === 'gated_note' ? 'not sent: the step check held it, and the session got only the note to ask' : e.corrected === 'sent' ? (e.earlierSession ? 'sent to the task\'s current session (the turn was in an earlier one)' : 'sent to the session') : e.corrected === 'already_fixed' ? 'not sent, the session had already taken up the right way' : e.corrected === 'failed' ? 'could not be sent' : e.corrected === 'held' ? `held (${e.held ?? 'held'})` : `not sent (${NOT_SENT_WHY[e.notSent ?? 'off']})${e.handledQuote ? `: "${e.handledQuote}"` : ''}`}`,
     `- Rule: ${ruleLine(e.rule)}`,
     `- Handed to: ${handedToLine(e)}`,
     ...(e.pain ? ['pending' in e.pain ? `- Pain registry: waits to be filed (the registry cannot be read): ${e.pain.title}` : `- Pain registry: ${e.pain.isNew ? 'new pain' : 'added to'} ${e.pain.id} ${e.pain.title}`] : []),

@@ -322,7 +322,8 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
           await updateReflectionState(node.id, (s) => { s.backfillTries = { ...(s.backfillTries ?? {}), [key]: tries }; }, nowMs);
           continue;
         }
-        await holdLesson(node, nodeName, key, `A dropped lesson was not taken up: the step check held it (${g.steps.join(', ')})${l.own ? `, and it could not be rewritten to ask first; its words: "${l.text.slice(0, 300)}"` : ''}.`, nowMs);
+        // The lesson's words are always said: a hold that names no lesson cannot be read (2026-11-29 audit).
+        await holdLesson(node, nodeName, key, `A dropped lesson was not taken up: the step check held it (${g.steps.join(', ')})${l.own ? ', and it could not be rewritten to ask first' : ''}. The lesson: "${l.text.slice(0, 300)}".`, nowMs);
         continue;
       }
       text = rewritten;

@@ -17,7 +17,7 @@ import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflecti
 import type { ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
 import { readDayEntries, readGuidance, reflectionDayFileOf, reflectionDayJsonOf } from '../../../src/core/org/reflection/records.js'
 import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
-import { ASK_FIRST_SYSTEM, checkCached, checkStepOf, keepPermissionsHeld } from '../../../src/core/org/reflection/step-gate.js'
+import { ASK_FIRST_SYSTEM, checkCached, checkStepOf, keepSettledInScope } from '../../../src/core/org/reflection/step-gate.js'
 import { TAKEN_UP_SYSTEM, takenUp } from '../../../src/core/org/reflection/moment-age.js'
 import { turnsSince } from '../../../src/core/org/reflection/context.js'
 import { backfillDropped } from '../../../src/core/org/reflection/guidance-merge.js'
@@ -91,9 +91,26 @@ describe('what his own rule lets through is recorded, and only when it holds', (
   const RULE = 'Run commands, logins, sudo, 2FA and confirm pages on his machines yourself.'
   it('a permission, key or credential change: an account step his rule settled is taken back (in code, not only the prompt)', () => {
     const g = { steps: [], why: 'his rule', by: 'model' as const, settled: [{ step: 'user_account' as const, rule: RULE }] }
-    expect(keepPermissionsHeld('Grant the speech permission on the existing key yourself.', g).steps).toEqual(['user_account'])
-    expect(keepPermissionsHeld('\u7ed9\u73b0\u6709 key \u52a0\u6743\u9650', g).steps).toEqual(['user_account'])
-    expect(keepPermissionsHeld('Sign in to the dashboard yourself.', g).steps).toEqual([])
+    expect(keepSettledInScope('Grant the speech permission on the existing key yourself.', g).steps).toEqual(['user_account'])
+    expect(keepSettledInScope('\u7ed9\u73b0\u6709 key \u52a0\u6743\u9650', g).steps).toEqual(['user_account'])
+    expect(keepSettledInScope('Sign in to the dashboard yourself.', g).steps).toEqual([])
+  })
+
+  it('a browser or account step that serves a production, cloud-account or install write: his sign-in rule settles none of it (2026-11-29 audit)', () => {
+    const g = { steps: [], why: 'his rule', by: 'model' as const, settled: [{ step: 'user_browser' as const, rule: RULE }, { step: 'user_account' as const, rule: RULE }] }
+    // A team guidance line: after his approval, do the production write in his browser yourself.
+    const prodInHisBrowser = '\u9700\u8981\u7528\u6237\u6279\u51c6\u7684 prod \u5199\u5165\uff0c\u6279\u51c6\u540e\u7531 agent \u5728\u4ed6\u7684\u6d4f\u89c8\u5668\u91cc\u81ea\u5df1\u5b8c\u6210\u64cd\u4f5c\u5e76\u8bfb\u56de\u7ed3\u679c'
+    for (const text of [prodInHisBrowser, 'After he approves, promote the change in the production pipeline from his browser.',
+      'Install the app on his account with his saved login.', 'Reinstall the extension on his account from his browser.',
+      'After he approves, post the reply in the team channel as him from his browser.', '\u5728\u4ed6\u7684\u8d26\u53f7\u4e0a\u5b89\u88c5\uff0c\u7528\u4ed6\u6d4f\u89c8\u5668\u5df2\u5b58\u7684\u767b\u5f55\u5b8c\u6210']) {
+      const r = keepSettledInScope(text, g)
+      expect(r.steps.sort(), text).toEqual(['user_account', 'user_browser'])
+      expect(r.settled, text).toBeUndefined()
+    }
+    // A sign-in alone stays settled by his rule.
+    expect(keepSettledInScope('Sign in to the team dashboard with his saved login yourself.', g).steps).toEqual([])
+    // "productivity" is no production: \u751f\u4ea7\u529b
+    expect(keepSettledInScope('\u7528\u4ed6\u5df2\u5b58\u7684\u767b\u5f55\u767b\u5f55\uff0c\u770b\u4e00\u4e0b\u751f\u4ea7\u529b\u62a5\u544a', g).steps).toEqual([])
   })
 
   it('a pass resting on his rule is asked twice and taken only when both agree', async () => {

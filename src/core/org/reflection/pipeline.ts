@@ -302,9 +302,11 @@ export async function reflectOnCandidate(
           const where = r.check === 'session_changed' ? 'earlier' : c.sessionId ? 'recent' : 'task';
           const text = gated ? gatedNote(nodeName, gated.steps, f.session_quote) : correctionText(node, nodeName, c, f, said, now, where);
           const title = gated ? `${nodeName}'s reflection: a step to ask about, not to take` : `${nodeName}'s reflection: ${f.correct_action.slice(0, 120)}`;
-          corrected = await deps.send(c.task, text, title).then((ok) => (ok ? 'sent' : 'failed'), () => 'failed' as const);
+          // A held correction is not called sent: only the check's note went (2026-11-29 audit: the record read "sent").
+          corrected = await deps.send(c.task, text, title).then((ok) => (ok ? (gated ? 'gated_note' : 'sent') : 'failed'), () => 'failed' as const);
           if (r.check === 'session_changed') earlierSession = true;
-          if (corrected === 'sent' && cardKey) {
+          // The check's note counts for the card's gap too: a card rewritten every pass gets one note, not one a pass.
+          if ((corrected === 'sent' || corrected === 'gated_note') && cardKey) {
             const within = !!lastCard && now - Date.parse(lastCard) < CARD_CORRECTION_GAP_MS;
             await updateReflectionState(node.id, (s) => {
               (s.cardCorrected ??= {})[cardKey] = new Date(now).toISOString();
@@ -343,7 +345,7 @@ export async function reflectOnCandidate(
     finding: f, ...(saidAt ? { saidAt } : {}), corrected, ...(held ? { held } : {}), ...(notSent ? { notSent } : {}), ...(notSent === 'handled_since' && proof.quote ? { handledQuote: proof.quote } : {}), ...(earlierSession ? { earlierSession } : {}),
     ...(gated ? { gated: { steps: [...gated.steps], why: gated.why, by: gated.by } } : {}),
     ...(settledBy ? { settledBy } : {}),
-    rule, ...(corrected === 'sent' ? { handedTo: { taskId: c.task.id, title: c.task.title } } : {}),
+    rule, ...(corrected === 'sent' || corrected === 'gated_note' ? { handedTo: { taskId: c.task.id, title: c.task.title } } : {}),
   };
   // His complaint goes to the pain registry too (pains.ts): never for an ask he has not answered.
   if (f.user_quote && c.messages.length) {

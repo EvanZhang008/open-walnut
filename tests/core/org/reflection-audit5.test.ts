@@ -86,10 +86,15 @@ describe('his own rules settle a sign-in, never a send in his name or a cloud wr
   })
 
   it('a new version of the check judges again what the old one held, once', async () => {
-    await updateReflectionState(vp.id, (s) => { s.stepHeld = ['a held lesson']; s.stepChecked = { k: { steps: ['user_account'], why: 'x' } } }, NOW)
+    await updateReflectionState(vp.id, (s) => {
+      s.stepHeld = ['a held lesson']; s.stepChecked = { k: { steps: ['user_account'], why: 'x' } }
+      s.held = [{ taskId: 'w-1', at: new Date(NOW).toISOString(), date: '2026-11-26', entryAt: new Date(NOW).toISOString(), text: 'Withdraw the card.', checked: true }]
+    }, NOW)
     expect(await resetForGateVersion(vp.id, NOW)).toBe(true)
     const s = await readReflectionState(vp.id, NOW)
     expect(s.stepHeld).toEqual([])
+    // A held correction checked by the old rules is checked again at its send.
+    expect(s.held?.[0]).not.toHaveProperty('checked')
     expect(s.stepChecked).toEqual({})
     expect(s.gateVersion).toBe(GATE_VERSION)
     expect(await resetForGateVersion(vp.id, NOW)).toBe(false)

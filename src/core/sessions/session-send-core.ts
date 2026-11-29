@@ -1292,7 +1292,9 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
   // Who sent it, in the delivery ledger beside where it got to (sessions/delivery-ledger.ts).
   void import('./delivery-ledger.js').then((m) => m.recordDelivery({
     step: 'sent', id: messageId ?? rowId, sessionId: targetSid, ...(taskId ? { taskId } : {}), source,
-    from: caller.kind === 'session' ? caller.record.claudeSessionId : caller.kind,
+    // An in-process call is the person's only when its source is his (send-sent-by.ts queueSentBy): Walnut's
+    // own notes (a reflection's record, a guidance note) read as 'walnut', never as his words (2026-11-29 audit).
+    from: caller.kind === 'session' ? caller.record.claudeSessionId : caller.kind === 'human' ? (queueSentBy(source) === 'person' ? 'person' : 'walnut') : caller.kind,
     ...(caller.kind === 'session' && caller.record.taskId ? { fromTaskId: caller.record.taskId } : {}),
     ...(input.title ? { title: input.title } : {}), ...(request ? { requestId: request.id } : {}),
   })).catch(() => {});

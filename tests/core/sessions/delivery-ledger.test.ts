@@ -149,6 +149,8 @@ describe('the send path', () => {
     const hold = await fs.readFile('src/core/sessions/held-notices.ts', 'utf-8')
     expect(core).toMatch(/step: 'held', id: noteId, sessionId: targetSid/)
     expect(core).toMatch(/step: 'sent', id: messageId \?\? rowId/)
+    // Walnut's own in-process note is 'walnut', never read as the person's words (2026-11-29 audit: 5 reflection notes read from: human).
+    expect(core).toMatch(/caller\.kind === 'human' \? \(queueSentBy\(source\) === 'person' \? 'person' : 'walnut'\)/)
     expect(hold).toContain("l.recordDelivery({ step: 'carried', ...(row ? { id: row } : {}), sessionId, ids: mids })")
     expect(hold).toContain("l.recordDelivery({ step: 'dropped', id: m.mid, sessionId: sid, why, via: HOLD_DROP_VIA })")
     // A row held for a cold session's next wake or a turn's end is parked, with why.

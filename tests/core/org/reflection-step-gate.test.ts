@@ -15,7 +15,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { defaultDeps, reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import type { ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
-import { readDayEntries } from '../../../src/core/org/reflection/records.js'
+import { readDayEntries, reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
 import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { gateText, gatedByWords, readGateAnswer, GATE_SYSTEM, type StepCheck } from '../../../src/core/org/reflection/step-gate.js'
 import { tellHeldLines } from '../../../src/core/org/reflection/guidance-tidy.js'
@@ -106,7 +106,8 @@ describe('a correction that tells a session to use his browser', () => {
   it('is never sent as written: the session gets the note to ask, the record says so, and its lesson is not written', async () => {
     const { d, sent } = deps()
     const r = await reflectForNode(vp, 'Marina VP', [vp], d)
-    expect(r.findings[0].entry?.corrected).toBe('sent')
+    // Only the note went, never the correction: the record says so (2026-11-29 audit: it read "sent").
+    expect(r.findings[0].entry?.corrected).toBe('gated_note')
     expect(sent).toHaveLength(1)
     expect(sent[0].text).not.toContain('walnut browser')
     expect(sent[0].text).not.toContain(BROWSER_ZH)
@@ -114,6 +115,7 @@ describe('a correction that tells a session to use his browser', () => {
     expect(sent[0].title).not.toContain('walnut browser')
     const e = (await readDayEntries(vp.id, localDate(NOW)))![0]
     expect(e.gated?.steps).toContain('user_browser')
+    expect(await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')).toContain('Correction: not sent: the step check held it')
     expect(e.rule.kind).toBe('none')
     expect(e.rule.text).toContain('step_check_held')
     expect(e.rule.text).not.toContain('walnut browser')
