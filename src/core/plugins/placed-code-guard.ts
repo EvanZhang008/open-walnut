@@ -19,7 +19,11 @@
  *     through `ChildProcess.prototype.spawn` (spawn, exec, execFile, fork, every import form) and the
  *     module's spawnSync / execSync / execFileSync; on Bun also `Bun.spawn` and `Bun.spawnSync`, which
  *     Bun's child_process calls underneath whatever the import form (so on Bun each form is refused by
- *     two wraps), and the shell `Bun.$`.
+ *     two wraps); and every Bun shell where it starts: a shell runs only once its ShellPromise is
+ *     awaited or run (`then`, `run`; quiet, text, json, lines, arrayBuffer, bytes and blob go through
+ *     `then`), and every shell makes one, so `Bun.$`, what it derives (`Bun.$.nothrow()`, `.throws()`,
+ *     `.cwd()`, `.env()`, `new Bun.$.Shell()` and that shell's own `.cwd()`, `.env()`, ...) and a
+ *     `Bun.$` taken before the install are all refused, with nothing run.
  *   - a worker thread, counted send or not (it has its own modules, outside every wrap here):
  *     node:worker_threads `Worker` and the global `Worker`.
  *   - a write into the handed-over home (placed-home-guard.ts).
@@ -34,10 +38,11 @@
  *     imports of a built-in module to the functions it had first, so a wrap of the module object does
  *     not reach them (Node's syncBuiltinESMExports does; it runs here and is a no-op on Bun);
  *   - a function or class taken before the guard was installed (`const spawn = Bun.spawn`,
- *     `const WS = WebSocket` at a module's top), and a shell Bun.$ derives (`Bun.$.nothrow()`,
- *     `.cwd()`, `.env()`, `new Bun.$.Shell()`): only a call of `Bun.$` itself is seen;
+ *     `const { spawnSync } = childProcess`, `const WS = WebSocket`, `const W = Worker`,
+ *     `const udp = Bun.udpSocket` at a module's top); the prototype wraps (node:net and node:dgram
+ *     sockets, ChildProcess, Bun's ShellPromise) are reached however early the function was taken;
  *   - a connection opened before (a keep-alive socket an earlier judged request left open, reused);
- *   - a native addon, `bun:ffi`, `process.binding` / `process.dlopen`, a WASI module (`node:wasi`)
+ *   - a native addon, `bun:ffi` (`Bun.FFI`), `process.binding` / `process.dlopen`, a WASI module (`node:wasi`)
  *     given folders: they reach the system without this process's JavaScript;
  *   - code that runs outside the plugin scope: a callback the plugin hands over inside a class
  *     instance, a listener on an emitter of its own (see copy-network-guard.ts), or a scope lost to a
@@ -211,6 +216,27 @@ function guardBunUdp(bun: Record<string, unknown>): void {
   }
 }
 
+/**
+ * Every Bun shell, where it starts: its ShellPromise's `then` (an await, and quiet, text, json, lines,
+ * arrayBuffer, bytes and blob) answers the refusal as a rejection, and `run` throws it. A shell does
+ * nothing before that, so a refused one ran nothing.
+ */
+function guardBunShells(bun: Record<string, unknown>): void {
+  const shellPromise = (bun.$ as { ShellPromise?: { prototype?: object } } | undefined)?.ShellPromise
+  const proto = shellPromise?.prototype as Record<string, unknown> | undefined
+  if (!proto) return
+  const check = () => placedProcessRefusal('a shell (Bun.$)')
+  const realThen = proto.then
+  if (typeof realThen === 'function') {
+    proto.then = function then(this: unknown, ...a: unknown[]) {
+      const refused = check()
+      if (refused) return Promise.reject(refused).then(a[0] as never, a[1] as never)
+      return (realThen as AnyFn).apply(this, a)
+    }
+  }
+  wrapMethod(proto, 'run', check)
+}
+
 let installed = false
 
 /**
@@ -248,7 +274,7 @@ export function guardPlacedPluginCode(): void {
   if (bun) {
     wrapMethod(bun, 'spawn', spawnCheck('a child process (Bun.spawn)'))
     wrapMethod(bun, 'spawnSync', spawnCheck('a child process (Bun.spawnSync)'))
-    if (typeof bun.$ === 'function') wrapConstructor(bun, '$', spawnCheck('a shell (Bun.$)'))
+    guardBunShells(bun)
     wrapAsync(bun, 'connect', (args) => {
       const o = args[0] as { hostname?: unknown; unix?: unknown } | undefined
       return placedConnectionRefusal('a socket (Bun.connect)', typeof o?.unix === 'string' ? null : typeof o?.hostname === 'string' ? o.hostname : 'localhost')

@@ -16,6 +16,9 @@ import http2 from 'node:http2'
 import dgram from 'node:dgram'
 import childProcess, { spawn as namedSpawn, execSync as namedExecSync } from 'node:child_process'
 import workerThreads from 'node:worker_threads'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-placed-code-guard'))
@@ -29,9 +32,12 @@ const NOWHERE = '192.0.2.1'
 const PLUGIN = 'acme-relay'
 const reports: Array<[string, string]> = []
 const bun = (globalThis as { Bun?: Record<string, (...a: unknown[]) => unknown> }).Bun
+// Taken before the guard is installed, as a plugin's module top may.
+const earlyShell = bun?.$
 let server: net.Server
 let port: number
 const accepted: string[] = []
+const open = new Set<net.Socket>()
 
 const asPlugin = <T>(fn: () => T): T => outward.runAsPlugin(PLUGIN, fn)
 const counted = <T>(fn: () => Promise<T>): Promise<T> => outward.runAsPlugin(PLUGIN, () => outward.withOutwardSend('relay-send-1', fn, { pluginId: PLUGIN }))
@@ -40,7 +46,7 @@ const NO_PROCESS = new RegExp(`${PLUGIN} started .*: this machine runs it for Wa
 const quiet = <S extends { on(e: string, f: () => void): unknown }>(s: S): S => { s.on('error', () => {}); return s }
 
 beforeAll(async () => {
-  server = net.createServer((s) => { accepted.push('tcp'); s.end() })
+  server = net.createServer((s) => { accepted.push('tcp'); open.add(s); s.on('close', () => open.delete(s)); s.end() })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   port = (server.address() as net.AddressInfo).port
   doors.installReplicaOutwardSender({ async begin() {}, report(opId, outcome) { reports.push([opId, outcome]) } })
@@ -50,6 +56,8 @@ beforeAll(async () => {
 afterAll(async () => {
   doors.installReplicaOutwardSender(null)
   doors.holdAccountDoorsUntilLeader(null)
+  // A WebSocket's half-made connection may linger: the server closes with every socket it accepted.
+  for (const s of open) s.destroy()
   await new Promise<void>((r) => server.close(() => r()))
 })
 
@@ -146,11 +154,10 @@ describe('child processes and workers: refused in any plugin scope, a counted se
 })
 
 describe.skipIf(!bun)('Bun\'s own ways', () => {
-  it('Bun.spawn, Bun.spawnSync and the shell are refused; Bun.connect and Bun.udpSocket to an account host reject', async () => {
+  it('Bun.spawn and Bun.spawnSync are refused; Bun.connect and Bun.udpSocket to an account host reject', async () => {
     await asPlugin(async () => {
       expect(() => bun!.spawn(['true'])).toThrow(NO_PROCESS)
       expect(() => bun!.spawnSync(['true'])).toThrow(NO_PROCESS)
-      expect(() => (bun!.$ as unknown as (s: TemplateStringsArray) => unknown)`true`).toThrow(/started a shell \(Bun\.\$\)/)
       await expect(bun!.connect({ hostname: ACCOUNT, port: 443, socket: { data() {} } }) as Promise<unknown>).rejects.toThrow(/opened a socket \(Bun\.connect\) to api\.example\.invalid/)
       await expect(bun!.udpSocket({ connect: { hostname: ACCOUNT, port: 53 } }) as Promise<unknown>).rejects.toThrow(/opened a datagram socket \(Bun\.udpSocket\) to api\.example\.invalid/)
       // An unconnected one is made; each datagram is judged by its address.
@@ -161,6 +168,40 @@ describe.skipIf(!bun)('Bun\'s own ways', () => {
         expect(() => u.send('x', port, '127.0.0.1')).not.toThrow()
       } finally { u.close() }
     })
+  })
+
+  it('every Bun shell is refused where it starts, nothing run: Bun.$, what it derives, a Shell, and one taken before the install', async () => {
+    type Run = { then: Promise<unknown>['then']; run(): unknown; quiet(): Promise<unknown>; text(): Promise<string>; json(): Promise<unknown>; lines(): AsyncIterable<string>; arrayBuffer(): Promise<unknown>; bytes(): Promise<unknown>; blob(): Promise<unknown> }
+    type Sh = ((s: TemplateStringsArray, ...v: unknown[]) => Run) & { nothrow(): Sh; throws(b: boolean): Sh; cwd(d: string): Sh; env(e: Record<string, string>): Sh }
+    const $ = bun!.$ as unknown as Sh & { Shell: new () => Sh }
+    const marker = path.join(os.tmpdir(), `walnut-shell-guard-${process.pid}`)
+    const SHELL = /started a shell \(Bun\.\$\)/
+    const shells: Array<[string, () => Sh]> = [
+      ['Bun.$', () => $],
+      ['a Bun.$ taken before the install', () => earlyShell as unknown as Sh],
+      ['Bun.$.nothrow()', () => $.nothrow()],
+      ['Bun.$.throws(false)', () => $.throws(false)],
+      ['Bun.$.cwd()', () => $.cwd(os.tmpdir())],
+      ['Bun.$.env()', () => $.env({ ACME: '1' })],
+      ['new Bun.$.Shell()', () => new $.Shell()],
+      ['new Bun.$.Shell().cwd().env().nothrow()', () => new $.Shell().cwd(os.tmpdir()).env({ ACME: '1' }).nothrow()],
+    ]
+    await asPlugin(async () => {
+      for (const [name, make] of shells) {
+        const sh = make()
+        await expect(sh`touch ${marker}`, name).rejects.toThrow(SHELL)
+        await expect(sh`touch ${marker}`.quiet(), `${name}.quiet()`).rejects.toThrow(SHELL)
+        await expect(sh`touch ${marker}`.text(), `${name}.text()`).rejects.toThrow(SHELL)
+        await expect(sh`touch ${marker}`.json(), `${name}.json()`).rejects.toThrow(SHELL)
+        await expect(sh`touch ${marker}`.arrayBuffer(), `${name}.arrayBuffer()`).rejects.toThrow(SHELL)
+        await expect(sh`touch ${marker}`.bytes(), `${name}.bytes()`).rejects.toThrow(SHELL)
+        await expect(sh`touch ${marker}`.blob(), `${name}.blob()`).rejects.toThrow(SHELL)
+        await expect((async () => { for await (const _ of sh`touch ${marker}`.lines()) { /* none */ } })(), `${name}.lines()`).rejects.toThrow(SHELL)
+        expect(() => sh`touch ${marker}`.run(), `${name}.run()`).toThrow(SHELL)
+      }
+    })
+    await new Promise((r) => setTimeout(r, 100))
+    expect(fs.existsSync(marker)).toBe(false)
   })
 
   it('outside a plugin scope Bun.spawnSync and the shell run as before', async () => {

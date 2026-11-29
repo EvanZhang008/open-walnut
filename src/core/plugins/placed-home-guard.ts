@@ -19,7 +19,9 @@
  * placed plugin writes, plus any a caller names (protectHandedOverHome).
  *
  * NOT covered (beside placed-code-guard.ts's list): on Bun, a named or namespace import of a
- * node:fs or node:fs/promises function (Bun binds those to its first functions); a write through a
+ * node:fs or node:fs/promises function (Bun binds those to its first functions); a function taken
+ * from node:fs, fs/promises or Bun before the install (`const { writeFileSync } = fs`,
+ * `const write = Bun.write` at a module's top); a write through a
  * file descriptor or FileHandle opened before the scope began, or through fs.write on an fd the
  * plugin got another way; a write by a child process or worker (refused to start by the other guard).
  */
