@@ -61,7 +61,7 @@ import { checkHostRoot, HOST_ROOT, walnutDirs, walnutDirsOf, type WalnutHostDirs
 /** What a hook sends to this machine's own daemon (a DaemonConnection does). */
 export interface OwnDaemon {
   send(cmd: string, payload: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>>
-  /** What its hello said it can do (a DaemonConnection's); without it every capability is taken as there. */
+  /** What its hello said it can do (a DaemonConnection's); without it, nothing new is taken as there. */
   hasCapability?(name: string): boolean
 }
 
@@ -173,11 +173,9 @@ export interface OldMachineHostServiceInput {
   /** This home: the record beside it (hostServiceRecordFile) says what this handover set up. */
   home: string
   /**
-   * The new leader's data dir (the switch's target home), as the switch writes it everywhere: the home
-   * the service follows (its WALNUT_LEADER_HOME, follower.hello's), the home this machine's daemon keeps
-   * its spec under, and the one the switch's service role for this machine names (source-job.ts), so
-   * the service's start finds the spec (service-mode.ts). The same string, never resolved again: the
-   * new leader's own server runs on it (side.ts) and its manager names it. Absent: this home.
+   * The new leader's data dir (the switch's target home), the same string everywhere and never resolved
+   * again (the new leader runs on it, side.ts): the home the service follows, the one this machine's
+   * daemon keeps its spec under and the switch's service role here names (source-job.ts). Absent: this home.
    */
   leaderHome?: string
   walnutId: string
@@ -199,10 +197,8 @@ export interface OldMachineHostServiceInput {
   dialLeaderDoor?: boolean
 }
 
-/** The home the old machine's service follows and is kept under: the new leader's data dir as the switch names it, else this home. */
-function followedHome(o: Pick<OldMachineHostServiceInput, 'home' | 'leaderHome'>): string {
-  return o.leaderHome || path.resolve(o.home)
-}
+/** The home the old machine's service follows and is kept under (leaderHome, else this home). */
+const followedHome = (o: Pick<OldMachineHostServiceInput, 'home' | 'leaderHome'>): string => o.leaderHome || path.resolve(o.home)
 
 /**
  * Will the new leader open the door this machine's service would dial? Its door (`/host-door`,
@@ -267,7 +263,8 @@ export async function configureOldMachineHostService(o: OldMachineHostServiceInp
   if (!Number.isInteger(o.port) || o.port <= 0 || o.port > 65_535) return { ok: false, why: `not a port: ${o.port}` }
   try {
     const daemon = await ownDaemon(o.daemon)
-    const older = !!o.leaderHome && typeof daemon.hasCapability === 'function' && !daemon.hasCapability(OTHER_HOME_CAPABILITY)
+    // A daemon that cannot say what it takes (no hasCapability) is taken for an older one.
+    const older = !!o.leaderHome && !(typeof daemon.hasCapability === 'function' && daemon.hasCapability(OTHER_HOME_CAPABILITY))
     const spec = await oldMachineHostServiceSpec({ ...o, ...(older ? { leaderHome: undefined } : {}), dialLeaderDoor: o.dialLeaderDoor ?? await newLeaderOpensItsDoor(o.doors) })
     const specHome = String(spec.home)
     for (const d of [spec.cwd, path.dirname(spec.log), String((spec.env as Record<string, string>).WALNUT_DAEMON_DIR)]) fs.mkdirSync(d, { recursive: true, mode: 0o700 })
@@ -280,12 +277,20 @@ export async function configureOldMachineHostService(o: OldMachineHostServiceInp
   } catch (err) { return { ok: false, why: why(err) } }
 }
 
-/** The home the record beside `home` says its host service is kept under (`specHome`; a record from before it: `home`). */
+/**
+ * The home the record beside `home` says its host service is kept under (`specHome`; no record, or one
+ * from before the field: `home`). A record that cannot be read throws: the spec it names is never
+ * taken back by this home instead, without a word, while the one under the record's home runs on.
+ */
 async function recordedSpecHome(home: string): Promise<string> {
-  try {
-    const r = JSON.parse(await fs.promises.readFile(hostServiceRecordFile(home), 'utf8')) as { specHome?: unknown }
-    return typeof r.specHome === 'string' && r.specHome ? r.specHome : home
-  } catch { return home }
+  const file = hostServiceRecordFile(home)
+  const text = await fs.promises.readFile(file, 'utf8').catch((err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? null : Promise.reject(err)))
+  if (text === null) return home
+  let r: unknown
+  try { r = JSON.parse(text) } catch { r = null }
+  if (!r || typeof r !== 'object') throw new Error(`the switch's record of the host service (${file}) cannot be read: it and the spec it names are left as they are`)
+  const at = (r as { specHome?: unknown }).specHome
+  return typeof at === 'string' && at ? at : home
 }
 
 // ---- before the stop ------------------------------------------------------------------------

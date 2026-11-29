@@ -10,9 +10,11 @@
  *                     configure finds that same server (one spec file, one process)
  *   refused           another Walnut's home, a spec of another Walnut, a socket that named no Walnut
  *   taken back        by the home the record names: after a rollback, the old home's next lead boot
- *                     removes it, also after the daemon restarted, and no spec file is left
- *   an older daemon   (no host-server-other-home-v1 in its hello): the spec stays under the old home
- *                     as before, and the service role says the daemon is too old
+ *                     removes it, also after the daemon restarted, and no spec file is left; a handover
+ *                     undone while the server runs on (undoHandoverHostSteps) the same way; a record
+ *                     that cannot be read takes nothing back and says so
+ *   an older daemon   (no host-server-other-home-v1 in its hello, or a link that cannot say): the spec
+ *                     stays under the old home as before, and the service role says the daemon is too old
  *   left              a Walnut that leaves the daemon (a service set move's stopFollowerThere) takes its
  *                     follower under the other home with it, and another Walnut's stays
  */
@@ -24,7 +26,7 @@ import { createMockConstants } from '../../../helpers/mock-constants.js'
 
 vi.mock('../../../../src/constants.js', () => createMockConstants('walnut-old-machine-other-home'))
 
-import { configureOldMachineHostService, hostServiceRecordFile, OTHER_HOME_CAPABILITY, removeSwitchHostService, type OwnDaemon } from '../../../../src/core/leader/switch/host-follow.js'
+import { configureOldMachineHostService, hostServiceRecordFile, OTHER_HOME_CAPABILITY, removeSwitchHostService, undoHandoverHostSteps, type OwnDaemon } from '../../../../src/core/leader/switch/host-follow.js'
 import { setServiceRole } from '../../../../src/binary/service-mode.js'
 import { stopFollowerThere, type MoveCheckLink } from '../../../../src/providers/service-set-move-checks.js'
 import { bootStandbyTwin, type StandbyTwin } from '../../standby/twin-link.js'
@@ -149,6 +151,23 @@ describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s h
     expect((await stateOf(await socketFor(oldHome), newHome)).state).toBe('off')
   }, 90_000)
 
+  it('a handover undone while this server leads on takes it back by the record\'s home too; a record that cannot be read takes nothing back and says so', async () => {
+    const r = await configureOldMachineHostService({ daemon, home: oldHome, leaderHome: newHome, walnutId: WALNUT, hostKey: 'mac', port: 41_309, dirs: dirsFor('svc9'), program: program(path.join(dir, 'env-svc9')) })
+    expect(r.ok, r.ok ? '' : r.why).toBe(true)
+    const record = hostServiceRecordFile(oldHome)
+    const kept = fs.readFileSync(record, 'utf8')
+    fs.writeFileSync(record, '{"v":1,"specHo')
+    const unread = await removeSwitchHostService({ daemon, home: oldHome })
+    expect(unread).toMatchObject({ ok: false, why: expect.stringMatching(/record of the host service .* cannot be read: it and the spec it names are left as they are/) })
+    expect(specsOf().map((s) => s.spec.home)).toEqual([newHome])
+    expect(fs.existsSync(record)).toBe(true)
+    fs.writeFileSync(record, kept)
+    const undone = await undoHandoverHostSteps({ home: oldHome, walnutId: WALNUT, machineId: 'old-mac-0001', daemon: { ...daemon, recheckTriggers: () => {}, pushBridgeConfig: () => {} } })
+    expect(undone.ok, undone.ok ? '' : undone.why).toBe(true)
+    expect(specsOf()).toEqual([])
+    expect(fs.existsSync(record)).toBe(false)
+  }, 60_000)
+
   it('an older daemon: the spec stays under the old home as before, and the service role says the daemon is too old', async () => {
     const older = { send: daemon.send, hasCapability: (n: string) => n !== OTHER_HOME_CAPABILITY }
     const r = await configureOldMachineHostService({ daemon: older, home: oldHome, leaderHome: newHome, walnutId: WALNUT, hostKey: 'mac', port: 41_304, dirs: dirsFor('svc4'), program: program(path.join(dir, 'env-svc4')) })
@@ -160,6 +179,12 @@ describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s h
     fs.mkdirSync(path.join(root, 'launcher'), { recursive: true })
     fs.writeFileSync(path.join(root, 'launcher', 'state'), `current=${process.execPath}\n`)
     expect(() => setServiceRole(root, { role: 'replica', home: newHome, walnutId: WALNUT })).toThrow(/no_follower_spec: no follower spec for .*daemon is too old.*host-server-other-home-v1/)
+    expect((await removeSwitchHostService({ daemon, home: oldHome })).ok).toBe(true)
+    expect(specsOf()).toEqual([])
+    // A link that cannot say what its daemon takes (no hasCapability) is taken for an older daemon.
+    const mute = await configureOldMachineHostService({ daemon: { send: daemon.send }, home: oldHome, leaderHome: newHome, walnutId: WALNUT, hostKey: 'mac', port: 41_310, dirs: dirsFor('svc10'), program: program(path.join(dir, 'env-svc10')) })
+    expect(mute).toMatchObject({ ok: true, specHome: oldHome })
+    expect(specsOf().map((s) => s.spec.home)).toEqual([oldHome])
     expect((await removeSwitchHostService({ daemon, home: oldHome })).ok).toBe(true)
     expect(specsOf()).toEqual([])
     fs.rmSync(path.join(root, 'launcher'), { recursive: true, force: true })
