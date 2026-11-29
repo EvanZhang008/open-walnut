@@ -17,6 +17,7 @@ import { copyHomeOf } from '../../src/core/leader/switch/takeover.js'
 import { switchPointerFile } from '../../src/core/leader/switch/service-start-hook.js'
 import { standbyServerFile } from '../../src/core/leader/switch/machine-id.js'
 import { targetPaths } from '../../src/core/standby/target-files.js'
+import { guardedPath } from '../setup/exec-guard-core.js'
 
 class FakeChild extends EventEmitter {
   constructor(public pid: number | undefined) { super() }
@@ -40,7 +41,7 @@ let timers: Array<{ id: number; ms: number }> = []
 let nextTimer = 1
 let logs: Array<{ level: string; msg: string; data?: Record<string, unknown> }> = []
 
-const env = (): Record<string, string> => ({ HOME: path.join(root, 'home'), WALNUT_MACHINE_ID_FILE: path.join(machineDir, 'machine-id'), PATH: bin, BUN_BE_BUN: '1' })
+const env = (): Record<string, string> => ({ HOME: path.join(root, 'home'), WALNUT_MACHINE_ID_FILE: path.join(machineDir, 'machine-id'), PATH: guardedPath([bin], ''), BUN_BE_BUN: '1' })
 
 function deps(over: Partial<DaemonStandbyWatchDeps> = {}): DaemonStandbyWatchDeps {
   return {
@@ -374,11 +375,11 @@ describe('the standby watch clock', () => {
     const none = path.join(root, 'none')
     fs.mkdirSync(none)
     fs.writeFileSync(path.join(none, 'walnut'), 'not executable', { mode: 0o644 })
-    const w = createDaemonStandbyWatch(deps({ env: { ...env(), PATH: `${shim}:${none}:${bin}` }, notTheCli: [shim] }))
+    const w = createDaemonStandbyWatch(deps({ env: { ...env(), PATH: guardedPath([shim, none, bin], '') }, notTheCli: [shim] }))
     await w.lookNow()
     expect(spawned[0]!.command).toBe(path.join(bin, 'walnut'))
 
-    const lone = createDaemonStandbyWatch(deps({ env: { ...env(), PATH: `${shim}:${none}` }, notTheCli: [shim] }))
+    const lone = createDaemonStandbyWatch(deps({ env: { ...env(), PATH: guardedPath([shim, none], '') }, notTheCli: [shim] }))
     fs.rmSync(files().pid)
     await lone.lookNow()
     expect(spawned).toHaveLength(1)

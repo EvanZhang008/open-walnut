@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createDaemonRuntime } from '../../../src/providers/daemon-standalone.ts'
 import { defaultReadStartTime } from '../../../src/providers/daemon-core.ts'
+import { guardedPath } from '../../setup/exec-guard-core.ts'
 
 const root = process.argv[2]!
 const home = path.join(root, 'home')
@@ -34,7 +35,7 @@ async function until(test: () => boolean, ms: number): Promise<boolean> {
 function runtimeIn(name: string, exits: Array<number | null>) {
   return createDaemonRuntime({
     env: {
-      ...process.env, HOME: home, SHELL: '/bin/sh', PATH: `${bin}:/usr/bin:/bin`,
+      ...process.env, HOME: home, SHELL: '/bin/sh', PATH: guardedPath([bin], '/usr/bin:/bin'),
       WALNUT_DAEMON_DIR: path.join(root, name, 'daemon'), WALNUT_LEGACY_STREAMS_DIR: path.join(root, name, 'no-legacy'),
       WALNUT_MACHINE_ID_FILE: path.join(machine, 'machine-id'),
     },
