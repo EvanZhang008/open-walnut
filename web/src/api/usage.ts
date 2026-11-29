@@ -148,7 +148,12 @@ export async function fetchPricing(): Promise<{ models: PricingEntry[]; version:
 export type CostView = 'all' | 'walnut' | 'agents';
 export interface CostTokens { input: number; output: number; cacheRead: number; cacheWrite: number }
 export interface CostLine { key: string; label: string; costUsd: number; requests: number; tokens: CostTokens; unpriced: number }
-export interface CostTaskLine extends CostLine { taskId?: string; sessionId?: string; project: string; hosts: string[]; engines: string[] }
+export interface CostTaskDay { date: string; costUsd: number; requests: number }
+export interface CostTaskLine extends CostLine {
+  taskId?: string; sessionId?: string; project: string; hosts: string[]; engines: string[];
+  /** The listed tasks' cost per day (an older server leaves it out). */
+  daily?: CostTaskDay[];
+}
 /** Who started the work: Walnut, or something else on a host (a bare `codex exec`, a terminal `claude`). */
 export type CostOrigin = 'all' | 'walnut' | 'outside';
 export interface CostStartedLine { costUsd: number; requests: number; tokens: number }

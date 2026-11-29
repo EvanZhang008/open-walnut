@@ -15,6 +15,14 @@ function days(start: string | null, end: string | null) {
   return out
 }
 
+/** A task's cost spread over the period's days the way the day totals run, every third day empty. */
+function taskDaily(start: string | null, end: string | null, costUsd: number, requests: number) {
+  const used = days(start, end).filter((_, i) => i % 3 !== 1)
+  const weight = used.reduce((n, d) => n + d.costUsd, 0)
+  return used.map((d) => ({ date: d.date, costUsd: Math.round(costUsd * d.costUsd / weight * 100) / 100,
+    requests: Math.max(1, Math.round(requests * d.costUsd / weight)) }))
+}
+
 const ENGINES = [{ key: 'claude', label: 'Claude Code' }, { key: 'codex', label: 'Codex' }]
 
 const common = (view: string, start: string | null, end: string | null) => ({
@@ -131,7 +139,7 @@ function agentsReport(view: string, start: string | null, end: string | null, en
   if (engine) return { ...common(view, start, end), engine, engines: ENGINES, totals: line('total', 'Total', 0, 0), daily: [], tasks: [], groups: [] }
   const tasks = Array.from({ length: 25 }, (_, i) => ({ ...line(`task:t${i}`, i === 0 ? LONG_TITLE : `Coding task ${i + 1}`, 900 - i * 30, 2000 - i * 50),
     taskId: `t${i}`, sessionId: `s${i}`, project: i % 3 ? 'Walnut' : 'Notes', hosts: i % 2 ? ['devbox'] : ['__local__', 'devbox'],
-    engines: i === 3 ? ['Codex'] : ['Claude Code'] }))
+    engines: i === 3 ? ['Codex'] : ['Claude Code'], daily: taskDaily(start, end, 900 - i * 30, 2000 - i * 50) }))
   const short = Array.from({ length: 12 }, (_, i) => ({ ...line(`session:x${i}`, `Probe ${i + 1}`, 0.2, 2), sessionId: `x${i}`, project: '',
     hosts: ['__local__'], engines: ['Claude Code'] }))
   const total = tasks.reduce((n, l) => n + l.costUsd, 0) + 2400 + 2.4

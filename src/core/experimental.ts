@@ -12,6 +12,12 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'usage_task_breakdown',
+    name: 'Task costs by day, week or month',
+    description: 'On Usage & Costs, open a task in Most expensive tasks to see what it cost each day, week or month of the period.',
+    default: false,
+  },
+  {
     id: 'chat_reading_split',
     name: 'Reading split in session chats',
     description: 'Read a message on top while you ask below: "Send in split" in the Send menu, and "Read in split" on a message (its hover strip and its right-click menu). The pane on top keeps its place while the chat below goes on.',

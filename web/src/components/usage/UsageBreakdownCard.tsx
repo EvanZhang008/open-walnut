@@ -12,6 +12,7 @@ import {
   autoGranularity, buildBreakdown, coverageOf, STALE_AFTER_MS, usageDay,
   type BreakdownId, type Bucket, type Granularity,
 } from './breakdown-model';
+import { money, pct, VISIBLE_ROWS } from './usage-format';
 
 export const BREAKDOWNS: { value: BreakdownId; label: string; noun: string }[] = [
   { value: 'agent', label: 'Agent', noun: 'Agent' },
@@ -29,13 +30,7 @@ const GRAINS: { value: Granularity; label: string }[] = [
 ];
 const isGrain = (v: unknown): v is Granularity | 'auto' => v === 'auto' || GRAINS.some((g) => g.value === v);
 
-/** Rows shown before the table folds the rest into "N more". */
-const VISIBLE = 8;
 
-function money(usd: number): string {
-  if (usd > 0 && usd < 0.01) return '<$0.01';
-  return usd.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
 
 function tokensText(n: number): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
@@ -48,7 +43,6 @@ function totalTokens(line: CostLine): number {
   return line.tokens.input + line.tokens.output + line.tokens.cacheRead + line.tokens.cacheWrite;
 }
 
-function pct(v: number): string { return v > 0 && v < 0.1 ? '<0.1%' : `${v.toFixed(v < 10 ? 1 : 0)}%`; }
 
 /** One line about how much of the period Walnut holds, host by host when they started on different days. */
 function coverageLine(report: CostReport, days: string[], stillReading: boolean, hostName: (h: string) => string): string {
@@ -96,7 +90,7 @@ export function UsageBreakdownCard({ report, days, loading, onPick }: {
   const today = formatDateOnly(new Date());
   const coverage = data.buckets.map((b) => coverageOf(b, storedFrom, stillReading && b.end >= today, ownFrom));
   const noun = BREAKDOWNS.find((b) => b.value === breakdown)!.noun;
-  const rows = open ? data.rows : data.rows.slice(0, VISIBLE);
+  const rows = open ? data.rows : data.rows.slice(0, VISIBLE_ROWS);
   const hidden = data.rows.length - rows.length;
   // One bucket (Today) has no trend to draw.
   const trend = data.buckets.length > 1;
@@ -151,7 +145,7 @@ export function UsageBreakdownCard({ report, days, loading, onPick }: {
         </table>
         {hidden > 0 && (
           <button type="button" className="usage-bd-more" onClick={() => setOpen(true)} data-testid="usage-breakdown-more" {...META_LINE}>
-            {`${hidden} more · ${money(data.rows.slice(VISIBLE).reduce((n, r) => n + r.line.costUsd, 0))}`}
+            {`${hidden} more · ${money(data.rows.slice(VISIBLE_ROWS).reduce((n, r) => n + r.line.costUsd, 0))}`}
           </button>
         )}
         {breakdown === 'kind' && (

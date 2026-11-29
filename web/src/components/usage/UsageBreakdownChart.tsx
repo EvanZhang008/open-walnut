@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { monotonePath, niceTicks, type Breakdown, type Bucket, type Coverage } from './breakdown-model';
+import { money } from './usage-format';
 
 const HEIGHT = 240;
 const PAD = { top: 12, right: 12, bottom: 26, left: 52 };
@@ -10,10 +11,6 @@ function axisMoney(v: number): string {
   return `$${Number(v.toFixed(3))}`;
 }
 
-function money(v: number): string {
-  if (v > 0 && v < 0.01) return '<$0.01';
-  return v.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
 
 /** Which x labels to print: about one per 90px, always the last, never one crowding it. */
 function labelIndexes(n: number, plotW: number): Set<number> {

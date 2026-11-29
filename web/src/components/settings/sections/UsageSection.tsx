@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { SettingsSection, SettingsNotice, SettingsGroup, SettingsRow } from '../SettingsSection';
 import { EmptyState, LoadingState } from '../../common/EmptyState';
@@ -14,6 +14,10 @@ import { UsageAccounts } from '@/components/usage/UsageAccounts';
 import { EngineCompareCard } from '@/components/usage/EngineCompareCard';
 import { dayLabel, periodDays } from '@/components/usage/breakdown-model';
 import { UsageDateRange } from '@/components/usage/UsageDateRange';
+import { TaskCostBreakdown } from '@/components/usage/TaskCostBreakdown';
+import { money } from '@/components/usage/usage-format';
+import { DisclosureButton } from '@/components/controls';
+import { useExperimental } from '@/hooks/useExperimental';
 import { collectUsage, type CostLine, type CostOrigin, type CostReport, type CostTaskLine, type Period } from '@/api/usage';
 import { openSessionOnHome } from '@/utils/open-session';
 import { projectDisplayName } from '@/utils/project-display';
@@ -29,10 +33,6 @@ const PRESETS: { value: Period; label: string }[] = [
   { value: 'all', label: 'All time' },
 ];
 
-export function money(usd: number): string {
-  if (usd > 0 && usd < 0.01) return '<$0.01';
-  return usd.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
 
 function count(n: number, one: string, many = `${one}s`): string {
   return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -145,7 +145,7 @@ export function UsageSection() {
                 onPick={(b) => setTime(time.preset === 'custom' && time.start === b.start && time.end === b.end
                   ? { preset: '30d' } : { preset: 'custom', start: b.start, end: b.end })} />
               <UsageAccounts accounts={shown.accounts} />
-              <TaskList report={shown} heading="Most expensive tasks" />
+              <TaskList report={shown} days={days} heading="Most expensive tasks" />
             </>
           )}
           {/* Its own read: tasks finished or started in the period, with or without counted usage yet. */}
@@ -210,7 +210,7 @@ function Stat({ value, label, testId, highlight }: { value: string; label: strin
   );
 }
 
-function LineRow({ line, share, label, help, onOpen }: { line: CostLine; share?: number; label?: string; help?: string; onOpen?: () => void }) {
+function LineRow({ line, share, label, help, onOpen }: { line: CostLine; share?: number; label?: ReactNode; help?: string; onOpen?: () => void }) {
   const amount = <span className="usage-line-cost">{money(line.costUsd)}</span>;
   return (
     <SettingsRow
@@ -222,17 +222,34 @@ function LineRow({ line, share, label, help, onOpen }: { line: CostLine; share?:
   );
 }
 
-function TaskList({ report, heading }: { report: CostReport; heading: string }) {
+function TaskList({ report, days, heading }: { report: CostReport; days: string[]; heading: string }) {
   const navigate = useNavigate();
   const hostName = useHostDisplayLabels();
+  const byPeriod = useExperimental('usage_task_breakdown');
+  // The task whose cost per day, week or month is open; one at a time keeps the list short.
+  const [open, setOpen] = useState<string | null>(null);
   const tasks = report.tasks ?? [];
   if (!tasks.length && !report.shortSessions) return null;
   const help = (t: CostTaskLine) => [projectDisplayName(t.project), t.engines.join(', '), t.hosts.map(hostName).join(', '), volume(t.requests, totalTokens(t))].join(' · ');
-  const row = (t: CostTaskLine) => <LineRow key={t.key} line={t} help={help(t)}
-    onOpen={t.sessionId ? () => openSessionOnHome(t.sessionId!, navigate) : undefined} />;
+  const onOpen = (t: CostTaskLine) => t.sessionId ? () => openSessionOnHome(t.sessionId!, navigate) : undefined;
+  const row = (t: CostTaskLine) => <LineRow key={t.key} line={t} help={help(t)} onOpen={onOpen(t)} />;
+  // A task opens in place to its cost per period (an older server sends no days: the plain row).
+  const listed = (t: CostTaskLine) => {
+    if (!byPeriod || !t.daily?.length) return row(t);
+    const expanded = open === t.key;
+    return (
+      <Fragment key={t.key}>
+        <LineRow line={t} help={help(t)} onOpen={onOpen(t)}
+          label={<DisclosureButton inline className="usage-task-toggle" expanded={expanded} data-testid="usage-task-toggle"
+            title={expanded ? 'Hide its cost by day, week or month' : 'Show its cost by day, week or month'}
+            onClick={() => setOpen(expanded ? null : t.key)}>{t.label}</DisclosureButton>} />
+        {expanded && <TaskCostBreakdown daily={t.daily} days={days} taskKey={t.key} />}
+      </Fragment>
+    );
+  };
   return (
     <SettingsGroup heading={heading} data-testid="usage-group-task">
-      {tasks.map(row)}
+      {tasks.map(listed)}
       {report.moreTasks && <SettingsRow label={`${count(report.moreTasks.count, 'more task')}`}
         help={<span {...META_LINE}>{volume(report.moreTasks.requests, report.moreTasks.tokens)}</span>} control={<span className="usage-line-cost">{money(report.moreTasks.costUsd)}</span>} />}
       {report.shortSessions && <details className="usage-more" data-testid="usage-short-sessions">

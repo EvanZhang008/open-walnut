@@ -1,11 +1,8 @@
 import { META_LINE } from '@/utils/meta-line';
 import { SettingsGroup } from '@/components/settings/SettingsSection';
 import type { CostAccountLine } from '@/api/usage';
+import { money } from './usage-format';
 
-function money(usd: number): string {
-  if (usd > 0 && usd < 0.01) return '<$0.01';
-  return usd.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
 
 function tokensText(n: number): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;

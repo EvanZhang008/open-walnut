@@ -252,6 +252,79 @@ test('a task row opens its session on the home page', async ({ page }) => {
   await expect.poll(() => new URL(page.url()).pathname).toBe('/')
 })
 
+test('a task opens to what it cost each day, week or month, and its amount still opens its session', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => { if (!/due to access control checks|Load failed/.test(e.message)) errors.push(e.message) })
+  await page.goto('about:blank')
+  await page.addInitScript(() => { localStorage.removeItem('walnut-usage-task-grain') })
+  // The experiment on, as the person who asked for it runs it.
+  await page.route((url) => url.pathname === '/api/config', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const res = await route.fetch()
+    const body = await res.json()
+    body.config = { ...body.config, experimental: { ...(body.config?.experimental ?? {}), usage_task_breakdown: true } }
+    return route.fulfill({ response: res, json: body })
+  })
+  await routeCosts(page)
+  await openUsage(page)
+  const tasks = page.getByTestId('usage-group-task')
+  const toggles = tasks.getByTestId('usage-task-toggle')
+  await expect(toggles).toHaveCount(25)
+  await expect(tasks.getByTestId('usage-task-breakdown')).toHaveCount(0)
+
+  // The second task: a 30-day period opens by day, newest first, only the days it cost something.
+  const second = toggles.nth(1)
+  await expect(second).toHaveAttribute('aria-expanded', 'false')
+  await second.click()
+  await expect(second).toHaveAttribute('aria-expanded', 'true')
+  const panel = tasks.getByTestId('usage-task-breakdown')
+  await expect(panel).toHaveCount(1)
+  await expect(panel).toHaveAttribute('data-task', 'task:t1')
+  await expect(panel).toHaveAttribute('data-grain', 'day')
+  await expect(panel.locator('tbody tr')).toHaveCount(8)
+  await expect(panel.getByTestId('usage-task-breakdown-more')).toBeVisible()
+  const firstDay = await panel.locator('tbody tr').first().getAttribute('data-start')
+  const secondDay = await panel.locator('tbody tr').nth(1).getAttribute('data-start')
+  expect(firstDay! > secondDay!).toBe(true)
+
+  // By month the rows add up to the task's own amount.
+  await panel.getByTestId('usage-task-grain-month').click()
+  await expect(panel).toHaveAttribute('data-grain', 'month')
+  const sum = await panel.locator('tbody tr td.usage-line-cost').evaluateAll((els) =>
+    els.reduce((n, el) => n + Number(el.textContent!.replace(/[$,]/g, '')), 0))
+  const amount = await tasks.locator('.usage-line').nth(1).locator('.usage-line-cost').textContent()
+  expect(Math.abs(sum - Number(amount!.replace(/[$,]/g, '')))).toBeLessThan(0.5)
+  await panel.getByTestId('usage-task-grain-week').click()
+  await expect(panel).toHaveAttribute('data-grain', 'week')
+  await expect(panel.locator('tbody tr').first()).toContainText(/Week of/)
+
+  // One open at a time: opening another closes this one, and the pick is kept for it.
+  await toggles.nth(0).click()
+  await expect(tasks.getByTestId('usage-task-breakdown')).toHaveCount(1)
+  await expect(tasks.getByTestId('usage-task-breakdown')).toHaveAttribute('data-task', 'task:t0')
+  await expect(tasks.getByTestId('usage-task-breakdown')).toHaveAttribute('data-grain', 'week')
+  await toggles.nth(0).click()
+  await expect(tasks.getByTestId('usage-task-breakdown')).toHaveCount(0)
+
+  // The panel stays inside the card, wide or narrow: no sideways scroll, and "N more" shows the rest.
+  await toggles.nth(1).click()
+  await panel.getByTestId('usage-task-grain-day').click()
+  expect(await tasks.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await panel.getByTestId('usage-task-breakdown-more').click()
+  await expect(panel.getByTestId('usage-task-breakdown-more')).toHaveCount(0)
+  expect(await panel.locator('tbody tr').count()).toBeGreaterThan(8)
+  const wide = page.viewportSize()!
+  await page.setViewportSize({ width: 700, height: wide.height })
+  expect(await tasks.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await page.setViewportSize(wide)
+
+  // The amount still opens the task's session.
+  await tasks.locator('.usage-line').nth(1).locator('.settings-row-actions button').click()
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/')
+  expect(errors).toEqual([])
+})
+
 test('the chart axis text is readable, and a click on a day opens that day', async ({ page }) => {
   const errors: string[] = []
   // WebKit reports a request the reload cuts off ("... due to access control checks") as a page error.

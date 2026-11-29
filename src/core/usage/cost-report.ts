@@ -39,7 +39,13 @@ export interface CostAccountLine { key: string; label: string; direct: boolean; 
 /** Who started the work: Walnut (its sessions and own calls) or something else on a host (a bare `codex exec`, the Codex app). */
 export type CostOrigin = 'all' | 'walnut' | 'outside';
 export interface CostStartedLine { costUsd: number; requests: number; tokens: number }
-export interface CostTaskLine extends CostLine { taskId?: string; sessionId?: string; project: string; hosts: string[]; engines: string[] }
+/** One day of a task's cost, in the report's time zone. */
+export interface CostTaskDay { date: string; costUsd: number; requests: number }
+export interface CostTaskLine extends CostLine {
+  taskId?: string; sessionId?: string; project: string; hosts: string[]; engines: string[];
+  /** The listed tasks only: each day it cost something, oldest first, so the page can sum it by day, week or month. */
+  daily?: CostTaskDay[];
+}
 
 /** Requests no price could be put on, by model and where they came from (a feature or an engine). */
 export interface CostUnpriced { model: string; where: string; requests: number }
@@ -405,7 +411,7 @@ export async function buildCostReport(view: CostView, range: { start?: string; e
     const ordered = lines.sort((a, b) => b.costUsd - a.costUsd || b.requests - a.requests);
     const short = ordered.filter(l => l.requests <= SHORT_REQUESTS && l.costUsd < SHORT_USD);
     const kept = ordered.filter(l => !(l.requests <= SHORT_REQUESTS && l.costUsd < SHORT_USD));
-    report.tasks = kept.slice(0, TOP_TASKS);
+    report.tasks = kept.slice(0, TOP_TASKS).map(l => ({ ...l, daily: taskDaily(perTask.get(l.key)!.days) }));
     const rest = kept.slice(TOP_TASKS);
     if (rest.length) report.moreTasks = fold(rest);
     if (short.length) report.shortSessions = { ...fold(short), lines: short.slice(0, 50) };
@@ -475,6 +481,14 @@ export function originatorLabel(originator: string): string {
   if (originator === 'github-action') return 'Claude Code (GitHub action)';
   if (originator.startsWith('claude-')) return `Claude Code (${originator.slice('claude-'.length)})`;
   return originator || 'Codex';
+}
+
+/** A task's days as the page reads them: each day's rows summed, cents to four places, oldest first. */
+function taskDaily(days: Map<string, { p: Priced }[]>): CostTaskDay[] {
+  return [...days].map(([date, rows]) => ({ date,
+    costUsd: Math.round(rows.reduce((n, r) => n + r.p.costUsd, 0) * 10_000) / 10_000,
+    requests: rows.reduce((n, r) => n + r.p.requests, 0) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function fold(rows: CostLine[]): CostFold {

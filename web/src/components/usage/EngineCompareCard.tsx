@@ -15,11 +15,8 @@ import { fetchEngineCompare, type EngineCompare, type EngineCompareRow, type Eng
 import { usePageView } from '@/utils/view-memory';
 import { openTaskHere } from '@/utils/open-session';
 import { formatTokens } from '@/utils/format';
+import { money } from './usage-format';
 
-function money(usd: number): string {
-  if (usd > 0 && usd < 0.01) return '<$0.01';
-  return usd.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
 
 /** Fewer finished tasks than this and a column's medians say little. */
 const FEW = 5;

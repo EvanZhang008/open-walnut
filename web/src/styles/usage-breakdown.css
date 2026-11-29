@@ -145,3 +145,16 @@
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   .app-shell-navigation .usage-ec-open { min-height: 44px; }
 }
+
+/* A task of Most expensive tasks opened to its cost per day, week or month: under its row, inset like a child row. */
+/* The title keeps the row's own look: the toggle is only its chevron. */
+.usage-task-toggle.wn-disclosure-inline { padding-left: 0; max-width: 100%; min-width: 0; color: inherit; font-weight: inherit; }
+.usage-task-toggle .wn-disclosure-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-task-bd { padding: 2px var(--settings-row-pad-x, 14px) 12px 36px; container: usage-task-bd / inline-size; }
+.usage-task-bd-period { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A narrow window keeps the period readable: requests go first. */
+@container usage-task-bd (max-width: 480px) {
+  .usage-task-bd .usage-bd-req { display: none; }
+  .usage-task-bd .usage-task-bd-col-share { width: 72px; }
+}
+.usage-task-bd-col-share { width: 96px; }

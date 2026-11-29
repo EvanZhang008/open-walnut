@@ -102,6 +102,20 @@ describe('cost report', () => {
     expect(report.shortSessions).toBeUndefined();
   });
 
+  it('gives each listed task its own cost per day, so the page can sum it by day, week or month', async () => {
+    response({ input_tokens: 1 * M });                                                                  // Oct 20, t1, $4
+    response({ input_tokens: 0, output_tokens: 1 * M, host: 'clouddev' });                              // Oct 20, t1 (other host), $20
+    response({ date: '2026-10-22', timestamp: '2026-10-22T18:00:00.000Z', input_tokens: 2 * M });       // Oct 22, t1, $8
+    response({ model: 'gpt-6.1-sol', session_id: 's2', task_id: 't2', input_tokens: 100_000 });          // Oct 20, t2, $0.20
+    await ready();
+    const report = await buildCostReport('agents', {}, deps());
+    const t1 = report.tasks!.find(t => t.taskId === 't1')!;
+    expect(t1.daily).toEqual([{ date: '2026-10-20', costUsd: 24, requests: 2 }, { date: '2026-10-22', costUsd: 8, requests: 1 }]);
+    // The days add up to the line, and every listed task carries them.
+    expect(t1.daily!.reduce((n, d) => n + d.costUsd, 0)).toBeCloseTo(t1.costUsd, 3);
+    expect(report.tasks!.every(t => Array.isArray(t.daily) && t.daily.length > 0)).toBe(true);
+  });
+
   it('adds Walnut to the coding agents in the whole picture, with every breakdown per day', async () => {
     response({ input_tokens: 1 * M });                                                         // Oct 20, t1 Walnut, $4
     response({ date: '2026-10-21', timestamp: '2026-10-21T18:00:00.000Z', input_tokens: 0, output_tokens: 1 * M, host: 'clouddev' }); // $20
