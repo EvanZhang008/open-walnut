@@ -19,7 +19,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
-import { writeDurableJson } from '../leader/switch/records.js'
+import { writeDurableJson } from '../../lib/durable-json.js'
 
 export interface BackendRecordEntry {
   /** The machine it ran on for this leader (its host key). */

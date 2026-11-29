@@ -31,25 +31,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { OpEntry, PermitRecord } from '../permit/types.js'
 import { LEADER_SWITCH_MARKER_REL } from '../../../lib/leader-home-gate.js'
+import { writeDurableJson } from '../../../lib/durable-json.js'
+
+export { writeDurableJson }
 
 export function switchDir(home: string): string {
   return path.join(home, 'local', 'leader-switch')
-}
-
-export function writeDurableJson(file: string, value: unknown): void {
-  const dir = path.dirname(file)
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const tmp = `${file}.${process.pid}.tmp`
-  const fd = fs.openSync(tmp, 'w', 0o600)
-  try {
-    fs.writeSync(fd, `${JSON.stringify(value, null, 2)}\n`)
-    fs.fsyncSync(fd)
-  } finally {
-    fs.closeSync(fd)
-  }
-  fs.renameSync(tmp, file)
-  const dfd = fs.openSync(dir, 'r')
-  try { fs.fsyncSync(dfd) } finally { fs.closeSync(dfd) }
 }
 
 function readJson<T>(file: string): T | null {
