@@ -11,6 +11,7 @@ import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
 import type { CalendarItem } from './calendar-items';
@@ -44,6 +45,8 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
   const navigate = useNavigate();
   const anchorRef = useRef<HTMLElement | null>(anchorEl);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  // Portalled to the body, outside the app shell: on a phone its keys take a finger as the shell's do.
+  const phone = usePhoneLayout();
   const placement = useMenuPlacement(true, anchorRef, menuRef);
 
   const isEvent = item.kind === 'event';
@@ -229,7 +232,7 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
         }}
       />
       <div
-        className="cal-item-popover wn-overlay wn-glass"
+        className={`cal-item-popover wn-overlay wn-glass${phone ? ' is-phone-layer' : ''}`}
         ref={menuRef}
         style={menuPlacementStyle(placement)}
         role="dialog"
@@ -314,7 +317,8 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
             <button type="button" className="btn btn-sm" onClick={() => { onHideEvent(item.event.id); onClose(); }}>Hide event</button>
           )}
           {!readonly && (
-            <button type="button" className="btn btn-sm btn-primary cal-item-save" disabled={invalid || (isEvent && !title.trim() && !saveGate.micBusy && !saveGate.waiting)} onClick={saveGate.send} {...dictationWaitProps(saveGate)}>
+            // While Delete is armed, "Really delete?" is the one main action: Save steps down to a plain key.
+            <button type="button" className={`btn btn-sm${confirmDelete ? '' : ' btn-primary'} cal-item-save`} disabled={invalid || (isEvent && !title.trim() && !saveGate.micBusy && !saveGate.waiting)} onClick={saveGate.send} {...dictationWaitProps(saveGate)}>
               Save
             </button>
           )}

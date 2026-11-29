@@ -211,3 +211,83 @@ describe('a key draws no ::before of its own', () => {
     expect(gone, 'listed but no longer in the source: drop it from the list').toEqual([]);
   });
 });
+
+/**
+ * An overlay portalled to the body (a popover, a dialog) is outside the app shell, so the phone rule
+ * above (`.app-shell-navigation .btn`) misses its keys unless it joins the phone layer
+ * (`is-phone-layer`, as OrgSettingsMenu and TaskDetailModal do). 2026-11-29 review: both Calendar
+ * popovers' keys took a 28 px tap at 390 px wide. The overlays below were written before this check
+ * and still miss it: the list only shrinks (a fixed one leaves it, a new one fails).
+ */
+const PORTAL_WITHOUT_PHONE_LAYER = new Set([
+  'apps/mail/AddAccountDialog.tsx',
+  'apps/mail/MailFilterCard.tsx',
+  'apps/mail/MailGroupCard.tsx',
+  'components/approvals/ApprovalPrompts.tsx',
+  'components/chat/ClassicDrawingPad.tsx',
+  'components/chat/DrawingPad.tsx',
+  'components/common/ConfirmDialog.tsx',
+  'components/common/PermissionFixDialog.tsx',
+  'components/common/SttDiffModal.tsx',
+  'components/drawing/LibraryBrowser.tsx',
+  'components/first-run/FirstRunDialog.tsx',
+  'components/inbox/ItemTaskSelector.tsx',
+  'components/layout/SidebarStatusItems.tsx',
+  'components/notes/GlobalNotesPopup.tsx',
+  'components/org/AgentMemoryPanel.tsx',
+  'components/org/OrgAvatarDialog.tsx',
+  'components/org/OrgThreadSnooze.tsx',
+  'components/org/RouterSettingsDialog.tsx',
+  'components/passwords/ImportDialog.tsx',
+  'components/sessions/BackgroundTasksPanel.tsx',
+  'components/sessions/BashToolCall.tsx',
+  'components/sessions/QuotePinSelectionBar.tsx',
+  'components/sessions/RewindGuardStep.tsx',
+  'components/sessions/SessionCommitDialog.tsx',
+  'components/sessions/SessionRawView.tsx',
+  'components/sessions/SessionRewindDialog.tsx',
+  'components/sessions/SessionServerList.tsx',
+  'components/sessions/SessionUsageDialog.tsx',
+  'components/sessions/ThreadConfirm.tsx',
+  'components/sessions/TurnRestoreDialog.tsx',
+  'components/sessions/WorkflowTranscriptModal.tsx',
+  'components/settings/sections/cloud/PairQrDialog.tsx',
+  'components/topics/MentionCard.tsx',
+  'components/topics/NewTopicDialog.tsx',
+  'components/topics/TopicDialogsHost.tsx',
+  'components/transfer/TransferDialog.tsx',
+  'components/workspaces/ProjectScriptsDialog.tsx',
+  'keyboard/ShortcutsHelp.tsx',
+  'plugins/PluginDialogHost.tsx',
+]);
+
+/** Each `createPortal(...)` call's text, its parentheses balanced. */
+function portalCalls(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(/createPortal\(/g)) {
+    let depth = 1;
+    let i = m.index! + m[0].length;
+    for (; i < text.length && depth; i++) { if (text[i] === '(') depth++; else if (text[i] === ')') depth--; }
+    out.push(text.slice(m.index!, i));
+  }
+  return out;
+}
+const FAMILY_KEY = /className=(?:"btn[\s"]|\{`btn[\s`$]|\{['"]btn[\s'"])/;
+const missesPhoneLayer = (call: string) => /\bwn-(overlay|scrim)\b/.test(call) && FAMILY_KEY.test(call) && !/is-phone-layer/.test(call);
+
+describe('an overlay portalled to the body joins the phone layer', () => {
+  const missing = () => walk(WEB_SRC, ['.tsx']).map((f) => path.relative(WEB_SRC, f).split(path.sep).join('/')).sort()
+    .filter((rel) => portalCalls(read(rel)).some(missesPhoneLayer));
+  it('no new overlay with family keys stays off it, and the list follows every fix', () => {
+    const now = missing();
+    expect(now.filter((f) => !PORTAL_WITHOUT_PHONE_LAYER.has(f)), 'portalled with family keys: add is-phone-layer on a phone (usePhoneLayout)').toEqual([]);
+    expect([...PORTAL_WITHOUT_PHONE_LAYER].filter((f) => !now.includes(f)), 'joined the phone layer: drop it from the list').toEqual([]);
+    for (const f of ['components/calendar/CalendarItemPopover.tsx', 'components/calendar/QuickCreatePopover.tsx']) expect(now).not.toContain(f);
+  });
+  it('finds a portal that misses it and passes one that joins it', () => {
+    const off = 'createPortal(<div className="x-pop wn-overlay"><button className="btn btn-sm">Save</button></div>, document.body)';
+    const on = "createPortal(<div className={`x-pop wn-overlay${phone ? ' is-phone-layer' : ''}`}><button className=\"btn\">Save</button></div>, document.body)";
+    expect(portalCalls(off).some(missesPhoneLayer)).toBe(true);
+    expect(portalCalls(on).some(missesPhoneLayer)).toBe(false);
+  });
+});

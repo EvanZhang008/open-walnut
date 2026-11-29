@@ -5,16 +5,21 @@
  * event this spec makes is its own and deleted after.
  *
  *   - An event: Hide event, Save, Delete in that order, each a small family key: Save the blue main
- *     key, Delete red-worded, its second press ("Really delete?") the solid red confirm.
+ *     key, Delete red-worded, its second press ("Really delete?") the solid red confirm, and while it
+ *     is armed Save the plain grey key of the same size (one main action at a time).
  *   - Save with no title: off, opaque, the off words on the plain key's grey.
- *   - A read-only calendar's event: Hide event alone.
- *   - A new event: Cancel the quiet key, Add event off until it has a title, blue once it can be
+ *   - A read-only calendar's event: Hide event alone; its title's mic is off at full strength (the off
+ *     words, nothing faded, its unconfigured fade too) and stays so under the pointer.
+ *   - A new event: Cancel the plain key, Add event off until it has a title, blue once it can be
  *     pressed, and blue while it adds (aria-busy: it is busy, not off).
  *   - A task: Save, Unschedule and Open task, Open task at the row's end.
+ *   - On a phone (390 wide): both dialogs are on the phone layer, so every key takes a finger (44 px),
+ *     and the armed footer still fits its dialog.
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { calendarSlotPoint } from './calendar-helpers'
+import { openDrawer } from './phone-helpers'
 
 test.use({ viewport: { width: 1280, height: 900 } })
 test.setTimeout(120_000)
@@ -133,11 +138,18 @@ test('an event: Hide event, Save and Delete are the family keys; Save off reads 
     expect(off.bg).toBe(fam.plainBg)
     expect(off.bg).not.toBe(fam.primaryBg)
 
-    // Delete's first press arms it: the solid red confirm. Escape leaves the event as it was.
+    // Delete's first press arms it: the solid red confirm, the one main action; Save steps down to
+    // the plain grey key of the same size. Escape leaves the event as it was.
+    await popover.locator('.cal-item-title').fill('CalKeys armed')
+    await expect(save).toBeEnabled()
     await del.click()
     await expect(del).toHaveText('Really delete?')
     await page.mouse.move(2, 2) // off the key: its look at rest, not under the pointer
     expect((await look(del)).bg).toBe(fam.dangerFill)
+    const armedSave = await look(save)
+    expect(armedSave.cls).not.toMatch(/btn-primary/)
+    expect(armedSave.bg).toBe(fam.plainBg)
+    expect(armedSave.height).toBe(28)
     await page.keyboard.press('Escape')
     await expect(popover).toHaveCount(0)
     expect(await eventExists(id)).toBe(true)
@@ -153,10 +165,30 @@ test('a read-only calendar\'s event shows Hide event alone', async ({ page }) =>
   await expect(popover).toBeVisible()
   await expect(popover.locator('.cal-item-footer > button')).toHaveText(['Hide event'])
   expect((await look(popover.locator('.cal-item-footer > button').first())).cls).toMatch(/(^|\s)btn btn-sm(\s|$)/)
+  // Its title cannot be changed, so its mic is off: the off words at full strength, its own
+  // "not set up" fade gone too, and nothing lights it under the pointer (2026-11-29 review: 2.1:1).
+  const mic = popover.locator('.mic-btn').first()
+  await expect(mic).toBeDisabled()
+  const fam = await family(popover)
+  const micLook = async () => {
+    const l = await look(mic)
+    const chain = await mic.evaluate((el) => { let op = 1; for (let n: Element | null = el; n; n = n.parentElement) op *= Number(getComputedStyle(n).opacity); return op })
+    const fade = await mic.evaluate((el) => getComputedStyle(el).filter)
+    return { ...l, chain, fade }
+  }
+  const rest = await micLook()
+  expect(rest.chain).toBe(1)
+  expect(rest.fade).toBe('none')
+  expect(rest.color).toBe(fam.offText)
+  await mic.hover({ force: true })
+  const under = await micLook()
+  expect(under.color).toBe(rest.color)
+  expect(under.bg).toBe(rest.bg)
+  expect(under.chain).toBe(1)
   await page.keyboard.press('Escape')
 })
 
-test('a new event: Cancel is the quiet key; Add event is off until it has a title, and blue while it adds', async ({ page }) => {
+test('a new event: Cancel is the plain key; Add event is off until it has a title, and blue while it adds', async ({ page }) => {
   const today = localDay(0)
   const title = `CalKeysNew ${Date.now()}`
   await openCalendar(page)
@@ -169,8 +201,10 @@ test('a new event: Cancel is the quiet key; Add event is off until it has a titl
 
   const cancel = popover.getByRole('button', { name: 'Cancel', exact: true })
   const add = popover.locator('.cal-event-form-create')
-  expect((await look(cancel)).cls).toMatch(/(^|\s)btn btn-sm btn-ghost(\s|$)/)
-  expect((await look(cancel)).bg).toBe(fam.ghostBg)
+  // One main action per dialog (Add event); every other option the plain grey key, never a ghost one.
+  expect((await look(cancel)).cls).toMatch(/(^|\s)btn btn-sm(\s|$)/)
+  expect((await look(cancel)).cls).not.toMatch(/btn-ghost/)
+  expect((await look(cancel)).bg).toBe(fam.plainBg)
 
   await popover.locator('.cal-event-form-title').fill('')
   await expect(add).toBeDisabled()
@@ -227,6 +261,10 @@ test('a task: Save, Unschedule and Open task are family keys, Open task at the e
     const keys = popover.locator('.cal-item-footer > button')
     await expect(keys).toHaveText(['Save', 'Unschedule', 'Open task'])
     for (let i = 0; i < 3; i++) expect((await look(keys.nth(i))).cls).toMatch(/(^|\s)btn btn-sm(\s|$)/)
+    // Save the one main action; Unschedule and Open task the plain grey key, never a ghost one.
+    const fam = await family(popover.locator('.cal-item-footer'))
+    expect((await look(keys.nth(0))).bg).toBe(fam.primaryBg)
+    for (const i of [1, 2]) { expect((await look(keys.nth(i))).cls).not.toMatch(/btn-ghost|btn-primary/); expect((await look(keys.nth(i))).bg).toBe(fam.plainBg) }
     const footer = (await popover.locator('.cal-item-footer').boundingBox())!
     const open = (await keys.nth(2).boundingBox())!
     expect(Math.abs(footer.x + footer.width - (open.x + open.width))).toBeLessThan(1.5)
@@ -234,4 +272,71 @@ test('a task: Save, Unschedule and Open task are family keys, Open task at the e
   } finally {
     await fetch(`${API}/api/tasks/${task.id}`, { method: 'DELETE' })
   }
+})
+
+/** Each key's tap target as hit testing sees it: its box, grown to its ::before (the phone outset). */
+async function targets(keys: Locator): Promise<Array<{ text: string; w: number; h: number; left: number; right: number; top: number; bottom: number }>> {
+  return keys.evaluateAll((els) => els.map((el) => {
+    const r = el.getBoundingClientRect()
+    const b = getComputedStyle(el, '::before')
+    const h = b.content !== 'none' && b.position === 'absolute' ? Math.max(r.height, parseFloat(b.height)) : r.height
+    const w = b.content !== 'none' && b.position === 'absolute' ? Math.max(r.width, parseFloat(b.width) || r.width) : r.width
+    return { text: (el.textContent ?? '').trim(), w, h, left: r.left, right: r.right, top: r.top, bottom: r.bottom }
+  }))
+}
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  test('both dialogs join the phone layer: each key takes a finger, and the armed footer fits', async ({ page }) => {
+    const today = localDay(0)
+    const id = await createEvent(`CalKeysPhone ${Date.now()}`, 'cal-home', 21)
+    try {
+      // A phone's pages are in the drawer behind the top bar's menu key.
+      await page.goto('/')
+      await page.waitForLoadState('networkidle')
+      await openDrawer(page)
+      await page.locator('#primary-sidebar').getByRole('link', { name: 'Calendar' }).click()
+      await expect(page.locator('.cal-toolbar')).toBeVisible({ timeout: 15_000 })
+      await expect(page.locator('.sidebar.open')).toHaveCount(0)
+      const chip = page.locator(`.cal-chip[data-item-id="event:${id}"]`).first()
+      await chip.scrollIntoViewIfNeeded()
+      await chip.click()
+      const popover = page.getByTestId('cal-item-popover')
+      await expect(popover).toBeVisible()
+      await expect(popover).toHaveClass(/(^|\s)is-phone-layer(\s|$)/)
+      const keys = popover.locator('.cal-item-footer > button')
+      await expect(keys).toHaveText(['Hide event', 'Save', 'Delete'])
+      for (const t of await targets(keys)) { expect(t.h, `${t.text}: 44 px to tap`).toBeGreaterThanOrEqual(44); expect(t.w, `${t.text}: 44 px wide`).toBeGreaterThanOrEqual(44) }
+      await keys.nth(2).click()
+      await expect(keys.nth(2)).toHaveText('Really delete?')
+      const box = (await popover.boundingBox())!
+      const armed = await targets(keys)
+      for (const t of armed) {
+        expect(t.left, `${t.text} inside the dialog`).toBeGreaterThanOrEqual(box.x - 0.5)
+        expect(t.right, `${t.text} inside the dialog`).toBeLessThanOrEqual(box.x + box.width + 0.5)
+        expect(t.h).toBeGreaterThanOrEqual(44)
+      }
+      for (let i = 0; i < armed.length; i++) for (let j = i + 1; j < armed.length; j++) {
+        const a = armed[i]!, b = armed[j]!
+        const apart = a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5
+        expect(apart, `${a.text} and ${b.text} do not overlap`).toBe(true)
+      }
+      await page.keyboard.press('Escape')
+      await expect(popover).toHaveCount(0)
+      expect(await eventExists(id)).toBe(true)
+
+      // The new-event dialog too.
+      const point = await calendarSlotPoint(page, today, 15)
+      await page.mouse.click(point.x, point.y)
+      const create = page.locator('.cal-create-popover')
+      await expect(create).toBeVisible()
+      await expect(create).toHaveClass(/(^|\s)is-phone-layer(\s|$)/)
+      await create.locator('.cal-create-tabs [role="radio"]:has-text("Event")').click()
+      for (const t of await targets(create.locator('.cal-event-form-footer .btn'))) expect(t.h, `${t.text}: 44 px to tap`).toBeGreaterThanOrEqual(44)
+      await page.keyboard.press('Escape')
+    } finally {
+      await fetch(`${API}/api/calendar/events/${id}`, { method: 'DELETE' })
+    }
+  })
 })

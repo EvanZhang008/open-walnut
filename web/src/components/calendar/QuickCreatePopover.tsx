@@ -15,6 +15,7 @@ import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import type { PlacementArrow } from '@/hooks/menu-placement-beside';
 import { useTasksContext } from '@/contexts/TasksContext';
 import { useProjectRegistry } from '@/hooks/useProjectRegistry';
@@ -92,6 +93,8 @@ export function QuickCreatePopover({ seed, onClose, onCreateTask, onCreateEvent 
   const blockRef = useRef<HTMLDivElement | null>(null);
   const anchorRef = useRef<HTMLElement | null>(seed.anchorEl ?? null);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  // Portalled to the body, outside the app shell: on a phone its keys take a finger as the shell's do.
+  const phone = usePhoneLayout();
   const anchorPoint = useMemo(
     () => (seed.placeholder || seed.anchorEl || !seed.anchorPoint ? null : seed.anchorPoint),
     [seed.placeholder, seed.anchorEl, seed.anchorPoint],
@@ -170,7 +173,7 @@ export function QuickCreatePopover({ seed, onClose, onCreateTask, onCreateEvent 
         />
       )}
       <div
-        className="cal-create-popover wn-overlay wn-glass"
+        className={`cal-create-popover wn-overlay wn-glass${phone ? ' is-phone-layer' : ''}`}
         ref={menuRef}
         style={menuPlacementStyle(placement)}
         data-kind={shown}
