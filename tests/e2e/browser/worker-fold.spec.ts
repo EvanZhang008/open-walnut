@@ -79,7 +79,7 @@ test.describe('worker fold', () => {
     // it does as soon as the pointer is on it (no native title delay).
     await item1.hover()
     const takeOut = item1.getByTestId('worker-fold-separate')
-    await expect(takeOut).toHaveAttribute('data-tip', /^Show on its own row \(stays in this team\)$/)
+    await expect(takeOut).toHaveAttribute('data-hover-tip', /^Show on its own row \(stays in this team\)$/)
     await expect(takeOut).not.toHaveAttribute('title', /./)
     await takeOut.hover()
     const tip = page.getByTestId('hover-tip')
@@ -95,7 +95,7 @@ test.describe('worker fold', () => {
     await expect(tip).toBeHidden()
     const row1 = statusSectionCard(panel, 'waiting', w1)
     await expect(row1).toBeVisible()
-    await expect(item1.getByTestId('worker-fold-back')).toHaveAttribute('data-tip', /^Put back into /)
+    await expect(item1.getByTestId('worker-fold-back')).toHaveAttribute('data-hover-tip', /^Put back into /)
     await page.reload()
     await selectSection(page, 'All')
     await setStatusSectionOpen(panel, 'waiting', true)
@@ -111,7 +111,7 @@ test.describe('worker fold', () => {
 
     // The whole team, then all back.
     // The words say the team stays: showing workers as rows never takes them from their leader.
-    await expect(tree.getByTestId('worker-fold-show-all')).toHaveAttribute('data-tip', 'Show all 2 on their own rows (they stay in this team)')
+    await expect(tree.getByTestId('worker-fold-show-all')).toHaveAttribute('data-hover-tip', 'Show all 2 on their own rows (they stay in this team)')
     await tree.getByTestId('worker-fold-show-all').click()
     await expect(statusSectionCard(panel, 'waiting', w1)).toBeVisible()
     await expect(statusSectionCard(panel, 'waiting', w2)).toBeVisible()
@@ -262,7 +262,7 @@ test.describe('worker fold', () => {
     await expect(tip).toBeVisible()
     // Focus moves on: the box names the newly focused control, or hides when it has no hint.
     await page.keyboard.press('Tab')
-    const next = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.tip ?? null)
+    const next = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.hoverTip ?? null)
     if (next) await expect(tip).toHaveText(next)
     else await expect(tip).toBeHidden()
   })

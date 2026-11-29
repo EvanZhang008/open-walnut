@@ -1,42 +1,31 @@
 /**
- * The machine picker: a key that names the machine, and a menu of machines, each a picked row
- * (standard.md "Choice controls": the current one's name coloured at weight 500, the others 400, no
- * check mark) with its status dot and one grey line: what picking it does, or why it cannot be
- * picked. A row that cannot be picked is the menu's standard unavailable row: its words greyed, no
- * dot, no hover fill; the arrows still reach it so the keyboard reads its reason, and Enter or Space
- * does nothing. The menu is the family's (`wn-overlay wn-menu`), placed by useMenuPlacement (it
- * flips at the window's edge and caps its height, scrolling) and closed through useOverlayLayer
- * (Escape gives the focus back to the key). A long machine name wraps, never cut.
+ * The machine picker: a key that names the machine, and a menu of machines (MachineMenuList: each a
+ * picked row with its status dot and one grey line, what picking it does or why it cannot be picked).
+ * The menu is the family's (`wn-overlay wn-menu`), placed by useMenuPlacement (it flips at the
+ * window's edge and caps its height, scrolling, its foot faded while more rows are below:
+ * useMoreBelow) and closed through useOverlayLayer (Escape gives the focus back to the key).
  *
- * Used by a plugin's "Runs on" row (apps-page/PluginRunsOnGroup.tsx).
+ * Used by a plugin's "Runs on" row (apps-page/PluginRunsOnGroup.tsx); a new session draft's
+ * "Runs on" shows the same list in its own flyout (sessions/DraftWhereRow.tsx).
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
-import { MenuCaret } from '@/components/controls';
+import { useMoreBelow } from '@/hooks/useMoreBelow';
 import { SettingsButton } from '@/components/settings/inputs/SettingsButton';
-import { MenuHeading } from '@/components/common/MenuHeading';
-import { HostStatusDot } from '@/components/sessions/path-selector/HostStatusDot';
-import '@/styles/pick-and-nav.css';
-import '@/styles/machine-picker.css';
+import { MachineMenuList, type MachineMenuListHandle, type MachineMenuOption } from './MachineMenuList';
 
-export interface MachinePickerOption {
-  /** '' for Automatic. */
-  key: string;
-  name: string;
-  detail: string;
-  enabled: boolean;
-  picked: boolean;
-  dot: 'on' | 'off' | null;
-}
+export type MachinePickerOption = MachineMenuOption;
 
-export function MachinePicker({ label, heading, options, disabled = false, busy = false, onPick, testId, ariaLabel, describedBy }: {
+export function MachinePicker({ label, heading, options, note, disabled = false, busy = false, onPick, testId, ariaLabel, describedBy }: {
   /** What the key shows: the current choice. */
   label: string;
   /** The menu's heading, and its accessible name. */
   heading: string;
   options: readonly MachinePickerOption[];
+  /** One quiet line under the rows. */
+  note?: string | null;
   disabled?: boolean;
   busy?: boolean;
   onPick: (key: string) => void;
@@ -49,10 +38,12 @@ export function MachinePicker({ label, heading, options, disabled = false, busy 
   const keyRef = useRef<HTMLSpanElement>(null);
   const focusKey = () => keyRef.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
   const menuRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<MachineMenuListHandle>(null);
   const [open, setOpen] = useState(false);
   const byKey = useRef(false);
   const listId = useId();
   const placement = useMenuPlacement(open, keyRef, menuRef, { preferSide: 'down', align: 'right', gap: 4, minHeight: 120, onAnchorLost: () => setOpen(false) });
+  const more = useMoreBelow(menuRef, [open, placement, options.length]);
   useOverlayLayer({
     passOutsideClick: true,
     open,
@@ -62,32 +53,16 @@ export function MachinePicker({ label, heading, options, disabled = false, busy 
       if (reason === 'escape') focusKey();
     },
   });
-  const rows = () => [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
-  // Opened from the keyboard: the focus lands on the current choice.
+  // Opened from the keyboard: the focus lands on the current choice, in view.
   useEffect(() => {
     if (!open || !placement || !byKey.current) return;
     byKey.current = false;
-    (rows().find((r) => r.getAttribute('aria-selected') === 'true') ?? rows()[0])?.focus({ preventScroll: true });
+    listRef.current?.focusCurrent();
   }, [open, placement]);
   const close = () => { setOpen(false); focusKey(); };
   const onMenuKey = (event: KeyboardEvent) => {
-    const list = rows();
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
-      event.preventDefault();
-      const at = list.indexOf(document.activeElement as HTMLElement);
-      const next = event.key === 'Home' ? 0 : event.key === 'End' ? list.length - 1
-        : event.key === 'ArrowDown' ? (at + 1) % list.length : (at - 1 + list.length) % list.length;
-      list[next]?.focus({ preventScroll: true });
-    } else if (event.key === 'Tab') {
-      // The menu is one stop: Tab leaves it, back on the key.
-      event.preventDefault();
-      close();
-    }
-  };
-  const pick = (o: MachinePickerOption) => {
-    if (!o.enabled) return;
-    close();
-    if (!o.picked) onPick(o.key);
+    // The menu is one stop: Tab leaves it, back on the key.
+    if (event.key === 'Tab') { event.preventDefault(); close(); }
   };
   return <>
     <span ref={keyRef}>
@@ -101,6 +76,7 @@ export function MachinePicker({ label, heading, options, disabled = false, busy 
         disabled={disabled}
         busy={busy}
         holdFocus
+        caret
         data-testid={testId}
         onClick={(event) => {
           byKey.current = event.detail === 0;
@@ -108,44 +84,27 @@ export function MachinePicker({ label, heading, options, disabled = false, busy 
         }}
       >
         {label}
-        <MenuCaret />
       </SettingsButton>
     </span>
     {open && createPortal(
       <div
         ref={menuRef}
-        id={listId}
         className="wn-overlay wn-menu machine-picker-menu"
-        role="listbox"
-        aria-label={heading}
         data-testid={`${testId}-menu`}
+        data-more={more ? 'true' : undefined}
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={onMenuKey}
         style={{ ...menuPlacementStyle(placement), zIndex: 'var(--z-menu)' }}
       >
-        <MenuHeading>{heading}</MenuHeading>
-        {options.map((o) => (
-          <button
-            key={o.key || 'automatic'}
-            type="button"
-            role="option"
-            aria-selected={o.picked}
-            aria-disabled={!o.enabled || undefined}
-            data-pick="true"
-            data-testid={`${testId}-option-${o.key || 'automatic'}`}
-            className="machine-pick-row wn-pick-row"
-            onClick={() => pick(o)}
-            onKeyDown={(event) => { if ((event.key === 'Enter' || event.key === ' ') && !o.enabled) event.preventDefault(); }}
-          >
-            <span className="machine-pick-dot" aria-hidden={o.dot ? undefined : true}>
-              {o.dot && <HostStatusDot dot={{ kind: o.dot === 'on' ? 'connected' : 'off', title: o.dot === 'on' ? `${o.name} is online` : `${o.name} is not connected` }} />}
-            </span>
-            <span className="machine-pick-text">
-              <span className="machine-pick-name wn-title wn-pick-name">{o.name}</span>
-              <span className="machine-pick-detail">{o.detail}</span>
-            </span>
-          </button>
-        ))}
+        <MachineMenuList
+          ref={listRef}
+          id={listId}
+          heading={heading}
+          options={options}
+          note={note}
+          rowTestId={(key) => `${testId}-option-${key}`}
+          onPick={(o) => { close(); if (!o.picked) onPick(o.key); }}
+        />
       </div>,
       document.body,
     )}

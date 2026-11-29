@@ -42,3 +42,18 @@
 /* A row that cannot be picked: the menu's unavailable row, its words greyed and no hover fill. */
 .machine-pick-row[aria-disabled='true'] { cursor: default; }
 .machine-pick-row[aria-disabled='true'] .machine-pick-name { color: var(--fg-muted); }
+
+/* The list inside the menu (MachineMenuList): the menu box scrolls; the list is its content. */
+.machine-menu-list { display: flex; flex-direction: column; }
+/* One quiet line under the rows: what a pick means where it is not plain (a pick of this machine
+   that counts as Automatic). */
+.machine-menu-note {
+  margin: 4px 0 0;
+  padding: 8px var(--overlay-row-pad-x) 4px;
+  border-top: 1px solid var(--border);
+  font-size: var(--font-size-sm);
+  color: var(--fg-muted);
+}
+
+/* A receipt's detail, opened from its notice: its own line under the receipt. */
+.plugin-runs-on-said-more { display: block; margin-top: 4px; color: var(--fg-muted); }

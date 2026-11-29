@@ -140,7 +140,8 @@ describe('pickers show the current item by colour', () => {
       ['web/src/components/tasks/FilterValueList.tsx', /' wn-pick-row'/],
       // The Where picker's and the draft's place rows: one row, DraftPlaceRow.
       ['web/src/components/sessions/DraftPlaceRow.tsx', /draft-v6-wm-row wn-pick-row/],
-      ['web/src/components/sessions/DraftWhereRow.tsx', /draft-v6-option wn-pick-row/],
+      // A machine row, wherever a machine is picked (a plugin's Runs on, the draft's Runs on).
+      ['web/src/components/hosts/MachineMenuList.tsx', /machine-pick-row wn-pick-row/],
       ['web/src/components/sessions/DraftProjectMenu.tsx', /draft-v6-option wn-pick-row/],
     ] as const) expect(read(f), f).toMatch(re)
     // An on/off toggle is a switch.

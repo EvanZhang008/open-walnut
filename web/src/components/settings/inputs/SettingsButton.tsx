@@ -7,6 +7,7 @@
  */
 import { createContext, useContext, type ButtonHTMLAttributes, ReactNode } from 'react'
 import { keepPress } from '../../controls/press-keeps-target'
+import { MenuCaret } from '../../controls/Disclosure'
 import '@/styles/settings-controls.css'
 
 /**
@@ -31,6 +32,8 @@ export interface SettingsButtonProps extends ButtonHTMLAttributes<HTMLButtonElem
    * disabled button drops the focus to the page, and WebKit drops it later with no event).
    */
   holdFocus?: boolean
+  /** A key that opens a menu: its caret in a slot of its own, 4px after the label (never inside the words). */
+  caret?: boolean
   children?: ReactNode
   'data-testid'?: string
 }
@@ -58,6 +61,7 @@ export function SettingsButton({
   className,
   disabled,
   holdFocus = false,
+  caret = false,
   onClick,
   onPointerDown,
   ...rest
@@ -74,7 +78,7 @@ export function SettingsButton({
       // WebKit only tabs to buttons with an explicit tabindex (N20); a caller's own wins.
       tabIndex={0}
       {...rest}
-      className={`btn${size === 'small' ? ' btn-sm' : ''}${VARIANT_CLASS[variant]}${className ? ` ${className}` : ''}`}
+      className={`btn${size === 'small' ? ' btn-sm' : ''}${VARIANT_CLASS[variant]}${caret ? ' btn-with-caret' : ''}${className ? ` ${className}` : ''}`}
       data-variant={variant}
       disabled={off && !holdFocus}
       aria-disabled={off && holdFocus ? true : rest['aria-disabled']}
@@ -86,6 +90,7 @@ export function SettingsButton({
       <span className="btn-reserve" data-r1={r1 || undefined} data-r2={r2 || undefined}>
         <span className="btn-label">{showing}</span>
       </span>
+      {caret && <MenuCaret />}
     </button>
   )
 }

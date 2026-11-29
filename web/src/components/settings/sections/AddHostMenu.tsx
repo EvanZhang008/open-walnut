@@ -14,7 +14,6 @@ import { ContextMenu } from '@/components/common/ContextMenu';
 import { useMenuButton } from './useMenuButton';
 import { useFocusAcrossRemount } from '@/utils/focus-across-remount';
 import { SettingsButton } from '../inputs/SettingsButton';
-import { MenuCaret } from '@/components/controls';
 import { localHostWords } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 
@@ -39,8 +38,8 @@ export function AddHostButton({ onJoin, onSsh, onPick }: { onJoin: () => void; o
   useFocusAcrossRemount('remote-hosts-add', anchor, () => menuOpen.current);
   return (
     <span ref={anchor} className="rh-add-anchor">
-      <SettingsButton variant="primary" data-testid="remote-hosts-add" {...buttonProps}>
-        Add host <MenuCaret />
+      <SettingsButton variant="primary" data-testid="remote-hosts-add" caret {...buttonProps}>
+        Add host
       </SettingsButton>
       {menu && (
         <ContextMenu

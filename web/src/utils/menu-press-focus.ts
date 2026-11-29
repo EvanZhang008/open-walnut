@@ -10,7 +10,8 @@
  * focuses any element with a `tabindex` on a press, which every ContextMenu row has, and other
  * engines focus every button.
  *
- * So the engine's own focus-on-press never runs for an item of a `[role="menu"]`: the mousedown's
+ * So the engine's own focus-on-press never runs for an item of a `[role="menu"]` (or an option of a
+ * `[role="listbox"]`): the mousedown's
  * default is prevented, and once the press has been dispatched the item is focused by script with
  * `preventScroll`, which is the same focus without the scroll. Focus still lands where it always
  * did, so a menu that stays open keeps answering Space and Enter on the item just pressed
@@ -25,7 +26,9 @@
  */
 
 const FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), label';
-const ITEM = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]';
+// A listbox's option is a menu row too (the machine pickers, MachineMenuList): 2026-11-29 review, L4.
+const ITEM = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"]';
+const MENU = '[role="menu"], [role="listbox"]';
 // What an engine focuses on a press: a button, a link, anything with a tabindex.
 const FOCUSABLE = 'button:not([disabled]), a[href], [tabindex]';
 
@@ -38,7 +41,7 @@ export function menuPressItem(target: EventTarget | null): HTMLElement | null {
   if (!el) return null;
   const item = el.closest<HTMLElement>(ITEM);
   if (!item) return null;
-  const menu = item.closest('[role="menu"]');
+  const menu = item.closest(MENU);
   if (!menu) return null;
   const field = el.closest(FIELD);
   if (field && item.contains(field)) return null;

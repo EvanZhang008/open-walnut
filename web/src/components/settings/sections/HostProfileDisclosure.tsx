@@ -19,7 +19,6 @@ import { AgentText } from '@/components/common/AgentText';
 import { log } from '@/utils/log';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { SettingsRow } from '../SettingsSection';
-import { MenuCaret } from '@/components/controls';
 import { MicField, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation } from '@/hooks/useSendAfterDictation';
 import { focusLanded } from '@/utils/focus-landed';
@@ -209,13 +208,13 @@ export function HostProfileDisclosure({ hp, alias, name }: { hp: HostProfileStat
                     aria-label={`Kind of ${name}`}
                     disabled={busy === 'kind'}
                     holdFocus
+                    caret
                     onClick={() => {
                       const r = kindBtn.current?.getBoundingClientRect();
                       if (r) setPicker({ x: r.left, y: r.bottom + 2 });
                     }}
                   >
                     {hostKindLabel(profile.kind)}{profile.kindSetByUser ? '' : ' (automatic)'}
-                    <MenuCaret />
                   </SettingsButton>
                   </span>
                 }

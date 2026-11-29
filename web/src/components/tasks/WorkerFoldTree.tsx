@@ -5,7 +5,7 @@
  * as a row of its own (an up arrow off a line), or puts it back (the arrow down). Icons, not words:
  * the user found the words too wordy and picked design 7 of ten, with the control at the END of the
  * line and a hint the moment the pointer is on it (2026-11-11: "一定要放到后面 ... 立马就显示一个
- * hover over"), so the hint is data-tip drawn at once by common/hover-tip.ts, never a native title with its delay.
+ * hover over"), so the hint is data-hover-tip drawn at once by common/hover-tip.ts, never a native title with its delay.
  */
 import { useEffect } from 'react';
 import type { Task } from '@open-walnut/core';
@@ -39,7 +39,7 @@ export interface WorkerFoldCtl {
     removing it from its leader (2026-11-20: "it means just monitor the status seperately not remove
     it from the parent"). */
 function tipProps(words: string) {
-  return { 'aria-label': words, 'data-tip': words };
+  return { 'aria-label': words, 'data-hover-tip': words };
 }
 
 export function workerWord(n: number): string {

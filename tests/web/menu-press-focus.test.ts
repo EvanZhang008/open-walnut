@@ -21,6 +21,10 @@ function page() {
       <div role="menuitem" id="drag" draggable="true"><span id="drag-label">Drag me</span></div>
       <div class="wn-context-menu-reason" id="reason">Why</div>
     </div>
+    <div role="listbox" id="machines">
+      <button role="option" id="option"><span id="option-name">Home Mac</span></button>
+    </div>
+    <button role="option" id="loose-option">Not in a list</button>
     <button role="menuitem" id="stray">Not in a menu</button>
     <button id="plain">Plain</button>
   </body></html>`);
@@ -36,6 +40,11 @@ describe('menuPressItem', () => {
     expect(menuPressItem(at('label'))).toBe(at('item'));
     expect(menuPressItem(at('label')!.firstChild)).toBe(at('item'));
     for (const id of ['radio', 'check', 'stopper']) expect(menuPressItem(at(id)), id).toBe(at(id));
+  });
+
+  it('takes a listbox option too (the machine pickers), and no option outside a list', () => {
+    expect(menuPressItem(at('option-name'))).toBe(at('option'));
+    expect(menuPressItem(at('loose-option'))).toBeNull();
   });
 
   it('leaves a field inside an item, a drag source and anything outside an item alone', () => {

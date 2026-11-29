@@ -1,26 +1,27 @@
 /**
  * The one tooltip a control shows the moment the pointer or the keyboard focus is on it, never a
  * native title with its delay (2026-11-11, the worker folds: "立马就显示一个 hover over"): a control
- * with `data-tip` shows its words in one fixed `wn-tip` box on the body. It is placed above the control by default, or below or at its right (`data-tip-side`), on
+ * with `data-hover-tip` shows its words in one fixed `wn-tip` box on the body. It is placed above the control by default, or below or at its right (`data-hover-tip-side`), on
  * the other side when there is no room, and kept inside the window, so a narrow column or its
  * scroller never cuts it off. A disabled key that says why it cannot be pressed (aria-disabled, so
- * Tab still reaches it) carries its reason this way, and names the same words with aria-describedby.
+ * Tab still reaches it) carries its reason this way, and names the same words with aria-describedby;
+ * on a phone, with no hover, a tap on it shows the reason.
  */
-const SELECTOR = '[data-tip]';
+const SELECTOR = '[data-hover-tip]';
 const GAP = 6;
 const EDGE = 6;
 
 let installed = false;
 let box: HTMLDivElement | null = null;
 let anchor: HTMLElement | null = null;
-/** What opened the box: a pointer leaving hides only a hover's, a blur only a focus's. */
-let source: 'hover' | 'focus' = 'hover';
+/** What opened the box: a pointer leaving hides only a hover's, a blur only a focus's, a press elsewhere a tap's. */
+let source: 'hover' | 'focus' | 'tap' = 'hover';
 let watch: number | null = null;
 /** Where the pointer last was: WebKit sends no pointerout when the layout moves a control away. */
 let px = -1;
 let py = -1;
 
-const wordsOf = (el: HTMLElement): string => el.dataset.tip ?? '';
+const wordsOf = (el: HTMLElement): string => el.dataset.hoverTip ?? '';
 
 function hide(): void {
   anchor = null;
@@ -41,7 +42,7 @@ function place(el: HTMLElement): void {
   const r = el.getBoundingClientRect();
   const w = box.offsetWidth;
   const h = box.offsetHeight;
-  const side = el.dataset.tipSide;
+  const side = el.dataset.hoverTipSide;
   let left: number;
   let top: number;
   if (side === 'right' && r.right + GAP + w <= window.innerWidth - EDGE) {
@@ -72,7 +73,7 @@ function follow(): void {
   place(anchor);
 }
 
-function show(el: HTMLElement, from: 'hover' | 'focus'): void {
+function show(el: HTMLElement, from: 'hover' | 'focus' | 'tap'): void {
   if (!wordsOf(el)) return;
   anchor = el;
   source = from;
@@ -105,7 +106,17 @@ export function installHoverTip(): void {
     const el = tipOf(e.target);
     if (el && el.matches(':focus-visible')) show(el, 'focus');
   }, true);
-  document.addEventListener('focusout', (e) => { if (anchor && tipOf(e.target) === anchor) hide(); }, true);
+  document.addEventListener('focusout', (e) => { if (anchor && source === 'focus' && tipOf(e.target) === anchor) hide(); }, true);
+  // A phone has no hover and its taps rarely focus: a tap on a control that rests (aria-disabled)
+  // shows why, until the next press somewhere else.
+  document.addEventListener('click', (e) => {
+    const el = tipOf(e.target);
+    const resting = e.target instanceof Element && !!e.target.closest('[aria-disabled="true"]');
+    if (el && resting && el !== anchor) show(el, 'tap');
+  }, true);
+  document.addEventListener('pointerdown', (e) => {
+    if (anchor && source === 'tap' && !(e.target instanceof Node && anchor.contains(e.target))) hide();
+  }, true);
   // A scroll (one a keyboard focus starts, or another pane's) moves the control: the box follows it.
   document.addEventListener('scroll', follow, true);
   window.addEventListener('blur', hide);
