@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { snapshotTo, HOME_PLACE } from '../../../../src/core/standby/index.js'
-import { removeTree, carryTargetDir } from '../../../../src/core/standby/target-files.js'
+import { removeTree, carryTargetDir, carryOrgTargetDir } from '../../../../src/core/standby/target-files.js'
 import { carryBehindLine, carryPlace, carrySelection, carrySize, carrySource, engineFolderUnder, homeEngineFolder, placeCarriedRecords, type PlaceDeps } from '../../../../src/core/leader/switch/session-carry.js'
 import { carryRefusal } from '../../../../src/core/leader/switch/target-job.js'
 import { finishSwitchStop, forgetHandedOver } from '../../../../src/core/leader/switch/final-stop.js'
@@ -281,6 +281,10 @@ describe('after the commit: the records into the new folder', () => {
 
   it('places each record under the new folder name, starts a supervised idle session, and removes the carry', async () => {
     const t = setup()
+    // The org nodes' own carry (carry-org/, beside carry/) is not the home's: placing the home's records leaves it whole.
+    const orgCopy = path.join(carryOrgTargetDir(t.standby), 'copy', 'projects', '-org-vp', `${sid(9)}.jsonl`)
+    fs.mkdirSync(path.dirname(orgCopy), { recursive: true })
+    fs.writeFileSync(orgCopy, '{"org":1}\n')
     const r = await placeCarriedRecords({ switchId: 'S1', home: t.newHome, standbyDir: t.standby, homeFolderFrom: t.fromF, engineDir: t.eng, deps: t.deps })
     const toF = homeEngineFolder(t.newHome)!
     expect(r.conflicts).toEqual([])
@@ -295,6 +299,7 @@ describe('after the commit: the records into the new folder', () => {
     expect(t.rows.get(sid(1))!.leaderSwitch!.moved!.records).toBe('placed')
     expect(t.calls).toEqual([`release ${sid(1)}`, `start ${sid(1)}`, `release ${sid(2)}`])
     expect(fs.existsSync(carryTargetDir(t.standby))).toBe(false)
+    expect(fs.readFileSync(orgCopy, 'utf8')).toBe('{"org":1}\n')
     // Done once: a second pass finds nothing pending.
     expect((await placeCarriedRecords({ switchId: 'S1', home: t.newHome, standbyDir: t.standby, homeFolderFrom: t.fromF, engineDir: t.eng, deps: t.deps })).sessions).toBe(0)
   })

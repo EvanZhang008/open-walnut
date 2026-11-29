@@ -7,11 +7,14 @@
 import { Router } from 'express'
 import { WALNUT_HOME } from '../../constants.js'
 import { readFollowState } from '../../core/org/agents-follow.js'
-import { readPromoted } from '../../core/leader/switch/records.js'
 
 export const agentsFollowRouter = Router()
 
 agentsFollowRouter.get('/agents-follow', async (_req, res) => {
-  const [state, promoted] = await Promise.all([readFollowState(WALNUT_HOME), Promise.resolve().then(() => readPromoted(WALNUT_HOME)).catch(() => null)])
+  // The switch's records load on a call only (flag-off-imports.test.ts: nothing imports the switch statically).
+  const [state, promoted] = await Promise.all([
+    readFollowState(WALNUT_HOME),
+    import('../../core/leader/switch/records.js').then(({ readPromoted }) => readPromoted(WALNUT_HOME)).catch(() => null),
+  ])
   res.json({ ...state, current: promoted ? { switchId: promoted.switchId, ...(promoted.state ? { state: promoted.state } : {}) } : null })
 })
