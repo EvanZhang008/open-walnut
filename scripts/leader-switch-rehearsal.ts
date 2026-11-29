@@ -20,6 +20,9 @@
  * A's home checked by its manifest classes; `--as-installed` keeps A's daemon state where an
  * installed one does (inside the home). It needs the built app (`bun run build`). Everything
  * stays inside <work dir>; nothing reads ~/.open-walnut or uses :3456.
+ * `--plugin-backend` runs a plugin backend on the machine that led before, in the console's world
+ * (leader-switch/plugin-backend-rehearsal.ts, experiment plugin_backend_on_host): its routes, tool,
+ * writes and sends through B, A cut off, moving back refused, the flag off. Not part of `--all`.
  * `--remote` is rehearsal (a) of the switch between machines (leader-switch/remote-rehearsal.ts): three
  * machines with their own HOME, machine id and real daemon, the companion, every link a proxy the run cuts
  * or slows; it is not part of `--all` (`--only` picks scenarios, `--gb N` the size for the downtime runs). It runs
@@ -56,7 +59,7 @@ import { KILL_POINTS, TRIAL_FAILURES, rehearseCancel, rehearseCancelAfterCommit,
 const args = process.argv.slice(2)
 const root = args[0]
 if (!root || root.startsWith('--')) {
-  console.error('usage: bun scripts/leader-switch-rehearsal.ts <work dir> [--gb N [--filler tracked|ignored]] [--kills] [--stops] [--trials] [--flag-off] [--restarts] [--paths] [--console] [--all] [--no-back] [--port-base N] [--keep]')
+  console.error('usage: bun scripts/leader-switch-rehearsal.ts <work dir> [--gb N [--filler tracked|ignored]] [--kills] [--stops] [--trials] [--flag-off] [--restarts] [--paths] [--console] [--plugin-backend] [--all] [--no-back] [--port-base N] [--keep]')
   process.exit(2)
 }
 const has = (f: string) => args.includes(f)
@@ -313,7 +316,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   }
 }
 
-const main = !has('--kills') && !has('--stops') && !has('--trials') && !has('--flag-off') && !has('--restarts') && !has('--paths') && !has('--console') && !has('--takeover')
+const main = !has('--kills') && !has('--stops') && !has('--trials') && !has('--flag-off') && !has('--restarts') && !has('--paths') && !has('--console') && !has('--takeover') && !has('--plugin-backend')
 if (main || all) {
   await rehearseLedgerControl(path.join(work, 'ledger-control'), print, ports())
   const r = await rehearseSwitchAndBack(path.join(work, 'main'), print, { ...ports(), fillerGb: gb, filler, noBack: has('--no-back'), log })
@@ -341,6 +344,10 @@ if (has('--console') || all) {
   const awayAt = args.indexOf('--away-seconds')
   const dir = path.join(work, has('--as-installed') ? 'console-as-installed' : 'console')
   await rehearseConsole(dir, print, { ...ports(), asInstalled: has('--as-installed'), awaySeconds: awayAt >= 0 ? Number(args[awayAt + 1]) : 60, log, ...(await consoleExtras(dir)) })
+}
+if (has('--plugin-backend')) {
+  const { rehearsePluginBackend } = await import('./leader-switch/plugin-backend-rehearsal.js')
+  await rehearsePluginBackend(path.join(work, 'plugin-backend'), print, { ...ports(), log })
 }
 if (has('--flag-off') || all) {
   await rehearseFlagOff(path.join(work, 'flag-off'), print, ports())
