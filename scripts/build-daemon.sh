@@ -319,6 +319,7 @@ SOURCES=(
   src/providers/launcher-leaving.ts
   src/providers/host-runtime-core.ts
   src/providers/session-shell.ts
+  src/providers/session-env.ts
   src/providers/host-fix-core.ts
   src/providers/claude-install-core.ts
   src/providers/claude-download-core.ts

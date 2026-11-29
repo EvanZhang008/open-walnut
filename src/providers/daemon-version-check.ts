@@ -425,6 +425,7 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/host-runtime-core.ts',
   // The shell a session starts in and its spawn preamble, shell_setup included.
   'src/providers/session-shell.ts',
+  'src/providers/session-env.ts',
   // host.fix (install claude / gcc, build dtach): same import-or-inline rule.
   'src/providers/host-fix-core.ts',
   // Its Claude Code installer (resumable download) and dtach build: same rule.
