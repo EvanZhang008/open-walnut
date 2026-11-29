@@ -311,16 +311,18 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
 
         <div className="cal-item-footer">
           {isEvent && onHideEvent && (
-            <button className="cal-item-hide" onClick={() => { onHideEvent(item.event.id); onClose(); }}>Hide event</button>
+            <button type="button" className="btn btn-sm" onClick={() => { onHideEvent(item.event.id); onClose(); }}>Hide event</button>
           )}
           {!readonly && (
-            <button className="cal-item-save" disabled={invalid || (isEvent && !title.trim() && !saveGate.micBusy && !saveGate.waiting)} onClick={saveGate.send} {...dictationWaitProps(saveGate)}>
+            <button type="button" className="btn btn-sm btn-primary cal-item-save" disabled={invalid || (isEvent && !title.trim() && !saveGate.micBusy && !saveGate.waiting)} onClick={saveGate.send} {...dictationWaitProps(saveGate)}>
               Save
             </button>
           )}
           {isEvent && !readonly && onDeleteEvent && (
             <button
-              className="cal-item-danger"
+              type="button"
+              // Delete is the red-worded key; its second press, "Really delete?", the solid red confirm.
+              className={confirmDelete ? 'btn btn-sm btn-primary btn-danger' : 'btn btn-sm btn-danger'}
               onClick={() => {
                 if (!confirmDelete) {
                   setConfirmDelete(true);
@@ -337,6 +339,8 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
           )}
           {!isEvent && onSaveTaskWhen && (
             <button
+              type="button"
+              className="btn btn-sm"
               onClick={() => {
                 onSaveTaskWhen(item, '');
                 onClose();
@@ -346,7 +350,7 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
             </button>
           )}
           {!isEvent && (
-            <button className="cal-item-open" onClick={() => openTaskHere(item.task.id, navigate)}>
+            <button type="button" className="btn btn-sm cal-item-open" onClick={() => openTaskHere(item.task.id, navigate)}>
               Open task
             </button>
           )}

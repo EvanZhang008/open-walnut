@@ -1,0 +1,233 @@
+/**
+ * The Calendar's event dialogs draw their keys with the button family (styles/buttons.css), and a key
+ * that cannot be pressed reads at full strength (standard.md, "The off key"; the user's pick of
+ * 2026-11-29). Through the real UI and the fixture server's mock calendar (test-server.ts); every
+ * event this spec makes is its own and deleted after.
+ *
+ *   - An event: Hide event, Save, Delete in that order, each a small family key: Save the blue main
+ *     key, Delete red-worded, its second press ("Really delete?") the solid red confirm.
+ *   - Save with no title: off, opaque, the off words on the plain key's grey.
+ *   - A read-only calendar's event: Hide event alone.
+ *   - A new event: Cancel the quiet key, Add event off until it has a title, blue once it can be
+ *     pressed, and blue while it adds (aria-busy: it is busy, not off).
+ *   - A task: Save, Unschedule and Open task, Open task at the row's end.
+ */
+import { test, expect, type Page, type Locator } from '@playwright/test'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { calendarSlotPoint } from './calendar-helpers'
+
+test.use({ viewport: { width: 1280, height: 900 } })
+test.setTimeout(120_000)
+
+const API = `http://localhost:${process.env.PW_TEST_PORT ?? 3457}`
+
+function localDay(offset = 0): string {
+  const d = new Date()
+  d.setDate(d.getDate() + offset)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+async function openCalendar(page: Page): Promise<void> {
+  await page.goto('/')
+  await page.waitForLoadState('networkidle')
+  await page.click('a[href="/calendar"]')
+  await expect(page.locator('.cal-toolbar')).toBeVisible()
+}
+
+type Look = { cls: string; opacity: string; color: string; bg: string; radius: number; height: number }
+async function look(key: Locator): Promise<Look> {
+  return key.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return { cls: el.className, opacity: cs.opacity, color: cs.color, bg: cs.backgroundColor, radius: parseFloat(cs.borderTopLeftRadius), height: el.getBoundingClientRect().height }
+  })
+}
+
+/** What the family draws for these classes (and the off words), read from probe keys put beside the
+ *  dialog's own (a surface can set the grey under a key: --btn-under). */
+async function family(host: Locator): Promise<{ plainBg: string; primaryBg: string; dangerText: string; dangerFill: string; offText: string; ghostBg: string }> {
+  return host.evaluate((root) => {
+    const probe = (cls: string) => {
+      const b = document.createElement('button')
+      b.className = cls
+      b.textContent = 'probe'
+      root.appendChild(b)
+      const cs = getComputedStyle(b)
+      const out = { bg: cs.backgroundColor, color: cs.color }
+      b.remove()
+      return out
+    }
+    const words = document.createElement('span')
+    words.style.color = 'var(--btn-off-text)'
+    root.appendChild(words)
+    const offText = getComputedStyle(words).color
+    words.remove()
+    return {
+      plainBg: probe('btn btn-sm').bg,
+      primaryBg: probe('btn btn-sm btn-primary').bg,
+      dangerText: probe('btn btn-sm btn-danger').color,
+      dangerFill: probe('btn btn-sm btn-primary btn-danger').bg,
+      offText,
+      ghostBg: probe('btn btn-sm btn-ghost').bg,
+    }
+  })
+}
+
+async function createEvent(title: string, calendarId = 'cal-home', hour = 20): Promise<string> {
+  const today = localDay(0)
+  const res = await fetch(`${API}/api/calendar/events`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ calendarId, title, start: `${today}T${hour}:00:00`, end: `${today}T${hour}:30:00` }),
+  })
+  expect(res.ok).toBe(true)
+  return ((await res.json()) as { event: { id: string } }).event.id
+}
+
+async function eventExists(id: string): Promise<boolean> {
+  const today = localDay(0)
+  const res = await fetch(`${API}/api/calendar/events?from=${today}&to=${today}`)
+  const body = (await res.json()) as { events: Array<{ id: string }> }
+  return body.events.some((e) => e.id === id)
+}
+
+test.beforeEach(async ({ page }) => {
+  await isolateUiPrefs(page)
+  await page.addInitScript(() => localStorage.setItem('open-walnut-calendar-grid-settings', JSON.stringify({ zoom: 1, fullDay: true })))
+})
+
+test('an event: Hide event, Save and Delete are the family keys; Save off reads at full strength', async ({ page }) => {
+  const today = localDay(0)
+  const id = await createEvent(`CalKeys ${Date.now()}`)
+  try {
+    await openCalendar(page)
+    const chip = page.locator(`.cal-day-col .cal-chip[data-day="${today}"][data-item-id="event:${id}"]`)
+    await chip.scrollIntoViewIfNeeded()
+    await chip.click()
+    const popover = page.getByTestId('cal-item-popover')
+    await expect(popover).toBeVisible()
+    const fam = await family(popover.locator('.cal-item-footer'))
+
+    const keys = popover.locator('.cal-item-footer > button')
+    await expect(keys).toHaveText(['Hide event', 'Save', 'Delete'])
+    const [hide, save, del] = [keys.nth(0), keys.nth(1), keys.nth(2)]
+    for (const k of [hide, save, del]) {
+      const l = await look(k)
+      expect(l.cls).toMatch(/(^|\s)btn btn-sm(\s|$)/)
+      expect(l.radius, 'a family key is round').toBeGreaterThanOrEqual(l.height / 2 - 0.5)
+      expect(l.height).toBe(28)
+    }
+    expect((await look(hide)).bg).toBe(fam.plainBg)
+    expect((await look(save)).bg).toBe(fam.primaryBg)
+    expect((await look(del)).color).toBe(fam.dangerText)
+
+    // No title: Save cannot be pressed. It loses its blue and reads the off words at full strength.
+    await popover.locator('.cal-item-title').fill('')
+    await expect(save).toBeDisabled()
+    const off = await look(save)
+    expect(off.opacity).toBe('1')
+    expect(off.color).toBe(fam.offText)
+    expect(off.bg).toBe(fam.plainBg)
+    expect(off.bg).not.toBe(fam.primaryBg)
+
+    // Delete's first press arms it: the solid red confirm. Escape leaves the event as it was.
+    await del.click()
+    await expect(del).toHaveText('Really delete?')
+    expect((await look(del)).bg).toBe(fam.dangerFill)
+    await page.keyboard.press('Escape')
+    await expect(popover).toHaveCount(0)
+    expect(await eventExists(id)).toBe(true)
+  } finally {
+    await fetch(`${API}/api/calendar/events/${id}`, { method: 'DELETE' })
+  }
+})
+
+test('a read-only calendar\'s event shows Hide event alone', async ({ page }) => {
+  await openCalendar(page)
+  await page.locator('.cal-grid-allday .cal-chip[data-item-id="event:ev-e2e-holiday"]').click()
+  const popover = page.getByTestId('cal-item-popover')
+  await expect(popover).toBeVisible()
+  await expect(popover.locator('.cal-item-footer > button')).toHaveText(['Hide event'])
+  expect((await look(popover.locator('.cal-item-footer > button').first())).cls).toMatch(/(^|\s)btn btn-sm(\s|$)/)
+  await page.keyboard.press('Escape')
+})
+
+test('a new event: Cancel is the quiet key; Add event is off until it has a title, and blue while it adds', async ({ page }) => {
+  const today = localDay(0)
+  const title = `CalKeysNew ${Date.now()}`
+  await openCalendar(page)
+  const point = await calendarSlotPoint(page, today, 15)
+  await page.mouse.click(point.x, point.y)
+  const popover = page.locator('.cal-create-popover')
+  await expect(popover).toBeVisible()
+  await popover.locator('.cal-create-tabs [role="radio"]:has-text("Event")').click()
+  const fam = await family(popover.locator('.cal-event-form-footer'))
+
+  const cancel = popover.getByRole('button', { name: 'Cancel', exact: true })
+  const add = popover.locator('.cal-event-form-create')
+  expect((await look(cancel)).cls).toMatch(/(^|\s)btn btn-sm btn-ghost(\s|$)/)
+  expect((await look(cancel)).bg).toBe(fam.ghostBg)
+
+  await popover.locator('.cal-event-form-title').fill('')
+  await expect(add).toBeDisabled()
+  const off = await look(add)
+  expect(off.opacity).toBe('1')
+  expect(off.color).toBe(fam.offText)
+  expect(off.bg).toBe(fam.plainBg)
+
+  await popover.locator('.cal-event-form-title').fill(title)
+  await expect(popover.getByTestId('cal-event-form-calendar')).toBeEnabled()
+  await expect(add).toBeEnabled()
+  expect((await look(add)).bg).toBe(fam.primaryBg)
+
+  // While it adds (the fixture's write held back), it says so and keeps its blue: busy, not off.
+  let release!: () => void
+  const held = new Promise<void>((r) => { release = r })
+  await page.route('**/api/calendar/events', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    await held
+    await route.continue()
+  })
+  await add.click()
+  await expect(add).toHaveText('Adding…')
+  await expect(add).toHaveAttribute('aria-busy', 'true')
+  const busy = await look(add)
+  expect(busy.opacity).toBe('1')
+  expect(busy.bg).toBe(fam.primaryBg)
+  release()
+  let createdId: string | undefined
+  await expect.poll(async () => {
+    const res = await fetch(`${API}/api/calendar/events?from=${today}&to=${today}`)
+    createdId = ((await res.json()) as { events: Array<{ id: string; title: string }> }).events.find((e) => e.title === title)?.id
+    return createdId
+  }, { timeout: 10_000 }).toBeTruthy()
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  if (createdId) await fetch(`${API}/api/calendar/events/${encodeURIComponent(createdId)}`, { method: 'DELETE' })
+})
+
+test('a task: Save, Unschedule and Open task are family keys, Open task at the end', async ({ page }) => {
+  const today = localDay(0)
+  const res = await fetch(`${API}/api/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: `CalKeysTask ${Date.now()}`, source: 'local', start_date: `${today}T04:00:00` }),
+  })
+  const { task } = (await res.json()) as { task: { id: string } }
+  try {
+    await openCalendar(page)
+    const chip = page.locator(`.cal-chip[data-item-id="task-start:${task.id}"]`)
+    await chip.scrollIntoViewIfNeeded()
+    await chip.click()
+    const popover = page.getByTestId('cal-item-popover')
+    await expect(popover).toBeVisible()
+    const keys = popover.locator('.cal-item-footer > button')
+    await expect(keys).toHaveText(['Save', 'Unschedule', 'Open task'])
+    for (let i = 0; i < 3; i++) expect((await look(keys.nth(i))).cls).toMatch(/(^|\s)btn btn-sm(\s|$)/)
+    const footer = (await popover.locator('.cal-item-footer').boundingBox())!
+    const open = (await keys.nth(2).boundingBox())!
+    expect(Math.abs(footer.x + footer.width - (open.x + open.width))).toBeLessThan(1.5)
+    await page.keyboard.press('Escape')
+  } finally {
+    await fetch(`${API}/api/tasks/${task.id}`, { method: 'DELETE' })
+  }
+})

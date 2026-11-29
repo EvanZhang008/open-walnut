@@ -25370,34 +25370,6 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   gap: 8px;
 }
 
-.cal-form-btn {
-  height: 28px;
-  padding: 0 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: var(--card-bg);
-  color: var(--fg);
-  font-size: var(--font-size-md);
-  cursor: pointer;
-}
-
-.cal-event-form-create {
-  /* The accent a shade deeper: white on the plain accent reads 4.0:1 (light) and
-     3.7:1 (dark), this one 6.3:1 and 5.5:1. */
-  --cal-create-fill: color-mix(in srgb, var(--accent) 78%, #000);
-  border-color: var(--cal-create-fill);
-  background: var(--cal-create-fill);
-  color: var(--on-accent);
-  font-weight: 600;
-}
-
-.cal-event-form-create:disabled {
-  border-color: transparent;
-  background: var(--btn-off-fill);
-  color: var(--btn-off-text);
-  cursor: default;
-}
-
 /* --- Settings → Calendar ------------------------------------------------------ */
 .cal-settings-account {
   margin-top: 10px;
@@ -25738,38 +25710,8 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   align-items: center;
 }
 
-.cal-item-footer button {
-  height: 27px;
-  padding: 0 11px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--card-bg);
-  color: var(--fg);
-  font-size: var(--font-size-md);
-  cursor: pointer;
-}
-
-.cal-item-footer button:hover {
-  background: var(--bg-hover);
-}
-
-.cal-item-save {
-  background: var(--accent) !important;
-  border-color: var(--accent) !important;
-  color: var(--on-accent) !important;
-}
-
-.cal-item-save:disabled {
-  border-color: transparent !important;
-  background: var(--btn-off-fill) !important;
-  color: var(--btn-off-text) !important;
-  cursor: default;
-}
-
-.cal-item-danger {
-  color: var(--error) !important;
-}
-
+/* Its keys are the family's (.btn btn-sm: Hide event, Save the main one, Delete red-worded); the
+   footer only lays them out. */
 .cal-item-open {
   margin-left: auto;
 }

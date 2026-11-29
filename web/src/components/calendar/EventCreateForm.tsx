@@ -268,10 +268,12 @@ export function EventCreateForm({
 
       {error && <div className="cal-event-form-error cal-event-form-error-box">{error}</div>}
       <div className="cal-event-form-footer">
-        <button className="cal-form-btn" onClick={() => { titleDraft.clear(); onClose(); }}>Cancel</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => { titleDraft.clear(); onClose(); }}>Cancel</button>
         <button
-          className="cal-form-btn cal-event-form-create"
+          type="button"
+          className="btn btn-sm btn-primary cal-event-form-create"
           disabled={(!title.trim() && !gate.micBusy && !gate.waiting) || !calendarId || submitting || invalid}
+          aria-busy={submitting || undefined}
           onClick={gate.send}
           {...dictationWaitProps(gate)}
         >
