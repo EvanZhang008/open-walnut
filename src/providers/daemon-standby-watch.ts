@@ -37,7 +37,7 @@ import { HANDED_OVER_STANDBY_FILE, handedOverStandbyDir, parseStandbyWatchPointe
  * switchFolder, TAKEOVER_ID_PREFIX, targetStateName; takeover.ts copyHomeOf). Spelled here: the daemon bundle loads
  * nothing of the switch. tests/providers/daemon-standby-watch.test.ts holds them equal.
  */
-export const STANDBY_FOLDER_NAMES = { copy: 'copy', switchFolder: 'switch', takeoverPrefix: 'takeover-', stateSuffix: '.state.json' } as const
+export const STANDBY_FOLDER_NAMES = { copy: 'copy', stateFile: 'standby.json', switchFolder: 'switch', takeoverPrefix: 'takeover-', stateSuffix: '.state.json' } as const
 
 interface WatchChild {
   pid?: number
@@ -156,17 +156,34 @@ export function createDaemonStandbyWatch(deps: DaemonStandbyWatchDeps) {
     return fsp.stat(p).then((st) => st.isDirectory(), () => false)
   }
 
-  /** The id of a takeover of `dir` that made this machine the leader, or null. */
+  /**
+   * The id of a takeover of `dir` that made this machine the leader, or null. One older than the copy's current batch
+   * (a leader sends here again: the lead was switched back) no longer counts.
+   */
   async function takeoverDone(dir: string): Promise<string | null> {
     const folder = path.join(dir, STANDBY_FOLDER_NAMES.switchFolder)
     const names = await fsp.readdir(folder).catch(() => [] as string[])
+    let copyAt: number | null | undefined
     for (const n of names) {
       if (!n.startsWith(STANDBY_FOLDER_NAMES.takeoverPrefix) || !n.endsWith(STANDBY_FOLDER_NAMES.stateSuffix)) continue
-      let st: { step?: unknown; takeover?: unknown } | null
-      try { st = JSON.parse(await fsp.readFile(path.join(folder, n), 'utf8')) as { step?: unknown; takeover?: unknown } | null } catch { continue }
-      if (st?.takeover && st.step === 'done') return n.slice(0, -STANDBY_FOLDER_NAMES.stateSuffix.length)
+      let st: { step?: unknown; takeover?: unknown; log?: unknown } | null
+      try { st = JSON.parse(await fsp.readFile(path.join(folder, n), 'utf8')) as typeof st } catch { continue }
+      if (!st?.takeover || st.step !== 'done') continue
+      const steps = Array.isArray(st.log) ? st.log as Array<{ at?: unknown }> : []
+      const doneAt = Date.parse(String(steps[steps.length - 1]?.at ?? ''))
+      copyAt ??= await copyCommittedAt(dir)
+      if (Number.isFinite(doneAt) && copyAt !== null && copyAt > doneAt) continue
+      return n.slice(0, -STANDBY_FOLDER_NAMES.stateSuffix.length)
     }
     return null
+  }
+
+  /** When the folder's current batch was committed (its state file), or null. */
+  async function copyCommittedAt(dir: string): Promise<number | null> {
+    try {
+      const at = Date.parse(String((JSON.parse(await fsp.readFile(path.join(dir, STANDBY_FOLDER_NAMES.stateFile), 'utf8')) as { current?: { committedAt?: unknown } }).current?.committedAt ?? ''))
+      return Number.isFinite(at) ? at : null
+    } catch { return null }
   }
 
   /**
@@ -262,10 +279,15 @@ export function createDaemonStandbyWatch(deps: DaemonStandbyWatchDeps) {
     return null
   }
 
-  /** The child's env: the daemon's own, less BUN_BE_BUN (which would run the walnut file as bun). */
+  /**
+   * The child's env: the daemon's own, less BUN_BE_BUN (which would run the walnut file as bun), and the watch told to
+   * wait while its copy does not name this machine yet (src/commands/leader.ts runLeaderWatch), never to end at once.
+   * An env value, not a flag: an older `walnut` ignores it.
+   */
   function childEnv(): Record<string, string> {
     const out: Record<string, string> = {}
     for (const [k, v] of Object.entries(deps.env)) if (typeof v === 'string' && k !== 'BUN_BE_BUN') out[k] = v
+    out.WALNUT_LEADER_WATCH_WAITS = '1'
     return out
   }
 
@@ -288,7 +310,8 @@ export function createDaemonStandbyWatch(deps: DaemonStandbyWatchDeps) {
     run = null
     dropping = dropping.then(() => dropHeld(r.pid)).catch(() => {})
     const ranMs = deps.now() - r.startedAt
-    if (r.ending) {
+    // Asked to end, or ended by itself with 0 (its takeover made this machine the leader): the next look decides.
+    if (r.ending || code === 0) {
       attempt = 0
       notBefore = 0
       deps.logMsg('info', 'standby watch: ended', { pid: r.pid, code, signal: sig, ranMs })

@@ -21,6 +21,8 @@ import { readTakeovers, takeoverDir, type TakeoverRecord } from './takeover-job.
 import { tailName, type TakeoverTail } from './takeover-tail.js'
 import { writeDurableJson } from './records.js'
 import { machineById, readHomeConfigRaw, readHomeSwitchConfig } from './settings.js'
+import { dropFence, readFence } from '../../standby/fence.js'
+import { carryTargetDir } from '../../standby/target-files.js'
 import type { PermitRuntime } from './runtime.js'
 import type { SwitchPeer } from './peer.js'
 
@@ -68,7 +70,7 @@ export function settleTail(o: { home: string; tail: TakeoverTail; runtime: Pick<
 }
 
 function tookOverLine(r: TakeoverRecord): { title: string; body: string } {
-  const behind = r.acceptedBehind ? 'taken over by hand past the copy\'s proof' : `at most ${Math.round((r.behindAtMostMs ?? 0) / 1000)} s behind`
+  const behind = r.acceptedBehind ? 'taken over by hand past the copy\'s proof' : r.behindAtMostMs === undefined ? 'how far behind not known' : `at most ${Math.round(r.behindAtMostMs / 1000)} s behind`
   return {
     title: `Machine ${r.to} took over the lead from ${r.from}`,
     body: `${r.from} stopped answering (its write permission ran out ${Math.round(r.goneForMs / 1000)} s before). ${r.to} leads with its standby copy of ${r.takenAt} (${behind}). What ${r.from} wrote after that is kept there and listed here once it is back; sends it may have begun are never sent again.`,
@@ -114,9 +116,30 @@ async function tellPerson(r: TakeoverRecord): Promise<void> {
     import('../../human-inbox/walnut-letters/leader-takeover.js'), import('../../human-inbox/walnut-letters/kind.js'),
   ])
   const { subject, markdown } = LEADER_TAKEOVER.render(await walnutLetterLanguage(), {
-    to: r.to, from: r.from, takenAt: r.takenAt, goneForMs: r.goneForMs, ...(r.acceptedBehind ? {} : { behindAtMostMs: r.behindAtMostMs ?? 0 }),
+    to: r.to, from: r.from, takenAt: r.takenAt, goneForMs: r.goneForMs, ...(r.acceptedBehind ? { byHand: true } : r.behindAtMostMs === undefined ? {} : { behindAtMostMs: r.behindAtMostMs }),
   })
   await sendLetterOnce({ subject, type: 'review', markdown, sender: { sessionId: 'external', host: 'local' } }, { opKey: letterOpKey(LEADER_TAKEOVER.id, r.id) })
+}
+
+/**
+ * How long the carry stays fenced after the takeover led: the new leader places the data home's sessions' records from
+ * it at its lead (home-session-runtime.ts placeAfterCommit, seconds); a batch of the old leader still in flight from
+ * before its lease ran out would land in it meanwhile.
+ */
+export const CARRY_FENCE_HOLD_MS = 10 * 60_000
+
+/** The carry's fence of takeover `r` in `standbyDir` is dropped once it led CARRY_FENCE_HOLD_MS ago; true while it still stands. */
+export function carryFenceHeld(standbyDir: string | undefined, r: Pick<TakeoverRecord, 'id' | 'ledAt'>, now = Date.now()): boolean {
+  if (!standbyDir || readFence(carryTargetDir(standbyDir))?.id !== r.id) return false
+  if (now - Date.parse(r.ledAt ?? '') < CARRY_FENCE_HOLD_MS) return true
+  dropFence(standbyDir, r.id, 'nested')
+  return false
+}
+
+/** This machine's standby folder as the home's config names it, or undefined. */
+function ownStandbyDir(home: string, me: string): string | undefined {
+  const cfg = readHomeSwitchConfig(home)
+  return cfg.settings ? machineById(cfg.settings, me)?.standbyDir : undefined
 }
 
 /** One round: what is left to tell and settle. True when nothing is left (the loop ends). */
@@ -127,6 +150,7 @@ export async function followTakeoversOnce(o: { home: string; me: string; runtime
     if (r.to !== o.me || !r.ledAt) continue
     await raise(`leader-takeover:${r.id}`, tookOverLine(r)).catch(() => {})
     await (o.tellPerson ?? tellPerson)(r).catch((err: unknown) => { left = true; log('warn', 'leader takeover: the letter to the person could not be sent; tried again next round', { id: r.id, error: err instanceof Error ? err.message : String(err) }) })
+    if (carryFenceHeld(ownStandbyDir(o.home, o.me), r)) left = true
     const had = readSettledTail(o.home, r.id)
     const rt = o.runtime()
     if (had) {

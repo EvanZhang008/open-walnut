@@ -18,7 +18,9 @@ import type { SessionRecord } from '../../../../src/core/types.js'
 import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
 import { carryTargetDir, removeTree } from '../../../../src/core/standby/target-files.js'
-import { dropFence, readFence } from '../../../../src/core/standby/fence.js'
+import { dropFence, readFence, writeFence } from '../../../../src/core/standby/fence.js'
+import { carryFenceHeld, CARRY_FENCE_HOLD_MS } from '../../../../src/core/leader/switch/takeover-settle.js'
+import { CARRY_MAX_BEHIND_MS } from '../../../../src/core/leader/switch/takeover-carry.js'
 
 const SID = '11111111-2222-4333-8444-555555555555'
 const SUB_SID = '66666666-7777-4888-8999-aaaaaaaaaaaa'
@@ -135,6 +137,43 @@ describe('takeoverCarry', () => {
     expect(out).toMatchObject({ sessions: 2, missing: ['99999999-9999-4999-8999-999999999999'] })
     expect(ended.get('99999999-9999-4999-8999-999999999999')).toMatch(/its history could not be put in place on this machine/)
     expect(saved.get(SID)?.leaderSwitch?.moved?.records).toBe('placed')
+  }, 30_000)
+
+  it('a carry made after the fence (its first batch in flight) is held by the standby folder\'s fence', async () => {
+    writeFence(standby(), { id: 'takeover-n', from: 'machine-a', why: 'test' })
+    expect(fs.existsSync(carryTargetDir(standby()))).toBe(false)
+    const late = await carryBatch().then((o) => JSON.stringify(o), (e: Error) => e.message)
+    expect(late).toMatch(/being promoted by takeover takeover-n/)
+    dropFence(standby(), 'takeover-n')
+    expect((await carryBatch()).ok).toBe(true)
+  }, 30_000)
+
+  it('the carry stays fenced past the commit, until the takeover led a while; the copy\'s fence goes at the commit', async () => {
+    expect((await carryBatch()).ok).toBe(true)
+    writeFence(standby(), { id: 'takeover-h', from: 'machine-a', why: 'test' })
+    dropFence(standby(), 'takeover-h', 'copy')
+    expect(readFence(standby())).toBeNull()
+    expect(readFence(carryTargetDir(standby()))?.id).toBe('takeover-h')
+    const ledAt = '2026-11-29T12:00:00.000Z'
+    const t = Date.parse(ledAt)
+    expect(carryFenceHeld(standby(), { id: 'takeover-h', ledAt }, t + CARRY_FENCE_HOLD_MS - 1)).toBe(true)
+    // Another takeover's record leaves it.
+    expect(carryFenceHeld(standby(), { id: 'takeover-other', ledAt }, t + CARRY_FENCE_HOLD_MS)).toBe(false)
+    expect(readFence(carryTargetDir(standby()))?.id).toBe('takeover-h')
+    expect(carryFenceHeld(standby(), { id: 'takeover-h', ledAt }, t + CARRY_FENCE_HOLD_MS)).toBe(false)
+    expect(readFence(carryTargetDir(standby()))).toBeNull()
+    expect((await carryBatch()).ok).toBe(true)
+  }, 30_000)
+
+  it('a carry older than the copy by more than its bound (its batches stopped) gives none: the sessions stay', async () => {
+    expect((await carryBatch()).ok).toBe(true)
+    // The carry's batch moment, as its target's state names it, set back past the bound.
+    const stateFile = path.join(carryTargetDir(standby()), 'standby.json')
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+    state.current.takenAt = new Date(Date.parse(state.current.takenAt) - CARRY_MAX_BEHIND_MS - 60_000).toISOString()
+    fs.chmodSync(stateFile, 0o600)
+    fs.writeFileSync(stateFile, JSON.stringify(state))
+    expect(await takeoverCarry(standby(), { sourceHome: OLD_HOME })).toBeNull()
   }, 30_000)
 
   it('a carry with no complete batch, or whose home folder does not show, gives none', async () => {

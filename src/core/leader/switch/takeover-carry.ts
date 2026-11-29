@@ -36,18 +36,35 @@ export function homeFolderOfCarry(paths: readonly string[], oldHome: string): st
 }
 
 /**
- * The carry this takeover promotes with (TargetState.carry), read once the fence stands; kept from a run before (the
- * fence stood since, so no batch came). Null: no carry here, none complete, or one whose home folder does not show:
- * the sessions in the data home then stay on the old machine's host key, as before the carry existed.
+ * How much older than the copy the carry may be (its batch moment against the copy's): its batches ride the copy's,
+ * so a carry further behind stopped (its failures are only logged), and its records would set a session back that far.
  */
-export async function takeoverCarry(standbyDir: string, st: Pick<TargetState, 'carry' | 'sourceHome'>): Promise<TargetState['carry'] | null> {
+export const CARRY_MAX_BEHIND_MS = 5 * 60_000
+
+/**
+ * The carry this takeover promotes with (TargetState.carry), read once the fence stands; kept from a run before (the
+ * fence stood since, so no batch came). Null, with why in the log: no carry here, none complete, one older than the
+ * copy by more than CARRY_MAX_BEHIND_MS, or one whose home folder does not show: the sessions in the data home then
+ * stay on the old machine's host key, as before the carry existed.
+ */
+export async function takeoverCarry(standbyDir: string, st: Pick<TargetState, 'carry' | 'sourceHome'> & { id?: string }): Promise<TargetState['carry'] | null> {
   if (st.carry) return st.carry
   const dir = carryTargetDir(standbyDir)
-  if (!fs.existsSync(dir)) return null
+  const none = async (why: string): Promise<null> => {
+    const { log } = await import('../../../logging/index.js')
+    log.session.warn('leader takeover: the data home\'s sessions stay on the old machine', { id: st.id, why })
+    return null
+  }
+  if (!fs.existsSync(dir)) return none(`no carry of their records here (${dir})`)
   const target = new StandbyTarget(dir)
-  const c = await target.locked(() => target.current()).catch(() => null)
-  const batch = c?.state.current?.batch
-  if (batch === undefined || batch === null) return null
-  const homeFolder = homeFolderOfCarry(c!.files.map((f) => f.p), st.sourceHome)
-  return homeFolder ? { batch, homeFolder } : null
+  const c = await target.locked(() => target.current()).catch((err: Error) => err)
+  if (c instanceof Error) return none(`the carry did not read: ${c.message}`)
+  const at = c.state.current
+  if (!at) return none('the carry holds no complete batch')
+  const copyAt = (await new StandbyTarget(standbyDir).state().catch(() => null))?.current?.takenAt
+  const behind = copyAt ? Date.parse(copyAt) - Date.parse(at.takenAt) : NaN
+  if (!Number.isFinite(behind)) return none('the carry\'s or the copy\'s batch moment did not read')
+  if (behind > CARRY_MAX_BEHIND_MS) return none(`the carry is ${Math.round(behind / 1000)} s older than the copy (batch ${at.batch} of ${at.takenAt}), past ${CARRY_MAX_BEHIND_MS / 1000} s`)
+  const homeFolder = homeFolderOfCarry(c.files.map((f) => f.p), st.sourceHome)
+  return homeFolder ? { batch: at.batch, homeFolder } : none(`the carry's folders do not show the old home's own (${st.sourceHome})`)
 }

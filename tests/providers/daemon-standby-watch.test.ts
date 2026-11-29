@@ -15,6 +15,7 @@ import { switchFolder, TAKEOVER_ID_PREFIX, targetStateName, writeSwitchFile } fr
 import { copyHomeOf } from '../../src/core/leader/switch/takeover.js'
 import { switchPointerFile } from '../../src/core/leader/switch/service-start-hook.js'
 import { standbyServerFile } from '../../src/core/leader/switch/machine-id.js'
+import { targetPaths } from '../../src/core/standby/target-files.js'
 
 class FakeChild extends EventEmitter {
   constructor(public pid: number | undefined) { super() }
@@ -77,9 +78,9 @@ function exit(child: FakeChild, code: number | null, signal: string | null = nul
   procs.delete(child.pid!)
   child.emit('exit', code, signal)
 }
-function takeoverState(dir: string, step: string, id = `${TAKEOVER_ID_PREFIX}20261129T000000-abcdef`): void {
+function takeoverState(dir: string, step: string, id = `${TAKEOVER_ID_PREFIX}20261129T000000-abcdef`, at = '2026-11-29T10:00:00.000Z'): void {
   // The switch's own writer, so the names this clock reads are the ones the switch writes.
-  writeSwitchFile(dir, targetStateName(id), { id, step, takeover: { record: 7, from: 'mac', by: 'watch' }, handover: 7 })
+  writeSwitchFile(dir, targetStateName(id), { id, step, takeover: { record: 7, from: 'mac', by: 'watch' }, handover: 7, log: [{ step, at }] })
 }
 
 beforeEach(() => {
@@ -115,6 +116,8 @@ describe('the standby watch clock', () => {
     expect(spawned[0]!.env.WALNUT_MACHINE_ID_FILE).toBe(env().WALNUT_MACHINE_ID_FILE)
     expect(spawned[0]!.env.HOME).toBe(env().HOME)
     expect('BUN_BE_BUN' in spawned[0]!.env).toBe(false)
+    // It waits for a copy that does not name this machine yet, never ending at once (runLeaderWatch).
+    expect(spawned[0]!.env.WALNUT_LEADER_WATCH_WAITS).toBe('1')
     expect(w.status()).toMatchObject({ state: 'running', pid: 5000, standbyDir: standby })
     // The uninstall's reader (stopRecordedServer) reads the same pid file.
     expect(heldServerAt(fs, files().pid)).toEqual({ pid: 5000, startTime: 'st-5000' })
@@ -181,7 +184,7 @@ describe('the standby watch clock', () => {
     // A dead child's pid file is gone with it, and the new one names the new child.
     expect(heldServerAt(fs, files().pid).pid).toBe(children[children.length - 1]!.pid)
     now += 10 * 60_000
-    exit(children[children.length - 1]!, 0)
+    exit(children[children.length - 1]!, 1)
     expect(w.status().nextStartAt! - now).toBe(5_000)
   })
 
@@ -307,7 +310,19 @@ describe('the standby watch clock', () => {
     await w.lookNow()
     await w.lookNow()
     expect(spawned).toHaveLength(1)
-    expect(w.status()).toMatchObject({ state: 'off', why: expect.stringMatching(/made this machine the leader/) })
+    expect(w.status()).toMatchObject({ state: 'off', why: expect.stringMatching(/made this machine the leader/), restarts: 0 })
+  })
+
+  it('a done takeover older than the copy\'s current batch (the lead was switched back, a leader sends here again) is no reason', async () => {
+    pointTo(standby)
+    takeoverState(standby, 'done', undefined, '2026-11-29T10:00:00.000Z')
+    fs.writeFileSync(path.join(standby, STANDBY_FOLDER_NAMES.stateFile), JSON.stringify({ current: { batch: 3, committedAt: '2026-11-29T09:00:00.000Z' } }))
+    const w = createDaemonStandbyWatch(deps())
+    await w.lookNow()
+    expect(spawned).toHaveLength(0)
+    fs.writeFileSync(path.join(standby, STANDBY_FOLDER_NAMES.stateFile), JSON.stringify({ current: { batch: 9, committedAt: '2026-11-30T09:00:00.000Z' } }))
+    await w.lookNow()
+    expect(spawned).toHaveLength(1)
   })
 
   it('a machine whose handed-over home\'s standby runs (its own watch) gets no second one; a stale standby file is no reason', async () => {
@@ -361,11 +376,13 @@ describe('the standby watch clock', () => {
 
   it('a start that fails (no pid, the error event) backs off', async () => {
     pointTo(standby)
+    let emitted!: () => void
+    const errored = new Promise<void>((r) => { emitted = r })
     const w = createDaemonStandbyWatch(deps({
-      spawn: () => { const c = new FakeChild(undefined); queueMicrotask(() => c.emit('error', new Error('spawn ENOENT'))); return c },
+      spawn: () => { const c = new FakeChild(undefined); queueMicrotask(() => { c.emit('error', new Error('spawn ENOENT')); emitted() }); return c },
     }))
     await w.lookNow()
-    await new Promise((r) => setTimeout(r, 10))
+    await errored
     expect(w.status()).toMatchObject({ state: 'retrying', why: expect.stringMatching(/ENOENT/) })
     expect(signals).toEqual([])
   })
@@ -404,6 +421,7 @@ describe('the names it reads are the ones the leader switch writes', () => {
     expect(switchFolder('/s')).toBe(path.join('/s', STANDBY_FOLDER_NAMES.switchFolder))
     expect(TAKEOVER_ID_PREFIX).toBe(STANDBY_FOLDER_NAMES.takeoverPrefix)
     expect(targetStateName('x')).toBe(`x${STANDBY_FOLDER_NAMES.stateSuffix}`)
+    expect(targetPaths('/s').state).toBe(path.join('/s', STANDBY_FOLDER_NAMES.stateFile))
   })
 
   it('its files sit beside the machine id, as the leader switch\'s pointer does, one set per WALNUT_MACHINE_ID_FILE', () => {

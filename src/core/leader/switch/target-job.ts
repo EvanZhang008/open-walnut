@@ -478,7 +478,8 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           if (s.stoppedAt) s.downtimeMs = Date.parse(s.readyAt) - Date.parse(s.stoppedAt)
           diesAt('after-commit')
           removeSwitchClaim(s.targetHome, s.id, env)
-          dropFence(o.standbyDir, s.id)
+          // The carry stays fenced while the data home's sessions wait for their records from it (takeover-settle.ts).
+          dropFence(o.standbyDir, s.id, s.takeover && s.carry ? 'copy' : 'all')
           save('done', `${s.to} leads${s.downtimeMs !== undefined ? `; downtime ${(s.downtimeMs / 1000).toFixed(1)} s` : ''}`)
           await note('done')
           return s

@@ -15,8 +15,10 @@ export interface LeaderTakeoverParams {
   from: string;
   /** The copy's moment, as the old leader's clock stamped it (ISO), or '' when unknown. */
   takenAt: string;
-  /** How far behind the copy may be, as the takeover proved it (ms); absent: a person took over past the proof. */
-  behindAtMostMs?: number;
+  /** How far behind the copy may be, as the takeover proved it (ms); absent: not known. */
+  behindAtMostMs?: number
+  /** A person took over past the proof (walnut leader takeover --accept-behind). */
+  byHand?: boolean;
   /** How long the old permission had run out when the takeover began (ms). */
   goneForMs: number;
 }
@@ -28,6 +30,7 @@ interface Words {
   copyUnknown: string;
   proven: (s: number) => string;
   byHand: string;
+  behindUnknown: string;
   after: (from: string) => string;
 }
 
@@ -42,6 +45,7 @@ const WORDS: ByLang<Words> = {
     copyUnknown: 'The moment the copy stops at is not known: what was written after it is not here.',
     proven: (s) => `It was proven at most ${s} s behind when the takeover began.`,
     byHand: 'It was taken over by hand, past the proof of how far behind the copy is.',
+    behindUnknown: 'How far behind the copy was is not known.',
     after: (from) => `What ${from} wrote after the copy stays on ${from}, saved apart and never merged here; Walnut Health lists it once ${from} is back. A send it may have begun is never sent again.`,
   },
   zh: {
@@ -51,6 +55,7 @@ const WORDS: ByLang<Words> = {
     copyUnknown: '不知道副本停在哪一刻：那之后写的内容不在这里。',
     proven: (s) => `接管开始时已证明副本最多落后 ${s} 秒。`,
     byHand: '这次是有人手动接管的，越过了"副本落后多少"的证明。',
+    behindUnknown: '不知道副本当时落后多少。',
     after: (from) => `${from} 在副本之后写的内容留在 ${from} 上，另存一份，不会合并到这里；${from} 回来后，Walnut Health 会列出来。它可能已开始的发送永远不会再发一次。`,
   },
 }
@@ -68,14 +73,15 @@ export const LEADER_TAKEOVER = letterKind<LeaderTakeoverParams>({
       markdown: [
         w.what(p.to, p.from, String(minutes(p.goneForMs))),
         at ? w.copy(at) : w.copyUnknown,
-        p.behindAtMostMs !== undefined ? w.proven(Math.round(p.behindAtMostMs / 1000)) : w.byHand,
+        p.byHand ? w.byHand : p.behindAtMostMs !== undefined ? w.proven(Math.round(p.behindAtMostMs / 1000)) : w.behindUnknown,
         w.after(p.from),
       ].join('\n\n'),
     }
   },
   samples: [
     { to: 'machine-b', from: 'machine-a', takenAt: '2026-11-29T10:01:55.686Z', behindAtMostMs: 65_000, goneForMs: 600_000 },
-    { to: 'machine-b', from: 'machine-a', takenAt: '', goneForMs: 30_000 },
+    { to: 'machine-b', from: 'machine-a', takenAt: '', goneForMs: 30_000, byHand: true },
+    { to: 'machine-b', from: 'machine-a', takenAt: '2026-11-29T10:01:55.686Z', goneForMs: 30_000 },
   ],
   stillNeeded: { none: 'a report of a takeover that happened: nothing to settle; the old leader\'s tail is listed in Walnut Health' },
 })

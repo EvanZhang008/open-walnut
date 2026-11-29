@@ -11,7 +11,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { nestedTargetDirs } from './target-files.js'
+import { isNestedTarget, nestedTargetDirs } from './target-files.js'
 
 export interface StandbyFence { v: 1; id: string; from: string; at: string; why: string }
 
@@ -51,16 +51,24 @@ function writeFenceAt(dir: string, f: Omit<StandbyFence, 'v' | 'at'>): void {
   fs.renameSync(tmp, file)
 }
 
-/** Drop the fence of this job from every target of the standby dir (another job's stays). */
-export function dropFence(standbyDir: string, id: string): void {
-  for (const dir of fencedTargets(standbyDir)) {
+/**
+ * Drop the fence of this job (another job's stays): from every target of the standby dir, or only from the copy's or
+ * only from the ones inside it. A takeover that moved the data home's sessions keeps the carry's fenced past its
+ * commit, until the new leader placed their records from it (takeover-settle.ts).
+ */
+export function dropFence(standbyDir: string, id: string, which: 'all' | 'copy' | 'nested' = 'all'): void {
+  const dirs = fencedTargets(standbyDir).filter((d) => which === 'all' || (which === 'copy') === (d === standbyDir))
+  for (const dir of dirs) {
     if (readFence(dir)?.id !== id) continue
     try { fs.unlinkSync(fenceFile(dir)) } catch { /* gone */ }
   }
 }
 
-/** Why a batch must not commit here now, or null. */
-export function fenceRefusal(standbyDir: string): string | null {
-  const f = readFence(standbyDir)
+/**
+ * Why a batch must not commit into the target at `root` now, or null. A target inside a standby folder (the carry)
+ * honours its folder's fence too: one made after the fence was written (its first batch) has none of its own.
+ */
+export function fenceRefusal(root: string): string | null {
+  const f = readFence(root) ?? (isNestedTarget(root) ? readFence(path.dirname(path.resolve(root))) : null)
   return f ? `this standby's copy is being promoted by takeover ${f.id} from ${f.from} (since ${f.at}): no batch commits into it` : null
 }

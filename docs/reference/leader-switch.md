@@ -2286,7 +2286,8 @@ machine that holds the copy and no home of this Walnut as `walnut leader watch [
 once its takeover made the machine the leader). There the machine's own daemon starts it by itself
 (`src/providers/daemon-standby-watch.ts`; on today's machines inside the one Walnut service, so it comes back after
 a reboot): each `walnut standby receive init` keeps a pointer beside the machine id (`standby-watch.json`), and
-while that folder holds a copy and no takeover of it is `done`, the daemon runs the `walnut` on its PATH (the one
+while that folder holds a copy and no takeover of it is `done` (one older than the copy's current batch no longer
+counts: the lead was switched back and a leader sends here again), the daemon runs the `walnut` on its PATH (the one
 `walnut standby receive` runs as) as `walnut leader watch --standby-dir <dir>`, with its pid, start time and log
 beside the pointer (a target inside the folder, the carry, leaves the pointer on the folder). A watch whose copy does
 not name this machine yet (no `leader_switch` section, this machine not in it, another standby folder) waits and looks
@@ -2324,13 +2325,17 @@ leader's tail once it is back.
 **Sessions follow a takeover too.** The sessions in the data home (Main, Ask Walnut and the rest,
 [Sessions in the data home](#sessions-in-the-data-home)) come with the carry of their records as its last periodic
 batch left it: the old leader is gone, so no final carry runs and no mark names one. Behind the same fence as the
-copy (`switch-fence.json` goes into every target of the standby dir, the carry's too) the job reads the carry's batch
-under its lock, and the old home's engine folder from it (the folder every other one in it starts with: the old
+copy (`switch-fence.json` goes into every target of the standby dir, the carry's too, and a target inside the folder
+honours the folder's fence, so one made after it is held as well) the job reads the carry's batch under its lock, and the old home's engine folder from it (the folder every other one in it starts with: the old
 machine's spelling of the home's real path, `takeover-carry.ts`); the promotion then moves those sessions here as a
 switch does, and the new leader places their records once it leads. What the carry lacks is lost to them: the turns
 after its batch (a transcript may also hold a turn more than the copy: the two batches are taken a moment apart), and
-a session the carry never held (one begun after its last batch) is ended with why. No carry here, none complete, or one
-that does not show the home's folder: those sessions stay on the old machine's host key, as before. The org nodes (a
+a session the carry never held (one begun after its last batch) is ended with why (a session of the data home cannot
+stay on the old machine: its CLI would write into a home that never leads again). The carry stays fenced past the
+commit, for ten minutes after the takeover led (`takeover-settle.ts`), so no late batch of the old leader changes what
+the new leader places. No carry here, none complete, one more than five minutes older than the copy (its batches
+stopped), or one that does not show the home's folder: those sessions stay on the old machine's host key, as before,
+and the new leader's log says why. The org nodes (a
 VP, a lead) follow as after a switch ([Org nodes follow the leader](#org-nodes-follow-the-leader)), with one change: a
 switch's old machine is waited for (a Mac asleep comes back), a takeover's may never come back, so once it is known
 gone (`host-lost.ts hostGone`: its link down two minutes, this machine online, the connect refused for a reason that is
