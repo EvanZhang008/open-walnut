@@ -20,6 +20,8 @@ breaking changes).
 
 ### Fixed
 
+- A session whose process starts while the Mac dozes keeps its Walnut tools: the tool list it was last given answers at once, instead of waiting on the server until Claude Code's own timeout fires at the wake and drops every Walnut tool for a quarter of an hour
+- A tool call with an argument the tool does not take is told what to send: host_copy reads `src` and `dest` as `from` and `to`, a short choice (`sort: "updated"`) names its option, and task_get, trigger_list, human_inbox_list and host_copy say what their wrong keys meant
 - Arming a real-use watch on a target used too rarely to judge (a route called a few times a week) now says so at once, with its uses of the last week, instead of the watch ending "No use" days later; a "Too little use" verdict no longer asks the task to fix and ship again, since nothing failed
 - A real-use watch on a route a Walnut tool calls (`POST /api/v1/hosts/:host/exec` for host_exec) counts the tool's calls as the route's uses, so it no longer ends "No use"; the tool's own waiting time stays out of the route's latency
 - The server no longer stands still for about three seconds a minute after each start: judging the ended real-use watches again reads only each target's own rows, and the server answers between two watches

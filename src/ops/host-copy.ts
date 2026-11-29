@@ -56,7 +56,11 @@ defineOp({
     + 'there, checked: do not copy it again. running:true means still copying: host_copy_result with its copyId waits for it, '
     + 'and the same call again joins that copy, never a second one.',
   // 2026-11-23: names agents sent for these in real use (72 hours of sessions): read as the declared ones.
-  renamedInput: [{ from: 'from_path', to: 'from' }, { from: 'to_path', to: 'to' }],
+  renamedInput: [
+    { from: 'from_path', to: 'from' }, { from: 'to_path', to: 'to' },
+    // scp's and cp's names (2026-11-27: host_copy called with src and dest).
+    { from: 'src', to: 'from' }, { from: 'source', to: 'from' }, { from: 'dest', to: 'to' }, { from: 'destination', to: 'to' }, { from: 'dst', to: 'to' },
+  ],
   input: {
     from: z.string().min(1).describe('The file on the sending host: an absolute path or ~/...'),
     to: z.string().min(1).describe('Where it goes on the receiving host: an absolute path or ~/...; ending in "/" (or a folder) keeps the file\'s name'),

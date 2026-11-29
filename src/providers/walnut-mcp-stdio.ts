@@ -340,6 +340,14 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     } else scheduleRetry('tools' in got && got.partial)
   }
 
+  /** The hub's list after the kept one was given: a whole one is the list, and the client hears only of a change. */
+  const settleAfterKept = (got: Awaited<ReturnType<typeof fetchList>>, given: McpTool[]) => {
+    if (fullList) return
+    if (!('tools' in got) || !got.full) return scheduleRetry('tools' in got && got.partial)
+    gotFull(got.tools)
+    if (JSON.stringify(got.tools) !== JSON.stringify(given)) deps.notify?.('notifications/tools/list_changed')
+  }
+
   /** What a call whose answer was lost did, read with op_result until it ended (within
    *  MCP_LOST_FOLLOW_MS); null while still running, lost, unknown, or no answer to the read. */
   const followLost = async (callId: string): Promise<LostFollow> => {
@@ -494,6 +502,17 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
         return replyOk(msg.id, {})
       case 'tools/list': {
         if (fullList) return replyOk(msg.id, { tools: fullList })
+        // The list this session was last given answers at once, and the hub's list follows (the
+        // client is told when it differs). A first tools/list that waits on the hub can outlive the
+        // client's own timeout when the machine sleeps in between: at the wake the client gives up
+        // first, takes no late answer, and drops every Walnut tool until the list changes
+        // (2026-11-28 and 29, two sessions resumed in a dark wake of the Mac: "Failed to fetch
+        // tools: Request timed out", then our answer 0.1 s late, 16 minutes with no Walnut tool).
+        const keptNow = deps.notify ? deps.listCache?.read() : null
+        if (keptNow?.length) {
+          void fetchList().then((got) => settleAfterKept(got, keptNow)).catch(() => scheduleRetry())
+          return replyOk(msg.id, { tools: keptNow })
+        }
         const fetching = fetchList()
         // No answer within the client's patience: answer now, and take the late list when it lands.
         const got = await Promise.race([

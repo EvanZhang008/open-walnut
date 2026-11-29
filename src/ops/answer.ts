@@ -129,7 +129,8 @@ export function takeFullArg(args: Record<string, unknown>): { full: boolean; bad
   if (!Object.hasOwn(args, FULL_ARG)) return { full: false }
   const given = args[FULL_ARG]
   delete args[FULL_ARG]
-  if (typeof given !== 'boolean') return { full: false, bad: `${FULL_ARG}: expected true or false` }
+  // 2026-11-27: `"_full":"true"`, the text where the JSON true goes.
+  if (typeof given !== 'boolean') return { full: false, bad: `${FULL_ARG}: expected true or false${typeof given === 'string' ? ` (the JSON value, not the text "${given.slice(0, 10)}")` : ''}` }
   return { full: given }
 }
 

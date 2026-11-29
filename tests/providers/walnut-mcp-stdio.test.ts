@@ -165,14 +165,52 @@ describe('walnut mcp-server handler', () => {
 
     it('a partial list longer than the kept one keeps its fresh rows and gains the kept tools it lacks', async () => {
       // An upgrade added more core ops than the plugins hold: the partial list is the longer one.
+      // With no notify (the client cannot be told of a change), the first answer waits for the hub.
       const cache = memCache([{ ...tool('task_get'), description: 'old' }, tool('slack_search')])
       const handle = createWalnutMcpHandler({
-        formatError, listRetryMs: 60_000, partialRetryMs: 60_000, notify: () => {}, listCache: cache,
+        formatError, listRetryMs: 60_000, partialRetryMs: 60_000, listCache: cache,
         request: async () => ({ ok: true, result: { ops: [{ ...tool('task_get'), description: 'new' }, tool('task_send'), tool('task_list')], partial: true } }),
       })
       const reply = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
       expect(names(reply)).toEqual(['task_get', 'task_send', 'task_list', 'slack_search'])
       expect((reply as { result: { tools: Array<{ description: string }> } }).result.tools[0].description).toBe('new')
+    })
+
+    it('a kept list answers at once, whatever the hub; the hub\'s whole list follows, told only when it differs', async () => {
+      // 2026-11-28 and 29: a process resumed in the Mac's dark wake asked for its list, the machine slept
+      // before the hub answered, and at the wake Claude Code's own timeout fired 0.1 s before our answer:
+      // it took no late answer and the session had no Walnut tool for 16 minutes.
+      let release: (() => void) | undefined
+      const notified: string[] = []
+      // Kept as a session's earlier process wrote it: the tools the hub's rows become.
+      const earlier = createWalnutMcpHandler({ formatError, notify: () => {}, request: async () => ({ ok: true, result: { ops: [tool('task_get'), tool('task_send')] } }) })
+      const kept = ((await earlier({ jsonrpc: '2.0', id: 1, method: 'tools/list' })) as { result: { tools: Record<string, unknown>[] } }).result.tools
+      const handle = createWalnutMcpHandler({
+        formatError, listAnswerMs: 60_000, listRetryMs: 5, notify: (m) => notified.push(m), listCache: memCache(kept),
+        request: () => new Promise((resolve) => { release = () => resolve({ ok: true, result: { ops: [tool('task_get'), tool('task_send')] } }) }),
+      })
+      const started = Date.now()
+      expect(names(await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).toEqual(['task_get', 'task_send'])
+      expect(Date.now() - started).toBeLessThan(200)
+      // The same list from the hub: no list_changed, and it is the list from now on.
+      release?.()
+      await new Promise((r) => setTimeout(r, 30))
+      expect(notified).toEqual([])
+      expect(names(await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }))).toEqual(['task_get', 'task_send'])
+      // A partial or away answer after the kept one asks again until the whole list comes, then tells.
+      let calls = 0
+      const told: string[] = []
+      const again = createWalnutMcpHandler({
+        formatError, listRetryMs: 5, partialRetryMs: 5, notify: (m) => told.push(m), listCache: memCache(kept),
+        request: async () => (++calls === 1 ? { ok: true, result: { ops: [tool('task_get')], partial: true } }
+          : calls === 2 ? { ok: false, error: { code: 'hub_unreachable', message: 'away' } }
+            : { ok: true, result: { ops: [tool('task_get'), tool('task_send'), tool('slack_search')] } }),
+      })
+      expect(names(await again({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).toEqual(['task_get', 'task_send'])
+      await waitFor(() => told.length > 0)
+      expect(calls).toBe(3)
+      expect(told).toEqual(['notifications/tools/list_changed'])
+      expect(names(await again({ jsonrpc: '2.0', id: 2, method: 'tools/list' }))).toEqual(['task_get', 'task_send', 'slack_search'])
     })
 
     it('a partial answer is asked for again soon, not at the slow pace', async () => {
@@ -289,16 +327,24 @@ describe('walnut mcp-server handler', () => {
       it('a whole first list, and a role\'s shorter whole list after a longer kept one: never told', async () => {
         const reports: unknown[] = []
         for (const kept of [undefined, [tool('task_get'), tool('task_send'), tool('slack_search'), tool('brief_read')]]) {
+          const notified: string[] = []
           const handle = createWalnutMcpHandler({
-            formatError, listAnswerMs: 2_000, listRetryMs: 5, notify: () => {}, ...(kept ? { listCache: memCache(kept) } : {}),
+            formatError, listAnswerMs: 2_000, listRetryMs: 5, notify: (m) => notified.push(m), ...(kept ? { listCache: memCache(kept) } : {}),
             request: async (_op, args) => {
               if (args.report) { reports.push(args.report); return { ok: true, result: { recorded: true } } }
               return { ok: true, result: { ops: [tool('task_get'), tool('task_send')] } }
             },
           })
-          expect(names(await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).toEqual(['task_get', 'task_send'])
+          // The kept list at once, then the role's whole list it differs from.
+          expect(names(await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).toEqual(kept ? kept.map((t) => t.name) : ['task_get', 'task_send'])
+          if (kept) {
+            await waitFor(() => notified.length > 0)
+            expect(notified).toEqual(['notifications/tools/list_changed'])
+            expect(names(await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }))).toEqual(['task_get', 'task_send'])
+          }
         }
-        // A report would be sent while the whole list is taken, before the answer: none was.
+        // A report would be sent while the whole list is taken: none was.
+        await new Promise((r) => setTimeout(r, 30))
         expect(reports).toEqual([])
       })
 

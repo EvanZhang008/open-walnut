@@ -238,6 +238,27 @@ export const KEY_NOTES: readonly { keys: readonly string[]; declared?: string; o
     keys: ['name'],
     note: (key) => `"${key}" is no key here: this takes the trigger's "id"; trigger_list "name" finds it`,
   },
+  // 2026-11-27 to 29 refusals (usage_watch errors code bad_args): what each call meant, said.
+  {
+    ops: ['host_copy'],
+    keys: ['host'],
+    note: (key) => `"${key}" is no key here: "from_host" is the sending host and "to_host" the receiving one, each your own host by default`,
+  },
+  {
+    ops: ['task_get'],
+    keys: ['compact', 'short', 'brief'],
+    note: (key) => `"${key}" is no key here: to read less of the task name "fields" (e.g. ["note"]); task_history "compact" reads its conversation short`,
+  },
+  {
+    ops: ['trigger_list'],
+    keys: ['all', 'scope'],
+    note: (key) => `"${key}" is no key here: trigger_list lists the triggers by default, newest activity first; "name", "task" or "state" narrow it`,
+  },
+  {
+    ops: ['human_inbox_list'],
+    keys: ['q', 'query', 'search', 'keyword', 'text'],
+    note: (key) => `"${key}" is no key here: the inbox has no word search; "unread", "archived" and "task_id" narrow it, and each row names its title`,
+  },
 ]
 
 /**
@@ -429,14 +450,33 @@ export function keyMeaningHint(root: Shape, data: unknown, path: PropertyKey[], 
   const key = path[path.length - 1]
   if (typeof key !== 'string') return ''
   const value = valueAt(data, path)
-  // A key left out is told it is required, as before; a choice given a string has its options from zod.
-  if (value === undefined || (code === 'invalid_value' && typeof value === 'string')) return ''
+  // A choice given a short form of exactly one option (`updated` for `updated_desc`) is told which.
+  if (code === 'invalid_value' && typeof value === 'string') return shortFormHint(root, path, value)
+  // A key left out is told it is required, as before.
+  if (value === undefined) return ''
   if (code !== 'invalid_type' && code !== 'invalid_value') return ''
   const shape = shapeAt(root, path.slice(0, -1))
   if (!shape || !Object.prototype.hasOwnProperty.call(shape, key)) return ''
   const d = descriptionOf(shape[key]).trim()
   if (!d) return ''
   return `; ${key} is: ${d.length > 300 ? `${d.slice(0, 300)}…` : d}`
+}
+
+/**
+ * `; did you mean "updated_desc"?` for a choice given as the head of exactly one of its options (the
+ * option's words up to a `_`, any case), else ''. zod lists the options already; this names the one
+ * (2026-11-27 and 29: a script copied from day to day called task_list with sort "updated").
+ */
+function shortFormHint(root: Shape, path: PropertyKey[], value: string): string {
+  const key = path[path.length - 1]
+  const shape = shapeAt(root, path.slice(0, -1))
+  if (typeof key !== 'string' || !shape || !Object.prototype.hasOwnProperty.call(shape, key)) return ''
+  const def = defOf(unwrap(shape[key]))
+  const options = def?.type === 'enum' ? Object.values((def as { entries?: Record<string, unknown> }).entries ?? {}).filter((o): o is string => typeof o === 'string') : []
+  const want = value.trim().toLowerCase()
+  if (!want) return ''
+  const fits = options.filter((o) => o.toLowerCase() === want || o.toLowerCase().startsWith(`${want}_`))
+  return fits.length === 1 ? `; did you mean "${fits[0]}"?` : ''
 }
 
 /** The field's description, read through its optional/default/pipe wrappers. */
