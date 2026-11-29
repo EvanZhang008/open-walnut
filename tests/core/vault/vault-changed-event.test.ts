@@ -70,6 +70,8 @@ const NO_CHANGE = new Set([
   'handingSource',
   // A read: when a window's unlock was made, so a yes to an agent's locked-note ask needs a fresh master password.
   'sessionUnlockedAt',
+  // A read (and its one use) of an unlock's typed-password pass: no session opens, ends or locks.
+  'typedPass',
   // A restart's own records coming back before any window is served: no window is open to tell.
   'restoreSessions', 'restoreSelfLocks',
   'unlockWaitMs', 'noteUnlockFailure', 'noteUnlockSuccess', 'isAttemptRunning', 'beginAttempt', 'endAttempt',
