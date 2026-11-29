@@ -22,18 +22,19 @@
  * restarted, or a daemon link that is reconnecting, meets the door first.
  *
  * The door is an added way, so wherever it cannot be used the answer is exactly today's: the command
- * goes on `link(host)` as it did before the door (viaLink), and a door that would refuse sends nothing:
- *   - at the dial: this machine's standing does not let it use the door (its outward doors closed, or
- *     its record names another holder: the machine handing over), or the capabilities call failed,
- *     timed out or was not served (an older service, the experiment off there, no daemon link on the
- *     host, a standing it refused): the caller gets `link(host)`;
- *   - at the send: the request is not one the door carries, the experiment is off here now, the
- *     standing does not let it, no door socket is linked now, the frame could not be sent
- *     (HostRequestNotSent), or the host answered 403 not_callable or not_permit_holder, or 503
- *     no_daemon_link: the same command goes on `link(host)`, once.
+ * goes on `link(host)` as it did before the door (viaLink), and nothing ran through the door:
+ *   - at the dial: the capabilities call failed, timed out or was not served (an older service, the
+ *     experiment off there, no daemon link on the host): the caller gets `link(host)`;
+ *   - at the send: the request is not one the door carries, the experiment is off here now, no door
+ *     socket is linked now, the frame could not be sent (HostRequestNotSent), or the host answered 403
+ *     not_callable or 503 no_daemon_link: the same command goes on `link(host)`, once, within the time
+ *     the call has left (too little left: nothing is sent, HostRequestNotSent).
  * Never after the host may have run it (a 504, a 502, no answer, the socket closed while it waited):
- * that throws as a lost daemon link does, so nothing runs twice. Today's daemon link has no standing
- * check, so falling back to it takes away nothing that was there.
+ * that throws as a lost daemon link does, so nothing runs twice. And never for a standing: a machine
+ * that may not act (its outward doors closed) or is not the holder its record names (the machine
+ * handing over), and one the host answers 403 not_permit_holder (a newer leader stands there), get
+ * DoorDaemonRefusal with nothing sent, at the dial or at the send. The door never lets a leader it
+ * knows is stale act, though such a machine had no door before and got today's daemon link answer.
  */
 import type { DaemonCommandResult, DaemonConnection } from '../../providers/daemon-connection.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
@@ -44,8 +45,13 @@ import { log } from '../../logging/index.js'
 type DoorCall = (method: string, path: string, body: unknown, timeoutMs: number) => Promise<{ status: number; body: unknown }>
 type DoorAnswer = { status: number; body: unknown }
 
-/** What the leader waits past a command's own deadline for the host's answer (the host's grace and the way back). */
-export const DOOR_REPLY_MARGIN_MS = 5_000
+/**
+ * Of a call's time, what the host's answer and the way back keep (the host's grace, the socket): the
+ * host daemon gets the rest as its deadline, so the whole answer comes within the caller's timeoutMs,
+ * as on a daemon link. At most a quarter of a short call.
+ */
+const DOOR_REPLY_MARGIN_MS = 5_000
+const hostShare = (ms: number): number => Math.max(1, ms - Math.min(DOOR_REPLY_MARGIN_MS, Math.floor(ms / 4)))
 /** The capabilities call: one round trip on a linked socket. */
 const CAPS_MS = 5_000
 let capsMs = CAPS_MS
@@ -53,6 +59,18 @@ let capsMs = CAPS_MS
 const CAPS_TTL_MS = 30_000
 /** The longest a send whose door carried nothing waits for `link(host)` (host-exec.ts DIAL_MS). */
 const VIA_LINK_DIAL_MS = 15_000
+/** What a send on `link(host)` must still have, after its dial, to start and answer (host-exec.ts START_MIN_LEFT_MS). */
+const VIA_LINK_MIN_LEFT_MS = 4_000
+
+/** This machine may not use the host's door now (its standing): nothing was sent there (409: the state refuses it). */
+export class DoorDaemonRefusal extends Error {
+  readonly status = 409
+  readonly code = 'not_permit_holder' as const
+  constructor(public host: string, message: string) {
+    super(message)
+    this.name = 'DoorDaemonRefusal'
+  }
+}
 
 /** This leader's standing toward `host` now, as a call sends it, or null when the leader side is not on. */
 type StandingSource = (host: string) => Promise<{ standing: DoorStanding; acts: boolean } | null>
@@ -73,13 +91,18 @@ export function _setDoorStandingForTesting(fn: StandingSource | null, o: { capsM
   capsSeen.clear()
 }
 
-/** The standing a call carries, or why this machine sends nothing through the door now. */
-async function callerStanding(host: string): Promise<{ standing: DoorStanding } | { why: string }> {
+/**
+ * The standing a call carries; null when this server leads nothing toward `host` (no leader side: the
+ * door is not a way now); DoorDaemonRefusal, before any frame, when this machine may not act or is not
+ * the holder its record names.
+ */
+async function callerStanding(host: string): Promise<DoorStanding | null> {
   const s = await standingOf(host)
-  if (!s) return { why: 'this server is not leading' }
-  if (!s.acts) return { why: 'this machine may not act now (its outward doors are closed)' }
-  if (s.standing.machine !== s.standing.holder) return { why: `this machine does not hold the write permission now (it is handed to ${s.standing.holder})` }
-  return { standing: s.standing }
+  if (!s) return null
+  if (!s.acts || s.standing.machine !== s.standing.holder) {
+    throw new DoorDaemonRefusal(host, `Walnut sends no command through ${host}'s door: this machine does not hold the write permission now${s.standing.machine !== s.standing.holder ? ` (it is handed to ${s.standing.holder})` : ' (its outward doors are closed)'}`)
+  }
+  return s.standing
 }
 
 /** The socket `host` dialed into this door now, as a call, or null when none is linked. */
@@ -102,24 +125,31 @@ export class DoorDaemonLink {
   capabilityList(): readonly string[] { return [...this.caps] }
 
   async send(cmd: string, params: Record<string, unknown> = {}, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<DaemonCommandResult> {
-    if (!doorCarries(cmd, params, this.taskDirRoot)) return viaLink(this.host, cmd, params, timeoutMs, 'the door does not carry it')
-    if (!(await doorDaemonCallsOn())) return viaLink(this.host, cmd, params, timeoutMs, 'door_daemon_calls is off here now')
-    const s = await callerStanding(this.host)
-    if ('why' in s) return viaLink(this.host, cmd, params, timeoutMs, s.why)
+    // The caller's whole answer time: what the door uses, a fallback no longer has.
+    const until = Date.now() + timeoutMs
+    if (!doorCarries(cmd, params, this.taskDirRoot)) return viaLink(this.host, cmd, params, until, 'the door does not carry it')
+    if (!(await doorDaemonCallsOn())) return viaLink(this.host, cmd, params, until, 'door_daemon_calls is off here now')
+    const standing = await callerStanding(this.host)
+    if (!standing) return viaLink(this.host, cmd, params, until, 'this server leads no door toward it now')
     const call = await doorCall(this.host)
-    if (!call) return viaLink(this.host, cmd, params, timeoutMs, 'no door socket is linked now')
+    if (!call) return viaLink(this.host, cmd, params, until, 'no door socket is linked now')
     let r: DoorAnswer
     try {
-      r = await call('POST', doorDaemonPath(cmd), { params, timeoutMs, standing: s.standing, enabled: true }, timeoutMs + DOOR_REPLY_MARGIN_MS)
+      r = await call('POST', doorDaemonPath(cmd), { params, timeoutMs: hostShare(timeoutMs), standing, enabled: true }, timeoutMs)
     } catch (err) {
-      if (requestNotSent(err)) return viaLink(this.host, cmd, params, timeoutMs, 'the frame was not sent')
+      if (requestNotSent(err)) return viaLink(this.host, cmd, params, until, 'the frame was not sent')
       // It left: the host may be running it. As a daemon link lost under a command.
       throw markLinkFailure(err instanceof Error ? err : new Error(String(err)), 'lost')
+    }
+    const refused = holderRefusal(this.host, r)
+    if (refused) {
+      capsSeen.delete(this.host)
+      throw refused
     }
     const skipped = nothingRan(r)
     if (skipped) {
       capsSeen.delete(this.host)
-      return viaLink(this.host, cmd, params, timeoutMs, skipped)
+      return viaLink(this.host, cmd, params, until, skipped)
     }
     return replyOf(this.host, cmd, r)
   }
@@ -130,33 +160,44 @@ const bodyOf = (r: DoorAnswer): Record<string, unknown> =>
 
 /**
  * Why the host's answer says nothing ran there and the door is not the way now (403 not_callable: an
- * older service, the experiment off there, a request it does not carry; 403 not_permit_holder: a
- * standing it refused; 503 no_daemon_link), or null.
+ * older service, the experiment off there, a request it does not carry; 503 no_daemon_link), or null.
  */
 function nothingRan(r: DoorAnswer): string | null {
   const body = bodyOf(r)
   if (r.status === 403 && body.error === 'not_callable') return 'the host does not serve it through its door'
-  if (r.status === 403 && body.error === 'not_permit_holder') return `the host refused this machine's standing (${typeof body.why === 'string' ? body.why : 'not the holder'})`
   if (r.status === 503 && body.error === 'no_daemon_link') return 'the host\'s service has no link to its daemon now'
   return null
 }
 
+/** The host refused this machine's standing (403 not_permit_holder: a newer leader stands there): nothing ran, and no other way is tried. */
+function holderRefusal(host: string, r: DoorAnswer): DoorDaemonRefusal | null {
+  const body = bodyOf(r)
+  if (r.status !== 403 || body.error !== 'not_permit_holder') return null
+  return new DoorDaemonRefusal(host, `${host} answers no command from this machine now: ${typeof body.why === 'string' ? body.why : 'it does not hold the write permission'}`)
+}
+
 /**
- * Nothing ran through the door: the command goes on the daemon link, as it did before the door. No
- * link within the dial's time is a request that never left (HostRequestNotSent, `no-link`). No link
- * was up at the dial, so one found here is fresh: host-exec.ts dialOn's quiet-link check has nothing
- * to ask it.
+ * Nothing ran through the door: the command goes on the daemon link, as it did before the door, in
+ * the time the call has left (`until`, the caller's answer time): its dial leaves VIA_LINK_MIN_LEFT_MS
+ * for the send, and the send waits only what is left, so its answer never comes after the caller gave
+ * up (and a job id a lost answer would name is not lost). Too little left, or no link within the
+ * dial's time: a request that never left (HostRequestNotSent, `no-link`). No link was up at the dial,
+ * so one found here is fresh: host-exec.ts dialOn's quiet-link check has nothing to ask it.
  */
-async function viaLink(host: string, cmd: string, params: Record<string, unknown>, timeoutMs: number, why: string): Promise<DaemonCommandResult> {
-  log.session.info('door daemon calls: nothing ran through the door; the command goes on the daemon link', { host, command: cmd, why })
+async function viaLink(host: string, cmd: string, params: Record<string, unknown>, until: number, why: string): Promise<DaemonCommandResult> {
+  const left = () => until - Date.now()
+  const short = () => new Error(`too little of the call's time is left for the daemon link (${Math.max(0, left())} ms) after the door carried nothing (${why})`)
+  if (left() < VIA_LINK_MIN_LEFT_MS) throw markLinkFailure(new HostRequestNotSent(host, short()), 'no-link')
+  log.session.info('door daemon calls: nothing ran through the door; the command goes on the daemon link', { host, command: cmd, why, leftMs: left() })
   let conn: DaemonConnection | undefined
   try {
-    conn = (await within((await import('./link.js')).link(host), Math.max(1, Math.min(timeoutMs, VIA_LINK_DIAL_MS))))?.value
+    conn = (await within((await import('./link.js')).link(host), Math.max(1, Math.min(VIA_LINK_DIAL_MS, left() - VIA_LINK_MIN_LEFT_MS))))?.value
     if (!conn) throw new Error('dial timeout')
+    if (left() < VIA_LINK_MIN_LEFT_MS) throw short()
   } catch (err) {
     throw markLinkFailure(new HostRequestNotSent(host, err), 'no-link')
   }
-  return conn.send(cmd, params, timeoutMs)
+  return conn.send(cmd, params, left())
 }
 
 /**
@@ -175,7 +216,10 @@ function replyOf(host: string, cmd: string, r: DoorAnswer): DaemonCommandResult 
   throw markLinkFailure(new Error(`${host}'s door: ${typeof body.error === 'string' ? body.error : `status ${r.status}`}`), 'lost')
 }
 
-/** The door link of `host`, or null when it is not one to use now (see the header): the caller then dials `link(host)`. */
+/**
+ * The door link of `host`, or null when it is not one to use now (see the header): the caller then
+ * dials `link(host)`. Throws DoorDaemonRefusal for a standing that may not use it (nothing sent).
+ */
 export async function doorDaemonLink(host: string): Promise<DoorDaemonLink | null> {
   if (!host || host === '__local__' || host === 'local') return null
   const call = await doorCall(host)
@@ -184,21 +228,20 @@ export async function doorDaemonLink(host: string): Promise<DoorDaemonLink | nul
   const [{ getConfig }, { dialRefusal }] = await Promise.all([import('../config-manager.js'), import('./link.js')])
   const hosts = (await getConfig()).hosts ?? {}
   if (!Object.hasOwn(hosts, host) || dialRefusal(hosts[host])) return null
-  // Asked before any frame: a machine that may not act sends nothing through the door, and the caller dials as today.
-  const s = await callerStanding(host)
-  if ('why' in s) {
-    log.session.info('door daemon calls: this machine does not use the door now; the daemon link is dialled instead', { host, why: s.why })
-    return null
-  }
+  // Asked before any frame: a machine that may not act is refused here, and sends nothing.
+  const standing = await callerStanding(host)
+  if (!standing) return null
   const known = capsSeen.get(host)
   if (known && Date.now() - known.at < CAPS_TTL_MS) return new DoorDaemonLink(host, known.set, known.taskDirRoot)
   let r: DoorAnswer
   try {
-    r = await call('POST', doorDaemonPath(DOOR_DAEMON_CAPABILITIES), { standing: s.standing, enabled: true }, capsMs)
+    r = await call('POST', doorDaemonPath(DOOR_DAEMON_CAPABILITIES), { standing, enabled: true }, capsMs)
   } catch (err) {
     log.session.info('door daemon calls: the door did not answer its capabilities; the daemon link is dialled instead', { host, error: err instanceof Error ? err.message : String(err) })
     return null
   }
+  const refused = holderRefusal(host, r)
+  if (refused) throw refused
   const body = bodyOf(r)
   if (r.status !== 200 || !Array.isArray(body.capabilities)) {
     log.session.info('door daemon calls: the door does not serve daemon commands now; the daemon link is dialled instead', { host, status: r.status, error: typeof body.error === 'string' ? body.error : undefined })

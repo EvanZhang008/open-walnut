@@ -11,11 +11,13 @@
  *
  * This file is the one allowlist both sides read (DOOR_DAEMON_COMMANDS). Every call is refused unless
  * all of these hold, in this order:
- *   - the experiment is on for this host (hostDoorDaemonFlag): its config copy's word when it has a
- *     copy of its leader's config; with no copy at all (the service a leader switch leaves on the old
- *     machine gets none), the leader's word in the call (`enabled: true`, which the leader sends only
- *     with the experiment on there). Off, or no word, the answer is the one a prefix nobody allowed
- *     gets (403 not_callable, door-calls.ts), so the leader falls back to its daemon link as before;
+ *   - the experiment is on for this host (hostDoorDaemonFlag), which the leader's switch decides: a
+ *     host replica program reads its config copy (a copy of the leader's own config); a service that
+ *     keeps no copy (the plain host server keeps none of the copies, and the service a leader switch
+ *     leaves on the old machine gets none) follows the leader's word in the call (`enabled: true`,
+ *     which the leader sends only with the experiment on there); a host whose copy says off still
+ *     refuses. Off, or no word, the answer is the one a prefix nobody allowed gets (403 not_callable,
+ *     door-calls.ts), so the leader falls back to its daemon link as before;
  *   - POST, a command on the allowlist (else 403 not_callable) and a well formed body (400);
  *   - the caller's standing passes this host's check (standingRefusal, else 403 not_permit_holder): it
  *     is not below the highest permit this host has seen nor below the one the socket's welcome
@@ -24,11 +26,12 @@
  *     over reports the new holder, so it is refused). The host keeps no record of its own to compare
  *     them with, and the machine is not bound to the handshake, so two machines holding the door key
  *     at the same permit are not told apart here;
+ *   - a command the allowlist carries only in one shape (`only`: fs.readRange, keep's read of one
+ *     task's pointer under this daemon's task directory root) has that shape, else 403 not_callable
+ *     (before any look at the disk);
  *   - a working folder or path the command takes (`paths` in the allowlist; an absent cwd is the
  *     daemon's home) is not inside a Walnut data home that was or is being handed over (its
- *     local/leader-switch/handed-over.json, lib/leader-home-gate.ts handedOverHomeAt): 409 HOME_HANDED_OVER;
- *   - a command the allowlist carries only in one shape (`only`: fs.readRange, keep's read of one
- *     task's pointer under this daemon's task directory root) has that shape, else 403 not_callable.
+ *     local/leader-switch/handed-over.json, lib/leader-home-gate.ts handedOverHomeAt): 409 HOME_HANDED_OVER.
  * The user's grant, the host's hard stop, the caps and the sound and dialog guards stay on the leader,
  * before anything is sent (host-exec.ts and the rest go through their own gate, then their dial).
  *
@@ -194,6 +197,17 @@ export async function answerDoorDaemonCall(method: string, pathname: string, bod
   const timeoutMs = typeof b.timeoutMs === 'number' && Number.isFinite(b.timeoutMs) && b.timeoutMs > 0 ? Math.min(Math.round(b.timeoutMs), MAX_TIMEOUT_MS) : DEFAULT_TIMEOUT_MS
   const params = b.params === undefined ? {} : b.params
   if (!caps && (!params || typeof params !== 'object' || Array.isArray(params))) return refuse(400, 'bad_request')
+  // The host's daemon, asked once (a command carried only in one shape needs its task directory root first).
+  let linked: { conn: DoorDaemonConn | null } | undefined
+  const daemonNow = async () => (linked ??= { conn: (await within(d.daemon().catch(() => null), Math.min(timeoutMs, 5_000)))?.value ?? null }).conn
+  const NO_DAEMON = (): Answer => refuse(503, 'no_daemon_link', { code: 'no_daemon_link', message: 'this host\'s Walnut service has no link to its daemon now' })
+  // The shape first: a request the door does not carry costs no look at the disk, and its answer says
+  // nothing of where a handed-over home is.
+  if (!caps && DOOR_DAEMON_COMMANDS[name]!.only) {
+    const conn = await daemonNow()
+    if (!conn) return NO_DAEMON()
+    if (!doorCarries(name, params as Record<string, unknown>, taskDirRootOf(conn))) return NOT_CALLABLE()
+  }
   if (!caps) {
     const home = (d.homeDir ?? os.homedir)()
     const mark = d.homeMark ?? (await import('../../lib/leader-home-gate.js')).handedOverHomeAt
@@ -209,12 +223,11 @@ export async function answerDoorDaemonCall(method: string, pathname: string, bod
     }
   }
   const grace = d.graceMs ?? HOST_GRACE_MS
-  const conn = await within(d.daemon().catch(() => null), Math.min(timeoutMs, 5_000))
-  if (!conn?.value) return refuse(503, 'no_daemon_link', { code: 'no_daemon_link', message: 'this host\'s Walnut service has no link to its daemon now' })
-  if (caps) return { status: 200, body: { ok: true, capabilities: [...(conn.value.capabilityList?.() ?? [])], taskDirRoot: taskDirRootOf(conn.value) } }
-  if (!doorCarries(name, params as Record<string, unknown>, taskDirRootOf(conn.value))) return NOT_CALLABLE()
+  const conn = await daemonNow()
+  if (!conn) return NO_DAEMON()
+  if (caps) return { status: 200, body: { ok: true, capabilities: [...(conn.capabilityList?.() ?? [])], taskDirRoot: taskDirRootOf(conn) } }
   try {
-    const reply = await within(conn.value.send(name, params as Record<string, unknown>, timeoutMs), timeoutMs + grace)
+    const reply = await within(conn.send(name, params as Record<string, unknown>, timeoutMs), timeoutMs + grace)
     if (!reply) return refuse(504, `this host's daemon did not answer ${name} in ${timeoutMs} ms`, { code: 'daemon_timeout' })
     return { status: 200, body: reply.value }
   } catch (err) {
@@ -242,14 +255,16 @@ export async function doorDaemonCallsOn(): Promise<boolean> {
 }
 
 /**
- * The experiment as a host's service reads it (host-boot.ts): a host replica's config copy's word, or
- * null when it has no copy at all (then the leader's word in each call decides: answerDoorDaemonCall).
- * A copy that cannot be read is off. A process that is not a host replica reads its own config.
+ * The experiment as a host's service reads it (host-boot.ts): a host replica program's config copy's
+ * word, or null when it keeps no copy (then the leader's word in each call decides:
+ * answerDoorDaemonCall). The plain host server keeps none of the copies (server-role.ts
+ * isHostReplicaProgram), and its own config.yaml is not its leader's: null too. A copy that cannot be
+ * read is off.
  */
 export async function hostDoorDaemonFlag(): Promise<boolean | null> {
   try {
     const { isHostReplicaProgram } = await import('../server-role.js')
-    if (!isHostReplicaProgram()) return await doorDaemonCallsOn()
+    if (!isHostReplicaProgram()) return null
     const [{ readConfigCopy }, { experimentalEnabled }] = await Promise.all([import('../replication/kinds/config.js'), import('../experimental.js')])
     const copy = await readConfigCopy()
     if (copy === null) return null

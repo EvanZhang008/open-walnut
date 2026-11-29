@@ -51,7 +51,7 @@ import { GRANT_ID_RE, assertStillGranted, grantFor, isOwnHost, pinnedGrant } fro
 import { HostExecError, callerOf, hostName, normHost, targetHost, type Caller } from './host-exec-target.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
-import { DoorDaemonLink } from './door-daemon-link.js'
+import { DoorDaemonLink, DoorDaemonRefusal } from './door-daemon-link.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
 
 // Who asks and where it goes (host-exec-target.ts), for every host_exec-family call.
@@ -230,11 +230,13 @@ async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, ho
 }
 
 /**
- * A request that never left, as the answer (`nothingSent`: a run's slot is free, and no job is named):
- * HostRequestNotSent, from a host's door that carried nothing of it and then no daemon link either
- * (door-daemon-link.ts viaLink).
+ * A failure that left nothing on the host, as the answer (`nothingSent`: a run's slot is free, and no
+ * job is named): this machine's standing may not use the host's door (door-daemon-link.ts
+ * DoorDaemonRefusal: handing over, or a newer leader stands there), or the request never left
+ * (HostRequestNotSent: a door that carried nothing, then no daemon link in the time left either).
  */
 async function nothingSent(err: unknown, host: string): Promise<HostExecError | null> {
+  if (err instanceof DoorDaemonRefusal) return new HostExecError(`${err.message}. Nothing was sent to ${await hostName(host)}.`, 503, 'not_permitted', { nothingSent: true })
   if (requestNotSent(err)) return new HostExecError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}). Nothing was sent there.`, 503, 'host_offline', { nothingSent: true })
   return null
 }

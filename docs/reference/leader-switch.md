@@ -1310,24 +1310,30 @@ checks, and the task directory root keep reads its pointer under, are the host d
 (`/host-api/daemon/capabilities`, asked again after 30 s or after the door stopped serving). The
 terminal and plugin scripts take `dialDaemon` (the daemon link only).
 
-Which switch the host reads: its config copy's, when it has a copy of the leader's config (the copy
-says off: 403 `not_callable`, whatever the call says). The service a leader switch sets up on the old
-machine has no config copy (`host-follow.ts oldMachineHostServiceSpec`), so it follows the leader:
-with no copy at all, a call is answered only when it carries the leader's word `enabled: true`,
-which the leader sends only with the experiment on there (asked again at every send), and refused
-`not_callable` without it. Every other check below stays on that host.
+Which switch decides: the leader's. A host replica program reads its config copy, which is a copy
+of the leader's own config; a host service that keeps no config copy follows the leader's word
+`enabled: true` in each call, which the leader sends only with the experiment on there (asked again
+at every send), and refuses `not_callable` without it. The plain host server keeps none of the
+copies (`server-role.ts isHostReplicaProgram`), and the old machine's service after a switch has no
+config copy either (`host-follow.ts oldMachineHostServiceSpec`), so both follow the leader. A host
+that keeps a config copy that says off still refuses (403 `not_callable`, whatever the call says).
+Every other check below stays on that host.
 
-The door is an added way, so wherever it cannot be used the answer is exactly today's: the command
-goes on `link(host)` as before (for a host reached only through its door, today's 503 `host_offline`
-"Walnut cannot reach ... right now"), and a door that would refuse sends nothing. At the dial: this
-machine may not act or is not the holder its record names, or the capabilities call failed, timed out
-or was not served: the caller gets `link(host)`. At the send: a request the door does not carry, the
-experiment off here now, a standing that does not let it, no linked socket, a frame that could not be
-sent, 403 `not_callable` or `not_permit_holder`, or 503 `no_daemon_link` sends that same command on
-`link(host)`, once. Today's daemon link has no standing check, so this takes away nothing that was
-there. Once the host may have run it (504, 502, no answer, the socket closed while it waited) the
-error stands, as a lost daemon link's does, so nothing runs twice. Who is answered, and what is
-checked:
+The door is an added way, so wherever it cannot carry a call the answer is today's: the command goes
+on `link(host)` as before (for a host reached only through its door, today's 503 `host_offline`
+"Walnut cannot reach ... right now"). At the dial: the capabilities call failed, timed out or was not
+served: the caller gets `link(host)`. At the send: a request the door does not carry, the experiment
+off here now, no linked socket, a frame that could not be sent, 403 `not_callable` or 503
+`no_daemon_link` sends that same command on `link(host)`, once, in the time the call has left: its
+dial leaves 4 s for the send, and the send waits only what is left, so an answer never comes after
+the caller gave up; with less left, nothing is sent (`HostRequestNotSent`, for host_exec 503
+`host_offline` with `nothingSent`). The door's own call keeps within the caller's time too: the host
+daemon's deadline is the call's time less a margin for the way back (5 s, at most a quarter). Once the
+host may have run it (504, 502, no answer, the socket closed while it waited) the error stands, as a
+lost daemon link's does, so nothing runs twice. A standing never falls back: with the experiment on,
+a machine that is not the holder gets a refusal through the door (host_exec 503 `not_permitted`,
+`nothingSent`; the daemon hears nothing), where it would have no door before. Who is answered, and
+what is checked:
 
 - **The leader's own gate first, unchanged**: the person's grant per task and host, the host's hard
   stop, the caps, the sound and dialog guards run before the dial and again right before the send,
@@ -1335,9 +1341,9 @@ checked:
 - **Only the socket the host dialed**: the call frame comes from the leader that proved this machine's
   door credential in the handshake (`door-wire.ts`); the credential and doors routes are never callable.
 - **The write permission's standing**: every call carries the caller's standing (its own machine, the
-  holder its current record names, its pair). The leader sends nothing through the door while its
-  outward doors are closed or while it is not that holder (it goes on `link(host)` instead). The host
-  refuses (403 `not_permit_holder`) a standing below the highest permit it has seen or below the one
+  holder its current record names, its pair). The leader sends nothing while its outward doors are
+  closed or while it is not that holder, and answers that refusal (no other way is tried). The host
+  refuses (403 `not_permit_holder`, which the leader answers the same way) a standing below the highest permit it has seen or below the one
   its socket's welcome proved, and a caller that itself reports it is not the holder (during a
   handover the machine handing over reports the new holder). The machine and the holder both come
   from the call's body: the host keeps no record of its own to compare them with, and the machine is
@@ -1351,7 +1357,8 @@ checked:
   request to `127.0.0.1:<the old Walnut's port>` on that machine reaches whatever Walnut serves there
   now, under the person's `host_http` grant.
 - **A deadline on every call**: the daemon's reply by the call's `timeoutMs` (at most 15 minutes) and
-  2 s more, else 504 `daemon_timeout`; no daemon link on the host, 503 `no_daemon_link`.
+  2 s more, else 504 `daemon_timeout`; no daemon link on the host, 503 `no_daemon_link`. A request the
+  door carries in one shape only (keep's pointer read) is checked for it before any look at the disk.
 
 With the experiment off on the leader nothing goes through the door; off on the host (its copy says
 off, or it has no copy and the call carries no word) the door answers 403 `not_callable`, as a prefix

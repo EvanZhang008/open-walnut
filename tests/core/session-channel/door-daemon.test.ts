@@ -188,7 +188,10 @@ describe('who is answered', () => {
     expect(sent.map((x) => x.cmd)).toEqual(['exec.run'])
   })
 
-  it('a host replica reads its config copy\'s word, and null with no copy at all', async () => {
+  it('a host replica reads its config copy\'s word, and null with no copy at all; the plain host server keeps none', async () => {
+    flagSource.replica = false
+    flagSource.copy = { experimental: { door_daemon_calls: false } }
+    expect(await hostDoorDaemonFlag(), 'the plain host server keeps none of the copies, and its own config is not its leader\'s').toBeNull()
     flagSource.replica = true
     flagSource.copy = null
     expect(await hostDoorDaemonFlag()).toBeNull()
@@ -255,6 +258,17 @@ describe('who is answered', () => {
     // The capabilities the host's daemon named, and where it keeps task directories.
     expect(await call('capabilities', { standing: holder })).toEqual({ status: 200, body: { ok: true, capabilities: daemon.capabilityList(), taskDirRoot: TASK_ROOT } })
     expect(await call('capabilities', { standing: holder }, { daemon: async () => ({ ...daemon, taskDirRoot: null }) })).toMatchObject({ status: 200, body: { taskDirRoot: null } })
+  })
+
+  it('a file read the door does not carry is not_callable before any look at the disk, even inside a handed-over home', async () => {
+    const done = markedHome('old-home', 'handed-over')
+    let looked = 0
+    const homeMark = async () => { looked++; return null }
+    for (const p of [path.join(done, 'secret.txt'), '/etc/passwd']) {
+      expect(await call('fs.readRange', { params: { path: p, start: 0, length: 10 }, standing: holder }, { homeMark }), p).toEqual({ status: 403, body: { ok: false, error: 'not_callable' } })
+    }
+    expect(looked).toBe(0)
+    expect(sent).toEqual([])
   })
 
   it('a file read the door does not carry is not_callable on the host too, and the daemon hears nothing', async () => {

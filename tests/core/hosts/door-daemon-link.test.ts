@@ -11,17 +11,19 @@
  *   - the experiment off on the leader sends no frame at all (at the dial and at a later send), off on
  *     the host's config copy refuses even the leader's word, and a host with no copy (the old machine
  *     after a switch) follows the leader's word; each off keeps today's answer (link() is asked);
- *   - the machine handing over sends nothing through the door and gets today's answer, and the host
- *     refuses its call frames too;
+ *   - a standing never falls back: the machine handing over, one whose outward doors are closed, and
+ *     one the host answers not_permit_holder get a refusal with nothing sent (the daemon hears nothing,
+ *     link() is not asked), and the host refuses their call frames too;
  *   - a cwd inside a handed-over data home is refused HOME_HANDED_OVER and never reaches the daemon;
  *   - the person's grant gates the door path exactly as the daemon link: no grant, a host closed by
  *     the user, or a grant revoked while the call dialed sends nothing to the daemon;
  *   - a host the person turned off gets no door, and a request the door does not carry goes on link();
  *   - keep reads its pointer through the door, under the task directory root the host's daemon told;
  *   - wherever nothing ran through the door (403 not_callable or 503 no_daemon_link at the send, a
- *     capabilities call that timed out, a frame that was not sent) the command goes on link() once, and
- *     a run whose door and link both carried nothing frees its slot; a 504 or 502 (the host may be
- *     running it) never goes again;
+ *     capabilities call that timed out, a frame that was not sent) the command goes on link() once, in
+ *     the time the call has left (too little left: nothing is sent, no dial), and a run whose door and
+ *     link both carried nothing frees its slot; a 504 or 502 (the host may be running it) never goes
+ *     again, and the door's own answer comes within the call's time;
  *   - with a daemon link up the door is never asked, and a host that dialed again is reached on its
  *     new socket by a door link taken before.
  *
@@ -48,6 +50,8 @@ const state = vi.hoisted(() => ({
   linkCalls: [] as string[],
   /** What link() answers: null refuses (no daemon link), else this stand-in daemon link. */
   linkConn: null as null | object,
+  /** How long link() takes. */
+  linkDelayMs: 0,
   hostCalls: 0,
   onHostCall: null as null | (() => Promise<void>),
   /** The host's service has no daemon link now (503 no_daemon_link). */
@@ -62,7 +66,12 @@ vi.mock('../../../src/core/config-manager.js', () => ({
 // The daemon link: refused unless a test gives one, so a call that does not go through the door goes there and fails as today.
 vi.mock('../../../src/core/hosts/link.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/hosts/link.js')>()),
-  link: async (host: string) => { state.linkCalls.push(host); if (state.linkConn) return state.linkConn; throw new Error('no daemon link in this test') },
+  link: async (host: string) => {
+    state.linkCalls.push(host)
+    if (state.linkDelayMs) await new Promise((r) => setTimeout(r, state.linkDelayMs))
+    if (state.linkConn) return state.linkConn
+    throw new Error('no daemon link in this test')
+  },
 }))
 // The dialed socket as it is, but a frame named by state.notSent is not sent (the socket went at that moment).
 vi.mock('../../../src/core/session-channel/host-door.js', async (orig) => {
@@ -96,7 +105,7 @@ import { startHostDialer, type HostDialer } from '../../../src/core/session-chan
 import { _resetDoorCallPrefixesForTesting } from '../../../src/core/session-channel/door-calls.js'
 import { doorDaemonPath, serveDoorDaemonCalls } from '../../../src/core/session-channel/door-daemon.js'
 import type { HostChannel } from '../../../src/core/session-channel/channel.js'
-import { _setDoorStandingForTesting, doorDaemonLink } from '../../../src/core/hosts/door-daemon-link.js'
+import { DoorDaemonRefusal, _setDoorStandingForTesting, doorDaemonLink } from '../../../src/core/hosts/door-daemon-link.js'
 import { execOnHost, HostExecError, hostExecSlotsForTest, resetHostExecForTest } from '../../../src/core/hosts/host-exec.js'
 import { keepPointerRead } from '../../../src/core/hosts/host-exec-keep.js'
 import { requestNotSent } from '../../../src/core/session-channel/leader-links.js'
@@ -142,11 +151,11 @@ const daemon = {
   taskDirRoot: TASK_ROOT,
 }
 /** The same host's daemon over a daemon link (link(), or the pool): what it was sent. */
-const linkSent: Array<{ cmd: string; params: Record<string, unknown> }> = []
+const linkSent: Array<{ cmd: string; params: Record<string, unknown>; timeoutMs?: number }> = []
 const viaLink = {
   host: 'olddev', connected: true, capabilitiesKnown: true, taskDirRoot: null,
   hasCapability: (c: string) => CAPS.includes(c), capabilityList: () => CAPS,
-  send: async (cmd: string, params: Record<string, unknown>) => { linkSent.push({ cmd, params }); return daemonReply(cmd, params) },
+  send: async (cmd: string, params: Record<string, unknown>, timeoutMs?: number) => { linkSent.push({ cmd, params, timeoutMs }); return daemonReply(cmd, params) },
 }
 
 let server: http.Server | null = null
@@ -166,7 +175,7 @@ beforeEach(async () => {
   for (const f of ['auth.json', 'auth.json.bak']) await fsp.rm(path.join(WALNUT_HOME, f), { force: true })
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'door-daemon-link-'))
   grants.setExecGrantsFileForTest(path.join(tmp, 'exec-grants.json'))
-  Object.assign(state, { leaderFlag: true, hostFlag: true, hostSeen: { permitNumber: 0, epoch: 0 }, hosts: { olddev: {}, devbox: {} }, linkCalls: [], linkConn: null, hostCalls: 0, onHostCall: null, noDaemon: false, notSent: null })
+  Object.assign(state, { leaderFlag: true, hostFlag: true, hostSeen: { permitNumber: 0, epoch: 0 }, hosts: { olddev: {}, devbox: {} }, linkCalls: [], linkConn: null, linkDelayMs: 0, hostCalls: 0, onHostCall: null, noDaemon: false, notSent: null })
   state.standing = { standing: { machine: 'mach-b', holder: 'mach-b', permitNumber: 3, epoch: 0 }, acts: true }
   _setDoorStandingForTesting(async () => state.standing)
   sent.length = 0
@@ -311,13 +320,16 @@ describe('the experiment off keeps today\'s refusal', () => {
 })
 
 describe('only the write permission\'s holder', () => {
-  it('the machine handing over sends nothing through the door and gets today\'s answer, and the host refuses its exec.run frame', async () => {
+  it('the machine handing over is refused with nothing sent, tries no other way, and the host refuses its exec.run frame', async () => {
     const handingOver = { machine: 'mach-a', holder: 'mach-b', permitNumber: 3, epoch: 0 }
     state.standing = { standing: handingOver, acts: true }
+    state.linkConn = viaLink
     const err = await refusal(execOnHost({ host: 'olddev', command: 'touch marker' }, 's-door'))
-    expect(err).toMatchObject({ status: 503, code: 'host_offline' })
-    expect(err!.message).toContain('Walnut cannot reach olddev right now (no daemon link in this test)')
-    expect(state.linkCalls).toEqual(['olddev'])
+    expect(err).toMatchObject({ status: 503, code: 'not_permitted', data: { nothingSent: true } })
+    expect(err!.message).toContain('it is handed to mach-b')
+    expect(hostExecSlotsForTest()).toBe(0)
+    expect(state.linkCalls).toEqual([])
+    expect(linkSent).toEqual([])
     expect(state.hostCalls).toBe(0)
     // Its own call frame, sent past the leader's check: the host refuses it, and the daemon hears nothing.
     const raw = await dialedHostCall('olddev')!('POST', doorDaemonPath('exec.run'), { params: { command: 'touch marker' }, timeoutMs: 5_000, standing: handingOver }, 5_000)
@@ -328,22 +340,23 @@ describe('only the write permission\'s holder', () => {
     expect(sent).toEqual([])
   }, 30_000)
 
-  it('a door link taken before this machine stopped holding sends no frame later; the command goes on link()', async () => {
+  it('a door link taken before this machine stopped holding sends no frame later, and is refused', async () => {
     const door = (await doorDaemonLink('olddev'))!
     const calls = state.hostCalls
     state.standing = { standing: { machine: 'mach-a', holder: 'mach-b', permitNumber: 3, epoch: 0 }, acts: true }
     state.linkConn = viaLink
-    await door.send('exec.read', { jobId: 'hx-1' }, 5_000)
+    await expect(door.send('exec.read', { jobId: 'hx-1' }, 5_000)).rejects.toBeInstanceOf(DoorDaemonRefusal)
     expect(state.hostCalls).toBe(calls)
-    expect(linkSent.map((x) => x.cmd)).toEqual(['exec.read'])
+    expect(linkSent).toEqual([])
     expect(sent).toEqual([])
   })
 
-  it('a leader whose outward doors are closed sends nothing through the door and gets today\'s answer', async () => {
+  it('a leader whose outward doors are closed is refused with nothing sent', async () => {
     state.standing = { standing: { machine: 'mach-b', holder: 'mach-b', permitNumber: 3, epoch: 0 }, acts: false }
-    expect(await refusal(execOnHost({ host: 'olddev', command: 'echo hi' }, 's-door'))).toMatchObject({ status: 503, code: 'host_offline' })
-    await expect(probeHostFacts('olddev')).rejects.toBeInstanceOf(TransferHostOfflineError)
+    expect(await refusal(execOnHost({ host: 'olddev', command: 'echo hi' }, 's-door'))).toMatchObject({ status: 503, code: 'not_permitted', data: { nothingSent: true } })
+    await expect(probeHostFacts('olddev')).rejects.toBeInstanceOf(DoorDaemonRefusal)
     expect(state.hostCalls).toBe(0)
+    expect(state.linkCalls).toEqual([])
     expect(sent).toEqual([])
   }, 30_000)
 })
@@ -449,10 +462,48 @@ describe('wherever nothing ran through the door, the command goes on link() once
     expect(state.hostCalls).toBe(2)
   }, 30_000)
 
-  it('the host refuses this machine\'s standing after the dial (403 not_permit_holder)', async () => {
+  it('the host refuses this machine\'s standing after the dial (403 not_permit_holder): a refusal, never link(), the slot free', async () => {
     state.onHostCall = async () => { if (state.hostCalls > 1) state.hostSeen = { permitNumber: 9, epoch: 0 } }
-    await runsOnLinkOnce()
+    const err = await refusal(execOnHost({ host: 'olddev', command: 'echo hi' }, 's-door'))
+    expect(err).toMatchObject({ status: 503, code: 'not_permitted', data: { nothingSent: true } })
+    expect(err!.message).toContain('a newer leader stands here')
+    expect(hostExecSlotsForTest()).toBe(0)
     expect(state.hostCalls).toBe(2)
+    expect(sent).toEqual([])
+    expect(linkSent).toEqual([])
+    expect(state.linkCalls).toEqual([])
+  }, 30_000)
+
+  it('the fallback runs in the time the call has left: its send waits only what is left', async () => {
+    const door = (await doorDaemonLink('olddev'))!
+    // The host's service waits a while for its daemon, then says it has none.
+    state.onHostCall = async () => { await new Promise((r) => setTimeout(r, 1_500)); state.noDaemon = true }
+    const t0 = Date.now()
+    await door.send('exec.read', { jobId: 'hx-1' }, 7_000)
+    expect(linkSent.map((x) => x.cmd)).toEqual(['exec.read'])
+    expect(linkSent[0]!.timeoutMs!).toBeLessThanOrEqual(7_000 - (Date.now() - t0) + 50)
+    expect(linkSent[0]!.timeoutMs!).toBeLessThanOrEqual(5_600)
+  }, 30_000)
+
+  it('too little time left for the fallback: nothing is sent and no link is dialled', async () => {
+    const door = (await doorDaemonLink('olddev'))!
+    state.noDaemon = true
+    const err = await door.send('exec.read', { jobId: 'hx-1' }, 3_000).catch((e: unknown) => e)
+    expect(requestNotSent(err)).toBe(true)
+    expect(String(err)).toContain('too little of the call\'s time is left')
+    expect(state.linkCalls).toEqual([])
+    expect(linkSent).toEqual([])
+  }, 30_000)
+
+  it('a slow daemon link dial is cut to the time left: nothing is sent, and the answer comes within the call\'s time', async () => {
+    const door = (await doorDaemonLink('olddev'))!
+    state.noDaemon = true
+    state.linkDelayMs = 10_000
+    const t0 = Date.now()
+    const err = await door.send('exec.read', { jobId: 'hx-1' }, 8_000).catch((e: unknown) => e)
+    expect(Date.now() - t0).toBeLessThan(8_000)
+    expect(requestNotSent(err)).toBe(true)
+    expect(linkSent).toEqual([])
   }, 30_000)
 
   it('the capabilities call times out: the dial gives link()', async () => {
@@ -483,7 +534,10 @@ describe('wherever nothing ran through the door, the command goes on link() once
   it('a 504 or a 502 (the host may be running it) never goes again', async () => {
     const door = (await doorDaemonLink('olddev'))!
     onRead = 'hang'
-    const late = await door.send('exec.read', { jobId: 'hx-1' }, 200).catch((e: unknown) => e)
+    const t0 = Date.now()
+    const late = await door.send('exec.read', { jobId: 'hx-1' }, 2_000).catch((e: unknown) => e)
+    // The host's 504 came within the call's own time (its daemon got the call's time less the way back).
+    expect(Date.now() - t0).toBeLessThan(2_000)
     expect(String(late)).toContain('did not answer exec.read')
     expect(linkFailureKind(late)).toBe('lost')
     onRead = 'fail'
@@ -496,7 +550,7 @@ describe('wherever nothing ran through the door, the command goes on link() once
 })
 
 describe('the facts probe and the host profile refresh', () => {
-  it('a door that carried nothing and no daemon link read as a host away: 502 host_offline, for a machine that may not act too, never a 500', async () => {
+  it('a door that carried nothing and no daemon link read as a host away (502 host_offline), a machine that may not act is refused (409), never a 500', async () => {
     const express = (await import('express')).default
     const { transferV1Router } = await import('../../../src/web/routes/transfer-v1.js')
     const app = express()
@@ -518,8 +572,8 @@ describe('the facts probe and the host profile refresh', () => {
       expect(away.body).toContain('host_offline')
       state.standing = { standing: state.standing!.standing, acts: false }
       const mayNot = await refresh()
-      expect(mayNot.status, mayNot.body).toBe(502)
-      expect(mayNot.body).toContain('host_offline')
+      expect(mayNot.status, mayNot.body).toBe(409)
+      expect(mayNot.body).toContain('not_permit_holder')
       expect(sent).toEqual([])
     } finally {
       srv.close()
