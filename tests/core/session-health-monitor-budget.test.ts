@@ -19,23 +19,25 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { probeWithTimeout } from '../../src/core/session-health-monitor.js'
 import { log } from '../../src/logging/index.js'
+import { resetHostProbeStalls } from '../../src/core/sessions/host-probe-stalls.js'
 
 afterEach(() => {
   delete process.env.WALNUT_HEALTH_PROBE_TIMEOUT_MS
+  resetHostProbeStalls()
   vi.restoreAllMocks()
 })
 
 describe('probeWithTimeout', () => {
   it('returns the real answer when the probe resolves in time', async () => {
-    expect(await probeWithTimeout(Promise.resolve(false), true, 'p', 's1')).toBe(false)
-    expect(await probeWithTimeout(Promise.resolve(true), false, 'p', 's1')).toBe(true)
+    expect(await probeWithTimeout(Promise.resolve(false), true, 'p', 's1', 'host-a')).toBe(false)
+    expect(await probeWithTimeout(Promise.resolve(true), false, 'p', 's1', 'host-a')).toBe(true)
   })
 
   it('passes a synchronous answer straight through (no timer, no await hop)', async () => {
     // isBackgroundWorkActive is declared `boolean | Promise<boolean>` and the
     // common case is the cheap synchronous short-circuit. It must not pay a timer.
     const setTimeoutSpy = vi.spyOn(globalThis, 'setTimeout')
-    expect(await probeWithTimeout(false, true, 'p', 's1')).toBe(false)
+    expect(await probeWithTimeout(false, true, 'p', 's1', 'host-a')).toBe(false)
     expect(setTimeoutSpy).not.toHaveBeenCalled()
   })
 
@@ -48,7 +50,7 @@ describe('probeWithTimeout', () => {
     const t0 = Date.now()
     // fallback=true means "assume busy", which is what keeps the idle path from
     // reaping a live session on a merely-slow host.
-    const answer = await probeWithTimeout(stuck, true, 'isBackgroundWorkActive', 'sess-a')
+    const answer = await probeWithTimeout(stuck, true, 'isBackgroundWorkActive', 'sess-a', 'host-a')
     const elapsed = Date.now() - t0
 
     expect(answer).toBe(true)
@@ -65,7 +67,7 @@ describe('probeWithTimeout', () => {
     vi.spyOn(log.session, 'warn').mockImplementation(() => {})
     const t0 = Date.now()
     for (const id of ['a', 'b', 'c', 'd', 'e']) {
-      await probeWithTimeout(new Promise<boolean>(() => {}), true, 'probe', id)
+      await probeWithTimeout(new Promise<boolean>(() => {}), true, 'probe', id, 'host-a')
     }
     // 5 × 20ms ≈ 100ms. Unbounded would have been 5 × 30_000.
     expect(Date.now() - t0).toBeLessThan(2_000)
@@ -74,7 +76,7 @@ describe('probeWithTimeout', () => {
   it('a rejecting probe yields the fallback, not a throw', async () => {
     vi.spyOn(log.session, 'debug').mockImplementation(() => {})
     const answer = await probeWithTimeout(
-      Promise.reject(new Error('daemon gone')), true, 'probe', 'sess-b',
+      Promise.reject(new Error('daemon gone')), true, 'probe', 'sess-b', 'host-a'
     )
     expect(answer).toBe(true)
   })
@@ -88,7 +90,7 @@ describe('probeWithTimeout', () => {
       const late = new Promise<boolean>((_, reject) =>
         setTimeout(() => reject(new Error('late daemon failure')), 40),
       )
-      expect(await probeWithTimeout(late, true, 'probe', 'sess-c')).toBe(true)
+      expect(await probeWithTimeout(late, true, 'probe', 'sess-c', 'host-a')).toBe(true)
       await new Promise((r) => setTimeout(r, 120)) // let the loser settle + macrotask drain
       expect(onUnhandled).not.toHaveBeenCalled()
     } finally {
@@ -100,13 +102,13 @@ describe('probeWithTimeout', () => {
     // The sentinel exists precisely so `undefined` / `false` from the probe are
     // returned as-is instead of collapsing into the fallback.
     expect(await probeWithTimeout<boolean | undefined>(
-      Promise.resolve(undefined), true, 'probe', 'sess-d',
+      Promise.resolve(undefined), true, 'probe', 'sess-d', 'host-a'
     )).toBeUndefined()
   })
 
   it('ignores a garbage timeout override rather than disabling the ceiling', async () => {
     process.env.WALNUT_HEALTH_PROBE_TIMEOUT_MS = 'not-a-number'
     // Falls back to the 5 s default: a fast probe still resolves normally.
-    expect(await probeWithTimeout(Promise.resolve(false), true, 'probe', 'sess-e')).toBe(false)
+    expect(await probeWithTimeout(Promise.resolve(false), true, 'probe', 'sess-e', 'host-a')).toBe(false)
   })
 })

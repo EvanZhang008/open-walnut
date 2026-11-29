@@ -43,6 +43,7 @@ import {
   type EvictionCandidate, type LiveRunnerView,
 } from './sessions/live-sessions.js'
 import { cliHostOf, execHostOf } from './sessions/session-row-owner.js'
+import { isHostProbeStalled, noteProbeAnswered, noteProbeTimeout } from './sessions/host-probe-stalls.js'
 
 /** Best effort: an unreadable task is not the main agent's. */
 async function isMainAgentTaskId(taskId: string): Promise<boolean> {
@@ -232,6 +233,11 @@ export async function probeWithTimeout<T>(
   fallback: T,
   label: string,
   sessionId: string,
+  /** The host the probe reaches (null: this machine). A timeout is that host's
+   *  link stalling, so it is logged once per host stall (sessions/host-probe-stalls.ts).
+   *  Only a caller that knows it got a real round trip closes the stall
+   *  (noteProbeAnswered): a probe can answer fast without reaching the host. */
+  host: string | null | undefined,
 ): Promise<T> {
   if (!(probe instanceof Promise)) return probe
   const timeoutMs = sessionProbeTimeoutMs()
@@ -243,9 +249,7 @@ export async function probeWithTimeout<T>(
     })
     const winner = await Promise.race([probe, timeout])
     if (winner === TIMED_OUT) {
-      log.session.warn('health monitor: per-session probe timed out — assuming safe default', {
-        sessionId, probe: label, timeoutMs, assumed: String(fallback),
-      })
+      noteProbeTimeout(host, { sessionId, probe: label, timeoutMs, assumed: String(fallback) })
       // Abandon the loser rather than awaiting it — that is the whole point of the
       // ceiling. Safe: Promise.race has already subscribed to it, so a rejection
       // arriving later is handled and cannot become an unhandledRejection.
@@ -1003,7 +1007,7 @@ export class SessionHealthMonitor {
       // "busy" costs one tick of visibility, while an unbounded wait costs the tick.
       if (await probeWithTimeout(
         runner.isBackgroundWorkActive(session.claudeSessionId), true,
-        'isBackgroundWorkActive', session.claudeSessionId,
+        'isBackgroundWorkActive', session.claudeSessionId, cliHostOf(session),
       )) continue
 
       const latest = runner.getSessionTimestamps(session.claudeSessionId)
@@ -1291,7 +1295,7 @@ export class SessionHealthMonitor {
       // be read as "idle" — that would reap a live workflow because a host was slow.
       if (await probeWithTimeout(
         runner?.isBackgroundWorkActive?.(session.claudeSessionId) ?? false, true,
-        'isBackgroundWorkActive', session.claudeSessionId,
+        'isBackgroundWorkActive', session.claudeSessionId, cliHostOf(session),
       )) {
         log.session.debug('health monitor: skipping idle check — background work active', {
           sessionId: session.claudeSessionId, taskId: session.taskId,
@@ -1457,7 +1461,7 @@ export class SessionHealthMonitor {
       if (!await cachedIsAlive(hit.session)) { over--; continue }
       // A background workflow keeps its turn open with no output (see checkIdleTimeout).
       probes++
-      if (await probeWithTimeout(runner.isBackgroundWorkActive?.(c.claudeSessionId) ?? false, true, 'isBackgroundWorkActive', c.claudeSessionId)) continue
+      if (await probeWithTimeout(runner.isBackgroundWorkActive?.(c.claudeSessionId) ?? false, true, 'isBackgroundWorkActive', c.claudeSessionId, cliHostOf(hit.session))) continue
       victims.push({ ...hit, quietMs: c.quietMs })
     }
     // Announce first, stop on a later tick: only a session announced at least one tick ago on the
@@ -1754,6 +1758,14 @@ export class SessionHealthMonitor {
         .sort(byPullAge(this.snapshotPullAt))
 
       let abandoned = false
+      // A host whose probes are timing out (an open stall, sessions/host-probe-stalls.ts)
+      // gets ONE pull a tick across both classes, never one per session: its other
+      // sessions would only time out the same way, a warning and 5 s each. They are left
+      // out when the tick's pulls are picked, so they take no slot of the cap from another
+      // host, and keep their place (no pull timestamp) for when it answers. probedHosts
+      // also stops a host that stalls during this tick from getting its later pulls.
+      const pickedStalledHosts = new Set<string>()
+      const probedHosts = new Set<string>()
       const runClass = async (
         candidates: SessionRecord[],
         cap: number,
@@ -1763,10 +1775,15 @@ export class SessionHealthMonitor {
         // Pick this tick's pulls first (no I/O), then run them DAEMON_RPC_CONCURRENCY
         // at a time: the cap bounds how many calls a host gets, the width only how
         // many wait at once. Each pull is its own session, so their order is free.
-        const picked: { s: SessionRecord; conn: NonNullable<ReturnType<typeof getPooledSnapshotConnection>>; memoryOnly: boolean }[] = []
+        const picked: { s: SessionRecord; conn: NonNullable<ReturnType<typeof getPooledSnapshotConnection>>; memoryOnly: boolean; pullHost: string }[] = []
         for (const s of candidates) {
           const conn = getPooledSnapshotConnection(execHostOf(s))
           if (!conn) continue // no pooled snapshot-capable connection — skip (never dial)
+          const host = cliHostOf(s)
+          if (isHostProbeStalled(host)) {
+            if (pickedStalledHosts.has(host)) continue
+            pickedStalledHosts.add(host)
+          }
           const memoryOnly = candidateClass === 'reexam'
             && now - Date.parse(s.last_status_change ?? '') > RESCUABLE_STOPPED_WINDOW_MS
           if (memoryOnly && !conn.hasCapability('snapshot-memory-v1')) continue
@@ -1777,10 +1794,10 @@ export class SessionHealthMonitor {
             })
             break
           }
-          picked.push({ s, conn, memoryOnly })
+          picked.push({ s, conn, memoryOnly, pullHost: host })
         }
         let pulled = 0
-        await mapLimit(picked, DAEMON_RPC_CONCURRENCY, async ({ s, conn, memoryOnly }) => {
+        await mapLimit(picked, DAEMON_RPC_CONCURRENCY, async ({ s, conn, memoryOnly, pullHost }) => {
           if (abandoned) return
           if (ctx?.overBudget()) {
             abandoned = true
@@ -1789,6 +1806,13 @@ export class SessionHealthMonitor {
             })
             return
           }
+          if (isHostProbeStalled(pullHost) && probedHosts.has(pullHost)) {
+            log.session.debug('health monitor: snapshot pull skipped — its host is not answering', {
+              sessionId: s.claudeSessionId, host: pullHost, candidateClass,
+            })
+            return
+          }
+          probedHosts.add(pullHost)
           pulled++
           at.set(s.claudeSessionId, now)
           try {
@@ -1796,8 +1820,9 @@ export class SessionHealthMonitor {
             const resp = await probeWithTimeout(
               conn.send('getState', { sid: s.claudeSessionId, ...(memoryOnly ? { memoryOnly: true } : {}) }),
               null as Record<string, unknown> | null,
-              'snapshot-pull-getState', s.claudeSessionId,
+              'snapshot-pull-getState', s.claudeSessionId, pullHost,
             )
+            if (resp?.ok) noteProbeAnswered(pullHost)
             const snapshot = resp?.ok ? (resp as { snapshot?: import('../providers/daemon-fold.js').SessionSnapshot }).snapshot : undefined
             if (snapshot) await applySnapshot(s.claudeSessionId, snapshot, 'pull-30s', canRecoverConnection)
           } catch (err) {
