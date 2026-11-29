@@ -130,11 +130,14 @@ describe('listing', () => {
   it('lists the template with its params and defaults', async () => {
     const r = await call('GET', '/api/v1/trigger-templates')
     expect(r.status).toBe(200)
-    expect(r.json.templates).toEqual([expect.objectContaining({
+    // This plugin's template, exactly once; the server's own built-in templates (passwords:open) list beside it.
+    const ours = r.json.templates.filter((t: { pluginId: string }) => t.pluginId === 'chatdemo')
+    expect(ours).toEqual([expect.objectContaining({
       id: 'chatdemo:channel-message', pluginId: 'chatdemo', pluginName: 'Chat Demo',
       title: 'New message in a channel', every: '5m', maxFiresPerDay: 288,
     })])
-    expect(r.json.templates[0].params.map((p: { key: string }) => p.key)).toEqual(['channel', 'contains'])
+    expect(ours[0].params.map((p: { key: string }) => p.key)).toEqual(['channel', 'contains'])
+    expect(r.json.templates.map((t: { id: string }) => t.id)).toContain('passwords:open')
   })
 
   it('answers the choices for a param, filtered, and nothing for a param without choices', async () => {
