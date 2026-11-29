@@ -34,6 +34,7 @@ import type { HostSlice } from '../../src/providers/offline-host-core.js'
 import { JOURNAL_V2_DRAINS } from '../../src/providers/offline-journal-core.js'
 import { buildRoutineSpawnTemplate } from '../../src/providers/spawn-template.js'
 import { START_TASK_TOKEN } from '../../src/providers/trigger-clock-core.js'
+import { scheduledSlotLine } from '../../src/providers/trigger-envelope-core.js'
 
 const ROOT = path.resolve(__dirname, '../..')
 const HOME = '/fixture/walnut-home'
@@ -448,6 +449,9 @@ describe.skipIf(!BUN)('a claude-code routine run the real standalone daemon star
   const T0 = Date.now()
   // Hourly, anchored half an hour back: one slot is owed now, the next is half an hour out.
   const anchor = T0 - 0.5 * HOUR
+  // The run's first message: the routine's prompt and the slot it stands for, as the server's
+  // clock says it (clock-host-start-core.ts), so a host-started run reads the same day.
+  const FIRST = `${MESSAGE}\n\n${scheduledSlotLine(anchor)}`
   const bases: string[] = []
 
   const startOf = (cwd: string) => ({
@@ -530,7 +534,7 @@ describe.skipIf(!BUN)('a claude-code routine run the real standalone daemon star
       const taskId = /\(id ([^,]+), project "Routines"\)/.exec(ctx)?.[1] ?? ''
       expect(taskId).toMatch(/^[a-z0-9]+-[0-9a-f]{8}$/)
       expect(call.argv).not.toContain('--allowedTools')
-      await waitFor(() => lines<{ text: string }>(path.join(m.out, 'stdin.jsonl')).some((l) => l.text === MESSAGE), 20_000, 'the instructions on stdin')
+      await waitFor(() => lines<{ text: string }>(path.join(m.out, 'stdin.jsonl')).some((l) => l.text === FIRST), 20_000, 'the instructions on stdin')
       // The fire is marked as started here, with its session and task.
       await waitFor(() => !!stateIn(d.dir).pendingFires[0]?.host, 10_000, 'the started mark')
       const fire = stateIn(d.dir).pendingFires[0]
@@ -545,7 +549,7 @@ describe.skipIf(!BUN)('a claude-code routine run the real standalone daemon star
       const recs = await macDrains(mac)
       expect(recs.map((r) => r.kind)).toEqual(['task-create', 'session'])
       expect(recs[0]).toMatchObject({ taskId, fields: { title: 'Routine: Nightly build', pinned: false }, placement: { project: 'Routines' }, actor: { kind: 'trigger', id: ROUTINE } })
-      expect(recs[1]).toMatchObject({ sid: call.sid, taskId, host: 'devbox', cwd, mode: 'bypass', title: 'Routine: Nightly build', firstMessage: MESSAGE, routine: { id: ROUTINE, slotMs: anchor } })
+      expect(recs[1]).toMatchObject({ sid: call.sid, taskId, host: 'devbox', cwd, mode: 'bypass', title: 'Routine: Nightly build', firstMessage: FIRST, routine: { id: ROUTINE, slotMs: anchor } })
       expect(recs[1].agentId).toBeUndefined()
       // The fire replays with its mark, and a claim of it gets the run back: the server records it.
       const again = data(await mac.cmd({ cmd: 'triggers.configure', config: { version: 1, triggers: [routineDef(cwd)] } }))
