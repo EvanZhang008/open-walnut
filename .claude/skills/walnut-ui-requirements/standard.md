@@ -91,6 +91,12 @@ A header row (a title and buttons in one line) follows the header rule in
 fold to icons (`FitButton`), then they go into one More menu (`HeaderFitMore`), and only then does
 the title cut, with its full text on hover. `tests/web/header-fit-ratchet.test.ts` counts the
 header rows not on it yet; `tests/e2e/browser/header-fit-sweep.spec.ts` sweeps the widths.
+Every key of a header row sits in the row's flow: a key floated over the row (`position: absolute`)
+is drawn over whatever the row holds there, unless the row keeps that room in its own padding
+(`.fv-fullscreen-btn`). A pane whose rows are stacked (a tab strip over a header row) starts the
+words of each row at one left edge (2026-11-29, the user, of the Notes page's top rows: "UI is so
+bad"; its Open in new window key sat on the time's "PM"). `tests/web/strip-and-header-keys-guard.test.ts`,
+`tests/e2e/browser/notes-head-layout.spec.ts`.
 
 Source: the whole-card design the user picked on 2026-11-21 from ten drawn on his own data ("2 is
 good": the options as a list of rows), after "Ack button should be blue, or recommended option
@@ -271,6 +277,11 @@ Beside words ("Open", "2 more", "Next", a crumb before a link) the icon sits in
 or end of a key's words or a string, fails the guard in any class, and only one inside a sentence
 ("Settings › Voice") is prose. The session timeline's folds wear `DisclosureChevron` too, never an
 icon set's own chevron.
+
+A strip taller than its tabs (the Notes page's 42 px column head) centres every key on its middle
+line, tabs and the keys beside them alike; it never stretches them (the 26 px tab then sits at the
+strip's top edge, 8 px above its "+", 2026-11-29). A slot that must reach the strip's edges says so
+with its own `align-self`.
 
 Tabs have one other look, `TabList tiles`: large square cards (an icon, a title and a line),
 picked with the accent edge, a ring and a tint, for a choice between two kinds of the same thing at

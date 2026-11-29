@@ -281,6 +281,10 @@
     font-size: var(--font-size-sm);
     color: var(--fg-muted);
   }
+  /* The row's keys start at the left; Open in new window, the last one, keeps the right edge. */
+  .app-shell-navigation .notes-editor-pane .notes-editor-meta > .global-notes-expand-btn {
+    margin-left: auto;
+  }
   .app-shell-navigation .notes-backlinks-toggle {
     min-height: 44px;
     font-size: 14px;

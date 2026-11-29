@@ -11,8 +11,11 @@ import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_EYE_OFF } from '@/components/common/Icons';
 import { HIDDEN_NOTE_LINE, noteName } from './locked-note';
 
-export function HiddenNoteCover({ notePath, onShow }: { notePath: string; onShow: () => void }) {
+/** `header`: the row above the cover (the Notes page's Open in new window, HeaderEndRow). */
+export function HiddenNoteCover({ notePath, onShow, header }: { notePath: string; onShow: () => void; header?: React.ReactNode }) {
   return (
+    <>
+    {header}
     <EmptyState
       size="pane"
       icon={ICON_EYE_OFF}
@@ -22,6 +25,7 @@ export function HiddenNoteCover({ notePath, onShow }: { notePath: string; onShow
       testId="hidden-note-cover"
       role="status"
     />
+    </>
   );
 }
 

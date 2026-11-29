@@ -157,11 +157,28 @@ export interface MarkdownEditorPanelProps {
 
   /** Buttons of the surface's own, first in the header's row (a locked note's Hide, the Lock). */
   headerActions?: React.ReactNode;
+  /** Keys last in the header's row, after the time (the Notes page's Open in new window). They sit in
+   *  the row's flow, so nothing in the row is drawn under them. */
+  headerEnd?: React.ReactNode;
   /** Fallback shown when content === null (loading / failed). */
   loadingFallback?: React.ReactNode;
   /** This document is the page's own: Cmd+F searches it from anywhere on the
    *  page but a chat (the Notes page; utils/find-doc.ts). */
   findPrimary?: boolean;
+}
+
+/**
+ * The header row with only its end keys (`headerEnd`), for a pane that shows a cover, a lock or an
+ * error in place of the note: the note's Open in new window stays where it is on an open note.
+ */
+export function HeaderEndRow({ children }: { children?: React.ReactNode }) {
+  if (!children) return null;
+  return (
+    <div className="notes-editor-header notes-editor-header-end-only">
+      <div />
+      <div className="notes-editor-meta">{children}</div>
+    </div>
+  );
 }
 
 export function MarkdownEditorPanel({
@@ -203,6 +220,7 @@ export function MarkdownEditorPanel({
   docId,
   remountKey,
   headerActions,
+  headerEnd,
   loadingFallback,
 }: MarkdownEditorPanelProps) {
   // Wiki/tag corpora: caller may inject, else the shell reads the page-lifetime
@@ -477,7 +495,7 @@ export function MarkdownEditorPanel({
 
   if (content === null) {
     return (
-      <>{loadingFallback ?? (
+      <><HeaderEndRow>{headerEnd}</HeaderEndRow>{loadingFallback ?? (
         <UnavailableState size="pane" title="Couldn't load this document" />
       )}</>
     );
@@ -487,7 +505,7 @@ export function MarkdownEditorPanel({
     ? breadcrumbPath.replace(/\.md$/, '').split('/')
     : null;
 
-  const hasToolbar = !!headerActions || widthToggle || showRawToggle || showBookmark || showLocate || saveStatus !== 'idle' || !!updatedAt;
+  const hasToolbar = !!headerActions || !!headerEnd || widthToggle || showRawToggle || showBookmark || showLocate || saveStatus !== 'idle' || !!updatedAt;
   // Breadcrumb segments are clickable only when a navigate handler is wired
   // (the /notes page owns the tree; pop-outs have no tree → plain text).
   const breadcrumbClickable = !!onBreadcrumbNavigate;
@@ -568,6 +586,7 @@ export function MarkdownEditorPanel({
                 {isPhoneLayout() ? `Edited ${timeAgo(new Date(updatedAt).toISOString())}` : lineStart(pointInTime(updatedAt))}
               </span>
             )}
+            {headerEnd}
           </div>
         </div>
       )}

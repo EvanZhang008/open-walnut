@@ -1,5 +1,5 @@
 import type { Editor } from '@tiptap/core';
-import { MarkdownEditorPanel } from './MarkdownEditorPanel';
+import { HeaderEndRow, MarkdownEditorPanel } from './MarkdownEditorPanel';
 import { VAULT_RAW_IO } from './vault-raw-io';
 import { EmptyState, UnavailableState } from '@/components/common/EmptyState';
 import { ICON_NOTE } from '@/components/common/Icons';
@@ -53,6 +53,8 @@ interface NotesEditorPanelProps {
    * hidden. The Lock control shows only with the `locked_notes` experiment on.
    */
   onProtect?: (action: NoteProtectAction) => void;
+  /** Keys last in the header's row (MarkdownEditorPanel headerEnd): the page's Open in new window. */
+  headerEnd?: React.ReactNode;
 }
 
 export function NotesEditorPanel({
@@ -73,6 +75,7 @@ export function NotesEditorPanel({
   readOnly = false,
   hidden = false,
   onProtect,
+  headerEnd,
 }: NotesEditorPanelProps) {
   const lockOn = useExperimental('locked_notes');
   const cover = useHiddenNoteShown(remountKey ?? notePath, hidden);
@@ -86,7 +89,7 @@ export function NotesEditorPanel({
       />
     );
   }
-  if (hidden && !cover.shown) return <HiddenNoteCover notePath={notePath} onShow={cover.show} />;
+  if (hidden && !cover.shown) return <HiddenNoteCover notePath={notePath} onShow={cover.show} header={<HeaderEndRow>{headerEnd}</HeaderEndRow>} />;
 
   return (
     <MarkdownEditorPanel
@@ -127,6 +130,7 @@ export function NotesEditorPanel({
           {onProtect && lockOn && !readOnly && <NoteProtectMenu hidden={hidden} onAction={onProtect} />}
         </>
       ) : undefined}
+      headerEnd={headerEnd}
       findPrimary
       loadingFallback={
         <UnavailableState size="pane" title="Couldn't load this note" />

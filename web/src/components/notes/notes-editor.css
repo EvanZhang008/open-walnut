@@ -599,10 +599,14 @@ mark.notes-search-mark {
 .notes-tab-strip {
   flex: 0 0 auto;
   display: flex;
-  align-items: stretch;
-  /* The tabs' height, with tabs open or none: the AI button sits centred in the same 32 px. */
+  /* Every key of the strip (the tabs, "+", AI) on its middle line, at any height of the strip (42 px
+     on the Notes page): stretched, the 26 px tab sat at the strip's top edge, 8 px above "+" and AI
+     (2026-11-29, the user's screenshot). The trailing slot alone stretches, to draw the line. */
+  align-items: center;
   min-height: 32px;
-  padding: 0 8px;
+  /* 14 + the tab's own 10 puts a tab's name over the header row's breadcrumb (.notes-editor-header,
+     24 px in): one left edge for the two rows. The right edge is the trailing slot's own padding. */
+  padding: 0 0 0 14px;
   overflow-x: auto;
   overflow-y: hidden;
   /* The strip's line is the shared tab strip's (an inset shadow, choice-controls.css), so the tabs
@@ -627,13 +631,16 @@ mark.notes-search-mark {
    (the strip is overflow-x:auto, so a plain flex-end child would scroll away).
    The background prevents tab labels showing through underneath. */
 .notes-tab-trailing {
+  align-self: stretch;
   margin-left: auto;
   position: sticky;
   right: 0;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding-left: 8px;
+  /* 24 px at the right, as the header row under it: AI ends where Open in new window does. Here and
+     not on the strip, so a strip whose tabs scroll keeps it (sticky right: 0 is the strip's edge). */
+  padding: 0 24px 0 8px;
   background: var(--bg-secondary);
   /* Its fill covers the strip's line: it draws the line again, at the strip's own bottom (it
      stretches to the strip's height, so the two are one line). */
@@ -680,6 +687,7 @@ mark.notes-search-mark {
   align-items: center;
   justify-content: center;
   width: 28px;
+  height: 28px;
   padding: 0;
   margin: 0 2px;
   border: none;

@@ -1,4 +1,4 @@
-import { MarkdownEditorPanel } from './MarkdownEditorPanel';
+import { HeaderEndRow, MarkdownEditorPanel } from './MarkdownEditorPanel';
 import { CONFLICT_WORDS } from './locked-note-saves';
 import { useLockedNoteEditor } from './useLockedNoteEditor';
 import { useState } from 'react';
@@ -32,9 +32,11 @@ export interface LockedNotePanelProps {
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
   readOnly?: boolean;
+  /** Keys last in the editor header's row (MarkdownEditorPanel headerEnd). */
+  headerEnd?: React.ReactNode;
 }
 
-export function LockedNotePanel({ notePath, onNavigate, onLocate, onBreadcrumbNavigate, isFavorite, onToggleFavorite, readOnly = false }: LockedNotePanelProps) {
+export function LockedNotePanel({ notePath, onNavigate, onLocate, onBreadcrumbNavigate, isFavorite, onToggleFavorite, readOnly = false, headerEnd }: LockedNotePanelProps) {
   const confirm = useConfirm();
   const note = useLockedNoteEditor(notePath);
   const { editorDoc, error, conflict } = note;
@@ -67,10 +69,12 @@ export function LockedNotePanel({ notePath, onNavigate, onLocate, onBreadcrumbNa
     if (ok) await note.removeLock();
   }, [confirm]);
 
-  if (!editorDoc && note.keyMissing) return <LockedNoteKeyRestore notePath={notePath} onRestored={() => note.show({ fromRestore: true })} onBack={note.backFromRestore} />;
+  if (!editorDoc && note.keyMissing) return <><HeaderEndRow>{headerEnd}</HeaderEndRow><LockedNoteKeyRestore notePath={notePath} onRestored={() => note.show({ fromRestore: true })} onBack={note.backFromRestore} /></>;
 
   if (!editorDoc) {
     return (
+      <>
+      <HeaderEndRow>{headerEnd}</HeaderEndRow>
       <EmptyState
         size="pane"
         icon={ICON_LOCK}
@@ -80,6 +84,7 @@ export function LockedNotePanel({ notePath, onNavigate, onLocate, onBreadcrumbNa
         testId="locked-note-hidden"
         role={error ? 'alert' : 'status'}
       />
+      </>
     );
   }
 
@@ -149,6 +154,7 @@ export function LockedNotePanel({ notePath, onNavigate, onLocate, onBreadcrumbNa
         isFavorite={isFavorite}
         onToggleFavorite={onToggleFavorite}
         headerActions={actions}
+        headerEnd={headerEnd}
         noImages
         findPrimary
       />

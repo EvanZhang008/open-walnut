@@ -1106,6 +1106,21 @@ export function NotesPage() {
     </button>
   );
 
+  // The open note's Open in new window: the last key of the note's header row, in its flow
+  // (MarkdownEditorPanel headerEnd). It once floated over the row (position: absolute) and was
+  // drawn over the time (2026-11-29, the user's screenshot).
+  const popOutButton = activeNotePath ? (
+    <button
+      type="button"
+      className="btn btn-icon global-notes-expand-btn"
+      onClick={() => openPopout('note', { path: activeNotePath })}
+      aria-label="Open note in a new window"
+      title="Open in new window"
+    >
+      {ICON_EXPAND}
+    </button>
+  ) : null;
+
   if (treeLoading) return <LoadingState size="pane" title="Loading notes…" />;
   if (treeError && tree.length === 0 && !activeTab) return <UnavailableState size="pane" title="Couldn't load your notes" detail={treeError} onRetry={() => void refreshTree()} />;
 
@@ -1180,17 +1195,7 @@ export function NotesPage() {
           ) : contentLoading ? (
             <LoadingState size="pane" title="Loading note…" />
           ) : (
-            // position:relative: the pop-out button floats at the pane's top-right, over the panel's header.
-            <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
-              <button
-                className="btn btn-icon global-notes-expand-btn"
-                style={{ position: 'absolute', top: 9, right: 16, zIndex: 5 }}
-                onClick={() => openPopout('note', { path: activeNotePath })}
-                aria-label="Open note in a new window"
-                title="Open in new window"
-              >
-                {ICON_EXPAND}
-              </button>
+            <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
               {protection === 'locked' ? (
                 <LockedNotePanel
                   key={activeNotePath}
@@ -1201,6 +1206,7 @@ export function NotesPage() {
                   isFavorite={isNoteFavorite(activeNotePath)}
                   onToggleFavorite={() => toggleFavoriteNote(activeNotePath)}
                   readOnly={noteLayer.readOnly}
+                  headerEnd={popOutButton}
                 />
               ) : (
               <NotesEditorPanel
@@ -1221,6 +1227,7 @@ export function NotesPage() {
                 readOnly={noteLayer.readOnly || locking === activeNotePath}
                 hidden={protection === 'hidden'}
                 onProtect={isLockablePath(activeNotePath) ? (action) => void protectNote(action, activeNotePath) : undefined}
+                headerEnd={popOutButton}
               />
               )}
             </div>
