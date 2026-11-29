@@ -13,8 +13,9 @@
  *     `secrets/plugins/<id>.removed-files.json` of this server's own dir.
  *   - Parts of config.yaml outside the plugin's settings (`core-config`): seededCoreConfig.
  *
- * pluginWroteCredential says whether the plugin wrote or removed any of them here: then the
- * leader's copy is the older one. With nothing seeded (every server but such a replica) each reader
+ * pluginWroteCredential says whether the plugin wrote or removed any of them here, as another
+ * value than the handed-over one (a renewal of the same sign-in is not): then the leader's copy is
+ * the older one. With nothing seeded (every server but such a replica) each reader
  * is the plain file read it was.
  */
 import fs from 'node:fs'
@@ -147,31 +148,64 @@ export async function noteCredentialFileRemoved(file: string, home: string = WAL
   await fs.promises.rename(tmp, to)
 }
 
-async function nonEmptyJson(file: string): Promise<boolean> {
+async function readJson(file: string): Promise<unknown> {
   try {
-    const v = JSON.parse(await fs.promises.readFile(file, 'utf8')) as unknown
-    return Array.isArray(v) ? v.length > 0 : !!v && typeof v === 'object' && Object.keys(v).length > 0
+    return JSON.parse(await fs.promises.readFile(file, 'utf8')) as unknown
   } catch {
-    return false
+    return undefined
   }
 }
 
+/** Keys sorted at every level: two values that differ only in their order read the same. */
+function canonical(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}`
+  return JSON.stringify(v) ?? 'null'
+}
+
+/** What of a credential file's bytes is compared: its sign-in (signIn), else the whole value. */
+function credentialValue(bytes: Buffer, signIn?: (json: unknown) => unknown): string {
+  let json: unknown
+  try { json = JSON.parse(bytes.toString('utf8')) } catch { return `bytes:${bytes.toString('base64')}` }
+  return canonical(signIn ? signIn(json) : json)
+}
+
 /**
- * Whether `pluginId` wrote or removed a credential in this server's own dir, at any of its places:
- * its secret store (a key written, or a seeded one removed), a credential file or folder its code
- * writes, or a seeded file it removed. Then the copy where it ran before is the older one.
+ * Whether `pluginId` wrote or removed a credential in this server's own dir that is another value
+ * than the one read from the handed-over home (review round 2, N1): a secret store key of another
+ * value, or a seeded one removed; a credential file whose sign-in differs from every seeded file of
+ * that kind (credential-places.ts `signIn`: a renewal of the same sign-in rewrites its tokens and
+ * is no new credential, another account or another client is); a seeded file removed. Then the
+ * copy where it ran before is the older one. With nothing seeded for it here there is nothing to
+ * compare with, and it says no (the leader keeps what an earlier report said).
  */
 export async function pluginWroteCredential(pluginId: string, home: string = WALNUT_HOME): Promise<boolean> {
   const id = validatePluginId(pluginId)
+  const seed = secretSeeds.get(id)
+  if (!seed) return false
   const store = path.join(home, 'secrets', 'plugins')
-  if (await nonEmptyJson(path.join(store, `${id}.json`))) return true
-  if (await nonEmptyJson(path.join(store, `${id}.removed.json`))) return true
-  if (await nonEmptyJson(removedFile(id, home))) return true
-  for (const p of credentialFilePlaces(id)) {
+  const own = await readJson(path.join(store, `${id}.json`))
+  const ownKeys = own && typeof own === 'object' && !Array.isArray(own) ? (own as Record<string, unknown>) : {}
+  for (const [key, value] of Object.entries(ownKeys)) if (!Object.prototype.hasOwnProperty.call(seed, key) || seed[key] !== value) return true
+  const removed = await readJson(path.join(store, `${id}.removed.json`))
+  if (Array.isArray(removed) && removed.some((k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(seed, k) && ownKeys[k] !== seed[k])) return true
+  const removedFiles = await readJson(removedFile(id, home))
+  if (Array.isArray(removedFiles) && removedFiles.length > 0) return true
+  const places = credentialFilePlaces(id)
+  for (const p of places) {
     if (!p.writes || p.rel === `secrets/plugins/${id}.json`) continue
-    const at = path.join(home, ...p.rel.split('/'))
-    if (p.kind === 'file' && (await fs.promises.lstat(at).then((s) => s.isFile(), () => false))) return true
-    if (p.kind === 'dir' && (await fs.promises.readdir(at).catch(() => [] as string[])).some((n) => p.names.test(n))) return true
+    const names = p.kind === 'file' ? [p.rel] : (await fs.promises.readdir(path.join(home, ...p.rel.split('/'))).catch(() => [] as string[])).filter((n) => p.names.test(n)).map((n) => `${p.rel}/${n}`)
+    // The seeded files read the way this place reads (an older Walnut's copy of the same cache too).
+    const seeded = new Set<string>()
+    for (const [rel, s] of fileSeeds) {
+      if (s.pluginId !== id) continue
+      const at = places.find((q) => (q.kind === 'file' ? q.rel === rel : rel.startsWith(`${q.rel}/`) && q.names.test(rel.slice(q.rel.length + 1))))
+      if (at && at.signIn === p.signIn) seeded.add(credentialValue(s.bytes, p.signIn))
+    }
+    for (const rel of names) {
+      const bytes = await fs.promises.readFile(path.join(home, ...rel.split('/'))).catch(() => null)
+      if (bytes !== null && !seeded.has(credentialValue(bytes, p.signIn))) return true
+    }
   }
   return false
 }

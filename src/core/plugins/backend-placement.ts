@@ -68,18 +68,38 @@ export function checkBackendPlacement(o: { pluginName: string; host: string; hos
   }
 }
 
-/**
- * Why `pluginName` may not move back to the leader: while it ran on `host` it wrote a credential of
- * its own there (a refreshed token), so the leader's copy is older; carrying the newer one over is
- * copying credentials, the person's own decision. Nothing is copied.
+/*
+ * What a placed plugin's sign-in does on the machine it runs on (review round 2, N1), said where the
+ * person places it, while it runs there, and when it is held for it. A renewal (a new access token, a
+ * rotated refresh token) is no new credential; a sign-in that changes there (another account, a new
+ * password, signed out: credential-overlay.ts pluginWroteCredential) is only on that machine, so the
+ * leader never runs the plugin again by itself, until the person signs it in here again
+ * (POST /api/plugin-runtime/<id>/backend/sign-in-here, plugin-jobs-routes.ts). Nothing is copied.
  */
+
+/** The sentence a placement and a plugin running there carry: what a sign-in there does. */
+export function placedSignInWords(host: string, pluginName = 'it'): string {
+  return `Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on ${host}, and ${pluginName} then runs only there until you sign it in here again.`
+}
+
+/** Why `pluginName` may not move back to the leader: its sign-in changed on `host` while it ran there. */
 export function moveBackRefusal(pluginName: string, host: string): string {
-  return `${pluginName} cannot move back to this machine: while it ran on ${host} it wrote a newer credential there, and the copy here is older. Carrying the newer one over means copying credentials, which is your own decision. Nothing was copied.`
+  return `${pluginName} cannot move back to this machine yet: its sign-in changed on ${host} while it ran there, and the new one is only on ${host}. Ask Walnut to sign ${pluginName} in here again to run it here with this machine's own sign-in; carrying the one from ${host} over means copying credentials, which is your own decision. Nothing was copied.`
+}
+
+/** Why the leader holds a plugin whose sign-in changed on `host` (backend-record.ts recordHold). */
+export function wroteSecretHoldWords(host: string): string {
+  return `Its sign-in changed on ${host} while it ran there, and the new one is only on ${host}, so it runs there and not here. Ask Walnut to sign it in here again to run it here with this machine's own sign-in; carrying the one from ${host} over means copying credentials, which is your own decision.`
+}
+
+/** What the person is told once they sign `pluginName` in here again. */
+export function signedInHereWords(pluginName: string, host: string): string {
+  return `${pluginName} runs here again with this machine's own sign-in, which is older than the one on ${host}; if it no longer works, ${pluginName} asks you to sign in here. Nothing was copied.`
 }
 
 /** The words a placement on the machine that led before says until that machine reports it live. */
 export function formerLeaderPlacementWords(pluginName: string, host: string): string {
-  return `${pluginName} moves to ${host} once that machine says its handed-over home holds the plugin's settings; until then it runs here.`
+  return `${pluginName} moves to ${host} once that machine says its handed-over home holds the plugin's settings; until then it runs here. ${placedSignInWords(host, pluginName)}`
 }
 
 /** A plugin id list as a spec carries it: valid ids only, sorted, deduplicated. */
@@ -154,5 +174,5 @@ export function leaderRunsBackend(pluginId: string, placedOn: string | null, vie
   const report = reports && typeof reports === 'object' && !Array.isArray(reports) ? (reports as Record<string, PluginBackendReport | undefined>)[pluginId] : undefined
   if (!report) return { runs: true, why: `${placedOn} does not report it` }
   if (report.state !== 'live') return { runs: true, why: `${placedOn} does not run it${report.why ? `: ${report.why}` : ''}` }
-  return { runs: false, why: `Its backend runs on ${placedOn}, the machine that led before the switch.` }
+  return { runs: false, why: `Its backend runs on ${placedOn}, the machine that led before the switch. ${placedSignInWords(placedOn)}` }
 }

@@ -6,11 +6,13 @@
  *     every outward send of the plugin, on that machine or here, goes through the leader's ledger
  *     under the same op key (outward-send.ts), so a send counted on one machine is never made on the
  *     other, even after the placement ends or the experiment is turned off.
- *   - `wroteSecretAt`: the first time that machine's report said the plugin wrote a credential of its
- *     own there. From then on this leader never runs the plugin itself (not while that machine is
- *     away, not on a plugin error, not with the experiment off, not after a restart): this machine's
- *     copy of its credentials is older, and carrying the newer one over is the person's own decision.
- *     Only a credential the person gives it here again (`noteBackendSignedInHere`) lifts it.
+ *   - `wroteSecretAt`: the first time that machine's report said the plugin's sign-in changed there
+ *     (another value than the handed-over one; a renewal is not: credential-overlay.ts). From then
+ *     on this leader never runs the plugin itself (not while that machine is away, not on a plugin
+ *     error, not with the experiment off, not after a restart): this machine's copy of its
+ *     credentials is older, and carrying the newer one over is the person's own decision. Only the
+ *     person signing it in here again lifts it (`noteBackendSignedInHere`, through
+ *     POST /api/plugin-runtime/<id>/backend/sign-in-here).
  *
  * Read once into memory (a small file) and written through on every change; nothing in it is a
  * credential, only plugin ids, host keys and times. With the experiment never turned on the file
@@ -20,6 +22,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
 import { writeDurableJson } from '../../lib/durable-json.js'
+import { wroteSecretHoldWords } from './backend-placement.js'
 
 export interface BackendRecordEntry {
   /** The machine it ran on for this leader (its host key). */
@@ -97,17 +100,15 @@ export function noteBackendWroteSecret(pluginId: string, host: string, home: str
   save(home, entries)
 }
 
-/** The person gave `pluginId` a credential here again: the leader may run it itself again. */
+/**
+ * The person signed `pluginId` in here again (POST /api/plugin-runtime/<id>/backend/sign-in-here):
+ * the leader may run it itself again, with its own sign-in.
+ */
 export function noteBackendSignedInHere(pluginId: string, home: string = WALNUT_HOME): void {
   const e = entriesOf(home)[pluginId]
   if (!e?.wroteSecretAt) return
   const { wroteSecretAt: _gone, ...rest } = e
   save(home, { ...entriesOf(home), [pluginId]: rest })
-}
-
-/** Why the leader never runs a plugin itself once it wrote a credential of its own on `host`. */
-export function wroteSecretHoldWords(host: string): string {
-  return `It wrote a newer credential of its own on ${host} while it ran there, so the copy on this machine is older: running it here means copying that credential, which is your own decision. It stays off here until ${host} runs it again or you sign it in here again.`
 }
 
 /** The hold the record keeps even with no runner (the experiment off): null when there is none. */

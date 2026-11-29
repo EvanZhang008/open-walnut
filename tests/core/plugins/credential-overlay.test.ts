@@ -27,7 +27,14 @@ import { readMsTodoTokenCacheForTest } from '../../../src/integrations/microsoft
 const ACCOUNT = 'imap:work-mail'
 const SIGN_IN = { provider: 'Google', account_id: ACCOUNT, address: 'pat@example.test', refresh_token: 'fake-refresh-a', access_token: 'fake-access-a', client_id: 'fake-client.example.test', connected_at: '2026-11-01T00:00:00Z' }
 const DRIVE_TOKEN = { refresh_token: 'fake-drive-refresh', client_id: 'fake-client.example.test', email: 'pat@example.test', connected_at: '2026-11-01T00:00:00Z' }
-const MS_CACHE = { accessToken: 'fake-ms-access', expiresAt: '2026-11-29T00:00:00Z', msalCache: '{}' }
+/** A fake MSAL cache: one account, its refresh token for one client (MSAL's own serialized shape). */
+function msalCacheOf(account: string, refresh: string, client = 'fake-ms-client'): string {
+  return JSON.stringify({
+    Account: { [`${account}-login.example.test-consumers`]: { home_account_id: account, environment: 'login.example.test', realm: 'consumers', username: `${account}@example.test` } },
+    RefreshToken: { [`${account}-login.example.test-refreshtoken-${client}`]: { home_account_id: account, environment: 'login.example.test', credential_type: 'RefreshToken', client_id: client, secret: refresh } },
+  })
+}
+const MS_CACHE = { accessToken: 'fake-ms-access', expiresAt: '2026-11-29T00:00:00Z', msalCache: msalCacheOf('fake-uid-pat', 'fake-ms-refresh-1') }
 
 let handed: string
 
@@ -98,13 +105,25 @@ describe('the calendar placed on the machine that led before', () => {
     expect(await pluginWroteSecret('calendar')).toBe(false)
   })
 
-  it('its own write wins and counts; a handed-over sign-in it removes stays gone across a new seed, and counts', async () => {
+  it('its own write wins; a renewal is no new credential, another sign-in is; a handed-over sign-in it removes stays gone across a new seed, and counts', async () => {
     await seed('calendar')
     const store = new CalendarSignInStore(WALNUT_HOME, async () => null)
     await store.load()
-    await store.save({ ...SIGN_IN, refresh_token: 'fake-refresh-b' } as never)
+    // A renewal rewrites the tokens (a rotated refresh token too) and keeps the sign-in: nothing new.
+    await store.save({ ...SIGN_IN, refresh_token: 'fake-refresh-b', access_token: 'fake-access-b', expires_at: Date.parse('2026-11-29T01:00:00Z') } as never)
     expect((await store.read(ACCOUNT))?.refresh_token).toBe('fake-refresh-b')
+    expect(await pluginWroteSecret('calendar')).toBe(false)
+    // The same secret store value written again is no new credential either; another value is.
+    await new PluginSecretStore('calendar').set('google_client', '{"client_id":"fake-client.example.test"}')
+    expect(await pluginWroteSecret('calendar')).toBe(false)
+    // Signed in again as someone else: the leader's copy is the older one.
+    await store.save({ ...SIGN_IN, address: 'sam@example.test', refresh_token: 'fake-refresh-c', connected_at: '2026-11-29T02:00:00Z' } as never)
     expect(await pluginWroteSecret('calendar')).toBe(true)
+    fs.rmSync(path.join(WALNUT_HOME, 'local'), { recursive: true, force: true })
+    expect(await pluginWroteSecret('calendar')).toBe(false)
+    await new PluginSecretStore('calendar').set('google_client', '{"client_id":"fake-other-client.example.test"}')
+    expect(await pluginWroteSecret('calendar')).toBe(true)
+    fs.rmSync(path.join(WALNUT_HOME, 'secrets'), { recursive: true, force: true })
 
     fs.rmSync(path.join(WALNUT_HOME, 'local'), { recursive: true, force: true })
     _forgetCredentialSeedsForTesting()
@@ -139,10 +158,27 @@ describe('ms-todo placed on the machine that led before', () => {
     expect(await readMsTodoTokenCacheForTest()).toMatchObject({ accessToken: 'fake-ms-older' })
     expect(snapshot(WALNUT_HOME)).toEqual({})
 
-    // A refresh writes its own cache here: it counts, and it is read from then on.
-    put(WALNUT_HOME, 'secrets/ms-todo-tokens.json', { ...MS_CACHE, accessToken: 'fake-ms-refreshed' })
+    // A renewal writes its own cache here (every sync does: a new access token, a rotated refresh
+    // token): it is read from then on, and it is no new credential, against the older copy too.
+    put(WALNUT_HOME, 'secrets/ms-todo-tokens.json', { accessToken: 'fake-ms-refreshed', expiresAt: '2026-11-29T01:00:00Z', msalCache: msalCacheOf('fake-uid-pat', 'fake-ms-refresh-2') })
     expect(await readMsTodoTokenCacheForTest()).toMatchObject({ accessToken: 'fake-ms-refreshed' })
+    expect(await pluginWroteSecret('ms-todo')).toBe(false)
+    // Signed in as another account, or with another client: it counts.
+    put(WALNUT_HOME, 'secrets/ms-todo-tokens.json', { ...MS_CACHE, msalCache: msalCacheOf('fake-uid-sam', 'fake-ms-refresh-3') })
     expect(await pluginWroteSecret('ms-todo')).toBe(true)
+    put(WALNUT_HOME, 'secrets/ms-todo-tokens.json', { ...MS_CACHE, msalCache: msalCacheOf('fake-uid-pat', 'fake-ms-refresh-4', 'fake-other-client') })
+    expect(await pluginWroteSecret('ms-todo')).toBe(true)
+    // Signed out (an empty cache): it counts.
+    put(WALNUT_HOME, 'secrets/ms-todo-tokens.json', { ...MS_CACHE, msalCache: '{}' })
+    expect(await pluginWroteSecret('ms-todo')).toBe(true)
+  })
+
+  it('a sign-in where the handed-over home had none counts; with nothing seeded there is nothing to compare with', async () => {
+    seedPluginCredentials('ms-todo', { secrets: {} })
+    put(WALNUT_HOME, 'secrets/ms-todo-tokens.json', MS_CACHE)
+    expect(await pluginWroteSecret('ms-todo')).toBe(true)
+    _forgetCredentialSeedsForTesting()
+    expect(await pluginWroteSecret('ms-todo')).toBe(false)
   })
 })
 

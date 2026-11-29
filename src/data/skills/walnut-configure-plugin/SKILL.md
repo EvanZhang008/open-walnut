@@ -24,6 +24,7 @@ Every plugin's settings are read and changed with two ops, whatever the plugin i
 
 - **Never type, guess or make up a secret** (an API key, a token, a password, a client secret). A setting marked `secret`, or a change that adds one inside a list or object, comes back in `needsPerson` and nothing is written. Tell the person which field to fill in and where: the plugin's page in Apps (`page`), or the plugin's own App when `settingsIn` is `app`. Then set the rest of what they asked.
 - **A sign-in** (`signIn: true`) is done by the person on the plugin's page (its Sign in button); walk them through it, never do it for them.
+- **A plugin whose sign-in changed on another machine** (its reason says "Its sign-in changed on <machine> ... Ask Walnut to sign it in here again"): when the person asks for it, call `api` with `{"method":"POST","path":"/api/plugin-runtime/<id>/backend/sign-in-here"}`. It runs the plugin here again with this machine's own sign-in, which is older; tell the person the answer's `backend` words, and if the plugin then asks for a sign-in, walk them through it on its page. Nothing is copied.
 - **A setting that spends money** (a budget, a paid tier, a model with a price): say what it costs as the plugin describes it, and change it only after the person agreed.
 
 ## When a plugin keeps more settings of its own

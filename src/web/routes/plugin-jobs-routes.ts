@@ -5,6 +5,8 @@
  *   GET  /:pluginId/jobs                     the view (5 s deadline on the daemon, else its last answer)
  *   GET  /:pluginId/jobs/:job/logs?lines&host the newest lines of one job's log (10 s deadline)
  *   PUT  /:pluginId/jobs/run-on {runOn}      "" / "__local__" (this computer) or a host key
+ *   POST /:pluginId/backend/sign-in-here     a plugin held because its sign-in changed on the machine
+ *                                            it ran on runs here again, with this machine's own sign-in
  *
  * Only the Mac says what runs where: a replica answers 503, except to the GET.
  * The GET is a status the plugin page reads every 10 s, so a normal state (a plugin
@@ -133,6 +135,39 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       // The whole config, as every writer sends it: a client takes the payload as its config.
       emitConfigChanged(await getConfig(), ['web-ui'], { source: 'api' })
       res.json({ pluginId, runOn: runOn || '__local__', ...(backend?.ok && backend.words ? { backend: backend.words } : {}) })
+    } catch (error) {
+      answerError(req, res, error)
+    }
+  })
+
+  // The person signs a plugin in here again (review round 2, N1): one the leader holds because its
+  // sign-in changed on the machine it ran on (plugins/backend-record.ts) runs here again with this
+  // machine's own sign-in, which the plugin renews or asks for as it always does. The hold outlives
+  // the experiment, so this works with it off too. Nothing is copied.
+  router.post('/:pluginId/backend/sign-in-here', async (req, res) => {
+    if (onMacOnly(res)) return
+    try {
+      const pluginId = idOf(req.params.pluginId)
+      const record = await import('../../core/plugins/backend-record.js')
+      const host = record.backendWroteSecretOn(pluginId)
+      if (!host) {
+        res.status(409).json({ error: `${pluginId} is not held for a sign-in on another machine: nothing to do`, code: 'no_sign_in_hold' })
+        return
+      }
+      const [{ getConfig, setPluginJobsRunOn }, { registry }, { getPluginLifecycleRecords }, { signedInHereWords }, { settleBackendHere }, { emitConfigChanged }] = await Promise.all([
+        import('../../core/config-manager.js'), import('../../core/integration-registry.js'), import('../../core/integration-loader.js'),
+        import('../../core/plugins/backend-placement.js'), import('../../core/plugins/backend-runner.js'), import('../../core/config-broadcast.js'),
+      ])
+      const config = await getConfig()
+      const name = getPluginLifecycleRecords(registry).find((r) => r.id === pluginId)?.name ?? pluginId
+      const label = config.hosts?.[host]?.label?.trim() || host
+      record.noteBackendSignedInHere(pluginId)
+      // Still placed on that machine: it comes back here (the runner, when it runs, moves it).
+      const placed = (config as { plugin_jobs?: Record<string, { run_on?: unknown } | undefined> }).plugin_jobs?.[pluginId]?.run_on
+      if (placed === host) await setPluginJobsRunOn(pluginId, '')
+      emitConfigChanged(await getConfig(), ['web-ui'], { source: 'api' })
+      await settleBackendHere(pluginId)
+      res.json({ pluginId, runOn: '__local__', backend: signedInHereWords(name, label) })
     } catch (error) {
       answerError(req, res, error)
     }

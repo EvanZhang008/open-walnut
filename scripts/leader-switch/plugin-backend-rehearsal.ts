@@ -259,7 +259,7 @@ export async function rehearsePluginBackend(root: string, print: (c: Check) => v
     const home = await until(async () => {
       relayOnB = await recordOnB(cw, RELAY_ID)
       const j = await recordOnB(cw, 'jira')
-      return relayOnB?.state === 'disabled' && /wrote a newer credential of its own on machine-a/.test(relayOnB.reason ?? '') && j?.state === 'active' && !(await reportOnB(cw)) ? j : null
+      return relayOnB?.state === 'disabled' && /^Its sign-in changed on machine-a while it ran there/.test(relayOnB.reason ?? '') && j?.state === 'active' && !(await reportOnB(cw)) ? j : null
     }, 300_000)
     await sleep(15_000)
     const stillOff = await recordOnB(cw, RELAY_ID)
@@ -267,6 +267,18 @@ export async function rehearsePluginBackend(root: string, print: (c: Check) => v
     c.add('flag off: the tracker runs on B again, the relay stays off on B with the words (its credential on A is newer), A\'s replica runs none, nothing is sent twice',
       off.status < 300 && !!home && stillOff?.state === 'disabled' && twice.length === 0 && s.sends().length === sendsBefore,
       `config ${off.status}; relay on B ${JSON.stringify(relayOnB).slice(0, 260)}; sent twice ${twice.join(',') || 'none'}; sends ${sendsBefore} -> ${s.sends().length}`)
+
+    // The person signs the relay in here again (the route an agent calls for them): it runs on B with
+    // B's own credential, which stays as it was; nothing is copied from A.
+    const signIn = await cw.api(cw.b, 'POST', `/api/plugin-runtime/${RELAY_ID}/backend/sign-in-here`, {})
+    const relayHere = await until(async () => {
+      const r = await recordOnB(cw, RELAY_ID)
+      return r?.state === 'active' ? r : null
+    }, 120_000)
+    const secretAtEnd = fs.existsSync(secretOnB) ? fs.readFileSync(secretOnB) : null
+    c.add('signed in here again: the relay runs on B again with B\'s own credential, unchanged, and nothing is copied',
+      signIn.status === 200 && /runs here again with this machine's own sign-in/.test(String((signIn.json as { backend?: unknown } | null)?.backend ?? '')) && !!relayHere && Buffer.compare(secretBefore ?? Buffer.alloc(0), secretAtEnd ?? Buffer.alloc(0)) === 0,
+      `sign in ${signIn.status} ${JSON.stringify(signIn.json).slice(0, 240)}; relay on B ${JSON.stringify(relayHere ?? await recordOnB(cw, RELAY_ID)).slice(0, 200)}; B's credential ${secretBefore && secretAtEnd && secretBefore.equals(secretAtEnd) ? 'unchanged' : 'CHANGED'}`)
 
     // A's handed-over home: its plugin parts byte for byte, the rest by the manifest's classes.
     const diff = snapshotDiff(partsAtSwitch, snapshotPluginParts(cw.a.home))

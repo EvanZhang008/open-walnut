@@ -6,7 +6,11 @@
  *
  * Paths are relative to the data dir (`WALNUT_HOME`). Kinds:
  *   - `file`: one file; `dir`: the files of a folder whose names match; `writes` says whether the
- *     plugin's own code writes it (a write there counts as a credential the leader does not have).
+ *     plugin's own code writes it (a write there counts as a credential the leader does not have,
+ *     only when it is another value than the handed-over one: credential-overlay.ts).
+ *     `signIn` says which part of a sign-in file is the sign-in itself (who signed in, with which
+ *     client): a renewal rewrites the rest (an access token, its expiry, a rotated refresh token)
+ *     and is no new credential. Without it the whole value is compared.
  *     A file's `pick` keeps only what the plugin reads of it (its JSON in, the part held out).
  *     `shared`: another part of Walnut's (Drive backups), which the plugin only reads.
  *   - `config`: a key of the plugin's own settings (`plugins.<id>.<key>` in config.yaml) that holds a
@@ -23,8 +27,8 @@
 
 import { deepMerge, getByPath, patchForPath } from '../hooks/settings.js'
 export type CredentialPlace =
-  | { kind: 'file'; rel: string; writes: boolean; pick?: (json: unknown) => unknown; shared?: true; why: string }
-  | { kind: 'dir'; rel: string; names: RegExp; writes: boolean; why: string }
+  | { kind: 'file'; rel: string; writes: boolean; pick?: (json: unknown) => unknown; signIn?: (json: unknown) => unknown; shared?: true; why: string }
+  | { kind: 'dir'; rel: string; names: RegExp; writes: boolean; signIn?: (json: unknown) => unknown; why: string }
   | { kind: 'config'; key: string; why: string }
   | { kind: 'core-config'; key: string; pick: (value: unknown) => unknown; shared?: true; why: string }
   | { kind: 'plugin'; plugin: string; why: string }
@@ -66,10 +70,41 @@ function pickBackupClients(value: unknown): unknown {
   return { ...(destination ? { destination } : {}), ...(others.length ? { other_destinations: others } : {}) }
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * The sign-in of an OAuth token file (core/oauth/desktop-oauth.ts OAuthTokens, a calendar's
+ * CalendarSignIn): who signed in, where and with which client. A renewal keeps all of it.
+ */
+export function oauthSignIn(json: unknown): unknown {
+  if (!isRecord(json) || typeof json.refresh_token !== 'string') return json
+  const out: Record<string, unknown> = {}
+  for (const k of ['provider', 'account_id', 'address', 'email', 'client_id']) if (typeof json[k] === 'string') out[k] = json[k]
+  return out
+}
+
+/**
+ * The sign-in of ms-todo's token cache ({accessToken, expiresAt, msalCache}): the accounts MSAL's
+ * cache holds and the client each refresh token is for. A renewal rewrites the access token and
+ * (Microsoft rotates them) the refresh token's value, never these.
+ */
+export function msalSignIn(json: unknown): unknown {
+  if (!isRecord(json) || typeof json.msalCache !== 'string') return json
+  let cache: unknown
+  try { cache = JSON.parse(json.msalCache) } catch { return json }
+  if (!isRecord(cache)) return json
+  const entities = (kind: string): Record<string, unknown>[] => (isRecord(cache[kind]) ? Object.values(cache[kind] as Record<string, unknown>).filter(isRecord) : [])
+  const uniq = (xs: string[]) => [...new Set(xs)].sort()
+  return {
+    accounts: uniq(entities('Account').map((a) => String(a.home_account_id ?? ''))),
+    grants: uniq(entities('RefreshToken').map((r) => `${String(r.home_account_id ?? '')} ${String(r.client_id ?? '')}`)),
+  }
+}
+
 const PLACES: Readonly<Record<string, readonly CredentialPlace[]>> = {
   calendar: [
     secretStorePlace('calendar'),
-    { kind: 'dir', rel: 'local/calendar', names: /^sign-in-.+\.json$/, writes: true, why: 'the Google and Microsoft sign-ins of mail accounts\' calendars (their tokens)' },
+    { kind: 'dir', rel: 'local/calendar', names: /^sign-in-.+\.json$/, writes: true, signIn: oauthSignIn, why: 'the Google and Microsoft sign-ins of mail accounts\' calendars (their tokens)' },
     { kind: 'file', rel: 'local/backup/gdrive-client.json', writes: false, shared: true, why: 'this machine\'s Google client file, a client a calendar sign-in can be made with' },
     { kind: 'file', rel: 'local/backup/gdrive-token.json', writes: false, pick: pickGrantHolder, shared: true, why: 'whose Google grant Drive backups hold (never their token), read only to tell whether a grant is shared before one is revoked' },
     { kind: 'core-config', key: 'backup', pick: pickBackupClients, shared: true, why: 'Drive backups\' own Google client (client_id, client_secret), which a calendar sign-in falls back to' },
@@ -85,8 +120,8 @@ const PLACES: Readonly<Record<string, readonly CredentialPlace[]>> = {
   'mail-imap': [secretStorePlace('mail-imap')],
   'ms-todo': [
     secretStorePlace('ms-todo'),
-    { kind: 'file', rel: 'secrets/ms-todo-tokens.json', writes: true, why: 'its Microsoft sign-in cache (an access token and the refresh cache)' },
-    { kind: 'file', rel: 'sync/ms-todo-tokens.json', writes: false, why: 'the same cache where an older Walnut kept it, read when it is the newer one' },
+    { kind: 'file', rel: 'secrets/ms-todo-tokens.json', writes: true, signIn: msalSignIn, why: 'its Microsoft sign-in cache (an access token and the refresh cache)' },
+    { kind: 'file', rel: 'sync/ms-todo-tokens.json', writes: false, signIn: msalSignIn, why: 'the same cache where an older Walnut kept it, read when it is the newer one' },
   ],
 }
 

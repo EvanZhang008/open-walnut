@@ -21,6 +21,9 @@ afterAll(() => { for (const h of homes) fs.rmSync(h, { recursive: true, force: t
 const placeable = (id: string) => ['calendar', 'jira', 'mail', 'local'].includes(id)
 const on = { experimental: { plugin_backend_on_host: true } }
 
+/** What a plugin running on the machine that led before says on this leader, its sign-in's rule with it. */
+const AWAY_WORDS = 'Its backend runs on oldmac, the machine that led before the switch. Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on oldmac, and it then runs only there until you sign it in here again.'
+
 describe('placement check', () => {
   it('takes the leader itself and the machine that led before, and refuses any other machine at once, copying nothing', () => {
     expect(checkBackendPlacement({ pluginName: 'Calendar', host: '', formerLeader: 'oldmac' })).toEqual({ ok: true, where: 'leader' })
@@ -33,7 +36,8 @@ describe('placement check', () => {
     })
     // With no switch behind this leader, no other machine holds the plugin's settings.
     expect(checkBackendPlacement({ pluginName: 'Calendar', host: 'oldmac', formerLeader: null }).ok).toBe(false)
-    expect(formerLeaderPlacementWords('Calendar', 'Old Mac')).toBe('Calendar moves to Old Mac once that machine says its handed-over home holds the plugin\'s settings; until then it runs here.')
+    // At placement the person is told what a sign-in there does (review round 2, N1).
+    expect(formerLeaderPlacementWords('Calendar', 'Old Mac')).toBe('Calendar moves to Old Mac once that machine says its handed-over home holds the plugin\'s settings; until then it runs here. Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on Old Mac, and Calendar then runs only there until you sign it in here again.')
   })
 })
 
@@ -111,7 +115,7 @@ describe('one runner: the leader runs it until the host reports it live there', 
   })
 
   it('skips it only while that host\'s fresh replica report says it is live', () => {
-    expect(leaderRunsBackend('jira', 'oldmac', live())).toEqual({ runs: false, why: 'Its backend runs on oldmac, the machine that led before the switch.' })
+    expect(leaderRunsBackend('jira', 'oldmac', live())).toEqual({ runs: false, why: AWAY_WORDS })
     expect(leaderRunsBackend('calendar', 'oldmac', live()).runs).toBe(true)
   })
 
@@ -132,7 +136,7 @@ describe('one runner: the leader runs it until the host reports it live there', 
     expect(runner.elsewhere('jira')).toBeNull()
     view = live()
     await runner.look()
-    expect(settled).toEqual([['jira', 'Its backend runs on oldmac, the machine that led before the switch.']])
+    expect(settled).toEqual([['jira', AWAY_WORDS]])
     // Nothing changed: nothing is settled again.
     await runner.look()
     expect(settled).toHaveLength(1)
@@ -198,7 +202,7 @@ describe('one runner: the leader runs it until the host reports it live there', 
     view = live({ jira: { state: 'live', wroteSecret: true } })
     await runner.look()
     expect(backendRecordOf('jira', home)?.wroteSecretAt).toEqual(expect.any(String))
-    const words = /wrote a newer credential of its own on oldmac while it ran there.*copying that credential, which is your own decision/
+    const words = /^Its sign-in changed on oldmac while it ran there, and the new one is only on oldmac.*Ask Walnut to sign it in here again.*copying credentials, which is your own decision\.$/
     // The host goes away: still held here, with the words.
     view = undefined
     await runner.look()
@@ -252,7 +256,7 @@ describe('one runner: the leader runs it until the host reports it live there', 
     view = live()
     await runner.look()
     expect(runner.heldOn('jira')).toBe('oldmac')
-    expect(runner.elsewhere('jira')).toBe('Its backend runs on oldmac, the machine that led before the switch.')
+    expect(runner.elsewhere('jira')).toBe(AWAY_WORDS)
     expect(settled).toEqual(['jira held', 'calendar here'])
     // Nothing changed: nothing settled again.
     await runner.look()

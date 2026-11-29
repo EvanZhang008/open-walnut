@@ -92,21 +92,34 @@ describe('plugin jobs routes', () => {
       expect(mail.status).toBe(400)
       expect(mail.data).toEqual({ code: 'backend_placement_refused', error: expect.stringMatching(/ cannot run on oldmac: Its writes to your accounts cannot run on another machine yet: .*\. Nothing was copied\.$/) })
       expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toMatch(/mail:\s*\n\s*run_on: oldmac/)
+      // The placement says, at once, what a sign-in there does (review round 2, N1).
       const taken = await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: 'oldmac' })
-      expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: expect.stringMatching(/^Jira moves to oldmac once that machine says/) } })
-      // It wrote a credential of its own on the old machine (that machine's report said so): moving it
-      // back here is refused, and nothing is copied.
+      expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: expect.stringMatching(/^Jira moves to oldmac once that machine says.* Its sign-in renews there as usual; if its sign-in changes there \(another account, a new password, or signed out\), the new one is only on oldmac, and Jira then runs only there until you sign it in here again\.$/) } })
+      // Its sign-in changed on the old machine (that machine's report said so): moving it back here
+      // is refused, and nothing is copied.
       const record = await import('../../src/core/plugins/backend-record.js')
       record.noteBackendWroteSecret('jira', 'oldmac')
       const back = await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: '' })
       expect(back).toEqual({ status: 400, data: {
         code: 'backend_placement_refused',
-        error: 'Jira cannot move back to this machine: while it ran on oldmac it wrote a newer credential there, and the copy here is older. Carrying the newer one over means copying credentials, which is your own decision. Nothing was copied.',
+        error: 'Jira cannot move back to this machine yet: its sign-in changed on oldmac while it ran there, and the new one is only on oldmac. Ask Walnut to sign Jira in here again to run it here with this machine\'s own sign-in; carrying the one from oldmac over means copying credentials, which is your own decision. Nothing was copied.',
       } })
       expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).toContain('run_on: oldmac')
-      // The person signs it in here again: the move back is taken.
-      record.noteBackendSignedInHere('jira')
+      // The person signs it in here again, through the route an agent calls for them: the hold goes,
+      // it is placed here again, and it runs with this machine's own sign-in.
+      const signIn = await api('POST', '/api/plugin-runtime/jira/backend/sign-in-here')
+      expect(signIn).toEqual({ status: 200, data: { pluginId: 'jira', runOn: '__local__', backend: 'Jira runs here again with this machine\'s own sign-in, which is older than the one on oldmac; if it no longer works, Jira asks you to sign in here. Nothing was copied.' } })
+      expect(record.backendRecordOf('jira')?.wroteSecretAt).toBeUndefined()
+      expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toContain('run_on: oldmac')
+      // Nothing held any more: a second call says so.
+      expect(await api('POST', '/api/plugin-runtime/jira/backend/sign-in-here')).toEqual({ status: 409, data: { code: 'no_sign_in_hold', error: 'jira is not held for a sign-in on another machine: nothing to do' } })
       expect((await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: '' })).data).toEqual({ pluginId: 'jira', runOn: '__local__' })
+      // The hold outlives the experiment, and so does the way out.
+      record.noteBackendWroteSecret('jira', 'oldmac')
+      await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\n${hosts}`)
+      expect((await api('POST', '/api/plugin-runtime/jira/backend/sign-in-here')).status).toBe(200)
+      expect(record.backendRecordOf('jira')?.wroteSecretAt).toBeUndefined()
+      await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
       // A plugin the person installed keeps today's meaning: its jobs go to any host.
       expect((await api('PUT', '/api/plugin-runtime/acme-none/jobs/run-on', { runOn: 'devbox' })).data).toEqual({ pluginId: 'acme-none', runOn: 'devbox' })
     } finally {

@@ -237,6 +237,17 @@ export async function holdPlacedBackendsAtBoot(): Promise<void> {
  * backend-leader-sends.ts). `settle` is the server's own lane around the loader's settlePluginBackend
  * (its sync polling stops and starts around it). Returns the stop (a server's stop: nothing is moved).
  */
+let settleLane: ((pluginId: string) => Promise<void>) | null = null
+
+/**
+ * Settle `pluginId` again now, in the server's own lane (the person signed it in here again,
+ * plugin-jobs-routes.ts): held or run here, as the loader's answers say. Nothing while no runner's
+ * switch listens (a replica, a test server that starts none).
+ */
+export async function settleBackendHere(pluginId: string): Promise<void> {
+  await settleLane?.(pluginId)
+}
+
 export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' | 'released' | 'log'>): Promise<() => void> {
   const [{ getConfig }, { bus, EventNames }, { setPluginBackendAnswers }] = await Promise.all([
     import('../config-manager.js'), import('../event-bus.js'), import('./backend-elsewhere.js'),
@@ -258,8 +269,11 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
   bus.subscribe(name, check, { global: true, interest: [EventNames.CONFIG_CHANGED] })
   check()
   await lane
+  const settleHere = (id: string) => o.settle(id)
+  settleLane = settleHere
   return () => {
     stopped = true
+    if (settleLane === settleHere) settleLane = null
     bus.unsubscribe(name)
     live?.stop()
     live = null
