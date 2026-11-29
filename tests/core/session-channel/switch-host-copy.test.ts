@@ -75,11 +75,11 @@ describe('a host replica reads the switch from its leader\'s copy only', () => {
   })
 })
 
-/** The settings the switch gives the old machine's host service, from its real spec. */
-async function switchSettings(): Promise<Record<string, unknown>> {
+/** The settings the switch gives the old machine's host service, from its real spec (`dial`: the new leader opens its door). */
+async function switchSettings(dial = true): Promise<Record<string, unknown>> {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-word-'))
   const dirs = { dataDir: path.join(base, 'data'), logFile: path.join(base, 'logs', 'server.log'), runDir: path.join(base, 'run') }
-  const spec = await oldMachineHostServiceSpec({ home: path.join(base, 'home'), walnutId: 'feedbeef'.repeat(4), hostKey: 'devbox', port: 41_001, dirs, program: { command: '/bin/true', prefix: [] } })
+  const spec = await oldMachineHostServiceSpec({ home: path.join(base, 'home'), walnutId: 'feedbeef'.repeat(4), hostKey: 'devbox', port: 41_001, dirs, program: { command: '/bin/true', prefix: [] }, dialLeaderDoor: dial })
   fs.rmSync(base, { recursive: true, force: true })
   return spec.settings as Record<string, unknown>
 }
@@ -98,6 +98,20 @@ describe('a host replica with no copy follows the leader switch\'s word in its o
     expect(await hostRunsSessionsAnyNow()).toBe(false)
     noteServiceSettings({ dialLeaderDoor: 'yes' })
     expect(await hostRunsSessionsAnyNow()).toBe(false)
+  })
+
+  it('a view with no settings at all keeps the last word (a link that dropped); only settings without it turn it off', async () => {
+    let heard = 0
+    const off = onServiceWordChanged(() => { heard++ })
+    noteServiceSettings(await switchSettings())
+    for (const none of [undefined, null, 'settings', 42, ['dialLeaderDoor']]) noteServiceSettings(none)
+    expect(serviceSaysDialLeaderDoor()).toBe(true)
+    expect(await hostRunsSessionsAnyNow()).toBe(true)
+    expect(heard).toBe(1)
+    noteServiceSettings({ expose: null })
+    expect(serviceSaysDialLeaderDoor()).toBe(false)
+    expect(heard).toBe(2)
+    off()
   })
 
   it('a copy, once there, decides: one that says off stays off whatever the word', async () => {
@@ -162,5 +176,24 @@ describe('the session side starts the moment the word comes (host-switch-follow.
     const stop = await followHostSwitch({ walnutId: 'feedbeef'.repeat(4), hostKey: 'devbox', stateDir })
     expect(side.starts).toBe(1)
     await stop()
+  })
+
+  it('a word withdrawn (the new leader\'s door closed) leaves the side off at the next start, though this host ran sessions before', async () => {
+    const walnutId = 'feedbeef'.repeat(4)
+    // This host ran sessions once (its fact log): with a copy that is what keeps the side on.
+    fs.mkdirSync(path.join(stateDir, 'session-channel'), { recursive: true })
+    fs.writeFileSync(path.join(stateDir, 'session-channel', `facts-${walnutId}.ndjson`), '')
+    // The switch did not tell this service to dial (its door closed): no copy here, so the word alone decides.
+    expect(await switchSettings(false)).not.toHaveProperty('dialLeaderDoor')
+    noteServiceSettings(await switchSettings(false))
+    const stop = await followHostSwitch({ walnutId, hostKey: 'devbox', stateDir })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(side.starts).toBe(0)
+    await stop()
+    // A host with a copy that says off keeps the side its fact log says it ran, as before.
+    copy = { version: 1, experimental: { host_runs_sessions: false } }
+    const again = await followHostSwitch({ walnutId, hostKey: 'devbox', stateDir })
+    expect(side.starts).toBe(1)
+    await again()
   })
 })

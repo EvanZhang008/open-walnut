@@ -119,9 +119,13 @@ const serviceWordListeners = new Set<() => void>()
 /**
  * This host service's settings as its daemon hands them in the follower link's view (replica/
  * leader-switch-settings.ts, at every view): keeps the switch's word, and tells the listeners when it changed.
+ * Only a settings object decides: one without the word turns it off; a view with no settings at all
+ * (a link that dropped, a view before the daemon read its spec) keeps the last word, so the dialer
+ * that runs on it goes on dialing.
  */
 export function noteServiceSettings(settings: unknown): void {
-  const next = !!settings && typeof settings === 'object' && (settings as Record<string, unknown>)[DIAL_LEADER_DOOR_SETTING] === true
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) return
+  const next = (settings as Record<string, unknown>)[DIAL_LEADER_DOOR_SETTING] === true
   if (next === serviceSaysDial) return
   serviceSaysDial = next
   for (const fn of [...serviceWordListeners]) { try { fn() } catch { /* a listener's failure is its own */ } }
@@ -174,6 +178,17 @@ export async function hostRunsSessionsAnyNow(): Promise<boolean> {
   const config = await configNow()
   if (config === NO_COPY) return serviceSaysDial
   return config ? hostRunsSessionsAny(config) : false
+}
+
+/**
+ * Does the leader switch's word alone decide here (a host replica that keeps no config copy, and no
+ * WALNUT_HOST_RUNS_SESSIONS)? Then nothing else keeps the session side on: a word the switch withdrew
+ * (the new leader's door is closed) leaves the side off at the next start, whatever ran before
+ * (host-switch-follow.ts followHostSwitch, whose fact-log latch is for hosts with a copy).
+ */
+export async function serviceWordDecides(): Promise<boolean> {
+  if (forced() !== null) return false
+  return (await configNow()) === NO_COPY
 }
 
 /** The leader's start decision per host, on its config now: one read, asked per host (off for every host when unreadable). */

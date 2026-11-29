@@ -37,7 +37,7 @@ import { setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.
 import { ownBridgeHeld, holdOwnBridge } from '../../../../src/core/leader/own-bridge-hold.js'
 import { leaderHeartbeatRunning, setRestartNotice, startLeaderHeartbeat } from '../../../../src/core/leader/primary-leader.js'
 import {
-  announceSwitchStop, configureOldMachineHostService, dropOwnDaemonDuties, hostServiceRecordFile, oldMachineHostDirs, oldMachineHostServiceSpec,
+  announceSwitchStop, configureOldMachineHostService, dropOwnDaemonDuties, hostServiceRecordFile, newLeaderOpensItsDoor, oldMachineHostDirs, oldMachineHostServiceSpec,
   prepareOldMachineAsHost, pushNewLeaderDoors, removeSwitchHostService, restoreOwnDaemonDuties, takeBackSwitchLeftovers, undoHandoverHostSteps, withdrawSwitchStop, type OwnDaemon,
 } from '../../../../src/core/leader/switch/host-follow.js'
 import { promotedFile } from '../../../../src/core/leader/switch/records.js'
@@ -187,6 +187,36 @@ describe('the host service\'s dirs and its take-back, without a daemon', () => {
     } finally { fs.rmSync(root, { recursive: true, force: true }) }
   })
 
+  it('the service is told to dial the new leader\'s door only when that door opens: the switch on, and a door named', async () => {
+    const saved = process.env.WALNUT_HOST_RUNS_SESSIONS
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'host-follow-word-'))
+    const sent: Array<Record<string, unknown>> = []
+    const daemon: OwnDaemon = { send: async (_cmd, payload) => { sent.push(payload as Record<string, unknown>); return { ok: true } } }
+    const configure = async () => {
+      sent.length = 0
+      const dirs = { dataDir: path.join(base, 'data'), logFile: path.join(base, 'logs', 'server.log'), runDir: path.join(base, 'run') }
+      const r = await configureOldMachineHostService({ daemon, home: path.join(base, 'home'), walnutId: WALNUT, hostKey: 'mac', port: 41_239, dirs, program: { command: '/bin/true', prefix: [] }, doors: DOORS })
+      expect(r.ok).toBe(true)
+      return ((sent[0]!.spec as Record<string, unknown>).settings as Record<string, unknown>)
+    }
+    try {
+      process.env.WALNUT_HOST_RUNS_SESSIONS = '1'
+      expect(await newLeaderOpensItsDoor(DOORS)).toBe(true)
+      expect(await newLeaderOpensItsDoor([])).toBe(false)
+      expect(await newLeaderOpensItsDoor(undefined)).toBe(false)
+      expect(await configure()).toMatchObject({ dialLeaderDoor: true, leaderRelay: true })
+      // The new leader's door stays closed (the switch off on the config it takes over): no word, nothing dials a closed door.
+      process.env.WALNUT_HOST_RUNS_SESSIONS = '0'
+      expect(await newLeaderOpensItsDoor(DOORS)).toBe(false)
+      const off = await configure()
+      expect(off).not.toHaveProperty('dialLeaderDoor')
+      expect(off).toMatchObject({ leaderRelay: true })
+    } finally {
+      if (saved === undefined) delete process.env.WALNUT_HOST_RUNS_SESSIONS; else process.env.WALNUT_HOST_RUNS_SESSIONS = saved
+      fs.rmSync(base, { recursive: true, force: true })
+    }
+  })
+
   it('the first lead takes back this machine\'s credential wherever it is, with no switch folder beside the home', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'host-follow-cred-'))
     try {
@@ -290,7 +320,7 @@ describe.skipIf(!BUN)('this machine\'s own daemon (a real daemon twin)', () => {
   it('the switch\'s word to dial the new leader\'s door reaches the service in its view, and again after this machine\'s daemon restarts', async () => {
     const out = path.join(dir, `env-word-${path.basename(home)}`)
     const dirs = { dataDir: path.join(dir, 'svcw', 'data'), logFile: path.join(dir, 'svcw', 'logs', 'server.log'), runDir: path.join(dir, 'svcw', 'run') }
-    const r = await configureOldMachineHostService({ daemon, home, walnutId: WALNUT, hostKey: 'mac', port: 41_236, dirs, program: program(out), switchId: 'sw-w' })
+    const r = await configureOldMachineHostService({ daemon, home, walnutId: WALNUT, hostKey: 'mac', port: 41_236, dirs, program: program(out), switchId: 'sw-w', dialLeaderDoor: true })
     expect(r.ok, r.ok ? '' : r.why).toBe(true)
     await vi.waitFor(() => expect(fs.existsSync(out) && fs.readFileSync(out, 'utf8')).toMatch(/WALNUT_FOLLOWER_TOKEN=/), { timeout: 20_000 })
     const token = /^WALNUT_FOLLOWER_TOKEN=(.+)$/m.exec(fs.readFileSync(out, 'utf8'))![1]!

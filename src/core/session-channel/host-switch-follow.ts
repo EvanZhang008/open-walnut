@@ -24,7 +24,8 @@ export function hostRanSessions(walnutId: string, stateDir: string = WALNUT_HOME
 /**
  * The session side follows the switch: started now when the switch is on for any host (or the
  * switch's word says so, with no copy here) or this host ran sessions before (its fact log, so the
- * sessions it ran keep reporting after the switch went off), and else started, with no restart, after
+ * sessions it ran keep reporting after the switch went off; not on a host with no copy, where the
+ * switch's word alone decides), and else started, with no restart, after
  * the first copy round, or the first view of this service's settings, that turns it on. Once up it
  * stays up when the switch goes off again: a new start answers host_runs_sessions_off
  * (host-routes.ts), and the door and companion dialers do not dial again once their link drops
@@ -33,13 +34,19 @@ export function hostRanSessions(walnutId: string, stateDir: string = WALNUT_HOME
  */
 export async function followHostSwitch(o: StartHostSessionsOptions): Promise<() => Promise<void>> {
   const say = o.log ?? (() => {})
-  const [{ hostRunsSessionsAnyNow, onServiceWordChanged }, { onConfigCopyChanged }, boot] = await Promise.all([
+  const [{ hostRunsSessionsAnyNow, onServiceWordChanged, serviceWordDecides }, { onConfigCopyChanged }, boot] = await Promise.all([
     import('./switch.js'), import('../replication/kinds/config.js'), import('./host-boot.js'),
   ])
   return followSwitch({
     // Off until the leader's first config copy (switch.ts configNow): a host does not start its
-    // session side on the registry default before it knows whether its leader turned it off.
-    isOn: async () => (await hostRunsSessionsAnyNow().catch(() => false)) || hostRanSessions(o.walnutId, o.stateDir),
+    // session side on the registry default before it knows whether its leader turned it off. On a
+    // host the switch's word alone decides (no copy), the fact log keeps nothing on: a word withdrawn
+    // stays withdrawn at the next start.
+    isOn: async () => {
+      if (await hostRunsSessionsAnyNow().catch(() => false)) return true
+      if (await serviceWordDecides().catch(() => false)) return false
+      return hostRanSessions(o.walnutId, o.stateDir)
+    },
     isUp: () => boot.hostSessionsRunning() !== null,
     start: async () => { await boot.startHostSessions(o) },
     stop: boot.stopHostSessions,
@@ -69,21 +76,31 @@ export async function followSwitch(d: {
 }): Promise<() => Promise<void>> {
   let starting: Promise<void> | null = null
   let again = false
+  let looks = 0
   let stopped = false
   let startedHere = false
   const look = (): Promise<void> => {
     if (stopped || d.isUp()) return Promise.resolve()
     if (starting) { again = true; return starting }
+    const id = ++looks
+    const done = (): void => { if (looks === id) starting = null }
     starting = (async () => {
-      do {
-        again = false
-        const on = await d.isOn()
-        if (stopped || d.isUp()) return
-        if (on) { await d.start(); startedHere = d.isUp(); return }
-      } while (again)
-    })().catch((err: unknown) => {
-      d.log?.('warn', 'host sessions: not started; the leader runs this host\'s sessions as before', { error: err instanceof Error ? err.message : String(err) })
-    }).finally(() => { starting = null })
+      try {
+        for (;;) {
+          again = false
+          const on = await d.isOn()
+          if (stopped || d.isUp()) return
+          if (on) { await d.start(); startedHere = d.isUp(); return }
+          // Cleared here, in the same step that decides whether to look again: a change heard after
+          // this point starts a look of its own, never one on a look that already ended.
+          if (!again) { done(); return }
+        }
+      } catch (err) {
+        d.log?.('warn', 'host sessions: not started; the leader runs this host\'s sessions as before', { error: err instanceof Error ? err.message : String(err) })
+      } finally {
+        done()
+      }
+    })()
     return starting
   }
   await look()

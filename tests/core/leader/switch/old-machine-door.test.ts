@@ -133,7 +133,7 @@ async function theSwitchRan(doorUrl: string): Promise<Record<string, unknown>> {
   const prepared = await prepareOldMachineAsHost({ walnutId: WALNUT, machineId: OLD_MACHINE, hostKey: 'mac', doors: [doorUrl], standing: { permitNumber: 4, epoch: 0 }, thisMachine: async () => OLD_MACHINE })
   expect(prepared.ok, prepared.ok ? '' : prepared.why).toBe(true)
   const base = fs.mkdtempSync(path.join(account, 'svc-'))
-  const spec = await oldMachineHostServiceSpec({ home: path.join(base, 'home'), walnutId: WALNUT, hostKey: 'mac', port: 41_002, dirs: { dataDir: path.join(base, 'data'), logFile: path.join(base, 'server.log'), runDir: path.join(base, 'run') }, program: { command: '/bin/true', prefix: [] } })
+  const spec = await oldMachineHostServiceSpec({ home: path.join(base, 'home'), walnutId: WALNUT, hostKey: 'mac', port: 41_002, dirs: { dataDir: path.join(base, 'data'), logFile: path.join(base, 'server.log'), runDir: path.join(base, 'run') }, program: { command: '/bin/true', prefix: [] }, dialLeaderDoor: true })
   // The promotion on the new leader: its config (the old leader's, carried) has no row for the old machine.
   fs.writeFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'hosts:\n  devbox:\n    hostname: devbox.example.invalid\n')
   moveMachineFacts(WALNUT_HOME, 'sw-1', { oldMachine: 'mac', newMachine: 'devbox' })

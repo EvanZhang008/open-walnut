@@ -11,10 +11,11 @@
  *   configureOldMachineHostService
  *                             this machine's own daemon runs this Walnut's host service (an ordinary
  *                             host replica spec, replica-run.ts) for when the new leader cannot dial
- *                             this machine's daemon: its settings say `dialLeaderDoor`, so it runs its
- *                             session side and dials the new leader's door with the credential above
- *                             (the new leader lets it in as the machine that led before:
- *                             leader-issue.ts configuredHostKeys). Kept beside the home
+ *                             this machine's daemon: when the new leader opens its door
+ *                             (newLeaderOpensItsDoor), its settings say `dialLeaderDoor`, so it runs
+ *                             its session side and dials that door with the credential above (the new
+ *                             leader lets it in through the hosts row the switch gives it:
+ *                             machine-facts.ts, leader-issue.ts configuredHostKeys). Kept beside the home
  *                             (hostServiceRecordFile) so this home's own boot as the leader takes it
  *                             back (removeSwitchHostService).
  *   announceSwitchStop        last, right before the handover record (the outward door refuses every
@@ -177,6 +178,22 @@ export interface OldMachineHostServiceInput {
   /** The daemon hands the service this host's own `walnut` calls (follower-gateway-v1). */
   gateway?: boolean
   switchId?: string
+  /** The new leader's doors, as prepareOldMachineAsHost wrote them into this machine's credential. */
+  doors?: readonly string[]
+  /** Its settings tell it to dial the new leader's door (default: newLeaderOpensItsDoor). */
+  dialLeaderDoor?: boolean
+}
+
+/**
+ * Will the new leader open the door this machine's service would dial? Its door (`/host-door`,
+ * session-channel/leader-boot.ts syncDoor) is open while the host-runs-sessions switch is on for any
+ * host, read on its config, which is this config as the switch copies it; and the service has a door
+ * to dial only when the new leader names one. Off: the service is not told to dial (no session side,
+ * no dialer knocking on a closed door every minute).
+ */
+export async function newLeaderOpensItsDoor(doors: readonly string[] | undefined): Promise<boolean> {
+  if (!doors || doors.length === 0) return false
+  return (await import('../../session-channel/switch.js')).hostRunsSessionsAnyNow().catch(() => false)
 }
 
 /**
@@ -209,9 +226,10 @@ export async function oldMachineHostServiceSpec(o: OldMachineHostServiceInput): 
   return { v: 1, home: path.resolve(o.home), walnutId: o.walnutId, command: command!, args: run.args, cwd: dirs.dataDir, env: run.env, ...(run.fallback ? { fallback: run.fallback } : {}), log: dirs.logFile, port: o.port,
     // The manager's settings for a host with no tunnel placed there (manager.ts specOf), and the switch's own words
     // (replica/leader-switch-settings.ts): this service gets no config copy, so it serves the leader relay
-    // (replica/leader-relay-entry.ts) for this machine, and runs its session side and dials the new leader's door
-    // with the credential above (session-channel/switch.ts DIAL_LEADER_DOOR_SETTING), on no environment variable.
-    settings: { expose: null, exposeRetry: 0, pluginsKeepTasks: pluginsKeepingTasks(), leaderRelay: true, dialLeaderDoor: true } }
+    // (replica/leader-relay-entry.ts) for this machine, and, when the new leader opens its door, runs its session
+    // side and dials it with the credential above (session-channel/switch.ts DIAL_LEADER_DOOR_SETTING), on no
+    // environment variable.
+    settings: { expose: null, exposeRetry: 0, pluginsKeepTasks: pluginsKeepingTasks(), leaderRelay: true, ...(o.dialLeaderDoor === true ? { dialLeaderDoor: true } : {}) } }
 }
 
 /**
@@ -221,7 +239,7 @@ export async function oldMachineHostServiceSpec(o: OldMachineHostServiceInput): 
  */
 export async function configureOldMachineHostService(o: OldMachineHostServiceInput): Promise<HookResult<{ status: unknown }>> {
   if (!Number.isInteger(o.port) || o.port <= 0 || o.port > 65_535) return { ok: false, why: `not a port: ${o.port}` }
-  const spec = await oldMachineHostServiceSpec(o)
+  const spec = await oldMachineHostServiceSpec({ ...o, dialLeaderDoor: o.dialLeaderDoor ?? await newLeaderOpensItsDoor(o.doors) })
   try {
     for (const d of [spec.cwd, path.dirname(spec.log), String((spec.env as Record<string, string>).WALNUT_DAEMON_DIR)]) fs.mkdirSync(d, { recursive: true, mode: 0o700 })
     const file = hostServiceRecordFile(o.home)

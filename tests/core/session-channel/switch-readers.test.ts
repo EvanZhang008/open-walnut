@@ -29,6 +29,7 @@ const ANY_HOST: Record<string, string> = {
   'src/core/session-channel/host-boot.ts': "a host's session routes, its dialer to the leader's door and to the companion: the leader's start decision says which starts come",
   'src/core/session-channel/host-switch-follow.ts': "whether a host's session side starts at all (at boot, or when a copy or the leader switch's word in its settings turns it on)",
   'src/core/session-channel/listener-door.ts': "the companion's listener door, with the leader's heartbeat",
+  'src/core/leader/switch/host-follow.ts': "a switch tells the old leader's machine to dial the new leader's door only when that door opens (leader-boot.ts syncDoor asks this question on the config the switch copies)",
   'src/core/leader/primary-leader.ts': "the heartbeat's hostRunsSessions to the companion (its listener door)",
   'src/core/replication/config-allowlist.ts': 'derives the copy-only hosts_run_sessions row (hostsTurnedOn) a replica reads "any" from',
 }

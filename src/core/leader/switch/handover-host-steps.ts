@@ -29,7 +29,8 @@ export type HostStepResult = { ok: true } | { ok: false; why: string }
 export interface HandoverHostSteps {
   prepareOldMachineAsHost(o: { walnutId: string; machineId: string; hostKey: string; doors: readonly string[] }): Promise<HostStepResult>
   pushNewLeaderDoors(doors: readonly string[]): Promise<HostStepResult>
-  configureOldMachineHostService(o: { home: string; walnutId: string; hostKey: string; switchId?: string }): Promise<HostStepResult>
+  /** `doors`: the new leader's, as prepareOldMachineAsHost got them (none: the service is not told to dial). */
+  configureOldMachineHostService(o: { home: string; walnutId: string; hostKey: string; switchId?: string; doors: readonly string[] }): Promise<HostStepResult>
   announceSwitchStop(commitWindowMs: number): Promise<unknown>
   /** Every net host told the member lists and the new leader let in; else why (the hosts it missed). */
   retellNetMembers(o: { target: MachinePlace }): Promise<HostStepResult>
@@ -96,7 +97,7 @@ export async function beforeHandoverRecord(c: HostStepsContext): Promise<HostSte
   for (const [name, step] of [
     ['prepareOldMachineAsHost', () => h.s.prepareOldMachineAsHost({ walnutId: c.walnutId, machineId: c.machineId, hostKey: h.hostKey, doors: h.doors })],
     ['pushNewLeaderDoors', () => h.s.pushNewLeaderDoors(h.doors)],
-    ['configureOldMachineHostService', () => h.s.configureOldMachineHostService({ home: c.home, walnutId: c.walnutId, hostKey: h.hostKey, ...(c.switchId ? { switchId: c.switchId } : {}) })],
+    ['configureOldMachineHostService', () => h.s.configureOldMachineHostService({ home: c.home, walnutId: c.walnutId, hostKey: h.hostKey, doors: h.doors, ...(c.switchId ? { switchId: c.switchId } : {}) })],
   ] as const) {
     const r = await run(name, step)
     if (!r.ok) { await undoHostSteps(c); return r }

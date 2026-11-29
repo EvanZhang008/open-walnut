@@ -347,6 +347,35 @@ describe('the switch following hears a change that came during a look', () => {
     await stop()
     expect(calls).toEqual(['start', 'stop'])
   })
+
+  it('a change heard just after a look decided "off", at any microtask gap, starts a look of its own', async () => {
+    const { followSwitch } = await import('../../../src/core/session-channel/host-switch-follow.js')
+    // Each gap is one run: the look's slow read answers "off", and the word comes that many microtasks later.
+    for (let gap = 0; gap <= 12; gap++) {
+      let up = false
+      let on = false
+      let change: (() => void) | null = null
+      let answer!: (v: boolean) => void
+      let reads = 0
+      const stop = await followSwitch({
+        isOn: async () => { reads++; return reads === 2 ? new Promise<boolean>((r) => { answer = r }) : on },
+        isUp: () => up,
+        start: async () => { up = true },
+        stop: async () => { up = false },
+        onChange: (fn) => { change = fn; return () => { change = null } },
+      })
+      change!()
+      await new Promise((r) => setTimeout(r, 0))
+      answer(false)
+      for (let i = 0; i < gap; i++) await Promise.resolve()
+      on = true
+      change?.()
+      await new Promise((r) => setTimeout(r, 0))
+      await new Promise((r) => setTimeout(r, 0))
+      expect(up, `the word came ${gap} microtasks after the look read "off"`).toBe(true)
+      await stop()
+    }
+  })
 })
 
 describe('round 2, N1: only a leader_capabilities row heard since the leader that answers now began counts', () => {
