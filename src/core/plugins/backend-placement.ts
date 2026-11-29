@@ -11,16 +11,21 @@
  *                           once, and nothing is copied: copying credentials is the person's own
  *                           decision. Whether that home really holds the plugin's settings is read
  *                           on that machine (replica/plugin-backends.ts) and comes back in its report.
- *   backendsPlacedOn        the built-in plugins a host's replica is told to run (its spec's
- *                           `settings.pluginBackends`): sorted and deduplicated, so the spec is the
- *                           same bytes for the same choice; empty with the experiment off.
+ *   backendsPlacedOn        the plugins a host's replica is told to run (its spec's
+ *                           `settings.pluginBackends`; a plugin turned off is placed nowhere):
+ *                           sorted and deduplicated, so the spec is the same bytes for the same
+ *                           choice; empty with the experiment off. Their non-secret settings go with
+ *                           it from the leader (`settings.pluginBackendSettings`).
  *   leaderRunsBackend       one runner: the leader runs a placed plugin itself until that host's
  *                           replica reports it live there, and again as soon as the report is gone
- *                           (the host away, its daemon's fallback program, an older build).
+ *                           (the host away, its daemon's fallback program, an older build), except
+ *                           while the leader's record holds it (backend-record.ts: it wrote a
+ *                           credential of its own there) or its boot hold waits for the first report.
  *
- * Phase 1 places built-in plugins only: their code ships in every build, so only their settings and
- * credentials come from the handed-over home. A plugin installed by the person keeps its "Runs on"
- * meaning of today (where its background jobs run, plugin-jobs/), and its backend stays here.
+ * Placeable (integration-loader.ts pluginBackendPlaceable): a built-in plugin whose every credential
+ * place is listed (credential-places.ts) and whose account writes are counted (placed-sends.ts), and
+ * an installed plugin with no jobs whose manifest says `"credentials": "secrets"`. An installed plugin
+ * with jobs keeps its "Runs on" meaning of today (where its background jobs run, plugin-jobs/).
  */
 import { validatePluginId } from './ids.js'
 
