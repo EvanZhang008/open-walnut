@@ -10,6 +10,8 @@
  *     the reads (a stale session project, a Personal AI ask, a vanished folder).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+// A Mac server (src/core/hosts/mac-tools-place.ts), on any machine the test runs on.
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
@@ -426,6 +428,13 @@ describe('against the real store', () => {
     const { task: ios } = await addTask({ title: 'Run the iOS build on the simulator', project: 'marina', parent_task_id: worker.id } as Parameters<typeof addTask>[0])
     const iosPlan = await resolveTaskLaunchReadOnly(ios, { taskIdPrefix: ios.id, source: 'test', expectReply: false, callerSid: 'sid-cloud-worker' })
     expect([iosPlan.host || '', iosPlan.cwd]).toEqual(['', '/Users/me/marina'])
+    // A server that is no Mac (a leader switch) has no Mac tools: its folder gives way like any other.
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
+    try {
+      expect(await resolveTaskLaunchReadOnly(ios, { taskIdPrefix: ios.id, source: 'test', expectReply: false, callerSid: 'sid-cloud-worker' })).toMatchObject({ host: 'clouddev', cwd: workerCwd })
+    } finally {
+      vi.unstubAllEnvs()
+    }
     // Plain words about the Mac are no Mac tools: it still yields (review round 2).
     const { task: lands } = await addTask({ title: 'Review the change', description: 'The change lands on the Mac and runs in WebKit.', project: 'marina', parent_task_id: worker.id } as Parameters<typeof addTask>[0])
     expect(await resolveTaskLaunchReadOnly(lands, { taskIdPrefix: lands.id, source: 'test', expectReply: false, callerSid: 'sid-cloud-worker' })).toMatchObject({ host: 'clouddev', cwd: workerCwd })

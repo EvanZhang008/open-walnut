@@ -22,6 +22,7 @@ import { log } from '../../logging/index.js';
 import type { SessionEngine, Task } from '../types.js';
 import type { PackReply } from '../transfer/daemon-transfer-client.js';
 import { clause } from '../../utils/format.js';
+import { TASK_DIR_MARKER } from '../../lib/task-dir.js';
 
 export interface StartPlacement {
   /** Where the start runs ('' = this Mac). */
@@ -100,11 +101,17 @@ export async function placeStartByLoad(
   if (defaultDataFolder) return null;
   const sourceHost = launch.host || '__local__';
   const deadline = Date.now() + setupBudgetMs();
-  const { choosePlacement, needsMacTools } = await import('../hosts/placement.js');
+  const { choosePlacement, macToolsWhy } = await import('../hosts/placement.js');
+  const { macToolsMustLeave, NoMacHostError } = await import('../hosts/mac-tools-place.js');
   let probe: PackReply | null | undefined;
   const moveId = `xf-place-${task.id.slice(0, 8)}-${Date.now().toString(36)}`;
   const text = [task.title, task.description ?? '', params.message ?? ''].join('\n');
-  if (needsMacTools(text, launch.cwd, task.tags ?? [])) return { host: launch.host ?? '', from: sourceHost, moved: false, reason: 'it needs this Mac\'s tools' };
+  // Work that needs a Mac's tools stays on its Mac; on a server that is no Mac it goes to a Mac
+  // (choosePlacement, hosts/mac-tools-place.ts) or does not start: it never stays here.
+  const macWhy = macToolsWhy(text, launch.cwd, task.tags ?? []);
+  const mustLeave = !!macWhy && macToolsMustLeave(sourceHost);
+  if (macWhy && !mustLeave) return { host: launch.host ?? '', from: sourceHost, moved: false, reason: 'it needs this Mac\'s tools' };
+  const refuse = (detail: string) => noMacStart(task.id, macWhy!, detail);
   const { namedPaths, namesTooManyPaths, isUnder, pathsOnHost, dirEntries } = await import('../hosts/named-paths.js');
   let ownDirEntries: Promise<string[] | null> | undefined;
   const { isFallbackFolder } = await import('./task-dir-place.js');
@@ -118,6 +125,7 @@ export async function placeStartByLoad(
   // host that takes it. A task directory carries nothing, so all of its are checked.
   // More than placement checks: what it did not check could be anywhere, so the start stays.
   if (namesTooManyPaths(text, launch.cwd)) {
+    if (mustLeave) throw await refuse('It names more files than placement checks, so where they are is not known.');
     log.session.info('placement: the task names more files than placement checks; it stays', { taskId: task.id });
     return null;
   }
@@ -163,7 +171,9 @@ export async function placeStartByLoad(
       // and read by a relative path would stay behind (review round 3, Sol).
       // For its files too: what its own directory holds would stay behind (review round 4, Sol).
       if (await isOwnDir()) {
-        const names = await (ownDirEntries ??= dirEntries(sourceHost, launch.cwd));
+        // The marker every task directory carries (lib/task-dir.ts) is Walnut's own, made by this very
+        // start before it is placed (task-start.ts prepareLaunch): it is no file the work would lose.
+        const names = (await (ownDirEntries ??= dirEntries(sourceHost, launch.cwd)))?.filter((n) => n !== TASK_DIR_MARKER) ?? null;
         if (names === null) return `${launch.cwd} could not be read to see whether it holds files`;
         return names.length ? `${launch.cwd} already holds files (${names.slice(0, 3).join(', ')}) a new task directory there would not have` : null;
       }
@@ -186,13 +196,23 @@ export async function placeStartByLoad(
       return null;
     },
     checkPaths: pathsOnHost,
-  }), deadline, 'choosing a host').catch((err: unknown) => {
+  }), deadline, 'choosing a host').catch(async (err: unknown) => {
+    if (err instanceof NoMacHostError) throw await noMacStart(task.id, null, err.message, err.outOfReach);
     log.session.warn('placement: skipped', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
     return null;
   });
   // The source's probe pack is copied (or not needed) by the time this returns.
   const dropProbe = () => { if (probe) void dropDir(sourceHost, `${probe.outDir.replace(/\/0\/pack$/, '')}`); };
-  if (!decision) { dropProbe(); return null; }
+  // Placed nowhere: the start stays where it was, never for work that may not stay.
+  const stay = async (reason: string): Promise<StartPlacement> => {
+    if (mustLeave) throw await refuse(`It was to go to ${decision?.host || 'a Mac'}: ${clause(reason)}.`);
+    return { host: launch.host ?? '', from: decision?.from ?? sourceHost, moved: false, reason };
+  };
+  if (!decision) {
+    dropProbe();
+    if (mustLeave) throw await refuse('No Mac could be chosen within the placement budget.');
+    return null;
+  }
   if (!decision.moved) { dropProbe(); return { host: decision.host, from: decision.from, moved: false, reason: decision.reason }; }
 
   const target = decision.host || '__local__';
@@ -205,12 +225,14 @@ export async function placeStartByLoad(
     // over a cap but has room (review round 4). Moved for its files, it waits for the target.
     const { HostsFullError } = await import('./host-admission.js');
     if (err instanceof HostsFullError && !decision.forFiles) {
-      return { host: launch.host ?? '', from: decision.from, moved: false, reason: `${decision.reason}, but ${target === '__local__' ? thisMachine() : target} filled up first; it stays` };
+      return stay(`${decision.reason}, but ${target === '__local__' ? thisMachine() : target} filled up first; it stays`);
     }
     throw err;
   }
-  const { hostDisplayName } = await import('../hosts/host-display-name.js');
-  const name = (h: string) => (h === '__local__' ? thisMachine() : hostDisplayName(h));
+  // A host by the name a person knows it by (its label), as the reason names it (hostLoads).
+  const { hostDisplayNameFor } = await import('../hosts/host-display-name.js');
+  const names = new Map(await Promise.all([target, sourceHost].map(async (h) => [h, h === '__local__' ? thisMachine() : await hostDisplayNameFor(h)] as const)));
+  const name = (h: string) => names.get(h) ?? h;
   if (genericFolder || await isOwnDir()) {
     dropProbe();
     const { ensureTaskDirOnHost } = await import('./task-dir-place.js');
@@ -218,7 +240,7 @@ export async function placeStartByLoad(
     if ('error' in made) {
       slot();
       log.session.warn('placement: the task directory could not be made there; the start stays', { taskId: task.id, target, error: made.error });
-      return { host: launch.host ?? '', from: decision.from, moved: false, reason: `${decision.reason}, but its task directory could not be made there; it stays` };
+      return stay(`${decision.reason}, but its task directory could not be made there; it stays`);
     }
     launch.host = decision.host;
     launch.cwd = made.path;
@@ -233,7 +255,7 @@ export async function placeStartByLoad(
   });
   dropProbe();
   if (!setup) slot();
-  if (!setup) return { host: launch.host ?? '', from: decision.from, moved: false, reason: `${decision.reason}, but the work could not be prepared there in time; it stays` };
+  if (!setup) return stay(`${decision.reason}, but the work could not be prepared there in time; it stays`);
   // The folder it works in must be in the copy: one only untracked files make is not (review
   // round 4, Sol), and the session could not start in it.
   if (setup.setUp && setup.cwd !== setup.dest) {
@@ -241,7 +263,7 @@ export async function placeStartByLoad(
     if (!there || there.missing.length) {
       slot();
       log.session.warn('placement: its folder is not in the committed state; the start stays', { taskId: task.id, target, cwd: setup.cwd });
-      return { host: launch.host ?? '', from: decision.from, moved: false, reason: `${decision.reason}, but ${launch.cwd} is not in its repository's committed state; it stays` };
+      return stay(`${decision.reason}, but ${launch.cwd} is not in its repository's committed state; it stays`);
     }
   }
   launch.host = decision.host;
@@ -388,4 +410,17 @@ async function dropDir(host: string, dir: string): Promise<void> {
     const { DaemonFileReader } = await import('../daemon-file-reader.js');
     await new DaemonFileReader(host).removePath(dir, true);
   } catch { /* swept later */ }
+}
+
+/**
+ * The refusal of a start whose work needs a Mac's tools and that may not stay on a server that is no
+ * Mac (hosts/mac-tools-place.ts): a 409 no_capable_host, as a `@tag` start that no connected host
+ * can take (task-start.ts resolveHostSelector). `sentence` is the whole clause when `why` is null.
+ */
+async function noMacStart(taskId: string, why: string | null, sentence: string, outOfReach: string[] = []): Promise<Error> {
+  const { QuickStartError } = await import('./quick-start.js');
+  const { macToolsHead } = await import('../hosts/mac-tools-place.js');
+  const words = why === null ? sentence : `${macToolsHead(why)} ${sentence}`;
+  log.session.info('placement: Mac-tools work not started on a server that is no Mac', { taskId, words });
+  return Object.assign(new QuickStartError(`Task ${taskId} did not start: ${words}`, 409, { code: 'no_capable_host' }), { outOfReach });
 }

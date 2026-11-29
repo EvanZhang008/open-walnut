@@ -269,6 +269,16 @@ export class MockDaemon {
     this._bridgeConnected = connected
   }
 
+  /**
+   * Answer `taskdir.ensure` (task-dir-v1) with a task's directory under `root`, made if missing, as a
+   * host's daemon does; unset (the default) it stays an unknown command, so this machine's starts make
+   * theirs in-process as before.
+   */
+  setTaskDirRoot(root: string | null): void {
+    this._taskDirRoot = root
+  }
+  private _taskDirRoot: string | null = null
+
   async start(): Promise<void> {
     // Find a free port
     const port = await new Promise<number>((resolve, reject) => {
@@ -548,6 +558,14 @@ export class MockDaemon {
       case 'fs.readRange': return this.cmdFsReadRange(ws, id, cmd)
       case 'fs.readImage': return this.cmdFsReadImage(ws, id, cmd)
       case 'fs.mkdir': return this.cmdFsMkdir(ws, id, cmd)
+      case 'taskdir.ensure': {
+        const taskId = String(cmd.taskId ?? '')
+        if (!this._taskDirRoot) return this.sendError(ws, id, `unknown command: ${cmd.cmd}`)
+        if (!/^[A-Za-z0-9._-]+$/.test(taskId)) return this.sendError(ws, id, 'taskdir.ensure: bad taskId')
+        const dir = path.join(this._taskDirRoot, taskId)
+        fs.mkdirSync(dir, { recursive: true })
+        return this.sendOk(ws, id, { path: dir })
+      }
       case 'fs.ls': return this.cmdFsLs(ws, id, cmd)
       case 'list': return this.cmdList(ws, id)
       // 'turn-snapshot-v1': the REAL snapshot and guard cores, pinned to turnSnapshotRoot.

@@ -1913,4 +1913,87 @@ describe('task_move on a server that is not a Mac (a leader switch moved it to L
     const refused = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', message: 'x', source: 'test' }).catch((e: unknown) => e);
     expect(refused).toMatchObject({ code: 'same_host', message: 'This task already runs on this computer' });
   }, 60_000);
+
+  // Work that needs a Mac's tools (hosts/mac-tools-place.ts): the old leader, a Mac, is a host now.
+  const MAC_FACTS = {
+    os: { platform: 'darwin', release: '25.1', prettyName: 'macOS 26.1' }, arch: 'arm64', cpus: 12, memBytes: 32 * 1024 ** 3,
+    home: W.homes.cloud, proxyEnv: {}, cloud: { imds: false }, internet: null, tools: { git: 'git version 2.50' }, uptimeSec: 100,
+    probedAt: new Date().toISOString(), ios: { xcode: 'Xcode 26.1', runtimes: ['iOS 26.1'] },
+  };
+  const roomy = (down: string[] = []) => {
+    const now = new Date().toISOString();
+    const GB = 1024 ** 3;
+    __setHostLoadProberForTesting(async (host) => {
+      if (down.includes(host)) throw new Error('the daemon is not connected');
+      return { cpus: 16, load: [1, 1, 1], cpuBusy: 0.05, memTotalBytes: 64 * GB, memAvailBytes: 50 * GB, diskPath: '/', diskFreeBytes: 500 * GB, diskTotalBytes: 1000 * GB, at: now };
+    });
+  };
+  const iosTask = async () => {
+    const { taskId, clone } = await taskInSharedCheckout();
+    fs.rmSync(path.dirname(clone), { recursive: true, force: true });
+    return { ...(await getTask(taskId)), title: 'Run the xcodebuild UI tests' };
+  };
+
+  it('placement: work that needs a Mac\'s tools goes to the Mac host, its repository set up there, and never stays here', async () => {
+    const task = await iosTask();
+    const { recordProbedFacts } = await import('../../../src/core/hosts/host-profile.js');
+    await recordProbedFacts('cloud', MAC_FACTS as never);
+    cloudClaude({});
+    roomy();
+    try {
+      const launch = { host: '', cwd: shared, message: 'Run them on the simulator.' };
+      const placed = await placeStartByLoad(task, {}, launch, 'claude');
+      const dest = `${W.homes.cloud}/tasks/${task.id}/marina`;
+      expect(placed).toMatchObject({ host: 'cloud', moved: true, from: '__local__', cwd: dest, setUp: true });
+      expect(placed!.reason).toBe('it needs a Mac\'s tools (it mentions "xcodebuild"), and this computer is not a Mac; cloud is a Mac');
+      expect(launch).toMatchObject({ host: 'cloud', cwd: dest });
+      expect(launch.message).toContain('Walnut placed this task on cloud: it needs a Mac\'s tools');
+      expect(fs.readFileSync(`${dest}/a.txt`, 'utf8')).toBe('a1\n');
+    } finally {
+      __setHostLoadProberForTesting(null);
+    }
+  }, 120_000);
+
+  it('placement: no Mac can take it: the start is refused, naming each Mac and why, and nothing is set up', async () => {
+    const task = await iosTask();
+    const { recordProbedFacts } = await import('../../../src/core/hosts/host-profile.js');
+    roomy();
+    try {
+      // No system on record for the only host: it is not taken for a Mac.
+      const unknown = { host: '', cwd: shared, message: 'x' };
+      const none = await placeStartByLoad(task, {}, unknown, 'claude').catch((e: unknown) => e);
+      expect(none).toMatchObject({ statusCode: 409, body: { code: 'no_capable_host' } });
+      expect((none as Error).message).toBe(`Task ${task.id} did not start: it needs a Mac's tools (it mentions "xcodebuild"), and this computer, where Walnut runs now, is not a Mac. No host Walnut knows is a Mac. Not known yet whether cloud is a Mac (no system reported). host_list shows each host's system.`);
+      expect(unknown).toEqual({ host: '', cwd: shared, message: 'x' });
+      // A Mac whose Claude Code is signed out, then one out of reach.
+      await recordProbedFacts('cloud', MAC_FACTS as never);
+      cloudClaude({ auth: 'not-logged-in' });
+      const signedOut = await placeStartByLoad(task, {}, { host: '', cwd: shared, message: 'x' }, 'claude').catch((e: unknown) => e);
+      expect((signedOut as Error).message).toMatch(/No Mac can take it now: cloud: \S.*sign/i);
+      cloudClaude({});
+      roomy(['cloud']);
+      const away = await placeStartByLoad(task, {}, { host: '', cwd: shared, message: 'x' }, 'claude').catch((e: unknown) => e);
+      expect((away as Error).message).toContain('No Mac can take it now: cloud: not connected now');
+      expect(away).toMatchObject({ outOfReach: ['cloud'] });
+      expect(fs.existsSync(`${W.homes.cloud}/tasks/${task.id}`)).toBe(false);
+    } finally {
+      __setHostLoadProberForTesting(null);
+    }
+  }, 120_000);
+
+  it('placement on a Mac: the same work stays on it, as before', async () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'darwin');
+    const task = await iosTask();
+    const { recordProbedFacts } = await import('../../../src/core/hosts/host-profile.js');
+    await recordProbedFacts('cloud', MAC_FACTS as never);
+    cloudClaude({});
+    roomy();
+    try {
+      const launch = { host: '', cwd: shared, message: 'x' };
+      expect(await placeStartByLoad(task, {}, launch, 'claude')).toEqual({ host: '', from: '__local__', moved: false, reason: 'it needs this Mac\'s tools' });
+      expect(launch).toEqual({ host: '', cwd: shared, message: 'x' });
+    } finally {
+      __setHostLoadProberForTesting(null);
+    }
+  }, 60_000);
 });

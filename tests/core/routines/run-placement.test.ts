@@ -504,6 +504,47 @@ describe('an unreachable named host is unavailable, the same as a full one', () 
   })
 })
 
+describe('a run that needs a Mac\'s tools on a server that is no Mac (hosts/mac-tools-place.ts)', () => {
+  afterEach(() => { vi.unstubAllEnvs() })
+  const MAC = 'studio'
+  const xcode = () => triage(needs('Then run xcodebuild on the app.'))
+
+  it('never starts here: it goes to a Mac host, in that host\'s Walnut home, though this machine has room', async () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
+    const f = fleet({ __local__: {}, [CLOUD]: {}, [MAC]: { tags: ['macos', 'ios'] } })
+    const got = await run(xcode(), f.deps)
+    expect(got).toMatchObject({ moved: true, host: MAC })
+    expect(got.launch).toMatchObject({ host: MAC, cwd: `${CLOUD_HOME}/.open-walnut` })
+    // Asked of the Linux box too, and refused there for want of the macos tag; never admitted here.
+    expect(f.admitted).toEqual([MAC])
+    expect(f.asked).toEqual([CLOUD, MAC])
+  })
+
+  it('no Mac can take it: a capacity wait that says why, and nothing admitted', async () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
+    const f = fleet({ __local__: {}, [CLOUD]: {} })
+    const err = await run(xcode(), f.deps).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(HostsFullError)
+    expect((err as HostsFullError).message).toBe('Not started: it needs a Mac\'s tools (it mentions "xcodebuild"), and this computer, where Walnut runs now, is not a Mac.')
+    expect(f.admitted).toEqual([])
+  })
+
+  it('work bound to this machine may neither stay nor move: it fails with both reasons', async () => {
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
+    const f = fleet({ __local__: {}, [MAC]: { tags: ['macos'] } })
+    const bound: RoutineLaunch = { message: 'Run xcodebuild in the repository.', cwd: '/work/marina', project: 'Marina', source: 'routine', jobId: 'nightly' }
+    await expect(run(bound, f.deps)).rejects.toThrow('Not started: it needs a Mac\'s tools (it mentions "xcodebuild"), and this computer, where Walnut runs now, is not a Mac. It cannot move to a Mac: it is not declared portable.')
+    expect(f.admitted).toEqual([])
+  })
+
+  it('on a Mac it starts here as before', async () => {
+    const f = fleet({ __local__: {}, [MAC]: { tags: ['macos'] } })
+    const got = await run(xcode(), f.deps)
+    expect(got).toMatchObject({ moved: false, host: '__local__' })
+    expect(f.placements).toHaveLength(0)
+  })
+})
+
 describe('sourceDownReason: when a remote host counts as unavailable (awake time its link has been down)', () => {
   afterEach(() => { link.awakeDownMs = null; link.lostSince = null })
 

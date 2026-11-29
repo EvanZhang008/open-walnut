@@ -43,6 +43,7 @@ import type { HostLoad } from '../../providers/host-facts-core.js';
 import { isWorkFile, pathsOnHost, type PathsOnHost } from './named-paths.js';
 import { ownLoadPerCpu } from './own-load.js';
 import { CLOUD_BOX_HOST_ALIAS } from './cloud-box-host.js';
+import { macToolsDecision, macToolsMustLeave } from './mac-tools-place.js';
 
 export const LOCAL = '__local__';
 /** A host's numbers are asked again after this (a sample older than 15 s is dropped). */
@@ -475,9 +476,16 @@ const MAC_TOOLS = /\b(ios|ipados|iphone|ipad|xcode|xcodebuild|xcrun|simulators?|
  * repository's briefs and say nothing about where the work runs (task-launch-plan.ts).
  */
 export function needsMacTools(text: string, cwd: string | undefined, tags: readonly string[] = []): boolean {
-  if (tags.some((t) => /^(mac-only|host:mac|host:local)$/i.test(t))) return true;
-  if (cwd && /(^|\/)(ios-native|[^/]+\.xcodeproj|[^/]+\.xcworkspace)(\/|$)/.test(cwd)) return true;
-  return MAC_TOOLS.test(text) || /\b(?:on this|on my|this) mac\b/i.test(text);
+  return macToolsWhy(text, cwd, tags) !== null;
+}
+
+/** Why the work needs a Mac's tools, in words for a sentence ("it mentions xcodebuild"), or null (needsMacTools). */
+export function macToolsWhy(text: string, cwd: string | undefined, tags: readonly string[] = []): string | null {
+  const tag = tags.find((t) => /^(mac-only|host:mac|host:local)$/i.test(t));
+  if (tag) return `it is tagged ${tag}`;
+  if (cwd && /(^|\/)(ios-native|[^/]+\.xcodeproj|[^/]+\.xcworkspace)(\/|$)/.test(cwd)) return `its folder ${cwd} is iOS or Xcode work`;
+  const m = MAC_TOOLS.exec(text) ?? /\b(?:on this|on my|this) mac\b/i.exec(text);
+  return m ? `it mentions "${m[0]}"` : null;
 }
 
 /** Why a task's work must stay on the Mac, or null. */
@@ -568,8 +576,12 @@ export async function choosePlacement(input: {
   /** Why the default host cannot take the work now (asleep, unreachable): it is never kept there. */
   unavailable?: string;
 }): Promise<PlacementDecision | null> {
-  if (process.env.WALNUT_PLACE_BY_LOAD === '0') return null;
   const from = input.defaultHost || LOCAL;
+  // Work that needs a Mac's tools on a server that is no Mac goes to a Mac, whatever placement by
+  // load says, or is refused (mac-tools-place.ts): it never stays here.
+  const macWhy = macToolsMustLeave(from) ? macToolsWhy(input.text, input.cwd, input.tags) : null;
+  if (macWhy) return macToolsDecision(from, macWhy, input.eligible ? (h) => input.eligible!(h, { forFiles: true }) : undefined);
+  if (process.env.WALNUT_PLACE_BY_LOAD === '0') return null;
   const pinned = input.toolsOnly
     ? (needsMacTools(input.text, input.cwd, input.tags) ? 'it needs this Mac\'s tools' : null)
     : macOnlyReason(input.text, input.cwd, input.tags);

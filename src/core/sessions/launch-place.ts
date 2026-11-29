@@ -25,6 +25,7 @@
  */
 import { normalizeHost } from '../transfer/planner.js';
 import type { Task } from '../types.js';
+import { macToolsMustLeave } from '../hosts/mac-tools-place.js';
 
 const LOCAL = '__local__';
 
@@ -116,8 +117,9 @@ async function folderOnHost(host: string | undefined, dir: string): Promise<bool
  * task; its lead's Mac folder came down the parent chain, the start took the Mac, and
  * load placement sent it to another Mac without the brief the worker wrote on clouddev).
  * The task's own folder, and a ready workspace, never give way; nor does a folder on the
- * Mac for work that needs the Mac's tools (`macTools`), or a folder the task names a
- * path in (`paths`): the work is about that folder's files.
+ * Mac for work that needs the Mac's tools (`macTools`; on a server that is no Mac its own machine
+ * has none, hosts/mac-tools-place.ts), or a folder the task names a path in (`paths`): the work is
+ * about that folder's files.
  */
 export async function ancestorFolderYields(
   task: Chain, callerHost: string | undefined, defaultHost: string | undefined,
@@ -130,7 +132,7 @@ export async function ancestorFolderYields(
   if (opts.paths?.some((p) => p === dir || p.startsWith(`${dir}/`))) return false;
   const lives = await hostOfRecordedCwd(place.ownerId, place.cwd, defaultHost);
   if (lives === normalizeHost(callerHost)) return false;
-  return !(opts.macTools && lives === '__local__');
+  return !(opts.macTools && lives === '__local__' && !macToolsMustLeave(lives));
 }
 
 /**

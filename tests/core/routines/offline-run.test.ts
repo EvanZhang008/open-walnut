@@ -9,7 +9,9 @@
  * API, never a second conversation of the owner and never a file on the host that
  * only exists on the Mac. Fakes only: no config, no daemon, no model.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+// A Mac that leads (src/core/hosts/mac-tools-place.ts), on any machine the test runs on.
+vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-offline-run'))
@@ -175,6 +177,24 @@ describe('offlinePortability: which routines a detached worker may run, item by 
 
   it('a completed owner is no owner', () => {
     expect(offlinePortability(sessionJob(VP_REFLECTION), { ...VP, phase: 'COMPLETE' }, env).ok).toBe(false)
+  })
+
+  describe('a Mac tool where the leader is no Mac', () => {
+    afterEach(() => { vi.unstubAllEnvs() })
+    it('portable only to a host tagged macos: the leader never runs it itself', () => {
+      vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
+      const r = offlinePortability(sessionJob('Use the browser-relay skill to read reddit.'), VP, env)
+      expect(r).toMatchObject({ ok: true, capabilities: ['macos'] })
+      const declared = offlinePortability(sessionJob('Use the browser-relay skill to read reddit.', { config: { placement: { portable: true, capabilities: ['always-on'] } } }), WORKER, env)
+      expect(declared).toMatchObject({ ok: true, capabilities: ['always-on', 'macos'] })
+    })
+
+    it('a host that is no Mac starts no such run; a Mac does', async () => {
+      vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux')
+      const job = sessionJob('Use the browser-relay skill to read reddit.')
+      expect(await offlineRoutineStartOf(job, HOST, deps())).toBeNull()
+      expect(await offlineRoutineStartOf(job, HOST, deps({ hostTags: async () => ['macos', 'always-on'] }))).not.toBeNull()
+    })
   })
 })
 
