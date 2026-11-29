@@ -194,8 +194,13 @@ describe('flag on: an agent\'s start waits for a machine that has what it asks f
     expect(JSON.stringify(answer), JSON.stringify(made).slice(0, 600)).toContain('waiting for a machine with ios')
     const id = String(answer.id ?? answer.taskId ?? answer.task?.id)
     expect((await getTask(id)).start_queue).toMatchObject({ host: '@ios', wait_for_host: true })
-    // A person's create is refused before any task is made, as before.
+    // A person's create, or an agent's that quotes the user's words (they start now or not at all),
+    // is refused before any task is made, as before.
     const before = (await listTasks()).length
+    const quoted = await executeOp('task_create', { title: 'Asked now', host: '@ios', message: 'x', project: 'caps', user_request: 'run the ios tests now please' },
+      { apiBase: `http://127.0.0.1:${port}`, origin: LOCAL_ORIGIN, callerSid: sid }) as Record<string, any>
+    expect(quoted.ok).toBe(false)
+    expect((await listTasks()).length).toBe(before)
     const person = await executeOp('task_create', { title: 'Person asks for iOS', host: '@ios', message: 'x' }, { apiBase: `http://127.0.0.1:${port}`, origin: LOCAL_ORIGIN }) as Record<string, any>
     expect(person.ok).toBe(false)
     expect((await listTasks()).length).toBe(before)

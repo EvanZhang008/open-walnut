@@ -70,17 +70,19 @@ const isSelectorRefusal = (err: unknown): boolean => {
  * passes), within the time, with the flag still on.
  */
 export async function stillWaitingForHost(entry: StartQueueEntry, err: unknown, taskId: string): Promise<boolean> {
-  if (!entry.wait_for_host || Date.now() - Date.parse(entry.at) >= CAPABLE_HOST_WAIT_MS || !await flagOn()) { shaky.delete(taskId); return false }
-  if (isSelectorRefusal(err)) { shaky.delete(taskId); return true }
+  // Counted per wait (its entry's time): a later wait of the same task starts from none.
+  const key = `${taskId}\0${entry.at}`
+  if (!entry.wait_for_host || Date.now() - Date.parse(entry.at) >= CAPABLE_HOST_WAIT_MS || !await flagOn()) { shaky.delete(key); return false }
+  if (isSelectorRefusal(err)) { shaky.delete(key); return true }
   // An answer (a 4xx the start gave) is final; anything else may be the link of a machine just back.
   const status = (err as { statusCode?: unknown } | null)?.statusCode
-  if (typeof status === 'number' && status >= 400 && status < 500) { shaky.delete(taskId); return false }
+  if (typeof status === 'number' && status >= 400 && status < 500) { shaky.delete(key); return false }
   // A failure that left a session behind is told now: the next pass would drop the entry unsaid.
   const { getSessionsForTask } = await import('../session-tracker.js')
   const began = (await getSessionsForTask(taskId).catch(() => [])).some((r) => (r.startedAt ?? '') > entry.at)
-  const n = (shaky.get(taskId) ?? 0) + 1
-  if (began || n > SHAKY_PASSES) { shaky.delete(taskId); return false }
-  shaky.set(taskId, n)
+  const n = (shaky.get(key) ?? 0) + 1
+  if (began || n > SHAKY_PASSES) { shaky.delete(key); return false }
+  shaky.set(key, n)
   return true
 }
 

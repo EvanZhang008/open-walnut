@@ -134,6 +134,23 @@ describe('moveMachineFacts', () => {
     expect(read(h, 'mac').declaredCapabilities).toBeUndefined()
   })
 
+  it('over a host-network row too, a capability the person removed while the machine led never comes back', () => {
+    const h = home('rowrm', { local_capabilities: ['ios'], hosts: { box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: 'bbb', capabilities: ['docker'] } } })
+    moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })
+    expect(config(h).hosts.mac.capabilities).toEqual(['ios'])
+    expect(config(h).local_capabilities).toEqual(['docker'])
+    expect(config(h).hosts.box.capabilities).toBeUndefined()
+    moveMachineFacts(h, 's2', { oldMachine: 'box', newMachine: 'mac', oldEndpoint: 'bbb' })
+    expect(config(h).local_capabilities).toEqual(['ios'])
+    expect(config(h).hosts.mac.capabilities).toBeUndefined()
+    expect(config(h).hosts.box.capabilities).toEqual(['docker'])
+    const cfg = config(h); delete cfg.local_capabilities
+    fs.writeFileSync(path.join(h, 'config.yaml'), YAML.stringify(cfg))
+    moveMachineFacts(h, 's3', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })
+    expect(config(h).hosts.mac.capabilities).toBeUndefined()
+    expect(config(h).local_capabilities).toEqual(['docker'])
+  })
+
   it('the old machine\'s description goes under the key its row has; with no description in the copy, what was known stays', () => {
     const h = home('key', { hosts: { box: { hostname: 'box', transport: 'net', endpoint: 'bbb' }, 'evans-mac': { hostname: 'evans-mac.walnut-net.invalid', transport: 'net', endpoint: 'aaa' } } })
     moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })

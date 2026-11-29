@@ -176,6 +176,12 @@ function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: strin
       if (add.length) { doc.setIn(['hosts', oldKey, 'capabilities'], doc.createNode([...had, ...add])); changed = true }
     } else homeless = kept.localCaps
   }
+  // The new machine's row gives up the words it hands to `local_capabilities` (one place for them:
+  // a word the person removes from this machine while it leads must not come back from its row).
+  if (kept.newCaps?.length && o.newMachine && hostsUsable && YAML.isMap(doc.get('hosts', true)) && doc.hasIn(['hosts', o.newMachine, 'capabilities'])) {
+    doc.deleteIn(['hosts', o.newMachine, 'capabilities'])
+    changed = true
+  }
   const localNow = tags((doc.toJS() as { local_capabilities?: unknown } | null)?.local_capabilities)
   if (kept.newCaps?.length) {
     if (JSON.stringify(localNow) !== JSON.stringify(kept.newCaps)) { doc.set('local_capabilities', doc.createNode(kept.newCaps)); changed = true }

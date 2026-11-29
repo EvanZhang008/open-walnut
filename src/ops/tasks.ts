@@ -699,7 +699,10 @@ defineOp({
     // A `@tag` host (host-select.ts) is resolved before the create: a refusal makes no task.
     let hostNote = ''
     if (!recordOnly && typeof launch.host === 'string' && launch.host.trim().startsWith('@')) {
-      const picked = await call('GET', `/hosts/pick?need=${encodeURIComponent(launch.host.trim().slice(1))}&wait=1`) as
+      // Only a start that may wait asks to (capable-host-wait.ts): the user's words, a workspace or a
+      // frozen plan start at once or not at all, so their create is refused before a task is made.
+      const mayWait = launch.user_request === undefined && launch.workspace === undefined && launch.start_attempt_id === undefined
+      const picked = await call('GET', `/hosts/pick?need=${encodeURIComponent(launch.host.trim().slice(1))}${mayWait ? '&wait=1' : ''}`) as
         { pick?: { host?: string; reason?: string } | null; waits?: { need?: string[]; reason?: string } } | undefined
       if (picked?.waits) {
         // Every machine with it is away and this start may wait (capable-host-wait.ts): the task is
@@ -716,7 +719,8 @@ defineOp({
     // Where the first start runs also decides what cwd the task records (a task
     // stores no host), so the create hears it too, as hints it never stores raw.
     if (typeof launch.cwd === 'string') fields.launch_cwd = launch.cwd
-    if (typeof launch.host === 'string' && !launch.host.trim().startsWith('@')) fields.launch_host = launch.host
+    // A selector still waiting is no host's name: the create records no cwd for the default host from it.
+    if (typeof launch.host === 'string') fields.launch_host = launch.host
     const instruction = message ?? start_message ?? args.description
     if (instruction) launch.message = instruction
     if (!fields.description && instruction) fields.description = instruction

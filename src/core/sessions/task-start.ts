@@ -454,7 +454,9 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   // A start for a machine that is away (capable-host-wait.ts), past every check a start answers at
   // once: it waits only when nothing else would refuse it now.
   if (selected.wait) {
-    if (task.phase === 'COMPLETE' || pendingStarts.has(task.id) || task.last_start?.state === 'starting') throw selected.wait.refusal;
+    const pending = pendingStarts.get(task.id);
+    if (pending !== undefined) throw alreadyStarted(task, pending);
+    if (task.phase === 'COMPLETE' || task.last_start?.state === 'starting') throw selected.wait.refusal;
     validateLaunchChoices(params);
     const { waitForCapableHost } = await import('./capable-host-wait.js');
     const waiting = await waitForCapableHost({ ...params, taskIdPrefix: task.id }, selected.wait.outOfReach);
