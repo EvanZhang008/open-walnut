@@ -44,7 +44,6 @@ import { createPluginNotifications } from './plugin-notifications.js'
 import { createPluginLetters } from './plugin-letters.js'
 import { createPluginUi } from './plugin-status-items.js'
 import { bus, EventNames, type BusEvent } from '../event-bus.js'
-import { getConfig } from '../config-manager.js'
 import { getVersion } from '../version.js'
 import { WALNUT_HOME } from '../../constants.js'
 import { isFollower } from '../server-role.js'
@@ -718,8 +717,8 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         const subscriber = `plugin:${pluginId}:config:${++subscriberSequence}`
         bus.subscribe(subscriber, async (event) => {
           if (event.name !== EventNames.CONFIG_CHANGED) return
-          const config = await getConfig()
-          await handler(structuredClone(config.plugins?.[pluginId] ?? {}))
+          // config.yaml's, or on a host replica running a placed backend the leader's settings of it.
+          await handler(structuredClone(((await pluginConfigsOf(integrationRegistry))[pluginId] ?? {}) as Record<string, unknown>))
         }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
         return own(toDisposable(() => bus.unsubscribe(subscriber)))
       },

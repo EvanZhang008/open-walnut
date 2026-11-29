@@ -657,7 +657,7 @@ export function createHostServerManager(deps: ManagerDeps) {
           // Read by the server while it runs: a change here restarts nothing. `pluginsKeepTasks`: the
           // plugins that keep their tasks to their own view, which a follower that loads no plugin
           // manifest stamps its away creates by (plugin-task-visibility.ts).
-          settings: { expose: copyless ? null : exposeSettings, exposeRetry: retryCount(hostKey), pluginsKeepTasks: pluginsKeepingTasks(), ...(named.length ? { pluginBackends: named } : {}) },
+          settings: { expose: copyless ? null : exposeSettings, exposeRetry: retryCount(hostKey), pluginsKeepTasks: pluginsKeepingTasks(), ...(named.length ? { pluginBackends: named, ...(settings!.pluginBackendSettings ? { pluginBackendSettings: settings!.pluginBackendSettings } : {}) } : {}) },
         }
       }
       // A newer build of this Mac waits while the program that works there reports (update-hold.ts):

@@ -57,10 +57,11 @@ export async function pluginConfigsOf(registry: IntegrationRegistry): Promise<Pl
  * patch itself went to the leader (plugin-write-forward.ts), and the handed-over home is never
  * written. No load source: nothing to do (config.yaml is the settings, and the patch wrote it).
  */
-export function patchSourceConfig(registry: IntegrationRegistry, id: string, partial: Record<string, unknown>): void {
+export function patchSourceConfig(registry: IntegrationRegistry, id: string, partial: Record<string, unknown>, o: { replace?: boolean } = {}): void {
   const source = sources.get(registry)
   if (!source || !source.only.has(id)) return
-  source.configs[id] = { ...(source.configs[id] ?? {}), ...partial }
+  // `replace`: the leader's settings of it as they are now (replica/plugin-backends.ts), not a patch.
+  source.configs[id] = o.replace ? { ...partial } : { ...(source.configs[id] ?? {}), ...partial }
 }
 
 /**

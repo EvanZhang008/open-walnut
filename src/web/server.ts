@@ -7200,7 +7200,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const front = hostReplicaFront
     try {
       ;(await import('../core/leader/switch/doors.js')).holdAccountDoorsUntilLeader('its plugins run here for the leader, which has not given this machine its write permission')
-      const [{ startHostPluginBackends }, storage] = await Promise.all([import('../replica/plugin-backends.js'), import('../core/plugins/plugin-storage.js')])
+      const [{ startHostPluginBackends }, storage, { patchSourceConfig }, { credentialConfigKeys }] = await Promise.all([
+        import('../replica/plugin-backends.js'), import('../core/plugins/plugin-storage.js'), import('../core/plugins/backend-load.js'), import('../core/plugins/credential-places.js'),
+      ])
       const { backendLeaderClient, createBackendLeaderClient, setBackendLeaderClient } = await import('../replica/backend-leader-client.js')
       const { PLUGIN_BACKEND_PURPOSE } = await import('../lib/plugin-backend-names.js')
       // Its writes to Walnut and its sends' write permission go to the leader over the follower link.
@@ -7214,6 +7216,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       const backends = startHostPluginBackends({
         walnutId: (process.env.WALNUT_WALNUT_ID ?? '').trim(),
         named: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackends,
+        // Their settings come from the leader (none from an older one: the handed-over home's).
+        settings: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackendSettings,
+        applySettings: (id, config) => {
+          patchSourceConfig(registry, id, config, { replace: true })
+          // Its config.onChange fires (a global listener); no window here is told (this server's own config did not change).
+          bus.emit(EventNames.CONFIG_CHANGED, { config: { plugins: { [id]: config } } }, [], { source: 'plugin-backend-settings' })
+        },
+        credentialKeys: credentialConfigKeys,
         // Their sync polls here, where they run (boot row plugin-sync-polling of this capability).
         load: async (request) => { await loadPluginsFrom(registry, request); startPluginSyncPolling() },
         unload: async () => { await stopPluginSyncPolling(); await disposeLoadedPlugins(registry) },

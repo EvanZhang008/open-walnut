@@ -24,6 +24,8 @@ import { LEADER_SWITCH_MARKER_REL } from '../../src/lib/leader-home-gate.js'
 import { handedOverHomeOf } from '../../src/replica/handed-over-plugin-read.js'
 import { startHostPluginBackends } from '../../src/replica/plugin-backends.js'
 
+/** A live report says when the plugin was loaded there (the leader forwards its tools again after a new load). */
+const LOADED = expect.any(String)
 let root = ''
 let home = ''
 let consoles = ''
@@ -93,7 +95,7 @@ describe('a placed built-in plugin on the machine that led before', () => {
       expect(fs.readFileSync(path.join(WALNUT_HOME, 'plugin-data', 'jira', 'state.json'), 'utf8')).toBe('{"cursor":1}')
       // Only the named plugin loaded, with the home's settings (never this server's own config).
       expect(getPluginLifecycleRecords(registry).map((r) => r.id)).toEqual(['jira'])
-      expect(backends.report()).toEqual({ jira: { state: 'live' } })
+      expect(backends.report()).toEqual({ jira: { state: 'live', loadedAt: LOADED } })
       expect(registry.get('jira')?.config).toMatchObject({ base_url: 'https://tracker.example.test', project_key: 'ACME' })
       // Its credentials come from memory; a refreshed one is written here, never into the home.
       const store = new PluginSecretStore('jira')
@@ -102,7 +104,7 @@ describe('a placed built-in plugin on the machine that led before', () => {
       expect(await store.get('token')).toBe('refreshed-token')
       expect(JSON.parse(fs.readFileSync(path.join(WALNUT_HOME, 'secrets', 'plugins', 'jira.json'), 'utf8'))).toEqual({ token: 'refreshed-token' })
       await backends.look()
-      expect(backends.report()).toEqual({ jira: { state: 'live', wroteSecret: true } })
+      expect(backends.report()).toEqual({ jira: { state: 'live', wroteSecret: true, loadedAt: LOADED } })
       expect(snapshot(home)).toEqual(before)
     } finally {
       await backends.stop()
@@ -167,7 +169,7 @@ describe('a placed built-in plugin on the machine that led before', () => {
     })
     try {
       await backends.look()
-      expect(backends.report()).toEqual({ 'acme-notes': { state: 'live' } })
+      expect(backends.report()).toEqual({ 'acme-notes': { state: 'live', loadedAt: LOADED } })
       expect(getPluginLifecycleRecords(registry).map((r) => r.id)).toEqual(['acme-notes'])
       // It ran with the home's settings and credentials; what it wrote is in this server's data dir.
       expect(JSON.parse(fs.readFileSync(path.join(WALNUT_HOME, 'plugin-data', 'acme-notes', 'seen.json'), 'utf8'))).toEqual({ token: 'fake-notes-token', folder: 'Reading' })

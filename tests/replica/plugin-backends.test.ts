@@ -14,6 +14,8 @@ import { LEADER_SWITCH_MARKER_REL } from '../../src/lib/leader-home-gate.js'
 import { handedOverHomeOf, readHandedOverPlugin } from '../../src/replica/handed-over-plugin-read.js'
 import { startHostPluginBackends, type HostPluginBackendsDeps, type PluginLoadRequest } from '../../src/replica/plugin-backends.js'
 
+/** A live report says when the plugin was loaded there (the leader forwards its tools again after a new load). */
+const LOADED = expect.any(String)
 let root = ''
 let consoles = ''
 let home = ''
@@ -146,17 +148,59 @@ describe('the runner', () => {
     expect([...loads[0]!.only].sort()).toEqual(['calendar', 'jira'])
     expect(loads[0]!.configs).toEqual({ calendar: { a: 1 }, jira: { base_url: 'https://tracker.example.test' } })
     expect(seeds.get('jira')).toEqual({ token: 'fake-token' })
-    expect(r.report()).toEqual({ calendar: { state: 'live' }, jira: { state: 'live' } })
+    expect(r.report()).toEqual({ calendar: { state: 'live', loadedAt: LOADED }, jira: { state: 'live', loadedAt: LOADED } })
     // The same list and home: nothing loads again.
     await r.look()
     expect(loads).toHaveLength(1)
     // The plugin refreshed a credential here: the report says its handed-over copy is older now.
     wrote.add('jira')
     await r.look()
-    expect(r.report()!.jira).toEqual({ state: 'live', wroteSecret: true })
+    expect(r.report()!.jira).toEqual({ state: 'live', wroteSecret: true, loadedAt: LOADED })
     await r.stop()
     expect(unloads).toBe(1)
     expect(seeds.size).toBe(0)
+  })
+
+  it('its settings come from the leader, its credential keys from the home only; a change on the leader reaches it live, nothing loaded again', async () => {
+    standingHome()
+    fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins:\n  jira:\n    base_url: https://old.example.test\n    api_secret: from-the-home\n    stale: yes\n')
+    let settings: unknown = { jira: { base_url: 'https://tracker.example.test', api_secret: 'never-from-the-leader', enabled: true } }
+    const applied: Array<[string, Record<string, unknown>]> = []
+    const r = runner({ settings: () => settings, credentialKeys: (id) => (id === 'jira' ? ['api_secret'] : []), applySettings: (id, c) => { applied.push([id, c]) } })
+    named = ['jira']
+    await r.look()
+    // The leader's settings, not the home's (`stale` is gone), and the credential key from the home.
+    expect(loads[0]!.configs).toEqual({ jira: { base_url: 'https://tracker.example.test', api_secret: 'from-the-home' } })
+    await r.look()
+    expect(applied).toEqual([])
+    // The person (or the plugin's own config.patch, which went to the leader) changes a setting there.
+    settings = { jira: { base_url: 'https://tracker.example.test', project: 'ACME' } }
+    await r.look()
+    expect(applied).toEqual([['jira', { base_url: 'https://tracker.example.test', project: 'ACME', api_secret: 'from-the-home' }]])
+    expect(loads).toHaveLength(1)
+    // A restart of this server reads them back from its spec (the host daemon keeps it in its own dir).
+    await r.stop()
+    const again = runner({ settings: () => settings, credentialKeys: (id) => (id === 'jira' ? ['api_secret'] : []) })
+    await again.look()
+    expect(loads.at(-1)!.configs).toEqual({ jira: { base_url: 'https://tracker.example.test', project: 'ACME', api_secret: 'from-the-home' } })
+    await again.stop()
+  })
+
+  it('a credential it wrote here is reported in any state and after a restart, so the leader keeps it for good', async () => {
+    standingHome()
+    named = ['jira', 'calendar']
+    wrote.add('calendar')
+    // The calendar does not load here (its backend fails to start): its write is still reported.
+    const r = runner({ load: async (req) => { loads.push(req); active = ['jira'] } })
+    await r.look()
+    expect(r.report()!.calendar).toMatchObject({ state: 'not-loaded', wroteSecret: true })
+    expect(r.report()!.jira).toEqual({ state: 'live', loadedAt: LOADED })
+    await r.stop()
+    // A restart (a new process, the same own dir): the first report already says so.
+    const again = runner({ load: async (req) => { loads.push(req); active = ['jira'] } })
+    await again.look()
+    expect(again.report()!.calendar).toMatchObject({ wroteSecret: true })
+    await again.stop()
   })
 
   it('a plugin the home holds nothing for, or that is not built in, is not loaded and the report says why', async () => {
@@ -167,7 +211,7 @@ describe('the runner', () => {
     await r.look()
     expect([...loads[0]!.only].sort()).toEqual(['jira', 'not-built-in'])
     expect(r.report()).toEqual({
-      jira: { state: 'live' },
+      jira: { state: 'live', loadedAt: LOADED },
       zeta: { state: 'not-loaded', why: 'no settings for it in the handed-over home' },
       'not-built-in': { state: 'not-loaded', why: 'its code is neither a built-in plugin of this build nor in the handed-over home\'s plugins folder' },
     })
@@ -182,7 +226,7 @@ describe('the runner', () => {
     expect(r.report()).toEqual({ jira: { state: 'not-loaded', why: 'this machine keeps no handed-over home of this Walnut' } })
     standingHome()
     await r.look()
-    expect(r.report()).toEqual({ jira: { state: 'live' } })
+    expect(r.report()).toEqual({ jira: { state: 'live', loadedAt: LOADED } })
     // A switch back moves the home aside: its marker is gone.
     fs.rmSync(path.join(home, LEADER_SWITCH_MARKER_REL))
     await r.look()
@@ -202,7 +246,7 @@ describe('the runner', () => {
     expect(unloads).toBe(1)
     expect([...loads[1]!.only]).toEqual(['calendar'])
     expect(seeds.has('jira')).toBe(false)
-    expect(r.report()).toEqual({ calendar: { state: 'live' } })
+    expect(r.report()).toEqual({ calendar: { state: 'live', loadedAt: LOADED } })
     named = []
     await r.look()
     expect(r.report()).toBeNull()

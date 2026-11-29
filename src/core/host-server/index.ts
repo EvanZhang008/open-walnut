@@ -237,8 +237,12 @@ export function getHostServerManager(): HostServerManager | null {
       if (!host) return null
       const settings = withThisWalnutTunnel(hostKey, hostServerSettingsFrom(host.server, host.server_program, followerOnByDefault(host)), config)
       // The built-in plugins whose backend runs there (experiment plugin_backend_on_host): none, no field.
-      const backends = await (await import('../plugins/backend-runner.js')).pluginBackendsForHost(hostKey, config)
-      return backends.length ? { ...settings, pluginBackends: backends } : settings
+      const runner = await import('../plugins/backend-runner.js')
+      const backends = await runner.pluginBackendsForHost(hostKey, config)
+      if (!backends.length) return settings
+      // Their settings come from here, with no credential among them (the old home gives those).
+      const { credentialConfigKeys } = await import('../plugins/credential-places.js')
+      return { ...settings, pluginBackends: backends, pluginBackendSettings: runner.pluginBackendSettingsFor(backends, config, credentialConfigKeys) }
     },
     label: async (hostKey) => {
       const { getConfig } = await import('../config-manager.js')

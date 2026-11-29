@@ -103,6 +103,8 @@ export interface HostServerSettings {
    * plugins/backend-placement.ts backendsPlacedOn): sorted, deduplicated, absent when none.
    */
   pluginBackends?: string[]
+  /** The leader's settings of each of them, without `enabled` and without any credential key (backend-runner.ts). */
+  pluginBackendSettings?: Record<string, Record<string, unknown>>
 }
 
 export type HostServerPhase =
