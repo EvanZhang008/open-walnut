@@ -15,9 +15,16 @@
  *   - the new machine's profile under its host key (`newMachine`, when the old leader had it as a host)
  *     becomes `__local__`, its declared capabilities `local_capabilities`; with none, `__local__` starts
  *     empty and this machine's first probe fills it;
- *   - the old machine gets a host row when the config has none for its key and the old leader said
- *     its host-network id (`oldEndpoint`): a `transport: net` row, so the new leader dials it as it
- *     dials every machine on the network (net-mac.ts lets the new holder in at the handover).
+ *   - the old machine gets a host row when the config has none for it (under its key, or by its
+ *     network id under any name): a `transport: net` row when the old leader said its host-network id
+ *     (`oldEndpoint`), so the new leader dials it as it dials every machine on the network (net-mac.ts
+ *     lets the new holder in at the handover); else a `transport: door` row (hosts/link.ts
+ *     DOOR_TRANSPORT): behind a router the new leader reaches it only through the door its host service
+ *     dials, and the door lets in only a host with a row (session-channel/leader-issue.ts
+ *     configuredHostKeys), which the person sees on Remote Hosts and can remove. A row of the person's
+ *     own (turned off too) is kept as it is, and a row the step wrote that the person removes is not
+ *     written again: the step runs once per switch (below), and its record says which row it added. A
+ *     door row an earlier switch wrote becomes a network row once a switch knows the network id.
  *
  * Run once per switch: the swap is not its own inverse. What the step reads is kept first
  * (`local/leader-switch/machine-facts-<switch>.json`), and a promotion resumed after a kill derives
@@ -31,6 +38,7 @@ import YAML from 'yaml'
 import { writeAtomic } from './home-paths.js'
 import { normalizeTag } from '../../hosts/capabilities.js'
 import { netHostname, netRows } from '../../net/net-rows.js'
+import { DOOR_TRANSPORT, doorHostname, reachedOnlyThroughDoor } from '../../hosts/link.js'
 import { machineFactsFile } from '../former-leader.js'
 
 const LOCAL = '__local__'
@@ -66,6 +74,8 @@ interface Kept {
   at?: string
   /** With `done`: the files it wrote. */
   files?: string[]
+  /** With `done`: the host row it added for the old machine, if any (never written again for this switch). */
+  addedRow?: string
   done?: true
 }
 
@@ -159,9 +169,20 @@ function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: strin
     const byEndpoint = endpoint ? netRows(hostsJs()).find(([, h]) => h.endpoint.toLowerCase() === endpoint)?.[0] : undefined
     const own = hostsJs()[o.oldMachine]
     oldKey = byEndpoint ?? (own && typeof own === 'object' ? o.oldMachine : null)
-    if (!oldKey && endpoint) {
+    // A door row an earlier switch wrote for it (only a switch writes one), now that this switch knows its
+    // network id: the network row it would write, the row's other words kept, so the new leader dials it.
+    if (oldKey === o.oldMachine && !byEndpoint && endpoint && reachedOnlyThroughDoor(own)) {
+      doc.setIn(['hosts', o.oldMachine, 'hostname'], netHostname(o.oldMachine))
+      doc.setIn(['hosts', o.oldMachine, 'transport'], 'net')
+      doc.setIn(['hosts', o.oldMachine, 'endpoint'], endpoint)
+      changed = true
+    }
+    if (!oldKey) {
       if (!YAML.isMap(doc.get('hosts', true))) doc.set('hosts', doc.createNode({}))
-      doc.setIn(['hosts', o.oldMachine], doc.createNode({ hostname: netHostname(o.oldMachine), label: o.oldMachine, transport: 'net', endpoint, enabled: true }))
+      // By its network id when it is on one; else only through the door it dials (nothing else reaches it behind a router).
+      doc.setIn(['hosts', o.oldMachine], doc.createNode(endpoint
+        ? { hostname: netHostname(o.oldMachine), label: o.oldMachine, transport: 'net', endpoint, enabled: true }
+        : { hostname: doorHostname(o.oldMachine), label: o.oldMachine, transport: DOOR_TRANSPORT, enabled: true }))
       oldKey = addedRow = o.oldMachine
       changed = true
     }
@@ -215,7 +236,7 @@ export function moveMachineFacts(home: string, switchId: string, o: MachineFacts
   const dir = path.join(home, 'hosts')
   const at = (alias: string) => path.join(dir, `${alias}.json`)
   let kept = parsed(readText(record)) as (Kept & { caps?: { localCaps: string[]; newCaps: string[] | null } }) | null
-  if (kept?.done) return { alreadyDone: true, files: kept.files ?? [] }
+  if (kept?.done) return { alreadyDone: true, files: kept.files ?? [], ...(typeof kept.addedRow === 'string' ? { addedRow: kept.addedRow } : {}) }
   if (!kept) {
     kept = {
       v: 1, oldMachine: o.oldMachine, newMachine: o.newMachine ?? null,
@@ -259,6 +280,7 @@ export function moveMachineFacts(home: string, switchId: string, o: MachineFacts
     writeAtomic(at(o.newMachine), `${JSON.stringify(rest, null, 2)}\n`)
     files.push(`hosts/${o.newMachine}.json`)
   }
-  writeAtomic(record, `${JSON.stringify({ ...kept, files, oldHost, done: true }, null, 2)}\n`)
+  // The row it added, if any: a done step never writes it again, so a row the person removes stays removed.
+  writeAtomic(record, `${JSON.stringify({ ...kept, files, oldHost, ...(cfg.addedRow ? { addedRow: cfg.addedRow } : {}), done: true }, null, 2)}\n`)
   return { alreadyDone: false, files, ...(cfg.addedRow ? { addedRow: cfg.addedRow } : {}) }
 }

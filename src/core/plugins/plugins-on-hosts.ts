@@ -32,7 +32,7 @@ export async function pluginsOnHosts(): Promise<PluginOnHosts[]> {
   const [{ registry }, { getConfig }] = await Promise.all([import('../integration-registry.js'), import('../config-manager.js')])
   const config = await getConfig()
   const hosts = await placementHosts()
-  const former = formerLeader()?.rowKey ?? null
+  const former = (await formerLeader())?.rowKey ?? null
   return registry.getAll().filter((p) => p.id !== 'local').map((p) => {
     const jobsOn = config.plugin_jobs?.[p.id]?.run_on?.trim()
     return {

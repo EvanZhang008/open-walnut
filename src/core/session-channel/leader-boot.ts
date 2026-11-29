@@ -220,11 +220,11 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
   })
   const recheckRevoked = revokedWatch.recheck
   const doorUrls = async (): Promise<string[]> => cleanDoorUrls((await getConfig()).session?.host_door_urls)
-  // The hosts in this leader's config now, and the machine that led before when no row names it (it
-  // dials in with the credential the switch left it): only they are issued, let in and kept linked at the door.
+  // The hosts in this leader's config now (with the switch's key for the machine that led before, while
+  // its row stands under another name): only they are issued, let in and kept linked at the door.
   let configured: Set<string> | null = null
   const readConfigured = async (): Promise<Set<string> | null> => {
-    try { configured = issue.configuredHostKeys((await getConfig()).hosts, formerLeader()) } catch { /* the last one read stands */ }
+    try { configured = issue.configuredHostKeys((await getConfig()).hosts, await formerLeader()) } catch { /* the last one read stands */ }
     return configured
   }
   await readConfigured()

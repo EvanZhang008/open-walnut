@@ -106,7 +106,7 @@ async function defaultHostContext(host: string): Promise<HostContext> {
   try {
     const { getConfig } = await import('../config-manager.js')
     const hosts = (await getConfig()).hosts ?? {}
-    const def = Object.hasOwn(hosts, host) ? hosts[host] as { hostname?: unknown; user?: unknown; port?: unknown; label?: unknown; shell_setup?: unknown; transport?: 'ssh' | 'net'; cloud_box?: boolean } : undefined
+    const def = Object.hasOwn(hosts, host) ? hosts[host] as { hostname?: unknown; user?: unknown; port?: unknown; label?: unknown; shell_setup?: unknown; transport?: 'ssh' | 'net' | 'door'; cloud_box?: boolean } : undefined
     const label = typeof def?.label === 'string' && def.label ? def.label : host
     const shellSetup = typeof def?.shell_setup === 'string' && def.shell_setup.trim() ? def.shell_setup : undefined
     const wsl = await probedWsl(host)

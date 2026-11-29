@@ -75,7 +75,7 @@ interface SshTarget { host: string; user?: string; port?: number }
 async function sshTargetOf(sourceHost: string): Promise<SshTarget | null> {
   if (sourceHost === LOCAL_HOST) return null;
   const { getConfig } = await import('../config-manager.js');
-  const def = (await getConfig()).hosts?.[sourceHost] as { hostname?: string; user?: string; port?: number; transport?: 'ssh' | 'net'; cloud_box?: boolean } | undefined;
+  const def = (await getConfig()).hosts?.[sourceHost] as { hostname?: string; user?: string; port?: number; transport?: 'ssh' | 'net' | 'door'; cloud_box?: boolean } | undefined;
   // No SSH door (the host network, the cloud box): the copy goes through the links (relayFile).
   const { hostHasSshRoute } = await import('../hosts/host-status.js');
   if (def && !hostHasSshRoute(def)) return null;

@@ -1246,7 +1246,7 @@ old leader's server prepares both while it still leads. Each step is a named hoo
 |---|---|---|
 | before the handover record | `prepareOldMachineAsHost({walnutId, machineId, hostKey, doors, standing?})` | behind the outward door `host-credential`: mints this machine's door credential (`mintHostCredential`). The record goes into `auth.json` (leader data, so the final batch carries it to the new leader) and the host side into this machine's state dir (`writeHostCredentialFile`). Bad doors or another machine id: nothing is minted. A refused host side takes the record back |
 | before the handover record | `pushNewLeaderDoors(doors)` | every host hears the new leader's doors (`pushHostDoors`) under this leader's standing |
-| before the handover record | `configureOldMachineHostService({home, walnutId, hostKey, port, ...})` | `server.configure` on this machine's own daemon: the ordinary host replica spec (`src/core/host-server/replica-run.ts`, the program and environment the host-server manager sends any host, with the settings of a host that carries no tunnel), under this home, in the dirs the manager would pick on this machine (`oldMachineHostDirs`, `install.ts walnutDirsOf`: under `WALNUT_HOST_SERVER_ROOT` or `~/.open-walnut-host`, the shared dirs from before the split only while this Walnut marked them). Its settings carry the switch's own words for a service that gets no config copy: `leaderRelay` and `dialLeaderDoor` (below). Its record is `local/leader-switch/host-service.json` (machine data) |
+| before the handover record | `configureOldMachineHostService({home, walnutId, hostKey, port, ...})` | `server.configure` on this machine's own daemon: the ordinary host replica spec (`src/core/host-server/replica-run.ts`, the program and environment the host-server manager sends any host, with the settings of a host that carries no tunnel), under this home, in the dirs the manager would pick on this machine (`oldMachineHostDirs`, `install.ts walnutDirsOf`: under `WALNUT_HOST_SERVER_ROOT` or `~/.open-walnut-host`, the shared dirs from before the split only while this Walnut marked them). Its settings carry the switch's own words for a service that gets no config copy: `leaderRelay`, and `dialLeaderDoor` when the new leader opens its door (`newLeaderOpensItsDoor`, below). Its record is `local/leader-switch/host-service.json` (machine data) |
 | last, right before the handover record | `announceSwitchStop(commitWindowMs)` | the restart heartbeat goes now with `restartingMs` = the commit window, capped at 5 minutes, and the regular heartbeats stop, so the companion's backup lead waits. It must go before the record: from then on this machine may not act, and the outward door `companion-upload` refuses every heartbeat (a notice sent at the stop never left, measured). `withdrawSwitchStop()` when the handover does not happen after all: the notice is withdrawn, and the heartbeats start again only if this call stopped them. A hint, not a safety argument: the hosts' fences decide |
 | after the handover record, before the stop | `retellNetMembers({endpoints?})` → `{told, missed, newLeaderLetIn}` | the host network's member lists again, in a sync of its own, every host's answer waited for (`net-mac.ts retellNet`): the record now names the new holder, handed from this machine, so every host and this machine's own walnut-net let the new leader in (below). `missed` lists each net host that did not take the list (not connected, refused, too old) and `newLeaderLetIn` is false when the new holder's network id is not known here (no hello from it over the network; the flow can name it in `endpoints`). A net host that misses this push lets in only this leader, and once this leader stops nobody tells it again, so the flow waits or refuses before the stop. The flow must check both: `newLeaderLetIn` says nothing about whether the hosts took the lists, so it goes on to the stop only when `missed` is empty and `newLeaderLetIn` is not false |
 | after the handover record, before the stop | `dropOwnDaemonDuties({home})` | this machine's daemon drops this Walnut's trigger set (`triggers.configure` with the empty set) and its bridge (`bridge.configure {enabled: false}`); the server pushes its own bridge no more until it exits (`src/core/leader/own-bridge-hold.ts`). |
@@ -1256,29 +1256,41 @@ old leader's server prepares both while it still leads. Each step is a named hoo
 A rollback's restart pushes the trigger set and the bridge again: every boot's link to its own
 daemon pushes both.
 
-**The door host dials in on the switch's word, and the new leader lets in only it.** The old machine's
-host service gets no config copy (the new leader cannot reach its daemon to send one), so the switch
+**The door host dials in on the switch's word, through the row the switch gives it.** The old machine's
+host service gets no config copy (the new leader may not reach its daemon to send one), so the switch
 says what it needs in the service's settings, which its daemon hands it in every view of its follower
 link and keeps on disk with the spec (a daemon restart says them again):
 
-- `dialLeaderDoor: true`: with no config copy, `hostRunsSessionsAnyNow()` reads this word
-  (`src/core/session-channel/switch.ts`; a copy, once there, decides). So the service starts its
-  session side (`host-switch-follow.ts followHostSwitch`, the moment the word comes, no restart), its
-  routes answer and its dialer dials the new leader's door with the credential `prepareOldMachineAsHost`
-  left on this machine; the word heard later pokes the dialer at once. No environment variable takes
-  part. It needs the host's one Walnut service (its daemon runtime in its own process,
-  `host-boot.ts hostCanRunSessions`): a plain host server, a child of a daemon program, cannot run the
-  session side, so it does not dial and says why once in its log.
-- The new leader: its door, its credential issuer and its removal of hosts gone from the config read
-  one set (`leader-issue.ts configuredHostKeys`). The switch gives the old machine no `hosts` row there,
-  so the set also names the machine that led before the last switch into this home
-  (`src/core/leader/former-leader.ts`, the switch's machine-facts record), under the key its credential
-  is bound to, while no row names it under either of its keys. Before this the new leader's first boot
-  revoked exactly that credential (a host not in the config). Only that record is bound to that key
-  (the issuer mints only for a host with a manager view, which a key with no row never has), and the
-  door never issues a key (the credential route is never callable through a door), so no other machine
-  gets in by it and the key the old leader minted is the one the old machine keeps. A row for it, once
-  a person adds one, decides as for any host (turned off: out).
+- `dialLeaderDoor: true`, written only when the new leader will open its door
+  (`host-follow.ts newLeaderOpensItsDoor`: the new leader names a door, and the host-runs-sessions
+  switch is on for any host on the config the switch carries, which is what `leader-boot.ts syncDoor`
+  opens `/host-door` on). With no config copy, `hostRunsSessionsAnyNow()` reads this word
+  (`src/core/session-channel/switch.ts`; a copy, once there, decides), and it alone decides there
+  (`serviceWordDecides`): a word withdrawn leaves the session side off at the next start, whatever the
+  fact log says it ran before. Only a settings object decides; a view with no settings at all keeps the
+  last word. So the service starts its session side (`host-switch-follow.ts followHostSwitch`, the
+  moment the word comes, no restart), its routes answer and its dialer dials the new leader's door with
+  the credential `prepareOldMachineAsHost` left on this machine; the word heard later pokes the dialer
+  at once. No environment variable takes part. It needs the host's one Walnut service (its daemon
+  runtime in its own process, `host-boot.ts hostCanRunSessions`): a plain host server, a child of a
+  daemon program, cannot run the session side, so it does not dial and says why once in its log.
+- The new leader lets a host in only through a row of its config: its door, its credential issuer
+  and its removal of hosts gone from the config read one set (`leader-issue.ts configuredHostKeys`).
+  The switch's machine-facts step gives the old machine its row when the config has none for it
+  (`switch/machine-facts.ts`): a `transport: net` row by its network id, else a `transport: door` row
+  (`src/core/hosts/link.ts DOOR_TRANSPORT`, hostname `<key>.walnut-door.invalid`). The person sees it
+  on Remote Hosts; turning it off, or removing it, revokes the old machine's credential, and the
+  switch never writes that row again (the step runs once per switch, and its record names the row it
+  added). A row of the person's own wins (turned off too). A door row an earlier switch wrote becomes a
+  net row once a switch knows the network id. When the switch found the machine's row under another
+  name by its network id, the switch's key for it (the one its credential is bound to,
+  `src/core/leader/former-leader.ts`) is let in with that row, and only while that row is. The
+  switch's record alone lets nothing in.
+- A door row is reached only through the door: `link()` refuses it before any dial
+  (`DoorOnlyHostError`, a `no-link` failure: no SSH, no connection) and the warmup skips it. The
+  features the door carries reach it while it is dialed in (below). Everything else reads it as an SSH
+  host whose hostname never resolves (as an older Walnut or a replica does), so the terminal, VS Code
+  and a copy fail at once there; the Hosts page shows it that way too, with no route of its own yet.
 - Its sessions are judged once (`tests/core/leader/switch/old-machine-sessions-once.test.ts`): the
   rows the switch re-keyed to the old machine stay leader-judged (`session-hosts.ts` moves only those),
   and the old machine's service judges only rows marked `judge: 'host'` for its key
@@ -1287,13 +1299,25 @@ link and keeps on disk with the spec (a daemon restart says them again):
   refuses while the session's CLI runs in its runtime or the runtime does not answer, and one taken at
   rest is the service's from then on and no longer the leader's. A row of the old leader with no host
   and a stale `judge: 'host'` in its payload reads as the old machine's own once re-keyed: still one side.
+- Reached both ways (a cloud old machine: its daemon link up and its service dialed in), every call goes
+  one way (`tests/core/leader/switch/old-machine-one-way.test.ts`): a one-command feature takes the daemon
+  link while it is up and the door's daemon route hears nothing; the door's daemon calls carry no
+  session command; a session's calls ride the host's one channel link (the host-dialed one while it is
+  up, never replaced by a dial of the leader's), and go over the daemon link only once it is gone.
 - Tests: `tests/core/leader/switch/old-machine-door.test.ts` (the guard: the real credential, spec,
-  record, door and dialer, no environment variable; it dials on the word only and again after the
-  door restarts; another machine that merely asks is refused), `tests/core/session-channel/switch-host-copy.test.ts`
-  (the word, a copy deciding, the following), and the daemon twin case of `host-follow.test.ts` (the
-  word in the view, again after the daemon restarts). Not checked on real machines; the rehearsal
-  check that would show it is a switch whose new leader cannot dial the old machine's daemon, the old
-  machine's service dialing in, and the new leader's permit reaching the old machine's witness over that socket (way c).
+  row, door and dialer, no environment variable; it dials on the word only and again after the door
+  restarts; another machine that merely asks is refused; the row turned off or removed takes it out),
+  `tests/core/leader/switch/old-machine-door-row.test.ts` (`host_exec` through the door on that row,
+  no daemon link dialled), `tests/core/session-channel/switch-host-copy.test.ts` (the word, a copy
+  deciding, the following, a word withdrawn), `tests/core/leader/switch/machine-facts.test.ts` (the
+  rows), and the daemon twin case of `host-follow.test.ts` (the word in the view, again after the
+  daemon restarts). Not checked on real machines; the rehearsal check that would show it is a switch
+  whose new leader cannot dial the old machine's daemon, the old machine's service dialing in, and the
+  new leader's permit reaching the old machine's witness over that socket (way c).
+- Not yet: on a real switch the old machine's follower spec is kept under the old home while its
+  service mode names the new leader's data dir, so the service does not start in serve mode
+  (`setServiceRole` answers `no_follower_spec`); the fix waits on how the old machine's daemon takes a
+  spec for the new leader's home.
 
 **The permit number hosts are told** (`leaderPermitNumberForHosts()`,
 `src/core/session-channel/leader-permit.ts`): the running permit's record number; with the permit
@@ -1389,8 +1413,8 @@ frames on the socket the host dialed (`src/core/session-channel/door-calls.ts`, 
 `/host-api/sessions/`, `/host-api/witness/` and `/host-api/daemon/`). Everything that is a daemon
 command needs the daemon link (`link(host)`, `src/core/hosts/link.ts`), except the few the door
 carries with the experiment `door_daemon_calls` on (below). Those few take a host that has a `hosts`
-row (the dial gate `link()` asks, `door-daemon-link.ts`), so the old machine let in as the machine
-that led before, with no row, gets the session channel and its witness through its door, not them.
+row (the dial gate `link()` asks, `door-daemon-link.ts`): the old machine after a switch has one, the
+`transport: door` row the switch writes (above).
 
 | Feature | Through the door | Why |
 |---|---|---|

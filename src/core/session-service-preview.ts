@@ -89,7 +89,7 @@ export interface ServicePreviewResult {
   reachability: 'ok' | 'slow'
 }
 
-interface HostDef { hostname: string; user?: string; port?: number; enabled?: boolean; label?: string; cloud_box?: boolean; transport?: 'ssh' | 'net' }
+interface HostDef { hostname: string; user?: string; port?: number; enabled?: boolean; label?: string; cloud_box?: boolean; transport?: 'ssh' | 'net' | 'door' }
 
 export interface ServiceTarget {
   /** Host alias, or `__local__`. */

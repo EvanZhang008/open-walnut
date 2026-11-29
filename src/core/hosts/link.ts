@@ -33,6 +33,7 @@
 import type { SshTarget } from '../../providers/session-io.js'
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
 import type { Config } from '../types.js'
+import { markLinkFailure } from '../../providers/link-failure.js'
 import { foundHostWaits, type FoundFlags } from './found-hosts.js'
 
 const LOCAL_LINK = '__local__'
@@ -64,6 +65,35 @@ export function dialRefusal(def: (FoundFlags & { enabled?: unknown }) | null | u
   if (foundHostWaits(def)) return 'waiting'
   if (def.enabled === false) return 'off'
   return null
+}
+
+/**
+ * A row whose host is reached only through the door it dials into this Walnut (`transport: door`): the
+ * old leader's machine after a switch, behind a router and on no host network (leader/switch/
+ * machine-facts.ts writes its row). Walnut has no daemon link of its own to dial there: link() refuses it
+ * at once (DoorOnlyHostError, a link that is not up: no SSH, no dial) and the warmup skips it, while the
+ * features that go through a host's door reach it whenever it is dialed in (door-daemon-link.ts:
+ * host_exec, host_http, host_mcp, the facts probe; the session channel, session-channel/host-door.ts).
+ * dialRefusal lets it through: it is one of the hosts Walnut reaches.
+ */
+export const DOOR_TRANSPORT = 'door'
+
+/** A door row's hostname: never resolves (`.invalid`), so an older Walnut or a replica, which read the row as an SSH host, fail at once. */
+export function doorHostname(alias: string): string {
+  return `${alias}.walnut-door.invalid`
+}
+
+/** Is this config row a host reached only through its door? */
+export function reachedOnlyThroughDoor(def: { transport?: unknown } | null | undefined): boolean {
+  return !!def && def.transport === DOOR_TRANSPORT
+}
+
+/** link() of a door host (reachedOnlyThroughDoor): no daemon link of this Walnut's own goes there. */
+export class DoorOnlyHostError extends Error {
+  constructor(public host: string) {
+    super(`${host} is reached only through the door it dials into this Walnut: Walnut has no daemon link of its own to it`)
+    this.name = 'DoorOnlyHostError'
+  }
 }
 
 function isLocal(host: string | undefined | null): boolean {
@@ -105,7 +135,7 @@ export function linkTarget(host: string, config: Pick<Config, 'hosts'>): SshTarg
 // seconds. A host that leaves Settings forgets it at once (host-link-end.ts), and so does a
 // person's Connect (host-connect-action.ts).
 const TARGET_TTL_MS = 5_000
-const targets = new Map<string, { target: SshTarget; refusal: HostRefusal | null; at: number }>()
+const targets = new Map<string, { target: SshTarget; refusal: HostRefusal | null; door: boolean; at: number }>()
 
 async function remoteTarget(key: string): Promise<SshTarget> {
   let hit = targets.get(key)
@@ -114,16 +144,19 @@ async function remoteTarget(key: string): Promise<SshTarget> {
     const config = await getConfig()
     const hosts = config.hosts ?? {}
     const target = linkTarget(key, config)
-    hit = { target, refusal: dialRefusal(Object.hasOwn(hosts, key) ? hosts[key] : undefined), at: Date.now() }
+    const def = Object.hasOwn(hosts, key) ? hosts[key] : undefined
+    hit = { target, refusal: dialRefusal(def), door: reachedOnlyThroughDoor(def), at: Date.now() }
     targets.set(key, hit)
   }
   if (hit.refusal) throw new UnknownHostError(key, hit.refusal)
+  if (hit.door) throw markLinkFailure(new DoorOnlyHostError(key), 'no-link')
   return hit.target
 }
 
 /**
  * The pooled daemon connection to `host`, dialled if it is not up. Rejects with a link failure when no
- * route answers, and with UnknownHostError, before any dial, for a host Walnut does not reach (dialRefusal).
+ * route answers, and with UnknownHostError, before any dial, for a host Walnut does not reach (dialRefusal);
+ * a host reached only through its door rejects with DoorOnlyHostError (a `no-link` failure), before any dial.
  */
 export async function link(host: string): Promise<DaemonConnection> {
   const key = isLocal(host) ? LOCAL_LINK : host

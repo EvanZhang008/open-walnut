@@ -1,19 +1,19 @@
 /**
  * The guard: a host configured only by the leader switch reaches the new leader's door, with no
  * environment variable (docs/reference/leader-switch.md, "The old machine as a host"). Behind a router
- * the new leader cannot dial the old machine, so the switch gives the old machine no `hosts` row on it
- * and no config copy reaches the old machine's host service: the only way in is that service dialing
- * the new leader's door. Every piece here is the real one, in one process:
+ * the new leader cannot dial the old machine, so the switch gives the old machine a `transport: door`
+ * row on it (nothing dials it there) and no config copy reaches the old machine's host service: the only
+ * way in is that service dialing the new leader's door. Every piece here is the real one, in one process:
  *
  *   the old leader, before its handover   prepareOldMachineAsHost mints the old machine's credential
  *                                         (its record in auth.json, the leader data the final batch
  *                                         carries, and the host side on this machine) and
  *                                         oldMachineHostServiceSpec gives the host service its settings
- *   the new leader's promotion            the machine-facts step records the machine that led before
- *                                         (switch/machine-facts.ts), with no row for it in hosts
+ *   the new leader's promotion            the machine-facts step gives the old machine its door row
+ *                                         (switch/machine-facts.ts), the config having none for it
  *   the new leader's door                 host-door.ts, letting in the keys leader-issue.ts
- *                                         configuredHostKeys names, with the switch's record as the
- *                                         leader's boot passes it (leader-boot.ts readConfigured)
+ *                                         configuredHostKeys names from the hosts rows, as the
+ *                                         leader's boot reads them (leader-boot.ts readConfigured)
  *   the old machine's host service        a host replica program with no config copy and no
  *                                         WALNUT_HOST_RUNS_SESSIONS; its dialer (host-dialer.ts) is
  *                                         enabled by the same question host-boot.ts asks it
@@ -23,7 +23,8 @@
  * It dials only once the switch's word is in its settings; the door lets it in under the switch's
  * host key; it dials again after the new leader's door restarts. The new leader's removal of hosts
  * gone from its config keeps that credential, and lets in no other machine that merely asks (no record,
- * or a record under a key nobody configured); a row that turns the machine off wins.
+ * or a record under a key nobody configured); the person turning that row off, or removing it, takes
+ * the old machine out (its credential revoked with the row).
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -39,6 +40,7 @@ import { WALNUT_HOME } from '../../../../src/constants.js'
 import { _resetDeviceAuthForTesting } from '../../../../src/core/device-auth.js'
 import { _resetAuthRateLimitForTesting } from '../../../../src/web/middleware/auth-rate-limit.js'
 import { setMachineIdHomeForTest } from '../../../../src/core/machine-id.js'
+import YAML from 'yaml'
 import { _resetServerRoleForTesting, isHostReplicaProgram } from '../../../../src/core/server-role.js'
 import { hostCredentialOf, mintHostCredential } from '../../../../src/core/session-channel/host-credentials.js'
 import { handleHostDoorUpgrade, startHostDoor, verifyHostDoorUpgrade } from '../../../../src/core/session-channel/host-door.js'
@@ -48,7 +50,7 @@ import { _resetServiceWordForTesting, hostRunsSessionsAnyNow, noteServiceSetting
 import { _resetDoorCallPrefixesForTesting } from '../../../../src/core/session-channel/door-calls.js'
 import { oldMachineHostServiceSpec, prepareOldMachineAsHost } from '../../../../src/core/leader/switch/host-follow.js'
 import { moveMachineFacts } from '../../../../src/core/leader/switch/machine-facts.js'
-import { formerLeader } from '../../../../src/core/leader/former-leader.js'
+import { formerLeader, type FormerLeader } from '../../../../src/core/leader/former-leader.js'
 import type { HostChannel } from '../../../../src/core/session-channel/channel.js'
 import { doorHandshake } from '../../../helpers/host-door-client.js'
 
@@ -59,7 +61,7 @@ const ENV_KEYS = ['WALNUT_ROLE', 'WALNUT_PLACEMENT', 'WALNUT_HOST_SERVER', 'WALN
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]))
 
 let account = ''
-let hosts: Record<string, Record<string, unknown>> = {}
+let former: FormerLeader | null = null
 let adopted: string[] = []
 let server: http.Server | null = null
 let stopDoor: (() => void) | null = null
@@ -87,7 +89,7 @@ beforeEach(async () => {
   await fsp.rm(path.join(WALNUT_HOME, 'hosts'), { recursive: true, force: true })
   account = fs.mkdtempSync(path.join(os.tmpdir(), 'old-machine-door-acct-'))
   setMachineIdHomeForTest(account)
-  hosts = { devbox: { hostname: 'devbox.example.invalid' } }
+  former = null
   adopted = []
 })
 afterEach(async () => {
@@ -98,8 +100,16 @@ afterEach(async () => {
   fs.rmSync(account, { recursive: true, force: true })
 })
 
+/** The promoted home's hosts rows now. */
+const hostsNow = (): Record<string, Record<string, unknown>> => (YAML.parse(fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')) as { hosts?: Record<string, Record<string, unknown>> } | null)?.hosts ?? {}
+/** A person's edit of those rows (Remote Hosts). */
+function editHosts(fn: (hosts: Record<string, Record<string, unknown>>) => void): void {
+  const cfg = YAML.parse(fs.readFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')) as { hosts: Record<string, Record<string, unknown>> }
+  fn(cfg.hosts)
+  fs.writeFileSync(path.join(WALNUT_HOME, 'config.yaml'), YAML.stringify(cfg))
+}
 /** The keys the new leader's door lets in now, as its boot reads them (leader-boot.ts readConfigured). */
-const doorKeys = () => configuredHostKeys(hosts as never, formerLeader(WALNUT_HOME))
+const doorKeys = () => configuredHostKeys(hostsNow() as never, former)
 
 /** The new leader's real door on a loopback port (the same port again for a restart). */
 async function openDoor(port = 0): Promise<string> {
@@ -133,10 +143,13 @@ async function theSwitchRan(doorUrl: string): Promise<Record<string, unknown>> {
   const prepared = await prepareOldMachineAsHost({ walnutId: WALNUT, machineId: OLD_MACHINE, hostKey: 'mac', doors: [doorUrl], standing: { permitNumber: 4, epoch: 0 }, thisMachine: async () => OLD_MACHINE })
   expect(prepared.ok, prepared.ok ? '' : prepared.why).toBe(true)
   const base = fs.mkdtempSync(path.join(account, 'svc-'))
+  // The new leader opens its door (host-follow.ts newLeaderOpensItsDoor): the service is told to dial it.
   const spec = await oldMachineHostServiceSpec({ home: path.join(base, 'home'), walnutId: WALNUT, hostKey: 'mac', port: 41_002, dirs: { dataDir: path.join(base, 'data'), logFile: path.join(base, 'server.log'), runDir: path.join(base, 'run') }, program: { command: '/bin/true', prefix: [] }, dialLeaderDoor: true })
-  // The promotion on the new leader: its config (the old leader's, carried) has no row for the old machine.
+  // The promotion on the new leader: its config (the old leader's, carried) has no row for the old machine, and gets its door row.
   fs.writeFileSync(path.join(WALNUT_HOME, 'config.yaml'), 'hosts:\n  devbox:\n    hostname: devbox.example.invalid\n')
-  moveMachineFacts(WALNUT_HOME, 'sw-1', { oldMachine: 'mac', newMachine: 'devbox' })
+  expect(moveMachineFacts(WALNUT_HOME, 'sw-1', { oldMachine: 'mac', newMachine: 'devbox' }).addedRow).toBe('mac')
+  expect(hostsNow().mac).toMatchObject({ transport: 'door' })
+  former = await formerLeader(WALNUT_HOME)
   return spec.settings as Record<string, unknown>
 }
 
@@ -175,7 +188,7 @@ describe('the old machine\'s host service, configured only by the switch, dials 
     await vi.waitFor(() => expect(adopted).toEqual(['mac', 'mac']), { timeout: 10_000 })
   }, 40_000)
 
-  it('the new leader lets in no other machine that merely asks, and a row that turns the old machine off wins', async () => {
+  it('the new leader lets in no other machine that merely asks; the row turned off, or removed, takes the old machine out', async () => {
     const url = await openDoor()
     await theSwitchRan(url)
     // A machine with no record, and one whose record names a key nobody configured: unknown at the door.
@@ -185,22 +198,30 @@ describe('the old machine\'s host service, configured only by the switch, dials 
     // ...and its record goes with the hosts gone from the config, while the old machine's stays.
     expect(await revokeHostsGone(doorKeys())).toEqual(['stranger-0003'])
     expect(await hostCredentialOf(OLD_MACHINE)).not.toBeNull()
-    // Without the switch's record, the old machine is a host nobody configured: today's refusal.
-    expect(configuredHostKeys(hosts as never).has('mac')).toBe(false)
-    // A person turns the old machine off with a row of its own: the row decides, it is let in no more.
-    hosts = { ...hosts, mac: { enabled: false } }
+    // The switch's record alone lets nothing in: only the row does.
+    expect(configuredHostKeys({ devbox: {} } as never, former).has('mac')).toBe(false)
+    // The person turns the old machine's row off: it is let in no more.
+    editHosts((h) => { h.mac!.enabled = false })
     expect(doorKeys().has('mac')).toBe(false)
     const cred = JSON.parse(fs.readFileSync(path.join(account, '.local', 'state', 'open-walnut', 'host-credentials', `${WALNUT}.json`), 'utf8')) as { verifyKey: string }
     expect((await doorHandshake(url, { walnutId: WALNUT, machineId: OLD_MACHINE, verifyKey: cred.verifyKey })).code).toBe(4004)
+    // On again, then removed: its credential goes with the row, and the switch never writes the row again.
+    editHosts((h) => { h.mac!.enabled = true })
+    expect(doorKeys().has('mac')).toBe(true)
+    editHosts((h) => { delete h.mac })
+    expect(moveMachineFacts(WALNUT_HOME, 'sw-1', { oldMachine: 'mac', newMachine: 'devbox' }).alreadyDone).toBe(true)
+    expect(hostsNow().mac).toBeUndefined()
+    expect(await revokeHostsGone(doorKeys())).toEqual([OLD_MACHINE])
+    expect(await hostCredentialOf(OLD_MACHINE)).toBeNull()
   }, 20_000)
 
-  it('the boots wire it: host-boot.ts\'s dialer asks the same question and dials at the word, and the leader\'s boot passes the switch\'s record', () => {
+  it('the boots wire it: host-boot.ts\'s dialer asks the same question and dials at the word, and the leader\'s boot reads the hosts rows', () => {
     const boot = fs.readFileSync(path.join(ROOT, 'src/core/session-channel/host-boot.ts'), 'utf8')
     expect(boot).toMatch(/startHostDialer\(\{\s*walnutId: o\.walnutId, machineId: readMachineId, enabled: hostRunsSessionsAnyNow,/)
     expect(boot).toMatch(/onServiceWordChanged\(\(\) => dialer\.poke\(\)\)/)
     expect(boot).toMatch(/routes = createHostSessionRoutes\(\{\s*enabled: hostRunsSessionsAnyNow,/)
     const leader = fs.readFileSync(path.join(ROOT, 'src/core/session-channel/leader-boot.ts'), 'utf8')
-    expect(leader).toMatch(/issue\.configuredHostKeys\(\(await getConfig\(\)\)\.hosts, formerLeader\(\)\)/)
+    expect(leader).toMatch(/issue\.configuredHostKeys\(\(await getConfig\(\)\)\.hosts, await formerLeader\(\)\)/)
     // The door, the issuer and the removal of gone hosts all read that one set.
     expect(leader).toMatch(/configured: isConfigured,[^]*?configured: isConfigured,/)
     expect(leader).toMatch(/issue\.revokeHostsGone\(now\)/)

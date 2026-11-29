@@ -17,9 +17,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-leader-is
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { _resetDeviceAuthForTesting } from '../../../src/core/device-auth.js'
-import { allowHostDoor, doorKeysOf, hostCredentialOf, revokeHostDoor } from '../../../src/core/session-channel/host-credentials.js'
+import { allowHostDoor, doorKeysOf, hostCredentialOf, mintHostCredential, revokeHostDoor } from '../../../src/core/session-channel/host-credentials.js'
 import { hostRevokedNow, setRevokedHosts } from '../../../src/core/session-channel/revoked-hosts.js'
-import { allowHostDoorNow, configuredHostKeys, issueOnce, revokeHostDoorNow, setRevokeStandbySync, startCredentialIssuer, watchRevokedHosts, type IssuerDeps } from '../../../src/core/session-channel/leader-issue.js'
+import { allowHostDoorNow, configuredHostKeys, issueOnce, revokeHostDoorNow, revokeHostsGone, setRevokeStandbySync, startCredentialIssuer, watchRevokedHosts, type IssuerDeps } from '../../../src/core/session-channel/leader-issue.js'
 import { answerCredentialRoute, answerDoorsRoute, readHostCredential } from '../../../src/core/session-channel/host-credential-file.js'
 import { setMachineIdHomeForTest } from '../../../src/core/machine-id.js'
 import { setOutwardDoorChecker, setSwitchCommitGate } from '../../../src/core/leader/switch/doors.js'
@@ -239,15 +239,31 @@ describe('issuing a host its door credential', () => {
     expect([...keys].sort()).toEqual(['devbox', 'found-person-yes', 'plain'])
   })
 
-  // The old leader's machine after a switch, behind a router: the switch gave it no row (it dials in).
-  it('counts the machine that led before, under its credential\'s key, only while no row names it under either key', () => {
+  // The machine that led before a switch into this home gets in only through a row (the switch writes one).
+  it('lets the machine that led before in only through a row; the switch\'s key for it only while its row under another name is configured', () => {
     const hosts = { devbox: { enabled: true } }
-    expect([...configuredHostKeys(hosts as never, { hostKey: 'mac', rowKey: 'mac' })].sort()).toEqual(['devbox', 'mac'])
+    // The switch's record alone: nothing more.
+    expect([...configuredHostKeys(hosts as never, { hostKey: 'mac', rowKey: 'mac' })]).toEqual(['devbox'])
     expect([...configuredHostKeys(hosts as never, null)]).toEqual(['devbox'])
-    // A row decides as for any host: turned off is out, a found host waits for the yes, on is on.
+    // Its row (the door row the switch wrote): in as any host; turned off or waiting for the yes: out.
+    expect([...configuredHostKeys({ ...hosts, mac: { transport: 'door' } } as never, { hostKey: 'mac', rowKey: 'mac' })].sort()).toEqual(['devbox', 'mac'])
     expect([...configuredHostKeys({ ...hosts, mac: { enabled: false } } as never, { hostKey: 'mac', rowKey: 'mac' })]).toEqual(['devbox'])
     expect([...configuredHostKeys({ ...hosts, mac: { discovered: true } } as never, { hostKey: 'mac', rowKey: 'mac' })]).toEqual(['devbox'])
-    // Its row under the key its network id found: that row is the host, the credential's key is not let in beside it.
-    expect([...configuredHostKeys({ ...hosts, 'mac-net': { transport: 'net' } } as never, { hostKey: 'mac', rowKey: 'mac-net' })].sort()).toEqual(['devbox', 'mac-net'])
+    // Its row found under another name (by its network id): the credential's key comes with that row,
+    // so revokeHostsGone keeps what the switch issued; the row turned off or removed takes both out.
+    expect([...configuredHostKeys({ ...hosts, 'mac-net': { transport: 'net' } } as never, { hostKey: 'mac', rowKey: 'mac-net' })].sort()).toEqual(['devbox', 'mac', 'mac-net'])
+    expect([...configuredHostKeys({ ...hosts, 'mac-net': { transport: 'net', enabled: false } } as never, { hostKey: 'mac', rowKey: 'mac-net' })]).toEqual(['devbox'])
+    expect([...configuredHostKeys(hosts as never, { hostKey: 'mac', rowKey: 'mac-net' })]).toEqual(['devbox'])
+  })
+
+  it('a credential the switch issued under its key for the old machine is kept while that machine\'s row under another name stands, and revoked once it goes', async () => {
+    setRevokeStandbySync(async () => null)
+    try {
+      await mintHostCredential({ machineId: 'old-mac-machine', walnutId: WALNUT, hostKey: 'mac' })
+      const former = { hostKey: 'mac', rowKey: 'mac-net' }
+      expect(await revokeHostsGone(configuredHostKeys({ 'mac-net': { transport: 'net' } } as never, former))).toEqual([])
+      expect(await hostCredentialOf('old-mac-machine')).toMatchObject({ hostKey: 'mac' })
+      expect(await revokeHostsGone(configuredHostKeys({} as never, former))).toEqual(['old-mac-machine'])
+    } finally { setRevokeStandbySync(null) }
   })
 })

@@ -71,8 +71,10 @@ export interface HostDef {
   connect?: 'ask' | 'yes' | 'not_now'
   /** The paired cloud box (core/hosts/cloud-box-host.ts): reached over the companion's tunnel, not SSH. */
   cloud_box?: boolean
-  /** 'net': a machine on the host network (core/net/net-mac.ts), reached through walnut-net, not SSH. */
-  transport?: 'ssh' | 'net'
+  /** 'net': a machine on the host network (core/net/net-mac.ts), reached through walnut-net, not SSH.
+   *  'door': reached only through the door it dials (core/hosts/link.ts DOOR_TRANSPORT): link() refuses it;
+   *  here it reads as an SSH host whose hostname never resolves, so an SSH attempt fails at once. */
+  transport?: 'ssh' | 'net' | 'door'
   /** The user's capability tags for it (core/hosts/capabilities.ts). */
   capabilities?: string[]
 }
@@ -386,7 +388,9 @@ function offHostStatus(hostKey: string, def: HostDef, now: number, label: string
  * terminal, and the class guard (tests/web/terminal/terminal-every-host-kind.test.ts)
  * reads every transport from the source and fails for one missing here.
  */
-export const TERMINAL_ROUTE_BY_TRANSPORT = { ssh: 'ssh', net: 'link' } as const satisfies Record<NonNullable<HostDef['transport']>, 'ssh' | 'link'>
+// A door row (link.ts DOOR_TRANSPORT) reads as an SSH host here, as an older Walnut reads it: its hostname
+// never resolves, so its ssh fails at once; the leader has no daemon link to it either (link() refuses it).
+export const TERMINAL_ROUTE_BY_TRANSPORT = { ssh: 'ssh', net: 'link', door: 'ssh' } as const satisfies Record<NonNullable<HostDef['transport']>, 'ssh' | 'link'>
 
 /** How a terminal reaches a host of this kind: ssh where it has an SSH route, else its daemon link (the cloud box always). */
 export function terminalRouteKind(def: Pick<HostDef, 'cloud_box' | 'transport'>): 'ssh' | 'link' {

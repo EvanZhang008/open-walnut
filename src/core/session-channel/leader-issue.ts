@@ -238,19 +238,18 @@ export async function revokeHostsGone(configured: ReadonlySet<string>): Promise<
  * person said yes to it (found-hosts.ts foundHostUnadopted, the rule the follower default and the host
  * status use).
  *
- * Plus the machine that led before the last switch into this home (`former`, leader/former-leader.ts,
- * the switch's own record), under the key its credential is bound to, while the config has no row for
- * it under either of its keys: behind a router this leader cannot dial it, so the switch gave it no row
- * and it reaches this leader only by dialing its door, with the credential the old leader minted for it
- * under the write permission before the handover (switch/host-follow.ts prepareOldMachineAsHost). Only
- * that record is bound to that key (this issuer mints only for a host with a manager view, which a key
- * with no row never has), so no other machine gets in by it. Once a row names the machine, the row
- * decides, as for any host (turned off: out).
+ * A host gets in only through a row of the config (the person sees it on Remote Hosts, and removing it
+ * revokes it). The machine that led before a switch into this home is no exception: the switch gives it
+ * a row (switch/machine-facts.ts: a `transport: net` row by its network id, else a `transport: door`
+ * row, when the config had none). One more key may come with that row: when the switch found the
+ * machine's row under another name (by its network id), the credential the old leader minted for it
+ * names the switch's host key for it (`former.hostKey`, switch/host-follow.ts prepareOldMachineAsHost),
+ * not the row's (`former.rowKey`); that key is let in while, and only while, the row is (turned off or
+ * removed: both out). The switch's record alone (leader/former-leader.ts) never lets anything in.
  */
 export function configuredHostKeys(hosts: Record<string, ({ enabled?: boolean } & FoundFlags) | null | undefined> | undefined, former?: { hostKey: string; rowKey: string } | null): Set<string> {
   const keys = new Set(Object.entries(hosts ?? {}).filter(([, h]) => !!h && h.enabled !== false && !foundHostUnadopted(h)).map(([k]) => k))
-  const rows = hosts ?? {}
-  if (former?.hostKey && !Object.hasOwn(rows, former.hostKey) && !Object.hasOwn(rows, former.rowKey)) keys.add(former.hostKey)
+  if (former?.hostKey && former.rowKey !== former.hostKey && keys.has(former.rowKey)) keys.add(former.hostKey)
   return keys
 }
 

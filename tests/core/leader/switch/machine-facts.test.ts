@@ -2,7 +2,8 @@
  * Each machine's description follows the machine after a switch between machines
  * (src/core/leader/switch/machine-facts.ts, promote.ts step 5): the old leader's `__local__` profile
  * and declared capabilities go to the old machine's host key, the new machine's (as the old leader
- * knew it) become `__local__`, the old machine gets a host-network row when it had none, a resumed
+ * knew it) become `__local__`, the old machine gets a row when it had none (a host-network row by its
+ * network id, else a door row: the new leader reaches it only through the door it dials), a resumed
  * promotion changes nothing more, and the trial's self-check takes the rewritten profiles.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -11,6 +12,8 @@ import os from 'node:os'
 import path from 'node:path'
 import YAML from 'yaml'
 import { machineFactsFile, machineFactsFiles, moveMachineFacts } from '../../../../src/core/leader/switch/machine-facts.js'
+import { configuredHostKeys } from '../../../../src/core/session-channel/leader-issue.js'
+import { dialRefusal, linkTarget, reachedOnlyThroughDoor } from '../../../../src/core/hosts/link.js'
 import { promoteCopy } from '../../../../src/core/leader/switch/promote.js'
 import { offlineCheck } from '../../../../src/core/leader/switch/self-check.js'
 
@@ -66,7 +69,7 @@ describe('moveMachineFacts', () => {
     expect(machineFactsFiles(h, 's1').sort()).toEqual(['hosts/__local__.json', 'hosts/mac.json'])
   })
 
-  it('a row the config already has for the old machine is kept, its capabilities joined; no row without a network id', () => {
+  it('a row the config already has for the old machine is kept, its capabilities joined', () => {
     const h = home('b', { local_capabilities: ['browser'], hosts: { mac: { hostname: 'mac.local', user: 'someone', capabilities: ['ios', 'browser'] } } })
     const r = moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box' })
     expect(r.addedRow).toBeUndefined()
@@ -74,9 +77,49 @@ describe('moveMachineFacts', () => {
     expect(cfg.hosts.mac).toEqual({ hostname: 'mac.local', user: 'someone', capabilities: ['ios', 'browser'] })
     // The new machine declared nothing as the old leader's host: this machine declares nothing.
     expect(cfg.local_capabilities).toBeUndefined()
-    const h2 = home('b2', { hosts: {} })
-    expect(moveMachineFacts(h2, 's1', { oldMachine: 'mac' }).addedRow).toBeUndefined()
-    expect(config(h2).hosts.mac).toBeUndefined()
+  })
+
+  it('with no row and no network id, the old machine gets a door row: the door lets it in through that row, and nothing dials it', () => {
+    const h = home('door', { hosts: { box: { hostname: 'box' } } })
+    expect(moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box' }).addedRow).toBe('mac')
+    const hosts = config(h).hosts
+    expect(hosts.mac).toEqual({ hostname: 'mac.walnut-door.invalid', label: 'mac', transport: 'door', enabled: true })
+    // Admitted at the door as any host is (a row, on), and refused by no dial gate; reached only through its door.
+    expect([...configuredHostKeys(hosts)].sort()).toEqual(['box', 'mac'])
+    expect(dialRefusal(hosts.mac)).toBeNull()
+    expect(reachedOnlyThroughDoor(hosts.mac)).toBe(true)
+    // An older Walnut or a replica reads the row as an SSH host whose name never resolves.
+    expect(linkTarget('mac', { hosts })).toEqual({ hostname: 'mac.walnut-door.invalid' })
+    // The same switch again: the same result, and the record names the row it added.
+    expect(moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box' })).toMatchObject({ alreadyDone: true, addedRow: 'mac' })
+    expect(config(h).hosts).toEqual(hosts)
+  })
+
+  it('a row the person wrote wins over the door row (turned off too), and a door row the person removed is not written again for that switch', () => {
+    const own = home('own', { hosts: { mac: { hostname: 'mac.example.invalid', user: 'someone' } } })
+    expect(moveMachineFacts(own, 's1', { oldMachine: 'mac' }).addedRow).toBeUndefined()
+    expect(config(own).hosts.mac).toEqual({ hostname: 'mac.example.invalid', user: 'someone' })
+    const off = home('off', { hosts: { mac: { hostname: 'mac.example.invalid', enabled: false } } })
+    moveMachineFacts(off, 's1', { oldMachine: 'mac' })
+    expect(config(off).hosts.mac).toEqual({ hostname: 'mac.example.invalid', enabled: false })
+    expect([...configuredHostKeys(config(off).hosts)]).toEqual([])
+    // The step's door row, then the person removes it on Remote Hosts: the switch never brings it back.
+    const gone = home('gone', { hosts: { box: { hostname: 'box' } } })
+    moveMachineFacts(gone, 's1', { oldMachine: 'mac', newMachine: 'box' })
+    const cfg = config(gone); delete cfg.hosts.mac
+    fs.writeFileSync(path.join(gone, 'config.yaml'), YAML.stringify(cfg))
+    expect(moveMachineFacts(gone, 's1', { oldMachine: 'mac', newMachine: 'box' })).toMatchObject({ alreadyDone: true, addedRow: 'mac' })
+    expect(config(gone).hosts.mac).toBeUndefined()
+    expect([...configuredHostKeys(config(gone).hosts)]).toEqual(['box'])
+  })
+
+  it('a door row an earlier switch wrote becomes a network row once a switch knows the network id, the row\'s own words kept', () => {
+    const h = home('upgrade', { hosts: { mac: { hostname: 'mac.walnut-door.invalid', label: 'My Mac', transport: 'door', enabled: false, capabilities: ['ios'] } } })
+    expect(moveMachineFacts(h, 's2', { oldMachine: 'mac', oldEndpoint: 'AAA' }).addedRow).toBeUndefined()
+    expect(config(h).hosts.mac).toEqual({ hostname: 'mac.walnut-net.invalid', label: 'My Mac', transport: 'net', enabled: false, capabilities: ['ios'], endpoint: 'aaa' })
+    // A network row stays a network row when a later switch knows no network id.
+    moveMachineFacts(h, 's3', { oldMachine: 'mac' })
+    expect(config(h).hosts.mac.transport).toBe('net')
   })
 
   it('no profile of the new machine: __local__ starts empty for this machine\'s first probe', () => {
@@ -102,16 +145,16 @@ describe('moveMachineFacts', () => {
     expect({ ...read(h, '__local__'), updatedAt: 0 }).toEqual({ ...snapshot.local, updatedAt: 0 })
     expect(config(h)).toEqual(snapshot.cfg)
     expect(first.files.length).toBeGreaterThan(0)
-    expect(moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })).toEqual({ alreadyDone: true, files: resumed.files })
+    expect(moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })).toMatchObject({ alreadyDone: true, files: resumed.files })
     expect(read(h, '__local__').kind).toBe('private-cloud-vm')
   })
 
-  it('with no row and no network id for the old machine, its declared capabilities stay with its profile and come back when it leads again', () => {
+  it('with no row and no network id for the old machine, its declared capabilities go to its door row and come back when it leads again', () => {
     const h = home('nr', { local_capabilities: ['gpu', 'ios-sim'], hosts: { box: { hostname: 'box', capabilities: ['docker'] } } })
     moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box' })
     expect(config(h).local_capabilities).toEqual(['docker'])
-    expect(config(h).hosts.mac).toBeUndefined()
-    expect(read(h, 'mac').declaredCapabilities).toEqual(['gpu', 'ios-sim'])
+    expect(config(h).hosts.mac).toMatchObject({ transport: 'door', capabilities: ['gpu', 'ios-sim'] })
+    expect(read(h, 'mac').declaredCapabilities).toBeUndefined()
     // The switch back: the copy of this home goes to the Mac, which promotes it with the roles swapped.
     moveMachineFacts(h, 's2', { oldMachine: 'box', newMachine: 'mac' })
     expect(config(h).local_capabilities).toEqual(['gpu', 'ios-sim'])
@@ -122,7 +165,7 @@ describe('moveMachineFacts', () => {
   it('a capability the person removed while a machine led never comes back on a later switch', () => {
     const h = home('rm', { local_capabilities: ['ios'], hosts: { box: { hostname: 'box', capabilities: ['docker'] } } })
     moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box' })
-    expect(read(h, 'mac').declaredCapabilities).toEqual(['ios'])
+    expect(config(h).hosts.mac.capabilities).toEqual(['ios'])
     moveMachineFacts(h, 's2', { oldMachine: 'box', newMachine: 'mac' })
     expect(config(h).local_capabilities).toEqual(['ios'])
     expect(read(h, 'mac').declaredCapabilities).toBeUndefined()
@@ -159,7 +202,9 @@ describe('moveMachineFacts', () => {
 
     const e = home('none', { local_capabilities: ['gpu'] }, { mac: { ...MAC_PROFILE, host: 'mac', userNote: 'Kept.' } })
     moveMachineFacts(e, 's1', { oldMachine: 'mac' })
-    expect(read(e, 'mac')).toMatchObject({ host: 'mac', userNote: 'Kept.', kind: 'laptop', declaredCapabilities: ['gpu'] })
+    expect(read(e, 'mac')).toMatchObject({ host: 'mac', userNote: 'Kept.', kind: 'laptop' })
+    // Its declared capabilities go to the door row the step gave it.
+    expect(config(e).hosts.mac).toMatchObject({ transport: 'door', capabilities: ['gpu'] })
   })
 
   it('finds the old machine\'s row by its network id under any name, and never adds a second one', () => {

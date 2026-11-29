@@ -5547,7 +5547,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   if (bootPolicy('host-wiring')) {
     const { addOnDaemonPhaseChange, addOnDaemonHostConnected, getDaemonConnectState, isDaemonConnected, pooledConnectionTargets } =
       await import('../providers/daemon-connection.js')
-    const { forgetLinkTarget, link, linkTarget } = await import('../core/hosts/link.js')
+    const { forgetLinkTarget, link, linkTarget, reachedOnlyThroughDoor } = await import('../core/hosts/link.js')
     const { getConfig, isFallbackConfig } = await import('../core/config-manager.js')
     const { buildHostStatus } = await import('../core/hosts/host-status.js')
     const { getHostReadiness, wireHostReadiness } = await import('../core/hosts/host-readiness.js')
@@ -5697,8 +5697,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           const config = await getConfig()
           const hosts = config.hosts ?? {}
           return Object.entries(hosts).filter(([key]) => warmable(key)).map(([key, def]) => {
-            // No hostname: the warmup skips it (host-warmup.ts), as before the link layer.
-            const sshTarget = def.hostname ? linkTarget(key, { hosts }) : { hostname: '' }
+            // No hostname: the warmup skips it (host-warmup.ts), as before the link layer. Nor a host reached
+            // only through its door (link.ts DOOR_TRANSPORT): there is no daemon link of its own to dial.
+            const sshTarget = def.hostname && !reachedOnlyThroughDoor(def) ? linkTarget(key, { hosts }) : { hostname: '' }
             return {
               key,
               sshTarget,

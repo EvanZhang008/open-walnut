@@ -1770,8 +1770,10 @@ export interface Config {
     port?: number;
     label?: string;
     /** How this Mac reaches the host's daemon: SSH (absent or 'ssh'), or the host network
-     *  ('net': walnut-net, direct or through the user's relay; no SSH at all, docs/reference/host-network.md). */
-    transport?: 'ssh' | 'net';
+     *  ('net': walnut-net, direct or through the user's relay; no SSH at all, docs/reference/host-network.md),
+     *  or only the door the host dials into this Walnut ('door': no daemon link of its own, core/hosts/link.ts
+     *  DOOR_TRANSPORT; the old leader's machine after a switch, leader/switch/machine-facts.ts). */
+    transport?: 'ssh' | 'net' | 'door';
     /** With `transport: net`: the machine's host network id (its public key, 64 hex). */
     endpoint?: string;
     /** Shell snippet run before claude on remote sessions (e.g. 'source $HOME/.nvm/nvm.sh').
