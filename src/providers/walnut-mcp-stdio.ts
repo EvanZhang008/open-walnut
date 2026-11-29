@@ -72,8 +72,8 @@ export function mcpListAnswerMs(env: Record<string, string | undefined> = proces
 /**
  * A machine suspended while the client waits on our first tools/list: at the wake the client's own
  * timer can fire before our answer goes out, and it takes no late answer (2026-11-28 and 29, a dark
- * wake of the Mac). The server reads the wall clock every MCP_SUSPEND_TICK_MS from the first
- * tools/list until MCP_SUSPEND_WINDOW_MS after its answer; a jump past MCP_SUSPEND_JUMP_MS between two
+ * wake of the Mac). The server reads the wall clock every MCP_SUSPEND_TICK_MS from initialize
+ * (the client may have written its tools/list before the machine slept, unread) until MCP_SUSPEND_WINDOW_MS after its answer; a jump past MCP_SUSPEND_JUMP_MS between two
  * reads is a suspend, and the client is told the list changed, once, so it reads it again. The wall
  * clock, never a monotonic one: whether that one runs through a sleep differs between runtimes.
  */
@@ -364,7 +364,8 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     if (given === null || JSON.stringify(got.tools) !== JSON.stringify(given)) deps.notify?.('notifications/tools/list_changed')
   }
 
-  // The suspend watch (MCP_SUSPEND_*): from the first tools/list until a while after its answer.
+  // The suspend watch (MCP_SUSPEND_*): from initialize (a client may write its tools/list and the
+  // machine sleep before we read it) until a while after the first list's answer.
   let suspendTimer: ReturnType<typeof setInterval> | null = null
   let suspendWatched = false
   let suspendUntil = Infinity
@@ -572,6 +573,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
     }
     switch (method) {
       case 'initialize':
+        watchSuspend()
         return replyOk(msg.id, {
           protocolVersion: negotiateProtocol(params.protocolVersion),
           capabilities: { tools: { listChanged: true } },

@@ -252,6 +252,20 @@ describe('walnut mcp-server handler', () => {
         expect(told, kept ? 'kept' : 'nothing kept').toEqual(['notifications/tools/list_changed'])
         expect(names(await handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }))).toEqual(['task_get'])
       }
+      // A sleep after initialize, with the client's tools/list written but not read yet: told as well.
+      let wall = 1_000_000
+      const told: string[] = []
+      const handle = createWalnutMcpHandler({
+        formatError, listRetryMs: 60_000, notify: (m) => told.push(m),
+        suspend: { now: () => wall, tickMs: tick, jumpMs: 5_000, windowMs: 60_000 },
+        request: async () => ({ ok: true, result: { ops: [tool('task_get')] } }),
+      })
+      await handle({ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18' } })
+      await new Promise((r) => setTimeout(r, tick * 3))
+      wall += 12 * 60_000
+      await waitFor(() => told.length > 0)
+      expect(names(await handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).toEqual(['task_get'])
+      expect(told).toEqual(['notifications/tools/list_changed'])
     })
 
     it('no suspend tells nothing, and the watch ends with its window', async () => {
