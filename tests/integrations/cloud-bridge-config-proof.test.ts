@@ -44,6 +44,8 @@ const box = {
   seen: [] as Seen[],
   answer: (_s: Seen, _body: Record<string, unknown>): { status: number; body: Record<string, unknown> } | null => null,
   minted: 0,
+  /** How long the companion takes to answer a request (default at once): answers out of the order asked. */
+  delay: (_s: Seen, _body: Record<string, unknown>): number => 0,
 }
 const companion = http.createServer((req, res) => {
   let raw = ''
@@ -54,11 +56,13 @@ const companion = http.createServer((req, res) => {
     const body = raw ? JSON.parse(raw) as Record<string, unknown> : {}
     const custom = box.answer(s, body)
     const send = (status: number, b: Record<string, unknown>) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(b))
-    if (custom) return send(custom.status, custom.body)
-    if (s.method === 'POST' && s.url === '/api/devices') return send(201, { name: body.name, token: `minted-${++box.minted}`, createdAt: 'now' })
-    if (s.method === 'POST' && s.url.endsWith('/adopt')) return send(200, { ok: true, outcome: 'adopted' })
-    if (s.method === 'DELETE') return send(200, { ok: true })
-    send(404, {})
+    setTimeout(() => {
+      if (custom) return send(custom.status, custom.body)
+      if (s.method === 'POST' && s.url === '/api/devices') return send(201, { name: body.name, token: `minted-${++box.minted}`, createdAt: 'now' })
+      if (s.method === 'POST' && s.url.endsWith('/adopt')) return send(200, { ok: true, outcome: 'adopted' })
+      if (s.method === 'DELETE') return send(200, { ok: true })
+      send(404, {})
+    }, box.delay(s, body))
   })
 })
 
@@ -80,6 +84,7 @@ afterAll(async () => {
 beforeEach(async () => {
   box.seen = []
   box.answer = () => null
+  box.delay = () => 0
   await fs.rm(cacheFile(), { force: true })
   resetMachineTokenStateForTest()
 })
@@ -179,5 +184,30 @@ describe('the Mac proves it owns its companion', () => {
     } finally {
       doors.setOutwardDoorChecker(null)
     }
+  })
+})
+
+describe('the token cache keeps every host\'s token', () => {
+  it('the mints of several hosts at once (a server that just got the write permission), answered out of order: each token is kept, none minted again', async () => {
+    // The first asked is answered last: before, its write of the cache it read at the start dropped the others.
+    const slow: Record<string, number> = { 'bridge-machine-h': 300, 'bridge-machine-b': 150, 'bridge-machine-a': 0 }
+    box.delay = (s, body) => (s.method === 'POST' && s.url === '/api/devices' ? slow[String(body.name)] ?? 0 : 0)
+    const hosts = ['machine-h', 'machine-b', 'machine-a']
+    const got = await Promise.all(hosts.map((h) => getBridgeConfigForHost(h)))
+    const cache = JSON.parse(await fs.readFile(cacheFile(), 'utf8')) as Record<string, string>
+    for (const [i, h] of hosts.entries()) expect(cache[`bridge-${h}`]).toBe((got[i] as { token?: string }).token)
+    // The next push of each finds its token: no second mint, and so no DELETE of a token a host dials with.
+    box.seen = []
+    for (const h of hosts) await getBridgeConfigForHost(h)
+    expect(box.seen.filter((s) => s.url === '/api/devices' || s.method === 'DELETE')).toEqual([])
+  })
+
+  it('every write of the cache goes through its one queue (a read-modify-write of the file as it is now)', async () => {
+    const src = await fs.readFile(path.join(process.cwd(), 'src/integrations/cloud-bridge-config.ts'), 'utf8')
+    const body = src.slice(src.indexOf('function updateTokenCache('), src.indexOf('\n}\n', src.indexOf('function updateTokenCache(')))
+    // Writes of files in this module: only inside updateTokenCache.
+    const writes = [...src.matchAll(/fs\.(writeFile|rename|appendFile|rm|unlink)\(/g)].length
+    expect(writes).toBe([...body.matchAll(/fs\.(writeFile|rename|appendFile|rm|unlink)\(/g)].length)
+    expect(src).not.toMatch(/writeTokenCache/)
   })
 })

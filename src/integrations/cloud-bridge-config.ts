@@ -55,10 +55,28 @@ async function readTokenCache(): Promise<Record<string, string>> {
   }
 }
 
-async function writeTokenCache(cache: Record<string, string>): Promise<void> {
-  const file = TOKEN_CACHE_FILE()
-  await fs.mkdir(path.dirname(file), { recursive: true })
-  await fs.writeFile(file, JSON.stringify(cache, null, 2), { mode: 0o600 })
+let cacheWrites: Promise<unknown> = Promise.resolve()
+
+/**
+ * The one way the token cache is written: `change` runs on the file as it is NOW, one change at a time in this
+ * process, and the result replaces the file whole (a temp file renamed over it). The mints of several hosts run at
+ * once (a server that just got the write permission pushes every host's bridge): each read the cache before its
+ * own minutes-long call, so a write of what it read then dropped the token another one had written meanwhile; the
+ * next leader, with no token for that host, revoked the host's live one to mint again (2026-11-29, the leader
+ * switch's Mac-shaped rehearsal: H's bridge, and the witness relay on it, gone mid-commit).
+ */
+function updateTokenCache(change: (cache: Record<string, string>) => void): Promise<void> {
+  const run = cacheWrites.then(async () => {
+    const cache = await readTokenCache()
+    change(cache)
+    const file = TOKEN_CACHE_FILE()
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    const tmp = `${file}.${process.pid}.tmp`
+    await fs.writeFile(tmp, JSON.stringify(cache, null, 2), { mode: 0o600 })
+    await fs.rename(tmp, file)
+  })
+  cacheWrites = run.catch(() => {})
+  return run
 }
 
 const PRIMARY_DEVICE_NAME = bridgeDeviceName('__local__')
@@ -219,8 +237,7 @@ async function mintMachineToken(
       return null
     }
     const { token } = await res.json() as { token: string }
-    cache[deviceName] = token
-    await writeTokenCache(cache)
+    await updateTokenCache((now) => { now[deviceName] = token })
     mintRefusals.delete(deviceName)
     log.session.info('bridge: machine token minted', { hostAlias, deviceName })
     return token
@@ -275,8 +292,7 @@ export async function recoverMachineToken(
   const cache = await readTokenCache()
   if (cache[deviceName] && cache[deviceName] !== deadToken) return 'reminted'
   if (cache[deviceName] === deadToken) {
-    delete cache[deviceName]
-    await writeTokenCache(cache)
+    await updateTokenCache((now) => { if (now[deviceName] === deadToken) delete now[deviceName] })
   }
   if (remintBlocked(deviceName)) {
     log.session.warn('bridge: the companion refused this machine token again inside the re-mint window; dropped it, Retry mints a new one', { hostAlias, deviceName })
@@ -397,9 +413,9 @@ export async function revokeBridgeTokens(hostAliases: readonly string[]): Promis
   await Promise.all(keys.map(async (k) => {
     const name = bridgeDeviceName(k)
     const res = await fetch(`${base}/api/devices/${encodeURIComponent(name)}`, { method: 'DELETE', headers, signal: AbortSignal.timeout(10_000) }).catch(() => null)
-    if (res && (res.ok || res.status === 404)) { revoked.push(k); delete cache[name] } else failed.push(k)
+    if (res && (res.ok || res.status === 404)) revoked.push(k); else failed.push(k)
   }))
-  if (revoked.length) await writeTokenCache(cache)
+  if (revoked.length) await updateTokenCache((now) => { for (const k of revoked) delete now[bridgeDeviceName(k)] })
   log.session.info('bridge: machine tokens of a revoked host deleted at the companion', { revoked, failed })
   return { revoked, failed }
 }
