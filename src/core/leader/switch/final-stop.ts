@@ -105,6 +105,13 @@ export function endTakeBack(sw: HandedOverSwitch | null, ok: boolean, retryMs = 
 /** This server took the handover of `switchId` back: a handover again under that id is refused (a new switch begins anew). */
 export function wasTakenBack(switchId: string): boolean { return cancelledId === switchId }
 
+/**
+ * This server is in the switch stop of `switchId`: what a resumed source job is told before anything else (its
+ * permission is gone by then: the stop closed its permit, so that check would answer "does not hold" and the job
+ * would take a running stop for a refused one).
+ */
+export function inSwitchStop(switchId: string): boolean { return current?.switchId === switchId && current.phase === 'stopping' }
+
 /** The switch stop begins: the stop wait ends here, and a take-back can no longer start. Synchronous, so the two never both run. */
 export function beginSwitchStop(switchId: string): { ok: true; sw: HandedOverSwitch } | { ok: false; why: string } {
   const sw = current

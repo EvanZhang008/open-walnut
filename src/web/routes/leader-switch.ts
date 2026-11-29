@@ -367,6 +367,8 @@ async function startTargetSide(o: { switchId: string; to: string; record: number
 leaderSwitchRouter.post('/switch/final-stop', thisMachineOnly, async (req, res) => {
   const p = currentLeaderPermit()
   const switchId = typeof req.body?.switchId === 'string' ? req.body.switchId : ''
+  // A resumed job asking again while the stop runs: told so first (by then this server holds no permission).
+  if ((await import('../../core/leader/switch/final-stop.js')).inSwitchStop(switchId)) { res.status(409).json({ ok: false, why: 'this server is in its switch stop already' }); return }
   if (!p || p.trial) { res.status(409).json({ ok: false, why: 'this server does not hold the write permission' }); return }
   if (p.runtime.status().state !== 'handed-over') { res.status(409).json({ ok: false, why: `this server has not handed over (${p.runtime.status().state})` }); return }
   const [{ beginSwitchStop, abandonSwitchStop, finishSwitchStop }, server, { WALNUT_HOME }] = await Promise.all([

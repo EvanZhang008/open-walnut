@@ -216,6 +216,23 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
     out(`the old home did not start as the standby (${r.why}): ${why.lost} until it does`)
     return `; its standby did not start (${r.why})`
   }
+  /**
+   * What the job keeps of the old leader's stop once its final mark is out: its final batch, when it stopped, and the
+   * old home run as the standby (keepOldMachine). Every way on from the mark runs it: the stop-source step, and the
+   * wait-target and hand-off steps, which a resume or a cancel may reach without that step's end (a kill in the final
+   * batch whose resume was refused, a commit that stood before the cancel). Idempotent: a standby that runs is kept.
+   */
+  const afterFinalMark = async (o: { again?: boolean } = { again: true }): Promise<string> => {
+    // Once kept (the stoppedAt and the batch), only the steps that end the stop keep it again.
+    if (!o.again && s.stoppedAt !== undefined && s.finalBatch !== undefined) return ''
+    const fin = readFinalStopResult(s.sourceHome, s.id)
+    if (!fin?.ok) return ''
+    s.finalBatch = fin.batch
+    s.stoppedAt ??= fin.stoppedAt
+    const door = await keepOldMachine()
+    writeDurableJson(switchStateFile(home), s)
+    return door
+  }
   if (!o.resume) save('preflight')
 
   for (;;) {
@@ -288,14 +305,13 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
           const res = readFinalStopResult(s.sourceHome, s.id)
           if (!res) fail('the old leader died before its final batch')
           if (!res!.ok) fail(`the old leader's final batch: ${res!.why ?? 'failed'}`)
-          s.finalBatch = res!.batch
-          s.stoppedAt ??= res!.stoppedAt
-          const door = await keepOldMachine()
+          const door = await afterFinalMark()
           save('wait-target', `the old leader stopped after its final batch ${res!.batch} (unchanged)${door}`)
           await note('stopped')
           break
         }
         case 'wait-target': {
+          await afterFinalMark({ again: false })
           const until = Date.parse(s.commitDeadline ?? s.stoppedAt ?? s.startedAt) + takeBackMs(settings)
           let told = ''
           for (;;) {
@@ -315,8 +331,12 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
           break
         }
         case 'hand-off': {
+          // A hand-off from the cancel step (the commit stood first) did not pass wait-target, which keeps the number.
           const c = s.commit ?? (await readStanding())?.number
+          if (s.commit === undefined && c !== undefined) s.commit = c
           writeMarker(s.sourceHome, { switchId: s.id, to: s.to, state: 'handed-over', handover: s.handover, ...(c ? { commit: c } : {}), ...(target.doors?.length ? { leaderDoors: target.doors } : {}), at: new Date().toISOString() })
+          // After the marker: the old home boots as the handed-over standby, never as a server that may lead.
+          await afterFinalMark({ again: false })
           // Records first (the marker), mode second: this machine's service follows the new leader as
           // its replica (the mode's home: the Walnut it follows, the new leader's data dir). The pointer
           // lets the service's start hook find this record when a kill fell between the two.
@@ -341,7 +361,9 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
           if (fin?.ok && !side.runningServer() && handoverStanding(standingNow, s) && !cancelAsked() && (await theirs())?.step !== 'gave-up' && Date.now() < until) {
             out('cancel: the old leader ended with its final mark and the handover stands; waiting for the new leader instead')
             s.rollbackWhy = undefined
-            save('wait-target', 'the final mark is out: the new leader decides')
+            const door = await afterFinalMark()
+            save('wait-target', `the final mark is out: the new leader decides (the old leader stopped after its final batch ${fin.batch})${door}`)
+            await note('stopped')
             break
           }
           if (side.runningServer()) {

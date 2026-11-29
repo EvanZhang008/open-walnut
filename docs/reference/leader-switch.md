@@ -177,7 +177,11 @@ Source job:
    resumed during that batch finds it by those and waits for its result; a roll back neither cancels nor starts
    the old home while it still runs its stop. A pid that is another process now (after a reboot) is not it, and
    the record goes once the server is seen ended; with no start known, the pid counts only until the commit
-   deadline and two minutes.
+   deadline and two minutes. The server answers a resumed job's call "in its switch stop already" before any other
+   check (its permission is gone by then). Once the final mark is out, every way on keeps the same record of the
+   stop (`afterFinalMark`): its final batch, its `stoppedAt`, and the old home run as the standby. This step, and the
+   wait-target and hand-off steps, which a resume or a cancel may reach without this step's end (a cancel that
+   finds the mark, a commit that stood before the cancel), each run it; a standby that runs is kept as it is.
 4. **wait-target**: until the witnesses show the new leader's record above the handover (the
    commit). A `gave-up` note, a handover that no longer stands, or the commit deadline plus the
    take-back time roll back.

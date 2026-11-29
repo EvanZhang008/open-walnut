@@ -222,3 +222,20 @@ describe('the begin a source job asks on loopback', () => {
     } finally { fs.rmSync(forwardedBeginFile(WALNUT_HOME, kept), { force: true }) }
   })
 })
+
+describe('a resumed source job asking for the stop again while it runs', () => {
+  it('is told the server is in its switch stop already, though its permission is gone by then', async () => {
+    const { noteHandedOver, beginSwitchStop } = await import('../../../../src/core/leader/switch/final-stop.js')
+    state = 'handed-over'
+    noteHandedOver({ switchId: '20261129T150945-554e21', to: 'machine-b', peer: peer as never, commitDeadline: Date.now() + 120_000, stopWaitMs: 120_000, onStopWaitOver: () => {} })
+    expect(beginSwitchStop('20261129T150945-554e21').ok).toBe(true)
+    // The stop closed the permit (the 2026-11-29 rehearsal: the resume was told "does not hold the write permission").
+    permit = null
+    const r = await fetch(`${base}/api/leader/switch/final-stop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ switchId: '20261129T150945-554e21' }) })
+    expect(r.status).toBe(409)
+    expect((await r.json() as { why?: string }).why).toBe('this server is in its switch stop already')
+    // Another switch id is not this stop: the permit check answers as before.
+    const other = await fetch(`${base}/api/leader/switch/final-stop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ switchId: '20261129T150945-ffffff' }) })
+    expect((await other.json() as { why?: string }).why).toBe('this server does not hold the write permission')
+  })
+})
