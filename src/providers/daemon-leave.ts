@@ -20,6 +20,9 @@
  * Every send here is an empty setting: it arms nothing, so it passes no outward door
  * (core/leader/switch/doors.ts guards the callers that may arm).
  *
+ * Once a move is done, another alias's link to the daemon it left (one machine under two names) sends
+ * each duty there only in its off setting (service-set-leader.ts movedAwayFrom, DaemonConnection.send).
+ *
  * A move completed before this fix left its bridge on at the daemon it left; that bridge is stopped
  * by rotating the host alias's bridge token (host_bridge_token_rotate), not from here.
  */
@@ -64,6 +67,19 @@ export async function sendOff(to: LeftDaemon, id: LeavingDutyId, home: string, o
   const duty = LEAVING_DUTIES[id]
   return to.send(duty.cmd, duty.off(home, o.walnutId ?? ''), o.timeoutMs ?? 20_000)
     .catch((err: unknown) => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
+}
+
+/**
+ * The off setting of the leaving duty `cmd` sets, for the home (and Walnut) a push of it names: what a
+ * link to a daemon this Walnut left sends in its place (DaemonConnection.send). Null for any other
+ * command, and for a push that names no home (an older daemon's single scope: an off setting there
+ * would reach another Walnut's too).
+ */
+export function offParamsFor(cmd: string, params: Record<string, unknown>): Record<string, unknown> | null {
+  const duty = Object.values(LEAVING_DUTIES).find((d) => d.cmd === cmd)
+  if (!duty || typeof params.home !== 'string' || !params.home) return null
+  const walnutId = (params.spec as { walnutId?: unknown } | null | undefined)?.walnutId
+  return { ...duty.off(params.home, typeof walnutId === 'string' ? walnutId : ''), ...(typeof params.traceId === 'string' ? { traceId: params.traceId } : {}) }
 }
 
 /** A daemon that does not know the command has nothing of it to turn off. */

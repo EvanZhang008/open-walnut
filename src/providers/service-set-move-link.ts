@@ -75,6 +75,8 @@ export interface SetLinkConn {
   pushTriggers?(): void
   /** This connect pushed the triggers (triggerIds() then names every one of them). */
   triggersPushed?(): boolean
+  /** The machine the daemon the link reaches runs on (its hello's stable id), null from an older daemon. */
+  machineId?(): string | null
 }
 
 /** Dependencies a test replaces; the defaults ask the shared daemon and this server (service-set-move-checks.ts). */
@@ -353,7 +355,7 @@ export class ServiceSetLink {
         const now = await this.standingFor()
         if (now.standing !== 'own' || now.record?.set !== record!.set || !this.c.connected) return false
         await settleMove({ set: record!.set, store: this.store(), confirm: async () => {}, now: this.now })
-        await markServiceSetMoved(this.place, record!.set, this.now())
+        await markServiceSetMoved(this.place, record!.set, this.now(), this.c.machineId?.())
         this.c.notice(this.noticeKey, null)
         return true
       })
@@ -547,7 +549,7 @@ export class ServiceSetLink {
       },
       confirm: async () => {
         // The move's done record is on disk by now (low 11): the dir or endpoint comes from the host's record from here on.
-        await markServiceSetMoved(this.place, set, this.now())
+        await markServiceSetMoved(this.place, set, this.now(), this.c.machineId?.())
         this.sshOverride = null
         this.netOverride = null
       },

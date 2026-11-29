@@ -113,6 +113,7 @@ async function leader(m: Machine, cut?: 'stop' | 'reconnect-set' | 'seed') {
     home: HOME,
     walnutId: async () => WALNUT,
     notice: (_k, t) => { said.push(t); if (t) notices.push(t) },
+    machineId: () => 'machine-1',
   }
   const deps: SetLinkDeps = {
     sessions: async () => [{ id: 's1' }],
@@ -192,6 +193,10 @@ describe('a leader restart mid-move keeps the triggers\' memory', () => {
     const off = m.log.indexOf('bridge.configure@shared')
     expect(off, m.log.join(' ')).toBeGreaterThan(-1)
     expect(off).toBeLessThan(m.log.indexOf('relink:set'))
+    // The machine the set runs on is kept with the move: another alias's link to the daemon left
+    // behind there then sends it every leaving duty off (service-set-leader.ts movedAwayFrom).
+    await proc.updateStoresSettled()
+    expect((await proc.hostServiceSets.read(PLACE))?.machineId).toBe('machine-1')
   })
 
   it('restart after the drop (holding): the shared daemon no longer gives it, and the set is seeded with the kept copy', async () => {

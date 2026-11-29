@@ -76,9 +76,10 @@ import { NetDaemonUpdater, type NetUpdateState } from './daemon-net-update.js'
 import { RequestedUpdate } from './daemon-update-request.js'
 import { needCapability } from './daemon-capability-need.js'
 import { claimDaemonUpdate, daemonUpdateHeldBy, peerUpdatingWhy, type NothingChanged, type UpdateClaim } from './daemon-update-claim.js'
-import { helloServiceSet, setServiceConfigPaths, type SetAsk } from './service-set-leader.js'
+import { helloServiceSet, movedAwayFrom, setServiceConfigPaths, type SetAsk } from './service-set-leader.js'
+import { LEAVING_COMMANDS, offParamsFor } from './daemon-leave.js'
 import { ServiceSetLink } from './service-set-move-link.js'
-import { pastSetHold, SetHold } from './service-set-hold.js'
+import { PAST_SET_HOLD, pastSetHold, SetHold } from './service-set-hold.js'
 import { provisionServiceSet, type ProvisionServe, type SetProvision } from './service-set-provision.js'
 import { macosOneServiceWanted, macSlotArch, servePlatformWhy, serveSlotWhy, slotArchOf, slotSystemOf, sshTakesSystem } from './one-service-targets.js'
 import { roleFallbackUnfit, serveUnfits, type ServeUnfit } from './serve-unfit.js'
@@ -956,6 +957,10 @@ export class DaemonConnection {
   private readonly _setHold = new SetHold()
   /** Alias links (same daemon process) this link's move holds too (holdForServiceSet), released with it. */
   private readonly _heldAliases: DaemonConnection[] = []
+  /** While this link's move holds: the daemon process it leaves (its hello's instance at the hold). */
+  private _moveLeaves: string | null = null
+  /** The left-daemon line (send) was logged once on this link. */
+  private _leftDaemonSaid = false
   private _serviceSetLink: ServiceSetLink | null = null
   /** The home the host keeps this Walnut under after a declared move (leader.configure's homeHere), this connection. */
   private _homeHere: string | null = null
@@ -1876,6 +1881,7 @@ export class DaemonConnection {
       notice: (key, text) => { void serviceSetNotice(this.hostKey, key, text) },
       pushTriggers: () => this.pushTriggers(),
       triggersPushed: () => this.lastTriggersPushHash !== null,
+      machineId: () => this._helloMachineId,
     }, {}, () => this.getExpectedDaemonVersion())
     return this._serviceSetLink
   }
@@ -1886,26 +1892,50 @@ export class DaemonConnection {
    * link pushes this Walnut's bridge and triggers to that daemon by itself, so a hold on this link
    * alone let an alias's next push (the bridge's 5-minute tick) turn on again on the shared daemon
    * what the move had just turned off there (review of the bridge-off fix, 2026-11-29). An alias
-   * holding for a move of its own is left to that move. The release lets out the same links, and
-   * each delivers what waited for it.
+   * holding for a move of its own is left to that move. An alias whose link comes up on that daemon
+   * during the move joins the hold at its hello (joinMoveHold). The release lets out the same links,
+   * and each delivers what waited for it.
    */
   private holdForServiceSet(on: boolean): void {
     if (on) {
       this._setHold.set(true)
-      const live = this.liveInstanceId
-      if (!live) return
-      for (const c of new Set(connectionPool.values())) {
-        if (c === this || c._destroyed || c.liveInstanceId !== live || c._setHold.on) continue
-        c._setHold.set(true)
-        this._heldAliases.push(c)
-      }
+      // The daemon the move leaves: its flip points this link elsewhere, the aliases stay there.
+      this._moveLeaves = this.liveInstanceId
+      for (const c of new Set(connectionPool.values())) this.holdAlias(c)
       return
     }
     this._setHold.set(false)
+    this._moveLeaves = null
     for (const c of this._heldAliases.splice(0)) {
       c._setHold.set(false)
       if (c._connected && !c._destroyed) redeliverHostRows(c.hostKey, c)
     }
+  }
+
+  /**
+   * Hold `c` for this link's move when it is on the daemon the move leaves (`instance`: the process its
+   * hello named; a link still connecting names it before it reads as up) and holds for no move of its own.
+   */
+  private holdAlias(c: DaemonConnection, instance: string | null = c.liveInstanceId): void {
+    const leaves = this._moveLeaves
+    if (!leaves || c === this || c._destroyed || instance !== leaves || c._setHold.on) return
+    c._setHold.set(true)
+    this._heldAliases.push(c)
+  }
+
+  /** This link's hello came from a daemon another link's move is leaving now: it joins that hold (review of the bridge-off fix). */
+  private joinMoveHold(): void {
+    for (const c of new Set(connectionPool.values())) if (c !== this && c._moveLeaves) c.holdAlias(this, this._daemonInstanceId)
+  }
+
+  /**
+   * The set this Walnut moved to on the machine this link's daemon runs on, when that daemon is not it
+   * (another alias's link to the shared daemon left behind): null when the link may push as usual.
+   */
+  private async leftDaemonSet(): Promise<string | null> {
+    const machine = this._helloMachineId
+    if (!machine || !this._connected) return null
+    return movedAwayFrom(machine, this._helloServiceSet).catch(() => null)
   }
 
   /**
@@ -2336,7 +2366,8 @@ export class DaemonConnection {
         const { getBridgeConfigForHost } = await import('../integrations/cloud-bridge-config.js')
         // One bridge per daemon, under one name from every link to it (daemonKeeperAlias).
         const { keeper } = await this.daemonNames()
-        const cfg = off ? { enabled: false as const } : await getBridgeConfigForHost(keeper)
+        // A daemon this Walnut left for its own set there gets the bridge off, never its token (daemon-leave.ts).
+        const cfg = off || await this.leftDaemonSet() ? { enabled: false as const } : await getBridgeConfigForHost(keeper)
         // Push disabled too — an operator turning the bridge off must reach
         // daemons that already hold a persisted bridge.json.
         // `home` names this Walnut's own link on a daemon several Walnuts share
@@ -3434,6 +3465,19 @@ export class DaemonConnection {
     // Not held: counted and sent in this same tick, as before.
     // A refusal never left: tagged no-link, as a command sent with nothing connected.
     const admitted = !this._setHold.on ? this._setHold.track(cmd, params) : await this._setHold.admit(cmd, params, () => markLinkFailure(new Error(`DaemonConnection not connected to ${this.hostKey}: its sessions are moving to this Walnut's own service there; the message is kept and goes out once they are`), 'no-link'))
+    // A daemon this Walnut left for its own service set on that machine (another alias's link still
+    // reaches it) takes each leaving duty only in its off setting, whoever pushes it: the bridge stays
+    // off there, so it never takes the companion's bridge from the set's daemon (daemon-leave.ts).
+    // The move's own commands pass as they are.
+    if (LEAVING_COMMANDS.has(cmd) && !(params as { [PAST_SET_HOLD]?: unknown })[PAST_SET_HOLD]) {
+      const left = await this.leftDaemonSet()
+      const off = left ? offParamsFor(cmd, params) : null
+      if (off) {
+        if (!this._leftDaemonSaid) log.session.info('DaemonConnection: this daemon is one this Walnut left for its own service set on the machine; its leaving duties go there off', { host: this.hostKey, cmd, set: left })
+        this._leftDaemonSaid = true
+        params = off
+      }
+    }
     try {
       return await this.sendAdmitted(cmd, params, timeoutMs)
     } finally { admitted() }
@@ -7039,6 +7083,8 @@ export class DaemonConnection {
       this._helloTarget = this.sshTarget ? { ...this.sshTarget } : null
       this._daemonInstanceId = newInstanceId
       this._helloConfirmed = true
+      // A move of another alias leaving this daemon right now holds this link too, before it pushes anything.
+      this.joinMoveHold()
       this._daemonStartedAt = newStartedAt
       // The machine the daemon runs on (its stable id, machine-id-core.ts): kept in this alias's host
       // profile, where aliases with one id are one machine (daemon-twins.ts). Off the hello path; a

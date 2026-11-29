@@ -106,6 +106,12 @@ export interface HostSetRecord {
   netShared?: string
   /** When this leader took itself off the shared walnut-net's member list (after the move). */
   netSharedLeftAt?: number
+  /**
+   * The machine the set runs on (the stable id its daemon's hello names), kept once moved: any link of
+   * this Walnut to another daemon on that machine (another alias's, still on the shared daemon) sends
+   * it none of the leaving duties (movedAwayFrom). Absent from a daemon older than the id.
+   */
+  machineId?: string
 }
 
 const NET_ID = /^[0-9a-f]{64}$/
@@ -118,6 +124,7 @@ const validHostSet = (e: unknown): e is HostSetRecord => {
     && (r.netEndpoint === undefined || NET_ID.test(r.netEndpoint)) && (r.netShared === undefined || NET_ID.test(r.netShared))
     && (r.netAddrs === undefined || (Array.isArray(r.netAddrs) && r.netAddrs.every((a) => typeof a === 'string')))
     && (r.netSharedLeftAt === undefined || Number.isFinite(r.netSharedLeftAt))
+    && (r.machineId === undefined || (typeof r.machineId === 'string' && r.machineId.length > 0 && r.machineId.length <= 128))
 }
 
 /** The pairing facts of a record (kept across every rewrite of the same set's record). */
@@ -151,12 +158,30 @@ export async function netEndpointDialled(host: string, rowEndpoint: string): Pro
 /** A set is the host's until the host says otherwise: a year, renewed at every line that names it; a moved one for good. */
 export const hostServiceSets = new KeyedUpdateStore<HostSetRecord>('daemon-service-set.json', 'WALNUT_SERVICE_SET_FILE', 365 * 24 * 3600_000, validHostSet, movedToSet)
 
-/** The move into `set` on `place` is done: kept on the host's record for good. */
-export async function markServiceSetMoved(place: string, set: string, now = Date.now()): Promise<void> {
+/**
+ * The move into `set` on `place` is done: kept on the host's record for good, with the machine the set
+ * runs on (`machineId`, its daemon's hello; a record moved before it was kept gets it at the next look).
+ */
+export async function markServiceSetMoved(place: string, set: string, now = Date.now(), machineId?: string | null): Promise<void> {
   const before = await hostServiceSets.read(place).catch(() => null)
   if (before?.set !== set) return
-  if (movedToSet(before) && now - before.at < 24 * 3600_000) return
-  await hostServiceSets.write(place, { ...before, at: now, movedAt: before.movedAt ?? now })
+  const newMachine = !!machineId && before.machineId !== machineId
+  if (movedToSet(before) && now - before.at < 24 * 3600_000 && !newMachine) return
+  await hostServiceSets.write(place, { ...before, at: now, movedAt: before.movedAt ?? now, ...(machineId ? { machineId } : {}) })
+}
+
+/**
+ * This Walnut moved its sessions on machine `machineId` into its own set: a daemon there whose hello
+ * names another set (the shared daemon it left, reached by another alias of the machine) takes none
+ * of its leaving duties (daemon-leave.ts; DaemonConnection.send turns each into its off setting).
+ * The set it moved to, or null. 2026-11-29: an alias still on the shared daemon would push the bridge
+ * there again, and the two daemons would take the companion's bridge from each other.
+ */
+export async function movedAwayFrom(machineId: string, helloSet: string): Promise<string | null> {
+  for (const [, r] of await hostServiceSets.list().catch(() => [] as Array<[string, HostSetRecord]>)) {
+    if (movedToSet(r) && r.machineId === machineId && r.set !== helloSet) return r.set
+  }
+  return null
 }
 
 /**
@@ -181,8 +206,9 @@ export async function recordServiceSetFrom(place: string, output: string, runtim
   const before = await hostServiceSets.read(place).catch(() => null)
   const dir = set ? runtimeDir ?? (before?.set === set ? before.runtimeDir : undefined) : undefined
   const movedAt = set && before?.set === set ? before.movedAt : undefined
+  const machineId = movedAt !== undefined ? before?.machineId : undefined
   await hostServiceSets.write(place, {
-    at: Date.now(), set, ...(dir ? { runtimeDir: dir } : {}), ...(movedAt !== undefined ? { movedAt } : {}),
+    at: Date.now(), set, ...(dir ? { runtimeDir: dir } : {}), ...(movedAt !== undefined ? { movedAt } : {}), ...(machineId ? { machineId } : {}),
     ...(set && before?.set === set ? netFacts(before) : {}),
   })
   return set
