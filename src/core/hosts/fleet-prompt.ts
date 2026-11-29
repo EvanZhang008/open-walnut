@@ -23,20 +23,25 @@ const PROFILE_DEADLINE_MS = 1_000
 
 interface HostCaps {
   host: string; label: string; local: boolean; caps: HostCapabilities
-  /** The person's note on the machine (Settings > Remote Hosts), with the experiment host_notes_in_prompt. */
+  /** The person's note on the machine (Settings > Remote Hosts), with the experiment machine_descriptions. */
   note?: string
 }
 
 /** How much of a machine's note rides in the line: its first line, at most this many characters. */
 export const NOTE_IN_PROMPT_MAX = 120
+/**
+ * All the notes together: the fleet block's cap (prompt-blocks.ts, 2,000) keeps its head, so notes
+ * past this would push the last machines out of the list. A note past it is cut shorter or left out.
+ */
+export const NOTES_IN_PROMPT_TOTAL = 480
 
-/** A note's first line, cut at a word to NOTE_IN_PROMPT_MAX with an ellipsis (the whole note: host_profile_get). */
-export function promptNote(note: string | undefined): string {
+/** A note's first line, cut at a word to `max` with an ellipsis (the whole note: host_profile_get). */
+export function promptNote(note: string | undefined, max = NOTE_IN_PROMPT_MAX): string {
   const first = (note ?? '').trim().split(/\r?\n/)[0]!.trim().replace(/\s+/g, ' ')
-  if (first.length <= NOTE_IN_PROMPT_MAX) return first
-  const cut = first.slice(0, NOTE_IN_PROMPT_MAX - 1)
+  if (first.length <= max) return first
+  const cut = first.slice(0, max - 1)
   const at = cut.lastIndexOf(' ')
-  return `${(at > NOTE_IN_PROMPT_MAX / 2 ? cut.slice(0, at) : cut).replace(/[\s,;:.-]+$/, '')}\u2026`
+  return `${(at > max / 2 ? cut.slice(0, at) : cut).replace(/[\s,;:.-]+$/, '')}\u2026`
 }
 
 /** Each machine's note, read from its profile within the deadline (none read in time: none). */
@@ -88,7 +93,7 @@ export async function promptHosts(now = Date.now()): Promise<HostCaps[]> {
 
 /**
  * The line itself; '' with fewer than two hosts (one machine has nothing to choose from). `notes`
- * (the experiment host_notes_in_prompt): each machine's note rides its row (promptNote), and the
+ * (the experiment machine_descriptions): each machine's note rides its row (promptNote), and the
  * person's signed-in browser is named as the browser tool, which reaches the extension wherever it
  * runs (browser-control/hub.ts), not as a machine to pick: no probe gives a machine that tag.
  */
@@ -96,11 +101,16 @@ export function fleetPromptLine(hosts: HostCaps[], sessionHost: string | undefin
   if (hosts.length < 2) return ''
   const here = !sessionHost || sessionHost === 'local' ? LOCAL : sessionHost
   let cut = false
+  let left = NOTES_IN_PROMPT_TOTAL
   const rows = hosts.map((h) => {
     const name = h.local ? `"${LOCAL}" (the primary machine, where Walnut's server runs)` : `"${h.host}"${h.label ? ` (${h.label})` : ''}`
     const words = capabilityWords(h.caps)
-    const note = opts.notes ? promptNote(h.note) : ''
-    if (note.endsWith('\u2026')) cut = true
+    // Past the total a note is cut to what is left, and left out under a few words.
+    const whole = opts.notes ? promptNote(h.note) : ''
+    const note = whole.length <= left ? whole : left >= 24 ? promptNote(h.note, left) : ''
+    if (whole && note !== whole) cut = true
+    else if (note.endsWith('\u2026')) cut = true
+    left -= note.length
     return `- ${name}: ${words || 'not probed yet'}${h.host === here ? '. This session runs here' : ''}${note ? `. The user's note: ${note}` : ''}`
   })
   const browser = opts.notes
@@ -111,7 +121,7 @@ export function fleetPromptLine(hosts: HostCaps[], sessionHost: string | undefin
     + 'For one command there (an xcodebuild, a CLI signed in on that machine), host_exec runs it and returns its output; '
     + 'host_mcp_list / host_mcp_call use an MCP server configured there, and host_http reaches a web service only it can (its localhost); '
     + 'the user allows that once per task and host.'
-    + (cut ? ' A note cut with \u2026 is whole in host_profile_get.' : '') + '\n'
+    + (cut ? ' A note cut with \u2026 or left out is whole in host_profile_get.' : '') + '\n'
     + rows.join('\n') + '\n\n'
 }
 
@@ -123,7 +133,7 @@ export async function buildFleetPromptLine(sessionHost: string | undefined): Pro
     if (isFollower()) return ''
     const secrets = await import('../secrets/fleet-secrets.js').then((m) => m.secretsPromptLine(sessionHost), () => '')
     const { experimentalEnabled } = await import('../experimental.js')
-    const notes = experimentalEnabled((await getConfig()).experimental, 'host_notes_in_prompt')
+    const notes = experimentalEnabled((await getConfig()).experimental, 'machine_descriptions')
     const hosts = await promptHosts()
     return fleetPromptLine(notes ? await withNotes(hosts) : hosts, sessionHost, { notes }) + secrets
   } catch (err) {

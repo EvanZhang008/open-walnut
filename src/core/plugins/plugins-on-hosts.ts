@@ -32,9 +32,11 @@ export function formerLeaderHost(home: string = WALNUT_HOME): string | null {
     for (const f of fs.readdirSync(dir)) {
       if (!/^machine-facts-.+\.json$/.test(f)) continue
       const file = path.join(dir, f)
-      const rec = JSON.parse(fs.readFileSync(file, 'utf8')) as { done?: boolean; oldMachine?: unknown }
+      const rec = JSON.parse(fs.readFileSync(file, 'utf8')) as { done?: boolean; oldMachine?: unknown; at?: unknown }
       if (!rec.done || typeof rec.oldMachine !== 'string') continue
-      const at = fs.statSync(file).mtimeMs
+      // The step's own time; an older record has none, and its file's time stands in.
+      const stamped = typeof rec.at === 'string' ? Date.parse(rec.at) : NaN
+      const at = Number.isFinite(stamped) ? stamped : fs.statSync(file).mtimeMs
       if (!best || at > best.at) best = { at, host: rec.oldMachine }
     }
   } catch { /* no switch here */ }
@@ -70,7 +72,10 @@ export function pluginLinesFor(host: string, plugins: readonly PluginOnHosts[]):
   const key = !host || host === 'local' ? LOCAL : host
   const lines: string[] = []
   if (key === LOCAL) {
-    const here = plugins.map((p) => (p.placement.placeOn === LOCAL || !p.placement.requires.length ? p.name : `${p.name} (needs ${p.placement.requires.join(', ')}, which this machine lacks: ${p.placement.why})`))
+    // "Lacks" only for words this machine is known to lack: a person's choice of another machine,
+    // or a machine that has not reported its system yet, is no lack.
+    const here = plugins.map((p) => (p.placement.missingHere.length ? `${p.name} (${p.placement.why.replace(/\.$/, '')})`
+      : p.jobsOn ? `${p.name} (its background jobs run on ${p.jobsOn})` : p.name))
     if (here.length) lines.push(`Plugins whose backend this server runs here: ${here.join('; ')}.`)
   } else {
     const jobs = plugins.filter((p) => p.jobsOn === key).map((p) => p.name)

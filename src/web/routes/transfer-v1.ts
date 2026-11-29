@@ -162,6 +162,11 @@ transferV1Router.get('/hosts/:host/profile', async (req: Request, res: Response,
     const host = normalizeHost(String(req.params.host))
     const { readHostProfile, hostProfileSummary } = await import('../../core/hosts/host-profile.js')
     const profile = await readHostProfile(host)
+    const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../../core/config-manager.js'), import('../../core/experimental.js')])
+    if (!experimentalEnabled((await getConfig()).experimental, 'machine_descriptions')) {
+      res.json({ profile, summary: hostProfileSummary(profile, host === LOCAL_HOST ? 'this Mac' : host) })
+      return
+    }
     // The leader's own machine is a Mac only where it runs on one (a leader switch can move it to Linux).
     const label = host === LOCAL_HOST ? (process.platform === 'darwin' ? 'this Mac' : 'this machine, where Walnut\'s server runs') : host
     const { pluginLinesFor, pluginsOnHosts } = await import('../../core/plugins/plugins-on-hosts.js')

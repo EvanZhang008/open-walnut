@@ -102,8 +102,59 @@ describe('moveMachineFacts', () => {
     expect({ ...read(h, '__local__'), updatedAt: 0 }).toEqual({ ...snapshot.local, updatedAt: 0 })
     expect(config(h)).toEqual(snapshot.cfg)
     expect(first.files.length).toBeGreaterThan(0)
-    expect(moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })).toEqual({ alreadyDone: true, files: [] })
+    expect(moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'aaa' })).toEqual({ alreadyDone: true, files: resumed.files })
     expect(read(h, '__local__').kind).toBe('private-cloud-vm')
+  })
+
+  it('with no row and no network id for the old machine, its declared capabilities stay with its profile and come back when it leads again', () => {
+    const h = home('nr', { local_capabilities: ['gpu', 'ios-sim'], hosts: { box: { hostname: 'box', capabilities: ['docker'] } } })
+    moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box' })
+    expect(config(h).local_capabilities).toEqual(['docker'])
+    expect(config(h).hosts.mac).toBeUndefined()
+    expect(read(h, 'mac').declaredCapabilities).toEqual(['gpu', 'ios-sim'])
+    // The switch back: the copy of this home goes to the Mac, which promotes it with the roles swapped.
+    moveMachineFacts(h, 's2', { oldMachine: 'box', newMachine: 'mac' })
+    expect(config(h).local_capabilities).toEqual(['gpu', 'ios-sim'])
+    expect(read(h, '__local__').declaredCapabilities).toBeUndefined()
+    expect(config(h).hosts.box.capabilities).toEqual(['docker'])
+  })
+
+  it('finds the old machine\'s row by its network id under any name, and never adds a second one', () => {
+    const h = home('ep', { local_capabilities: ['calendar'], hosts: {
+      box: { hostname: 'box.walnut-net.invalid', transport: 'net', endpoint: 'bbb' },
+      'evans-mac': { hostname: 'evans-mac.walnut-net.invalid', transport: 'net', endpoint: 'aaa', capabilities: ['gpu'] },
+    } })
+    const r = moveMachineFacts(h, 's1', { oldMachine: 'mac', newMachine: 'box', oldEndpoint: 'AAA' })
+    expect(r.addedRow).toBeUndefined()
+    expect(Object.keys(config(h).hosts).sort()).toEqual(['box', 'evans-mac'])
+    expect(config(h).hosts['evans-mac'].capabilities).toEqual(['gpu', 'calendar'])
+  })
+
+  it('takes an empty hosts key, leaves a hosts key that is not a map alone, and keeps the comment above a removed key', () => {
+    const a = path.join(root, 'empty-hosts')
+    fs.mkdirSync(path.join(a, 'hosts'), { recursive: true })
+    fs.writeFileSync(path.join(a, 'config.yaml'), '# mine\nlocal_capabilities: [ios-sim]\nhosts:\n')
+    fs.writeFileSync(path.join(a, 'hosts', '__local__.json'), JSON.stringify(MAC_PROFILE))
+    moveMachineFacts(a, 's1', { oldMachine: 'mac', oldEndpoint: 'aaa' })
+    expect(config(a).hosts.mac).toMatchObject({ transport: 'net', endpoint: 'aaa', capabilities: ['ios-sim'] })
+    expect(config(a).local_capabilities).toBeUndefined()
+    expect(fs.readFileSync(path.join(a, 'config.yaml'), 'utf8')).toContain('# mine')
+
+    const b = path.join(root, 'list-hosts')
+    fs.mkdirSync(path.join(b, 'hosts'), { recursive: true })
+    fs.writeFileSync(path.join(b, 'config.yaml'), 'local_capabilities: [ios-sim]\nhosts: []\n')
+    moveMachineFacts(b, 's1', { oldMachine: 'mac', oldEndpoint: 'aaa' })
+    expect(config(b).hosts).toEqual([])
+    expect(read(b, 'mac').declaredCapabilities).toEqual(['ios-sim'])
+  })
+
+  it('stops on a copied profile it cannot read (copy damage), before writing anything', () => {
+    const h = home('dmg', { local_capabilities: ['x'] }, { __local__: MAC_PROFILE })
+    fs.writeFileSync(path.join(h, 'hosts', '__local__.json'), '{"host":"__local__","kind":"lap')
+    const before = fs.readFileSync(path.join(h, 'config.yaml'), 'utf8')
+    expect(() => moveMachineFacts(h, 's1', { oldMachine: 'mac', oldEndpoint: 'aaa' })).toThrow(/cut short or damaged/)
+    expect(fs.readFileSync(path.join(h, 'config.yaml'), 'utf8')).toBe(before)
+    expect(fs.existsSync(machineFactsFile(h, 's1'))).toBe(false)
   })
 
   it('refuses a key config.yaml cannot hold, and one key for both machines', () => {

@@ -17,6 +17,7 @@
  * Stored as ~/.open-walnut/hosts/<alias>.json, which git-sync carries to the
  * companion. Machine facts only; never credentials or proxy values.
  */
+import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
@@ -46,6 +47,12 @@ export interface HostProfile {
    * another machine (a leader switch, a restore) describes the old one there.
    */
   formerMachine?: Pick<HostProfile, 'probed' | 'kind' | 'kindReasons' | 'kindSetByUser' | 'userNote' | 'learned'> & { at: string };
+  /**
+   * Capabilities the person declared for this machine while it led (`local_capabilities`) that no
+   * host row took when the lead moved off it (leader/switch/machine-facts.ts): its card keeps them,
+   * and they are `local_capabilities` again when it leads again.
+   */
+  declaredCapabilities?: string[];
   observed: {
     /** repo key (remote URL, else folder name) → path on this host. */
     repoPaths: Record<string, { path: string; at: string }>;
@@ -104,7 +111,14 @@ export async function foreignProbe(profile: HostProfile, host: string): Promise<
   const p = profile.probed;
   if (!p) return false;
   const now = host === LOCAL ? await thisMachineId() : profile.machine?.id ?? null;
-  if (p.machineId && now) return p.machineId !== now;
+  if (p.machineId && now && p.machineId !== now) {
+    // A new id on the same system under the same name is this machine with a fresh home (a
+    // container's leader restarted), not another machine: its person's note stays where it is.
+    if (host !== LOCAL || p.os?.platform !== process.platform || !p.fqdn) return true;
+    const short = (n: string) => n.toLowerCase().split('.')[0];
+    return short(p.fqdn) !== short(os.hostname());
+  }
+  if (p.machineId && now) return false;
   return host === LOCAL && !p.machineId && !!p.os?.platform && p.os.platform !== process.platform;
 }
 
@@ -118,7 +132,9 @@ async function withoutForeignProbe(profile: HostProfile, host: string): Promise<
   const former: NonNullable<HostProfile['formerMachine']> = {
     probed, kind: profile.kind, kindReasons: profile.kindReasons, at: new Date().toISOString(),
     ...(kindSetByUser && !keepKind ? { kindSetByUser } : {}),
-    ...(local && userNote ? { userNote } : {}), ...(local && learned ? { learned } : {}),
+    // A note or summary moved by an earlier read stays: a second move must not drop the person's words.
+    ...(local && (userNote ?? profile.formerMachine?.userNote) ? { userNote: userNote ?? profile.formerMachine?.userNote } : {}),
+    ...(local && (learned ?? profile.formerMachine?.learned) ? { learned: learned ?? profile.formerMachine?.learned } : {}),
   };
   return {
     ...rest, formerMachine: former,
@@ -195,12 +211,14 @@ export function classifyHost(facts: HostFacts): { kind: HostKind; reasons: strin
 
 /**
  * A probe's reply, stamped with the id of the machine it was taken on (`machineId`: the probed
- * daemon's hello, which the caller that holds the link passes; on `__local__` this machine's own when
- * the caller has none), so a probe that travels with the data dir to another machine is told apart
+ * daemon's hello, which the caller that holds the link passes; on `__local__` always this machine's
+ * own), so a probe that travels with the data dir to another machine is told apart
  * (foreignProbe). A probe of another alias with no id stays unstamped: read as that alias's.
  */
 export async function recordProbedFacts(host: string, facts: HostFacts, machineId?: string | null): Promise<HostProfile> {
-  const stamp = machineId || (host === LOCAL ? await thisMachineId() : null);
+  // This machine's own id for its own probe, whatever the daemon said: a daemon run under another
+  // HOME reads another id, and the person's note would read as another machine's.
+  const stamp = host === LOCAL ? await thisMachineId() : machineId || null;
   return updateHostProfile(host, (p) => {
     p.probed = { ...facts, probedAt: facts.probedAt ?? new Date().toISOString(), ...(stamp ? { machineId: stamp } : {}) };
     if (!p.kindSetByUser) {

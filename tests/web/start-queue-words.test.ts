@@ -12,6 +12,8 @@ describe('queued start words', () => {
     [{ host: '__local__', reason: 'load past 6 per CPU' }],
     [{ host: '__local__' }],
     [{}],
+    [{ host: '@ios', reason: 'mac is out of reach' }],
+    [{ host: '@ios+always-on' }],
   ])('%j reads the same on the web and on the server', (q) => {
     expect(startQueueWords(q)).toBe(queuedWaitingOn(q))
   })
@@ -19,5 +21,10 @@ describe('queued start words', () => {
   it('says what it waits for and that Walnut starts it without another retry', () => {
     expect(queuedWaitingOn({ host: 'clouddev', reason: 'all 24 slots taken' }))
       .toBe('Waiting for a free slot on clouddev (all 24 slots taken): Walnut starts it automatically when there is room')
+  })
+
+  it('a start that asked for what a machine has says which machine it waits for, not a slot', () => {
+    expect(queuedWaitingOn({ host: '@ios', reason: 'mac is out of reach' }))
+      .toBe('Waiting for a machine with ios (mac is out of reach): Walnut starts it automatically when one is back')
   })
 })

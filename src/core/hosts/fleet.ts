@@ -401,7 +401,8 @@ export function assembleCard(e: HostEntry, conn: VitalsConn | undefined, parts: 
       ...(IS_EPHEMERAL && !e.local ? { throwaway: true } : {}),
       ...fleetDaemonUpdate(e.label, conn.daemonVersion, conn.expectedDaemonBuild, conn.daemonUpdateWait, got.now),
     } : null,
-    declaredCapabilities: e.declared,
+    // A machine that led before keeps what was declared for it there until a row holds it (machine-facts.ts).
+    declaredCapabilities: e.declared ?? profile?.declaredCapabilities,
     recordedSessions,
     now: got.now,
   }))

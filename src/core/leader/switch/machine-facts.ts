@@ -29,6 +29,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import YAML from 'yaml'
 import { writeAtomic } from './home-paths.js'
+import { normalizeTag } from '../../hosts/capabilities.js'
+import { netHostname, netRows } from '../../net/net-rows.js'
 
 const LOCAL = '__local__'
 /** A host key as config.yaml's hosts take it (settings.ts host_key, host-profile.ts SAFE_ALIAS). */
@@ -59,6 +61,10 @@ interface Kept {
   localProfile: string | null
   newProfile: string | null
   oldProfile: string | null
+  /** When the step first ran (formerLeaderHost picks the newest by it). */
+  at?: string
+  /** With `done`: the files it wrote. */
+  files?: string[]
   done?: true
 }
 
@@ -73,6 +79,7 @@ export function machineFactsFile(home: string, switchId: string): string {
 export function machineFactsFiles(home: string, switchId: string): string[] {
   const kept = parsed(readText(machineFactsFile(home, switchId))) as Partial<Kept> | null
   if (!kept?.done || typeof kept.oldMachine !== 'string') return []
+  if (Array.isArray(kept.files)) return kept.files.filter((f): f is string => typeof f === 'string' && f.startsWith('hosts/'))
   return [
     ...(kept.localProfile != null ? [`hosts/${kept.oldMachine}.json`] : []),
     ...(kept.localProfile != null || kept.newProfile != null ? [`hosts/${LOCAL}.json`] : []),
@@ -101,44 +108,88 @@ function asProfileOf(alias: string, from: Record<string, unknown> | null, into: 
   }
 }
 
-const tags = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim()) : [])
+/** Capability words as capabilities.ts reads them (lower-cased, once each). */
+const tags = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : []).map(normalizeTag).filter((t): t is string => !!t))]
+
+/** The capabilities a machine's profile keeps when no host row holds them (the old machine had none). */
+const declaredOf = (profile: Record<string, unknown> | null): string[] => tags(profile?.declaredCapabilities)
+
+interface ConfigMove {
+  changed: boolean
+  addedRow?: string
+  /** The old machine's declared capabilities that no host row took: its profile keeps them. */
+  homeless: string[]
+}
+
+/** Delete a top-level key, keeping the comment above it (it may be the file's own first comment). */
+function deleteKeepingComment(doc: YAML.Document, key: string): void {
+  const map = doc.contents
+  if (YAML.isMap(map)) {
+    const i = map.items.findIndex((p) => YAML.isScalar(p.key) && p.key.value === key)
+    const pair = i >= 0 ? map.items[i] : undefined
+    const comment = pair && YAML.isScalar(pair.key) ? pair.key.commentBefore : undefined
+    if (comment) {
+      const next = map.items[i + 1]
+      if (next && YAML.isScalar(next.key)) next.key.commentBefore = next.key.commentBefore ? `${comment}\n${next.key.commentBefore}` : comment
+      else doc.comment = doc.comment ? `${comment}\n${doc.comment}` : comment
+    }
+  }
+  doc.delete(key)
+}
 
 /** config.yaml: the declared capabilities follow their machine, and the old machine gets its row. */
-function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: string[]; newCaps: string[] | null }): { changed: boolean; addedRow?: string } {
+function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: string[]; newCaps: string[] | null }): ConfigMove {
   const file = path.join(home, 'config.yaml')
   const doc = YAML.parseDocument(readText(file) ?? '')
-  const rowOf = (key: string): Record<string, unknown> | null => {
-    const hosts = (doc.toJS() as { hosts?: unknown } | null)?.hosts
-    const row = hosts && typeof hosts === 'object' && Object.hasOwn(hosts, key) ? (hosts as Record<string, unknown>)[key] : undefined
-    return row && typeof row === 'object' ? row as Record<string, unknown> : null
+  const hostsNode = doc.get('hosts', true)
+  // `hosts:` with no value reads as none; a list or a word there is not ours to rewrite.
+  const hostsUsable = hostsNode === undefined || YAML.isMap(hostsNode) || (YAML.isScalar(hostsNode) && hostsNode.value === null)
+  const hostsJs = (): Record<string, Record<string, unknown>> => {
+    const h = (doc.toJS() as { hosts?: unknown } | null)?.hosts
+    return h && typeof h === 'object' && !Array.isArray(h) ? h as Record<string, Record<string, unknown>> : {}
   }
   let addedRow: string | undefined
   let changed = false
-  if (!rowOf(o.oldMachine) && o.oldEndpoint) {
-    doc.setIn(['hosts', o.oldMachine], doc.createNode({ hostname: `${o.oldMachine}.walnut-net.invalid`, label: o.oldMachine, transport: 'net', endpoint: o.oldEndpoint.toLowerCase(), enabled: true }))
-    addedRow = o.oldMachine
-    changed = true
+  // The old machine's row: one already there for its network id (under any name), else its key.
+  const endpoint = o.oldEndpoint?.toLowerCase()
+  let oldKey: string | null = null
+  if (hostsUsable) {
+    const byEndpoint = endpoint ? netRows(hostsJs()).find(([, h]) => h.endpoint.toLowerCase() === endpoint)?.[0] : undefined
+    const own = hostsJs()[o.oldMachine]
+    oldKey = byEndpoint ?? (own && typeof own === 'object' ? o.oldMachine : null)
+    if (!oldKey && endpoint) {
+      if (!YAML.isMap(doc.get('hosts', true))) doc.set('hosts', doc.createNode({}))
+      doc.setIn(['hosts', o.oldMachine], doc.createNode({ hostname: netHostname(o.oldMachine), label: o.oldMachine, transport: 'net', endpoint, enabled: true }))
+      oldKey = addedRow = o.oldMachine
+      changed = true
+    }
   }
-  const oldRow = rowOf(o.oldMachine)
-  if (kept.localCaps.length && oldRow) {
-    const had = tags(oldRow.capabilities)
-    const next = [...new Set([...had, ...kept.localCaps])]
-    if (next.length !== had.length) { doc.setIn(['hosts', o.oldMachine, 'capabilities'], doc.createNode(next)); changed = true }
+  let homeless: string[] = []
+  if (kept.localCaps.length) {
+    if (oldKey) {
+      const had = tags(hostsJs()[oldKey]?.capabilities)
+      const next = [...new Set([...had, ...kept.localCaps])]
+      if (next.length !== had.length) { doc.setIn(['hosts', oldKey, 'capabilities'], doc.createNode(next)); changed = true }
+    } else homeless = kept.localCaps
   }
   const localNow = tags((doc.toJS() as { local_capabilities?: unknown } | null)?.local_capabilities)
   if (kept.newCaps?.length) {
     if (JSON.stringify(localNow) !== JSON.stringify(kept.newCaps)) { doc.set('local_capabilities', doc.createNode(kept.newCaps)); changed = true }
-  } else if (doc.has('local_capabilities')) { doc.delete('local_capabilities'); changed = true }
+  } else if (doc.has('local_capabilities')) { deleteKeepingComment(doc, 'local_capabilities'); changed = true }
   if (changed) writeAtomic(file, String(doc))
-  return { changed, ...(addedRow ? { addedRow } : {}) }
+  return { changed, homeless, ...(addedRow ? { addedRow } : {}) }
 }
 
-/** The capabilities the copy's config declared: this machine's (`local_capabilities`) and the new machine's row. */
-function readCaps(home: string, newMachine: string | null): { localCaps: string[]; newCaps: string[] | null } {
+/**
+ * The capabilities the copy's config declared: this machine's (`local_capabilities`) and the new
+ * machine's, from its row, else from its profile (kept there by an earlier switch away from it).
+ */
+function readCaps(home: string, newMachine: string | null, newProfile: string | null): { localCaps: string[]; newCaps: string[] | null } {
   const raw = YAML.parse(readText(path.join(home, 'config.yaml')) ?? '') as Record<string, unknown> | null
-  const hosts = raw?.hosts && typeof raw.hosts === 'object' ? raw.hosts as Record<string, { capabilities?: unknown } | undefined> : {}
+  const hosts = raw?.hosts && typeof raw.hosts === 'object' && !Array.isArray(raw.hosts) ? raw.hosts as Record<string, { capabilities?: unknown } | undefined> : {}
   const row = newMachine && Object.hasOwn(hosts, newMachine) ? hosts[newMachine] : undefined
-  return { localCaps: tags(raw?.local_capabilities), newCaps: row ? tags(row.capabilities) : null }
+  const fromProfile = declaredOf(parsed(newProfile))
+  return { localCaps: tags(raw?.local_capabilities), newCaps: row?.capabilities !== undefined ? tags(row.capabilities) : fromProfile.length ? fromProfile : null }
 }
 
 /**
@@ -154,30 +205,39 @@ export function moveMachineFacts(home: string, switchId: string, o: MachineFacts
   const dir = path.join(home, 'hosts')
   const at = (alias: string) => path.join(dir, `${alias}.json`)
   let kept = parsed(readText(record)) as (Kept & { caps?: { localCaps: string[]; newCaps: string[] | null } }) | null
-  if (kept?.done) return { alreadyDone: true, files: [] }
+  if (kept?.done) return { alreadyDone: true, files: kept.files ?? [] }
   if (!kept) {
     kept = {
       v: 1, oldMachine: o.oldMachine, newMachine: o.newMachine ?? null,
       localProfile: readText(at(LOCAL)), newProfile: o.newMachine ? readText(at(o.newMachine)) : null, oldProfile: readText(at(o.oldMachine)),
-      caps: readCaps(home, o.newMachine ?? null),
+      caps: readCaps(home, o.newMachine ?? null, o.newMachine ? readText(at(o.newMachine)) : null), at: new Date().toISOString(),
+    }
+    // A profile the copy holds but cannot read is copy damage (its size is not checked: it is rewritten here).
+    for (const [name, text] of [[LOCAL, kept.localProfile], [o.newMachine, kept.newProfile]] as const) {
+      if (text !== null && !parsed(text)) throw new Error(`machine facts: hosts/${name}.json in the copy is not a profile (cut short or damaged): the switch stops here`)
     }
     fs.mkdirSync(path.dirname(record), { recursive: true })
     writeAtomic(record, `${JSON.stringify(kept, null, 2)}\n`)
   }
   const files: string[] = []
-  fs.mkdirSync(dir, { recursive: true })
-  // The old machine's own description, under its key now.
-  if (kept.localProfile !== null) {
-    writeAtomic(at(o.oldMachine), `${JSON.stringify(asProfileOf(o.oldMachine, parsed(kept.localProfile), parsed(kept.oldProfile)), null, 2)}\n`)
-    files.push(`hosts/${o.oldMachine}.json`)
-  }
-  // This machine's, as the old leader knew it, is `__local__` now (or an empty one: the first probe fills it).
-  if (kept.localProfile !== null || kept.newProfile !== null) {
-    writeAtomic(at(LOCAL), `${JSON.stringify(asProfileOf(LOCAL, parsed(kept.newProfile), null), null, 2)}\n`)
-    files.push(`hosts/${LOCAL}.json`)
-  }
   const cfg = moveConfig(home, o, kept.caps ?? { localCaps: [], newCaps: null })
   if (cfg.changed) files.push('config.yaml')
-  writeAtomic(record, `${JSON.stringify({ ...kept, done: true }, null, 2)}\n`)
+  fs.mkdirSync(dir, { recursive: true })
+  // The old machine's own description, under its key now; the capabilities declared for it that no
+  // host row took stay with it there, and come back as `local_capabilities` when it leads again.
+  if (kept.localProfile !== null || cfg.homeless.length) {
+    const profile = asProfileOf(o.oldMachine, parsed(kept.localProfile), parsed(kept.oldProfile))
+    const declared = [...new Set([...declaredOf(parsed(kept.oldProfile)), ...cfg.homeless])]
+    writeAtomic(at(o.oldMachine), `${JSON.stringify({ ...profile, ...(declared.length ? { declaredCapabilities: declared } : {}) }, null, 2)}\n`)
+    files.push(`hosts/${o.oldMachine}.json`)
+  }
+  // This machine's, as the old leader knew it, is `__local__` now (or an empty one: the first probe
+  // fills it); what it kept as declared capabilities is `local_capabilities` now (moveConfig).
+  if (kept.localProfile !== null || kept.newProfile !== null) {
+    const { declaredCapabilities: _moved, ...mine } = asProfileOf(LOCAL, parsed(kept.newProfile), null)
+    writeAtomic(at(LOCAL), `${JSON.stringify(mine, null, 2)}\n`)
+    files.push(`hosts/${LOCAL}.json`)
+  }
+  writeAtomic(record, `${JSON.stringify({ ...kept, files, done: true }, null, 2)}\n`)
   return { alreadyDone: false, files, ...(cfg.addedRow ? { addedRow: cfg.addedRow } : {}) }
 }

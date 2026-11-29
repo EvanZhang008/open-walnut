@@ -18,7 +18,9 @@ import type { FleetHost } from './fleet-model.js'
 export const SELECTOR_PREFIX = '@'
 
 export class HostSelectorError extends Error {
-  constructor(message: string, public code: 'bad_selector' | 'no_capable_host') {
+  /** `outOfReach`: with no_capable_host, the hosts that have every tag but are not connected now,
+   *  by name (none: no host Walnut knows has them), so a start can wait for one to come back. */
+  constructor(message: string, public code: 'bad_selector' | 'no_capable_host', public outOfReach: string[] = []) {
     super(message)
     this.name = 'HostSelectorError'
   }
@@ -70,7 +72,8 @@ export function pickFromFleet(cards: FleetHost[], tags: string[], opts: { prefer
     const why = offline.length
       ? `Every host with ${want} is out of reach now: ${offline.join('; ')}.`
       : `No host Walnut knows has ${want}.${unknown.length ? ` Not known yet for ${unknown.join(', ')} (its daemon has not reported it).` : ''}`
-    throw new HostSelectorError(`${why} host_list shows each host's capabilities.tags.`, 'no_capable_host')
+    throw new HostSelectorError(`${why} host_list shows each host's capabilities.tags.`, 'no_capable_host',
+      having.map((c) => (c.local ? 'this machine' : c.label && c.label !== c.host ? `${c.label} (${c.host})` : c.host)))
   }
   const rank = (c: FleetHost): number[] => [
     prefer.includes(c.host) ? prefer.indexOf(c.host) : prefer.length,

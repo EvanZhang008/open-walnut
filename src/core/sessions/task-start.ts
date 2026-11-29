@@ -373,6 +373,7 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
         }
       }
       if (params.queuedAt && waitingTask.start_queue?.wait_for_slot) throw err;
+      if (params.queuedAt && waitingTask.start_queue?.wait_for_host) throw err;
       const why = `${d.label ?? d.host} has no room (${d.reason})`;
       // On the task, where task_get, the Board and its lead read it (review round 6: the reason
       // reached only the caller, and the task sat in To do saying nothing).
@@ -419,7 +420,9 @@ async function recordStartRefused(taskId: string, error: string, host: string): 
 async function startSessionForTaskNow(params: SessionStartParams, picked: { split?: { key: string; engine: SessionEngine; model?: string } } = {}): Promise<SessionStartResult> {
   const answerBy = params.answerWithinMs !== undefined ? Date.now() + params.answerWithinMs : undefined;
   // `host: "@ios"` asks for what a host has (host-select.ts): resolved to one host before anything else reads it.
-  params = await resolveHostSelector(params);
+  const selected = await resolveHostSelector(params);
+  if (selected.waiting) return selected.waiting;
+  params = selected.params;
   let task: Task;
   try {
     task = await getTask(params.taskIdPrefix);
@@ -936,11 +939,14 @@ export async function moveFromLostHost(task: Task, params: SessionStartParams): 
 }
 const sameHost = (a?: string, b?: string) => (LOCAL_ALIASES.has(a ?? '') && LOCAL_ALIASES.has(b ?? '')) || a === b;
 
-/** The start with a `@tag` host resolved to a host; a refusal is a 409 that says which hosts have it. */
-async function resolveHostSelector(params: SessionStartParams): Promise<SessionStartParams> {
+/**
+ * The start with a `@tag` host resolved to a host; a refusal is a 409 that says which hosts have it.
+ * `waiting`: every host that has it is out of reach and the start waits for one (capable-host-wait.ts).
+ */
+async function resolveHostSelector(params: SessionStartParams): Promise<{ params: SessionStartParams; waiting?: SessionStartResult }> {
   const { parseHostSelector, resolveHostParam, HostSelectorError } = await import('../hosts/host-select.js');
   try {
-    if (!parseHostSelector(params.host)) return params;
+    if (!parseHostSelector(params.host)) return { params };
     const prefer: Array<{ host: string; why: string }> = [];
     // The task's own conversation first: a start on another host would be refused as a move.
     const task = await getTask(params.taskIdPrefix).catch(() => null);
@@ -953,10 +959,19 @@ async function resolveHostSelector(params: SessionStartParams): Promise<SessionS
     }
     const { host, pick } = await resolveHostParam(params.host, { prefer });
     log.session.info('host selector resolved', { selector: params.host, host, reason: pick?.reason, taskId: params.taskIdPrefix });
-    return { ...params, host };
+    return { params: { ...params, host } };
   } catch (err) {
-    if (err instanceof HostSelectorError) throw new QuickStartError(err.message, err.code === 'bad_selector' ? 400 : 409, { code: err.code });
-    throw err;
+    if (!(err instanceof HostSelectorError)) throw err;
+    if (err.code === 'no_capable_host' && err.outOfReach.length) {
+      const { waitForCapableHost } = await import('./capable-host-wait.js');
+      const waiting = await waitForCapableHost(params, err.outOfReach);
+      if (waiting) {
+        log.session.info('host selector start waits for a capable host', { selector: params.host, outOfReach: err.outOfReach, taskId: params.taskIdPrefix });
+        return { params, waiting };
+      }
+    }
+    // `outOfReach` rides the error, not its answer: the queue's replay reads it (capable-host-wait.ts).
+    throw Object.assign(new QuickStartError(err.message, err.code === 'bad_selector' ? 400 : 409, { code: err.code }), { outOfReach: err.outOfReach });
   }
 }
 

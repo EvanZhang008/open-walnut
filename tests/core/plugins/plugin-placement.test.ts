@@ -63,8 +63,10 @@ describe('where a plugin\'s backend belongs', () => {
     expect(p).toMatchObject({ placeOn: 'evans-mac', state: 'placed', fits: ['evans-mac', 'family-mac'] })
     expect(p.why).toContain('where Walnut ran before the switch')
   })
-  it('the one machine that fits is fixed (nothing to choose)', () => {
-    expect(placePlugin(calendar, undefined, [linuxLeader, mac, box])).toMatchObject({ placeOn: 'evans-mac', state: 'placed', choosable: false })
+  it('the one machine that fits is offered, never taken by itself (it may be another person\'s Mac)', () => {
+    const p = placePlugin(calendar, undefined, [linuxLeader, otherMac, box])
+    expect(p).toMatchObject({ placeOn: null, state: 'choose', choosable: true, fits: ['family-mac'], missingHere: ['macos'] })
+    expect(p.why).toContain('only family-mac has it: choose it to run there')
   })
   it('never guesses between two machines that fit: it asks which', () => {
     const p = placePlugin(calendar, undefined, [linuxLeader, mac, otherMac])
@@ -83,6 +85,8 @@ describe('where a plugin\'s backend belongs', () => {
     expect(p.state).toBe('misfit')
     expect(p.why).toContain('has not reported macos yet')
     expect(placePlugin(calendar, undefined, [linuxLeader, fresh])).toMatchObject({ state: 'none', placeOn: null })
+    // This server's own machine not reported yet: it is not said to lack the word.
+    expect(placePlugin(calendar, undefined, [{ ...linuxLeader, tags: [], unknown: ['system'] }]).missingHere).toEqual([])
   })
   it('on a Mac leader (today) a Mac-only plugin runs where it always did', () => {
     const macLeader: PlacementHost = { host: '__local__', local: true, tags: ['local', 'macos', 'ios'] }

@@ -1057,16 +1057,34 @@ would pick the leader itself). Between machines the promotion moves them (`src/c
 right after the session hosts): the old leader's `__local__` profile becomes `hosts/<old host key>.json` and its
 `local_capabilities` join that row's `capabilities`; the new machine's profile under its own host key becomes
 `__local__`, its row's capabilities `local_capabilities`; and the old machine gets a `transport: net` row when the
-config has none for its key and the old leader sent its own host-network id in the ticket (`sourceNetEndpoint`), so
-the new leader dials it as it dials every machine on the network. Run once per switch (what the step reads is kept in
-`local/leader-switch/machine-facts-<switch>.json` first, a resume derives the same result); the trial's self-check
-takes the two profiles it rewrote as there, not by size (`machineFactsFiles`). A switch back runs it the other way
-under its own id.
+config has none for it (matched by its host-network id under any name first, then by its key) and the old leader sent
+its own host-network id in the ticket (`sourceNetEndpoint`), so the new leader dials it as it dials every machine on
+the network. With no row and no id (no host network: the old machine is reached through a door), its declared
+capabilities stay in its profile (`declaredCapabilities`, which its card reads) and become `local_capabilities` again
+when it leads again. Run once per switch (what the step reads is kept in
+`local/leader-switch/machine-facts-<switch>.json` first, a resume derives the same result); a copied profile that does
+not parse stops the switch there (copy damage: its size is not checked); the trial's self-check takes the profiles it
+rewrote as there, not by size (`machineFactsFiles`, from the record). A switch back runs it the other way under its own id.
+Known gap: the new leader keeps the host row the old leader had for it (it was its host before), so the fleet can list
+this machine twice; that is how a switch left it before this step too.
 
 Every reader of a profile is also guarded by itself (`src/core/hosts/host-profile.ts` `foreignProbe`): a probe is
 stamped with the id of the machine it was taken on, and a `__local__` probe stamped with another machine's id (or,
 from before the stamp, of another OS) is kept aside as `formerMachine` with its note and summary, never read as this
-machine's, so a data dir a restore or a hand copy carried to another machine is told apart too.
+machine's, so a data dir a restore or a hand copy carried to another machine is told apart too. This machine's own probe
+is always stamped with its own id (not the daemon's, which reads another under another HOME), and a new id on the same
+system under the same host name is this machine with a fresh home (a container's leader restarted): its note stays.
+
+#### A start that needs what only a machine that is away has
+
+An agent's start that asks for what a machine has (`host: "@ios"`) while every machine that has it is out of reach (the
+Mac asleep while the leader runs on a cloud box) waits for one to come back, with the experiment
+`wait_for_capable_host` on (`src/core/sessions/capable-host-wait.ts`): it goes into the start queue with the selector
+as its host (`wait_for_host`), task_get reads it `queued` ("Waiting for a machine with ios (mac is out of
+reach)"), the queue's pass picks again among the machines connected then and starts it on the first that has it, and
+after 12 hours, or with the experiment turned off, it fails to its asker like any queued start. A person's own start and
+a start for something no machine Walnut knows has are refused at once, as before. An older Walnut replays the entry once
+and refuses it while those machines are still away.
 
 #### The old machine as a host, and the steps around the stop
 

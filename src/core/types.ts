@@ -816,6 +816,10 @@ export interface StartQueueEntry {
   reason?: string;
   /** A new automatic wait for capacity; older entries retain their one-shot replay. */
   wait_for_slot?: true;
+  /** A wait for a machine that has what a `@tag` start asks for while every one is out of reach
+   *  (sessions/capable-host-wait.ts): `host` and `params.host` hold the selector. An older Walnut
+   *  replays it once, and refuses it while those machines are still away. */
+  wait_for_host?: true;
   /** A system-owned start with no asking session keeps its original source on replay. */
   source?: string;
   /** A routine run keeps its persona and original launch while waiting for capacity. */

@@ -385,10 +385,17 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
-    id: 'host_notes_in_prompt',
-    name: 'Machine notes in agent prompts',
-    summary: 'Each machine\'s own note (its first 120 characters) goes into every agent\'s list of machines.',
-    description: 'The list of machines every agent reads (which machines Walnut can run work on and what each has) also carries each machine\'s note from Settings > Remote Hosts: its first line, cut to 120 characters, the whole note a tool call away. It also says the person\'s own signed-in browser is reached through the browser tool on whichever machine it runs, not by picking a machine. Off: the list names only what each machine has.',
+    id: 'machine_descriptions',
+    name: 'Fuller machine descriptions for agents',
+    summary: 'Agents read each machine\'s note and which plugins run on which machine.',
+    description: 'The list of machines every agent reads (which machines Walnut can run work on and what each has) also carries each machine\'s note from Settings > Remote Hosts: its first line, cut to 120 characters, the whole note a tool call away. It also says the person\'s own signed-in browser is reached through the browser tool on whichever machine it runs, not by picking a machine. A machine\'s description (host_profile_get) names the plugins whose backend or background jobs run on it, and where a plugin that needs what the machine lacks (a Mac-only plugin when Walnut runs on Linux) belongs. Off: the list names only what each machine has, and a description names no plugins.',
+    default: false,
+  },
+  {
+    id: 'wait_for_capable_host',
+    name: 'Starts wait for a machine that has what they need',
+    summary: 'An agent\'s start that asks for what a machine has (@ios) waits while every such machine is asleep or offline.',
+    description: 'An agent can start work by naming what the machine must have instead of the machine ("@ios", "@macos", "@mcp:<server>"). When every machine that has it is asleep or out of reach (the Mac when Walnut runs in the cloud), the start waits in Walnut\'s queue for one to come back, up to 12 hours, and runs there; the task reads queued and says which machine it waits for. A start that asks for something no machine has is still refused at once. Off: such a start is refused while every machine that has it is out of reach.',
     default: false,
   },
   {

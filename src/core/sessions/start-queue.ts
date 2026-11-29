@@ -59,16 +59,26 @@ export async function queuedStartResult(task: Task, detail?: HostsFullDetail): P
 
 /** Store the original start once. Retries never replace its message or make another waiting task. */
 export async function waitForHostSlot(params: SessionStartParams, detail: HostsFullDetail): Promise<SessionStartResult> {
+  return queueStart(params, detail.taskId, { host: detail.host, reason: detail.reason, wait: 'slot' }, detail);
+}
+
+/**
+ * The one way a start goes into the queue: a slot wait (a full host) or a wait for a machine that
+ * has what a `@tag` start asks for (capable-host-wait.ts), which keeps the selector as its host
+ * and its folder, so the replay picks again among the machines connected then.
+ */
+export async function queueStart(params: SessionStartParams, taskId: string, what: { host: string; reason: string; wait: 'slot' | 'host' }, detail?: HostsFullDetail): Promise<SessionStartResult> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const caller = params.callerSid ? await getSessionByClaudeId(params.callerSid).catch(() => null) : null;
   if (params.callerSid && !caller?.taskId) throw new Error('An automatic slot wait needs its asking task');
   const entry: StartQueueEntry = {
-    at: new Date().toISOString(), parent_id: caller?.taskId ?? detail.taskId, caller_sid: caller?.claudeSessionId ?? '',
+    at: new Date().toISOString(), parent_id: caller?.taskId ?? taskId, caller_sid: caller?.claudeSessionId ?? '',
     ...(params.callerUnproven ? { caller_unproven: true as const } : {}),
     ...(!caller ? { source: params.source } : {}),
-    host: detail.host, reason: detail.reason, wait_for_slot: true,
+    host: what.host, reason: what.reason, ...(what.wait === 'slot' ? { wait_for_slot: true as const } : { wait_for_host: true as const }),
     params: {
+      ...(what.wait === 'host' ? { host: what.host, ...(params.cwd !== undefined ? { cwd: params.cwd } : {}) } : {}),
       ...(params.message !== undefined ? { message: params.message } : {}),
       ...(params.model !== undefined ? { model: params.model } : {}),
       ...(params.mode !== undefined ? { mode: params.mode } : {}),
@@ -80,9 +90,9 @@ export async function waitForHostSlot(params: SessionStartParams, detail: HostsF
       ...(params.noWorkspace ? { noWorkspace: true } : {}),
     },
   };
-  await updateTaskRaw(detail.taskId, (cur) => cur.phase === 'COMPLETE' || cur.start_queue || cur.last_start?.state === 'starting'
+  await updateTaskRaw(taskId, (cur) => cur.phase === 'COMPLETE' || cur.start_queue || cur.last_start?.state === 'starting'
     ? null : { start_queue: entry }, { emitEvent: true, push: false, source: START_QUEUE_SOURCE });
-  const task = await getTask(detail.taskId);
+  const task = await getTask(taskId);
   if (!task.start_queue) throw new Error(`Task ${task.id} changed before its slot wait could be recorded`);
   return queuedStartResult(task, detail);
 }
@@ -319,6 +329,10 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
     } catch (err) {
       const { HostsFullError } = await import('./host-admission.js');
       if (entry.wait_for_slot && err instanceof HostsFullError) { out.held.push(t.id); continue; }
+      // A wait for a machine that has what it asks for: held while one is out of reach (or full).
+      if (entry.wait_for_host && err instanceof HostsFullError) { out.held.push(t.id); continue; }
+      const hostWait = entry.wait_for_host ? await import('./capable-host-wait.js') : null;
+      if (hostWait && await hostWait.stillWaitingForHost(entry, err)) { out.held.push(t.id); continue; }
       // The user cancelled it while it was placed: nothing started, the cancel is on the task.
       if (err instanceof QueuedStartGoneError) { out.dropped.push(t.id); continue; }
       if (err instanceof SessionExistsError) {
@@ -328,7 +342,8 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
         out.dropped.push(t.id);
         continue;
       }
-      await failLoudly(t, entry, err instanceof Error ? err.message : String(err));
+      const error = err instanceof Error ? err.message : String(err);
+      await failLoudly(t, entry, hostWait ? hostWait.gaveUpWords(entry, error) : error);
       out.failed.push(t.id);
     }
   }

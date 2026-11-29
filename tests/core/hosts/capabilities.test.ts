@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { capabilityWords, hostCapabilities, normalizeTag, type CapabilityInputs } from '../../../src/core/hosts/capabilities.js'
 import { HostSelectorError, parseHostSelector, pickFromFleet } from '../../../src/core/hosts/host-select.js'
-import { fleetPromptLine, NOTE_IN_PROMPT_MAX, promptNote } from '../../../src/core/hosts/fleet-prompt.js'
+import { fleetPromptLine, NOTE_IN_PROMPT_MAX, NOTES_IN_PROMPT_TOTAL, promptNote } from '../../../src/core/hosts/fleet-prompt.js'
 import { buildFleetHost, withPlacement, type FleetHost } from '../../../src/core/hosts/fleet-model.js'
 import type { HostFacts } from '../../../src/providers/host-facts-core.js'
 
@@ -202,7 +202,7 @@ describe('the session prompt\'s host line', () => {
     expect(fleetPromptLine(hosts.slice(0, 1), undefined)).toBe('')
   })
 
-  // The experiment host_notes_in_prompt: each machine's note rides its row; off, the line is as before.
+  // The experiment machine_descriptions: each machine's note rides its row; off, the line is as before.
   const long = 'The person\'s own laptop: borrow it for signed-in websites and iOS builds; never make a sound on it and never take its keyboard or the front window'
   const noted = [
     { ...hosts[0]!, note: `${long}\nSecond line stays in the profile.` },
@@ -217,7 +217,7 @@ describe('the session prompt\'s host line', () => {
     expect(long.startsWith(note.slice(0, -1))).toBe(true)
     expect(line).not.toContain('Second line')
     expect(line).toContain('- "devbox" (Cloud desktop): Linux, cloud, always on, docker, 1 MCP server. This session runs here. The user\'s note: Always on. Tests and builds go here.')
-    expect(line).toContain('A note cut with \u2026 is whole in host_profile_get.')
+    expect(line).toContain('A note cut with \u2026 or left out is whole in host_profile_get.')
     // The signed-in browser is the browser tool, wherever it runs: no machine is picked for it.
     expect(line).toContain('the user\'s own signed-in browser is the browser tool')
     expect(line).not.toContain('"@browser"')
@@ -226,6 +226,15 @@ describe('the session prompt\'s host line', () => {
     expect(fleetPromptLine(noted, 'devbox')).toBe(fleetPromptLine(hosts, 'devbox'))
     expect(fleetPromptLine(noted, 'devbox')).toContain('"@browser" for the user\'s own signed-in browser')
     expect(fleetPromptLine(noted, 'devbox')).not.toContain('note')
+  })
+  it('all notes together stay within their total, so the block cap never pushes the last machines out', () => {
+    const many = Array.from({ length: 9 }, (_, i) => ({ ...hosts[1]!, host: `box-${i}`, label: '', note: `${'word '.repeat(40)}${i}` }))
+    const line = fleetPromptLine([hosts[0]!, ...many], 'devbox', { notes: true })
+    const notes = line.split('\n').map((l) => l.split('. The user\'s note: ')[1] ?? '')
+    expect(notes.join('').length).toBeLessThanOrEqual(NOTES_IN_PROMPT_TOTAL)
+    expect(line).toContain('- "box-8"')
+    expect(line).toContain('or left out is whole in host_profile_get')
+    expect(line.length).toBeLessThan(2_000)
   })
   it('a short note is whole, and no row says a note it does not have', () => {
     expect(promptNote('  Builds here.  ')).toBe('Builds here.')

@@ -154,6 +154,14 @@ function enginePickNote(started: Record<string, unknown>): string {
  */
 export function queuedOutcome(taskId: string, queued: { position?: number; host?: string; reason?: string; running?: unknown[]; cap?: number }): [string, string] {
   const place = typeof queued.position === 'number' && queued.position > 1 ? ` (number ${queued.position} in the waiting list)` : ''
+  if (typeof queued.host === 'string' && queued.host.startsWith('@')) {
+    const what = queued.host.slice(1).split('+').join(' and ')
+    return [
+      `Task ${taskId} is waiting for a machine with ${what}${place}${typeof queued.reason === 'string' && queued.reason ? `: ${clause(queued.reason)}` : ''}. It has not started. Walnut starts it automatically on the first machine with ${what} that comes back, for up to 12 hours.`,
+      'Do not retry the start, and do not do its work yourself: it runs as its own task. task_get shows execution.state '
+        + '"queued" until it starts; if the wait ends first, you are told why.',
+    ]
+  }
   // An older server's queue said how many of the caller's subtasks ran, against its cap.
   const host = typeof queued.host === 'string' && queued.host ? queued.host === '__local__' ? 'this Mac' : queued.host : ''
   const why = host ? `${host} has no room${typeof queued.reason === 'string' && queued.reason ? ` (${queued.reason})` : ''}`

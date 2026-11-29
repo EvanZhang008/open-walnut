@@ -25,9 +25,15 @@ const plugins = [on('calendar', 'Calendar', ['macos']), on('mail', 'Mail', []), 
 describe('the plugins in a machine\'s description', () => {
   it('the leader names every plugin it runs, and why one does not belong there', () => {
     const [line] = pluginLinesFor('__local__', plugins)
-    expect(line).toContain('Plugins whose backend this server runs here: Calendar (needs macos, which this machine lacks:')
-    expect(line).toContain('evans-mac')
-    expect(line).toContain('; Mail; Notes import.')
+    expect(line).toBe('Plugins whose backend this server runs here: Calendar (It needs macos, which this machine lacks: it runs on evans-mac, where Walnut ran before the switch); '
+      + 'Mail; Notes import (its background jobs run on olddev).')
+  })
+  it('never says the leader lacks a word it has or has not reported: a choice of another machine is no lack', () => {
+    const macLeader: PlacementHost[] = [{ host: '__local__', local: true, tags: ['macos'] }, { host: 'family-mac', local: false, tags: ['macos'] }]
+    const chosen: PluginOnHosts = { id: 'calendar', name: 'Calendar', jobsOn: 'family-mac', placement: placePlugin({ id: 'calendar', requires: ['macos'] }, 'family-mac', macLeader) }
+    expect(pluginLinesFor('__local__', [chosen])).toEqual(['Plugins whose backend this server runs here: Calendar (its background jobs run on family-mac).'])
+    const unread: PluginOnHosts = { id: 'calendar', name: 'Calendar', placement: placePlugin({ id: 'calendar', requires: ['macos'] }, undefined, [{ host: '__local__', local: true, tags: [], unknown: ['system'] }]) }
+    expect(pluginLinesFor('__local__', [unread])[0]).not.toContain('lacks')
   })
   it('a host names the plugins whose jobs run there and those that belong there', () => {
     expect(pluginLinesFor('olddev', plugins)).toEqual(['Plugins whose background jobs run here: Notes import.'])

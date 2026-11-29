@@ -11,9 +11,9 @@
  *   3. nothing chosen and the leader (`__local__`) has every word: the leader, as today;
  *   4. else the machine that led before a switch (`formerLeader`, machine-facts.ts), when it has
  *      every word: a Mac-only plugin stays on the Mac when the leader moves to a Linux box;
- *   5. else the one machine that has every word;
- *   6. else nowhere: none has them (`none`), or more than one and nothing says which (`choose`):
- *      a Mac-only plugin is never placed on another person's Mac because it happens to be one.
+ *   5. else nowhere until the person chooses: one or more machines have every word (`choose`, the
+ *      machines in `fits`), or none has them (`none`). A Mac-only plugin is never placed on a Mac
+ *      because it happens to be the only one Walnut knows: it may be another person's.
  *
  * A word a machine has not reported yet (`unknown`) is not a yes: that machine does not fit until it
  * says so, and the reason names it.
@@ -43,18 +43,23 @@ export interface PluginPlacement {
   state: PlacementState
   /** Machines that have every word. */
   fits: string[]
-  /** Whether the person can choose (more than one machine fits); one that fits alone is fixed. */
+  /** Whether the person can choose: some machine fits. */
   choosable: boolean
+  /** The words this server's own machine is known to lack (not those it has not reported yet). */
+  missingHere: string[]
   /** One sentence for a person or an agent. */
   why: string
 }
 
 const nameOf = (h: PlacementHost | undefined, key: string) => (h ? (h.local ? 'this machine' : h.label && h.label !== h.host ? `${h.label} (${h.host})` : h.host) : key)
 
+/** A word the machine has not reported yet (its daemon has not said its system, its iOS tools, ...). */
+const notReported = (h: PlacementHost, w: string) => (h.unknown ?? []).some((u) => u === w || (u === 'system' && ['macos', 'linux', 'windows'].includes(w)))
+
 /** Why a machine does not fit: the words it lacks, and those it has not reported yet. */
 function lacks(h: PlacementHost, requires: readonly string[]): string {
   const missing = missingRequires(requires, h.tags)
-  const unknown = missing.filter((w) => (h.unknown ?? []).some((u) => u === w || (u === 'system' && ['macos', 'linux', 'windows'].includes(w))))
+  const unknown = missing.filter((w) => notReported(h, w))
   const no = missing.filter((w) => !unknown.includes(w))
   return [no.length ? `has no ${no.join(', ')}` : '', unknown.length ? `has not reported ${unknown.join(', ')} yet` : ''].filter(Boolean).join(' and ')
 }
@@ -64,7 +69,9 @@ export function placePlugin(plugin: { id: string; requires?: readonly string[] }
   const chosen = chosenRaw && chosenRaw.trim() && chosenRaw.trim() !== LOCAL ? chosenRaw.trim() : null
   const byKey = new Map(hosts.map((h) => [h.local ? LOCAL : h.host, h] as const))
   const fits = hosts.filter((h) => missingRequires(requires, h.tags).length === 0).map((h) => (h.local ? LOCAL : h.host))
-  const base = { plugin: plugin.id, requires, chosen, fits, choosable: fits.length > 1 }
+  const local = byKey.get(LOCAL)
+  const missingHere = local ? missingRequires(requires, local.tags).filter((w) => !notReported(local, w)) : []
+  const base = { plugin: plugin.id, requires, chosen, fits, choosable: fits.length > 0, missingHere }
   const needs = requires.length ? requires.join(', ') : ''
   if (chosen) {
     const h = byKey.get(chosen)
@@ -77,8 +84,7 @@ export function placePlugin(plugin: { id: string; requires?: readonly string[] }
   if (former && fits.includes(former)) {
     return { ...base, placeOn: former, state: 'placed', why: `It needs ${needs}, which this machine lacks: it runs on ${nameOf(byKey.get(former), former)}, where Walnut ran before the switch.` }
   }
-  if (fits.length === 1) return { ...base, placeOn: fits[0]!, state: 'placed', why: `It needs ${needs}: only ${nameOf(byKey.get(fits[0]!), fits[0]!)} has it.` }
+  if (fits.length === 1) return { ...base, placeOn: null, state: 'choose', why: `It needs ${needs}, which this machine lacks; only ${nameOf(byKey.get(fits[0]!), fits[0]!)} has it: choose it to run there.` }
   if (fits.length > 1) return { ...base, placeOn: null, state: 'choose', why: `It needs ${needs}, which this machine lacks, and ${fits.length} machines have it: choose which one it runs on.` }
-  const local = byKey.get(LOCAL)
   return { ...base, placeOn: null, state: 'none', why: `It needs ${needs}${local ? `; this machine ${lacks(local, requires)}` : ''}, and no machine Walnut knows has it.` }
 }

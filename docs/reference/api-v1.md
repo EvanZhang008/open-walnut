@@ -2101,7 +2101,9 @@ daemon predates the capability has `now` and `history` null.
   room; `409 no_capable_host` with a sentence naming who has it and why none can take
   it now, `400 bad_selector`. `POST /tasks/:id/start` and the `task_create` op take the
   same selector as `host: "@ios"` and resolve it here (the op before it creates the
-  task, so a refusal makes none).
+  task, so a refusal makes none). With the experiment `wait_for_capable_host`, an agent's
+  start whose capable hosts are all out of reach answers `202 { started: false, queued:
+  { host: "@ios", reason } }` instead and waits for one (docs/reference/leader-switch.md).
 - `POST /api/v1/hosts/:host/boot-start` → `200 { host: FleetHost }`: the Overview's
   "Set up" button. The host's boot start keeper probes it now and, when a setup is
   due (never after a failed attempt within its hold, never after the user ran

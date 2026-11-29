@@ -54,6 +54,10 @@ describe('a probe is stamped with the machine it was taken on', () => {
     const p = await recordProbedFacts('__local__', facts(process.platform));
     expect(p.probed?.machineId).toBe(await readMachineId());
   });
+  it('on __local__, this machine\'s own id even when the daemon said another (one run under another HOME)', async () => {
+    const p = await recordProbedFacts('__local__', facts(process.platform), OTHER_ID);
+    expect(p.probed?.machineId).toBe(await readMachineId());
+  });
   it('on another alias, the id the caller had from the daemon\'s hello', async () => {
     const p = await recordProbedFacts('devbox', facts('linux'), OTHER_ID);
     expect(p.probed?.machineId).toBe(OTHER_ID);
@@ -81,6 +85,24 @@ describe('__local__ read on a machine that never took its probe', () => {
     const caps = hostCapabilities({ probed: p.probed ?? null, kind: p.kind, local: true, declared: [] } as never);
     expect(caps.tags).not.toContain('ios');
     expect(caps.tags).not.toContain('macos');
+  });
+
+  it('a new id on this system under this machine\'s name is this machine with a fresh home: its note stays', async () => {
+    await writeRaw('__local__', { host: '__local__', kind: 'private-cloud-vm', kindReasons: [], userNote: 'The pod.',
+      probed: { ...facts(process.platform, { fqdn: `${os.hostname()}.example.internal` }), machineId: OTHER_ID }, observed: { repoPaths: {}, reaches: {} }, updatedAt: 'x' });
+    const p = await readHostProfile('__local__');
+    expect(p.userNote).toBe('The pod.');
+    expect(p.probed?.machineId).toBe(OTHER_ID);
+    expect(p.formerMachine).toBeUndefined();
+  });
+
+  it('a new id under another name is another machine; a second move never drops the note the first one kept', async () => {
+    await writeRaw('__local__', { host: '__local__', kind: 'laptop', kindReasons: [],
+      probed: { ...facts(process.platform, { fqdn: 'some-other-machine' }), machineId: OTHER_ID },
+      formerMachine: { at: 'x', kind: 'laptop', kindReasons: [], userNote: 'Moved by the first read.' }, observed: { repoPaths: {}, reaches: {} }, updatedAt: 'x' });
+    const p = await readHostProfile('__local__');
+    expect(p.probed).toBeUndefined();
+    expect(p.formerMachine?.userNote).toBe('Moved by the first read.');
   });
 
   it('an unstamped probe of another OS (written before the stamp) is another machine\'s too', async () => {
