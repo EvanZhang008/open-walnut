@@ -15,6 +15,8 @@
  *    button over a selection;
  *  - the view (zoom, scroll) and the editor's instance id as data attributes on its box, which
  *    the browser tests read to prove full screen kept the same editor and view;
+ *  - the style panel at the bottom left, folding away (style-panel.tsx), and lists in text boxes
+ *    (text-lists.ts);
  *  - with `onActivity`, the person's steps (drawing-activity.ts): drawn, changed, removed,
  *    selected, pointed at. A scene loaded from outside is a new baseline, never a step.
  */
@@ -29,6 +31,9 @@ import { libraryFingerprint, parseLibraryItems, tabLibrary, takeAddLibrary, type
 import { applyDiagram, boundsOf, diagramSource, type Bounds, type DiagramEditor } from './drawing-diagram';
 import { ActivityTracker, type Activity, type ActivityElement } from './drawing-activity';
 import { pillTop, type SelectionPill } from './canvas-overlay';
+import { attachListContinuation } from './text-lists';
+import { StylePanelToggle, stylePanelWanted } from './style-panel';
+import { isBoolean, usePageView } from '@/utils/view-memory';
 
 export interface DiagramInput {
   elements: Array<Record<string, unknown>>;
@@ -181,6 +186,12 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
   const instance = useMemo(() => randomId(), []);
   const [pill, setPill] = useState<Pill | null>(null);
   const pillKey = useRef('');
+  // The style panel: kept folded or open; its key shows while the editor shows the panel, never in
+  // the editor's phone layout (its panel sits elsewhere there). The phone test is the editor's own.
+  const [stylesShown, setStylesShown] = usePageView<boolean>('drawing', 'stylePanel', true, isBoolean);
+  const [stylesWanted, setStylesWanted] = useState(false);
+  const stylesWantedRef = useRef(false);
+  const [phoneLayout, setPhoneLayout] = useState(false);
   const view = useRef('');
   // The library this editor shows, by fingerprint: what came from the store is not handed back.
   const libraryShown = useRef(library.isLoaded() ? libraryFingerprint(library.items()) : '');
@@ -265,6 +276,22 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
     return () => el.removeEventListener('keydown', onKey, true);
   }, []);
 
+  // Enter in a list item starts the next item (text-lists.ts).
+  useEffect(() => (host.current ? attachListContinuation(host.current) : undefined), []);
+
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const { width, height } = el.getBoundingClientRect();
+      setPhoneLayout(width < 730 || (height < 500 && width < 1000));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   // The tab's library: shown here, and kept in step with every other editor and the server.
   const showLibrary = (items: LibraryItem[]) => {
     const editor = api.current;
@@ -336,6 +363,11 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
         el.dataset.scrollY = String(Math.round(appState.scrollY));
       }
     }
+    const wanted = stylePanelWanted(elements, appState);
+    if (wanted !== stylesWantedRef.current) {
+      stylesWantedRef.current = wanted;
+      setStylesWanted(wanted);
+    }
     const next = menu ? pillFor(elements, appState) : null;
     const key = next ? `${next.x}|${next.y}|${next.below}|${next.height}` : '';
     if (key !== pillKey.current) {
@@ -345,7 +377,7 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
   };
 
   return (
-    <div ref={host} className="drawing-canvas-host" data-editor-instance={instance}
+    <div ref={host} className="drawing-canvas-host" data-editor-instance={instance} data-styles={stylesShown ? 'shown' : 'folded'}
       onClickCapture={(e) => {
         // The editor's own Browse libraries link: Walnut's catalog instead (see the top of this file).
         const link = e.target instanceof Element ? e.target.closest('a.library-menu-browse-button') : null;
@@ -423,6 +455,7 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
         <WelcomeScreen.Hints.HelpHint />
       </WelcomeScreen>
     </Excalidraw>
+      {stylesWanted && !phoneLayout && <StylePanelToggle shown={stylesShown} onToggle={() => setStylesShown((v) => !v)} />}
       {menu && pill && !diagramBusy && (
         <button type="button" className="btn btn-sm drawing-diagram-pill" data-below={pill.below ? 'true' : undefined}
           style={{ left: pill.x, top: pillTop(pill, bottomRoom) }}

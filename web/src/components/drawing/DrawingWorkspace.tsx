@@ -118,6 +118,7 @@ function Icon({ d }: { d: string }) {
 }
 const ICON = {
   list: 'M4 5h16v14H4zM9 5v14',
+  fold: 'M15 6l-6 6 6 6',
   enter: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   exit: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
   close: 'M6 6l12 12M18 6 6 18',
@@ -694,6 +695,7 @@ export function DrawingWorkspace(props: DrawingWorkspaceProps) {
             <button type="button" className="drawing-quiet-button drawing-workspace-new" onClick={() => void createNew()} disabled={!!busy}>
               <Icon d={ICON.plus} /><span>New drawing</span>
             </button>
+            <button type="button" className="btn btn-icon btn-sm drawing-workspace-files-hide" data-choice-exempt="icon button that folds the drawings list away" aria-label="Hide drawings list" title="Hide drawings list" onClick={() => setFilesShown(false)}><Icon d={ICON.fold} /></button>
           </div>
           {listError && <UnavailableState size="section" title="Couldn't load the drawings" detail={listError} onRetry={refreshList} />}
           {list && list.length === 0 && !listError && <EmptyState size="section" title={scoped ? 'No drawings in this task yet' : 'No drawings here yet'} />}

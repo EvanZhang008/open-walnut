@@ -84,6 +84,8 @@
   font-size: var(--font-size-sm);
   font-weight: 500;
 }
+.drawing-workspace-files-head > span:first-child { margin-right: auto; }
+.drawing-workspace-files-head .drawing-workspace-files-hide { margin-left: -6px; color: var(--fg-muted); }
 .drawing-workspace .drawing-workspace-new { border-color: transparent; padding: 0 8px; }
 .drawing-workspace .drawing-workspace-new:not(:disabled) { color: var(--fg-secondary); }
 .drawing-workspace .drawing-workspace-new:hover:not(:disabled) { color: var(--fg); }
@@ -435,3 +437,25 @@
 .drawing-assistant-intro ul { margin: 0; padding-left: 18px; color: var(--fg-muted); }
 .drawing-assistant-head-gap { flex: 1 1 auto; }
 .drawing-assistant-open-task { height: 26px; padding: 0 10px; border-radius: var(--radius-full); font-size: var(--font-size-sm); }
+
+/* The editor's style panel (stroke, background, font, layers) at the bottom left, above the zoom
+   bar and its Style key, folding away (style-panel.tsx). The editor places it at the top left under
+   its menu button; its box is the editor's inset layer, so bottom/left here are from that inset.
+   !important on max-height: the editor writes its own as an inline style. */
+.drawing-canvas-host { --drawing-zoom-bar: 36px; --drawing-style-key: 28px; }
+.drawing-canvas-host .excalidraw:not(.excalidraw--mobile) .App-menu__left {
+  top: auto;
+  left: 0;
+  bottom: calc(var(--drawing-zoom-bar) + var(--drawing-style-key) + 16px);
+  max-height: calc(100% - var(--drawing-zoom-bar) - var(--drawing-style-key) - 16px - 56px) !important;
+}
+.drawing-canvas-host[data-styles="folded"] .excalidraw:not(.excalidraw--mobile) .App-menu__left { display: none; }
+.drawing-style-toggle {
+  --btn-under: var(--bg);
+  position: absolute;
+  z-index: 3;
+  left: 1rem;
+  bottom: calc(1rem + var(--drawing-zoom-bar) + 8px);
+  height: var(--drawing-style-key);
+  gap: 6px;
+}
