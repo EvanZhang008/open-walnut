@@ -5,7 +5,7 @@
  * there was logged by the browser on every read (a 404 for each plugin without jobs).
  * A test server places no jobs, which is one of those normal states.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { Server as HttpServer } from 'node:http';
 import fs from 'node:fs/promises';
 
@@ -135,6 +135,11 @@ describe('plugin jobs routes', () => {
     const hosts = 'hosts:\n  oldmac:\n    hostname: oldmac.example.test\n    label: Old Mac\n'
     await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\n${hosts}plugins:\n  jira:\n    base_url: https://tracker.example.test\n    auth:\n      type: pat\n      token: fake-token-a\n`)
     const { setPluginBackendAnswers } = await import('../../src/core/plugins/backend-elsewhere.js')
+    const { answerBackendLeader } = await import('../../src/core/plugins/backend-leader-door.js')
+    // The experiment was on in the test before: a save tells the runner, which stops and clears the
+    // loader's answers. Wait for it to be gone, so the answers set here stay.
+    expect((await api('PUT', '/api/config', { user: { name: 'Tester' } })).status).toBe(200)
+    await vi.waitFor(async () => expect((await answerBackendLeader({ hostKey: 'oldmac', machineId: null }, 'POST', '/plugin-backend/write', async () => ({}))).status).toBe(404), { timeout: 30_000, interval: 100 })
     setPluginBackendAnswers({ elsewhere: (id) => (id === 'jira' ? 'Its backend runs on oldmac.' : null), heldOn: (id) => (id === 'jira' ? 'oldmac' : null) })
     try {
       const saved = await api('PUT', '/api/config', { plugins: { jira: { base_url: 'https://tracker.example.test', auth: { type: 'pat', token: 'fake-token-b' } } } })
