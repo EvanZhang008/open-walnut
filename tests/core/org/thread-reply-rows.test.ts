@@ -16,28 +16,34 @@ vi.mock('../../../src/core/session-message-queue.js', () => ({
   findQueuedMessage: async (id: string) => queue.rows.get(id) ?? null,
   deleteMessage: async (_sid: string, id: string) => { queue.deleted.push(id); return queue.rows.delete(id); },
 }));
-const host = vi.hoisted(() => ({ fn: null as null | ((sid: string, id: string) => Promise<boolean | null>), calls: [] as Array<[string, string]> }));
+const host = vi.hoisted(() => ({
+  fn: null as null | ((sid: string, id: string) => Promise<boolean | null>), calls: [] as Array<[string, string]>,
+  where: 'unknown' as 'queued' | 'went' | 'none' | 'unknown', asked: [] as Array<[string, string]>,
+}));
 vi.mock('../../../src/core/sessions/host-queue-rows.js', () => ({
   discardOnHost: async (sid: string, id: string) => { host.calls.push([sid, id]); return host.fn ? host.fn(sid, id) : null; },
+  hostRowOf: async (sid: string, id: string) => { host.asked.push([sid, id]); return host.where; },
 }));
 const judged = vi.hoisted(() => new Map<string, string>());
 vi.mock('../../../src/core/sessions/judge-of.js', () => ({ judgingHostOf: (sid: string) => judged.get(sid) ?? null }));
 
 import {
-  CLAIM_SETTLES_MS, backToPending, carries, ledgerDaysSince, ledgerTrailsOf, placeOfRow, placeUnplaced, rowsOf, sendsAgain, takeBackAllRows, trailFact, type RowFacts,
+  CLAIM_SETTLES_MS, HOST_CHECK_AFTER_MS, backToPending, needsHostCheck, placeByHostAnswer, trailSession, carries, ledgerDaysSince, ledgerTrailsOf, placeOfRow, placeUnplaced, rowsOf, sendsAgain, takeBackAllRows, trailFact, type RowFacts,
 } from '../../../src/core/org/thread-reply-rows.js';
 import { recordDelivery } from '../../../src/core/sessions/delivery-ledger.js';
 import { normalizeThreads, type ThreadDelivery, type ThreadMessage } from '../../../src/core/org/threads-model.js';
 
 const facts = (f: Partial<RowFacts>): RowFacts => ({ inQueueHere: false, wentOutAsLine: false, trail: null, earlierWent: false, mappedHere: false, claimAgeMs: 0, ...f });
-const onHost = (state: NonNullable<RowFacts['trail']>['state']) => ({ trail: { state, onHost: true } });
-const here = (state: NonNullable<RowFacts['trail']>['state']) => ({ trail: { state, onHost: false } });
+const onHost = (state: NonNullable<RowFacts['trail']>['state'], current = true) => ({ trail: { state, onHost: true, current } });
+const here = (state: NonNullable<RowFacts['trail']>['state']) => ({ trail: { state, onHost: false, current: true } });
 
 beforeEach(() => {
   queue.rows.clear();
   queue.deleted.length = 0;
   host.fn = null;
   host.calls.length = 0;
+  host.where = 'unknown';
+  host.asked.length = 0;
   judged.clear();
 });
 
@@ -66,6 +72,25 @@ describe('placeOfRow: where a claimed reply\'s row is', () => {
       expect(placeOfRow(facts({ ...onHost(s), claimAgeMs: 3 * 3600_000 }))).toBe('waits-on-host');
       expect(placeOfRow(facts({ ...onHost(s), mappedHere: true, claimAgeMs: 1_000 }))).toBe('waits-on-host');
     }
+  });
+
+  it('queued or parked on a host-held session that is no longer the owner\'s current one: moved, sent again (review M1)', () => {
+    for (const s of ['queued', 'parked'] as const) {
+      expect(placeOfRow(facts({ ...onHost(s, false), mappedHere: true, claimAgeMs: 1_000 }))).toBe('session-moved');
+    }
+    expect(sendsAgain('session-moved')).toBe(true);
+    expect(sendsAgain('waits-on-host')).toBe(false);
+  });
+
+  it('a day on the host: the host is asked; went is delivered, none is lost, no answer still waits (review M1)', () => {
+    expect(needsHostCheck(HOST_CHECK_AFTER_MS, HOST_CHECK_AFTER_MS)).toBe(true);
+    expect(needsHostCheck(HOST_CHECK_AFTER_MS - 1, HOST_CHECK_AFTER_MS)).toBe(false);
+    // The row moved on the host lately (put back in line): not yet.
+    expect(needsHostCheck(2 * HOST_CHECK_AFTER_MS, 60_000)).toBe(false);
+    expect(placeByHostAnswer('went')).toBe('delivered');
+    expect(placeByHostAnswer('none')).toBe('lost');
+    expect(placeByHostAnswer('queued')).toBe('waits-on-host');
+    expect(placeByHostAnswer('unknown')).toBe('waits-on-host');
   });
 
   it('cancelled (a Stop handed it back to the composer): taken back, as the live event reads it', () => {
@@ -154,12 +179,32 @@ describe('the ledger, read only for the days a claim spans', () => {
     expect(await ledgerTrailsOf(new Set(), at)).toEqual(new Map());
   });
 
-  it('trailFact: onHost only for a session another host holds', async () => {
+  const step = (sessionId?: string) => ({ at: '2026-11-29T10:00:00.000Z', step: 'queued' as const, id: 'q', ...(sessionId ? { sessionId } : {}) });
+
+  it('trailSession: the session its last step names (a row moves with its session; review M1)', () => {
+    expect(trailSession({ id: 'q', state: 'queued', sessionId: 'sid-old', steps: [step('sid-old'), step('sid-new'), step()] })).toBe('sid-new');
+    expect(trailSession({ id: 'q', state: 'queued', steps: [step()] })).toBeUndefined();
+    expect(trailSession(undefined)).toBeUndefined();
+  });
+
+  it('trailFact: onHost only for a session another host holds; current only for the owner\'s session (none known: current)', async () => {
     judged.set('sid-devbox', 'devbox');
-    expect(await trailFact({ id: 'q', state: 'parked', sessionId: 'sid-devbox', steps: [] })).toEqual({ state: 'parked', onHost: true });
-    expect(await trailFact({ id: 'q', state: 'parked', sessionId: 'sid-mac', steps: [] })).toEqual({ state: 'parked', onHost: false });
-    expect(await trailFact({ id: 'q', state: 'parked', steps: [] })).toEqual({ state: 'parked', onHost: false });
+    expect(await trailFact({ id: 'q', state: 'parked', sessionId: 'sid-devbox', steps: [step('sid-devbox')] }, 'sid-devbox')).toEqual({ state: 'parked', onHost: true, current: true });
+    expect(await trailFact({ id: 'q', state: 'parked', sessionId: 'sid-devbox', steps: [step('sid-devbox')] }, 'sid-other')).toEqual({ state: 'parked', onHost: true, current: false });
+    expect(await trailFact({ id: 'q', state: 'parked', sessionId: 'sid-devbox', steps: [step('sid-devbox')] })).toEqual({ state: 'parked', onHost: true, current: true });
+    // The first step's session is not where the row is now.
+    expect(await trailFact({ id: 'q', state: 'parked', sessionId: 'sid-devbox', steps: [step('sid-devbox'), step('sid-mac')] }, 'sid-devbox')).toEqual({ state: 'parked', onHost: false, current: false });
+    expect(await trailFact({ id: 'q', state: 'parked', steps: [] })).toEqual({ state: 'parked', onHost: false, current: true });
     expect(await trailFact(undefined)).toBeNull();
+  });
+
+  it('ledgerTrailsOf reads appended lines on a later read, and the day before the claim', async () => {
+    const at = new Date().toISOString();
+    const yesterday = new Date(Date.now() - 24 * 3600_000).toISOString();
+    await recordDelivery({ step: 'queued', id: 'qm-reply-late', sessionId: 'sid-devbox', at: yesterday });
+    expect((await ledgerTrailsOf(new Set(['qm-reply-late']), at)).get('qm-reply-late')?.state).toBe('queued');
+    await recordDelivery({ step: 'written', id: 'qm-reply-late', sessionId: 'sid-devbox', at });
+    expect((await ledgerTrailsOf(new Set(['qm-reply-late']), at)).get('qm-reply-late')?.state).toBe('written');
   });
 });
 
@@ -194,12 +239,43 @@ describe('before a reply is sent again, every row of it is taken back', () => {
 
 describe('placeUnplaced', () => {
   const reply = (d: Partial<ThreadDelivery>): ThreadMessage => ({ id: 'm1', at: 'x', text: 'Plant them', via: 'follow-up', delivery: { state: 'claimed', at: new Date(Date.now() - 20 * 60_000).toISOString(), ...d } } as ThreadMessage);
-  const trail = (id: string, state: NonNullable<RowFacts['trail']>['state'], sessionId = 'sid-devbox') => [id, { id, state, sessionId, steps: [] }] as const;
+  const trail = (id: string, state: NonNullable<RowFacts['trail']>['state'], sessionId = 'sid-devbox', at = new Date().toISOString()) => [id, { id, state, sessionId, steps: [{ at, step: state as 'queued', id, sessionId }] }] as const;
+  const dayAgo = () => new Date(Date.now() - HOST_CHECK_AFTER_MS - 60_000).toISOString();
 
   it('a row parked on the host: waits there, nothing asked or taken back', async () => {
     judged.set('sid-devbox', 'devbox');
     expect(await placeUnplaced(reply({ queued: 'qm-1' }), new Map([trail('qm-1', 'parked')]), false, async () => 'sid-devbox')).toEqual({ place: 'waits-on-host' });
     expect(host.calls).toEqual([]);
+  });
+
+  it('parked on a host session that is no longer the owner\'s: taken back on that old session first, then sent again', async () => {
+    judged.set('sid-old', 'devbox');
+    host.fn = async () => true;
+    expect(await placeUnplaced(reply({ queued: 'qm-1' }), new Map([trail('qm-1', 'parked', 'sid-old')]), false, async () => 'sid-now')).toEqual({ place: 'session-moved', ready: true });
+    expect(host.calls).toEqual([['sid-old', 'qm-1']]);
+    // The old host cannot be asked: not sent.
+    host.fn = async () => { throw new Error('link down'); };
+    expect(await placeUnplaced(reply({ queued: 'qm-1' }), new Map([trail('qm-1', 'parked', 'sid-old')]), false, async () => 'sid-now')).toEqual({ place: 'session-moved', ready: false });
+  });
+
+  it('a day on the host: asked once where the row is, on the session it is in; the answer places it', async () => {
+    judged.set('sid-devbox', 'devbox');
+    const old = (d: Partial<ThreadDelivery>) => reply({ at: dayAgo(), ...d });
+    const parked = () => new Map([trail('qm-1', 'parked', 'sid-devbox', dayAgo())]);
+    host.where = 'queued';
+    expect(await placeUnplaced(old({ queued: 'qm-1' }), parked(), false, async () => 'sid-devbox')).toEqual({ place: 'waits-on-host' });
+    expect(host.asked).toEqual([['sid-devbox', 'qm-1']]);
+    host.where = 'unknown';
+    expect(await placeUnplaced(old({ queued: 'qm-1' }), parked(), false, async () => 'sid-devbox')).toEqual({ place: 'waits-on-host' });
+    host.where = 'went';
+    expect(await placeUnplaced(old({ queued: 'qm-1' }), parked(), false, async () => 'sid-devbox')).toEqual({ place: 'delivered', row: 'qm-1' });
+    host.where = 'none';
+    host.fn = async () => false;
+    expect(await placeUnplaced(old({ queued: 'qm-1' }), parked(), false, async () => 'sid-devbox')).toEqual({ place: 'lost', ready: true });
+    // Younger than a day: the host is not asked.
+    host.asked.length = 0;
+    expect(await placeUnplaced(reply({ queued: 'qm-1' }), new Map([trail('qm-1', 'parked')]), false, async () => 'sid-devbox')).toEqual({ place: 'waits-on-host' });
+    expect(host.asked).toEqual([]);
   });
 
   it('delivered names the row that went: the current one, else the earlier one', async () => {

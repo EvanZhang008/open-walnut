@@ -23,7 +23,7 @@ import type { SessionRecord } from '../types.js';
 import { threadsPopUpNow } from './thread-popup-rules.js';
 import { oneIdNow } from './thread-one-id.js';
 import { deliveryOpen, type FileMessageResult, type OrgThread, type ThreadDelivery, type ThreadMessage, type ThreadWriter } from './threads-model.js';
-import { backToPending, carries, ledgerTrailsOf, placeUnplaced, rowsOf, takeBackRow, withdrawOnHost } from './thread-reply-rows.js';
+import { REPLY_ROW_PREFIX, backToPending, carries, ledgerTrailsOf, placeUnplaced, rowsOf, takeBackRow, withdrawOnHost } from './thread-reply-rows.js';
 import type { QueuedMessage } from '../session-queue-store.js';
 import type { DeliveryTrail } from '../sessions/delivery-ledger.js';
 
@@ -116,7 +116,7 @@ async function deliverPending(owner: string): Promise<void> {
   if (!session) return;
   const store = await import('./threads-store.js');
   const at = new Date().toISOString();
-  const qm = `qm-reply-${crypto.randomUUID()}`;
+  const qm = `${REPLY_ROW_PREFIX}${crypto.randomUUID()}`;
   // One sender per message: his own replies go as his, an agent's as its own.
   let human: boolean | undefined;
   const claimed = await store.updateReplyDeliveries(owner, (t, m) => {

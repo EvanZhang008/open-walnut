@@ -52,7 +52,7 @@ const olderHost = (err: unknown) => err instanceof Error && /: no_such_member$/.
  * One call to the host that runs `sessionId`, ended at `ms` by the link itself (leader-side.ts
  * callHost drops its pending request then; a call already running on the host may still finish).
  */
-async function askHost(sessionId: string, member: 'readParkedRows' | 'sendQueuedRowNow' | 'discardQueuedRow', args: unknown[], ms: number): Promise<unknown> {
+async function askHost(sessionId: string, member: 'readParkedRows' | 'sendQueuedRowNow' | 'discardQueuedRow' | 'queuedRowOf', args: unknown[], ms: number): Promise<unknown> {
   const { onJudgingHost } = await import('./host-judged-controls.js')
   return onJudgingHost(sessionId, member, args, { timeoutMs: ms })
 }
@@ -123,6 +123,26 @@ export async function hostParkedRows(sessionId: string, known: ReadonlySet<strin
 export async function withHostParkedRows<T extends { id: string }>(sessionId: string, own: T[]): Promise<{ rows: Array<T | (QueuedMessage & { onHost: true })>; partial?: true }> {
   const onHost = await hostParkedRows(sessionId, new Set(own.map((m) => m.id)))
   return { rows: [...own, ...onHost.rows], ...(onHost.partial ? { partial: true as const } : {}) }
+}
+
+/** Where a row is on the host that runs its session (hostRowOf); `unknown`: no host, an older one, or it did not answer. */
+export type HostRowAnswer = 'queued' | 'went' | 'none' | 'unknown'
+
+/**
+ * Where row `messageId` is on the host that runs `sessionId` (host-lifecycle.ts queuedRowOf), within
+ * HOST_ROWS_MS. Read only: nothing is done on the host. A host that cannot answer is `unknown`, which
+ * a caller treats as "still there" (never a copy here).
+ */
+export async function hostRowOf(sessionId: string, messageId: string): Promise<HostRowAnswer> {
+  const host = await hostOf(sessionId)
+  if (!host) return 'unknown'
+  try {
+    const r = await askHost(sessionId, 'queuedRowOf', [messageId], HOST_ROWS_MS) as { at?: unknown } | null
+    return r?.at === 'queued' || r?.at === 'went' || r?.at === 'none' ? r.at : 'unknown'
+  } catch (err) {
+    log.session.info('host queue rows: the host did not say where a row is; taken as still there', { sessionId, host, messageId, error: errText(err) })
+    return 'unknown'
+  }
 }
 
 /**

@@ -11,10 +11,16 @@
  *   in this server's queue (or on its way into one)       here          the claim stands
  *   went out as a line here, or the ledger says
  *     `written`/`read` (an earlier row of it too)          delivered     marked delivered, never sent again
- *   the ledger says `queued`/`parked` on a session
- *     whose queue another host holds                       waits-on-host the claim stands, however old,
- *                                                                        across restarts (the row is mapped
- *                                                                        again for its delivered event)
+ *   the ledger says `queued`/`parked` on the owner's
+ *     current session, whose queue another host holds      waits-on-host the claim stands across restarts
+ *                                                                        (the row is mapped again for its
+ *                                                                        delivered event); a day on, the
+ *                                                                        host is asked once a sweep where
+ *                                                                        the row is (`went`: delivered,
+ *                                                                        `none`: lost; no answer: stands)
+ *   the same on a session that is no longer the owner's
+ *     (a move, a new session, a fork)                      session-moved sent again to the current session,
+ *                                                                        taken back on the old one first
  *   the ledger says `cancelled` (a Stop handed it back
  *     to the composer)                                     taken-back    dropped, as the live event does
  *   the ledger says `removed`/`failed`/`dropped`           left-unsent   sent again (rows taken back first)
@@ -23,30 +29,39 @@
  *   otherwise                                              lost          sent again (rows taken back first)
  *
  * The ledger (sessions/delivery-ledger.ts) is read only for claimed replies whose row is not found
- * here, once a sweep, only the days since the oldest such claim. A reply sent again keeps the ids it
+ * here, once a sweep, from the day before the oldest such claim, parsing only what was appended since
+ * the last sweep (delivery-ledger-tail.ts). A trail's session is the one its last step names (a row
+ * moves with its session). A reply sent again keeps the ids it
  * was sent under (`delivery.earlierRows`), so a read, a withdrawal or a delivered event of any of them
  * settles it; and before it is sent again every row of it is taken back here and on the host, which
  * must answer: a host that cannot be asked keeps the claim for the next sweep, never a second copy.
  */
 import { log } from '../../logging/index.js';
-import type { DeliveryState, DeliveryTrail } from '../sessions/delivery-ledger.js';
+import type { DeliveryLine, DeliveryState, DeliveryTrail } from '../sessions/delivery-ledger.js';
 import type { QueuedMessage } from '../session-queue-store.js';
 import type { ThreadDelivery, ThreadMessage } from './threads-model.js';
 
 /** A claim this young whose row left the queue with no step on record waits for its delivered event. */
 export const CLAIM_SETTLES_MS = 10 * 60_000;
+/** A claim standing on the host this long has the host asked where its row is. */
+export const HOST_CHECK_AFTER_MS = 24 * 3600_000;
+/** Every queue row of a reply is minted under this prefix (thread-reply.ts deliverPending). */
+export const REPLY_ROW_PREFIX = 'qm-reply-';
 /** The rows a reply keeps naming (a reply sent this often again is already a fault the log shows). */
 const EARLIER_ROWS_MAX = 20;
 
-export type RowPlace = 'here' | 'delivered' | 'waits-on-host' | 'taken-back' | 'left-unsent' | 'settling' | 'lost';
+export type RowPlace = 'here' | 'delivered' | 'waits-on-host' | 'session-moved' | 'taken-back' | 'left-unsent' | 'settling' | 'lost';
 
 export interface RowFacts {
   /** The row is in this server's queue, or on its way into one (findQueuedMessage). */
   inQueueHere: boolean;
   /** It went out as a line from this server's queue (session-queue-lines.ts wentOutAsLine). */
   wentOutAsLine: boolean;
-  /** The ledger's trail of the row: where its steps got it, and whether another host holds its session's queue. */
-  trail: { state: DeliveryState; onHost: boolean } | null;
+  /**
+   * The ledger's trail of the row: where its steps got it, whether another host holds its session's
+   * queue, and whether that session is still the owner's current one.
+   */
+  trail: { state: DeliveryState; onHost: boolean; current: boolean } | null;
   /** An earlier row of the reply reads `written` or `read` in the ledger. */
   earlierWent: boolean;
   /** This process mapped the row when it queued it (its delivered event is listened for). */
@@ -60,7 +75,7 @@ export function placeOfRow(f: RowFacts): RowPlace {
   if (f.wentOutAsLine) return 'delivered';
   const s = f.trail?.state;
   if (s === 'read' || s === 'written' || f.earlierWent) return 'delivered';
-  if ((s === 'queued' || s === 'parked') && f.trail!.onHost) return 'waits-on-host';
+  if ((s === 'queued' || s === 'parked') && f.trail!.onHost) return f.trail!.current ? 'waits-on-host' : 'session-moved';
   if (s === 'cancelled') return 'taken-back';
   if (s === 'removed' || s === 'failed' || s === 'dropped') return 'left-unsent';
   // No trail, or one that does not say where it is (a row of a session judged here that left this
@@ -70,7 +85,15 @@ export function placeOfRow(f: RowFacts): RowPlace {
 }
 
 /** A place that sends the reply again. */
-export const sendsAgain = (p: RowPlace): boolean => p === 'left-unsent' || p === 'lost';
+export const sendsAgain = (p: RowPlace): boolean => p === 'left-unsent' || p === 'session-moved' || p === 'lost';
+
+/** A claim waiting on the host has the host asked where its row is once both it and the row's last step are a day old. Pure. */
+export const needsHostCheck = (claimAgeMs: number, lastStepAgeMs: number): boolean => claimAgeMs >= HOST_CHECK_AFTER_MS && lastStepAgeMs >= HOST_CHECK_AFTER_MS;
+
+/** The host's answer to where a waiting row is: it went (delivered), it has none (lost), else it still waits. Pure. */
+export function placeByHostAnswer(answer: 'queued' | 'went' | 'none' | 'unknown'): RowPlace {
+  return answer === 'went' ? 'delivered' : answer === 'none' ? 'lost' : 'waits-on-host';
+}
 
 /** Every queue row the reply was sent under, oldest first. */
 export function rowsOf(d: ThreadDelivery | undefined): string[] {
@@ -95,20 +118,40 @@ export function ledgerDaysSince(sinceIso: string, nowMs: number, keepDays: numbe
   return Math.max(1, Math.min(keepDays, day(nowMs) - day(since) + 1));
 }
 
-/** The ledger's trails of these rows, read from the day of `sinceIso` on (async, chunked: never a long parse on the loop). */
+/** Lines about a reply's rows: the only ones the sweep reads (kept by the tail reader). */
+const replyLine = (l: DeliveryLine): boolean => !!l.id?.startsWith(REPLY_ROW_PREFIX) || !!l.ids?.some((x) => x.startsWith(REPLY_ROW_PREFIX));
+let tail: { read(days: number, nowMs?: number): Promise<DeliveryLine[]> } | null = null;
+
+/**
+ * The ledger's trails of these rows, from the day before `sinceIso` on (an earlier row of a reply was
+ * claimed before its current claim; review L2), each file parsed only past what an earlier read took
+ * (async, chunked: never a long parse on the loop).
+ */
 export async function ledgerTrailsOf(ids: ReadonlySet<string>, sinceIso: string, nowMs = Date.now()): Promise<Map<string, DeliveryTrail>> {
   if (!ids.size) return new Map();
-  const { DELIVERY_KEEP_DAYS, readDeliveryLines, trailsOf } = await import('../sessions/delivery-ledger.js');
-  const lines = (await readDeliveryLines(ledgerDaysSince(sinceIso, nowMs, DELIVERY_KEEP_DAYS), nowMs))
+  const [{ DELIVERY_KEEP_DAYS, trailsOf }, { deliveryLineTail }] = await Promise.all([import('../sessions/delivery-ledger.js'), import('../sessions/delivery-ledger-tail.js')]);
+  tail ??= deliveryLineTail(replyLine);
+  const lines = (await tail.read(Math.min(DELIVERY_KEEP_DAYS, ledgerDaysSince(sinceIso, nowMs, DELIVERY_KEEP_DAYS) + 1), nowMs))
     .filter((l) => (!!l.id && ids.has(l.id)) || !!l.ids?.some((x) => ids.has(x)));
   return new Map(trailsOf(lines).filter((t) => ids.has(t.id)).map((t) => [t.id, t] as const));
 }
 
-/** A trail as the rule reads it: its state, and whether another host holds its session's queue. */
-export async function trailFact(t: DeliveryTrail | undefined): Promise<RowFacts['trail']> {
+/** The session a trail's row is in now: the one its last step names (a row moves with its session). */
+export const trailSession = (t: DeliveryTrail | undefined): string | undefined => (t ? [...t.steps].reverse().find((s) => s.sessionId)?.sessionId : undefined);
+
+/** When a trail's last step was written. */
+const lastStepAt = (t: DeliveryTrail | undefined): number => Date.parse(t?.steps.at(-1)?.at ?? '') || 0;
+
+/**
+ * A trail as the rule reads it: its state, whether another host holds its session's queue, and
+ * whether that session is the owner's current one (`ownerSid`; none known, as when its host is out of
+ * reach: taken as current, so nothing moves on a guess).
+ */
+export async function trailFact(t: DeliveryTrail | undefined, ownerSid?: string): Promise<RowFacts['trail']> {
   if (!t) return null;
+  const sid = trailSession(t);
   const { judgingHostOf } = await import('../sessions/judge-of.js');
-  return { state: t.state, onHost: !!t.sessionId && judgingHostOf(t.sessionId) !== null };
+  return { state: t.state, onHost: !!sid && judgingHostOf(sid) !== null, current: !ownerSid || sid === ownerSid };
 }
 
 /**
@@ -169,10 +212,21 @@ export async function placeUnplaced(m: ThreadMessage, trails: ReadonlyMap<string
   const qm = d.queued;
   const went = (r: string) => trails.get(r)?.state === 'read' || trails.get(r)?.state === 'written';
   const wentEarlier = rowsOf(d).find((r) => r !== qm && went(r));
-  const place = placeOfRow({
-    inQueueHere: false, wentOutAsLine: false, trail: qm ? await trailFact(trails.get(qm)) : null, earlierWent: !!wentEarlier,
-    mappedHere, claimAgeMs: Date.now() - Date.parse(d.at),
+  const sid = await ownerSid();
+  const t = qm ? trails.get(qm) : undefined;
+  const now = Date.now();
+  let place = placeOfRow({
+    inQueueHere: false, wentOutAsLine: false, trail: await trailFact(t, sid), earlierWent: !!wentEarlier,
+    mappedHere, claimAgeMs: now - Date.parse(d.at),
   });
+  // A day on the host: the host says where the row is (read only; no answer changes nothing).
+  if (place === 'waits-on-host' && needsHostCheck(now - Date.parse(d.at), now - lastStepAt(t))) {
+    const { hostRowOf } = await import('../sessions/host-queue-rows.js');
+    const answer = await hostRowOf(trailSession(t)!, qm!);
+    place = placeByHostAnswer(answer);
+    log.task.info('org thread reply: a day on the host, the host was asked where its row is', { messageId: qm, reply: m.id, answer, place });
+    if (place === 'delivered') return { place, row: qm! };
+  }
   if (place === 'delivered') return { place, row: qm && went(qm) ? qm : wentEarlier ?? qm! };
   if (place === 'waits-on-host' && !loggedOnHost.has(qm!)) {
     if (loggedOnHost.size >= 2_000) loggedOnHost.clear();
@@ -180,8 +234,8 @@ export async function placeUnplaced(m: ThreadMessage, trails: ReadonlyMap<string
     log.task.info('org thread reply: its row waits in the queue of the host that runs the session; not sent again', { messageId: qm, reply: m.id });
   }
   if (!sendsAgain(place)) return { place };
-  const sid = await ownerSid();
-  const ready = await takeBackAllRows(rowsOf(d), (r) => trails.get(r)?.sessionId ?? sid);
+  // Each row taken back on the session it is in now (its trail's last), else the owner's.
+  const ready = await takeBackAllRows(rowsOf(d), (r) => trailSession(trails.get(r)) ?? sid);
   if (!ready) log.task.info('org thread reply: not sent again yet, a row of it could not be taken back', { messageId: qm, reply: m.id, place });
   return { place, ready };
 }

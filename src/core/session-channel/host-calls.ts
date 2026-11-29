@@ -43,6 +43,8 @@ export const HOST_CALL_ALLOWLIST = {
     'terminateSession', 'changeSessionModeOf', 'readSessionSupervision', 'lineAlreadyRan', 'cancelPendingStart', 'sendFolderWaiting', 'takeCompletionStop', 'completionSummaryDone',
     // The rows the host keeps parked in its own queue: listed, retried and discarded from the leader's panel (host-queue-rows.ts).
     'readParkedRows', 'sendQueuedRowNow', 'discardQueuedRow',
+    // Where one row is on the host, asked by the leader's thread reply sweep (org/thread-reply-rows.ts).
+    'queuedRowOf',
   ],
   history: [
     'readSessionHistory', 'readSessionHistoryTail', 'readSessionHistoryTailWindow', 'readSessionHistoryRange',

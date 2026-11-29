@@ -16,7 +16,9 @@
  *   3. the ledger says the row left unsent on the host: sent again only once the host answers that
  *      it holds none, under a new row that keeps the old id; the task reading its Threads then takes
  *      back both rows;
- *   4. a Stop handed the row back (ledger `cancelled`): dropped, as the live event does, never sent again.
+ *   4. a Stop handed the row back (ledger `cancelled`): dropped, as the live event does, never sent again;
+ *   5. the row is parked in the host session S1 while the owner's current session is S2 (a new session,
+ *      a move): taken back on S1's host first, then it reaches S2 exactly once (review M1).
  *
  * What's real: server, bus, task store, threads store, the queue, the delivery ledger, the session
  * runner. Mocked: constants, the daemon (MockDaemon), the CLI, and the host's answer to a take-back
@@ -37,6 +39,7 @@ vi.mock('../../src/core/sessions/host-queue-rows.js', async (importOriginal) => 
     ...actual,
     discardOnHost: async (sid: string, mid: string) => {
       hostDiscard.calls.push([sid, mid])
+      order.push(`take back ${mid} on ${sid}`)
       return hostDiscard.fn ? hostDiscard.fn(sid, mid) : null
     },
   }
@@ -66,6 +69,10 @@ let plan: Node
 let trays: Node
 /** Every row the queue stored for the owner's session, by id (SESSION_MESSAGE_QUEUED). */
 const queuedIds: string[] = []
+/** Every row queued per session, in order (SESSION_MESSAGE_QUEUED). */
+const queuedBySid = new Map<string, string[]>()
+/** The order of what happened in case 5: take-backs on the host and rows queued. */
+const order: string[] = []
 
 async function startSessionFor(taskId: string, project: string): Promise<string> {
   const sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project, preassignedSessionId: randomUUID() })).claudeSessionId
@@ -91,13 +98,13 @@ const replyRowsSince = (from: number) => queuedIds.slice(from).filter((id) => id
  * to the host (not in this server's queue), with the ledger's steps for it as the host reported them.
  * Nothing in this process mapped the row: as after a restart.
  */
-async function claimedOnHost(title: string, words: string, qm: string, ageMin: number, steps: Array<{ step: 'queued' | 'parked' | 'written' | 'removed' | 'cancelled'; why?: string; via?: string }>): Promise<string> {
+async function claimedOnHost(title: string, words: string, qm: string, ageMin: number, steps: Array<{ step: 'queued' | 'parked' | 'written' | 'removed' | 'cancelled'; why?: string; via?: string }>, sid = trays.sid): Promise<string> {
   const t = await openNodeThread(trays.taskId, { title, text: `${title} Either works for the orchard.`, from: 'task', state: 'needs', user_kind: 'spending', user_kind_why: 'It buys orchard supplies' }, `task:${trays.taskId}`)
   const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: t.id })
   expect(r.status).toBe(200)
   const at = minutesAgo(ageMin)
   await updateReplyDeliveries(trays.taskId, (_t, m) => (m.id === r.json.message.id ? { ...m.delivery!, state: 'claimed', at, queued: qm } : undefined))
-  for (const s of steps) await recordDelivery({ ...s, id: qm, sessionId: trays.sid, taskId: trays.taskId })
+  for (const s of steps) await recordDelivery({ ...s, id: qm, sessionId: sid, taskId: trays.taskId })
   expect(await findQueuedMessage(qm)).toBeNull()
   return r.json.message.id
 }
@@ -105,7 +112,7 @@ async function claimedOnHost(title: string, words: string, qm: string, ageMin: n
 beforeAll(async () => {
   process.env.WALNUT_THREAD_FOLLOW = '0'
   // A reply that goes back to pending is sent again at once: the old code's second row shows quickly.
-  process.env.WALNUT_THREAD_REPLY_GATHER_MS = '200'
+  process.env.WALNUT_THREAD_REPLY_GATHER_MS = '1000'
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   daemon = await createMockDaemon()
   sessionRunner.setTestDaemonUrl(`ws://127.0.0.1:${daemon.port}`)
@@ -126,6 +133,10 @@ beforeAll(async () => {
   bus.subscribe('test-host-row-queued', (e) => {
     const d = e.data as { sessionId?: string; messageId?: string }
     if (d.sessionId === trays.sid && d.messageId) queuedIds.push(d.messageId)
+    if (d.sessionId && d.messageId) {
+      queuedBySid.set(d.sessionId, [...(queuedBySid.get(d.sessionId) ?? []), d.messageId])
+      order.push(`queued ${d.messageId} on ${d.sessionId}`)
+    }
   }, { global: true, interest: [EventNames.SESSION_MESSAGE_QUEUED] })
 }, 150_000)
 
@@ -226,5 +237,41 @@ describe('a reply whose row waits on the host that runs the session is sent once
     await settle()
     expect(await deliveryOf(message)).toMatchObject({ state: 'dropped', withdrawn: true, queued: qm })
     expect(replyRowsSince(from)).toEqual([])
+  })
+
+  // Last: the owner's session runs here from now on. Review M1: a claim waiting on a host session that
+  // is no longer the owner's stood until the ledger expired (14 days), and the task could not close the thread.
+  it('parked in host session S1 while the owner\'s current session is S2: taken back on S1 first, then it reaches S2 exactly once', async () => {
+    const qm = `qm-reply-${randomUUID()}`
+    // S1: the session the task ran on a host before (a move, a fork carried on elsewhere); its row
+    // still parked there. S2: the task's session now, run on this machine.
+    const s1 = randomUUID()
+    noteHostJudged(s1, 'devbox')
+    forgetHostJudged(trays.sid)
+    const s2 = trays.sid
+    const message = await claimedOnHost('Sow the beans in rows or in blocks?', 'In rows', qm, 20, [
+      { step: 'queued' }, { step: 'parked', why: 'held for the end of the running turn', via: 'wait' },
+    ], s1)
+    hostDiscard.calls.length = 0
+    order.length = 0
+    const s2Before = (queuedBySid.get(s2) ?? []).length
+    hostDiscard.fn = async () => true
+    try {
+      await Promise.all([sweepThreadReplies(), sweepThreadReplies()])
+      await vi.waitFor(async () => expect((await deliveryOf(message))?.state).toBe('delivered'), { timeout: 20_000, interval: 200 })
+      await sweepThreadReplies()
+      await settle()
+      const d = (await deliveryOf(message))!
+      expect(d.earlierRows).toEqual([qm])
+      const onS2 = (queuedBySid.get(s2) ?? []).slice(s2Before).filter((id) => id.startsWith('qm-reply-'))
+      expect(onS2).toEqual([d.queued])
+      expect(queuedBySid.get(s1) ?? []).toEqual([])
+      // S1's row was taken back on its host before anything was queued on S2.
+      expect(hostDiscard.calls[0]).toEqual([s1, qm])
+      expect(order.indexOf(`take back ${qm} on ${s1}`)).toBeLessThan(order.indexOf(`queued ${d.queued} on ${s2}`))
+    } finally {
+      hostDiscard.fn = null
+      forgetHostJudged(s1)
+    }
   })
 })

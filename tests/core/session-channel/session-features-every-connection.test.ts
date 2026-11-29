@@ -105,6 +105,7 @@ const NOT_A_CONTROL: Record<string, string> = {
   'lifecycle.sendFolderWaiting': 'the leader\'s ask, after it made a released workspace again, that the host send the lines it parked for the gone folder (folder-gone.ts)',
   'lifecycle.readParkedRows': 'a read of the rows the host keeps parked, listed in the leader\'s queue view (host-queue-rows.ts)',
   'lifecycle.sendQueuedRowNow': 'a queued row\'s Retry or Send now on the host that keeps it (host-queue-rows.ts), not a control of a running session',
+  'lifecycle.queuedRowOf': 'a read of where one row is on the host, asked by the leader\'s thread reply sweep for a reply claimed a day ago (org/thread-reply-rows.ts)',
   'lifecycle.discardQueuedRow': 'a queued row\'s Discard on the host that keeps it (host-queue-rows.ts), as the route `drop` is for the leader\'s rows',
   'lifecycle.takeCompletionStop': 'the leader\'s stop of a completed task\'s session, decided by the completion and carried out by the host (host-judged-complete.ts), not a control a person calls',
   'lifecycle.completionSummaryDone': 'the leader\'s word that a completed task\'s last turn is summarized, so its host may stop the session (host-judged-complete.ts), not a control a person calls',

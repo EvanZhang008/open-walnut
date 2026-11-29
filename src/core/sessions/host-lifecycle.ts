@@ -34,6 +34,22 @@ export async function readParkedRows(sid: string): Promise<unknown[]> {
 }
 
 /**
+ * Where row `messageId` is on this host, for its leader's thread reply sweep (org/thread-reply-rows.ts,
+ * asked of a reply claimed a day ago): `queued` with its status (in a queue here, any status: held for
+ * the end of a turn, back in line, in its CLI's hands; or on its way into one), `went` (it went out as
+ * a line here), or `none`. readParkedRows cannot answer this: a held row it lists, a row back in line
+ * or taken by the CLI it does not.
+ */
+export async function queuedRowOf(_sid: string, messageId: string): Promise<{ at: 'queued'; status: string } | { at: 'went' } | { at: 'none' }> {
+  const id = String(messageId)
+  const { findQueuedMessage } = await import('../session-message-queue.js')
+  const row = await findQueuedMessage(id)
+  if (row) return { at: 'queued', status: row.status }
+  const { wentOutAsLine } = await import('../session-queue-lines.js')
+  return (await wentOutAsLine(id)) ? { at: 'went' } : { at: 'none' }
+}
+
+/**
  * A Retry or Send now of a row this host keeps for `sid` (send-now.ts, as on the leader). `unpark`:
  * a person's, which puts a parked row back in line; an agent's leaves it parked.
  */

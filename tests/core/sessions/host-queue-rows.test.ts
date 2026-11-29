@@ -30,8 +30,8 @@ import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessi
 import { _resetRemoteJudgedSessionsForTesting, setRemoteJudgedCaller, type HostCallBody } from '../../../src/providers/remote-judged-session.js'
 import { deleteSessionQueuedMessage, getSessionQueuePayload } from '../../../src/core/sessions/session-extras.js'
 import { sendQueuedNow } from '../../../src/core/sessions/send-now.js'
-import { discardQueuedRow, readParkedRows, sendQueuedRowNow } from '../../../src/core/sessions/host-lifecycle.js'
-import { _resetHostQueueRowsForTesting, sessionOfHostRow } from '../../../src/core/sessions/host-queue-rows.js'
+import { discardQueuedRow, queuedRowOf, readParkedRows, sendQueuedRowNow } from '../../../src/core/sessions/host-lifecycle.js'
+import { _resetHostQueueRowsForTesting, hostRowOf, sessionOfHostRow } from '../../../src/core/sessions/host-queue-rows.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 
 const SID = '51000000-0000-4000-8000-0000000000a1'
@@ -221,5 +221,39 @@ describe('the phone\'s Send now of a row its host keeps (POST /api/v1/messages/:
     expect(away.status).toBe(503)
     expect(away.body.error?.code ?? away.body.code).toBe('host_reconnecting')
     expect(await getQueue(SID)).toEqual([])
+  })
+})
+
+// 2026-11-29 review (thread replies): a reply claimed a day ago on a host asks where its row is. A row
+// held for the end of a turn is `parked` there (readParkedRows lists it), but one released back in
+// line is `pending` and one in the CLI's hands `processing`: neither is listed, so only this read can
+// tell "the host has none" from "it waits".
+describe('where one row is on the host (the thread reply sweep)', () => {
+  it('on the host: queued with its status, whatever it is; none when it has no such row', async () => {
+    const held = await enqueueMessage(SID, 'held for the turn', { heldReason: 'test: held for the end of the running turn' })
+    const back = await enqueueMessage(SID, 'back in line')
+    expect(await queuedRowOf(SID, held.id)).toEqual({ at: 'queued', status: 'parked' })
+    expect(await queuedRowOf(SID, back.id)).toEqual({ at: 'queued', status: 'pending' })
+    expect(((await readParkedRows(SID)) as Array<{ id: string }>).map((r) => r.id)).toEqual([held.id])
+    expect(await queuedRowOf(SID, 'qm-reply-gone')).toEqual({ at: 'none' })
+  })
+
+  it('the leader asks the host within HOST_ROWS_MS; no host, an older host or no answer is unknown', async () => {
+    expect(await hostRowOf(SID, 'qm-reply-1')).toBe('unknown')
+    expect(calls).toEqual([])
+    noteHostJudged(SID, 'devbox')
+    answer = (b) => (b.member === 'queuedRowOf' ? { at: 'none' } : null)
+    expect(await hostRowOf(SID, 'qm-reply-1')).toBe('none')
+    expect(calls).toEqual([expect.objectContaining({ sid: SID, target: 'lifecycle', member: 'queuedRowOf', timeoutMs: 3_000 })])
+    answer = () => ({ at: 'went' })
+    expect(await hostRowOf(SID, 'qm-reply-1')).toBe('went')
+    answer = () => ({ at: 'queued', status: 'parked' })
+    expect(await hostRowOf(SID, 'qm-reply-1')).toBe('queued')
+    answer = () => { throw new Error('queuedRowOf: no_such_member') }
+    expect(await hostRowOf(SID, 'qm-reply-1')).toBe('unknown')
+    answer = () => { throw new Error('the host devbox is not connected') }
+    expect(await hostRowOf(SID, 'qm-reply-1')).toBe('unknown')
+    answer = () => 'garbage'
+    expect(await hostRowOf(SID, 'qm-reply-1')).toBe('unknown')
   })
 })
