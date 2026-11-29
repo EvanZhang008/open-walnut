@@ -2361,12 +2361,13 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   })
   // Auth middleware: this machine passes, every other caller needs a Bearer credential
   app.use('/api', authMiddleware)
-  // A server whose own machine is no Mac (a follower's is its leader's) names that platform on every
-  // answer to a caller it accepted, so an op its caller runs on another machine words the machine as
-  // it is (core/own-machine.ts, ops/answer-platform.ts). A refused or public call learns nothing.
+  // Every server names its own machine's platform (a follower's is its leader's) on every answer to
+  // a caller it accepted, a Mac too, so an op its caller runs on another machine words the machine
+  // as it is (core/own-machine.ts, ops/answer-platform.ts), and a companion that carries the answer
+  // can tell a Mac leader from an older one that names none (v1-forward/stream-forward.ts). A
+  // refused or public call learns nothing.
   app.use('/api', (req, res, next) => {
-    const platform = ownPlatform()
-    if (platform !== 'darwin' && !isPublicRequest(req)) res.setHeader(SERVER_PLATFORM_HEADER, platform)
+    if (!isPublicRequest(req)) res.setHeader(SERVER_PLATFORM_HEADER, ownPlatform())
     next()
   })
   // An ACP session's `walnut` names itself by its worker's runtime id: the caller header

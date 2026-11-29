@@ -651,33 +651,47 @@ describe('the door is off by boot policy: refused at the open, never a request w
 })
 
 describe('the leader\'s platform rides its answer, never the companion\'s own', () => {
-  it('a Linux leader\'s header is passed on and the companion words follow it; a Mac leader\'s answer (no header) takes them back', async () => {
+  it('a Linux leader\'s header is passed on and the companion words follow it; a Mac leader\'s darwin takes them back', async () => {
     const { ownPlatform, setFollowerLeaderPlatform } = await import('../../../src/core/own-machine.js')
-    const linux = { 'content-type': 'application/json', 'x-walnut-platform': 'linux' }
-    let headers: Record<string, string> = linux
-    const h = harness({ call: async () => reply(200, { ok: true }, headers) })
+    const named = (platform: string) => ({ 'content-type': 'application/json', 'x-walnut-platform': platform })
+    let status = 200
+    let headers: Record<string, string> = named('linux')
+    const h = harness({ call: async () => reply(status, { ok: status < 400 }, headers) })
     // The companion's own header (it learned a platform before) never rides the leader's answer.
     const app = express()
     app.use((_req, res, next) => { res.setHeader('x-walnut-platform', 'freebsd'); next() })
     app.use(h.app)
     setFollowerLeaderPlatform('darwin')
+    const ask = () => request(app).get('/api/v1/projects').set('Authorization', 'Bearer phone')
     try {
-      const fromLinux = await request(app).get('/api/v1/projects').set('Authorization', 'Bearer phone')
+      const fromLinux = await ask()
       expect(fromLinux.headers['x-walnut-platform']).toBe('linux')
       expect(ownPlatform({})).toBe('linux')
-      headers = { 'content-type': 'application/json' }
-      const fromMac = await request(app).get('/api/v1/projects').set('Authorization', 'Bearer phone')
-      expect(fromMac.headers['x-walnut-platform']).toBeUndefined()
+      // A Mac leader names its platform too: the words come back to "this Mac".
+      headers = named('darwin')
+      expect((await ask()).headers['x-walnut-platform']).toBe('darwin')
       expect(ownPlatform({})).toBe('darwin')
-      // A call that needs no credential says nothing of the leader's machine: the words stay.
-      headers = linux
-      await request(app).get('/api/v1/projects').set('Authorization', 'Bearer phone')
+      headers = named('linux')
+      await ask()
+      expect(ownPlatform({})).toBe('linux')
+      // An answer that names none (an older leader) says nothing new: the words stay as last known.
       headers = { 'content-type': 'application/json' }
+      expect((await ask()).headers['x-walnut-platform']).toBeUndefined()
+      expect(ownPlatform({})).toBe('linux')
+      // Nor does a refusal, whatever it names (401, 403).
+      headers = named('darwin')
+      for (const refused of [401, 403]) {
+        status = refused
+        await ask()
+        expect(ownPlatform({})).toBe('linux')
+      }
+      status = 200
+      // A call that needs no credential says nothing of the leader's machine: the words stay.
       // (POST /v1/browser-pair, which a leader answers with no platform: auth.ts isPublicCall.)
       await request(app).post('/api/v1/browser-pair').send({ code: 'x' })
-      // Every one of them went to the leader.
-      expect(h.calls).toHaveLength(4)
       expect(ownPlatform({})).toBe('linux')
+      // Every one of them went to the leader.
+      expect(h.calls).toHaveLength(7)
     } finally {
       setFollowerLeaderPlatform(null)
     }

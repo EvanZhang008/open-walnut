@@ -6,7 +6,9 @@
  *
  *   mac     the leader stands for a Mac (the cluster pins it darwin) and the replica runs on this
  *           box (Linux in CI): with the Mac asleep the replica answers by itself, its config says
- *           darwin (the console reads "This Mac") and no answer carries x-walnut-platform.
+ *           darwin (the console reads "This Mac") and every answer it accepted names darwin (a
+ *           server names its platform on every such answer, a Mac too, so a companion can tell a
+ *           Mac leader from an older one that names none).
  *           Before 2026-11-29 it said its own platform: "This computer" for the Mac's own machine.
  *   linux   the leader is no Mac (pinned linux: its config copy carries leader_machine): the
  *           replica answering by itself says linux and carries the header, so the console and an
@@ -22,7 +24,7 @@ import { startReplicaCluster, type ReplicaCluster } from '../helpers/replica-clu
 const RUN = process.platform !== 'win32'
 
 describe.skipIf(!RUN).each([
-  { leader: 'mac', env: {}, platform: 'darwin', header: undefined },
+  { leader: 'mac', env: {}, platform: 'darwin', header: 'darwin' },
   { leader: 'linux', env: { WALNUT_LEADER_PLATFORM: 'linux' }, platform: 'linux', header: 'linux' },
 ] as const)('a host replica of a leader on $leader, the leader asleep', ({ env, platform, header }) => {
   let c: ReplicaCluster

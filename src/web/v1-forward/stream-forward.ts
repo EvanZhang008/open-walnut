@@ -23,18 +23,22 @@ import { noteLeaderMachine } from '../../core/replication/needs-leader.js'
 import { isPublicCall } from '../middleware/auth.js'
 
 /**
- * Pass on the headers of an answer the leader wrote (`headers`: those policy.ts lets cross). Its
- * platform header (named only where the leader is no Mac) is the answer's, never this server's own,
- * and this server's own words follow it from now on (needs-leader.ts noteLeaderMachine). Both ways an
- * answer comes back (a server.http frame, proxy.ts; a stream, below) pass theirs on here.
+ * Pass on the headers of an answer the leader wrote (`headers`: those policy.ts lets cross; `status`:
+ * its code). Its platform header is the answer's, never this server's own, and this server's own
+ * words follow it from now on (needs-leader.ts noteLeaderMachine). Only an answer that names one
+ * moves them: a leader names its platform on every answer it accepted, a Mac too, so an answer that
+ * names none comes from an older leader (or a refusal, 401 or 403) and says nothing new; the words
+ * stay as last known (a Mac until told otherwise). Both ways an answer comes back (a server.http
+ * frame, proxy.ts; a stream, below) pass theirs on here.
  */
-export function passLeaderHeaders(req: Request, res: Response, headers: Record<string, unknown>): void {
+export function passLeaderHeaders(req: Request, res: Response, headers: Record<string, unknown>, status: number): void {
   res.removeHeader(SERVER_PLATFORM_HEADER)
   const platform = headers[SERVER_PLATFORM_HEADER]
   // A call that needs no credential gets no platform from any server (auth.ts isPublicCall): its
   // answer says nothing of the leader's machine.
   const apiPath = req.originalUrl.split('?')[0].replace(/^\/api(?=\/)/, '')
-  if (!isPublicCall(req.method, apiPath)) noteLeaderMachine(typeof platform === 'string' && platform.trim() ? { platform: platform.trim() } : undefined)
+  const named = typeof platform === 'string' && platform.trim() ? platform.trim() : null
+  if (named && status !== 401 && status !== 403 && !isPublicCall(req.method, apiPath)) noteLeaderMachine({ platform: named })
   for (const [k, v] of Object.entries(headers)) {
     if (typeof v === 'string') res.setHeader(k, v)
   }
@@ -123,7 +127,7 @@ export function forwardOnStream(input: StreamForwardInput): Promise<StreamOutcom
           return
         }
         res.status(code)
-        passLeaderHeaders(req, res, forwardResponseHeaders(answer.headers))
+        passLeaderHeaders(req, res, forwardResponseHeaders(answer.headers), code)
         const len = answer.headers['content-length']
         if (typeof len === 'string' && /^\d+$/.test(len)) res.setHeader('Content-Length', len)
         res.setHeader('X-Walnut-Answered-By', 'primary')

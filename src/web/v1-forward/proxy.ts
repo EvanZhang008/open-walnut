@@ -296,7 +296,7 @@ export function createV1Forward(deps: ForwardDeps) {
       status.forwarded++
       status.lastForwardAt = deps.now()
       res.status(code)
-      passLeaderHeaders(req, res, r.headers && typeof r.headers === 'object' ? r.headers as Record<string, unknown> : {})
+      passLeaderHeaders(req, res, r.headers && typeof r.headers === 'object' ? r.headers as Record<string, unknown> : {}, code)
       res.setHeader('X-Walnut-Answered-By', 'primary')
       if (method === 'HEAD' || code === 204 || code === 304) { res.end(); return }
       res.end(typeof r.data === 'string' ? Buffer.from(r.data, 'base64') : Buffer.alloc(0))

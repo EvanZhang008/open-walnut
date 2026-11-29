@@ -18,9 +18,10 @@ export const OTHER_WORDS = 'this computer' as const
 export type MachineWords = typeof MAC_WORDS | typeof OTHER_WORDS
 
 /**
- * The header a server on any platform but macOS puts on every /api answer (src/web/server.ts), so
- * an op a caller runs on another machine words the server's machine by the server's platform, not
- * its own (src/ops/answer-platform.ts). A Mac's answers, and an older server's, carry none.
+ * The header a server puts on every /api answer past auth, a Mac's too (src/web/server.ts), so an op
+ * a caller runs on another machine words the server's machine by the server's platform, not its own
+ * (src/ops/answer-platform.ts), and a companion carrying a leader's answer can tell a Mac leader
+ * from an older one, whose answers carry none (web/v1-forward/stream-forward.ts).
  */
 export const SERVER_PLATFORM_HEADER = 'x-walnut-platform'
 

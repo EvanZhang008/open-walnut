@@ -1,9 +1,10 @@
 /**
  * A server names its own machine by its platform (src/core/own-machine.ts), through a real server:
  * GET /api/config says the platform (the console's words, web/src/utils/host-display-label.ts),
- * every /api answer of a server that is no Mac carries x-walnut-platform (an op shaped by its
- * caller reads it: src/ops/answer-platform.ts), and the task move's own refusal says "this
- * computer" there. A Mac's answers keep today's words byte for byte and carry no header.
+ * every /api answer past auth carries x-walnut-platform (an op shaped by its caller reads it:
+ * src/ops/answer-platform.ts; a companion tells a Mac leader from an older one by it), and the task
+ * move's own refusal says "this computer" on a server that is no Mac. A Mac's answers keep today's
+ * words byte for byte and name darwin.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -77,10 +78,11 @@ describe('the server names its own machine by its platform', () => {
     expect(instance.headers.get('x-walnut-platform')).toBeNull()
   })
 
-  it('on a Mac: no header, and today\'s words byte for byte', async () => {
+  it('on a Mac: the header names darwin, and today\'s words byte for byte', async () => {
     vi.stubEnv('WALNUT_LEADER_PLATFORM', 'darwin')
     const config = await fetch(`${root}/api/config`)
-    expect(config.headers.get('x-walnut-platform')).toBeNull()
+    // A Mac names its platform too, so a companion can tell it from an older leader that names none.
+    expect(config.headers.get('x-walnut-platform')).toBe('darwin')
     expect(((await config.json()) as { platform?: string }).platform).toBe('darwin')
 
     const move = await fetch(`${root}/api/v1/tasks/t-none/move`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
