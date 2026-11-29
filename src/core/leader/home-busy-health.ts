@@ -20,6 +20,9 @@
  *   - a witness that took none of the leader's renewals for a lease (switch/runtime.ts checkLag): the
  *     permission stands on the other witnesses alone, so one more of them lost stops the leader.
  *
+ *   - a host service a switch left on this machine whose record cannot be read (switch/host-follow.ts):
+ *     nothing is taken back until it reads; the next take-back that goes through clears it.
+ *
  * An accepted leader.configure clears the refusal; one that took the declared move clears the other.
  */
 
@@ -144,6 +147,28 @@ export function noteSwitchHeld(switchId: string): void {
 export function noteSwitchConfirmed(): void {
   if (conditions.toldOf(SWITCH_HELD_KEY) === 'clear') return
   void conditions.recover(SWITCH_HELD_KEY)
+}
+
+/** The switch's record of the host service it left on this machine cannot be read (host-follow.ts recordedSpecHome). */
+export const HOST_SERVICE_RECORD_KEY = 'leader-switch-host-service-record'
+
+export function hostServiceRecordItem(file: string, why: string): NewNotification {
+  return {
+    kind: 'operation-error',
+    severity: 'warning',
+    title: 'A host service a leader switch left on this machine was not taken back',
+    body: `A leader switch set up a host service on this machine's daemon, and the switch's record of it (${file}) cannot be read, so Walnut does not know which server to take back: it leaves the record and that server as they are. The next lead of this Walnut tries again, and this clears by itself once the record reads.`,
+    detail: `leader switch host service take-back: ${why}`,
+    dedupKey: HOST_SERVICE_RECORD_KEY,
+    recoveryKey: HOST_SERVICE_RECORD_KEY,
+    category: 'Sessions',
+  }
+}
+
+/** A take-back met a record it cannot read (raise, or count again); one that went through recovers the item. */
+export function noteHostServiceRecord(unread: { file: string; why: string } | null): void {
+  if (unread) { void conditions.raise(HOST_SERVICE_RECORD_KEY, async () => hostServiceRecordItem(unread.file, unread.why)); return }
+  if (conditions.toldOf(HOST_SERVICE_RECORD_KEY) !== 'clear') void conditions.recover(HOST_SERVICE_RECORD_KEY)
 }
 
 /** Tests only. */

@@ -9,17 +9,13 @@
  *                             leader) and the host side on this machine's own disk
  *   pushNewLeaderDoors        every host is told the new leader's doors (leader-boot.ts pushHostDoors)
  *   configureOldMachineHostService
- *                             this machine's own daemon runs this Walnut's host service (an ordinary
- *                             host replica spec, replica-run.ts) for when the new leader cannot dial
- *                             this machine's daemon, kept under the new leader's data dir (the home
- *                             the switch's service role here names: source-job.ts, so this machine's
- *                             one Walnut service starts from it; host-server-other-home-v1): when the new leader opens its door
- *                             (newLeaderOpensItsDoor), its settings say `dialLeaderDoor`, so it runs
- *                             its session side and dials that door with the credential above (the new
- *                             leader lets it in through the hosts row the switch gives it:
- *                             machine-facts.ts, leader-issue.ts configuredHostKeys). Kept beside the home
- *                             (hostServiceRecordFile) so this home's own boot as the leader takes it
- *                             back (removeSwitchHostService).
+ *                             this machine's own daemon runs this Walnut's host service (a host replica
+ *                             spec, replica-run.ts) under the new leader's data dir, the home the switch's
+ *                             service role here names (source-job.ts; host-server-other-home-v1): when the
+ *                             new leader opens its door (newLeaderOpensItsDoor) its settings say
+ *                             `dialLeaderDoor`, and it dials that door with the credential above, let in
+ *                             through the row the switch gives it (machine-facts.ts). Its record beside
+ *                             the home lets this home's boot as the leader take it back (removeSwitchHostService).
  *   announceSwitchStop        last, right before the handover record (the outward door refuses every
  *                             heartbeat after it): the restart heartbeat says `restartingMs` = the
  *                             commit window (capped at 5 minutes), so the companion's backup lead
@@ -448,21 +444,24 @@ export async function removeSwitchHostService(o: { daemon?: OwnDaemon; home: str
   const home = path.resolve(o.home)
   const { promotedFile } = await import('./records.js')
   const ours = fs.existsSync(hostServiceRecordFile(home))
-  if (!ours && !fs.existsSync(promotedFile(home))) return { ok: true, removed: false }
+  if (!ours && !fs.existsSync(promotedFile(home))) { void healthOf().then((h) => h.noteHostServiceRecord(null)); return { ok: true, removed: false } }
   return takeBackHostService(o.daemon, home)
 }
+const healthOf = () => import('../home-busy-health.js')
 
 /** The host service of `home` on this machine's daemon goes (under the home its record names), and the record beside the home with it. */
 async function takeBackHostService(daemon: OwnDaemon | undefined, home: string): Promise<HookResult<{ removed: boolean }>> {
   try {
     const d = await ownDaemon(daemon)
-    const at = await recordedSpecHome(home)
+    // A record that cannot be read is said on Walnut Health too; the next take-back that goes through clears it.
+    const at = await recordedSpecHome(home).catch(async (err: unknown) => { (await healthOf()).noteHostServiceRecord({ file: hostServiceRecordFile(home), why: why(err) }); throw err })
     const st = await d.send('server.status', { home: at }, 10_000)
     if (st.ok !== true) return { ok: false, why: `this machine's daemon did not say what runs for this home: ${String(st.error ?? 'no answer')}` }
     // Sent whatever the state says: a spec adopted and not started yet reads 'off' (host-server-core.ts statusOf).
     const r = await d.send('server.configure', { home: at, spec: null }, 15_000)
     if (r.ok !== true) return { ok: false, why: `this machine's daemon kept the host service: ${String(r.error ?? 'refused')}` }
     fs.rmSync(hostServiceRecordFile(home), { force: true })
+    void healthOf().then((h) => h.noteHostServiceRecord(null))
     return { ok: true, removed: ((st.status as { state?: string } | undefined)?.state ?? 'off') !== 'off' }
   } catch (err) { return { ok: false, why: why(err) } }
 }

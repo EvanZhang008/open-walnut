@@ -30,6 +30,8 @@ import { configureOldMachineHostService, hostServiceRecordFile, OTHER_HOME_CAPAB
 import { setServiceRole } from '../../../../src/binary/service-mode.js'
 import { stopFollowerThere, type MoveCheckLink } from '../../../../src/providers/service-set-move-checks.js'
 import { bootStandbyTwin, type StandbyTwin } from '../../standby/twin-link.js'
+import { findNotification } from '../../../../src/core/notifications/store.js'
+import { HOST_SERVICE_RECORD_KEY } from '../../../../src/core/leader/home-busy-health.js'
 import { testBun } from '../../../helpers/bun-runtime.js'
 
 const BUN = testBun()
@@ -161,11 +163,17 @@ describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s h
     expect(unread).toMatchObject({ ok: false, why: expect.stringMatching(/record of the host service .* cannot be read: it and the spec it names are left as they are/) })
     expect(specsOf().map((s) => s.spec.home)).toEqual([newHome])
     expect(fs.existsSync(record)).toBe(true)
+    // Said on Walnut Health too, and cleared by the next take-back that goes through.
+    await vi.waitFor(async () => expect(await findNotification(HOST_SERVICE_RECORD_KEY)).toMatchObject({ kind: 'operation-error', severity: 'warning' }), { timeout: 5_000 })
+    const item = await findNotification(HOST_SERVICE_RECORD_KEY)
+    expect(item?.resolved).toBeFalsy()
+    expect(item?.body).toContain(record)
     fs.writeFileSync(record, kept)
     const undone = await undoHandoverHostSteps({ home: oldHome, walnutId: WALNUT, machineId: 'old-mac-0001', daemon: { ...daemon, recheckTriggers: () => {}, pushBridgeConfig: () => {} } })
     expect(undone.ok, undone.ok ? '' : undone.why).toBe(true)
     expect(specsOf()).toEqual([])
     expect(fs.existsSync(record)).toBe(false)
+    await vi.waitFor(async () => expect((await findNotification(HOST_SERVICE_RECORD_KEY))?.resolved).toBeTruthy(), { timeout: 5_000 })
   }, 60_000)
 
   it('an older daemon: the spec stays under the old home as before, and the service role says the daemon is too old', async () => {
