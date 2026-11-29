@@ -462,11 +462,8 @@ describe('the leader\'s clocks, from the source', () => {
     expect(handler.indexOf('this.resolveCommandFrame(msg)')).toBeGreaterThan(0)
     expect(handler.indexOf(`if (${GATE}) return`)).toBeGreaterThan(handler.indexOf('this.resolveCommandFrame(msg)'))
     expect(handler.indexOf(`if (${GATE}) return`)).toBeLessThan(handler.indexOf("'stt-request'"))
-    // The plugin API's writes are one implementation, run on this server or on the leader for a placed backend.
-    const api = codeOf(read('src/core/plugins/plugin-walnut-writes.ts'))
-    for (const w of ['create', 'update', 'keepInPlugin', 'appendNote', 'appendLog', 'complete', 'delete', 'createFolder', 'fileIntoFolder', 'fileIntoProject', 'deleteFolder', 'ensurePinGroup']) {
-      expect(api, `the plugin API's tasks.${w}`).toContain(`mayWrite('tasks.${w}')`)
-    }
+    // The plugin API's writes (one implementation, run on this server or on the leader for a placed backend) are
+    // enumerated from the source, each asking the gate under its own name: tests/core/plugins/plugin-api-writes-guard.test.ts.
     const handover = functionBody(read('src/core/offline-handover.ts'), 'export function runOfflineHandover(')
     expect(handover.slice(handover.indexOf('{'))).toMatch(/^\{\s*if \(homeWritesStopped\(\)\) return Promise\.reject/)
     const asking = sourcesUnder(path.join(ROOT, 'src')).map((f) => path.relative(ROOT, f))
