@@ -87,6 +87,19 @@ describe('the day rows', () => {
     expect(kept).toHaveLength(JUDGED_MAX)
     expect(kept).toContain('repeat:a0+b0')
     expect(kept).not.toContain(`repeat:a${JUDGED_MAX}+b${JUDGED_MAX}`)
+    // The newest pair it dropped is noted, so his record can say it is short of it.
+    expect(t.nodes.n.judgedDroppedAt).toBe(new Date(NOW - JUDGED_MAX * 60_000).toISOString())
+    // A later trim with nothing to drop keeps the note; one dropping newer pairs moves it forward.
+    expect(trimAudit(t, NOW).nodes.n.judgedDroppedAt).toBe(t.nodes.n.judgedDroppedAt)
+  })
+
+  it('a node under the cap notes nothing dropped, and an older file without the note reads as nothing dropped', () => {
+    const judged: Record<string, JudgedPair> = { 'repeat:a+b': { verdict: 'same', sig: 's', at: new Date(NOW).toISOString() } }
+    const t = trimAudit({ version: 1, days: {}, nodes: { n: { ...emptyNode(), lastPassAt: new Date(NOW).toISOString(), judged } } }, NOW)
+    expect(t.nodes.n.judgedDroppedAt).toBeUndefined()
+    expect(normalizeAudit({ nodes: { n: { told: {}, judged: {} } } }).nodes.n.judgedDroppedAt).toBeUndefined()
+    expect(normalizeAudit({ nodes: { n: { told: {}, judged: {}, judgedDroppedAt: 'not a time' } } }).nodes.n.judgedDroppedAt).toBeUndefined()
+    expect(normalizeAudit({ nodes: { n: { told: {}, judged: {}, judgedDroppedAt: '2026-11-29T10:00:00.000Z' } } }).nodes.n.judgedDroppedAt).toBe('2026-11-29T10:00:00.000Z')
   })
 
   it('a malformed file reads as empty, and a write goes through the lock', async () => {

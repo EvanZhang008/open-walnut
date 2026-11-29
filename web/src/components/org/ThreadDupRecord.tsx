@@ -12,7 +12,8 @@
  *              thread where the view opens a thread (thread-focus.ts; a card kept elsewhere opens
  *              there, open-thread.ts), a card not open saying so after its title; what Walnut's check
  *              read and why, what flagged it; what came of it, the state first, and when. The read asks
- *              for all the store keeps (DUP_READ_LIMIT); an answer still cut says so after the rows.
+ *              for all the store keeps (DUP_READ_LIMIT); an answer still cut says so after the rows,
+ *              and so does one short of pairs of the window the store's cap dropped (`dropped`).
  *
  * Read when it mounts, when the list's threads change, when the fold opens, and every minute while it
  * is open, never more than once a minute but for the opening's read (dupReadDelay;
@@ -29,7 +30,7 @@ import { timeAgo } from '@/utils/time';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { askThreadFocus } from './thread-focus';
 import { useOpenThread } from './open-thread';
-import { cardCue, cardFrom, cardTarget, cardTitle, cutLine, dupRecordLine, judgedLine, outcomeLine, windowLine } from './thread-dup-row';
+import { cardCue, cardFrom, cardTarget, cardTitle, cutLine, droppedLine, dupRecordLine, judgedLine, outcomeLine, windowLine } from './thread-dup-row';
 import '@/styles/thread-dup-record.css';
 
 /** At most one read a minute while the list's threads keep changing, and while the record is open. */
@@ -48,7 +49,21 @@ export function dupReadDelay(lastAt: number | null, now: number, opening: boolea
   return Math.max(0, lastAt + (opening ? DUP_OPEN_GAP_MS : DUP_READ_GAP_MS) - now);
 }
 
-interface DupRead { node: string; rows: DupRecordRow[]; total: number }
+/** What the reader remembers between its runs: the fold's last state and whether the opening's read is still owed. */
+export interface DupReadState { wasOpen: boolean; owed: boolean }
+
+/**
+ * One run of the reader (on mount, a change of the list, the fold, the minute's tick): when to read,
+ * and what it remembers. The opening's read stays owed until it has run, so a change of the list in
+ * its short wait asks again with the opening's gap, never the minute's (a review on 2026-11-29: it
+ * slipped to the minute); closing the fold lets it go. Pure.
+ */
+export function planDupRead(state: DupReadState, open: boolean, lastAt: number | null, now: number): { delay: number; state: DupReadState } {
+  const owed = open && (state.owed || !state.wasOpen);
+  return { delay: dupReadDelay(lastAt, now, owed), state: { wasOpen: open, owed } };
+}
+
+interface DupRead { node: string; rows: DupRecordRow[]; total: number; dropped: boolean }
 
 /**
  * The node's judged pairs: read on mount, when `version` (the list's threads) changes, when the fold
@@ -67,23 +82,24 @@ function useDupRows(node: string | undefined, on: boolean, version: string, open
     const every = window.setInterval(() => setTick((n) => n + 1), DUP_READ_GAP_MS);
     return () => window.clearInterval(every);
   }, [open, on]);
-  const wasOpen = useRef(open);
+  const plan = useRef<DupReadState>({ wasOpen: open, owed: false });
   useEffect(() => {
-    const opening = open && !wasOpen.current;
-    wasOpen.current = open;
-    if (!on || !node) return;
+    if (!on || !node) { plan.current = { wasOpen: open, owed: false }; return; }
     const lastAt = last.current?.node === node ? last.current.at : null;
+    const next = planDupRead(plan.current, open, lastAt, Date.now());
+    plan.current = next.state;
     const timer = window.setTimeout(() => {
+      plan.current = { ...plan.current, owed: false };
       last.current = { node, at: Date.now() };
       fetchThreadDuplicates(node, DUP_READ_LIMIT).then((r) => {
         // An answer for a node no longer shown is dropped; one for this node lands even after a newer change started a wait.
-        if (live.current === node) setGot({ node, rows: r.on ? r.rows : [], total: r.on ? r.total ?? r.rows.length : 0 });
+        if (live.current === node) setGot({ node, rows: r.on ? r.rows : [], total: r.on ? r.total ?? r.rows.length : 0, dropped: r.on && r.dropped === true });
       }).catch((err: unknown) => {
         if (warned.current) return;
         warned.current = true;
         log.warn('org-threads', 'duplicate record read failed', { taskId: node, error: err instanceof Error ? err.message : String(err) });
       });
-    }, dupReadDelay(lastAt, Date.now(), opening));
+    }, next.delay);
     return () => window.clearTimeout(timer);
   }, [on, node, version, open, tick]);
   return on && got && got.node === node ? got : null;
@@ -153,6 +169,7 @@ export function ThreadDupRecord({ node, name, threads, now }: {
             ))}
           </ol>
           {cut && <p className="thread-dup-window" data-testid="thread-dup-cut">{cut}</p>}
+          {read.dropped && <p className="thread-dup-window" data-testid="thread-dup-dropped">{droppedLine()}</p>}
         </div>
       )}
     </div>

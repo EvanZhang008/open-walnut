@@ -4,7 +4,7 @@
  * and an older record with no record fields. Pure; the thread files are handed in. Invented data.
  */
 import { describe, expect, it } from 'vitest'
-import { dupRows, judgedEntry, judgedInWindow, oneThreadNow, outcomeOf, settleOutcomes, type OutcomeContext } from '../../../src/core/org/thread-dup-record.js'
+import { droppedInWindow, dupRows, judgedEntry, judgedInWindow, oneThreadNow, outcomeOf, settleOutcomes, type OutcomeContext } from '../../../src/core/org/thread-dup-record.js'
 import type { RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
 import { DUP_WORDS } from '../../../src/core/org/thread-dup-words.js'
 import type { JudgedPair, NodeAudit } from '../../../src/core/org/thread-audit-store.js'
@@ -106,6 +106,13 @@ describe('the rows he reads', () => {
     expect((await dupRows('n1', node, { days: 7, all: true }, NOW, read)).map((r) => r.key)).toContain('repeat:th-l1+th-l2')
     expect((await dupRows('n1', node, { days: 10 }, NOW, read)).map((r) => r.key)).toContain('repeat:th-m1+th-m2')
     expect(await dupRows('n1', undefined, { days: 7 }, NOW, read)).toEqual([])
+  })
+
+  it('a record short of pairs the store dropped inside the window says so; dropped before it, or never, it does not', () => {
+    expect(droppedInWindow({ judgedDroppedAt: iso(2 * 24 * H) }, 7, NOW)).toBe(true)
+    expect(droppedInWindow({ judgedDroppedAt: iso(9 * 24 * H) }, 7, NOW)).toBe(false)
+    expect(droppedInWindow({}, 7, NOW)).toBe(false)
+    expect(droppedInWindow(undefined, 7, NOW)).toBe(false)
   })
 
   it('the window counts every pair before the limit, so a cut answer can say so', async () => {

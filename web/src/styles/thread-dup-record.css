@@ -21,11 +21,12 @@
 .thread-dup-outcome-words { font-weight: 500; }
 .thread-dup-when { color: var(--fg-muted); }
 
-/* On a phone each title link is its own row a finger can take: 44 px tall (the family's C19 rule,
-   which leaves a link key out: buttons.css), its cue beside it, the task it came from after them; a
-   title that is plain text keeps its line. The desktop keeps its dense lines. */
+/* On a phone each title link is its own row a finger can take: 44 px tall and the row's full width
+   (the family's C19 rule leaves a link key out: buttons.css); a title that is plain text keeps its
+   line, its cue beside it. The desktop keeps its dense lines. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   :is(.app-shell-navigation, .is-phone-layer) .thread-dup-cards { gap: 4px; }
   :is(.app-shell-navigation, .is-phone-layer) .thread-dup-card { align-items: center; }
-  :is(.app-shell-navigation, .is-phone-layer) .thread-dup-card > .thread-dup-card-link { display: flex; align-items: center; min-height: 44px; }
+  /* The whole row is the link's target: its full width, its cue and task under it. */
+  :is(.app-shell-navigation, .is-phone-layer) .thread-dup-card > .thread-dup-card-link { display: flex; align-items: center; flex: 1 0 100%; min-height: 44px; }
 }

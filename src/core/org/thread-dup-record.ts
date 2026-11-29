@@ -170,13 +170,23 @@ export async function dupRows(node: string, audit: NodeAudit | undefined, opts: 
   return rows;
 }
 
-/** GET /api/v1/tasks/:id/threads/duplicates: the switches, the node's rows, and how many the window holds (`total`: more than the rows when the limit cut them). */
-export async function duplicateRows(taskId: string, opts: DupRowsOpts, now = Date.now()): Promise<{ on: boolean; autoMerge: boolean; rows: DupRow[]; total: number }> {
+/** The store's cap dropped pairs judged inside the window (thread-audit-store.ts judgedDroppedAt): the record is short of them. Pure. */
+export function droppedInWindow(audit: Pick<NodeAudit, 'judgedDroppedAt'> | undefined, days: number, now: number): boolean {
+  const at = audit?.judgedDroppedAt ? Date.parse(audit.judgedDroppedAt) : NaN;
+  return !Number.isNaN(at) && at >= now - Math.max(1, days) * DAY_MS;
+}
+
+/**
+ * GET /api/v1/tasks/:id/threads/duplicates: the switches, the node's rows, how many the window holds
+ * (`total`: more than the rows when the limit cut them), and whether the store's cap dropped pairs of
+ * the window (`dropped`).
+ */
+export async function duplicateRows(taskId: string, opts: DupRowsOpts, now = Date.now()): Promise<{ on: boolean; autoMerge: boolean; rows: DupRow[]; total: number; dropped: boolean }> {
   const [{ readAudit }, { threadAuditOn }, { autoMergeOn }, { readThreads }] = await Promise.all([
     import('./thread-audit-store.js'), import('./thread-audit.js'), import('./thread-audit-merge.js'), import('./threads-store.js'),
   ]);
   const [audit, on, autoMerge] = await Promise.all([readAudit(), threadAuditOn(), autoMergeOn()]);
   const node = audit.nodes[taskId];
   const rows = await dupRows(taskId, node, opts, now, (id) => readThreads(id));
-  return { on, autoMerge, rows, total: judgedInWindow(node, opts, now).length };
+  return { on, autoMerge, rows, total: judgedInWindow(node, opts, now).length, dropped: droppedInWindow(node, opts.days, now) };
 }

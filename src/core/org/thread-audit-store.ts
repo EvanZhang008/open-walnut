@@ -42,6 +42,11 @@ export interface NodeAudit {
   proposal?: MeaningProposal;
   /** When the check last sent a note into the node's session (thread-audit-tell.ts): one with only repeats at most once a WAKE_GAP_MS. */
   wokeAt?: string;
+  /**
+   * When the newest judged pair the JUDGED_MAX cap dropped was judged (trimAudit): his record says so
+   * while that is inside the window he reads (thread-dup-record.ts). Absent (an older file): nothing dropped.
+   */
+  judgedDroppedAt?: string;
 }
 
 /**
@@ -108,9 +113,10 @@ export function normalizeAudit(raw: unknown): AuditFile {
   for (const [id, n] of Object.entries(obj<Partial<NodeAudit>>(r.nodes))) {
     const judged: Record<string, JudgedPair> = {};
     for (const [key, j] of Object.entries(obj<unknown>(n?.judged))) { const v = normalizeJudged(j); if (v) judged[key] = v; }
-    const { proposal: rawProposal, ...rest } = n ?? {};
+    const { proposal: rawProposal, judgedDroppedAt: rawDropped, ...rest } = n ?? {};
     const proposal = normalizeProposal(rawProposal);
-    nodes[id] = { ...rest, told: obj(n?.told), judged, ...(proposal ? { proposal } : {}) };
+    const dropped = isStr(rawDropped) && !Number.isNaN(Date.parse(rawDropped)) ? rawDropped : undefined;
+    nodes[id] = { ...rest, told: obj(n?.told), judged, ...(proposal ? { proposal } : {}), ...(dropped ? { judgedDroppedAt: dropped } : {}) };
   }
   return { version: 1, nodes, days: obj(r.days) };
 }
@@ -139,7 +145,10 @@ export function settleTold(node: NodeAudit, found: readonly AuditFinding[], stan
   return { node: { ...node, told }, fixed };
 }
 
-/** Drops days past DAYS_KEPT, judged pairs past JUDGED_KEPT_MS (and past the newest JUDGED_MAX) and nodes not checked in DAYS_KEPT days. Pure. */
+/**
+ * Drops days past DAYS_KEPT, judged pairs past JUDGED_KEPT_MS (and past the newest JUDGED_MAX, noting
+ * when the newest of those was judged: judgedDroppedAt) and nodes not checked in DAYS_KEPT days. Pure.
+ */
 export function trimAudit(file: AuditFile, now: number): AuditFile {
   const oldestDay = dayOf(now - (DAYS_KEPT - 1) * DAY_MS);
   const days = Object.fromEntries(Object.entries(file.days).filter(([d]) => d >= oldestDay));
@@ -147,11 +156,14 @@ export function trimAudit(file: AuditFile, now: number): AuditFile {
   for (const [id, n] of Object.entries(file.nodes)) {
     if (n.lastPassAt && now - Date.parse(n.lastPassAt) > DAYS_KEPT * DAY_MS) continue;
     // Kept past TELL_AGAIN_MS as his record; a verdict that old is asked again (verdictHolds).
-    const judged = Object.fromEntries(Object.entries(n.judged)
+    const young = Object.entries(n.judged)
       .filter(([, j]) => now - Date.parse(j.at) < JUDGED_KEPT_MS)
-      .sort(([, x], [, y]) => y.at.localeCompare(x.at))
-      .slice(0, JUDGED_MAX));
-    nodes[id] = { ...n, judged };
+      .sort(([, x], [, y]) => y.at.localeCompare(x.at));
+    const judged = Object.fromEntries(young.slice(0, JUDGED_MAX));
+    // The cap dropped pairs still young: the newest of them, kept as the latest such time.
+    const cut = young[JUDGED_MAX]?.[1].at;
+    const droppedAt = cut && (!n.judgedDroppedAt || cut > n.judgedDroppedAt) ? cut : n.judgedDroppedAt;
+    nodes[id] = { ...n, judged, ...(droppedAt ? { judgedDroppedAt: droppedAt } : {}) };
   }
   return { ...file, days, nodes };
 }

@@ -41,9 +41,10 @@ export const DUP_WORDS: {
   walnut: string;
   /** A card of the pair that no longer opens as itself (or opens closed), said after its title. */
   cardNow: Record<'merged' | 'closed' | 'moved' | 'gone', string>;
-  /** The record's first line (`{days}`), and the line when the answer was cut (`{n}` of `{total}`). */
+  /** The record's first line (`{days}`), the line when the answer was cut (`{n}` of `{total}`), and the line when the store's cap dropped pairs of the window. */
   window: string;
   cut: string;
+  dropped: string;
   reasons: Record<DupReason, string>;
   /** The same reasons as the agent that keeps the cards reads them in its note (`your` there is the agent, never the user). */
   nodeReasons: Record<DupReason, string>;
@@ -70,9 +71,10 @@ export const DUP_WORDS: {
   cardNow: { merged: 'merged', closed: 'closed', moved: 'moved', gone: 'no longer kept' },
   window: 'Pairs Walnut\'s thread check judged in the last {days} days.',
   cut: 'Showing the newest {n} of {total}.',
+  dropped: 'Older checks of this week are no longer kept.',
   reasons: {
-    judged_different: 'the judge read two separate matters',
-    judged_unsure: 'the judge was not sure they are one matter',
+    judged_different: 'Walnut\'s check read two separate matters',
+    judged_unsure: 'Walnut\'s check was not sure they are one matter',
     not_told: 'not told to the agent yet',
     not_open: 'a card of the pair is no longer open',
     needs: 'a card waits on your answer',

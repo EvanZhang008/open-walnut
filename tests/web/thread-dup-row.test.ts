@@ -8,8 +8,8 @@
  *    never added again (a review on 2026-11-29 found it twice);
  *  - who judged, its verdict and reason, then what flagged the pair, in plain words (no "nominated",
  *    "small model", "telling words"), for every verdict and source;
- *  - a card that still exists is a link to where it is now (moved: its new place); one merged away or
- *    gone is plain text; a card not open says so after its title; a card on a task below names it;
+ *  - an open or closed card is a link that shows it in its list; one moved, merged away or gone is
+ *    plain text; a card not open says so after its title; a card on a task below names it;
  *  - the record says its window, and says when its answer was cut;
  *  - the read's timing: at once first, a minute apart after, five seconds for the fold's opening;
  *  - the component reads the words only through this model and the table (no second set).
@@ -19,8 +19,8 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, DUP_VERDICTS, DUP_WORDS, reasonWords } from '../../src/core/org/thread-dup-words'
 import { JUDGED_MAX } from '../../src/core/org/thread-audit-store'
-import { UNTITLED_CARD, cardCue, cardFrom, cardTarget, cardTitle, cutLine, dupRecordLine, judgedLine, outcomeLine, windowLine } from '../../web/src/components/org/thread-dup-row'
-import { DUP_OPEN_GAP_MS, DUP_READ_GAP_MS, DUP_READ_LIMIT, dupReadDelay } from '../../web/src/components/org/ThreadDupRecord'
+import { UNTITLED_CARD, cardCue, cardFrom, cardTarget, cardTitle, cutLine, droppedLine, dupRecordLine, judgedLine, outcomeLine, windowLine } from '../../web/src/components/org/thread-dup-row'
+import { DUP_OPEN_GAP_MS, DUP_READ_GAP_MS, DUP_READ_LIMIT, dupReadDelay, planDupRead } from '../../web/src/components/org/ThreadDupRecord'
 import type { DupCard, DupRecordRow } from '../../web/src/api/thread-duplicates'
 
 const NODE = 'node-1'
@@ -34,6 +34,7 @@ describe('the record line, its window and its cut', () => {
     expect(windowLine()).toBe('Pairs Walnut\'s thread check judged in the last 7 days.')
     expect(cutLine(300, 302)).toBe('Showing the newest 300 of 302.')
     expect(cutLine(4, 4)).toBeNull()
+    expect(droppedLine()).toBe('Older checks of this week are no longer kept.')
   })
 
   it('the read asks for all the store keeps a node', () => {
@@ -101,17 +102,17 @@ describe('who judged and why, in plain words', () => {
   })
 
   it('no inside words in anything the record says', () => {
-    const said = [DUP_WORDS.judge, DUP_WORDS.flagged, DUP_WORDS.window, DUP_WORDS.cut, ...Object.values(DUP_WORDS.verdicts), ...Object.values(DUP_WORDS.sources),
+    const said = [DUP_WORDS.judge, DUP_WORDS.flagged, DUP_WORDS.window, DUP_WORDS.cut, DUP_WORDS.dropped, ...Object.values(DUP_WORDS.verdicts), ...Object.values(DUP_WORDS.sources),
       ...Object.values(DUP_WORDS.how), ...Object.values(DUP_WORDS.cardNow), ...Object.values(DUP_WORDS.reasons)].join(' | ')
-    expect(said).not.toMatch(/nominat|small model|telling words/i)
+    expect(said).not.toMatch(/nominat|small model|telling words|the judge\b/i)
   })
 })
 
 describe('the cards', () => {
-  it('an open or closed card opens itself; a moved one opens where it went; merged away or gone is plain text', () => {
+  it('an open or closed card opens itself; moved, merged away or gone is plain text (a click there showed nothing)', () => {
     expect(cardTarget(card())).toEqual({ taskId: NODE, id: 'th-a' })
     expect(cardTarget(card({ now: 'closed' }))).toEqual({ taskId: NODE, id: 'th-a' })
-    expect(cardTarget(card({ now: 'moved', into: { id: 'th-a', taskId: 'node-2' } }))).toEqual({ taskId: 'node-2', id: 'th-a' })
+    expect(cardTarget(card({ now: 'moved', into: { id: 'th-a', taskId: 'node-2' } }))).toBeNull()
     expect(cardTarget(card({ now: 'merged', into: { id: 'th-b', taskId: NODE } }))).toBeNull()
     expect(cardTarget(card({ now: 'gone' }))).toBeNull()
   })
@@ -144,6 +145,20 @@ describe('when the record is read', () => {
     expect(dupReadDelay(t, t + DUP_READ_GAP_MS + 1, false)).toBe(0)
     expect(dupReadDelay(t, t + 10_000, true)).toBe(0)
     expect(dupReadDelay(t, t + 1_000, true)).toBe(DUP_OPEN_GAP_MS - 1_000)
+  })
+
+  it('the opening\'s read stays owed through a change of the list in its wait, and is let go once it ran or the fold closed', () => {
+    const t = 1_000_000
+    // Opened a second after a read: owed, five seconds' gap.
+    const opened = planDupRead({ wasOpen: false, owed: false }, true, t, t + 1_000)
+    expect(opened).toEqual({ delay: DUP_OPEN_GAP_MS - 1_000, state: { wasOpen: true, owed: true } })
+    // The list changed two seconds later (the run is asked again, the fold still open): still the opening's gap, never the minute's.
+    const changed = planDupRead(opened.state, true, t, t + 3_000)
+    expect(changed).toEqual({ delay: DUP_OPEN_GAP_MS - 3_000, state: { wasOpen: true, owed: true } })
+    // Once it ran (the reader clears owed), the next change waits the minute.
+    expect(planDupRead({ wasOpen: true, owed: false }, true, t + 4_000, t + 5_000).delay).toBe(DUP_READ_GAP_MS - 1_000)
+    // Closed before it ran: let go.
+    expect(planDupRead(changed.state, false, t, t + 3_500).state).toEqual({ wasOpen: false, owed: false })
   })
 })
 

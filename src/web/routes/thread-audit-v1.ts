@@ -8,11 +8,11 @@
  *   POST /api/v1/thread-audit/run { task }            one pass for that node now: { ran, why?, found, told: [{ kind, key, thread, other?, why }],
  *                                                     fixed, delivery, pairs, calls, callMs }; with the switch off { ran: false, why: "off" }
  *   GET  /api/v1/tasks/:id/threads/duplicates[?days=N][&all=1][&limit=N]
- *                                                     { task_id, on, auto_merge, total, rows: [{ key, cards: [a, b], nominatedBy?, nominated?, verdict,
+ *                                                     { task_id, on, auto_merge, total, dropped, rows: [{ key, cards: [a, b], nominatedBy?, nominated?, verdict,
  *                                                     reason?, judgedAt, second?, outcome: { how, at, by?, into?, code?, why? } }] }:
  *                                                     the node's pairs the check judged one matter, newest first, of the last N days
  *                                                     (default 7, at most 30), every verdict with `all`, at most `limit` (default 100,
- *                                                     at most JUDGED_MAX, what the store keeps a node); `total`: the pairs the window holds; each card { id, title, state,
+ *                                                     at most JUDGED_MAX, what the store keeps a node); `total`: the pairs the window holds; `dropped`: the store's cap dropped pairs of the window; each card { id, title, state,
  *                                                     taskId, taskTitle?, now: open|closed|merged|moved|gone, into? } (core/org/thread-dup-record.ts)
  *
  * All answer 503 primary_only on a replica (threads live on the leader). The reads answer within
@@ -110,6 +110,6 @@ threadAuditV1Router.get('/tasks/:id/threads/duplicates', async (req: Request, re
     const { duplicateRows } = await import('../../core/org/thread-dup-record.js')
     const out = await within(duplicateRows(task.id, { days, all, limit }), READ_DEADLINE_MS)
     if (out === TIMED_OUT) { sendV1Error(res, 503, 'busy', 'The thread check\'s record could not be read in time: try again.'); return }
-    res.json({ task_id: task.id, on: out.on, auto_merge: out.autoMerge, rows: out.rows, total: out.total })
+    res.json({ task_id: task.id, on: out.on, auto_merge: out.autoMerge, rows: out.rows, total: out.total, dropped: out.dropped })
   } catch (err) { fail(req, res, err) }
 })

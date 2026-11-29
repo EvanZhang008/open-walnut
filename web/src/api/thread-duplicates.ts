@@ -36,8 +36,11 @@ export interface DupRecordRow {
   outcome: { how: DupHow; at: string; by?: 'walnut' | 'node'; into?: string; code?: DupReason; why?: string };
 }
 
-/** `total`: the pairs the window holds (more than `rows` when the limit cut them; absent from an older server). */
-export interface DupRecord { task_id: string; on: boolean; auto_merge: boolean; rows: DupRecordRow[]; total?: number }
+/**
+ * `total`: the pairs the window holds (more than `rows` when the limit cut them); `dropped`: the store's
+ * cap dropped pairs judged inside the window. Both absent from an older server.
+ */
+export interface DupRecord { task_id: string; on: boolean; auto_merge: boolean; rows: DupRecordRow[]; total?: number; dropped?: boolean }
 
 /** Every pair the check judged on the node in the last 7 days, newest first: also the ones it read as two matters, which answer "why were these not merged". */
 export function fetchThreadDuplicates(taskId: string, limit: number): Promise<DupRecord> {

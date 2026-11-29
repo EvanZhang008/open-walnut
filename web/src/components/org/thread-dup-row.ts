@@ -5,9 +5,9 @@
  * src/core/org/thread-dup-words.ts); the words the route already sends in the row (`nominated`, the
  * outcome's `why`, which already holds a second read's reason) are shown as sent, once. Pure.
  *
- *   cards     each by its title; a click opens it where it is kept now (cardTarget); one that no
- *             longer opens as itself is plain text, and a card not open says so after its title
- *             ("(merged)", "(closed)", "(no longer kept)"); one on a task below names that task, as a
+ *   cards     each by its title; an open or closed card is a link that shows it in its list
+ *             (cardTarget); a moved, merged or gone one is plain text; a card not open says so after
+ *             its title ("(merged)", "(closed)", "(moved)", "(no longer kept)"); one on a task below names that task, as a
  *             Threads card says where it came from (thread-origin.ts FROM_BELOW)
  *   judged    "Walnut's check read them as one matter: <the judge's reason>. Flagged because <...>."
  *   outcome   the state first: "Made one card, by Walnut", "Still two cards: Walnut told <node>,
@@ -41,11 +41,18 @@ export function cutLine(shown: number, total: number): string | null {
   return total > shown ? fill(DUP_WORDS.cut, { n: shown, total }) : null;
 }
 
-/** Where a click on the card opens it, or null when it no longer exists as a card of its own. */
+/** The line after the rows when the store's cap dropped pairs of the window (the route's `dropped`). */
+export const droppedLine = (): string => DUP_WORDS.dropped;
+
+/**
+ * Where a click on the card opens it, or null where a click would show nothing: a link only when it
+ * really shows the thread. Open and closed cards are in their node's list (closed: the week's closed
+ * fold opens). A moved card is plain text with its cue: in the running UI a click opened its new
+ * task's side panel ("No session yet") and never the thread (review 2026-11-29). Merged away or gone,
+ * there is no card to show.
+ */
 export function cardTarget(c: DupCard): { taskId: string; id: string } | null {
-  if (c.now === 'open' || c.now === 'closed') return { taskId: c.taskId, id: c.id };
-  if (c.now === 'moved' && c.into) return { taskId: c.into.taskId, id: c.into.id };
-  return null;
+  return c.now === 'open' || c.now === 'closed' ? { taskId: c.taskId, id: c.id } : null;
 }
 
 export const cardTitle = (c: DupCard): string => c.title.trim() || UNTITLED_CARD;

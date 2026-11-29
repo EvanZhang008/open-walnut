@@ -46,7 +46,8 @@ test.setTimeout(180_000)
 test.use({ video: 'on', viewport: { width: 1280, height: 800 } })
 
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
-const th = (n: number) => `th-dup000000${n}`
+// Real thread ids (hex, THREAD_ID_RE), so the thread routes take them.
+const th = (n: number) => `th-d${String(n).padStart(9, "0")}`
 const key = (a: number, b: number) => `repeat:${th(a)}+${th(b)}`
 
 async function post<T>(request: APIRequestContext, url: string, data: unknown): Promise<T> {
@@ -108,6 +109,22 @@ function writeRecord(home: string): void {
         cards: [card(7, 'Tractor tire pressure'), card(8, 'Tractor oil change', ids.below, BELOW)], outcome: { how: 'left', at: ago(300), code: 'judged_different' } },
     },
   }
+  fs.writeFileSync(file, JSON.stringify(cur))
+}
+
+/** More cards on a task's Threads file, as its agent writes them. */
+function addThreads(home: string, taskId: string, threads: unknown[]): void {
+  const file = `${home}/org/threads/${taskId}.json`
+  const cur = JSON.parse(fs.readFileSync(file, 'utf8'))
+  cur.threads.push(...threads)
+  fs.writeFileSync(file, JSON.stringify(cur))
+}
+
+/** A field of the lead's record itself (the store's own notes), as a pass writes it. */
+function setLeadRecord(home: string, patch: Record<string, unknown>): void {
+  const file = `${home}/org/thread-audit.json`
+  const cur = JSON.parse(fs.readFileSync(file, 'utf8'))
+  Object.assign(cur.nodes[ids.lead], patch)
   fs.writeFileSync(file, JSON.stringify(cur))
 }
 
@@ -207,7 +224,7 @@ test('on, one quiet line under the last card opens every judged pair, and a titl
     return root.lastElementChild?.getAttribute('data-testid') === 'thread-dup-record' && cards.every((b) => b <= line.top + 1)
   })).toBe(true)
   await page.waitForTimeout(600)
-  await shot(page, 'closed-line-1280-v2')
+  await shot(page, 'closed-line-1280-v3')
 
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
@@ -256,7 +273,7 @@ test('on, one quiet line under the last card opens every judged pair, and a titl
   const lefts = await different.getByTestId('thread-dup-card-link').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)))
   expect(Math.abs(lefts[0]! - lefts[1]!)).toBeLessThanOrEqual(1)
   await expectNoTextOverlap(record, 'the opened record at 1280 px')
-  await shot(page, 'open-list-1280-v2')
+  await shot(page, 'open-list-1280-v3')
 
   // A title opens that thread where the list keeps it: brought into view and marked.
   await told.getByTestId('thread-dup-card-link').first().click()
@@ -299,9 +316,14 @@ test('at a phone width the rows wrap whole, each title a finger\'s row: nothing 
   await expect(record.getByTestId('thread-dup-row').first()).toBeVisible()
   // Each title of a pair is its own row a finger can take: at least 44 px tall, the two apart.
   for (const k of [key(3, 4), key(7, 8)]) {
-    const boxes = await record.locator(`[data-key="${k}"]`).getByTestId('thread-dup-card-link').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height } }))
+    const boxes = await record.locator(`[data-key="${k}"]`).getByTestId('thread-dup-card-link').evaluateAll((els) => els.map((e) => {
+      const r = e.getBoundingClientRect()
+      return { top: r.top, bottom: r.bottom, height: r.height, width: r.width, row: e.parentElement!.getBoundingClientRect().width }
+    }))
     expect(boxes).toHaveLength(2)
     for (const b of boxes) expect(b.height, k).toBeGreaterThanOrEqual(44)
+    // The whole row is the target, however short the title.
+    for (const b of boxes) expect(b.width, k).toBeGreaterThanOrEqual(b.row - 1)
     expect(boxes[1]!.top, k).toBeGreaterThan(boxes[0]!.bottom)
   }
   await record.getByTestId('thread-dup-toggle').evaluate((el) => el.scrollIntoView({ block: 'start' }))
@@ -321,7 +343,73 @@ test('at a phone width the rows wrap whole, each title a finger\'s row: nothing 
   // The picture shows pairs whose titles are links (the newest are the later gate pairs, plain text).
   await record.locator(`[data-key="${key(1, 2)}"]`).evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await page.waitForTimeout(300)
-  await page.screenshot({ path: `${SHOTS}/open-list-390-v2.png`, fullPage: false })
+  await page.screenshot({ path: `${SHOTS}/open-list-390-v3.png`, fullPage: false })
+})
+
+test('a closed card opens in the list\'s closed fold, a moved card is plain text, and each says so after its title', async ({ page, request }) => {
+  await setFlags(request, { threads_audit: true, threads_dup_record: true })
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  // A closed card on the lead, and one the lead handed to the task below (moved there with its work).
+  addThreads(walnutHome, ids.lead, [
+    thread(9, 'Hay delivery schedule', { closed: { how: 'acked', at: ago(20), by: 'human' } }),
+    thread(10, 'Hay delivery day'),
+    thread(11, 'Barn door hinge', { closed: { how: 'dropped', at: ago(15), by: 'node' }, movedTo: { task: ids.below, title: BELOW, at: ago(15), by: 'node', kind: 'work' } }),
+    thread(12, 'Barn door squeak'),
+  ])
+  addThreads(walnutHome, ids.below, [thread(11, 'Barn door hinge', { movedFrom: { task: ids.lead, title: PROJECT, at: ago(15), by: 'node', kind: 'work' } })])
+  const pair = (a: number, b: number, at: string) => ({ [key(a, b)]: { verdict: 'same', sig: `c${a}`, at, reason: 'one matter, told twice', by: 'words',
+    cards: [card(a, a === 9 ? 'Hay delivery schedule' : 'Barn door hinge'), card(b, b === 10 ? 'Hay delivery day' : 'Barn door squeak')], outcome: { how: 'left', at, code: 'not_open' } } })
+  addPairs(walnutHome, { ...pair(9, 10, ago(0.5)), ...pair(11, 12, ago(0.4)) })
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  const toggle = page.getByTestId('thread-dup-toggle')
+  await expect(toggle).toBeVisible({ timeout: 15_000 })
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+
+  // Closed: a link with its cue; a click opens the week's closed cards and marks it there.
+  const closedRow = page.locator(`[data-testid="thread-dup-row"][data-key="${key(9, 10)}"]`)
+  const closedCard = closedRow.locator(`[data-testid="thread-dup-card"][data-card-id="${th(9)}"]`)
+  await expect(closedCard).toHaveAttribute('data-now', 'closed')
+  await expect(closedCard.getByTestId('thread-dup-card-cue')).toHaveText('(closed)')
+  await closedCard.getByTestId('thread-dup-card-link').click()
+  const closedThere = page.locator(`[data-testid="org-thread"][data-thread-id="${th(9)}"]:not([data-copy])`)
+  await expect(closedThere).toHaveAttribute('data-focused', 'true')
+  await expect(closedThere).toBeInViewport()
+
+  // Moved: plain text with its cue. A click on it opened the new task's side panel ("No session yet")
+  // and never the thread, so it is no link (review 2026-11-29).
+  const movedCard = page.locator(`[data-testid="thread-dup-row"][data-key="${key(11, 12)}"] [data-testid="thread-dup-card"][data-card-id="${th(11)}"]`)
+  await expect(movedCard).toHaveAttribute('data-now', 'moved')
+  await expect(movedCard.getByTestId('thread-dup-card-cue')).toHaveText('(moved)')
+  await expect(movedCard.getByTestId('thread-dup-card-link')).toHaveCount(0)
+  await expect(movedCard.getByTestId('thread-dup-card-text')).toHaveText('Barn door hinge')
+})
+
+test('the fold\'s opening read runs even when the Threads change in its wait, and a record short of pairs the store dropped says so', async ({ page, request }) => {
+  await setFlags(request, { threads_audit: true, threads_dup_record: true })
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  setLeadRecord(walnutHome, { judgedDroppedAt: ago(90) })
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  // The read the list makes when it mounts: the fold is opened right after it, inside the opening's gap.
+  const mountRead = page.waitForResponse((r) => r.url().includes('/threads/duplicates'))
+  await openLead(page)
+  await mountRead
+  const toggle = page.getByTestId('thread-dup-toggle')
+  await expect(toggle).toBeVisible({ timeout: 15_000 })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  const before = Number((await toggle.textContent())!.replace(/\D+/g, ''))
+  // A judgment no card shows, then the fold opened within the opening's short gap of the last read,
+  // and a Threads change in that wait (which used to put the read off to the minute's).
+  addPairs(walnutHome, laterPair(7, 8, ago(0.1)))
+  await toggle.click()
+  const res = await request.patch(`/api/v1/tasks/${ids.lead}/threads/${th(7)}`, { data: { title: 'Tractor tire pressure check' } })
+  expect(res.ok(), await res.text()).toBe(true)
+  await expect(page.getByTestId('thread-dup-row').first()).toHaveAttribute('data-key', 'repeat:th-dupnew7+th-dupnew8', { timeout: 12_000 })
+  await expect(toggle).toHaveText(`Duplicate checks · ${before + 1}`)
+  await expect(page.getByTestId('thread-dup-dropped')).toHaveText('Older checks of this week are no longer kept.')
+  setLeadRecord(walnutHome, { judgedDroppedAt: undefined })
 })
 
 test('an answer cut by the route\'s limit says so, and the line counts the whole window', async ({ page, request }) => {

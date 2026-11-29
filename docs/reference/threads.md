@@ -550,7 +550,7 @@ node, or left with the named reason. Every source, outcome and reason has its wo
 (`thread-dup-words.ts`), read by the API and the notes; guard
 `tests/core/org/thread-dup-words-guard.test.ts`. Read it with
 `GET /api/v1/tasks/:id/threads/duplicates` (`?days=` 1 to 30, default 7; `?all=1` every verdict;
-`?limit=` up to 300, default 100, with `total` the pairs the window holds; newest first; each card says where it is now: open, closed, merged into another, moved, gone) or the
+`?limit=` up to 300, default 100, with `total` the pairs the window holds and `dropped` when the store's cap dropped pairs of the window; newest first; each card says where it is now: open, closed, merged into another, moved, gone) or the
 op `thread_audit` with `duplicates: true`.
 
 He reads it at the end of the node's Threads list, on the Org page's side bar and in a task's
@@ -560,18 +560,22 @@ under the last card, "Duplicate checks · N", N the pairs judged there in the la
 verdict (`?all=1`, so a pair read as two matters says so too). It shows only while the thread check
 is on and has judged a pair there; off, nothing is read. Opened (kept with `usePageView`), a muted
 line says the window, then one row a pair, newest first: both cards by title, each on its own line
-(44 px tall on a phone), each opening that thread where the list keeps it (or where it lives now,
-`open-thread.ts`), plain text once merged away or gone, a card not open saying so after its title
-("(merged)", "(closed)", "(no longer kept)"), a card on a task below naming that task; who judged,
+(on a phone 44 px tall and the row's full width); an open or closed card is a link that shows it in
+the list (a closed one opens the week's closed fold), a moved, merged or gone one plain text (a click
+on a moved card opened its new task's side panel, never the thread), a card not open saying so after
+its title ("(merged)", "(closed)", "(moved)", "(no longer kept)"), a card on a task below naming that task; who judged,
 its verdict and reason, and what flagged the pair; then what came of it, the state first ("Made one
 card, by Walnut", "Still two cards: Walnut told <node>, which decides", "Still two cards: <why>"),
 and when. Every word comes from the table (`@open-walnut/thread-dup-words`,
 `web/src/components/org/thread-dup-row.ts`) or the row the route sends. The read asks for all the
 store keeps a node (`limit` up to `JUDGED_MAX`); the route answers `total`, the pairs the window
-holds, and a cut answer says "Showing the newest N of M." It is read when the list mounts, when its
-threads change, when the fold opens, and every minute while it is open (a judgment changes no card),
-never more than once a minute but for the opening's read; a failed read shows nothing new and logs
-once. Guards: `tests/web/thread-dup-row.test.ts`, `tests/e2e/browser/thread-dup-record.spec.ts`.
+holds, and a cut answer says "Showing the newest N of M." When the store's cap dropped pairs judged
+inside the window (`judgedDroppedAt` on the node, noted by `trimAudit`; an older file without it reads
+as nothing dropped) the route says `dropped` and the list ends "Older checks of this week are no longer
+kept." It is read when the list mounts, when its threads change, when the fold opens, and every minute
+while it is open (a judgment changes no card), never more than once a minute but for the opening's
+read, which stays owed through a change of the list in its short wait; a failed read shows nothing
+new and logs once. Guards: `tests/web/thread-dup-row.test.ts`, `tests/e2e/browser/thread-dup-record.spec.ts`.
 
 Counts per day (UTC) and per node, kept 60 days in `org/thread-audit.json`: passes, found, told and
 fixed per kind, model calls and their milliseconds. Read them with `GET /api/v1/thread-audit`
