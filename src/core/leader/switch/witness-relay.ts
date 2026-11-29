@@ -32,6 +32,7 @@ import { requestOver } from '../../host-server/request-over.js'
 import { log } from '../../../logging/index.js'
 import { callerBrake, callerKey, machineWitnessDoor, readDoorBody, serveDoorHttp, type DoorResponse, type WitnessDoor } from './witness-door.js'
 import { witnessRoot } from './machine-id.js'
+import { witnessHoldsRecord } from './local-witnesses.js'
 import { readWitnessKey, witnessDir } from './witness-route.js'
 import { NO_RELAY_CODE, WITNESS_DOOR_CHALLENGE, WITNESS_DOOR_PATH, WITNESS_DOOR_REQUEST, parseDoorChallenge, parseDoorRequest } from './witness-wire.js'
 
@@ -388,13 +389,16 @@ export function startWitnessRelayParker(d: RelayParkerDeps): RelayParker {
 /**
  * The host service's parker (replica/front.ts): this machine's witness door over its witness root (machine-id.ts
  * witnessRoot), and the witnesses of `walnutId` it keeps with a key there (one per Walnut per machine).
+ * `holderOnly`, asked at each call and each look: the experiment is off on this machine. Then only a witness that holds
+ * a record is parked for, and its door answers only what lets that record's machine stand down (machineWitnessDoor).
  */
-export function startHostWitnessRelay(o: { walnutId: string; open: RelayParkerDeps['open']; log?: RelayParkerDeps['log']; root?: string }): RelayParker {
+export function startHostWitnessRelay(o: { walnutId: string; open: RelayParkerDeps['open']; log?: RelayParkerDeps['log']; root?: string; holderOnly?: () => boolean }): RelayParker {
   const root = o.root ?? witnessRoot()
-  const door = machineWitnessDoor({ root, ...(o.log ? { log: (level: 'warn', msg: string, data?: Record<string, unknown>) => o.log!(level, msg, data) } : {}) })
+  const holderOnly = (): boolean => o.holderOnly?.() === true
+  const door = machineWitnessDoor({ root, holderOnly, ...(o.log ? { log: (level: 'warn', msg: string, data?: Record<string, unknown>) => o.log!(level, msg, data) } : {}) })
   return startWitnessRelayParker({
     open: o.open, walnutId: o.walnutId, door, ...(o.log ? { log: o.log } : {}),
-    witnesses: () => keyedWitnesses(root, o.walnutId),
+    witnesses: () => keyedWitnesses(root, o.walnutId).filter((w) => !holderOnly() || witnessHoldsRecord(witnessDir(root, o.walnutId, w))),
   })
 }
 

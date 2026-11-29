@@ -76,6 +76,11 @@ interface Variant {
   frozenGrants?: boolean
   /** Negative control (frozenGrants): the process ends its freeze the moment it asks, before a majority took the grant. */
   unfreezeOnAsk?: boolean
+  /**
+   * w2 and w3 turn the experiment off and on again on their machines, each on its own every 20 s to 2 minutes: while
+   * off, each answers only its record's machine (permit/rules.ts holderOnlyAnswer, World.holderOnly).
+   */
+  holderOnly?: boolean
   /** The network transport's timeout per request (default: none; the real default is 20 s). */
   transportTimeoutMs?: number
   /** Old replies come back after newer ones (a link or a transport that redelivers): the core must not care. */
@@ -120,6 +125,14 @@ function schedule(seed: number, v: Variant = {}): { world: World; totalMs: numbe
   if (v.mixedWays) world.way = 'mixed'
   if (v.hostLink) world.way = 'host-link'
   if (v.transportTimeoutMs !== undefined) world.transportTimeoutMs = v.transportTimeoutMs
+  if (v.holderOnly) {
+    const off = new Set<string>()
+    world.holderOnly = (w) => off.has(w)
+    for (const id of ['w2', 'w3']) {
+      const flip = (): void => { if (!off.delete(id)) off.add(id); world.after(20_000 + r() * 100_000, flip) }
+      world.after(r() * 60_000, flip)
+    }
+  }
   // With the real 15 s timeout the real in-flight caps apply too (lost messages free their slot then).
   if (v.transportTimeoutMs === 15_000) world.transportMaxInFlight = undefined
   if (v.replayOldReplies) world.wrapDeliver = replayOldReplies(world, r)
@@ -384,11 +397,15 @@ async function sweep(seeds: number, v: Variant = {}, from = 1, stopAtFirst = fal
   let fullStood = 0
   let fast = 0
   let injected = 0
+  let holderOnlyTook = 0
+  let holderOnlyRefused = 0
   for (let seed = from; seed < from + seeds; seed++) {
     await new Promise((res) => setImmediate(res))
     const { world, totalMs } = schedule(seed, v)
     sent += world.sends.size
     injected += world.injected
+    holderOnlyTook += world.holderOnlyTook
+    holderOnlyRefused += world.holderOnlyRefused
     unknown += world.unknownSeen.size
     if (world.violations.length > 0 || doubleSends(world).length > 0) {
       violations++
@@ -408,7 +425,7 @@ async function sweep(seeds: number, v: Variant = {}, from = 1, stopAtFirst = fal
       if (next && next[0] - e.at < 10_000) fast++
     }
   }
-  return { violations, firstBad, injected, activeShare: active / total, sent, unknown, releases, stood, fastShare: fullStood ? fast / fullStood : 0 }
+  return { violations, firstBad, injected, holderOnlyTook, holderOnlyRefused, activeShare: active / total, sent, unknown, releases, stood, fastShare: fullStood ? fast / fullStood : 0 }
 }
 
 describe('write permission: random schedules', () => {
@@ -651,6 +668,26 @@ describe('write permission: random schedules', () => {
     expect(r.injected).toBeGreaterThan(500)
     expect(r.firstBad, `first violating seed ${r.firstBad}`).toBeNull()
   }, 120_000)
+
+  // The experiment off on the machines that keep two of the three witnesses, now and then (docs/reference/leader-switch.md,
+  // "A witness while the experiment is off"): each answers only its record's machine then. The rule only answers less
+  // than the judge would (every proposal it serves is judged as before), so it adds no history; counted where such a
+  // witness took a proposal and where it refused one, so both halves are reached, not only allowed. No negative control
+  // of its own: a rule that answers less cannot be made to give two leaders, only to give none.
+  it('never lets two machines act at once while two witnesses now and then answer only their record\'s machine (200 seeds, handovers, faults)', async () => {
+    const r = await sweep(200, { holderOnly: true })
+    expect(r.firstBad, `first violating seed ${r.firstBad}`).toBeNull()
+    console.log(`holder-only witnesses took ${r.holderOnlyTook} proposals and refused ${r.holderOnlyRefused}`)
+    expect(r.holderOnlyTook).toBeGreaterThan(0)
+    expect(r.holderOnlyRefused).toBeGreaterThan(0)
+  }, 180_000)
+
+  it('never lets two processes act at once, or sends an op twice, while two witnesses now and then answer only their record\'s machine (100 seeds, twins, planned stops, restarts, ops)', async () => {
+    const r = await sweep(100, { holderOnly: true, twins: true, releases: true, restarts: true, ops: true, tickMs: 1_000, ownCountsFree: true })
+    expect(r.firstBad, `first violating seed ${r.firstBad}`).toBeNull()
+    expect(r.holderOnlyTook).toBeGreaterThan(0)
+    expect(r.holderOnlyRefused).toBeGreaterThan(0)
+  }, 300_000)
 
   it('holds with no faults beyond the network across longer runs', async () => {
     const r = await sweep(20, { minutes: 60 })

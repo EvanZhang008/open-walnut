@@ -2160,12 +2160,44 @@ config is a copy of the leader's) AND an operator set the witness up (`walnut le
 witness that lost its record never starts over by itself, so a request alone never makes one. Otherwise
 the answer is **404 `not_found`**, byte for byte the answer of a path the service never had (with the experiment off, when the
 config cannot be read, and for a witness directory that holds a key but no record): nothing tells a caller from today's service,
-and with the experiment off the door loads none of the permit or switch code (it checks the flag first). 404 rather than 503
+and with the experiment off the door loads none of the permit code unless this machine keeps a record file of this
+Walnut (it checks the flag, then for a file under the witness root; such a witness then answers as the next section says). 404 rather than 503
 because 503 would say "a witness is here", and a caller gets nothing more from it (any answer but 200 is no answer to the permit
 client). One answer says more: **404 `no_witness_here`**, given only by a service that runs the experiment, follows this Walnut,
 and looked in that witness's directory and found neither a record nor a key. It is the one answer a setup's evidence counts as
 `absent` (below). One witness id per Walnut per machine: a second `setup` with another id is refused with 409.
 A body is stored only when it is exactly a permit record (every field checked, unknown fields refused, 400 otherwise).
+
+**A witness while the experiment is off.** A witness a host service keeps (way c on the leader door and its call frames,
+the companion relay's parked streams) goes by that host's copy of the config. With the experiment off there it still
+answers when it holds a record of this Walnut, and only what lets the machine that record is about leave it
+(`permit/rules.ts holderOnlyAnswer`, `PermitWitness.handleHolderOnly`): a witness that held a machine's permission
+and went silent would lock that machine out, and only a person turning the experiment back on in the right order
+could let it out. The record is the state of the permit itself, so it does not go silent with a setting.
+
+| What it is asked | Experiment off, no record (or never taken) | Experiment off, a record held |
+|---|---|---|
+| read | the answer it always had (404 `not_found`, call frame 403 `not_callable`, relay 503 `no_relay`) | answered |
+| grant, renew, release, cancel by a machine the record is about (its holder; for a release, the machine that gave it back; for a handover, its writer too) | the same | judged as with the experiment on (`judge`) |
+| any proposal of another machine; a handover or list change of the holder | the same | refused, reason `holder-only` (its reply shows what it holds, as a read) |
+| setup | the same | the answer it always had |
+| switch note | the same | not kept: no witness (its door's 404 `not_a_witness`) |
+
+That is the stand-down (below, "Turning it off"): a renew with no stamp while the leader leads, a grant once its old
+record ran out at a leader restarted with the experiment off, then its release. A renew is answered too, not only the
+release: the stand-down of a running leader is a renew (its witnesses' copies of the config may turn off before it
+arrives), a restarted one needs a grant of its own machine before it may release, and the holder's renew or grant
+never gives the permission to anyone else; a handover's writer may cancel it, or ask again once it ran out, as with
+the experiment on (`runtime.ts wantFor`). No grant to another machine is taken, so a standby never takes over through
+such a witness: each reply names the machines it takes proposals from (`onlyFor`), and the takeover rule counts its
+ran-out record as free only for them (`takeover-rule.ts oldPermissionRanOut`), so no takeover starts that could not
+stand. `grantable` in its replies stays what the judge says (the holder counts a witness behind by it). Not covered: a
+witness that holds another candidate's stale grant (a split) refuses the real holder's repair grant until the
+experiment is on again; its other witnesses still carry it. The
+rule only answers less than `judge` would, so no history gives two leaders (the model check runs it,
+`tests/core/leader/permit/model-check.test.ts`). A witness's direct door (way b) goes by the capability `witness-door`,
+not by the experiment, and a witness this machine keeps for its own process (way a) by that process's config: neither
+changes.
 
 **Setup only from nothing.** A setup makes a witness record from nothing, so it is refused while any other witness of the list
 may still hold records: a witness that lost its disk must not come back as a fresh one beside witnesses that still hold the
@@ -2592,10 +2624,9 @@ witnesses: that home keeps its doors closed (`blocked`, said in Walnut Health wi
 the note and the stamp file removed by a person once the standby can no longer take over). Turn the experiment off
 first, let it stand down, then remove the section. Not covered either: a machine whose id file was made again reads
 its old note and stamp as another machine's, so it does not stand down for the old id. Witnesses kept by host services (way c, the companion relay)
-answer only while their copy of the config has the experiment on, so where they are the majority (the Mac-shaped
-layout) a boot that must stand down never reaches one: its doors stay closed, and Health says to turn the experiment
-on again, let Walnut lead, then turn it off in Settings while it runs (its renew, about half a second in the rehearsal, races the hosts' new
-config and usually wins; when it loses, the same Health item says so). The rehearsal
+with the experiment off in their copy of the config still answer the machine their record is about ("A witness while
+the experiment is off", above), so a boot that must stand down reaches them where they are the majority (the
+Mac-shaped layout) too. The rehearsal
 runs the three ways (`scripts/leader-switch/stand-down-rehearsal.ts`, `--remote --only stand-down`): the standby
 reaching the leader, cut from it but reaching the witnesses, and the leader cut from the witnesses when the
 experiment goes off; each checks that the two machines never both may act, the leader's time with no permit

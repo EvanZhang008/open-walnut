@@ -39,7 +39,7 @@ export interface LeaderSwitchSettings {
 export function followLeaderSwitchSettings(d: LeaderSwitchSettingsDeps): LeaderSwitchSettings {
   const { env, link } = d
   let stopped = false
-  const relay: { listener: LeaderRelayListener | null; parker: RelayParker | null; busy: Promise<void> | null } = { listener: null, parker: null, busy: null }
+  const relay: { on: boolean; listener: LeaderRelayListener | null; parker: RelayParker | null; busy: Promise<void> | null } = { on: false, listener: null, parker: null, busy: null }
   const say = (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => log.web[level](msg, { host: env.label, ...data })
   const refresh = (): void => {
     if (!env.daemonDir || !env.walnutId || relay.busy) return
@@ -62,10 +62,18 @@ export function followLeaderSwitchSettings(d: LeaderSwitchSettingsDeps): LeaderS
         relay.listener = null
         await l.close()
       }
-      const park = on && (await import('../core/capabilities.js')).hasCapability('witness-door')
+      // Off, it still parks for a witness that holds a record of this Walnut, and answers there only what lets that
+      // record's machine stand down (witness-relay.ts startHostWitnessRelay holderOnly; docs/reference/leader-switch.md,
+      // "A witness while the experiment is off"); without the capability nothing is looked at, and the look is a file check.
+      relay.on = on
+      const keepsRecord = async (): Promise<boolean> => {
+        const [{ witnessRoot }, { witnessRecordFilesHere }] = await Promise.all([import('../core/leader/switch/machine-id.js'), import('../lib/witness-record-files.js')])
+        return witnessRecordFilesHere(witnessRoot(), walnutId).length > 0
+      }
+      const park = !stopped && (await import('../core/capabilities.js')).hasCapability('witness-door') && (on || await keepsRecord())
       if (park && !relay.parker) {
         const { startHostWitnessRelay, WITNESS_RELAY_PURPOSE } = await import('../core/leader/switch/witness-relay.js')
-        const p = startHostWitnessRelay({ walnutId, open: () => link.openStream('companion', WITNESS_RELAY_PURPOSE), log: say })
+        const p = startHostWitnessRelay({ walnutId, open: () => link.openStream('companion', WITNESS_RELAY_PURPOSE), holderOnly: () => !relay.on, log: say })
         if (stopped) p.stop()
         else relay.parker = p
       } else if (!park && relay.parker) {

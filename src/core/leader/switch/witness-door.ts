@@ -221,19 +221,24 @@ export function createWitnessDoor(deps: WitnessDoorDeps): WitnessDoor {
  * The door over this machine's witness records (machine-id.ts witnessRoot): the key beside each
  * record (witness-route.ts readWitnessKey), the record served by the one code every way uses
  * (local-witnesses.ts serveLocalWitness, under its lock).
+ * `holderOnly`, asked at each call: the experiment is off on this machine (a host service's parked relay streams,
+ * witness-relay.ts startHostWitnessRelay), so a witness answers only what lets its record's machine stand down
+ * (permit/rules.ts holderOnlyAnswer), keeps no switch note, and anything else is the answer of no witness here.
  */
-export function machineWitnessDoor(o: { root: string; params?: PermitParams; onRefuse?: (code: string) => void; log?: (level: 'warn', msg: string, data?: Record<string, unknown>) => void; now?: () => number; nonceTtlMs?: number; limits?: Pick<WitnessDoorDeps, 'maxUsed' | 'maxPerCaller'> }): WitnessDoor {
+export function machineWitnessDoor(o: { root: string; params?: PermitParams; holderOnly?: () => boolean; onRefuse?: (code: string) => void; log?: (level: 'warn', msg: string, data?: Record<string, unknown>) => void; now?: () => number; nonceTtlMs?: number; limits?: Pick<WitnessDoorDeps, 'maxUsed' | 'maxPerCaller'> }): WitnessDoor {
   const params = o.params ?? DEFAULT_PERMIT_PARAMS
+  const holderOnly = (): boolean => o.holderOnly?.() === true
   return createWitnessDoor({
     keyOf: (walnutId, witness) => readWitnessKey(witnessDir(o.root, walnutId, witness)),
-    holdsNothing: (walnutId, witness) => witnessDirEmpty(witnessDir(o.root, walnutId, witness)),
+    holdsNothing: (walnutId, witness) => !holderOnly() && witnessDirEmpty(witnessDir(o.root, walnutId, witness)),
     serve: (walnutId, witness, req, done) => {
-      serveLocalWitness({ id: witness, dir: witnessDir(o.root, walnutId, witness) }, req, params).then(done, (err: unknown) => {
+      serveLocalWitness({ id: witness, dir: witnessDir(o.root, walnutId, witness) }, req, params, { holderOnly: holderOnly() }).then(done, (err: unknown) => {
         o.log?.('warn', 'witness door: a request could not be served', { witness, error: err instanceof Error ? err.message : String(err) })
         done('busy')
       })
     },
     note: (walnutId, witness, op, done) => {
+      if (holderOnly()) { done(null); return }
       serveSwitchNote(witnessDir(o.root, walnutId, witness), op).then(done, () => done('busy'))
     },
     ...(o.onRefuse ? { onRefuse: o.onRefuse } : {}),

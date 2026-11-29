@@ -78,6 +78,7 @@ export const SLOW_TEST_FILES = [
   'tests/core/leader/switch/witness-twin.test.ts', // a real host daemon runtime in a bun process relaying the leader's stream to a real leader door
   'tests/core/leader/switch/witness-setup.test.ts', // real witness doors on loopback sockets, three machines' records on disk
   'tests/core/leader/switch/witness-link-gate.test.ts', // a real permit runtime, the daemon link spied on, loopback witness doors
+  'tests/core/leader/switch/witness-holder-only.test.ts', // real permit runtimes over loopback host-service doors with the experiment off, stand-downs waited on
   'tests/core/leader/switch/witness-reader.test.ts', // a real permit runtime over three remote witness doors, and the route that reads them
   'tests/core/leader/switch/witness-transport.test.ts', // three witness machines on loopback sockets: a permit client over real HTTP, the renew round trip measured
   'tests/core/leader/switch/witness-door.test.ts', // three direct witness doors behind TLS on loopback: a permit client over them, every refusal, the renew round trip measured

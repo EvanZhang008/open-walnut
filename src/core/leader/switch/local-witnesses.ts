@@ -28,8 +28,9 @@ import type { LocalWitnessPlace } from './settings.js'
 import { parseSwitchNote, type SwitchNote } from './witness-wire.js'
 
 import { registerMemoryHolder } from '../../observability/memory-ledger.js'
+import { WITNESS_RECORD_FILE } from '../../../lib/witness-record-files.js'
 
-const RECORD = 'permit-record.json'
+const RECORD = WITNESS_RECORD_FILE
 /** The witness's own key beside its record (witness-route.ts writes it at the setup). */
 export const WITNESS_KEY_FILE = 'witness-key'
 
@@ -63,8 +64,10 @@ export function witnessDirEmpty(dir: string): boolean {
  * Serve one request at a local witness; null when its directory or its record is missing (no answer). The lock
  * is the async one (a server's event loop never waits on it), held a short while: a witness whose
  * lock is busy that long gives no answer, as a slow one on a network would.
+ * `holderOnly`: the machine that keeps it has the experiment off (PermitWitness.handleHolderOnly): null too when it
+ * holds no record or its file is broken.
  */
-export function serveLocalWitness(place: LocalWitnessPlace, req: PermitRequest, params: PermitParams): Promise<PermitReply | null> {
+export function serveLocalWitness(place: LocalWitnessPlace, req: PermitRequest, params: PermitParams, o: { holderOnly?: boolean } = {}): Promise<PermitReply | null> {
   const file = witnessRecordFile(place)
   if (!fs.existsSync(file)) return Promise.resolve(null)
   return withFileLock(file, async () => {
@@ -74,10 +77,19 @@ export function serveLocalWitness(place: LocalWitnessPlace, req: PermitRequest, 
       c = { witness: new PermitWitness({ id: place.id, store: createFilePermitStore(file), clock: createWitnessClock(), params }), text }
       cache.set(place.dir, c)
     }
-    const reply = c.witness.handle(req)
+    const reply = o.holderOnly ? c.witness.handleHolderOnly(req) : c.witness.handle(req)
     c.text = readText(file)
     return reply
   }, { timeoutMs: 2_000 })
+}
+
+/**
+ * Whether the witness in `dir` holds a record some machine took (a grant, a renew, a release...), not only its setup:
+ * what a machine with the experiment off still answers for (permit/rules.ts holderOnlyAnswer). A file that cannot be
+ * read counts as none: such a witness answers nothing then.
+ */
+export function witnessHoldsRecord(dir: string): boolean {
+  try { return !!createFilePermitStore(path.join(dir, RECORD)).load()?.held } catch { return false }
 }
 
 /** Switch notes beside the record (witness-wire.ts SwitchNote): never read by the permit core. */

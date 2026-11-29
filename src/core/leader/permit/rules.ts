@@ -2,7 +2,7 @@
  * The rules of the write permission, as pure functions: what a witness accepts, and
  * whether a set of timing parameters is safe for the assumed clock drift.
  */
-import type { PermitParams, PermitProgress, PermitRecord } from './types.js'
+import type { PermitParams, PermitProgress, PermitRecord, PermitRequest } from './types.js'
 import { MAX_CLOCK_MARK_LENGTH, NO_HOLDER, majorityOf, nextConfigId, sameList } from './types.js'
 import { applyOps, ledgerError, opChangesError, registrationConflict, type HeldOp } from './ops.js'
 
@@ -281,6 +281,38 @@ export function judge(s: WitnessState, self: string, r: PermitRecord, now: numbe
       // holds another holder's record (or a handover) keeps holding it for them.
       return h && live && ownLive(h, r) ? accept() : { ok: false, reason: 'not-holder' }
   }
+}
+
+/** Why a witness that answers only its record's machine (holderOnlyAnswer) refused a proposal. */
+export const HOLDER_ONLY_REFUSAL = 'holder-only'
+
+/**
+ * The machines `held` is about: the one it keeps the permission for (for a release, the one that gave it back), and
+ * for a handover also the one that wrote it (it may cancel it, or ask again once it ran out: runtime.ts wantFor).
+ */
+export function machinesOfRecord(held: PermitRecord): string[] {
+  if (held.kind === 'release') return [held.from ?? held.by]
+  return held.kind === 'handover' && held.from && held.from !== held.holder ? [held.holder, held.from] : [held.holder]
+}
+
+/**
+ * What a witness answers while the machine that keeps it has the experiment off (docs/reference/leader-switch.md,
+ * "A witness while the experiment is off"): only what lets the machine its record is about leave that record.
+ *   - silent: it holds no record (none set up, or set up and never taken): as with the experiment off before;
+ *   - serve: a read, or a grant, renew, release or cancel whose writer is a machine its record is about
+ *     (machinesOfRecord). That is the stand-down of that machine (runtime.ts standDown: a renew while it leads, a grant
+ *     once its record ran out, then its release), and the cancel or the later grant of a handover's writer, which
+ *     only ever takes the permission back to itself; judge() still decides each, so no record is taken here that it
+ *     would not take anyway;
+ *   - refuse: any other proposal: every proposal of another machine (no new grant, no takeover), and a handover or
+ *     list change of the holder itself (each would give the permission, or its witnesses, to others).
+ * It only ever answers less than judge() would, so it never lets two machines hold the permission.
+ */
+export function holderOnlyAnswer(s: WitnessState, req: PermitRequest): 'silent' | 'serve' | 'refuse' {
+  if (!s.held) return 'silent'
+  if (req.type === 'read') return 'serve'
+  const r = req.record
+  return (r.kind === 'grant' || r.kind === 'renew' || r.kind === 'release' || r.kind === 'cancel') && machinesOfRecord(s.held).includes(r.by) ? 'serve' : 'refuse'
 }
 
 /**

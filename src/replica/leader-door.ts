@@ -70,32 +70,52 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 }
 
 /**
- * A witness call, answered when the experiment `switchable_leader` is on here. Off, nothing of the
- * permit is loaded and the path falls through to the same 404 it has always had.
+ * How this machine answers a witness call now: `on`, the experiment `switchable_leader` is on here; `holder-only`, it
+ * is off but this machine keeps a record of this Walnut, so it answers only what lets that record's machine stand down
+ * (docs/reference/leader-switch.md, "A witness while the experiment is off": a witness that holds a machine's permission
+ * and goes silent would lock that machine out); `off`, neither: the answer it always had, and nothing of the permit is
+ * loaded to learn it (a file check under this machine's witness root).
  */
+async function witnessMode(own: WitnessDoorOptions): Promise<{ mode: 'on' | 'holder-only'; root: string } | null> {
+  // A config that cannot be read counts as the experiment off: never a 500.
+  const on = await own.enabled().catch(() => false)
+  const root = own.root?.() ?? (await import('../core/leader/switch/machine-id.js')).witnessRoot()
+  if (on) return { mode: 'on', root }
+  const walnutId = own.walnutId()
+  if (!walnutId) return null
+  const { witnessRecordFilesHere } = await import('../lib/witness-record-files.js')
+  return witnessRecordFilesHere(root, walnutId).length ? { mode: 'holder-only', root } : null
+}
+
+/** A witness call, answered as witnessMode says. Off: the path falls through to the same 404 it has always had. */
 async function witnessAnswered(req: IncomingMessage, res: ServerResponse, opts: LeaderDoorOptions): Promise<boolean> {
   const own = opts.witness ?? await defaultWitnessDoor()
-  // A config that cannot be read counts as the experiment off: the path has the answer it always had, never a 500.
-  if (!(await own.enabled().catch(() => false))) return false
-  const [{ handleWitnessHttp }, { witnessRoot }] = await Promise.all([import('../core/leader/switch/witness-route.js'), import('../core/leader/switch/machine-id.js')])
-  await handleWitnessHttp(req, res, { walnutId: own.walnutId, root: own.root?.() ?? witnessRoot(), log: opts.log })
+  const m = await witnessMode(own)
+  if (!m) return false
+  const { handleWitnessHttp } = await import('../core/leader/switch/witness-route.js')
+  await handleWitnessHttp(req, res, { walnutId: own.walnutId, root: m.root, log: opts.log }, { holderOnly: m.mode === 'holder-only' })
   return true
 }
 
 /**
  * The same witness as a call frame on the socket this host dialed into its leader's door
  * (core/session-channel/host-dialer.ts, door-calls.ts): the caller is the leader that proved this
- * machine's credential, so its Walnut is the credential's (`from`), never the body's claim. Off: the
- * refusal a prefix nobody allowed gets (403 not_callable, door-calls.ts), so with the experiment off
- * a call frame is answered exactly as before the prefix was allowed. On, any method but POST: the
- * 404 the HTTP route answers.
+ * machine's credential, so its Walnut is the credential's (`from`), never the body's claim. Off (and every call the
+ * holder-only mode does not answer): the refusal a prefix nobody allowed gets (403 not_callable, door-calls.ts), so a
+ * call frame is answered exactly as before the prefix was allowed. On, any method but POST: the 404 the HTTP route answers.
  */
 async function witnessCallAnswered(method: string, pathname: string, body: unknown, from: DoorPeer, opts: LeaderDoorOptions): Promise<{ status: number; body: unknown }> {
   const own = opts.witness ?? await defaultWitnessDoor()
-  if (!(await own.enabled().catch(() => false))) return { status: 403, body: { ok: false, error: 'not_callable' } }
+  const notCallable = { status: 403, body: { ok: false, error: 'not_callable' } }
+  const m = await witnessMode(own)
+  if (!m) return notCallable
+  if (m.mode === 'holder-only' && method !== 'POST') return notCallable
   if (method !== 'POST') return { status: 404, body: { ok: false, error: 'not_found' } }
-  const [{ serveWitnessCall }, { witnessRoot }] = await Promise.all([import('../core/leader/switch/witness-route.js'), import('../core/leader/switch/machine-id.js')])
-  return serveWitnessCall(pathname, body, () => ({ via: 'host-door', machineId: from.machineId, verifiedWalnutId: from.walnutId }), { walnutId: own.walnutId, root: own.root?.() ?? witnessRoot(), log: opts.log })
+  const { serveWitnessCall, serveWitnessCallHolderOnly } = await import('../core/leader/switch/witness-route.js')
+  const caller = () => ({ via: 'host-door' as const, machineId: from.machineId, verifiedWalnutId: from.walnutId })
+  const deps = { walnutId: own.walnutId, root: m.root, log: opts.log }
+  if (m.mode === 'holder-only') return await serveWitnessCallHolderOnly(pathname, body, caller, deps) ?? notCallable
+  return serveWitnessCall(pathname, body, caller, deps)
 }
 
 async function defaultWitnessDoor(): Promise<WitnessDoorOptions> {

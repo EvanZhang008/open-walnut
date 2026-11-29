@@ -76,8 +76,9 @@ function sayClosed(why: string): void {
     body: 'The experiment switchable_leader is off on a home that ran with the automatic takeover. Before it acts with no '
       + 'write permission, it must record that at a majority of its witnesses (else its standby could take over beside it), '
       + 'and they do not answer: mail, routines and other outward work wait. Once they answer it stands down by itself. '
-      + 'Witnesses kept by host services answer only while their copy of the config has the experiment on: if those are '
-      + 'the ones missing, turn the experiment on again, let Walnut lead, then turn it off in Settings while it runs.',
+      + 'A witness kept by a host service answers with the experiment off only while it holds a record of this Walnut, '
+      + 'and one on an older Walnut not at all: if those are the ones missing, turn the experiment on again, let Walnut '
+      + 'lead, then turn it off in Settings while it runs.',
     detail: why, dedupKey: STAND_DOWN_HEALTH_KEY, recoveryKey: STAND_DOWN_HEALTH_KEY,
   }, 'leader-switch')).catch(() => {})
 }

@@ -12,7 +12,8 @@
  *   - a permit read over the fixed list counts the door witness by way `link`;
  *   - the caller is the credential's Walnut, not the body's: a host service that follows another
  *     Walnut refuses (403), whatever the body claims, and a host with the experiment off answers as
- *     a prefix nobody allowed (403 not_callable, as before), so the leader tries its next way;
+ *     a prefix nobody allowed (403 not_callable, as before), so the leader tries its next way, unless it holds a
+ *     record: then it answers the holder's read and renew and refuses another machine (holder-only);
  *   - an answer on the dialed socket never takes the daemon link; once the socket is gone, or the host
  *     did not allow the route on it (an older service), the daemon link is the next way.
  */
@@ -175,6 +176,24 @@ describe('a witness on a host that dialed the leader\'s door, reached over call 
     expect(await post('olddev', { v: 1, walnutId: WALNUT, witness: 'w3', request: { type: 'read' } })).toBeNull()
     expect(linkCalls).toEqual(['olddev'])
     expect(await dialedHostCall('olddev')!('POST', WITNESS_REQUEST_PATH, { v: 1, walnutId: WALNUT, witness: 'w3', request: { type: 'read' } }, 5_000)).toEqual({ status: 403, body: { ok: false, error: 'not_callable' } })
+  })
+
+  it('with the experiment off and a record held there: the holder\'s read and renew are answered, another machine\'s grant refused (holder-only)', async () => {
+    await linked()
+    await setUpRemoteWitness({ id: 'w3', host: 'olddev' }, LIST, WALNUT, blankEvidence(LIST, 'w3'), call, 5_000)
+    expect((await post('olddev', { v: 1, walnutId: WALNUT, witness: 'w3', request: { type: 'propose', record: grant } }))?.status).toBe(200)
+    host.enabled = false
+    linkCalls.length = 0
+    expect(await post('olddev', { v: 1, walnutId: WALNUT, witness: 'w3', request: { type: 'read' }, round: 2 }))
+      .toMatchObject({ status: 200, body: { ok: true, round: 2, reply: { witness: 'w3', held: { number: 1, holder: 'A' } } } })
+    expect(await post('olddev', { v: 1, walnutId: WALNUT, witness: 'w3', request: { type: 'propose', record: { ...grant, number: 2, kind: 'renew' } } }))
+      .toMatchObject({ status: 200, body: { ok: true, reply: { ok: true, held: { number: 2, kind: 'renew' } } } })
+    const other = { ...grant, number: 3, holder: 'B', by: 'B', nonce: 'b1' }
+    expect(await post('olddev', { v: 1, walnutId: WALNUT, witness: 'w3', request: { type: 'propose', record: other } }))
+      .toMatchObject({ status: 200, body: { ok: true, reply: { ok: false, reason: 'holder-only', held: { number: 2, holder: 'A' } } } })
+    // A setup is never answered with the experiment off: the call frame's refusal, then the next way.
+    expect(await dialedHostCall('olddev')!('POST', '/host-api/witness/setup', { v: 1, walnutId: WALNUT, witness: 'w3', list: LIST, evidence: [] }, 5_000)).toEqual({ status: 403, body: { ok: false, error: 'not_callable' } })
+    expect(linkCalls).toEqual([])
   })
 
   it('once the host\'s socket is gone the reach is gone: the daemon link is the next way', async () => {

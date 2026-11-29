@@ -3,7 +3,7 @@
  * to any running path yet: nothing in the server or the daemons imports it.
  */
 export * from './types.js'
-export { judge, isMember, checkTiming, maxSafeDrift, holderLeaseMs, witnessHoldMs, grantable, holdsForHolder, backoffDelayMs, type WitnessState, type Judgement } from './rules.js'
+export { judge, isMember, checkTiming, maxSafeDrift, holderLeaseMs, witnessHoldMs, grantable, holdsForHolder, backoffDelayMs, holderOnlyAnswer, machinesOfRecord, HOLDER_ONLY_REFUSAL, type WitnessState, type Judgement } from './rules.js'
 export { createFilePermitStore, bootstrapWitnessStore, prepareJoiningWitness, generationToJoin, encodeStored, decodeStored, PermitStoreCorrupt, type PermitStore, type StoredWitness } from './store.js'
 export { PermitWitness, type WitnessOptions } from './witness.js'
 export { PermitClient, PermitNotHeld, type ClientOptions, type ProposalOutcome } from './client.js'

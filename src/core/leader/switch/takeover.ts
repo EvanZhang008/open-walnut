@@ -116,7 +116,7 @@ export function judgeTakeover(o: { reading: TakeoverReading; me: string; setting
   if (s.kind === 'handover') return { ok: false, gone: false, record: s, why: `the witnesses hold a handover from ${s.from} to ${s.to} (record ${s.number}): a switch is settling, never taken over` }
   const from = holderOf(s)
   if (from === o.me) return { ok: false, gone: false, record: s, from, why: `the witnesses name this machine (record ${s.number})` }
-  const ran = oldPermissionRanOut({ list: o.reading.config.list, cfg: o.reading.config.cfg, joint: o.reading.config.joint, reads: o.reading.replies })
+  const ran = oldPermissionRanOut({ list: o.reading.config.list, cfg: o.reading.config.cfg, joint: o.reading.config.joint, reads: o.reading.replies, me: o.me })
   if (!ran.ok) return { ok: false, gone: false, record: s, from, why: `machine ${from} still holds the write permission: ${ran.reason}` }
   // The gone record must carry its holder's own stamp: its process ran the takeover's machinery (the stamps, the
   // registered slots, the stand-down when it is back). A witness keeps the highest stamp it ever took, so without this
@@ -132,7 +132,7 @@ export function judgeTakeover(o: { reading: TakeoverReading; me: string; setting
   }
   if (o.acceptBehind) return { ok: true, gone: true, record: s, from, why: `machine ${from}'s record ${s.number} ran out at a majority; taken over by hand, past the copy's proof` }
   const rule = mayAskForTakeover({
-    list: o.reading.config.list, cfg: o.reading.config.cfg, joint: o.reading.config.joint, reads: o.reading.replies,
+    list: o.reading.config.list, cfg: o.reading.config.cfg, joint: o.reading.config.joint, reads: o.reading.replies, me: o.me,
     standby: o.copy ? { seq: o.copy.seq, writtenAt: o.copy.writtenAt, writtenBy: o.copy.by } : { seq: 0 },
     params: o.settings.params, maxBehindMs: o.maxBehindMs,
   })

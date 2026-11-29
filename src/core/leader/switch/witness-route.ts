@@ -12,7 +12,8 @@
  *
  * A machine serves a witness for a Walnut only when ALL hold, and answers 404 (the answer of a
  * path it does not have, so nothing tells a caller from today's service) otherwise:
- *   - the experiment `switchable_leader` is on (the door checks it before it loads this file);
+ *   - the experiment `switchable_leader` is on (the door checks it before it loads this file), or it is off and
+ *     the witness holds a record: then only what lets that record's machine stand down (serveWitnessCallHolderOnly);
  *   - an operator set the witness up (`setup`, from `walnut leader witnesses init`): a witness
  *     that lost its disk never starts over by itself (permit/store.ts), so a request alone
  *     never makes a record.
@@ -172,6 +173,29 @@ export async function serveWitnessCall(pathname: string, body: unknown, caller: 
   return NOT_FOUND
 }
 
+/**
+ * One call of the witness route while the experiment is off on this machine (docs/reference/leader-switch.md, "A witness
+ * while the experiment is off"): a witness that holds a record of this Walnut answers a read and the stand-down of the
+ * machine its record is about, and refuses every other proposal (permit/rules.ts holderOnlyAnswer). null for everything
+ * else, a setup, a witness with no record, a caller of another Walnut, a malformed call, a busy record: the caller
+ * then answers what it answered with the experiment off before (the door's 404, the call frame's not_callable).
+ */
+export async function serveWitnessCallHolderOnly(pathname: string, body: unknown, caller: (claimed: string) => WitnessCaller, deps: WitnessRouteDeps): Promise<WitnessResponse | null> {
+  if (pathname !== WITNESS_REQUEST_PATH) return null
+  const call = parseWitnessCall(body)
+  if (!call) return null
+  const own = deps.walnutId()
+  if (!authorizeWitnessCaller(caller(call.walnutId), own).ok) return null
+  const place = { id: call.witness, dir: witnessDir(deps.root, own!, call.witness) }
+  try {
+    const reply = await serveLocalWitness(place, call.request, deps.params ?? DEFAULT_PERMIT_PARAMS, { holderOnly: true })
+    return reply ? { status: 200, body: { ok: true, reply, ...(call.round !== undefined ? { round: call.round } : {}) } } : null
+  } catch (err) {
+    deps.log?.('warn', 'witness route: a request could not be served (the experiment off)', { witness: call.witness, error: err instanceof Error ? err.message : String(err) })
+    return null
+  }
+}
+
 function readJson(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
@@ -188,8 +212,11 @@ function readJson(req: IncomingMessage): Promise<unknown> {
   })
 }
 
-/** The HTTP shell of the route, for the leader door: POST only, JSON in and out. */
-export async function handleWitnessHttp(req: IncomingMessage, res: ServerResponse, deps: WitnessRouteDeps): Promise<void> {
+/**
+ * The HTTP shell of the route, for the leader door: POST only, JSON in and out. `holderOnly` (the experiment off here):
+ * serveWitnessCallHolderOnly, and every answer it does not give is the door's 404, as with the experiment off before.
+ */
+export async function handleWitnessHttp(req: IncomingMessage, res: ServerResponse, deps: WitnessRouteDeps, o: { holderOnly?: boolean } = {}): Promise<void> {
   const send = (r: WitnessResponse): void => {
     const text = JSON.stringify(r.body)
     res.writeHead(r.status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(text) })
@@ -199,8 +226,11 @@ export async function handleWitnessHttp(req: IncomingMessage, res: ServerRespons
   if (req.method !== 'POST') return send(NOT_FOUND)
   let body: unknown
   try { body = await readJson(req) } catch (err) {
+    if (o.holderOnly) return send(NOT_FOUND)
     const status = (err as { status?: number }).status ?? 400
     return send({ status, body: { ok: false, error: status === 413 ? 'too_large' : 'bad_request' } })
   }
-  send(await serveWitnessCall(pathname, body, (claimedWalnutId) => ({ via: 'leader-door', claimedWalnutId }), deps))
+  const caller = (claimedWalnutId: string): WitnessCaller => ({ via: 'leader-door', claimedWalnutId })
+  if (o.holderOnly) return send(await serveWitnessCallHolderOnly(pathname, body, caller, deps) ?? NOT_FOUND)
+  send(await serveWitnessCall(pathname, body, caller, deps))
 }

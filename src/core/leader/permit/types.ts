@@ -195,6 +195,11 @@ export interface PermitReply {
   ops: OpEntry[] | null
   /** Whether this witness would grant the permission to another machine now. */
   grantable: boolean
+  /**
+   * Set while the machine that keeps this witness has the experiment off (rules.ts holderOnlyAnswer): it takes
+   * proposals from these machines only, so a ran-out record here frees it for them alone (takeover-rule.ts).
+   */
+  onlyFor?: string[]
 }
 
 /** How a machine reaches the witnesses. The reply comes back through PermitClient.receive. */

@@ -5,7 +5,7 @@
  * from the restart only makes it wait longer before granting to another machine).
  */
 import type { ElapsedClock, PermitParams, PermitReply, PermitRequest } from './types.js'
-import { judge, grantable, type WitnessState } from './rules.js'
+import { HOLDER_ONLY_REFUSAL, holderOnlyAnswer, judge, grantable, machinesOfRecord, type WitnessState } from './rules.js'
 import { PermitStoreCorrupt, type PermitStore } from './store.js'
 import { plainEntry } from './ops.js'
 
@@ -65,6 +65,22 @@ export class PermitWitness {
     }
     this.state = j.next
     return this.reply(re, true, now)
+  }
+
+  /**
+   * As handle(), while the machine that keeps this witness has the experiment off (rules.ts holderOnlyAnswer): only a
+   * read and the stand-down of the machine its record is about; null (no answer) when it holds no record or its file is
+   * broken. `grantable` stays what judge() says (the holder counts a witness behind by it, client.ts receive); `onlyFor`
+   * names the machines it takes proposals from, so no other counts its ran-out record as free (takeover-rule.ts).
+   */
+  handleHolderOnly(req: PermitRequest): PermitReply | null {
+    if (this.broken || !this.state.held) return null
+    const answer = holderOnlyAnswer(this.state, req)
+    if (answer === 'silent') return null
+    const onlyFor = machinesOfRecord(this.state.held)
+    const reply = answer === 'refuse' ? this.reply(req.type === 'propose' ? req.record.number : 'read', false, this.opts.clock.now(), HOLDER_ONLY_REFUSAL) : this.handle(req)
+    // What it holds after the request decides whom it answers next.
+    return { ...reply, onlyFor: reply.held ? machinesOfRecord(reply.held) : onlyFor }
   }
 
   private reply(re: number | 'read', ok: boolean, now: number, reason?: string, hide = false): PermitReply {

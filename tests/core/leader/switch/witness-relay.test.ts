@@ -26,7 +26,8 @@ const base = fs.mkdtempSync(path.join(os.tmpdir(), 'witness-relay-'))
 process.env.WALNUT_MACHINE_ID_FILE = path.join(base, 'k', 'machine-id')
 process.env.WALNUT_CAPABILITIES = 'witness-door'
 
-import { DEFAULT_PERMIT_PARAMS } from '../../../../src/core/leader/permit/index.js'
+import { DEFAULT_PERMIT_PARAMS, createFilePermitStore, genesisConfigId } from '../../../../src/core/leader/permit/index.js'
+import { serveLocalWitness } from '../../../../src/core/leader/switch/local-witnesses.js'
 import { commitReach, probeWitnessReach, relayNeed, CANDIDATE_WAYS } from '../../../../src/core/leader/switch/witness-reach.js'
 import { directWitnessCall, BAD_WITNESS_PROOF } from '../../../../src/core/leader/switch/witness-direct.js'
 import { setUpMachineWitness } from '../../../../src/core/leader/switch/witness-route.js'
@@ -535,4 +536,40 @@ describe('the permit itself (not only the preflight)', () => {
     expect(permitWays(false)).not.toContain('relay')
     expect(spy.links).toEqual([])
   }, 90_000)
+})
+
+describe('the experiment off on the dev box (the parker\'s holderOnly; docs: "A witness while the experiment is off")', () => {
+  // A record of its own beside the shared one (the other tests keep theirs): the same witness id and key, another root.
+  const offRoot = path.join(base, 'b-off', 'leader-witness')
+  const viaRelay = () => viaRelayAt(places[1]!.relayUrl!)
+  const callOnce = (request: unknown): Promise<RemoteCallResult | null> => new Promise((resolve) => {
+    directWitnessCall({ timeoutMs: 5_000 })(viaRelay(), WITNESS_REQUEST_PATH, { v: 1, walnutId: WALNUT, witness: 'w-b', request } as never, resolve)
+  })
+  const record = (n: number, kind: 'grant' | 'renew', by: string, nonce: string) => ({
+    number: n, kind, holder: by, by, nonce, validMs: DEFAULT_PERMIT_PARAMS.validMs, list: LIST, cfg: genesisConfigId(LIST), epoch: 0,
+  })
+
+  it('parks only once its witness holds a record, then answers that record\'s machine through the relay and refuses another', async () => {
+    expect((await setUpMachineWitness(offRoot, { v: 1, walnutId: WALNUT, witness: 'w-b', list: LIST, evidence: blankEvidence(LIST, 'w-b'), key: keys['w-b'] })).status).toBe(200)
+    let holderOnly = true
+    let opens = 0
+    parker = startHostWitnessRelay({ walnutId: WALNUT, open: () => { opens++; return openBridge() }, root: offRoot, holderOnly: () => holderOnly })
+    // Set up, never taken: the parker's first look (at its start, in the same tick) opens no stream, and the relay says
+    // no_relay as with the experiment off before.
+    expect(opens).toBe(0)
+    expect(relayHub().parked(WALNUT, 'w-b')).toBe(0)
+    expect(await callOnce({ type: 'read' })).toMatchObject({ status: 503, body: { error: NO_RELAY_CODE } })
+    // A record taken (while the experiment was on, written here as the leader's way a would).
+    const dir = path.join(offRoot, WALNUT, 'w-b')
+    expect((await serveLocalWitness({ id: 'w-b', dir }, { type: 'propose', record: record(1, 'grant', 'machine-a', 'a1') }, DEFAULT_PERMIT_PARAMS))?.ok).toBe(true)
+    await until(() => relayHub().parked(WALNUT, 'w-b') >= 1, 12_000)
+    expect(await callOnce({ type: 'read' })).toMatchObject({ status: 200, body: { ok: true, reply: { witness: 'w-b', held: { number: 1, holder: 'machine-a' } } } })
+    expect(await callOnce({ type: 'propose', record: record(2, 'renew', 'machine-a', 'a1') })).toMatchObject({ status: 200, body: { reply: { ok: true, held: { number: 2 } } } })
+    expect(await callOnce({ type: 'propose', record: record(3, 'grant', 'machine-m', 'm1') })).toMatchObject({ status: 200, body: { reply: { ok: false, reason: 'holder-only', held: { number: 2, holder: 'machine-a' } } } })
+    // The refused grant wrote nothing.
+    expect(createFilePermitStore(path.join(dir, 'permit-record.json')).load()!.held).toMatchObject({ number: 2, holder: 'machine-a' })
+    // The experiment on again: the same door takes the grant the judge allows (machine-a's renew is live, so it is held).
+    holderOnly = false
+    expect(await callOnce({ type: 'propose', record: record(3, 'grant', 'machine-m', 'm1') })).toMatchObject({ status: 200, body: { reply: { ok: false, reason: 'held' } } })
+  }, 40_000)
 })

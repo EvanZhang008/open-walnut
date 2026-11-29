@@ -27,7 +27,7 @@ import { hostLinkWitnessCall } from '../../../../src/core/leader/switch/leader-r
 const SIM_LEADER_MACHINE = 'sim-leader-machine'
 import { sha256Hex } from '../../../../src/utils/hmac-proof.js'
 import {
-  bootstrapWitnessStore, prepareJoiningWitness, mayAskForTakeover, PermitClient, PermitWitness, createHolderClock, createWitnessClock, decodeStored, encodeStored, holdsForHolder,
+  HOLDER_ONLY_REFUSAL, bootstrapWitnessStore, prepareJoiningWitness, mayAskForTakeover, PermitClient, PermitWitness, createHolderClock, createWitnessClock, decodeStored, encodeStored, holdsForHolder,
   type ElapsedClock, type PermitParams, type PermitRecord, type PermitReply, type PermitRequest, type PermitStore, type StoredWitness, type WitnessState,
 } from '../../../../src/core/leader/permit/index.js'
 
@@ -169,6 +169,13 @@ export class World {
   wrapDeliver: ((from: string, base: (reply: PermitReply) => void) => (reply: PermitReply) => void) | null = null
   /** Faults a negative control injected below or above the transport (wrapDeliver). */
   injected = 0
+  /**
+   * Witnesses whose machine has the experiment off now (permit/rules.ts holderOnlyAnswer): they answer through
+   * PermitWitness.handleHolderOnly. `holderOnlyTook` counts the proposals such a witness took, `holderOnlyRefused` those it refused by the rule.
+   */
+  holderOnly: ((witness: string) => boolean) | null = null
+  holderOnlyTook = 0
+  holderOnlyRefused = 0
   /** What the transport threw away, by reason. */
   drops: Record<string, number> = {}
   /**
@@ -442,8 +449,16 @@ export class World {
   private answerAtWitness(to: string, req: PermitRequest, from?: string): PermitReply | null {
     const n = this.witnesses.get(to)
     if (!n || !n.w || n.clock.asleep()) return null
-    const reply = this.paramsOf && from ? this.viewOf(n, from).handle(req) : n.w.handle(req)
+    const w = this.paramsOf && from ? this.viewOf(n, from) : n.w
+    const holderOnly = this.holderOnly?.(to) === true
+    const answer = holderOnly ? w.handleHolderOnly(req) : w.handle(req)
     if (this.paramsOf && from) this.views.get(`${n.id}|${from}`)!.text = n.store.disk
+    if (!answer) return null
+    const reply = answer
+    if (holderOnly && req.type === 'propose') {
+      if (reply.ok) this.holderOnlyTook++
+      else if (reply.reason === HOLDER_ONLY_REFUSAL) this.holderOnlyRefused++
+    }
     if (this.trace && req.type === 'propose' && reply.ok) {
       const r = req.record
       this.trace.push(`${(this.now / 1000).toFixed(3)} ${to} took #${r.number} ${r.kind} by ${r.by} -> ${r.holder} list=${r.list.join(',')}${r.joint ? ' pair=' + r.joint.join(',') : ''}${r.stage ? ' ' + r.stage : ''}`)
@@ -644,7 +659,7 @@ export function pilot(world: World, key: string, opts: PilotOptions): void {
       const ownLive = (r: PermitReply) => r.held?.holder === m.id && r.held.kind !== 'handover' && r.held.nonce === c.incarnation()
       const reads = () => (opts.ownCountsFree ? c.readBack().map((r) => (ownLive(r) ? { ...r, grantable: true } : r)) : c.readBack())
       const may = (j: string[] | null) => mayAskForTakeover({
-        list: c.witnessList(), cfg: c.config().cfg, joint: j, reads: reads(), standby: { seq: Number.MAX_SAFE_INTEGER },
+        list: c.witnessList(), cfg: c.config().cfg, joint: j, reads: reads(), me: m.id, standby: { seq: Number.MAX_SAFE_INTEGER },
         params: world.params, maxBehindMs: 5 * 60_000,
       }).ok
       const use = joint && may(joint) ? joint : may(null) ? null : undefined

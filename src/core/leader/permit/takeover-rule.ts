@@ -26,6 +26,11 @@ export interface TakeoverRuleInput {
   /** Answers of one fresh read round. */
   reads: PermitReply[]
   /**
+   * The candidate. A witness whose machine has the experiment off answers proposals only from the machines its record
+   * is about (`onlyFor`): its ran-out record counts as ran out only for them (a grant of anyone else is refused there).
+   */
+  me?: string
+  /**
    * The newest write in this machine's standby copy: its seq, and the stamp its writer
    * made for it (writtenAt on writtenBy's wall clock).
    */
@@ -51,13 +56,16 @@ function countedReads(input: Pick<TakeoverRuleInput, 'list' | 'cfg' | 'joint' | 
 }
 
 /** Part 1 of the rule alone: a majority of the fixed list (of each list, during a change) answered that the old permission ran out. */
-export function oldPermissionRanOut(input: Pick<TakeoverRuleInput, 'list' | 'cfg' | 'joint' | 'reads'>): { ok: boolean; reason: string } {
+export function oldPermissionRanOut(input: Pick<TakeoverRuleInput, 'list' | 'cfg' | 'joint' | 'reads' | 'me'>): { ok: boolean; reason: string } {
   const { byWitness, lists } = countedReads(input)
+  const notForMe = (r: PermitReply | undefined): boolean => !!r?.onlyFor && !(input.me !== undefined && r.onlyFor.includes(input.me))
   for (const l of lists) {
     const need = majorityOf(l)
-    const ranOut = l.filter((w) => byWitness.get(w)?.grantable).length
+    const ranOut = l.filter((w) => byWitness.get(w)?.grantable && !notForMe(byWitness.get(w))).length
     if (ranOut < need) {
-      return { ok: false, reason: `the old permission ran out on ${ranOut} of ${l.length} witnesses (${l.join(', ')}), ${need} needed` }
+      const off = l.filter((w) => notForMe(byWitness.get(w)))
+      const why = off.length ? `; ${off.join(', ')} take${off.length === 1 ? 's' : ''} proposals only from ${[...new Set(off.flatMap((w) => byWitness.get(w)!.onlyFor!))].join(', ')} (the experiment switchable_leader is off on ${off.length === 1 ? 'its machine' : 'their machines'})` : ''
+      return { ok: false, reason: `the old permission ran out on ${ranOut} of ${l.length} witnesses (${l.join(', ')}), ${need} needed${why}` }
     }
   }
   return { ok: true, reason: 'the old permission ran out on a majority of the witnesses' }
