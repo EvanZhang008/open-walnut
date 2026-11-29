@@ -23,6 +23,7 @@
  */
 import fs from 'node:fs'
 import { gated } from '../../../utils/write-gate.js'
+import { clause } from '../../../utils/format.js'
 import { appendMayAct } from './records.js'
 import { progressFile, readProgress, readTakeoverRan, takeoverRanFile } from './progress.js'
 import { permitHolderId } from './machine-id.js'
@@ -153,7 +154,7 @@ export async function cannotStandDown(home: string, problem: string, log?: Log):
     throw err
   }, () => false)
   log?.('warn', `leader switch: ${why}; its outward doors stay closed: put the section back and start again, or remove ${takeoverRanFile(home)} and ${progressFile(home)} once the standby can no longer take over`)
-  sayClosed(`${why}. Put the leader_switch section back and start Walnut again, or, once the standby can no longer take over (its watch stopped, its copy gone), remove ${takeoverRanFile(home)} and ${progressFile(home)}.`)
+  sayClosed(`${clause(why)}. Put the leader_switch section back and start Walnut again, or, once the standby can no longer take over (its watch stopped, its copy gone), remove ${takeoverRanFile(home)} and ${progressFile(home)}.`)
 }
 
 let watches = 0
