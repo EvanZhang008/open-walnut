@@ -18,7 +18,8 @@
  * Callers that must not be fooled at all pass `{ force: true }`.
  */
 import { log } from '../../logging/index.js';
-import { accountDoorsGuarded, assertOutwardDoor } from '../../core/leader/switch/doors.js';
+import { accountDoorsGuarded, assertOutwardDoor, replicaSendPathInstalled } from '../../core/leader/switch/doors.js';
+import { stableSendId, withOutwardSend, type OutwardSendOptions } from '../../core/plugins/outward-send.js';
 // The error CLASS only, from its own leaf module: importing it from sources/eventkit.js
 // dragged the helper client and helper-build.js (Swift compile + codesign) into this
 // bundle. The source itself arrives through `core:calendar-source`, and classification goes
@@ -57,6 +58,8 @@ const DEFAULT_REFRESH_MINUTES = 15;
 const lateKey = (key: string) => { const w = windowOfKey(key); return `${w.from}|${w.to}`; };
 const windowOf = (late: string) => late.split('|') as [string, string];
 const DEFAULT_READ_TTL_SECONDS = 60;
+/** A calendar write as one counted send: its own result says how it ended (a local program's write passes no network guard). */
+const CALENDAR_SEND: OutwardSendOptions<unknown> = { pluginId: 'calendar', kind: 'calendar-write', outcomeBy: 'result' };
 
 interface CacheEntry {
   events: CalendarEvent[];
@@ -430,20 +433,22 @@ export class CalendarService {
 
   // Writes are NOT tracked: a write can go to another program than the reads (eventkit.ts
   // runSafeWrite), so its refusal says nothing about reads; latching it took the view down.
+  //
+  // Each write is one counted send (plugins/outward-send.ts) under a stable id of what it writes: on
+  // the machine that led before, running the calendar for its leader, the leader counts it first
+  // (the sync door cannot ask it, so it is not asked there), and a leader that once held the calendar
+  // for that machine counts its own writes under the same ids. Elsewhere it is the write itself.
 
   /** Moves or renames in place: an event never changes calendar here, whatever the default is. */
   async updateEvent(id: string, patch: CalendarEventPatch, opts?: CalendarWriteOptions): Promise<CalendarEvent> {
     const member = this.sources.memberFor(id);
     this.assertUsable(member);
-    if (accountDoorsGuarded()) assertOutwardDoor('calendar-write', `update:${id}`);
+    if (accountDoorsGuarded() && !replicaSendPathInstalled()) assertOutwardDoor('calendar-write', `update:${id}`);
     await this.guardWrite(member, id, opts);
     this.writeGen++;
     // Only the fields an update may carry: nothing a caller adds can move it to another calendar.
-    const event = await member.source.updateEvent(id, {
-      start: patch.start,
-      end: patch.end,
-      ...(patch.title !== undefined ? { title: patch.title } : {}),
-    }, opts);
+    const fields = { start: patch.start, end: patch.end, ...(patch.title !== undefined ? { title: patch.title } : {}) };
+    const event = await withOutwardSend(stableSendId('calendar-update', id, fields), () => member.source.updateEvent(id, fields, opts), CALENDAR_SEND);
     await this.writeThrough();
     return event;
   }
@@ -451,12 +456,12 @@ export class CalendarService {
   /** No `calendarId` (absent or blank) creates on the configured default calendar. */
   async createEvent(input: CalendarEventCreateInput): Promise<CalendarEvent> {
     this.assertUsable(this.sources.primary, true);
-    if (accountDoorsGuarded()) assertOutwardDoor('calendar-write', `create:${input.start}:${input.title}`);
+    if (accountDoorsGuarded() && !replicaSendPathInstalled()) assertOutwardDoor('calendar-write', `create:${input.start}:${input.title}`);
     const calendarId = await this.createTarget(input.calendarId);
     const member = this.sources.memberFor(calendarId);
     this.assertUsable(member);
     this.writeGen++;
-    const event = await member.source.createEvent({ ...input, calendarId });
+    const event = await withOutwardSend(stableSendId('calendar-create', { ...input, calendarId }), () => member.source.createEvent({ ...input, calendarId }), CALENDAR_SEND);
     await this.writeThrough();
     return event;
   }
@@ -476,10 +481,10 @@ export class CalendarService {
   async deleteEvent(id: string, opts?: CalendarWriteOptions): Promise<void> {
     const member = this.sources.memberFor(id);
     this.assertUsable(member);
-    if (accountDoorsGuarded()) assertOutwardDoor('calendar-write', `delete:${id}`);
+    if (accountDoorsGuarded() && !replicaSendPathInstalled()) assertOutwardDoor('calendar-write', `delete:${id}`);
     await this.guardWrite(member, id, opts);
     this.writeGen++;
-    await member.source.deleteEvent(id, opts);
+    await withOutwardSend(stableSendId('calendar-delete', id), () => member.source.deleteEvent(id, opts), CALENDAR_SEND);
     await this.writeThrough();
   }
 

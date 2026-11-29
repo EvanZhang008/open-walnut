@@ -1,0 +1,153 @@
+/**
+ * Ratchet: a built-in plugin may run on the machine that led before only when every outward write of
+ * it is one counted send (plugins/placed-sends.ts, outward-send.ts withOutwardSend): there the sync
+ * door refuses every account write, since it cannot ask the leader. Read from the source:
+ *   - every built-in plugin (a manifest under src/integrations) has an entry in PLACED_SENDS;
+ *   - every outward door function (doors.ts OUTWARD_DOORS) in a wired plugin's folder counts its
+ *     write, and the calendar's three source writes each sit inside a counted send;
+ *   - every write method of a wired sync plugin (private-tasks/sync-guard.ts SYNC_METHOD_DOORS)
+ *     reaches its service only inside a counted send: each function it calls is a counting one, sits
+ *     inside one, or is listed here as local with why;
+ *   - the tracker's client writes are made only by the push a counted send runs.
+ * A new plugin, a new door or a new write method that is not counted turns this red.
+ */
+import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { codeOf, spanFrom } from '../leader/switch/clock-scan.js'
+import { OUTWARD_DOORS } from '../../../src/core/leader/switch/doors.js'
+import { SYNC_METHOD_DOORS } from '../../../src/core/private-tasks/sync-guard.js'
+import { PLACED_SENDS, placedSendsWired } from '../../../src/core/plugins/placed-sends.js'
+
+const SRC = path.resolve(__dirname, '../../../src')
+const code = (rel: string) => codeOf(fs.readFileSync(path.join(SRC, rel), 'utf8'))
+
+/** Calls a wired sync plugin's write method makes that reach no service, each with why. */
+const LOCAL_CALLS: Record<string, Record<string, string>> = {
+  jira: { isJiraPushSuccess: 'reads a push result' },
+  'ms-todo': { registerDeletedMsIds: 'records the deleted id in Walnut, so a pull does not import it again' },
+}
+
+const builtins = fs.readdirSync(path.join(SRC, 'integrations'), { withFileTypes: true })
+  .filter((d) => d.isDirectory() && fs.existsSync(path.join(SRC, 'integrations', d.name, 'manifest.json')))
+  .map((d) => ({ dir: d.name, id: (JSON.parse(fs.readFileSync(path.join(SRC, 'integrations', d.name, 'manifest.json'), 'utf8')) as { id: string }).id }))
+
+/** The `(...)` spans of every call of `name` in `text` (a definition is no call). */
+function callSpans(text: string, name: string): Array<{ from: number; to: number }> {
+  const out: Array<{ from: number; to: number }> = []
+  for (const m of text.matchAll(new RegExp(`(?<![\\w.])${name}(?:<[^>()]*>)?\\(`, 'g'))) {
+    if (/function\s*$/.test(text.slice(Math.max(0, m.index! - 12), m.index!))) continue
+    const span = spanFrom(text, m.index! + m[0].length - 1)
+    out.push({ from: span.from, to: span.from + span.text.length })
+  }
+  return out
+}
+const inside = (at: number, spans: Array<{ from: number; to: number }>) => spans.some((s) => at > s.from && at < s.to)
+
+/** The body (`{ ... }`) of a function or method named `fn` in `text`, or null. */
+function bodyOf(text: string, fn: string): string | null {
+  const m = new RegExp(`(?:^|\\n)\\s*(?:export\\s+)?(?:async\\s+)?(?:function\\s+)?${fn}\\s*(?:<[^>()]*>)?\\(`).exec(text)
+  if (!m) return null
+  const params = spanFrom(text, m.index + m[0].length - 1)
+  return spanFrom(text, params.from + params.text.length, '{', '}').text
+}
+
+/** The methods of the sync object a plugin registers: `name -> body`. */
+function syncMethods(text: string): Map<string, string> {
+  const at = text.search(/const sync: IntegrationSync = \{/)
+  expect(at, 'no sync object found: update this ratchet').toBeGreaterThan(-1)
+  const block = spanFrom(text, at + 'const sync: IntegrationSync = '.length, '{', '}').text
+  const out = new Map<string, string>()
+  for (const m of block.matchAll(/^ {4}(?:async )?(\w+)\(/gm)) {
+    const params = spanFrom(block, m.index! + m[0].length - 1)
+    out.set(m[1]!, spanFrom(block, params.from + params.text.length, '{', '}').text)
+  }
+  return out
+}
+
+describe('which built-in plugins may run on the machine that led before (placed-sends.ts)', () => {
+  it('every built-in plugin has an entry, and no entry names a plugin that is gone', () => {
+    expect(builtins.map((b) => b.id).sort()).toEqual(Object.keys(PLACED_SENDS).sort())
+  })
+
+  it('says why for one that is not wired, and nothing for a wired one or a plugin the person installed', () => {
+    expect(placedSendsWired('mail')).toMatch(/cannot run on another machine yet: its mail sends/)
+    expect(placedSendsWired('calendar')).toBeNull()
+    expect(placedSendsWired('acme-notes')).toBeNull()
+  })
+
+  it('every outward door function in a wired plugin\'s folder counts its write', () => {
+    const wiredDirs = builtins.filter((b) => PLACED_SENDS[b.id]?.wired).map((b) => `integrations/${b.dir}/`)
+    const rows = OUTWARD_DOORS.filter((d) => wiredDirs.some((dir) => d.file.startsWith(dir)))
+    expect(rows.length, 'the calendar\'s doors are found').toBeGreaterThanOrEqual(3)
+    for (const door of rows) {
+      const body = bodyOf(code(door.file), door.fn)
+      expect(body, `${door.file} ${door.fn}`).not.toBeNull()
+      expect(body, `${door.file} ${door.fn} writes to an account outside a counted send`).toMatch(/\bwithOutwardSend\(/)
+    }
+  })
+
+  it('the calendar\'s source writes each sit inside a counted send', () => {
+    const text = code('integrations/calendar/service.ts')
+    const spans = callSpans(text, 'withOutwardSend')
+    const writes = [...text.matchAll(/source\.(createEvent|updateEvent|deleteEvent)\(/g)]
+    expect(writes).toHaveLength(3)
+    for (const w of writes) expect(inside(w.index!, spans), `${w[1]} outside a counted send`).toBe(true)
+  })
+
+  it('every write method of a wired sync plugin reaches its service only inside a counted send', () => {
+    const syncPlugins = builtins.filter((b) => PLACED_SENDS[b.id]?.wired && /registerSync\(/.test(code(`integrations/${b.dir}/index.ts`))
+      && /const sync: IntegrationSync = \{/.test(code(`integrations/${b.dir}/index.ts`)))
+    expect(syncPlugins.map((b) => b.id).sort()).toEqual(['jira', 'ms-todo'])
+    for (const b of syncPlugins) {
+      const dir = path.join(SRC, 'integrations', b.dir)
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).map((f) => `integrations/${b.dir}/${f}`)
+      const index = code(`integrations/${b.dir}/index.ts`)
+      // A counting function: one of the plugin's own whose body runs withOutwardSend.
+      const counting = new Set<string>()
+      for (const f of files) {
+        const text = code(f)
+        for (const m of text.matchAll(/(?:^|\n)\s*(?:export\s+)?(?:async\s+)?function\s+(\w+)/g)) {
+          if (/\bwithOutwardSend\(/.test(bodyOf(text, m[1]!) ?? '')) counting.add(m[1]!)
+        }
+      }
+      expect(counting.size, `${b.id} has no counting function`).toBeGreaterThan(0)
+      for (const [method, body] of syncMethods(index)) {
+        if (SYNC_METHOD_DOORS[method as keyof typeof SYNC_METHOD_DOORS] !== 'write') continue
+        const spans = [...counting].flatMap((n) => callSpans(body, n))
+        const imported = [...body.matchAll(/const \{([^}]+)\} = await import\(/g)]
+          .flatMap((m) => m[1]!.split(',').map((s) => s.trim().split(/\s*:\s*/).pop()!).filter(Boolean))
+        for (const name of imported) {
+          if (counting.has(name) || LOCAL_CALLS[b.id]?.[name]) continue
+          for (const call of callSpans(body, name)) {
+            expect(inside(call.from, spans), `${b.id}.${method} calls ${name} outside a counted send`).toBe(true)
+          }
+        }
+      }
+    }
+  })
+
+  it('the local plugin, which writes to no account, reaches nothing: its sync is all no-ops', () => {
+    const local = code('integrations/local/index.ts')
+    expect(local).toMatch(/const noopSync: IntegrationSync = \{/)
+    expect(local).not.toMatch(/\bimport\(|\bfetch\(|\brequest\(|\bawait\b/)
+  })
+
+  it('the tracker\'s client writes are made only by the push its counted send runs', () => {
+    const sync = code('integrations/jira/sync.ts')
+    const push = bodyOf(sync, 'pushTaskToJira')!
+    for (const w of ['createIssue', 'updateIssue', 'addComment', 'updateComment', 'doTransition']) {
+      const all = sync.match(new RegExp(`client\\.${w}\\(`, 'g'))?.length ?? 0
+      const inPush = push.match(new RegExp(`client\\.${w}\\(`, 'g'))?.length ?? 0
+      expect(all, `client.${w}`).toBe(inPush)
+      expect(all, `client.${w} is no longer called: update this ratchet`).toBeGreaterThan(0)
+    }
+    const spans = callSpans(sync, 'withOutwardSend')
+    const calls = callSpans(sync, 'pushTaskToJira')
+    expect(calls.length).toBeGreaterThan(0)
+    for (const c of calls) expect(inside(c.from, spans), 'pushTaskToJira outside a counted send').toBe(true)
+    for (const f of fs.readdirSync(path.join(SRC, 'integrations', 'jira')).filter((x) => x.endsWith('.ts') && x !== 'sync.ts' && x !== 'jira-client.ts')) {
+      expect(code(`integrations/jira/${f}`), `${f} writes to the tracker itself`).not.toMatch(/\.(createIssue|updateIssue|addComment|updateComment|doTransition)\(/)
+    }
+  })
+})

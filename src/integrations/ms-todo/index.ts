@@ -6,6 +6,30 @@ import type { PluginApi, IntegrationSync, PushResult, RemoteSyncItem } from '../
 import type { Task } from '../../core/types.js';
 import type { WalnutServerPluginApi } from '../../core/plugins/server-api.js';
 import { createLegacyRegistrationAdapter } from '../../core/plugins/legacy-registration-adapter.js';
+import { knownOpState } from '../../core/leader/switch/doors.js';
+import { stableSendId, withOutwardSend } from '../../core/plugins/outward-send.js';
+
+/**
+ * Each write to To-Do is one counted send under a stable id (plugins/outward-send.ts): on the machine
+ * that led before, running this plugin for its leader, the leader counts it first, and a leader that
+ * once held the plugin for that machine counts its own under the same ids, so a task is created at
+ * most once, an update goes at most once per revision of the task, and a delete once. Elsewhere it is
+ * the write itself. Graph answers 4xx in the error's words: it took nothing, so the id may go again.
+ */
+function counted<T>(sendId: string, send: () => Promise<T>): Promise<T> {
+  return withOutwardSend(sendId, send, {
+    pluginId: 'ms-todo',
+    failed: (err) => (/returned 4\d\d\b/.test(err instanceof Error ? err.message : String(err)) ? 'not-sent' : undefined),
+  });
+}
+
+/** One push of a task: its create, keyed by the Walnut task, or an update, keyed by its revision. */
+function pushSendId(task: Task): string {
+  return (task.ext?.['ms-todo'] as Record<string, unknown> | undefined)?.id ? `ms-todo-update:${task.id}:${task.updated_at}` : `ms-todo-create:${task.id}`;
+}
+
+/** One remote delete of a To-Do item (the plugin's delete and its confirm are the same send). */
+const deleteSendId = (listId: string, msId: string) => stableSendId('ms-todo-delete', listId, msId);
 
 export async function activate(walnut: WalnutServerPluginApi): Promise<void> {
   register(await createLegacyRegistrationAdapter(walnut));
@@ -15,7 +39,7 @@ export default function register(api: PluginApi): void {
   const sync: IntegrationSync = {
     async createTask(task: Task) {
       const { autoPushTask } = await import('../microsoft-todo.js');
-      const result = await autoPushTask(task);
+      const result = await counted(pushSendId(task), () => autoPushTask(task));
       if (result) {
         // From the returned identity, not read back off `task` — see pushTask below.
         return { 'ms-todo': { id: result.msTaskId, list_id: result.listId } };
@@ -30,42 +54,42 @@ export default function register(api: PluginApi): void {
       const listId = (task.ext?.['ms-todo'] as Record<string, unknown>)?.list_id as string | undefined;
       if (!msId || !listId) return;
       try {
-        await deleteMsTodoTask(listId, msId);
+        await counted(deleteSendId(listId, msId), () => deleteMsTodoTask(listId, msId));
       } catch {
         // Task may already be gone on remote — acceptable
       }
     },
     async updateTitle(task: Task) {
       const { autoPushTask } = await import('../microsoft-todo.js');
-      await autoPushTask(task);
+      await counted(pushSendId(task), () => autoPushTask(task));
     },
     async updateDescription(task: Task) {
       const { autoPushTask } = await import('../microsoft-todo.js');
-      await autoPushTask(task);
+      await counted(pushSendId(task), () => autoPushTask(task));
     },
     async updateSummary(task: Task) {
       const { autoPushTask } = await import('../microsoft-todo.js');
-      await autoPushTask(task);
+      await counted(pushSendId(task), () => autoPushTask(task));
     },
     async updateNote(task: Task) {
       const { autoPushTask } = await import('../microsoft-todo.js');
-      await autoPushTask(task);
+      await counted(pushSendId(task), () => autoPushTask(task));
     },
     async updateConversationLog(task: Task) {
       const { autoPushTask } = await import('../microsoft-todo.js');
-      await autoPushTask(task);
+      await counted(pushSendId(task), () => autoPushTask(task));
     },
     async updatePriority(task: Task) {
       const { autoPushTask } = await import('../microsoft-todo.js');
-      await autoPushTask(task);
+      await counted(pushSendId(task), () => autoPushTask(task));
     },
     async updatePhase(task: Task) {
       const { autoPushTask } = await import('../microsoft-todo.js');
-      await autoPushTask(task);
+      await counted(pushSendId(task), () => autoPushTask(task));
     },
     async updateDueDate(task: Task) {
       const { autoPushTask } = await import('../microsoft-todo.js');
-      await autoPushTask(task);
+      await counted(pushSendId(task), () => autoPushTask(task));
     },
     /**
      * A single task moved between projects → re-push it, which resolves the target
@@ -81,15 +105,15 @@ export default function register(api: PluginApi): void {
      */
     async updateProject(task: Task) {
       const { autoPushTask } = await import('../microsoft-todo.js');
-      await autoPushTask(task);
+      await counted(pushSendId(task), () => autoPushTask(task));
     },
     async updateDependencies(task: Task) {
       const { autoPushTask } = await import('../microsoft-todo.js');
-      await autoPushTask(task);
+      await counted(pushSendId(task), () => autoPushTask(task));
     },
     async pushTask(task: Task): Promise<PushResult> {
       const { pushTask: msPushTask } = await import('../microsoft-todo.js');
-      const result = await msPushTask(task);
+      const result = await counted(pushSendId(task), () => msPushTask(task));
       // Build ext from the RETURNED identity, never by reading list_id back off
       // `task` — that read could observe a different resolution pass than the one
       // that produced `msTaskId` and pair a new id with a stale list (the
@@ -123,11 +147,11 @@ export default function register(api: PluginApi): void {
     },
     async renameProjectRemote({ oldRemoteName, newName }: { oldRemoteName: string; newName: string }) {
       const { renameListByName } = await import('../microsoft-todo.js');
-      await renameListByName(oldRemoteName, newName);
+      await counted(stableSendId('ms-todo-rename-list', oldRemoteName, newName), () => renameListByName(oldRemoteName, newName));
     },
     async deleteProjectRemote(args: { project: string; remoteList?: string; tasks: Task[] }) {
       const { deleteListForProject } = await import('../microsoft-todo.js');
-      await deleteListForProject(args);
+      await counted(stableSendId('ms-todo-delete-list', args.project, args.remoteList ?? ''), () => deleteListForProject(args));
       // The list AND the twins in it are gone — core detaches the local tasks.
       return { outcome: 'container-deleted' as const };
     },
@@ -147,9 +171,11 @@ export default function register(api: PluginApi): void {
       if (!remoteList) return true; // no list recorded — nothing more we can do
       const { deleteMsTodoTask } = await import('../microsoft-todo.js');
       try {
-        await deleteMsTodoTask(remoteList, remoteId);
+        await counted(deleteSendId(remoteList, remoteId), () => deleteMsTodoTask(remoteList, remoteId));
         return true;
       } catch (err) {
+        // Counted as sent before (the plugin's own delete, or an earlier confirm): it is gone.
+        if (knownOpState(err) === 'sent') return true;
         // 404 = already gone = confirmed. graphRequest throws plain Errors with
         // the status embedded in the message ("Graph API DELETE … returned 404: …").
         const msg = err instanceof Error ? err.message : String(err);
