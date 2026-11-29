@@ -307,7 +307,10 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       markHostBatch(entry.state, seqs, messageId)
       persistTriggerState(home, id, entry.state)
       const text = entry.def.clock
-        ? buildScheduledMessage(entry.def.name, spec.prompt, { dueAtMs: Math.min(...batch.fires.map((f) => f.clock?.slotMs ?? f.atMs)), deliveredAtMs: now })
+        ? buildScheduledMessage(entry.def.name, spec.prompt, {
+          dueAtMs: Math.min(...batch.fires.map((f) => f.clock?.slotMs ?? f.atMs)), deliveredAtMs: now,
+          ...(entry.def.clock.schedule.kind === 'cron' && entry.def.clock.schedule.tz ? { tz: entry.def.clock.schedule.tz } : {}),
+        })
         : buildTriggerMessage({ name: entry.def.name }, batch.fires, spec.prompt, { deliveredAtMs: now })
       hostDeliveriesInFlight.set(key, new Set(seqs))
       // The host's own Walnut server picks the session while its leader is away; else this daemon's copy does.

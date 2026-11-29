@@ -231,6 +231,7 @@ function scheduledText(job: CronJob, fires: readonly TriggerFiredEvent[], delive
   return buildScheduledMessage(job.name, promptOf(job), {
     ...(slots.length ? { dueAtMs: Math.min(...slots) } : {}),
     deliveredAtMs,
+    ...(job.schedule.kind === 'cron' && job.schedule.tz ? { tz: job.schedule.tz } : {}),
   });
 }
 

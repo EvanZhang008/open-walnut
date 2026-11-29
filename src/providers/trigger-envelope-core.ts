@@ -23,7 +23,7 @@
 
 import { createEnvelopeKit } from '../core/peers/envelope-kit.js';
 import { cleanedOutside, frameOutsideText, OUTSIDE_ITEMS_REMINDER, type OutsideSource } from '../core/outside-content.js';
-import { describeSpan, LATE_DELIVERY_MS } from '../core/cron/trigger-timing.js';
+import { describeSpan, slotWords, LATE_DELIVERY_MS } from '../core/cron/trigger-timing.js';
 import { CHECK_INPUT_CAP, CHECK_WARNINGS_MAX } from './trigger-check-core.js';
 import type { TriggerFiredEvent, TriggerItem } from './trigger-check-core.js';
 
@@ -118,6 +118,11 @@ export type FirePart = Pick<TriggerFiredEvent, 'atMs' | 'items' | 'input' | 'war
 /** Said with every late fire: what it describes may have changed since, or been handled. */
 export const LATE_FIRE_ADVICE = 'Check the current state before you act on it.';
 
+/** The slot a scheduled run stands for, as its session reads it. Pure. */
+export function scheduledSlotLine(slotMs: number, tz?: string): string {
+  return `This run stands for the slot of ${slotWords(slotMs, tz)}: a day this prompt names (today, tonight) is that slot's day, however late the turn runs.`;
+}
+
 function isoOf(atMs: number): string {
   return new Date(Number.isFinite(atMs) ? atMs : Date.now()).toISOString();
 }
@@ -199,18 +204,21 @@ export function buildTriggerMessage(
 }
 
 /**
- * A clock routine's run: the routine's prompt, nothing else, so the session sees
+ * A clock routine's run: the routine's prompt, and the slot it stands for, so the session sees
  * one shape whether the server's timer or a host's daemon kept the clock
  * (note="scheduled"; the console's card reads it as "Routine ran on schedule").
- * A run delivered long after its slot (no session was live on the host and the
- * Mac was away) says so under the prompt; the note stays `scheduled`.
+ * The slot is said in the routine's own zone with its date (2026-11-28: a daily 20:00 reflection
+ * delivered to a session on a sleeping Mac ran its turn 1h44m later, read "today" from another
+ * timestamp in its context and skipped the day as already done). A run delivered long after its
+ * slot (no session was live on the host and the Mac was away) says so too; the note stays `scheduled`.
  */
 export function buildScheduledMessage(
   name: string,
   prompt: string,
-  opts: { dueAtMs?: number; deliveredAtMs?: number } = {},
+  opts: { dueAtMs?: number; deliveredAtMs?: number; tz?: string } = {},
 ): string {
   const parts = [prompt.trim()];
+  if (opts.dueAtMs !== undefined && Number.isFinite(opts.dueAtMs)) parts.push(scheduledSlotLine(opts.dueAtMs, opts.tz));
   const age = opts.dueAtMs !== undefined && opts.deliveredAtMs !== undefined ? opts.deliveredAtMs - opts.dueAtMs : 0;
   if (age > LATE_DELIVERY_MS) {
     parts.push(`This run was due at ${isoOf(opts.dueAtMs!)} and arrives ${describeSpan(age)} late. ${LATE_FIRE_ADVICE}`);

@@ -174,11 +174,11 @@ function defaultDelivery(): SessionDelivery {
 }
 
 /** The envelope to deliver. A fire arrives already wrapped; a plain scheduled run is wrapped here. */
-function envelopeFor(job: CronJob, message: string, prompt: string): string {
+function envelopeFor(job: CronJob, message: string, prompt: string, slotMs?: number): string {
   const parsed = parseWalnutMessage(message);
   if (parsed?.kind === 'trigger') return message;
   const body = message.trim() || prompt;
-  return buildScheduledSessionMessage(job, body);
+  return buildScheduledSessionMessage(job, body, slotMs);
 }
 
 export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorDefinition {
@@ -318,7 +318,7 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
         return { status: 'ok', summary: 'Skipped: the org is off (Settings → Org), so Main and the VPs run nothing.' };
       }
     }
-    const envelope = envelopeFor(job, message, config.prompt);
+    const envelope = envelopeFor(job, message, config.prompt, ctx?.slotMs);
 
     const sessions = await delivery.sessionsForTask(taskId);
     // A fire comes from its check host's daemon (or the host holding a clock
