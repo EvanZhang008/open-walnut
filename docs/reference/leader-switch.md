@@ -2612,6 +2612,15 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
 
 ## Not built yet
 
+- **Plugin backends on the machine that led before** (experiment `plugin_backend_on_host`,
+  [plugin development](./plugin-development.md#storage-and-secrets)): on that machine a write made outside any plugin's
+  scope is refused only toward the built-in plugins' account hosts and the hosts a placed plugin wrote to inside its scope
+  since that server started (`isPlacedAccountHost`, `outward-send.ts`); until a tracker's host is learned that way, an
+  unscoped write to it goes uncounted (no such path is known today).
+- **Plugin backends: a write forwarded again gets a refusal, not its first answer.** A copy of an agent's tool call the
+  leader forwards again under the same call id (its retry after a 504) makes no second send, but its permit refuses it as
+  already sent, so that copy answers with an error instead of the event the first one made (`actionSendId`,
+  `withActionId`).
 - **Org nodes** ([Org nodes follow the leader](#org-nodes-follow-the-leader)): the second tier only on Claude Code
   2.1.322; the follow job never starts a node from the standby's copy of its records by itself (no automatic
   takeover; a `task_move` from a lost host does).
