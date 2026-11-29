@@ -52,12 +52,11 @@
   color: var(--btn-off-text); /* the help and the footer are already the quieter grey: they keep it */
 }
 :is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true'] .btn {
-  border-color: transparent;
-  background: var(--btn-off-fill);
+  --btn-fill: var(--btn-off-fill);
   color: var(--btn-off-text);
   cursor: default;
 }
-:is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true'] .btn:is(.btn-ghost, .btn-icon, .btn-link) { background: transparent; }
+:is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true'] .btn-primary { background: var(--btn-off-fill); }
 :is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true'] :is(.wn-seg-item, .wn-chip, .wn-tab, .settings-input) { color: var(--btn-off-text); }
 :is(.settings-row, .settings-group, .settings-group-block)[aria-disabled='true'] :is(.toggle-switch.settings-switch, .settings-checkbox-input) { opacity: 0.55; }
 

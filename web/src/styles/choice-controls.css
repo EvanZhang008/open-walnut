@@ -240,6 +240,14 @@
   cursor: not-allowed;
 }
 
+/* A tab that is off and picked: the pick still reads, in the off key's grey (styles/buttons.css), never
+   in the accent, as an off segment's pick does. */
+.wn-tab[aria-selected='true']:is(:disabled, [aria-disabled='true']),
+.wn-tabs[aria-orientation='vertical'] > .wn-tab[aria-selected='true']:is(:disabled, [aria-disabled='true']) {
+  background: var(--btn-off-fill);
+  color: var(--btn-off-text);
+}
+
 .wn-tabs[aria-orientation='vertical'] > .wn-tab:focus-visible {
   border-radius: var(--radius-md); /* shape: the ring follows the side list row */
 }
@@ -992,7 +1000,7 @@ fieldset.wn-group {
 .wn-group[data-off='true'] .wn-chip[aria-pressed='true'],
 .wn-group[data-off='true'] .wn-chip[aria-checked='true'],
 .wn-group[data-off='true'] .wn-tab[aria-selected='true'] {
-  color: var(--fg-muted);
+  color: var(--btn-off-text);
   border-color: var(--border-strong);
   background-color: transparent;
 }

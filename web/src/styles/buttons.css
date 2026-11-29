@@ -245,22 +245,21 @@
 
 /* ── Off: a key that cannot be pressed reads the same for every kind, at full strength, never faded:
    its words --btn-off-text; a key with a fill (plain, main, red confirm) on the off grey fill, so a
-   main action loses its blue; a quiet key (ghost, icon, link) stays without a fill, which on it only
-   means the pointer; no edge of a state (on, open) shows. Its parts that carry a colour of their own (a bold value) take the off words too.
-   A main action at work (aria-busy: Saving...) keeps its blue and white words: it is busy, not off. ── */
+   main action loses its blue; a quiet key (ghost, icon, link, and every key of its own drawn without
+   a fill: the box's mic and attach, a card's tools) stays without one, which on it would only mean the
+   pointer. So the off rule swaps the plain fill's token, never the background itself. Its parts that
+   carry a colour of their own (a bold value) take the off words too. A main action at work
+   (aria-busy: Saving...) keeps its blue and white words: it is busy, not off. ── */
 .btn:is(:disabled, [aria-disabled='true']) {
-  border-color: transparent;
-  background: var(--btn-off-fill);
+  --btn-fill: var(--btn-off-fill);
   color: var(--btn-off-text);
   cursor: default;
 }
-.btn:is(.btn-ghost, .btn-icon, .btn-link):is(:disabled, [aria-disabled='true']) { background: transparent; }
 .btn-primary:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
   background: var(--btn-off-fill);
   color: var(--btn-off-text);
 }
-.btn-primary:is(:disabled, [aria-disabled='true'])[aria-busy='true'] { background: var(--btn-primary-fill); color: var(--on-accent); }
-.btn-primary.btn-danger:is(:disabled, [aria-disabled='true'])[aria-busy='true'] { background: var(--btn-danger-fill); }
+.btn-primary:is(:disabled, [aria-disabled='true'])[aria-busy='true'] { color: var(--on-accent); }
 .btn:is(:disabled, [aria-disabled='true']) .btn-value { color: inherit; }
 .btn[aria-busy='true'] { cursor: progress; }
 

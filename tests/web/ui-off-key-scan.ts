@@ -34,7 +34,7 @@ export type OffKeyKind = typeof OFF_KEY_KINDS[number];
 /** What a `:not()` or `:has()` names is not the element the rule draws. */
 const stripNegations = (selector: string) => selector.replace(/:(?:not|has)\((?:[^()]|\([^()]*\))*\)/g, '');
 
-const OFF_STATE = /:disabled\b|\[disabled\]|\[inert\]|\[aria-disabled(?:=["']?true["']?)?\]|\[data-disabled(?:=["']?true["']?)?\]|\.(?:is-)?disabled\b|\.[A-Za-z0-9_-]+-disabled\b|\.is-off\b/;
+const OFF_STATE = /:disabled\b|\[disabled\]|\[inert\]|\[aria-disabled(?:=["']?true["']?)?\]|\[data-disabled(?:=["']?true["']?)?\]|\[data-off=["']?true["']?\]|\.(?:is-)?disabled\b|\.[A-Za-z0-9_-]+-disabled\b|\.is-off\b/;
 /** An off state anywhere in the selector (an off fieldset fades its keys too). */
 export const namesOffState = (selector: string) => OFF_STATE.test(stripNegations(selector));
 /** The selector leaves the off state out (`:not(:disabled)`, `:enabled`), so it never draws an off key. */
