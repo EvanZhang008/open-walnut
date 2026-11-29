@@ -102,7 +102,17 @@ export interface PermitRuntime {
    * Resolves when that is done or the cap passed; a crash skips it and the next one waits.
    */
   stop(): Promise<void>
+  /**
+   * The automatic takeover turned off here (the experiment off): from now on no record of this process carries a
+   * progress stamp, and this resolves once a majority of the witnesses took one of this machine's records with none
+   * (takeover.ts judgeTakeover: a standby never takes over from it). The doors stay as the permit has them meanwhile:
+   * open while this process leads, closed while it waits for the witnesses. `superseded`: another machine took the
+   * lead first (onSuperseded was told). Called again, the same answer.
+   */
+  standDown(): Promise<StandDownResult>
 }
+
+export type StandDownResult = { ok: true; record: number } | { ok: false; why: string; superseded?: true }
 
 /** How long a planned stop waits for its release to stand; past it the next process waits as after a crash. */
 export const RELEASE_CAP_MS = 3_000
@@ -171,6 +181,8 @@ export interface RuntimeOptions {
   log?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
   /** Where a witness that takes none of this leader's renewals is told (default: Walnut Health, home-busy-health.ts). */
   witnessHealth?: WitnessHealth
+  /** Standing down from the start (boot.ts, the experiment off on a home that ran the takeover): no record is stamped. */
+  standDown?: boolean
 }
 
 /**
@@ -358,12 +370,17 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   const { home, holderId: me, settings } = opts
   const log = opts.log ?? (() => {})
   const takeover = opts.commitKind === 'takeover'
-  // Progress stamps ride every proposal only while the automatic takeover is on (progress.ts); a trial proposes nothing.
-  const keeper = settings.takeover && !opts.trial ? progressKeeper(home, me, log) : null
+  // Progress stamps ride every proposal only while the automatic takeover is on (progress.ts); a trial proposes nothing,
+  // and a stand-down stamps nothing from its start (standDown below).
+  let keeper = settings.takeover && !opts.trial && !opts.standDown ? progressKeeper(home, me, log) : null
   /** A switch's trial or commit start (or a takeover's): its home is not the data home until it leads. */
   const switchStart = opts.trial || opts.commitHandover !== undefined
   let supersededSaid = false
+  /** A stand-down under way (standDown): settled by the first record of this machine with no stamp a majority took. */
+  let stand: { done: Promise<StandDownResult>; settle: (r: StandDownResult) => void } | null = null
+  const stoodOn = (record: PermitRecord) => { if (stand && !record.progress) stand.settle({ ok: true, record: record.number }) }
   const superseded = (leader: string | undefined, why: string | undefined, standing: PermitRecord | null | undefined) => {
+    if (leader && leader !== me) stand?.settle({ ok: false, superseded: true, why: why ?? `machine ${leader} leads` })
     if (!leader || leader === me || switchStart || supersededSaid || !opts.onSuperseded) return
     supersededSaid = true
     try { opts.onSuperseded({ leader, why: why ?? `machine ${leader} leads`, ...(standing ? { record: standing.number } : {}) }) } catch (err) { log('warn', 'leader permit: the step after another machine took over failed', { error: (err as Error).message }) }
@@ -571,6 +588,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     learn()
     note('lease', { record: record.number })
     log('info', msg, { record: record.number })
+    stoodOn(record)
   }
   /** One round of the loop; a round that throws is logged and the loop goes on (a dead loop never takes the permission again). */
   const round = async () => {
@@ -614,7 +632,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       const r = await proposeAndWait(h, stamped(keeper, (c, p) => c.renew(p)), Math.min(5_000, settings.params.renewEveryMs))
       if (stopped || state !== 'leading') return
       checkLag()
-      if (r?.outcome === 'chosen') { learn(); note('lease', { record: r.record.number }) }
+      if (r?.outcome === 'chosen') { learn(); note('lease', { record: r.record.number }); stoodOn(r.record) }
       else {
         const read = await readStanding(h)
         const w = wantFor(read.standing, me, h.client.incarnation(), commitOn(), takeover)
@@ -682,6 +700,30 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   }
 
   if (decision.kind === 'lead') { ledNow(); state = 'leading'; learn(); schedule(settings.params.renewEveryMs) }
+  const startStandDown = (): Promise<StandDownResult> => {
+    if (stand) return stand.done
+    let settle!: (r: StandDownResult) => void
+    const done = new Promise<StandDownResult>((r) => { settle = r })
+    let settled = false
+    stand = { done, settle: (r) => { if (settled) return; settled = true; log(r.ok ? 'info' : 'warn', r.ok ? 'leader permit: stood down: a majority of the witnesses holds this machine\'s record with no progress stamp' : 'leader permit: the stand-down ended without standing', { ...(r.ok ? { record: r.record } : { why: r.why }) }); settle(r) } }
+    keeper = null
+    h.client.stopStamping()
+    if (stopped) stand.settle({ ok: false, why: 'the server stopped' })
+    else if (state === 'lost' && !cancelOwed) stand.settle({ ok: false, why: why ?? 'this server does not lead', ...(decision.kind === 'refuse' && decision.leader ? { superseded: true as const } : {}) })
+    else if (state === 'leading') {
+      // At once while it leads: one renew with no stamp. Else the loop's next grant or renew carries none.
+      void serial(async () => {
+        if (stopped || state !== 'leading') return
+        const r = await proposeAndWait(h, (c) => c.renew(), Math.min(5_000, settings.params.renewEveryMs))
+        if (r?.outcome === 'chosen') { learn(); note('lease', { record: r.record.number }); stoodOn(r.record) }
+      }, 'stand-down')
+    }
+    return done
+  }
+  if (opts.standDown) {
+    void startStandDown()
+    if (decision.kind === 'lead') stoodOn(decision.record)
+  }
   if (decision.kind === 'waiting') { why = decision.why; schedule(waitingRoundMs(settings.params)) }
   if (decision.kind === 'refuse') { state = 'lost'; why = decision.why }
 
@@ -783,10 +825,12 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       return r
     }, 'witness list change'),
     joinGeneration: async () => generationToJoin((await readStanding(h)).replies, h.client.config().epoch),
+    standDown: startStandDown,
     stop: async () => {
       if (stopped) return
       const wasLeading = state === 'leading' && h.client.mayAct()
       stopped = true
+      stand?.settle({ ok: false, why: 'the server stopped' })
       state = 'stopped'
       forgetLag()
       if (timer) clearTimeout(timer)

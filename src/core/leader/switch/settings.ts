@@ -338,7 +338,8 @@ export function permitParamsFor(env: NodeJS.ProcessEnv = process.env, witnesses:
   try { checkTiming(scaled); return scaled } catch { return { ...DEFAULT_PERMIT_PARAMS } }
 }
 
-export function readHomeSwitchConfig(home: string): HomeSwitchConfig {
+/** `withFlagOff`: the section is read with the experiment off too (a stand-down, boot.ts, reaches the witnesses then). */
+export function readHomeSwitchConfig(home: string, o: { withFlagOff?: boolean } = {}): HomeSwitchConfig {
   const raw = readHomeConfigRaw(home)
   // Read as the server reads it: its own switch, else "Every experiment on".
   const flag = experimentalEnabled(raw.experimental as ExperimentalFlags | undefined, 'switchable_leader')
@@ -346,7 +347,7 @@ export function readHomeSwitchConfig(home: string): HomeSwitchConfig {
   const standbyDir = str(standby?.dir) ? path.resolve(standby.dir) : undefined
   const standbyHost = str(standby?.host) ? standby.host : undefined
   const at = { ...(standbyDir ? { standbyDir } : {}), ...(standbyHost ? { standbyHost } : {}) }
-  if (!flag) return { flag, settings: null, ...at }
+  if (!flag && !o.withFlagOff) return { flag, settings: null, ...at }
   const { settings, problem } = parseSwitchSettings(raw.leader_switch)
   return { flag, settings, ...(problem ? { problem } : {}), ...at }
 }

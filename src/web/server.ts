@@ -1717,7 +1717,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // boot.ts refuses it without the permit. The one read of WALNUT_LEADER_TRIAL.
       const switchTrial = process.env.WALNUT_LEADER_TRIAL === '1'
       const switchStart = switchTrial || !!process.env.WALNUT_LEADER_SWITCH_COMMIT
-      if ((flagOn && witnessesSet) || switchMarked || switchStart) {
+      // A home that ran with the automatic takeover (its progress stamps, progress.ts PROGRESS_REL, spelled out) stands
+      // down through the witnesses when the experiment is off (stand-down.ts): checked as a switch's home is.
+      const ranTakeover = !flagOn && fs.existsSync(path.join(WALNUT_HOME, 'cache', 'leader-progress.json'))
+      if ((flagOn && witnessesSet) || switchMarked || switchStart || ranTakeover) {
         const { leaderPermitAtBoot, LeaderBootRefused, currentLeaderPermit } = await import('../core/leader/switch/boot.js')
         try {
           leaderPermitHandle = await leaderPermitAtBoot({

@@ -15,6 +15,11 @@
  * leader. server.ts calls this with the experiment off only when the home has a
  * `local/leader-switch/` folder (no home that never took part in a switch has one).
  *
+ * A home that ran with the automatic takeover (its own progress stamp in `cache/leader-progress.json`) stands down
+ * through the witnesses when the experiment goes off (stand-down.ts): at a boot with it off (server.ts calls this then
+ * too), and while this server runs (the experiment switched off in Settings). Until a majority of the witnesses took
+ * that, its doors stay as the permit has them.
+ *
  * A refusal because another machine leads (the marker, or a record of the witnesses naming
  * another holder) carries `standby`: server.ts then runs the home as a standby that leads
  * nothing (handed-over.ts) instead of exiting. server.ts checks the marker itself before the
@@ -122,16 +127,22 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   // A switch's trial or commit start must run with its doors guarded: without the permit it
   // would be a full server with nothing closed (plugins, sessions, routines, mail).
   const switchStart = trial || commitHandover !== undefined
+  // The experiment off on a home that ran with the automatic takeover: it leads with the permit until it stood down.
+  let standingDown = false
   if (!input.flagOn) {
     if (switchStart) throw new LeaderBootRefused('a leader switch started this server, but the experiment switchable_leader is off in its config: it would run with no outward door closed')
-    return null
+    if (!(await import('./stand-down.js')).ranTakeoverHere(input.home, env)) return null
+    standingDown = true
   }
   const { readHomeSwitchConfig } = await import('./settings.js')
-  const cfg = readHomeSwitchConfig(input.home)
+  const cfg = readHomeSwitchConfig(input.home, { withFlagOff: standingDown })
   if (!cfg.settings) {
     if (switchStart) throw new LeaderBootRefused(`a leader switch started this server, but its config has no usable leader_switch section (${cfg.problem ?? 'none'}): it would run with no outward door closed`)
+    if (standingDown) input.log?.('warn', 'leader switch: this home ran with the automatic takeover, but its config has no usable leader_switch section: it cannot stand down through the witnesses and starts with no permit (its standby may still take over: turn the experiment on again with the section, or stop the standby\'s watch)', { problem: cfg.problem ?? 'none' })
     return null
   }
+  /** The automatic takeover runs here (stamps, registered slots, the settling of a takeover's tail): never while standing down. */
+  const takeoverOn = !!cfg.settings.takeover && !standingDown
   // A forwarded begin kept for a switch that is over (its job died before it removed it): gone at this boot. A
   // handed-over home never gets here (its marker refused it above), so it stays as it was.
   if (!switchStart) {
@@ -159,7 +170,8 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
     ...(commitHandover !== undefined ? { commitHandover } : {}),
     ...(commitUntil !== undefined ? { commitUntil } : {}),
     ...(commitKind ? { commitKind } : {}),
-    ...(cfg.settings.takeover ? {
+    ...(standingDown ? { standDown: true } : {}),
+    ...(cfg.settings.takeover || standingDown ? {
       onSuperseded: ({ leader, why, record }: { leader: string; why: string; record?: number }) => {
         // The standing record that named the other machine (as the boot path marks), never this machine's own last one.
         void markSuperseded(input.home, cfg.settings!, id, leader, record, input.log)
@@ -174,7 +186,7 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
     onFirstLead: () => {
       void takeBackLeftovers(input, id)
       // An automatic takeover made this home the leader's: say so, and settle the old leader's tail once it is back.
-      if (!follow && !trial) {
+      if (!follow && !trial && !standingDown) {
         follow = { stop: () => { followStopped = true } }
         void import('./takeover-settle.js').then((m) => {
           if (followStopped) return
@@ -190,23 +202,27 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
     const d = rt.decision
     // Taken over while this server was gone (the automatic takeover on, not a switch's start): marked, then the
     // marker's standby, which stays one when the witnesses cannot be reached at a later boot.
-    if (d.leader && cfg.settings.takeover && !switchStart && await markSuperseded(input.home, cfg.settings, id, d.leader, d.record?.number, input.log)) {
+    if (d.leader && (cfg.settings.takeover || standingDown) && !switchStart && await markSuperseded(input.home, cfg.settings, id, d.leader, d.record?.number, input.log)) {
       const marked = readMarker(input.home)
       throw new LeaderBootRefused(marked ? markerRefusal(marked) : d.why, (await import('./handed-over.js')).handedOverAtBoot({ home: input.home, env }) ?? undefined)
     }
     throw new LeaderBootRefused(d.why, d.leader ? (await import('./handed-over.js')).standbyForRecord({ home: input.home, env, leader: d.leader, record: d.record, why: d.why }) : undefined)
   }
   const started = rt
-  current = { runtime: started, machine: id, trial: started.decision.kind === 'trial', ...(cfg.settings.takeover ? { takeover: true } : {}) }
+  current = { runtime: started, machine: id, trial: started.decision.kind === 'trial', ...(takeoverOn ? { takeover: true } : {}) }
   // With the automatic takeover a routine's slot is registered too (doors.ts setRegisteredOpKinds): never run twice.
   const doors = await import('./doors.js')
-  doors.setRegisteredOpKinds(cfg.settings.takeover ? ['cron-fire'] : [])
-  // A leader's handovers take its hosts along (host-follow-steps.ts); a trial start hands nothing over.
-  if (!current.trial) (await import('./handover-host-steps.js')).setHandoverHostSteps((await import('./host-follow-steps.js')).hostFollowSteps)
+  doors.setRegisteredOpKinds(takeoverOn ? ['cron-fire'] : [])
+  // A leader's handovers take its hosts along (host-follow-steps.ts); a trial start hands nothing over, nor a stand-down.
+  if (!current.trial && !standingDown) (await import('./handover-host-steps.js')).setHandoverHostSteps((await import('./host-follow-steps.js')).hostFollowSteps)
   // Way c over this server's door too: a host that dialed it answers its witness on that socket.
   const unreach = await (await import('./witness-transport.js')).reachDialedHosts()
   const stop = rt.stop
-  rt.stop = () => { current = null; unreach(); follow?.stop(); doors.setRegisteredOpKinds([]); void import('./handover-host-steps.js').then((m) => m.setHandoverHostSteps(null)); return stop() }
-  input.log?.('info', 'leader permit at boot', { decision: rt.decision.kind, ...(rt.decision.kind === 'waiting' ? { why: rt.decision.why } : {}) })
+  // The experiment switched off while this server runs (Settings): the stand-down then, as at a boot with it off.
+  const { standDownHere, standDownWhenExperimentOff } = await import('./stand-down.js')
+  const offWatch = takeoverOn && !current.trial ? standDownWhenExperimentOff(input.home, () => standDownHere({ runtime: started, home: input.home, me: id, log: input.log })) : null
+  rt.stop = () => { if (current?.runtime === started) current = null; unreach(); follow?.stop(); offWatch?.stop(); doors.setRegisteredOpKinds([]); void import('./handover-host-steps.js').then((m) => m.setHandoverHostSteps(null)); return stop() }
+  input.log?.('info', 'leader permit at boot', { decision: rt.decision.kind, ...(rt.decision.kind === 'waiting' ? { why: rt.decision.why } : {}), ...(standingDown ? { standingDown: true } : {}) })
+  if (standingDown) void standDownHere({ runtime: started, home: input.home, me: id, log: input.log })
   return rt
 }

@@ -157,7 +157,7 @@ describe('judgeTakeover', () => {
     expect(judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy: null, acceptBehind: true })).toMatchObject({ ok: true, gone: true })
   }, 20_000)
 
-  it('a stamp the witnesses kept from an earlier run proves nothing: the gone record must carry its holder\'s own', async () => {
+  it('a stamp the witnesses kept from an earlier run proves nothing: the gone record must carry its holder\'s own (else it stood down)', async () => {
     // Run 1 of the leader stamped seq 40 (the copy has it); run 2 started with the takeover off: no stamps, days of writes.
     const t0 = Date.now()
     await crashedLeader('machine-a', { seq: 40, writtenAt: t0 })
@@ -168,10 +168,14 @@ describe('judgeTakeover', () => {
     expect(reading.replies.some((r) => r.progress?.seq === 40)).toBe(true)
     const copy = { seq: 40, writtenAt: t0, by: 'machine-a' }
     const v = judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy })
-    expect(v).toMatchObject({ ok: false, gone: true, from: 'machine-a' })
-    expect(v.why).toMatch(/carries no progress stamp of its own/)
-    // Nor by hand: that leader would lead on when it comes back.
-    expect(judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy, acceptBehind: true })).toMatchObject({ ok: false, gone: true })
+    // Stamps of it before, none on its record: it stood down from the takeover (stand-down.ts), never taken over, and
+    // not counted gone (it may run on with the experiment off and no permit).
+    expect(v).toMatchObject({ ok: false, gone: false, stoodDown: true, from: 'machine-a' })
+    expect(v.why).toMatch(/stood down from the automatic takeover/)
+    // Nor by hand past the copy's proof alone: that leader would lead on when it comes back.
+    expect(judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy, acceptBehind: true })).toMatchObject({ ok: false, stoodDown: true })
+    // Said gone for good by a person too: taken over.
+    expect(judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy, acceptBehind: true, acceptNoStamp: true })).toMatchObject({ ok: true })
   }, 30_000)
 
   it('a reading where no record had a majority (a witness out of reach for a moment) is read again, not taken as an answer', async () => {

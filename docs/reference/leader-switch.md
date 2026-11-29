@@ -2286,6 +2286,36 @@ What the standby adds is when it asks (`judgeTakeover`):
   it ran without the takeover's machinery and would not learn it was taken over. For one gone for good,
   `--accept-behind --gone-for-good` takes over anyway; Walnut must then never start on its home again.
 
+**Turning it off.** Turning the experiment `switchable_leader` off on a leader that ran with the takeover takes
+effect only once the witnesses recorded it, never through the standby (`src/core/leader/switch/stand-down.ts`): a
+leader sends no batch with the experiment off, so its standby's copy still says the takeover is on, and its watch
+would take over once the leader's record ran out while the leader runs on with no permit. So the leader stands down
+first, whether its standby can reach it or not:
+
+- which home: one with its own progress stamp in `cache/leader-progress.json` (written only with the takeover on).
+  At a boot with the experiment off (`server.ts` reaches the boot step for such a home; `boot.ts`), and while the
+  server runs, at the config change that turns it off (Settings);
+- the record: from then on no record of the leader carries a stamp (`runtime.ts standDown`, `client.ts
+  stopStamping`), and the stand-down stood once a majority took one: the next renew while it leads, or a grant once
+  it reaches a majority again. A record without its holder's own stamp after stamps of that holder is a stand-down
+  to `judgeTakeover` (`stoodDown`): never taken over, and not counted as gone (the watch says so while it watches);
+  a person still may with `--accept-behind --gone-for-good`, as from any leader without a stamp;
+- the doors: as the permit has them until then (open while it leads, closed while it cannot reach a majority),
+  then the permission goes back (the planned stop's release, unstamped too), the stamp file goes, and the server
+  runs with no permit as with the experiment off; the next boot with it off asks the witnesses nothing.
+  `walnut leader status` (`GET /api/leader/status`) shows `standDown` (`standing-down`, then `stood-down`);
+- another machine took over first: the leader learns it from the witnesses as with the takeover on (its home is
+  marked, it runs as the standby).
+
+With the experiment on and only `leader_switch.takeover` off, nothing changes at the doors: the permit still governs
+them, and the next process's records carry no stamp, which the standby reads the same way. Not covered: a config
+whose `leader_switch` section is gone or unusable cannot reach the witnesses, so that home starts with no permit
+(a warning in the log): turn the experiment off first, let it stand down, then remove the section. The rehearsal
+runs the three ways (`scripts/leader-switch/stand-down-rehearsal.ts`, `--remote --only stand-down`): the standby
+reaching the leader, cut from it but reaching the witnesses, and the leader cut from the witnesses when the
+experiment goes off; each checks that the two machines never both may act, the leader's time with no permit
+counted as acting.
+
 **Where the watch runs.** In the standby of a handed-over home (`serveHandedOverHome`, by itself), and on a
 machine that holds the copy and no home of this Walnut as `walnut leader watch [--standby-dir <dir>]` (it ends
 once its takeover made the machine the leader). There the machine's own daemon starts it by itself
@@ -2295,7 +2325,7 @@ the leader's config in the copy has the `switchable_leader` experiment on (with 
 watch is written, and a pointer to that folder is removed, so the daemon ends its watch; without a pointer the
 daemon's clock only reads that one small file every 15 s; a leader sends no batch while its experiment is off, so a
 machine whose leader never turned it on has none, and one whose leader turned it off keeps its pointer until a batch
-with it off arrives), and while that folder holds a copy and no takeover of it is `done` (one older than the copy's current batch no longer
+with it off arrives; its watch meanwhile reads the leader's stand-down ("Turning it off", above) and never takes over), and while that folder holds a copy and no takeover of it is `done` (one older than the copy's current batch no longer
 counts: the lead was switched back and a leader sends here again; while the server that takeover started still
 runs on its home it counts whatever the copy says, since a newer copy then is a late batch of the old leader), the daemon runs the `walnut` on its PATH (the one
 `walnut standby receive` runs as) as `walnut leader watch --standby-dir <dir>`, with its pid, start time and log

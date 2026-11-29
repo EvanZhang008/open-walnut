@@ -45,7 +45,9 @@ leaderSwitchRouter.get('/status', async (_req, res) => {
   // know who brings the runtime back after the stop. `daemonInProcess`: a runtime runs in this process now.
   const daemonInProcess = (await import('../../providers/in-process-daemon.js')).inProcessDaemonRunning()
   const daemonShape = await (await import('../standby-service.js')).daemonShapeNow()
-  res.json({ version, machine: p?.machine ?? null, trial: p?.trial ?? false, permit: p?.runtime.status() ?? null, daemonInProcess, daemonShape, ...(homeOnHosts ? { homeOnHosts } : {}) })
+  // The experiment off on a home that ran with the automatic takeover: its stand-down (stand-down.ts).
+  const standDown = (await import('../../core/leader/switch/stand-down.js')).standDownState()
+  res.json({ version, machine: p?.machine ?? null, trial: p?.trial ?? false, permit: p?.runtime.status() ?? null, daemonInProcess, daemonShape, ...(homeOnHosts ? { homeOnHosts } : {}), ...(standDown ? { standDown } : {}) })
 })
 
 const thisMachineOnly = (req: Request, res: Response, next: NextFunction) => {

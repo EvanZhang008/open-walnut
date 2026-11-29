@@ -302,6 +302,16 @@ export class PermitClient {
     return this.propose({ kind: 'handover', holder: to, from: this.id, to })
   }
 
+  /**
+   * No record of this client carries a progress stamp from here on, not even the last one reported (every record
+   * carries that one otherwise). The automatic takeover turned off on this machine: a record a majority holds with no
+   * stamp of its holder's own is never taken over (switch/takeover.ts judgeTakeover), so this is how a leader stands
+   * down through the witnesses.
+   */
+  stopStamping(): void {
+    this.progress = undefined
+  }
+
   /** Take back a handover this machine wrote. Acts again only once a majority accepted it. */
   cancelHandover(): PermitRecord {
     return this.propose({ kind: 'cancel', holder: this.id, from: this.id })

@@ -87,12 +87,22 @@ export async function readForTakeover(settings: LeaderSwitchSettings, me: string
 export type TakeoverVerdict =
   /** `gone`: the record of another machine ran out at a majority (the watch counts how long); `ok`: take over now. */
   | { ok: true; gone: true; record: PermitRecord; from: string; behindAtMostMs?: number; why: string }
-  /** `unread`: no record had a majority among the answers (a witness out of reach for a moment): read again. */
-  | { ok: false; gone: boolean; record?: PermitRecord; from?: string; unread?: true; why: string }
+  /**
+   * `unread`: no record had a majority among the answers (a witness out of reach for a moment): read again.
+   * `stoodDown`: the holder stood down from the takeover (stand-down.ts): it runs on with no permit, never taken over.
+   */
+  | { ok: false; gone: boolean; record?: PermitRecord; from?: string; unread?: true; stoodDown?: true; why: string }
 
 /** The holder a record names (a release's writer gave it back, and still is the one to take over from). */
 export function holderOf(r: PermitRecord): string {
   return r.kind === 'release' ? r.by : r.holder
+}
+
+/** The machine of the highest progress stamp any answer carries (a witness keeps the highest it ever took), or null. */
+function stampedBy(replies: readonly PermitReply[]): string | null {
+  let top: { seq: number; by?: string } | null = null
+  for (const r of replies) for (const p of [r.progress, r.held?.progress]) if (p && (!top || p.seq > top.seq)) top = p
+  return top?.by ?? null
 }
 
 /**
@@ -112,6 +122,11 @@ export function judgeTakeover(o: { reading: TakeoverReading; me: string; setting
   // registered slots, the stand-down when it is back). A witness keeps the highest stamp it ever took, so without this
   // a stamp from an earlier run of the leader would "prove" a copy days old one lease behind. A person's takeover too:
   // a leader without that machinery would lead on when it comes back.
+  // Its record carries none, but the witnesses took stamps of it before: it ran with the takeover and stood down when
+  // the experiment went off there (stand-down.ts). It runs on with no permit: never taken over, nor counted as gone.
+  if (s.progress?.by !== from && stampedBy(o.reading.replies) === from && !(o.acceptBehind && o.acceptNoStamp)) {
+    return { ok: false, gone: false, stoodDown: true, record: s, from, why: `machine ${from} stood down from the automatic takeover (its record ${s.number} carries no progress stamp, its earlier ones did): the takeover is off there (the experiment switchable_leader, or leader_switch.takeover), and with the experiment off it runs with no permit, so it is never taken over; turn them on there again, or switch by hand` }
+  }
   if (s.progress?.by !== from && !(o.acceptBehind && o.acceptNoStamp)) {
     return { ok: false, gone: true, record: s, from, why: `machine ${from}'s record ${s.number} carries no progress stamp of its own: it did not run with leader_switch.takeover on, so neither how far behind the copy is nor that it stands down when it is back is proven; switch by hand once it is back, or, if it is gone for good, \`walnut leader takeover --accept-behind --gone-for-good\` (never start Walnut on its home again: it would not know it was taken over)` }
   }
@@ -137,7 +152,7 @@ export async function judgeTakeoverWaiting(o: Omit<Parameters<typeof judgeTakeov
   const until = Date.now() + (o.waitMs ?? Math.ceil(witnessHoldMs(p) / (1 - p.maxDriftRate)) + 2 * READ_WAIT_MS)
   for (;;) {
     const v = judgeTakeover({ ...o, reading: await (o.read ?? readForTakeover)(o.settings, o.me, o.walnutId), copy: o.copyNow ? o.copyNow() : o.copy })
-    const stillLive = !v.ok && !v.gone && !!v.record && v.record.kind !== 'handover' && v.from !== o.me && (o.record === undefined || v.record.number === o.record)
+    const stillLive = !v.ok && !v.gone && !v.stoodDown && !!v.record && v.record.kind !== 'handover' && v.from !== o.me && (o.record === undefined || v.record.number === o.record)
     if (!(stillLive || (!v.ok && v.unread)) || Date.now() >= until) return v
     await new Promise((r) => setTimeout(r, Math.min(1_000, Math.max(100, Math.floor(p.renewEveryMs / 2)))))
   }
