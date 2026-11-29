@@ -23,14 +23,17 @@
  * plugins included, unless it runs inside a send the leader counted (outward-send.ts withOutwardSend).
  * There the plugin is found by the scope (an AsyncLocalStorage) the loader runs every function the
  * plugin hands to Walnut in (markPluginFn with a plugin id), not by a frame: a built-in plugin has
- * no directory of its own in the compiled build, and a scope follows awaits and timers.
- * Not covered there: a function the plugin hands over inside a class instance, an event listener it
- * adds to an emitter of its own, and a request over a socket (node:net, node:http2) or a child
- * process: the guard sees fetch and node:http(s) only.
+ * no directory of its own in the compiled build, and a scope follows awaits and timers. On such a
+ * replica placed-code-guard.ts also judges the other ways out (sockets, which node:http(s) and
+ * http2 reach whatever the import form; datagrams, WebSockets, child processes, workers, Bun's own)
+ * and placed-home-guard.ts every file write into the handed-over home; their headers list exactly
+ * what none of them sees. A fetch or request judged here runs in withJudgedRequest, so its own
+ * socket is not judged twice. Not covered there: a function the plugin hands over inside a class
+ * instance, and an event listener it adds to an emitter of its own (no scope reaches them).
  *
- * Not covered: a child process a plugin starts itself (its own MCP server through `walnut.mcp` is
- * covered by the mcp-write door); a named import of `request` from `node:https` taken before the
- * guard was installed; and a sync tail call to fetch that runs where no marked frame is left: a
+ * Not covered on a copy: a child process a plugin starts itself (its own MCP server through
+ * `walnut.mcp` is covered by the mcp-write door); a named import of `request` from `node:https` taken
+ * before the guard was installed; and a sync tail call to fetch that runs where no marked frame is left: a
  * promise continuation (`.then(() => fetch(...))`), the plugin's own timer or event listener, a
  * method of a class instance it hands over. The guard lets a request through when it sees no
  * plugin frame, so those go; refusing every write without one would refuse Walnut's own reads too.
@@ -41,6 +44,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { accountDoorsGuarded, outwardDoorRefusal, replicaSendPathInstalled } from '../leader/switch/doors.js'
 import { inWalnutCall, placedPluginWriteRefusal, runAsPlugin } from './outward-send.js'
+import { guardPlacedPluginCode, isLocalHost, withJudgedRequest } from './placed-code-guard.js'
+
+export { isLocalHost }
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 const pluginDirs = new Set<string>()
@@ -181,13 +187,6 @@ function walnutOwnHost(hostname: string): boolean {
   return WALNUT_OWN_HOSTS.includes(h) || /^bedrock[a-z-]*\.[a-z0-9-]+\.amazonaws\.com$/.test(h)
 }
 
-/** This machine, its loopback or a private network: never one of the person's accounts. */
-export function isLocalHost(hostname: string): boolean {
-  const h = hostname.replace(/^\[|\]$/g, '').toLowerCase()
-  return h === 'localhost' || h.endsWith('.localhost') || h === '::1' || /^127\./.test(h)
-    || h === 'host.docker.internal' || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)
-}
-
 /**
  * The plugin-fetch door for a plugin's own request: the refusal's sentence, or null when it may go.
  * Asked only for a method that may write, to a host that is not local, from a plugin's own code.
@@ -233,13 +232,20 @@ function requestTarget(args: unknown[]): { method: string; url: URL | null } {
   return { method, url }
 }
 
+/** A request this guard let through: on a replica that runs placed plugins its socket is not judged again. */
+function judgedCall<T>(fn: () => T): T {
+  return replicaSendPathInstalled() ? withJudgedRequest(fn) : fn()
+}
+
 /**
  * Wraps the global fetch and node:http(s) request/get once, on a copy only (web/server.ts calls it
  * after closeAccountDoors closed the account doors) or on a host replica that runs a plugin for its
- * leader (replica/leader-sends.ts). A refused fetch rejects with the door's sentence; a refused
- * http request throws it synchronously, as a bad argument does.
+ * leader (replica/leader-sends.ts, after it installed the leader-counted sender: then the other ways
+ * out are guarded too, placed-code-guard.ts). A refused fetch rejects with the door's sentence; a
+ * refused http request throws it synchronously, as a bad argument does.
  */
 export function guardPluginNetworkOnCopy(): void {
+  if (replicaSendPathInstalled()) guardPlacedPluginCode()
   if (installed) return
   installed = true
   const realFetch = globalThis.fetch
@@ -247,7 +253,7 @@ export function guardPluginNetworkOnCopy(): void {
     const method = init?.method ?? (input && typeof input === 'object' && 'method' in input ? String((input as Request).method) : 'GET')
     const refused = pluginNetworkRefusal(method, urlOf(input), new Error().stack)
     if (refused) throw new Error(refused)
-    return realFetch(input, init)
+    return judgedCall(() => realFetch(input, init))
   }, realFetch) as typeof fetch
   for (const mod of [http, https] as const) {
     for (const name of ['request', 'get'] as const) {
@@ -256,7 +262,7 @@ export function guardPluginNetworkOnCopy(): void {
         const { method, url } = requestTarget(args)
         const refused = pluginNetworkRefusal(name === 'get' ? 'GET' : method, url, new Error().stack)
         if (refused) throw new Error(refused)
-        return real.apply(mod, args)
+        return judgedCall(() => real.apply(mod, args))
       }
     }
   }
