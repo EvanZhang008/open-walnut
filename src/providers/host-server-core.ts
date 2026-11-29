@@ -209,9 +209,9 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
   function homeOf(h: string): string {
     if (!h) return h
     const c = deps.canonical ? deps.canonical(h) : h
-    if (c !== h) return same(c)
-    const real = same(h)
-    return deps.canonical && real !== h ? same(deps.canonical(real)) : real
+    if (c !== h) return sameAsHome(c)
+    const real = sameAsHome(h)
+    return deps.canonical && real !== h ? sameAsHome(deps.canonical(real)) : real
   }
   function sameHome(a: string, b: string): boolean {
     return a === b || (!!a && !!b && homeOf(a) === homeOf(b))
@@ -252,6 +252,22 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
     if (realMemo.size >= 1000) realMemo.clear()
     realMemo.set(p, real)
     return real
+  }
+  /**
+   * same() for a home (homeOf): keyFor asks it for every entry on each lookup, so a home that does
+   * not exist yet (the new leader's data dir on the old machine) is looked up again only after
+   * MISS_MS, never on every lookup.
+   */
+  const missMemo = new Map<string, { abs: string; at: number }>()
+  const MISS_MS = 5_000
+  function sameAsHome(p: string): string {
+    const miss = missMemo.get(p)
+    if (miss && deps.now() - miss.at < MISS_MS) return miss.abs
+    const r = same(p)
+    if (realMemo.has(p)) { missMemo.delete(p); return r }
+    if (missMemo.size >= 1000) missMemo.clear()
+    missMemo.set(p, { abs: r, at: deps.now() })
+    return r
   }
   function dataDirsOf(spec: HostServerSpec): string[] {
     const out: string[] = []
@@ -298,6 +314,7 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
   /** Refuses a spec whose data dir conflicts (dataDirConflict), before anything is kept or started. */
   function checkDataDirs(spec: HostServerSpec, key: string): void {
     realMemo.clear()
+    missMemo.clear()
     for (const dir of dataDirsOf(spec)) {
       const why = dataDirConflict(dir, key)
       if (why) throw new Error(`server.configure: OPEN_WALNUT_HOME ${dir} ${why}`)
@@ -811,6 +828,18 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
     keptWalnutId: (home: string): string | null => entryOf(home)?.spec.walnutId ?? null,
     /** Whether two names are one home here (homeOf: an alias, a real path), as every lookup of this supervisor reads them. */
     isSameHome: (a: string, b: string): boolean => sameHome(a, b),
+    /**
+     * Every follower of Walnut `walnutId` kept here removed, under any home (its own, or another home of
+     * the same Walnut that host-server-other-home-v1 let in): what a Walnut that leaves this daemon turns
+     * off (daemon-leave.ts LEAVING_DUTIES.follower, `everyHome`). The service's own is no leader's
+     * follower and stays. The homes removed.
+     */
+    removeWalnut: (walnutId: string): string[] => {
+      if (!walnutId) return []
+      const gone = [...entries].filter(([k, e]) => e.spec.walnutId === walnutId && !isSelf(k)).map(([k]) => k)
+      for (const k of gone) configure(k, null)
+      return gone
+    },
     /**
      * The Walnut (its leader's home) whose server here runs on data dir `home`, or undefined.
      * A host's server starts its own sessions naming its data dir as their home (origin.home

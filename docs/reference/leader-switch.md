@@ -1319,9 +1319,12 @@ link and keeps on disk with the spec (a daemon restart says them again):
   launcher's next start serves it (`service-entry.ts decideServiceEntry`). The old leader's socket may
   set that up on its own daemon (`host-server-other-home-v1`, `daemon-standalone.ts otherHomeRefusal`):
   another home is taken only when the spec's Walnut is the one the socket speaks for and that home has
-  no leader record of another Walnut here, and no record is made for it, so the new leader's declared
-  move later is taken as for any moved home. Until then the follower of that home reads its Walnut's
-  record under the old home (`follower-entry-core.ts recordHomeOf`). The daemon's supervisor takes one
+  no leader record of another Walnut here and is no data dir of another Walnut's server, and no record is
+  made for it, so the new leader's declared move later is taken as for any moved home. Until then the
+  follower of that home reads its Walnut's record under that Walnut's canonical home here
+  (`follower-entry-core.ts recordHomeOf`). A Walnut that leaves the daemon (a service set move or leave,
+  `daemon-leave.ts` follower duty, `everyHome`) takes its followers under every home with it, this one
+  included, and the move proves each off. The daemon's supervisor takes one
   home by its alias and its real path (`host-server-core.ts homeOf`), keeps each server under the home
   it was set up with and in the file it was first saved to, so the new leader's own configure after its
   move finds that same server (one spec file, one process). The leader side writes the home strings as

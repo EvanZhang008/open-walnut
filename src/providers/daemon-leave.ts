@@ -41,7 +41,9 @@ export interface LeavingDuty {
 export const LEAVING_DUTIES: Readonly<Record<LeavingDutyId, LeavingDuty>> = {
   triggers: { cmd: 'triggers.configure', acts: 'checks each trigger on its clock and fires into sessions', off: (home) => ({ home, config: { version: 1, triggers: [] } }) },
   jobs: { cmd: 'jobs.configure', acts: 'runs plugin jobs on their schedules', off: (home, walnutId) => ({ home, spec: { v: 1, home, walnutId, jobs: [] } }) },
-  follower: { cmd: 'server.configure', acts: 'keeps a Walnut server running there, which starts work by itself', off: (home) => ({ home, spec: null }) },
+  // `everyHome`: with it, the followers of this Walnut kept under another of its homes go too (a leader switch's
+  // old machine keeps one under the new leader's home, host-server-other-home-v1); an older daemon removes this home's.
+  follower: { cmd: 'server.configure', acts: 'keeps a Walnut server running there, which starts work by itself', off: (home) => ({ home, spec: null, everyHome: true }) },
   bridge: { cmd: 'bridge.configure', acts: 'dials the cloud companion and serves what it relays', off: (home) => ({ home, enabled: false }) },
 }
 
@@ -59,13 +61,14 @@ export const SWITCH_DROPS: readonly LeavingDutyId[] = ['triggers', 'bridge']
 
 /** The daemon a leaver reaches (a link, a DaemonConnection). */
 export interface LeftDaemon {
-  send(cmd: string, params: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>>
+  send(cmd: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>
 }
 
 /** Turn one duty off for `home` on `to` (the daemon's reply; a send that threw answers `{ok: false, error}`). */
 export async function sendOff(to: LeftDaemon, id: LeavingDutyId, home: string, o: { walnutId?: string; timeoutMs?: number } = {}): Promise<Record<string, unknown>> {
   const duty = LEAVING_DUTIES[id]
   return to.send(duty.cmd, duty.off(home, o.walnutId ?? ''), o.timeoutMs ?? 20_000)
+    .then((reply) => (reply && typeof reply === 'object' ? reply : {}) as Record<string, unknown>)
     .catch((err: unknown) => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
 }
 
@@ -99,6 +102,7 @@ export const HOME_FILE_SITES: Readonly<Record<string, { sites: number; state: Le
   'daemon-trigger-set.ts': { sites: 2, state: 'triggers' },
   'daemon-trigger-store.ts': { sites: 3, state: { stays: 'the triggers\' set and memory (seen items, cursor): read only by armed triggers, and the move empties the set; a put-back re-arms them with this memory' } },
   'plugin-jobs-core.ts': { sites: 3, state: 'jobs' },
+  // A follower may also sit under another home of the same Walnut (host-server-other-home-v1): the follower duty's `everyHome` removes those too.
   'host-server-core.ts': { sites: 2, state: 'follower' },
   'daemon-hooks.ts': { sites: 4, state: { stays: 'hooks.json: run only inside this Walnut\'s sessions there, which the move stops' } },
   'daemon-standalone.ts': { sites: 4, state: { stays: 'the notes\' attachments copy, the leader record\'s key, the hooks fold of a declared home move, the service sets\' base dir: data read when asked, never on a clock' } },

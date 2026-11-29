@@ -93,11 +93,12 @@ describe('every outward primitive is called only where a door guards it (source)
   it('a daemon is armed with triggers and plugin jobs only from the guarded passes', () => {
     // The leavers (service-set-move-checks.ts dropWalnutScope: a service set move empties this Walnut's
     // sets on the shared daemon; host-follow.ts dropOwnDaemonDuties: the old leader's own daemon
-    // disarms before the switch's stop, also once this machine may no longer act) send through
-    // daemon-leave.ts sendOff, whose every setting is EMPTY: it arms nothing, so it passes no door.
+    // disarms before the switch's stop, also once this machine may no longer act; service-set-provision.ts
+    // leaveServiceSet: a set leave removes this Walnut's followers there) send through daemon-leave.ts
+    // sendOff, whose every setting is EMPTY: it arms nothing, so it passes no door.
     expect(sites(/\.send(?:\?\.)?\('triggers\.configure'/), NEW_SITE).toEqual({ 'providers/daemon-connection.ts': 3 })
     expect(sites(/\.send(?:\?\.)?\('jobs\.configure'/), NEW_SITE).toEqual({ 'core/plugin-jobs/manager.ts': 1 })
-    expect(callSites('sendOff'), NEW_SITE).toEqual({ 'providers/service-set-move-checks.ts': 4, 'core/leader/switch/host-follow.ts': 1 })
+    expect(callSites('sendOff'), NEW_SITE).toEqual({ 'providers/service-set-move-checks.ts': 4, 'core/leader/switch/host-follow.ts': 1, 'providers/service-set-provision.ts': 1 })
     const leave = code(path.join(SRC, 'providers/daemon-leave.ts'))
     expect(leave).toMatch(/off: \(home\) => \(\{ home, config: \{ version: 1, triggers: \[\] \} \}\)/)
     expect(leave).toMatch(/off: \(home, walnutId\) => \(\{ home, spec: \{ v: 1, home, walnutId, jobs: \[\] \} \}\)/)

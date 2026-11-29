@@ -31,7 +31,8 @@
  *                   cursor) from the shared daemon (triggers.state.snapshot), handed to the set's
  *                   daemon before the triggers are pushed there (triggers.state.seed), so their first
  *                   check there does not report every item again (review round 2, M2).
- *   stopFollowerThere  this Walnut's follower there stopped and proven off (server.status).
+ *   stopFollowerThere  this Walnut's followers there stopped, under every home it has there, and each
+ *                   proven off (server.status).
  */
 import type { SessionRecord } from '../core/types.js'
 import type { TerminateResult } from '../core/sessions/session-lifecycle.js'
@@ -403,13 +404,16 @@ export async function stopFollowerThere(link: MoveCheckLink, sleep: (ms: number)
     if (unknownCommand(r)) return
     throw new Error(`server.configure was refused (${String(r.error ?? 'no answer')})`)
   }
-  let state = ''
-  for (let i = 0; i < 5; i++) {
-    const st = await link.send('server.status', { home }, 10_000)
-    if (st.ok !== true) throw new Error(`server.status did not answer (${String(st.error ?? 'no answer')})`)
-    state = String((st.status as { state?: unknown } | undefined)?.state ?? 'off')
-    if (state === 'off') return
-    await sleep(2_000)
+  // Proven off under this home and every other home of this Walnut the daemon removed with it (`everyHome`).
+  const homes = [home, ...(Array.isArray(r.removed) ? r.removed.filter((h): h is string => typeof h === 'string' && h !== home) : [])]
+  for (const h of homes) {
+    let state = ''
+    for (let i = 0; i < 5 && state !== 'off'; i++) {
+      if (i > 0) await sleep(2_000)
+      const st = await link.send('server.status', { home: h }, 10_000)
+      if (st.ok !== true) throw new Error(`server.status did not answer (${String(st.error ?? 'no answer')})`)
+      state = String((st.status as { state?: unknown } | undefined)?.state ?? 'off')
+    }
+    if (state !== 'off') throw new Error(`it still reads ${state}${h === home ? '' : ` under ${h}`}`)
   }
-  throw new Error(`it still reads ${state}`)
 }

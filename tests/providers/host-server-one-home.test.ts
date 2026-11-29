@@ -168,4 +168,38 @@ describe('one home, one server', () => {
     aliases.set(path.join(dir, 'b'), path.join(dir, 'a'))
     expect(() => sup.configure(path.join(dir, 'a'), spec(path.join(dir, 'b')))).not.toThrow()
   })
+
+  it('a home that does not exist yet is looked up once per few seconds, not on every lookup', () => {
+    let now = 1_000_000
+    const asked: string[] = []
+    const sup = createHostServerSupervisor({
+      ...deps(), dir: path.join(dir, 'specs'), now: () => now,
+      realpath: (p) => { asked.push(p); try { return fs.realpathSync(p) } catch { return null } },
+    })
+    const missing = path.join(dir, 'not-made-yet')
+    sup.configure(path.join(dir, 'h1'), spec(path.join(dir, 'h1'), { port: 4101 }))
+    sup.configure(path.join(dir, 'h2'), spec(path.join(dir, 'h2'), { port: 4102, env: { WALNUT_ROLE: 'replica' } }))
+    asked.length = 0
+    for (let i = 0; i < 50; i++) sup.keptWalnutId(missing)
+    expect(asked.filter((p) => p === missing)).toHaveLength(1)
+    now += 5_000
+    sup.keptWalnutId(missing)
+    expect(asked.filter((p) => p === missing)).toHaveLength(2)
+  })
+
+  it('removeWalnut takes every follower of that Walnut, under any of its homes, and leaves another Walnut\'s and the service\'s own', () => {
+    const own = path.join(dir, 'own')
+    const sup = createHostServerSupervisor({ ...deps({ home: own }), dir: path.join(dir, 'specs') })
+    const a = path.join(dir, 'a')
+    const b = path.join(dir, 'b')
+    const c = path.join(dir, 'c')
+    sup.configure(a, spec(a, { port: 4111, env: { WALNUT_ROLE: 'replica' } }))
+    sup.configure(b, spec(b, { port: 4112, env: { WALNUT_ROLE: 'replica' } }))
+    sup.configure(c, spec(c, { port: 4113, walnutId: 'w2', env: { WALNUT_ROLE: 'replica' } }))
+    sup.configure(own, spec(own, { port: 4114, env: { WALNUT_ROLE: 'replica' } }))
+    expect(sup.removeWalnut('w1').sort()).toEqual([a, b])
+    expect(sup.homes().sort()).toEqual([c, own].sort())
+    expect(specFiles().map(savedHome).sort()).toEqual([c, own].sort())
+    expect(sup.removeWalnut('')).toEqual([])
+  })
 })

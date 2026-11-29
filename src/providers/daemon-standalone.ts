@@ -3427,6 +3427,10 @@ function otherHomeRefusal(bound: string, home: string, specWalnutId?: unknown): 
     if (there && there !== own && hostServers.isSameHome(h, home)) return `${home} is the data dir of another Walnut here (${there})`
   }
   if (kept && kept !== own) return `the server kept for ${home} is another Walnut's (${kept})`
+  // The data dir of another Walnut's server here (walnutOf): a second person's Walnut on a shared daemon has no leader record here.
+  const served = hostServers.walnutOf(home)
+  const servedId = served ? hostServers.keptWalnutId(served) : null
+  if (served && servedId !== own) return `${home} is the data dir of ${servedId ? `another Walnut's server here (${servedId})` : 'this machine\'s own Walnut service'}`
   return null
 }
 
@@ -3446,9 +3450,12 @@ function cmdServerConfigure(ws: ServerWebSocket<WsData>, id: number, cmd: Record
   } else if (spec && spec.walnutId !== leaderBook.recordOf(home)?.walnutId) return sendError(ws, id, 'server.configure: the spec names another Walnut')
   try {
     const status = hostServers.configure(home, spec ?? null, { freshLink: freshServerLink(ws) })
+    // A Walnut that leaves this daemon (daemon-leave.ts, `everyHome`) takes its followers under every home with it.
+    const leaving = !spec && cmd.everyHome === true && home === bound
+    const removed = leaving ? hostServers.removeWalnut(leaderBook.recordOf(bound)?.walnutId ?? '') : []
     // Its follower is removed: what it last said about same-host sends goes with it.
-    if (!spec) followerSaidOnline.delete(home)
-    sendOk(ws, id, { status })
+    if (!spec) for (const h of [home, ...removed]) followerSaidOnline.delete(h)
+    sendOk(ws, id, { status, ...(leaving ? { removed } : {}) })
   } catch (err) {
     sendError(ws, id, (err as Error).message)
   }
@@ -3877,7 +3884,10 @@ const followerEntry = createFollowerEntry<ServerWebSocket<WsData>>({
   // A home with no record whose server is kept for a Walnut known here under another home (otherHomeRefusal).
   recordHomeOf: (home) => {
     const id = hostServers.keptWalnutId(home)
-    return id ? leaderBook.homes().find((h) => leaderBook.recordOf(h)?.walnutId === id) ?? null : null
+    if (!id) return null
+    // Pinned to that Walnut's canonical home here when it has a record there (after a declared move it has two), so the view never flips.
+    const homes = leaderBook.homes().filter((h) => leaderBook.recordOf(h)?.walnutId === id).sort()
+    return homes.find((h) => walnutScope.canonical(h) === h) ?? homes[0] ?? null
   },
   reportServer: (home, said) => hostServers.report(home, said),
   offlineAnswers: () => followerGateway.ownAnswers(),

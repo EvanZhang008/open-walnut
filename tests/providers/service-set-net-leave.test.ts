@@ -273,7 +273,7 @@ describe('leaveServiceSet', () => {
     expect(await leaveServiceSet(b.deps)).toMatchObject({ ok: true })
     // Over a host network link the set's walnut-net carries the link itself: it is stopped after the uninstall's answer.
     expect(b.sent).toEqual([STATUS, 'server.configure', 'stop-sessions', UNINSTALL, 'net.configure'])
-    expect(b.params[0]).toEqual({ home: '/home/u/.open-walnut', spec: null })
+    expect(b.params[0]).toEqual({ home: '/home/u/.open-walnut', spec: null, everyHome: true })
     expect(b.params[1]).toEqual({ enabled: false })
   })
 

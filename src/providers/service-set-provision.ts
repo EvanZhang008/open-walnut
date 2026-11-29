@@ -25,6 +25,7 @@ import { DAEMON_VERSION_ARGS, runServiceInstall, updateRemoteDaemonService, with
 import { shq } from './daemon-net-update-io.js'
 import { serviceSetWords, type SetAsk } from './service-set-leader.js'
 import { isServiceSetId, parseServiceSetLine, serviceSetRuntimeDir } from './service-set.js'
+import { sendOff } from './daemon-leave.js'
 
 export interface SetProvision {
   /** The set the host's CLI named ('' the default), or null: it named none (nothing is known, nothing changes). */
@@ -241,7 +242,8 @@ export async function leaveServiceSet(d: LeaveDeps): Promise<{ ok: boolean; why:
   // would have the uninstall fall to the default, another Walnut's service (review round 3, L-N3).
   const before = parseServiceSetLine(await d.runSetCli(`status${words}`, 30_000).catch(() => ''))
   if (before !== d.set) return { ok: false, why: `before the uninstall the host named ${before === null ? 'no set' : `set ${before || 'default'}`}, not this Walnut's own (${d.set}); nothing was removed` }
-  await d.send('server.configure', { home: d.ask.home, spec: null }, 15_000).catch(() => undefined)
+  // This Walnut leaves that daemon: its follower goes, under every home it has there (daemon-leave.ts).
+  await sendOff(d, 'follower', d.ask.home, { timeoutMs: 15_000 })
   const left = await d.stopSessions().catch((err: Error) => [`its sessions there were not stopped (${err.message})`])
   const onSet = d.helloSet() === d.set
   const said = await d.runSetCli(`uninstall --yes${words}`, 120_000).catch((err: Error) => `uninstall: ${err.message}`)

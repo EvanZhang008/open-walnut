@@ -13,6 +13,8 @@
  *                     removes it, also after the daemon restarted, and no spec file is left
  *   an older daemon   (no host-server-other-home-v1 in its hello): the spec stays under the old home
  *                     as before, and the service role says the daemon is too old
+ *   left              a Walnut that leaves the daemon (a service set move's stopFollowerThere) takes its
+ *                     follower under the other home with it, and another Walnut's stays
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -24,6 +26,7 @@ vi.mock('../../../../src/constants.js', () => createMockConstants('walnut-old-ma
 
 import { configureOldMachineHostService, hostServiceRecordFile, OTHER_HOME_CAPABILITY, removeSwitchHostService, type OwnDaemon } from '../../../../src/core/leader/switch/host-follow.js'
 import { setServiceRole } from '../../../../src/binary/service-mode.js'
+import { stopFollowerThere, type MoveCheckLink } from '../../../../src/providers/service-set-move-checks.js'
 import { bootStandbyTwin, type StandbyTwin } from '../../standby/twin-link.js'
 import { testBun } from '../../../helpers/bun-runtime.js'
 
@@ -37,6 +40,8 @@ describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s h
   let oldHome = ''
   let newHome = ''
   let daemon: OwnDaemon & { hasCapability(name: string): boolean }
+  /** More homes of this test whose spec files specsOf reads (another Walnut's). */
+  let alsoHomes: string[] = []
 
   beforeAll(async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-machine-other-home-'))
@@ -60,6 +65,7 @@ describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s h
     oldHome = fs.mkdtempSync(path.join(dir, 'old-home-'))
     newHome = path.join(dir, `new-home-${path.basename(oldHome).slice(-6)}`)
     daemon = await socketFor(oldHome)
+    alsoHomes = []
   })
 
   const specDir = () => path.join(dir, 'daemon', 'host-server')
@@ -67,10 +73,14 @@ describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s h
   const specsOf = (walnutId?: string) => (fs.existsSync(specDir()) ? fs.readdirSync(specDir()) : [])
     .filter((n) => n.endsWith('.json'))
     .map((n) => ({ name: n, ...(JSON.parse(fs.readFileSync(path.join(specDir(), n), 'utf8')) as { spec: { home: string; walnutId: string; env: Record<string, string> }; token: string }) }))
-    .filter((s) => [oldHome, newHome].includes(s.spec.home) && (!walnutId || s.spec.walnutId === walnutId))
+    .filter((s) => [oldHome, newHome, ...alsoHomes].includes(s.spec.home) && (!walnutId || s.spec.walnutId === walnutId))
   const program = (out: string) => ({ command: '/bin/sh', prefix: ['-c', `env > ${out}; exec sleep 600`, 'walnut'] })
   const dirsFor = (name: string) => ({ dataDir: path.join(dir, name, 'data'), logFile: path.join(dir, name, 'logs', 'server.log'), runDir: path.join(dir, name, 'run') })
   const stateOf = async (d: OwnDaemon, home: string) => ((await d.send('server.status', { home }, 10_000)).status as { state: string; pid?: number })
+  /** A plain spec of `walnutId` for `home`, running a sleeping shell. */
+  const plainSpec = (home: string, walnutId: string, name: string, port: number, env: Record<string, string> = {}) => ({
+    v: 1, home, walnutId, command: '/bin/sh', args: ['-c', 'exec sleep 600'], cwd: path.join(dir, name, 'data'), env, log: path.join(dir, name, 'server.log'), port, settings: {},
+  })
 
   it('kept under the new leader\'s home, found by its follower, and the new leader\'s own declared move and configure find that same server', async () => {
     expect(daemon.hasCapability(OTHER_HOME_CAPABILITY)).toBe(true)
@@ -153,5 +163,44 @@ describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s h
     expect((await removeSwitchHostService({ daemon, home: oldHome })).ok).toBe(true)
     expect(specsOf()).toEqual([])
     fs.rmSync(path.join(root, 'launcher'), { recursive: true, force: true })
+  }, 60_000)
+
+  it('a Walnut that leaves this daemon takes its follower under the new leader\'s home with it; another Walnut\'s stays', async () => {
+    const otherHome = fs.mkdtempSync(path.join(dir, 'other-left-'))
+    alsoHomes = [otherHome]
+    const other = await socketFor(otherHome, OTHER)
+    expect((await other.send('server.configure', { home: otherHome, spec: plainSpec(otherHome, OTHER, 'svc6', 41_306) }, 15_000)).ok).toBe(true)
+    daemon = await socketFor(oldHome)
+    const r = await configureOldMachineHostService({ daemon, home: oldHome, leaderHome: newHome, walnutId: WALNUT, hostKey: 'mac', port: 41_305, dirs: dirsFor('svc5'), program: program(path.join(dir, 'env-svc5')) })
+    expect(r.ok, r.ok ? '' : r.why).toBe(true)
+    // The removal a leaver sent before names this home only: the follower under the new leader's home stayed and ran on.
+    expect((await daemon.send('server.configure', { home: oldHome, spec: null }, 15_000)).ok).toBe(true)
+    expect(specsOf(WALNUT).map((s) => s.spec.home)).toEqual([newHome])
+    const sent: string[] = []
+    const leaving: MoveCheckLink = {
+      hostKey: 'mac', home: oldHome, hasCapability: daemon.hasCapability, workUnderWay: () => 0, walnutId: async () => WALNUT,
+      send: async (cmd, p, ms) => { sent.push(`${cmd} ${String(p.home)}`); return daemon.send(cmd, p, ms) },
+    }
+    await stopFollowerThere(leaving, async () => {})
+    expect(specsOf(WALNUT)).toEqual([])
+    expect(sent).toEqual([`server.configure ${oldHome}`, `server.status ${oldHome}`, `server.status ${newHome}`])
+    expect((await stateOf(daemon, newHome)).state).toBe('off')
+    expect(specsOf(OTHER).map((s) => s.spec.home)).toEqual([otherHome])
+    expect((await (await socketFor(otherHome, OTHER)).send('server.configure', { home: otherHome, spec: null }, 15_000)).ok).toBe(true)
+  }, 60_000)
+
+  it('refuses a home that is the data dir of another Walnut\'s server here (a Walnut with no leader record here)', async () => {
+    const otherHome = fs.mkdtempSync(path.join(dir, 'other-served-'))
+    alsoHomes = [otherHome]
+    const served = path.join(dir, 'host-root', 'walnuts', OTHER.slice(0, 16), 'data')
+    fs.mkdirSync(served, { recursive: true })
+    const other = await socketFor(otherHome, OTHER)
+    expect((await other.send('server.configure', { home: otherHome, spec: plainSpec(otherHome, OTHER, 'svc7', 41_307, { OPEN_WALNUT_HOME: served }) }, 15_000)).ok).toBe(true)
+    daemon = await socketFor(oldHome)
+    const refused = await daemon.send('server.configure', { home: served, spec: plainSpec(served, WALNUT, 'svc8', 41_308) }, 15_000)
+    expect(refused).toMatchObject({ ok: false, errorKind: 'not_owner' })
+    expect(String(refused.error)).toMatch(/is the data dir of another Walnut's server here \(c0ffee00/)
+    expect((await (await socketFor(otherHome, OTHER)).send('server.configure', { home: otherHome, spec: null }, 15_000)).ok).toBe(true)
+    expect(specsOf()).toEqual([])
   }, 60_000)
 })
