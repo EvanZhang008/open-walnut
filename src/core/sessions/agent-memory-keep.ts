@@ -1,0 +1,154 @@
+/**
+ * What a whole rewrite of a task's own MEMORY.md leaves out (agent-memory.ts). 2026-11-29, the org
+ * reflection: a VP compacting its file to under the size dropped rules another agent had given it,
+ * with no word to anyone (one kept a line's first sentence and lost "So do reports that ask nothing of
+ * him", then wrote 14 such reports to the user in a night; another dropped "one audit, one message"
+ * and split two audits the same day).
+ *
+ * Two kinds of what leaves:
+ *  - a guarded line: an entry another session or the user appended (it carries "(by <writer>)" after
+ *    its date), or a line holding the user's own words. A rewrite never drops one silently: every
+ *    rewrite (agent_memory_write, the turn-end answer, a replay of one made while away) keeps it under
+ *    KEPT_HEADING, and only a replace with confirm_drop lets it go;
+ *  - every other sentence that left: said back to the writer once (the write's answer, the next
+ *    turn-end ask), so a rule it rewrote away is read again.
+ * A sentence counts as kept when one line of the new text holds most of its word pairs (pairs of
+ * characters in Chinese text) or nearly all of its longer words, so a merge or a shorter line keeps
+ * it, and a rule cut from a line does not. Pure.
+ */
+
+/** Where a rewrite's guarded lines are kept when nobody confirmed dropping them. */
+export const KEPT_HEADING = '## Kept: lines another session or the user wrote, or his own words';
+/** A sentence most of whose word pairs one new line still holds was kept (merged or said shorter). */
+const KEPT_SHARE_MIN = 0.5;
+/** A sentence of fewer tokens than this is a fragment, never listed. */
+const ITEM_TOKENS_MIN = 3;
+/** How many left sentences a write lists back. */
+export const DROPPED_LISTED_MAX = 12;
+const ITEM_SHOWN_MAX = 240;
+
+/** A writer as the user reads it: "the user", "the Walnut VP", "an agent". */
+export function writerName(by: string | undefined, byName: string | undefined): string {
+  return by === 'human' ? 'the user' : byName?.trim() || 'an agent';
+}
+/** The tag an entry another session or the user appends carries: "(by the Walnut VP)", "(by the user)". */
+export const writerTag = (stamp: { by: string; by_name?: string }): string => `(by ${writerName(stamp.by, stamp.by_name).replace(/[()]/g, '')})`;
+// Only right after an entry's date: "(by the way)" in a line is no writer.
+const TAG_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by [^()\n]{1,90}\):/;
+const TAG_PREFIX_RE = /^(?:[-*]\s+)?\d{4}-\d{2}-\d{2} \(by [^()\n]{1,90}\):\s*/;
+// A line that holds the user's own words: says so, or quotes what he said or asked; Chinese "original
+// words", "he said", "he asked".
+const HIS_WORDS_RE = /\b(?:his|her|their|(?:the )?user's) (?:own |exact )?words\b|\bin his words\b|\b(?:the user|he|she) (?:said|says|wrote|asked|told)\b|\b(?:the user|he|she)\b[^"\u201c\n]{0,24}:\s*["\u201c\u300c]|\u539f\u8bdd|\u4ed6\u8bf4|\u4ed6\u95ee/i;
+
+/** Why a line never leaves silently: another writer's, or the user's own words; null for any other. */
+export function guardOf(line: string): 'another' | 'his_words' | null {
+  if (TAG_RE.test(line.trim())) return 'another';
+  if (HIS_WORDS_RE.test(line)) return 'his_words';
+  return null;
+}
+
+/** A text's tokens: its words, and each character of Chinese or Japanese script. */
+function tokens(s: string): string[] {
+  return s.toLowerCase().match(/[\u3040-\u30ff\u3400-\u9fff]|[a-z0-9][a-z0-9'_-]*/g) ?? [];
+}
+// Words that say nothing alone: a pair of two of them ("go to", "to the") holds no rule.
+const FILLER = new Set(('a an the to of in on at by for and or is are be was it its that this these with as from into go goes get gets do does '
+  + 'so he him his she her they them their we our you your i me my user have has will what when then than there only also each just been were some more most very about').split(' '));
+function pairsOf(t: readonly string[]): Set<string> {
+  if (t.length < 2) return new Set(t);
+  const out = new Set<string>();
+  for (let i = 0; i + 1 < t.length; i++) if (!(FILLER.has(t[i]) && FILLER.has(t[i + 1]))) out.add(`${t[i]} ${t[i + 1]}`);
+  return out;
+}
+
+/** The file's lines worth weighing (no headings, table rules or code), each with its sentences. */
+function linesOf(text: string): Array<{ line: string; sentences: string[] }> {
+  const out: Array<{ line: string; sentences: string[] }> = [];
+  let code = false;
+  for (const raw of text.split('\n')) {
+    const t = raw.trim();
+    if (/^(```|~~~)/.test(t)) { code = !code; continue; }
+    if (code || !t || /^#+\s/.test(t) || t === KEPT_HEADING || /^\|?[\s:|-]+\|?$/.test(t)) continue;
+    // A sentence (or a clause after ";") ends at its mark and a space, or after Chinese end marks; a piece of
+    // fewer than three tokens ("e.g.") is left out.
+    const sentences = t.split(/(?<=[.!?;])\s+(?=\S)|(?<=[\u3002\uff01\uff1f\uff1b])/)
+      .map((p) => p.replace(/^[-*]\s+/, '').replace(/^\d{4}-\d{2}-\d{2}(?: \(by [^()\n]*\))?:\s*/, '').trim())
+      .filter((p) => tokens(p).length >= ITEM_TOKENS_MIN);
+    out.push({ line: t, sentences });
+  }
+  return out;
+}
+
+/** A line as weighed: its word pairs and its longer words (a terse merge keeps the words, not the pairs). */
+type Weighed = { pairs: Set<string>; words: Set<string> };
+const weigh = (s: string): Weighed => { const t = tokens(s); return { pairs: pairsOf(t), words: new Set(t.filter(isWord)) }; };
+// A latin word of 4 letters or more: "the", "by", "is" and single Chinese characters say nothing alone.
+const isWord = (t: string): boolean => t.length >= 4 && /^[a-z0-9]/.test(t) && !FILLER.has(t);
+const WORDS_KEPT_MIN = 0.75;
+
+/** Whether one line of `lines` still holds a sentence: most of its word pairs, or nearly all of its longer words. */
+function heldBy(sentence: string, lines: readonly Weighed[]): boolean {
+  const s = weigh(sentence);
+  if (!s.pairs.size) return true;
+  // Two pairs at least: one shared pair of a short sentence is a coincidence, not the sentence.
+  const share = (part: Set<string>, whole: Set<string>) => { let hit = 0; for (const x of part) if (whole.has(x)) hit++; return hit >= Math.min(2, part.size) ? hit / part.size : 0; };
+  return lines.some((l) => share(s.pairs, l.pairs) >= KEPT_SHARE_MIN || (s.words.size >= 3 && share(s.words, l.words) >= WORDS_KEPT_MIN));
+}
+
+export interface RewriteLeft {
+  /** Guarded lines the rewrite dropped (or kept without their mark), whole. */
+  guarded: string[];
+  /** Every other sentence it left out, as the writer reads it back. */
+  dropped: string[];
+}
+
+/** What a rewrite of `before` into `after` leaves out, the sentences listed at most DROPPED_LISTED_MAX. */
+export function rewriteLeft(before: string, after: string): RewriteLeft {
+  const all = leftAll(before, after);
+  return { guarded: all.guarded, dropped: capped(all.dropped) };
+}
+
+function leftAll(before: string, after: string): RewriteLeft {
+  const now = linesOf(after).map((l) => ({ line: l.line, w: weigh(l.line) }));
+  // A guarded line is kept only by a line that still says whose it is, or that it holds his words.
+  const marked = now.filter((l) => guardOf(l.line)).map((l) => l.w);
+  const all = now.map((l) => l.w);
+  const guarded: string[] = [];
+  const dropped: string[] = [];
+  for (const { line, sentences } of linesOf(before)) {
+    if (guardOf(line)) {
+      if (!heldBy(line.replace(TAG_PREFIX_RE, ''), marked)) guarded.push(line);
+      continue;
+    }
+    for (const s of sentences) if (!heldBy(s, all)) dropped.push(shownItem(s));
+  }
+  return { guarded: [...new Set(guarded)], dropped: [...new Set(dropped)] };
+}
+
+/** At most DROPPED_LISTED_MAX, the last saying how many more there were. */
+function capped(items: string[]): string[] {
+  return items.length <= DROPPED_LISTED_MAX ? items : [...items.slice(0, DROPPED_LISTED_MAX - 1), `(and ${items.length - DROPPED_LISTED_MAX + 1} more)`];
+}
+
+/** Of what a rewrite left out, what `text` still does not hold: an entry put back since is not asked for again. */
+export function stillLeft(items: readonly string[], text: string): string[] {
+  const all = linesOf(text).map((l) => weigh(l.line));
+  return items.filter((x) => /^\(and \d+ more\)$/.test(x) || !heldBy(x, all));
+}
+
+/** A dropped sentence as the writer reads it back: one line, cut. */
+export const shownItem = (s: string): string => (s.length > ITEM_SHOWN_MAX ? `${s.slice(0, ITEM_SHOWN_MAX - 1)}\u2026` : s);
+
+/**
+ * A rewrite as written: its guarded lines that left go back under KEPT_HEADING at its end unless the
+ * writer confirmed dropping them, and what else left is named (the confirmed guarded lines first).
+ */
+export function keepGuarded(before: string, after: string, confirmDrop = false): { text: string; kept: string[]; dropped: string[] } {
+  const left = leftAll(before, after);
+  const kept = confirmDrop ? [] : left.guarded;
+  const dropped = capped(confirmDrop ? [...left.guarded.map(shownItem), ...left.dropped] : left.dropped);
+  if (!kept.length) return { text: after, kept, dropped };
+  const body = after.trimEnd();
+  const text = body.includes(KEPT_HEADING) ? `${body}\n${kept.join('\n')}` : `${body}\n\n${KEPT_HEADING}\n${kept.join('\n')}`;
+  return { text, kept, dropped };
+}

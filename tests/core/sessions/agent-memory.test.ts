@@ -25,6 +25,7 @@ vi.mock('../../../src/core/sessions/session-send-core.js', async (importOriginal
 import express from 'express'
 import request from 'supertest'
 import { changeNodeMemory, readNodeMemory } from '../../../src/core/artifacts/node-memory.js'
+import { KEPT_HEADING } from '../../../src/core/sessions/agent-memory-keep.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { sessionRunner } from '../../../src/providers/claude-code-session.js'
 import { addTask, getTask, queryTasksSlimPage, updateTaskRaw } from '../../../src/core/task-manager.js'
@@ -252,7 +253,9 @@ describe('MEMORY.md in the turn-end self-report', () => {
     const before = (await readNodeMemory(lead.id))!
     fakeSession(LEAD_SID, REPORT('unchanged', '**unchanged** (nothing new)'))
     await runTriage(payload(LEAD_SID, await getTask(lead.id)))
-    expect((await readNodeMemory(lead.id))!).toEqual(before)
+    // The text stays; what the last rewrite left out was said in this ask, so it is let go.
+    const { dropped: _d, ...rest } = before
+    expect((await readNodeMemory(lead.id))!).toEqual(rest)
   })
 
   it('asks Main too', async () => {
@@ -323,7 +326,8 @@ describe('the MEMORY.md route and the task lists', () => {
       .set('x-walnut-caller-sid', 'worker-own-sid').send({ content: 'Fence paint arrives Friday' })
     expect(res.status).toBe(200)
     const written = (await readNodeMemory(lead.id))!
-    expect(written.text).toMatch(/^# Garden\n- one\n- \d{4}-\d{2}-\d{2}: Fence paint arrives Friday$/)
+    // Its entry says whose it is: a rewrite never drops it silently (agent-memory-keep.ts).
+    expect(written.text).toMatch(/^# Garden\n- one\n- \d{4}-\d{2}-\d{2} \(by the task "Fix the fence"\): Fence paint arrives Friday$/)
     expect(info).toHaveBeenCalledWith("agent memory written by another task's session", {
       taskId: lead.id, mode: 'append', callerSid: 'worker-own-sid', callerTaskId: worker.id, chars: res.body.chars,
     })
@@ -337,7 +341,7 @@ describe('the MEMORY.md route and the task lists', () => {
     info.mockClear()
     ownCallers.set('lead-own-sid', lead.id)
     const own = await request(createApp()).put(`/api/v1/tasks/${lead.id}/agent-memory`)
-      .set('x-walnut-caller-sid', 'lead-own-sid').send({ content: '# Garden\n- one', mode: 'replace' })
+      .set('x-walnut-caller-sid', 'lead-own-sid').send({ content: '# Garden\n- one', mode: 'replace', confirm_drop: true })
     expect(own.status).toBe(200)
     expect(info.mock.calls.filter(([msg]) => String(msg).includes('another task'))).toEqual([])
     const cleared = (await readNodeMemory(lead.id))!
@@ -382,12 +386,76 @@ describe('the MEMORY.md route and the task lists', () => {
 
     // The lead replaces the whole file: every line is its own now, and the note is gone.
     const replaced = await request(createApp()).put(`/api/v1/tasks/${lead.id}/agent-memory`)
-      .set('x-walnut-caller-sid', 'lead-own-sid').send({ content: '# Garden\n- one', mode: 'replace' })
+      .set('x-walnut-caller-sid', 'lead-own-sid').send({ content: '# Garden\n- one', mode: 'replace', confirm_drop: true })
     expect(replaced.status).toBe(200)
     const mine = (await readNodeMemory(lead.id))!
-    expect(mine).toEqual({ text: '# Garden\n- one', at: mine.at })
+    // Its own lines only now; what it left out is said back once, in its next ask.
+    const { dropped: left, ...rest } = mine
+    expect(rest).toEqual({ text: '# Garden\n- one', at: mine.at })
+    expect(left?.items.join('\n')).toContain('Order the blue paint')
     expect(agentMemoryAfterCompaction({ title: 'Garden lead' }, mine)).not.toContain('Last written by')
     expect(agentMemoryPrompt(mine, 'Garden lead')).not.toContain('Last written by')
+    await changeNodeMemory(lead.id, () => ({ text: '# Garden\n- one', at: NOW }))
+  })
+
+  // 2026-11-29, the org reflection: compacting MEMORY.md dropped rules other agents had given the VP, silently.
+  it('a rewrite keeps another\'s line and his words unless confirmed, and says back every sentence it left out', async () => {
+    ownCallers.set('worker-own-sid', worker.id)
+    ownCallers.set('lead-own-sid', lead.id)
+    const app = createApp()
+    const own = (body: Record<string, unknown>) => request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).set('x-walnut-caller-sid', 'lead-own-sid').send(body)
+    const start = '# Garden\n- Reports that ask nothing of him get a plain acknowledgement, never a chat line.\n- His words: "never water the roses at noon".\n- The fence supplier answers by Friday.'
+    await own({ mode: 'replace', content: start, confirm_drop: true })
+    await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).set('x-walnut-caller-sid', 'worker-own-sid').send({ content: 'One audit is one message: the final report.' })
+    const shorter = '# Garden\n- The fence supplier answers by Friday.'
+    const res = await own({ mode: 'replace', content: shorter })
+    expect(res.status).toBe(200)
+    // Written, with the two guarded lines kept at its end.
+    const kept = (await readNodeMemory(lead.id))!
+    expect(kept.text.startsWith(`${shorter}\n\n${KEPT_HEADING}\n`)).toBe(true)
+    expect(kept.text).toContain('- His words: "never water the roses at noon".')
+    expect(kept.text).toMatch(/- \d{4}-\d{2}-\d{2} \(by the task "Fix the fence"\): One audit is one message: the final report\.$/)
+    expect(res.body.kept).toHaveLength(2)
+    expect(res.body.dropped).toEqual(['Reports that ask nothing of him get a plain acknowledgement, never a chat line.'])
+    // The next ask says it too, and that the file holds marked lines.
+    expect(kept.dropped).toMatchObject({ kept: 2 })
+    const ask = agentMemoryPrompt(kept, 'Garden lead')
+    expect(ask).toContain('A rewrite keeps lines marked "(by ...)"')
+    expect(ask).toContain('- Reports that ask nothing of him get a plain acknowledgement, never a chat line.')
+    // Another's append leaves that note in place.
+    await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).set('x-walnut-caller-sid', 'worker-own-sid').send({ content: 'Paint is blue.' })
+    expect((await readNodeMemory(lead.id))!.dropped).toMatchObject({ kept: 2 })
+    // Confirmed: the guarded lines go, each named back.
+    const ok = await own({ mode: 'replace', content: shorter, confirm_drop: true })
+    expect(ok.status).toBe(200)
+    expect((await readNodeMemory(lead.id))!.text).toBe(shorter)
+    expect(ok.body.dropped.join('\n')).toContain('never water the roses at noon')
+    expect(ok.body.dropped.join('\n')).toContain('One audit is one message')
+    expect(ok.body).not.toHaveProperty('kept')
+    await changeNodeMemory(lead.id, () => ({ text: '# Garden\n- one', at: NOW }))
+  })
+
+  it('a turn-end rewrite keeps the guarded lines it dropped, and the next ask names what else it left out, once', async () => {
+    ownCallers.set('worker-own-sid', worker.id)
+    ownCallers.set('lead-own-sid', lead.id)
+    await request(createApp()).put(`/api/v1/tasks/${lead.id}/agent-memory`).set('x-walnut-caller-sid', 'worker-own-sid').send({ content: 'One audit is one message: the final report.' })
+    await request(createApp()).put(`/api/v1/tasks/${lead.id}/agent-memory`).set('x-walnut-caller-sid', 'lead-own-sid')
+      .send({ content: 'Reports that ask nothing of him get a plain acknowledgement, never a chat line.' })
+    __resetTriageRateLimiter()
+    fakeSession(LEAD_SID, REPORT('unchanged', 'replace:\n# Garden\n- one'))
+    await runTriage(payload(LEAD_SID, await getTask(lead.id)))
+    const after = (await readNodeMemory(lead.id))!
+    expect(after.text).toMatch(/^# Garden\n- one\n\n## Kept: [^\n]+\n- \d{4}-\d{2}-\d{2} \(by the task "Fix the fence"\): One audit is one message: the final report\.$/)
+    expect(after.dropped).toMatchObject({ kept: 1, items: ['Reports that ask nothing of him get a plain acknowledgement, never a chat line.'] })
+    __resetTriageRateLimiter()
+    const fake = fakeSession(LEAD_SID, REPORT('unchanged', 'unchanged'))
+    await runTriage(payload(LEAD_SID, await getTask(lead.id)))
+    const ask = fake.askSideQuestion.mock.calls[0]![0] as string
+    expect(ask).toContain('Your last rewrite')
+    expect(ask).toContain('- Reports that ask nothing of him get a plain acknowledgement, never a chat line.')
+    expect(ask).toContain('It also dropped 1 line another session or the user wrote')
+    // Said once: the "unchanged" answer lets it go.
+    expect((await readNodeMemory(lead.id))!).not.toHaveProperty('dropped')
     await changeNodeMemory(lead.id, () => ({ text: '# Garden\n- one', at: NOW }))
   })
 

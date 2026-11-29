@@ -1369,6 +1369,11 @@ shows it. Since 2026-11-20 it is a file in Walnut's artifacts folder
   one dated entry and is the default) → `200` as GET. Any caller writes it, another task's session
   included (`403 not_your_memory` is retired, 2026-10-27), `409 task_complete` on a completed task, `413 agent_memory_too_long` past
   20,000 characters (nothing written), `501 not_supported_cloud` on a replica.
+  Additive, 2026-11-29 (`src/core/sessions/agent-memory-keep.ts`): another writer's append carries
+  "(by <writer>)" after its date. A `replace` that leaves out such a line, or one holding the user's
+  own words, keeps it at the end under a "## Kept" heading unless `"confirm_drop": true`; a replace
+  answers `dropped` (the other sentences it left out) and `kept` (the lines it kept that way). The
+  turn-end and offline rewrites keep them the same way, and the next turn-end ask names what left.
 
 ### Task board (additive, 2026-10-01): `/tasks/:id/board`
 

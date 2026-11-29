@@ -1281,6 +1281,7 @@ defineOp({
     mode: z.enum(['append', 'replace']).optional().describe('append (default) or replace'),
     task: z.string().min(1).optional().describe('Task id or unique prefix; default: your own task'),
     file: z.string().min(1).max(66).optional().describe('Instead of MEMORY.md: a note of your own in your memory folder, e.g. "release-steps.md" (written whole; at most 20 notes, 20,000 characters each). Keep MEMORY.md the short index that names it.'),
+    confirm_drop: z.boolean().optional().describe('With replace: drop the lines another session or the user wrote (marked "(by ...)"), or holding his words, that the rewrite leaves out; without it they are kept under a Kept heading'),
   },
   handler: async (args, call) => {
     const id = typeof args.task === 'string' && args.task.trim()
@@ -1296,15 +1297,19 @@ defineOp({
       return withOutcome(body, body.removed ? `Note ${body.name} removed.` : `Note ${body.name} written: ${body.bytes} bytes, ${body.count} of 20 notes.`,
         body.removed ? 'No further action is required.' : 'Your prompt lists it from your next session start; name it in your MEMORY.md so you find it after a compaction.')
     }
-    const body = await call('PUT', `/tasks/${encodeURIComponent(id)}/agent-memory`, { content: args.content, mode: args.mode ?? 'append' }) as
-      { title?: string; chars?: number; soft_limit?: number }
+    const body = await call('PUT', `/tasks/${encodeURIComponent(id)}/agent-memory`, { content: args.content, mode: args.mode ?? 'append', ...(args.confirm_drop === true ? { confirm_drop: true } : {}) }) as
+      { title?: string; chars?: number; soft_limit?: number; dropped?: string[]; kept?: string[] }
     const away = awayAnswer(body)
     if (away) return away
     const over = (body.chars ?? 0) > (body.soft_limit ?? Infinity)
+    // What a rewrite left out is said back once: a rule it rewrote away is read again (2026-11-29 org reflection).
+    const left = body.dropped?.length ? ` It left out: ${body.dropped.map((x) => `"${x}"`).join('; ')}.` : ''
+    const kept = body.kept?.length ? ` ${body.kept.length} line${body.kept.length === 1 ? '' : 's'} another session or the user wrote, or holding his words, ${body.kept.length === 1 ? 'was' : 'were'} kept at its end, under a Kept heading (confirm_drop drops one no longer valid).` : ''
     return withOutcome(
       body,
-      `MEMORY.md of "${body.title}" ${args.mode === 'replace' ? 'replaced' : 'has a new entry'}: ${body.chars} of ${body.soft_limit} characters.`,
-      over ? 'It is over its size: rewrite it shorter (mode replace) soon, keeping everything still valid.' : 'No further action is required.',
+      `MEMORY.md of "${body.title}" ${args.mode === 'replace' ? 'replaced' : 'has a new entry'}: ${body.chars} of ${body.soft_limit} characters.${left}${kept}`,
+      left ? 'Put back with append any of what it left out that is still valid (a rule someone gave you, a correction, his words).'
+        : over ? 'It is over its size: rewrite it shorter (mode replace) soon, keeping everything still valid.' : 'No further action is required.',
     )
   },
   tags: { readonly: false, remote: 'allow' },

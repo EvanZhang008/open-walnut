@@ -164,7 +164,8 @@ describe('an away MEMORY.md append at wake', () => {
     expect(t.text.split('\n')).toEqual([
       '- 2026-11-12: first line',
       '- 2026-11-13: owner line',
-      `- ${new Date(rec.at).toISOString().slice(0, 10)}: reflection: CR 2 still waits \u4f60\u597d`,
+      // Another writer's entry says whose it is, as an online one does (agent-memory-keep.ts).
+      `- ${new Date(rec.at).toISOString().slice(0, 10)} (by the task "Routine: Platform VP daily reflection"): reflection: CR 2 still waits \u4f60\u597d`,
     ])
     expect(t).toMatchObject({ by: `task:${run}`, by_name: expect.any(String) })
     expect(allEntries().filter((e) => e.taskId === id)).toEqual([])
@@ -190,7 +191,7 @@ describe('an away MEMORY.md append at wake', () => {
   it('a file with no memory yet gets the entry as its first line', async () => {
     const id = await owner()
     await drain([memRec(id, { mode: 'append', content: 'first ever' })])
-    expect((await readNodeMemory(id))!.text).toMatch(/^- \d{4}-\d{2}-\d{2}: first ever$/)
+    expect((await readNodeMemory(id))!.text).toMatch(/^- \d{4}-\d{2}-\d{2} \(by an agent\): first ever$/)
   })
 })
 

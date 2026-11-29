@@ -1133,13 +1133,16 @@ export async function runTriage(p: OnTurnCompletePayload, opts: { final?: boolea
       log.session.warn('turn-complete-summary: own MEMORY.md answer unclear, kept as it was', { sessionId: p.sessionId, taskId, head: memoryField.slice(0, 120) });
     }
     const shownRefusal = memory?.current?.refused;
-    if (memory && !memoryAsk && shownRefusal) {
-      // The refusal was said once; an answer that writes nothing lets it go.
+    const shownDropped = memory?.current?.dropped;
+    if (memory && !memoryAsk && (shownRefusal || shownDropped)) {
+      // The refusal and what a rewrite left out were said once; an answer that writes nothing lets them go.
       const { changeNodeMemory } = await import('../artifacts/node-memory.js');
       await changeNodeMemory(taskId, (m) => {
-        if (!m?.refused || m.refused.at !== shownRefusal.at) return null;
-        const { refused: _r, ...rest } = m;
-        return rest;
+        const refusal = !!m?.refused && m.refused.at === shownRefusal?.at;
+        const left = !!m?.dropped && m.dropped.at === shownDropped?.at;
+        if (!m || (!refusal && !left)) return null;
+        const { refused: _r, dropped: _d, ...rest } = m;
+        return { ...rest, ...(!refusal && m.refused ? { refused: m.refused } : {}), ...(!left && m.dropped ? { dropped: m.dropped } : {}) };
       }, { shouldWrite: async () => (await (await import('../task-manager.js')).getTask(taskId)).phase !== 'COMPLETE' }).catch(() => {});
     }
     if (memory && memoryAsk) {

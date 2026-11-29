@@ -37,8 +37,9 @@ export function renderMemoryFile(m: StoredMemory): string {
   if (m.by) head.push(`by: ${JSON.stringify(m.by)}`);
   if (m.by_name) head.push(`by_name: ${JSON.stringify(m.by_name)}`);
   if (m.by_at) head.push(`by_at: ${JSON.stringify(m.by_at)}`);
-  if (m.refused) head.push(`refused_at: ${JSON.stringify(m.refused.at)}`, `refused_chars: ${JSON.stringify(String(m.refused.chars))}`);
+  if (m.refused) head.push(`refused_at: ${JSON.stringify(m.refused.at)}`, `refused_chars: ${JSON.stringify(String(m.refused.chars))}`, ...(m.refused.kept ? [`refused_kept: ${JSON.stringify(String(m.refused.kept))}`] : []));
   if (m.ops?.length) head.push(`ops: ${JSON.stringify(m.ops.slice(-OPS_KEPT).join(' '))}`);
+  if (m.dropped) head.push(`dropped: ${JSON.stringify(JSON.stringify(m.dropped))}`);
   head.push(`hash: ${JSON.stringify(textHash(m.text))}`, 'kind: "memory"');
   return `---\n${head.join('\n')}\n---\n\n${m.text.trim()}\n`;
 }
@@ -49,6 +50,16 @@ function value(raw: string): string {
     try { const s = JSON.parse(v); if (typeof s === 'string') return s; } catch { /* a bare value */ }
   }
   return v.replace(/^'(.*)'$/, '$1');
+}
+
+/** A rewrite's left-out record read back; a malformed one is none. Pure. */
+function droppedOf(raw: string | undefined): StoredMemory['dropped'] {
+  if (!raw) return undefined;
+  try {
+    const d = JSON.parse(raw) as { at?: unknown; items?: unknown; kept?: unknown };
+    if (typeof d.at !== 'string' || !Array.isArray(d.items)) return undefined;
+    return { at: d.at, items: d.items.filter((x): x is string => typeof x === 'string').slice(0, 20), kept: Number.isInteger(d.kept) ? d.kept as number : 0 };
+  } catch { return undefined; }
 }
 
 /** The file's text read back. Pure; `mtimeMs` dates a hand edit. */
@@ -74,8 +85,9 @@ export function parseMemoryFile(text: string, mtimeMs: number): MemoryFileRead {
     ...(fields.by ? { by: fields.by as StoredMemory['by'] } : {}),
     ...(fields.by_name ? { by_name: fields.by_name } : {}),
     ...(fields.by_at ? { by_at: fields.by_at } : {}),
-    ...(fields.refused_at && Number.isFinite(chars) ? { refused: { at: fields.refused_at, chars } } : {}),
+    ...(fields.refused_at && Number.isFinite(chars) ? { refused: { at: fields.refused_at, chars, ...(Number(fields.refused_kept) > 0 ? { kept: Number(fields.refused_kept) } : {}) } } : {}),
     ...(fields.ops ? { ops: fields.ops.split(/\s+/).filter(Boolean) } : {}),
+    ...(droppedOf(fields.dropped) ? { dropped: droppedOf(fields.dropped)! } : {}),
   };
   return { format: 'file', memory };
 }

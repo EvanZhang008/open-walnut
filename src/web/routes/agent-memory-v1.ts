@@ -3,7 +3,10 @@
  * leader keeps for itself.
  *
  *   GET  /api/v1/tasks/:id/agent-memory   { task_id, title, memory: {text, at} | null, chars, soft_limit, limit }
- *   PUT  /api/v1/tasks/:id/agent-memory   { content, mode?: 'append' (default) | 'replace' }
+ *   PUT  /api/v1/tasks/:id/agent-memory   { content, mode?: 'append' (default) | 'replace', confirm_drop?: true }
+ *        answers { ..., dropped?: [sentences a replace left out], kept?: [lines it left out that were kept] }: a replace
+ *        keeps a line another session or the user wrote, or one holding his words, under the Kept heading unless
+ *        confirm_drop (agent-memory-keep.ts). Another's append carries "(by <writer>)" after its date.
  *
  * Its memory folder (src/core/sessions/memory-folder.ts): the rest of the prompt blocks a cap
  * moved there, and the task's own longer notes. `:id` may be `_shared` for what every node shares.
@@ -28,6 +31,7 @@ import {
   nextAgentMemory, type AgentMemory, type AgentMemoryWriterStamp,
 } from '../../core/sessions/agent-memory.js'
 import { resolveCaller } from '../../core/sessions/session-send-core.js'
+import { keepGuarded, stillLeft, writerTag } from '../../core/sessions/agent-memory-keep.js'
 import { getTask } from '../../core/task-manager.js'
 import { changeNodeMemory, readNodeMemory } from '../../core/artifacts/node-memory.js'
 import { log } from '../../logging/index.js'
@@ -82,11 +86,25 @@ agentMemoryV1Router.put('/tasks/:id/agent-memory', route(async (req, res) => {
   }
   const now = new Date().toISOString()
   let written: AgentMemory = { text: '', at: now }
+  let dropped: string[] = []
+  let kept: string[] = []
   let complete = false
   // Read-modify-write under the file's lock: an append racing a turn-end answer keeps both.
   await changeNodeMemory(task.id, (current) => {
-    const text = nextAgentMemory(current?.text ?? '', b.content as string, mode, now)
-    written = { text, at: now, ...agentMemoryWriterAfter(current, mode, stamp, now) }
+    let text = nextAgentMemory(current?.text ?? '', b.content as string, mode, now, stamp ? writerTag(stamp) : undefined)
+    if (mode === 'replace' && current?.text) {
+      // Lines another session or the user wrote, and his own words, stay unless the writer confirms dropping them;
+      // what else left is said back (2026-11-29 org reflection, agent-memory-keep.ts).
+      const k = keepGuarded(current.text, text, b.confirm_drop === true)
+      if (k.text.length > AGENT_MEMORY_MAX_CHARS) throw new AgentMemoryTooLongError(k.text.length, k.text.length - text.length)
+      text = k.text; kept = k.kept; dropped = k.dropped
+    }
+    // The owner's next ask says what its own rewrite left out; any other write leaves that note where it was.
+    // An entry the owner put back since is not asked for again (2026-11-29 review: it was appended twice).
+    const pending = current?.dropped && !stamp ? { ...current.dropped, items: stillLeft(current.dropped.items, text) } : current?.dropped
+    const left = stamp || mode === 'append' ? (pending && (pending.items.length || pending.kept) ? pending : undefined)
+      : kept.length || dropped.length ? { at: now, items: dropped, kept: kept.length } : undefined
+    written = { text, at: now, ...agentMemoryWriterAfter(current, mode, stamp, now), ...(left ? { dropped: left } : {}) }
     return written
   }, { shouldWrite: async () => { complete = (await getTask(task.id)).phase === 'COMPLETE'; return !complete } })
   if (complete) throw new RouteError(409, 'task_complete', `"${task.title}" is complete: its MEMORY.md is kept as it was. Reopen the task to change it.`)
@@ -96,6 +114,7 @@ agentMemoryV1Router.put('/tasks/:id/agent-memory', route(async (req, res) => {
   res.json({
     task_id: task.id, title: task.title, memory: written,
     chars: written.text.length, soft_limit: AGENT_MEMORY_SOFT_CHARS, limit: AGENT_MEMORY_MAX_CHARS,
+    ...(dropped.length ? { dropped } : {}), ...(kept.length ? { kept } : {}),
   })
 }))
 

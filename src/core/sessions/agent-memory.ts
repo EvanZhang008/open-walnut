@@ -21,6 +21,7 @@
 import type { Task } from '../types.js';
 import { cutEnd } from '../text-cut.js';
 import { orgDisplayTitle } from '../org/org-tree.js';
+import { guardOf, keepGuarded, KEPT_HEADING, writerName } from './agent-memory-keep.js';
 
 /** Who made a write: the user, another task, or a caller Walnut cannot name. */
 export type AgentMemoryWriter = 'human' | 'agent' | `task:${string}`;
@@ -29,7 +30,7 @@ export interface AgentMemory {
   text: string;
   at: string;
   /** A turn-end answer that was not written because it was over the limit: the next ask says so. */
-  refused?: { at: string; chars: number };
+  refused?: { at: string; chars: number; kept?: number };
   /**
    * The latest write by someone other than the task's own session, and when (2026-10-27: a
    * worker's lines written into its lead's file read, after a compaction, as the lead's own
@@ -40,6 +41,8 @@ export interface AgentMemory {
   by?: AgentMemoryWriter;
   by_name?: string;
   by_at?: string;
+  /** What the owner's last whole rewrite left out (agent-memory-keep.ts): said once in the next ask. */
+  dropped?: { at: string; items: string[]; kept: number };
 }
 
 export type AgentMemoryWriterStamp = { by: AgentMemoryWriter; by_name?: string };
@@ -76,8 +79,7 @@ export function agentMemoryWriterName(task: Pick<Task, 'title' | 'org_role' | 'o
 /** One line for whoever reads the file back when someone other than its own session wrote in it; '' otherwise. */
 export function agentMemoryWriterNote(memory: Pick<AgentMemory, 'at' | 'by' | 'by_name' | 'by_at'> | null | undefined): string {
   if (!memory?.by) return '';
-  const name = memory.by === 'human' ? 'the user' : memory.by_name?.trim() || 'an agent';
-  return `Last written by ${name} at ${memory.by_at ?? memory.at}.`;
+  return `Last written by ${writerName(memory.by, memory.by_name)} at ${memory.by_at ?? memory.at}.`;
 }
 
 /** Past this the agent is asked, at every turn end, to compress it (about 3,000 tokens). */
@@ -94,16 +96,18 @@ export function keepsAgentMemory(task: Pick<Task, 'org_role'>, hasOpenSubtasks: 
 
 export class AgentMemoryTooLongError extends Error {
   readonly code = 'agent_memory_too_long';
-  constructor(readonly chars: number) {
-    super(`This MEMORY.md would be ${chars} characters, over the ${AGENT_MEMORY_MAX_CHARS} limit. Nothing was written: rewrite it shorter (merge, drop what is done or no longer true) and write the whole file again.`);
+  /** `kept`: characters of guarded lines the rewrite left out and Walnut put back (agent-memory-keep.ts). */
+  constructor(readonly chars: number, readonly kept = 0) {
+    super(`This MEMORY.md would be ${chars} characters, over the ${AGENT_MEMORY_MAX_CHARS} limit.${kept ? ` ${kept} of them are lines another session or the user wrote, or holding his words, that the rewrite left out and Walnut keeps: keep them in your text, shorter elsewhere, or drop one no longer valid with confirm_drop.` : ''} Nothing was written: rewrite it shorter (merge, drop what is done or no longer true) and write the whole file again.`);
   }
 }
 
 /** The text a write leaves: `replace` sets it, `append` adds a dated entry. Throws past the limit. */
-export function nextAgentMemory(current: string, content: string, mode: 'replace' | 'append', nowIso: string): string {
+export function nextAgentMemory(current: string, content: string, mode: 'replace' | 'append', nowIso: string, tag?: string): string {
   const body = content.trim();
+  // Another writer's entry says whose it is ("(by the Walnut VP)"): a rewrite never drops it silently (agent-memory-keep.ts).
   const text = mode === 'append'
-    ? [current.trimEnd(), `- ${nowIso.slice(0, 10)}: ${body.replace(/^-\s*/, '')}`].filter(Boolean).join('\n')
+    ? [current.trimEnd(), `- ${nowIso.slice(0, 10)}${tag ? ` ${tag}` : ''}: ${body.replace(/^-\s*/, '')}`].filter(Boolean).join('\n')
     : body;
   if (text.length > AGENT_MEMORY_MAX_CHARS) throw new AgentMemoryTooLongError(text.length);
   return text;
@@ -153,12 +157,20 @@ export function applyAgentMemoryAnswer(
   if (ask.mode === 'replace' && (current?.at ?? undefined) !== shownAt) return { memory: null, outcome: 'stale' };
   try {
     // The owner's own answer: an entry keeps the record of another's write, a whole rewrite clears it.
-    const text = nextAgentMemory(current?.text ?? '', ask.content, ask.mode, nowIso);
-    return { memory: { text, at: nowIso, ...agentMemoryWriterAfter(current, ask.mode, null, nowIso) }, outcome: 'written' };
+    let text = nextAgentMemory(current?.text ?? '', ask.content, ask.mode, nowIso);
+    // A whole rewrite keeps the lines another session or the user wrote, and his words; what else left is said once.
+    let dropped: AgentMemory['dropped'];
+    if (ask.mode === 'replace' && current?.text) {
+      const k = keepGuarded(current.text, text);
+      if (k.text.length > AGENT_MEMORY_MAX_CHARS) throw new AgentMemoryTooLongError(k.text.length, k.text.length - text.length);
+      text = k.text;
+      if (k.kept.length || k.dropped.length) dropped = { at: nowIso, items: k.dropped, kept: k.kept.length };
+    }
+    return { memory: { text, at: nowIso, ...agentMemoryWriterAfter(current, ask.mode, null, nowIso), ...(dropped ? { dropped } : {}) }, outcome: 'written' };
   } catch (err) {
     if (!(err instanceof AgentMemoryTooLongError)) throw err;
     // Nothing was written, so the last writer stays whoever it was.
-    return { memory: { ...current, text: current?.text ?? '', at: current?.at ?? nowIso, refused: { at: nowIso, chars: err.chars } }, outcome: 'refused' };
+    return { memory: { ...current, text: current?.text ?? '', at: current?.at ?? nowIso, refused: { at: nowIso, chars: err.chars, ...(err.kept ? { kept: err.kept } : {}) } }, outcome: 'refused' };
   }
 }
 
@@ -169,14 +181,31 @@ export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: st
   const over = size > AGENT_MEMORY_SOFT_CHARS;
   const writer = agentMemoryWriterNote(memory);
   const refused = memory?.refused
-    ? `\nYour last answer (${memory.refused.chars} characters) was NOT written: it is over the ${AGENT_MEMORY_MAX_CHARS}-character limit. Give it again, shorter.`
+    ? `\nYour last answer (${memory.refused.chars} characters${memory.refused.kept ? `, ${memory.refused.kept} of them lines another session or the user wrote, or holding his words, that it left out and Walnut keeps` : ''}) was NOT written: it is over the ${AGENT_MEMORY_MAX_CHARS}-character limit. Give it again, shorter.`
+    : '';
+  const left = droppedNote(memory?.dropped);
+  // Said only to a file that holds such lines: the ask is read at every turn end.
+  const guards = text.split('\n').some((l) => guardOf(l))
+    ? ` A rewrite keeps lines marked "(by ...)" and lines with the user's words: one left out is kept under "${KEPT_HEADING}" (agent_memory_write confirm_drop drops one no longer valid).`
     : '';
   return `
 Last, YOUR OWN MEMORY.md (the working memory of "${taskTitle.replace(/"/g, "'")}", for you only; the user does not read it, and it is not Walnut's global MEMORY.md): pending items, a deadline days away, reminders, things to raise later, facts you learned for this work. Anything that does not need the user now or change their picture of the work goes here, not into the Brief or the FOR_USER lines.
 ${text ? `<own_memory chars="${size}" limit="${AGENT_MEMORY_SOFT_CHARS}">\n${text}\n</own_memory>${writer ? `\n${writer}` : ''}` : 'It is empty.'}${over ? `\nIt is over its ${AGENT_MEMORY_SOFT_CHARS}-character size: answer with replace and the whole file rewritten shorter, keeping everything still valid (merge entries, drop what is done or no longer true).` : ''}
-A file past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all.${refused}
+A file past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all.${guards}${refused}${left}
 Answer with exactly one of: "AGENT_MEMORY: unchanged", "AGENT_MEMORY: append: <one new entry>", or "AGENT_MEMORY: replace:" followed by the whole file on the next lines. Write nothing after it.
 AGENT_MEMORY:`;
+}
+
+/** What the last rewrite left out, said once: '' when nothing. */
+export function droppedNote(d: AgentMemory['dropped']): string {
+  if (!d || (!d.items.length && !d.kept)) return '';
+  const items = d.items.length
+    ? `\nYour last rewrite (${d.at}) left out these sentences. Any still valid (a rule someone gave you, a correction, his words) goes back now, with append:\n${d.items.map((x) => `- ${x}`).join('\n')}`
+    : '';
+  const kept = d.kept
+    ? `\nIt also dropped ${d.kept} line${d.kept === 1 ? '' : 's'} another session or the user wrote, or holding his own words: they were kept, under "${KEPT_HEADING}". A standing rule belongs in an org skill (agent_skill_write); one no longer valid goes only through agent_memory_write mode replace with confirm_drop.`
+    : '';
+  return `${items}${kept}`;
 }
 
 /** After a compaction: the file read back (its head when long), so the summary cannot lose it. '' when empty. */

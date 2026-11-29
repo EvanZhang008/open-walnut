@@ -61,7 +61,8 @@ export async function applyAgentMemoryWrite(ctx: V2Context, record: V2Record, ta
   }
   if (opKey && pre.applied_ops?.includes(opKey)) { ctx.result.skipped++; return; }
   const stamp = await writerStamp(record, taskId);
-  const { AgentMemoryTooLongError, agentMemoryWriterAfter, nextAgentMemory } = await import('../sessions/agent-memory.js');
+  const { AGENT_MEMORY_MAX_CHARS, AgentMemoryTooLongError, agentMemoryWriterAfter, nextAgentMemory } = await import('../sessions/agent-memory.js');
+  const { keepGuarded, writerTag } = await import('../sessions/agent-memory-keep.js');
   const at = new Date(ctx.at).toISOString();
   const st: { outcome: 'applied' | 'skipped' | 'complete' | 'conflict' | 'too-long'; mac?: string; chars?: number } = { outcome: 'skipped' };
   const { appliedOps, changeNodeMemory, withAppliedOp } = await import('../artifacts/node-memory.js');
@@ -71,14 +72,23 @@ export async function applyAgentMemoryWrite(ctx: V2Context, record: V2Record, ta
     const current = cur?.text ?? '';
     if (mode === 'replace' && (!baseHash || agentMemoryHash(current) !== baseHash)) { st.outcome = 'conflict'; st.mac = current; return null; }
     let text: string;
+    let left = cur?.dropped;
     try {
-      text = nextAgentMemory(current, content, mode, at);
+      // Another writer's entry says whose it is, as the route's does (agent-memory-v1.ts).
+      text = nextAgentMemory(current, content, mode, at, stamp ? writerTag(stamp) : undefined);
+      // A rewrite made while away keeps the lines another session or the user wrote, and his words (agent-memory-keep.ts).
+      if (mode === 'replace' && current) {
+        const k = keepGuarded(current, text);
+        if (k.text.length > AGENT_MEMORY_MAX_CHARS) throw new AgentMemoryTooLongError(k.text.length, k.text.length - text.length);
+        text = k.text;
+        if (!stamp) left = k.kept.length || k.dropped.length ? { at, items: k.dropped, kept: k.kept.length } : undefined;
+      }
     } catch (err) {
       if (err instanceof AgentMemoryTooLongError) { st.outcome = 'too-long'; st.chars = err.chars; return null; }
       throw err;
     }
     st.outcome = 'applied';
-    return { text, at, ...agentMemoryWriterAfter(cur, mode, stamp, at), ...(opKey ? { ops: withAppliedOp(cur?.ops, opKey) } : {}) };
+    return { text, at, ...agentMemoryWriterAfter(cur, mode, stamp, at), ...(left ? { dropped: left } : {}), ...(opKey ? { ops: withAppliedOp(cur?.ops, opKey) } : {}) };
   }, { shouldWrite: async () => { const now = await exactTask(taskId); if (now?.phase === 'COMPLETE') { st.outcome = 'complete'; return false } return true } });
   if (st.outcome === 'complete') throw new RefusedWrite(`"${pre.title}" is complete: its MEMORY.md is kept as it was.`);
   if (st.outcome === 'too-long') throw new RefusedWrite(`This MEMORY.md would be ${st.chars} characters, over its limit: nothing of this write was applied.`);
