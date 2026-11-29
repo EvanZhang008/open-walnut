@@ -86,6 +86,25 @@ describe('the replica spec and placed plugin backends', () => {
     expect(JSON.stringify(host.specs[1])).toBe(JSON.stringify(spec))
   })
 
+  it('the replica restarts once when the first plugin is placed and once when the last goes, never when the list changes (eefc72b2)', async () => {
+    // What a change restarts: the fields host-server-core.ts runKey compares (the settings are not one).
+    const runKey = (sp: (typeof host.specs)[number]) => JSON.stringify([sp.walnutId, sp.command, sp.args, sp.cwd, sp.env, sp.log, sp.port, sp.fallback ?? null])
+    expect(fs.readFileSync(path.join(__dirname, '../../src/providers/host-server-core.ts'), 'utf8'))
+      .toContain('return JSON.stringify([s.walnutId, s.command, s.args, s.cwd, s.env, s.log, s.port, s.fallback ?? null])')
+    const m = createHostServerManager(deps())
+    const host = replicaHost()
+    await m.connected(host)
+    for (const list of [['jira'], ['calendar', 'jira'], ['calendar'], []]) {
+      settings = { ...settings, pluginBackends: list }
+      await m.reconcile('devbox')
+    }
+    const keys = host.specs.map(runKey)
+    // none -> jira: one restart; jira -> calendar,jira -> calendar: live; calendar -> none: one restart.
+    expect([keys[0] === keys[1], keys[1] === keys[2], keys[2] === keys[3], keys[3] === keys[4]]).toEqual([false, true, true, false])
+    expect(keys[4]).toBe(keys[0])
+    expect(host.specs.map((sp) => sp.settings.pluginBackends ?? null)).toEqual([null, ['jira'], ['calendar', 'jira'], ['calendar'], null])
+  })
+
   it('a host whose daemon cannot hand calls over gets the capability alone; a plain host server gets nothing', async () => {
     settings = { ...settings, pluginBackends: ['jira'] }
     const m = createHostServerManager(deps())

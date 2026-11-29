@@ -4,6 +4,7 @@
  * mail accounts bring their calendars (`mail_calendars`).
  */
 import { getConfig } from '../../core/config-manager.js';
+import { settingsAsLoaded } from '../../core/plugins/backend-load.js';
 import { experimentalEnabled, type ExperimentalFlags } from '../../core/experimental.js';
 
 /**
@@ -100,10 +101,10 @@ export function mergeCalendarConfig(
  * WRITES still go through `walnut.config.patch`, so there stays exactly one writer.
  */
 export async function readCalendarConfig(): Promise<CalendarPluginConfig> {
-  const config = (await getConfig()) as {
+  const config = settingsAsLoaded('calendar', (await getConfig()) as {
     plugins?: Record<string, Record<string, unknown>>;
     calendar?: LegacyCalendarConfig;
-  };
+  });
   return mergeCalendarConfig(
     config.plugins?.calendar as CalendarPluginConfig | undefined,
     config.calendar,

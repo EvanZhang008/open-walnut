@@ -17,7 +17,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('plugin-backends-loa
 
 import { WALNUT_HOME, CONFIG_FILE, TASKS_FILE } from '../../src/constants.js'
 import { IntegrationRegistry } from '../../src/core/integration-registry.js'
-import { disposeLoadedPlugins, getPluginLifecycleRecords, loadPluginsFrom } from '../../src/core/integration-loader.js'
+import { disposeLoadedPlugins, getPluginLifecycleRecords, isBuiltinPluginId, loadPluginsFrom } from '../../src/core/integration-loader.js'
 import { PluginSecretStore, pluginWroteSecret, seedPluginSecrets } from '../../src/core/plugins/plugin-storage.js'
 import { writeConsoleFile } from '../../src/core/handed-over-console.js'
 import { LEADER_SWITCH_MARKER_REL } from '../../src/lib/leader-home-gate.js'
@@ -83,11 +83,14 @@ describe('a placed built-in plugin on the machine that led before', () => {
       seed: (id, secrets) => seedPluginSecrets(id, secrets),
       wroteSecret: (id) => pluginWroteSecret(id),
       findHome: (id) => handedOverHomeOf(id, consoles),
+      dataDir: (id) => path.join(WALNUT_HOME, 'plugin-data', id),
       log: () => {},
       tickMs: 3_600_000,
     })
     try {
       await backends.look()
+      // Its own state came along by plain reads, into this server's own data dir.
+      expect(fs.readFileSync(path.join(WALNUT_HOME, 'plugin-data', 'jira', 'state.json'), 'utf8')).toBe('{"cursor":1}')
       // Only the named plugin loaded, with the home's settings (never this server's own config).
       expect(getPluginLifecycleRecords(registry).map((r) => r.id)).toEqual(['jira'])
       expect(backends.report()).toEqual({ jira: { state: 'live' } })
@@ -105,6 +108,75 @@ describe('a placed built-in plugin on the machine that led before', () => {
       await backends.stop()
     }
     expect(registry.get('jira')).toBeUndefined()
+    expect(snapshot(home)).toEqual(before)
+  })
+
+  it('its state is carried once: the state it wrote here since is never replaced by the older one', async () => {
+    const { carryPluginData } = await import('../../src/replica/handed-over-plugin-read.js')
+    const before = snapshot(home)
+    const to = path.join(WALNUT_HOME, 'plugin-data', 'jira')
+    expect(await carryPluginData(home, 'jira', to)).toEqual({ carried: 1, bytes: 12 })
+    fs.writeFileSync(path.join(to, 'state.json'), '{"cursor":2}')
+    expect(await carryPluginData(home, 'jira', to)).toEqual({ skipped: 'this machine has its own state of it already' })
+    expect(fs.readFileSync(path.join(to, 'state.json'), 'utf8')).toBe('{"cursor":2}')
+    // A link in the home is never followed, and nothing is written under it.
+    fs.rmSync(to, { recursive: true })
+    const outside = path.join(root, 'outside.txt')
+    fs.writeFileSync(outside, 'not the plugin\'s')
+    const linkAt = path.join(home, 'plugin-data', 'jira', 'link')
+    fs.symlinkSync(outside, linkAt)
+    const withLink = snapshot(home)
+    expect(await carryPluginData(home, 'jira', to)).toEqual({ carried: 1, bytes: 12 })
+    expect(fs.existsSync(path.join(to, 'link'))).toBe(false)
+    expect(snapshot(home)).toEqual(withLink)
+    expect(before['plugin-data/jira/state.json']).toBe(withLink['plugin-data/jira/state.json'])
+  })
+
+  it('an external plugin with no jobs loads its code in place from the handed-over home, and the home stays byte for byte as it was', async () => {
+    // Its code and settings are only in the handed-over home: never in this server's own plugins folder.
+    const code = path.join(home, 'plugins', 'acme-notes')
+    fs.mkdirSync(path.join(code, 'dist'), { recursive: true })
+    fs.writeFileSync(path.join(code, 'manifest.json'), JSON.stringify({ id: 'acme-notes', name: 'Acme Notes', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs' }))
+    fs.writeFileSync(path.join(code, 'dist', 'server.mjs'), [
+      'export async function activate(walnut) {',
+      "  const token = await walnut.secrets.get('token')",
+      '  const settings = await walnut.config.get()',
+      "  await walnut.storage.writeJson('seen.json', { token: token ?? null, folder: settings.folder ?? null })",
+      '}',
+    ].join('\n'))
+    const doc = yaml.load(fs.readFileSync(path.join(home, 'config.yaml'), 'utf8')) as { plugins: Record<string, unknown> }
+    doc.plugins['acme-notes'] = { enabled: true, folder: 'Reading' }
+    fs.writeFileSync(path.join(home, 'config.yaml'), yaml.dump(doc))
+    fs.writeFileSync(path.join(home, 'secrets', 'plugins', 'acme-notes.json'), JSON.stringify({ token: 'fake-notes-token' }), { mode: 0o600 })
+    expect(await isBuiltinPluginId('acme-notes')).toBe(false)
+    const before = snapshot(home)
+    const registry = new IntegrationRegistry()
+    const backends = startHostPluginBackends({
+      walnutId: 'wmac01',
+      named: () => ['acme-notes'],
+      load: (request) => loadPluginsFrom(registry, request),
+      unload: () => disposeLoadedPlugins(registry),
+      records: () => getPluginLifecycleRecords(registry),
+      seed: (id, secrets) => seedPluginSecrets(id, secrets),
+      wroteSecret: (id) => pluginWroteSecret(id),
+      findHome: (id) => handedOverHomeOf(id, consoles),
+      dataDir: (id) => path.join(WALNUT_HOME, 'plugin-data', id),
+      builtin: isBuiltinPluginId,
+      log: () => {},
+      tickMs: 3_600_000,
+    })
+    try {
+      await backends.look()
+      expect(backends.report()).toEqual({ 'acme-notes': { state: 'live' } })
+      expect(getPluginLifecycleRecords(registry).map((r) => r.id)).toEqual(['acme-notes'])
+      // It ran with the home's settings and credentials; what it wrote is in this server's data dir.
+      expect(JSON.parse(fs.readFileSync(path.join(WALNUT_HOME, 'plugin-data', 'acme-notes', 'seen.json'), 'utf8'))).toEqual({ token: 'fake-notes-token', folder: 'Reading' })
+      expect(snapshot(home)).toEqual(before)
+    } finally {
+      await backends.stop()
+      seedPluginSecrets('acme-notes', null)
+    }
+    expect(registry.get('acme-notes')).toBeUndefined()
     expect(snapshot(home)).toEqual(before)
   })
 

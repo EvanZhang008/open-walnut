@@ -5,6 +5,7 @@ import path from 'node:path';
 import { SYNC_DIR, WALNUT_HOME } from '../constants.js';
 import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { getConfig } from '../core/config-manager.js';
+import { settingsAsLoaded } from '../core/plugins/backend-load.js';
 import { log } from '../logging/index.js';
 import type { Task, TaskPhase, TaskPriority, TaskStatus } from '../core/types.js';
 import { deriveStatusFromPhase, migratePhase } from '../core/phase.js';
@@ -226,7 +227,7 @@ export function isSignInRequiredError(err: unknown): boolean {
 }
 
 async function createMsalClient(): Promise<msal.PublicClientApplication> {
-  const config = await getConfig();
+  const config = settingsAsLoaded('ms-todo', await getConfig());
   const clientId = getMsTodoConfig(config)?.client_id;
   if (!clientId) {
     throw new MsTodoAuthError(
@@ -415,7 +416,7 @@ export async function authenticate(
  * file + last renewal outcome + pending sign-in). Never touches the network.
  */
 export async function getAuthStatus(): Promise<PluginConnectionStatus> {
-  const config = await getConfig();
+  const config = settingsAsLoaded('ms-todo', await getConfig());
   if (!getMsTodoConfig(config)?.client_id) {
     return { state: 'not-configured', detail: 'No client_id yet. Add it below and save.' };
   }
@@ -1016,7 +1017,7 @@ export async function resolveListIdForTask(task: Task): Promise<string> {
 }
 
 async function resolveListId(listName: string): Promise<string> {
-  const config = await getConfig();
+  const config = settingsAsLoaded('ms-todo', await getConfig());
   const mapping = getMsTodoConfig(config)?.list_mapping ?? {};
 
   // Check explicit mapping first
@@ -2018,7 +2019,7 @@ export interface MsTodoSyncStatus {
 }
 
 export async function getMsTodoSyncStatus(): Promise<MsTodoSyncStatus> {
-  const config = await getConfig();
+  const config = settingsAsLoaded('ms-todo', await getConfig());
   const configured = !!getMsTodoConfig(config)?.client_id;
 
   if (!configured) {

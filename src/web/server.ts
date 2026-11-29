@@ -106,7 +106,7 @@ import * as chatHistory from '../core/chat-history.js'
 import { gitPullWalnut, commitIfDirty, autoSync, isGitAvailable, isLockContention, checkRepoSize, getSyncGuardState, REPO_SIZE_RECOVERY_KEY, gitQuietAt, endGitQuiet, quietGitWriters, waitForSyncSettled } from '../integrations/git-sync.js'
 import { bootPull, dataRepoReady } from './data-repo-boot.js'
 import { registry } from '../core/integration-registry.js'
-import { clearPluginQuarantine, disableLoadedPlugin, disposeLoadedPlugins, forgetBundledPlugin, isStoreSourcePlugin, getPluginJobSources, getPluginLifecycleRecords, getPluginReloadIds, isPluginCatalogueLoading, loadNewPlugins, loadPlugins, loadPluginsFrom, migrateConfigToPlugins, pluginsDeclaringHubPorts, pluginsKeepingTasks, reloadLoadedPlugin, reloadLoadedPlugins, runPluginMigrations, settlePluginBackend, getUnconfiguredPlugins, pluginStarting } from '../core/integration-loader.js'
+import { clearPluginQuarantine, isBuiltinPluginId, disableLoadedPlugin, disposeLoadedPlugins, forgetBundledPlugin, isStoreSourcePlugin, getPluginJobSources, getPluginLifecycleRecords, getPluginReloadIds, isPluginCatalogueLoading, loadNewPlugins, loadPlugins, loadPluginsFrom, migrateConfigToPlugins, pluginsDeclaringHubPorts, pluginsKeepingTasks, reloadLoadedPlugin, reloadLoadedPlugins, runPluginMigrations, settlePluginBackend, getUnconfiguredPlugins, pluginStarting } from '../core/integration-loader.js'
 import { disposeCoreServices, publishCalendarSource, publishFeatureNodes, publishMailCalendarCredentials } from '../core/platform-services.js'
 import type { SyncPollContext } from '../core/integration-types.js'
 import { recordSyncSuccess, recordSyncFailure, decideSyncFailureNotice, decideConnectionNotice, getSyncHealth, reconcileCardWanted, StreakWarnings, type ConnectionWatch } from '../core/plugin-sync-health.js'
@@ -7178,8 +7178,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       const backends = startHostPluginBackends({
         walnutId: (process.env.WALNUT_WALNUT_ID ?? '').trim(),
         named: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackends,
-        load: (request) => loadPluginsFrom(registry, request),
-        unload: () => disposeLoadedPlugins(registry),
+        // Their sync polls here, where they run (boot row plugin-sync-polling of this capability).
+        load: async (request) => { await loadPluginsFrom(registry, request); startPluginSyncPolling() },
+        unload: async () => { await stopPluginSyncPolling(); await disposeLoadedPlugins(registry) },
+        dataDir: (id) => path.join(WALNUT_HOME, 'plugin-data', id),
+        builtin: isBuiltinPluginId,
         records: () => getPluginLifecycleRecords(registry),
         seed: (id, secrets) => storage.seedPluginSecrets(id, secrets),
         wroteSecret: (id) => storage.pluginWroteSecret(id),

@@ -38,23 +38,27 @@ function answerError(req: Request, res: Response, error: unknown): void {
 }
 
 /**
- * What a "Runs on" choice means for a built-in plugin's backend while the experiment
- * plugin_backend_on_host is on: null when it places no backend (the experiment off, a plugin the
- * person installed, whose choice moves only its jobs), else taken (with the words for a placement
- * on the machine that led before) or refused with why. Nothing is copied either way.
+ * What a "Runs on" choice means for a plugin's backend while the experiment plugin_backend_on_host
+ * is on: null when it places no backend (the experiment off, `local`, a plugin the person installed
+ * that declares jobs, whose choice moves only its jobs), else taken (with the words for a placement
+ * on the machine that led before), or refused with why (another machine; back here after it wrote a
+ * newer credential there). Nothing is copied either way.
  */
-async function builtinBackendPlacement(pluginId: string, runOn: string, config: { hosts?: Record<string, { label?: string }> } & BackendPlacementConfig): Promise<{ ok: true; words?: string } | { ok: false; why: string } | null> {
+async function backendPlacement(pluginId: string, runOn: string, config: { hosts?: Record<string, { label?: string }> } & BackendPlacementConfig): Promise<{ ok: true; words?: string } | { ok: false; why: string } | null> {
   const { backendExperimentOn } = await import('../../core/plugins/backend-runner.js')
   if (!backendExperimentOn(config) || pluginId === 'local') return null
-  const [{ registry }, { pluginIsBuiltin, getPluginLifecycleRecords }, { checkBackendPlacement, formerLeaderPlacementWords }, { formerLeaderHost }] = await Promise.all([
+  const [{ registry }, { pluginBackendPlaceable, getPluginLifecycleRecords }, { checkBackendPlacement, formerLeaderPlacementWords, moveBackRefusal }, { formerLeaderHost }, { pluginBackendWroteSecretOn }] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'),
-    import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'),
+    import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'), import('../../core/plugins/backend-elsewhere.js'),
   ])
-  if (pluginIsBuiltin(registry, pluginId) !== true) return null
+  if (!pluginBackendPlaceable(registry, pluginId)) return null
   const name = getPluginLifecycleRecords(registry).find((r) => r.id === pluginId)?.name ?? pluginId
   const label = runOn ? config.hosts?.[runOn]?.label : undefined
   const check = checkBackendPlacement({ pluginName: name, host: runOn, ...(label ? { hostLabel: label } : {}), formerLeader: formerLeaderHost() })
   if (!check.ok) return check
+  // Back to the leader, after it wrote a credential of its own there: refused, nothing copied.
+  const wroteOn = check.where === 'leader' ? pluginBackendWroteSecretOn(pluginId) : null
+  if (wroteOn) return { ok: false, why: moveBackRefusal(name, config.hosts?.[wroteOn]?.label?.trim() || wroteOn) }
   return check.where === 'former-leader' ? { ok: true, words: formerLeaderPlacementWords(name, label?.trim() || check.host) } : { ok: true }
 }
 
@@ -113,7 +117,7 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       }
       // With the experiment plugin_backend_on_host, a built-in plugin's "Runs on" places its backend:
       // only here or on the machine that led before the switch (plugins/backend-placement.ts).
-      const backend = await builtinBackendPlacement(pluginId, runOn, config)
+      const backend = await backendPlacement(pluginId, runOn, config)
       if (backend && !backend.ok) {
         res.status(400).json({ error: backend.why, code: 'backend_placement_refused' })
         return

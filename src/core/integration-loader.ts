@@ -84,7 +84,7 @@ import { CORE_SERVICE_OWNER, removeServicesOf } from './plugins/service-registry
 import { bus } from './event-bus.js';
 import { createServerPluginApi } from './plugins/server-api.js';
 import { parseTaskVisibility } from './plugins/plugin-task-visibility.js';
-import { pluginBackendElsewhere } from './plugins/backend-elsewhere.js';
+import { forgetBackendLoadState, holdsHere, loadSourceOf, pluginConfigsOf, releaseHeld, setLoadSource, settleStep, sourceCodeDirs, sourceTakes, type PluginLoadSource } from './plugins/backend-load.js';
 import type {
   PluginManifest,
   PluginApi,
@@ -176,33 +176,6 @@ interface LoadedPluginGeneration {
 }
 const pluginGenerations = new WeakMap<IntegrationRegistry, Map<string, LoadedPluginGeneration>>();
 const pendingRecoveries = new WeakMap<IntegrationRegistry, Map<string, LoadedPluginGeneration>>();
-
-/**
- * Where one registry's plugins and their settings come from, when not this server's own config and
- * every discovered plugin: a host replica that runs the backends its leader placed on it
- * (replica/plugin-backends.ts) loads only those built-in plugins, with the settings it read from
- * its machine's handed-over home. Unset (every other server): the config and the whole walk.
- */
-export interface PluginLoadSource {
-  configs: Record<string, Record<string, unknown> & { enabled?: boolean }>;
-  /** Only these plugin ids are read and loaded; every other one is left alone. */
-  only: ReadonlySet<string>;
-}
-const loadSources = new WeakMap<IntegrationRegistry, PluginLoadSource>();
-
-/** The plugin settings a load of this registry reads: its load source's, else config.yaml's. */
-async function pluginConfigsOf(registry: IntegrationRegistry): Promise<Record<string, Record<string, unknown> & { enabled?: boolean }>> {
-  const source = loadSources.get(registry);
-  return source ? source.configs : (await getConfig()).plugins ?? {};
-}
-
-/** Plugins whose backend this registry left to another machine (backend-elsewhere.ts): discovered here, not run. */
-const heldElsewhereIds = new WeakMap<IntegrationRegistry, Set<string>>();
-function heldElsewhere(registry: IntegrationRegistry): Set<string> {
-  let set = heldElsewhereIds.get(registry);
-  if (!set) heldElsewhereIds.set(registry, set = new Set());
-  return set;
-}
 
 function recoveries(registry: IntegrationRegistry): Map<string, LoadedPluginGeneration> {
   let map = pendingRecoveries.get(registry);
@@ -305,8 +278,7 @@ export function disposeLoadedPlugins(registry: IntegrationRegistry): Promise<voi
     pluginManifests.delete(registry);
     pluginGenerations.delete(registry);
     pendingRecoveries.delete(registry);
-    heldElsewhereIds.delete(registry);
-    loadSources.delete(registry);
+    forgetBackendLoadState(registry, { source: true });
     // The next server in this process loads from scratch, and its first list is partial again.
     settledCatalogues.delete(registry);
     // Every plugin op and service is registered through context.own(), so a clean dispose
@@ -1833,7 +1805,7 @@ async function loadPlugin(
     return;
   }
   removePluginDiagnostics(pluginId);
-  heldElsewhere(registry).delete(pluginId);
+  releaseHeld(registry, pluginId);
   const bundled = !isBuiltin && (origin?.bundled ?? existingSource?.bundled ?? false);
   sources.set(pluginId, { dir: pluginDir, isBuiltin, ...(bundled ? { bundled: true } : {}) });
   // A plugin that is not built in may call the network itself: on a copy of the person's data its
@@ -1937,11 +1909,10 @@ async function loadPlugin(
     return;
   }
 
-  // Its backend runs on another machine now (backend-elsewhere.ts, the experiment
+  // Its backend runs on another machine now (plugins/backend-load.ts, the experiment
   // plugin_backend_on_host): discovered here with the reason, never run a second time.
-  const elsewhere = isLocal ? null : pluginBackendElsewhere(pluginId);
+  const elsewhere = holdsHere(registry, pluginId, isLocal);
   if (elsewhere) {
-    heldElsewhere(registry).add(pluginId);
     await discoverManagedPlugin(manager, {
       id: pluginId,
       name: manifest.name,
@@ -2271,7 +2242,7 @@ async function loadPluginsUnlocked(registry: IntegrationRegistry, additive = fal
     pluginManifests.set(registry, new Map());
     pluginGenerations.set(registry, new Map());
     pendingRecoveries.delete(registry);
-    heldElsewhereIds.delete(registry);
+    forgetBackendLoadState(registry, { source: false });
     unconfiguredPlugins.length = 0;
     unsupportedPlugins.length = 0;
     resetUnmetDependencies();
@@ -2280,13 +2251,15 @@ async function loadPluginsUnlocked(registry: IntegrationRegistry, additive = fal
     pluginSources.set(registry, new Map());
   }
 
-  // Read plugin configs from config.yaml, or from the registry's load source (PluginLoadSource).
-  const source = loadSources.get(registry);
+  // Read plugin configs from config.yaml, or from the registry's load source (plugins/backend-load.ts).
+  const source = loadSourceOf(registry);
   const pluginConfigs = await pluginConfigsOf(registry);
 
   // Discover plugin directories (the bundled store needs the config: install is `enabled: true`).
-  // A load source takes built-in plugins only: their code ships in this build.
-  const pluginDirs = (await discoverPluginDirs(pluginConfigs)).filter(d => !source || d.isBuiltin);
+  // A load source takes this build's own plugins and the external folders it names, nothing else.
+  const pluginDirs = source
+    ? [...(await discoverPluginDirs(pluginConfigs)).filter(d => d.isBuiltin), ...sourceCodeDirs(registry)]
+    : await discoverPluginDirs(pluginConfigs);
   log.debug('Discovered plugin dirs', { count: pluginDirs.length, dirs: pluginDirs.map(d => d.dir) });
 
   // Built-in plugins take precedence over external, and `local` must always come
@@ -2303,7 +2276,7 @@ async function loadPluginsUnlocked(registry: IntegrationRegistry, additive = fal
   const entries: PluginEntry[] = [];
   for (const candidate of candidates) {
     const entry = await readPluginEntry(candidate.dir, candidate.isBuiltin);
-    if (entry && source && !source.only.has(entry.manifest.id)) continue;
+    if (entry && !sourceTakes(registry, entry.manifest.id)) continue;
     if (entry) entries.push(candidate.bundled ? { ...entry, bundled: true } : entry);
   }
 
@@ -2445,13 +2418,13 @@ export function loadNewPlugins(registry: IntegrationRegistry): Promise<void> {
 }
 
 /**
- * A full load of `registry` from `source` (PluginLoadSource): only its built-in plugins, with its
- * settings, never config.yaml's. Every later load of this registry reads the same source, until a
- * load with another one. Nothing here writes a config.
+ * A full load of `registry` from `source` (plugins/backend-load.ts PluginLoadSource): only its
+ * plugins, with its settings, never config.yaml's. Every later load of this registry reads the same
+ * source, until a load with another one. Nothing here writes a config.
  */
 export function loadPluginsFrom(registry: IntegrationRegistry, source: PluginLoadSource): Promise<void> {
   return runPluginOperation(registry, async () => {
-    loadSources.set(registry, { configs: source.configs, only: new Set(source.only) });
+    setLoadSource(registry, source);
     try {
       await loadPluginsUnlocked(registry);
     } finally {
@@ -2460,30 +2433,40 @@ export function loadPluginsFrom(registry: IntegrationRegistry, source: PluginLoa
   });
 }
 
-/** Whether `pluginId` was found among this build's built-in plugins (undefined: not found at all). */
-export function pluginIsBuiltin(registry: IntegrationRegistry, pluginId: string): boolean | undefined {
-  return pluginSources.get(registry)?.get(pluginId)?.isBuiltin;
+/**
+ * Whether `pluginId`'s backend may be placed on another machine (plugins/backend-placement.ts): a
+ * plugin this server found, built in, or not built in and declaring no jobs (for such a plugin,
+ * `plugin_jobs.<id>.run_on` already says where its jobs run, and keeps that meaning).
+ */
+export function pluginBackendPlaceable(registry: IntegrationRegistry, pluginId: string): boolean {
+  const source = pluginSources.get(registry)?.get(pluginId);
+  if (!source) return false;
+  if (source.isBuiltin) return true;
+  const jobs = manifestMap(registry).get(pluginId)?.jobs;
+  return !jobs || Object.keys(jobs).length === 0;
+}
+
+/** Whether this build ships a plugin of that id (its folder in the built-in plugins). */
+export async function isBuiltinPluginId(pluginId: string): Promise<boolean> {
+  return fs.promises.access(path.join(BUILTIN_DIR, path.basename(pluginId), 'manifest.json')).then(() => true, () => false);
 }
 
 /**
- * Load `pluginId` again by where its backend runs now (backend-elsewhere.ts): held here with the
- * reason when it runs on another machine, run here again when it does not. Nothing changes when it
- * already stands so. Unlike disable and reload, nothing is written to config.yaml: the person's
- * on/off switch stays theirs. Its dependents stop with it and come back with it.
+ * Load `pluginId` again by where its backend runs now (plugins/backend-load.ts settleStep): held
+ * here with the reason when it runs on another machine, run here again when it does not. Unlike
+ * disable and reload, nothing is written to config.yaml: the person's on/off switch stays theirs.
+ * Its dependents stop with it and come back with it.
  */
 export function settlePluginBackend(registry: IntegrationRegistry, pluginId: string): Promise<PluginLifecycleRecord | undefined> {
   return runPluginOperation(registry, () => whileReloading(registry, getPluginReloadIds(registry, pluginId), async () => {
-    if (pluginId === 'local') return undefined;
     const manager = pluginManagers.get(registry);
     const source = pluginSources.get(registry)?.get(pluginId);
     const manifest = manifestMap(registry).get(pluginId);
     const record = manager?.get(pluginId);
     if (!manager || !source || !manifest || !record) return record;
-    const away = pluginBackendElsewhere(pluginId) !== null;
-    if (away === heldElsewhere(registry).has(pluginId)) return record;
-    // A plugin the person turned off, or one waiting for its settings or a dependency, stays as it is.
-    if (!away && record.state !== 'disabled') return record;
-    if (away && record.state !== 'active') return record;
+    const step = settleStep(registry, pluginId, record.state);
+    if (!step) return record;
+    const away = step === 'hold';
     if (manager.isStopping(pluginId)) throw new Error(`Plugin "${pluginId}" cannot move yet: a previous instance is still stopping`);
     const pluginConfigs = await pluginConfigsOf(registry);
     const gate = dependencyGate(registry, manager);

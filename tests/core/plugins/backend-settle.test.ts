@@ -14,8 +14,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('plugin-backend-s
 
 import { WALNUT_HOME, CONFIG_FILE, TASKS_FILE } from '../../../src/constants.js'
 import { IntegrationRegistry } from '../../../src/core/integration-registry.js'
-import { disposeLoadedPlugins, loadPlugins, pluginIsBuiltin, settlePluginBackend } from '../../../src/core/integration-loader.js'
-import { setPluginBackendElsewhere } from '../../../src/core/plugins/backend-elsewhere.js'
+import { disposeLoadedPlugins, loadPlugins, pluginBackendPlaceable, settlePluginBackend } from '../../../src/core/integration-loader.js'
+import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 
 const AWAY = 'Its backend runs on oldmac, the machine that led before the switch.'
 let away = new Set<string>()
@@ -27,11 +27,11 @@ beforeEach(() => {
   fs.writeFileSync(TASKS_FILE, JSON.stringify({ version: 1, tasks: [] }))
   fs.writeFileSync(CONFIG_FILE, yaml.dump({ version: 1, user: { name: 'test' }, defaults: { priority: 'none' }, plugins: { jira: { base_url: 'https://tracker.example.test' } } }))
   away = new Set()
-  setPluginBackendElsewhere((id) => (away.has(id) ? AWAY : null))
+  setPluginBackendAnswers({ elsewhere: (id) => (away.has(id) ? AWAY : null), heldOn: (id) => (away.has(id) ? 'oldmac' : null), wroteSecretOn: () => null })
 })
 
 afterEach(async () => {
-  setPluginBackendElsewhere(null)
+  setPluginBackendAnswers(null)
   for (const r of registries.splice(0)) await disposeLoadedPlugins(r)
   fs.rmSync(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 })
 })
@@ -47,7 +47,8 @@ describe('a plugin backend held here while another machine runs it', () => {
   it('runs here until told otherwise, is held with the reason, and runs here again, never writing config.yaml', async () => {
     const config = fs.readFileSync(CONFIG_FILE)
     const registry = await loaded()
-    expect(pluginIsBuiltin(registry, 'jira')).toBe(true)
+    expect(pluginBackendPlaceable(registry, 'jira')).toBe(true)
+    expect(pluginBackendPlaceable(registry, 'no-such-plugin')).toBe(false)
     expect(registry.get('jira')).toBeDefined()
     away.add('jira')
     const held = await settlePluginBackend(registry, 'jira')
@@ -67,7 +68,7 @@ describe('a plugin backend held here while another machine runs it', () => {
     const registry = await loaded()
     expect(registry.get('jira')).toBeUndefined()
     expect(registry.get('local')).toBeDefined()
-    expect(await settlePluginBackend(registry, 'local')).toBeUndefined()
+    expect(await settlePluginBackend(registry, 'local')).toMatchObject({ id: 'local', state: 'active' })
   })
 
   it('a plugin the person turned off stays off when its backend comes back here', async () => {
@@ -78,5 +79,19 @@ describe('a plugin backend held here while another machine runs it', () => {
     away.delete('jira')
     expect(await settlePluginBackend(registry, 'jira')).toMatchObject({ state: 'disabled' })
     expect(registry.get('jira')).toBeUndefined()
+  })
+
+  it('an external plugin is placeable only with no jobs: a plugin with jobs keeps run_on for its jobs', async () => {
+    const external = (id: string, jobs?: Record<string, unknown>) => {
+      const dir = path.join(WALNUT_HOME, 'plugins', id)
+      fs.mkdirSync(path.join(dir, 'dist'), { recursive: true })
+      fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id, name: id, apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs', ...(jobs ? { jobs } : {}) }))
+      fs.writeFileSync(path.join(dir, 'dist', 'server.mjs'), 'export function activate() {}\nexport const jobs = { poll: async () => {} }\n')
+    }
+    external('acme-plain')
+    external('acme-jobs', { poll: { every: '5m' } })
+    const registry = await loaded()
+    expect(pluginBackendPlaceable(registry, 'acme-plain')).toBe(true)
+    expect(pluginBackendPlaceable(registry, 'acme-jobs')).toBe(false)
   })
 })

@@ -19,6 +19,8 @@ import { bus, EventNames } from '../../core/event-bus.js';
 import { deriveStatusFromPhase } from '../../core/phase.js';
 import { findTaskByExtId, listUnsyncedTasks } from '../../core/task-manager.js';
 import { isRemoteIdBlocked } from '../../core/task-remote-links.js';
+import { withOutwardSend } from '../../core/plugins/outward-send.js';
+import { settingsAsLoaded } from '../../core/plugins/backend-load.js';
 import { JiraClient, type JiraConfig } from './jira-client.js';
 import {
   PHASE_TO_JIRA_STATUS,
@@ -288,7 +290,7 @@ export async function deltaPull(
   updateLocalTask: (id: string, updates: Partial<Task>) => Promise<void>,
   addLocalTask: (task: Omit<Task, 'id'>) => Promise<Task>,
 ): Promise<boolean> {
-  const config = await getConfig();
+  const config = settingsAsLoaded('jira', await getConfig());
   const jiraConfig = getJiraConfig(config);
   if (!jiraConfig?.base_url) return false;
 
@@ -425,7 +427,7 @@ export async function fullPullAllIssues(): Promise<Array<{
   remoteUpdatedAt: string;
   fields: Partial<Task>;
 }> | null> {
-  const config = await getConfig();
+  const config = settingsAsLoaded('jira', await getConfig());
   const jiraConfig = getJiraConfig(config);
   // Nothing was read, which is not "every issue is gone": null makes the
   // reconciler skip this cycle, where [] would remove every Jira task here.
@@ -497,7 +499,7 @@ export async function syncTasks(
   updateTaskRaw: (id: string, updates: Partial<Task>) => Promise<{ changed: boolean }>,
 ): Promise<JiraSyncResult> {
   let pushed = 0;
-  const config = await getConfig();
+  const config = settingsAsLoaded('jira', await getConfig());
   const jiraConfig = getJiraConfig(config);
 
   // Push unsynced local tasks (source=jira but no jira issue_key).
@@ -539,7 +541,7 @@ export interface JiraSyncStatus {
 }
 
 export async function getJiraSyncStatus(): Promise<JiraSyncStatus> {
-  const config = await getConfig();
+  const config = settingsAsLoaded('jira', await getConfig());
   const jiraConfig = getJiraConfig(config);
 
   if (!jiraConfig?.base_url) {

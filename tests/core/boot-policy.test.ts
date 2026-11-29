@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { BOOT_POLICY, bootMode, bootPolicy, bootPolicyDecisions, jobsOfCapability, setBootMode, type BootJob, type BootRow } from '../../src/core/boot-policy.js'
-import { CAPABILITIES, capabilityOfJob, defaultCapabilities, type Capability } from '../../src/core/capabilities.js'
+import { CAPABILITIES, capabilityOfJob, defaultCapabilities, MANIFESTS, type Capability } from '../../src/core/capabilities.js'
 import { listTsFiles } from '../helpers/cloud-mode-scan.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
@@ -202,8 +202,9 @@ const CAPABILITY_JOBS: Record<Capability, BootJob[]> = {
   'host-local-calls': [],
   // Two routes outside /api (the witness's direct door and its setup), mounted in server.ts: no boot row.
   'witness-door': [],
-  // A host replica's own: it loads the plugins its leader placed on it, gated by the capability itself (no boot row).
-  'plugin-backends': [],
+  // A host replica's own: it loads the plugins its leader placed on it (gated by the capability
+  // itself, no row) and polls their sync there.
+  'plugin-backends': ['plugin-sync-polling'],
 }
 
 /** What the companion still runs on its own pipeline, and the stage that decides each. */
@@ -214,7 +215,8 @@ const COMPANION_UNTIL: Partial<Record<BootJob, string>> = {
 }
 
 const rows = BOOT_POLICY as readonly BootRow[]
-const without = (cap: Capability): ReadonlySet<Capability> => new Set(CAPABILITIES.filter((c) => c !== cap))
+/** A companion with every capability it can hold but `cap` (a host replica's own it refuses at boot). */
+const without = (cap: Capability): ReadonlySet<Capability> => new Set(CAPABILITIES.filter((c) => c !== cap && !MANIFESTS.find((m) => m.name === c && 'hostReplica' in m)))
 
 describe('boot policy: one replica column plus capability rows', () => {
   it('each capability turns on the rows the plan names, and only those', () => {

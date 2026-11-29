@@ -40,49 +40,49 @@ beforeEach(() => {
 afterEach(() => { fs.rmSync(root, { recursive: true, force: true }) })
 
 describe('the handed-over home of this machine', () => {
-  it('stands only when the console file names it and its own marker says it handed over in that switch', () => {
+  it('stands only when the console file names it and its own marker says it handed over in that switch', async () => {
     standingHome()
-    expect(handedOverHomeOf(WALNUT, consoles)).toEqual({ home })
+    expect(await handedOverHomeOf(WALNUT, consoles)).toEqual({ home })
   })
 
-  it('fails closed: no console file, no marker, a torn marker, a switch under way, another switch', () => {
-    expect(handedOverHomeOf(WALNUT, consoles)).toEqual({ why: 'this machine keeps no handed-over home of this Walnut' })
+  it('fails closed: no console file, no marker, a torn marker, a switch under way, another switch', async () => {
+    expect(await handedOverHomeOf(WALNUT, consoles)).toEqual({ why: 'this machine keeps no handed-over home of this Walnut' })
     standingHome()
     fs.rmSync(path.join(home, LEADER_SWITCH_MARKER_REL))
-    expect(handedOverHomeOf(WALNUT, consoles)).toMatchObject({ why: expect.stringContaining('carries no handed-over marker') })
+    expect(await handedOverHomeOf(WALNUT, consoles)).toMatchObject({ why: expect.stringContaining('carries no handed-over marker') })
     writeMarker('{"switchId": "sw-1", "sta')
-    expect(handedOverHomeOf(WALNUT, consoles)).toMatchObject({ why: expect.stringContaining('marker does not read') })
+    expect(await handedOverHomeOf(WALNUT, consoles)).toMatchObject({ why: expect.stringContaining('marker does not read') })
     writeMarker({ switchId: 'sw-1', to: 'newbox', state: 'switching', at: 'x' })
-    expect(handedOverHomeOf(WALNUT, consoles)).toMatchObject({ why: expect.stringContaining('has not committed') })
+    expect(await handedOverHomeOf(WALNUT, consoles)).toMatchObject({ why: expect.stringContaining('has not committed') })
     writeMarker({ switchId: 'sw-2', to: 'newbox', state: 'handed-over', at: 'x' })
-    expect(handedOverHomeOf(WALNUT, consoles)).toMatchObject({ why: expect.stringContaining('another switch') })
+    expect(await handedOverHomeOf(WALNUT, consoles)).toMatchObject({ why: expect.stringContaining('another switch') })
     // An id that is not a Walnut id never reads a file.
-    expect(handedOverHomeOf('../etc', consoles)).toMatchObject({ why: expect.any(String) })
+    expect(await handedOverHomeOf('../etc', consoles)).toMatchObject({ why: expect.any(String) })
   })
 })
 
 describe('a plugin\'s settings and credentials, read raw from the home', () => {
-  it('its `plugins.<id>` without `enabled`, and its string credentials', () => {
+  it('its `plugins.<id>` without `enabled`, and its string credentials', async () => {
     fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins:\n  acme:\n    enabled: true\n    base_url: https://tracker.example.test\n  other:\n    x: 1\n')
     fs.mkdirSync(path.join(home, 'secrets', 'plugins'), { recursive: true })
     fs.writeFileSync(path.join(home, 'secrets', 'plugins', 'acme.json'), JSON.stringify({ token: 'fake-token', n: 3 }))
-    expect(readHandedOverPlugin(home, 'acme')).toEqual({ config: { base_url: 'https://tracker.example.test' }, secrets: { token: 'fake-token' } })
+    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ config: { base_url: 'https://tracker.example.test' }, secrets: { token: 'fake-token' } })
     // No credentials file: none.
-    expect(readHandedOverPlugin(home, 'other')).toEqual({ config: { x: 1 }, secrets: {} })
+    expect(await readHandedOverPlugin(home, 'other')).toEqual({ config: { x: 1 }, secrets: {} })
   })
 
-  it('says why it cannot be used: no settings, turned off there, no config, a config or credentials that do not read, a bad id', () => {
-    expect(readHandedOverPlugin(home, 'acme')).toEqual({ why: 'the handed-over home has no config.yaml' })
+  it('says why it cannot be used: no settings, turned off there, no config, a config or credentials that do not read, a bad id', async () => {
+    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ why: 'the handed-over home has no config.yaml' })
     fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins:\n  acme:\n    enabled: false\n')
-    expect(readHandedOverPlugin(home, 'acme')).toEqual({ why: 'it is turned off in the handed-over home' })
-    expect(readHandedOverPlugin(home, 'zeta')).toEqual({ why: 'no settings for it in the handed-over home' })
+    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ why: 'it is turned off in the handed-over home' })
+    expect(await readHandedOverPlugin(home, 'zeta')).toEqual({ why: 'no settings for it in the handed-over home' })
     fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins: [unclosed')
-    expect(readHandedOverPlugin(home, 'acme')).toMatchObject({ why: expect.stringContaining('config.yaml does not read') })
+    expect(await readHandedOverPlugin(home, 'acme')).toMatchObject({ why: expect.stringContaining('config.yaml does not read') })
     fs.writeFileSync(path.join(home, 'config.yaml'), 'plugins:\n  acme:\n    a: 1\n')
     fs.mkdirSync(path.join(home, 'secrets', 'plugins'), { recursive: true })
     fs.writeFileSync(path.join(home, 'secrets', 'plugins', 'acme.json'), '{torn')
-    expect(readHandedOverPlugin(home, 'acme')).toEqual({ why: 'its credentials in the handed-over home do not read' })
-    expect(readHandedOverPlugin(home, '../../etc')).toEqual({ why: 'it is not a plugin id' })
+    expect(await readHandedOverPlugin(home, 'acme')).toEqual({ why: 'its credentials in the handed-over home do not read' })
+    expect(await readHandedOverPlugin(home, '../../etc')).toEqual({ why: 'it is not a plugin id' })
   })
 })
 
@@ -157,7 +157,7 @@ describe('the runner', () => {
     expect(r.report()).toEqual({
       jira: { state: 'live' },
       zeta: { state: 'not-loaded', why: 'no settings for it in the handed-over home' },
-      'not-built-in': { state: 'not-loaded', why: 'it is not a built-in plugin of this build (only built-in plugins run on another machine for now)' },
+      'not-built-in': { state: 'not-loaded', why: 'its code is neither a built-in plugin of this build nor in the handed-over home\'s plugins folder' },
     })
     await r.stop()
   })
@@ -194,6 +194,17 @@ describe('the runner', () => {
     named = []
     await r.look()
     expect(r.report()).toBeNull()
+    await r.stop()
+  })
+
+  it('the same list by value, in any order or repeated, view after view, loads nothing again (eefc72b2: follower.status brings it every poll)', async () => {
+    standingHome()
+    const r = runner()
+    for (const list of [['jira', 'calendar'], ['calendar', 'jira'], ['jira', 'calendar', 'jira'], [' jira', 'calendar'].map((x) => x.trim())]) {
+      for (let i = 0; i < 5; i++) { named = list; await r.look() }
+    }
+    expect(loads).toHaveLength(1)
+    expect(unloads).toBe(0)
     await r.stop()
   })
 

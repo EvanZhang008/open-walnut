@@ -157,9 +157,9 @@ function markOf(home: string, text: string | null): HandedOverHome {
  * switch committed and names it; a torn or unreadable marker is `torn`, never a pass.
  */
 export type HandOverRead = { state: 'none' | 'torn' } | { state: 'switching' | 'handed-over'; switchId: string }
-export function readHandOverStrict(home: string): HandOverRead {
+export async function readHandOverStrict(home: string): Promise<HandOverRead> {
   let text: string
-  try { text = fs.readFileSync(path.join(home, LEADER_SWITCH_MARKER_REL), 'utf8') } catch (err) {
+  try { text = await fs.promises.readFile(path.join(home, LEADER_SWITCH_MARKER_REL), 'utf8') } catch (err) {
     return { state: noMark(err) ? 'none' : 'torn' }
   }
   try {

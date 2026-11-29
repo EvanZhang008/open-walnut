@@ -96,7 +96,7 @@ export const BOOT_POLICY = [
   { job: 'trust-proxy', leader: false, replica: true, trial: false, why: 'the tunnel in front is a loopback reverse proxy, as on the companion' },
   { job: 'companion-ingest-routes', leader: false, replica: false, trial: false, why: '/git/data and /bridge/* live only on the leader door' },
   { job: 'backup-routes', leader: true, replica: false, trial: false, why: OFF_HOST_DATA },
-  { job: 'plugin-apps', leader: true, replica: false, trial: true, why: 'plugins never load on a host replica' },
+  { job: 'plugin-apps', leader: true, replica: false, trial: true, why: 'only the plugins its leader placed there load on a host replica (capability plugin-backends, src/replica/plugin-backends.ts); their apps stay the leader\'s' },
   // The host network (docs/reference/host-network.md): the companion keeps the machine
   // list and checks every join; the Mac reads the list and dials the machines.
   { job: 'host-network-door', leader: false, replica: false, trial: false, why: 'invites are made and checked on the public door' },
@@ -161,8 +161,8 @@ export const BOOT_POLICY = [
   { job: 'expose-runtime', leader: true, replica: false, trial: false, why: 'the host tunnel follows the Mac settings through the daemon (WP2)' },
   { job: 'update-check', leader: true, replica: false, trial: false, companionUntil: '5b', why: 'the Mac installs the host replica' },
   { job: 'plugins', leader: true, replica: false, trial: false, companionUntil: '5b', why: 'plugin credentials are never copied' },
-  { job: 'companion-plugin-cards', leader: false, replica: false, trial: false, companionUntil: '5b', why: 'plugins never load on a host replica' },
-  { job: 'plugin-sync-polling', leader: true, replica: false, trial: false, why: 'plugins never load on a host replica' },
+  { job: 'companion-plugin-cards', leader: false, replica: false, trial: false, companionUntil: '5b', why: 'only the plugins its leader placed there load on a host replica (capability plugin-backends, src/replica/plugin-backends.ts); their cards stay the leader\'s' },
+  { job: 'plugin-sync-polling', leader: true, replica: false, trial: false, why: 'only the plugins its leader placed there load on a host replica (capability plugin-backends, src/replica/plugin-backends.ts); capability plugin-backends polls those there, the leader holds them' },
   // The companion's engine runs its own git sync and backup jobs only (cloudModeSkipsJob), leading or not.
   { job: 'cron', leader: true, replica: false, trial: false, why: 'routines never run on a host replica' },
   { job: 'triage-bootstrap', leader: true, replica: false, trial: false, why: 'the Mac owns cron-jobs.json' },

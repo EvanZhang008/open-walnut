@@ -61,6 +61,15 @@ export function checkBackendPlacement(o: { pluginName: string; host: string; hos
   }
 }
 
+/**
+ * Why `pluginName` may not move back to the leader: while it ran on `host` it wrote a credential of
+ * its own there (a refreshed token), so the leader's copy is older; carrying the newer one over is
+ * copying credentials, the person's own decision. Nothing is copied.
+ */
+export function moveBackRefusal(pluginName: string, host: string): string {
+  return `${pluginName} cannot move back to this machine: while it ran on ${host} it wrote a newer credential there, and the copy here is older. Carrying the newer one over means copying credentials, which is your own decision. Nothing was copied.`
+}
+
 /** The words a placement on the machine that led before says until that machine reports it live. */
 export function formerLeaderPlacementWords(pluginName: string, host: string): string {
   return `${pluginName} moves to ${host} once that machine says its handed-over home holds the plugin's settings; until then it runs here.`
@@ -85,14 +94,14 @@ export function backendsPlacedOn(hostKey: string, o: {
   formerLeader: string | null
   /** `plugin_jobs` of the config: each plugin's "Runs on" choice. */
   runOn: Readonly<Record<string, { run_on?: unknown } | undefined>> | undefined
-  /** Whether this build ships the plugin (its code is on every machine). */
-  builtin: (pluginId: string) => boolean
+  /** Whether its backend may be placed elsewhere (integration-loader.ts pluginBackendPlaceable). */
+  placeable: (pluginId: string) => boolean
 }): string[] {
   if (!o.experimentOn || !o.formerLeader || isLeaderHost(hostKey) || hostKey !== o.formerLeader) return []
   const ids: string[] = []
   for (const [id, entry] of Object.entries(o.runOn ?? {})) {
     const on = typeof entry?.run_on === 'string' ? entry.run_on.trim() : ''
-    if (on !== hostKey || id === 'local' || !o.builtin(id)) continue
+    if (on !== hostKey || id === 'local' || !o.placeable(id)) continue
     ids.push(id)
   }
   return backendIdList(ids)

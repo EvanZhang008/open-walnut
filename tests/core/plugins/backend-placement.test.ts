@@ -9,7 +9,7 @@ import {
 } from '../../../src/core/plugins/backend-placement.js'
 import { createLeaderBackendRunner, placedBackends } from '../../../src/core/plugins/backend-runner.js'
 
-const builtin = (id: string) => ['calendar', 'jira', 'mail', 'local'].includes(id)
+const placeable = (id: string) => ['calendar', 'jira', 'mail', 'local'].includes(id)
 const on = { experimental: { plugin_backend_on_host: true } }
 
 describe('placement check', () => {
@@ -32,14 +32,14 @@ describe('what a host\'s spec names', () => {
   const runOn = { jira: { run_on: 'oldmac' }, calendar: { run_on: 'oldmac' }, acme: { run_on: 'oldmac' }, mail: { run_on: 'devbox' }, local: { run_on: 'oldmac' } }
 
   it('nothing with the experiment off, for any host but the machine that led before, or with no switch behind', () => {
-    expect(backendsPlacedOn('oldmac', { experimentOn: false, formerLeader: 'oldmac', runOn, builtin })).toEqual([])
-    expect(backendsPlacedOn('devbox', { experimentOn: true, formerLeader: 'oldmac', runOn, builtin })).toEqual([])
-    expect(backendsPlacedOn('oldmac', { experimentOn: true, formerLeader: null, runOn, builtin })).toEqual([])
-    expect(backendsPlacedOn('__local__', { experimentOn: true, formerLeader: '__local__', runOn, builtin })).toEqual([])
+    expect(backendsPlacedOn('oldmac', { experimentOn: false, formerLeader: 'oldmac', runOn, placeable })).toEqual([])
+    expect(backendsPlacedOn('devbox', { experimentOn: true, formerLeader: 'oldmac', runOn, placeable })).toEqual([])
+    expect(backendsPlacedOn('oldmac', { experimentOn: true, formerLeader: null, runOn, placeable })).toEqual([])
+    expect(backendsPlacedOn('__local__', { experimentOn: true, formerLeader: '__local__', runOn, placeable })).toEqual([])
   })
 
   it('the built-in plugins placed there, sorted: never `local`, never a plugin the person installed (its choice moves its jobs only)', () => {
-    expect(backendsPlacedOn('oldmac', { experimentOn: true, formerLeader: 'oldmac', runOn, builtin })).toEqual(['calendar', 'jira'])
+    expect(backendsPlacedOn('oldmac', { experimentOn: true, formerLeader: 'oldmac', runOn, placeable })).toEqual(['calendar', 'jira'])
   })
 
   it('the id list a spec carries is valid ids only, sorted and deduplicated, so the same choice is the same bytes', () => {
@@ -49,9 +49,9 @@ describe('what a host\'s spec names', () => {
 
   it('placedBackends reads no disk with the experiment off, and maps each placed plugin to its host', () => {
     const formerLeader = vi.fn(() => 'oldmac')
-    expect(placedBackends({ plugin_jobs: runOn }, { builtin, formerLeader }).size).toBe(0)
+    expect(placedBackends({ plugin_jobs: runOn }, { placeable, formerLeader }).size).toBe(0)
     expect(formerLeader).not.toHaveBeenCalled()
-    expect([...placedBackends({ ...on, plugin_jobs: runOn }, { builtin, formerLeader })]).toEqual([['calendar', 'oldmac'], ['jira', 'oldmac']])
+    expect([...placedBackends({ ...on, plugin_jobs: runOn }, { placeable, formerLeader })]).toEqual([['calendar', 'oldmac'], ['jira', 'oldmac']])
   })
 })
 
@@ -108,6 +108,35 @@ describe('one runner: the leader runs it until the host reports it live there', 
     await runner.look()
     expect(runner.elsewhere('jira')).toBeNull()
     expect(settled.map(([, why]) => why === null)).toEqual([false, true, false, true])
+  })
+
+  it('its tools are forwarded after it is held and dropped before it runs here again; a credential it wrote there is remembered while it stays placed', async () => {
+    let view: BackendHostView | undefined = live()
+    let placed = new Map([['jira', 'oldmac']])
+    const steps: string[] = []
+    const runner = createLeaderBackendRunner({
+      placed: async () => placed,
+      view: () => view,
+      settle: async (id) => { steps.push(`settle ${id} ${runner.elsewhere(id) ? 'held' : 'here'}`) },
+      held: async (id, host) => { steps.push(`forward ${id} to ${host}`) },
+      released: async (id) => { steps.push(`drop ${id}`) },
+      log: () => {},
+    })
+    await runner.look()
+    expect(runner.wroteSecretOn('jira')).toBeNull()
+    view = { phase: 'running', program: 'replica', server: { pluginBackends: { jira: { state: 'live', wroteSecret: true } } } }
+    await runner.look()
+    expect(runner.wroteSecretOn('jira')).toBe('oldmac')
+    expect(runner.heldOn('jira')).toBe('oldmac')
+    // The host goes away: it runs here again, and the write stays remembered.
+    view = undefined
+    await runner.look()
+    expect(steps).toEqual(['settle jira held', 'forward jira to oldmac', 'drop jira', 'settle jira here'])
+    expect(runner.wroteSecretOn('jira')).toBe('oldmac')
+    // No longer placed there: forgotten.
+    placed = new Map()
+    await runner.look()
+    expect(runner.wroteSecretOn('jira')).toBeNull()
   })
 
   it('a move that fails leaves the plugin where it ran, and the next look tries again', async () => {

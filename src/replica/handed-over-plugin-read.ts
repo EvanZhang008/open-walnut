@@ -2,9 +2,12 @@
  * What a host replica reads of its machine's handed-over home to run a plugin's backend there
  * (capabilities/plugin-backends.ts). That home is the copy a leader switch would fall back to and
  * stays byte for byte as it was handed over, so it is only ever read here, and only with plain
- * file reads (fs.readFileSync): never through the config, secrets or plugin loaders, whose
- * migrations, defaults, locks and backups write. Nothing read here is written anywhere; the
- * caller keeps it in memory.
+ * file reads (fs.promises.readFile, readdir, lstat): never through the config, secrets or plugin
+ * loaders, whose migrations, defaults, locks and backups write. Nothing is written under it; what is
+ * read goes into memory, and the plugin's own state into this server's own data dir.
+ *
+ * All reads are async: nothing here holds the event loop. The one parse, the home's config.yaml,
+ * runs once per load (never on the 30 s look, which reads only the console file and the marker).
  *
  * Fail closed: a home counts only when this machine's console file for this Walnut names it
  * (core/handed-over-console.ts) and the home's own marker (lib/leader-home-gate.ts readHandOverStrict)
@@ -14,18 +17,18 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import yaml from 'js-yaml'
-import { consoleDir, readConsoleFile } from '../core/handed-over-console.js'
+import { consoleDir, readConsoleFileAsync } from '../core/handed-over-console.js'
 import { readHandOverStrict } from '../lib/leader-home-gate.js'
 import { validatePluginId } from '../core/plugins/ids.js'
 
 export type HandedOverHome = { home: string } | { why: string }
 
 /** This machine's handed-over home of Walnut `walnutId`, or why there is none. */
-export function handedOverHomeOf(walnutId: string, dir: string = consoleDir()): HandedOverHome {
+export async function handedOverHomeOf(walnutId: string, dir: string = consoleDir()): Promise<HandedOverHome> {
   try {
-    const c = readConsoleFile(walnutId, dir)
+    const c = await readConsoleFileAsync(walnutId, dir)
     if (!c) return { why: 'this machine keeps no handed-over home of this Walnut' }
-    const m = readHandOverStrict(c.home)
+    const m = await readHandOverStrict(c.home)
     if (m.state === 'none') return { why: `${c.home} carries no handed-over marker` }
     if (m.state === 'torn') return { why: `${c.home}'s handed-over marker does not read` }
     if (m.state !== 'handed-over') return { why: `the switch from ${c.home} has not committed` }
@@ -40,9 +43,9 @@ export type HandedOverPlugin =
   | { config: Record<string, unknown>; secrets: Record<string, string> }
   | { why: string }
 
-function readIfThere(file: string): string | null {
+async function readIfThere(file: string): Promise<string | null> {
   try {
-    return fs.readFileSync(file, 'utf8')
+    return await fs.promises.readFile(file, 'utf8')
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw err
@@ -53,12 +56,12 @@ function readIfThere(file: string): string | null {
  * `pluginId`'s settings (`plugins.<id>` of the home's config.yaml, `enabled` taken out) and its
  * credentials (`secrets/plugins/<id>.json`), read as they are, or why they cannot be used.
  */
-export function readHandedOverPlugin(home: string, pluginId: string): HandedOverPlugin {
+export async function readHandedOverPlugin(home: string, pluginId: string): Promise<HandedOverPlugin> {
   let id: string
   try { id = validatePluginId(pluginId) } catch { return { why: 'it is not a plugin id' } }
   let doc: unknown
   try {
-    const text = readIfThere(path.join(home, 'config.yaml'))
+    const text = await readIfThere(path.join(home, 'config.yaml'))
     if (text === null) return { why: 'the handed-over home has no config.yaml' }
     doc = yaml.load(text)
   } catch (err) {
@@ -71,7 +74,7 @@ export function readHandedOverPlugin(home: string, pluginId: string): HandedOver
   if (enabled === false) return { why: 'it is turned off in the handed-over home' }
   let secrets: Record<string, string> = {}
   try {
-    const text = readIfThere(path.join(home, 'secrets', 'plugins', `${id}.json`))
+    const text = await readIfThere(path.join(home, 'secrets', 'plugins', `${id}.json`))
     if (text !== null) {
       const parsed = JSON.parse(text) as unknown
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { why: 'its credentials in the handed-over home do not read' }
@@ -81,4 +84,54 @@ export function readHandedOverPlugin(home: string, pluginId: string): HandedOver
     return { why: 'its credentials in the handed-over home do not read' }
   }
   return { config, secrets }
+}
+
+/** The most a plugin's carried state may hold: past it nothing is carried and the plugin starts empty. */
+export const MAX_CARRIED_PLUGIN_DATA_BYTES = 64 * 1024 * 1024
+const MAX_CARRIED_FILES = 5_000
+
+/**
+ * The plugin's own state of the handed-over home (`plugin-data/<id>`) into `to` (this server's own
+ * `plugin-data/<id>`), so it goes on where it was (a sync cursor, a cache), read with plain reads
+ * and never written back. Only when `to` does not exist yet: once the plugin ran here, its state
+ * here is the newer one. Plain files and folders only (a link is left out, never followed); past
+ * the size or file bound nothing is carried. Written beside `to` and renamed into place, so a crash
+ * leaves no half copy. Returns what was done, for the log.
+ */
+export async function carryPluginData(home: string, pluginId: string, to: string): Promise<{ carried: number; bytes: number } | { skipped: string }> {
+  const id = validatePluginId(pluginId)
+  const from = path.join(home, 'plugin-data', id)
+  if (await fs.promises.lstat(to).then(() => true, () => false)) return { skipped: 'this machine has its own state of it already' }
+  const top = await fs.promises.lstat(from).catch(() => null)
+  if (!top?.isDirectory()) return { skipped: 'the handed-over home keeps no state of it' }
+  const files: Array<{ rel: string; data: Buffer }> = []
+  const dirs: string[] = []
+  let bytes = 0
+  async function walk(rel: string): Promise<string | null> {
+    for (const name of (await fs.promises.readdir(path.join(from, rel))).sort()) {
+      const r = path.join(rel, name)
+      const st = await fs.promises.lstat(path.join(from, r))
+      if (st.isDirectory()) { dirs.push(r); const why = await walk(r); if (why) return why; continue }
+      if (!st.isFile()) continue
+      bytes += st.size
+      if (bytes > MAX_CARRIED_PLUGIN_DATA_BYTES) return `its state is larger than ${MAX_CARRIED_PLUGIN_DATA_BYTES / 1024 / 1024} MB`
+      if (files.length >= MAX_CARRIED_FILES) return `its state holds more than ${MAX_CARRIED_FILES} files`
+      files.push({ rel: r, data: await fs.promises.readFile(path.join(from, r)) })
+    }
+    return null
+  }
+  const tooBig = await walk('')
+  if (tooBig) return { skipped: tooBig }
+  const tmp = `${to}.carry-${process.pid}-${Date.now()}`
+  await fs.promises.mkdir(tmp, { recursive: true })
+  try {
+    for (const d of dirs) await fs.promises.mkdir(path.join(tmp, d), { recursive: true })
+    for (const f of files) await fs.promises.writeFile(path.join(tmp, f.rel), f.data, { mode: 0o600 })
+    await fs.promises.mkdir(path.dirname(to), { recursive: true })
+    await fs.promises.rename(tmp, to)
+  } catch (err) {
+    await fs.promises.rm(tmp, { recursive: true, force: true }).catch(() => {})
+    throw err
+  }
+  return { carried: files.length, bytes }
 }
