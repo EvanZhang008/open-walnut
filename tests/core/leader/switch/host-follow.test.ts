@@ -287,6 +287,39 @@ describe.skipIf(!BUN)('this machine\'s own daemon (a real daemon twin)', () => {
     expect(await removeSwitchHostService({ daemon, home })).toEqual({ ok: true, removed: false })
   }, 60_000)
 
+  it('the switch\'s word to dial the new leader\'s door reaches the service in its view, and again after this machine\'s daemon restarts', async () => {
+    const out = path.join(dir, `env-word-${path.basename(home)}`)
+    const dirs = { dataDir: path.join(dir, 'svcw', 'data'), logFile: path.join(dir, 'svcw', 'logs', 'server.log'), runDir: path.join(dir, 'svcw', 'run') }
+    const r = await configureOldMachineHostService({ daemon, home, walnutId: WALNUT, hostKey: 'mac', port: 41_236, dirs, program: program(out), switchId: 'sw-w' })
+    expect(r.ok, r.ok ? '' : r.why).toBe(true)
+    await vi.waitFor(() => expect(fs.existsSync(out) && fs.readFileSync(out, 'utf8')).toMatch(/WALNUT_FOLLOWER_TOKEN=/), { timeout: 20_000 })
+    const token = /^WALNUT_FOLLOWER_TOKEN=(.+)$/m.exec(fs.readFileSync(out, 'utf8'))![1]!
+    // No environment variable turns its session side on: only the word in its settings does.
+    expect(fs.readFileSync(out, 'utf8')).not.toMatch(/^WALNUT_HOST_RUNS_SESSIONS=/m)
+    /** What this home's follower is told on a fresh socket, as its server's follower link asks. */
+    const viewNow = async () => {
+      twin.drop()
+      const link = await twin.connect()
+      return link.send('follower.hello', { home, walnutId: WALNUT, token }, 10_000) as Promise<{ ok?: boolean; settings?: Record<string, unknown>; error?: string }>
+    }
+    expect((await viewNow()).settings).toMatchObject({ dialLeaderDoor: true, leaderRelay: true })
+    // This machine's daemon restarts (a reboot, an update): the spec, its settings and its token come back from disk.
+    await twin.kill()
+    await twin.start()
+    const after = await vi.waitFor(async () => {
+      const v = await viewNow()
+      expect(v.ok, v.error).toBe(true)
+      return v
+    }, { timeout: 20_000 })
+    expect(after.settings).toMatchObject({ dialLeaderDoor: true })
+    // Taken back over a leader's socket again (it speaks for its home first), as this home's lead boot does.
+    twin.drop()
+    const lead = await twin.connect()
+    expect((await lead.send('leader.configure', { home, walnutId: WALNUT, backup: false }, 10_000)).ok).toBe(true)
+    const back = await removeSwitchHostService({ daemon: { send: (cmd, payload, ms) => lead.send(cmd, payload, ms) as Promise<Record<string, unknown>> }, home })
+    expect(back).toEqual({ ok: true, removed: true })
+  }, 90_000)
+
   it('a home a switch promoted takes back a host service an earlier leader left; a home that took no part in a switch is left alone', async () => {
     const out = path.join(dir, `env-${path.basename(home)}`)
     const dirs = { dataDir: path.join(dir, 'svc2', 'data'), logFile: path.join(dir, 'svc2', 'logs', 'server.log'), runDir: path.join(dir, 'svc2', 'run') }

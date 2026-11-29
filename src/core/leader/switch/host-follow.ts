@@ -11,9 +11,12 @@
  *   configureOldMachineHostService
  *                             this machine's own daemon runs this Walnut's host service (an ordinary
  *                             host replica spec, replica-run.ts) for when the new leader cannot dial
- *                             this machine's daemon: it dials the new leader's door with the
- *                             credential above. Kept beside the home (hostServiceRecordFile) so this
- *                             home's own boot as the leader takes it back (removeSwitchHostService).
+ *                             this machine's daemon: its settings say `dialLeaderDoor`, so it runs its
+ *                             session side and dials the new leader's door with the credential above
+ *                             (the new leader lets it in as the machine that led before:
+ *                             leader-issue.ts configuredHostKeys). Kept beside the home
+ *                             (hostServiceRecordFile) so this home's own boot as the leader takes it
+ *                             back (removeSwitchHostService).
  *   announceSwitchStop        last, right before the handover record (the outward door refuses every
  *                             heartbeat after it): the restart heartbeat says `restartingMs` = the
  *                             commit window (capped at 5 minutes), so the companion's backup lead
@@ -204,9 +207,11 @@ export async function oldMachineHostServiceSpec(o: OldMachineHostServiceInput): 
   const env = hostServerEnvOf({ dataDir: dirs.dataDir, runDir: dirs.runDir, port: o.port, leaderHome: path.resolve(o.home), walnutId: o.walnutId, label: o.label ?? (os.hostname().split('.')[0] || 'host') })
   const run = hostProgramRun({ prefix, env, replica: true, hostKey: o.hostKey, gateway: o.gateway === true })
   return { v: 1, home: path.resolve(o.home), walnutId: o.walnutId, command: command!, args: run.args, cwd: dirs.dataDir, env: run.env, ...(run.fallback ? { fallback: run.fallback } : {}), log: dirs.logFile, port: o.port,
-    // The manager's settings for a host with no tunnel placed there (manager.ts specOf), and the switch's own word:
-    // this service gets no config copy, and it serves the leader relay (replica/leader-relay-entry.ts) for this machine.
-    settings: { expose: null, exposeRetry: 0, pluginsKeepTasks: pluginsKeepingTasks(), leaderRelay: true } }
+    // The manager's settings for a host with no tunnel placed there (manager.ts specOf), and the switch's own words
+    // (replica/leader-switch-settings.ts): this service gets no config copy, so it serves the leader relay
+    // (replica/leader-relay-entry.ts) for this machine, and runs its session side and dials the new leader's door
+    // with the credential above (session-channel/switch.ts DIAL_LEADER_DOOR_SETTING), on no environment variable.
+    settings: { expose: null, exposeRetry: 0, pluginsKeepTasks: pluginsKeepingTasks(), leaderRelay: true, dialLeaderDoor: true } }
 }
 
 /**
