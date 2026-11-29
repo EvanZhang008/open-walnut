@@ -82,7 +82,7 @@
 }
 .status-section-more {
   align-self: flex-start; margin: 2px 0 0 22px; padding: 2px 6px; border: 0; border-radius: var(--radius-full);
-  background: transparent; color: var(--fg-muted); font: inherit; font-size: var(--font-size-sm); cursor: pointer;
+  background: transparent; color: var(--fg-secondary); font: inherit; font-size: var(--font-size-sm); cursor: pointer;
 }
 .status-section-more:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
 .status-section-more:disabled { cursor: default; color: var(--btn-off-text); }

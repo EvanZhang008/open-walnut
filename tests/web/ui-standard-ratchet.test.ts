@@ -39,8 +39,8 @@
  *     `*-role` / `*kind` / `*-type` / `*-new` / `*-status` class that draws a box of its own (a label under
  *     another name; plain text and round dots are free).
  *   - the off key (ui-off-key-scan.ts): fadedKey, a key that cannot be pressed drawn translucent (0 in
- *     every file); mutedKey, a key that can be off resting at the off key's grey; scopedButton, a
- *     scope drawing the bare `button` element (the calendar's event dialog drew its own keys so).
+ *     every file); mutedKey, a key that can be off resting at the off key's grey (0 in every file);
+ *     scopedButton, a scope drawing the bare `button` element (the calendar's event dialog drew its own keys so).
  * The counts that exist today are in ui-standard-baseline.json and may only go down. A new file or
  * a higher count fails: use the family the standard names. A lower count fails too until the
  * baseline is lowered with `UI_STANDARD_RECORD=1` on this file, so the ratchet stays tight.
@@ -48,7 +48,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fadesOffKey, fadesInline, OFF_KEY_KINDS } from './ui-off-key-scan';
+import { fadesOffKey, fadesInline, restsMuted, OFF_KEY_KINDS } from './ui-off-key-scan';
 import { pluginCss, pluginStyles, countAll, isSquareKey, isRoundRow, restylesBtn, ownBehaviour, isOwnControl, TOKEN_KINDS, buttonTags, isBareButton, FAMILY_CSS, inputParts, restylesInput, cutsTitle, fieldClasses, restylesField, isOwnLabel, paintsLabel, isBoxedLabelName, drawsBox, LABEL_HOME, isCard, offCardFill, META_MARK, SIZE_MARK, WEB_SRC, type Counts } from './ui-standard-scan';
 import { tokenBreaks } from './ui-token-scan';
 import type { Decl } from './css-scan';
@@ -166,6 +166,26 @@ describe('UI standard: one look per kind of control', () => {
     expect(fadesOffKey('.cron-job-card.cron-job-disabled', [d('opacity', '.6')], keys)).toBe(false);
     expect(fadesInline('<button style={{ opacity: off ? 0.5 : 1 }}>')).toBe(true);
     expect(fadesInline('<button style={{ opacity: 1 }}>')).toBe(false);
+  });
+
+  // The same pick: a quiet key rests at the quiet key's colour (--fg-secondary, as .btn-ghost and
+  // .btn-icon do), so its off state (--fg-muted) still reads off. Before, 19 rules in 10 files rested
+  // at the off grey (the card's tool row, the composer's + and mic, the box's attach).
+  it('mutedKey: no key that can be off rests at the off grey', () => {
+    const files = Object.entries(now.mutedKey).map(([f, n]) => `web/src/${f}: ${n}`);
+    expect(files, `Rest a quiet key at var(--fg-secondary) and take var(--btn-off-text) when it is off (styles/buttons.css)\n${files.join('\n')}`).toEqual([]);
+    const keys = new Set(['org-ask-tool']);
+    const off = new Set(['org-ask-tool', 'my-thing-btn']);
+    const d = (prop: string, value: string) => ({ prop, value });
+    expect(restsMuted('.org-ask-tool', [d('color', 'var(--fg-muted)')], keys, off)).toBe(true);
+    expect(restsMuted('.my-scope .my-thing-btn', [d('color', 'var(--btn-off-text)')], keys, off)).toBe(true);
+    expect(restsMuted('.org-ask-tool', [d('color', 'var(--fg-secondary)')], keys, off)).toBe(false);
+    // Its off state, a moment (hover) and a state of its own may take the grey; so may a key that is never off.
+    expect(restsMuted('.org-ask-tool:disabled', [d('color', 'var(--fg-muted)')], keys, off)).toBe(false);
+    expect(restsMuted('.org-ask-tool:hover', [d('color', 'var(--fg-muted)')], keys, off)).toBe(false);
+    expect(restsMuted('.org-ask-tool.is-past', [d('color', 'var(--fg-muted)')], keys, off)).toBe(false);
+    expect(restsMuted('.other-btn', [d('color', 'var(--fg-muted)')], keys, off)).toBe(false);
+    expect(restsMuted('.my-thing-btn .my-thing-hint', [d('color', 'var(--fg-muted)')], keys, off)).toBe(false);
   });
 
   it('roundRow: no row, menu row or option row is drawn as a capsule', () => {

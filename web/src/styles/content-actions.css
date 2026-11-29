@@ -39,11 +39,12 @@
 .ceo-composer-close {
   border: none;
   background: transparent;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   font-size: var(--font-size-xl);
   line-height: 1;
   cursor: pointer;
 }
+.ceo-composer-close:disabled { color: var(--btn-off-text); cursor: default; }
 /* The words are the AnswerBox (styles/answer-box.css); a few lines tall before it grows. */
 .ceo-composer-answer .answer-box-input { min-height: 54px; }
 .ceo-composer-attached {

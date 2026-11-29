@@ -140,7 +140,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   opacity: 0.45;
   transition: opacity 0.15s, background 0.15s, color 0.15s;
 }

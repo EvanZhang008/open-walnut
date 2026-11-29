@@ -54,7 +54,7 @@ card's answer row and tool row in `web/src/components/actions/ask-card.css`, use
 | Option | `.ask-card-answer .org-answer-options .btn` (`AskOptions`) | each choice of a question, a letter's actions, a Board choice | a row of its own, full width: `--bg` fill, 1 px `--border` hairline, corner 8 px (a row, not a key: standard "Shapes"), height 34 px, padding 4 px 12 px, 13 px weight 500 label, then its line of why (`data-detail`) in 12 px `--fg-muted`, cut to the row; a multi choice's ticks are the same rows (`.org-answer-check`), edged in `--accent` when ticked |
 | Main action | `.ask-card-answer .btn.btn-primary` | the one main action of a card, at most one: Acknowledge, or the recommended option | solid blue: `--accent` fill, white text, the same size as its neighbours; a recommended option row keeps its "Recommended" word at the right |
 | Action | `.ask-card-answer .btn` | any other button on the card (Close, Reopen, Retry) | grey: `--bg-secondary`, no border, round (`--radius-full`), height 34 px, padding 4 px 12 px, 13 px weight 500; hover mixes 8% `--fg` into the fill; off, the off key below (its words `--btn-off-text`, a main action on the card's grey) |
-| Tool | `.ask-card-tools .btn` | Snooze, pin, paging arrows | transparent, no border, `--fg-muted`, round (`--radius-full`), height 28 px, padding 0 6 px, 13 px; hover `--bg-hover` and `--fg`; Snooze reads "Snooze ▾"; an on pin turns `--accent` |
+| Tool | `.ask-card-tools .btn` | Snooze, pin, paging arrows | transparent, no border, `--fg-secondary` (off: `--btn-off-text`), round (`--radius-full`), height 28 px, padding 0 6 px, 13 px; hover `--bg-hover` and `--fg`; Snooze reads "Snooze ▾"; an on pin turns `--accent` |
 | Send | inside the answer box | send a reply | 28 px circle, `var(--chat-hue-accent, var(--accent))`, white arrow; grey while the box is empty |
 
 Order in every card: the options or buttons first, then the answer box (34 px, corner 12 px,
@@ -93,7 +93,9 @@ on 2026-11-29 of the design card's look changes (half strength read about 2.2:1,
 67 rules in 36 files drew their own faded look). `tests/web/ui-standard-ratchet.test.ts` fails on an
 off key drawn faded in any file (`fadedKey`, `tests/web/ui-off-key-scan.ts`), on a new scope drawing
 the bare `button` element (`scopedButton`), and on a key that can be off resting at the off grey
-(`mutedKey`).
+in any file (`mutedKey`): a quiet key rests at `--fg-secondary`, as `.btn-ghost` and `.btn-icon` do,
+so its off state still reads off (19 rules in 10 files rested at the off grey: the card's tool row,
+the composer's + and mic, the box's attach).
 
 Slots inside a key: `.btn-value` (a bold value) and `.btn-caret` (▾, turns over when
 `aria-expanded`) make a compound trigger such as "Cost $2,077 ▾"; `.btn-reserve` with `data-r1` and
@@ -171,7 +173,7 @@ be one unified input box?"). Its look lives in one file, `web/src/styles/input-b
 |---|---|
 | Box | class `wn-input`; corner `--input-radius`: 20 px (the round card the user had), 12 px for a one-line box (`is-line`), never a pill; `--input-fill` (the fields' fill, below), a transparent 1 px edge that turns `--input-focus-edge` (`--border-strong`) on focus, no shadow, no ring |
 | One line (`is-line`) | 34 px tall with its edges, a button's height; 46 px on a phone (a 44 px key and the two edges); it grows with the text |
-| Mic, attach | 28 px circles, transparent, `--fg-muted`; `--bg-hover` on hover |
+| Mic, attach | 28 px circles, transparent, `--fg-secondary` (off: `--btn-off-text`); `--bg-hover` on hover |
 | Send (`wn-input-send`) | the same 28 px circle, solid blue (`--chat-hue-accent`, blue even inside a chat), white arrow (`ICON_SEND`); grey while there is nothing to send |
 | Phone keys | 44 px to tap, drawn 36 px, 4 px clear of the box's edge |
 | Drag a picture over | an accent edge and a 2 px dashed accent outline, the same on every box |

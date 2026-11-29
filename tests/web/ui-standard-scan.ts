@@ -482,8 +482,9 @@ export function isBareButton(tag: string): boolean {
   return !/(^|[\s"'`{(])btn(?=$|[\s"'`}$])/.test(value);
 }
 
-/** Rules (one per file and selector list) in each file that break each rule of the standard. */
-export function countAll(): Counts {
+/** Rules (one per file and selector list) in each file that break each rule of the standard.
+ *  `onOffKey` hears each off-key break with its rule, to name it in a failure or a member list. */
+export function countAll(onOffKey?: (kind: OffKeyKind, file: string, line: number, selector: string) => void): Counts {
   const out =  { restyledBtn: {}, ownControl: {}, rawAccent: {}, ...Object.fromEntries([...TOKEN_KINDS, ...OFF_KEY_KINDS].map((k) => [k, {}])), bareButton: {}, restyledInput: {}, cutTitle: {}, restyledField: {}, fieldText: {}, ownLabel: {}, cardBg: {}, squareKey: {}, roundRow: {} } as Counts;
   const bump = (m: Record<string, number>, f: string) => { m[f] = (m[f] ?? 0) + 1; };
   const companions = btnCompanions();
@@ -510,7 +511,7 @@ export function countAll(): Counts {
         for (const kind of tokenBreaks(d)) if (kind !== 'fontSizeOffScale' || !SIZE_MARK.test(lines[d.line - 1] ?? '')) bump(out[kind], rel);
         if (d.prop === 'border-radius' && !SHAPE_MARK.test(lines[d.line - 1] ?? '') && d.selectors.some((x) => isSquareKey(x, d.value, pressables))) bump(out.squareKey, rel);
       }
-      for (const kind of offKeyBreaks(decls, offKeys, canBeOff)) bump(out[kind], rel);
+      for (const kind of offKeyBreaks(decls, offKeys, canBeOff)) { bump(out[kind], rel); onOffKey?.(kind, rel, decls[0].line, decls[0].selectors.join(', ')); }
     }
     for (const [, decls] of rules) {
       const sels = decls[0].selectors;

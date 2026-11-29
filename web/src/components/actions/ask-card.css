@@ -151,7 +151,7 @@
    the Needs you card the user picked (2026-11-21, "I lkike P1 button"). */
 .ask-card-tools .btn {
   display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 6px;
-  border: none; border-radius: var(--radius-full); background: transparent; color: var(--fg-muted); font-size: var(--font-size-md); box-shadow: none;
+  border: none; border-radius: var(--radius-full); background: transparent; color: var(--fg-secondary); font-size: var(--font-size-md); box-shadow: none;
 }
 .ask-card-tools .btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
 /* A tool that cannot be used now (a pager's first page) is the off key. */

@@ -1199,7 +1199,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   padding: 8px 4px;
   font-size: var(--font-size-md);
   font-weight: 600;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   width: 100%;
   text-align: left;
   transition: color 0.15s;
@@ -1628,7 +1628,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   margin: 4px 0 8px;
   background: transparent;
   border: 0;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   font-size: var(--font-size-sm);
   font-weight: 500;
   text-align: center;
@@ -1646,6 +1646,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   color: var(--fg);
 }
 .session-show-earlier-btn:disabled {
+  color: var(--btn-off-text);
   cursor: default;
 }
 .session-earlier-unavailable {
@@ -2054,7 +2055,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   border: none;
   padding: 6px 16px;
   font-size: var(--font-size-sm);
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   cursor: pointer;
   font-family: inherit;
   transition: color 0.15s;
@@ -2063,6 +2064,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .user-messages-summary-toggle:hover:not(:disabled) {
   color: var(--accent);
 }
+.user-messages-summary-toggle:disabled { color: var(--btn-off-text); cursor: default; }
 
 .user-messages-summary-label {
   font-weight: 600;
@@ -5646,7 +5648,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   white-space: nowrap;
 }
 .task-group-header:hover .task-group-transcript { text-decoration: underline; }
-.task-group-header:disabled { cursor: default; }
+.task-group-header:disabled { color: var(--btn-off-text); cursor: default; }
 .task-group-header:disabled:hover { background: var(--accent-subtle); }
 /* An agent nested inside an open transcript: its row is a heading, its lane
    renders beneath it (depth is content inside the reader). */
@@ -6235,7 +6237,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   background: transparent;
   border: none;
   border-radius: 50%;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
 }
@@ -6514,7 +6516,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   position: relative;
   background: transparent;
   border: none;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   min-width: 34px;
   height: 34px;
   padding: 0 6px;
@@ -11575,7 +11577,7 @@ body.walnut-dragging {
   margin-left: 6px;
   border: none;
   background: none;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   cursor: pointer;
   font-size: var(--font-size-xs);
   padding: 0 2px;
@@ -11729,7 +11731,7 @@ body.walnut-dragging {
 .todo-group-action-btn {
   font-size: var(--font-size-md);
   line-height: 1;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   padding: 2px 5px;
   border-radius: var(--radius-full);
   flex-shrink: 0;
@@ -15226,7 +15228,7 @@ html .sps-section-label.wn-menu-heading {
 .model-picker-refresh {
   background: none;
   border: none;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   font-size: var(--font-size-lg);
   cursor: pointer;
   padding: 0 4px;
@@ -19901,7 +19903,7 @@ a.file-link:hover {
   border: 1px solid transparent;
   border-radius: var(--radius-full);
   background: transparent;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   font-size: var(--font-size-sm);
   cursor: pointer;
   line-height: 1.4;
@@ -23212,16 +23214,17 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 .routine-modal-close {
   border: none;
   background: transparent;
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   font-size: 14px;
   cursor: pointer;
   padding: 4px 6px;
   border-radius: var(--radius-full);
 }
 
-.routine-modal-close:hover {
+.routine-modal-close:hover:not(:disabled) {
   background: color-mix(in srgb, var(--fg) 12%, transparent);
 }
+.routine-modal-close:disabled { color: var(--btn-off-text); cursor: default; }
 
 /* Instructions textarea with the model picker footer inside the box */
 .routine-instructions-box {
