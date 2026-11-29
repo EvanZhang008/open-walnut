@@ -163,7 +163,7 @@ import type { WorkerFoldCtl } from './WorkerFoldTree';
 import { isProjectJump, projectJumpHolds, projectJumpSection, startProjectJump, type ProjectJump } from './project-jump';
 import { usePageView } from '@/utils/view-memory';
 import { TodoProjectsMiniBar } from './TodoProjectsMiniBar';
-import { TodoFilterEmpty, FilterOverrideReasons, OffViewNote, isJustCreated } from './TodoFilterEmpty';
+import { TodoFilterEmpty, TodoListEmpty, FilterOverrideReasons, OffViewNote, isJustCreated, type ShownPastFilters } from './TodoFilterEmpty';
 import { staleDonePinIds } from './pin-search-fold';
 import { orderPinnedTier } from '@/utils/pinned-tier-order';
 import { foldedId, isFoldedAt, pruneFolds, readFolds, saveFolds, toggleFold, unfold } from './place-folds';
@@ -712,8 +712,10 @@ function readSection(): TodoSection {
 function rowShownInPanel(taskId: string): boolean {
   const id = window.CSS.escape(taskId);
   // A folded worker's line in its leader's tree counts as drawn (WorkerFoldTree.tsx).
-  const el = document.querySelector(`.todo-panel [data-task-id="${id}"]`) ?? document.querySelector(`.todo-panel [data-fold-task-id="${id}"]`);
-  return !!el && el.getClientRects().length > 0;
+  // Every copy counts: a task can be drawn twice (its Pinned card in a shut folder, its row in
+  // Projects as a parent), and only the first one may be the folded one.
+  const els = document.querySelectorAll(`.todo-panel [data-task-id="${id}"], .todo-panel [data-fold-task-id="${id}"]`);
+  return [...els].some((el) => el.getClientRects().length > 0);
 }
 
 function persistSection(section: TodoSection) {
@@ -7974,7 +7976,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   // hits and the top sections; a match the folds at the bottom hold (Waiting, Not started,
   // Background, Completed, a project's Waiting fold) is a match too, and the empty state would
   // hide it (2026-11-25: a Waiting task let in by Show vanished behind "No tasks match"). The
-  // task shown past the chips is not a match: the state stays above its row.
+  // task shown past the chips is not a match: the state stays, as one line that says why the row
+  // is there (emptyBeside below).
   // Only the folds this view draws: a tier tab its own tier, Pinned every tier, Projects the list.
   const viewFoldRegions = effectiveSection === 'all' ? [...foldRegions.keys()]
     : effectiveSection === 'pinned' ? [...foldRegions.keys()].filter((k) => k !== 'list')
@@ -7983,6 +7986,16 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     + baseSectionModel.background.length + baseSectionModel.done.length > 0
     || (projectFoldsOn && viewFoldRegions.some((k) => [...(foldRegions.get(k)?.values() ?? [])].some((f) => f.waiting.length > 0)));
   const showFilterEmpty = !isSearchMode && filterCount === 0 && homeFilters.chips.length > 0 && !foldsHoldMatch;
+  // A task shown past the chips whose row this view really draws (a tier card, a list row, a
+  // section row; not one folded away or sent to the off-view note): every empty state then says
+  // one line beside it, never "nothing here" over a row (2026-11-29). Read from the drawn panel,
+  // as the locate does, before paint; only while such a task exists, so it costs nothing else.
+  const [overrideRowDrawn, setOverrideRowDrawn] = useState(false);
+  useLayoutEffect(() => {
+    const drawn = !isSearchMode && overrideOnlyIds.size > 0 && [...overrideOnlyIds].some(rowShownInPanel);
+    setOverrideRowDrawn((was) => (was === drawn ? was : drawn));
+  });
+  const emptyBeside: ShownPastFilters | undefined = overrideRowDrawn ? (overrideCreated ? 'created' : 'opened') : undefined;
   // A stable ref callback: an inline one is detached (set to null) on every commit,
   // which left FilterBar's scroll keeper reading a null list scroller.
   const listScrollRef = homeFilters.listScrollRef;
@@ -8272,7 +8285,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         />
       )}
 
-      {showFilterEmpty && <TodoFilterEmpty onClear={homeFilters.clearAll} />}
+      {showFilterEmpty && <TodoFilterEmpty onClear={homeFilters.clearAll} beside={emptyBeside} />}
 
       <div ref={setListScrollEl} className={`home-navigation-scroll${isStacked ? ' is-stacked' : ''}${unpinZone ? ' is-unpin-dragging' : ''}${showFilterEmpty && overrideOnlyIds.size === 0 ? ' is-filter-empty' : ''}`}>
       {bannerInList && tierSoloHeading}
@@ -8662,7 +8675,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         )}
         {/* F35: a list emptied only because its tasks sit in Pinned above says nothing. */}
         {!loading && !isSearchMode && filtered.length === 0 && filterResult.list.length === 0 && tasks.length > 0 && !showFilterEmpty && !sectionRowsDrawn && (
-          <EmptyState testId="todo-list-empty" title="No tasks in this view" />
+          <TodoListEmpty beside={emptyBeside} />
         )}
         {/* Search mode: ONE flat ranked list (no tier, project or parent grouping: a
             hit tucked under a folded parent would read as "not found", and nesting
@@ -8986,7 +8999,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         ) : tasks.length === 0 ? (
           <EmptyState size="pane" testId="todo-empty-board" title="No tasks yet" hint="Start with New task above. Projects are created for you as you go." />
         ) : (
-          <EmptyState testId="todo-list-empty" title="No tasks in this view" />
+          <TodoListEmpty beside={emptyBeside} />
         )
       )}
       </div>

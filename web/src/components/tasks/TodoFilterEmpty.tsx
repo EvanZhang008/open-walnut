@@ -15,19 +15,42 @@ import { EmptyState } from '../common/EmptyState';
 import { NoticeClose } from '../common/NoticeClose';
 import { useLineClose } from '@/utils/notice-dismiss';
 
+/** Why a row past the filters is drawn: the task is open, or was just created here. */
+export type ShownPastFilters = 'opened' | 'created';
+
 export interface TodoFilterEmptyProps {
   onClear(): void;
+  /** A task the filters hide is drawn below (5.12): the state is one line that says why. */
+  beside?: ShownPastFilters;
 }
 
-export const TodoFilterEmpty = memo(function TodoFilterEmpty({ onClear }: TodoFilterEmptyProps) {
+// No "below" (in a tier tab the row sits above the list's own state) and no "only" (By project
+// may draw a shown parent's rows beside it).
+const BESIDE_HINT: Record<ShownPastFilters, string> = {
+  opened: 'The task you opened stays in view.',
+  created: 'The task you just created stays in view.',
+};
+
+export const TodoFilterEmpty = memo(function TodoFilterEmpty({ onClear, beside }: TodoFilterEmptyProps) {
+  // A whole empty list above a row reads as a contradiction (2026-11-29, the user: "No tasks
+  // match" over a "Needs you (1)" row). Beside a row it is one quiet line, the row's own words.
   return (
     <EmptyState
       testId="todo-filter-empty"
+      size={beside ? 'row' : 'section'}
+      data={{ beside }}
       title="No tasks match these filters"
-      hint="Clear them to see every task in this tab."
+      hint={beside ? BESIDE_HINT[beside] : 'Clear them to see every task in this tab.'}
       action={{ label: 'Clear filters', onClick: onClear }}
     />
   );
+});
+
+/** "No tasks in this view", or, beside a row past the filters, why that one row is there. */
+export const TodoListEmpty = memo(function TodoListEmpty({ beside }: { beside?: ShownPastFilters }) {
+  return beside
+    ? <EmptyState size="row" testId="todo-list-empty" data={{ beside }} title="No tasks in this view" hint={BESIDE_HINT[beside]} />
+    : <EmptyState testId="todo-list-empty" title="No tasks in this view" />;
 });
 
 /** A task this new was just created here: its override reads `Outside filters` (5.11). */

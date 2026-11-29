@@ -225,6 +225,45 @@ test.describe('the "Hidden by" line says only what is true, quietly (2026-11-25)
       }
     })
   }
+
+  // 2026-11-29, the user on the Focus tab with a Project chip: "No tasks match these filters" stood
+  // over a "Needs you (1)" row of the task he had open: "why does it say no tasks, and there is one
+  // below?". Beside a row past the chips the state is one line that says why the row is there.
+  for (const design of ['project', 'status'] as const) {
+    test(`${design}: beside a row past the chips, the empty state is one line saying why the row is there`, async ({ page, baseURL }) => {
+      const stamp = runStamp()
+      const home = `Home ${stamp}`
+      const garden = `Garden ${stamp}`
+      const [asks] = await seed(page, garden, [{ title: `g asks ${stamp}`, phase: 'NEED_ACTION', pin: 'focus' }])
+      const [plain] = await seed(page, home, [{ title: `h plain ${stamp}` }])
+      await boot(page, baseURL!, { 'walnut-todo-panel-design': design })
+      try {
+        await selectTab(page, 'Pinned')
+        await filterProjects(page, [home])
+        // Nothing pinned in Home: the whole empty state, with its way out.
+        const empty = page.getByTestId('todo-filter-empty')
+        await expect(empty).toHaveAttribute('data-size', 'section', { timeout: 20_000 })
+        await expect(empty).toContainText('No tasks match these filters')
+        // The pinned Garden task, opened by its link, is drawn past the chip with its reason.
+        await openHome(page, `${baseURL}/?task=${asks}`, 90_000)
+        await expect(tab(page, 'Pinned')).toHaveAttribute('aria-selected', 'true')
+        await expect(anyRow(page, asks).getByTestId('filter-override-reasons').first())
+          .toHaveText(`Hidden by Project: ${home}Show`, { timeout: 20_000 })
+        await expect(empty).toHaveAttribute('data-size', 'row')
+        await expect(empty).toHaveAttribute('data-beside', 'opened')
+        await expect(empty).toHaveText(/No tasks match these filters\s*The task you opened stays in view\.\s*Clear filters/)
+        // No centred "nothing here" anywhere in the panel while the row is drawn.
+        await expect(page.locator('.todo-panel .empty-state:not([data-size="row"])')).toHaveCount(0)
+        await page.screenshot({ path: `${SHOTS}/empty-beside-row-${design}.png`, clip: await panelClip(page) })
+        // Its way out still clears the chips.
+        await empty.getByRole('button', { name: 'Clear filters' }).click()
+        await expect(filterRow(page)).toHaveCount(0)
+        await expect(page.getByTestId('todo-filter-empty')).toHaveCount(0)
+      } finally {
+        await cleanup(page, [asks, plain])
+      }
+    })
+  }
 })
 
 /** A stored v1 filter record (4.8) with these overrides. */
