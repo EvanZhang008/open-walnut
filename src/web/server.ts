@@ -2636,6 +2636,17 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // The area routers' wake: the router:pending template and the router executor (core/router/wake.ts).
     const { registerRouterWake } = await import('../core/router/wake.js')
     registerRouterWake()
+    // passwords:open, the one way a task waits for the person's unlock (core/vault/open-trigger.ts).
+    const { registerPasswordsOpenTemplate } = await import('../core/vault/open-trigger.js')
+    const { openGen: openGenOfVault } = await import('../core/vault/state.js')
+    registerPasswordsOpenTemplate({
+      openForAgents: async () => {
+        const { closeIfNobody } = await import('./routes/vault-v1.js')
+        await closeIfNobody()
+        return (await import('../core/vault/store.js')).isOpen()
+      },
+      openGen: () => openGenOfVault(),
+    })
   }
 
   // ── Routine wake: the counter half of a trigger ──

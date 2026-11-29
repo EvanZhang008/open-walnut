@@ -133,7 +133,9 @@ where the vault would release the login with no ask of its own (agent access Any
 off), never for a login the user keeps from agents (Never, sensitive), and not after Lock all.
 `vault_locked` then means Bitwarden could not help either, and its message says why (the switch
 is off, no session, no login for the page, kept from agents, Lock all, or an ask that needs
-Passwords unlocked): only then ask the user to unlock Passwords, once, saying that reason.
+Passwords unlocked): only then ask the user to unlock Passwords, once, saying that reason, and arm
+`trigger_create {"template":"passwords:open"}`, which wakes your task within a minute of the unlock
+(never a watcher of your own).
 Never copy a password from `bw`, a file or a chat into a page yourself: typed text stays in the
 tab's replay.
 

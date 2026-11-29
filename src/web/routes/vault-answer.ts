@@ -17,6 +17,7 @@ import { noteFinalAnswer } from '../../core/hosts/repeat-answers.js'
 import { markRepeatAnswer } from '../middleware/handled-failure.js'
 import { requestOrigin } from '../middleware/request-origin.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
+import { UNLOCK_WAIT_NEXT } from '../../core/vault/open-trigger.js'
 
 /**
  * The refusals that report a standing state, not a fault in the request: asking again unchanged gets
@@ -54,5 +55,6 @@ export function markVaultStateRepeat(res: Response, code: unknown): void {
 /** Send a vault refusal: its status and body as given, marked a repeat when it is one (above). */
 export function sendVaultRefusal(res: Response, status: number, body: Record<string, unknown>): void {
   markVaultStateRepeat(res, body.code)
-  res.status(status).json(body)
+  // A locked vault names the one way to wait for the unlock (core/vault/open-trigger.ts).
+  res.status(status).json(body.code === 'vault_locked' && body.next === undefined ? { ...body, next: UNLOCK_WAIT_NEXT } : body)
 }

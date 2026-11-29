@@ -81,7 +81,10 @@ the id.
 - **Never repeat a value** in a reply, a file, a commit, a log, a Board post or a message to
   another task. Use it for the step you named and nothing else.
 - **Locked** (`vault_locked`): the vault opens only while the user has Passwords unlocked (or
-  allowed agents while away). Tell the user in your reply; do not retry in a loop.
+  allowed agents while away). Ask the user to unlock it once, arm
+  `trigger_create {"template":"passwords:open"}` (it fires within a minute of the unlock) and end
+  your turn; on its fire, do the step at once. Never write your own watcher around
+  `password_list` (2026-11-28: one read a timeout as an unlock) and never retry in a loop.
 - **Never** (`agent_never`), a denial, or a sync refused while access is Off (`agents_off`):
   the user decided. Ask them to do the step, or to change the setting if they want you to.
 - Never ask the user to paste a password into the chat when the vault can hold it: suggest
