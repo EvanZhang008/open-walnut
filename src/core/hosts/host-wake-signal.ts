@@ -13,7 +13,7 @@
 
 import os from 'node:os'
 import { log } from '../../logging/index.js'
-import { noteHostSignal } from '../../providers/daemon-reconnect-cause.js'
+import { clearThawReader, noteHostSignal, setThawReader } from '../../providers/daemon-reconnect-cause.js'
 
 export const WAKE_TICK_MS = 5_000
 export const WAKE_GAP_MS = 30_000
@@ -118,9 +118,13 @@ export function startHostWakeSignal(deps: HostWakeSignalDeps): HostWakeSignal {
 
   const si = deps.setInterval ?? ((fn: () => void, ms: number) => setInterval(fn, ms))
   const ci = deps.clearInterval ?? ((t: unknown) => clearInterval(t as ReturnType<typeof setInterval>))
+  // A link failure logged in the seconds after a thaw, before this tick runs, still reads as
+  // this machine's own wake (ownWakeExplains, outage-repeat.ts).
+  const thawed = (): boolean => now() - lastTick > WAKE_GAP_MS
+  setThawReader(thawed)
   const t1 = si(tick, WAKE_TICK_MS)
   const t2 = si(poll, NETWORK_POLL_MS)
   t1.unref?.()
   t2.unref?.()
-  return { tick, poll, fire, stop: () => { ci(t1); ci(t2) } }
+  return { tick, poll, fire, stop: () => { ci(t1); ci(t2); clearThawReader(thawed) } }
 }

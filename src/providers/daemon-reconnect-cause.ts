@@ -100,29 +100,70 @@ export function clearReconnectCause(host?: string): void {
 
 // ── Wake / network-change signals (host-wake-signal.ts stamps these) ──
 
-let lastSignalAt = 0
 /**
- * Every signal noted so far, counted the moment it is noted: daemon-connection.ts tells what a link
- * said before a signal from what it said after by this count, never by the clock (review 6: a ping
- * and a signal in the same millisecond can come in either order).
+ * The signal store lives on globalThis, as the logger's outage memory does (outage-repeat.ts reads
+ * it): a plugin bundle has its own copy of this module and must see the same wakes, and the test
+ * setup clears it without importing the app (tests/setup/outage-repeat-reset.ts).
  */
-let signalCount = 0
+interface SignalStore {
+  lastSignalAt: number
+  /**
+   * Every signal noted so far, counted the moment it is noted: daemon-connection.ts tells what a link
+   * said before a signal from what it said after by this count, never by the clock (review 6: a ping
+   * and a signal in the same millisecond can come in either order).
+   */
+  signalCount: number
+  /**
+   * Whether the process is thawed right now and the wake tick has not run yet (host-wake-signal.ts
+   * registers it): on a wake, a reconnect timer can fire and fail before the 5 s tick notes it.
+   */
+  thawed: (() => boolean) | null
+}
+const SIGNAL_KEY = Symbol.for('open-walnut.hostSignal')
+function store(): SignalStore {
+  const g = globalThis as { [SIGNAL_KEY]?: SignalStore }
+  return (g[SIGNAL_KEY] ??= { lastSignalAt: 0, signalCount: 0, thawed: null })
+}
 
 export function noteHostSignal(at: number): void {
-  lastSignalAt = Math.max(lastSignalAt, at)
-  signalCount += 1
+  const s = store()
+  s.lastSignalAt = Math.max(s.lastSignalAt, at)
+  s.signalCount += 1
 }
 
 export function lastHostSignalAt(): number {
-  return lastSignalAt
+  return store().lastSignalAt
 }
 
 /** How many wake or network signals were noted so far. */
 export function hostSignalCount(): number {
-  return signalCount
+  return store().signalCount
+}
+
+export function setThawReader(read: () => boolean): void {
+  store().thawed = read
+}
+
+/** Forget `read`, only if it is still the registered one (a newer start keeps its own). */
+export function clearThawReader(read: () => boolean): void {
+  const s = store()
+  if (s.thawed === read) s.thawed = null
+}
+
+/**
+ * True when this machine's own wake or network change explains a link failure seen now:
+ * a signal inside WAKE_GRACE_MS, or a thaw the wake tick has not seen yet. A Mac asleep with
+ * its lid shut dark-wakes every 10 to 20 minutes for a few seconds; each wake redials every
+ * host and each dial fails while the network is still down (2026-11-28: 30 "reconnect
+ * failed" warns an hour, five hosts at a time, every one within 30 s of a wake signal).
+ */
+export function ownWakeExplains(now: number = Date.now()): boolean {
+  const s = store()
+  if (s.lastSignalAt > 0 && now - s.lastSignalAt < WAKE_GRACE_MS) return true
+  try { return s.thawed?.() ?? false } catch { return false }
 }
 
 /** Test seam: forget the last signal's time. The count only grows: a link still open must never see it go back. */
 export function resetHostSignalForTest(): void {
-  lastSignalAt = 0
+  store().lastSignalAt = 0
 }

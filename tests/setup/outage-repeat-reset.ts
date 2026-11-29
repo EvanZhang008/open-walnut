@@ -5,6 +5,9 @@
  *     memory is process-wide. Without this, a test that logs "Connection to devbox failed 0s ago"
  *     would quiet the same line in the next test of the worker, and a card or tap that test
  *     expects would never come;
+ *   - no wake or network signal of this machine (src/providers/daemon-reconnect-cause.ts): a
+ *     link failure warned inside a signal's grace is written at info, so a signal one test noted
+ *     would quiet the next test's warn. The count only grows (links compare it), so it stays;
  *   - no update gap state of a host (src/providers/daemon-update-gap.ts hostUpdateGap): a build
  *     one test asked for, or held, would be asked for or held in the next test of the same host.
  * Cleared through the same globalThis keys, so this file imports nothing of the app.
@@ -15,4 +18,6 @@ beforeEach(() => {
   const g = globalThis as { [k: symbol]: Map<string, unknown> | undefined }
   g[Symbol.for('open-walnut.outageRepeats')]?.clear()
   g[Symbol.for('open-walnut.hostUpdateGaps')]?.clear()
+  const signal = (globalThis as { [k: symbol]: { lastSignalAt: number; thawed: unknown } | undefined })[Symbol.for('open-walnut.hostSignal')]
+  if (signal) { signal.lastSignalAt = 0; signal.thawed = null }
 })

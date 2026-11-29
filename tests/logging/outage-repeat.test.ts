@@ -16,7 +16,8 @@ vi.mock('../../src/logging/logger.js', () => ({ writeLogEntry: vi.fn() }));
 
 import { createSubsystemLogger, setLogLevelTap, setErrorNotificationSink } from '../../src/logging/subsystem.js';
 import { writeLogEntry } from '../../src/logging/logger.js';
-import { OUTAGE_REPEAT_WINDOW_MS, releaseOutageRepeats, resetOutageRepeatsForTests } from '../../src/logging/outage-repeat.js';
+import { OUTAGE_REPEAT_WINDOW_MS, OWN_WAKE, releaseOutageRepeats, resetOutageRepeatsForTests } from '../../src/logging/outage-repeat.js';
+import { WAKE_GRACE_MS, clearThawReader, noteHostSignal, setThawReader } from '../../src/providers/daemon-reconnect-cause.js';
 
 const written = vi.mocked(writeLogEntry);
 const tapped: Array<{ level: string; subsystem: string; message: string }> = [];
@@ -151,6 +152,57 @@ describe('a host link dialled again for the same failure (linkFailure)', () => {
 });
 
 /**
+ * 2026-11-28: the Mac slept with its lid shut and dark-woke every 10 to 20 minutes for a few
+ * seconds. Each wake redialled every host and each dial failed while the network was still
+ * down, alternating "the daemon did not answer" and "not online on the host network", so the
+ * fold by cause told both again each window: 30 "reconnect failed, will retry" warns an hour,
+ * five hosts at a time, every one within 30 s of a wake signal, and the log-spike alarm rang.
+ * A dial failure this machine's own wake explains is written at info; the next one past the
+ * grace is told at warn as before. Lines as written that night, names neutral.
+ */
+describe("a link failure this machine's own wake explains", () => {
+  const MSG = 'DaemonConnection: reconnect failed, will retry';
+  const NO_DAEMON = 'Host network: devbox is reachable, but the Walnut daemon there did not answer (is Walnut running there?)';
+  const OFFLINE = 'devbox is not online on the host network: this machine could not reach it';
+  const fail = (linkFailure: string, host = 'devbox', level: 'warn' | 'error' = 'warn') =>
+    createSubsystemLogger('session')[level](MSG, { host, error: linkFailure, linkFailure, kind: 'daemon' });
+
+  it('every host dialled in a wake goes at info, marked own-wake, and none of them is the first told', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-28T07:12:40Z'));
+    noteHostSignal(Date.now());
+    vi.setSystemTime(Date.now() + 5_000);
+    for (const host of ['devbox', 'buildbox', 'homebox']) { fail(NO_DAEMON, host); fail(OFFLINE, host); }
+    expect(tapped).toEqual([]);
+    expect(written.mock.calls.every((c) => c[0].level === 'info' && c[0].outageRepeat === OWN_WAKE)).toBe(true);
+    // Past the grace with no new wake: the host is really down, told at once.
+    vi.setSystemTime(Date.now() + WAKE_GRACE_MS);
+    fail(NO_DAEMON);
+    expect(tapped).toEqual([{ level: 'warn', subsystem: 'session', message: MSG }]);
+  });
+
+  it('a thaw the wake tick has not noted yet counts too; an error keeps its level (it raises a card)', () => {
+    const thawed = () => true;
+    setThawReader(thawed);
+    try {
+      fail(OFFLINE);
+      expect(tapped).toEqual([]);
+      expect(written.mock.calls[0][0].outageRepeat).toBe(OWN_WAKE);
+      fail(OFFLINE, 'devbox', 'error');
+      expect(tapped).toEqual([{ level: 'error', subsystem: 'session', message: MSG }]);
+    } finally { clearThawReader(thawed); }
+    fail(OFFLINE);
+    expect(tapped).toHaveLength(2);
+  });
+
+  it('with no wake near, nothing changes: the first is told, repeats fold by cause', () => {
+    fail(OFFLINE); fail(OFFLINE);
+    expect(tapped).toHaveLength(1);
+    expect(written.mock.calls[1][0].outageRepeat).toBe('host:devbox');
+  });
+});
+
+/**
  * The class: a warn about a host's link that would not come up, written on every dial.
  * Each such line in src/ names its failure in `linkFailure`, or the logger cannot fold
  * it and one standing outage (an expired login, a machine offline) rings the log-spike
@@ -183,7 +235,7 @@ describe('every dial-failure warn names its failure for the fold', () => {
     return text.slice(open + 1);
   }
 
-  it('finds the known members, and each carries linkFailure', () => {
+  it('finds the known members, and each carries linkFailure and its host', () => {
     const root = path.resolve(__dirname, '../..');
     const found: string[] = [];
     const missing: string[] = [];
@@ -198,7 +250,8 @@ describe('every dial-failure warn names its failure for the fold', () => {
         if (messages.length === 0) continue;
         const where = `${path.relative(root, file)}: ${messages.join(' | ')}`;
         found.push(where);
-        if (!/\blinkFailure\b/.test(args)) missing.push(where);
+        // The fold keys by host (a dial failure this machine's own wake explains, a repeat).
+        if (!/\blinkFailure\b/.test(args) || !/\bhost\s*:/.test(args)) missing.push(where);
       }
     }
     expect(missing).toEqual([]);

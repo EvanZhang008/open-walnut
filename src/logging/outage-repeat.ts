@@ -36,11 +36,22 @@
  * text names a failed lookup of a name is folded the same way, keyed `dns:<name>`
  * (errors keep their level: they raise cards of their own).
  *
+ * A dial that fails in the seconds after this machine's own wake or network change says
+ * nothing about the host: a Mac asleep with its lid shut dark-wakes every 10 to 20 minutes,
+ * each wake redials every host while its network is still down, and on 2026-11-28 the two
+ * causes that alternated ("the daemon did not answer", "not online") were each told again per
+ * window, 30 warns an hour. Such a warn goes at info marked `own-wake` and is not recorded as
+ * told (ownWakeExplains, daemon-reconnect-cause.ts).
+ *
  * The memory lives on globalThis, as the logger's sink and tap do (subsystem.ts):
  * a plugin bundle has its own copy of this module and must share one outage.
  * The error-cause helpers it reads are pure.
  */
 import { causeKeyForError, linkCauseKey, namesLinkDown } from '../core/notifications/error-cause.js';
+import { ownWakeExplains } from '../providers/daemon-reconnect-cause.js';
+
+/** What a link failure that this machine's own wake explains is marked with (`outageRepeat`). */
+export const OWN_WAKE = 'own-wake';
 
 /** How long one told line covers its repeats. Past it the outage is told again (twice an hour at most per kind). */
 export const OUTAGE_REPEAT_WINDOW_MS = 30 * 60_000;
@@ -134,6 +145,11 @@ export function outageRepeatOf(
   const linkFailure = meta?.linkFailure;
   if (typeof linkFailure === 'string') {
     const cause = linkCauseKey(hostHint);
+    // A dial that failed in the seconds after this machine's own wake or network change is the
+    // machine waking (its network still down), not news about the host: at info, and NOT
+    // recorded as told, so the first failure past the grace is still told at warn. The host's
+    // status still says the cause (daemon-reconnect-cause.ts). Errors keep their level (cards).
+    if (cause && level === 'warn' && ownWakeExplains(now)) return OWN_WAKE;
     const sameCause = sameCauseText(linkFailure);
     return cause ? toldRepeat(`${cause}\u0000${level}\u0000${subsystem}\u0000${message}\u0000${sameCause}`, cause, now) : null;
   }
