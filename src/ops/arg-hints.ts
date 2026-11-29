@@ -142,10 +142,14 @@ function otherNameTargets(key: string, declared: readonly string[], op: string |
 /**
  * Wrong keys that mean something the op does another way, or the same thing in
  * another unit: the line says how, the value is never read. An entry applies
- * where the op declares `declared` and, with `ops`, only to those ops.
- * The keys are 2026-11-20 to 11-23 refusals of real calls.
+ * where the op declares `declared`, with `absent` only where it declares none of those, and with
+ * `ops` only to those ops. The first entry that applies is the one said, so an op's own line comes
+ * before a line for every op. The keys are refusals of real calls (2026-11-20 on).
  */
-export const KEY_NOTES: readonly { keys: readonly string[]; declared?: string; ops?: readonly string[]; note: (key: string) => string }[] = [
+/** Keys a call uses for words to find. */
+const SEARCH_WORD_KEYS = ['q', 'query', 'search', 'keyword', 'keywords', 'term', 'search_query'] as const
+
+export const KEY_NOTES: readonly { keys: readonly string[]; declared?: string; absent?: readonly string[]; ops?: readonly string[]; note: (key: string) => string }[] = [
   // 2026-11-06: task_list with include_completed; completed tasks are in by default.
   {
     declared: 'completion',
@@ -226,7 +230,7 @@ export const KEY_NOTES: readonly { keys: readonly string[]; declared?: string; o
     ops: ['memory_read'],
     keys: ['query', 'q', 'search', 'keyword', 'keywords', 'term', 'text'],
     note: (key) => `"${key}" is no key here: memory_read reads one whole memory file ("doc": global or user); `
-      + 'to search memory, notes and past work, use search "q"',
+      + 'to search memory and past work, use search "q" (notes: note_search "q")',
   },
   {
     ops: ['host_load'],
@@ -259,7 +263,40 @@ export const KEY_NOTES: readonly { keys: readonly string[]; declared?: string; o
     keys: ['q', 'query', 'search', 'keyword', 'text'],
     note: (key) => `"${key}" is no key here: the inbox has no word search; "unread", "archived" and "task_id" narrow it, and each row names its title`,
   },
+  // 2026-11-29 refusals, after the hints above went live.
+  {
+    // thread_create with the needs question of task_update's report ("ask"), told "did you mean task".
+    ops: ['thread_create'],
+    keys: ['ask', 'question'],
+    note: (key) => `"${key}" is no key here: what the user decides goes in "text", with state "needs", "options" (your pick first) and "user_kind"`,
+  },
+  {
+    // trigger_create with "everyMinutes" from the command line.
+    declared: 'every',
+    keys: ['everyMinutes', 'every_minutes', 'interval', 'interval_ms', 'intervalMs', 'cadence', 'period', 'frequency', 'schedule', 'poll'],
+    note: (key) => `"${key}" is no key here: how often is "every": "30s", "5m", "1h", or milliseconds`,
+  },
+  {
+    // 2026-11-29: task_history called with words to find. search finds tasks, memory and past conversations.
+    ops: ['task_history', 'task_get', 'task_get_bulk', 'task_sessions'],
+    keys: SEARCH_WORD_KEYS,
+    note: (key) => `"${key}" is no key here: this has no word search; search "q" finds tasks, memory and past conversations`,
+  },
+  {
+    // Any other op with no word search: what search does not hold (host jobs, triggers, boards, passwords)
+    // is narrowed by the op's own keys, listed after this line.
+    absent: ['q', 'query', 'search'],
+    keys: SEARCH_WORD_KEYS,
+    note: (key) => `"${key}" is no key here: this has no word search; the keys it takes narrow it`,
+  },
 ]
+
+/** Whether the line `n` speaks for a wrong key of the object `shape` at `path` of a call to `op`. */
+export function keyNoteApplies(n: (typeof KEY_NOTES)[number], shape: Shape, path: PropertyKey[], op: string | undefined): boolean {
+  return (n.declared === undefined || Object.prototype.hasOwnProperty.call(shape, n.declared))
+    && (n.absent === undefined || !n.absent.some((k) => Object.prototype.hasOwnProperty.call(shape, k)))
+    && (n.ops === undefined || (path.length === 0 && op !== undefined && n.ops.includes(op)))
+}
 
 /**
  * The declared key `key` is a typo of: `near` when any declared key is within
@@ -435,9 +472,7 @@ export function unknownKeyNotes(root: Shape, path: PropertyKey[], keys: string[]
 }
 
 function keyNote(shape: Shape, path: PropertyKey[], key: string, op: string | undefined): (typeof KEY_NOTES)[number] | undefined {
-  return KEY_NOTES.find((n) => n.keys.includes(key)
-    && (n.declared === undefined || Object.prototype.hasOwnProperty.call(shape, n.declared))
-    && (n.ops === undefined || (path.length === 0 && op !== undefined && n.ops.includes(op))))
+  return KEY_NOTES.find((n) => n.keys.includes(key) && keyNoteApplies(n, shape, path, op))
 }
 
 /**
@@ -452,14 +487,16 @@ export function keyMeaningHint(root: Shape, data: unknown, path: PropertyKey[], 
   const value = valueAt(data, path)
   // A choice given a short form of exactly one option (`updated` for `updated_desc`) is told which.
   if (code === 'invalid_value' && typeof value === 'string') return shortFormHint(root, path, value)
-  // A key left out is told it is required, as before.
-  if (value === undefined) return ''
   if (code !== 'invalid_type' && code !== 'invalid_value') return ''
   const shape = shapeAt(root, path.slice(0, -1))
   if (!shape || !Object.prototype.hasOwnProperty.call(shape, key)) return ''
   const d = descriptionOf(shape[key]).trim()
   if (!d) return ''
-  return `; ${key} is: ${d.length > 300 ? `${d.slice(0, 300)}…` : d}`
+  const said = d.length > 300 ? `${d.slice(0, 300)}…` : d
+  // A key left out is told it is needed and what it is: a caller with no schema in front of it (a
+  // command line, a tool not loaded yet) read only "expected string, received undefined" (2026-11-29:
+  // host_exec_read without its "host", thread_create without its "text").
+  return value === undefined ? `; ${key} is required: ${said}` : `; ${key} is: ${said}`
 }
 
 /**

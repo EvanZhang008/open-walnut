@@ -14,7 +14,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { definePluginOp, executeOp, getOp, getOpOwner, listOps, parseOpArgs } from '../../../src/ops/index.js'
-import { KEY_NOTES, editDistance, inferRenames } from '../../../src/ops/arg-hints.js'
+import { KEY_NOTES, editDistance, inferRenames, keyNoteApplies } from '../../../src/ops/arg-hints.js'
 import { LOCAL_ORIGIN } from '../../../src/lib/caller-origin.js'
 import type { WalnutOp } from '../../../src/ops/registry.js'
 
@@ -549,8 +549,7 @@ describe('every op in the registry', () => {
     for (const o of listOps({ includeDeprecated: true })) {
       const core = getOpOwner(o.name) === 'core'
       for (const n of KEY_NOTES) {
-        if (n.ops && !n.ops.includes(o.name)) continue
-        if (n.declared && !(n.declared in o.input)) continue
+        if (!keyNoteApplies(n, o.input, [], o.name)) continue
         for (const key of n.keys) {
           if (key in o.input) continue
           for (const r of inferRenames(o.name, o.input, { [key]: 'x' }, [key], core)) read.push(`${o.name} ${key} -> ${r.to}`)

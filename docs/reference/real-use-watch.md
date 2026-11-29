@@ -37,7 +37,19 @@ On the leader only, in `WALNUT_HOME/local/usage-watch.sqlite` (this machine, nev
   A session's Walnut MCP server that is gone (Claude Code's `mcp_status` at a turn end says failed,
   absent, connected with no tool, or still pending a turn later) counts once per drop as a failed
   `tools/list` with code `tools_gone` (`usage-watch/mount-watch.ts`); a role's shorter list
-  (`mcp_tools_by_role`) is that session's whole list and counts nothing. A report whose range starts before the first recorded failure
+  (`mcp_tools_by_role`) is that session's whole list and counts nothing. Each turn's `init` line
+  says the tools the turn starts with, and is judged against the last one of the same process
+  (`judgeTurnTools`): a turn that starts with walnut connected or failed and none of its tools, after
+  a turn that had them, counts at its start, and the session runner restarts the server
+  (`mcp_reconnect`), whose tools then reach the running turn (2026-11-29: two turns ran 4 h 08 min and
+  54 min with none, and the turn-end ask saw the mount back by then). A process's first turn, and the
+  first after its server (re)started, are left to the turn end: a new server's first list often comes
+  within the turn (64 of 1,394 process starts). A restart waits, at most 10 minutes, for a background
+  agent that may be calling the server (never for a background shell command), and tools that never
+  come back are restarted once, not at every turn. The
+  host's server names its build in `serverInfo.version`; one older than its machine's daemon runs now
+  is restarted between turns, once per build, with no background work running (`walnutServerBehind`;
+  the hub's own mount is never judged). A report whose range starts before the first recorded failure
   says where its record starts (`dataFrom`). `usage_watch {"action":"errors","by":"op|code|session|host"}`
   reads them grouped; `"session":"<id or its start>"` lists one session's (or task's) one by one
   (`usage-watch/tool-errors.ts`). Kept 14 days, at most 50,000.

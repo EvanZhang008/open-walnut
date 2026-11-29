@@ -41,6 +41,14 @@ export const MCP_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', 
 /** How long `tools/list` waits on the hub's catalog (the client waits on it to connect). */
 export const MCP_LIST_TIMEOUT_MS = 15_000
 
+/**
+ * The build this server runs (the daemon build's version, defined at build time; 'dev' from source).
+ * Claude Code shows it in `mcp_status` (serverInfo.version), so a session's runner can tell a server
+ * started from an older build than its host now runs and restart it between turns (2026-11-29: two
+ * servers started on 11-26 and 11-28 still ran the code before the fix for lost tool lists).
+ */
+export const MCP_SERVER_VERSION = process.env.DAEMON_VERSION || 'dev'
+
 /** How long the word that this session was given a short list (tellShort) may take; nobody waits on it. */
 export const MCP_SHORT_REPORT_MS = 5_000
 
@@ -559,7 +567,7 @@ export function createWalnutMcpHandler(deps: WalnutMcpDeps): (msg: JsonRpcReques
         return replyOk(msg.id, {
           protocolVersion: negotiateProtocol(params.protocolVersion),
           capabilities: { tools: { listChanged: true } },
-          serverInfo: { name: 'walnut', version: '1' },
+          serverInfo: { name: 'walnut', version: MCP_SERVER_VERSION },
           instructions: walnutMcpInstructions(),
         })
       case 'ping':

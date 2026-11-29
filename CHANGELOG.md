@@ -6,6 +6,11 @@ breaking changes).
 
 ## [Unreleased]
 
+### Fixed
+
+- A turn that starts without the Walnut tools the turn before it had (Claude Code gave up on Walnut's tool list just before, as at a wake from sleep) is counted when it starts, and Walnut's MCP server is restarted so the running turn gets the tools back; a host's Walnut MCP server started from an older build than its machine runs now is restarted between turns
+- A tool call that leaves out a required argument is told what the argument is; words to find given to a tool with no search are told so (pointed at `search` where it holds what the tool reads), an interval given under another name points at `every`, and a thread's question given as `ask` is told where it goes
+
 ## [0.6.39] - 2026-11-29
 
 ### Changed

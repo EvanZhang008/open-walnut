@@ -160,6 +160,9 @@ export const CONTROL_REQUESTS: Readonly<Record<string, ControlRequestKind>> = {
   rewind_files: { rows: [], why: 'restores files, files no line' },
   generate_session_title: { rows: [], why: 'a read (persist: false)' },
   mcp_set_servers: { rows: [], why: 'changes the tool list, files no line' },
+  // Claude Code 2.1.322, a real restart mid-turn: the transcript gained only a deferred_tools_delta
+  // attachment (the server's tools again), no user or system line.
+  mcp_reconnect: { rows: [], why: 'restarts one MCP server; files only the tool list change (an attachment)' },
 };
 
 const SETTING_ROWS = new Map(Object.values(CONTROL_REQUESTS).flatMap((k) => k.rows.map((r) => [r.command, r] as const)));

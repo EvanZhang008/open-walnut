@@ -2340,6 +2340,8 @@ export class ClaudeCodeSession {
 
   /** Broadcast the current background-task set so the UI can render workflow progress. */
   private _emitBackgroundTasksUpdate(sessionId: string): void {
+    // A restart of the Walnut server that waited for a background agent goes out once it ends.
+    if (this._walnutReconnectDue) void this.reconnectDueWalnutServer()
     // Between turns the live line is the newest background command: one ending moves it on.
     if (this._processStatus === 'running' && this._turnResultEmitted && !this._live.active) {
       reportLiveActivity(sessionId, this.taskId, this._backgroundLive())
@@ -7858,6 +7860,8 @@ export class ClaudeCodeSession {
           // announces itself at every turn's start, and a mount still starting is told by a later one.
           // Never an init read again after a restart, nor a process this server did not start.
           if (status.walnut && status.walnut !== 'pending' && this._isReplayedByOffset() !== true) this.countMountStart(status.walnut)
+          // This turn's own Walnut tools: a turn that starts without them is counted and mended now.
+          if (status.walnut && status.walnut !== 'blocked' && this._isReplayedByOffset() !== true) this.checkTurnWalnutTools(sys)
           if (this.claudeSessionId) {
             sessionPort().records.loadTracker().then(({ updateSessionRecord }) =>
               updateSessionRecord(this.claudeSessionId!, { mcpMountStatus: status }).catch(() => {}),
@@ -10820,6 +10824,7 @@ export class ClaudeCodeSession {
     void this.refreshAppliedSettings('turn-end')
     void this.ensureLiveWalnutMount()
     void this.checkWalnutMountHere()
+    void this.reconnectDueWalnutServer()
   }
 
   /**
@@ -10879,9 +10884,130 @@ export class ClaudeCodeSession {
       // A mount every init so far called still starting, gone now, never started: counted as its start.
       if (gone && !this.countMountStart(gone)) recordToolsGone({ sid, taskId: this.taskId, host: this._host, why: gone, fresh })
       else if (!gone && walnutMountStatus(reply)?.status === 'connected') this.countMountStart('connected')
+      // A server started from an older build than its host runs now keeps that build's faults for the
+      // session's whole life: restarted between turns, with no background work that may be calling it.
+      if (!gone && !this._walnutReconnecting) await this.restartWalnutServerBehind(pid, reply)
     } catch { /* a count only */ } finally {
       this._mountAsking = false
     }
+  }
+
+  /**
+   * A turn that starts without the Walnut tools the turn before it started with (its init line,
+   * mount-watch.ts judgeTurnTools): one that began just after Claude Code gave up on Walnut's tool
+   * list (at a wake: 2026-11-28 and 29, 4 h 08 min and 54 min with none) ran the whole turn without
+   * them. Counted once per drop, and the server is restarted at once (`mcp_reconnect`): its tools
+   * reach the running turn, which loads them with ToolSearch (Claude Code 2.1.322, tested against a
+   * server that let its first list time out). A process's first turn and the first after a restart
+   * are left to the turn end, since their first list may come within the turn. A background agent that
+   * may be calling the server puts the restart off until it ends (reconnectDueWalnutServer). Never throws.
+   */
+  private checkTurnWalnutTools(sys: Record<string, unknown>): void {
+    const pid = this.pid
+    const sid = this.claudeSessionId
+    if (pid === null || !sid) return
+    void import('../core/usage-watch/mount-watch.js').then(({ initMountReply, judgeTurnTools, judgeWalnutMount, recordToolsGone }) => {
+      if (this.pid !== pid) return
+      // A turn that starts while its server restarts, or right after, is that server's first.
+      if (this._walnutReconnecting) { this._walnutTurnTools = { pid, had: false }; return }
+      const { next, dropped } = judgeTurnTools(this._walnutTurnTools, pid, sys)
+      this._walnutTurnTools = next
+      if (next.had) {
+        // The drop is over: the next one counts, whenever it comes (not only after a turn end's ask).
+        this._walnutReconnectDue = null
+        this._walnutMountSeen = judgeWalnutMount(this._walnutMountSeen, pid, initMountReply(sys)).seen
+      }
+      // A restart still waiting (for background agents) is tried at each turn start without the tools too.
+      if (!dropped) { if (this._walnutReconnectDue) void this.reconnectDueWalnutServer(); return }
+      const fresh = this._walnutMountSeen === undefined
+      const { seen, gone } = judgeWalnutMount(this._walnutMountSeen, pid, initMountReply(sys))
+      this._walnutMountSeen = seen
+      // The turn end may have counted this drop already; the turn still needs its tools.
+      if (gone && !this.countMountStart(gone)) recordToolsGone({ sid, taskId: this.taskId, host: this._host, why: `turn_${gone}`, fresh })
+      this._walnutReconnectDue = { pid, at: Date.now() }
+      void this.reconnectDueWalnutServer()
+    }).catch(() => {})
+  }
+
+  /**
+   * The restart a turn without its tools asked for: at once, or when the background agents that were
+   * running at the drop have ended (asked again at each of their changes, each turn start and each turn
+   * end), and at most RECONNECT_WAIT_MS after the drop, since a lost end event leaves a task running
+   * forever.
+   */
+  private async reconnectDueWalnutServer(): Promise<void> {
+    const due = this._walnutReconnectDue
+    if (!due) return
+    if (due.pid !== this.pid) { this._walnutReconnectDue = null; return }
+    if (this.mcpCallersRunning(due.at) && Date.now() - due.at < ClaudeCodeSession.RECONNECT_WAIT_MS) return
+    await this.reconnectWalnutServer(due.pid, 'turn started without its tools')
+  }
+
+  /** How long a restart of the Walnut server waits for background agents that may be calling it. */
+  static RECONNECT_WAIT_MS = 10 * 60_000
+
+  /**
+   * Background work that may be calling the Walnut server now, cut by its restart: a subagent, a
+   * workflow or a teammate still running, which keeps the tool list it started with; with `before`, only
+   * one started by then. A background shell command (`local_bash`: a build, a test run, a Monitor) never
+   * calls it (2026-11-29, 150 clouddev sessions: 30,058 of 32,011 background tasks were shell commands).
+   */
+  private mcpCallersRunning(before?: number): boolean {
+    for (const t of this._bgTasks.values()) {
+      if (ClaudeCodeSession._BG_TERMINAL_STATUSES.has(t.status) || t.taskType === 'local_bash') continue
+      if (before !== undefined && t.startedAt !== undefined && t.startedAt > before) continue
+      return true
+    }
+    return false
+  }
+
+  private async restartWalnutServerBehind(pid: number, reply: unknown): Promise<void> {
+    const { walnutServerBehind } = await import('../core/usage-watch/mount-watch.js')
+    const { getConnectedDaemonConnection } = await import('./daemon-connection.js')
+    const running = getConnectedDaemonConnection(this._host || '__local__')?.daemonVersion
+    const behind = walnutServerBehind(reply, running)
+    // Between turns only, and with nothing in the background that may be calling it (a call in flight
+    // is cut by the restart). The next turn end asks again (at most every TURN_END_MOUNT_GAP_MS).
+    if (!behind || this._processStatus !== 'idle' || this.mcpCallersRunning() || this.pid !== pid) return
+    await this.reconnectWalnutServer(pid, `server build ${behind}, host runs ${running}`, `build:${behind}`)
+  }
+
+  /** The (process, server build) pairs restarted already: one try each, so a host that lags never loops. */
+  private _walnutReconnects = new Set<string>()
+  /** The last turn start's Walnut tools (mount-watch.ts judgeTurnTools). */
+  private _walnutTurnTools: import('../core/usage-watch/mount-watch.js').TurnTools | undefined
+  /** The process whose turn started without its tools, and when: it waits for its server's restart. */
+  private _walnutReconnectDue: { pid: number; at: number } | null = null
+  /** A restart is out: a turn starting meanwhile is judged as the new server's first. */
+  private _walnutReconnecting = false
+
+  /**
+   * Restart this process's walnut MCP server (`mcp_reconnect`): a new one lists the tools (its kept list
+   * at once) and runs the build its host runs now. One at a time; with `once`, one try per process and
+   * key. A CLI that does not know the request answers an error, and nothing changes.
+   */
+  private async reconnectWalnutServer(pid: number, why: string, once?: string): Promise<boolean> {
+    const key = once === undefined ? undefined : `${pid}:${once}`
+    if (this._walnutReconnecting || (key && this._walnutReconnects.has(key)) || !this._transport || this.pid !== pid) return false
+    if (key) this._walnutReconnects.add(key)
+    this._walnutReconnecting = true
+    let reply: unknown = null
+    try {
+      reply = await this.readControlPayloadWithRequest(
+        `mcprc-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+        { subtype: 'mcp_reconnect', serverName: 'walnut' }, 30_000,
+      ).catch(() => null)
+    } finally {
+      this._walnutReconnecting = false
+      // The next turn start is the new server's first: judged at its turn end, not against the old one.
+      // A restart that waited is done too: whatever asked, the server is a new one.
+      if (this.pid === pid) {
+        this._walnutTurnTools = { pid, had: false }
+        if (this._walnutReconnectDue?.pid === pid) this._walnutReconnectDue = null
+      }
+    }
+    log.session.info('walnut MCP server restarted', { sessionId: this.claudeSessionId, taskId: this.taskId, pid, why, ok: reply !== null })
+    return reply !== null
   }
 
   private ensureLiveWalnutMount(): Promise<void> {

@@ -8,7 +8,7 @@
  * tools): the caller guessed keys from other tools. A new case seen in real use joins the table.
  */
 import { describe, expect, it } from 'vitest'
-import { getOp, parseOpArgs } from '../../../src/ops/index.js'
+import { getOp, listOps, parseOpArgs } from '../../../src/ops/index.js'
 import { takeFullArg } from '../../../src/ops/answer.js'
 import { DEFAULT_LIMIT, MAX_LIMIT } from '../../../src/ops/trigger-list-rows.js'
 
@@ -26,7 +26,14 @@ const CASES: Case[] = [
   { op: 'host_copy', args: { host: 'clouddev', src: '/a/b', dest: '/c/d' }, told: /"from_host" is the sending host and "to_host" the receiving one/ },
   { op: 'task_note_write', args: { id: 't-1', section: 'Summary', content: 'x' }, told: /put a heading in content/ },
   { op: 'human_inbox_list', args: { q: 'sign-in' }, told: /the inbox has no word search/ },
-  { op: 'memory_read', args: { query: 'companion deploy' }, told: /to search memory, notes and past work, use search "q"/ },
+  { op: 'memory_read', args: { query: 'companion deploy' }, told: /to search memory and past work, use search "q" \(notes: note_search "q"\)/ },
+  // 2026-11-29, after the hints above went live (the same audit, a day on).
+  { op: 'task_history', args: { id: 't-1', q: 'tag release', limit: 6 }, told: /"q" is no key here: this has no word search; search "q" finds/ },
+  { op: 'thread_create', args: { title: 'x', state: 'needs', user_kind: 'user_own', user_kind_why: 'his own pick here', ask: 'Which one?' }, told: /"ask" is no key here: what the user decides goes in "text"/ },
+  { op: 'trigger_create', args: { name: 'x', run: 'true', everyMinutes: 10, prompt: 'p', description: 'd' }, told: /"everyMinutes" is no key here: how often is "every"/ },
+  { op: 'host_exec_read', args: { job_id: 'hx-inv46249', wait_ms: 2000 }, told: /host: [^;]*; host is required: / },
+  // What search does not hold is never pointed there: the op's own keys narrow it, listed after.
+  { op: 'trigger_list', args: { q: 'deploy' }, told: /"q" is no key here: this has no word search; the keys it takes narrow it; trigger_list takes: / },
 ]
 
 describe('every call refused for its arguments in real use is read as meant, or told what to send', () => {
@@ -45,6 +52,12 @@ describe('every call refused for its arguments in real use is read as meant, or 
     })
   }
 
+  it('a thread_create "ask" is told where the question goes, never guessed as "task"', () => {
+    const r = parseOpArgs(getOp('thread_create')!, { title: 'x', text: 'y', from: 'node', ask: 'Which one?' })
+    expect(r.ok).toBe(false)
+    if (!r.ok) expect(r.message).not.toMatch(/did you mean "task"/)
+  })
+
   it('_full given as the text "true" is told it is the JSON value (taken before the op\'s own arguments)', () => {
     expect(takeFullArg({ id: 't-1', _full: 'true' })).toEqual({ full: false, bad: '_full: expected true or false (the JSON value, not the text "true")' })
     expect(takeFullArg({ _full: true })).toEqual({ full: true })
@@ -60,5 +73,21 @@ describe('every call refused for its arguments in real use is read as meant, or 
     // Any case.
     const upper = parseOpArgs(getOp('task_list')!, { sort: 'Created' })
     expect(upper.ok ? '' : upper.message).toMatch(/did you mean "created_desc"\?/)
+  })
+
+  it('every op with no word search, given words to find, is told so (and pointed to search only where search holds what it reads)', () => {
+    // A new op of any kind joins by itself: the ops are read from the registry, not listed here.
+    const searchKeys = ['q', 'query', 'search']
+    const noSearch = listOps().filter((o) => !searchKeys.some((k) => k in o.input))
+    expect(noSearch.length).toBeGreaterThan(20)
+    const untold = noSearch.filter((o) => {
+      const r = parseOpArgs(o, { q: 'words' })
+      // An op's own line for it (the inbox has no word search at all) stands in for this one.
+      return r.ok || !/"q" is no key here: /.test(r.message)
+    }).map((o) => o.name)
+    expect(untold).toEqual([])
+    // Search holds tasks, memory and past conversations: only an op reading those is pointed there.
+    const pointed = noSearch.filter((o) => { const r = parseOpArgs(o, { q: 'words' }); return !r.ok && /search "q" finds/.test(r.message) }).map((o) => o.name)
+    expect(pointed.filter((n) => !/^task_/.test(n))).toEqual([])
   })
 })

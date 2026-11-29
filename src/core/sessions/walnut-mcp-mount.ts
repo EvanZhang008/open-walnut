@@ -161,6 +161,13 @@ export function liveWalnutMcpServers(
   return walnut ? { walnut: { type: 'stdio', ...walnut } } : null
 }
 
+/** Whether a mount (or the `config` of Claude Code's `mcp_status` row) is the host's own server, hostWalnutMcpServer. */
+export function isHostWalnutMount(server: { command?: unknown; args?: unknown } | null | undefined): boolean {
+  if (!server || typeof server.command !== 'string') return false
+  const args = Array.isArray(server.args) && server.args.every((a) => typeof a === 'string') ? server.args as string[] : undefined
+  return sameServer({ command: server.command, args }, hostWalnutMcpServer())
+}
+
 function sameServer(a: SessionMcpServer, b: SessionMcpServer): boolean {
   return a.command === b.command && sameArgs(a.args, b.args)
 }

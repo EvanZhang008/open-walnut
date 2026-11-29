@@ -18,6 +18,7 @@
  * it is that session's whole list.
  */
 import { log } from '../../logging/index.js'
+import { isHostWalnutMount } from '../sessions/walnut-mcp-mount.js'
 import { SHORT_LIST_OP } from './gateway-record.js'
 import { recordToolError } from './record.js'
 import { readToolErrors } from './store.js'
@@ -49,7 +50,63 @@ export function walnutMountStatus(reply: unknown): { status: string; tools?: num
   return Array.isArray(row.tools) ? { status, tools: row.tools.length } : { status }
 }
 
-/** Judge one turn end's answer: what to remember, and the reason to count a drop (only once per drop). */
+/**
+ * A turn's init line (`system/init`, at every turn's start) read as an `mcp_status` answer, with the
+ * turn's own Walnut tools on the walnut row: what the turn starts with. Claude Code adds tools within
+ * a turn only when the server lists them (its first list arriving late, a list_changed, a restart).
+ * Null when the line names no servers.
+ *
+ * 2026-11-29 audit: two sessions began a turn just after Claude Code gave up on Walnut's tool list at
+ * a wake (init: walnut connected, none of its tools) and ran it to its end without them, 4 h 08 min
+ * and 54 min; the turn-end check saw the mount connected again by then and counted nothing.
+ */
+export function initMountReply(sys: { tools?: unknown; mcp_servers?: unknown }): { mcpServers: unknown[] } | null {
+  if (!Array.isArray(sys.mcp_servers)) return null
+  const tools = Array.isArray(sys.tools) ? sys.tools.filter((t): t is string => typeof t === 'string' && t.startsWith('mcp__walnut__')) : []
+  return { mcpServers: sys.mcp_servers.map((m) => ((m as { name?: unknown } | null)?.name === 'walnut' ? { ...(m as object), tools } : m)) }
+}
+
+/**
+ * The build the walnut server of an `mcp_status` answer runs, when it is older than the one its host
+ * runs now (`running`, that host daemon's version, the build a new server there starts from), else
+ * null. Only the host's own server (its row's `config`, hostWalnutMcpServer) starts from that build:
+ * the hub's mount (the Personal AI's lanes) names its own install and is never judged, nor is a row
+ * with no `config`. A host server from before builds were named says "1"; one run from source says
+ * "dev" and is never judged, nor is a host whose version is not known.
+ */
+export function walnutServerBehind(reply: unknown, running: string | null | undefined): string | null {
+  if (!running || !running.startsWith('walnut-daemon-')) return null
+  const list = (reply as { mcpServers?: unknown } | null)?.mcpServers
+  if (!Array.isArray(list)) return null
+  const row = list.find((s) => (s as { name?: unknown } | null)?.name === 'walnut') as { status?: unknown; serverInfo?: { version?: unknown }; config?: { command?: unknown; args?: unknown } } | undefined
+  if (!isHostWalnutMount(row?.config)) return null
+  const version = row?.status === 'connected' ? row.serverInfo?.version : undefined
+  if (typeof version !== 'string' || version === 'dev' || version === running) return null
+  return version
+}
+
+/** What the last turn start of one process showed of its Walnut tools (judgeTurnTools). */
+export interface TurnTools { pid: number; had: boolean }
+
+/**
+ * A turn's start (its init line) against the last one of the same process: `dropped` when the last
+ * turn started with Walnut's tools and this one starts with none, its server connected or failed
+ * (2026-11-29: 96 to 0 at a wake, for 4 h 08 min and 54 min). A process's first turn, and the first
+ * after its server (re)started (pending), are never judged: a new server's first list may come within
+ * the turn (2026-11-29, 64 of 1,394 process starts began with 0 and got them mid-turn); their turn end
+ * judges them (judgeWalnutMount). So a session whose tools never come back is restarted once, not at
+ * every turn.
+ */
+export function judgeTurnTools(prev: TurnTools | undefined, pid: number, sys: { tools?: unknown; mcp_servers?: unknown }): { next: TurnTools; dropped: boolean } {
+  const had = prev?.pid === pid && prev.had
+  const m = walnutMountStatus(initMountReply(sys))
+  if (!m) return { next: { pid, had }, dropped: false }
+  if (m.status === 'connected' && m.tools !== 0) return { next: { pid, had: true }, dropped: false }
+  const dropped = had && (m.status === 'connected' || m.status === 'failed')
+  return { next: { pid, had: false }, dropped }
+}
+
+/** Judge one turn end's answer (or a turn's start, initMountReply): what to remember, and the reason to count a drop (only once per drop). */
 export function judgeWalnutMount(prev: MountSeen | undefined, pid: number, reply: unknown): { seen: MountSeen; gone?: string } {
   const was: MountSeen = prev && prev.pid === pid ? prev : { pid }
   const m = walnutMountStatus(reply)

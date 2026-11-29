@@ -204,6 +204,16 @@ const mcpConfigOf = (srv) => { const { type: _type, ...rest } = srv ?? {}; retur
 const fileGone = (p) => typeof p === 'string' && p.startsWith('/') && !p.startsWith('/$bunfs/') && !fs.existsSync(p);
 // MOCK_CLAUDE_MCP_INIT_PENDING=1: every init says each server is still starting, as one slower than init does.
 const mcpServerStatuses = () => liveMcpServers.map((name) => ({ name, status: process.env.MOCK_CLAUDE_MCP_INIT_PENDING === '1' ? 'pending' : failedMcpServers.has(name) ? 'failed' : 'connected' }));
+// The tools a turn's init lists, as the real CLI's do (2.1.322): each connected server's by name,
+// three each. MOCK_CLAUDE_MCP_INIT_TOOLS="walnut=0" (or a file path holding that text, read at each
+// init) gives one server that count instead: a turn that starts without its tools.
+const mcpInitTools = () => {
+  let spec = process.env.MOCK_CLAUDE_MCP_INIT_TOOLS ?? '';
+  try { if (spec && !spec.includes('=')) spec = fs.readFileSync(spec, 'utf8').trim(); } catch { spec = ''; }
+  const said = Object.fromEntries(spec.split(',').filter((p) => p.includes('=')).map((p) => p.split('=')));
+  return mcpServerStatuses().filter((m) => m.status === 'connected')
+    .flatMap((m) => Array.from({ length: said[m.name] === undefined ? 3 : Number(said[m.name]) }, (_, i) => `mcp__${m.name}__tool_${i}`));
+};
 let effortFlag = null;
 let dangerouslySkipPermissions = false;
 
@@ -476,9 +486,13 @@ if (inputFormat === 'stream-json') {
             type: 'control_response',
             response: { subtype: 'success', request_id: parsed.request_id, response: { added, removed, errors } },
           }) + '\n');
+        } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'mcp_reconnect') {
+          // The real CLI restarts the named server and answers once it is connected (2.1.322).
+          failedMcpServers.delete(parsed.request.serverName);
+          process.stdout.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: parsed.request_id } }) + '\n');
         } else if (parsed.type === 'control_request' && parsed.request?.subtype === 'mcp_status') {
-          // The real CLI's per-server status (2.1.322): name, status, serverInfo, and a connected
-          // server's tools by name and annotations. MOCK_CLAUDE_MCP_STATUS="walnut=failed" (or a file
+          // The real CLI's per-server status (2.1.322): name, status, serverInfo, the config it runs,
+          // and a connected server's tools by name and annotations. MOCK_CLAUDE_MCP_STATUS="walnut=failed" (or a file
           // path holding that text, read at each request) says what one is, "walnut=connected:0" a
           // connected one with no tool; the rest are connected with three tools.
           let spec = process.env.MOCK_CLAUDE_MCP_STATUS ?? '';
@@ -489,7 +503,8 @@ if (inputFormat === 'stream-json') {
             if (status !== 'connected') return { name, status };
             const n = count === undefined ? 3 : Number(count);
             const tools = Array.from({ length: n }, (_, i) => ({ name: `tool_${i}`, annotations: { readOnly: i % 2 === 0 } }));
-            return { name, status, serverInfo: { name, version: '1' }, tools };
+            const config = mcpConfigs.has(name) ? { type: 'stdio', ...JSON.parse(mcpConfigs.get(name)) } : undefined;
+            return { name, status, serverInfo: { name, version: process.env.MOCK_CLAUDE_MCP_SERVER_VERSION ?? '1' }, ...(config ? { config } : {}), tools };
           };
           // MOCK_CLAUDE_MCP_STATUS_FAIL_FIRST=1: the first ask is answered with an error (a busy CLI).
           const failFirst = process.env.MOCK_CLAUDE_MCP_STATUS_FAIL_FIRST === '1' && !mcpStatusAnswered;
@@ -935,7 +950,7 @@ if (outputFormat === 'stream-json') {
     session_id: outputSessionId,
     cwd: process.cwd(),
     model: modelFlag || 'mock-model',
-    tools: ['Read', 'Edit', 'Bash'],
+    tools: ['Read', 'Edit', 'Bash', ...mcpInitTools()],
     mcp_servers: mcpServerStatuses(),
     permissionMode: runMode,
     // Mirrors CLI 2.1.240: the command set THIS process accepts (names only) and
@@ -1011,8 +1026,12 @@ if (outputFormat === 'stream-json') {
   // `announce`: the queued line starts its own turn with an init, as the real CLI does after a
   // `/compact` (probed 2026-11-04, CLI 2.1.312: started, init, then the turn).
   function armSnapshotNextTurn(opts = {}) {
+    const announceInit = () => process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: outputSessionId, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode }) + '\n');
+    let announced = false;
     onUserLine = (content) => {
       onUserLine = null;
+      // A line that came after the arm starts its turn with its init too.
+      if (opts.announce && !announced) { announced = true; announceInit(); }
       // A plain turn after a `/compact` stays on this process, as the real CLI does, instead of exiting.
       plainStaysAlive = opts.announce === true;
       message = content;
@@ -1026,7 +1045,7 @@ if (outputFormat === 'stream-json') {
       // question's follow-up queued behind a running turn lost its anchor.
       lastInputUserUuid = queued.uuid ?? null;
       if (queued.uuid) process.stdout.write(JSON.stringify({ type: 'command_lifecycle', command_uuid: queued.uuid, state: 'started', session_id: outputSessionId }) + '\n');
-      if (opts.announce) process.stdout.write(JSON.stringify({ type: 'system', subtype: 'init', session_id: outputSessionId, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read'], mcp_servers: mcpServerStatuses(), permissionMode: runMode }) + '\n');
+      if (opts.announce) { announced = true; announceInit(); }
       const c = queued.message.content;
       setTimeout(() => onUserLine?.(typeof c === 'string' ? c : JSON.stringify(c)), 0);
     }
@@ -1445,7 +1464,7 @@ if (outputFormat === 'stream-json') {
       const emit = (line) => process.stdout.write(JSON.stringify(line) + '\n');
       const text = `API Error: ${modelFlag || 'mock-model'}'s safeguards flagged this message (https://www.anthropic.com/legal/aup). This sometimes happens with safe, normal conversations.\n\nDetails: \`[reasoning_extraction]\``;
       emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'running' });
-      emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read'], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
+      emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
       setTimeout(() => {
         const refused = { id: randomUUID(), type: 'message', role: 'assistant', model: '<synthetic>', stop_reason: 'refusal', stop_sequence: '',
           stop_details: { type: 'refusal', category: 'reasoning_extraction', explanation: 'blocked' },
@@ -1464,7 +1483,7 @@ if (outputFormat === 'stream-json') {
       const sid = outputSessionId;
       const emit = (line) => process.stdout.write(JSON.stringify(line) + '\n');
       emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'running' });
-      emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read'], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
+      emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
       setTimeout(() => {
         const refused = { id: `msg_ptl_${randomUUID()}`, type: 'message', role: 'assistant', model: '<synthetic>', stop_reason: 'stop_sequence',
           content: [{ type: 'text', text: 'Prompt is too long' }], usage: { input_tokens: 0, output_tokens: 0 } };
@@ -1497,7 +1516,7 @@ if (outputFormat === 'stream-json') {
       mockContextTokens = tokens;
       emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'running' });
       // The real CLI announces itself at every turn's start (probed 2026-11-04, CLI 2.1.312).
-      emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read'], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
+      emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
       setTimeout(() => {
         emit(wrap({ type: 'message_start', message: { id, type: 'message', role: 'assistant', model: 'mock-model', content: [], usage } }));
         emit(wrap({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }));
@@ -1535,7 +1554,7 @@ if (outputFormat === 'stream-json') {
       onInterrupt = () => {
         clearTimeout(compacting);
         emit({ type: 'system', subtype: 'status', status: null, session_id: sid, uuid: randomUUID() });
-        emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read'], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
+        emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
         emit({ type: 'assistant', session_id: sid, parent_tool_use_id: null, message: { id: `msg_compact_cancel_${randomUUID()}`, type: 'message', role: 'assistant', model: '<synthetic>',
           content: [{ type: 'text', text: 'Compaction canceled.' }], stop_reason: 'end_turn', usage: { input_tokens: 0, output_tokens: 0 } } });
         emit({ type: 'result', subtype: 'success', is_error: false, duration_ms: 300, num_turns: 0, result: '', session_id: sid,
@@ -1550,7 +1569,7 @@ if (outputFormat === 'stream-json') {
         mockContextTokens = 18_000;
         // Claude Code 2.1.31x re-announces itself mid-compaction, before the boundary (probed 2026-11-04).
         emit({ type: 'system', subtype: 'status', status: null, session_id: sid, uuid: randomUUID() });
-        emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read'], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
+        emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
         // One uuid on the stream and in the transcript, as the real CLI writes it.
         const boundaryUuid = randomUUID();
         emit({ type: 'system', subtype: 'compact_boundary', session_id: sid, uuid: boundaryUuid,
@@ -1623,7 +1642,8 @@ if (outputFormat === 'stream-json') {
         emit({ type: 'assistant', message: { id: 'msg_snap_clean_' + (++snapshotTurnSeq) + '_' + process.pid, type: 'message', role: 'assistant', model: 'mock-model', content: [{ type: 'text', text }], stop_reason: 'end_turn', usage: { input_tokens: 20, output_tokens: 8 } }, session_id: sid });
         emit({ type: 'result', subtype: 'success', is_error: false, duration_ms: 40, num_turns: 1, result: text, session_id: sid, total_cost_usd: nextSnapshotCost(0.001), usage: { input_tokens: 20, output_tokens: 8 } });
         emit({ type: 'system', subtype: 'session_state_changed', session_id: sid, state: 'idle' });
-        armSnapshotNextTurn();
+        // MOCK_CLAUDE_INIT_EVERY_TURN=1: the next turn starts with its init, as every real one does.
+        armSnapshotNextTurn(process.env.MOCK_CLAUDE_INIT_EVERY_TURN === '1' ? { announce: true } : {});
       };
       // Minimum "think time" before the turn's output. NOT cosmetic — it is
       // ordering fidelity for the turn-start MARKER. Walnut delivers a send by
@@ -1891,7 +1911,7 @@ if (outputFormat === 'stream-json') {
       setTimeout(() => {
         // ── Turn B: a BARE init. No {running}, no user line, no marker — this
         //    is the whole incident. Streaming follows immediately.
-        emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read'], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
+        emit({ type: 'system', subtype: 'init', session_id: sid, cwd: process.cwd(), model: modelFlag || 'mock-model', tools: ['Read', ...mcpInitTools()], mcp_servers: mcpServerStatuses(), permissionMode: runMode });
         emit({ type: 'stream_event', session_id: sid, parent_tool_use_id: null, event: { type: 'message_start', message: { id: `msg_edge_b_${seq}`, role: 'assistant', content: [], model: modelFlag || 'mock-model', usage: { input_tokens: 40, output_tokens: 0 } } } });
         emit({ type: 'stream_event', session_id: sid, parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } });
         emit({ type: 'stream_event', session_id: sid, parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'turnB ' } } });
