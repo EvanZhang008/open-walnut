@@ -61,6 +61,7 @@ import { QUESTION_BANNER_RE, stripQuestionTag } from '@/utils/question-tag';
 import { useShowWalnutAdditions } from '@/hooks/useShowWalnutAdditions';
 import { showHintTagsAsTyped } from '@/utils/hint-display';
 import { hiddenLinesOf, stripTurnMarker } from '@/utils/turn-end-marker';
+import { FiledThreadLine, HiddenCardLines } from './hidden-card-lines';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { MessageAboutContext, rowAbout } from './message-about';
 import { AboutLine, ReplyThreadContext, ReplyThreadLine, useReplyThreadLineOn } from './reply-thread-line';
@@ -360,14 +361,15 @@ function FoldLine({ label, open, onToggle, testId, live, children }: {
 /**
  * The lines Walnut hid from a reply (its status lines, a turn-end marker, a tasks line), for a
  * developer who keeps them on screen (Settings > Advanced, useShowHiddenLines): one fold line
- * like "Thinking", closed at first, the lines as the session wrote them once opened.
+ * like "Thinking", closed at first, the lines as the session wrote them once opened (its card
+ * lines as thread rows: hidden-card-lines.tsx).
  */
 export function HiddenLinesFold({ text, disclosureId }: { text: string; disclosureId?: string }) {
   const [open, setOpen] = useRowDisclosure(disclosureId, false);
   if (!text.trim()) return null;
   return (
     <FoldLine label="Hidden by Walnut" open={open} onToggle={() => setOpen((p) => !p)} testId="hidden-lines-fold">
-      <div className="chat-hidden-lines" data-testid="hidden-lines-text" data-find-skip="">{text}</div>
+      <HiddenCardLines text={text} />
     </FoldLine>
   );
 }
@@ -1724,7 +1726,8 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
     </div>
   );
   // His message's line sits under the bubble, outside it (the bubble is the row itself).
-  const userLine = lineThread && isUser && personWords ? <ReplyThreadLine thread={lineThread} side="user" /> : null;
+  // Words he only typed, with the developer switch on: where Walnut filed them (hidden-card-lines.tsx).
+  const userLine = !isUser || !personWords ? null : lineThread ? <ReplyThreadLine thread={lineThread} side="user" /> : <FiledThreadLine hints={message.hints} />;
   const leadShown = !!riderSegments && !(personWords && (!showAdded || ridersFolded));
   // The notes after the words: the history places them in the fold of the turn they start
   // (SessionChatHistory `trailingFolded`); drawn here only when it did not.

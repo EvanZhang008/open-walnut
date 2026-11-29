@@ -74,6 +74,7 @@ import { threadBadge } from './thread-badge';
 import { ORIGIN_ALL, fromOrigin, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
+import { ThreadIdMark } from './ThreadIdMark';
 import { PoppedThreadCard } from './PoppedThreadCard';
 import { TopicThreadBadge } from '@/components/topics/TopicThreadBadge';
 import { ThreadLetterAnswer, answersLetter } from './ThreadLetterAnswer';
@@ -292,6 +293,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {known
             ? <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(t.ackedAt)}>You acknowledged {'\u00b7'} {timeAgo(t.ackedAt!, { now })}</span>
             : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(last?.at ?? t.updatedAt)}>{timeAgo(last?.at ?? t.updatedAt, { now })}</span>}
+          <ThreadIdMark id={t.id} />
         </span>
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
       </button>

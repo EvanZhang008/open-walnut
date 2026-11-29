@@ -4,12 +4,13 @@
  * a developer switch, on by default for him, off for ordinary users, and when shown it is a fold).
  * Unset, it follows the server's `installDir` (Walnut runs from its own source checkout).
  *
- * History and the WS are mocked (mock-session-harness.ts); the config read is answered here, and
- * the config writes go nowhere, so the shared fixture server's setting never changes.
+ * History and the WS are mocked (mock-session-harness.ts); the config read is answered by
+ * hidden-lines-helpers.ts, and the config writes go nowhere, so the shared fixture server's setting never changes.
  */
 import { test, expect, type Page } from '@playwright/test';
 import { mockSession, open, waitForWs } from './mock-session-harness';
 import { isolateUiPrefs } from './todo-panel-helpers';
+import { pinHiddenLines } from './hidden-lines-helpers';
 
 const SHOTS = process.env.HIDDEN_LINES_SHOTS ?? `${process.env.WALNUT_TASK_DIR ?? '/tmp'}/shots`;
 
@@ -31,23 +32,6 @@ const SAVED = [
   { role: 'user', text: 'HL_ASK4 thanks', timestamp: at(6) },
 ];
 
-/** This page's config read says `ui.show_hidden_lines` is `on` (undefined: unset), and `installDir`. */
-async function pinConfig(page: Page, on: boolean | undefined, installDir?: string | null) {
-  await page.route('**/api/config', async (route) => {
-    if (route.request().method() !== 'GET') {
-      await route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
-      return;
-    }
-    const res = await route.fetch();
-    const body = await res.json() as { config: { ui?: Record<string, unknown> }; installDir?: string | null };
-    const ui = { ...(body.config.ui ?? {}) };
-    if (on === undefined) delete ui.show_hidden_lines; else ui.show_hidden_lines = on;
-    body.config.ui = ui;
-    if (installDir !== undefined) body.installDir = installDir;
-    await route.fulfill({ response: res, json: body });
-  });
-}
-
 async function openChat(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -59,7 +43,7 @@ async function openChat(page: Page) {
 }
 
 test('on: each reply with hidden lines has one closed fold that opens to them and closes again', async ({ page }) => {
-  await pinConfig(page, true);
+  await pinHiddenLines(page, true);
   const { hist, errors } = await openChat(page);
   const a = hist.locator('.session-msg', { hasText: 'HL_ANSWER_A' });
   const fold = a.getByTestId('hidden-lines-fold');
@@ -89,7 +73,7 @@ test('on: each reply with hidden lines has one closed fold that opens to them an
 });
 
 test('off: no fold anywhere, the reply reads as before', async ({ page }) => {
-  await pinConfig(page, false);
+  await pinHiddenLines(page, false);
   const { hist, errors } = await openChat(page);
   await expect(hist.locator('.session-msg', { hasText: 'HL_ANSWER_A' })).toContainText('the fix is live.');
   await expect(hist.getByTestId('hidden-lines-fold')).toHaveCount(0);
@@ -98,14 +82,14 @@ test('off: no fold anywhere, the reply reads as before', async ({ page }) => {
 });
 
 test('unset: shown where Walnut runs from its source checkout, hidden on any other install', async ({ page }) => {
-  await pinConfig(page, undefined, '/src/walnut');
+  await pinHiddenLines(page, undefined, '/src/walnut');
   const { hist } = await openChat(page);
   await expect(hist.locator('.session-msg', { hasText: 'HL_ANSWER_A' }).getByTestId('hidden-lines-fold')).toHaveCount(1);
 
   const other = await page.context().newPage();
   // Before its app reads it: the first page left the last read ('1') in this context's storage.
   await other.addInitScript(() => { try { localStorage.removeItem('walnut:show-hidden-lines'); } catch { /* none */ } });
-  await pinConfig(other, undefined, null);
+  await pinHiddenLines(other, undefined, null);
   const { hist: hist2 } = await openChat(other);
   await expect(hist2.locator('.session-msg', { hasText: 'HL_ANSWER_A' })).toContainText('the fix is live.');
   await expect(hist2.getByTestId('hidden-lines-fold')).toHaveCount(0);
@@ -114,7 +98,7 @@ test('unset: shown where Walnut runs from its source checkout, hidden on any oth
 test('the Settings switch turns the fold on and off in an open chat', async ({ page }) => {
   // It opens the sidebar to reach Settings: that synced layout pref stays this page's own.
   await isolateUiPrefs(page);
-  await pinConfig(page, false);
+  await pinHiddenLines(page, false);
   const { hist } = await openChat(page);
   await expect(hist.getByTestId('hidden-lines-fold')).toHaveCount(0);
   // Settings > Advanced the way a person goes there: the sidebar, then the pane.

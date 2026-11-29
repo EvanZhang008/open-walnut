@@ -24,11 +24,15 @@ import '@/styles/reply-thread-line.css';
 export interface ReplyThreadHost {
   /** The task whose chat this is. */
   chat: string;
-  /** Its threads as last read (useOrgThreads), so a title renamed since the rows came reads new. */
-  threads: ReadonlyArray<{ id: string; title: string; movedTo?: unknown }> | null;
+  /** Its threads as last read (useOrgThreads), so a title renamed since the rows came reads new;
+   *  `was` the ids merged into each, `movedTo` the task one moved on to (OrgThread). */
+  threads: ReadonlyArray<HostThread> | null;
   /** Bring this chat's own Threads into view. */
   showOwn: () => void;
 }
+
+/** One of the chat's threads as the host read it. */
+export interface HostThread { id: string; title: string; movedTo?: { task: string; merged?: string }; was?: readonly string[] }
 
 export const ReplyThreadContext = createContext<ReplyThreadHost | null>(null);
 
@@ -103,24 +107,38 @@ export function ReplyThreadLine({ thread, side, tasks }: {
   tasks?: readonly string[];
 }) {
   const host = useContext(ReplyThreadContext);
-  const open = useOpenReplyThread();
   const live = !thread.node ? host?.threads?.find((x) => x.id === thread.id) : undefined;
   const title = (live && !live.movedTo ? live.title : undefined) ?? thread.title ?? 'A thread';
-  const opens = !!host && !thread.gone;
   return (
     <div className={`msg-reply-thread is-${side}`} data-testid="msg-reply-thread" data-thread-id={thread.id} data-side={side}>
-      <button
-        type="button"
-        className="msg-reply-thread-link"
-        data-testid="msg-reply-thread-open"
-        disabled={!opens}
-        title={opens ? `Open the thread “${title}”` : 'This thread is no longer kept'}
-        onClick={(e) => { e.stopPropagation(); open(thread); }}
-      >
-        <ReplyArc />
-        <span className="msg-reply-thread-title">{title}</span>
-      </button>
+      <ThreadOpenLink thread={thread} title={title} />
       {tasks?.map((id) => <TaskPart key={id} id={id} />)}
     </div>
+  );
+}
+
+/**
+ * The arrow and a thread's title, which opens that thread (useOpenReplyThread): the one link to a
+ * thread from a chat, under a message (ReplyThreadLine) and in a reply's hidden card lines
+ * (hidden-card-lines.tsx). A thread no longer kept reads disabled, never a dead click; in a view
+ * with no host (no Threads to open) the title is plain text.
+ */
+export function ThreadOpenLink({ thread, title, testId = 'msg-reply-thread-open' }: { thread: ReplyThread; title: string; testId?: string }) {
+  const host = useContext(ReplyThreadContext);
+  const open = useOpenReplyThread();
+  if (!host) return <span className="msg-reply-thread-link" data-testid={testId} data-plain="true"><ReplyArc /><span className="msg-reply-thread-title">{title}</span></span>;
+  const opens = !thread.gone;
+  return (
+    <button
+      type="button"
+      className="msg-reply-thread-link"
+      data-testid={testId}
+      disabled={!opens}
+      title={opens ? `Open the thread “${title}”` : 'This thread is no longer kept'}
+      onClick={(e) => { e.stopPropagation(); open(thread); }}
+    >
+      <ReplyArc />
+      <span className="msg-reply-thread-title">{title}</span>
+    </button>
   );
 }

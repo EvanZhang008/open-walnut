@@ -25,6 +25,11 @@
    (thread-origin.ts; 2026-11-23, the user: own and from a child "must be clear"). */
 .org-thread .ask-card-title:has(> .org-thread-from) { display: flex; align-items: baseline; column-gap: 8px; }
 .ask-card-title > .org-thread-from { margin-left: auto; font-size: var(--font-size-xs); flex: 0 1 auto; max-width: 50%; }
+/* With its id shown (ThreadIdMark, the developer switch): the id after the task's name, whole; where
+   the line has no room for both beside a readable name, the id takes a line of its own, at the right. */
+.org-thread .ask-card-title:has(> .org-thread-id) { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
+.org-thread .ask-card-title:has(> .org-thread-id) > .org-thread-state { margin-right: auto; }
+.org-thread .ask-card-title:has(> .org-thread-id) > .org-thread-from { margin-left: 0; flex: 1 1 0; min-width: 9em; text-align: right; }
 /* A long task title in the filter gives way with an ellipsis (its full name on hover). */
 .org-threads-origin .wn-chip { max-width: 240px; min-width: 0; }
 .org-threads-origin .wn-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -56,6 +61,17 @@
 .org-thread-from, .org-thread-watch-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-thread-watch-who { min-width: 0; }
 .org-thread-time { flex: none; }
+/* Its id after the time with the developer switch on (ThreadIdMark), whole like the time. Where the
+   line has no room for the id beside a readable "from", the id takes a line of its own under them, at
+   the right: the from and watch words share the room first (from nothing up to their own width), as
+   they give way today. Off, none of this applies and the line is as it was. */
+.org-thread-meta:has(> .org-thread-id) { flex-wrap: wrap; row-gap: 2px; }
+.org-thread-meta:has(> .org-thread-id) > :is(.org-thread-from, .org-thread-watch) { flex: 1 1 0; max-width: max-content; }
+.org-thread-meta:has(> .org-thread-id) > .org-thread-from { min-width: 9em; text-align: right; }
+.org-thread-id { flex: none; }
+.org-thread-meta > .org-thread-id { margin-left: 8px; }
+/* No trailing gap of the id chip's own (CopyableId). */
+.org-thread-id .copyable-id { margin-right: 0; }
 .org-thread-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-xs); }
 .org-thread-follows { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
 /* A thread holding its task's own ask: the ask card, then the thread's own summary under it. They

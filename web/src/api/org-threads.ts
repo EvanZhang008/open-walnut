@@ -30,7 +30,11 @@ export interface OrgThreadMessage {
   answers?: { ask_id: string; stale?: boolean };
 }
 
-export interface OrgThreadMove { task: string; title: string; at: string; by: string; why?: string; kind?: 'work' | 'hand' }
+export interface OrgThreadMove {
+  task: string; title: string; at: string; by: string; why?: string; kind?: 'work' | 'hand'
+  /** Merged there into the thread of this id (core/org/thread-tree-merge.ts). */
+  merged?: string
+}
 
 export interface OrgThread {
   id: string;
@@ -47,6 +51,8 @@ export interface OrgThread {
   reply_host?: string;
   tasks?: string[];
   messages: OrgThreadMessage[];
+  /** The ids of the threads merged into this one, newest first (core/org/threads-model.ts): a line that still names one means this thread. */
+  was?: string[];
   follows?: string;
   createdAt: string;
   updatedAt: string;

@@ -29,8 +29,18 @@
 }
 .msg-reply-thread-arrow { display: inline-block; width: 1.05em; height: 1.05em; margin-right: 3px; vertical-align: -0.18em; overflow: visible; }
 .msg-reply-thread-sep { margin: 0 5px; }
-.msg-reply-thread-link:hover:not(:disabled),
+.msg-reply-thread-link:hover:not(:disabled, [data-plain]),
 .msg-reply-thread-task:hover,
 .msg-reply-thread-link:focus-visible,
 .msg-reply-thread-task:focus-visible { color: var(--fg-secondary); text-decoration: underline; text-underline-offset: 2px; }
 .msg-reply-thread-link:disabled { cursor: default; }
+/* No Threads to open in this view (ThreadOpenLink with no host): plain text. */
+.msg-reply-thread-link[data-plain] { cursor: auto; }
+/* A card line in a reply's "Hidden by Walnut" fold (sessions/hidden-card-lines.tsx): the thread line's
+   own arrow and link in the fold's own type, then its state and id; the line's other attributes quiet
+   under it, in line with the title. Raw lines around it keep the fold's pre-wrap text. */
+.chat-hidden-card { white-space: normal; overflow-wrap: anywhere; }
+.chat-hidden-card + .chat-hidden-card,
+.chat-hidden-run + .chat-hidden-card,
+.chat-hidden-card + .chat-hidden-run { margin-top: 4px; }
+.chat-hidden-card-extra { padding-left: 16px; white-space: pre-wrap; }

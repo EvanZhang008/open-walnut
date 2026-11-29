@@ -104,3 +104,38 @@ describe('every parse that hides Walnut\'s lines from a chat row keeps them besi
     expect(callers.filter((f) => !NOT_A_CHAT_ROW.has(f))).toEqual([])
   })
 })
+
+// A message of nothing but card lines is no row (history-parse.ts): its lines go to the `hidden` of
+// the turn's reply before it, after that reply's own, so a developer's fold shows the session wrote
+// them (2026-11-29); with no reply before it in the turn they stay dropped, as before.
+describe('a message of only card lines hands its lines to the reply before it', () => {
+  const base = { sessionId: 's-2', cwd: '/w', version: '2.1.0' }
+  const FIRST = '<walnut-card thread="th-a1b2c3d4e5f6" state="answered"/>'
+  const SECOND = '<walnut-card thread="th-0f9e8d7c6b5a" state="done"/>'
+  const user = (uuid: string, at: number, parent: string | null, content: string) => ({ type: 'user', uuid, parentUuid: parent, timestamp: `2026-11-29T01:00:0${at}.000Z`, ...base, message: { role: 'user', content } })
+  const reply = (uuid: string, at: number, parent: string, id: string, text: string) => ({ type: 'assistant', uuid, parentUuid: parent, timestamp: `2026-11-29T01:00:0${at}.000Z`, ...base, message: { id, role: 'assistant', content: [{ type: 'text', text }] } })
+  const parse = (lines: object[]) => parseSessionMessages(lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+
+  it('one row, its hidden holding both lines in order', () => {
+    const rows = parse([user('u-1', 0, null, 'how are the beds?'), reply('a-1', 1, 'u-1', 'msg_1', `Both settled.\n${FIRST}`), reply('a-2', 2, 'a-1', 'msg_2', SECOND)])
+    const replies = rows.filter((m) => m.role === 'assistant')
+    expect(replies).toHaveLength(1)
+    expect(replies[0]!.text).toBe('Both settled.')
+    expect(replies[0]!.hidden).toBe(`${FIRST}\n\n${SECOND}`)
+  })
+
+  it('with no message of only card lines, the row is as before', () => {
+    const rows = parse([user('u-1', 0, null, 'how are the beds?'), reply('a-1', 1, 'u-1', 'msg_1', `Both settled.\n${FIRST}`)])
+    const replies = rows.filter((m) => m.role === 'assistant')
+    expect(replies).toHaveLength(1)
+    expect(replies[0]!.hidden).toBe(FIRST)
+  })
+
+  it('a reply with nothing hidden takes the lines alone; one in an earlier turn takes none', () => {
+    const lone = parse([user('u-1', 0, null, 'hi'), reply('a-1', 1, 'u-1', 'msg_1', 'Hello.'), reply('a-2', 2, 'a-1', 'msg_2', SECOND)]).filter((m) => m.role === 'assistant')
+    expect(lone.map((m) => m.hidden)).toEqual([SECOND])
+    const later = parse([user('u-1', 0, null, 'hi'), reply('a-1', 1, 'u-1', 'msg_1', 'Hello.'), user('u-2', 2, 'a-1', 'and now?'), reply('a-2', 3, 'u-2', 'msg_2', SECOND)])
+    expect(later.filter((m) => m.role === 'assistant').map((m) => m.hidden)).toEqual([undefined])
+    expect(later.map((m) => m.role)).toEqual(['user', 'assistant', 'user'])
+  })
+})

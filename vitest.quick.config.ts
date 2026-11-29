@@ -56,6 +56,7 @@ const config = mergeConfig(
         '@open-walnut/board-summary-text': path.resolve(import.meta.dirname, 'src/core/boards/board-summary-text.ts'),
         '@open-walnut/message-about': path.resolve(import.meta.dirname, 'src/core/org/message-about.ts'),
         '@open-walnut/reply-thread': path.resolve(import.meta.dirname, 'src/core/org/reply-thread.ts'),
+        '@open-walnut/card-tag': path.resolve(import.meta.dirname, 'src/lib/card-tag.ts'),
         '@open-walnut/thread-view': path.resolve(import.meta.dirname, 'src/core/org/thread-view.ts'),
         '@open-walnut/thread-groups': path.resolve(import.meta.dirname, 'src/core/org/thread-groups.ts'),
         '@open-walnut/thread-dup-words': path.resolve(import.meta.dirname, 'src/core/org/thread-dup-words.ts'),

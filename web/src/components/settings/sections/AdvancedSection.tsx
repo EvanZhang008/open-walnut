@@ -289,9 +289,9 @@ export function AdvancedSection({ config, onSave }: Props) {
           </SettingsDisclosure>
         )}
 
-        {/* A developer switch: the lines Walnut hides from a reply, folded under it (useShowHiddenLines). */}
+        {/* A developer switch: the lines Walnut hides from a reply, folded under it, and each thread card's id (useShowHiddenLines). */}
         <SettingsRow label="Show lines Walnut hides" htmlFor="show-hidden-lines" data-testid="advanced-show-hidden-lines"
-          help="Folded under each reply in a session chat. On by default when Walnut runs from its source code."
+          help="Folded under each reply in a session chat, and each thread card shows its id. On by default when run from source."
           control={<ToggleSwitch id="show-hidden-lines" checked={showHidden} onChange={(on) => setShowHiddenLines(on)} />} />
 
         {/* SDK Session Server: a developer switch (Agent SDK server instead of CLI sessions). */}

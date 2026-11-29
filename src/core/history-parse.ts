@@ -517,6 +517,21 @@ export interface ParseSessionMessagesOptions {
   toolResultMaxAll?: number;
 }
 
+/**
+ * Lines a dropped message of the turn hid, added to the `hidden` of the turn's latest assistant row
+ * (after a blank line, the earlier lines first). No assistant row since the turn's last user row:
+ * nothing to carry them, so nothing changes.
+ */
+function appendHiddenToTurnReply(result: SessionHistoryMessage[], hidden: string): void {
+  for (let i = result.length - 1; i >= 0; i--) {
+    const row = result[i]!;
+    if (row.role === 'user') return;
+    if (row.role !== 'assistant') continue;
+    row.hidden = row.hidden ? `${row.hidden}\n\n${hidden}` : hidden;
+    return;
+  }
+}
+
 /** `result` (cut to `max`) plus `resultChars` when there WAS more — see
  *  HISTORY_TOOL_RESULT_MAX. `>` not `>=`: a result of exactly `max` characters
  *  lost nothing, so it must not be reported as cut. */
@@ -1692,7 +1707,12 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     const reply = msg.role === 'assistant' ? splitInternalLines(text) : null;
     // A message of nothing but thread card lines (lib/card-tag.ts: what a session writes when
     // Walnut sent a missing line back) is no row: the reply before it stays the turn's last words.
-    if (reply && !reply.text && tools.length === 0 && !thinking && hasCardLine(text)) continue;
+    // Its lines go to that reply's `hidden`, after the reply's own, so a developer's fold under it
+    // shows the session wrote them (2026-11-29); with no earlier reply in the turn they stay dropped.
+    if (reply && !reply.text && tools.length === 0 && !thinking && hasCardLine(text)) {
+      if (reply.hidden) appendHiddenToTurnReply(result, reply.hidden);
+      continue;
+    }
     const opensTurn = hiddenTurnStart && !msg.parentToolUseId;
     if (opensTurn) hiddenTurnStart = false;
     result.push({

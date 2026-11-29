@@ -3,7 +3,8 @@ import { createUiFlag } from './ui-flag';
 
 /**
  * `ui.show_hidden_lines`: whether the session chat shows, folded under a reply, the lines
- * Walnut hid from it (its status lines, a turn-end marker, a tasks line: src/lib/internal-lines.ts).
+ * Walnut hid from it (its status lines, a turn-end marker, a tasks line: src/lib/internal-lines.ts;
+ * its card lines as thread rows: hidden-card-lines.tsx), and each thread card's id (ThreadIdMark).
  * Settings > Advanced. Unset, it is on for a developer and off for everyone else (2026-11-25, the
  * user, translated: "I am a developer, so for me it shows by default; for ordinary users it does
  * not"): a developer is a Walnut that runs from its own source checkout (the server's `installDir`,
