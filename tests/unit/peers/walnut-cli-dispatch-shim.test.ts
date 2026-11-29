@@ -150,7 +150,7 @@ describe('writeWalnutShim', () => {
     // Compiled binary: the stable copy, with execPath only as a LAST resort — a
     // shim that works until the next deploy beats no shim at all.
     expect(body).toMatch(/\[ensureShimCoreCopy\(\) \?\? process\.execPath\]/);
-    expect(body).toMatch(/gatewayShimScript\(argv\)/);
+    expect(body).toMatch(/gatewayShimScript\(argv, path\.dirname\(GATEWAY_SOCK_PATH\)\)/);
     // The old shape (exec the running binary, legacy keyword) must be gone.
     expect(body).not.toMatch(/' wn "\$@"'/);
     expect(standaloneSrc).not.toMatch(/shellQuote\(process\.execPath\) \+ script \+ ' wn/);

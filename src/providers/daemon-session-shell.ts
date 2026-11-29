@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { installHomeBin } from './daemon-cli-path.js'
+import { pathWithShim } from './own-walnut-first.js'
 import { knownAccount, primeAccount } from '../lib/account.js'
 import { buildSessionPreamble, createShellSetupStore, pickSessionShell, runsAsShell } from './session-shell.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
@@ -28,6 +29,8 @@ export interface DaemonSessionShellDeps {
   DAEMON_DIR: string
   /** The `walnut` shim dir of the agent gateway. */
   GATEWAY_SHIM_DIR: string
+  /** This daemon is a service set's, beside another Walnut (own-walnut-first.ts): every session finds its shim first. Default false. */
+  walnutFirst?: boolean
   /** The install home's bin dir, when this daemon installed one (daemon-cli-path.ts). */
   INSTALL_HOME_BIN: string
   childUse: ChildProcessUse
@@ -50,7 +53,7 @@ export interface DaemonSessionShellDeps {
 }
 
 export function createDaemonSessionShell(deps: DaemonSessionShellDeps) {
-  const { daemonEnv, SERVICE_MODE, DAEMON_STATE_DIR, DAEMON_DIR, GATEWAY_SHIM_DIR, INSTALL_HOME_BIN, childUse, hostRuntime, walnutOfHome, followsHere, sessionHomeOf, spawnFallbackPath, setTimeout, clearTimeout, logMsg } = deps
+  const { daemonEnv, SERVICE_MODE, DAEMON_STATE_DIR, DAEMON_DIR, GATEWAY_SHIM_DIR, walnutFirst = false, INSTALL_HOME_BIN, childUse, hostRuntime, walnutOfHome, followsHere, sessionHomeOf, spawnFallbackPath, setTimeout, clearTimeout, logMsg } = deps
 
   /**
    * The user's login shell in passwd: a service a launcher starts has SHELL=/bin/sh, and the
@@ -149,10 +152,13 @@ export function createDaemonSessionShell(deps: DaemonSessionShellDeps) {
    *    (2026-11-24). The follower counts from the spec this daemon keeps, so a start replayed
    *    right after a daemon handover, before the follower's hello, still runs the shim.
    *
+   *  - A service set's daemon (own-walnut-first.ts), always: the installed `walnut` on this
+   *    account's PATH is the other Walnut's.
+   *
    * `home`: the Walnut the start is for (its origin's home, or the one its resume record kept).
    */
   function walnutThroughGateway(env: Record<string, unknown> | undefined, home: unknown): boolean {
-    if (sessionWalnutApiUrl(env) === undefined) return true
+    if (walnutFirst || sessionWalnutApiUrl(env) === undefined) return true
     return typeof home === 'string' && home !== '' && followsHere(home)
   }
 
@@ -170,7 +176,7 @@ export function createDaemonSessionShell(deps: DaemonSessionShellDeps) {
 
   /** A session PATH with the shim dir first or, for the hub's own sessions (walnutThroughGateway false), last. */
   function sessionPathWithShim(base: string, throughGateway: boolean): string {
-    return throughGateway ? GATEWAY_SHIM_DIR + path.delimiter + base : base + path.delimiter + GATEWAY_SHIM_DIR
+    return pathWithShim(base, GATEWAY_SHIM_DIR, throughGateway)
   }
 
   /** The env of a CLI's inline `--settings` (claude-code-session.ts sends it inline), if any. */

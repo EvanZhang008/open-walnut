@@ -59,7 +59,7 @@ afterAll(async () => {
 })
 
 beforeEach(() => {
-  for (const k of ['OPEN_WALNUT_API_URL', 'WALNUT_AGENT_SOCKET', 'WALNUT_SESSION_ID']) saved[k] = process.env[k]
+  for (const k of ['OPEN_WALNUT_API_URL', 'WALNUT_AGENT_SOCKET', 'WALNUT_SESSION_ID', 'WALNUT_CHECK_TOKEN', 'WALNUT_CHECK_SOCKET', 'WALNUT_SERVICE_SET']) saved[k] = process.env[k]
   process.env.OPEN_WALNUT_API_URL = `http://127.0.0.1:${deadPort}`
   received = []
   answer = { ok: true, result: {} }
@@ -154,6 +154,48 @@ describe('walnut tools call with the server down', () => {
     expect(fetches).toEqual([])
     expect(process.exitCode).toBe(1)
     expect((JSON.parse(out) as { error: string }).error).toContain('no OPEN_WALNUT_API_URL')
+  })
+
+  it('a check of a service set\'s Walnut with no address asks its check daemon for every op, never the default port', async () => {
+    // 2026-11-28, a Mac shared by two Walnuts: a check of the later one (a service set) ran
+    // `walnut tools call walnut_status` and its call went to :3456, the other Walnut's server.
+    delete process.env.OPEN_WALNUT_API_URL
+    process.env.WALNUT_CHECK_TOKEN = 'trigger-check:0123456789abcdef'
+    process.env.WALNUT_CHECK_SOCKET = sock
+    process.env.WALNUT_SERVICE_SET = '708e2f1ea6083132'
+    const fetches: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation((async (url: string | URL | Request) => {
+      fetches.push(String(url))
+      throw new Error('no fetch expected')
+    }) as typeof fetch)
+    answer = { ok: true, result: { mode: 'REPLICA' } }
+    await runTools(['call', 'walnut_status', '{}'], {})
+    expect(fetches).toEqual([])
+    expect(received).toHaveLength(1)
+    expect(received[0]).toMatchObject({ op: 'tools.call', sid: 'trigger-check:0123456789abcdef', args: { name: 'walnut_status' } })
+    expect(JSON.parse(out)).toEqual({ mode: 'REPLICA' })
+    // The HTTP subcommands send nothing to the default port either.
+    received = []
+    out = ''
+    const { runTasks } = await import('../../src/commands/tasks.js')
+    await runTasks({}, { json: true })
+    expect(fetches).toEqual([])
+    expect(received).toEqual([])
+    expect((JSON.parse(out) as { error: string }).error).toContain('no OPEN_WALNUT_API_URL')
+  })
+
+  it('a check of the default set keeps its HTTP call: there the default address is its own Walnut', async () => {
+    delete process.env.OPEN_WALNUT_API_URL
+    process.env.WALNUT_CHECK_TOKEN = 'trigger-check:0123456789abcdef'
+    process.env.WALNUT_CHECK_SOCKET = sock
+    const fetches: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation((async (url: string | URL | Request) => {
+      fetches.push(String(url))
+      throw new TypeError('fetch failed')
+    }) as typeof fetch)
+    await runTools(['call', 'walnut_status', '{}'], {})
+    expect(fetches.some((u) => u.startsWith('http://127.0.0.1:3456/'))).toBe(true)
+    expect(received.filter((r) => (r.args as { name?: string })?.name === 'walnut_status')).toEqual([])
   })
 
   it('outside a session, a failure at the default address says it is only the default', async () => {

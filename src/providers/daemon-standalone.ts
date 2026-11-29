@@ -146,6 +146,7 @@ import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from '
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { createHostExec, runWaitMatcher } from './host-exec-core.js'
+import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
 import { createHostMcp } from './host-mcp-core.js'
 import { createHostHttp } from './host-http-core.js'
 import { createBudgetPersistence } from './usage-budget-persistence.js'
@@ -1120,7 +1121,7 @@ async function reapAllSessionGroups(): Promise<void> {
 }
 
 // ── Shell helpers: the session shell, shell_setup, the preamble, the launch gate (daemon-session-shell.ts) ──
-const sessionShellHelpers = createDaemonSessionShell({ daemonEnv, SERVICE_MODE, DAEMON_STATE_DIR, DAEMON_DIR, GATEWAY_SHIM_DIR, INSTALL_HOME_BIN, childUse, hostRuntime,
+const sessionShellHelpers = createDaemonSessionShell({ daemonEnv, SERVICE_MODE, DAEMON_STATE_DIR, DAEMON_DIR, GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), INSTALL_HOME_BIN, childUse, hostRuntime,
   // Defined further down (the session owners, the followers), so asked on use.
   walnutOfHome, followsHere: (home) => followerHere(home).here, sessionHomeOf: (sid) => sessionHomeOf(sid), spawnFallbackPath, setTimeout, clearTimeout, logMsg })
 const { passwdReady, sessionShell, shellSetupStore, shellSetupOfStart, buildSpawnPreamble, walnutThroughGateway, sessionWalnutApiUrl, sessionPathWithShim, settingsEnvOf, gateClaudeLaunch } = sessionShellHelpers
@@ -3433,14 +3434,14 @@ function cmdServerStatus(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
 const PLUGIN_JOBS_DIR = SERVICE_MODE && DAEMON_STATE_DIR
   ? path.join(DAEMON_STATE_DIR, 'plugin-jobs')
   : IS_PROD_DAEMON_DIR ? path.join(HOME_DIR, '.open-walnut', 'tmp', 'plugin-jobs') : path.join(DAEMON_DIR, 'plugin-jobs')
-/** A job's environment: this daemon's, minus Walnut's own variables, with the shim dir on PATH. */
+/** A job's environment: this daemon's, minus Walnut's own variables, with the shim dir on PATH (first for a service set, own-walnut-first.ts). */
 function pluginJobBaseEnv(): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(daemonEnv)) {
     if (typeof v !== 'string' || k.startsWith('WALNUT_') || k.startsWith('OPEN_WALNUT_') || k === 'BUN_BE_BUN') continue
     env[k] = v
   }
-  env.PATH = (daemonEnv.PATH || '') + path.delimiter + GATEWAY_SHIM_DIR
+  env.PATH = pathWithShim(daemonEnv.PATH, GATEWAY_SHIM_DIR, ownWalnutFirst(SET_ID))
   env.HOME = daemonEnv.HOME || HOME_DIR
   return env
 }
@@ -5445,7 +5446,7 @@ function writeWalnutShim() {
     // keyword. GATEWAY_SHIM_DIR is APPENDED to the PATH of the hub's own sessions,
     // so there the installed hub walnut still wins, and put FIRST for every other
     // session (walnutThroughGateway), where this shim IS the walnut command. The retired `wn` file is removed, not rewritten.
-    const shim = gatewayShimScript(argv)
+    const shim = gatewayShimScript(argv, path.dirname(GATEWAY_SOCK_PATH))
     walnutCliArgv = argv
     const p = path.join(GATEWAY_SHIM_DIR, 'walnut')
     // Written aside, then renamed: a call waiting out a restart runs it the moment it appears.
@@ -5708,7 +5709,7 @@ const { hookActions, HOOKS_DIR, daemonHooksByHome, loadDaemonHooksAtBoot, persis
 // (daemon-trigger-set.ts) and the other commands (daemon-trigger-commands.ts).
 const triggerStore = createDaemonTriggerStore({ judge: hostTriggerJudge, daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, walnutScope, gatewayClientHomes, wsClients, isServerClient, sendEvent, logMsg })
 const { TRIGGERS_BASE_DIR, TRIGGER_STATE_DIR, armedTriggers, drainingTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerScopes, triggerScopeOf, persistTriggersFile } = triggerStore
-const triggerRuns = createDaemonTriggerRuns({ judge: hostTriggerJudge, daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, followerTriggers, clockHostStart, setInterval, clearInterval, logMsg })
+const triggerRuns = createDaemonTriggerRuns({ judge: hostTriggerJudge, daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), followerTriggers, clockHostStart, setInterval, clearInterval, logMsg })
 const { demoTriggerChecks, demoTriggerCheckPids } = triggerRuns
 const triggerSet = createDaemonTriggerSet({ judge: hostTriggerJudge, triggerStore, triggerRuns, offlineHost, walnutScope, gatewayClientHomes, sendEvent, logMsg, sendOk, sendError })
 const { loadTriggersAtBoot, effectiveTriggerDefs, armTriggerSet, triggerHoldsChanged } = triggerSet
@@ -5810,6 +5811,8 @@ const hostExec = createHostExec({
   // Detached runs are listed with the surviving ACP workers (detached-registry.ts): one dir for a rollback's stop.
   registryDir: DETACHED_RUNS_DIR,
   env: hostExecEnv(),
+  // A service set's runs find its own `walnut` first, never the other Walnut's (own-walnut-first.ts).
+  ...(ownWalnutFirst(SET_ID) ? { pathFirst: GATEWAY_SHIM_DIR } : {}),
   // wait_for's matcher: this program again (the stable copy once the shim made one), as --wait-matcher.
   matcher: () => ({ command: walnutCliArgv[0]!, args: [...walnutCliArgv.slice(1), '--wait-matcher'] }),
   childProcess: childUse,

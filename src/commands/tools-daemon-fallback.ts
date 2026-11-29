@@ -19,6 +19,7 @@
  */
 
 import { walnutApiTarget } from '../lib/self-api-root.js'
+import { isServiceSetId } from '../providers/service-set.js'
 import fs from 'node:fs'
 
 /** True when this process runs inside a managed session whose host daemon is listening. */
@@ -86,6 +87,18 @@ export async function callServerOpThroughCheckDaemon(
  */
 export function sessionWithoutAddress(env: NodeJS.ProcessEnv = process.env): boolean {
   return hasHostDaemon(env) && walnutApiTarget({ env, ownServer: false }).source === 'default'
+}
+
+/**
+ * A trigger check of a Walnut whose service is a SET beside another Walnut on this account
+ * (service-set.ts: its daemon's env, which every check inherits, names WALNUT_SERVICE_SET), given
+ * no address: the default address is that other Walnut's server, so no call of the check goes
+ * there over HTTP; each goes through the check's daemon (2026-11-28: a check's walnut_status
+ * answered the other Walnut's LIVE leader). A check of the default set keeps its HTTP calls: the
+ * default address is its own Walnut's there (the Mac hub's server).
+ */
+export function checkWithoutAddress(env: NodeJS.ProcessEnv = process.env): boolean {
+  return hasCheckDaemon(env) && isServiceSetId(env.WALNUT_SERVICE_SET) && walnutApiTarget({ env, ownServer: false }).source === 'default'
 }
 
 /**

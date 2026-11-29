@@ -25,6 +25,7 @@ import {
 } from './trigger-clock-core.js';
 import type { GatewayErrorCode } from './gateway-core.js';
 import { CHECK_CALL_REFUSED_OP } from './check-call-report.js';
+import { pathWithShim } from './own-walnut-first.js';
 
 // ── Limits (every number is a cron-storm lesson; keep them in one place) ──
 
@@ -1105,14 +1106,16 @@ export function clampTimeoutSeconds(v: unknown): number {
 }
 
 /**
- * A plugin template's command (`walnut trigger-check …`) runs the daemon's own
- * `walnut`, which ships with the daemon and so always knows `trigger-check`,
- * instead of whatever `walnut` the user's PATH finds first (none, or an older
- * install). Every other check keeps the PATH it had.
+ * Which `walnut` a check finds first. A plugin template's command (`walnut trigger-check …`) runs
+ * the daemon's own `walnut`, which ships with the daemon and so always knows `trigger-check`,
+ * instead of whatever `walnut` the user's PATH finds first (none, or an older install). On a
+ * service set's daemon (`walnutFirst`, own-walnut-first.ts) every check does: the `walnut` the
+ * account's PATH finds is the other Walnut's, and it sent the check's calls to that Walnut's server
+ * (2026-11-28). Every other check keeps the PATH it had.
  */
-export function templateCheckEnv(run: string, env: NodeJS.ProcessEnv, shimDir: string | undefined): NodeJS.ProcessEnv {
-  if (!shimDir || !/^\s*walnut trigger-check /.test(run)) return env;
-  return { ...env, PATH: env.PATH ? `${shimDir}:${env.PATH}` : shimDir };
+export function templateCheckEnv(run: string, env: NodeJS.ProcessEnv, shimDir: string | undefined, walnutFirst = false): NodeJS.ProcessEnv {
+  if (!shimDir || (!walnutFirst && !/^\s*walnut trigger-check /.test(run))) return env;
+  return { ...env, PATH: pathWithShim(env.PATH, shimDir, true) };
 }
 
 // ── Who a check's `walnut` calls act for (trigger-caller-v1) ──
@@ -1380,6 +1383,8 @@ export function runCheckProcess(
     nowMs?: () => number;
     /** The daemon's own `walnut` dir, put first on PATH for a plugin template's command (templateCheckPath). */
     templateShimDir?: string;
+    /** Put that dir first for every check, not only a template's: a service set's daemon (templateCheckEnv). */
+    walnutFirst?: boolean;
     /** Final spawn gate, read synchronously right before the spawn: false = nothing starts. */
     maySpawn?: () => boolean;
     /** Aborting it ends this check's own process group the way its deadline does (killGroup). */
@@ -1437,7 +1442,7 @@ export function runCheckProcess(
         cwd: spec.cwd || undefined,
         detached: true,
         stdio: ['pipe', 'pipe', 'pipe'],
-        env: templateCheckEnv(spec.run, { ...(opts.childProcess?.env ?? process.env), ...(opts.env ?? {}) }, opts.templateShimDir),
+        env: templateCheckEnv(spec.run, { ...(opts.childProcess?.env ?? process.env), ...(opts.env ?? {}) }, opts.templateShimDir, opts.walnutFirst === true),
       });
     } catch (err) {
       resolve({

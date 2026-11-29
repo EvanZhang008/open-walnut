@@ -41,10 +41,10 @@ export interface DaemonTriggerCommandsDeps<W extends TriggerSocket> {
 }
 
 export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: DaemonTriggerCommandsDeps<W>) {
-  const { triggerStore, triggerRuns, demoQuiesce, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, clockHostStart, walnutScope, gatewayClientHomes, foreignHomeRefusal, logMsg } = deps
+  const { triggerStore, triggerRuns, demoQuiesce, checkCallers, GATEWAY_SOCK_PATH, clockHostStart, walnutScope, gatewayClientHomes, foreignHomeRefusal, logMsg } = deps
   const { ackFire, buildCheckStdin, checkErrorOf, claimFires, clampTimeoutSeconds, decideCheck, emptyHostState, markHostDelivered, newItemsOf, parseCheckStdout, runCheckProcess, triggerStateFileName, MIN_EVERY_MS, checkCallerEnv, testCheckCaller, takeTriggerStateSnapshot, seedTriggerState } = deps.judge
   const { TRIGGER_STATE_DIR, armedTriggers, drainingTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerScopes, triggersConfigureGate, triggerKey, heldTrigger, triggerFor, triggerStateDirOf, triggerStatePath, persistTriggerState, persistTriggersFile, triggerOwnerOf } = triggerStore
-  const { checkRunFence, runClock, runTrigger } = triggerRuns
+  const { checkRunFence, otherWalnutDataOf, runClock, runTrigger } = triggerRuns
 
   const TRIGGER_STDOUT_TAIL = 2_000
   /**
@@ -100,6 +100,9 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
       ...(typeof raw.cwd === 'string' && raw.cwd ? { cwd: raw.cwd } : {}),
       timeoutSeconds: clampTimeoutSeconds(raw.timeoutSeconds),
     }
+    // A service set's host: ~/.open-walnut is the other Walnut's data (own-walnut-first.ts).
+    const foreignData = otherWalnutDataOf(spec)
+    if (foreignData) throw new Error(foreignData)
     if (demoQuiesce.fenced) throw new Error('triggers.test: Demo is stopping; no check starts')
     if (triggerTestsRunning >= TRIGGER_TEST_MAX_CONCURRENT) {
       throw new Error(`triggers.test: too many concurrent tests (max ${TRIGGER_TEST_MAX_CONCURRENT})`)
@@ -120,7 +123,6 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
           WALNUT_TRIGGER_NAME: entry ? entry.def.name : 'trigger test',
           ...(caller ? checkCallerEnv(caller.sid, GATEWAY_SOCK_PATH) : {}),
         },
-        templateShimDir: GATEWAY_SHIM_DIR,
         ...checkRunFence(),
       }).finally(() => caller?.release())
       const parsed = parseCheckStdout(proc.stdout)

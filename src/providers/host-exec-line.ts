@@ -22,6 +22,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import type { MatchLine } from './host-exec-matcher.js'
+import { HOST_EXEC_PATH_FIRST_ENV, HOST_EXEC_PATH_FIRST_PREFIX } from './own-walnut-first.js'
 
 const COMMAND_MAX_CHARS = 64 * 1024
 const ARGV_MAX = 256
@@ -262,18 +263,22 @@ export const LINE_ENV = 'WALNUT_HOST_EXEC_LINE'
  * A bash login shell runs the line itself. Under fish or csh the line never passes
  * through their quoting: it rides the environment, and bash reads it from there.
  */
-export function shellPlan(loginShell: string, bash: string | null, line: string): { args: string[]; shell: string; loginShell: string; env?: Record<string, string> } {
+export function shellPlan(loginShell: string, bash: string | null, rawLine: string, pathFirst?: string): { args: string[]; shell: string; loginShell: string; env?: Record<string, string> } {
   const login = loginShell || '/bin/sh'
   const inner = bash || '/bin/sh'
   const loginName = path.basename(login)
-  if (loginName === 'bash' || login === inner) return { args: ['-l', '-c', line], shell: loginName, loginShell: loginName }
+  // A dir the run must find first on PATH (own-walnut-first.ts): put there by the run's own POSIX
+  // shell, after the login shell set PATH up, so no rc file or path_helper puts another ahead.
+  const first = pathFirst ? { [HOST_EXEC_PATH_FIRST_ENV]: pathFirst } : undefined
+  const line = first ? HOST_EXEC_PATH_FIRST_PREFIX + rawLine : rawLine
+  if (loginName === 'bash' || login === inner) return { args: ['-l', '-c', line], shell: loginName, loginShell: loginName, ...(first ? { env: first } : {}) }
   if (NON_POSIX_LOGIN.has(loginName)) {
     const hop = `exec ${shellQuote(inner)} -c '__walnut_line=$${LINE_ENV}; unset ${LINE_ENV}; eval "$__walnut_line"'`
     // csh and tcsh take -l only as their one flag.
     const args = loginName === 'fish' ? ['-l', '-c', hop] : ['-c', hop]
-    return { args, shell: path.basename(inner), loginShell: loginName, env: { [LINE_ENV]: line } }
+    return { args, shell: path.basename(inner), loginShell: loginName, env: { [LINE_ENV]: line, ...first } }
   }
-  return { args: ['-l', '-c', `exec ${shellQuote(inner)} -c ${shellQuote(line)}`], shell: path.basename(inner), loginShell: loginName }
+  return { args: ['-l', '-c', `exec ${shellQuote(inner)} -c ${shellQuote(line)}`], shell: path.basename(inner), loginShell: loginName, ...(first ? { env: first } : {}) }
 }
 
 /** How often a wait checks (host-exec-wait.ts); a line still being written that long unchanged is quiet. */

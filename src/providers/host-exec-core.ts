@@ -106,6 +106,8 @@ export interface HostExecDeps {
   promptProbe?: PromptProbe | null
   /** How often that check runs (IDLE_WINDOW_MS). */
   promptCheckMs?: number
+  /** A dir every run and plugin script finds first on PATH: a service set's own `walnut` shim (own-walnut-first.ts); unset keeps the login shell's PATH as it is. */
+  pathFirst?: string
   /** How to start the wait_for matcher process: this daemon run again as one; without it no output wait can run here. */
   matcher?: MatcherStart | (() => MatcherStart)
   /** Whether a pid runs (default: signal 0); asked of the daemon that wrote a run's start line (host-exec-recall.ts). */
@@ -155,7 +157,7 @@ export function createHostExec(deps: HostExecDeps) {
   // Plugin scripts (exec.script): no job, no log (host-exec-script.ts); a detached one keeps its files (host-script-detached.ts).
   const detachedScripts = createDetachedScripts({ spawn: deps.spawn, killGroup: deps.killGroup, root: path.join(deps.stateDir, 'host-script'), registryDir, processStart, pidAlive, now })
   void detachedScripts.adoptAll().then(() => detachedScripts.prune()).catch(() => {})
-  const scripts = createScriptRunner({ spawn: deps.spawn, killGroup: deps.killGroup, shell: deps.shell, bash: bashPath, home: deps.home, env: deps.env, mac, detached: detachedScripts })
+  const scripts = createScriptRunner({ spawn: deps.spawn, killGroup: deps.killGroup, shell: deps.shell, bash: bashPath, home: deps.home, env: deps.env, mac, detached: detachedScripts, ...(deps.pathFirst ? { pathFirst: deps.pathFirst } : {}) })
   // One watcher for every job here: one `ps` and at most one log read per look, whatever the number of jobs.
   const probe = deps.promptProbe === undefined ? (mac ? macPromptProbe(now, deps.childProcess?.execFile) : null) : deps.promptProbe
   const watcher = probe ? createPromptWatcher(probe, { everyMs: deps.promptCheckMs ?? IDLE_WINDOW_MS, now }) : null
@@ -302,7 +304,7 @@ export function createHostExec(deps: HostExecDeps) {
     }
 
     const login = deps.shell || '/bin/sh'
-    const plan = shellPlan(login, bashPath(), line)
+    const plan = shellPlan(login, bashPath(), line, deps.pathFirst)
     const job: Job = {
       id, pid: null, startedAt: now(), endedAt: null, shellExitedAt: null, exitCode: null, signal: null, timedOut: false, killed: false,
       cwd, logFile, taskId: typeof req.taskId === 'string' ? req.taskId : null, bytes: 0, tail: [], tailBytes: 0, tailMax, waiters: [], timer: null,

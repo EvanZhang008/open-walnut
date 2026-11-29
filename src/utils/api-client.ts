@@ -32,7 +32,7 @@ export function apiBaseUrl(): string {
 }
 
 /** Why a session with no address sends these commands nowhere (request() below). */
-const NO_ADDRESS_REASON = 'this session was given no OPEN_WALNUT_API_URL, so nothing was sent to the default address; use `walnut tools call <op>`, which goes through this host\'s daemon';
+const NO_ADDRESS_REASON = 'this session or check was given no OPEN_WALNUT_API_URL, so nothing was sent to the default address, which may be another Walnut\'s; use `walnut tools call <op>`, which goes through this host\'s daemon';
 
 /** The server answered, but with an error status. Carries its message verbatim. */
 export class ApiClientError extends Error {
@@ -59,11 +59,12 @@ export class ApiUnreachableError extends Error {
 
 async function request<T>(method: string, path: string, body?: unknown, opts?: ApiRequestOptions): Promise<T> {
   const base = apiBaseUrl();
-  // A session its Walnut named no address for (tools-daemon-fallback.ts sessionWithoutAddress):
-  // the default port may be another Walnut, so these commands send nothing there. `walnut tools
-  // call` reaches the session's own Walnut through its host daemon.
-  const { sessionWithoutAddress } = await import('../commands/tools-daemon-fallback.js');
-  if (sessionWithoutAddress(process.env)) {
+  // A session its Walnut named no address for, or a check of a service set's Walnut
+  // (tools-daemon-fallback.ts sessionWithoutAddress, checkWithoutAddress): the default port may be
+  // another Walnut, so these commands send nothing there. `walnut tools call` reaches the caller's
+  // own Walnut through its host daemon.
+  const { sessionWithoutAddress, checkWithoutAddress } = await import('../commands/tools-daemon-fallback.js');
+  if (sessionWithoutAddress(process.env) || checkWithoutAddress(process.env)) {
     throw new ApiUnreachableError(base, NO_ADDRESS_REASON);
   }
   const timeoutMs = opts?.timeoutMs ?? REQUEST_TIMEOUT_MS;

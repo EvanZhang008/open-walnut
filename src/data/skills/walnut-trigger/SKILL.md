@@ -233,8 +233,13 @@ stdout:  {"fire": true, "items": [{"id": "PR-123#c9", "title": "..."}], "input":
 
 ## Templates
 
-Write the script under `~/.open-walnut/triggers/<slug>/check.sh`, `chmod +x` not
-required (it runs through `sh -c`).
+Write the script under your task directory, `"$WALNUT_TASK_DIR/triggers/<slug>/check.sh"`,
+`chmod +x` not required (it runs through `sh -c`). The check runs without your session's
+environment, so `run` names the script by its absolute path (what `echo "$WALNUT_TASK_DIR"`
+prints), never `$WALNUT_TASK_DIR`. Never under `~/.open-walnut`: on a host that also runs
+another person's Walnut on the same account, that folder is THEIR Walnut's data, and its sync
+takes in whatever is put there (2026-11-28: 28 check scripts ended up in another Walnut's data).
+The script lives as long as your task directory: it is kept until 7 days after the task completes.
 
 ```bash
 #!/usr/bin/env bash
@@ -277,12 +282,13 @@ or a file only that host has), and never paste one inline as `curl -H
 
 ## Order of operations
 
-1. **Write the script** to `~/.open-walnut/triggers/<slug>/check.sh`.
-2. **Test until it parses**: `walnut tools call trigger_test '{"run":"bash ~/.open-walnut/triggers/<slug>/check.sh"}'`.
+1. **Write the script** to `"$WALNUT_TASK_DIR/triggers/<slug>/check.sh"` (below, `<dir>` is that
+   folder's absolute path).
+2. **Test until it parses**: `walnut tools call trigger_test '{"run":"bash <dir>/check.sh"}'`.
    Keep going until `parsed` is non-null. `wouldFire: false` with `parsed` set is a
    working check with nothing to report: that is a pass, not a failure.
 3. **Tell the user in ONE line** what will be watched and how often, before arming it.
-4. **Arm it**: `walnut tools call trigger_create '{"run":"bash ~/.open-walnut/triggers/<slug>/check.sh","every":"5m","name":"...","prompt":"...","description":"...","wait_until":"4h"}'`.
+4. **Arm it**: `walnut tools call trigger_create '{"run":"bash <dir>/check.sh","every":"5m","name":"...","prompt":"...","description":"...","wait_until":"4h"}'`.
    `description` is required and `name` is expected (see below). `wait_until` is when you expect the
    event, kept short (see below); left out it is 4 hours.
    `session` defaults to `"this"`, so the fire lands in this conversation (resumed

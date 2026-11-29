@@ -28,6 +28,8 @@ export interface ScriptRunnerDeps {
   mac: boolean
   /** Runs asked for with `detach` (host-script-detached.ts); without it every run has pipes. */
   detached?: DetachedScripts
+  /** A dir the script finds first on PATH (host-exec-core.ts HostExecDeps.pathFirst). */
+  pathFirst?: string
 }
 
 export function createScriptRunner(deps: ScriptRunnerDeps) {
@@ -47,7 +49,7 @@ export function createScriptRunner(deps: ScriptRunnerDeps) {
     const mark = `walnut-script-${randomBytes(9).toString('hex')}`
     const login = deps.shell || '/bin/sh'
     // The script comes on fd 3, so the profile, which has no stdin, never reads it; the script reads it as its stdin, as with ssh.
-    const plan = shellPlan(login, deps.bash(), `printf '%s\\n' ${mark}; exec sh -s --${input.args.map((a) => ` ${shellQuote(a)}`).join('')} <&3 3<&-`)
+    const plan = shellPlan(login, deps.bash(), `printf '%s\\n' ${mark}; exec sh -s --${input.args.map((a) => ` ${shellQuote(a)}`).join('')} <&3 3<&-`, deps.pathFirst)
     const maxOutputBytes = Math.min(input.maxOutputBytes, SCRIPT_REMOTE_MAX_OUTPUT)
     if (deps.detached && req.detach === true && typeof req.scriptId === 'string' && SCRIPT_ID_RE.test(req.scriptId)) {
       void deps.detached.prune()

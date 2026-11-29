@@ -10,6 +10,7 @@
  */
 import type { CheckCallers, PendingFire, TriggerDef, TriggerHostState } from './trigger-check-core.js'
 import { keepUnsentCheck } from './trigger-unsent-checks.js'
+import { otherWalnutDataRefusal } from './own-walnut-first.js'
 import type { ClockHostStart } from './clock-host-start-core.js'
 import type { createFollowerTriggerDelivery } from './follower-trigger-delivery-core.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
@@ -31,6 +32,8 @@ export interface DaemonTriggerRunsDeps {
   checkCallers: CheckCallers
   GATEWAY_SOCK_PATH: string
   GATEWAY_SHIM_DIR: string
+  /** A service set's daemon (own-walnut-first.ts): every check finds this daemon's `walnut` first. Default false. */
+  walnutFirst?: boolean
   /** Writes a fire into a session of this host while its leader is away. */
   followerTriggers: Pick<ReturnType<typeof createFollowerTriggerDelivery>, 'deliver'>
   /** Starts a routine's run on this host (clock-host-start-v1). */
@@ -42,7 +45,7 @@ export interface DaemonTriggerRunsDeps {
 }
 
 export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
-  const { daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, followerTriggers, clockHostStart, setInterval, clearInterval, logMsg } = deps
+  const { daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst = false, followerTriggers, clockHostStart, setInterval, clearInterval, logMsg } = deps
   const { hostBatch, markHostBatch, applyCheckError, applyCheckOutcome, applyClockFire, buildCheckStdin, checkErrorOf, decideCheck, checkIdleOf, fireDueOnHost, markHostDelivered, parseCheckStdout, runCheckProcess, CHECK_ERROR_BACKOFF_MS, HOST_DELIVERY_GRACE_MS, HOST_DELIVERY_RETRY_MS, MAX_CONSECUTIVE_CHECK_ERRORS, PENDING_FIRE_REPLAY_MS, applyMachineFault, checkCallerEnv, buildScheduledMessage, buildTriggerMessage, clockDueMs, clockFireOwed, clockStateOnArm, dropStaleClockFires, createClockSchedule } = deps.judge
   const { TRIGGER_TICK_MS, armedTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerKey, heldTrigger, fireHolders, readTriggerState, persistTriggerState, sendTriggerEvent, sendTriggerFire, sendCheck, settleChecks, checksToSendAgain } = triggerStore
 
@@ -54,9 +57,18 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   const demoTriggerCheckPids = new Set<number>()
   // Set by cleanup(): a run its abort ended writes no state and sends no event (the successor runs it next).
   let triggerChecksEnded = false
-  /** runCheckProcess options every check of this daemon runs with: its fence, and the runtime's own spawn and env. */
-  function checkRunFence(): { maySpawn: () => boolean; signal: AbortSignal; children: Set<number>; childProcess: ChildProcessUse } {
-    return { maySpawn: () => !demoQuiesce.fenced, signal: demoTriggerChecks.signal, children: demoTriggerCheckPids, childProcess: childUse }
+  /** A test of a check that names the other Walnut's data on a service set's host: its refusal (own-walnut-first.ts), else null. */
+  function otherWalnutDataOf(check: { run: string; cwd?: string }): string | null {
+    return walnutFirst ? otherWalnutDataRefusal(check, daemonEnv.HOME) : null
+  }
+
+  /**
+   * runCheckProcess options every check of this daemon runs with: its fence, the runtime's own
+   * spawn and env, and which `walnut` it finds first (this daemon's shim for a template's command,
+   * and for every check of a service set's daemon: own-walnut-first.ts).
+   */
+  function checkRunFence(): { maySpawn: () => boolean; signal: AbortSignal; children: Set<number>; childProcess: ChildProcessUse; templateShimDir: string; walnutFirst: boolean } {
+    return { maySpawn: () => !demoQuiesce.fenced, signal: demoTriggerChecks.signal, children: demoTriggerCheckPids, childProcess: childUse, templateShimDir: GATEWAY_SHIM_DIR, walnutFirst }
   }
 
   /** Replay cadence for unacked fires; the env override exists for tests. */
@@ -176,7 +188,6 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       const caller = checkCallers.mint({ kind: 'armed', id: entry.def.id, ...(entry.home ? { home: entry.home } : {}) })
       const proc = await runCheckProcess(entry.def.check, buildCheckStdin(entry.state, startedAt), {
         env: { WALNUT_TRIGGER_ID: entry.def.id, WALNUT_TRIGGER_NAME: entry.def.name, ...checkCallerEnv(caller.sid, GATEWAY_SOCK_PATH) },
-        templateShimDir: GATEWAY_SHIM_DIR,
         ...checkRunFence(),
       }).finally(() => caller.release())
       const parsed = parseCheckStdout(proc.stdout)
@@ -428,7 +439,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   }
 
   return {
-    demoTriggerChecks, demoTriggerCheckPids, checkRunFence,
+    demoTriggerChecks, demoTriggerCheckPids, checkRunFence, otherWalnutDataOf,
     newArmedTrigger, armClock, runClock, runTrigger,
     startTriggers, stopTriggers,
   }

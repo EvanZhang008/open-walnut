@@ -180,6 +180,7 @@ SOURCES=(
   src/lib/machine-hold.ts
   src/providers/host-exec-core.ts
   src/providers/host-exec-line.ts
+  src/providers/own-walnut-first.ts
   src/providers/host-exec-guards.ts
   src/providers/host-exec-clt.ts
   src/providers/host-exec-watch.ts

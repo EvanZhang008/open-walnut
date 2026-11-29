@@ -103,7 +103,7 @@ defineOp({
     + 'For "tell me when X happens", "watch this and act". Look at trigger_templates FIRST: when a plugin offers the watch '
     + '(a Slack channel, new mail), pass `template` + `params` instead of a script. '
     + `${CHECK_CONTRACT} `
-    + 'Write the script to a file (~/.open-walnut/triggers/<slug>/check.sh) and run trigger_test until it parses. `every`: '
+    + 'Write the script to a file in your task directory ($WALNUT_TASK_DIR/triggers/<slug>/check.sh; `run` names its absolute path), never under ~/.open-walnut (on a host that runs another Walnut that is its data), and run trigger_test until it parses. `every`: '
     + '"30s", "5m", "1h" or ms, never under 10s; 5m is the sensible default. `session` defaults to "this" (your task): a fire '
     + 'lands in this conversation even after it went quiet; a task id points it elsewhere (a completed one is an error). Keep '
     + 'credentials in the script file: `run` shows on its card. `description` is required: the card shows it to the user. '
@@ -118,7 +118,7 @@ defineOp({
     + 'user to watch it. Never for this session\'s own background command (run_in_background) or subagent: Claude Code wakes the '
     + 'session when it ends. With the Walnut server away, your host arms it at once (the answer says queued).',
   input: {
-    run: z.string().min(1).optional().describe('Shell command that decides whether to fire (e.g. "bash ~/.open-walnut/triggers/pr-comments/check.sh"). '
+    run: z.string().min(1).optional().describe('Shell command that decides whether to fire (e.g. "bash /home/me/.local/state/open-walnut/tasks/<task id>/triggers/pr-comments/check.sh": the script in your $WALNUT_TASK_DIR, by its absolute path). '
       + 'Required unless `template` is given'),
     template: z.string().optional().describe('A plugin trigger template id from trigger_templates (e.g. "slack:channel-message"). '
       + 'With it, Walnut builds the check itself: no script, no trigger_test; run/host/cwd are not used, and every/prompt/description '

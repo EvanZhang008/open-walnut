@@ -399,9 +399,14 @@ async function runToolsCommand(argv: string[], globals: GlobalOptions): Promise<
     // over HTTP to the default port, where another Walnut may answer (tools-daemon-fallback.ts).
     // So the daemon's answer is final here, hub_unreachable included: unlike task_send above, which
     // has an address to try over HTTP next, this call has none.
-    const { callThroughHostDaemon, sessionWithoutAddress } = await import('./tools-daemon-fallback.js')
+    const { callThroughHostDaemon, sessionWithoutAddress, checkWithoutAddress, callThroughCheckDaemon } = await import('./tools-daemon-fallback.js')
     if (sessionWithoutAddress(process.env)) {
       const code = await callThroughHostDaemon(name, { ...parsed, ...(callId ? { _call_id: callId } : {}) }, process.env, { json: output.json, first: true })
+      if (code !== null) { answered(); process.exitCode = code; return }
+    }
+    // The same for a check of a service set's Walnut: the default port is the other Walnut's.
+    if (checkWithoutAddress(process.env)) {
+      const code = await callThroughCheckDaemon(name, { ...parsed, ...(callId ? { _call_id: callId } : {}) }, process.env, { json: output.json })
       if (code !== null) { answered(); process.exitCode = code; return }
     }
     // A separate process: the server re-judges its socket, and can only lower this.

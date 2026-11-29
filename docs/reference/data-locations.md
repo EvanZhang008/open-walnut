@@ -93,7 +93,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/cron-state.json` | leader-data | no | Schedules and triggers: next run times and last results |
 | `~/.open-walnut/routine-state/` | leader-data | no | What each watcher already saw and acted on |
 | `~/.open-walnut/triage-state.json` | leader-data | no | Inbox Triage's pending buffer and claim |
-| `~/.open-walnut/triggers/` | leader-data | no | Check scripts agents write for their triggers |
+| `~/.open-walnut/triggers/` | leader-data | no | Check scripts agents wrote for their triggers; new ones go in the task directory (`$WALNUT_TASK_DIR/triggers/`) |
 | `~/.open-walnut/hooks/` | leader-data | no | Daemon hook rules |
 | `~/.open-walnut/config.yaml` | leader-data | yes | Settings, including provider keys and host settings |
 | `~/.open-walnut/config.yaml.history/` | leader-data | yes | Older copies of config.yaml |
