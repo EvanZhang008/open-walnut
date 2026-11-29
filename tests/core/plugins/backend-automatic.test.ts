@@ -15,7 +15,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('backend-automati
 
 import { CONFIG_FILE, WALNUT_HOME } from '../../../src/constants.js'
 import { backendPlaceOf, backendsPlacedOn } from '../../../src/core/plugins/backend-placement.js'
-import { automaticBackendHosts, readPlacedBackends, whereBackendRuns, type AutomaticDeps } from '../../../src/core/plugins/backend-runner.js'
+import { automaticBackendHosts, ownCapabilityWords, readPlacedBackends, whereBackendRuns, type AutomaticDeps } from '../../../src/core/plugins/backend-runner.js'
 import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 
 const on = { experimental: { plugin_backend_on_host: true } }
@@ -23,10 +23,14 @@ const placeable = (id: string) => ['calendar', 'jira'].includes(id)
 const MAC = { tags: ['macos', 'local'], os: 'macos' }
 const LINUX = { tags: ['linux', 'cloud', 'always-on'], os: 'linux' }
 
-/** Calendar needs macOS; jira needs nothing of its machine (so the manifest list never names it). */
+/**
+ * Calendar needs macOS; jira needs nothing of its machine (so the manifest list never names it). The
+ * leader's system is its `__local__` entry's (a leader with none: the process's), as the process would say.
+ */
 function deps(machines: Record<string, { tags: string[]; os: string } | null>, needs = [{ id: 'calendar', requires: ['macos'] }]): AutomaticDeps & { read: ReturnType<typeof vi.fn> } {
   const read = vi.fn(async (host: string) => machines[host] ?? null)
-  return { needs: async () => needs, capabilities: read, read }
+  const system = machines.__local__?.os
+  return { needs: async () => needs, capabilities: read, read, ...(system ? { system } : {}) }
 }
 
 describe('Automatic places a plugin on the machine that led before when it belongs there', () => {
@@ -46,6 +50,20 @@ describe('Automatic places a plugin on the machine that led before when it belon
     const d = deps({ __local__: null, 'home-mac': MAC })
     const placed = await automaticBackendHosts(on, 'home-mac', d)
     expect(placed.get('calendar') ?? null).toBe(process.platform === 'darwin' ? null : 'home-mac')
+  })
+
+  // Review of the Automatic commit, A3: this machine's system is the process's, never a stored fact's.
+  it('this machine\'s stored facts naming another system (a profile carried over from the Mac) never make it that system', async () => {
+    expect(ownCapabilityWords({ tags: ['macos', 'ios', 'local', 'browser'], unknown: ['system', 'mcp'] }, 'linux')).toEqual({ tags: ['local', 'browser', 'linux'], unknown: ['mcp'] })
+    expect(ownCapabilityWords({ tags: ['linux', 'cloud', 'ios'] }, 'macos')).toEqual({ tags: ['cloud', 'ios', 'macos'] })
+    expect(ownCapabilityWords(null, 'linux')).toEqual({ tags: ['linux'] })
+    // A Linux leader whose `__local__` facts say macOS: Calendar still goes to the Mac that led before.
+    expect([...await automaticBackendHosts(on, 'home-mac', { ...deps({ __local__: MAC, 'home-mac': MAC }), system: 'linux' })]).toEqual([['calendar', 'home-mac']])
+    // A Mac leader whose facts say Linux: it has macOS, Calendar stays.
+    expect((await automaticBackendHosts(on, 'home-mac', { ...deps({ __local__: LINUX, 'home-mac': MAC }), system: 'macos' })).size).toBe(0)
+    // With no system named, the process's own.
+    const { system: _named, ...asProcess } = deps({ __local__: MAC, 'home-mac': MAC })
+    expect((await automaticBackendHosts(on, 'home-mac', asProcess)).get('calendar') ?? null).toBe(process.platform === 'darwin' ? null : 'home-mac')
   })
 
   it('still the rules of a placement: a plugin turned off, one that may not be placed, or `local` is placed nowhere', () => {

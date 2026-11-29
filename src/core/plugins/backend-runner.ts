@@ -51,7 +51,9 @@ export interface AutomaticDeps {
   /** Each built-in plugin that needs something of its machine (its manifest's `requires`). */
   needs?: () => Promise<ReadonlyArray<{ id: string; requires: readonly string[] }>>
   /** A machine's capability words from its durable facts (core/hosts/capability-reader.ts). */
-  capabilities?: (host: string) => Promise<{ tags: readonly string[]; unknown?: readonly string[]; os?: string | null } | null>
+  capabilities?: (host: string) => Promise<{ tags: readonly string[]; unknown?: readonly string[] } | null>
+  /** This machine's system as a capability word: the process's (tests name another). */
+  system?: string
 }
 
 let builtinNeeds: Promise<Array<{ id: string; requires: string[] }>> | null = null
@@ -73,8 +75,22 @@ function builtinPluginNeeds(): Promise<Array<{ id: string; requires: string[] }>
   })().catch((err) => { builtinNeeds = null; throw err })
 }
 
-/** This machine's system as a capability word, for a machine whose own facts were never probed. */
+/** This machine's system as a capability word: the process it runs in says it (ownCapabilityWords). */
 const OWN_SYSTEM = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux'
+const SYSTEM_WORDS = ['macos', 'linux', 'windows']
+
+/**
+ * This machine's capability words for Automatic, with its system taken from this process, never from
+ * its stored facts or declared tags: a `__local__` profile carried over from the machine that led
+ * before (probed there before probes were stamped with a machine id) or that machine's declared tags
+ * may name macOS on a Linux leader (review of the Automatic commit, A3). iOS needs macOS, so it goes
+ * with it; the system is known, so it is no unreported word.
+ */
+export function ownCapabilityWords(facts: { tags: readonly string[]; unknown?: readonly string[] } | null, system: string = OWN_SYSTEM): { tags: string[]; unknown?: string[] } {
+  const tags = (facts?.tags ?? []).filter((t) => !SYSTEM_WORDS.includes(t) && (system === 'macos' || t !== 'ios'))
+  const unknown = facts?.unknown?.filter((u) => u !== 'system' && (system === 'macos' || u !== 'ios'))
+  return { tags: [...tags, system], ...(unknown ? { unknown } : {}) }
+}
 
 /**
  * Automatic (no "Runs on" pick): each built-in plugin that belongs on the machine that led before by
@@ -89,9 +105,8 @@ export async function automaticBackendHosts(config: BackendPlacementConfig, form
   if (needs.length === 0) return out
   const capabilities = deps.capabilities ?? (async (host: string) => (await import('../hosts/capability-reader.js')).readHostCapabilities(host))
   const [here, there] = await Promise.all([capabilities('__local__').catch(() => null), capabilities(former).catch(() => null)])
-  const hereTags = here?.tags ?? []
   const hosts: PlacementHost[] = [
-    { host: '__local__', local: true, tags: here?.os ? hereTags : [...hereTags, OWN_SYSTEM], ...(here?.unknown ? { unknown: here.unknown } : {}) },
+    { host: '__local__', local: true, ...ownCapabilityWords(here, deps.system) },
     { host: former, local: false, tags: there?.tags ?? [], unknown: there?.unknown ?? ['*'] },
   ]
   for (const p of needs) {
