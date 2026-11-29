@@ -293,6 +293,7 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
  * name), one entry a timer in source order, kinds as CLOCKS. Read from the source on 2026-11-25 (review round 2).
  */
 export const REARMING: Record<string, Clock[]> = {
+  'src/core/leader/switch/takeover-settle.ts': [['gated', 'The leader\'s follow-up of an automatic takeover (followTakeovers), from its first lead, every 60 s while a takeover of its home is unsettled: Walnut Health items, and cache/leader-takeover/<id>/tail.json once the old leader\'s tail is read; each round asks homeWritesStopped() first, and the loop ends once every takeover is settled.']],
   'src/core/leader/switch/takeover-watch.ts': [['none', 'The standby\'s takeover watch (startTakeoverWatch), in the standby of a handed-over home: every few seconds reads the witnesses (read only) and the standby copy; it writes only this machine\'s standby folder (a takeover ticket, the old home\'s tail), never a home, and ends once its takeover began.']],
   'src/core/org/threads-sync.ts': [['none', 'View sweep: lets go of parsed thread views no reader asked for in VIEW_KEEP_MS, again while any is left; in-memory only, writes no file.']],
   'src/lib/hybrid-search/embedder.ts': [

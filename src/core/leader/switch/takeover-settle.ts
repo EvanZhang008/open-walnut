@@ -128,7 +128,9 @@ export function followTakeovers(o: Parameters<typeof followTakeoversOnce>[0] & {
   let timer: ReturnType<typeof setTimeout> | null = null
   const round = async () => {
     if (stopped) return
-    const done = await followTakeoversOnce(o).catch((err: unknown) => { o.log?.('warn', 'leader takeover: a round of the follow-up failed', { error: err instanceof Error ? err.message : String(err) }); return false })
+    // A switch stop under way: this home is not written (its final batch is being taken); the next round asks again.
+    const { homeWritesStopped } = await import('../../../lib/leader-clocks.js')
+    const done = homeWritesStopped() ? false : await followTakeoversOnce(o).catch((err: unknown) => { o.log?.('warn', 'leader takeover: a round of the follow-up failed', { error: err instanceof Error ? err.message : String(err) }); return false })
     if (done || stopped) return
     timer = setTimeout(() => { void round() }, o.everyMs ?? SETTLE_EVERY_MS)
     timer.unref?.()
