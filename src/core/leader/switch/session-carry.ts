@@ -31,6 +31,7 @@ import { encodeProjectPath } from '../../session-file-reader.js'
 import { ARCHIVE_SUFFIX, MANIFEST_SUFFIX } from '../../../providers/transcript-archive-names.js'
 import { engineFolderName, homeSessionRows, moveRefusal, realPath } from './home-sessions.js'
 import { cliHostOf } from '../../sessions/session-row-owner.js'
+import { engineCaps } from '../../agents/engine-registry.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const UUID_JSONL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jsonl$/i
@@ -159,7 +160,8 @@ export function orgCarrySelection(records: readonly SessionRecord[], leadIds: Re
   for (const rec of records) {
     if (!rec.taskId || !leadIds.has(rec.taskId) || !rec.cwd || rec.archived) continue
     if (cliHostOf(rec) !== '__local__') continue
-    if (rec.engine && rec.engine !== 'claude') continue
+    // Only an engine whose conversation is its own JSONL transcript keeps records in that folder.
+    if (engineCaps(rec.engine).historySource !== 'provider-jsonl') continue
     const real = realPath(rec.cwd)
     if (real === realHome || real.startsWith(`${realHome}${path.sep}`)) continue
     const f = engineFolderName(rec.cwd)
