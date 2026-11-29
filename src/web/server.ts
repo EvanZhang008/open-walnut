@@ -2184,6 +2184,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // front (replica/front.ts), BEFORE every body parser: a forwarded request goes
   // to the Mac as raw bytes, and an away one runs on this replica's copies.
   if (isHostReplica()) {
+    // Its own answers in the words for its leader, which a switch can move off the Mac: what the
+    // config copy says about the leader is read now and after every round that changed the copy.
+    app.use((await import('../replica/leader-words-answers.js')).leaderWordsAnswers)
+    const readCopy = () => { void import('../core/config-manager.js').then((m) => m.getConfig()).catch(() => undefined) }
+    readCopy()
+    ;(await import('../core/replication/kinds/config.js')).onConfigCopyChanged(readCopy)
     const { replicaPublicRefusal } = await import('../replica/leader-door.js')
     app.use(replicaPublicRefusal)
     const front = hostReplicaFront

@@ -21,6 +21,7 @@ import { noteRequestTagConfig } from './sessions/request-tag.js';
 import { firstRunStampAllowed, homeHoldsWork, stampFirstRun } from './first-run.js';
 import { writeConfigSection, type ConfigWriteOptions } from './config-section-write.js';
 import { dropCopyOnlyConfigKeys, isCopyOnlyConfigKey } from './replication/copy-only-keys.js';
+import { noteLeaderMachine } from './replication/needs-leader.js';
 import { setExperimentConfigReader } from './experimental-cache.js';
 import {
   dumpConfig,
@@ -197,6 +198,8 @@ async function replicaConfig(): Promise<Config> {
     import('./replication/kinds/prefs.js').then((m) => m.readFavoritesCopy()),
   ]);
   const { favorites: _never, ...copied } = (copy ?? {}) as Record<string, unknown>;
+  // What the replica's own words call the leader (replication/needs-leader.ts leaderWords).
+  noteLeaderMachine(copied.leader_machine);
   return normalizeReadConfig({ ...DEFAULT_CONFIG, ...copied, ...(favorites ? { favorites } : {}) } as Config);
 }
 

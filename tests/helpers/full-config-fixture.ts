@@ -66,6 +66,7 @@ export function fullConfigFixture(): Record<string, unknown> {
     // Copy-only: config.yaml never holds it; the copy derives it from hosts.*.runs_sessions.
     hosts_run_sessions: ['gpu-box'],
     leader_capabilities: ['session-channel-v1'],
+    leader_machine: { platform: 'forged-in-config-yaml' },
     // Copy-only too: derived from hosts.*.engines.
     host_engines: { 'gpu-box': { codex: { provider: { base_url: 'http://127.0.0.1:18402/v1', name: 'gpu-relay' } } } },
     hosts_warmup: { enabled: true },

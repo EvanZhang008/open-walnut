@@ -65,7 +65,7 @@ import { classify, isRead, type AwayRule, type RouteDecision } from './route-tab
 import { HELPER_SCOPE_REFUSAL, helperCallAllowed } from '../lib/self-api-root.js'
 import { closeAtFrame, closeFrame, FrameCursor } from './ws-frames.js'
 import { LEADER_READ_DEADLINE_MS, LEADER_READ_MAX_TRIES, mayTryLeaderReadAgain } from '../core/leader-read-recovery.js'
-import { NO_COPY_MESSAGE } from '../core/replication/needs-leader.js'
+import { NO_COPY_MESSAGE, leaderWordsIn } from '../core/replication/needs-leader.js'
 
 /** The shortest budget of a write that says its wait, and a WebSocket handshake's budget. */
 export const WRITE_BUDGET_MS = 15_000
@@ -234,7 +234,8 @@ function sleep(ms: number): Promise<void> {
 
 function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   if (res.headersSent || res.destroyed) return
-  const text = JSON.stringify(body)
+  // In the words for this replica's leader (replication/leader-words.ts), as its other answers.
+  const text = JSON.stringify(leaderWordsIn(status, body))
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(text), ...headers })
   res.end(text)
 }

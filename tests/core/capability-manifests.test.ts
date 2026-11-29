@@ -62,6 +62,7 @@ const MOUNTED_NOT_A_CAPABILITY: Record<string, string> = {
   "'/plugin-apps'": "the Mac's plugin apps (the leader-only plugin-apps row)",
   'options.beforeRoutes': 'a test hook given to startServer',
   replicaPublicRefusal: "a host replica's refusal of the public routes",
+  "(await import('../replica/leader-words-answers.js')).leaderWordsAnswers": "a host replica's own answers in the words for its leader (replication/leader-words.ts)",
   '(req, res, next) => front.middleware(req, res, next)': "a host replica's front, which forwards to the Mac",
   'cors({ origin: corsOriginAllowed })': 'CORS for every route',
   "(await import('./middleware/op-id.js')).stampArrival()": 'stamps the arrival time of each request',

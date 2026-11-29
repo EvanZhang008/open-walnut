@@ -24,6 +24,7 @@ import { redactSensitiveText } from '../../logging/redact.js'
 import { hostRunsSessionsAny, hostsTurnedOn } from '../session-channel/switch.js'
 import { LEADER_CHANNEL_CAP } from '../session-channel/old-leader-watch.js'
 import type { Config } from '../types.js'
+import { dropCopyOnlyConfigKeys } from './copy-only-keys.js'
 
 /**
  * `true`: the whole value, only for a value that cannot grow a field (a scalar,
@@ -74,6 +75,9 @@ const ALLOW: Record<string, AllowSpec> = {
   hosts_run_sessions: true,
   // Copy-only too: what this leader's build speaks (session-channel/old-leader-watch.ts LEADER_CHANNEL_CAP).
   leader_capabilities: true,
+  // Copy-only too: the leader's machine when it is not a Mac (replication/leader-words.ts), so a
+  // replica and its console say "Walnut's leader" where they said "your Mac".
+  leader_machine: { platform: true },
   // Copy-only (derived from hosts.*.engines): each host's own engine provider, so a host's service
   // starts Codex on the provider the leader set for it (providers/codex-engine-config.ts
   // codexProviderForPlace). A row of its own: an older replica refuses only it, never the hosts row.
@@ -356,8 +360,8 @@ export interface ConfigCopyRows {
  * sameDaemonKeysNow), so a host's own engine settings written under one name reach the service
  * that goes by another.
  */
-export function configCopyRows(leaderConfig: Readonly<Record<string, unknown>>, options: { aliasesOf?: (hostKey: string) => readonly string[] } = {}): ConfigCopyRows {
-  const config = withHostsRunSessions(leaderConfig, options.aliasesOf)
+export function configCopyRows(leaderConfig: Readonly<Record<string, unknown>>, options: { aliasesOf?: (hostKey: string) => readonly string[]; platform?: string } = {}): ConfigCopyRows {
+  const config = withHostsRunSessions(leaderConfig, options.aliasesOf, options.platform)
   const rows: ConfigCopyRow[] = []
   const refused: ConfigCopyRows['refused'] = []
   const unknown: string[] = []
@@ -410,18 +414,29 @@ function hostEnginesOf(hosts: unknown, aliasesOf?: (hostKey: string) => readonly
 /**
  * The copy-only rows: `hosts_run_sessions`, the hosts the leader's config turns on by themselves
  * (`hosts.<name>.runs_sessions: true`), none when no host is; `host_engines`, each host's own
- * engine settings (`hosts.<name>.engines`); `leader_capabilities`. Whatever config.yaml says under
- * those keys is never copied: only the hosts map decides them.
+ * engine settings (`hosts.<name>.engines`); `leader_capabilities`; `leader_machine`, the leader's
+ * platform where it is not a Mac (so a Mac that leads, and an older replica, see no new row).
+ * Whatever config.yaml says under those keys is never copied: only the hosts map and this process
+ * decide them.
  */
-function withHostsRunSessions(config: Readonly<Record<string, unknown>>, aliasesOf?: (hostKey: string) => readonly string[]): Readonly<Record<string, unknown>> {
-  const { hosts_run_sessions: _ignored, leader_capabilities: _ignoredToo, host_engines: _ignoredThree, ...rest } = config
+function withHostsRunSessions(config: Readonly<Record<string, unknown>>, aliasesOf?: (hostKey: string) => readonly string[], platform: string = leaderPlatform()): Readonly<Record<string, unknown>> {
+  const rest = dropCopyOnlyConfigKeys({ ...config })
   const on = hostsTurnedOn(Array.isArray(config.hosts) ? null : config.hosts as Config['hosts'])
   const hostEngines = hostEnginesOf(config.hosts, aliasesOf)
-  const withOn = { ...rest, ...(on.length > 0 ? { hosts_run_sessions: on } : {}), ...(hostEngines ? { host_engines: hostEngines } : {}) }
+  const machine = platform === 'darwin' ? null : { platform }
+  const withOn = { ...rest, ...(on.length > 0 ? { hosts_run_sessions: on } : {}), ...(hostEngines ? { host_engines: hostEngines } : {}), ...(machine ? { leader_machine: machine } : {}) }
   // While the switch is on for any host (so an older replica, which refuses this row, sees nothing
   // new while it is off), and only from a leader that runs the session channel.
   const speaks = process.env.WALNUT_LEADER_SESSION_CHANNELS !== '0' && hostRunsSessionsAny(config as Partial<Config>)
   return speaks ? { ...withOn, leader_capabilities: [LEADER_CHANNEL_CAP] } : withOn
+}
+
+/**
+ * The platform the leader names in its copy (`leader_machine`): this process's, or
+ * WALNUT_LEADER_PLATFORM, which a test cluster sets so its leader stands for a Mac wherever it runs.
+ */
+export function leaderPlatform(env: NodeJS.ProcessEnv = process.env): string {
+  return env.WALNUT_LEADER_PLATFORM?.trim() || process.platform
 }
 
 /**

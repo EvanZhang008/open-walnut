@@ -15,7 +15,7 @@ import { createElement, act, useEffect } from '../../web/node_modules/react/inde
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import {
   _resetLeaderPresenceForTesting, agoText, awayLineText, getLeaderPresence, isLeaderWords, isMacSessionAway, leaderErrorMessage,
-  noteResponseHeaders, notePresenceEvent, noteWsClose, subscribeLeaderPresence, WS_LEADER_AWAY, WS_LEADER_BACK,
+  leaderReasonText, leaderText, noteResponseHeaders, notePresenceEvent, noteWsClose, subscribeLeaderPresence, WS_LEADER_AWAY, WS_LEADER_BACK,
 } from '../../web/src/api/leader-presence'
 import { useAwayLine, useLeaderPresence, useMacSessionAway } from '../../web/src/hooks/useLeaderPresence'
 
@@ -383,5 +383,25 @@ describe('the WS client on the replica\'s handover codes', () => {
     expect(presence.getLeaderPresence().answers).toBe(true)
     await window.fetch('/api/notes/tree')
     expect(presence.getLeaderPresence()).toMatchObject({ answers: false, asOf: 1700000000000 })
+  })
+})
+
+describe('a leader that is not a Mac (src/core/replication/leader-words.ts)', () => {
+  it('every word of the console says "Walnut\'s leader" once the replica says so, and the Mac words come back with a Mac', () => {
+    notePresenceEvent({ answers: false, asOf: Date.now() - MIN, host: 'evans-mac', hostKey: 'evans-mac', why: 'quiet', leaderOnMac: false })
+    const p = getLeaderPresence()
+    expect(p.leaderOnMac).toBe(false)
+    expect(awayLineText(p, Date.now())!.line).toMatch(/^Walnut's leader is away\. This is the copy on evans-mac/)
+    const away = leaderErrorMessage({ error: { code: 'needs_leader', why: 'plugins_need_mac' } }, 503)
+    expect(away).toBe('Needs Walnut\'s leader. Plugins run on Walnut\'s leader.')
+    expect(isLeaderWords(away)).toBe(true)
+    expect(leaderErrorMessage({ error: { code: 'leader_unsure' } }, 409)).toBe('Walnut\'s leader just came back; try again in a few seconds.')
+    expect(leaderReasonText('history_pages_need_mac')).toBe('Older messages load when Walnut\'s leader is back.')
+    expect(leaderText('Syncs when your Mac is back')).toBe('Syncs when Walnut\'s leader is back')
+    // An older replica (no field) and a Mac that leads keep today's words.
+    notePresenceEvent({ answers: false, asOf: Date.now(), host: 'evans-mac', hostKey: 'evans-mac', why: 'quiet' })
+    expect(getLeaderPresence().leaderOnMac).toBe(true)
+    expect(leaderErrorMessage({ error: { code: 'needs_leader', why: 'plugins_need_mac' } }, 503)).toBe('Needs your Mac. Plugins run on your Mac.')
+    expect(leaderText('Syncs when your Mac is back')).toBe('Syncs when your Mac is back')
   })
 })

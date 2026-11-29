@@ -5,8 +5,34 @@
  * the write waits for the Mac. The web error handler answers it as the
  * dispatcher answers a `needs-leader` row: `503 {error:{code:'needs_leader', why, retryAfter}}`.
  */
+import { leaderOnMacOf, leaderWordsFor, leaderWordsInBody } from './leader-words.js'
 
 export const NEEDS_LEADER_MESSAGE = 'This needs your Mac, which is not answering right now.'
+
+/**
+ * Whether this replica's leader runs on a Mac, as its config copy last said (leader-words.ts):
+ * set at every read of the copy (config-manager.ts replicaConfig). A Mac until it says otherwise.
+ */
+let onMac = true
+
+/** The config copy's `leader_machine`, read (config-manager.ts replicaConfig). */
+export function noteLeaderMachine(m: unknown): void {
+  onMac = leaderOnMacOf(m)
+}
+
+export function leaderOnMac(): boolean {
+  return onMac
+}
+
+/** `text` in the words for this replica's leader: "your Mac" says "Walnut's leader" where it is not a Mac. */
+export function leaderWords(text: string): string {
+  return leaderWordsFor(text, onMac)
+}
+
+/** An answer body in the words for this replica's leader (leader-words.ts leaderWordsInBody). */
+export function leaderWordsIn<T>(status: number, body: T): T {
+  return leaderWordsInBody(status, body, onMac)
+}
 
 /**
  * A host's Walnut service that keeps no copy of the leader's data (WALNUT_COPIES=none), asked
@@ -18,7 +44,7 @@ export class NeedsLeaderError extends Error {
   readonly code = 'needs_leader'
   readonly status = 503
   constructor(readonly why: string, message = NEEDS_LEADER_MESSAGE) {
-    super(message)
+    super(leaderWords(message))
     this.name = 'NeedsLeaderError'
   }
 }
@@ -29,7 +55,7 @@ export function isNeedsLeaderError(err: unknown): err is NeedsLeaderError {
 
 /** The 503 body, the same shape the replica dispatcher sends (replica/dispatch.ts); `message` is the refusal's own sentence. */
 export function needsLeaderBody(why: string, message = NEEDS_LEADER_MESSAGE): { error: { code: 'needs_leader'; why: string; retryAfter: number; message: string } } {
-  return { error: { code: 'needs_leader', why, retryAfter: 5, message: message || NEEDS_LEADER_MESSAGE } }
+  return { error: { code: 'needs_leader', why, retryAfter: 5, message: leaderWords(message || NEEDS_LEADER_MESSAGE) } }
 }
 
 /**

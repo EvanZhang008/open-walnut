@@ -710,6 +710,9 @@ export function macEnvOf(o: { base: string; macHome: string; macData: string; ma
     // for the public default, the daemon in the Mac's process (macEnv WALNUT_IN_PROCESS_DAEMON=1:
     // tests/e2e/replica-cluster-in-process-e2e.test.ts).
     WALNUT_IN_PROCESS_DAEMON: '0',
+    // The cluster's leader stands for a Mac wherever it runs: its replicas keep the Mac's words
+    // (replication/leader-words.ts; scripts/leader-switch/console-borrow.ts checks the other words).
+    WALNUT_LEADER_PLATFORM: 'darwin',
     ...(o.extra ?? {}),
   }
 }

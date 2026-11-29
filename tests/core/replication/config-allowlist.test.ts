@@ -170,7 +170,8 @@ describe('the full fixture config', () => {
 
   it('every key is copied or dropped, and none of the planted secrets is in what is copied', () => {
     const fixture = fullConfigFixture()
-    const r = configCopyRows(fixture)
+    // A leader that is not a Mac, so the copy-only leader_machine row is made too.
+    const r = configCopyRows(fixture, { platform: 'linux' })
     expect(r.unknown).toEqual([])
     expect(r.refused).toEqual([])
     const copied = r.rows.map((x) => x.key)

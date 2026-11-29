@@ -20,6 +20,7 @@ import {
 import { UnavailableState } from '@/components/common/EmptyState';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { AskFoldLine, FOLD_WORDS } from '@/components/actions/AskFold';
+import { leaderText } from '@/api/leader-presence';
 import './notes-width.css';
 
 /** A link drawn as missing: the shared notes list looks again (it can lag a bulk write). */
@@ -727,7 +728,7 @@ export function ReloadBanner({
     // A save this host could not keep while the Mac is away (WP11): the editor keeps the text.
     return (
       <div className="notes-reload-banner conflict" role="status" data-testid="notes-needs-leader-banner">
-        <span className="notes-reload-banner-text">{message ?? 'This change needs your Mac.'} Your text stays here, unsaved.</span>
+        <span className="notes-reload-banner-text">{message ?? leaderText('This change needs your Mac.')} Your text stays here, unsaved.</span>
         <div className="notes-reload-banner-actions">
           <button className="btn btn-sm btn-ghost" onClick={onDismiss}>Keep editing</button>
           {close}

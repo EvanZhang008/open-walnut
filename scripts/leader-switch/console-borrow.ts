@@ -209,6 +209,11 @@ export function borrowedBrowser(root: string): BorrowedBrowser {
       const r = await act(cw.a.port, 'https://borrow.example.test/while-away', 90_000)
       // The leader is away: the console says so (needs_leader, a gateway timeout), at once; never a hang, never a 200 it did not do.
       c.add('borrow: B cut off, a browser call at A\'s console answers that the leader is away, in under 30 s', r.status >= 500 && r.status < 600 && r.ms < 30_000, describe(r))
+      // B runs where this rehearsal runs: on anything but a Mac, the console's words name Walnut's leader, not "your Mac" (replication/leader-words.ts).
+      if (process.platform !== 'darwin') {
+        const words = JSON.stringify(r.body)
+        c.add('borrow: B is no Mac, so the away answer says Walnut\'s leader, not your Mac', !/\b[Yy]our Mac\b/.test(words) && (r.body.error?.code !== 'needs_leader' || words.includes('Walnut\'s leader')), words.slice(0, 240))
+      }
     },
 
     async back(cw, c) {

@@ -40,6 +40,7 @@ import { gatewayHubTimeoutMs } from '../providers/gateway-core.js'
 import { DaemonFrameTooLargeError, tooLargeGatewayReply } from '../providers/daemon-frame-cap.js'
 import { refreshLocalTasksHere } from '../core/replication/kinds/local-tasks.js'
 import { keptLocalRefusal, triggerIdOf } from './kept-local-calls.js'
+import { leaderWords } from '../core/replication/needs-leader.js'
 
 /** The route refusals that go back with their own code: the daemon's away answer, and the two a caller retries. */
 const LIFTED = ['needs_leader', 'queue_full', 'throttled'] as const
@@ -129,7 +130,9 @@ export function createLocalCalls(deps: LocalCallsDeps): (event: Record<string, u
   const hostKey = deps.hostKey ?? ''
   /** What the daemon advertised (its own capabilities, not this server's). */
   const daemonHas = (c: string) => deps.capabilities()?.includes(c) === true
-  const send = async (reply: Record<string, unknown>, kept?: KeptRelay): Promise<boolean> => {
+  const send = async (answer: Record<string, unknown>, kept?: KeptRelay): Promise<boolean> => {
+    // A refusal's words for this replica's leader (replication/leader-words.ts); a result is the op's own.
+    const reply = typeof answer.error === 'string' ? { ...answer, error: leaderWords(answer.error) } : answer
     try {
       const packed = await packRelayResult(reply, daemonHas('gateway-result-gz-v1'))
       return (await deps.request('gateway-result', packed, RESULT_ACK_MS)).ok === true

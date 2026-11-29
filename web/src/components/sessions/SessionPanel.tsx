@@ -203,6 +203,7 @@ import { WaitingChip } from '@/components/tasks/WaitingChip';
 import { useTriggerPickerEntry } from './useTriggerPickerEntry';
 import { MacAwayComposer } from '@/components/layout/AwayLine';
 import { useMacSessionAway } from '@/hooks/useLeaderPresence';
+import { leaderText } from '@/api/leader-presence';
 import type { PlusMenuAction } from '@/components/chat/plus-menu-actions';
 import { useMainQuickPlusActions } from '@/components/org/useMainQuickPlusActions';
 import { SessionHeaderMoreMenu, SessionHeaderToolRow } from './SessionHeaderMore';
@@ -2577,7 +2578,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
     onQuestionPage ? null : sessionTask,
     promptOpen,
     handleSend,
-    macSessionAway ? 'Your Mac is away: sending waits until it is back.' : undefined,
+    macSessionAway ? leaderText('Your Mac is away: sending waits until it is back.') : undefined,
   );
   // Compact without typing /compact: a "+" row. Not on a question page or with an engine switch
   // picked: there the next message goes elsewhere.

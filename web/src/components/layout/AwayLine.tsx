@@ -8,7 +8,7 @@
  * the Mac goes away it shows again. Renders nothing on a console the Mac serves.
  */
 import { useAwayLine, useLeaderPresence } from '@/hooks/useLeaderPresence'
-import type { LeaderPresenceState } from '@/api/leader-presence'
+import { leaderText, type LeaderPresenceState } from '@/api/leader-presence'
 import { NoticeClose } from '@/components/common/NoticeClose'
 import { useNoticeDismiss } from '@/utils/notice-dismiss'
 import '@/styles/away-line.css'
@@ -40,7 +40,7 @@ export function AwayLine() {
     <div className="away-line" role="status" aria-live="polite" data-testid="away-line">
       <span className="away-line-text">{away.line}</span>
       <span className="away-line-prompts">{away.prompts}</span>
-      <NoticeClose onClose={dismiss} label="Hide this line while the Mac is away" testId="away-line-close" className="away-line-close" />
+      <NoticeClose onClose={dismiss} label={leaderText('Hide this line while the Mac is away')} testId="away-line-close" className="away-line-close" />
     </div>
   )
 }
@@ -53,20 +53,23 @@ export function AwayLine() {
  * hidden, so the line still says why there is no send.
  */
 export function MacAwayComposer() {
-  const { hidden, dismiss } = useNoticeDismiss(MAC_AWAY_COMPOSER_SCOPE, awaySignature(useLeaderPresence()))
+  const presence = useLeaderPresence()
+  const { hidden, dismiss } = useNoticeDismiss(MAC_AWAY_COMPOSER_SCOPE, awaySignature(presence))
+  // In the words for this console's leader: "Walnut's leader" where it is not a Mac.
+  const w = (text: string) => leaderText(text, presence)
   if (hidden) {
     return (
       <div className="mac-away-composer is-folded" role="status" data-testid="mac-away-composer" data-folded="true">
-        <strong>Your Mac is away:</strong><span> sending waits until it is back.</span>
+        <strong>{w('Your Mac is away:')}</strong><span> sending waits until it is back.</span>
       </div>
     )
   }
   return (
     <div className="mac-away-composer" role="status" data-testid="mac-away-composer">
-      <NoticeClose onClose={dismiss} label="Hide this notice while the Mac is away" testId="mac-away-composer-close" className="mac-away-composer-close" />
-      <strong>Your Mac is away.</strong>
+      <NoticeClose onClose={dismiss} label={w('Hide this notice while the Mac is away')} testId="mac-away-composer-close" className="mac-away-composer-close" />
+      <strong>{w('Your Mac is away.')}</strong>
       {/* Its conversation is on the Mac too (the history answers session_on_mac): promise nothing more. */}
-      <span> This session runs through your Mac, so sending waits until it is back. What you type here is kept.</span>
+      <span>{w(' This session runs through your Mac, so sending waits until it is back. What you type here is kept.')}</span>
     </div>
   )
 }

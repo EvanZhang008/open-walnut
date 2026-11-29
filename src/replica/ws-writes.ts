@@ -20,6 +20,7 @@ import { wasNotSent } from '../host-server/daemon-link.js'
 import { mintOpId, type ReplicaWrite, type ReplicaWriteResult } from './dispatch.js'
 import { rpcAway } from './ws-rpc-table.js'
 import type { PortAnswer, WritePort } from './write-port.js'
+import { leaderWords } from '../core/replication/needs-leader.js'
 
 const TRIES = 3
 const TIMEOUT_MS = 5_000
@@ -77,7 +78,8 @@ export function rpcResult(a: PortAnswer): unknown {
   if (a.status < 300) return a.body
   const e = (a.body.error ?? {}) as { code?: unknown; why?: unknown; message?: unknown }
   if (e.code === 'needs_leader') throw new Error(`needs_leader: ${typeof e.why === 'string' ? e.why : 'needs_mac'}`)
-  throw new Error(typeof e.message === 'string' ? e.message : String(e.code ?? 'refused'))
+  // In the words for this replica's leader (replication/leader-words.ts), as its HTTP answers.
+  throw new Error(typeof e.message === 'string' ? leaderWords(e.message) : String(e.code ?? 'refused'))
 }
 
 export interface WsWritesDeps extends LinkWriteDeps {

@@ -76,6 +76,7 @@ import { rpcAway } from './ws-rpc-table.js'
 import { replicaRefusal, verifyReplicaToken } from './auth.js'
 import { isHelperCall, localCallerOf } from './write-actor.js'
 import { copiesAsOf } from '../core/replication/kind-follower.js'
+import { leaderOnMac } from '../core/replication/needs-leader.js'
 import { createHostCallEntry, listenHostCallEntry, type HostCallEntry, type HostCallListener } from './host-call-entry.js'
 import { HOST_CALL_PATH } from '../providers/host-call-client-core.js'
 import { hostCallSocketPath } from '../providers/host-call-token-core.js'
@@ -96,6 +97,8 @@ export interface PresenceEvent {
   boot: string
   /** This replica serves the console of a machine that handed the leader over (console-door.ts): its leader is not "your Mac". */
   console?: true
+  /** Its leader runs on another machine than a Mac (replication/leader-words.ts): the console says "Walnut's leader". */
+  leaderOnMac?: false
 }
 
 const REPORT_MS = 5_000
@@ -428,7 +431,7 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
   }) : null
 
   function presenceEventOf(t: ToldPresence): PresenceEvent {
-    return { answers: t.answers, asOf: copiesAsOf(), host: env.label, hostKey: opts.hostKey?.trim() || null, why: t.why, seq: t.seq, boot, ...(opts.consoleServed?.() ? { console: true as const } : {}) }
+    return { answers: t.answers, asOf: copiesAsOf(), host: env.label, hostKey: opts.hostKey?.trim() || null, why: t.why, seq: t.seq, boot, ...(opts.consoleServed?.() ? { console: true as const } : {}), ...(leaderOnMac() ? {} : { leaderOnMac: false as const }) }
   }
 
   function status(): Record<string, unknown> {

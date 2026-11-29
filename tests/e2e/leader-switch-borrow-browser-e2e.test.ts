@@ -41,7 +41,8 @@ describe.skipIf(!!missing)('the old leader\'s machine lends its browser to the n
     const out = process.env.WALNUT_BORROW_REPORT
     if (out) fs.writeFileSync(out, `${c.all.map((x) => `${x.ok ? 'ok  ' : 'FAIL'} ${x.name}: ${x.detail}`).join('\n')}\n`)
     const borrow = c.all.filter((x) => x.name.startsWith('borrow:'))
-    expect(borrow.length).toBe(10)
+    // The words check runs only where B is no Mac (console-borrow.ts away).
+    expect(borrow.length).toBe(process.platform === 'darwin' ? 10 : 11)
     expect(c.all.filter((x) => !x.ok).map((x) => `${x.name}: ${x.detail}`)).toEqual([])
   }, 1_200_000)
 })

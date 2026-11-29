@@ -1871,6 +1871,9 @@ export interface Config {
    *  a host must know before it acts (`session-channel-v1`: the session channel, so a host never takes
    *  this leader for an older one; session-channel/old-leader-watch.ts). Said while the switch is on. */
   leader_capabilities?: string[];
+  /** Only in a host replica's config copy, never in config.yaml: the leader's platform where it is
+   *  not a Mac (replication/leader-words.ts), so the replica says "Walnut's leader", not "your Mac". */
+  leader_machine?: { platform: string };
   /** Startup warmup of every explicitly configured host's session daemon.
    *  On by default: without it the FIRST folder-picker open on a host pays the
    *  whole first-connect cost (runtime install + daemon upload, minutes).

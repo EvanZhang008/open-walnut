@@ -26,6 +26,7 @@
  */
 
 import { timeAgo } from '@/utils/time'
+import { leaderWordsFor } from '@open-walnut/leader-words'
 
 export interface LeaderPresenceState {
   /** The Mac answers (also: this console is not behind a host replica at all). */
@@ -40,6 +41,8 @@ export interface LeaderPresenceState {
   why: string | null
   /** This replica serves the console of a machine that handed the leader over: its leader is another machine, not the Mac. */
   console: boolean
+  /** Its leader runs on a Mac (the replica says otherwise only where it is not one): else every Mac word here says "Walnut's leader". */
+  leaderOnMac: boolean
   /** Where the latest word came from (logs, tests). */
   source: 'none' | 'ws' | 'http' | 'close' | 'config'
 }
@@ -54,7 +57,7 @@ export const WS_LEADER_AWAY = 4001
 /** The Mac answers again: the next socket reaches it. */
 export const WS_LEADER_BACK = 4002
 
-const INITIAL: LeaderPresenceState = { answers: true, asOf: null, host: null, hostKey: null, why: null, console: false, source: 'none' }
+const INITIAL: LeaderPresenceState = { answers: true, asOf: null, host: null, hostKey: null, why: null, console: false, leaderOnMac: true, source: 'none' }
 
 let state: LeaderPresenceState = INITIAL
 const listeners = new Set<() => void>()
@@ -87,7 +90,7 @@ export function subscribeLeaderPresence(cb: () => void): () => void {
 function set(patch: Partial<LeaderPresenceState>): void {
   const next = { ...state, ...patch }
   if (next.answers === state.answers && next.asOf === state.asOf && next.host === state.host
-    && next.hostKey === state.hostKey && next.why === state.why && next.console === state.console) {
+    && next.hostKey === state.hostKey && next.why === state.why && next.console === state.console && next.leaderOnMac === state.leaderOnMac) {
     // Same facts: no render, but keep the latest source for the logs.
     state = { ...state, source: next.source }
     return
@@ -149,6 +152,7 @@ export function notePresenceEvent(data: unknown): void {
     hostKey: str(d.hostKey) ?? state.hostKey,
     why: d.answers ? null : str(d.why),
     console: d.console === true,
+    leaderOnMac: d.leaderOnMac !== false,
     source: 'ws',
   })
 }
@@ -229,8 +233,8 @@ export function awayLineText(p: LeaderPresenceState, now: number): { line: strin
   if (p.answers) return null
   const host = p.host ?? 'this host'
   const ago = agoText(p.asOf, now)
-  // The console of a machine that handed the leader over: the leader is another machine.
-  const away = p.console ? "Walnut's leader is away." : 'Your Mac is away.'
+  // The console of a machine that handed the leader over, or a leader that is no Mac: the leader is another machine.
+  const away = p.console || !p.leaderOnMac ? "Walnut's leader is away." : 'Your Mac is away.'
   return {
     line: ago === null
       ? `${away} This is the copy on ${host}; its age is not known.`
@@ -388,7 +392,7 @@ function sentence(text: string): string {
  * the Mac, so a surface shows it as it is, with no "Failed to ..." in front.
  */
 export function isLeaderWords(message: unknown): boolean {
-  return typeof message === 'string' && /^(Needs your Mac\. |Your Mac (just came back|did not answer in time)|This host (already keeps|could not keep|did not answer))/.test(message)
+  return typeof message === 'string' && /^(Needs (your Mac|Walnut's leader)\. |(Your Mac|Walnut's leader) (just came back|did not answer in time)|This host (already keeps|could not keep|did not answer))/.test(message)
 }
 
 /**
@@ -415,6 +419,11 @@ const JOURNAL_WORDS = {
  * (a busy session's queue on the Mac answers 429 with words of its own).
  */
 export function leaderErrorMessage(body: unknown, status?: number): string | null {
+  const words = leaderErrorWords(body, status)
+  return words === null ? null : leaderText(words)
+}
+
+function leaderErrorWords(body: unknown, status?: number): string | null {
   if (!body || typeof body !== 'object') return null
   const b = body as { error?: unknown; code?: unknown; why?: unknown }
   let e: { code?: unknown; why?: unknown; sent?: unknown; message?: unknown }
@@ -444,5 +453,14 @@ export function leaderErrorMessage(body: unknown, status?: number): string | nul
 
 /** The plain words for a `why` the replica gave (an older-messages page, a refusal), or null for one it does not know. */
 export function leaderReasonText(why: unknown): string | null {
-  return typeof why === 'string' && hasReason(why) ? NEEDS_LEADER_REASONS[why]! : null
+  return typeof why === 'string' && hasReason(why) ? leaderText(NEEDS_LEADER_REASONS[why]!) : null
+}
+
+/**
+ * `text` in the words for this console's leader (src/core/replication/leader-words.ts): every
+ * "your Mac" here says "Walnut's leader" while the replica says its leader is not a Mac.
+ */
+export function leaderText(text: string, p: Pick<LeaderPresenceState, 'leaderOnMac' | 'console'> = state): string {
+  // The console of a machine that handed the leader over: its leader is another machine (awayLineText says so too).
+  return leaderWordsFor(text, p.leaderOnMac && !p.console)
 }

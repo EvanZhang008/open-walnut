@@ -25,7 +25,7 @@ import { noteForReader } from '../core/notes/locked-note.js'
 import type { NextFunction, Request, Response } from 'express'
 import { replicaNotesForward, replicaNotesSource, replicaNotesSourceSearches, type NotesSource } from './notes-source.js'
 import { log } from '../logging/index.js'
-import { NEEDS_LEADER_HEADERS, needsLeaderBody } from '../core/replication/needs-leader.js'
+import { NEEDS_LEADER_HEADERS, leaderWords, needsLeaderBody } from '../core/replication/needs-leader.js'
 
 /** Said on a list or search answered from a copy that leaves notes out. */
 export const PARTIAL_NOTES = { why: 'not_kept_here', message: 'Some notes are kept only on your Mac, so they are not shown here.' } as const
@@ -92,7 +92,7 @@ async function answer(src: NotesSource, flavor: Flavor, req: Request, res: Respo
     return listing(async () => {
       const t = await src.tree()
       asOf()
-      res.type('application/json').send(st.partial ? `${t.json.slice(0, -1)},"partial":${JSON.stringify(PARTIAL_NOTES)}}` : t.json)
+      res.type('application/json').send(st.partial ? `${t.json.slice(0, -1)},"partial":${JSON.stringify({ ...PARTIAL_NOTES, message: leaderWords(PARTIAL_NOTES.message) })}}` : t.json)
     })
   }
   if (p.startsWith('/content/')) {
