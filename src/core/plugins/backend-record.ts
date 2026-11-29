@@ -13,6 +13,8 @@
  *     credentials is older, and carrying the newer one over is the person's own decision. Only the
  *     person signing it in here again lifts it (`noteBackendSignedInHere`, through
  *     POST /api/plugin-runtime/<id>/backend/sign-in-here).
+ *   - `signedInHereAt` / `signedInHereBy`: the last time that hold was lifted, and who lifted it (the
+ *     route's `by`: a person, a task's session, an agent; web/routes/changed-by.ts).
  *
  * Read once into memory (a small file) and written through on every change; nothing in it is a
  * credential, only plugin ids, host keys and times. With the experiment never turned on the file
@@ -30,6 +32,9 @@ export interface BackendRecordEntry {
   heldAt: string
   /** When that machine's report first said it wrote a credential of its own there. */
   wroteSecretAt?: string
+  /** The last time that hold was lifted here (noteBackendSignedInHere), and who lifted it. */
+  signedInHereAt?: string
+  signedInHereBy?: string
 }
 
 type Record_ = Record<string, BackendRecordEntry>
@@ -49,7 +54,12 @@ function entriesOf(home: string): Record_ {
       for (const [id, e] of Object.entries(parsed as Record<string, unknown>)) {
         const v = e as Partial<BackendRecordEntry> | null
         if (v && typeof v.host === 'string' && typeof v.heldAt === 'string') {
-          entries[id] = { host: v.host, heldAt: v.heldAt, ...(typeof v.wroteSecretAt === 'string' ? { wroteSecretAt: v.wroteSecretAt } : {}) }
+          entries[id] = {
+            host: v.host, heldAt: v.heldAt,
+            ...(typeof v.wroteSecretAt === 'string' ? { wroteSecretAt: v.wroteSecretAt } : {}),
+            ...(typeof v.signedInHereAt === 'string' ? { signedInHereAt: v.signedInHereAt } : {}),
+            ...(typeof v.signedInHereBy === 'string' ? { signedInHereBy: v.signedInHereBy } : {}),
+          }
         }
       }
     }
@@ -106,14 +116,15 @@ export function noteBackendWroteSecret(pluginId: string, host: string, home: str
 }
 
 /**
- * The person signed `pluginId` in here again (POST /api/plugin-runtime/<id>/backend/sign-in-here):
- * the leader may run it itself again, with its own sign-in.
+ * The person signed `pluginId` in here again (POST /api/plugin-runtime/<id>/backend/sign-in-here),
+ * as `by` says who asked: the leader may run it itself again, with its own sign-in. The record keeps
+ * when and by whom.
  */
-export function noteBackendSignedInHere(pluginId: string, home: string = WALNUT_HOME): void {
+export function noteBackendSignedInHere(pluginId: string, by: string, home: string = WALNUT_HOME): void {
   const e = entriesOf(home)[pluginId]
   if (!e?.wroteSecretAt) return
   const { wroteSecretAt: _gone, ...rest } = e
-  save(home, { ...entriesOf(home), [pluginId]: rest })
+  save(home, { ...entriesOf(home), [pluginId]: { ...rest, signedInHereAt: new Date().toISOString(), signedInHereBy: by.slice(0, 200) } })
 }
 
 /** The hold the record keeps even with no runner (the experiment off): null when there is none. */

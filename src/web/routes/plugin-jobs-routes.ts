@@ -162,14 +162,18 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
         res.status(409).json({ error: `${pluginId} is not held for a sign-in on another machine: nothing to do`, code: 'no_sign_in_hold' })
         return
       }
-      const [{ getConfig, setPluginJobsRunOn }, { registry }, { getPluginLifecycleRecords }, { signedInHereWords }, { settleBackendHere }, { emitConfigChanged }] = await Promise.all([
+      const [{ getConfig, setPluginJobsRunOn }, { registry }, { getPluginLifecycleRecords }, { signedInHereWords }, { settleBackendHere }, { emitConfigChanged }, { changedBy }, { log }] = await Promise.all([
         import('../../core/config-manager.js'), import('../../core/integration-registry.js'), import('../../core/integration-loader.js'),
         import('../../core/plugins/backend-placement.js'), import('../../core/plugins/backend-runner.js'), import('../../core/config-broadcast.js'),
+        import('./changed-by.js'), import('../../logging/index.js'),
       ])
       const config = await getConfig()
       const name = getPluginLifecycleRecords(registry).find((r) => r.id === pluginId)?.name ?? pluginId
       const label = config.hosts?.[host]?.label?.trim() || host
-      record.noteBackendSignedInHere(pluginId)
+      // Who lifted the hold is kept with it (the record) and logged: a person, a task's session, an agent.
+      const by = await changedBy(req)
+      record.noteBackendSignedInHere(pluginId, by)
+      log.web.info('plugin backend hold lifted: signed in here again', { pluginId, host, by })
       // Still placed on that machine: it comes back here (the runner, when it runs, moves it).
       const placed = (config as { plugin_jobs?: Record<string, { run_on?: unknown } | undefined> }).plugin_jobs?.[pluginId]?.run_on
       if (placed === host) await setPluginJobsRunOn(pluginId, '')

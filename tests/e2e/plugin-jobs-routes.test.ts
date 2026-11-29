@@ -110,6 +110,8 @@ describe('plugin jobs routes', () => {
       const signIn = await api('POST', '/api/plugin-runtime/jira/backend/sign-in-here')
       expect(signIn).toEqual({ status: 200, data: { pluginId: 'jira', runOn: '__local__', backend: 'Jira runs here again with this machine\'s own sign-in, which is older than the one on oldmac; if it no longer works, Jira asks you to sign in here. Nothing was copied.' } })
       expect(record.backendRecordOf('jira')?.wroteSecretAt).toBeUndefined()
+      // Who lifted the hold is kept with it (review round 3, R3): here the person at this machine.
+      expect(record.backendRecordOf('jira')).toMatchObject({ signedInHereBy: 'human', signedInHereAt: expect.any(String) })
       expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toContain('run_on: oldmac')
       // Nothing held any more: a second call says so.
       expect(await api('POST', '/api/plugin-runtime/jira/backend/sign-in-here')).toEqual({ status: 409, data: { code: 'no_sign_in_hold', error: 'jira is not held for a sign-in on another machine: nothing to do' } })
@@ -117,8 +119,11 @@ describe('plugin jobs routes', () => {
       // The hold outlives the experiment, and so does the way out.
       record.noteBackendWroteSecret('jira', 'oldmac')
       await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\n${hosts}`)
-      expect((await api('POST', '/api/plugin-runtime/jira/backend/sign-in-here')).status).toBe(200)
+      // An automation's call (the CLI marks it), naming no session, is kept as an agent's, never the person's.
+      const byAgent = await fetch(`http://localhost:${port}/api/plugin-runtime/jira/backend/sign-in-here`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-walnut-caller-kind': 'automation' } })
+      expect(byAgent.status).toBe(200)
       expect(record.backendRecordOf('jira')?.wroteSecretAt).toBeUndefined()
+      expect(record.backendRecordOf('jira')?.signedInHereBy).toBe('agent')
       await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
       // A plugin the person installed keeps today's meaning: its jobs go to any host.
       expect((await api('PUT', '/api/plugin-runtime/acme-none/jobs/run-on', { runOn: 'devbox' })).data).toEqual({ pluginId: 'acme-none', runOn: 'devbox' })

@@ -236,7 +236,9 @@ describe('one runner: the leader runs it until the host reports it live there', 
     // Nothing ever settled it to run here.
     expect(settled.every((why) => why !== null)).toBe(true)
     // The person signs it in here again: it runs here again.
-    noteBackendSignedInHere('jira', home)
+    noteBackendSignedInHere('jira', 'human', home)
+    expect(backendRecordOf('jira', home)).toMatchObject({ host: 'oldmac', signedInHereBy: 'human', signedInHereAt: expect.any(String) })
+    expect(backendRecordOf('jira', home)?.wroteSecretAt).toBeUndefined()
     await runner.look()
     expect(runner.elsewhere('jira')).toBeNull()
     expect(settled.at(-1)).toBeNull()
