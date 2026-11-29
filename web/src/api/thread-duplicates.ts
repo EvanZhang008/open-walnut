@@ -25,7 +25,7 @@ export interface DupRecordRow {
   key: string;
   cards: [DupCard, DupCard];
   nominatedBy?: DupSource;
-  /** What nominated the pair, in the words table's words. */
+  /** What flagged the pair, in the words table's words. */
   nominated?: string;
   verdict: DupVerdict;
   /** The judge's own reason. */
@@ -36,9 +36,10 @@ export interface DupRecordRow {
   outcome: { how: DupHow; at: string; by?: 'walnut' | 'node'; into?: string; code?: DupReason; why?: string };
 }
 
-export interface DupRecord { task_id: string; on: boolean; auto_merge: boolean; rows: DupRecordRow[] }
+/** `total`: the pairs the window holds (more than `rows` when the limit cut them; absent from an older server). */
+export interface DupRecord { task_id: string; on: boolean; auto_merge: boolean; rows: DupRecordRow[]; total?: number }
 
 /** Every pair the check judged on the node in the last 7 days, newest first: also the ones it read as two matters, which answer "why were these not merged". */
-export function fetchThreadDuplicates(taskId: string): Promise<DupRecord> {
-  return apiGet<DupRecord>(`/api/v1/tasks/${encodeURIComponent(taskId)}/threads/duplicates`, { all: '1' }, { quietStatuses: [404, 409, 501, 503], priority: 'low' });
+export function fetchThreadDuplicates(taskId: string, limit: number): Promise<DupRecord> {
+  return apiGet<DupRecord>(`/api/v1/tasks/${encodeURIComponent(taskId)}/threads/duplicates`, { all: '1', limit: String(limit) }, { quietStatuses: [404, 409, 501, 503], priority: 'low' });
 }

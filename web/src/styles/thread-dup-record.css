@@ -1,16 +1,31 @@
 /* The duplicate-check record at the end of a node's Threads (components/org/ThreadDupRecord.tsx):
-   the fold line is the list's own (.org-threads-closed-toggle, the shared Disclosure); opened, one
-   quiet row a pair, no card and no colour, a hairline between rows. Every line wraps whole. */
+   the fold line is the list's own (.org-threads-closed-toggle, the shared Disclosure); opened, a
+   muted line saying the window, then one quiet row a pair, no card and no colour, a hairline between
+   rows. Every line wraps whole. */
 .thread-dup-record { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.thread-dup-rows { list-style: none; margin: 0; padding: 0 0 0 8px; display: flex; flex-direction: column; min-width: 0; }
+.thread-dup-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-left: 8px; }
+.thread-dup-window { margin: 0; font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-muted); overflow-wrap: anywhere; }
+.thread-dup-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; min-width: 0; }
 .thread-dup-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px 0; border-top: 1px solid var(--border); }
 .thread-dup-row:first-child { border-top: 0; padding-top: 2px; }
 .thread-dup-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .thread-dup-card { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; min-width: 0; font-size: var(--font-size-md); line-height: 1.4; }
 /* A title link wraps as a title does, at the left of its line, and takes only its words' width so
-   the task it came from follows it (layout only: the look is .btn-link's). */
-.thread-dup-card > .thread-dup-card-link { flex: 0 1 auto; justify-content: flex-start; text-align: left; }
+   its cue and the task it came from follow it (layout only: the look is .btn-link's). */
+.thread-dup-card > :is(.thread-dup-card-link, .thread-dup-card-gone) { flex: 0 1 auto; }
+.thread-dup-card > .thread-dup-card-link { justify-content: flex-start; text-align: left; }
 .thread-dup-card-gone { color: var(--fg-secondary); }
-.thread-dup-from { font-size: var(--font-size-xs); color: var(--fg-muted); overflow-wrap: anywhere; }
+.thread-dup-cue, .thread-dup-from { font-size: var(--font-size-xs); color: var(--fg-muted); overflow-wrap: anywhere; }
 .thread-dup-judged, .thread-dup-outcome { margin: 0; font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-secondary); overflow-wrap: anywhere; }
-.thread-dup-outcome { color: var(--fg-muted); }
+/* What came of it leads its line, as strong as the reason above it; the time stays quiet. */
+.thread-dup-outcome-words { font-weight: 500; }
+.thread-dup-when { color: var(--fg-muted); }
+
+/* On a phone each title link is its own row a finger can take: 44 px tall (the family's C19 rule,
+   which leaves a link key out: buttons.css), its cue beside it, the task it came from after them; a
+   title that is plain text keeps its line. The desktop keeps its dense lines. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .thread-dup-cards { gap: 4px; }
+  :is(.app-shell-navigation, .is-phone-layer) .thread-dup-card { align-items: center; }
+  :is(.app-shell-navigation, .is-phone-layer) .thread-dup-card > .thread-dup-card-link { display: flex; align-items: center; min-height: 44px; }
+}

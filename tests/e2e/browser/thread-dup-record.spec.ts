@@ -11,10 +11,14 @@
  * task below.
  *  1. Off: nothing shows and the record is never read; on with the thread check off: nothing shows.
  *  2. On: one quiet line under the last card, "Duplicate checks · 4"; opened, each row reads both
- *     cards, who judged and why, what nominated it, and what came of it in the words table's words;
- *     the card merged away is plain text, the card below names its task; a title click opens that
+ *     cards, who judged and why, what flagged it, and what came of it, the state first, in the words
+ *     table's words; the card merged away is plain text with its cue, the card below names its task; a title click opens that
  *     thread in the list (brought into view, marked); the line stays open across a reload.
- *  3. At a phone's width (390 px) the rows wrap: nothing overlaps, nothing runs past the panel.
+ *     A judgment that changes no card is read when the fold opens again, and while it is open,
+ *     within a minute.
+ *  3. At a phone's width (390 px) the rows wrap: nothing overlaps, nothing runs past the panel, and
+ *     each title of a pair is its own row at least 44 px tall.
+ *  4. An answer the route's limit cut says so after the rows, and the line counts the whole window.
  * The fixture is shared: this file makes its own project and tasks, removes its record, and puts the
  * switches back.
  */
@@ -44,7 +48,6 @@ test.use({ video: 'on', viewport: { width: 1280, height: 800 } })
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 const th = (n: number) => `th-dup000000${n}`
 const key = (a: number, b: number) => `repeat:${th(a)}+${th(b)}`
-const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
 async function post<T>(request: APIRequestContext, url: string, data: unknown): Promise<T> {
   const res = await request.post(url, { data })
@@ -107,6 +110,19 @@ function writeRecord(home: string): void {
   }
   fs.writeFileSync(file, JSON.stringify(cur))
 }
+
+/** More pairs on the lead's record, as a later pass of the check writes them (no card of the list changes). */
+function addPairs(home: string, pairs: Record<string, unknown>): void {
+  const file = `${home}/org/thread-audit.json`
+  const cur = JSON.parse(fs.readFileSync(file, 'utf8'))
+  Object.assign(cur.nodes[ids.lead].judged, pairs)
+  fs.writeFileSync(file, JSON.stringify(cur))
+}
+const laterPair = (a: number, b: number, at: string) => ({
+  [`repeat:th-dupnew${a}+th-dupnew${b}`]: { verdict: 'same', sig: `n${a}`, at, reason: 'one gate, told twice', by: 'words',
+    cards: [{ id: `th-dupnew${a}`, title: `Gate latch ${a}`, state: 'answered', taskId: ids.lead }, { id: `th-dupnew${b}`, title: `Gate latch ${b}`, state: 'answered', taskId: ids.lead }],
+    outcome: { how: 'left', at, code: 'not_told' } },
+})
 
 async function openLead(page: Page): Promise<void> {
   await page.getByTestId('sidebar-org').click()
@@ -173,6 +189,8 @@ test('off, nothing shows and nothing is read; on with the thread check off, noth
 })
 
 test('on, one quiet line under the last card opens every judged pair, and a title opens its thread', async ({ page, request }) => {
+  // It waits up to a minute for the read the open record makes on its own.
+  test.setTimeout(270_000)
   await setFlags(request, { threads_audit: true, threads_dup_record: true })
   await isolateUiPrefs(page)
   await loadHome(page)
@@ -189,10 +207,13 @@ test('on, one quiet line under the last card opens every judged pair, and a titl
     return root.lastElementChild?.getAttribute('data-testid') === 'thread-dup-record' && cards.every((b) => b <= line.top + 1)
   })).toBe(true)
   await page.waitForTimeout(600)
-  await shot(page, 'closed-line-1280')
+  await shot(page, 'closed-line-1280-v2')
 
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  await expect(record.getByTestId('thread-dup-window')).toHaveText('Pairs Walnut\'s thread check judged in the last 7 days.')
+  // Whole: no cut line.
+  await expect(record.getByTestId('thread-dup-cut')).toHaveCount(0)
   const rows = record.getByTestId('thread-dup-row')
   await expect(rows).toHaveCount(4)
   // Newest first.
@@ -203,31 +224,39 @@ test('on, one quiet line under the last card opens every judged pair, and a titl
   const merged = record.locator(`[data-key="${key(1, 2)}"]`)
   await expect(merged.getByTestId('thread-dup-card-link')).toHaveText(['North barn roof leak'])
   await expect(merged.getByTestId('thread-dup-card-text')).toHaveText(['Wet hay bales in storage'])
-  await expect(merged.getByTestId('thread-dup-judged')).toHaveText(`Walnut's check read them as one matter: one roof leak, told twice. Nominated because ${DUP_WORDS.sources.meaning}.`)
-  await expect(merged.getByTestId('thread-dup-outcome-words')).toHaveText(`${cap(DUP_WORDS.how.merged)} by Walnut`)
+  await expect(merged.getByTestId('thread-dup-card-cue')).toHaveText(['(merged)'])
+  // The cue follows its title, never pushed to the line's end.
+  expect(await merged.getByTestId('thread-dup-card-cue').evaluate((el) => el.getBoundingClientRect().left - el.previousElementSibling!.getBoundingClientRect().right)).toBeLessThanOrEqual(8)
+  await expect(merged.getByTestId('thread-dup-judged')).toHaveText('Walnut\'s check read them as one matter: one roof leak, told twice. Flagged because a quick read by Walnut\'s model found them alike.')
+  await expect(merged.getByTestId('thread-dup-outcome-words')).toHaveText('Made one card, by Walnut')
   await expect(merged.getByTestId('thread-dup-time')).toHaveText(/^3\dm ago$/)
+  // The dot and the time are one run that never wraps apart.
+  expect(await merged.getByTestId('thread-dup-time').evaluate((el) => {
+    const run = el.parentElement!
+    return run.textContent?.startsWith('\u00b7 ') && getComputedStyle(run).whiteSpace === 'nowrap'
+  })).toBe(true)
 
   // Told to the lead and still two cards.
   const told = record.locator(`[data-key="${key(3, 4)}"]`)
   await expect(told.getByTestId('thread-dup-card-link')).toHaveText(['Feed order for the spring', 'Spring feed delivery date'])
-  await expect(told.getByTestId('thread-dup-judged')).toContainText(DUP_WORDS.sources.words)
-  await expect(told.getByTestId('thread-dup-outcome-words')).toHaveText(cap(DUP_WORDS.how.told))
+  await expect(told.getByTestId('thread-dup-judged')).toContainText('Flagged because the two titles share words.')
+  await expect(told.getByTestId('thread-dup-outcome-words')).toHaveText(new RegExp(`^Still two cards: Walnut told ${PROJECT}.*, which decides$`))
 
   // Left as two: a card waits on his answer.
   const left = record.locator(`[data-key="${key(5, 6)}"]`)
-  await expect(left.getByTestId('thread-dup-outcome-words')).toHaveText(`${cap(DUP_WORDS.how.left)}: ${reasonWords('needs')}`)
+  await expect(left.getByTestId('thread-dup-outcome-words')).toHaveText(`Still two cards: ${reasonWords('needs')}`)
   await expect(left.getByTestId('thread-dup-judged')).toContainText(DUP_WORDS.sources.named)
 
   // Read as two matters, its second card on a task below, which it names.
   const different = record.locator(`[data-key="${key(7, 8)}"]`)
   await expect(different.getByTestId('thread-dup-judged')).toContainText(`${DUP_WORDS.judge} ${DUP_WORDS.verdicts.different}: tire pressure and an oil change are two jobs.`)
-  await expect(different.getByTestId('thread-dup-outcome-words')).toHaveText(`${cap(DUP_WORDS.how.left)}: ${reasonWords('judged_different')}`)
+  await expect(different.getByTestId('thread-dup-outcome-words')).toHaveText(`Still two cards: ${reasonWords('judged_different')}`)
   await expect(different.getByTestId('thread-dup-card-from')).toHaveText(`From ${BELOW}`)
   // Both titles start at the row's left, the task's name right after the second (never a title centred in the line).
   const lefts = await different.getByTestId('thread-dup-card-link').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().left)))
   expect(Math.abs(lefts[0]! - lefts[1]!)).toBeLessThanOrEqual(1)
   await expectNoTextOverlap(record, 'the opened record at 1280 px')
-  await shot(page, 'open-list-1280')
+  await shot(page, 'open-list-1280-v2')
 
   // A title opens that thread where the list keeps it: brought into view and marked.
   await told.getByTestId('thread-dup-card-link').first().click()
@@ -240,19 +269,41 @@ test('on, one quiet line under the last card opens every judged pair, and a titl
   await openLead(page)
   await expect(page.getByTestId('thread-dup-toggle')).toHaveAttribute('aria-expanded', 'true', { timeout: 15_000 })
   await expect(page.getByTestId('thread-dup-row')).toHaveCount(4)
+
+  // A new judgment changes no card of the list: the fold's opening reads it.
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  addPairs(walnutHome, laterPair(1, 2, ago(1)))
+  await page.getByTestId('thread-dup-toggle').click()
+  await expect(page.getByTestId('thread-dup-toggle')).toHaveAttribute('aria-expanded', 'false')
+  // Past the opening's short gap (DUP_OPEN_GAP_MS), so the opening reads at once.
+  await page.waitForTimeout(5_500)
+  await page.getByTestId('thread-dup-toggle').click()
+  await expect(page.getByTestId('thread-dup-row')).toHaveCount(5, { timeout: 5_000 })
+  await expect(page.getByTestId('thread-dup-toggle')).toHaveText('Duplicate checks · 5')
+  // While it stays open it reads again within a minute.
+  addPairs(walnutHome, laterPair(3, 4, ago(0)))
+  await expect(page.getByTestId('thread-dup-row')).toHaveCount(6, { timeout: 75_000 })
+  await expect(page.getByTestId('thread-dup-row').first()).toHaveAttribute('data-key', 'repeat:th-dupnew3+th-dupnew4')
 })
 
-test('at a phone width the rows wrap whole: nothing overlaps or runs past the panel', async ({ page, request }) => {
+test('at a phone width the rows wrap whole, each title a finger\'s row: nothing overlaps or runs past the panel', async ({ page, request }) => {
   await setFlags(request, { threads_audit: true, threads_dup_record: true })
   await isolateUiPrefs(page)
   await loadHome(page)
   await openLead(page)
   const record = page.getByTestId('thread-dup-record')
   const toggle = record.getByTestId('thread-dup-toggle')
-  await expect(toggle).toHaveText('Duplicate checks · 4', { timeout: 15_000 })
+  await expect(toggle).toHaveText(/^Duplicate checks · \d+$/, { timeout: 15_000 })
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(record.getByTestId('thread-dup-row')).toHaveCount(4)
+  await expect(record.getByTestId('thread-dup-row').first()).toBeVisible()
+  // Each title of a pair is its own row a finger can take: at least 44 px tall, the two apart.
+  for (const k of [key(3, 4), key(7, 8)]) {
+    const boxes = await record.locator(`[data-key="${k}"]`).getByTestId('thread-dup-card-link').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, height: r.height } }))
+    expect(boxes).toHaveLength(2)
+    for (const b of boxes) expect(b.height, k).toBeGreaterThanOrEqual(44)
+    expect(boxes[1]!.top, k).toBeGreaterThan(boxes[0]!.bottom)
+  }
   await record.getByTestId('thread-dup-toggle').evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await expectNoTextOverlap(record, 'the opened record at 390 px')
   // Measured against the Threads panel the record sits in: the shared fold key reaches a few px into
@@ -267,5 +318,27 @@ test('at a phone width the rows wrap whole: nothing overlaps or runs past the pa
   expect(fit.sideways).toBe(false)
   expect(fit.right).toBeLessThanOrEqual(fit.width + 1)
   fs.mkdirSync(SHOTS, { recursive: true })
-  await page.screenshot({ path: `${SHOTS}/open-list-390.png`, fullPage: false })
+  // The picture shows pairs whose titles are links (the newest are the later gate pairs, plain text).
+  await record.locator(`[data-key="${key(1, 2)}"]`).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${SHOTS}/open-list-390-v2.png`, fullPage: false })
+})
+
+test('an answer cut by the route\'s limit says so, and the line counts the whole window', async ({ page, request }) => {
+  await setFlags(request, { threads_audit: true, threads_dup_record: true })
+  const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  // Past what one read gives (300, what the store keeps a node): the oldest of the window are left out.
+  const many: Record<string, unknown> = {}
+  for (let i = 0; i < 300; i++) Object.assign(many, laterPair(100 + 2 * i, 101 + 2 * i, ago(400 + i)))
+  addPairs(walnutHome, many)
+  const { total } = (await (await request.get(`/api/v1/tasks/${ids.lead}/threads/duplicates?all=1&limit=300`)).json()) as { total: number }
+  expect(total).toBeGreaterThan(300)
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await openLead(page)
+  const toggle = page.getByTestId('thread-dup-toggle')
+  await expect(toggle).toHaveText(`Duplicate checks · ${total}`, { timeout: 15_000 })
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+  await expect(page.getByTestId('thread-dup-row')).toHaveCount(300)
+  await expect(page.getByTestId('thread-dup-cut')).toHaveText(`Showing the newest 300 of ${total}.`)
 })

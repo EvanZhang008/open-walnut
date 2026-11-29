@@ -140,16 +140,21 @@ export function outcomeOf(key: string, j: JudgedPair, told: NodeAudit['told']): 
 
 export interface DupRowsOpts { days: number; all?: boolean; limit?: number }
 
-/** The node's judged pairs of the last `days` days, newest first (only the ones judged the same unless `all`). Reads thread files. */
-export async function dupRows(node: string, audit: NodeAudit | undefined, opts: DupRowsOpts, now: number, readFile: (taskId: string) => Promise<Pick<ThreadsFile, 'threads'> | null>): Promise<DupRow[]> {
+/** The node's judged pairs of the last `days` days, newest first (only the ones judged the same unless `all`), before any limit. Pure. */
+export function judgedInWindow(audit: NodeAudit | undefined, opts: Omit<DupRowsOpts, 'limit'>, now: number): Array<[string, JudgedPair]> {
   if (!audit) return [];
   const from = now - Math.max(1, opts.days) * DAY_MS;
+  return Object.entries(audit.judged)
+    .filter(([, j]) => Date.parse(j.at) >= from && (opts.all || j.verdict === 'same'))
+    .sort(([, x], [, y]) => y.at.localeCompare(x.at));
+}
+
+/** The node's judged pairs of the last `days` days, newest first, at most `limit` (judgedInWindow). Reads thread files. */
+export async function dupRows(node: string, audit: NodeAudit | undefined, opts: DupRowsOpts, now: number, readFile: (taskId: string) => Promise<Pick<ThreadsFile, 'threads'> | null>): Promise<DupRow[]> {
+  if (!audit) return [];
   const cache = new Map<string, Promise<Pick<ThreadsFile, 'threads'> | null>>();
   const read = (taskId: string) => { let p = cache.get(taskId); if (!p) { p = readFile(taskId).catch(() => null); cache.set(taskId, p); } return p; };
-  const entries = Object.entries(audit.judged)
-    .filter(([, j]) => Date.parse(j.at) >= from && (opts.all || j.verdict === 'same'))
-    .sort(([, x], [, y]) => y.at.localeCompare(x.at))
-    .slice(0, opts.limit ?? 100);
+  const entries = judgedInWindow(audit, opts, now).slice(0, opts.limit ?? 100);
   const rows: DupRow[] = [];
   for (const [key, j] of entries) {
     const cards = pairCards(key, j, node);
@@ -165,12 +170,13 @@ export async function dupRows(node: string, audit: NodeAudit | undefined, opts: 
   return rows;
 }
 
-/** GET /api/v1/tasks/:id/threads/duplicates: the switches and the node's rows. */
-export async function duplicateRows(taskId: string, opts: DupRowsOpts, now = Date.now()): Promise<{ on: boolean; autoMerge: boolean; rows: DupRow[] }> {
+/** GET /api/v1/tasks/:id/threads/duplicates: the switches, the node's rows, and how many the window holds (`total`: more than the rows when the limit cut them). */
+export async function duplicateRows(taskId: string, opts: DupRowsOpts, now = Date.now()): Promise<{ on: boolean; autoMerge: boolean; rows: DupRow[]; total: number }> {
   const [{ readAudit }, { threadAuditOn }, { autoMergeOn }, { readThreads }] = await Promise.all([
     import('./thread-audit-store.js'), import('./thread-audit.js'), import('./thread-audit-merge.js'), import('./threads-store.js'),
   ]);
   const [audit, on, autoMerge] = await Promise.all([readAudit(), threadAuditOn(), autoMergeOn()]);
-  const rows = await dupRows(taskId, audit.nodes[taskId], opts, now, (id) => readThreads(id));
-  return { on, autoMerge, rows };
+  const node = audit.nodes[taskId];
+  const rows = await dupRows(taskId, node, opts, now, (id) => readThreads(id));
+  return { on, autoMerge, rows, total: judgedInWindow(node, opts, now).length };
 }

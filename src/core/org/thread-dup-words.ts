@@ -32,8 +32,18 @@ export const DUP_WORDS: {
   /** Who judges every pair, as the record names it. */
   judge: string;
   verdicts: Record<DupVerdict, string>;
+  /** What flagged the pair, said after `flagged`. */
+  flagged: string;
   sources: Record<DupSource, string>;
+  /** What came of it, the state first; `{who}` Walnut or the node's name, `{node}` the node's name. */
   how: Record<DupHow, string>;
+  /** Walnut, as `how.merged` names the one who merged. */
+  walnut: string;
+  /** A card of the pair that no longer opens as itself (or opens closed), said after its title. */
+  cardNow: Record<'merged' | 'closed' | 'moved' | 'gone', string>;
+  /** The record's first line (`{days}`), and the line when the answer was cut (`{n}` of `{total}`). */
+  window: string;
+  cut: string;
   reasons: Record<DupReason, string>;
   /** The same reasons as the agent that keeps the cards reads them in its note (`your` there is the agent, never the user). */
   nodeReasons: Record<DupReason, string>;
@@ -44,17 +54,22 @@ export const DUP_WORDS: {
     different: 'read them as two separate matters',
     unsure: 'was not sure they are one matter',
   },
+  flagged: 'Flagged because',
   sources: {
     named: 'one card names the other',
-    meaning: 'a small model read the cards as possibly one matter',
-    words: 'their titles share telling words',
+    meaning: 'a quick read by Walnut\'s model found them alike',
+    words: 'the two titles share words',
     task: 'both name the same task',
   },
   how: {
-    merged: 'made one card',
-    told: 'told to the agent that keeps them, which decides',
-    left: 'left as two cards',
+    merged: 'Made one card, by {who}',
+    told: 'Still two cards: Walnut told {node}, which decides',
+    left: 'Still two cards',
   },
+  walnut: 'Walnut',
+  cardNow: { merged: 'merged', closed: 'closed', moved: 'moved', gone: 'no longer kept' },
+  window: 'Pairs Walnut\'s thread check judged in the last {days} days.',
+  cut: 'Showing the newest {n} of {total}.',
   reasons: {
     judged_different: 'the judge read two separate matters',
     judged_unsure: 'the judge was not sure they are one matter',

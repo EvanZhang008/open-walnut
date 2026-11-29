@@ -4,8 +4,9 @@
  * and an older record with no record fields. Pure; the thread files are handed in. Invented data.
  */
 import { describe, expect, it } from 'vitest'
-import { dupRows, judgedEntry, oneThreadNow, outcomeOf, settleOutcomes, type OutcomeContext } from '../../../src/core/org/thread-dup-record.js'
+import { dupRows, judgedEntry, judgedInWindow, oneThreadNow, outcomeOf, settleOutcomes, type OutcomeContext } from '../../../src/core/org/thread-dup-record.js'
 import type { RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
+import { DUP_WORDS } from '../../../src/core/org/thread-dup-words.js'
 import type { JudgedPair, NodeAudit } from '../../../src/core/org/thread-audit-store.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
@@ -95,7 +96,7 @@ describe('the rows he reads', () => {
   it('newest first, the last days only, judged the same unless all; each card where it is now', async () => {
     const rows = await dupRows('n1', node, { days: 7 }, NOW, read)
     expect(rows.map((r) => r.key)).toEqual(['repeat:th-j1+th-j2', 'repeat:th-k1+th-k2', 'repeat:th-n1+th-n2'])
-    expect(rows[0]).toMatchObject({ nominatedBy: 'meaning', nominated: 'a small model read the cards as possibly one matter', verdict: 'same', outcome: { how: 'merged', by: 'walnut', into: 'th-j2' } })
+    expect(rows[0]).toMatchObject({ nominatedBy: 'meaning', nominated: DUP_WORDS.sources.meaning, verdict: 'same', outcome: { how: 'merged', by: 'walnut', into: 'th-j2' } })
     expect(rows[0].cards.map((c) => [c.id, c.now, c.into?.id])).toEqual([['th-j1', 'merged', 'th-j2'], ['th-j2', 'open', undefined]])
     expect(rows[1].cards.map((c) => c.now)).toEqual(['open', 'closed'])
     expect(rows[1].outcome).toMatchObject({ how: 'left', code: 'second_keep', why: 'a second read said you would lose something as one card: two decisions' })
@@ -105,5 +106,12 @@ describe('the rows he reads', () => {
     expect((await dupRows('n1', node, { days: 7, all: true }, NOW, read)).map((r) => r.key)).toContain('repeat:th-l1+th-l2')
     expect((await dupRows('n1', node, { days: 10 }, NOW, read)).map((r) => r.key)).toContain('repeat:th-m1+th-m2')
     expect(await dupRows('n1', undefined, { days: 7 }, NOW, read)).toEqual([])
+  })
+
+  it('the window counts every pair before the limit, so a cut answer can say so', async () => {
+    expect(judgedInWindow(node, { days: 7 }, NOW).map(([k]) => k)).toEqual(['repeat:th-j1+th-j2', 'repeat:th-k1+th-k2', 'repeat:th-n1+th-n2'])
+    expect((await dupRows('n1', node, { days: 7, limit: 2 }, NOW, read)).length).toBe(2)
+    expect(judgedInWindow(node, { days: 7, all: true }, NOW)).toHaveLength(4)
+    expect(judgedInWindow(undefined, { days: 7 }, NOW)).toEqual([])
   })
 })

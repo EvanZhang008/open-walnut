@@ -3,68 +3,86 @@
  * ThreadDupRecord.tsx at the end of a node's Threads; 2026-11-29: he saw two cards on one matter and
  * could not see which pairs the check judged, who judged, what was done, or why they stayed two).
  *
- *  - every outcome and every reason reads in the server's one table's words
- *    (src/core/org/thread-dup-words.ts), the reason's words as the route sends them;
- *  - who judged, its verdict and reason, then what nominated the pair, for every verdict and source;
- *  - a card that still exists is a link to where it is now (moved: its new place); one merged away
- *    or gone is plain text; a card on a task below names that task;
+ *  - every outcome reads the state first ("Made one card, by ...", "Still two cards: ...") and every
+ *    reason in the words the route sends, once: a second read's reason rides `why` already and is
+ *    never added again (a review on 2026-11-29 found it twice);
+ *  - who judged, its verdict and reason, then what flagged the pair, in plain words (no "nominated",
+ *    "small model", "telling words"), for every verdict and source;
+ *  - a card that still exists is a link to where it is now (moved: its new place); one merged away or
+ *    gone is plain text; a card not open says so after its title; a card on a task below names it;
+ *  - the record says its window, and says when its answer was cut;
+ *  - the read's timing: at once first, a minute apart after, five seconds for the fold's opening;
  *  - the component reads the words only through this model and the table (no second set).
  */
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, DUP_VERDICTS, DUP_WORDS, reasonWords } from '../../src/core/org/thread-dup-words'
-import { UNTITLED_CARD, cardFrom, cardTarget, cardTitle, dupRecordLine, judgedLine, outcomeLine } from '../../web/src/components/org/thread-dup-row'
+import { JUDGED_MAX } from '../../src/core/org/thread-audit-store'
+import { UNTITLED_CARD, cardCue, cardFrom, cardTarget, cardTitle, cutLine, dupRecordLine, judgedLine, outcomeLine, windowLine } from '../../web/src/components/org/thread-dup-row'
+import { DUP_OPEN_GAP_MS, DUP_READ_GAP_MS, DUP_READ_LIMIT, dupReadDelay } from '../../web/src/components/org/ThreadDupRecord'
 import type { DupCard, DupRecordRow } from '../../web/src/api/thread-duplicates'
 
 const NODE = 'node-1'
 const AT = '2026-11-29T10:00:00.000Z'
 const card = (over: Partial<DupCard> = {}): DupCard => ({ id: 'th-a', title: 'North barn roof leak', state: 'answered', taskId: NODE, now: 'open', ...over })
-const outcome = (over: Partial<DupRecordRow['outcome']>): Pick<DupRecordRow, 'outcome' | 'second'> => ({ outcome: { how: 'left', at: AT, ...over } })
-const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+const outcome = (over: Partial<DupRecordRow['outcome']>): Pick<DupRecordRow, 'outcome'> => ({ outcome: { how: 'left', at: AT, ...over } })
 
-describe('the record line', () => {
-  it('names the record and counts its pairs', () => {
+describe('the record line, its window and its cut', () => {
+  it('names the record and counts its pairs; says the window; says a cut answer, nothing when whole', () => {
     expect(dupRecordLine(3)).toBe('Duplicate checks · 3')
+    expect(windowLine()).toBe('Pairs Walnut\'s thread check judged in the last 7 days.')
+    expect(cutLine(300, 302)).toBe('Showing the newest 300 of 302.')
+    expect(cutLine(4, 4)).toBeNull()
+  })
+
+  it('the read asks for all the store keeps a node', () => {
+    expect(DUP_READ_LIMIT).toBe(JUDGED_MAX)
   })
 })
 
-describe('what came of a pair', () => {
-  it('made one card: by Walnut, or by the node by its name', () => {
-    expect(outcomeLine(outcome({ how: 'merged', by: 'walnut', into: 'th-a' }), 'Farm lead')).toBe(`${cap(DUP_WORDS.how.merged)} by Walnut`)
-    expect(outcomeLine(outcome({ how: 'merged', by: 'node', into: 'th-a' }), 'Farm lead')).toBe(`${cap(DUP_WORDS.how.merged)} by Farm lead`)
+describe('what came of a pair, the state first', () => {
+  it('made one card: by Walnut, or by the node by its name; an older record that never said who', () => {
+    expect(outcomeLine(outcome({ how: 'merged', by: 'walnut', into: 'th-a' }), 'Farm lead')).toBe('Made one card, by Walnut')
+    expect(outcomeLine(outcome({ how: 'merged', by: 'node', into: 'th-a' }), 'Farm lead')).toBe('Made one card, by Farm lead')
+    expect(outcomeLine(outcome({ how: 'merged', into: 'th-a' }), 'Farm lead')).toBe('Made one card')
   })
 
-  it('told to the node: the table\'s words, and why Walnut did not merge it when there is a reason', () => {
-    expect(outcomeLine(outcome({ how: 'told' }), 'Farm lead')).toBe(cap(DUP_WORDS.how.told))
+  it('told to the node: still two cards, Walnut told it, and why Walnut did not merge them when there is a reason', () => {
+    expect(outcomeLine(outcome({ how: 'told' }), 'Farm lead')).toBe('Still two cards: Walnut told Farm lead, which decides')
     const why = reasonWords('needs')
-    expect(outcomeLine(outcome({ how: 'told', code: 'needs', why }), 'Farm lead')).toBe(`${cap(DUP_WORDS.how.told)}: ${why}`)
+    expect(outcomeLine(outcome({ how: 'told', code: 'needs', why }), 'Farm lead')).toBe(`Still two cards: Walnut told Farm lead, which decides; ${why}`)
   })
 
   it('every reason a pair is left as two reads in the words the route sends', () => {
     for (const code of DUP_REASONS) {
       const why = reasonWords(code)
-      expect(outcomeLine(outcome({ how: 'left', code, why }), 'Farm lead'), code).toBe(`${cap(DUP_WORDS.how.left)}: ${why}`)
+      expect(outcomeLine(outcome({ how: 'left', code, why }), 'Farm lead'), code).toBe(`Still two cards: ${why}`)
     }
-    // A refusal's own sentence rides its reason, as the server words it.
     const refused = reasonWords('refused', 'the thread is locked')
-    expect(outcomeLine(outcome({ how: 'left', code: 'refused', why: refused }), 'Farm lead')).toBe(`${cap(DUP_WORDS.how.left)}: ${refused}`)
+    expect(outcomeLine(outcome({ how: 'left', code: 'refused', why: refused }), 'Farm lead')).toBe(`Still two cards: ${refused}`)
   })
 
-  it('a second read that kept them two adds its own reason', () => {
-    const row = { ...outcome({ how: 'left', code: 'second_keep', why: reasonWords('second_keep') }), second: { verdict: 'keep' as const, reason: 'one card asks a choice', at: AT } }
-    expect(outcomeLine(row, 'Farm lead')).toBe(`${cap(DUP_WORDS.how.left)}: ${reasonWords('second_keep')} (one card asks a choice)`)
+  it('a second read\'s reason shows once: the route already put it in why', () => {
+    // As the route words it (src/core/org/thread-dup-record.ts outcomeOf, tests/core/org/thread-dup-record.test.ts).
+    const why = reasonWords('second_keep', 'one card asks a choice')
+    const row = { ...outcome({ how: 'left', code: 'second_keep', why }), second: { verdict: 'keep' as const, reason: 'one card asks a choice', at: AT } }
+    const line = outcomeLine(row, 'Farm lead')
+    expect(line).toBe(`Still two cards: ${why}`)
+    expect(line.split('one card asks a choice')).toHaveLength(2)
   })
 
-  it('every outcome has its words', () => {
-    for (const how of DUP_HOWS) expect(outcomeLine(outcome({ how }), 'Farm lead').length, how).toBeGreaterThan(5)
+  it('every outcome has its words, the state first', () => {
+    for (const how of DUP_HOWS) expect(outcomeLine(outcome({ how, by: 'walnut' }), 'Farm lead'), how).toMatch(/^(Made one card|Still two cards)/)
   })
 })
 
-describe('who judged and why', () => {
-  it('names the check, its verdict and its reason, then what nominated the pair', () => {
-    expect(judgedLine({ verdict: 'same', reason: 'one roof leak, told twice', nominated: DUP_WORDS.sources.meaning }))
-      .toBe(`Walnut's check read them as one matter: one roof leak, told twice. Nominated because ${DUP_WORDS.sources.meaning}.`)
+describe('who judged and why, in plain words', () => {
+  it('names the check, its verdict and its reason, then what flagged the pair', () => {
+    expect(judgedLine({ verdict: 'same', reason: 'one roof leak, told twice', nominated: DUP_WORDS.sources.words }))
+      .toBe('Walnut\'s check read them as one matter: one roof leak, told twice. Flagged because the two titles share words.')
+    expect(judgedLine({ verdict: 'same', nominated: DUP_WORDS.sources.meaning }))
+      .toBe('Walnut\'s check read them as one matter. Flagged because a quick read by Walnut\'s model found them alike.')
   })
 
   it('a reason that ends its own sentence keeps one stop; an older record with no reason or source still reads', () => {
@@ -77,9 +95,15 @@ describe('who judged and why', () => {
       for (const by of DUP_SOURCES) {
         const line = judgedLine({ verdict, reason: 'a reason', nominated: DUP_WORDS.sources[by] })
         expect(line).toContain(DUP_WORDS.verdicts[verdict])
-        expect(line).toContain(DUP_WORDS.sources[by])
+        expect(line).toContain(`Flagged because ${DUP_WORDS.sources[by]}`)
       }
     }
+  })
+
+  it('no inside words in anything the record says', () => {
+    const said = [DUP_WORDS.judge, DUP_WORDS.flagged, DUP_WORDS.window, DUP_WORDS.cut, ...Object.values(DUP_WORDS.verdicts), ...Object.values(DUP_WORDS.sources),
+      ...Object.values(DUP_WORDS.how), ...Object.values(DUP_WORDS.cardNow), ...Object.values(DUP_WORDS.reasons)].join(' | ')
+    expect(said).not.toMatch(/nominat|small model|telling words/i)
   })
 })
 
@@ -90,6 +114,14 @@ describe('the cards', () => {
     expect(cardTarget(card({ now: 'moved', into: { id: 'th-a', taskId: 'node-2' } }))).toEqual({ taskId: 'node-2', id: 'th-a' })
     expect(cardTarget(card({ now: 'merged', into: { id: 'th-b', taskId: NODE } }))).toBeNull()
     expect(cardTarget(card({ now: 'gone' }))).toBeNull()
+  })
+
+  it('a card not open says so after its title', () => {
+    expect(cardCue(card())).toBeNull()
+    expect(cardCue(card({ now: 'merged' }))).toBe('(merged)')
+    expect(cardCue(card({ now: 'closed' }))).toBe('(closed)')
+    expect(cardCue(card({ now: 'moved' }))).toBe('(moved)')
+    expect(cardCue(card({ now: 'gone' }))).toBe('(no longer kept)')
   })
 
   it('a card on a task below names that task, the node\'s own names nothing', () => {
@@ -104,6 +136,17 @@ describe('the cards', () => {
   })
 })
 
+describe('when the record is read', () => {
+  it('the first read at once; after it, a minute apart; the fold\'s opening after five seconds', () => {
+    const t = 1_000_000
+    expect(dupReadDelay(null, t, false)).toBe(0)
+    expect(dupReadDelay(t, t + 10_000, false)).toBe(DUP_READ_GAP_MS - 10_000)
+    expect(dupReadDelay(t, t + DUP_READ_GAP_MS + 1, false)).toBe(0)
+    expect(dupReadDelay(t, t + 10_000, true)).toBe(0)
+    expect(dupReadDelay(t, t + 1_000, true)).toBe(DUP_OPEN_GAP_MS - 1_000)
+  })
+})
+
 describe('one set of words', () => {
   it('the component reads its words through the model and the server\'s table, and the mount is one line', () => {
     const root = join(__dirname, '..', '..')
@@ -112,7 +155,7 @@ describe('one set of words', () => {
     // Its code, not its comments, which may quote the words.
     const view = readFileSync(join(root, 'web/src/components/org/ThreadDupRecord.tsx'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n').toLowerCase()
-    for (const words of [...Object.values(DUP_WORDS.how), ...Object.values(DUP_WORDS.reasons), ...Object.values(DUP_WORDS.sources)]) {
+    for (const words of [...Object.values(DUP_WORDS.how), ...Object.values(DUP_WORDS.reasons), ...Object.values(DUP_WORDS.sources), DUP_WORDS.window, DUP_WORDS.cut]) {
       expect(view, words).not.toContain(words.toLowerCase())
     }
     const list = readFileSync(join(root, 'web/src/components/org/OrgThreads.tsx'), 'utf8')

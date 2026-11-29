@@ -302,7 +302,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_dup_record',
     name: 'Duplicate checks under Threads',
-    description: 'At the end of a Threads list, one quiet line, "Duplicate checks", opens the pairs of cards the thread check judged in the last 7 days: both cards (a click opens either one), what the check read them as and why, what nominated the pair, and what came of it: made one card (by Walnut or by the agent), told to the agent, or left as two cards with the reason. It shows only while the thread check is on and has judged a pair there. Off: nothing shows and nothing is read.',
+    description: 'At the end of a Threads list, one quiet line, "Duplicate checks", opens the pairs of cards the thread check judged in the last 7 days: both cards (a click opens either one), what the check read them as and why, what flagged the pair, and what came of it: made one card (by Walnut or by the agent), or still two cards, told to the agent or with the reason. It shows only while the thread check is on and has judged a pair there. Off: nothing shows and nothing is read.',
     summary: 'A line at the end of Threads opens the pairs of cards the thread check judged, and what came of each.',
     default: false,
   },

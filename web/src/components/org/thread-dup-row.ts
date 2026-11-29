@@ -1,16 +1,17 @@
 /**
  * What one row of the duplicate-check record says (ThreadDupRecord.tsx; 2026-11-29, the user saw two
  * cards on one matter and could not see which pairs the check judged, who judged, what was done, or
- * why they stayed two). Every word for a code is the server's one table (@open-walnut/thread-dup-words,
+ * why they stayed two). Every word is the server's one table (@open-walnut/thread-dup-words,
  * src/core/org/thread-dup-words.ts); the words the route already sends in the row (`nominated`, the
- * outcome's `why`) are shown as sent. Pure.
+ * outcome's `why`, which already holds a second read's reason) are shown as sent, once. Pure.
  *
  *   cards     each by its title; a click opens it where it is kept now (cardTarget); one that no
- *             longer exists (merged away, gone) is plain text; one on a task below names that task,
- *             as a Threads card says where it came from (thread-origin.ts FROM_BELOW)
- *   judged    "Walnut's check read them as one matter: <the judge's reason>. Nominated because <...>."
- *   outcome   "Made one card by Walnut", "Told to the agent that keeps them, which decides: <why>",
- *             "Left as two cards: <why>", and when
+ *             longer opens as itself is plain text, and a card not open says so after its title
+ *             ("(merged)", "(closed)", "(no longer kept)"); one on a task below names that task, as a
+ *             Threads card says where it came from (thread-origin.ts FROM_BELOW)
+ *   judged    "Walnut's check read them as one matter: <the judge's reason>. Flagged because <...>."
+ *   outcome   the state first: "Made one card, by Walnut", "Still two cards: Walnut told <node>,
+ *             which decides", "Still two cards: <why>", and when
  */
 import { DUP_WORDS } from '@open-walnut/thread-dup-words';
 import type { DupCard, DupRecordRow } from '@/api/thread-duplicates';
@@ -20,12 +21,25 @@ import { FROM_BELOW } from './thread-origin';
 export const DUP_RECORD_LABEL = 'Duplicate checks';
 export const dupRecordLine = (n: number): string => `${DUP_RECORD_LABEL} · ${n}`;
 
+/** The window the record covers, in days (the route's default, which the read asks for). */
+export const DUP_RECORD_DAYS = 7;
+
 /** A card with no title on record (one judged before the record kept its cards). */
 export const UNTITLED_CARD = 'Untitled card';
 
-const cap = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+/** A table template with its `{name}` slots filled. */
+const fill = (template: string, vars: Record<string, string | number>): string =>
+  template.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m));
 /** A sentence ends once: a reason the judge closed with its own stop keeps it. */
 const sentence = (s: string): string => (/[.!?]$/.test(s) ? s : `${s}.`);
+
+/** The record's first line: the window it covers. */
+export const windowLine = (days = DUP_RECORD_DAYS): string => fill(DUP_WORDS.window, { days });
+
+/** The line after the rows when the answer holds fewer pairs than the window: null when it is whole. */
+export function cutLine(shown: number, total: number): string | null {
+  return total > shown ? fill(DUP_WORDS.cut, { n: shown, total }) : null;
+}
 
 /** Where a click on the card opens it, or null when it no longer exists as a card of its own. */
 export function cardTarget(c: DupCard): { taskId: string; id: string } | null {
@@ -36,29 +50,34 @@ export function cardTarget(c: DupCard): { taskId: string; id: string } | null {
 
 export const cardTitle = (c: DupCard): string => c.title.trim() || UNTITLED_CARD;
 
+/** The cue after a card that is not open now: "(merged)", "(closed)", "(moved)", "(no longer kept)"; null while open. */
+export function cardCue(c: DupCard): string | null {
+  return c.now === 'open' ? null : `(${DUP_WORDS.cardNow[c.now] ?? DUP_WORDS.cardNow.gone})`;
+}
+
 /** "From <task>" for a card kept on a task below the node; null for the node's own. */
 export function cardFrom(c: DupCard, node: string): string | null {
   if (c.taskId === node) return null;
   return `${FROM_BELOW} ${c.taskTitle?.trim() || 'a task below'}`;
 }
 
-/** Who judged, what it read and why, then what nominated the pair. */
+/** Who judged, what it read and why, then what flagged the pair. */
 export function judgedLine(row: Pick<DupRecordRow, 'verdict' | 'reason' | 'nominated'>): string {
   const read = `${DUP_WORDS.judge} ${DUP_WORDS.verdicts[row.verdict] ?? DUP_WORDS.verdicts.unsure}`;
   const reason = row.reason?.trim();
   const first = sentence(reason ? `${read}: ${reason}` : read);
-  return row.nominated ? `${first} Nominated because ${sentence(row.nominated)}` : first;
+  return row.nominated ? `${first} ${DUP_WORDS.flagged} ${sentence(row.nominated)}` : first;
 }
 
-/** What came of the pair: one card (and by whom), told to the node, or left as two, with the reason. */
-export function outcomeLine(row: Pick<DupRecordRow, 'outcome' | 'second'>, name: string): string {
+/** What came of the pair, the state first, with the reason as the route words it (said once). */
+export function outcomeLine(row: Pick<DupRecordRow, 'outcome'>, name: string): string {
   const o = row.outcome;
-  let s = DUP_WORDS.how[o.how] ?? '';
-  if (o.how === 'merged' && o.by) s += o.by === 'walnut' ? ' by Walnut' : ` by ${name}`;
-  if (o.why) {
-    // The second read's own reason says what would be lost as one card.
-    const second = o.code === 'second_keep' && row.second?.reason?.trim() ? ` (${row.second.reason.trim()})` : '';
-    s += `: ${o.why}${second}`;
+  if (o.how === 'merged') {
+    const who = o.by === 'walnut' ? DUP_WORDS.walnut : o.by === 'node' ? name : '';
+    // An older record that never said who: the words up to the comma.
+    return who ? fill(DUP_WORDS.how.merged, { who }) : DUP_WORDS.how.merged.replace(/,.*$/, '');
   }
-  return cap(s);
+  const state = fill(DUP_WORDS.how[o.how] ?? DUP_WORDS.how.left, { node: name });
+  if (!o.why) return state;
+  return `${state}${o.how === 'told' ? '; ' : ': '}${o.why}`;
 }
