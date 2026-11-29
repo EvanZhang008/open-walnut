@@ -156,7 +156,7 @@
   font-size: var(--font-size-sm);
   color: var(--fg-muted);
 }
-.approval-dialog-steps .approval-link:disabled { opacity: 0.4; cursor: default; text-decoration: none; }
+.approval-dialog-steps .approval-link:disabled { color: var(--btn-off-text); cursor: default; text-decoration: none; }
 
 /* The corner's card, one look on every page: what kind of ask and how many with its time, what
    waits, then who asks and its two buttons. The title opens the rest (the detail) in the dialog. */

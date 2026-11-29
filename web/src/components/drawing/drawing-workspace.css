@@ -60,7 +60,8 @@
   font-weight: 500;
 }
 .drawing-primary-button:hover { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
-:is(.drawing-quiet-button, .drawing-primary-button):disabled { opacity: .45; cursor: default; }
+:is(.drawing-quiet-button, .drawing-primary-button):disabled { color: var(--btn-off-text); cursor: default; }
+.drawing-primary-button:disabled { background: var(--btn-off-fill); }
 :is(.drawing-quiet-button, .drawing-primary-button, .drawing-workspace-file):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* The list of drawings. */

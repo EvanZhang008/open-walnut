@@ -250,10 +250,21 @@ test.describe('engine settings popover: round three, copy and chrome', () => {
     await expect(project).toHaveClass(/is-unavailable/)
     await expect(project.locator('svg.engine-settings-scope-lock')).toHaveCount(1)
     await expect(project).toHaveAttribute('title', 'This session has no working directory, so there is no project file to write.')
-    // The shared segmented control's one disabled segment: aria-disabled, dimmed, its reason linked.
+    // The shared segmented control's one disabled segment: aria-disabled, the off key's grey at full
+    // strength (styles/buttons.css, never faded), its reason linked.
     await expect(project).toHaveAttribute('aria-disabled', 'true')
     await expect(project).toHaveAttribute('aria-describedby', /.+/)
-    expect(Number(await project.evaluate((el) => getComputedStyle(el).opacity))).toBeLessThan(1)
+    expect(Number(await project.evaluate((el) => getComputedStyle(el).opacity))).toBe(1)
+    // Its words are the off grey (--btn-off-text), measured against a probe drawn in that token.
+    const offWords = await project.evaluate((el) => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--btn-off-text)'
+      el.parentElement!.appendChild(probe)
+      const want = getComputedStyle(probe).color
+      probe.remove()
+      return { got: getComputedStyle(el).color, want }
+    })
+    expect(offWords.got).toBe(offWords.want)
     // Not how the merely unselected side looks: the default option, when unchecked, has none of it.
     await shot(page, 'r4/project-unavailable-lock')
     await locked.unroute()

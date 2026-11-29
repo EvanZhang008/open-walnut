@@ -232,7 +232,7 @@
 }
 .pr-card :is(.pr-card-refresh, .pr-card-complete):hover:not(:disabled) { border-color: var(--accent); }
 .pr-card :is(.pr-card-refresh, .pr-card-complete):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pr-card :is(.pr-card-refresh, .pr-card-complete):disabled { opacity: 0.55; cursor: default; }
+.pr-card :is(.pr-card-refresh, .pr-card-complete):disabled { color: var(--btn-off-text); cursor: default; }
 
 @media (prefers-reduced-motion: reduce) {
   .pr-card .pr-card-switch-track, .pr-card .pr-card-switch-track::after { transition-duration: 0ms; }

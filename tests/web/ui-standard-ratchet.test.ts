@@ -38,6 +38,9 @@
  *     one label in styles/badge.css (standard.md, "Status labels"); and a `*-count` / `*-state` /
  *     `*-role` / `*kind` / `*-type` / `*-new` / `*-status` class that draws a box of its own (a label under
  *     another name; plain text and round dots are free).
+ *   - the off key (ui-off-key-scan.ts): fadedKey, a key that cannot be pressed drawn translucent (0 in
+ *     every file); mutedKey, a key that can be off resting at the off key's grey; scopedButton, a
+ *     scope drawing the bare `button` element (the calendar's event dialog drew its own keys so).
  * The counts that exist today are in ui-standard-baseline.json and may only go down. A new file or
  * a higher count fails: use the family the standard names. A lower count fails too until the
  * baseline is lowered with `UI_STANDARD_RECORD=1` on this file, so the ratchet stays tight.
@@ -45,6 +48,7 @@
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fadesOffKey, fadesInline, OFF_KEY_KINDS } from './ui-off-key-scan';
 import { pluginCss, pluginStyles, countAll, isSquareKey, isRoundRow, restylesBtn, ownBehaviour, isOwnControl, TOKEN_KINDS, buttonTags, isBareButton, FAMILY_CSS, inputParts, restylesInput, cutsTitle, fieldClasses, restylesField, isOwnLabel, paintsLabel, isBoxedLabelName, drawsBox, LABEL_HOME, isCard, offCardFill, META_MARK, SIZE_MARK, WEB_SRC, type Counts } from './ui-standard-scan';
 import { tokenBreaks } from './ui-token-scan';
 import type { Decl } from './css-scan';
@@ -67,6 +71,8 @@ function current(): Counts {
   // switch (standard.md, "Choice controls").
   delete c.ownControl[CHOICE_HOME];
   delete c.pillRadius[CHOICE_HOME];
+  // A chip is a choice control, not a label: its home draws its words' colour in every state (off too).
+  delete c.ownLabel[CHOICE_HOME];
   // The shared rows' home draws the Nav item's row and the Option card for every list that uses them.
   delete c.ownControl[PICK_HOME];
   // The family's own stylesheet draws `.btn` and its slots.
@@ -122,7 +128,7 @@ describe('UI standard: one look per kind of control', () => {
   const recorded = JSON.parse(fs.readFileSync(BASELINE, 'utf8')) as Partial<Counts>;
   const was = Object.fromEntries(Object.keys(now).map((k) => [k, recorded[k as keyof Counts] ?? {}])) as Counts;
 
-  for (const kind of ['restyledBtn', 'ownControl', 'rawAccent', 'bareButton', 'restyledInput', 'restyledField', 'fieldText', 'ownLabel', 'cardBg', 'squareKey', ...TOKEN_KINDS] as const) {
+  for (const kind of ['restyledBtn', 'ownControl', 'rawAccent', 'bareButton', 'restyledInput', 'restyledField', 'fieldText', 'ownLabel', 'cardBg', 'squareKey', ...TOKEN_KINDS, ...OFF_KEY_KINDS] as const) {
     it(`${kind}: no new second style`, () => {
       const { grew } = compare(kind, now[kind], was[kind] ?? {});
       expect(grew, `A second style of a shared control. Use the family in ${STANDARD} instead:\n${grew.join('\n')}`).toEqual([]);
@@ -137,6 +143,29 @@ describe('UI standard: one look per kind of control', () => {
   it('squareKey: no key, chip, tab or count has a corner short of round', () => {
     const files = Object.entries(now.squareKey).map(([f, n]) => `web/src/${f}: ${n}`);
     expect(files, `Draw a key round (border-radius: var(--radius-full)); a row named like a key says so: /* shape: <why> */\n${files.join('\n')}`).toEqual([]);
+  });
+
+  // standard.md, "The button family" (2026-11-29, the user's pick of the design card): a key that
+  // cannot be pressed reads at full strength, never faded, in every file.
+  it('fadedKey: no off key is drawn translucent', () => {
+    const files = Object.entries(now.fadedKey).map(([f, n]) => `web/src/${f}: ${n}`);
+    expect(files, `Draw an off key at full strength: its words var(--btn-off-text), a filled key on var(--btn-off-fill) (styles/buttons.css), never an opacity\n${files.join('\n')}`).toEqual([]);
+    const keys = new Set(['org-ask-tool']);
+    const d = (prop: string, value: string) => ({ prop, value });
+    expect(fadesOffKey('.org-ask-tool:disabled', [d('opacity', '0.5')], keys)).toBe(true);
+    expect(fadesOffKey('.my-thing-btn[aria-disabled="true"]', [d('opacity', '.4')], keys)).toBe(true);
+    expect(fadesOffKey('.my-menu .x-row.is-disabled .x-icon', [d('opacity', '.55')], new Set(['x-row']))).toBe(true);
+    expect(fadesOffKey('fieldset:disabled .wn-seg', [d('opacity', '.55')], keys)).toBe(true);
+    expect(fadesOffKey('.scope button:disabled', [d('filter', 'grayscale(1)')], keys)).toBe(true);
+    expect(fadesOffKey('.org-ask-tool:disabled', [d('color', 'var(--btn-off-text)')], keys)).toBe(false);
+    expect(fadesOffKey('.org-ask-tool:hover:not(:disabled)', [d('opacity', '0.8')], keys)).toBe(false);
+    // A switch and a box to tick have no words to grey; a field and a row are not keys.
+    expect(fadesOffKey('.toggle-switch.settings-switch:disabled', [d('opacity', '.55')], keys)).toBe(false);
+    expect(fadesOffKey('.wn-check:disabled', [d('opacity', '.55')], keys)).toBe(false);
+    expect(fadesOffKey('.org-avatar-name input:disabled', [d('opacity', '.6')], keys)).toBe(false);
+    expect(fadesOffKey('.cron-job-card.cron-job-disabled', [d('opacity', '.6')], keys)).toBe(false);
+    expect(fadesInline('<button style={{ opacity: off ? 0.5 : 1 }}>')).toBe(true);
+    expect(fadesInline('<button style={{ opacity: 1 }}>')).toBe(false);
   });
 
   it('roundRow: no row, menu row or option row is drawn as a capsule', () => {

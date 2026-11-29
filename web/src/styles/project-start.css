@@ -83,5 +83,5 @@
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
-.pcs-save:disabled { opacity: 0.5; cursor: default; }
+.pcs-save:disabled { border-color: transparent; background: var(--btn-off-fill); color: var(--btn-off-text); cursor: default; }
 .pcs-legacy { display: flex; flex-direction: column; gap: 6px; }

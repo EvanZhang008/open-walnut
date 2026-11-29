@@ -172,8 +172,9 @@
   background: var(--accent-subtle);
 }
 
+/* Off: the off key of every key (styles/buttons.css), its words at full strength in --btn-off-text, never faded. */
 .wn-tab:disabled {
-  opacity: 0.55;
+  color: var(--btn-off-text);
   cursor: default;
 }
 
@@ -410,11 +411,9 @@
   pointer-events: none;
 }
 
-.wn-seg[aria-disabled='true'] {
-  opacity: 0.55;
-}
-
+/* Off: every segment is the off key (styles/buttons.css), at full strength on its track, never faded. */
 .wn-seg[aria-disabled='true'] .wn-seg-item {
+  color: var(--btn-off-text);
   cursor: default;
 }
 
@@ -465,7 +464,7 @@
 
 /* One segment that can't be picked now (its title says why). */
 .wn-seg:not([aria-disabled='true']) .wn-seg-item[aria-disabled='true'] {
-  opacity: 0.55;
+  color: var(--btn-off-text);
   cursor: default;
 }
 
@@ -541,17 +540,14 @@
   color: var(--fg-muted);
 }
 
-.wn-chip:disabled,
+/* Off: the off key of every key (styles/buttons.css), its words at full strength in --btn-off-text, never faded. */
+/* A picked chip that takes no click (it is already the current one) still reads on. */
+.wn-chip:disabled:not([aria-pressed='true'], [aria-checked='true']),
 .wn-chip[aria-disabled='true'] {
-  opacity: 0.55;
+  color: var(--btn-off-text);
   cursor: default;
 }
-
-/* A picked chip that takes no click (it is already the current one) still reads on. */
-.wn-chip:disabled[aria-pressed='true'],
-.wn-chip:disabled[aria-checked='true'] {
-  opacity: 1;
-}
+.wn-chip:disabled { cursor: default; }
 
 .wn-chip:focus-visible {
   outline: 2px solid var(--accent);
@@ -811,8 +807,9 @@ fieldset:disabled .settings-checkbox-row .settings-checkbox-label {
   color: var(--fg);
 }
 
+/* Off: the off key of every key (styles/buttons.css), its words at full strength in --btn-off-text, never faded. */
 .wn-disclosure:disabled {
-  opacity: 0.55;
+  color: var(--btn-off-text);
   cursor: default;
 }
 
@@ -1000,11 +997,8 @@ fieldset.wn-group {
   background-color: transparent;
 }
 
-fieldset:disabled .wn-seg {
-  opacity: 0.55;
-}
-
 fieldset:disabled .wn-seg-item {
+  color: var(--btn-off-text);
   cursor: default;
 }
 

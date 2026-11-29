@@ -103,9 +103,12 @@
   background: var(--bg-secondary); color: var(--fg); font-size: var(--font-size-md); font-weight: 500; box-shadow: none;
 }
 .ask-card-answer .btn:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *):hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, var(--bg-secondary)); }
-.ask-card-answer .btn:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *):disabled { opacity: 0.5; }
 .ask-card-answer .btn.btn-primary:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *) { background: var(--btn-primary-fill); color: var(--on-accent); }
 .ask-card-answer .btn.btn-primary:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *):hover:not(:disabled) { background: var(--btn-primary-fill-hover); }
+/* Off: the family's off key (styles/buttons.css), at full strength: the off words, and the blue key
+   takes the card's grey. A main action at work (aria-busy) keeps its blue. */
+.ask-card-answer .btn:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *):is(:disabled, [aria-disabled='true']) { color: var(--btn-off-text); }
+.ask-card-answer .btn.btn-primary:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools) *):is(:disabled, [aria-disabled='true']):not([aria-busy='true']) { background: var(--bg-secondary); color: var(--btn-off-text); }
 
 /* An approval's Deny and Approve are the same keys; Approve is the card's one blue. */
 .ask-card .ask-card-answer .approval-actions .approval-btn {
@@ -133,6 +136,9 @@
   font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-muted);
 }
 .ask-card-answer .org-answer-options .btn.btn-primary[data-detail]::before { color: inherit; opacity: 0.82; }
+/* An off option row keeps the row's own fill and hairline, blue or not; its why reads in full grey. */
+.ask-card-answer .org-answer-options .btn.btn-primary:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) { background: var(--bg); box-shadow: inset 0 0 0 1px var(--border); }
+.ask-card-answer .org-answer-options .btn:is(:disabled, [aria-disabled='true'])[data-detail]::before { color: var(--btn-off-text); opacity: 1; }
 /* A narrow card: the words keep the row's width and the mark goes under them at the right, never
    squeezing the words into a column beside it (2026-11-26, the Home rail: four lines of a short label). */
 .ask-card-answer .org-answer-options .btn[data-recommended] { flex-wrap: wrap; }
@@ -148,6 +154,8 @@
   border: none; border-radius: var(--radius-full); background: transparent; color: var(--fg-muted); font-size: var(--font-size-md); box-shadow: none;
 }
 .ask-card-tools .btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
+/* A tool that cannot be used now (a pager's first page) is the off key. */
+.ask-card-tools .btn:is(:disabled, [aria-disabled='true']) { color: var(--btn-off-text); }
 /* A tool that opens something (Snooze ▾'s menu, the model picker's Cost / Speed / Details) reads
    pressed while what it opened is shown. */
 .ask-card-tools .btn[aria-expanded='true'] { background: var(--bg-hover); color: var(--fg); }

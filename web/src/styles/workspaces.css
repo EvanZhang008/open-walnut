@@ -271,7 +271,7 @@
   cursor: pointer;
 }
 .script-run-action:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-.script-run-action:disabled { opacity: 0.5; cursor: default; }
+.script-run-action:disabled { color: var(--btn-off-text); cursor: default; }
 .script-run-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .script-run-action.is-primary { border-color: var(--accent); color: var(--accent); }
 
@@ -330,7 +330,7 @@
 }
 .project-scripts-link:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
 .project-scripts-link.is-danger:hover:not(:disabled) { color: var(--error); }
-.project-scripts-link:disabled { opacity: 0.5; cursor: default; }
+.project-scripts-link:disabled { color: var(--btn-off-text); cursor: default; }
 .project-scripts-add {
   display: flex;
   align-items: center;
@@ -410,7 +410,7 @@
   cursor: pointer;
 }
 .draft-workspace-allow:hover:not(:disabled) { filter: brightness(1.08); }
-.draft-workspace-allow:disabled { opacity: 0.6; cursor: default; }
+.draft-workspace-allow:disabled { border-color: transparent; background: var(--btn-off-fill); color: var(--btn-off-text); cursor: default; }
 .draft-workspace-setup code.is-open { white-space: pre-wrap; overflow-wrap: anywhere; cursor: zoom-out; }
 .draft-workspace-setup code.is-long { cursor: zoom-in; }
 .draft-workspace-setup:has(code.is-open) { flex-wrap: wrap; }

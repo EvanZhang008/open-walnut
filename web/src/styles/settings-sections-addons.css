@@ -61,7 +61,7 @@
 .settings-addons-link:hover:not(:disabled) { text-decoration: underline; }
 /* A dead verb, like every disabled text button: its own accent at 45%, never the muted
    colour of the status sentence beside it (N2-11, N15). */
-.settings-addons-link:disabled { opacity: 0.45; cursor: default; }
+.settings-addons-link:disabled { color: var(--btn-off-text); cursor: default; }
 .settings-addons-link:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

@@ -332,7 +332,7 @@
 }
 .mail-attachment-open:hover { background: var(--bg-hover); border-color: var(--fg-muted); }
 .mail-attachment-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.mail-attachment-open:disabled { cursor: progress; opacity: 0.7; }
+.mail-attachment-open:disabled { cursor: progress; color: var(--btn-off-text); }
 
 /* Where a Download in the Mac app went: the server saved the file into Downloads. */
 .mail-attachment-status {

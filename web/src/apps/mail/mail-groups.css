@@ -209,7 +209,7 @@
 }
 
 .mail-group-icon:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
-.mail-group-icon:disabled { opacity: 0.45; cursor: default; }
+.mail-group-icon:disabled { color: var(--btn-off-text); cursor: default; }
 .mail-group-icon[aria-expanded='true'] { color: var(--accent); border-color: var(--accent); }
 
 .mail-group-progress {

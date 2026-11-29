@@ -273,7 +273,7 @@ const styleOf = (target: Locator) => target.evaluate((el) => {
   return { color: cs.color, background: cs.backgroundColor, image: cs.backgroundImage, border: cs.borderTopColor, opacity: cs.opacity }
 })
 
-test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update is dimmed in both themes; hover, ahead tooltip and the busy header read right', async ({ page }) => {
+test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update reads off in both themes; hover, ahead tooltip and the busy header read right', async ({ page }) => {
   await openWithChips(page)
   const work = path.join(fixture.home, 'linked-work')
   // Ahead by one local commit: the tooltip agrees with the label (N2-7).
@@ -324,9 +324,11 @@ test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update is dimmed in both themes; hover,
     await expect(disabled).toBeDisabled()
     const dead = await styleOf(disabled)
     // The button family (8c22324753) replaced Update's own disabled look: every disabled key is
-    // the plain key at half strength, no border (walnut-ui-requirements standard, `.btn`).
-    expect(dead.opacity, `${theme}: disabled is drawn at half strength`).toBe('0.5')
+    // the plain key, no border (walnut-ui-requirements standard, `.btn`), and since 2026-11-29 the
+    // off key: full strength, its words in the off grey, never faded.
+    expect(dead.opacity, `${theme}: disabled is drawn at full strength`).toBe('1')
     expect(live.opacity, `${theme}: enabled is drawn at full strength`).toBe('1')
+    expect(dead.color, `${theme}: disabled words are the off grey, not the live ones`).not.toBe(live.color)
     expect(alphaOf(dead.border), `${theme}: disabled has no border (${dead.border})`).toBe(0)
     expect(alphaOf(live.border), `${theme}: enabled has no border either (${live.border})`).toBe(0)
     // Since keys show their box on every surface, a plain key's fill is a tint of the text colour over the surface under it

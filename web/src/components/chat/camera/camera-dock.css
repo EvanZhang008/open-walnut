@@ -93,7 +93,9 @@
 .camera-shutter.is-video { background: var(--error); }
 .camera-shutter.is-stop { background: #111; display: inline-flex; align-items: center; justify-content: center; }
 .camera-shutter.is-stop::after { content: ''; width: 14px; height: 14px; border-radius: var(--radius-full); background: var(--error); }
-.camera-shutter:disabled { opacity: 0.4; cursor: default; }
+/* Off: a grey shutter at full strength (the off key, styles/buttons.css); the stage is dark in both
+   themes, where the plain key's tint would vanish. */
+.camera-shutter:disabled { background: var(--fg-muted); cursor: default; }
 .camera-dock-refused {
   display: flex;
   flex-direction: column;

@@ -85,7 +85,7 @@
   cursor: pointer;
 }
 .project-launch-defaults-clear:hover:not(:disabled) { background: var(--hover-bg, rgba(0, 0, 0, 0.04)); }
-.project-launch-defaults-clear:disabled { opacity: 0.5; cursor: default; }
+.project-launch-defaults-clear:disabled { color: var(--btn-off-text); cursor: default; }
 .detail-setting-select {
   flex: 1;
   min-width: 0;

@@ -17,7 +17,7 @@
   cursor: pointer;
 }
 .cal-grid-controls button:hover:not(:disabled) { background: var(--bg-secondary); color: var(--fg); }
-.cal-grid-controls button:disabled { opacity: 0.3; cursor: default; }
+.cal-grid-controls button:disabled { color: var(--btn-off-text); cursor: default; }
 .cal-grid-controls .cal-zoom-value { font-size: var(--font-size-xs); font-variant-numeric: tabular-nums; min-width: 35px; }
 .cal-grid-controls .cal-hours-toggle { border-left: 1px solid var(--border); border-radius: 0; margin-left: 2px; padding-left: 6px; font-size: var(--font-size-xs); }
 .cal-side-header { flex-wrap: wrap; }

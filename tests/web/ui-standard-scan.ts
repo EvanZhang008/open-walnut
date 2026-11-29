@@ -10,6 +10,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { walk, scanCss, type Decl } from './css-scan';
 import { tokenBreaks, TOKEN_KINDS, type TokenKind } from './ui-token-scan';
+import { valueEnd, openingTags } from './jsx-scan';
+import { keyClasses, offStateClasses, offKeyBreaks, fadesInline, OFF_KEY_KINDS, type OffKeyKind } from './ui-off-key-scan';
+
+export { openingTags, OFF_KEY_KINDS };
 
 export { TOKEN_KINDS };
 
@@ -438,37 +442,10 @@ export type Counts = {
   cardBg: Record<string, number>;
   squareKey: Record<string, number>;
   roundRow: Record<string, number>;
-} & Record<TokenKind, Record<string, number>>;
+} & Record<TokenKind | OffKeyKind, Record<string, number>>;
 
 /** Roles of a choice control (segmented, tabs, switches, boxes): their own components, not buttons. */
 const CHOICE_ROLE = /\brole=["'{`]*(tab|radio|switch|checkbox|option|menuitemradio|menuitemcheckbox)\b/;
-
-/** The end of the JSX value that starts at `i` (a quoted string or a balanced `{...}`), exclusive. */
-function valueEnd(src: string, i: number): number {
-  let depth = 0;
-  let quote = '';
-  for (; i < src.length; i++) {
-    const c = src[i];
-    if (quote) { if (c === '\\') i++; else if (c === quote) { quote = ''; if (depth === 0) return i + 1; } continue; }
-    if (c === '"' || c === "'" || c === '`') quote = c;
-    else if (c === '{') depth++;
-    else if (c === '}' && --depth === 0) return i + 1;
-  }
-  return i;
-}
-
-/** The opening tags of every `<name` element in a TSX source (strings and `{...}` values skipped whole). */
-export function openingTags(src: string, name: string): string[] {
-  const out: string[] = [];
-  for (const m of src.matchAll(new RegExp(`<${name}\\b`, 'g'))) {
-    let i = m.index! + name.length + 1;
-    while (i < src.length && src[i] !== '>') {
-      i = src[i] === '"' || src[i] === "'" || src[i] === '{' ? valueEnd(src, i) : i + 1;
-    }
-    out.push(src.slice(m.index!, i + 1));
-  }
-  return out;
-}
 
 /** The opening tags of every `<button` in a TSX source. */
 export const buttonTags = (src: string): string[] => openingTags(src, 'button');
@@ -507,7 +484,7 @@ export function isBareButton(tag: string): boolean {
 
 /** Rules (one per file and selector list) in each file that break each rule of the standard. */
 export function countAll(): Counts {
-  const out =  { restyledBtn: {}, ownControl: {}, rawAccent: {}, ...Object.fromEntries(TOKEN_KINDS.map((k) => [k, {}])), bareButton: {}, restyledInput: {}, cutTitle: {}, restyledField: {}, fieldText: {}, ownLabel: {}, cardBg: {}, squareKey: {}, roundRow: {} } as Counts;
+  const out =  { restyledBtn: {}, ownControl: {}, rawAccent: {}, ...Object.fromEntries([...TOKEN_KINDS, ...OFF_KEY_KINDS].map((k) => [k, {}])), bareButton: {}, restyledInput: {}, cutTitle: {}, restyledField: {}, fieldText: {}, ownLabel: {}, cardBg: {}, squareKey: {}, roundRow: {} } as Counts;
   const bump = (m: Record<string, number>, f: string) => { m[f] = (m[f] ?? 0) + 1; };
   const companions = btnCompanions();
   const parts = inputParts();
@@ -515,15 +492,25 @@ export function countAll(): Counts {
   const pressables = pressableClasses();
   const bareKeys = bareKeyClasses();
   const sheets: [string, string][] = [...walk(WEB_SRC, ['.css']).sort().map((f) => [f, fs.readFileSync(f, 'utf8')] as [string, string]), ...pluginStyles()];
-  for (const [file, text] of sheets) {
-    const rel = path.relative(WEB_SRC, file);
+  const ruleSets = sheets.map(([file, text]) => {
     const rules = new Map<string, Decl[]>();
+    for (const d of scanCss(path.relative(WEB_SRC, file), text)) rules.set(d.selectors.join(', '), [...(rules.get(d.selectors.join(', ')) ?? []), d]);
+    return rules;
+  });
+  // The off key (ui-off-key-scan.ts): which classes are keys and which of them can be off, from the TSX and every sheet.
+  const tsx = keyFiles().map((f) => fs.readFileSync(f, 'utf8'));
+  const { keys: offKeys, canBeOff, fieldsets } = keyClasses(tsx, pressables);
+  offStateClasses(ruleSets.flatMap((r) => [...r.values()]), offKeys, canBeOff, new Set([...fields, ...fieldsets]));
+  for (const [at, [file, text]] of sheets.entries()) {
+    const rel = path.relative(WEB_SRC, file);
+    const rules = ruleSets[at];
     const lines = text.split('\n');
-    for (const d of scanCss(rel, text)) {
-      const key = d.selectors.join(', ');
-      rules.set(key, [...(rules.get(key) ?? []), d]);
-      for (const kind of tokenBreaks(d)) if (kind !== 'fontSizeOffScale' || !SIZE_MARK.test(lines[d.line - 1] ?? '')) bump(out[kind], rel);
-      if (d.prop === 'border-radius' && !SHAPE_MARK.test(lines[d.line - 1] ?? '') && d.selectors.some((x) => isSquareKey(x, d.value, pressables))) bump(out.squareKey, rel);
+    for (const decls of rules.values()) {
+      for (const d of decls) {
+        for (const kind of tokenBreaks(d)) if (kind !== 'fontSizeOffScale' || !SIZE_MARK.test(lines[d.line - 1] ?? '')) bump(out[kind], rel);
+        if (d.prop === 'border-radius' && !SHAPE_MARK.test(lines[d.line - 1] ?? '') && d.selectors.some((x) => isSquareKey(x, d.value, pressables))) bump(out.squareKey, rel);
+      }
+      for (const kind of offKeyBreaks(decls, offKeys, canBeOff)) bump(out[kind], rel);
     }
     for (const [, decls] of rules) {
       const sels = decls[0].selectors;
@@ -549,6 +536,10 @@ export function countAll(): Counts {
     if (path.relative(WEB_SRC, file).startsWith('components/controls/')) continue;
     const n = buttonTags(fs.readFileSync(file, 'utf8')).filter(isBareButton).length;
     if (n) out.bareButton[path.relative(WEB_SRC, file)] = n;
+  }
+  for (const file of keyFiles().sort()) {
+    const n = buttonTags(fs.readFileSync(file, 'utf8')).filter(fadesInline).length;
+    if (n) out.fadedKey[path.relative(WEB_SRC, file)] = (out.fadedKey[path.relative(WEB_SRC, file)] ?? 0) + n;
   }
   return out;
 }

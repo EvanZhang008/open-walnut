@@ -53,7 +53,7 @@ card's answer row and tool row in `web/src/components/actions/ask-card.css`, use
 |---|---|---|---|
 | Option | `.ask-card-answer .org-answer-options .btn` (`AskOptions`) | each choice of a question, a letter's actions, a Board choice | a row of its own, full width: `--bg` fill, 1 px `--border` hairline, corner 8 px (a row, not a key: standard "Shapes"), height 34 px, padding 4 px 12 px, 13 px weight 500 label, then its line of why (`data-detail`) in 12 px `--fg-muted`, cut to the row; a multi choice's ticks are the same rows (`.org-answer-check`), edged in `--accent` when ticked |
 | Main action | `.ask-card-answer .btn.btn-primary` | the one main action of a card, at most one: Acknowledge, or the recommended option | solid blue: `--accent` fill, white text, the same size as its neighbours; a recommended option row keeps its "Recommended" word at the right |
-| Action | `.ask-card-answer .btn` | any other button on the card (Close, Reopen, Retry) | grey: `--bg-secondary`, no border, round (`--radius-full`), height 34 px, padding 4 px 12 px, 13 px weight 500; hover mixes 8% `--fg` into the fill; disabled at 0.5 opacity |
+| Action | `.ask-card-answer .btn` | any other button on the card (Close, Reopen, Retry) | grey: `--bg-secondary`, no border, round (`--radius-full`), height 34 px, padding 4 px 12 px, 13 px weight 500; hover mixes 8% `--fg` into the fill; off, the off key below (its words `--btn-off-text`, a main action on the card's grey) |
 | Tool | `.ask-card-tools .btn` | Snooze, pin, paging arrows | transparent, no border, `--fg-muted`, round (`--radius-full`), height 28 px, padding 0 6 px, 13 px; hover `--bg-hover` and `--fg`; Snooze reads "Snooze ▾"; an on pin turns `--accent` |
 | Send | inside the answer box | send a reply | 28 px circle, `var(--chat-hue-accent, var(--accent))`, white arrow; grey while the box is empty |
 
@@ -69,7 +69,7 @@ beside `btn` carries only layout (margin, flex, width).
 
 | Class | Use | Look |
 |---|---|---|
-| `.btn` | any action (Save draft, Edit, Retry) | a tint of the text colour, 8 % (18 % in dark), over whatever the key sits on (on the page it reads as the text colour mixed into the page colour; never mixed into `--bg`, which vanished on `--bg-tertiary` cards and settings groups in dark, 2026-11-27, `tests/web/btn-fill-surfaces.test.ts`); a key its view places over a document or a canvas sets `--btn-under: var(--bg)` and is solid; no border, round: a capsule (`--radius-full`; a row of a list, `.btn-block.btn-ghost`, keeps 8 px), min-height 34 px, padding 4 px 12 px, 13 px weight 500; hover +4 %, pressed +8 %; disabled 0.5 opacity (a disabled main action loses its blue); `aria-pressed="true"` is the on state (`--accent-subtle` with a half-accent hairline and `--accent-text` label, kept under the pointer, so even in a chat, whose accent is grey, an on key never reads as merely hovered; `data-on="true"` is the same look), and so is a menu trigger whose menu is open (`aria-haspopup` with `aria-expanded="true"`) |
+| `.btn` | any action (Save draft, Edit, Retry) | a tint of the text colour, 8 % (18 % in dark), over whatever the key sits on (on the page it reads as the text colour mixed into the page colour; never mixed into `--bg`, which vanished on `--bg-tertiary` cards and settings groups in dark, 2026-11-27, `tests/web/btn-fill-surfaces.test.ts`); a key its view places over a document or a canvas sets `--btn-under: var(--bg)` and is solid; no border, round: a capsule (`--radius-full`; a row of a list, `.btn-block.btn-ghost`, keeps 8 px), min-height 34 px, padding 4 px 12 px, 13 px weight 500; hover +4 %, pressed +8 %; off (disabled), the off key below; `aria-pressed="true"` is the on state (`--accent-subtle` with a half-accent hairline and `--accent-text` label, kept under the pointer, so even in a chat, whose accent is grey, an on key never reads as merely hovered; `data-on="true"` is the same look), and so is a menu trigger whose menu is open (`aria-haspopup` with `aria-expanded="true"`) |
 | `.btn-sm` | rows, toolbars, settings (`SettingsButton` is this; a settings page's header action too) | min-height 28 px, padding 2 px 10 px, 12 px |
 | `.btn-sm.btn-tight` | a small key in a row that must give up room before a control leaves it (the composer's condensed row) | the sides narrow to 4 px |
 | `.btn-tight` | a key of the default size that fills a narrow line (Mail's New message in its folder column) | 6 px sides, 4 px gap: the same look wherever it has room |
@@ -80,6 +80,20 @@ beside `btn` carries only layout (margin, flex, width).
 | `.btn-icon` | an icon alone | the quiet tool, a circle: 28 px (24 px with `.btn-sm`), its svg 16 px (14 px) |
 | `.btn-link` | an action inside text or at a row's end | `--accent-text`, no box, underline on hover |
 | `.btn-block` | a key that takes the whole line | full width, label centred; `.btn-block.btn-ghost` is a menu or list row, label at the left |
+
+**The off key** (a key that cannot be pressed: `disabled` or `aria-disabled="true"`) is one look for
+every key, the family's and any other, and it is never translucent: its words (and icon) at full
+strength in `--btn-off-text` (`--fg-muted`); a key with a fill (plain, main, red confirm, a key of its
+own with a colour fill) on the plain key's grey, `--btn-off-fill`, so a main action loses its blue; a
+quiet key (ghost, icon, link) keeps no fill, which on it would only mean the pointer; no hover. A main
+action at work (`aria-busy`, Saving...) keeps its blue. Both tokens are in `buttons.css` `:root`; a key
+drawn outside the family writes them in its own off rule. A switch and a box to tick have no words to
+grey and fade as on macOS; a field, a row or a card that is off is not a key. Source: the user's pick
+on 2026-11-29 of the design card's look changes (half strength read about 2.2:1, this about 4.3:1;
+67 rules in 36 files drew their own faded look). `tests/web/ui-standard-ratchet.test.ts` fails on an
+off key drawn faded in any file (`fadedKey`, `tests/web/ui-off-key-scan.ts`), on a new scope drawing
+the bare `button` element (`scopedButton`), and on a key that can be off resting at the off grey
+(`mutedKey`).
 
 Slots inside a key: `.btn-value` (a bold value) and `.btn-caret` (▾, turns over when
 `aria-expanded`) make a compound trigger such as "Cost $2,077 ▾"; `.btn-reserve` with `data-r1` and

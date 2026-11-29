@@ -19,7 +19,17 @@
    (default: forms, dialogs, cards) and 28 px (.btn-sm: rows, toolbars, settings). */
 
 /* How strong the key's fill is: a dark page is black, so it needs more of the text colour. */
-:root { --btn-strength: 8%; --btn-shade: #000; }
+/* The off key (a key that cannot be pressed), the one look of every key in the console, the family's
+   and every other: its words at full strength in --fg-muted, on the plain key's grey fill where it
+   has a fill. 2026-11-29, the user's pick of the design card's look changes: half strength read
+   about 2.2:1, this about 4.3:1. A key drawn outside the family writes these two in its own off rule;
+   tests/web/ui-standard-ratchet.test.ts (fadedKey) fails on an off key drawn faded. */
+:root {
+  --btn-strength: 8%;
+  --btn-shade: #000;
+  --btn-off-text: var(--fg-muted);
+  --btn-off-fill: color-mix(in srgb, var(--fg) var(--btn-strength), transparent);
+}
 :root[data-theme='dark'] { --btn-strength: 18%; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) { --btn-strength: 18%; }
@@ -71,13 +81,7 @@
   outline-offset: 2px;
 }
 
-/* Disabled reads the same for every kind: the fill of a plain key, half strength (as on macOS). */
-.btn:disabled,
-.btn[aria-disabled='true'] {
-  opacity: 0.5;
-  cursor: default;
-}
-.btn[aria-busy='true'] { cursor: progress; }
+/* Off (disabled) is drawn after the variants, below, so it is the last word on every kind. */
 
 /* An on/off key (aria-pressed): on is a picked chip's look, the accent tint, text and hairline. The
    hairline is what tells it from a plain key where the accent is grey (a session panel's chat
@@ -146,12 +150,6 @@
 .btn-primary.btn-danger { background: var(--btn-danger-fill); color: var(--on-accent); }
 .btn-primary.btn-danger:hover:not(:disabled):not([aria-disabled='true']),
 .btn-primary.btn-danger:active:not(:disabled):not([aria-disabled='true']) { background: var(--btn-danger-fill-hover); }
-
-/* A disabled main action loses its colour: every disabled key reads the same. */
-.btn-primary:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
-  background: var(--btn-fill);
-  color: var(--fg);
-}
 
 /* ── Quiet key: no fill until hover. Only for an icon alone, the session header's and Home's
    toolbar tools, the composer's triggers, and a dismissal beside a main action (Cancel, Close,
@@ -238,6 +236,23 @@
 [role='menu']:hover > .btn-block.btn-ghost:is([role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox']):focus:not(:hover) {
   background: transparent;
 }
+
+/* ── Off: a key that cannot be pressed reads the same for every kind, at full strength, never faded:
+   its words --btn-off-text; a key with a fill (plain, main, red confirm) on the plain key's grey, so a
+   main action loses its blue; a quiet key (ghost, icon, link) stays without a fill, which on it only
+   means the pointer. Its parts that carry a colour of their own (a bold value) take the off words too.
+   A main action at work (aria-busy: Saving...) keeps its blue and white words: it is busy, not off. ── */
+.btn:is(:disabled, [aria-disabled='true']) {
+  color: var(--btn-off-text);
+  cursor: default;
+}
+.btn-primary:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
+  background: var(--btn-fill);
+  color: var(--btn-off-text);
+}
+.btn-primary:is(:disabled, [aria-disabled='true'])[aria-busy='true'] { color: var(--on-accent); }
+.btn:is(:disabled, [aria-disabled='true']) .btn-value { color: inherit; }
+.btn[aria-busy='true'] { cursor: progress; }
 
 /* ── Compound trigger slots: "Cost $2077 v" is .btn > label, .btn-value, .btn-caret ── */
 .btn .btn-value {

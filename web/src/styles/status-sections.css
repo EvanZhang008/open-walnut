@@ -85,7 +85,7 @@
   background: transparent; color: var(--fg-muted); font: inherit; font-size: var(--font-size-sm); cursor: pointer;
 }
 .status-section-more:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
-.status-section-more:disabled { cursor: default; opacity: .7; }
+.status-section-more:disabled { cursor: default; color: var(--btn-off-text); }
 
 /* Status counts (glyph + number, muted, the Needs you one red): the By project folds. */
 .project-status-counts { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; font-size: var(--font-size-xs); font-weight: 500; color: var(--fg-muted); white-space: nowrap; }

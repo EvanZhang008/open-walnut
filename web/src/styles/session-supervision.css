@@ -36,7 +36,7 @@
   padding: 2px 0;
   cursor: pointer;
 }
-.session-supervision-footer button:disabled { opacity: 0.5; cursor: default; }
+.session-supervision-footer button:disabled { color: var(--btn-off-text); cursor: default; }
 .session-supervision[data-state="blocked"],
 .session-supervision[data-state="stop-pending"] { border-color: var(--warning); }
 

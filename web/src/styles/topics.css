@@ -221,7 +221,7 @@
   color: var(--fg); font: inherit; font-size: var(--font-size-md); text-align: left; cursor: pointer;
 }
 .topic-candidate:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 6%, transparent); }
-.topic-candidate:disabled { opacity: 0.55; cursor: default; }
+.topic-candidate:disabled { color: var(--btn-off-text); cursor: default; }
 .topic-candidate-name { flex: 1; }
 .topic-candidate-hint { flex: 0 1 auto; max-width: 55%; color: var(--fg-muted); font-size: var(--font-size-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .topic-add-list { margin-top: 12px; }

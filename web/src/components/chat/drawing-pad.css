@@ -31,7 +31,7 @@
   font-size: var(--font-size-md);
   white-space: nowrap;
 }
-.drawing-pad button:disabled { opacity: .45; cursor: default; }
+.drawing-pad button:disabled { color: var(--btn-off-text); cursor: default; }
 .drawing-pad button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .drawing-pad button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .drawing-pad-header button { font-size: var(--font-size-2xl); border: 0; background: transparent; line-height: 1; }

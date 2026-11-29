@@ -144,7 +144,7 @@
 }
 
 .engine-settings-about:disabled {
-  opacity: 0.4;
+  color: var(--btn-off-text);
   cursor: default;
 }
 

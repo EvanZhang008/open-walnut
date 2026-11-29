@@ -16,7 +16,7 @@
 .hii-action-task { width: 150px; }
 .hii-action-ai { width: 180px; }
 .hii-action:hover:not(:disabled) { background: var(--bg-hover); }
-.hii-action:disabled { opacity: .55; cursor: default; }
+.hii-action:disabled { color: var(--btn-off-text); cursor: default; }
 .hii-item button:focus-visible, .hii-selector button:focus-visible, .hii-item summary:focus-visible, .hii-selector summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hii-receipts { font-size: var(--font-size-xs); color: var(--fg-secondary); }
 .hii-status-line { height: 18px; line-height: 18px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

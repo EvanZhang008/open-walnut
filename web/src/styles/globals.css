@@ -1760,7 +1760,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 
 .session-control-option:disabled {
   cursor: wait;
-  opacity: 0.65;
+  color: var(--btn-off-text);
 }
 
 .session-control-option-icon {
@@ -2945,7 +2945,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   cursor: pointer;
 }
 .perm-note-toggle:hover:not(:disabled) { border-color: color-mix(in srgb, var(--error) 45%, var(--border)); }
-.perm-note-toggle:disabled { opacity: 0.5; cursor: default; }
+.perm-note-toggle:disabled { color: var(--btn-off-text); cursor: default; }
 /* A permission key is the family's (btn btn-sm, btn-primary for the strong yes): Deny once a note is
    typed takes btn-danger, an off choice the family's disabled look, and a rule kept in a file,
    clicked once, the family's on look (data-on); only its countdown bar above is its own. */
@@ -3941,7 +3941,9 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   cursor: pointer;
 }
 .team-chat-send-btn:disabled {
-  opacity: 0.5;
+  border-color: transparent;
+  background: var(--btn-off-fill);
+  color: var(--btn-off-text);
   cursor: not-allowed;
 }
 
@@ -6206,7 +6208,9 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 
 .chat-interrupt-btn:disabled {
-  opacity: 0.5;
+  border-color: transparent;
+  background: var(--btn-off-fill);
+  color: var(--btn-off-text);
 }
 
 .chat-input-buttons {
@@ -6241,7 +6245,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   background: var(--accent-subtle);
 }
 .chat-plus-btn:disabled {
-  opacity: 0.4;
+  color: var(--btn-off-text);
   cursor: not-allowed;
 }
 /* The row folded Side chat / Session note into "+" (ComposerControlsBar data-direct-folded): a small
@@ -6289,19 +6293,19 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 .chat-plus-menu-item:disabled,
 .chat-send-menu-item:disabled {
-  opacity: 0.45;
+  color: var(--btn-off-text);
   cursor: not-allowed;
 }
 /* Caller-defined row that is off for now: aria-disabled, not `disabled`, so the
    row stays hoverable and its title can still say why. No hover highlight. */
-.chat-plus-menu-item.is-disabled { opacity: 0.5; cursor: default; }
+.chat-plus-menu-item.is-disabled { color: var(--btn-off-text); cursor: default; }
 .chat-plus-menu-item.is-disabled:hover { background: transparent; }
+.chat-plus-menu-item:is(:disabled, .is-disabled) .chat-plus-menu-hint { color: inherit; }
 .chat-plus-menu-hint { margin-left: auto; padding-left: 12px; font-size: var(--font-size-sm); color: var(--fg); white-space: nowrap; }
-/* Off, with its label saying why: the reason stays readable (muted text, full
-   opacity), only the key cap fades. */
-.chat-plus-menu-item.is-off-said { color: var(--fg-muted); cursor: default; }
+/* Off, with its label saying why: the reason stays readable, the off key's words at full strength
+   (styles/buttons.css), its key cap too. */
+.chat-plus-menu-item.is-off-said { color: var(--btn-off-text); cursor: default; }
 .chat-plus-menu-item.is-off-said:hover { background: transparent; }
-.chat-plus-menu-item.is-off-said .chat-plus-menu-key { opacity: 0.5; }
 .chat-plus-menu-item svg { color: var(--fg-muted); flex-shrink: 0; }
 .chat-send-menu-item.danger { color: var(--error); }
 
@@ -6529,7 +6533,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 
 .mic-btn:disabled {
-  opacity: 0.4;
+  color: var(--btn-off-text);
   cursor: not-allowed;
 }
 
@@ -7038,7 +7042,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   cursor: pointer;
 }
 .mic-history-menu-item:hover { background: var(--bg-hover); }
-.mic-history-menu-item:disabled { opacity: 0.5; cursor: default; }
+.mic-history-menu-item:disabled { color: var(--btn-off-text); cursor: default; }
 .mic-transcribing {
   color: var(--accent);
   border-color: var(--accent);
@@ -11579,7 +11583,7 @@ body.walnut-dragging {
 }
 .detail-summary-refresh:hover:not(:disabled),
 .project-scripts-edit:hover:not(:disabled) { color: var(--fg); }
-.detail-summary-refresh:disabled { cursor: default; opacity: 0.6; }
+.detail-summary-refresh:disabled { cursor: default; color: var(--btn-off-text); }
 
 /* Tracking note — the project's vault note, rendered inline. The note body
    reuses .todo-detail-note.markdown-body (the same styling the task detail
@@ -12878,7 +12882,7 @@ html .task-kebab-section-label.wn-menu-heading {
 .dp-month-day.is-blank { display: block; height: 26px; }
 .dp-month-day:hover { background: var(--accent-subtle); color: var(--fg); }
 .dp-month-day.is-past { color: var(--fg-muted); }
-.dp-month-day:disabled { opacity: 0.35; cursor: default; background: none; }
+.dp-month-day:disabled { color: var(--btn-off-text); cursor: default; background: none; }
 .dp-month-day.is-today { border-color: var(--border); font-weight: 600; color: var(--fg); }
 .dp-month-day.is-selected, .dp-month-day.is-selected:hover { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
@@ -14113,7 +14117,7 @@ html .task-kebab-section-label.wn-menu-heading {
 
 .command-palette-refresh:disabled {
   cursor: default;
-  opacity: 0.7;
+  color: var(--btn-off-text);
 }
 
 .command-palette-refresh-icon {
@@ -14510,7 +14514,9 @@ html .task-kebab-section-label.wn-menu-heading {
 }
 .qtc-confirm-primary:disabled {
   cursor: default;
-  opacity: 0.55;
+  border-color: transparent;
+  background: var(--btn-off-fill);
+  color: var(--btn-off-text);
 }
 .qtc-confirm-key-hint {
   margin-left: auto;
@@ -14568,7 +14574,7 @@ html .task-kebab-section-label.wn-menu-heading {
 .sps-status-valid { background: var(--success); color: var(--on-accent); }
 .sps-status-missing { background: var(--warning); color: var(--on-accent); font-size: var(--font-size-xs); }
 .sps-status-unknown { background: var(--accent); color: var(--on-accent); }
-.sps-status-btn:disabled { opacity: 0.5; cursor: default; }
+.sps-status-btn:disabled { color: var(--btn-off-text); cursor: default; }
 
 .sps-host-filter {
   display: flex;
@@ -15465,7 +15471,7 @@ html .model-picker-col-title.wn-menu-heading {
 
 .model-picker-row:disabled,
 .model-picker-row-disabled {
-  opacity: 0.45;
+  color: var(--btn-off-text);
   cursor: not-allowed;
 }
 
@@ -16023,7 +16029,9 @@ html .model-picker-col-title.wn-menu-heading {
 }
 
 .usage-daterange-apply:disabled {
-  opacity: 0.45;
+  border-color: transparent;
+  background: var(--btn-off-fill);
+  color: var(--btn-off-text);
   cursor: not-allowed;
 }
 
@@ -19907,7 +19915,7 @@ a.file-link:hover {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
-.fv-search-nav:disabled { opacity: 0.35; cursor: default; }
+.fv-search-nav:disabled { color: var(--btn-off-text); cursor: default; }
 /* Their outline icons (FileSearchBar BarIcon): centred, the box the text glyphs had. */
 .fv-search-nav,
 .fv-search-close { display: inline-flex; align-items: center; justify-content: center; padding: 3px 5px; }
@@ -23006,7 +23014,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   font-weight: 600;
 }
 .session-diff-comment-sendnow:disabled,
-.session-diff-comment-add:disabled { opacity: 0.5; cursor: not-allowed; }
+.session-diff-comment-add:disabled { color: var(--btn-off-text); cursor: not-allowed; }
 
 /* Recorded (pending) comment card, rendered read-only under its line. */
 .session-diff-pending-card {
@@ -23475,7 +23483,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   cursor: pointer;
 }
 .trigger-jobs-actions button:hover:not(:disabled) { border-color: var(--accent); }
-.trigger-jobs-actions button:disabled { opacity: 0.55; cursor: default; }
+.trigger-jobs-actions button:disabled { color: var(--btn-off-text); cursor: default; }
 .trigger-jobs-actions button.trigger-jobs-danger { border-color: var(--error); color: var(--error); }
 .trigger-jobs-foot { margin-top: 8px; font-size: var(--font-size-xs); color: var(--fg-secondary); }
 
@@ -25381,7 +25389,9 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-event-form-create:disabled {
-  opacity: 0.45;
+  border-color: transparent;
+  background: var(--btn-off-fill);
+  color: var(--btn-off-text);
   cursor: default;
 }
 
@@ -25747,7 +25757,9 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-item-save:disabled {
-  opacity: 0.5;
+  border-color: transparent !important;
+  background: var(--btn-off-fill) !important;
+  color: var(--btn-off-text) !important;
   cursor: default;
 }
 
@@ -26325,7 +26337,9 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   font-weight: 600;
 }
 
-.nfc-answer-opt:disabled { opacity: 0.5; cursor: default; }
+/* Off: the off key's words (styles/buttons.css); the picked one, already the answer, still reads on. */
+.nfc-answer-opt:disabled { cursor: default; }
+.nfc-answer-opt:disabled:not(.nfc-picked) { color: var(--btn-off-text); }
 /* Options that say what they mean (as on the session card): one per line, the label then its words. */
 .nfc-answer-opts--rows { flex-direction: column; align-items: stretch; }
 .nfc-answer-opts--rows > .nfc-answer-opt { text-align: left; }
@@ -26921,7 +26935,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   border-color: var(--accent);
 }
-.agent-search-open-session:disabled { opacity: 0.55; cursor: progress; }
+.agent-search-open-session:disabled { color: var(--btn-off-text); cursor: progress; }
 .agent-search-open-session-icon { display: inline-flex; flex: 0 0 auto; }
 .agent-search-open-session-icon svg { width: 12px; height: 12px; }
 /* At the task panel's 10%-of-viewport minimum the chip is WIDER than the card, and

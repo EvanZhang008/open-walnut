@@ -4,7 +4,7 @@
   padding: 0; border: none; border-radius: var(--radius-full); background: transparent; color: var(--fg-muted); cursor: pointer;
 }
 .picture-attach:hover:not(:disabled) { color: var(--fg); background-color: var(--bg-hover); }
-.picture-attach:disabled { opacity: 0.4; cursor: default; }
+.picture-attach:disabled { color: var(--btn-off-text); cursor: default; }
 /* What the last add left out (one past the limit, a file that is not a picture): said, never silent.
    Its own row in a wrapping box (AnswerBox), as the strip above it is. */
 .picture-strip-notice-line { flex-basis: 100%; width: 100%; display: flex; align-items: flex-start; gap: 4px; margin: 4px 0 0; }
