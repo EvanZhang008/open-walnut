@@ -2,7 +2,8 @@
  * On the leader an automatic takeover made (docs/reference/leader-switch.md, "When the old leader comes back"), for
  * each takeover its home records (`cache/leader-takeover/<id>/takeover.json`, takeover-job.ts) once it leads:
  *
- *   - Walnut Health says once that the lead moved, from which machine, and from which moment the copy was;
+ *   - Walnut Health says once that the lead moved, from which machine, and from which moment the copy was, and the
+ *     person gets one letter saying so (its push reaches the phone: walnut-letters/leader-takeover.ts);
  *   - while the old machine is gone, nothing more. Once it is back, its standby captured its tail (takeover-tail.ts) in
  *     its own standby folder, where this leader's batches go: read over the same copy link (peer.ts readFile);
  *   - each op the witnesses hold as outcome unknown (the old leader registered it, never reported) that the tail
@@ -101,13 +102,31 @@ async function peerTo(home: string, machine: string): Promise<SwitchPeer | { ref
   return peerFor({ to, standby: { ...(cfg.standbyDir ? { dir: cfg.standbyDir } : {}), ...(cfg.standbyHost ? { host: cfg.standbyHost } : {}), ...(walnut ? { walnut } : {}) }, home })
 }
 
+/**
+ * The person hears of the takeover at once, on the phone (design section 7): one letter per takeover, marked by its
+ * id (a later round, a restart, finds it sent and writes nothing). Not from a test run's server.
+ */
+async function tellPerson(r: TakeoverRecord): Promise<void> {
+  const { ambientTestRun } = await import('../../test-run.js')
+  if (ambientTestRun()) return
+  const [{ sendLetterOnce }, { walnutLetterLanguage }, { LEADER_TAKEOVER }, { letterOpKey }] = await Promise.all([
+    import('../../human-inbox/store.js'), import('../../human-inbox/walnut-letters/languages.js'),
+    import('../../human-inbox/walnut-letters/leader-takeover.js'), import('../../human-inbox/walnut-letters/kind.js'),
+  ])
+  const { subject, markdown } = LEADER_TAKEOVER.render(await walnutLetterLanguage(), {
+    to: r.to, from: r.from, takenAt: r.takenAt, goneForMs: r.goneForMs, ...(r.acceptedBehind ? {} : { behindAtMostMs: r.behindAtMostMs ?? 0 }),
+  })
+  await sendLetterOnce({ subject, type: 'review', markdown, sender: { sessionId: 'external', host: 'local' } }, { opKey: letterOpKey(LEADER_TAKEOVER.id, r.id) })
+}
+
 /** One round: what is left to tell and settle. True when nothing is left (the loop ends). */
-export async function followTakeoversOnce(o: { home: string; me: string; runtime: () => PermitRuntime | null | undefined; log?: Log; peerOf?: (machine: string) => Promise<SwitchPeer | { refused: string }> }): Promise<boolean> {
+export async function followTakeoversOnce(o: { home: string; me: string; runtime: () => PermitRuntime | null | undefined; log?: Log; peerOf?: (machine: string) => Promise<SwitchPeer | { refused: string }>; tellPerson?: (r: TakeoverRecord) => Promise<void> }): Promise<boolean> {
   const log = o.log ?? (() => {})
   let left = false
   for (const r of readTakeovers(o.home)) {
     if (r.to !== o.me || !r.ledAt) continue
     await raise(`leader-takeover:${r.id}`, tookOverLine(r)).catch(() => {})
+    await (o.tellPerson ?? tellPerson)(r).catch((err: unknown) => { left = true; log('warn', 'leader takeover: the letter to the person could not be sent; tried again next round', { id: r.id, error: err instanceof Error ? err.message : String(err) }) })
     const had = readSettledTail(o.home, r.id)
     const rt = o.runtime()
     if (had) {

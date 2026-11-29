@@ -12,7 +12,7 @@ import path from 'node:path'
 import Database from '../../../../src/lib/sqlite.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
-import { recordTakeover } from '../../../../src/core/leader/switch/takeover-job.js'
+import { readTakeovers, recordTakeover } from '../../../../src/core/leader/switch/takeover-job.js'
 import { captureTails, tailName, type TakeoverTail } from '../../../../src/core/leader/switch/takeover-tail.js'
 import { followTakeoversOnce, readSettledTail, settleTail } from '../../../../src/core/leader/switch/takeover-settle.js'
 import { LocalPeer } from '../../../../src/core/leader/switch/peer.js'
@@ -193,5 +193,14 @@ describe('the settle, on the new leader', () => {
     await expect(a.beginSend('mail-send', 'mail:k1')).rejects.toThrow(/sent already/)
     // A second round has nothing left.
     expect(await followTakeoversOnce({ home: home('machine-a'), me: 'machine-a', runtime: () => a, peerOf: async () => ({ refused: 'not asked' }) })).toBe(true)
+    // The person heard it once, as a letter (its push reaches the phone): which machine took over, and the copy's moment.
+    const { listLetters } = await import('../../../../src/core/human-inbox/store.js')
+    const letters = (await listLetters()).letters.filter((l) => l.createdByOp === 'leader-takeover:takeover-t1')
+    expect(letters).toHaveLength(1)
+    expect(letters[0]!.subject).toMatch(/machine-a.*machine-b/)
+    const { LEADER_TAKEOVER } = await import('../../../../src/core/human-inbox/walnut-letters/leader-takeover.js')
+    const r = readTakeovers(home('machine-a'))[0]!
+    expect(LEADER_TAKEOVER.render('en', { to: r.to, from: r.from, takenAt: r.takenAt, goneForMs: r.goneForMs, behindAtMostMs: 65_000 }).markdown)
+      .toMatch(/The copy stops at \*\*\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC\*\*.*proven at most 65 s behind/s)
   }, 40_000)
 })

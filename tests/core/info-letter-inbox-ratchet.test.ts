@@ -58,6 +58,7 @@ const SITES: Record<string, string> = {
   'src/integrations/mail/unsubscribe.ts': 'the mail plugin\'s unsubscribe ask: a letter with actions',
   'src/core/router/service.ts': 'a router\'s for_user letter: review',
   'src/core/router/account-intake.ts': 'a router intake letter: review',
+  'src/core/leader/switch/takeover-settle.ts': 'the automatic takeover\'s report to the person (walnut-letters/leader-takeover.ts): review',
   'src/core/usage/session-budget.ts': 'budget paused: review (its kind)',
   'src/core/hosts/ssh-cert-expiry-alert.ts': 'ssh certificate expiry: review (its kind)',
   'src/core/hosts/local-network-alert.ts': 'local network blocked: review (its kind)',
