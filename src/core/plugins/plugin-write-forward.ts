@@ -18,13 +18,16 @@
  * did not go through (`leader_away`); one that may have reached the leader says its outcome is not
  * known (`outcome_unknown`). Neither is ever queued into this machine's copy or reported as done.
  *
- * Not sent to the leader yet, so each fails with "needs the leader" here instead of writing a copy:
- * `notes.writeFile` (bytes of up to 50 MB do not fit one request), notifications, letters and
- * `router.intake` (wired in server-api.ts).
+ * A write too big for one request crosses in parts (plugin-write-wire.ts): a bulk pull in runs, any
+ * other (a 50 MB notes.writeFile) as staged parts. Notifications and letters go to the leader too
+ * (plugin-notice-writes.ts). Not carried, so it fails with "needs the leader" here instead of writing
+ * a copy: `router.intake` (server-api.ts says why).
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { hasCapability } from '../capabilities.js'
 import { NoteConflictError } from './notes-service.js'
+import { SEND_LIMIT, encodeArgs, jsonSize, partsOf } from './plugin-write-wire.js'
+import type { NoticeWriteName } from './plugin-notice-writes.js'
 import {
   PLUGIN_WRITES, emitPluginEvent,
   type PluginWriteArgs, type PluginWriteName, type PluginWriteResult, type PluginWriteScope,
@@ -111,6 +114,7 @@ export async function leaderWrite(scope: PluginWriteScope, call: string, args: u
   const client = backendLeaderClient()
   const didNot = (why: string) => Object.assign(new Error(`${call} did not go through: ${why}; nothing was written on this machine`), { code: 'leader_away' })
   if (!client) throw didNot('the leader is away (this machine has no link to it yet)')
+  args = encodeArgs(call, args)
   const key = writeKey(scope.pluginId, call, args)
   const earlier = unsettledOpId(key)
   const opId = earlier ?? randomUUID()
@@ -119,7 +123,28 @@ export async function leaderWrite(scope: PluginWriteScope, call: string, args: u
   if (call === 'tasks.create' && args[0] && typeof args[0] === 'object' && (args[0] as { idempotency_key?: unknown }).idempotency_key === undefined) {
     args = [{ ...(args[0] as object), idempotency_key: `plugin-backend:${scope.pluginId}:${opId}` }, ...args.slice(1)]
   }
-  const body = { pluginId: scope.pluginId, call, args, opId, scope: { keepsTasks: scope.keepsTasks, syncs: await scope.syncs() } }
+  const claim = { keepsTasks: scope.keepsTasks, syncs: await scope.syncs() }
+  let body: Record<string, unknown> = { pluginId: scope.pluginId, call, args, opId, scope: claim }
+  // Too big for one request: the arguments go first as staged parts, and the write names them.
+  const parts = jsonSize(body) > SEND_LIMIT ? partsOf(args) : null
+  if (parts) body = { pluginId: scope.pluginId, call, parts: parts.length, opId, scope: claim }
+  let staged = false
+  const stage = async (): Promise<void> => {
+    for (let i = 0; i < parts!.length; i++) {
+      const part = { pluginId: scope.pluginId, opId, index: i, count: parts!.length, data: parts![i] }
+      let answer: { status: number; json: Record<string, unknown> } | null = null
+      for (let attempt = 0; attempt < writeForwardTuning.attempts && !answer; attempt++) {
+        try { answer = await client.call('write/part', part) } catch (err) {
+          if (!(err instanceof LeaderAway)) throw err
+          if (attempt + 1 >= writeForwardTuning.attempts) throw didNot(err.message)
+          await sleep(writeForwardTuning.retryDelayMs)
+        }
+      }
+      // A part alone writes nothing: a refused one means the write was never sent.
+      if (answer!.status !== 200) throw Object.assign(didNot(typeof answer!.json.error === 'string' ? answer!.json.error : `status ${answer!.status}`), { code: typeof answer!.json.code === 'string' ? answer!.json.code : 'leader_error' })
+    }
+    staged = true
+  }
   const done = (answer: { status: number; json: Record<string, unknown> }) => { unsettled.delete(key); return settle(call, answer) }
   // Whether a send of this op may have reached the leader: then its status is read before the next one.
   let reached = earlier !== undefined
@@ -139,7 +164,11 @@ export async function leaderWrite(scope: PluginWriteScope, call: string, args: u
       if (st.state === 'running') { away = new Error('it still runs there'); break }
     }
     try {
-      return done(await client.call('write', body))
+      if (parts && !staged) await stage()
+      const answer = await client.call('write', body)
+      // The leader lost the parts (they waited too long, or it restarted): staged again, once.
+      if (parts && answer.status === 409 && answer.json.code === 'parts_missing' && attempt + 1 < writeForwardTuning.attempts) { staged = false; continue }
+      return done(answer)
     } catch (err) {
       if (!(err instanceof LeaderAway)) throw err
       away = err
@@ -155,34 +184,37 @@ export async function leaderWrite(scope: PluginWriteScope, call: string, args: u
   ), { code: 'outcome_unknown' })
 }
 
-/** A call this server's placed plugin cannot make yet: it needs the leader, and writes no copy. */
-export function needsLeader(call: string): void {
+/** A call this server's placed plugin cannot make: it needs the leader, and writes no copy. `why` says why it is not carried. */
+export function needsLeader(call: string, why = 'this call is not sent there'): void {
   if (!writesGoToLeader()) return
-  throw Object.assign(new Error(`${call} needs the leader: this plugin runs on another machine than the one that holds Walnut's data, and this call is not sent there yet.`), { code: 'needs_leader' })
+  throw Object.assign(new Error(`${call} needs the leader: this plugin runs on another machine than the one that holds Walnut's data, and ${why}.`), { code: 'needs_leader' })
 }
 
-/** Methods of `target` that need the leader on a placed backend: each refuses there, and runs as before elsewhere. */
-export function refuseOnPlacedBackend<T extends object>(label: string, target: T, names: ReadonlyArray<keyof T & string>): T {
+/**
+ * Methods of `target` that the leader runs on a placed backend (NOTICE_WRITES, `<label>.<name>`): each
+ * goes there through the writer; everywhere else the method runs here exactly as before.
+ */
+export function forwardOnPlacedBackend<T extends object>(label: string, target: T, names: ReadonlyArray<keyof T & string>, writer: PluginWriter): T {
   const bag = target as Record<string, unknown>
   for (const name of names) {
     const original = bag[name] as (...a: unknown[]) => unknown
-    bag[name] = async (...a: unknown[]) => { needsLeader(`${label}.${name}`); return original.apply(target, a) }
+    bag[name] = async (...a: unknown[]) => (writesGoToLeader() ? writer.forward(`${label}.${name}` as NoticeWriteName, a) : original.apply(target, a))
   }
   return target
 }
 
 /**
- * `walnut.notes` for a placed backend: reads stay on this machine's copy of the vault; the writes the
- * leader takes (write, mkdir, move, remove) go there; `writeFile` needs the leader. Another server
- * gets the notes service back as it was made (its own writes, through the same implementation).
+ * `walnut.notes`: reads stay on this machine's vault (on a placed backend, its copy); every write goes
+ * through the writer (the leader's, on a placed backend; a file's bytes go as staged parts there).
+ * Another server writes its own vault through the same implementation.
  */
-export function leaderNotes<N extends { writeFile(...a: never[]): Promise<unknown> }>(notes: N, writer: PluginWriter): N {
+export function leaderNotes<N extends object>(notes: N, writer: PluginWriter): N {
   const own = Object.create(notes) as Record<string, unknown>
   own.write = (...a: PluginWriteArgs<'notes.write'>) => writer.run('notes.write', ...a)
   own.mkdir = (...a: PluginWriteArgs<'notes.mkdir'>) => writer.run('notes.mkdir', ...a)
   own.move = (...a: PluginWriteArgs<'notes.move'>) => writer.run('notes.move', ...a)
   own.remove = (...a: PluginWriteArgs<'notes.remove'>) => writer.run('notes.remove', ...a)
-  own.writeFile = async (...a: unknown[]) => { needsLeader('notes.writeFile'); return (notes.writeFile as (...x: unknown[]) => Promise<unknown>)(...a) }
+  own.writeFile = (...a: PluginWriteArgs<'notes.writeFile'>) => writer.run('notes.writeFile', ...a)
   return own as N
 }
 
@@ -191,6 +223,8 @@ export interface PluginWriter {
   run<K extends PluginWriteName>(call: K, ...args: PluginWriteArgs<K>): Promise<PluginWriteResult<K>>
   /** `events.emit`: synchronous as before; on a placed backend the leader hears it too (best effort). */
   emitEvent(name: string, data: unknown): void
+  /** A notice call on a placed backend: the leader runs it as this plugin (forwardOnPlacedBackend). */
+  forward(call: NoticeWriteName, args: unknown[]): Promise<unknown>
 }
 
 export function createPluginWriter(scope: PluginWriteScope, log: { warn(msg: string, data?: Record<string, unknown>): void }): PluginWriter {
@@ -208,6 +242,9 @@ export function createPluginWriter(scope: PluginWriteScope, log: { warn(msg: str
       void leaderWrite(scope, 'events.emit', [name, data]).catch((err) => {
         log.warn('plugin event not delivered to the leader', { pluginId: scope.pluginId, error: err instanceof Error ? err.message : String(err) })
       })
+    },
+    forward(call, args) {
+      return leaderWrite(scope, call, args)
     },
   }
 }

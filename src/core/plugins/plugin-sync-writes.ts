@@ -11,10 +11,10 @@
  * moment go to the windows one by one, a bigger run as one refetch signal, as the poll does.
  */
 import { bus, EventNames } from '../event-bus.js'
-import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import type { Task, TaskRawPatch } from '../types.js'
-import type { PluginWriteScope } from './plugin-walnut-writes.js'
+import { mayWrite, type PluginWriteScope } from './plugin-walnut-writes.js'
 import { writesGoToLeader, leaderWrite } from './plugin-write-forward.js'
+import { SEND_LIMIT, chunksUnder } from './plugin-write-wire.js'
 
 type TaskManager = typeof import('../task-manager.js')
 
@@ -52,7 +52,14 @@ export async function syncTaskWrites(pluginId: string): Promise<SyncTaskWrites> 
     },
     addTaskFull: (taskData) => send('sync.addTaskFull', taskData),
     deleteTask: (id) => send('sync.deleteTask', id),
-    updateTasksBulk: (updates, opts) => send('sync.updateTasksBulk', updates, opts?.pulledTags ? { pulledTags: true } : {}),
+    // A big pull goes in requests under the door's limit, in order (plugin-write-wire.ts).
+    async updateTasksBulk(updates, opts) {
+      const changed: Task[] = []
+      for (const run of chunksUnder(updates, SEND_LIMIT - 4096)) {
+        changed.push(...(await send<{ changed: Task[] }>('sync.updateTasksBulk', run, opts?.pulledTags ? { pulledTags: true } : {})).changed)
+      }
+      return { changed }
+    },
     // The leader takes the plugin from the caller (the door's check), never from the arguments.
     approveOutsideText: (id, fields) => send('sync.approveOutsideText', id, fields),
   }
@@ -93,10 +100,6 @@ function announce(pluginId: string, name: string, data: unknown): void {
 /** Tests: send what is waiting and forget the rest. */
 export function _flushSyncEventsForTesting(): void {
   for (const id of [...batches.keys()]) flush(id)
-}
-
-function mayWrite(call: string): void {
-  if (homeWritesStopped()) throw new Error(`${call}: this server is stopping for a leader switch; the next leader takes this write`)
 }
 
 /** Which of `ids` name a task kept local (private-tasks/visibility.ts): not the plugin's to change. */

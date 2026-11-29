@@ -196,20 +196,24 @@ describe('a placed backend\'s writes go to the leader and change nothing here', 
     await expect(api.notes.write('Mail/digest', 'x', { expectedHash: 'old' })).rejects.toMatchObject({ name: 'NoteConflictError', code: 'note_conflict', path: 'Mail/digest.md', currentHash: 'abc' })
   })
 
-  it('the calls not sent to the leader yet refuse with "needs the leader" and write nothing here', async () => {
-    const { client, sent } = fakeClient(() => ({ status: 200, json: {} }))
+  it('a file, notifications and letters go to the leader by name and write nothing here; router.intake says why it is not carried', async () => {
+    const { client, sent } = fakeClient(({ body }) => ({ status: 200, json: { result: body.call === 'letters.send' ? { letterId: 'l-1', outcome: 'letter' } : body.call === 'notes.writeFile' ? { path: 'Mail/logo.png' } : undefined } }))
     setBackendLeaderClient(client)
     replicaEnv()
     const api = pluginApi()
-    await expect(api.notes.writeFile('Mail/logo.png', new Uint8Array([1, 2, 3]))).rejects.toThrow(/notes\.writeFile needs the leader/)
-    await expect(api.notifications.notify({ title: 'Hello', body: 'x', dedupKey: 'k' } as never)).rejects.toThrow(/notifications\.notify needs the leader/)
-    await expect(api.letters.send({ title: 'Hi' } as never)).rejects.toThrow(/letters\.send needs the leader/)
-    expect(sent).toEqual([])
+    expect(await api.notes.writeFile('Mail/logo.png', new Uint8Array([1, 2, 3]))).toEqual({ path: 'Mail/logo.png' })
+    await api.notifications.notify({ title: 'Hello', body: 'x', dedupKey: 'k' } as never)
+    await api.notifications.dismiss('k')
+    expect(await api.letters.send({ subject: 'Hi', actions: [{ id: 'ok', label: 'OK' }] })).toEqual({ letterId: 'l-1', outcome: 'letter' })
+    await expect(api.router.intake('mail' as never, 'acme@example.invalid', [])).rejects.toMatchObject({ code: 'needs_leader', message: expect.stringMatching(/not on the leader/) })
+    expect(sent.map((s) => s.body.call)).toEqual(['notes.writeFile', 'notifications.notify', 'notifications.dismiss', 'letters.send'])
+    // Bytes cross as base64.
+    expect(sent[0]!.body.args).toEqual(['Mail/logo.png', { $bytes: Buffer.from([1, 2, 3]).toString('base64') }])
     expect(await exists(path.join(WALNUT_HOME, 'notes', 'Mail', 'logo.png'))).toBe(false)
   })
 
   it('the sync poll\'s task writes are sent to the leader by name, and the copies are not touched', async () => {
-    const { client, sent } = fakeClient(() => ({ status: 200, json: { result: { changed: true } } }))
+    const { client, sent } = fakeClient(({ body }) => ({ status: 200, json: { result: { changed: body.call === 'sync.updateTasksBulk' ? [] : true } } }))
     setBackendLeaderClient(client)
     replicaEnv()
     const before = JSON.stringify(await listTasks())
@@ -218,7 +222,9 @@ describe('a placed backend\'s writes go to the leader and change nothing here', 
     await w.addTaskFull({ title: 'y' } as never)
     await w.deleteTask('t-1')
     await w.updateTasksBulk([{ id: 't-1', patch: { description: 'd' } }])
-    await w.approveOutsideText('t-1', { title: 'x' }, PLUGIN)
+    await w.approveOutsideText('t-1', { title: 'x' }, 'acme-other')
+    // The approval's target is never sent: the leader takes the calling plugin.
+    expect(sent[4]!.body.args).toEqual(['t-1', { title: 'x' }])
     expect(sent.map((s) => s.body.call)).toEqual(['sync.updateTaskRaw', 'sync.addTaskFull', 'sync.deleteTask', 'sync.updateTasksBulk', 'sync.approveOutsideText'])
     expect(sent[0]!.body.args).toEqual(['t-1', { title: 'x' }, { pulledTags: true }])
     expect(sent[0]!.body.scope).toEqual({ keepsTasks: false, syncs: true })

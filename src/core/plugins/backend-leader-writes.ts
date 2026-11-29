@@ -2,7 +2,8 @@
  * The leader's side of a placed plugin's writes (the experiment plugin_backend_on_host): route
  * `write` of the backend door (backend-leader-door.ts). The host a plugin's backend runs on sends
  * `{pluginId, call, args, opId, scope}` (plugin-write-forward.ts); this runs the same implementation
- * the plugin API runs for a plugin on this server (plugin-walnut-writes.ts, plugin-sync-writes.ts) as
+ * the plugin API runs for a plugin on this server (plugin-walnut-writes.ts, plugin-sync-writes.ts,
+ * plugin-notice-writes.ts) as
  * that plugin, into this leader's stores. The door has already checked that the caller is the host the
  * plugin is held on now; nothing else about the request is trusted except the plugin's own claims
  * about itself (whether it keeps its tasks, whether it syncs), which only make its own writes stricter
@@ -16,12 +17,14 @@
 import { registerBackendLeaderRoute, type BackendLeaderAnswer, type BackendLeaderRoute } from './backend-leader-door.js'
 import { PLUGIN_WRITES, type PluginWriteScope } from './plugin-walnut-writes.js'
 import { SYNC_WRITES } from './plugin-sync-writes.js'
+import { NOTICE_WRITES } from './plugin-notice-writes.js'
+import { MAX_STAGED_CHARS, MAX_STAGED_TOTAL_CHARS, PART_CHARS, STAGE_IDLE_MS, decodeArgs } from './plugin-write-wire.js'
 
 type Impl = (scope: PluginWriteScope, ...args: unknown[]) => Promise<unknown>
 
 /** The implementation of `call`, looked up when it runs (one table each, never a copy of them). */
 function implOf(call: string): Impl | undefined {
-  const tables = [PLUGIN_WRITES, SYNC_WRITES] as unknown as Array<Record<string, Impl>>
+  const tables = [PLUGIN_WRITES, SYNC_WRITES, NOTICE_WRITES] as unknown as Array<Record<string, Impl>>
   for (const t of tables) if (Object.prototype.hasOwnProperty.call(t, call)) return t[call]
   return undefined
 }
@@ -87,12 +90,62 @@ async function execute(pluginId: string, call: string, args: unknown[], claim: {
   }
 }
 
+/** The staged parts of writes too big for one request (plugin-write-wire.ts), by plugin and op id. */
+const staged = new Map<string, { count: number; parts: Array<string | undefined>; chars: number; at: number }>()
+let stagedChars = 0
+
+function dropStaged(key: string): void {
+  const s = staged.get(key)
+  if (!s) return
+  stagedChars -= s.chars
+  staged.delete(key)
+}
+
+function sweepStaged(now: number): void {
+  for (const [k, v] of staged) if (now - v.at > STAGE_IDLE_MS) dropStaged(k)
+}
+
+/** One part of a write's arguments: kept until the write that names its parts, or STAGE_IDLE_MS with none. */
+export const backendWritePartRoute: BackendLeaderRoute = async ({ pluginId, body }) => {
+  const opId = opIdOf(body.opId)
+  const { index, count, data } = body as { index?: unknown; count?: unknown; data?: unknown }
+  if (!opId || !Number.isInteger(count) || !Number.isInteger(index) || typeof data !== 'string') return { status: 400, json: { error: 'a part names its op id, index, count and data' } }
+  const n = count as number, i = index as number
+  if (n < 1 || n * PART_CHARS > MAX_STAGED_CHARS + PART_CHARS || i < 0 || i >= n || data.length > PART_CHARS) {
+    return { status: 413, json: { error: `a write's arguments are at most ${MAX_STAGED_CHARS / 1024 / 1024} MB as they cross`, code: 'too_large' } }
+  }
+  const now = Date.now()
+  sweepStaged(now)
+  const key = `${pluginId}\u0000${opId}`
+  let s = staged.get(key)
+  if (!s || s.count !== n) { dropStaged(key); s = { count: n, parts: new Array(n), chars: 0, at: now }; staged.set(key, s) }
+  const before = s.parts[i]?.length ?? 0
+  if (stagedChars - before + data.length > MAX_STAGED_TOTAL_CHARS) return { status: 503, json: { error: 'the leader holds as many staged writes as it takes now; try again in a moment', code: 'busy' } }
+  s.parts[i] = data
+  s.chars += data.length - before
+  stagedChars += data.length - before
+  s.at = now
+  return { status: 200, json: { ok: true } }
+}
+
+/** The arguments of a write: its own, or its staged parts joined (null: not all of them are here). */
+function argsOf(pluginId: string, opId: string | null, body: Record<string, unknown>): unknown[] | null | 'bad' {
+  if (Array.isArray(body.args)) return body.args
+  if (!opId || !Number.isInteger(body.parts)) return 'bad'
+  sweepStaged(Date.now())
+  const key = `${pluginId}\u0000${opId}`
+  const s = staged.get(key)
+  if (!s || s.count !== body.parts || s.parts.some((p) => p === undefined)) return null
+  dropStaged(key)
+  const args = JSON.parse(s.parts.join('')) as unknown
+  return Array.isArray(args) ? args : 'bad'
+}
+
 export const backendWriteRoute: BackendLeaderRoute = async ({ pluginId, body }) => {
   const call = body.call
   if (typeof call !== 'string' || !implOf(call)) {
     return { status: 404, json: { error: `no such plugin write: ${String(call).slice(0, 80)}` } }
   }
-  if (!Array.isArray(body.args)) return { status: 400, json: { error: 'args must be a list' } }
   const claim = body.scope && typeof body.scope === 'object' ? body.scope as { keepsTasks?: unknown; syncs?: unknown } : {}
   const opId = opIdOf(body.opId)
   const key = opId ? opKey(pluginId, call, opId) : null
@@ -100,7 +153,11 @@ export const backendWriteRoute: BackendLeaderRoute = async ({ pluginId, body }) 
   // Running or done: answered from it, never run twice. A failure (nothing written) runs again:
   // the same call after what failed is fixed; its status still reads until then.
   if (seen && (!seen.settled || seen.settled.status === 200)) return seen.answer
-  const answer = execute(pluginId, call, body.args, claim)
+  let args: ReturnType<typeof argsOf>
+  try { args = argsOf(pluginId, opId, body) } catch { args = 'bad' }
+  if (args === 'bad') return { status: 400, json: { error: 'args must be a list' } }
+  if (args === null) return { status: 409, json: { error: 'some of this write\'s staged parts are not here (sent too long ago, or the leader restarted)', code: 'parts_missing' } }
+  const answer = execute(pluginId, call, decodeArgs(call, args), claim)
   if (key) remember(key, answer)
   return answer
 }
@@ -117,10 +174,16 @@ export const backendWriteStatusRoute: BackendLeaderRoute = async ({ pluginId, bo
 
 /** Serve the plugins' writes on the leader's backend door, and their status. Returns their removal. */
 export function installBackendLeaderWrites(): () => void {
-  const off = [registerBackendLeaderRoute('write', backendWriteRoute), registerBackendLeaderRoute('write/status', backendWriteStatusRoute)]
+  const off = [
+    registerBackendLeaderRoute('write', backendWriteRoute),
+    registerBackendLeaderRoute('write/status', backendWriteStatusRoute),
+    registerBackendLeaderRoute('write/part', backendWritePartRoute),
+  ]
   return () => { for (const f of off) f() }
 }
 
 export function _resetBackendWritesForTesting(): void {
   done.clear()
+  staged.clear()
+  stagedChars = 0
 }

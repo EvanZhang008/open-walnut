@@ -19,7 +19,7 @@ import { IntegrationRegistry } from '../../../src/core/integration-registry.js'
 import { PluginContext, type PluginLogger } from '../../../src/core/plugins/plugin-context.js'
 import { createServerPluginApi } from '../../../src/core/plugins/server-api.js'
 import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
-import { answerBackendLeader, type BackendCaller } from '../../../src/core/plugins/backend-leader-door.js'
+import { BACKEND_LEADER_MAX_BODY, answerBackendLeader, type BackendCaller } from '../../../src/core/plugins/backend-leader-door.js'
 import { _resetBackendWritesForTesting, installBackendLeaderWrites } from '../../../src/core/plugins/backend-leader-writes.js'
 import { _flushSyncEventsForTesting, syncTaskWrites } from '../../../src/core/plugins/plugin-sync-writes.js'
 import { _forgetUnsettledWritesForTesting, writeForwardTuning } from '../../../src/core/plugins/plugin-write-forward.js'
@@ -50,6 +50,8 @@ function clientToDoor(from: BackendCaller = HOST, calls: Array<Record<string, un
   return {
     async call(route, body) {
       calls.push(body)
+      // The door's own bound on a request (backend-leader-door.ts readBody).
+      if (Buffer.byteLength(JSON.stringify(body)) > BACKEND_LEADER_MAX_BODY) return { status: 413, json: { error: 'the request is too large' } }
       leaderEnv()
       try {
         const a = await answerBackendLeader(from, 'POST', `/plugin-backend/${route}`, async () => JSON.parse(JSON.stringify(body)))
@@ -288,6 +290,64 @@ describe('from the plugin\'s call on the replica to the leader\'s store', () => 
     leaderEnv()
     expect((await listTasks()).filter((t) => t.title === 'Made once').map((t) => t.id)).toEqual([made.id])
     expect(((await getTask(task.id)).note ?? '').split('Noted once.').length - 1).toBe(1)
+  })
+
+  it('a placed plugin\'s notification and letter land on the leader as that plugin; router.intake is refused with why and sends nothing', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    replicaEnv()
+    setBackendLeaderClient(clientToDoor(HOST, calls))
+    const api = pluginApi()
+    await api.notifications.notify({ title: 'Three new invoices', body: 'From Acme', dedupKey: 'invoices' } as never)
+    const sent = await api.letters.send({ subject: 'Send the Acme reply?', markdown: 'Draft below.', actions: [{ id: 'send', label: 'Send' }] })
+    await expect(api.router.intake('mail' as never, 'acme@example.invalid', [{ message: 'm-1' }])).rejects.toMatchObject({
+      code: 'needs_leader', message: expect.stringMatching(/router\.intake needs the leader: .*router source, which runs on this machine and not on the leader.*Nothing was taken in/),
+    })
+    expect(calls.map((c) => c.call)).toEqual(['notifications.notify', 'letters.send'])
+    leaderEnv()
+    const { listNotifications } = await import('../../../src/core/notifications/store.js')
+    const { getLetter } = await import('../../../src/core/human-inbox/store.js')
+    expect((await listNotifications()).feed.find((n) => n.title === 'Three new invoices')).toMatchObject({ dedupKey: expect.stringContaining(PLUGIN) })
+    expect((await getLetter(sent.letterId))!.sender).toMatchObject({ pluginId: PLUGIN })
+  })
+
+  it('a bulk pull bigger than one request goes in requests under the door\'s limit, in order, and every change lands', async () => {
+    const ids: string[] = []
+    for (const title of ['Big one', 'Big two', 'Big three']) ids.push((await addTask({ title, project: 'Mail' })).task.id)
+    const calls: Array<Record<string, unknown>> = []
+    replicaEnv()
+    setBackendLeaderClient(clientToDoor(HOST, calls))
+    const text = (n: number) => `${'pulled text '.repeat(34_000)}${n}`
+    const res = await (await syncTaskWrites(PLUGIN)).updateTasksBulk(ids.map((id, n) => ({ id, patch: { description: text(n) } })))
+    expect(res.changed.map((t) => t.id)).toEqual(ids)
+    const sent = calls.filter((c) => c.call === 'sync.updateTasksBulk')
+    expect(sent.length).toBeGreaterThan(1)
+    for (const c of sent) expect(Buffer.byteLength(JSON.stringify(c))).toBeLessThanOrEqual(BACKEND_LEADER_MAX_BODY)
+    expect(sent.flatMap((c) => (c.args as Array<Array<{ id: string }>>)[0]!.map((u) => u.id))).toEqual(ids)
+    leaderEnv()
+    for (const [n, id] of ids.entries()) expect((await getTask(id)).description).toBe(text(n))
+  })
+
+  it('a 3 MB notes.writeFile crosses as staged parts and lands in the leader\'s vault byte for byte; parts the leader lost are sent again', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    const inner = clientToDoor(HOST, calls)
+    let dropOnce = true
+    setBackendLeaderClient({
+      async call(route, body) {
+        // The leader restarts between the parts and the write: they are gone, and sent again.
+        if (route === 'write' && dropOnce) { dropOnce = false; _resetBackendWritesForTesting() }
+        return inner.call(route, body)
+      },
+    })
+    replicaEnv()
+    const bytesOut = new Uint8Array(3 * 1024 * 1024).map((_, i) => (i * 31) % 251)
+    expect(await pluginApi().notes.writeFile('Mail/attachment.pdf', bytesOut)).toMatchObject({ path: 'Mail/attachment.pdf' })
+    const parts = calls.filter((c) => c.index !== undefined)
+    const count = (parts[0]!.count as number)
+    expect(count).toBeGreaterThan(5)
+    expect(parts).toHaveLength(2 * count)
+    for (const c of calls) expect(Buffer.byteLength(JSON.stringify(c))).toBeLessThanOrEqual(BACKEND_LEADER_MAX_BODY)
+    leaderEnv()
+    expect(Buffer.compare(await fs.readFile(path.join(WALNUT_HOME, 'notes', 'Mail', 'attachment.pdf')), Buffer.from(bytesOut))).toBe(0)
   })
 
   it('the sync poll\'s task writes go to the leader, which keeps a task kept local out of a pull and announces what changed', async () => {

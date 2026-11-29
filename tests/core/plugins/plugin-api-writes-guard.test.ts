@@ -24,6 +24,7 @@ import { PluginContext, type PluginLogger } from '../../../src/core/plugins/plug
 import { createServerPluginApi } from '../../../src/core/plugins/server-api.js'
 import { PLUGIN_WRITES, type PluginWriteScope } from '../../../src/core/plugins/plugin-walnut-writes.js'
 import { SYNC_WRITES } from '../../../src/core/plugins/plugin-sync-writes.js'
+import { NOTICE_WRITES } from '../../../src/core/plugins/plugin-notice-writes.js'
 import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 import { answerBackendLeader, type BackendCaller } from '../../../src/core/plugins/backend-leader-door.js'
 import { _resetBackendWritesForTesting, installBackendLeaderWrites } from '../../../src/core/plugins/backend-leader-writes.js'
@@ -65,8 +66,9 @@ const tasksBlock = blockAfter(serverApi, '\n    tasks: {')
 const taskMethods = methodsOf(tasksBlock, 6)
 const writeTable = methodsOf(blockAfter(codeOf(read('src/core/plugins/plugin-walnut-writes.ts')), 'export const PLUGIN_WRITES = {'), 2)
 const syncTable = methodsOf(blockAfter(codeOf(read('src/core/plugins/plugin-sync-writes.ts')), 'export const SYNC_WRITES = {'), 2)
-/** Every write the leader runs for a plugin: the plugin API's and the sync poll's. */
-const ALL_WRITES: Record<string, (scope: PluginWriteScope, ...args: unknown[]) => Promise<unknown>> = { ...PLUGIN_WRITES, ...SYNC_WRITES } as never
+const noticeTable = methodsOf(blockAfter(codeOf(read('src/core/plugins/plugin-notice-writes.ts')), 'export const NOTICE_WRITES = {'), 2)
+/** Every write the leader runs for a plugin: the plugin API's, the sync poll's and the notices'. */
+const ALL_WRITES: Record<string, (scope: PluginWriteScope, ...args: unknown[]) => Promise<unknown>> = { ...PLUGIN_WRITES, ...SYNC_WRITES, ...NOTICE_WRITES } as never
 const WRITES = [...taskMethods.keys()].filter((name) => !READS.includes(name))
 
 describe('every write of the plugin task API, from the source', () => {
@@ -112,9 +114,10 @@ describe('every write of the plugin task API, from the source', () => {
     for (const m of notes.matchAll(/own\.(\w+) = \([^)]*\) => writer\.run\('([\w.]+)'/g)) expect(m[2], `notes.${m[1]}`).toBe(`notes.${m[1]}`)
   })
 
-  it('each write-table entry, the sync poll\'s too, asks the gate first under its own name', () => {
+  it('each write-table entry, the sync poll\'s and the notices\' too, asks the gate first under its own name', () => {
     expect([...syncTable.keys()]).toEqual(Object.keys(SYNC_WRITES))
-    for (const [key, body] of [...writeTable, ...syncTable]) {
+    expect([...noticeTable.keys()]).toEqual(Object.keys(NOTICE_WRITES))
+    for (const [key, body] of [...writeTable, ...syncTable, ...noticeTable]) {
       const asked = [...body.matchAll(/\bmayWrite\('([\w.]+)'\)/g)].map((m) => m[1])
       expect(body, `${key}: its first statement asks mayWrite('${key}')`).toMatch(new RegExp(`^\\{\\s*mayWrite\\('${key.replace('.', '\\.')}'\\)`))
       for (const name of asked) expect(name, `${key} asks under another name`).toBe(key)
@@ -219,10 +222,10 @@ async function expectStopHolds(api: Api): Promise<void> {
 }
 
 describe('a leader switch\'s stop, at run time', () => {
-  it('every entry of the write tables (the plugin API\'s and the sync poll\'s) is refused under its own name; folders() still answers', async () => {
+  it('every entry of the write tables (the plugin API\'s, the sync poll\'s, the notices\') is refused under its own name; folders() still answers', async () => {
     const scope: PluginWriteScope = { pluginId: PLUGIN, keepsTasks: true, syncs: async () => true }
     const names = Object.keys(ALL_WRITES)
-    expect(names.length).toBe(Object.keys(PLUGIN_WRITES).length + Object.keys(SYNC_WRITES).length)
+    expect(names.length).toBe(Object.keys(PLUGIN_WRITES).length + Object.keys(SYNC_WRITES).length + Object.keys(NOTICE_WRITES).length)
     const before = JSON.stringify(await listTasks())
     stopLeaderClocks()
     for (const name of names) {

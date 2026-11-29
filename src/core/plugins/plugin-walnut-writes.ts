@@ -32,7 +32,7 @@ export interface PluginWriteScope {
 }
 
 /** A plugin's write of leader data, from its own timer too: none once a leader switch's stop began. */
-function mayWrite(call: string): void {
+export function mayWrite(call: string): void {
   if (homeWritesStopped()) throw new Error(`${call}: this server is stopping for a leader switch; the next leader takes this write`)
 }
 
@@ -299,6 +299,10 @@ export const PLUGIN_WRITES = {
   async 'notes.remove'(_scope: PluginWriteScope, target: string) {
     mayWrite('notes.remove')
     return createPluginNotes().remove(target)
+  },
+  async 'notes.writeFile'(_scope: PluginWriteScope, filePath: string, bytes: Uint8Array) {
+    mayWrite('notes.writeFile')
+    return createPluginNotes().writeFile(filePath, bytes)
   },
 
   async 'config.patch'(scope: PluginWriteScope, partial: Record<string, unknown>) {

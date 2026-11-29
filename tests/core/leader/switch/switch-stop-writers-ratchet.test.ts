@@ -368,8 +368,9 @@ function serverStarters(): string[] {
  */
 const EVENT_GATES: Record<string, string> = {
   'src/core/plugins/server-api.ts': 'a plugin\'s writes of tasks, config and router items, and its API timers (its own native timers outlive its dispose)',
-  'src/core/plugins/plugin-walnut-writes.ts': 'a plugin\'s writes of tasks, notes, config (one implementation, on this server or on the leader for a placed backend)',
-  'src/core/plugins/plugin-sync-writes.ts': 'a sync plugin\'s pull writes, as the leader runs them for a placed backend',
+  // Its gate (mayWrite) is the one the sync poll's and the notices' tables ask (plugin-sync-writes.ts,
+  // plugin-notice-writes.ts): every entry of the three, tests/core/plugins/plugin-api-writes-guard.test.ts.
+  'src/core/plugins/plugin-walnut-writes.ts': 'a plugin\'s writes of tasks, notes, config, its pull and its notices (one implementation, on this server or on the leader for a placed backend)',
   'src/core/plugins/plugin-storage.ts': 'a plugin\'s data files (plugin-data/), from any timer of the plugin',
   'src/providers/daemon-connection.ts': 'a host\'s unsolicited events (session records, the queue, relayed sends, the offline journal): handleFrame',
   'src/core/offline-handover.ts': 'the offline journal\'s drain into session-requests.json and tasks (a link event): runOfflineHandover',

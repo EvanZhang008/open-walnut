@@ -54,7 +54,7 @@ import { createPluginMacos } from './plugin-macos.js'
 import { createPluginMcp } from './plugin-mcp.js'
 import { createPluginExpose } from './plugin-expose.js'
 import { createPluginNotes } from './notes-service.js'
-import { createPluginWriter, leaderNotes, needsLeader, refuseOnPlacedBackend } from './plugin-write-forward.js'
+import { createPluginWriter, forwardOnPlacedBackend, leaderNotes, needsLeader } from './plugin-write-forward.js'
 import { patchSourceConfig, pluginConfigsOf } from './backend-load.js'
 import type { PluginWriteScope, TaskCreateInput } from './plugin-walnut-writes.js'
 import { publicFolder, publicPinGroup, publicTask, publicTaskSummary, type FilingItemInput } from './plugin-task-shapes.js'
@@ -725,8 +725,8 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
       },
     },
 
-    // Not sent to the leader yet: on a placed backend these refuse (plugin-write-forward.ts).
-    notifications: refuseOnPlacedBackend('notifications', createPluginNotifications({ pluginId, own, assertLive }), ['notify', 'error', 'recover', 'dismiss']),
+    // On a placed backend the leader runs these as this plugin (plugin-notice-writes.ts).
+    notifications: forwardOnPlacedBackend('notifications', createPluginNotifications({ pluginId, own, assertLive }), ['notify', 'error', 'recover', 'dismiss'], write),
 
     /** The focus space the person is in, as this plugin's App should treat it (focus-spaces/apps.ts). */
     focus: {
@@ -787,7 +787,9 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
     router: {
       async intake(kind: RouterSourceKind, account: string, arrivals: Array<{ message: string; version?: string; labels?: string[] }>) {
         assertLive('router.intake')
-        needsLeader('router.intake')
+        // The router reads each item it takes in from this plugin's router source, which runs here and
+        // not on the leader: the leader could not open what it took in. Nothing is taken in.
+        needsLeader('router.intake', 'the router reads each item it takes in from this plugin\'s router source, which runs on this machine and not on the leader, so the leader could not open what it took in. Nothing was taken in')
         assertMayWrite('router.intake')
         // Only the plugin that serves this kind's items may enter them: another plugin could
         // otherwise bind made-up accounts into the person's router.
@@ -798,10 +800,10 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         return routerIntake(kind, account, arrivals)
       },
     },
-    letters: refuseOnPlacedBackend('letters', createPluginLetters({
+    letters: forwardOnPlacedBackend('letters', createPluginLetters({
       pluginId, pluginName: options.pluginName, own, assertLive, logger: context.logger, notifyError,
       subscriber: () => `plugin:${pluginId}:letters:${++subscriberSequence}`,
-    }), ['send', 'reply', 'withdraw', 'recordUnasked']),
+    }), ['send', 'reply', 'withdraw', 'recordUnasked'], write),
 
     ops: {
       async call<T = unknown>(
