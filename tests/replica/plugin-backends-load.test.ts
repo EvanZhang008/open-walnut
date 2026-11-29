@@ -18,7 +18,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('plugin-backends-loa
 import { WALNUT_HOME, CONFIG_FILE, TASKS_FILE } from '../../src/constants.js'
 import { IntegrationRegistry } from '../../src/core/integration-registry.js'
 import { disposeLoadedPlugins, getPluginLifecycleRecords, isBuiltinPluginId, loadPluginsFrom } from '../../src/core/integration-loader.js'
-import { PluginSecretStore, pluginWroteSecret, seedPluginSecrets } from '../../src/core/plugins/plugin-storage.js'
+import { PluginSecretStore, pluginWroteSecret, seedPluginCredentials, seedPluginSecrets } from '../../src/core/plugins/plugin-storage.js'
 import { writeConsoleFile } from '../../src/core/handed-over-console.js'
 import { LEADER_SWITCH_MARKER_REL } from '../../src/lib/leader-home-gate.js'
 import { handedOverHomeOf } from '../../src/replica/handed-over-plugin-read.js'
@@ -82,7 +82,7 @@ describe('a placed built-in plugin on the machine that led before', () => {
       load: (request) => loadPluginsFrom(registry, request),
       unload: () => disposeLoadedPlugins(registry),
       records: () => getPluginLifecycleRecords(registry),
-      seed: (id, secrets) => seedPluginSecrets(id, secrets),
+      seed: (id, credentials) => seedPluginCredentials(id, credentials),
       wroteSecret: (id) => pluginWroteSecret(id),
       findHome: (id) => handedOverHomeOf(id, consoles),
       dataDir: (id) => path.join(WALNUT_HOME, 'plugin-data', id),
@@ -159,7 +159,7 @@ describe('a placed built-in plugin on the machine that led before', () => {
       load: (request) => loadPluginsFrom(registry, request),
       unload: () => disposeLoadedPlugins(registry),
       records: () => getPluginLifecycleRecords(registry),
-      seed: (id, secrets) => seedPluginSecrets(id, secrets),
+      seed: (id, credentials) => seedPluginCredentials(id, credentials),
       wroteSecret: (id) => pluginWroteSecret(id),
       findHome: (id) => handedOverHomeOf(id, consoles),
       dataDir: (id) => path.join(WALNUT_HOME, 'plugin-data', id),

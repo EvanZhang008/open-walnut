@@ -127,7 +127,7 @@ describe('the runner', () => {
       load: async (r) => { loads.push(r); active = [...r.only].filter((id) => id !== 'not-built-in') },
       unload: async () => { unloads++; active = [] },
       records: () => active.map((id) => ({ id, state: 'active' })),
-      seed: (id, s) => { if (s) seeds.set(id, s); else seeds.delete(id) },
+      seed: (id, s) => { if (s) seeds.set(id, s.secrets); else seeds.delete(id) },
       wroteSecret: async (id) => wrote.has(id),
       findHome: (id) => handedOverHomeOf(id, consoles),
       log: () => {},

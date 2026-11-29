@@ -35,6 +35,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { backendIdList, type PluginBackendReport } from '../core/plugins/backend-placement.js'
 import { carryPluginData, handedOverHomeOf, readHandedOverPlugin, type HandedOverHome, type HandedOverPlugin } from './handed-over-plugin-read.js'
+import type { HandedOverCredentials } from '../core/plugins/credential-overlay.js'
 
 export interface PluginLoadRequest {
   configs: Record<string, Record<string, unknown>>
@@ -53,14 +54,16 @@ export interface HostPluginBackendsDeps {
   applySettings?(pluginId: string, config: Record<string, unknown>): void
   /** The keys of a plugin's settings that hold a credential: those come from the handed-over home only. */
   credentialKeys?(pluginId: string): readonly string[]
+  /** The home the plugins are read from: a placed plugin's code may not write into it (placed-home-guard.ts). */
+  protectHome?(home: string): void
   /** A full load of exactly these built-in plugins with these settings (integration-loader.ts loadPluginsFrom). */
   load(request: PluginLoadRequest): Promise<void>
   /** Every plugin this module loaded goes (disposeLoadedPlugins). */
   unload(): Promise<void>
   /** The loaded plugins' lifecycle records now. */
   records(): ReadonlyArray<{ id: string; state: string; reason?: string; error?: string }>
-  /** Hold (or with null, forget) a plugin's credentials in memory (plugin-storage.ts seedPluginSecrets). */
-  seed(pluginId: string, secrets: Record<string, string> | null): void
+  /** Hold (or with null, forget) every credential of a plugin in memory (credential-overlay.ts seedPluginCredentials). */
+  seed(pluginId: string, credentials: HandedOverCredentials | null): void
   /** Whether the plugin wrote a credential of its own here (plugin-storage.ts pluginWroteSecret). */
   wroteSecret(pluginId: string): Promise<boolean>
   log(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
@@ -156,6 +159,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
       deps.log('info', 'plugin backends: none runs here', { ids, why: found.why })
       return
     }
+    deps.protectHome?.(found.home)
     const configs: Record<string, Record<string, unknown>> = {}
     const dirs = new Map<string, string>()
     const ok: string[] = []
@@ -179,7 +183,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
       homeConfig.set(id, r.config)
       configs[id] = settingsOf(id, r.config, leaderSettings())
       runsWith.set(id, JSON.stringify(configs[id]))
-      deps.seed(id, r.secrets)
+      deps.seed(id, { secrets: r.secrets, files: r.files, coreConfig: r.coreConfig })
       seeded.add(id)
       ok.push(id)
     }

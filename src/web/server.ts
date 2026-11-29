@@ -7200,8 +7200,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const front = hostReplicaFront
     try {
       ;(await import('../core/leader/switch/doors.js')).holdAccountDoorsUntilLeader('its plugins run here for the leader, which has not given this machine its write permission')
-      const [{ startHostPluginBackends }, storage, { patchSourceConfig }, { credentialConfigKeys }] = await Promise.all([
+      const [{ startHostPluginBackends }, storage, { patchSourceConfig }, { credentialConfigKeys }, { protectHandedOverHome }] = await Promise.all([
         import('../replica/plugin-backends.js'), import('../core/plugins/plugin-storage.js'), import('../core/plugins/backend-load.js'), import('../core/plugins/credential-places.js'),
+        import('../core/plugins/placed-home-guard.js'),
       ])
       const { backendLeaderClient, createBackendLeaderClient, setBackendLeaderClient } = await import('../replica/backend-leader-client.js')
       const { PLUGIN_BACKEND_PURPOSE } = await import('../lib/plugin-backend-names.js')
@@ -7224,13 +7225,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           bus.emit(EventNames.CONFIG_CHANGED, { config: { plugins: { [id]: config } } }, [], { source: 'plugin-backend-settings' })
         },
         credentialKeys: credentialConfigKeys,
+        protectHome: protectHandedOverHome,
         // Their sync polls here, where they run (boot row plugin-sync-polling of this capability).
         load: async (request) => { await loadPluginsFrom(registry, request); startPluginSyncPolling() },
         unload: async () => { await stopPluginSyncPolling(); await disposeLoadedPlugins(registry) },
         dataDir: (id) => path.join(WALNUT_HOME, 'plugin-data', id),
         builtin: isBuiltinPluginId,
         records: () => getPluginLifecycleRecords(registry),
-        seed: (id, secrets) => storage.seedPluginSecrets(id, secrets),
+        seed: (id, credentials) => storage.seedPluginCredentials(id, credentials),
         wroteSecret: (id) => storage.pluginWroteSecret(id),
         log: (level, msg, data) => log.web[level](msg, data),
       })
