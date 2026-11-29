@@ -302,6 +302,8 @@ describe('quiet notes past the max hold', () => {
     expect(row.message).toContain('FYI: the cache was rebuilt.');
     expect(await heldNoteState('qm-st')).toMatchObject({ state: 'delivered', row: row.id });
     expect(heldNoticeKeys(SENDER)).toEqual([]);
+    // The ledger says that tell was taken back before the sender read it.
+    await vi.waitFor(async () => expect((await readDeliveryLines(1)).filter((l) => l.id === 'qm-st' && l.step === 'untold')).toHaveLength(1));
   });
 
   it('a waiting tell no live session takes: the note reads not told, is told again a max hold later, and again if the sender\'s task completes first', async () => {

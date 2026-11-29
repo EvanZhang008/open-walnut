@@ -116,6 +116,20 @@ describe('the ledger hands every step to the teller', () => {
     expect([...held.matchAll(/\}, \{ via: '(note-wait|note-void)', sessionId: sid \}\);/g)].map((m) => m[1]).sort()).toEqual(['note-void', 'note-wait'])
   })
 
+  it('every way a queued "still waits" tell is taken back says so in the ledger (`untold`)', () => {
+    // 2026-11-29: a cold-held ask went 6 s after its sender's tell was queued; the tell was withdrawn
+    // and the ledger read `told` alone. A tell is taken back where it waits: the queue (forgetQueuedTells),
+    // held for its sender (forgetWaitingTells), or at its flush (flushDropTells).
+    const body = (file: string, start: string, end: string) => { const t = read(file); return t.slice(t.indexOf(start), t.indexOf(end, t.indexOf(start))) }
+    for (const [file, start, end] of [
+      ['src/core/sessions/held-notices-store.ts', 'export function forgetQueuedTells(', '/** The senders to tell now'],
+      ['src/core/sessions/held-notices.ts', 'export function forgetWaitingTells(', '\n}\n'],
+      ['src/core/sessions/held-notices-sweep.ts', 'export async function flushDropTells(', '// ── quiet notes past the max hold'],
+    ] as const) expect(body(file, start, end), file).toContain('recordSenderUntold(back)')
+    // A tell leaves the queue only by takeTells (to be told), forgetQueuedTells (taken back) or settleTells (tried again).
+    expect(sites('\\btells\\.splice\\(').map((s) => s.file)).toEqual(['src/core/sessions/held-notices-store.ts', 'src/core/sessions/held-notices-store.ts'])
+  })
+
   it('a note\'s fate reads dropped only where its sender is told', () => {
     const files = [...new Set(sites(`state: 'dropped'`).map((s) => s.file))].sort()
     expect(files.filter((f) => f.startsWith('src/core/sessions/'))).toEqual(['src/core/sessions/held-notices.ts', 'src/core/sessions/undelivered-tell.ts'])

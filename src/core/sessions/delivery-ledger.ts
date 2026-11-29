@@ -10,7 +10,9 @@
  * unsent, with why), `queued` (a row in the session's queue), `parked` (held back, with why),
  * `written` (in the CLI's input), `read` (the CLI started the line), `failed`, `cancelled`,
  * `removed` (a row that left the queue unsent, with what it was: session-queue-exits.ts), `told`
- * (its sender was told it was set aside or voided unsent: undelivered-tell.ts), and
+ * (a notice to its sender that it was set aside, still waits, or was voided unsent was queued:
+ * held-notices-store.ts queueTell), `untold` (that notice was taken back before it reached the
+ * sender, as the message went meanwhile), and
  * `server_start` (where the server restarted, for reading a trail).
  *
  * Every way into a session is recorded where it cannot be skipped (2026-11-24 audit: a person's words
@@ -34,8 +36,8 @@ import { eventData } from '../event-types.js';
 export const DELIVERY_LEDGER_DIR = (): string => path.join(WALNUT_HOME, 'cache', 'delivery-ledger');
 export const DELIVERY_KEEP_DAYS = 14;
 
-/** `told`: the sender of a message set aside or voided unsent was told so (undelivered-tell.ts); never a state. */
-export type DeliveryStep = 'sent' | 'held' | 'carried' | 'dropped' | 'queued' | 'parked' | 'written' | 'read' | 'failed' | 'cancelled' | 'removed' | 'told' | 'server_start';
+/** `told`: the sender of a message set aside or voided unsent was told so (undelivered-tell.ts); `untold`: that tell was taken back. Never a state. */
+export type DeliveryStep = 'sent' | 'held' | 'carried' | 'dropped' | 'queued' | 'parked' | 'written' | 'read' | 'failed' | 'cancelled' | 'removed' | 'told' | 'untold' | 'server_start';
 
 export interface DeliveryLine {
   at: string;
@@ -175,6 +177,15 @@ export function recordSenderTold(t: { id: string; told: string; via: ToldVia; wh
 }
 
 /**
+ * The tells that these messages still waited were taken back before they reached their senders:
+ * each message went meanwhile (2026-11-29: a cold-held ask went out 6 s after its sender's "still
+ * not delivered" was queued, the tell was withdrawn, and the ledger still read `told`).
+ */
+export function recordSenderUntold(mids: readonly string[]): void {
+  for (const id of new Set(mids)) void recordDelivery({ step: 'untold', id, why: 'its tell was taken back before it reached the sender: the message went meanwhile' });
+}
+
+/**
  * A row the queue stored (session-message-queue.ts enqueueMessage): every row of every path, a raw
  * enqueue included (a send held behind a permission prompt, a letter's answer, a first line start
  * recovery keeps), with who sent it and its task when the caller knows them.
@@ -303,7 +314,7 @@ export interface DeliveryTrail {
 /** Where one message's own steps got it to (a held note's carrier aside): read stays, else its last step. Pure. */
 function stateOf(steps: readonly DeliveryLine[]): DeliveryState {
   if (steps.some((s) => s.step === 'read')) return 'read';
-  const last = [...steps].reverse().find((s) => s.step !== 'sent' && s.step !== 'told');
+  const last = [...steps].reverse().find((s) => s.step !== 'sent' && s.step !== 'told' && s.step !== 'untold');
   return last ? (last.step as DeliveryState) : 'sent';
 }
 

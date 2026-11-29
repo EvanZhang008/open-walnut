@@ -127,6 +127,8 @@ describe('a message set aside tells its sender once, and the ledger has the park
     await recordDelivery({ step: 'written', id: row.id, sessionId: TARGET })
     await settle()
     expect(tellOf(SENDER)).toBe('')
+    // The ledger says the tell never reached its sender (2026-11-29: it read `told` alone).
+    await vi.waitFor(async () => expect((await steps(row.id)).slice(-3)).toEqual(['told', 'written', 'untold']))
   })
 })
 
@@ -137,7 +139,9 @@ describe('a message voided unsent tells its sender, and the notes that rode it t
     await settle()
     expect(await deleteMessage(TARGET, row.id)).toBe(true)
     await settle()
-    expect(await steps(row.id)).toEqual(['queued', 'sent', 'parked', 'told', 'removed', 'told'])
+    // The tell that it was not delivered yet is taken back (`untold`) for the one that says it will not be.
+    expect((await steps(row.id)).filter((x) => x !== 'untold')).toEqual(['queued', 'sent', 'parked', 'told', 'removed', 'told'])
+    expect((await steps(row.id)).filter((x) => x === 'untold')).toHaveLength(1)
     expect(tellOf(SENDER)).toContain('NOT delivered, and it will not be')
   })
 
@@ -172,7 +176,7 @@ describe('a message voided unsent tells its sender, and the notes that rode it t
     expect(await steps(id)).toEqual(['sent', 'parked', 'told'])
     await onDeliveryEvent({ name: EventNames.SESSION_QUEUE_LEFT, data: { sessionId: TARGET, messageIds: [id], exits: { [id]: { step: 'dropped', why: 'not delivered: its task is complete' } } }, source: 'host-channel' } as never)
     await settle()
-    expect(await steps(id)).toEqual(['sent', 'parked', 'told', 'dropped', 'told'])
+    expect((await steps(id)).filter((x) => x !== 'untold')).toEqual(['sent', 'parked', 'told', 'dropped', 'told'])
     expect(tellOf(SENDER)).toContain('its task is complete')
   })
 

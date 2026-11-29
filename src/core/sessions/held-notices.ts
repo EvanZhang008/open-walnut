@@ -179,6 +179,7 @@ export function forgetWaitingTells(mids: readonly string[]): boolean {
   if (!mids.length) return false;
   const gone = new Set(mids);
   let changed = false;
+  const back: string[] = [];
   for (const [sid, slot] of held) {
     const h = slot.get(DROP_TELL_KEY);
     if (!h?.parts) continue;
@@ -189,6 +190,7 @@ export function forgetWaitingTells(mids: readonly string[]): boolean {
       const told = m.told ?? [];
       const keep = told.filter((t) => !(t && t.kind === 'waiting' && t.mid && gone.has(t.mid)));
       if (keep.length === told.length) { parts.push(p); continue; }
+      for (const t of told) if (t && t.kind === 'waiting' && t.mid && gone.has(t.mid)) back.push(t.mid);
       touched = true;
       if (!keep.length) continue;
       m.told = keep;
@@ -205,6 +207,8 @@ export function forgetWaitingTells(mids: readonly string[]): boolean {
     h.parts = parts;
     h.text = h.render ? h.render(parts, h.dropped ?? 0) : parts.map((p) => (metaOf(p) as { text?: string }).text ?? '').join('\n\n');
   }
+  // The ledger read `told` for each: say it was taken back (it never reached its sender).
+  if (back.length) void import('./delivery-ledger.js').then((l) => l.recordSenderUntold(back)).catch(() => {});
   return changed;
 }
 

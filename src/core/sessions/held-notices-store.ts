@@ -300,9 +300,11 @@ export function queueTell(t: DropTell & { mid: string }, told: ToldStep): void {
  */
 export function forgetQueuedTells(mids: readonly string[]): boolean {
   const gone = new Set(mids);
-  const keep = tells.filter((t) => !(t.subject === 'message' && t.kind === 'waiting' && t.mid && gone.has(t.mid)));
-  if (keep.length === tells.length) return false;
-  tells.splice(0, tells.length, ...keep);
+  const taken = (t: DropTell) => t.subject === 'message' && t.kind === 'waiting' && !!t.mid && gone.has(t.mid);
+  const back = tells.filter(taken).map((t) => t.mid!);
+  if (!back.length) return false;
+  tells.splice(0, tells.length, ...tells.filter((t) => !taken(t)));
+  void import('./delivery-ledger.js').then((l) => l.recordSenderUntold(back)).catch(() => {});
   return true;
 }
 
