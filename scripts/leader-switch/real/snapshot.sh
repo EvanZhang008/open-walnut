@@ -58,6 +58,8 @@ for p in /proc/[0-9]*; do
     r2=${s2##*) }
     a=$(echo "$r2" | awk '{print $2}')
   done
+  # A program removed while it runs reads "<path> (deleted)": its path, one word (a space would split the line's fields).
   prog=$(readlink "$p/exe" 2>/dev/null)
+  prog=$(printf '%s' "${prog% (deleted)}" | tr ' ' '?')
   echo "$pid $tick ${chain:--} ${prog:--} $kind $cmd"
 done | sort -n

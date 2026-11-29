@@ -15,7 +15,8 @@ import path from 'node:path'
 import { execFileSync, spawn, type ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { FakeTransport, SshTransport, shq, startRelay } from '../../scripts/leader-switch/transport.js'
 import { AgentIO, LOCAL, ioAt, registerMachineRoot } from '../../scripts/leader-switch/machine-io.js'
-import { classifyProcs, compareSnapshots, judgeFacts, knownWrittenPatterns, parseFacts, parseSnapshot, sortWritten, watchLocalAccess } from '../../scripts/leader-switch/real-world.js'
+import { judgeFacts, parseFacts, watchLocalAccess } from '../../scripts/leader-switch/real-world.js'
+import { classifyProcs, compareSnapshots, judgeUpdate, knownWrittenPatterns, newNamesOf, parseSnapshot, productionKeys, sortWritten, updateShapePatterns, type UpdateCtx } from '../../scripts/leader-switch/production-watch.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
@@ -113,6 +114,70 @@ describe('the production process classes (real-world.ts classifyProcs, compareSn
     expect(compareSnapshots(snap(), base.slice(0, 3).join('\n')).abort).toEqual(['- 400 5003 [service, ABORT] bun /home/u/walnut/dist/server.js'])
     // With the daemon itself gone, its old children are judged without it: they ABORT.
     expect(compareSnapshots(snap(worker), [base[0], base[2], base[3], worker].join('\n')).abort.length).toBeGreaterThan(0)
+  })
+})
+
+describe('a production self-update during the run (production-watch.ts judgeUpdate: the lead\'s option A)', () => {
+  // The shape seen on the other machine on 2026-11-29 (08:54), with invented names: the patterns are a host fact.
+  const shape = updateShapePatterns('# the update\nscript /tmp/wu-update.*/update.sh\nprogram /tmp/wu-update.*/daemon\nfile /tmp/wu-update.*/**\nfile /tmp/wu-update-latest-{uid}\nfile /tmp/wu-runtime-{uid}/{new}/**\n')
+  const D = '/home/u/.local/share/ow/daemon'
+  const NET = '/home/u/.local/state/ow/net/bin/net-0.3.0'
+  const boot = [
+    `4929 610 4778,4764 /usr/bin/bash service /bin/sh -c /bin/sh '${D}/daemon-boot.sh' >/dev/null 2>&1 # ow-daemon`,
+    `4934 611 4929,4778,4764 /usr/bin/bash service /bin/sh ${D}/daemon-boot.sh`,
+    `10274 199041 - /home/u/bin/claude turn /home/u/bin/claude __otel-server`,
+  ]
+  const oldD = [`23895 2873926 4934,4929,4778,4764 ${D}/versions/aaa/daemon service ${D}/versions/aaa/daemon --service`, `23992 2874041 23895,4934,4929 ${NET} service ${NET} run --config x`]
+  const before = [...boot, ...oldD, `26314 3541130 23895,4934 ${D}/versions/aaa/daemon service ${D}/versions/aaa/daemon /r/embed-worker.js`].join('\n')
+  const sh = `18717 3598543 23895,4934 /usr/bin/bash service /bin/sh /tmp/wu-update.Gey/update.sh`
+  const upd = `18834 3598768 18717,23895 /tmp/wu-update.Gey/daemon service /tmp/wu-update.Gey/daemon walnut daemon update --yes --scope cron --executable /tmp/wu-update.Gey/daemon`
+  const newD = `19184 3599674 4934,4929 ${D}/versions/bbb/daemon service ${D}/versions/bbb/daemon --service`
+  const newNet = `19266 3599765 19184,4934,4929 ${NET} service ${NET} run --config x`
+  const worker = `20210 3600866 19184,4934 ${D}/versions/bbb/daemon service ${D}/versions/bbb/daemon /r2/embed-worker.js`
+  const mid = [...boot, sh, upd].join('\n')
+  const final = [...boot, newD, newNet, worker].join('\n')
+  const ctx: UpdateCtx = { uid: '1000', before: new Map([['/tmp/wu-runtime-1000', ['v1']]]) }
+  const files = ['f /tmp/wu-update.Gey/update.sh', 'f /tmp/wu-update.r626/chunk_0001', 'f /tmp/wu-update-latest-1000', 'f /tmp/wu-runtime-1000/v2/dist/web/a.js', 'f /tmp/wu-runtime-1000/v2/package.json']
+
+  it('all four conditions together: the production updated itself (daemon aaa -> bbb, its files apart, runtime v2)', () => {
+    expect(judgeUpdate(before, [mid], shape, '1000', false)).toMatchObject({ shape: true, why: [] })
+    expect(judgeUpdate(before, [mid, final], shape, '1000', true)).toEqual({ shape: true, why: [], daemonBefore: 'aaa', daemonAfter: 'bbb' })
+    const w = sortWritten(files.join('\n'), [], { shape, ctx })
+    expect(w.update).toEqual(files.map((f) => f.slice(2)))
+    expect(w.unknown).toEqual([])
+    expect(newNamesOf(w.update, shape, '1000')).toEqual(['v2'])
+    expect(productionKeys(before, final)).toBe('19184 3599674,19266 3599765')
+  })
+  it('(1) another service gone too: ABORT', () => {
+    const b2 = `${before}\n400 5003 1 /usr/bin/bun service bun /home/u/walnut/dist/server.js`
+    expect(judgeUpdate(b2, [mid, final], shape, '1000', true).why).toEqual(['gone, not the daemon or walnut-net: 400 5003 bun /home/u/walnut/dist/server.js'])
+    // Nothing replaced at all: not an update either.
+    expect(judgeUpdate(before, [`${before}\n${sh}`], shape, '1000', true).shape).toBe(false)
+  })
+  it('(2) the new daemon not under daemon-boot.sh, from another folder, or no new walnut-net: ABORT', () => {
+    const notUnderBoot = final.replace('19184 3599674 4934,4929', '19184 3599674 18834,1')
+    expect(judgeUpdate(before, [mid, notUnderBoot], shape, '1000', true).why[0]).toMatch(/^new, not the update's shape: 19184 3599674/)
+    const elsewhere = final.replaceAll(`${D}/versions/bbb/daemon`, '/tmp/x/versions/bbb/daemon')
+    expect(judgeUpdate(before, [mid, elsewhere], shape, '1000', true).shape).toBe(false)
+    expect(judgeUpdate(before, [mid, [...boot, newD, worker].join('\n')], shape, '1000', true).why).toEqual(['0 new walnut-net(s) running after it (one wanted)'])
+    // daemon-boot.sh itself restarted.
+    expect(judgeUpdate(before, [mid, final.replace('4934 611 ', '4934 999 ')], shape, '1000', true).why).toContain('daemon-boot.sh itself changed')
+  })
+  it('(3) an updater outside its folder, without --scope cron, or any other new process: ABORT', () => {
+    for (const bad of [sh.replace('/tmp/wu-update.Gey/update.sh', '/var/tmp/wu-update.Gey/update.sh'), upd.replace(' --scope cron', ''), upd.replaceAll('/tmp/wu-update.Gey/daemon', '/tmp/elsewhere/daemon'), `18900 3598800 4934 /usr/bin/bun service bun /tmp/wu-update.Gey/other.js`]) {
+      const v = judgeUpdate(before, [[...boot, bad].join('\n'), final], shape, '1000', true)
+      expect(v.shape, bad).toBe(false)
+      expect(v.why[0], bad).toMatch(/^new, not the update's shape: /)
+    }
+  })
+  it('(4) a file outside its three places, or in a runtime folder that was there before: of unknown source (ABORT)', () => {
+    const w = sortWritten([...files, 'f /tmp/wu-runtime-1000/v1/old.js', 'f /tmp/wu-update-latest-1001', 'f /tmp/other.log', 'l /tmp/wu-update.Gey/link'].join('\n'), [], { shape, ctx })
+    expect(w.unknown).toEqual(['/tmp/wu-runtime-1000/v1/old.js', '/tmp/wu-update-latest-1001', '/tmp/other.log', '/tmp/wu-update.Gey/link (type l)'])
+    // A runtime folder never listed at the start: no file in it can be shown new.
+    expect(sortWritten('f /tmp/wu-runtime-1000/v2/a.js\n', [], { shape, ctx: { uid: '1000', before: new Map() } }).unknown).toEqual(['/tmp/wu-runtime-1000/v2/a.js'])
+  })
+  it('refuses a shape file with a line not of its kinds or not a plain glob under /tmp/', () => {
+    for (const bad of ['file /var/tmp/x', 'file /tmp/../x', 'file /tmp/x?', 'file /tmp/{a}/x', 'file /tmp/**/x', 'other /tmp/x', 'file /tmp/x extra', 'file']) expect(() => updateShapePatterns(bad), bad).toThrow()
   })
 })
 

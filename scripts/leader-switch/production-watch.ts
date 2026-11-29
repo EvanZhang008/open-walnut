@@ -1,0 +1,231 @@
+/**
+ * Rehearsal (b): what a change of the other machine's production means, from the snapshots of real/snapshot.sh and
+ * the list of real/written-since.sh (pure; real-world.ts runs the scripts and acts on the answers).
+ *
+ *   classifyProcs / compareSnapshots   each process change, by parent chain and program path, never by name;
+ *   knownWrittenPatterns / sortWritten the host's own component files, listed apart;
+ *   updateShapePatterns / judgeUpdate  a production self-update during the run (the lead's option A,
+ *                                      rq-76b4421a28ce): the run is voided, never a pass, and never an ABORT.
+ */
+import path from 'node:path'
+
+/** One process of a production snapshot (real/snapshot.sh). */
+export interface SnapProc { pid: number; tick: string; chain: number[]; program: string; kind: string; cmd: string }
+
+export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map((l) => l.trim()).filter(Boolean).flatMap((l) => {
+  const f = l.split(' ')
+  if (f.length < 6 || !/^\d+$/.test(f[0]!) || !/^\d+$/.test(f[1]!)) return []
+  return [{ pid: Number(f[0]), tick: f[1]!, chain: f[2] === '-' ? [] : f[2]!.split(',').map(Number), program: f[3] === '-' ? '' : f[3]!, kind: f[4]!, cmd: f.slice(5).join(' ') }]
+})
+
+/**
+ * What a change of each production process means (the lead's rule, rq-e1646c6ae427), by its parents and its
+ * program, never its name:
+ *   daemon-worker   its parent chain is under the machine's production daemon (a `<...>/versions/<id>/daemon
+ *                   --service`) AND its program is under that daemon's own version directory (the daemon's query
+ *                   embed worker: warmed and reaped by the daemon itself, about every 22 minutes): logged only;
+ *   daemon-session  its parent chain is under that daemon AND it is a session CLI (`turn`): logged only;
+ *   service         the production daemon itself, its boot script, walnut-net, a production server: any change ABORTs;
+ *   other           anything else listed: any change ABORTs.
+ */
+export type ProcClass = 'service' | 'daemon-worker' | 'daemon-session' | 'other'
+export const LOG_ONLY: ReadonlySet<ProcClass> = new Set(['daemon-worker', 'daemon-session'])
+
+export function classifyProcs(procs: SnapProc[]): Map<number, ProcClass> {
+  const daemons = new Map(procs.filter((p) => /\/versions\/[^/]+\/daemon$/.test(p.program) && / --service( |$)/.test(` ${p.cmd} `)).map((p) => [p.pid, path.dirname(p.program)]))
+  const out = new Map<number, ProcClass>()
+  for (const p of procs) {
+    if (daemons.has(p.pid)) { out.set(p.pid, 'service'); continue }
+    const under = p.chain.map((a) => daemons.get(a)).find((d) => d !== undefined)
+    if (under !== undefined && p.program.startsWith(`${under}/`)) out.set(p.pid, 'daemon-worker')
+    else if (under !== undefined && p.kind === 'turn') out.set(p.pid, 'daemon-session')
+    else out.set(p.pid, p.kind === 'service' ? 'service' : 'other')
+  }
+  return out
+}
+
+/**
+ * Every change between two snapshots (a process gone or new, by pid and start tick: a pid that changed is both),
+ * each with its class; `abort` names the ones that end the run (every class but the log-only ones).
+ */
+export function compareSnapshots(before: string, after: string): { lines: string[]; abort: string[] } {
+  const a = parseSnapshot(before)
+  const b = parseSnapshot(after)
+  const ca = classifyProcs(a)
+  const cb = classifyProcs(b)
+  const key = (p: SnapProc) => `${p.pid} ${p.tick}`
+  const inB = new Set(b.map(key))
+  const inA = new Set(a.map(key))
+  const changes = [
+    ...a.filter((p) => !inB.has(key(p))).map((p) => ({ sign: '-', p, cls: ca.get(p.pid)! })),
+    ...b.filter((p) => !inA.has(key(p))).map((p) => ({ sign: '+', p, cls: cb.get(p.pid)! })),
+  ]
+  const line = (c: (typeof changes)[number]) => `${c.sign} ${c.p.pid} ${c.p.tick} [${c.cls}${LOG_ONLY.has(c.cls) ? ', logged only' : ', ABORT'}] ${c.p.cmd}`
+  return { lines: changes.map(line), abort: changes.filter((c) => !LOG_ONLY.has(c.cls)).map(line) }
+}
+
+/**
+ * The files of the other machine's own host components (its credential and telemetry agents) that its account
+ * writes all the time: a host fact, so the list is not in this repo but in a file given by `--real-known-written`
+ * (the lead's list, rq-e1646c6ae427). One glob a line (`#` starts a note); `*` matches within one folder name only;
+ * each must be an absolute path under /tmp with no `..`, else the whole file is refused. Only regular files match.
+ */
+export function knownWrittenPatterns(text: string): RegExp[] {
+  return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((g) => {
+    if (!g.startsWith('/tmp/') || g.split('/').includes('..') || /[?[\]{}\\\s]/.test(g)) throw new Error(`a known-written pattern must be a plain glob under /tmp/ (only * as a wildcard): ${g}`)
+    return new RegExp(`^${g.split('*').map((x) => x.replace(/[.+^$()|/]/g, '\\$&')).join('[^/]*')}$`)
+  })
+}
+/** written-since.sh's `<type> <path>` lines, sorted into known and unknown source (and its own notes). */
+export interface Written { known: string[]; update: string[]; unknown: string[]; notes: string[] }
+export function sortWritten(out: string, known: readonly RegExp[], update?: { shape: UpdateShape; ctx: UpdateCtx }): Written {
+  const r: Written = { known: [], update: [], unknown: [], notes: [] }
+  for (const l of out.split('\n').map((x) => x.trimEnd()).filter(Boolean)) {
+    if (l.startsWith('written-since:')) { r.notes.push(l); continue }
+    const type = l.slice(0, l.indexOf(' '))
+    const file = l.slice(l.indexOf(' ') + 1)
+    if (type === 'f' && known.some((re) => re.test(file))) r.known.push(file)
+    else if (type === 'f' && update && update.shape.files.some((g) => matchUpdateFile(file, g, update.ctx))) r.update.push(file)
+    else r.unknown.push(`${file}${type === 'f' ? '' : ` (type ${type})`}`)
+  }
+  return r
+}
+
+
+/**
+ * The shape of the production's own update (the patterns are a host fact, outside this repo: `--real-production-update
+ * <file>`). One `<kind> <glob>` a line (`#` starts a note):
+ *   script  <glob>   the updater's shell script (run as `<sh> <script>`);
+ *   program <glob>   the updater's own program (run as `<program> walnut daemon update ... --scope cron ...`);
+ *   file    <glob>   a file it writes.
+ * Globs are absolute under /tmp/ with no `..`: `*` matches within one name, a final `/**` anything below, `{uid}` is
+ * this account's uid there, `{new}` a folder name that was not there before the run (its parent listed at the start).
+ * Anything else refuses the whole file.
+ */
+export interface UpdateShape { scripts: string[]; programs: string[]; files: string[] }
+export interface UpdateCtx { uid: string; before: Map<string, string[] | null> }
+
+export function updateShapePatterns(text: string): UpdateShape {
+  const r: UpdateShape = { scripts: [], programs: [], files: [] }
+  for (const l of text.split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('#'))) {
+    const [kind, g, ...more] = l.split(/\s+/)
+    const plain = g ? g.replace(/\{uid\}|\{new\}/g, 'x').replace(/\/\*\*$/, '/x') : ''
+    if (more.length || !g || !g.startsWith('/tmp/') || g.split('/').includes('..') || /[?[\]{}\\]|\*\*/.test(plain)) throw new Error(`a production-update line must be "<script|program|file> <plain glob under /tmp/>" (only *, a final /**, {uid}, {new}): ${l}`)
+    if (kind === 'script') r.scripts.push(g)
+    else if (kind === 'program') r.programs.push(g)
+    else if (kind === 'file') r.files.push(g)
+    else throw new Error(`a production-update line must start with script, program or file: ${l}`)
+  }
+  return r
+}
+
+const esc = (x: string) => x.replace(/[.+^$()|/\\]/g, '\\$&')
+/** A glob as a regular expression; `{new}` captures its name. */
+function globRe(g: string, uid: string): RegExp {
+  const deep = g.endsWith('/**')
+  const body = (deep ? g.slice(0, -3) : g).split(/(\{uid\}|\{new\}|\*)/).map((x) => x === '{uid}' ? esc(uid) : x === '{new}' ? '([^/]+)' : x === '*' ? '[^/]*' : esc(x)).join('')
+  return new RegExp(`^${body}${deep ? '/.+' : ''}$`)
+}
+/** The folders whose names `{new}` must not be one of (each listed at the start of the run). */
+export const newParents = (shape: UpdateShape, uid: string): string[] => [...new Set(shape.files.filter((g) => g.includes('/{new}')).map((g) => g.slice(0, g.indexOf('/{new}')).replaceAll('{uid}', uid)))]
+export function matchUpdateFile(file: string, g: string, ctx: UpdateCtx): boolean {
+  const m = globRe(g, ctx.uid).exec(file)
+  if (!m) return false
+  if (!g.includes('{new}')) return true
+  const parent = g.slice(0, g.indexOf('/{new}')).replaceAll('{uid}', ctx.uid)
+  const was = ctx.before.get(parent)
+  // Not listed at the start: no file there can be shown to be new.
+  if (was === undefined) return false
+  return !(was ?? []).includes(m[1]!)
+}
+const matchGlob = (s: string, g: string, uid: string) => globRe(g, uid).test(s)
+
+/** The production as it stood before the run: its daemon, the folder of its versions, walnut-net's folder, its boot script. */
+function productionOf(procs: SnapProc[]) {
+  const daemons = procs.filter((p) => /\/versions\/[^/]+\/daemon$/.test(p.program) && / --service( |$)/.test(` ${p.cmd} `))
+  const daemon = daemons.length === 1 ? daemons[0]! : null
+  const versions = daemon ? path.dirname(path.dirname(daemon.program)) : ''
+  const nets = daemon ? procs.filter((p) => p.chain.includes(daemon.pid) && /\/net\/bin$/.test(path.dirname(p.program))) : []
+  const netBin = nets.length ? path.dirname(nets[0]!.program) : ''
+  const boot = daemon ? procs.filter((p) => daemon.chain.includes(p.pid) && p.cmd.split(' ').some((w) => /\/daemon-boot\.sh'?$/.test(w))) : []
+  return { daemon, versions, nets, netBin, boot }
+}
+
+export interface UpdateVerdict {
+  /** Every change is the production's own update (with `final`: it is over, a new daemon and walnut-net run). */
+  shape: boolean
+  /** What breaks the shape, each one. */
+  why: string[]
+  daemonBefore: string
+  daemonAfter: string
+}
+
+/**
+ * Whether every production change from `before` through `later` (the snapshots in order) is the production updating
+ * itself: (1) the only processes gone are its `daemon --service` and walnut-net; (2) the new ones of those kinds run a
+ * program under the daemon's `versions/` folder or walnut-net's folder, under the same daemon-boot.sh that is still
+ * there; (3) every other new process is the updater (`<sh> <script>`, or `<program> walnut daemon update ... --scope
+ * cron`). Only this account's processes are listed (snapshot.sh). A process is judged by its first snapshot; the
+ * daemon's own workers and sessions are logged only. `final` (the update is over) also wants the old daemon gone and
+ * exactly one new daemon and one walnut-net running. The files (4) are sortWritten's.
+ */
+export function judgeUpdate(before: string, later: string[], shape: UpdateShape, uid: string, final: boolean): UpdateVerdict {
+  const b = parseSnapshot(before)
+  const home = productionOf(b)
+  const why: string[] = []
+  const v = (p: string) => /\/versions\/([^/]+)\/daemon$/.exec(p)?.[1] ?? '?'
+  if (!home.daemon) return { shape: false, why: ['no one production daemon (versions/<id>/daemon --service) before the run'], daemonBefore: '?', daemonAfter: '?' }
+  const key = (p: SnapProc) => `${p.pid} ${p.tick}`
+  const last = parseSnapshot(later[later.length - 1] ?? before)
+  const lastKeys = new Set(last.map(key))
+  const bKeys = new Set(b.map(key))
+  const cb = classifyProcs(b)
+  // (1)
+  const gone = b.filter((p) => !lastKeys.has(key(p)) && !LOG_ONLY.has(cb.get(p.pid)!))
+  for (const p of gone) if (p.pid !== home.daemon.pid && !home.nets.some((n) => n.pid === p.pid)) why.push(`gone, not the daemon or walnut-net: ${key(p)} ${p.cmd}`)
+  if (final && !gone.some((p) => p.pid === home.daemon!.pid)) why.push('the production daemon was not replaced')
+  // (2), (3): each new process by its first snapshot.
+  const bootLeft = home.boot.filter((p) => lastKeys.has(key(p)))
+  if (!home.boot.length) why.push('no daemon-boot.sh above the production daemon before the run')
+  else if (bootLeft.length !== home.boot.length) why.push('daemon-boot.sh itself changed')
+  const underBoot = (p: SnapProc) => bootLeft.some((x) => p.chain.includes(x.pid))
+  const isDaemon = (p: SnapProc) => path.dirname(path.dirname(p.program)) === home.versions && /\/daemon$/.test(p.program) && / --service( |$)/.test(` ${p.cmd} `) && underBoot(p)
+  const isNet = (p: SnapProc) => !!home.netBin && path.dirname(p.program) === home.netBin && underBoot(p)
+  const isUpdater = (p: SnapProc) => {
+    if (shape.programs.some((g) => matchGlob(p.program, g, uid))) return p.cmd.startsWith(`${p.program} walnut daemon update `) && ` ${p.cmd} `.includes(' --scope cron ')
+    const w = p.cmd.split(' ').filter(Boolean)
+    return /^\/(usr\/)?bin\/(ba|da)?sh$/.test(p.program) && w.length === 2 && /^(\/(usr\/)?bin\/)?(ba|da)?sh$/.test(w[0]!) && shape.scripts.some((g) => matchGlob(w[1]!, g, uid))
+  }
+  const seen = new Set<string>()
+  for (const snap of later) {
+    const procs = parseSnapshot(snap)
+    const c = classifyProcs(procs)
+    for (const p of procs) {
+      if (bKeys.has(key(p)) || seen.has(key(p))) continue
+      seen.add(key(p))
+      if (LOG_ONLY.has(c.get(p.pid)!)) continue
+      if (!isDaemon(p) && !isNet(p) && !isUpdater(p)) why.push(`new, not the update's shape: ${key(p)} ${p.cmd}`)
+    }
+  }
+  const newDaemons = last.filter((p) => !bKeys.has(key(p)) && isDaemon(p))
+  if (final) {
+    if (newDaemons.length !== 1) why.push(`${newDaemons.length} new production daemon(s) running after it (one wanted)`)
+    const nets = last.filter((p) => !bKeys.has(key(p)) && isNet(p))
+    if (nets.length !== 1) why.push(`${nets.length} new walnut-net(s) running after it (one wanted)`)
+  }
+  return { shape: why.length === 0, why, daemonBefore: v(home.daemon.program), daemonAfter: newDaemons.length === 1 ? v(newDaemons[0]!.program) : '?' }
+}
+
+/** The new daemon and walnut-net of a snapshot (pid and start tick, for "the same for 2 minutes"). */
+export function productionKeys(before: string, snap: string): string {
+  const home = productionOf(parseSnapshot(before))
+  const procs = parseSnapshot(snap)
+  return procs.filter((p) => (/\/versions\/[^/]+\/daemon$/.test(p.program) && path.dirname(path.dirname(p.program)) === home.versions && / --service( |$)/.test(` ${p.cmd} `)) || (!!home.netBin && path.dirname(p.program) === home.netBin)).map((p) => `${p.pid} ${p.tick}`).sort().join(',')
+}
+
+/** The `{new}` names the update's files were written under (its new runtime versions). */
+export function newNamesOf(files: string[], shape: UpdateShape, uid: string): string[] {
+  const out = new Set<string>()
+  for (const g of shape.files.filter((x) => x.includes('{new}'))) for (const f of files) { const m = globRe(g, uid).exec(f); if (m) out.add(m[1]!) }
+  return [...out].sort()
+}

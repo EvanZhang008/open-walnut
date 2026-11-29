@@ -5,7 +5,7 @@
  *
  *   bun scripts/leader-switch-rehearsal.ts <work dir> [--gb N] [--kills] [--stops] [--trials] [--flag-off (also: on with no witnesses)] [--restarts] [--paths] [--console [--as-installed] [--away-seconds N]] [--all] [--keep]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote [--only <scenario,...>] [--gb N [--filler tracked|ignored]] [--in-process-daemon default|off] [--git-watch <log>] [--keep]
- *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real <host> --real-socket <ssh control socket> --real-root <folder there> [--real-known-written <file>] [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
+ *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real <host> --real-socket <ssh control socket> --real-root <folder there> [--real-known-written <file>] [--real-production-update <file>] [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
  *   bun scripts/leader-switch-rehearsal.ts <work dir> --remote --real-fake <folder here> [--real-evidence <dir>] [--keep-real-root] [the --remote flags]
  *
  * Without a scenario flag it runs the main one: A leads, a standby copy to B, load through
@@ -31,6 +31,8 @@
  * machine's PATH and logs each git on a machine's home there, and who wrote a home's empty tree object (leader-switch/git-watch.ts).
  * `--real-known-written <file>` names the other machine's own host components' files (globs under /tmp, one a line,
  * real-world.ts knownWrittenPatterns): listed apart in written-since.txt; every other file it lists fails the run.
+ * `--real-production-update <file>` gives the shape of the production's own update there (production-watch.ts
+ * updateShapePatterns): an update of that whole shape during the run voids it (exit 4, never a pass), else ABORT.
  * `--real <host>` is rehearsal (b) (leader-switch/real-world.ts): the same scenarios with machine B on that host, every
  * link an ssh tunnel through the control socket of a master connection a person opened on the clouddev host
  * (leader-switch/real/ssh-master.sh), B's root `--real-root` made fresh there and removed at the end
@@ -111,7 +113,8 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   const host = flag('--real')
   const fakeDir = flag('--real-fake')
   if (!host && !fakeDir) return null
-  const { knownWrittenPatterns, makeRealWorld, RealRefused } = await import('./leader-switch/real-world.js')
+  const { makeRealWorld, RealRefused } = await import('./leader-switch/real-world.js')
+  const { knownWrittenPatterns, updateShapePatterns } = await import('./leader-switch/production-watch.js')
   const { FakeTransport, SshTransport } = await import('./leader-switch/transport.js')
   const repo = path.resolve(import.meta.dirname, '..')
   const git = (a: string[]) => { try { return execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' }).trim() } catch { return '' } }
@@ -119,6 +122,7 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   let transport
   let bRoot: string
   let knownWritten: RegExp[] = []
+  let productionUpdate: import('./leader-switch/production-watch.js').UpdateShape | undefined
   if (host) {
     // The other machine runs only a commit that is on trunk, from a clean tree.
     const dirty = git(['status', '--porcelain', '--untracked-files=no'])
@@ -132,6 +136,12 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
     if (kw) {
       try { knownWritten = knownWrittenPatterns(fs.readFileSync(kw, 'utf8')) } catch (err) { console.error(`--real-known-written ${kw}: ${(err as Error).message}`); process.exit(2) }
       console.log(`REAL  known-source files there (${kw}): ${knownWritten.map((r) => r.source).join('  ') || 'none'}`)
+    }
+    // The shape of the production's own update (production-watch.ts judgeUpdate), from a file outside this repo.
+    const pu = flag('--real-production-update')
+    if (pu) {
+      try { productionUpdate = updateShapePatterns(fs.readFileSync(pu, 'utf8')) } catch (err) { console.error(`--real-production-update ${pu}: ${(err as Error).message}`); process.exit(2) }
+      console.log(`REAL  the production's own update there (${pu}): scripts ${productionUpdate.scripts.join(' ')}; programs ${productionUpdate.programs.join(' ')}; files ${productionUpdate.files.join(' ')}`)
     }
     const ssh = new SshTransport({ host, socket })
     const up = await ssh.check()
@@ -171,21 +181,31 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   let world: Awaited<ReturnType<typeof makeRealWorld>> | null = null
   // Until the world is built, what ends the run on the other machine (its cleanup), once its root is made.
   let stopThere: (() => Promise<void>) | null = null
+  let updateOf: (() => import('./leader-switch/real-world.js').UpdateResult | null) | null = null
   let ending = false
-  const abort = async (why: string, code: number) => {
+  // `update`: the production there is updating itself; the part stops the same way, then the update is judged once it
+  // is over: voided (exit 4, never a pass) when it had the update's whole shape, else the usual ABORT (exit 3).
+  const abort = async (why: string, code: number, update = false) => {
     if (ending) return
     ending = true
-    console.log(`ABORT  ${why}: stopping the world (cleanup there first)`)
+    console.log(`${update ? 'UPDATE' : 'ABORT '}  ${why}: stopping the world (cleanup there first)${update ? ', then judging the update once it is over' : ''}`)
     failed++
-    // The other machine first (its agent, its cleanup, its snapshot, the ssh master), then A's side here.
+    // The other machine first (its agent, its cleanup, its snapshot, the update's wait, the ssh master), then A's side here.
     const capped = (p: Promise<unknown> | undefined, ms: number) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]).catch(() => {})
-    await capped(stopThere?.(), 600_000)
+    await capped(stopThere?.(), 1_200_000)
     if (world) await capped(world.stop(), 120_000)
     const out = (() => { try { return fs.readFileSync(path.join(evidence, 'cleanup.txt'), 'utf8') } catch { return 'none ran (nothing was made there)' } })()
     console.log(`REAL  cleanup there:\n${out.trim()}`)
+    let exit = code
+    if (update) {
+      const u = updateOf?.() ?? null
+      if (u?.voided) { console.log(updateLine(u)); exit = 4 }
+      else { console.log(`ABORT  not the production's own update: ${u ? u.why.slice(0, 6).join('; ') : 'not judged'} (production-update.txt)`); exit = 3 }
+    }
     makeWritable(work)
-    process.exit(code)
+    process.exit(exit)
   }
+  const updateLine = (u: import('./leader-switch/real-world.js').UpdateResult) => `VOIDED  production updated, voided (never a pass): daemon ${u.daemonBefore} -> ${u.daemonAfter}; runtime -> ${u.runtimeAfter.join(' ') || 'none'}; ${u.recovered} (production-update.txt)`
   // An error nothing caught ends the run the same way: the other machine is cleaned up before this process goes.
   process.on('uncaughtException', (err) => { console.error(err); void abort(`an uncaught error: ${err instanceof Error ? err.message : String(err)}`, 1) })
   process.on('unhandledRejection', (err) => { console.error(err); void abort(`an unhandled rejection: ${err instanceof Error ? err.message : String(err)}`, 1) })
@@ -194,10 +214,10 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
   return {
     make: async (root, o) => {
       try {
-        world = await makeRealWorld(root, { ...o, transport, bRoot, evidence, fillerGb: gb, keepRoot: has('--keep-real-root'), knownWritten,
+        world = await makeRealWorld(root, { ...o, transport, bRoot, evidence, fillerGb: gb, keepRoot: has('--keep-real-root'), knownWritten, productionUpdate,
           ...(host ? {} : { notProduction: [repo, path.resolve(work)] }),
-          onStop: (stop) => { stopThere = stop },
-          onProductionChange: (why) => { void abort(why, 3) } })
+          onStop: (stop, update) => { stopThere = stop; updateOf = update },
+          onProductionChange: (why, kind) => { void abort(why, 3, kind === 'update') } })
         return world
       } catch (err) {
         if (err instanceof RealRefused) { console.log(`FAIL  real: the other machine allows the run  (${err.message})`); failed++; finish() }
@@ -225,8 +245,11 @@ async function realWorld(): Promise<{ make: import('./leader-switch/remote-rehea
       print({ name: `real: every tunnel the run asked for opened`, ok: tf.length === 0, detail: tf.length ? tf.slice(0, 4).join(' | ') : 'all (tunnels.txt)' })
       // Every change is in procs-diff.txt with its class; only the production daemon's own workers and sessions are logged only.
       const diff = (() => { try { return fs.readFileSync(path.join(evidence, 'procs-diff.txt'), 'utf8').trim() } catch { return '' } })()
+      const u = world.update()
+      // An update seen only in the last snapshot: voided, never a pass.
+      if (u) print({ name: u.voided ? updateLine(u) : `real: not the production's own update (production-update.txt)`, ok: false, detail: u.why.slice(0, 6).join(' | ') })
       const pc = diff ? world.productionChanges() : ['no snapshot after']
-      print({ name: `real: ${transport.label}'s production processes are the same before and after the run (but the production daemon's own workers and sessions, logged only)`, ok: pc.length === 0, detail: pc.length ? pc.slice(0, 6).join(' | ') : diff.split('\n').slice(0, 6).join(' | ') })
+      if (!u) print({ name: `real: ${transport.label}'s production processes are the same before and after the run (but the production daemon's own workers and sessions, logged only)`, ok: pc.length === 0, detail: pc.length ? pc.slice(0, 6).join(' | ') : diff.split('\n').slice(0, 6).join(' | ') })
       if (confined) {
         // Every file (not a folder: a folder's time moves with what is made or removed in it) created or changed
         // since the marker, outside B's root and A's places (and /proc, /sys, /dev), each place by every name it has

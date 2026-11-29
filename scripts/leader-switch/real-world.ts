@@ -33,6 +33,7 @@ import { buildRemoteWorld, type BPlacement, type MachineDaemon, type RemoteWorld
 import { describeMachine, REPO } from './world.js'
 import { AgentIO, registerMachineRoot } from './machine-io.js'
 import { shq, type ShResult, type Transport } from './transport.js'
+import { compareSnapshots, judgeUpdate, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
 
 const REAL = path.join(REPO, 'scripts', 'leader-switch', 'real')
@@ -70,86 +71,6 @@ export function judgeFacts(f: Facts, gb: number): { refused: string | null; smal
 }
 
 export const parseFacts = (out: string): Facts => Object.fromEntries(out.split('\n').map((l) => l.trim()).filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
-
-/** One process of a production snapshot (real/snapshot.sh). */
-export interface SnapProc { pid: number; tick: string; chain: number[]; program: string; kind: string; cmd: string }
-
-export const parseSnapshot = (snap: string): SnapProc[] => snap.split('\n').map((l) => l.trim()).filter(Boolean).flatMap((l) => {
-  const f = l.split(' ')
-  if (f.length < 6 || !/^\d+$/.test(f[0]!) || !/^\d+$/.test(f[1]!)) return []
-  return [{ pid: Number(f[0]), tick: f[1]!, chain: f[2] === '-' ? [] : f[2]!.split(',').map(Number), program: f[3] === '-' ? '' : f[3]!, kind: f[4]!, cmd: f.slice(5).join(' ') }]
-})
-
-/**
- * What a change of each production process means (the lead's rule, rq-e1646c6ae427), by its parents and its
- * program, never its name:
- *   daemon-worker   its parent chain is under the machine's production daemon (a `<...>/versions/<id>/daemon
- *                   --service`) AND its program is under that daemon's own version directory (the daemon's query
- *                   embed worker: warmed and reaped by the daemon itself, about every 22 minutes): logged only;
- *   daemon-session  its parent chain is under that daemon AND it is a session CLI (`turn`): logged only;
- *   service         the production daemon itself, its boot script, walnut-net, a production server: any change ABORTs;
- *   other           anything else listed: any change ABORTs.
- */
-export type ProcClass = 'service' | 'daemon-worker' | 'daemon-session' | 'other'
-export const LOG_ONLY: ReadonlySet<ProcClass> = new Set(['daemon-worker', 'daemon-session'])
-
-export function classifyProcs(procs: SnapProc[]): Map<number, ProcClass> {
-  const daemons = new Map(procs.filter((p) => /\/versions\/[^/]+\/daemon$/.test(p.program) && / --service( |$)/.test(` ${p.cmd} `)).map((p) => [p.pid, path.dirname(p.program)]))
-  const out = new Map<number, ProcClass>()
-  for (const p of procs) {
-    if (daemons.has(p.pid)) { out.set(p.pid, 'service'); continue }
-    const under = p.chain.map((a) => daemons.get(a)).find((d) => d !== undefined)
-    if (under !== undefined && p.program.startsWith(`${under}/`)) out.set(p.pid, 'daemon-worker')
-    else if (under !== undefined && p.kind === 'turn') out.set(p.pid, 'daemon-session')
-    else out.set(p.pid, p.kind === 'service' ? 'service' : 'other')
-  }
-  return out
-}
-
-/**
- * Every change between two snapshots (a process gone or new, by pid and start tick: a pid that changed is both),
- * each with its class; `abort` names the ones that end the run (every class but the log-only ones).
- */
-export function compareSnapshots(before: string, after: string): { lines: string[]; abort: string[] } {
-  const a = parseSnapshot(before)
-  const b = parseSnapshot(after)
-  const ca = classifyProcs(a)
-  const cb = classifyProcs(b)
-  const key = (p: SnapProc) => `${p.pid} ${p.tick}`
-  const inB = new Set(b.map(key))
-  const inA = new Set(a.map(key))
-  const changes = [
-    ...a.filter((p) => !inB.has(key(p))).map((p) => ({ sign: '-', p, cls: ca.get(p.pid)! })),
-    ...b.filter((p) => !inA.has(key(p))).map((p) => ({ sign: '+', p, cls: cb.get(p.pid)! })),
-  ]
-  const line = (c: (typeof changes)[number]) => `${c.sign} ${c.p.pid} ${c.p.tick} [${c.cls}${LOG_ONLY.has(c.cls) ? ', logged only' : ', ABORT'}] ${c.p.cmd}`
-  return { lines: changes.map(line), abort: changes.filter((c) => !LOG_ONLY.has(c.cls)).map(line) }
-}
-
-/**
- * The files of the other machine's own host components (its credential and telemetry agents) that its account
- * writes all the time: a host fact, so the list is not in this repo but in a file given by `--real-known-written`
- * (the lead's list, rq-e1646c6ae427). One glob a line (`#` starts a note); `*` matches within one folder name only;
- * each must be an absolute path under /tmp with no `..`, else the whole file is refused. Only regular files match.
- */
-export function knownWrittenPatterns(text: string): RegExp[] {
-  return text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#')).map((g) => {
-    if (!g.startsWith('/tmp/') || g.split('/').includes('..') || /[?[\]{}\\\s]/.test(g)) throw new Error(`a known-written pattern must be a plain glob under /tmp/ (only * as a wildcard): ${g}`)
-    return new RegExp(`^${g.split('*').map((x) => x.replace(/[.+^$()|/]/g, '\\$&')).join('[^/]*')}$`)
-  })
-}
-/** written-since.sh's `<type> <path>` lines, sorted into known and unknown source (and its own notes). */
-export function sortWritten(out: string, known: readonly RegExp[]): { known: string[]; unknown: string[]; notes: string[] } {
-  const r = { known: [] as string[], unknown: [] as string[], notes: [] as string[] }
-  for (const l of out.split('\n').map((x) => x.trimEnd()).filter(Boolean)) {
-    if (l.startsWith('written-since:')) { r.notes.push(l); continue }
-    const type = l.slice(0, l.indexOf(' '))
-    const file = l.slice(l.indexOf(' ') + 1)
-    if (type === 'f' && known.some((re) => re.test(file))) r.known.push(file)
-    else r.unknown.push(`${file}${type === 'f' ? '' : ` (type ${type})`}`)
-  }
-  return r
-}
 
 export class RealRefused extends Error {}
 
@@ -198,9 +119,11 @@ export interface RealOptions extends WorldOptions {
   /** The files there of the host's own components, known source (knownWrittenPatterns); none when not given. */
   knownWritten?: RegExp[]
   /** Called once the root there is made, with what ends the run there (for a stop before the world is built: a signal, a changed production process). */
-  onStop?: (stop: () => Promise<void>) => void
-  /** Called when a production process there changed during the run (the run stops). */
-  onProductionChange?: (why: string) => void
+  onStop?: (stop: () => Promise<void>, update: () => UpdateResult | null) => void
+  /** The shape of the production's own update (production-watch.ts updateShapePatterns): such a change voids the run. */
+  productionUpdate?: UpdateShape
+  /** Called when a production process there changed during the run (the run stops): `update` when every change so far has the shape of the production's own update (judged again once it is over: UpdateResult). */
+  onProductionChange?: (why: string, kind: 'abort' | 'update') => void
 }
 
 export interface RealWorld extends RemoteWorld {
@@ -212,6 +135,8 @@ export interface RealWorld extends RemoteWorld {
   cleanupOut: () => string
   /** After stop: every production process change there that is not logged only (classifyProcs), each one a failure. */
   productionChanges: () => string[]
+  /** After stop: the production updated itself during the run (the run is voided, never a pass), or null. */
+  update: () => UpdateResult | null
   /** After stop: every file this account wrote there whose source is not known (knownWritten), and a list that is partial: each one a failure. */
   writtenUnknown: () => string[]
   /** The fake transport only: this process's own reads and writes of B's files (none: every one goes through the agent). */
@@ -246,6 +171,22 @@ async function stage(t: Transport, dest: string, src: { out: Readable; done: Pro
   await Promise.all([there, src.done.catch((e: Error) => { throw new Error(`${what}: ${e.message}`) })])
 }
 
+/** The production's own update during the run, judged once it was over (production-watch.ts judgeUpdate). */
+export interface UpdateResult {
+  /** Every condition held and the production came back steady: the run is voided. False: an ABORT. */
+  voided: boolean
+  why: string[]
+  daemonBefore: string
+  daemonAfter: string
+  /** The new runtime folders its files went to. */
+  runtimeAfter: string[]
+  /** The new daemon and walnut-net the same (pid and start tick) for 2 minutes, and how long that took. */
+  recovered: string
+}
+
+/** How long a production update may take to come back steady after the stop, and how long steady means. */
+export const UPDATE_RECOVERY = { maxMs: 600_000, steadyMs: 120_000, everyMs: 20_000 } as const
+
 export async function makeRealWorld(root: string, opts: RealOptions): Promise<RealWorld> {
   const t = opts.transport
   const log = opts.log ?? (() => {})
@@ -272,6 +213,24 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
   // 2. Its production processes before.
   const before = await must(t.sh(script('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }), 'snapshot there')
   evidence('procs-before.txt', before.out)
+  // The production's own update: the folders whose new names it may write to, as they are now (read only).
+  const uid = facts.uid ?? ''
+  const shape = opts.productionUpdate && !t.sharedLoopback ? opts.productionUpdate : null
+  const updateCtx: UpdateCtx = { uid, before: new Map() }
+  if (shape) {
+    for (const dir of newParents(shape, uid)) {
+      const ls = await must(t.sh('[ -d "$1" ] || { echo "[absent]"; exit 0; }; ls -1A -- "$1"', { args: [dir], timeoutMs: 60_000 }), `listing ${dir} there`)
+      const names = ls.out.split('\n').map((x) => x.trim()).filter(Boolean)
+      updateCtx.before.set(dir, names[0] === '[absent]' ? null : names)
+    }
+    evidence('production-update-before.txt', [...updateCtx.before].map(([d, n]) => `${d}: ${n === null ? '(absent)' : n.join(' ') || '(empty)'}`).join('\n') + '\n')
+  }
+  // Every snapshot after this one, in order (the update is judged over all of them).
+  const later: string[] = []
+  let updateSeen = false
+  // A change of another shape ended the run already: an ABORT, nothing to wait for.
+  let abortSeen = false
+  let updateResult: UpdateResult | null = null
 
   // 3. The root.
   const runId = `${new Date().toISOString()}-${randomBytes(3).toString('hex')}`
@@ -283,7 +242,7 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
   let cleanupOut = ''
   // After the stop: the production changes that end the run, and the files written there sorted by source.
   let procsAbort: string[] = []
-  let written: { known: string[]; unknown: string[]; notes: string[] } | null = null
+  let written: Written | null = null
   let stopped = false
   // Every port a process of the run there listened on not on its loopback (machine-ops.ts listenersUnder).
   const listen = { samples: 0, seen: new Set<string>(), open: new Set<string>() }
@@ -315,25 +274,56 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
     cleanupOut = `${c.out}${c.err ? `\n[stderr] ${c.err}` : ''}\n[exit ${c.code}]\n`
     evidence('cleanup.txt', cleanupOut)
     log(`cleanup on ${t.label}: exit ${c.code}`)
-    const after = await t.sh(script('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }).catch(() => null)
+    const snap = () => t.sh(script('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }).catch(() => null)
+    const after = await snap()
+    if (after && after.code === 0) later.push(after.out)
     // Every tunnel closed before the slow listing below (the master stays for it).
     await t.close().catch(() => {})
+    // A production update (seen during the run, or only in this last snapshot): wait, bounded, until it is over and
+    // its new daemon and walnut-net have stayed the same for 2 minutes; every sample is judged with the rest.
+    let recovered = ''
+    if (shape && after && !abortSeen && (updateSeen || compareSnapshots(before.out, after.out).abort.length)) {
+      updateSeen = true
+      const t0 = Date.now()
+      let keys = ''
+      let since = Date.now()
+      const samples: string[] = []
+      for (;;) {
+        const s = later[later.length - 1]!
+        const k = productionKeys(before.out, s)
+        if (k !== keys) { keys = k; since = Date.now() }
+        samples.push(`${new Date().toISOString()} daemon and walnut-net: ${k || 'none'}`)
+        if (judgeUpdate(before.out, later, shape, uid, true).shape && Date.now() - since >= UPDATE_RECOVERY.steadyMs) { recovered = `steady ${Math.round((Date.now() - since) / 1000)} s (${k}), ${Math.round((Date.now() - t0) / 1000)} s after the stop`; break }
+        if (Date.now() - t0 > UPDATE_RECOVERY.maxMs) break
+        await new Promise((r) => setTimeout(r, UPDATE_RECOVERY.everyMs))
+        const n = await snap()
+        if (n && n.code === 0) later.push(n.out)
+      }
+      evidence('production-recovery.txt', `${samples.join('\n')}\n${recovered || `NOT steady within ${UPDATE_RECOVERY.maxMs / 1000} s`}\n`)
+    }
     // What this account wrote there since the preflight, outside the machine's own Walnut dirs (read only; the fake's
     // run lists this computer's files itself: --real-confined). Evidence for a person, not a check.
     const since = Math.floor(Number(facts.now_ms) / 1000) - 1
     if (!t.sharedLoopback && Number.isFinite(since)) {
       const w = await t.sh(script('written-since.sh'), { args: [String(since)], timeoutMs: 240_000 }).catch(() => null)
       if (w && w.code === 0) {
-        written = sortWritten(w.out, opts.knownWritten ?? [])
+        written = sortWritten(w.out, opts.knownWritten ?? [], shape ? { shape, ctx: updateCtx } : undefined)
         evidence('written-since.txt', [
           `# host components, known source (${written.known.length}):`, ...written.known,
+          ...(shape ? [`# production self-update, its own files (${written.update.length}):`, ...written.update] : []),
           `# unknown source (${written.unknown.length}): each one stops the run here`, ...written.unknown,
           ...(written.notes.length ? ['# notes', ...written.notes] : []),
           ...(w.err ? ['# stderr', w.err.trim()] : []), `[exit ${w.code}]`, ''].join('\n'))
       } else {
-        written = { known: [], unknown: [`(written-since did not run: ${w ? `exit ${w.code} ${w.err.trim()}` : 'no answer'})`], notes: [] }
+        written = { known: [], update: [], unknown: [`(written-since did not run: ${w ? `exit ${w.code} ${w.err.trim()}` : 'no answer'})`], notes: [] }
         evidence('written-since.txt', `did not run${w ? ` (exit ${w.code}): ${w.out}${w.err}` : ''}\n`)
       }
+    }
+    if (shape && updateSeen) {
+      const j = judgeUpdate(before.out, later, shape, uid, true)
+      const why = [...j.why, ...(recovered ? [] : ['the production did not come back steady (production-recovery.txt)']), ...(written?.unknown ?? []).map((f) => `a file of unknown source: ${f}`), ...(written?.notes ?? [])]
+      updateResult = { voided: why.length === 0, why, daemonBefore: j.daemonBefore, daemonAfter: j.daemonAfter, runtimeAfter: newNamesOf(written?.update ?? [], shape, uid), recovered }
+      evidence('production-update.txt', `${updateResult.voided ? 'production updated, voided' : 'ABORT: not the production\'s own update'}\ndaemon ${updateResult.daemonBefore} -> ${updateResult.daemonAfter}; runtime -> ${updateResult.runtimeAfter.join(' ') || 'none'}\nrecovered: ${recovered || 'no'}\n${why.map((x) => `- ${x}`).join('\n')}\n`)
     }
     if (after) {
       evidence('procs-after.txt', after.out)
@@ -346,7 +336,7 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
     guard?.stop()
     if (guard?.hits().length) evidence('local-access.txt', `${guard.hits().join('\n')}\n`)
   }
-  opts.onStop?.(stopThere)
+  opts.onStop?.(stopThere, () => updateResult)
   // From here every read of B's files is the agent's (the fake transport: B's root is a folder here, watched).
   const guard = t.sharedLoopback ? watchLocalAccess(R) : null
   try {
@@ -408,11 +398,16 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
       void sampleListeners()
       void t.sh(script('snapshot.sh'), { args: [R, ...(opts.notProduction ?? [])], timeoutMs: 60_000 }).then((now) => {
         if (now.code !== 0 || stopped) return
+        later.push(now.out)
         const d = compareSnapshots(before.out, now.out)
         if (d.lines.length) fs.appendFileSync(path.join(opts.evidence, 'procs-during.txt'), `${new Date().toISOString()}\n${d.lines.join('\n')}\n`)
         if (d.abort.length) {
           evidence('procs-changed.txt', now.out)
-          opts.onProductionChange?.(`a production process on ${t.label} changed during the run: ${d.abort.join('; ')}`)
+          // Every change so far the production's own update: stop the part and judge it once it is over.
+          const kind = shape && judgeUpdate(before.out, later, shape, uid, false).shape ? 'update' : 'abort'
+          if (kind === 'update') updateSeen = true
+          else abortSeen = true
+          opts.onProductionChange?.(`a production process on ${t.label} changed during the run: ${d.abort.join('; ')}`, kind)
         }
       }).catch(() => {})
     }, 60_000)
@@ -471,7 +466,7 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
       stop: stopThere,
     }
     const w = await buildRemoteWorld(root, opts, place)
-    return Object.assign(w, { facts, noFiller: judged.smallOnly, commit: dirty ? `${commit} with the working tree's changes` : commit, cleanupOut: () => cleanupOut, productionChanges: () => [...procsAbort], writtenUnknown: () => (written ? [...written.unknown, ...written.notes] : ['(written-since did not run)']), localAccess: () => guard?.hits() ?? [], listeners: () => ({ samples: listen.samples, seen: listen.seen.size, open: [...listen.open] }), tunnelFailures: () => [...tunnelFailures] })
+    return Object.assign(w, { facts, noFiller: judged.smallOnly, commit: dirty ? `${commit} with the working tree's changes` : commit, cleanupOut: () => cleanupOut, productionChanges: () => (updateResult?.voided ? [] : [...procsAbort]), update: () => updateResult, writtenUnknown: () => (written ? [...written.unknown, ...written.notes, ...(updateResult?.voided ? [] : written.update.map((f) => `${f} (an update's file, with no update judged one)`))] : ['(written-since did not run)']), localAccess: () => guard?.hits() ?? [], listeners: () => ({ samples: listen.samples, seen: listen.seen.size, open: [...listen.open] }), tunnelFailures: () => [...tunnelFailures] })
   } catch (err) {
     await stopThere()
     throw err
