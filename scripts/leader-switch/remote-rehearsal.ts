@@ -36,6 +36,7 @@ import { computeExpectedDaemonVersion } from '../../src/providers/daemon-version
 import { ioAt } from './machine-io.js'
 import { orgNodes, type OrgKit } from './org-follow-rehearsal.js'
 import { orgNodesFaults } from './org-follow-faults.js'
+import { rehearseDoorHost, type DoorKit } from './door-host-rehearsal.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const last = (out: string, n = 3) => out.trim().split('\n').slice(-n).join(' | ')
@@ -209,11 +210,12 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
   // `takeover` names its three faults.
   const only = opts.only?.flatMap((n) => (n === 'takeover' ? Object.keys(TAKEOVER_SCENARIOS) : [n]))
   const want = (name: string) => !only?.length || only.includes(name)
-  // The worlds of their own, after the shared one: mac-shaped (rehearsal (a) only: its B keeps no witness), and each
-  // takeover fault (the takeover on: the shared world keeps it off). In rehearsal (b) a takeover runs only when named:
-  // each fault then makes a world of its own there.
+  // The worlds of their own, after the shared one: mac-shaped (rehearsal (a) only: its B keeps no witness), the door
+  // world (rehearsal (a) only: its H runs under a service launcher), and each takeover fault (the takeover on: the
+  // shared world keeps it off). In rehearsal (b) a takeover runs only when named: each fault then makes a world of its own there.
   const ownWorlds = async () => {
     if (want('mac-shaped') && !opts.world) await rehearseMacShaped(root, c, { ...opts, inProcessDaemon: setting }, times, notes, log)
+    if (want('door-host') && !opts.world) await rehearseDoorHost(root, c, { ...opts, inProcessDaemon: setting }, log, (w) => doorKit(c, w, { log, times, notes }))
     for (const [i, [name, fault]] of Object.entries(TAKEOVER_SCENARIOS).entries()) {
       if (!want(name) || (opts.world && !only?.includes(name))) continue
       const { rehearseRemoteTakeover } = await import('./remote-takeover.js')
@@ -221,8 +223,8 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
       await rehearseRemoteTakeover(path.join(root, fault), c, fault, { portA: opts.portA + 30 + 2 * i, portB: opts.portB + 30 + 2 * i, inProcessDaemon: setting, log, ...(opts.world ? { world: opts.world } : {}) }, times, notes)
     }
   }
-  // `--only` of worlds of their own (mac-shaped, the takeovers): those alone.
-  if (only?.length && only.every((n) => n === 'mac-shaped' || n in TAKEOVER_SCENARIOS) && (!opts.world || !only.includes('mac-shaped'))) {
+  // `--only` of worlds of their own (mac-shaped, door-host, the takeovers): those alone.
+  if (only?.length && only.every((n) => OWN_WORLDS.includes(n) || n in TAKEOVER_SCENARIOS) && (!opts.world || !only.some((n) => OWN_WORLDS.includes(n)))) {
     await ownWorlds()
     return { checks: c, times, inProcessDaemon, notes }
   }
@@ -277,13 +279,16 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
   return { checks: c, times, inProcessDaemon, notes }
 }
 
+/** The scenarios that build a world of their own (rehearsal (a) only): rehearseMacShaped, rehearseDoorHost. */
+const OWN_WORLDS = ['mac-shaped', 'door-host']
+
 /** The takeover's faults between machines (remote-takeover.ts), each a world of its own; `--only takeover` names all three. */
 const TAKEOVER_SCENARIOS = { 'takeover-kill': 'kill', 'takeover-cut': 'cut', 'takeover-sleep': 'sleep' } as const
 
 /** The work dir is short enough for every machine's leader relay socket (a check of its own). */
 export function shortEnough(c: Checks, w: RemoteWorld): boolean {
   const deep = (['a', 'b', 'h'] as const).map((k) => leaderRelaySocketPath(w.daemons[k].dir, 'any')).filter((p) => Buffer.byteLength(p) > RELAY_SOCKET_MAX_BYTES)
-  return c.add(`boot: the work dir is short enough for the leader relay's socket (${RELAY_SOCKET_MAX_BYTES} bytes at most)${w.shape === 'mac' ? ' (the Mac-shaped world)' : ''}`, deep.length === 0,
+  return c.add(`boot: the work dir is short enough for the leader relay's socket (${RELAY_SOCKET_MAX_BYTES} bytes at most)${w.shape === 'mac' ? ' (the Mac-shaped world)' : w.doorHost ? ' (the door world)' : ''}`, deep.length === 0,
     deep.length ? `${Buffer.byteLength(deep[0]!)} bytes: ${deep[0]}; use a shorter work dir` : '')
 }
 
@@ -291,11 +296,13 @@ export function shortEnough(c: Checks, w: RemoteWorld): boolean {
  * The boot every world takes: A leads on the three witnesses (init sets them up as an operator runs it), a seed on A,
  * and A's first batch at B's standby folder. Null when a boot check failed (the run stops there).
  */
-export async function bootWorld(c: Checks, w: RemoteWorld, o: { fillerGb?: number; filler?: FillerPlace; log: (s: string) => void; times: Record<string, string>; notes: string[] }): Promise<{ walnutId: string; s: Seeded } | null> {
+export async function bootWorld(c: Checks, w: RemoteWorld, o: { fillerGb?: number; filler?: FillerPlace; log: (s: string) => void; times: Record<string, string>; notes: string[]; prefix?: string }): Promise<{ walnutId: string; s: Seeded } | null> {
   const { log, times, notes, fillerGb } = o
+  // A world of its own may name its boot checks apart (the door world's); the shared and Mac-shaped worlds' read "boot: ...".
+  const boot = o.prefix ? `${o.prefix}: boot` : 'boot'
   const [, third] = w.witnessIds as [string, string, string]
   const started = await w.side(w.a).startServer('leader', 300_000)
-  if (!c.add('boot: A starts (non-ephemeral, its own daemon, its links to B and H through proxies)', started.ok, started.why ?? '')) return null
+  if (!c.add(`${boot}: A starts (non-ephemeral, its own daemon, its links to B and H through proxies)`, started.ok, started.why ?? '')) return null
   const walnutId = (await instanceIdAt(w.a.home))!
   await w.startWitnessServices(walnutId)
   const init1 = await w.cli(w.a, ['leader', 'witnesses', 'init'], w.a.env)
@@ -309,15 +316,15 @@ export async function bootWorld(c: Checks, w: RemoteWorld, o: { fillerGb?: numbe
   // shape: w-h's door answered init's reads only and closes now (nobody reaches a dev box's door from the Mac).
   const setupClosed = w.wayC && w.shape !== 'mac' ? true : await w.endSetupLink().catch(() => false)
   if (!w.wayC && setupClosed) notes.push(`${w.kind === 'two-machines' ? '(b)' : 'this run'} did not use way c: after the one-time setup of w-b (over a setup-only link to its machine, closed right after init), A reached w-b only through its door (w-b's host replica on ${w.label})`)
-  if (!c.add(`boot: init sets up w-a and w-k from nothing, A leads, init again adds ${third} ${w.shape === 'mac' ? 'over A\'s link to H\'s service (way c), and w-h\'s door closes for good' : w.wayC ? 'over A\'s link to B\'s service' : 'over a setup-only link to its machine, closed after it (no way c from here on)'}; all three hold A`, leads === true && init2.code === 0 && allThree && setupClosed,
+  if (!c.add(`${boot}: init sets up w-a and w-k from nothing, A leads, init again adds ${third} ${w.shape === 'mac' ? 'over A\'s link to H\'s service (way c), and w-h\'s door closes for good' : w.wayC ? 'over A\'s link to B\'s service' : 'over a setup-only link to its machine, closed after it (no way c from here on)'}; all three hold A`, leads === true && init2.code === 0 && allThree && setupClosed,
     `init 1 exit ${init1.code}, A leads ${leads === true}, init 2 exit ${init2.code}, setup link closed ${setupClosed}: ${last(init2.out, 4)}${init2.code === 0 ? '' : ` (init 1: ${last(init1.out, 4)})`}`)) return null
   if (fillerGb) await writeFiller(w.a.home, fillerGb, log, o.filler)
   const s = await seed(w, w.a, 8)
-  c.add('boot: seed on A (tasks, notes, a plugin file, a routine)', s.tasks.length === 8 && !!s.cronId)
+  c.add(`${boot}: seed on A (tasks, notes, a plugin file, a routine)`, s.tasks.length === 8 && !!s.cronId)
   const t0 = Date.now()
   const b1 = await waitForBatch(w.b.standbyDir, t0, fillerGb ? 7_200_000 : 180_000).catch(() => 0)
-  times['first standby batch over the copy link'] = `${((Date.now() - t0) / 1000).toFixed(1)} s`
-  c.add('boot: A\'s standby batches reach B\'s standby folder over A\'s link to B\'s daemon (standby.host)', b1 > 0, `batch ${b1}; ${w.links.copy.accepted()} connection(s) through the copy link`)
+  times[o.prefix ? `${o.prefix}: first standby batch over the copy link` : 'first standby batch over the copy link'] = `${((Date.now() - t0) / 1000).toFixed(1)} s`
+  c.add(`${boot}: A's standby batches reach B's standby folder over A's link to B's daemon (standby.host)`, b1 > 0, `batch ${b1}; ${w.links.copy.accepted()} connection(s) through the copy link`)
   return { walnutId, s }
 }
 
@@ -1568,6 +1575,29 @@ async function homeSessions(x: Ctx): Promise<void> {
     const file = transcriptIn(L, L.home, sid)
     c.add(`${label}: after the switch back the ${name} session goes on on ${L.id}, the same id, with every turn of both machines`, !!row && a.ok && (await text(file))?.includes(`ROUND home on B ${name}`) === true,
       `${a.why}; cwd ${row?.cwd}; ${file}`)
+  }
+}
+
+/** The door-host scenario's helpers (door-host-rehearsal.ts) over its world: this file's own, passed in. */
+function doorKit(c: Checks, w: RemoteWorld, o: { log: (s: string) => void; times: Record<string, string>; notes: string[] }): DoorKit {
+  let x: Ctx | null = null
+  const ctx = (): Ctx => { if (!x) throw new Error('the door world is not booted'); return x }
+  return {
+    shortEnough: () => shortEnough(c, w),
+    boot: async (label) => {
+      const b = await bootWorld(c, w, { ...o, prefix: label })
+      if (!b) return null
+      x = { c, w, roles: { leader: w.a, other: w.b }, carried: { tasks: [...b.s.tasks], notes: [...b.s.notes], pluginFiles: [...b.s.pluginFiles] }, times: o.times, log: o.log, catchUpMs: catchUpBoundMs(0), seen: null }
+      return { walnutId: b.walnutId, roles: x.roles }
+    },
+    sessionTurn: (m, t) => sessionTurn(w, m, t),
+    answersOn: (m, sid) => answersOn(w, m, sid),
+    hostsConnected: (m, hosts) => hostsConnected(w, m, hosts),
+    writeAndBatch: (label) => writeAndBatch(ctx(), label),
+    runSwitch: (label, env) => runSwitch(ctx(), label, { env }),
+    resume: async (m) => { const r = await switchCmd(w, m, ['--resume']); return { ...r, target: await targetDone(r.state) } },
+    oneLeader: (label, m) => oneLeader(ctx(), label, m),
+    everyWitnessHoldsLeader: (label, walnutId) => everyWitnessHoldsLeader(ctx(), label, walnutId),
   }
 }
 

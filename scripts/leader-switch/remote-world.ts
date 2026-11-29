@@ -32,6 +32,15 @@
  * and w-a has no door anybody else reaches (the dev box's door is out of the Mac's reach): the leader reaches it by
  * way a, a later leader by way c over its link to A's host service.
  *
+ * The door world (WorldOptions.doorHost, rehearsal (a) only, shape 'dev'): H is a door host. Its daemon is a service
+ * launcher's entry (launcher-ops.ts startLauncher), its install root and every other place of it in H's folder. A's own
+ * host-server manager sets H's follower up there (hosts.machine-h.server on; WALNUT_HOST_SERVER_APP_DIR, the test knob
+ * tests/helpers/replica-cluster.ts uses, stands in for an install: an app dir in H's folder that runs this tree's CLI),
+ * and once H is switched to its one Walnut service (DoorHost.serve) that service holds H's runtime, runs its session
+ * side and, issued its door credential by A, dials A's door for hosts (`session.host_door_urls`). B's follower is off
+ * there (A's manager would now set one up on B too, where the other worlds' manager fails on the transport). Only that
+ * world has any of it: every other world's H is the plain daemon above.
+ *
  * Every link is a startSilentLinkProxy on THIS computer (the cuts and slowdowns are the same code in both
  * rehearsals): A to B's, A to H's, B to A's and B to H's daemon; each door (w-a, w-b, w-k: a door is one proxy, so
  * its cut is that witness out of reach for every machine); in (a), A to B's host service (way c). Each machine's
@@ -61,6 +70,8 @@ import type { StartResult } from '../../src/core/leader/switch/side.js'
 import { LOCAL, type MachineIO } from './machine-io.js'
 import { freePort } from '../lib/free-port.mjs'
 import type { SideCall } from './machine-ops.js'
+import type { ServeResult } from './launcher-ops.js'
+import type { FolderProcess } from '../../src/lib/home-processes.js'
 
 /** A machine's daemon: its dir and bin there, its handle in the ops that keep it, its first door port. */
 export interface MachineDaemon { dir: string; bin: string; handle: string; pid: number; port: number }
@@ -74,6 +85,23 @@ export interface MachineSide {
   runningPid(): Promise<number | null>
   /** The pid of the standby of its handed-over home, or null. */
   standbyPid(): Promise<number | null>
+}
+
+/**
+ * The door world's H (see the top of this file). Every path is on this computer (H always is), inside H's folder.
+ */
+export interface DoorHost {
+  /** H's install root (its WALNUT_DAEMON_STATE_DIR): its service-mode.json, its follower specs, its launcher marks. */
+  installRoot: string
+  /** The output of every entry the launcher started. */
+  log: string
+  /** H switched to its one Walnut service, as `walnut daemon update --serve` switches a host (launcher-ops.ts serveLauncher). */
+  serve(timeoutMs: number): Promise<ServeResult>
+  /**
+   * The launcher stopped: no new start, then its entry by its recorded pid. Every entry it started, and every process
+   * still running under H's folder a few seconds later (none: the launcher left nothing behind). Once; again: the same answer.
+   */
+  stop(): Promise<{ starts: number[]; left: FolderProcess[] }>
 }
 
 /** A machine's server started by hand (world.ts ByHand), on that machine. */
@@ -110,6 +138,8 @@ export interface RemoteWorld {
   companion: CloudBoxReplica
   /** The links, each a proxy here: `copy` is A to B's daemon (the copy link). */
   links: { copy: SilentLinkProxy; aToH: SilentLinkProxy; bToA: SilentLinkProxy; bToH: SilentLinkProxy; doorA: SilentLinkProxy; doorB: SilentLinkProxy; doorK: SilentLinkProxy; aToBService: SilentLinkProxy | null; doorH: SilentLinkProxy | null; aToHService: SilentLinkProxy | null }
+  /** The door world's H (WorldOptions.doorHost), else null. */
+  doorHost: DoorHost | null
   /** The TLS fronts of the doors (H's in shape 'mac' only). */
   fronts: { a: TlsFront; b: TlsFront; k: TlsFront; h: TlsFront | null }
   /** The witnesses of the list, in its order. */
@@ -228,6 +258,8 @@ export interface WorldOptions {
   takeover?: Record<string, unknown>
   /** More env of machine A's and B's processes (a path in it is one on that machine): the rehearsal's cut file. */
   machineEnv?: (m: Machine) => Record<string, string>
+  /** The door world (the top of this file): H's daemon under a service launcher, its service dialing A's door. Rehearsal (a), shape 'dev' only. */
+  doorHost?: boolean
 }
 
 /** Rehearsal (a): B on this computer, a folder beside A's. */
@@ -254,6 +286,8 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
   const inProcessDaemon = opts.inProcessDaemon ?? 'default'
   const mac = opts.shape === 'mac'
   if (mac && place.kind !== 'one-box') throw new Error('the Mac shape is rehearsal (a)\'s only')
+  const doorWorld = opts.doorHost === true
+  if (doorWorld && (mac || place.kind !== 'one-box')) throw new Error('the door world is rehearsal (a)\'s only, in the dev shape')
   const log = opts.log ?? (() => {})
   fs.mkdirSync(root, { recursive: true, mode: 0o700 })
   const cert = makeLoopbackCert(path.join(root, 'tls'))
@@ -294,7 +328,11 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       const dir = path.join(m.dir, 'daemon')
       // The built standalone twin: the very daemon this machine's server adopts as its own (same build).
       // It dials the companion's bridge through w-k's TLS front: it trusts the loopback certificate.
-      const d = await io.op('startDaemon', { dir, home: m.dir, bin, env: { NODE_EXTRA_CA_CERTS: m === b ? certB : cert.certFile, ...(m === b ? place.envExtra : {}) } })
+      // The door world's H: the launcher's entry instead, with the host's switch on (WALNUT_HOST_RUNS_SESSIONS), as
+      // tests/helpers/host-judge-cluster.ts runs its host, so its service's session side (which dials the door) is up.
+      const d = doorWorld && m === h
+        ? await io.op('startLauncher', { dir, state: path.join(h.dir, 'install'), home: h.dir, bin, log: path.join(h.dir, 'launcher-entry.log'), env: { NODE_EXTRA_CA_CERTS: cert.certFile, WALNUT_HOST_RUNS_SESSIONS: '1' } })
+        : await io.op('startDaemon', { dir, home: m.dir, bin, env: { NODE_EXTRA_CA_CERTS: m === b ? certB : cert.certFile, ...(m === b ? place.envExtra : {}) } })
       daemons[k] = { dir, bin, handle: d.handle, pid: d.pid, port: d.port }
       log(`daemon ${m.id} on ${d.port} (${io.where})`)
       stops.push(async () => { await io.op('stopKept', d.handle).catch(() => {}) })
@@ -366,9 +404,16 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
     a.start = await server(a)
     b.start = await server(b)
     // Shape 'mac': H's one service, as the host-server manager would run it there (host-services.ts), with its witness.
-    const hostServices = mac ? { WALNUT_REHEARSAL_HOST_SERVICES: JSON.stringify({ [h.id]: { port: await freePort(), dir: h.dir, env: { HOME: h.dir, WALNUT_MACHINE_ID_FILE: h.idFile, WALNUT_CAPABILITIES: 'witness-door', NODE_EXTRA_CA_CERTS: cert.certFile } } }) } : {}
+    const hostServices: Record<string, string> = mac ? { WALNUT_REHEARSAL_HOST_SERVICES: JSON.stringify({ [h.id]: { port: await freePort(), dir: h.dir, env: { HOME: h.dir, WALNUT_MACHINE_ID_FILE: h.idFile, WALNUT_CAPABILITIES: 'witness-door', NODE_EXTRA_CA_CERTS: cert.certFile } } }) } : {}
+    // The door world: A's manager installs from an app dir in H's folder, into a host root under each host's HOME (the
+    // same place as the other worlds' for A's own, a.dir/host-root, and H's in H's folder), and offers H the one service.
+    let doorA: Record<string, string> = {}
+    if (doorWorld) {
+      writeAppDir(path.join(h.dir, 'app'), 'source')
+      doorA = { WALNUT_HOST_SERVER_APP_DIR: path.join(h.dir, 'app'), WALNUT_HOST_SERVER_ROOT: '$HOME/host-root', WALNUT_SERVICE_LAUNCHER: '1', WALNUT_HOST_SERVICE_OFFER: '1' }
+    }
     const witnessLinks = { ...(links.aToBService ? { [b.id]: links.aToBService.port } : {}), ...(links.aToHService ? { [h.id]: links.aToHService.port } : {}) }
-    a.env = machineEnv(a, 'a', { [b.id]: routeFromA(b, links.copy), [h.id]: routeFromA(h, links.aToH) }, { ...(Object.keys(witnessLinks).length ? { WALNUT_REHEARSAL_WITNESS_LINKS: JSON.stringify(witnessLinks) } : {}), ...hostServices })
+    a.env = machineEnv(a, 'a', { [b.id]: routeFromA(b, links.copy), [h.id]: routeFromA(h, links.aToH) }, { ...(Object.keys(witnessLinks).length ? { WALNUT_REHEARSAL_WITNESS_LINKS: JSON.stringify(witnessLinks) } : {}), ...hostServices, ...doorA })
     b.env = machineEnv(b, 'b', { [a.id]: routeFromB(a, links.bToA), [h.id]: routeFromB(h, links.bToH) }, { ...hostServices, ...(followerApp ? { WALNUT_HOST_SERVER_APP_DIR: followerApp } : {}) })
     // Its door for hosts (the leader's /host-door, ws:// to loopback): the handover's host steps run only when the new leader names one.
     const m = (x: Machine) => ({ id: x.id, home: x.home, standby_dir: x.standbyDir, port: x.port, start_command: x.start, env: x.env, host_key: x.id, doors: [`ws://127.0.0.1:${x.port}/host-door`] })
@@ -381,9 +426,11 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       // The copy goes to B over A's link to B's daemon (the copy link kind daemon); B's program runs `standby receive` there.
       standby: { dir: b.standbyDir, host: b.id, walnut: place.walnut, interval_seconds: 5 },
       // Shape 'mac': H's follower is the person's choice (not the default), so the manager, which cannot install it here,
-      // never takes down the one host-services.ts keeps.
+      // never takes down the one host-services.ts keeps. The door world: H's on, B's off (the top of this file).
       // Shape 'dev': no follower by default (B could start one now, followerApp): a check that wants one turns it on.
-      hosts: { [a.id]: { hostname: a.id, ...(followerApp ? { server: { enabled: false } } : {}) }, [b.id]: { hostname: b.id }, [h.id]: { hostname: h.id, ...(mac ? { server: { enabled: true } } : followerApp ? { server: { enabled: false } } : {}) } },
+      hosts: { [a.id]: { hostname: a.id, ...(followerApp ? { server: { enabled: false } } : {}) }, [b.id]: { hostname: b.id, ...(doorWorld ? { server: { enabled: false } } : {}) }, [h.id]: { hostname: h.id, ...(mac || doorWorld ? { server: { enabled: true } } : followerApp ? { server: { enabled: false } } : {}) } },
+      // The door world: A's door for hosts, which H's service dials once A issued it its door credential (leader-issue.ts).
+      ...(doorWorld ? { session: { host_door_urls: [`ws://127.0.0.1:${a.port}/host-door`] } } : {}),
       cloud_bridge: { url: `wss://127.0.0.1:${fronts.k.port}/bridge` },
       leader_switch: {
         witnesses: mac ? [
@@ -429,8 +476,27 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       })
       return { status: res.status, json: await res.json().catch(() => null), headers: res.headers }
     }
+    let doorStopped: ReturnType<DoorHost['stop']> | null = null
+    const doorHost: DoorHost | null = doorWorld ? {
+      installRoot: path.join(h.dir, 'install'),
+      log: path.join(h.dir, 'launcher-entry.log'),
+      async serve(timeoutMs) {
+        const r = await LOCAL.op('serveLauncher', daemons.h.handle, { walnutId: world.walnutId, timeoutMs })
+        if (r.ok && r.pid) Object.assign(daemons.h, { pid: r.pid, port: localDaemonPort(daemons.h)() })
+        return r
+      },
+      stop: () => (doorStopped ??= (async () => {
+        const { starts } = await LOCAL.op('launcherEntries', daemons.h.handle)
+        await LOCAL.op('stopKept', daemons.h.handle)
+        // What an entry started ends with it (the follower the daemon ran until the service took over, a command's
+        // job): a few seconds for it to go before what is left counts.
+        let left = await LOCAL.op('processesIn', [h.dir])
+        for (let i = 0; i < 40 && left.length; i++) { await new Promise((r) => setTimeout(r, 250)); left = await LOCAL.op('processesIn', [h.dir]) }
+        return { starts, left }
+      })()),
+    } : null
     const world: RemoteWorld = {
-      root, shape: mac ? 'mac' : 'dev', kind: place.kind, label: place.label, wayC: place.wayC, followerApp, a, b, h, daemons, companion, links, fronts,
+      root, shape: mac ? 'mac' : 'dev', kind: place.kind, label: place.label, wayC: place.wayC, followerApp, a, b, h, daemons, companion, links, fronts, doorHost,
       witnessIds: mac ? ['w-a', 'w-h', 'w-k'] : ['w-a', 'w-b', 'w-k'],
       witnessRoot: {
         'w-a': path.join(a.dir, 'leader-witness'), [mac ? 'w-h' : 'w-b']: path.join(mac ? h.dir : b.dir, 'leader-witness'),
@@ -518,6 +584,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         await wmH?.close().catch(() => {})
         await Promise.all(Object.values(fronts).map((f) => f?.close().catch(() => {})))
         await Promise.all(all.map((p) => p.close().catch(() => {})))
+        await doorHost?.stop().catch(() => {})
         for (const s of stops) await s()
         await companion.stop().catch(() => {})
         // What the daemons started outlives them (a host service the handover configured, a CLI): every process left whose HOME is a machine here.

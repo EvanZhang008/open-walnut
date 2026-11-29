@@ -7,9 +7,10 @@
  *
  *   connect()           a routed host is dialled straight to its port (the DaemonConnection's direct dial)
  *   reconnect()         the same dial again, after a drop (a direct dial has no ssh to rebuild)
- *   runRemoteScript()   the host server manager's one probe (which ports are free, asked of this runtime)
- *                       runs in a local shell with that machine's HOME and PATH: the test transport is
- *                       this computer. Any other remote script for a routed host is refused
+ *   runRemoteScript()   the host server manager's probes (which ports are free, asked of this runtime; and
+ *                       where the host's home is, for a host root under $HOME: the door world's) run in a
+ *                       local shell with that machine's HOME and PATH: the test transport is this
+ *                       computer. Any other remote script for a routed host is refused
  *   eager               the console rehearsal's old machine: its link is put in the pool once a second
  *                       while this server is no trial start (console-world.ts), as a pooled ssh link is
  *
@@ -40,10 +41,12 @@ export async function routeDaemonLinks(routes: Record<string, DaemonRoute>): Pro
   }
   const runRemoteScript = proto.runRemoteScript!
   const runtimeQ = `'${process.execPath}' `
+  // manager.ts ensureInstalled asks it only for a root under $HOME (WALNUT_HOST_SERVER_ROOT=$HOME/...); every other world names an absolute root.
+  const homeProbe = 'printf %s "$HOME"'
   proto.runRemoteScript = function (this: Conn, script: unknown, timeoutMs: unknown = 30_000) {
     const r = route(this)
     if (!r) return runRemoteScript.call(this, script, timeoutMs)
-    if (typeof script !== 'string' || !script.startsWith(runtimeQ)) return Promise.reject(new Error('the test transport runs only the host server probes'))
+    if (typeof script !== 'string' || !(script.startsWith(runtimeQ) || script === homeProbe)) return Promise.reject(new Error('the test transport runs only the host server probes'))
     return new Promise((resolve, reject) => execFile('/bin/sh', ['-c', script], { timeout: Number(timeoutMs), env: { PATH: r.path ?? process.env.PATH ?? '', HOME: r.home } },
       (err, stdout) => (err ? reject(err) : resolve(String(stdout).trim()))))
   }

@@ -16,6 +16,7 @@ import { randomBytes, randomFill } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
 import type { MachinePlace } from '../../src/core/leader/switch/settings.js'
 import { FAULT_OPS, tcpListeners } from './machine-ops-faults.js'
+import { launcherOps } from './launcher-ops.js'
 
 /** This repo's root on the machine the operation runs on (its own checkout, or B's staged code). */
 const REPO = path.resolve(import.meta.dirname, '../..')
@@ -25,6 +26,9 @@ interface Kept { pid: number; stop: () => Promise<void>; log?: () => string }
 const kept = new Map<string, Kept>()
 const setupWitnesses = new Map<string, { walnutId: string | null; close(): Promise<void> }>()
 let nextHandle = 1
+/** Keep a process under a new handle (`<prefix>-<n>`), which stopKept and stopAllKept stop: the handle. */
+function keep(prefix: string, k: Kept): string { const handle = `${prefix}-${nextHandle++}`; kept.set(handle, k); return handle }
+async function stopKept(handle: string): Promise<void> { const k = kept.get(handle); kept.delete(handle); await k?.stop() }
 
 /** A process's start in clock ticks since boot (/proc/<pid>/stat field 22), or null (gone, or no /proc). */
 export function startTick(pid: number): number | null {
@@ -418,19 +422,18 @@ export const OPS = {
     const { startHostDaemon } = await import('../../tests/helpers/replica-cluster.js')
     const d = await startHostDaemon('standalone', o.dir, o.home, o.bin, true, { env: o.env })
     recordStart('daemon', d.pid, [`daemon-${process.platform}-${process.arch}`, '--start'])
-    const handle = `daemon-${nextHandle++}`
-    kept.set(handle, { pid: d.pid, stop: async () => { await stopOne(d.pid, 10_000).catch(() => {}) } })
+    const handle = keep('daemon', { pid: d.pid, stop: async () => { await stopOne(d.pid, 10_000).catch(() => {}) } })
     return { handle, port: d.port, pid: d.pid }
   },
+  ...launcherOps({ keep, stopKept, recordStart, stopOne, listenersUnder: (root: string): Array<{ pid: number; addr: string }> => OPS.listenersUnder(root) }),
   /** This machine's host replica serving its witness's direct door (witness-machines.ts startHostReplicaDoor): kept here, its handle. */
   startService: async (o: { base: string; machineDir: string; machineId: string; walnutId: string; witness: string; env?: Record<string, string> }): Promise<{ handle: string; port: number; pid: number }> => {
     const { startHostReplicaDoor } = await import('../../tests/helpers/witness-machines.js')
     // On the other machine (rehearsal (b)) nothing signals a group: the replica alone, its children left to the cleanup.
     const r = await startHostReplicaDoor({ ...o, ...(agentRoot ? { pidOnly: true } : {}) })
     recordStart('service', r.proc.pid, ['walnut', 'web', '--replica', '--dev'])
-    const handle = `service-${nextHandle++}`
     const pid = r.proc.pid!
-    kept.set(handle, { pid, stop: agentRoot ? async () => { await stopOne(pid, 10_000).catch(() => {}) } : r.stop, log: r.log })
+    const handle = keep('service', { pid, stop: agentRoot ? async () => { await stopOne(pid, 10_000).catch(() => {}) } : r.stop, log: r.log })
     return { handle, port: r.port, pid: r.proc.pid! }
   },
   /**
@@ -443,9 +446,8 @@ export const OPS = {
   startSetupWitness: async (o: { host: string; root: string }): Promise<{ handle: string; port: number }> => {
     const { startWitnessMachine } = await import('../../tests/helpers/witness-machines.js')
     const m = await startWitnessMachine({ host: o.host, root: o.root, walnutId: null })
-    const handle = `setup-witness-${nextHandle++}`
+    const handle = keep('setup-witness', { pid: process.pid, stop: async () => { setupWitnesses.delete(handle); await m.close() } })
     setupWitnesses.set(handle, m)
-    kept.set(handle, { pid: process.pid, stop: async () => { setupWitnesses.delete(handle); await m.close() } })
     return { handle, port: m.port }
   },
   /** The Walnut the setup-only link answers (known after A's first boot). */
@@ -453,7 +455,7 @@ export const OPS = {
   /** The output a kept process wrote so far. */
   keptLog: (handle: string): string => kept.get(handle)?.log?.() ?? '',
   /** Stop a kept process. */
-  stopKept: async (handle: string): Promise<void> => { const k = kept.get(handle); kept.delete(handle); await k?.stop() },
+  stopKept,
   /** Stop every kept process (the agent's end). */
   stopAllKept: async (): Promise<void> => { for (const h of [...kept.keys()]) { const k = kept.get(h); kept.delete(h); await k?.stop().catch(() => {}) } },
   // ---- the org-node rehearsals' own (machine-ops-faults.ts) ----
