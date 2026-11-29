@@ -25,7 +25,7 @@ import {
   isRelayablePluginPath, MAX_PLUGIN_HTTP_BODY_BYTES, PLUGIN_HTTP_METHODS, PluginHttpRuleError, relayedPluginHeaders,
 } from './plugin-http-rules.js'
 import { BACKEND_OP_PATH, BACKEND_OPS_PATH, PLUGIN_BACKEND_PURPOSE } from '../../lib/plugin-backend-names.js'
-import { pluginBackendHeldOn } from './backend-elsewhere.js'
+import { pluginBackendElsewhere, pluginBackendHeldOn } from './backend-elsewhere.js'
 import type { PluginHttpRelayRequest, PluginHttpRelayResponse } from '../../web/routes/plugin-runtime-bridge.js'
 
 /** How long a forward waits with nothing moving, as a plugin job's route does (plugin-jobs/serve.ts). */
@@ -36,6 +36,11 @@ const RETRY_AFTER_S = 5
 export interface BackendForwardDeps {
   /** The host `pluginId` runs on now, held here (backend-elsewhere.ts), or null. */
   heldOn(pluginId: string): string | null
+  /**
+   * Why `pluginId` is held here though no host runs it now (its boot hold, the record's hold), or
+   * null: its routes answer 503 with these words, never the 404 of a plugin that does not exist.
+   */
+  elsewhere?(pluginId: string): string | null
   /** A stream to that host's replica, or null when the host is not connected. */
   open(hostKey: string): Promise<Duplex> | null
   /** The words' names: the plugin's own name, the host's label. */
@@ -59,7 +64,10 @@ function awayError(deps: BackendForwardDeps, pluginId: string, host: string, kin
 /** One request to the replica that runs `pluginId`, over a fresh stream, within the deadline. */
 async function exchange(deps: BackendForwardDeps, pluginId: string, method: string, route: string, body: Buffer | null, failMethod = method, headers?: Record<string, string>): Promise<Response> {
   const host = deps.heldOn(pluginId)
-  if (!host) throw new JobRouteError(`${deps.pluginName(pluginId)} does not run on another machine now`, 503, RETRY_AFTER_S)
+  if (!host) {
+    const why = deps.elsewhere?.(pluginId) ?? null
+    throw new JobRouteError(why ? `${deps.pluginName(pluginId)} does not run on this machine now: ${why}` : `${deps.pluginName(pluginId)} does not run on another machine now`, 503, RETRY_AFTER_S)
+  }
   const timeoutMs = deps.timeoutMs ?? BACKEND_FORWARD_TIMEOUT_MS
   let stream: Duplex
   try {
@@ -175,6 +183,7 @@ export async function serverBackendForwardDeps(): Promise<BackendForwardDeps> {
   readLabels()
   return {
     heldOn: pluginBackendHeldOn,
+    elsewhere: pluginBackendElsewhere,
     open: (hostKey) => hosts.hostServerLink(hostKey)?.openStream('follower', PLUGIN_BACKEND_PURPOSE) ?? null,
     pluginName: (id) => { readLabels(); return getPluginLifecycleRecords(registry).find((r) => r.id === id)?.name || id },
     hostLabel: (hostKey) => labels.get(hostKey) ?? hostKey,
@@ -183,12 +192,18 @@ export async function serverBackendForwardDeps(): Promise<BackendForwardDeps> {
 
 /**
  * The dispatcher's forward for placed backends (web/plugin-route-dispatcher.ts `forwards`): it
- * serves a plugin exactly while the runner holds it here for another machine.
+ * serves a plugin exactly while the runner holds it here for another machine, also before that
+ * machine reports it (a boot hold) or with no machine running it (the record's hold): then a 503
+ * that says why. 2026-11-29, the plugin backend rehearsal: a held relay's routes answered 404 for the
+ * seconds after the leader restarted, until the old machine's first report.
  */
 export function backendRouteForward(deps?: BackendForwardDeps): { serves(pluginId: string): boolean; forward(r: PluginHttpRelayRequest): Promise<PluginHttpRelayResponse> } {
   let ready: Promise<BackendForwardDeps> | null = deps ? Promise.resolve(deps) : null
   return {
-    serves: (pluginId) => (deps ?? { heldOn: pluginBackendHeldOn }).heldOn(pluginId) !== null,
+    serves: (pluginId) => {
+      const d = deps ?? { heldOn: pluginBackendHeldOn, elsewhere: pluginBackendElsewhere }
+      return d.heldOn(pluginId) !== null || (d.elsewhere?.(pluginId) ?? null) !== null
+    },
     forward: async (r) => forwardBackendRoute(await (ready ??= serverBackendForwardDeps()), r),
   }
 }

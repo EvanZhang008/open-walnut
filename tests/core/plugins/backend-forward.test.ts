@@ -173,6 +173,21 @@ describe('a placed plugin\'s routes, forwarded', () => {
     held = false
     expect((await request(app).get('/api/plugins/acme/status')).status).toBe(404)
   })
+
+  it('held with no machine running it yet (a boot hold, the record\'s hold): 503 with the words, never a 404', async () => {
+    const why = 'Placed on Marina, the machine that led before the switch: it waits for that machine to say whether it runs it there.'
+    const forward = backendRouteForward(deps({ heldOn: () => null, elsewhere: (id) => (id === 'acme' ? why : null) }))
+    const leader = new IntegrationRegistry()
+    const app = express()
+    app.use('/api/plugins/:pluginId', createPluginBodyParser(leader, false, forward.serves))
+    app.use('/api/plugins', createPluginRouteDispatcher(leader, { forwards: forward }))
+    app.use((_req, res) => { res.status(404).json({ error: 'not here' }) })
+    const held = await request(app).post('/api/plugins/acme/send').send({ k: 1 })
+    expect(held.status).toBe(503)
+    expect(held.headers['retry-after']).toBe('5')
+    expect(held.body.error).toBe(`Acme does not run on this machine now: ${why}`)
+    expect((await request(app).get('/api/plugins/zeta/status')).status).toBe(404)
+  })
 })
 
 describe('a placed plugin\'s agent tools, forwarded', () => {
