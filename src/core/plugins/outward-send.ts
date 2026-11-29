@@ -35,6 +35,8 @@ interface PluginScope {
   pluginId: string
   /** Walnut's own call made while a plugin's code awaits it (asWalnut): no write of the plugin's. */
   walnut?: true
+  /** A read its service takes as a request that may write (asAccountRead): it goes, uncounted. */
+  read?: true
   /** The leader counted a send for this scope (withOutwardSend): its writes may go. */
   approved: boolean
   /** Writes the network guard let through in this scope. */
@@ -58,6 +60,21 @@ export function asWalnut<T>(fn: () => T): T {
   return scopes.run({ pluginId: '', walnut: true, approved: false, writes: 0 }, fn)
 }
 
+/**
+ * `fn`, a read of a placed built-in plugin that its service takes as a request that may write: a
+ * token refresh (an OAuth POST, MSAL's silent renewal), a CalDAV PROPFIND or REPORT. On a host
+ * replica that runs the plugin for its leader the network guard lets such a request go outside a
+ * counted send, and counts it as no write of a send around it; it is still the plugin's code, so a
+ * child process and a write into the handed-over home stay refused. A refreshed credential it brings
+ * back is noticed as before (credential-places.ts), which keeps the leader from running the plugin
+ * itself. Outside a plugin's scope (the leader, every other server) it is `fn()`.
+ */
+export function asAccountRead<T>(fn: () => T): T {
+  const scope = scopes.getStore()
+  if (!scope || scope.walnut) return fn()
+  return scopes.run({ pluginId: scope.pluginId, read: true, approved: false, writes: 0 }, fn)
+}
+
 /** Whether the running code is Walnut's own call inside asWalnut. */
 export function inWalnutCall(): boolean {
   return scopes.getStore()?.walnut === true
@@ -79,7 +96,7 @@ export function currentPluginId(): string | null {
 export function placedPluginWriteRefusal(toAccount: boolean): string | null | undefined {
   const scope = scopes.getStore()
   if (!scope) return undefined
-  if (scope.walnut) return null
+  if (scope.walnut || scope.read) return null
   if (scope.approved) { scope.writes += 1; return null }
   if (!toAccount) return undefined
   return `${scope.pluginId} wrote to an account with no send id: this machine runs it for Walnut's leader, which counts each send once under an id the plugin names (withOutwardSend), so nothing was sent.`

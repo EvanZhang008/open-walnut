@@ -20,7 +20,8 @@
  *
  * On a host replica that runs a plugin for its leader (the experiment plugin_backend_on_host,
  * replica/leader-sends.ts) the same wrappers refuse a write of a placed plugin's code, built-in
- * plugins included, unless it runs inside a send the leader counted (outward-send.ts withOutwardSend).
+ * plugins included, unless it runs inside a send the leader counted (outward-send.ts withOutwardSend)
+ * or is a read its service takes as a write (asAccountRead: a token refresh, a CalDAV read).
  * There the plugin is found by the scope (an AsyncLocalStorage) the loader runs every function the
  * plugin hands to Walnut in (markPluginFn with a plugin id), not by a frame: a built-in plugin has
  * no directory of its own in the compiled build, and a scope follows awaits and timers. On such a

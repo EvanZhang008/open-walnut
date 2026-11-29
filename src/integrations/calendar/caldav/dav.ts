@@ -30,6 +30,7 @@
  */
 import { Parser } from 'htmlparser2';
 import { CalendarHelperError } from '../../../core/calendar/helper-error.js';
+import { asAccountRead } from '../../../core/plugins/outward-send.js';
 import { isLoopbackHost, isPrivateAddress, resolvesPrivate, sameSite, type LookupAll } from './net-policy.js';
 
 export const DAV_TIMEOUT_MS = 15_000;
@@ -206,13 +207,15 @@ async function davRequestOnce(creds: DavCredentials | null, token: string | null
     };
     let res: Response;
     try {
-      res = await fetchImpl(url.toString(), {
+      const send = () => fetchImpl(url.toString(), {
         method: req.method,
         headers,
         body: req.body,
         redirect: 'manual',
         signal: AbortSignal.timeout(req.timeoutMs ?? DAV_TIMEOUT_MS),
       });
+      // PROPFIND and REPORT only read: a placed calendar's read goes as one (outward-send.ts).
+      res = await (READS.has(req.method) ? asAccountRead(send) : send());
     } catch (err) {
       const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
       throw new CalendarHelperError(

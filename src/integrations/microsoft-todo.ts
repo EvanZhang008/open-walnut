@@ -7,6 +7,7 @@ import { readJsonFile, writeJsonFile } from '../utils/fs.js';
 import { getConfig } from '../core/config-manager.js';
 import { settingsAsLoaded } from '../core/plugins/backend-load.js';
 import { seededCredentialFile } from '../core/plugins/credential-overlay.js';
+import { asAccountRead } from '../core/plugins/outward-send.js';
 import { log } from '../logging/index.js';
 import type { Task, TaskPhase, TaskPriority, TaskStatus } from '../core/types.js';
 import { deriveStatusFromPhase, migratePhase } from '../core/phase.js';
@@ -519,10 +520,11 @@ export async function getAccessToken(): Promise<string> {
   let failure: { kind: PluginAuthFailureKind; code?: string; message: string } | null = null;
   if (accounts.length > 0) {
     try {
-      const result = await app.acquireTokenSilent({
+      // A renewal writes nothing of the person's: a placed plugin's renewal goes as a read (outward-send.ts).
+      const result = await asAccountRead(() => app.acquireTokenSilent({
         scopes: SCOPES,
         account: accounts[0],
-      });
+      }));
       if (result) {
         await saveTokenCache(app, result.accessToken, result.expiresOn);
         authMemory.lastFailure = null;

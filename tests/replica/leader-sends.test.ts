@@ -298,6 +298,47 @@ describe("a placed plugin's own network writes (the guard)", () => {
     expect(leaves).toEqual(['GET https://api.example.invalid/read', 'POST http://127.0.0.1:9/x', 'POST https://api.example.invalid/walnut'])
   })
 
+  // 2026-11-29, the sends fork: a placed calendar or To-Do lost its sign-in within the hour, since a
+  // token refresh is a POST and the calendar's CalDAV reads are PROPFIND and REPORT, all refused here.
+  it('a read its service takes as a write goes as a read (a token refresh, a CalDAV REPORT), and a PUT is still refused', async () => {
+    install()
+    const { refreshAccessToken } = await import('../../src/core/oauth/desktop-oauth.js')
+    const { davRequest } = await import('../../src/integrations/calendar/caldav/dav.js')
+    const provider = { name: 'Acme ID', what: 'the Acme calendar', again: 'Sign in again.', scopes: ['read'], endpoints: () => ({ auth: 'https://id.example.invalid/auth', token: 'https://id.example.invalid/token' }) }
+    const tokens = { access_token: 'fake-access', refresh_token: 'fake-refresh', expires_at: 0, client_id: 'c', scope: 'read', connected_at: 'x' }
+    // The stand-in answers {} with no access token: the refresh fails after it left, never at the guard.
+    await expect(outward.runAsPlugin('acme', () => refreshAccessToken(provider, { clientId: 'c', source: 'custom' }, tokens))).rejects.toThrow(/Acme ID sign-in failed/)
+    await outward.runAsPlugin('acme', () => davRequest(null, { method: 'REPORT', url: 'https://dav.example.invalid/cal/', depth: '1', body: '<x/>' }))
+    await expect(outward.runAsPlugin('acme', () => davRequest(null, { method: 'PUT', url: 'https://dav.example.invalid/cal/e.ics', body: 'x' }))).rejects.toThrow(/no send id/)
+    expect(leaves).toEqual(['POST https://id.example.invalid/token', 'REPORT https://dav.example.invalid/cal/'])
+    // Inside a counted send, the read counts as none of its writes; outside a plugin it is the call itself.
+    await outward.runAsPlugin('acme', () => outward.withOutwardSend('k-read', async () => { await outward.asAccountRead(() => globalThis.fetch('https://id.example.invalid/token', { method: 'POST' })) }))
+    await vi.waitFor(() => expect(reports).toContainEqual(['plugin-backend:acme:k-read', 'not-sent']))
+    expect(outward.asAccountRead(() => 7)).toBe(7)
+    // Still the plugin's own code: a child process in it is refused as ever.
+    const cp = (await import('node:child_process')).default
+    expect(() => outward.runAsPlugin('acme', () => outward.asAccountRead(() => cp.spawnSync('true')))).toThrow(/child process/)
+  })
+
+  it('every token renewal in the source and every CalDAV read go as a read (a new one fails here)', async () => {
+    const fs = (await import('node:fs')).default
+    const path = (await import('node:path')).default
+    const root = path.resolve(__dirname, '../../src')
+    const files: string[] = []
+    const walk = (dir: string) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) walk(p); else if (/\.tsx?$/.test(e.name)) files.push(p) } }
+    walk(root)
+    const unwrapped: string[] = []
+    const renewals = /acquireTokenSilent\(|acquireTokenByRefreshToken\(|grant_type: 'refresh_token'/g
+    for (const file of files) {
+      const text = fs.readFileSync(file, 'utf8')
+      for (const m of text.matchAll(renewals)) {
+        if (!text.slice(Math.max(0, m.index! - 240), m.index).includes('asAccountRead(')) unwrapped.push(`${path.relative(root, file)}: ${m[0]}`)
+      }
+    }
+    expect(unwrapped).toEqual([])
+    expect(fs.readFileSync(path.join(root, 'integrations/calendar/caldav/dav.ts'), 'utf8')).toMatch(/READS\.has\(req\.method\) \? asAccountRead\(send\)/)
+  })
+
   // 2026-11-29, the plugin backend rehearsal: the real client's own HTTP request to the leader, made
   // while the plugin's code awaited it, was refused by the guard as the plugin's write with no send id
   // (the fakes above answer without HTTP), so no send and no task write ever reached the leader.

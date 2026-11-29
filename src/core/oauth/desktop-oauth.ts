@@ -20,6 +20,7 @@ import type { AddressInfo } from 'node:net';
 import { createHash, randomBytes } from 'node:crypto';
 import { clause } from '../../utils/format.js';
 import { noteCredentialFileRemoved, readCredentialFile } from '../plugins/credential-overlay.js';
+import { asAccountRead } from '../plugins/outward-send.js';
 
 const TOKEN_TIMEOUT_MS = 30_000;
 const EXPIRY_MARGIN_MS = 60_000;
@@ -216,11 +217,12 @@ export async function exchangeCode(
 }
 
 export async function refreshAccessToken<T extends OAuthTokens>(provider: OAuthProvider, client: OAuthClient, tokens: T, fetchImpl?: typeof fetch): Promise<T> {
-  const r = await postToken(provider, withClient(client, {
+  // A refresh writes nothing of the person's: a placed plugin's refresh goes as a read (outward-send.ts).
+  const r = await asAccountRead(() => postToken(provider, withClient(client, {
     grant_type: 'refresh_token',
     refresh_token: tokens.refresh_token,
     ...(provider.scopeOnRefresh ? { scope: provider.scopes.join(' ') } : {}),
-  }), fetchImpl);
+  }), fetchImpl));
   return {
     ...tokens,
     access_token: r.access_token,
