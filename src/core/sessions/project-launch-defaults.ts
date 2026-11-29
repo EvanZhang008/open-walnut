@@ -139,14 +139,14 @@ export interface InheritedEnginePick {
  * (resolveDefaultEngine). A project engine that check demotes is no project pick.
  */
 export async function inheritedEnginePick(
-  config: { defaults?: { engine?: unknown } } | null | undefined,
+  config: { defaults?: { engine?: unknown }; experimental?: Record<string, boolean> } | null | undefined,
   defaults: ProjectLaunchDefaults,
   host: string | null | undefined,
 ): Promise<InheritedEnginePick> {
   const { resolveDefaultEngine, ensureEngineVerdict } = await import('../agents/default-engine.js');
   if (defaults.engine) {
     await ensureEngineVerdict(defaults.engine).catch(() => {});
-    const engine = resolveDefaultEngine({ defaults: { engine: defaults.engine } }, { host });
+    const engine = resolveDefaultEngine({ defaults: { engine: defaults.engine }, experimental: config?.experimental }, { host });
     if (engine === defaults.engine) return { engine, ...(defaults.model ? { model: defaults.model } : {}), from: 'project' };
     return { engine, from: 'global' };
   }

@@ -24,7 +24,7 @@ import { useFallbackModels } from '@/components/settings/sections/FallbackEngine
 import { engineName } from '@/components/settings/sections/DefaultEngineRow';
 import { launchSourceWords, useGlobalClaudeLaunchDefaults, useGlobalDefaultEngine } from '@/utils/launch-source';
 import { EFFORT_CHOICES, effortName } from '@/components/settings/sections/claude-launch-defaults-select';
-import { engineEntry, offeredEngines } from '@/utils/engines';
+import { ENGINE_OFF_WORDS, engineEntry, offeredEngines } from '@/utils/engines';
 import { LaunchSourceTag } from '@/components/sessions/LaunchSourceNote';
 import { useClaudeLaunchMode } from '@/hooks/useClaudeLaunchMode';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -117,7 +117,7 @@ export function ProjectLaunchDefaults({ project, row }: { project: string; row: 
         >
           <option value="">Global: {nameOf(globalEngine)}</option>
           {offeredEngines(catalog, catalog, [engine]).map((c) => (
-            <option key={c.id} value={c.id}>{engineName(c.displayName)}{c.availability.installed ? '' : ' (not installed)'}</option>
+            <option key={c.id} value={c.id}>{engineName(c.displayName)}{c.off ? ` (${ENGINE_OFF_WORDS.toLowerCase()})` : c.availability.installed ? '' : ' (not installed)'}</option>
           ))}
         </select>
         <LaunchSourceTag row={{ source: engineFrom, words: launchSourceWords(engineFrom, engine ? project : undefined) }} />

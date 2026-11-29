@@ -11,12 +11,44 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { SettingsGroup, SettingsNotice, SettingsRow } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { log } from '@/utils/log';
+import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { engineSignInHosts, type EngineSignInStatus } from '@/api/engine-sign-in';
 import { EngineSignInRow } from './EngineSignInRow';
 import { EngineApiKeyRow } from './EngineApiKeyRow';
 import { ENGINE_SIGN_IN_UI, expireSignInRequest, settingsKeySet, signInGroupId, useSignInRequest, type SignInEngine } from './engine-sign-in-model';
 
 export function EngineSignInGroup({ engine }: { engine: SignInEngine }) {
+  // Its own switch is off (src/core/agents/engine-switch-gate.ts): no host is asked, the group says why.
+  const off = useEngineCatalog().find((e) => e.id === engine)?.off;
+  return off ? <EngineOffGroup engine={engine} /> : <EngineSignInRows engine={engine} />;
+}
+
+function EngineOffGroup({ engine }: { engine: SignInEngine }) {
+  const ui = ENGINE_SIGN_IN_UI[engine];
+  return (
+    <SettingsGroup id={signInGroupId(engine)} heading={`${ui.name} sign-in`} data-testid={`engine-sign-in-group-${engine}`}>
+      <SettingsRow
+        label={`${ui.name} is off`}
+        help={`Turn on "${ui.name} engine" in Settings > Experimental to install it, sign it in and run it.`}
+        data-testid="engine-sign-in-off"
+      />
+      <RiskNotice engine={engine} />
+    </SettingsGroup>
+  );
+}
+
+/** What a sign-in with the account can cost (engine-sign-in-model.ts accountRisk). */
+function RiskNotice({ engine }: { engine: SignInEngine }) {
+  const risk = ENGINE_SIGN_IN_UI[engine].accountRisk;
+  return (
+    <SettingsNotice kind="warn" role="note">
+      <span data-testid="engine-sign-in-risk">{risk.text}{' '}
+        <a href={risk.url} target="_blank" rel="noopener noreferrer">Google's answer ↗</a></span>
+    </SettingsNotice>
+  );
+}
+
+function EngineSignInRows({ engine }: { engine: SignInEngine }) {
   const ui = ENGINE_SIGN_IN_UI[engine];
   const [hosts, setHosts] = useState<EngineSignInStatus[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -52,11 +84,8 @@ export function EngineSignInGroup({ engine }: { engine: SignInEngine }) {
       description={`${ui.name} signs in once on each machine; its sessions there use that sign-in.`}
       data-testid={`engine-sign-in-group-${engine}`}
     >
-      {/* Before any row: what a sign-in with the account can cost (engine-sign-in-model.ts). */}
-      <SettingsNotice kind="warn" role="note">
-        <span data-testid="engine-sign-in-risk">{ui.accountRisk.text}{' '}
-          <a href={ui.accountRisk.url} target="_blank" rel="noopener noreferrer">Google's answer ↗</a></span>
-      </SettingsNotice>
+      {/* Before any row: what a sign-in with the account can cost. */}
+      <RiskNotice engine={engine} />
       {hosts?.map((s) => (
         <EngineSignInRow key={s.host} engine={engine} status={s} onStatus={onStatus} onUseKey={() => setKeyFocus((n) => n + 1)} request={request} />
       ))}

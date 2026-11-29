@@ -266,6 +266,8 @@ export function fallbackDeps(): FallbackDeps {
       return (await readSubscriptionLimits(host))[0];
     },
     runnable: async (engine, host, dial = true) => {
+      // Off by its own switch: never runnable (engine-switch-gate.ts), as the browser's engineRunsHere says.
+      if (await (await import('./engine-switch-gate.js')).engineOffNow(engine)) return false;
       // The same answers the engine rail greys engines out by (GET /api/engines/availability).
       // A read for display does not dial a host that is not linked (a draft reads every minute).
       const { hostEnginesAvailability } = await import('./host-engines.js');

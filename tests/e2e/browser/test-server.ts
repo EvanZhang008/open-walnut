@@ -239,6 +239,10 @@ await fs.writeFile(
     // and two other specs' live mock sessions refused an Org lead's own start with "no room"
     // (2026-11-10, CI). The slots of a real Mac are not under test here; their specs mock them.
     session_limits: { local: 32 },
+    // Antigravity runs only behind its own switch (src/core/agents/engine-switch-gate.ts); the specs of
+    // its install, sign-in and sessions run against the stand-in agy with it on. The off state is
+    // routed per spec (engine-sign-in-settings.spec.ts).
+    experimental: { antigravity_engine: true },
     ...(REAL_VOICE_INSTALL ? { stt: REAL_VOICE_STT } : {}),
     provider: { type: 'claude-code' },
     agent: {

@@ -19,6 +19,9 @@
  */
 import { DEFAULT_PICKER_ENGINES, SESSION_ENGINE_IDS, type SessionEngine } from '@/types/session';
 
+/** How an engine its own switch keeps off starts its lock reason (src/core/agents/engine-switch-gate.ts ENGINE_OFF_PREFIX). */
+export const ENGINE_OFF_WORDS = 'Off in Settings > Experimental';
+
 /** The engine a record/launch with no explicit `engine` runs on. */
 export const DEFAULT_ENGINE: SessionEngine = 'claude';
 
@@ -71,6 +74,9 @@ export interface EngineCatalogEntry {
   /** Shown on the model picker's engine rail (`session.picker_engines`). Absent on an older
    *  server: the default ones (DEFAULT_PICKER_ENGINES) are. */
   inPicker?: boolean;
+  /** Why it cannot run on this Walnut, whatever a host has: its own switch in Settings > Experimental
+   *  is off (src/core/agents/engine-switch-gate.ts). Absent when it can, and on an older server. */
+  off?: string;
   capabilities: EngineCatalogCapabilities;
   availability: EngineAvailability;
 }
@@ -165,6 +171,12 @@ export function engineEntry(catalog: EngineCatalog, engine: unknown): EngineCata
     };
 }
 
+/** Whether this machine can start the engine now: installed here and not off by its own switch.
+ *  Every Settings list of engines a start may use reads this, never `availability.installed` alone. */
+export function engineRunsHere(entry: Pick<EngineCatalogEntry, 'availability' | 'off'>): boolean {
+  return entry.availability.installed && !entry.off;
+}
+
 /** Whether the model picker's engine rail shows this engine (the one in use always shows: pickerRailEngines). */
 export function shownInPicker(entry: Pick<EngineCatalogEntry, 'id' | 'inPicker'>): boolean {
   return entry.inPicker ?? DEFAULT_PICKER_ENGINES.includes(entry.id);
@@ -252,6 +264,7 @@ export function engineLockReason(
   entry: EngineCatalogEntry,
   host: string | null | undefined,
 ): string | null {
+  if (entry.off) return entry.off;
   if (!entry.availability.installed) {
     return entry.availability.reason ?? `${entry.displayName} is not installed`;
   }
@@ -269,6 +282,7 @@ export function engineLockReason(
  * the callers' own locks (a live session, a fork, a quick question).
  */
 export function shortLockReason(reason: string): string {
+  if (reason.startsWith(ENGINE_OFF_WORDS)) return ENGINE_OFF_WORDS;
   if (/^This session runs on /.test(reason)) return 'Needs a new session';
   if (/^A fork keeps /.test(reason)) return 'A fork keeps its engine';
   if (/^A quick question runs on /.test(reason)) return 'Quick questions use Claude Code';
@@ -296,6 +310,7 @@ export function hostEngineLockReason(
   host: string | null | undefined,
   hostAvailability: HostEngineAvailability | null | undefined,
 ): string | null {
+  if (entry.off) return entry.off;
   if (!isRemoteHost(host)) return engineLockReason(entry, undefined);
   if (entry.localOnly) return `${entry.displayName} runs on this Mac only`;
   const row = hostAvailability?.[entry.id];

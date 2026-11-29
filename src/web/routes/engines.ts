@@ -13,6 +13,8 @@
  */
 
 import { Router, type Request, type Response } from 'express'
+import { engineOffReason } from '../../core/agents/engine-switch-gate.js'
+import type { ExperimentalFlags } from '../../core/experimental.js'
 import { ENGINE_REGISTRY, DEFAULT_ENGINE, engineCaps, type EngineCapabilities } from '../../core/agents/engine-registry.js'
 import { DEFAULT_PICKER_ENGINES, type SessionEngine } from '../../core/types.js'
 import { probeEngines, type EngineAvailability } from '../../core/agents/engine-probe.js'
@@ -41,7 +43,7 @@ export function pickerEngineSet(config: unknown): ReadonlySet<string> {
   return new Set(list)
 }
 
-function toCatalogEntry(caps: EngineCapabilities, availability: EngineAvailability, picker: ReadonlySet<string>) {
+function toCatalogEntry(caps: EngineCapabilities, availability: EngineAvailability, picker: ReadonlySet<string>, flags: ExperimentalFlags | undefined) {
   return {
     id: caps.id,
     displayName: caps.displayName,
@@ -65,6 +67,9 @@ function toCatalogEntry(caps: EngineCapabilities, availability: EngineAvailabili
       claudeCodeImport: caps.claudeCodeImport === true,
     },
     availability,
+    // Why it cannot run on this Walnut whatever a host has (its own switch is off), or null:
+    // every picker locks it with these words (core/agents/engine-switch-gate.ts).
+    off: engineOffReason(caps.id, flags),
   }
 }
 
@@ -78,8 +83,10 @@ enginesRouter.get('/', async (_req: Request, res: Response) => {
     // engine toggle entirely.
     log.web.warn('engine availability probe failed', { error: err instanceof Error ? err.message : String(err) })
   }
-  const picker = pickerEngineSet(await getConfig().catch(() => null))
-  const engines = [...ENGINE_REGISTRY.values()].map((caps) => toCatalogEntry(caps, availability.get(caps.id) ?? PROBE_UNKNOWN, picker))
+  const config = await getConfig().catch(() => null)
+  const picker = pickerEngineSet(config)
+  const flags = (config as { experimental?: ExperimentalFlags } | null)?.experimental
+  const engines = [...ENGINE_REGISTRY.values()].map((caps) => toCatalogEntry(caps, availability.get(caps.id) ?? PROBE_UNKNOWN, picker, flags))
   res.json({ engines })
 })
 
@@ -127,6 +134,8 @@ enginesRouter.get('/:id/models', async (req: Request, res: Response) => {
     // Honest degrade: "couldn't list" with the adapter's own words (missing
     // credentials, not installed) beats an empty list pretending to be one.
     const message = err instanceof Error ? err.message : String(err)
+    // Off by its own switch: a known state, not a failed probe (engine-switch-gate.ts).
+    if ((err as { code?: unknown })?.code === 'engine_off') return void res.status(409).json({ error: message, code: 'engine_off', engine: id })
     log.web.warn('engine model catalog probe failed', { engine: id, error: message })
     res.status(502).json({ error: message, engine: id })
   }

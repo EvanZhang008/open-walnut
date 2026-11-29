@@ -46,6 +46,12 @@ function specOrThrow(engine: string): EngineSignInSpec {
   return spec
 }
 
+/** A step that runs the engine's CLI on the host is refused while its switch is off (engine-switch-gate.ts). */
+async function refuseWhileOff(engine: string): Promise<void> {
+  const off = await (await import('./engine-switch-gate.js')).engineOffNow(engine)
+  if (off) throw new EngineSignInError(off, 409, 'engine_off')
+}
+
 /** The name a person knows `host` by in a sentence ("this Mac" for this machine). */
 export function signInHostName(host: string, config?: { hosts?: Record<string, unknown> }): string {
   if (!host || host === LOCAL_HOST) return process.platform === 'darwin' ? 'this Mac' : 'this computer'
@@ -147,6 +153,8 @@ export interface EngineSignInStatus {
   needsDaemonUpdate?: boolean
   /** false: the host had no open link and was not dialled (the hosts list); asking that one host alone dials it. */
   connected?: boolean
+  /** The engine's own switch is off on this Walnut (engine-switch-gate.ts): the host was not asked, `reason` says why. */
+  off?: boolean
   checkedAt: string
 }
 
@@ -176,6 +184,9 @@ export async function engineSignInStatus(engine: string, host: string, opts: { f
     google: null, apiKey: { set: settingsKey, source: settingsKey ? 'settings' : null }, signIn: null,
     install: { state: 'idle', command: installLine(spec), canInstall: false }, checkedAt: new Date().toISOString(),
   }
+  // Off: the host is not asked (its status check runs the CLI and its sign-in), and the row says why.
+  const off = await (await import('./engine-switch-gate.js')).engineOffNow(engine)
+  if (off) return { ...base, reason: off, off: true }
   let r: Record<string, unknown>
   try {
     r = await ask(host, 'status', { engine, env: await processEnv(engine as SessionEngine, config), ...(opts.fresh ? { fresh: true } : {}) }, DEADLINE_MS.status, { dial: opts.dial })
@@ -226,6 +237,7 @@ export async function engineSignInHosts(engine: string): Promise<EngineSignInSta
 
 export async function startEngineSignIn(engine: string, host: string, opts: { restart?: boolean } = {}): Promise<SignInView & { host: string; reused?: boolean }> {
   specOrThrow(engine)
+  await refuseWhileOff(engine)
   const config = await configNow()
   const r = await ask(host, 'start', { engine, env: await processEnv(engine as SessionEngine, config), ...(opts.restart ? { restart: true } : {}) }, DEADLINE_MS.start)
   const no = refused(r)
@@ -237,6 +249,7 @@ export async function startEngineSignIn(engine: string, host: string, opts: { re
 /** Writes the pasted code to the sign-in waiting on `host`; the code is never logged. */
 export async function finishEngineSignIn(engine: string, host: string, id: string, code: unknown): Promise<EngineSignInStatus> {
   specOrThrow(engine)
+  await refuseWhileOff(engine)
   const r = await ask(host, 'finish', { engine, signInId: id, code }, DEADLINE_MS.finish)
   const no = refused(r)
   if (no) {
@@ -258,6 +271,8 @@ export async function cancelEngineSignIn(engine: string, host: string, id?: stri
 /** Signs the CLI's account out on `host` (its own ACP logout). */
 export async function signOutEngine(engine: string, host: string): Promise<EngineSignInStatus> {
   specOrThrow(engine)
+  // Its logout runs the CLI's ACP server too: off means off (sign out in a terminal there instead).
+  await refuseWhileOff(engine)
   const config = await configNow()
   const r = await ask(host, 'logout', { engine, env: await processEnv(engine as SessionEngine, config) }, DEADLINE_MS.status)
   const no = refused(r)

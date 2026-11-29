@@ -9,6 +9,7 @@
 import { useInRouterContext, useNavigate } from 'react-router-dom';
 import { hasSignInUi, openEngineSignIn, ENGINE_SIGN_IN_UI } from '@/components/settings/sections/engine-sign-in-model';
 import { log } from '@/utils/log';
+import { ENGINE_OFF_WORDS } from '@/utils/engines';
 
 export interface LockedPick {
   /** "<Engine>: <why>", as the rail's second line says it. */
@@ -19,7 +20,7 @@ export interface LockedPick {
 }
 
 /** Locks no setup lifts: the caller's own rules, or a machine the engine never runs on. */
-const NOT_A_SETUP = new Set(['Needs a new session', 'A fork keeps its engine', 'Quick questions use Claude Code', 'Runs on this computer only']);
+const NOT_A_SETUP = new Set(['Needs a new session', 'A fork keeps its engine', 'Quick questions use Claude Code', 'Runs on this computer only', ENGINE_OFF_WORDS]);
 
 /** Pressing it would set the engine up on the host, so the note offers it. */
 export function setupLiftsLock(pick: Pick<LockedPick, 'engine' | 'why'>): boolean {

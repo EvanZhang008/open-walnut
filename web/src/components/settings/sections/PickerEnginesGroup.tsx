@@ -11,6 +11,7 @@ import { useOptimisticSetting } from '../inputs/useOptimisticSetting';
 import { useCommitField } from '../inputs/useCommitField';
 import { refreshEngineCatalog, useEngineCatalog, useEngineCatalogHydration } from '@/hooks/useEngineCatalog';
 import { engineLabel } from '@/utils/engine-capabilities';
+import { engineRunsHere } from '@/utils/engines';
 import { defaultEnginePickerReady } from './default-engine-select';
 import { argvText, customAdapterSave, pickerChecked, pickerEnginesSave } from './picker-engines-select';
 import type { useSerialSave } from './GeneralSection';
@@ -55,7 +56,8 @@ export function PickerEnginesGroup({ config, save }: { config: Config; save: Ret
           disabled={!ready}
           onChange={(v) => toggle(e.id, v)}
           label={engineLabel(e)}
-          trailing={e.availability.installed ? undefined
+          trailing={e.off ? <span className="settings-addons-muted" title={e.off}>off in Settings &gt; Experimental</span>
+            : engineRunsHere(e) ? undefined
             : <span className="settings-addons-muted">{e.id === 'custom' ? 'set its command below' : 'not installed on this machine'}</span>}
           data-testid={`picker-engine-${e.id}`}
         />

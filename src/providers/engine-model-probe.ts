@@ -328,6 +328,8 @@ export async function getEngineModelCatalog(
   if (!isAcpEngine(engine)) {
     throw new Error(`engine '${engine}' does not advertise a provider model catalog`)
   }
+  // An engine behind its own switch is never spawned to list models while it is off (engine-switch-gate.ts).
+  await (await import('../core/agents/engine-switch-gate.js')).assertEngineOn(engine)
   const probeEnv = options.env ?? process.env
   if (probeEnv.WALNUT_ENGINE_PROBE_ALL === '1') return mockCatalog(engine)
   const key = `${engine}|${options.cwd ?? ''}`

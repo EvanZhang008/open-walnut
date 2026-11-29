@@ -198,6 +198,9 @@ export async function switchHold(rec: Pick<SessionRecord, 'claudeSessionId' | 'p
  * refused; moving the work to another host is a separate step (task_transfer).
  */
 export async function switchHostBlocker(host: string, engine: SessionEngine): Promise<string | null> {
+  // Off by its own switch: no host runs it (engine-switch-gate.ts); a start's placement reads this too.
+  const off = await (await import('../agents/engine-switch-gate.js')).engineOffNow(engine);
+  if (off) return `${engineCaps(engine).displayName}: ${off}`;
   const rule = engineHostBlocker(engine, host);
   if (rule) return rule;
   const { hostEngineAvailability, saysNotInstalled } = await import('../agents/host-engines.js');
@@ -311,6 +314,9 @@ async function refuseUnofferedModel(engine: SessionEngine, model: string | undef
 
 async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineSwitchResult> {
   const engine = resolveEngine(req.engine);
+  // An engine behind its own switch that is off: refused before anything changes, on every branch below (engine-switch-gate.ts).
+  const off = await (await import('../agents/engine-switch-gate.js')).engineOffNow(engine);
+  if (off) throw new EngineSwitchError(`${engineCaps(engine).displayName}: ${off}.`, 409, 'engine_off');
   const tm = await import('../task-manager.js');
   const message = req.message ?? '';
   if (isSwitching(task.id)) {

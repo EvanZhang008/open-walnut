@@ -17,6 +17,7 @@
 import {
   engineEntry,
   engineLockReason,
+  engineRunsHere,
   type EngineCatalog,
   type EngineCatalogEntry,
 } from '@/utils/engines';
@@ -71,7 +72,7 @@ export function engineCaps(engine: unknown, catalog: EngineCatalog): EngineUiCap
     providerModelCatalog: entry.capabilities.modelCatalog === 'provider-advertised',
     configModes: entry.capabilities.modeControl === 'config-options',
     ownSettings: entry.capabilities.settings,
-    installed: entry.availability.installed,
+    installed: engineRunsHere(entry),
     // Host-independent half of the lock rule: availability only. The local-only
     // half needs a host, which only the launch surfaces have.
     unavailableReason: engineLockReason(entry, undefined),

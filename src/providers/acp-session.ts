@@ -1830,6 +1830,8 @@ export class AcpSession {
   }
 
   private async establishProviderSession(): Promise<string> {
+    // An engine behind its own switch starts nothing while it is off (engine-switch-gate.ts).
+    await (await import('../core/agents/engine-switch-gate.js')).assertEngineOn(this.engineId)
     const threadBefore = this._providerSessionId
     this._coldLoaded = false
     // Where a start's time goes, logged once it is established (a start that fails says why elsewhere).
@@ -2251,6 +2253,14 @@ export class AcpSession {
     message: string,
     walnutMessageId = `qm-acp-${crypto.randomBytes(8).toString('hex')}`,
   ): Promise<void> {
+    // Its engine's switch turned off while it ran (engine-switch-gate.ts): no more turns reach the
+    // CLI, and the worker still up is stopped, so turning the switch off stops what already runs.
+    const { engineOffNow, EngineSwitchedOffError } = await import('../core/agents/engine-switch-gate.js')
+    const off = await engineOffNow(this.engineId)
+    if (off) {
+      if (this._active) void this.kill().catch(() => {})
+      throw new EngineSwitchedOffError(this.engineId, off)
+    }
     // A user prompt always wins over a hidden report. Hard-abort the control
     // turn, lazily reload the same provider thread, then accept this queue item.
     this._controlEpoch++
@@ -2342,6 +2352,8 @@ export class AcpSession {
    */
   async steer(message: string, walnutMessageId: string): Promise<boolean> {
     if (!this._active || !this._turnActive) return false
+    // Off by its own switch: the message waits as the next prompt, which sendAccepted refuses.
+    if (await (await import('../core/agents/engine-switch-gate.js')).engineOffNow(this.engineId)) return false
     if (!this.canSteer) return false
     // This turn already refused a steer (Codex refuses for a whole review or compact
     // turn): the message waits for the turn end and goes as the next prompt, once.

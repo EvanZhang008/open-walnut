@@ -224,6 +224,43 @@ test("the picker's locked Antigravity on a host without it: Install goes to that
   await video.stop('engine-sign-in-from-picker')
 })
 
+test('its switch off (Google may suspend the account): the picker locks it with no setup, and Settings asks no host', async ({ page }) => {
+  // The off state as the server answers it while "Antigravity engine" is off in Settings > Experimental
+  // (src/core/agents/engine-switch-gate.ts). The shared fixture server keeps the switch on for the other specs.
+  const OFF = 'Off in Settings > Experimental: Google may suspend a Google account that uses Antigravity through another app, as Walnut runs it'
+  await page.route('**/api/engines', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json() as { engines: Array<{ id: string; inPicker?: boolean; off?: string | null }> }
+    for (const e of body.engines) if (e.id === 'antigravity') Object.assign(e, { inPicker: true, off: OFF })
+    await route.fulfill({ response, json: body })
+  })
+  let hostsAsked = 0
+  await page.route('**/api/engines/antigravity/sign-in**', (route) => { hostsAsked += 1; return route.continue() })
+  video = await startProofVideo(page)
+  await home(page)
+  await video.caption('Antigravity is off here: Google may suspend an account used through another app')
+  const panel = await openDraft(page)
+  const button = await draftEngineButton(page, panel, 'antigravity')
+  await expect(button).toHaveClass(/provider-rail-item-locked/)
+  await button.click({ force: true })
+  const note = page.getByTestId('model-picker-locked-note')
+  await expect(note).toContainText('Antigravity: Off in Settings > Experimental')
+  await expect(note.getByTestId('model-picker-locked-setup')).toHaveCount(0)
+  await video.hold(HOLD)
+  await page.keyboard.press('Escape')
+  await openSessionsSettings(page)
+  const g = group(page)
+  await expect(g.getByTestId('engine-sign-in-off')).toContainText('Antigravity is off')
+  await expect(g.getByTestId('engine-sign-in-off')).toContainText('Settings > Experimental')
+  await expect(g.getByTestId('engine-sign-in-risk')).toContainText('Google may suspend a Google account')
+  await expect(g.getByTestId('engine-sign-in-row')).toHaveCount(0)
+  await g.screenshot({ path: `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots/antigravity-off.png` })
+  expect(hostsAsked).toBe(0)
+  await video.caption('Settings says it is off and asks no machine')
+  await video.hold(HOLD * 1.5)
+  await video.stop('antigravity-off')
+})
+
 function hostStatus(host: string, hostName: string, over: Record<string, unknown>): Record<string, unknown> {
   return {
     engine: 'antigravity', host, hostName, state: 'not_signed_in', installed: true, version: '1.5.14', reason: null, method: null, google: false,

@@ -10,7 +10,7 @@
  * default project for quick-add. Every sibling is spread back.
  */
 import type { Config, SessionEngine } from '@open-walnut/core';
-import { resolveEngine, type EngineCatalog } from '@/utils/engines';
+import { engineRunsHere, resolveEngine, type EngineCatalog } from '@/utils/engines';
 
 /** One row of the picker. */
 export interface DefaultEngineOption {
@@ -61,7 +61,7 @@ export function defaultEngineOptions(
   current: SessionEngine,
 ): DefaultEngineOption[] {
   const rows: DefaultEngineOption[] = catalog
-    .filter((e) => e.availability.installed)
+    .filter((e) => engineRunsHere(e))
     .map((e) => ({ id: e.id, label: e.displayName, installed: true }));
   if (rows.some((r) => r.id === current)) return rows;
   const known = catalog.find((e) => e.id === current);

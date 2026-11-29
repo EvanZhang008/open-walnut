@@ -24,6 +24,7 @@ vi.mock('../../src/model/model.js', () => ({
 }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
+import { updateConfig } from '../../src/core/config-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
@@ -128,6 +129,8 @@ beforeAll(async () => {
   server = await startServer({ port: 0, dev: true })
   const addr = server.address()
   port = typeof addr === 'object' && addr ? addr.port : 0
+  // Antigravity runs only behind its own switch (engine-switch-gate.ts): on here, off in its own test.
+  await updateConfig({ experimental: { antigravity_engine: true } } as never)
 }, 60_000)
 
 beforeEach(() => {
@@ -246,6 +249,24 @@ describe('a switch to Antigravity that fails leaves the task working', () => {
     expect(JSON.stringify(r.json)).not.toContain('SUPER_SECRET_AUTH_TOKEN')
     await stillOnClaude(taskId, sid, 'back on Claude Code?')
   }, 150_000)
+
+  it('its switch off: refused before anything changes, and no Antigravity worker starts', async () => {
+    const { taskId, sid } = await claudeTaskWithOneTurn('Switch off', 'hello')
+    await updateConfig({ experimental: { antigravity_engine: false } } as never)
+    try {
+      const sessionsBefore = (await getSessionsForTask(taskId)).length
+      const promptsBefore = prompts().length
+      const r = await switchTo(taskId, 'antigravity', 'are you there?')
+      expect(r.status, JSON.stringify(r.json)).toBe(409)
+      expect(r.json.code).toBe('engine_off')
+      expect(r.json.error).toMatch(/^Antigravity: Off in Settings > Experimental: Google may suspend/)
+      expect((await getSessionsForTask(taskId)).length).toBe(sessionsBefore)
+      expect(prompts().length).toBe(promptsBefore)
+      await stillOnClaude(taskId, sid, 'still on Claude Code?')
+    } finally {
+      await updateConfig({ experimental: { antigravity_engine: true } } as never)
+    }
+  }, 120_000)
 
   it('agy missing on this machine: refused before anything changes', async () => {
     const { taskId, sid } = await claudeTaskWithOneTurn('No agy here', 'hello')

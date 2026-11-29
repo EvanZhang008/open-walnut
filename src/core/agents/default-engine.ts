@@ -20,10 +20,14 @@ import { DEFAULT_ENGINE, isAcpEngine, isKnownEngine } from './engine-registry.js
 import { ENGINE_PROBE_TTL_MS, probeEnginePresence } from './engine-probe.js';
 import { cachedHostEngineAvailability, hostEnginesAvailability, hostEnginesFresh, hostSaysInstalled, saysNotInstalled } from './host-engines.js';
 import { engineHostBlocker } from '../transfer/planner.js';
+import { engineOffReason } from './engine-switch-gate.js';
+import type { ExperimentalFlags } from '../experimental.js';
 
 /** Just the slice of config this reader needs (a whole `Config` satisfies it). */
 export interface DefaultEngineConfig {
   defaults?: { engine?: unknown };
+  /** Settings > Experimental: an engine behind its own switch that is off gives way (engine-switch-gate.ts). */
+  experimental?: ExperimentalFlags;
 }
 
 /** This machine's own host alias — the launcher's value for "no remote host". */
@@ -176,6 +180,12 @@ export function resolveDefaultEngine(
   // also the fallback), so it is never probed — the check would only ever be
   // able to demote it to itself.
   if (configured === DEFAULT_ENGINE) return configured;
+  // Off by its own switch on this Walnut: no host runs it, so the default runs (engine-switch-gate.ts).
+  const off = engineOffReason(configured, config?.experimental);
+  if (off) {
+    log.session.warn('default engine: the configured engine is off in Settings > Experimental, using the default', { configured, engine: DEFAULT_ENGINE });
+    return DEFAULT_ENGINE;
+  }
   if (remoteHost) return remoteDefaultEngine(configured, remoteHost);
   const availability = availabilityOf(configured);
   if (availability && !availability.installed) {

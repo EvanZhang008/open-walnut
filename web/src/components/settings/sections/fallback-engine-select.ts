@@ -4,7 +4,7 @@
  * pick writes are invisible in the DOM, and the write must keep every sibling of `defaults`.
  */
 import type { Config, FallbackEngineSetting, SessionEngine } from '@open-walnut/core';
-import type { EngineCatalog } from '@/utils/engines';
+import { ENGINE_OFF_WORDS, engineRunsHere, type EngineCatalog } from '@/utils/engines';
 
 /** The select's value for "no fallback": a new task waits for the reset on the default engine. */
 export const FALLBACK_OFF = 'off';
@@ -35,7 +35,7 @@ export function fallbackEngineOptions(
     { value: FALLBACK_OFF, label: FALLBACK_OFF_LABEL },
     ...catalog.map((e) => ({
       value: e.id,
-      label: `${nameOf(e.displayName)}${e.id === defaultEngine ? ', another model' : ''}${e.availability.installed ? '' : ' (not installed here)'}`,
+      label: `${nameOf(e.displayName)}${e.id === defaultEngine ? ', another model' : ''}${e.off ? ` (${ENGINE_OFF_WORDS.toLowerCase()})` : engineRunsHere(e) ? '' : ' (not installed here)'}`,
     })),
   ];
 }

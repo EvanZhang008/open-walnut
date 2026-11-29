@@ -19,6 +19,7 @@ import { ToggleSwitch } from '../inputs/ToggleSwitch';
 import { ControlGroup, masterProps } from '@/components/controls';
 import { useOptimisticSetting } from '../inputs/useOptimisticSetting';
 import { useEngineCatalog, useEngineCatalogHydration } from '@/hooks/useEngineCatalog';
+import { engineRunsHere } from '@/utils/engines';
 import { engineName } from './DefaultEngineRow';
 import { defaultEnginePickerReady } from './default-engine-select';
 import { modelLineLabel } from '@open-walnut/model-line';
@@ -69,9 +70,9 @@ export function EngineSplitRow({ config, save }: { config: Config; save: ReturnT
     if (v) { set([...keys, key]); return; }
     set(keys.filter((k) => k !== key));
   };
-  const installed = catalog.filter((e) => e.availability.installed);
+  const installed = catalog.filter((e) => engineRunsHere(e));
   const modelEngines = installed.filter((e) => e.runtimeKind !== 'acp');
-  const missing = catalog.filter((e) => !e.availability.installed && !checked.has(e.id));
+  const missing = catalog.filter((e) => !engineRunsHere(e) && !checked.has(e.id));
   const [addEngine, setAddEngine] = useState('');
   const [addModel, setAddModel] = useState('');
   const engineForAdd = addEngine || modelEngines[0]?.id || '';
@@ -140,7 +141,7 @@ export function EngineSplitRow({ config, save }: { config: Config; save: ReturnT
         )}
       />
       <ControlGroup id={ENTRIES_ID} off={!switchOn} className="settings-rows-contents" reason="Switch Share new tasks on to pick the entries it shares between.">
-      {catalog.filter((e) => e.availability.installed || checked.has(e.id)).map((e) => (
+      {catalog.filter((e) => engineRunsHere(e) || checked.has(e.id)).map((e) => (
         <SettingsCheckbox
           key={e.id}
           checked={checked.has(e.id)}
@@ -148,7 +149,7 @@ export function EngineSplitRow({ config, save }: { config: Config; save: ReturnT
           onChange={(v) => toggle(e.id, v)}
           label={engineName(e.displayName)}
           // A checked engine this machine no longer has stays listed, so it can be unchecked.
-          trailing={!e.availability.installed ? <span className="settings-addons-muted">not installed on this machine</span> : undefined}
+          trailing={!engineRunsHere(e) ? <span className="settings-addons-muted" title={e.off}>{e.off ? 'off in Settings > Experimental' : 'not installed on this machine'}</span> : undefined}
           data-testid={`engine-split-${e.id}`}
         />
       ))}

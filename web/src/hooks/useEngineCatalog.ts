@@ -128,6 +128,8 @@ function parseEntry(value: unknown): EngineCatalogEntry | null {
     localOnly: row.localOnly === true,
     // Absent on an older server (and an older persisted catalog): shownInPicker falls back to the default ones.
     ...(typeof row.inPicker === 'boolean' ? { inPicker: row.inPicker } : {}),
+    // Absent on an older server: no engine is off by a switch.
+    ...(typeof row.off === 'string' && row.off ? { off: row.off } : {}),
     capabilities: {
       rewind: caps.rewind === true,
       fork: caps.fork === true,

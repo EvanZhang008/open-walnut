@@ -43,6 +43,8 @@ export interface EngineSignInStatus {
   needsDaemonUpdate?: boolean;
   /** false: the host had no open link and was not dialled (the hosts list). */
   connected?: boolean;
+  /** The engine's own switch is off on this Walnut: the host was not asked, `reason` says why. */
+  off?: boolean;
   checkedAt: string;
 }
 

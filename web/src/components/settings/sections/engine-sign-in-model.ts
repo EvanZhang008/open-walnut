@@ -21,7 +21,7 @@ export const ENGINE_SIGN_IN_UI = {
      * banned that way.
      */
     accountRisk: {
-      text: 'Google may suspend a Google account that uses Antigravity through another app: its staff name running agy acp inside an outside agent harness, which is how Walnut runs it, and a suspended account gets one appeal. A Gemini API key (below) does not use your Google account\'s sign-in.',
+      text: 'Google may suspend a Google account that uses Antigravity through another app: its staff name running agy acp inside an outside agent harness, which is how Walnut runs it, and a suspended account gets one appeal. A Gemini API key does not use your Google account\'s sign-in.',
       url: 'https://discuss.ai.google.dev/t/using-antigravity-custom-agent-lead-to-an-account-ban/201416/9',
     },
   },

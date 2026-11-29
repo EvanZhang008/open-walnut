@@ -79,7 +79,8 @@ beforeAll(async () => {
   const addr = server.address()
   if (!addr || typeof addr === 'string') throw new Error('no port')
   port = addr.port
-  await updateConfig({ hosts: { devbox: { hostname: 'devbox.example' } } } as never)
+  // Antigravity runs only behind its own switch (engine-switch-gate.ts): on for these flows, off in the last test.
+  await updateConfig({ hosts: { devbox: { hostname: 'devbox.example' } }, experimental: { antigravity_engine: true } } as never)
 }, 120_000)
 
 afterAll(async () => {
@@ -223,4 +224,30 @@ describe('Antigravity sign-in on this machine', () => {
     expect((await api('POST', '/api/engines/claude/sign-in', {})).status).toBe(404)
     expect((await api('GET', '/api/engines/no-such/sign-in/hosts')).status).toBe(404)
   })
+
+  it('its switch off: no host is asked, the status says why, and a sign-in is refused', async () => {
+    await updateConfig({ experimental: { antigravity_engine: false } } as never)
+    try {
+      sent.length = 0
+      linked.length = 0
+      const one = await api('GET', '/api/engines/antigravity/sign-in')
+      expect(one.status).toBe(200)
+      expect(one.body).toMatchObject({ host: '__local__', state: 'unknown', off: true })
+      expect(one.body.reason).toMatch(/^Off in Settings > Experimental: Google may suspend/)
+      const all = await api('GET', '/api/engines/antigravity/sign-in/hosts')
+      expect(all.body.hosts.every((h: { off?: boolean }) => h.off === true)).toBe(true)
+      const start = await api('POST', '/api/engines/antigravity/sign-in', {})
+      expect(start.status).toBe(409)
+      expect(start.body.code).toBe('engine_off')
+      // The CLI was not run on any host for any of these.
+      expect(sent).toEqual([])
+      expect(linked).toEqual([])
+      const engines = await api('GET', '/api/engines')
+      expect(engines.body.engines.find((e: { id: string }) => e.id === 'antigravity').off).toMatch(/^Off in Settings > Experimental/)
+      expect(engines.body.engines.find((e: { id: string }) => e.id === 'codex').off).toBeNull()
+    } finally {
+      await updateConfig({ experimental: { antigravity_engine: true } } as never)
+    }
+  })
+
 })
