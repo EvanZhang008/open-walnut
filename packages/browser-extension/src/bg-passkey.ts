@@ -248,7 +248,7 @@ const CONFIRM_KEY = 'passkeyConfirmKey'
 
 /**
  * This browser's Touch ID key, when Walnut still has it, and whether a new one may be added
- * without typing the master password again (this extension was unlocked with it moments ago).
+ * without typing the master password again (this extension's unlock, still open, was made with it).
  */
 async function confirmKeyHere(): Promise<{ confirmKey: string | null; enrollFree: boolean }> {
   const { [CONFIRM_KEY]: id } = await ext.storage.local.get(CONFIRM_KEY)
@@ -281,7 +281,7 @@ export async function passkeyWindow(msg: { type: string; k?: unknown; [x: string
   // Touch ID for next time is set up after the request was answered (its window stays a moment): not tied to it.
   if (msg.type === 'passkey-enroll-begin') return { ok: true, ...(await api.confirmEnrollBegin()) }
   if (msg.type === 'passkey-enroll') {
-    // No password: the server adds the key only when this extension's unlock was typed moments ago.
+    // No password: the server adds the key only while this extension's typed unlock lasts, once.
     const password = typeof msg.password === 'string' ? msg.password : ''
     const passwordKey = password ? await api.passwordKey(password) : undefined
     const c = (msg.credential ?? {}) as Record<string, string>

@@ -589,13 +589,14 @@ cancel, a restart: refused (`410 passkey_approval_gone`). There is no one-step r
 
 **Confirm keys (Touch ID).** The window offers "Confirm with Touch ID from now on" where the browser
 has a user-verifying platform authenticator. Adding a key needs the master password, typed in the
-window, or once with the pass of this extension's own unlock on this computer, typed in the last 15
-minutes (`ENROLL_AFTER_UNLOCK_MS`, `sessions.ts typedPass`: only a session `/vault/unlock` made from
-the typed password holds it, never a keychain unlock, a join, a restore, a window or a phone; a use
-that only renewed the idle clock does not count; it never replaces a key Walnut has; the browser
-makes no key once the pass is gone, `confirm-keys/begin` says so first): then the window offers
+window, or once with the pass of this extension's own unlock on this computer, made with the typed
+password and still open (`sessions.ts typedPass`: it lasts as long as that unlock, the "Lock
+passwords" choice included, and a restart keeps it with the unlock; only a session `/vault/unlock`
+made from the typed password holds it, never a keychain unlock, a join, a window or a phone; it
+never replaces a key Walnut has; the browser makes no key once the pass is gone,
+`confirm-keys/begin` says so first): then the window offers
 "Set up Touch ID and save" with no password field,
-and the browser asks twice, once to save the key, once to confirm. Past that, the password is asked
+and the browser asks twice, once to save the key, once to confirm. Without that pass, the password is asked
 once with "Confirm with Touch ID from now on". The window says what the browser's own dialog does
 not: the key it saves (named "Walnut: confirms it is you (not a site login)"; on a Mac the dialog
 shows it kept in Passwords) only confirms the person, and the site's passkey stays in Walnut. The

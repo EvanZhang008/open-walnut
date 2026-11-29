@@ -243,7 +243,7 @@ test('Touch ID: set up once with the master password, then the next sign-in is o
   let cdp: CDPSession | undefined
   let w = await walnutWindowFrom(page, '#signin', async (win) => { cdp = await virtualAuthenticator(win, { internal: true }) })
   await w.evaluate(() => window.dispatchEvent(new Event('focus')))
-  // Unlocked moments ago (beforeAll): Touch ID can be set up without the password, which stays one click away.
+  // Unlocked with the password (beforeAll): Touch ID can be set up without the password, which stays one click away.
   await expect(w.getByTestId('passkey-setup-touch')).toBeVisible({ timeout: 10_000 })
   await expect(w.getByTestId('passkey-setup-note')).toContainText('Your passkey for this site stays in Walnut')
   await expect(w.getByTestId('passkey-password')).toHaveCount(0)
@@ -284,7 +284,7 @@ test('Touch ID: set up once with the master password, then the next sign-in is o
   await page.close()
 })
 
-test('unlocked moments ago: the first passkey sets up Touch ID without the master password', async () => {
+test('unlocked with the password: the first passkey sets up Touch ID without the master password', async () => {
   // No Touch ID key yet: the one the last test made is removed, in Walnut and in this browser.
   const page = await ctx.newPage()
   const s = await vaultSession(page, base, { password: MASTER })

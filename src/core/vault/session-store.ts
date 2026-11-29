@@ -27,7 +27,7 @@ const BOOT_SLACK_S = 60
 const USE_WRITE_MS = 60_000
 
 interface Boot { at: number; id?: string }
-interface Stored { hash: string; client: string; createdAt: number; lastUsedAt: number; idleMs: number | null; maxMs: number | null; device?: string; choice?: string; here?: boolean; source?: string }
+interface Stored { hash: string; client: string; createdAt: number; lastUsedAt: number; idleMs: number | null; maxMs: number | null; device?: string; choice?: string; here?: boolean; source?: string; typed?: boolean }
 interface SelfLock { device: string; at: number }
 /** `selfLocks`: when a device last locked only itself (sessions.ts joinSource); absent from an older Walnut's file. */
 interface SessionsFile { format: typeof FORMAT; version: 1; vaultId?: string; boot?: Boot; savedAt: string; sessions: Stored[]; selfLocks?: SelfLock[]; mac?: string }
@@ -87,7 +87,7 @@ const toStored = (s: S.Session): Stored => ({
   hash: s.hash, client: s.client, createdAt: s.createdAt, lastUsedAt: s.lastUsedAt,
   idleMs: Number.isFinite(s.idleMs) ? s.idleMs : null, maxMs: Number.isFinite(s.maxMs) ? s.maxMs : null,
   ...(s.device ? { device: s.device } : {}), ...(s.choice ? { choice: s.choice } : {}), ...(s.here ? { here: true } : {}),
-  ...(s.source ? { source: s.source } : {}),
+  ...(s.source ? { source: s.source } : {}), ...(s.typed ? { typed: true } : {}),
 })
 
 function fromStored(x: Stored): S.Session | null {
@@ -101,6 +101,8 @@ function fromStored(x: Stored): S.Session | null {
     ...(typeof x.device === 'string' && x.device ? { device: x.device } : {}), ...(typeof x.choice === 'string' ? { choice: x.choice } : {}),
     ...(x.here === true ? { here: true } : {}),
     ...(typeof x.source === 'string' && /^[0-9a-f]{64}$/.test(x.source) ? { source: x.source } : {}),
+    // The unspent pass of a typed unlock (sessions.ts typedPass), under the same HMAC as the rest.
+    ...(x.typed === true ? { typed: true as const } : {}),
   }
 }
 

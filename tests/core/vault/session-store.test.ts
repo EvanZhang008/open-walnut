@@ -19,7 +19,7 @@ import { changeMasterPassword, closeVault, isOpen, resetVaultForTest, setAgentsW
 import { setVaultRunnerForTest, type VaultRunner } from '../../../src/core/vault/child-run.js'
 import { resetKeychainSecretForTest } from '../../../src/core/vault/keychain-secret.js'
 import { KEYCHAIN_SERVICE, setKeychainPlatformForTest, unlockFromKeychain } from '../../../src/core/vault/keychain-unlock.js'
-import { createSession, endAllSessions, endOtherSessions, liveSessionCount, resetSessionsForTest, retimeSessions, useSession } from '../../../src/core/vault/sessions.js'
+import { createSession, endAllSessions, endOtherSessions, liveSessionCount, resetSessionsForTest, retimeSessions, typedPass, useSession } from '../../../src/core/vault/sessions.js'
 import { flushSessionStoreForTest, lastRestoreForTest, saveSessionsNow, sessionsRestored, setBootForTest, simulateRestartForTest } from '../../../src/core/vault/session-store.js'
 import { keepOldIdleLock } from '../../../src/core/vault/unlock-migrate.js'
 import { unlockChoice } from '../../../src/core/vault/unlock-length.js'
@@ -97,6 +97,25 @@ describe('the windows a Walnut restart keeps', () => {
     expect(useSession(a.token, true, undefined)).toMatchObject({ client: 'web window' })
     // A device's session still holds only for that device.
     expect(useSession(b.token, true, 'browser-bbbbbb')).toBeNull()
+  }, 60_000)
+
+  it("a typed unlock's unspent pass comes back with it, a spent one does not, and an untyped one never gains it", async () => {
+    const typed = createSession('the extension', FOR_48H, 'extension-aaaaaa', false, true)
+    const spent = createSession('the extension', FOR_48H, 'extension-bbbbbb', false, true)
+    const plain = createSession('the extension', FOR_48H, 'extension-cccccc')
+    expect(typedPass(spent.token, 'extension-bbbbbb', true)).toBe(true)
+    await flushSessionStoreForTest()
+    await restart()
+    expect(lastRestoreForTest()).toBe('restored')
+    expect(typedPass(typed.token, 'extension-aaaaaa')).toBe(true)
+    expect(typedPass(spent.token, 'extension-bbbbbb')).toBe(false)
+    expect(typedPass(plain.token, 'extension-cccccc')).toBe(false)
+    // Spent after the restart: the file forgets it too.
+    expect(typedPass(typed.token, 'extension-aaaaaa', true)).toBe(true)
+    await flushSessionStoreForTest()
+    await restart()
+    expect(typedPass(typed.token, 'extension-aaaaaa')).toBe(false)
+    expect(useSession(typed.token, true, 'extension-aaaaaa')).not.toBeNull()
   }, 60_000)
 
   it('without a keychain item (and no machine key) every window stays locked, and the file forgets them', async () => {

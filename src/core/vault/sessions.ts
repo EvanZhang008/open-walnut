@@ -32,8 +32,8 @@ const FREE_FAILURES = 5
  */
 export interface Session {
   hash: string; client: string; createdAt: number; lastUsedAt: number; idleMs: number; maxMs: number; device?: string; choice?: string; keep?: boolean; here?: boolean; source?: string
-  /** The master password was typed for this very unlock (never a keychain unlock, a join or a restore), and its one pass (typedPass) is unused. Never stored. */
-  typedAt?: number
+  /** The master password was typed for this very unlock (never a keychain unlock or a join), and its one pass (typedPass) is unused. A restart keeps it with the unlock. */
+  typed?: true
 }
 
 const sessions = new Map<string, Session>()
@@ -133,7 +133,7 @@ export function createSession(client: string, length: number | { idleMs: number;
     idleMs = length.idleMs > 0 ? length.idleMs : DEFAULT_IDLE_MINUTES * 60_000
     maxMs = length.maxMs > 0 ? length.maxMs : MAX_SESSION_HOURS * 3_600_000
   }
-  sessions.set(hashOf(token), { hash: hashOf(token), client: client.slice(0, 80), createdAt: now, lastUsedAt: now, idleMs, maxMs, keep: true, ...tag, ...(device ? { device } : {}), ...(here ? { here: true } : {}), ...(typed ? { typedAt: now } : {}) })
+  sessions.set(hashOf(token), { hash: hashOf(token), client: client.slice(0, 80), createdAt: now, lastUsedAt: now, idleMs, maxMs, keep: true, ...tag, ...(device ? { device } : {}), ...(here ? { here: true } : {}), ...(typed ? { typed: true } : {}) })
   changed()
   schedule()
   const end = Math.min(now + idleMs, now + maxMs)
@@ -172,19 +172,19 @@ export function sessionUnlockedAt(token: string | undefined, device: string | un
 }
 
 /**
- * The one pass a device's unlock gets when the person typed the master password for it, at most
- * `maxAgeMs` ago: a step that would ask for the password again right after (the passkey window
- * adding a Touch ID key) may take it instead, once. Only a session made by that typed unlock
- * itself holds one: never a join of another unlock, a keychain unlock, a restore after a restart,
- * or a session of another device. `take` spends it (read first, then take once the step goes on).
- * Renews no clock.
+ * The one pass a device's unlock gets when the person typed the master password for it: while that
+ * unlock lasts (its own clocks, the person's "Lock passwords" choice), a step that would ask for the
+ * password again (the passkey window adding a Touch ID key) may take it instead, once (2026-11-29,
+ * the person: the same length as the unlock). Only a session made by that typed unlock itself holds
+ * one: never a join of another unlock, a keychain unlock, or a session of another device; a restart
+ * keeps it with the unlock (session-store.ts). `take` spends it (read first, then take once the
+ * step goes on). Renews no clock.
  */
-export function typedPass(token: string | undefined, device: string | undefined, maxAgeMs: number, take = false, now = Date.now()): boolean {
+export function typedPass(token: string | undefined, device: string | undefined, take = false, now = Date.now()): boolean {
   if (!token || !device) return false
   const s = sessions.get(hashOf(token))
-  if (!s || !alive(s, now) || s.source || s.device !== device || s.typedAt === undefined) return false
-  if (now - s.typedAt > maxAgeMs) return false
-  if (take) delete s.typedAt
+  if (!s || !alive(s, now) || s.source || s.device !== device || !s.typed) return false
+  if (take) { delete s.typed; changed() }
   return true
 }
 

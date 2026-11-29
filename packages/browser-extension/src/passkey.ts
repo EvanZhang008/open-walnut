@@ -17,7 +17,7 @@ interface Data {
   ok: boolean; error?: string; code?: string
   op: 'create' | 'get'; origin: string; site: string; rpName?: string; userName?: string; userDisplayName?: string
   matches: Match[]; locked: boolean; confirmKey: string | null
-  /** No Touch ID key yet, and one may be added without the master password (unlocked moments ago). */
+  /** No Touch ID key yet, and one may be added without the master password (this unlock was made with it). */
   enrollFree?: boolean
 }
 
@@ -116,7 +116,7 @@ function render(): void {
     // as if the site's passkey went there: it did not.
     parts.push(h('p', { class: 'pk-sub', 'data-testid': 'passkey-key-note' }, 'Your browser asks for Touch ID with Walnut\'s own confirm key, which a Mac keeps in Passwords. Your passkey for this site stays in Walnut.'), go, other)
   } else if (d.enrollFree && platformOk && !usePassword) {
-    // Unlocked with the master password moments ago: not asked again. The first yes sets up
+    // Unlocked with the master password, and that unlock still lasts: not asked again. The first yes sets up
     // Touch ID (the browser saves Walnut's key), then confirms with it.
     const go = h('button', { class: 'btn btn-primary pk-main', type: 'button', 'data-testid': 'passkey-setup-touch' }, icon('lock'), h('span', {}, create ? 'Set up Touch ID and save' : 'Set up Touch ID and sign in')) as HTMLButtonElement
     go.onclick = () => void step(async () => {
@@ -227,7 +227,7 @@ async function confirmWithPassword(password: string, enroll: boolean): Promise<v
   done(enroll ? (set ? 'Touch ID is set up: next time, one touch confirms it.' : 'Touch ID was not set up this time. You can turn it on at your next passkey.') : undefined)
 }
 
-/** The new Touch ID key's id once it confirms Walnut's passkeys from now on, else null. No password: allowed only right after an unlock. */
+/** The new Touch ID key's id once it confirms Walnut's passkeys from now on, else null. No password: allowed once while a typed unlock lasts. */
 async function enrollTouchId(password: string | null): Promise<string | null> {
   const e = await ask<{ id: string; challenge: string; userId: string; addWithoutPassword?: boolean }>({ type: 'passkey-enroll-begin' })
   if (!e.ok) return null
