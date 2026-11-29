@@ -136,3 +136,16 @@ describe('history disk cache: schema stamp', () => {
     expect(await readHistoryCache('empty')).toBeNull()
   })
 })
+
+describe('a cache folder removed after it was made', () => {
+  it('is made again by the next write, not left failing for every later one', async () => {
+    const msgs = [{ role: 'user', text: 'first', timestamp: '2026-11-29T10:00:00.000Z' }] as SessionHistoryMessage[]
+    writeHistoryCache('cache-dir-gone-1', msgs)
+    flushHistoryCacheWrites()
+    await vi.waitFor(async () => expect((await readHistoryCache('cache-dir-gone-1'))?.messages).toHaveLength(1))
+    await fs.rm(HISTORY_CACHE_DIR, { recursive: true, force: true })
+    writeHistoryCache('cache-dir-gone-2', msgs)
+    flushHistoryCacheWrites()
+    await vi.waitFor(async () => expect((await readHistoryCache('cache-dir-gone-2'))?.messages).toHaveLength(1))
+  })
+})

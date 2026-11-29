@@ -51,6 +51,8 @@ export function historyIn(folder: string, sid: string): boolean {
 export interface CarrySelection {
   folders: ReadonlySet<string>
   sids: ReadonlySet<string>
+  /** Only the sessions in `sids` of each folder (their transcripts and sidecars) besides its memory: the org nodes' carry. */
+  onlySessions?: boolean
 }
 
 /** The engine folder of a home (its real path, encoded): the prefix of every folder under it. */
@@ -81,12 +83,14 @@ export function carrySelection(records: readonly SessionRecord[], home: string):
 
 /** The carry's place: what a batch of the engine's dir walks and takes (src/core/standby/scan.ts CopyPlace). */
 export function carryPlace(sel: CarrySelection): CopyPlace {
+  // A session's own name (`<sid>.jsonl`, its archive, its sidecar dir) taken only for a session the selection names.
+  const ofSession = (name: string) => !sel.onlySessions || sel.sids.has(name.slice(0, 36))
   const dirMayHold = (rel: string): boolean => {
     const p = rel.split('/')
     if (p[0] === 'projects') {
       if (p.length === 1) return true
       if (!sel.folders.has(p[1]!)) return false
-      return p.length === 2 || UUID.test(p[2]!) || p[2] === 'memory'
+      return p.length === 2 || (UUID.test(p[2]!) && ofSession(p[2]!)) || p[2] === 'memory'
     }
     if (p[0] === 'tasks') return p.length === 1 ? sel.sids.size > 0 : sel.sids.has(p[1]!)
     return false
@@ -96,7 +100,7 @@ export function carryPlace(sel: CarrySelection): CopyPlace {
     fileTest: () => (dir, name) => {
       if (!dir) return false
       const p = dir.split('/')
-      if (p[0] === 'projects' && p.length === 2) return sel.folders.has(p[1]!) && (UUID_JSONL.test(name) || UUID_ARCHIVED.test(name))
+      if (p[0] === 'projects' && p.length === 2) return sel.folders.has(p[1]!) && (UUID_JSONL.test(name) || UUID_ARCHIVED.test(name)) && ofSession(name)
       if (p[0] === 'projects' && p.length >= 3) return dirMayHold(dir)
       if (p[0] === 'tasks' && p.length >= 2) return sel.sids.has(p[1]!)
       return false
@@ -163,22 +167,26 @@ export function orgCarrySelection(records: readonly SessionRecord[], leadIds: Re
     folders.add(f)
     sids.add(rec.claudeSessionId)
   }
-  return { folders, sids }
+  // A folder may hold every session ever run there (a repository a person picked): only the nodes' own sessions come.
+  return { folders, sids, onlySessions: true }
 }
 
 /**
  * The standby runner's third place (runner.ts carryOrg): the org nodes' records, into `<standby dir>/carry-org`
  * (carryOrgTargetDir). Its own target, batches and manifest: the switch stop's final carry and its mark never name it
  * (those sessions keep running across a switch, so their transcripts may never stop changing) and the switch's preflight
- * never counts it. A selection with nothing in it still runs a batch, so a node that left this machine leaves the copy too.
- * Null when this machine keeps no engine dir.
+ * never counts it. A node that left this machine leaves the copy with the next batch; a selection with nothing in it
+ * runs no batch (null), so a read of the org or the sessions that answers empty never wipes the copy a takeover may need.
+ * Null too when this machine keeps no engine dir.
  */
 export async function orgCarrySource(home: string, o: { records?: readonly SessionRecord[]; leadIds?: ReadonlySet<string>; engineDir?: string } = {}): Promise<CarrySource | null> {
   const engineDir = o.engineDir ?? await localEngineDir()
   if (!fs.existsSync(engineDir)) return null
   const records = o.records ?? await (await import('../../session-tracker.js')).sessionStoreView()
   const leadIds = o.leadIds ?? new Set((await (await import('../../org/org-store.js')).orgTasks()).filter((t) => t.org_role === 'lead').map((t) => t.id))
-  return { root: engineDir, place: carryPlace(orgCarrySelection(records, leadIds, home)), stagingDir: `${carryStagingDir(home, engineDir)}-org` }
+  const sel = orgCarrySelection(records, leadIds, home)
+  if (!sel.sids.size) return null
+  return { root: engineDir, place: carryPlace(sel), stagingDir: `${carryStagingDir(home, engineDir)}-org` }
 }
 
 let testOrgCopy: string | null | undefined

@@ -1050,10 +1050,10 @@ describe('task_move', () => {
 // host that does not answer stops the old session there, copies nothing and carries Walnut's
 // own copy of the conversation (sessions/host-lost.ts).
 describe('task_move from a host that cannot be reached', () => {
-  async function taskOnLostCloud(): Promise<{ taskId: string; sid: string }> {
+  // A session id of its own per test: a moved session's history cache is gone with it, and stays gone for that id.
+  async function taskOnLostCloud(sid = 'cloud-sid'): Promise<{ taskId: string; sid: string }> {
     const { task } = await addTask({ title: 'Speed up the parser', project: 'Marina' } as never);
     await updateTaskRaw(task.id, { summary: 'Parser fast path half done; word ALBATROSS.' } as never, { source: 'test' });
-    const sid = 'cloud-sid';
     await createSessionRecord(sid, task.id, 'Marina', `${W.homes.cloud}/tasks/${task.id}`);
     // Its last record says a turn runs: nobody can wait for that turn on a host that is gone.
     await updateSessionRecord(sid, { host: 'cloud', process_status: 'running', messageCount: 4 } as never);
@@ -1068,7 +1068,7 @@ describe('task_move from a host that cannot be reached', () => {
     const copy = path.join(W.root, 'standby', 'carry-org', 'copy');
     fs.rmSync(copy, { recursive: true, force: true });
     const f = `${W.homes.cloud}/tasks/${taskId}`.replace(/[^a-zA-Z0-9]/g, '-');
-    write(path.join(copy, 'projects', f, `${sid}.jsonl`), '{"type":"user","uuid":"standby-u1"}\n');
+    write(path.join(copy, 'projects', f, `${sid}.jsonl`), `${JSON.stringify({ type: 'user', uuid: 'standby-u1', timestamp: '2026-11-07T04:10:00.000Z' })}\n`);
     write(path.join(copy, 'projects', f, 'memory', 'MEMORY.md'), '- [Codename](codename.md)\n');
     write(path.join(copy, 'projects', f, 'memory', 'codename.md'), 'The codename is OSPREY.\n');
     write(path.join(copy, 'tasks', sid, '1.json'), JSON.stringify({ id: '1', subject: 'Finish the fast path', status: 'in_progress' }));
@@ -1096,17 +1096,41 @@ describe('task_move from a host that cannot be reached', () => {
     expect(W.starts.at(-1)?.forkedFromSessionId).toBeUndefined();
   }, 60_000);
 
-  it('with the second tier on, it continues the standby\'s copy of the transcript itself, and says the newest turns may be missing', async () => {
+  it('with the second tier on, it continues the standby\'s copy of the transcript itself, and says how old that copy is', async () => {
     W.experimental = { move_resumes_transcript: true };
     W.claudeVersion = '2.1.322 (Claude Code)';
-    const { taskId, sid } = await taskOnLostCloud();
+    const { taskId, sid } = await taskOnLostCloud('cloud-sid-fork');
     lostHostCopy(taskId, sid);
+    // Walnut's own copy holds nothing newer than the standby's.
+    writeHistoryCache(sid, [{ role: 'user', text: 'Make the parser faster', timestamp: '2026-11-07T04:10:00Z' }] as never);
+    flushHistoryCacheWrites();
+    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(1));
     const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
     expect(res.state).toBe('done');
     expect(W.starts.at(-1)?.forkedFromSessionId).toBe(sid);
+    expect((await getTask(taskId)).engine_switch?.records?.resumed?.asOf).toBe('2026-11-07T04:10:00.000Z');
     const ctx = (await getSessionByClaudeId(res.sessionId!))?.switchContext?.text ?? '';
-    expect(ctx).toContain('the standby\'s copy of the earlier session\'s transcript');
-    expect(ctx).toContain('newest turns may be missing');
+    expect(ctx).toContain('the standby\'s copy of the earlier session\'s transcript, as of its newest entry at 2026-11-07T04:10:00.000Z');
+  }, 60_000);
+
+  it('a standby copy behind Walnut\'s own copy of the conversation is not forked: the conversation goes as text, whole', async () => {
+    W.experimental = { move_resumes_transcript: true };
+    W.claudeVersion = '2.1.322 (Claude Code)';
+    const { taskId, sid } = await taskOnLostCloud('cloud-sid-behind');
+    lostHostCopy(taskId, sid);
+    // A turn after the standby's last batch: only Walnut's copy has it.
+    writeHistoryCache(sid, [
+      { role: 'user', text: 'Make the parser faster', timestamp: '2026-11-07T04:00:00Z' },
+      { role: 'assistant', text: 'Committed the fast path; the word is PETREL.', timestamp: '2026-11-07T04:20:00Z' },
+    ] as never);
+    flushHistoryCacheWrites();
+    await vi.waitFor(async () => expect((await readHistoryCache(sid))?.messages).toHaveLength(2));
+    const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', source: 'leader-follow', carryRecords: true });
+    expect(res.state).toBe('done');
+    expect(W.starts.at(-1)?.forkedFromSessionId).toBeUndefined();
+    expect((await getTask(taskId)).engine_switch?.records?.resumeRefused).toContain('older than Walnut\'s own copy');
+    const ctx = (await getSessionByClaudeId(res.sessionId!))?.switchContext?.text ?? '';
+    expect(ctx).toContain('PETREL');
   }, 60_000);
 
   it('moves at once with Walnut\'s copy of the conversation, nothing copied, the old session stopped and told apart', async () => {

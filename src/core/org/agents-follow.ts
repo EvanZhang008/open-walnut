@@ -40,6 +40,8 @@ export interface FollowNode {
   at: string;
   /** The session it had on the old machine, and the one it has here once moved. */
   fromSession?: string;
+  /** Rounds of looks at its conversation that could not read it (a short outage of the session store). */
+  reads?: number;
   toSession?: string;
   /** The task move that runs it (Task.engine_switch.id). */
   moveId?: string;
@@ -113,18 +115,25 @@ const COMMIT_POLL_MS = 5_000;
 
 const running = new Map<string, Promise<FollowRecord | null>>();
 
+/** Between two rounds of looks at a conversation that could not be read (a short outage of the session store). */
+const READ_RETRY_MS = 60_000;
+
 /**
  * A node's conversation, read again on a failed read (a failed read is never "no conversation"): undefined when it has
- * none, or `{ error }` when it still could not be read after MAX_TRIES looks.
+ * none, `{ error }` when it still could not be read after MAX_TRIES looks, or `{ stopping }` when this server stops
+ * meanwhile (the caller writes nothing: the next boot looks again).
  */
-async function readConversation(d: FollowDeps, taskId: string): Promise<Awaited<ReturnType<FollowDeps['conversation']>> | { error: string }> {
+async function readConversation(d: FollowDeps, taskId: string): Promise<Awaited<ReturnType<FollowDeps['conversation']>> | { error: string } | { stopping: true }> {
   for (let n = 1; ; n++) {
     try { return await d.conversation(taskId); } catch (err) {
-      if (n >= MAX_TRIES || d.stopping()) return { error: err instanceof Error ? err.message : String(err) };
+      if (d.stopping()) return { stopping: true };
+      if (n >= MAX_TRIES) return { error: err instanceof Error ? err.message : String(err) };
       await d.sleep(POLL_MS);
     }
   }
 }
+/** Why a node whose conversation could not be read after every round stays (it is not known where it runs). */
+const unreadable = (error: string, rounds: number) => `Its conversation could not be read (${error}; ${rounds} rounds of looks), so it was not moved; it is not known where it runs.`;
 
 /** Start the job for `home` in the background when a switch committed here and its nodes have not all settled. */
 export function startAgentsFollow(home: string, deps?: Partial<FollowDeps>): Promise<FollowRecord | null> {
@@ -164,9 +173,11 @@ export async function followAgents(home: string, partial: Partial<FollowDeps> = 
     const nodes: FollowNode[] = [];
     for (const t of await d.leads()) {
       const conv = await readConversation(d, t.id);
-      // One that could not be read is listed, never left out unseen: it is not moved, and says why.
+      // A stop mid-choice writes nothing: the next boot chooses again.
+      if (conv && 'stopping' in conv) return null;
+      // One that could not be read is listed, never left out unseen: it is looked at again (followOne), and says why.
       if (conv && 'error' in conv) {
-        nodes.push({ taskId: t.id, title: t.title, state: 'stayed', at: new Date().toISOString(), tries: 0, why: `Its conversation could not be read (${conv.error}), so it was not moved; it is not known where it runs.` });
+        nodes.push({ taskId: t.id, title: t.title, state: 'queued', at: new Date().toISOString(), tries: 0, why: `its conversation could not be read yet (${conv.error})` });
         continue;
       }
       if (!conv || norm(conv.host) !== oldMachine) continue;
@@ -215,10 +226,20 @@ async function followOne(n: FollowNode, oldMachine: string, d: FollowDeps, save:
   for (;;) {
     if (d.stopping()) return;
     const conv = await readConversation(d, n.taskId);
-    if (conv && 'error' in conv) return setN('stayed', { why: `Its conversation could not be read (${conv.error}), so it was not moved; it is not known where it runs.` });
+    if (conv && 'stopping' in conv) return;
+    if (conv && 'error' in conv) {
+      // A short outage of the store is looked at again a few rounds later; only then does the node stay.
+      n.reads = (n.reads ?? 0) + 1;
+      if (n.reads >= MAX_TRIES) return setN('stayed', { why: unreadable(conv.error, n.reads) });
+      setN('queued', { why: `its conversation could not be read yet (${conv.error}); looked at again` });
+      await d.sleep(READ_RETRY_MS);
+      continue;
+    }
     if (!conv) return setN('stayed', { why: 'it has no conversation any more' });
+    // Chosen while its conversation could not be read: the one it has now is the one that moves.
+    if (!n.fromSession && norm(conv.host) === oldMachine) { n.fromSession = conv.claudeSessionId; save(); }
     if (norm(conv.host) !== oldMachine) {
-      return conv.claudeSessionId !== n.fromSession && norm(conv.host) === '__local__'
+      return !!n.fromSession && conv.claudeSessionId !== n.fromSession && norm(conv.host) === '__local__'
         ? setN('moved', { toSession: conv.claudeSessionId, why: 'it was already moved here' })
         : setN('stayed', { why: `its conversation is on ${norm(conv.host) === '__local__' ? 'this machine' : conv.host} now, not the old machine` });
     }

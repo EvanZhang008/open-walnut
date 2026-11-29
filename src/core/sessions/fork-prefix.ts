@@ -21,6 +21,7 @@ export interface ForkPrefix {
 }
 
 const MAX_FORK_DEPTH = 5 // backstop against pathological/cyclic chains
+const hostOf = (h: string | null | undefined): string => (h && h !== '__local__' ? h : '__local__')
 
 /**
  * The ancestors' history, root first, cut at a rewind point. The pointer walk is serial (a local
@@ -39,7 +40,10 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string): 
     ancestors.push(sourceRecord)
     currentForkId = sourceRecord.forkedFromSessionId
   }
-  const fetched = await Promise.all([...ancestors].reverse().map(async (sourceRecord) => {
+  const fetched = await Promise.all([...ancestors].reverse().map(async (ancestor) => {
+    // Claude Code forks only in one folder on one host: an ancestor on another host is a move's (its transcript was
+    // placed in the fork's folder there), so it is read where the fork was made, never on a host that may be gone.
+    const sourceRecord = hostOf(ancestor.host) === hostOf(record.host) ? ancestor : { ...ancestor, host: record.host, cwd: record.cwd }
     const src = await readProviderSessionHistory(sourceRecord.claudeSessionId, sourceRecord, sourceRecord.host)
     const messages = sourceRecord.host
       ? await rewriteHistoryRemoteImages(src.messages, sourceRecord.host, sourceRecord.claudeSessionId, sourceRecord.cwd)

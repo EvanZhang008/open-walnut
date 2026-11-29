@@ -607,12 +607,21 @@ experiment on). The server runs from `promoted` on and the commit may land after
   fresh session), and never for a scoped conversation; any other case, or a copy that could not be placed, moves as
   the first tier and the log says why. Checked on the real CLI with fake data: an idle fork of a placed copy, started
   the way the runner starts it, answers from the old conversation under the new id; with no copy in place the CLI ends
-  at once ("No conversation found"), which is why the copy is checked before the start.
+  at once ("No conversation found"), which is why the copy is checked before the start. The CLI writes a fork's own
+  transcript only with its first line, so a moved node whose CLI ends before its first message (an idle timeout, a
+  restart, another switch) has none: its next start forks again from the placed copy (`untouched-fork.ts`, for every
+  fork that never wrote: a lane, a side thread, a rewind with its cut), never an empty conversation under its id. The
+  session server path refuses a move's fork (the move fails, the old session is the task's again, the next try goes as
+  text). A history read of the moved session reads its old session's transcript where the fork was made (the placed
+  copy in its folder), never on the old host (`fork-prefix.ts`).
 - **Order:** one new move at a time, never beside one that runs; an idle node before one in a turn, whose move waits
   for the turn's end (the engine switch's own wait), never cuts it, and holds no other node up meanwhile (so once that
   turn ends, its move may run beside a later node's). A trial server never runs it. The old machine's link is waited for first: never a move
   from a "lost" host, which would leave the work behind. A node that could not move (refused, or after three tries of
-  a failure that may pass, by its refusal's code) stays on the old machine, working as before, with why.
+  a failure that may pass, by its refusal's code) stays on the old machine, working as before, with why. A node whose
+  conversation cannot be read is never taken for one with none: it stays queued and is looked at again a minute later,
+  and stays (with why) only after three rounds; a server that stops meanwhile writes nothing, so its next boot looks
+  again.
 - **Never two of it:** a start whose answer was lost is stopped through its owner before the old session comes back
   (`engine-switch-records.ts stopInDoubtStart`); until its owner confirms, the move stays in flight: no message goes to
   either session (they wait on the old one, held for the move) and the task starts nothing. A boot that finds such a
@@ -662,12 +671,17 @@ Claude Code (2.1.322), with fake data.
 
 Between switches, the org nodes' records are kept with the standby (`session-carry.ts orgCarrySource`): a third place
 rides each standby batch, after the carry, into `<standby dir>/carry-org` (`carryOrgTargetDir`), with the engine folder
-of each lead's session on the leader's own daemon (transcripts, subagents, memory) and its task list, by the carry's
-place rules. Its own target, manifest and batch numbers: the switch stop's final carry and its mark never name it
-(those sessions keep running across the switch, so their transcripts may never stop changing), the promotion's
-`carryRefusal` reads `carry/` only, and the preflight only logs its state. A node that left the machine leaves the copy
-with the next batch. Not built on it: starting a node from that copy when its machine is lost (that needs the
-automatic takeover); today the follow moves a node only from its own machine while it answers.
+of each lead's session on the leader's own daemon (the session's own transcript and subagents, never another session
+of that folder, and the folder's memory) and its task list, by the carry's place rules (`onlySessions`). Its own
+target, manifest and batch numbers: the switch stop's final carry and its mark never name it (those sessions keep
+running across the switch, so their transcripts may never stop changing), the promotion's `carryRefusal` reads
+`carry/` only, `placeCarriedRecords` never touches it, and the preflight only logs its state. A node that left the
+machine leaves the copy with the next batch; a selection with no node runs no batch, so a read that answers empty
+never wipes the copy. A move of a node from a host that does not answer (`task_move`'s lost-host path) takes the
+node's records from this copy; the second tier forks the copy's transcript only when it holds every turn Walnut's own
+copy of the conversation has (its newest entry is not older), and the context says how old it is; else the
+conversation goes as text. Not built on it: the follow job starting such a move by itself (that needs the automatic
+takeover); today the follow moves a node only from its own machine while it answers.
 
 ### Switch notes
 
@@ -2268,7 +2282,8 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
 ## Not built yet
 
 - **Org nodes** ([Org nodes follow the leader](#org-nodes-follow-the-leader)): the second tier only on Claude Code
-  2.1.322; a node is never started from the standby's copy of its records (no automatic takeover). A fork start whose
+  2.1.322; the follow job never starts a node from the standby's copy of its records by itself (no automatic
+  takeover; a `task_move` from a lost host does). A fork start whose
   answer is lost while the target's own daemon restarts may leave an idle CLI that nobody sends to: the daemon's
   one-CLI-per-id records and its process scan leave fork command lines out (`cli-owner-core.ts`).
 - **Org nodes: no card for the follow.** Each node's state and why are in its follow record

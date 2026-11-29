@@ -221,8 +221,14 @@ function flushWrite(sessionId: string): void {
     ...(entry.finishedAgentIds && entry.finishedAgentIds.length > 0 ? { finishedAgentIds: [...entry.finishedAgentIds] } : {}),
     ...(entry.inc && entry.mtimeMs !== undefined ? { inc: entry.inc } : {}),
   });
-  ensureDir()
-    .then(() => fsp.writeFile(cachePath(sessionId), payload, 'utf-8'))
+  const write = () => ensureDir().then(() => fsp.writeFile(cachePath(sessionId), payload, 'utf-8'))
+  write()
+    // The folder went away after it was made (a cleanup, a test's fresh home): made again once, never failing for good.
+    .catch((err: NodeJS.ErrnoException) => {
+      if (err?.code !== 'ENOENT') throw err
+      dirEnsured = false
+      return write()
+    })
     .catch((err) => {
       log.session.debug('history disk cache write failed', {
         sessionId, error: err instanceof Error ? err.message : String(err),

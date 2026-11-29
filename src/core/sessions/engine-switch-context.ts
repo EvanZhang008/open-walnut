@@ -348,13 +348,13 @@ export async function renderCarriedContext(
  * The second tier's context (a move whose new session forks the old transcript, engine-records.ts `resumed`): the
  * conversation is the session's own, so only where it is now and what came along is said, never the turns again.
  */
-export function renderResumedMoveContext(messages: readonly SessionHistoryMessage[], move: NonNullable<CarryMeta['move']>, o: { transcriptPath?: string } = {}): CarriedContext {
+export function renderResumedMoveContext(messages: readonly SessionHistoryMessage[], move: NonNullable<CarryMeta['move']>, o: { transcriptPath?: string; copyAsOf?: string } = {}): CarriedContext {
   const lines = [
     `This task moved from ${move.fromHost} to ${move.toHost}: same task, and the conversation above is its own, continued from a copy of the earlier session's transcript. `
       + `You are its session now, on ${move.toHost} in ${move.cwd}.${move.fromCwd ? ` The earlier session ran in ${move.fromCwd} there.` : ''}`,
     ...(move.lost
       ? [`${move.fromHost} could not be reached (${move.lost.error}), so nothing of its work was copied: its task directory, commits and uncommitted changes stay on it. `
-        + 'The conversation above is the standby\'s copy of the earlier session\'s transcript, as of its last batch: its newest turns may be missing. '
+        + `The conversation above is the standby's copy of the earlier session's transcript, as of ${o.copyAsOf ? `its newest entry at ${o.copyAsOf}` : 'its last batch'}: it holds every turn Walnut had, but a turn after that may be missing. `
         + `Work in ${move.cwd}. Check what the task needs from the old host before redoing it, and tell the user what stayed there.`]
       : [move.work.length
         ? `Its own work came along and is set up here: ${move.work.join(' ')}`

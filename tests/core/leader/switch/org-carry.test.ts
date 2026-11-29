@@ -48,6 +48,9 @@ function world() {
   write(path.join(eng, 'projects', F(vpDir), `${sid(1)}.jsonl`), '{"t":"vp"}\n')
   write(path.join(eng, 'projects', F(vpDir), sid(1), 'subagents', 'agent-a.jsonl'), '{"s":1}\n')
   write(path.join(eng, 'projects', F(vpDir), 'memory', 'MEMORY.md'), '# the VP folder\n')
+  // An earlier session in the VP's folder, no node's now: not the org carry's.
+  write(path.join(eng, 'projects', F(vpDir), `${sid(7)}.jsonl`), '{"t":"an earlier session"}\n')
+  write(path.join(eng, 'projects', F(vpDir), sid(7), 'subagents', 'agent-z.jsonl'), '{"s":7}\n')
   write(path.join(eng, 'projects', F(leadDir), `${sid(2)}.jsonl`), '{"t":"lead"}\n')
   write(path.join(eng, 'projects', F(plainDir), `${sid(3)}.jsonl`), '{"t":"plain"}\n')
   write(path.join(eng, 'projects', F(path.join(home, 'notes')), `${sid(5)}.jsonl`), '{"t":"in the home"}\n')
@@ -110,5 +113,11 @@ describe('the org nodes\' carry', () => {
   it('no engine dir here: no batch', async () => {
     const w = world()
     expect(await orgCarrySource(w.home, { records: w.records, leadIds: w.leads, engineDir: path.join(w.root, 'none') })).toBeNull()
+  })
+
+  it('a read that answers no node runs no batch, so the copy a takeover may need stays', async () => {
+    const w = world()
+    expect(await orgCarrySource(w.home, { records: [], leadIds: w.leads, engineDir: w.eng })).toBeNull()
+    expect(await orgCarrySource(w.home, { records: w.records, leadIds: new Set(), engineDir: w.eng })).toBeNull()
   })
 })

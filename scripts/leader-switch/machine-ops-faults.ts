@@ -56,7 +56,7 @@ function sessionIdsOf(db: Awaited<ReturnType<typeof openReadOnly>>, taskId: stri
 }
 
 /** SIGSTOP or SIGCONT to one process of the machine under `under` (its HOME there); whether it was sent. */
-function pauseSignal(pid: number, sig: 'SIGSTOP' | 'SIGCONT', under: string): boolean {
+function pauseSignal(pid: number, sig: 'SIGSTOP' | 'SIGCONT' | 'SIGTERM', under: string): boolean {
   if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) throw new Error(`refused to signal pid ${pid}`)
   const home = homeOf(pid)
   if (!home || (home !== under && !home.startsWith(`${under}${path.sep}`))) throw new Error(`refused to signal pid ${pid}: its HOME ${home ?? 'unknown'} is not under ${under}`)
@@ -91,6 +91,8 @@ export const FAULT_OPS = {
   /** SIGSTOP (`pause`) or SIGCONT (`resume`) one process whose HOME is under `under`. */
   pausePid: (pid: number, under: string): boolean => pauseSignal(pid, 'SIGSTOP', under),
   resumePid: (pid: number, under: string): boolean => pauseSignal(pid, 'SIGCONT', under),
+  /** A mock CLI under `under` ends as an idle timeout or a restart ends it (SIGTERM; its HOME must be under `under`). */
+  endPid: (pid: number, under: string): boolean => pauseSignal(pid, 'SIGTERM', under),
   /**
    * Pause `pid` (SIGSTOP) the moment a session of task `taskId` other than `known` appears in the sessions store
    * `db` (a start writes its row before it asks its daemon to spawn the CLI: task-start.ts), read every 5 ms on this

@@ -215,9 +215,38 @@ describe('followAgents', () => {
     expect(w.log).toEqual(['move vp-1']);
     const [vp, lead] = rec!.nodes;
     expect(vp).toMatchObject({ taskId: 'vp-1', state: 'moved' });
-    expect(lead).toMatchObject({ taskId: 'lead-2', state: 'stayed', tries: 0 });
-    expect(lead.why).toContain('could not be read (the session store is gone)');
+    expect(lead).toMatchObject({ taskId: 'lead-2', state: 'stayed', tries: 0, reads: 3 });
+    expect(lead.why).toContain('could not be read (the session store is gone; 3 rounds of looks)');
     expect(lead.why).not.toContain('no conversation');
+  });
+
+  it('a store that answers again a round later: the node chosen unreadable moves, from the session it has then', async () => {
+    const w = world();
+    const first = w.deps.conversation!;
+    let fails = 0;
+    // lead-2 fails the whole first round (the choice) and the first round of its own look, then answers.
+    w.deps.conversation = async (id) => {
+      if (id === 'lead-2' && fails++ < 6) throw new Error('the session store is busy');
+      return first(id);
+    };
+    const rec = await followAgents(home, w.deps);
+    expect(w.log).toEqual(['move vp-1', 'move lead-2']);
+    expect(rec!.nodes.find((n) => n.taskId === 'lead-2')).toMatchObject({ state: 'moved', fromSession: 's-lead-2', toSession: 'new-lead-2', reads: 1 });
+  });
+
+  it('a stop while the nodes are chosen writes nothing, so the next boot chooses them', async () => {
+    const w = world();
+    let stop = false;
+    const first = w.deps.conversation!;
+    w.deps.conversation = async (id) => { if (id === 'lead-2') { stop = true; throw new Error('the server stops'); } return first(id); };
+    w.deps.stopping = () => stop;
+    expect(await followAgents(home, w.deps)).toBeNull();
+    expect(readFollow(home)).toBeNull();
+    // The next boot: the store answers, and both nodes move.
+    stop = false;
+    w.deps.conversation = first;
+    const rec = await followAgents(home, w.deps);
+    expect(rec!.nodes.map((n) => [n.taskId, n.state])).toEqual([['vp-1', 'moved'], ['lead-2', 'moved']]);
   });
 
   it('a reader tells no record yet from a record that could not be read', async () => {

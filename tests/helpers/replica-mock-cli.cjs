@@ -33,7 +33,8 @@
  *
  * `--version` prints MOCK_CLI_VERSION (default 2.1.322, the version a move's second tier is checked on).
  * `--resume <id> --fork-session --session-id <new>` starts <new>'s transcript as a copy of <id>'s from the same folder,
- * as the real CLI does, and ends with "No conversation found" when there is none.
+ * as the real CLI does: it ends with "No conversation found" at once when there is none, and writes <new>'s file only
+ * with its first user line (an idle fork that ends before one leaves no transcript: real CLI 2.1.322, 2026-11-29).
  *
  * "please plan <text>" answers "echo: planned" with an ExitPlanMode call whose plan is "# Plan" and
  * the text, as a plan turn files it in the transcript.
@@ -72,22 +73,26 @@ process.on('exit', (code) => runLog(`exit ${code}`))
 const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude')
 const transcript = path.join(configDir, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'), `${sid}.jsonl`)
 // `--resume <id> --fork-session --session-id <new>`: the new transcript starts as a copy of <id>'s from this folder's
-// own place, under the new id, as the real CLI does; with no such transcript it ends as the real one does.
+// own place, under the new id, as the real CLI does; with no such transcript it ends as the real one does. The copy is
+// written with the first user line (forkPending), never at an idle start.
+let forkPending = null
 if (argv.includes('--fork-session') && flag('--resume') && !fs.existsSync(transcript)) {
   const from = path.join(path.dirname(transcript), `${flag('--resume')}.jsonl`)
-  let lines
-  try { lines = fs.readFileSync(from, 'utf8').split('\n').filter(Boolean) } catch {
+  try { forkPending = fs.readFileSync(from, 'utf8').split('\n').filter(Boolean) } catch {
     process.stderr.write(`No conversation found with session ID: ${flag('--resume')}\n`)
     process.exit(1)
   }
-  fs.mkdirSync(path.dirname(transcript), { recursive: true })
-  fs.writeFileSync(transcript, lines.map((l) => { try { return JSON.stringify(Object.assign(JSON.parse(l), { sessionId: sid })) } catch { return l } }).join('\n') + '\n')
 }
 let parent = null
-try {
-  const lines = fs.readFileSync(transcript, 'utf8').trim().split('\n')
-  parent = JSON.parse(lines[lines.length - 1]).uuid || null
-} catch { /* a new session */ }
+const lastUuid = (lines) => { try { return JSON.parse(lines[lines.length - 1]).uuid || null } catch { return null } }
+try { parent = lastUuid(fs.readFileSync(transcript, 'utf8').trim().split('\n')) } catch { /* a new session */ }
+if (forkPending) parent = lastUuid(forkPending)
+function writeFork() {
+  if (!forkPending) return
+  fs.mkdirSync(path.dirname(transcript), { recursive: true })
+  fs.writeFileSync(transcript, forkPending.map((l) => { try { return JSON.stringify(Object.assign(JSON.parse(l), { sessionId: sid })) } catch { return l } }).join('\n') + '\n')
+  forkPending = null
+}
 function file(row) {
   try {
     fs.mkdirSync(path.dirname(transcript), { recursive: true })
@@ -358,6 +363,7 @@ process.stdin.on('data', (chunk) => {
       continue
     }
     if (msg.type !== 'user') continue
+    writeFork()
     queue.push(msg)
     runNext()
   }

@@ -20,11 +20,12 @@ interface Line { at: number; o: Record<string, any> }
 let proc: ChildProcess | null = null
 let home = ''
 
-function start(env: Record<string, string> = {}) {
+function start(env: Record<string, string> = {}, o: { args?: string[]; before?: (folder: string) => void } = {}) {
   home = fs.mkdtempSync(path.join(os.tmpdir(), 'marina-mock-'))
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(home, 'work-')))
   const config = path.join(home, '.claude')
-  proc = spawn(process.execPath, [MOCK, '--session-id', SID, '-p', '--input-format', 'stream-json'], {
+  o.before?.(path.join(config, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-')))
+  proc = spawn(process.execPath, [MOCK, ...(o.args ?? []), '--session-id', SID, '-p', '--input-format', 'stream-json'], {
     cwd, env: { PATH: process.env.PATH ?? '', HOME: home, CLAUDE_CONFIG_DIR: config, ...env }, stdio: ['pipe', 'pipe', 'ignore'],
   })
   const lines: Line[] = []
@@ -166,6 +167,31 @@ describe('the mock CLI asks before a tool (WP10 W9)', () => {
     m.send({ type: 'control_response', response: { subtype: 'success', request_id: ask.request_id, response: { behavior: 'allow', updatedInput: { ...ask.request.input, answers: { 'Which day is the drill?': 'Friday' } } } } })
     await m.until((ls) => idles(ls).length >= 1)
     expect(m.lines.find((l) => l.o.type === 'result')!.o.result).toBe('echo: answered Friday')
+  })
+
+  it('a fork writes its copy of the parent with its first user line, never while idle (as the real CLI does)', async () => {
+    const PARENT = 'cccccccc-7003-4003-8003-0000000000aa'
+    const m = start({}, {
+      args: ['--resume', PARENT, '--fork-session'],
+      before: (folder) => {
+        fs.mkdirSync(folder, { recursive: true })
+        fs.writeFileSync(path.join(folder, `${PARENT}.jsonl`), `${JSON.stringify({ type: 'user', uuid: 'p-1', sessionId: PARENT, message: { role: 'user', content: 'old words' } })}\n`)
+      },
+    })
+    await new Promise((r) => setTimeout(r, 600))
+    expect(fs.existsSync(m.transcript)).toBe(false)
+    m.send(user('u-1', 'hello after the fork'))
+    await m.until((ls) => idles(ls).length >= 1)
+    const rows = fs.readFileSync(m.transcript, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+    expect(rows[0]).toMatchObject({ uuid: 'p-1', sessionId: SID })
+    expect(rows.some((r) => r.type === 'user' && JSON.stringify(r.message).includes('hello after the fork'))).toBe(true)
+  })
+
+  it('a fork whose parent has no transcript ends at once with "No conversation found"', async () => {
+    const m = start({}, { args: ['--resume', 'cccccccc-7003-4003-8003-0000000000bb', '--fork-session'] })
+    const code = await new Promise<number | null>((r) => proc!.on('exit', (c) => r(c)))
+    expect(code).toBe(1)
+    expect(fs.existsSync(m.transcript)).toBe(false)
   })
 
   it('fires each of its folder\'s durable crons once per tick, and nothing once the file is set aside', async () => {

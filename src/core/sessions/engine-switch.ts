@@ -1028,7 +1028,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   // The second tier: the new session forks the old transcript placed under its folder, so the context says only
   // where it is now and what came along (engine-records.ts placeForResume); else the conversation goes as text.
   const fork = records?.resumed && moveMeta ? old.claudeSessionId : undefined;
-  const carried = fork && moveMeta ? renderResumedMoveContext(ctx.messages, moveMeta, transcriptPath ? { transcriptPath } : {}) : await renderCarriedContext(ctx.messages, {
+  const carried = fork && moveMeta ? renderResumedMoveContext(ctx.messages, moveMeta, { ...(transcriptPath ? { transcriptPath } : {}), ...(records?.resumed?.asOf ? { copyAsOf: records.resumed.asOf } : {}) }) : await renderCarriedContext(ctx.messages, {
     fromEngine: resolveEngine(old.engine), fromModel: old.cliModel || old.model || old.acpModel || undefined,
     toEngine: engine, ...(transcriptPath ? { transcriptPath } : {}),
     ...(ctx.rawTranscriptPath ? { rawTranscriptPath: hostPath(ctx.rawTranscriptPath, oldHost, host) } : {}), compacted: ctx.compacted,

@@ -47,8 +47,11 @@ export interface EngineRecordsCarry {
   archive?: string;
   memory?: { dir: string; files: number; placed: number; same: number; setAside: string[]; verified: boolean };
   transcript?: { path: string; bytes: number; sha256?: string };
-  /** The second tier: the copy of the transcript the new session forks, under the new folder's engine name. */
-  resumed?: { path: string };
+  /**
+   * The second tier: the copy of the transcript the new session forks, under the new folder's engine name; `asOf`, from a
+   * lost host's standby copy, is that copy's newest entry.
+   */
+  resumed?: { path: string; asOf?: string };
   /** Why the second tier was asked for and did not happen (the move goes on as text). */
   resumeRefused?: string;
   sidecar?: { files: number; bytes: number };
@@ -346,6 +349,40 @@ async function findIn(io: RecordsIo, host: string, engineDir: string, sid: strin
   return hits.length === 1 ? { kind: 'one', path: hits[0]! } : { kind: hits.length ? 'many' : 'none' };
 }
 
+/** The newest time a transcript's user or assistant entry names (ms), or null. */
+function newestEntry(text: string): number | null {
+  let newest: number | null = null;
+  for (const line of text.split('\n')) {
+    if (!line.includes('"timestamp"')) continue;
+    try {
+      const o = JSON.parse(line) as { type?: string; timestamp?: string };
+      const t = (o.type === 'user' || o.type === 'assistant') && o.timestamp ? Date.parse(o.timestamp) : NaN;
+      if (Number.isFinite(t) && (newest === null || t > newest)) newest = t;
+    } catch { /* a torn line */ }
+  }
+  return newest;
+}
+
+/**
+ * Whether a standby copy of a lost host's transcript is behind Walnut's own copy of the conversation (the move's
+ * messages): a turn Walnut has that the copy lacks would be lost by a fork of it, so such a move goes as text.
+ */
+async function copyBehind(io: RecordsIo, host: string, copy: { path: string; bytes: number }, messages: readonly SessionHistoryMessage[]): Promise<{ asOf: string } | { refused: string }> {
+  const raw = await io.read(host, copy.path, copy.bytes + 1).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; return null; });
+  const copyAt = raw ? newestEntry(raw.toString('utf8')) : null;
+  if (copyAt === null) return { refused: 'the age of the standby\'s copy of the transcript is not known' };
+  let walnutAt: number | null = null;
+  for (const m of messages) {
+    const t = m.role === 'system' ? NaN : Date.parse(m.timestamp);
+    if (Number.isFinite(t) && (walnutAt === null || t > walnutAt)) walnutAt = t;
+  }
+  const asOf = new Date(copyAt).toISOString();
+  if (walnutAt !== null && walnutAt > copyAt) {
+    return { refused: `the standby's copy of the transcript (newest entry ${asOf}) is older than Walnut's own copy of the conversation (newest ${new Date(walnutAt).toISOString()})` };
+  }
+  return { asOf };
+}
+
 /**
  * The second tier's copy: the archived transcript placed where the target's CLI resumes it by id. A file already there is
  * kept and used only when it holds the same bytes (only an earlier try of this move puts this id in the new folder); any
@@ -405,9 +442,13 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
       await carrySidecar(io, src, join(path.posix.dirname(srcFile), i.sessionId), join(archive, i.sessionId), out, by);
     }
     if (i.resume) {
+      // A lost host's copy is as old as the standby's last batch: forked only when it holds every turn Walnut has.
+      const behind = i.copy && out.transcript ? await copyBehind(io, i.targetHost, out.transcript, i.messages) : null;
       if (!out.transcript) out.resumeRefused = 'the raw transcript did not come';
       else if (!dstFolder) out.resumeRefused = 'the new folder\'s engine name is not known';
+      else if (behind && 'refused' in behind) out.resumeRefused = behind.refused;
       else await placeForResume(io, i, out.transcript, join(dstDir, 'projects', dstFolder, `${i.sessionId}.jsonl`), out);
+      if (out.resumed && behind && 'asOf' in behind) out.resumed.asOf = behind.asOf;
     }
     await carryTasks(io, src, join(srcDir, 'tasks', i.sessionId), join(archive, 'tasks'), out);
     const named = namedPaths(i.messages);

@@ -197,6 +197,17 @@ export async function orgNodes(k: OrgKit, o: { resume?: boolean } = {}): Promise
   const cronMoved = await cronOnOneMachine(k, { id: cronId, from: L, to: O, toSid: newSid, since: Date.parse(vpMoved.at ?? '') || Date.now() })
   c.add(`${label}: after the move its folder cron fires on ${O.id} only, and no occurrence ran on both (the mock CLI's emulation)`, cronMoved.ok, cronMoved.detail)
 
+  if (o.resume) {
+    // The fork started idle, so its CLI has written no transcript yet (Claude Code writes a fork's file with its first
+    // line). It ends before any message, as an idle timeout or a restart ends it: the next message must fork it again
+    // from the placed copy, never start an empty conversation (untouched-fork.ts).
+    const { ioAt } = await import('./machine-io.js')
+    const pid = await k.cliPidOf(k.daemonDir(O), newSid)
+    const unwritten = !(await k.exists(path.join(projO, `${newSid}.jsonl`)))
+    const ended = !!pid && await ioAt(O.dir).op('endPid', pid, O.dir) as boolean
+    const gone = ended && await k.waitFor('the idle fork\'s CLI to end', async () => !(await k.pidAlive(O, pid)) || null, 30_000, 250).then(() => true).catch(() => false)
+    c.add(`${label}: the idle fork wrote no transcript, and its CLI ended before its first message`, unwritten && gone, `pid ${pid}; transcript ${unwritten ? 'not written' : 'written'}; ended ${gone}`)
+  }
   // The next message: the new CLI reads the carried context first (the old turn, the memory's place, the open item).
   const next = await k.turnAnswered(O, vp.taskId, newSid, `ROUND vp ${tag} on B`)
   c.add(`${label}: a message to the VP is answered once on ${O.id}`, next.ok, next.why)
@@ -207,6 +218,11 @@ export async function orgNodes(k: OrgKit, o: { resume?: boolean } = {}): Promise
     const short = await k.transcriptHas(O, newSid, 'continued from a copy of the earlier session')
     const asText = await k.transcriptHas(O, newSid, 'Below is everything the earlier session had')
     c.add(`${label}: the new session's context is the short one (no turns repeated as text)`, short && !asText, `short ${short}; as text ${asText}`)
+    const { ioAt } = await import('./machine-io.js')
+    const runs = ((await ioAt(O.dir).op('mockRuns', O.dir)) as Array<{ sid: string; what: string; argv?: string[] }>).filter((r) => r.sid === newSid && r.what === 'start')
+    const again = runs[1]?.argv ?? []
+    c.add(`${label}: its next start forked again from the placed copy (the old turns are in its own transcript)`, runs.length >= 2 && again.includes('--fork-session') && again[again.indexOf('--resume') + 1] === vp.sid && carried[0],
+      `${runs.length} start(s); the second: ${JSON.stringify(again.filter((a) => a.startsWith('--')))}; old turn in its transcript ${carried[0]}`)
   }
 
   // (9) The old machine's console: talking to the VP, in its Thread, and to Main lands on O.
@@ -221,8 +237,9 @@ export async function orgNodes(k: OrgKit, o: { resume?: boolean } = {}): Promise
     // The message that waited behind its turn: the old CLI already had it (a long-running CLI reads its input as it
     // comes), so it answers it as its turn ends, and the move goes after that. Answered once, by one of the two, and
     // the new session's context holds that turn.
-    const byNew = async () => (await k.echoes(O, leadMoved.toSession!, queued)).length
+    // A second-tier session starts as a copy of the old transcript (the fork), so the old answers it holds are not its own.
     const byOld = async () => (await k.echoes(O, lead.sid, queued)).length
+    const byNew = async () => (await k.echoes(O, leadMoved.toSession!, queued)).length - (o.resume ? await byOld() : 0)
     await k.waitFor('the queued message to be answered', async () => (await byNew()) + (await byOld()) > 0 || null, 120_000).catch(() => null)
     const [nNew, nOld] = [await byNew(), await byOld()]
     const a = await k.turnAnswered(O, lead.taskId, leadMoved.toSession, `ROUND lead ${tag} on B`)

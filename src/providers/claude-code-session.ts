@@ -3399,8 +3399,8 @@ export class ClaudeCodeSession {
         // root at all, so the probe answers "unknown"). A transcript found, or a stream that
         // answered, still keeps the resume.
         const { getSessionByClaudeId: refusedRecord } = await sessionPort().records.loadTracker()
-        const neverRan = typeof found !== 'string'
-          && !!(await refusedRecord(resumeSessionId!).catch(() => null))?.startRefused
+        const ownRecord = typeof found !== 'string' ? await refusedRecord(resumeSessionId!).catch(() => null) : null
+        const neverRan = typeof found !== 'string' && !!ownRecord?.startRefused
         let ran: boolean | undefined
         if (found === null || neverRan) {
           const { daemonStreamPathCandidates } = await import('../core/session-reconcile.js')
@@ -3417,13 +3417,28 @@ export class ClaudeCodeSession {
         }
         if ((found === null && ran === false) || (neverRan && ran !== true)) {
           this._clearStartRefusedAtInit = true
-          const at = args.indexOf('--resume')
-          if (at !== -1) args.splice(at, 2, '--session-id', resumeSessionId!)
-          const cut = args.indexOf('--resume-session-at')
-          if (cut !== -1) args.splice(cut, 2)
+          // An untouched fork forks again from its parent, which still holds the conversation (untouched-fork.ts).
+          const { forkAgainFrom, forkAgainArgs } = await import('./untouched-fork.js')
+          const again = await forkAgainFrom(ownRecord, {
+            found: async (sid) => typeof (await hostReader.probeSessionPath(sid, resolvedCwd, 10_000)) === 'string',
+            parentOf: async (sid) => (await refusedRecord(sid).catch(() => null))?.forkedFromSessionId,
+          })
+          if (again) {
+            forkAgainArgs(args, resumeSessionId!, again)
+            // A fork's first line is not a line a plain resend could repeat (as at a fork's own start).
+            this._spawnFirstLine = null
+          } else {
+            const at = args.indexOf('--resume')
+            if (at !== -1) args.splice(at, 2, '--session-id', resumeSessionId!)
+            const cut = args.indexOf('--resume-session-at')
+            if (cut !== -1) args.splice(cut, 2)
+          }
           resumeNow = false
-          log.session.warn('resume: the conversation was never written on its host; starting it under the same id', {
+          log.session.warn(again
+            ? 'resume: the fork never wrote its conversation (its CLI ended before its first line); forking it again from its parent'
+            : 'resume: the conversation was never written on its host; starting it under the same id', {
             taskId: this.taskId, sessionId: resumeSessionId, host: host ?? '__local__', cwd: resolvedCwd,
+            ...(again ? { forkedFrom: again.parent, ...(again.rewoundAt ? { rewoundAt: again.rewoundAt } : {}) } : {}),
           })
         }
       }
@@ -13701,6 +13716,7 @@ export class SessionRunner {
     forkedFromSessionId?: string
     resumeFile?: string
     transferAttemptId?: string
+    attributionSource?: string
   }): Promise<void> {
     // A revoked host takes no new session on any path, its service's or the leader's own (revoked-hosts.ts).
     assertHostNotRevoked(data.host, 'The session was not started')
@@ -13743,6 +13759,11 @@ export class SessionRunner {
     // (no fork, no resume file) and never announces the init a transfer waits for.
     if ((data.resumeFile || data.transferAttemptId) && this.sdkClient?.connected) {
       throw new Error('A transfer forks the conversation through the Claude Code CLI, and this server starts sessions through the session server, which cannot fork')
+    }
+    // Nor for a move's second tier: a fresh session there would lose the conversation its context calls its own.
+    // The move fails, the old session is the task's again, and the next try goes as text (resumeTranscriptOn).
+    if (data.attributionSource === 'engine-switch' && this.sdkClient?.connected) {
+      throw new Error('A move continues the conversation through the Claude Code CLI, and this server starts sessions through the session server, which cannot fork')
     }
     const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
     const source = await getSessionByClaudeId(data.forkedFromSessionId)
