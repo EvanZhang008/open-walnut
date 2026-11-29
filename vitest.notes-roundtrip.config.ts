@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import { maxWorkers, workerExecArgv } from './tests/setup/worker-budget';
 import path from 'path';
+import { openWalnutAliases } from './tests/setup/open-walnut-aliases';
 
 /**
  * Dedicated config for the markdown round-trip corpus (IMPL-CONTRACT §6/§7.1).
@@ -17,6 +18,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, 'web/src'),
+      ...openWalnutAliases(),
     },
   },
   test: {

@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import { maxWorkers, workerExecArgv } from './tests/setup/worker-budget';
 import path from 'path';
+import { openWalnutAliases } from './tests/setup/open-walnut-aliases';
 
 /**
  * Dedicated config for the frontend markdown utils (`@/utils/markdown.ts`), which
@@ -18,6 +19,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, 'web/src'),
+      // The web code's shared modules: tests/setup/open-walnut-aliases.ts.
+      ...openWalnutAliases(),
       marked: web('marked/lib/marked.esm.js'),
       dompurify: web('dompurify/dist/purify.es.mjs'),
       // Code-block syntax colors (web/src/utils/code-block.ts): the grammars

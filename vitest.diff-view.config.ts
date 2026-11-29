@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import { maxWorkers, workerExecArgv } from './tests/setup/worker-budget';
 import path from 'path';
+import { openWalnutAliases } from './tests/setup/open-walnut-aliases';
 
 /**
  * Dedicated config for the session "Changed" view diff pipeline tests.
@@ -25,6 +26,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, 'web/src'),
+      // The web code's shared modules: tests/setup/open-walnut-aliases.ts.
+      ...openWalnutAliases(),
       'react-diff-view': web('react-diff-view/es/index.js'),
       'react/jsx-runtime': web('react/jsx-runtime.js'),
       react: web('react/index.js'),
