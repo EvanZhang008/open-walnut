@@ -22,7 +22,7 @@ import { hostRevokedNow, setRevokedHosts } from '../../../src/core/session-chann
 import { allowHostDoorNow, configuredHostKeys, issueOnce, revokeHostDoorNow, setRevokeStandbySync, startCredentialIssuer, watchRevokedHosts, type IssuerDeps } from '../../../src/core/session-channel/leader-issue.js'
 import { answerCredentialRoute, answerDoorsRoute, readHostCredential } from '../../../src/core/session-channel/host-credential-file.js'
 import { setMachineIdHomeForTest } from '../../../src/core/machine-id.js'
-import { setOutwardDoorChecker } from '../../../src/core/leader/switch/doors.js'
+import { setOutwardDoorChecker, setSwitchCommitGate } from '../../../src/core/leader/switch/doors.js'
 
 const MACHINE = 'c3'.repeat(16)
 const WALNUT = 'feedface'.repeat(4)
@@ -121,6 +121,29 @@ describe('issuing a host its door credential', () => {
     await expect(issueOnce(deps(), 'devbox', MACHINE, [DOOR])).rejects.toThrow(/write permission/)
     expect(await hostCredentialOf(MACHINE)).toBeNull()
     expect(posts.filter((p) => !p.check)).toEqual([])
+  })
+
+  it('before a leader switch\'s commit is confirmed it mints and sends nothing; once it is, the host is issued', async () => {
+    // The new leader holds the permit, but its commit has not stood (doors.ts SwitchCommitGate): a rotation would
+    // kill the key the host dials this leader's door with.
+    setOutwardDoorChecker(() => { /* holds it */ }, () => true)
+    let held = true
+    let confirm: (ok: boolean) => void = () => {}
+    setSwitchCommitGate({ unconfirmed: () => (held ? 'switch sw-1 has not committed in this process yet' : null), confirmed: () => new Promise<boolean>((r) => { confirm = r }) })
+    const logs: string[] = []
+    const issuer = startCredentialIssuer(deps({ logs }))
+    issuer.noteHost('devbox', { connected: true, dials: true })
+    expect(await issuer.idle('devbox')).toBe('failed')
+    expect(posts.map((p) => (p.check ? 'check' : 'write'))).toEqual(['check'])
+    expect(await hostCredentialOf(MACHINE)).toBeNull()
+    expect(logs).toContain('host door: the host\'s credential waits for the leader switch\'s commit to be confirmed')
+    held = false
+    confirm(true)
+    for (let i = 0; i < 100 && posts.length < 3; i++) await new Promise((r) => setTimeout(r, 20))
+    await issuer.idle('devbox')
+    expect(posts.map((p) => (p.check ? 'check' : 'write'))).toEqual(['check', 'check', 'write'])
+    expect(await hostCredentialOf(MACHINE)).not.toBeNull()
+    issuer.stop()
   })
 
   it('a doors push tells every known host on its daemon link its new list, but the ones skipped', async () => {

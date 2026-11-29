@@ -26,9 +26,9 @@
  * commit start. Not the `leader_switch.machines` entry (a person's spelling, resolved: a host keys
  * the exact string), and not the handover record at the witnesses (the next renew replaces it).
  */
-import { leaderPermitActive } from './doors.js'
+import type { SwitchCommitGate } from './doors.js'
 import { readMarker, readPromoted, type PromotedRecord } from './records.js'
-import { HomeMoveHeld, type SwitchedFrom } from '../../home-move.js'
+import { HomeMoveHeld, isHomeMoveHeld, type SwitchedFrom } from '../../home-move.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitParams } from '../permit/types.js'
 import type { RuntimeState } from './runtime.js'
 
@@ -69,6 +69,45 @@ export function judgeSwitchedHere(input: { promoted: PromotedRecord | null; hand
   return { kind: 'wait', why: `switch ${p.switchId} has not committed in this process yet (${st.state})` }
 }
 
+/** The rule above for `home` as it is on disk now. */
+function judgeHome(home: string, view: () => PermitSeen): SwitchedVerdict {
+  return judgeSwitchedHere({ promoted: readPromoted(home), handedOver: readMarker(home) !== null, permit: view() })
+}
+
+/**
+ * The commit as an act that can cut a host's or a witness's link asks it (doors.ts
+ * SwitchCommitGate, registered by boot.ts): the same verdict a host connect waits on. Unconfirmed
+ * while it is 'wait' (a switch made this home the Walnut's and its commit has not stood in this
+ * process, or the permit is still booting); once it stood here it stays confirmed for the life of
+ * the process (a renew missed later does not undo a commit). A home no switch made has nothing to
+ * wait for. `confirmed` waits as a host connect does, again after each HomeMoveHeld.
+ */
+export function switchCommitGate(home: string, view: () => PermitSeen): SwitchCommitGate {
+  let stood = false
+  const unconfirmed = (): string | null => {
+    if (stood) return null
+    const v = judgeHome(home, view)
+    if (v.kind === 'declare') stood = true
+    return v.kind === 'wait' ? v.why : null
+  }
+  return {
+    unconfirmed,
+    async confirmed() {
+      for (;;) {
+        if (unconfirmed() === null) return true
+        try {
+          await switchedHereAfterCommit(home, view)
+        } catch (err) {
+          if (!isHomeMoveHeld(err)) throw err
+          continue
+        }
+        // Settled without a commit: the permit stopped before it stood (still 'wait'), or none was due.
+        return unconfirmed() === null
+      }
+    },
+  }
+}
+
 /** How often a commit start looks again whether its commit stood: first quickly, then at most every 5 s. */
 const COMMIT_LOOK_MS = 250
 const COMMIT_LOOK_MAX_MS = 5_000
@@ -92,16 +131,8 @@ export function commitWaitMs(params: Pick<PermitParams, 'validMs' | 'witnessMarg
  * HomeMoveHeld, and the asking connection fails without a frame.
  */
 export async function switchedHereAfterCommit(home: string, permitOf?: () => PermitSeen, deadlineMs?: number): Promise<SwitchedFrom | null> {
-  let view = permitOf
-  if (!view) {
-    const { currentLeaderPermit } = await import('./boot.js')
-    view = () => {
-      const p = currentLeaderPermit()
-      if (p) return { machine: p.machine, trial: p.trial, status: () => p.runtime.status() }
-      return leaderPermitActive() ? 'booting' : null
-    }
-  }
-  const look = () => judgeSwitchedHere({ promoted: readPromoted(home), handedOver: readMarker(home) !== null, permit: view!() })
+  const view = permitOf ?? (await import('./boot.js')).permitSeenNow
+  const look = () => judgeHome(home, view)
   let v = look()
   if (v.kind === 'wait') {
     // WALNUT_TEST_COMMIT_WAIT_MS: tests only (read only under vitest), a short wait in place of the permit's.
@@ -116,7 +147,7 @@ export async function switchedHereAfterCommit(home: string, permitOf?: () => Per
       const again = () => {
         const next = look()
         if (next.kind !== 'wait') { resolve(next); return }
-        const seen = view!()
+        const seen = view()
         // Stopped before its commit stood: nothing to declare from this process.
         if (seen && seen !== 'booting' && seen.status().state === 'stopped') { resolve({ kind: 'none', why: 'the permit stopped before the commit stood' }); return }
         const left = until - Date.now()

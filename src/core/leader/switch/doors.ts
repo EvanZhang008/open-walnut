@@ -60,6 +60,14 @@ export interface OutwardDoor {
    * plugin request, a push to a phone, a timer or a fire whose own ledger dedups it).
    */
   opIds?: true
+  /**
+   * The act can cut a host's or a witness's link (a companion credential deleted or created over
+   * an existing one, a host's door credential rotated). Its door also waits for a leader switch's
+   * commit to be confirmed (assertLinkCutDoor, linkCutDoorRefusal): a new leader whose commit has
+   * not stood may hold the permission, but a witness its commit needs may be reached over that
+   * very link (the witness relay rides the host's bridge).
+   */
+  cutsLinks?: true
 }
 
 /**
@@ -116,10 +124,11 @@ export const OUTWARD_DOORS: readonly OutwardDoor[] = [
   { kind: 'companion-upload', file: 'core/cloud-ingest.ts', fn: 'postToCloudHostReplica', onRefusal: "answers { ok: false, errorKind: 'not-permitted' }: the next round carries it" },
   { kind: 'companion-upload', file: 'core/projection-cache.ts', fn: 'pushViaBridge', onRefusal: "answers 'failed' and forgets the delivery: the periodic sweep heals it" },
   { kind: 'companion-upload', file: 'web/routes/events-v1.ts', fn: 'forwardMobileEventToBridge', onRefusal: 'answers false, as with no lane' },
-  { kind: 'companion-upload', file: 'integrations/cloud-bridge-config.ts', fn: 'mintMachineToken', onRefusal: 'creates and revokes no companion device: answers null like any failed mint (the bridge config is not changed), the re-mint window not spent; the next bridge push of a server that may send mints it' },
+  { kind: 'companion-upload', file: 'integrations/cloud-bridge-config.ts', fn: 'mintMachineToken', cutsLinks: true, onRefusal: 'creates and revokes no companion device: answers null like any failed mint (the bridge config is not changed), the re-mint window not spent; the next bridge push of a server that may send mints it. Held for the commit, the host is recorded and its bridge pushed again (so minted) once the commit is confirmed' },
   { kind: 'companion-upload', file: 'integrations/cloud-bridge-config.ts', fn: 'adoptOnce', onRefusal: 'offers nothing and keeps the offer for the next mint or start' },
-  { kind: 'companion-upload', file: 'integrations/cloud-bridge-config.ts', fn: 'deleteMachineTokens', onRefusal: 'deletes no companion device and answers every name as failed: a ban (revokeBridgeTokens) tries them again at its next ban read (session-channel/leader-issue.ts), a re-mint answers null, and a rotation (rotateBridgeToken) is refused before it with nothing deleted' },
-  { kind: 'host-credential', file: 'core/session-channel/leader-issue.ts', fn: 'issueOnce', onRefusal: 'throws before the credential is minted or sent: the host keeps what it holds, and the check runs again at its next link' },
+  { kind: 'companion-upload', file: 'integrations/cloud-bridge-config.ts', fn: 'deleteMachineTokens', cutsLinks: true, onRefusal: 'deletes no companion device and answers every name as failed: a ban (revokeBridgeTokens) tries them again at its next ban read (session-channel/leader-issue.ts), a re-mint answers null, and a rotation (rotateBridgeToken) is refused before it with nothing deleted' },
+  { kind: 'companion-upload', file: 'web/routes/devices.ts', fn: 'deleteOnCloud', cutsLinks: true, onRefusal: 'deletes nothing on the companion: a re-pair or a removal from the console answers 503 with the reason, and the person tries again' },
+  { kind: 'host-credential', file: 'core/session-channel/leader-issue.ts', fn: 'issueOnce', cutsLinks: true, onRefusal: 'throws before the credential is minted or sent: the host keeps what it holds, and the check runs again at its next link. Held for the commit, it runs again once the commit is confirmed' },
   { kind: 'host-credential', file: 'core/leader/switch/host-follow.ts', fn: 'prepareOldMachineAsHost', onRefusal: 'answers not ok before the credential is minted: the handover is refused with that reason and this server leads on' },
   { kind: 'mcp-write', file: 'core/hosts/host-mcp.ts', fn: 'hostMcpCall', onRefusal: "throws HostExecError 503 not_permitted before the host is dialed: no tool of that host's MCP servers runs, read-only ones included (the host lists no hints)" },
   { kind: 'mcp-write', file: 'core/mcp-servers/connection.ts', fn: 'call', onRefusal: "throws McpCallError 'refused' (stage before-call) before the server is asked: a plugin's post, reaction or mark through walnut.mcp (Slack) is not sent; tools the server marks readOnlyHint still go" },
@@ -274,14 +283,106 @@ export function doorTimerFloorMs(openFloorMs = 1_000): number {
   return doorsClosed() ? DOORS_CLOSED_RECHECK_MS : openFloorMs
 }
 
-/** The permit runtime only: null unregisters both. */
+/** The permit runtime only: null unregisters both (and the switch's commit gate). */
 export function setOutwardDoorChecker(c: OutwardDoorChecker | null, open: (() => boolean) | null = null): void {
   checker = c
   query = c ? open ?? (() => false) : null
   if (!c) {
     sender = null
     heldSaid.clear()
+    setSwitchCommitGate(null)
   }
+}
+
+/**
+ * A leader switch's commit, as the doors of the acts that can cut a link (OutwardDoor.cutsLinks)
+ * ask it. The rule is the one every host connect waits on before this Walnut speaks from a new
+ * home (moved-home.ts judgeSwitchedHere, switchCommitGate): unconfirmed while a switch made this
+ * home the Walnut's and the new holder's record has not stood on a witness majority. Registered
+ * by the permit's boot (boot.ts) only: with the experiment off there is none and nothing waits.
+ */
+export interface SwitchCommitGate {
+  /** Why the commit is not confirmed yet, or null (confirmed, or no switch to wait for). */
+  unconfirmed(): string | null
+  /** Settles once it is: true confirmed, false the permit stopped first. */
+  confirmed(): Promise<boolean>
+}
+
+let commitGate: SwitchCommitGate | null = null
+const confirmListeners = new Map<string, () => void>()
+let confirmWatch: Promise<void> | null = null
+
+/** The permit's boot only: null unregisters (and forgets what waited for the commit). */
+export function setSwitchCommitGate(g: SwitchCommitGate | null): void {
+  commitGate = g
+  confirmListeners.clear()
+  confirmWatch = null
+}
+
+/** Why a leader switch's commit is not confirmed yet in this process, or null (none registered: null). */
+export function switchCommitUnconfirmed(): string | null {
+  return commitGate?.unconfirmed() ?? null
+}
+
+/** The refusal of a door held for the commit: the permit's kind (isPermitRefusal), marked `commitHeld`. */
+function commitHeldRefusal(kind: OutwardDoorKind, opId: string, why: string): Error {
+  const err = new Error(
+    `the leader switch's commit is not confirmed yet (${why}), so nothing that can cut a host's or a witness's link is done until it is (${kind} ${opId})`,
+  )
+  err.name = 'PermitNotHeld'
+  ;(err as Error & { commitHeld?: true }).commitHeld = true
+  return err
+}
+
+/** A door held for the switch's commit (assertLinkCutDoor), not refused by the permit. */
+export function isSwitchCommitHeld(err: unknown): boolean {
+  return isPermitRefusal(err) && (err as { commitHeld?: unknown }).commitHeld === true
+}
+
+/**
+ * assertOutwardDoor for an act that can cut a host's or a witness's link (OutwardDoor.cutsLinks):
+ * the permit first, then the switch's commit. Throws the permit's refusal kind either way.
+ */
+export function assertLinkCutDoor(kind: OutwardDoorKind, opId: string): void {
+  assertOutwardDoor(kind, opId)
+  const why = switchCommitUnconfirmed()
+  if (why !== null) throw commitHeldRefusal(kind, opId, why)
+}
+
+/** assertLinkCutDoor for a door that must never throw: the refusal's message, or null. */
+export function linkCutDoorRefusal(kind: OutwardDoorKind, opId: string): string | null {
+  try {
+    assertLinkCutDoor(kind, opId)
+    return null
+  } catch (err) {
+    if (!isPermitRefusal(err)) throw err
+    return (err as Error).message || 'this machine does not hold the write permission'
+  }
+}
+
+/**
+ * Run `fn` once, when the switch's commit is confirmed: what a door held for it (a host's bridge
+ * mint, its door credential) goes then. One subscription per `key`, as onceOutwardDoorsOpened. In
+ * memory: the doors' own retries (a bridge push's backoff and tick, the next link) still carry it
+ * after a restart. Dropped when the permit stops first. No gate registered: nothing is held, and
+ * nothing runs.
+ */
+export function onceSwitchCommitConfirmed(key: string, fn: () => void): void {
+  const gate = commitGate
+  if (!gate) return
+  confirmListeners.set(key, fn)
+  if (confirmWatch) return
+  const watch: Promise<void> = gate.confirmed().catch(() => false).then((ok) => {
+    if (commitGate !== gate || confirmWatch !== watch) return
+    confirmWatch = null
+    const due = [...confirmListeners.values()]
+    confirmListeners.clear()
+    if (!ok) return
+    for (const f of due) {
+      try { f() } catch { /* one listener never stops the others */ }
+    }
+  })
+  confirmWatch = watch
 }
 
 /**

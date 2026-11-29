@@ -19,6 +19,7 @@ import path from 'node:path'
 import { DOOR_REACH, OUTWARD_DOORS, setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
 import { guardSync, SYNC_METHOD_DOORS } from '../../../../src/core/private-tasks/sync-guard.js'
 import type { IntegrationSync } from '../../../../src/core/integration-types.js'
+import { functionBody as bodyOf } from '../../../helpers/source-files.js'
 
 const ROOT = path.resolve(__dirname, '../../../..')
 const SRC = path.join(ROOT, 'src')
@@ -307,59 +308,6 @@ describe('every IntegrationSync method is classified for the task-sync door', ()
 })
 
 /**
- * The body of `fn` in `text`: a function, a method or an arrow bound to a const. From the first
- * `{` after its parameter list and return type to the brace that closes it.
- */
-function bodyOf(text: string, fn: string): string | null {
-  const def = new RegExp(
-    `^[ \\t]*(?:export\\s+)?(?:(?:private|public|protected|static)\\s+)*(?:async\\s+)?`
-    + `(?:function\\s+${fn}\\b|${fn}\\s*(?=[(<])|const\\s+${fn}\\s*=\\s*(?:async\\s*)?(?=\\())`,
-    'gm',
-  )
-  for (let m = def.exec(text); m; m = def.exec(text)) {
-    let i = m.index + m[0].length
-    // The parameter list.
-    while (i < text.length && text[i] !== '(') i++
-    let depth = 0
-    for (; i < text.length; i++) {
-      if (text[i] === '(') depth++
-      else if (text[i] === ')' && --depth === 0) { i++; break }
-    }
-    // A definition goes on to its body or its return type; a call statement (`  name(a, b)`
-    // at the start of a line) goes on to anything else, and is skipped.
-    const next = text.slice(i).match(/^\s*(\S)/)?.[1]
-    if (next !== '{' && next !== ':' && !(next === '=' && /^\s*=>/.test(text.slice(i)))) continue
-    return bodyFrom(text, i)
-  }
-  return null
-}
-
-/** From after a parameter list: past the return type to the body's `{`, then to its close. */
-function bodyFrom(text: string, from: number): string | null {
-  let i = from
-  let depth = 0
-  // The return type (it may hold braces inside <> or ()), up to the body's `{`.
-  let angle = 0
-  let paren = 0
-  for (; i < text.length; i++) {
-    const c = text[i]
-    if (c === '=' && text[i + 1] === '>') { i++; continue }
-    if (c === '<') angle++
-    else if (c === '>') angle--
-    else if (c === '(') paren++
-    else if (c === ')') paren--
-    else if (c === '{' && angle === 0 && paren === 0) break
-  }
-  const start = i
-  depth = 0
-  for (; i < text.length; i++) {
-    if (text[i] === '{') depth++
-    else if (text[i] === '}' && --depth === 0) return text.slice(start, i + 1)
-  }
-  return null
-}
-
-/**
  * The call each door function guards: its door (an act call) must come before the first one in
  * its body. Null for a door that only holds work back with a query (a timer, a pass) while the act
  * itself passes another door: a board reminder's fire, a topic mail's send (sends.execute).
@@ -415,6 +363,7 @@ const PRIMITIVE_OF: Record<string, RegExp | null> = {
   'integrations/cloud-bridge-config.ts#mintMachineToken': /\bfetch\(/,
   'integrations/cloud-bridge-config.ts#adoptOnce': /\bfetch\(/,
   'integrations/cloud-bridge-config.ts#deleteMachineTokens': /\bfetch\(/,
+  'web/routes/devices.ts#deleteOnCloud': /\bfetch\(/,
   'core/session-channel/leader-issue.ts#issueOnce': /mintHostCredential\(/,
   'core/leader/switch/host-follow.ts#prepareOldMachineAsHost': /mintHostCredential\(/,
   'core/mcp-servers/connection.ts#call': /client\.request\(/,
@@ -422,7 +371,9 @@ const PRIMITIVE_OF: Record<string, RegExp | null> = {
 }
 
 /** A door call that acts: it asks the permission under a kind, and refuses. */
-const ACT_CALL = /assertOutwardDoor\(|outwardDoorRefusal\(|beginOutwardSend\(/
+const ACT_CALL = /assertOutwardDoor\(|outwardDoorRefusal\(|beginOutwardSend\(|assertLinkCutDoor\(|linkCutDoorRefusal\(/
+/** The door of an act that can cut a link (OutwardDoor.cutsLinks): the permit, then a leader switch's commit. */
+const LINK_CUT_CALL = /assertLinkCutDoor\(|linkCutDoorRefusal\(/
 /**
  * A query a timer asks (whether the doors are open): it refuses nothing, so it counts only for a
  * door whose PRIMITIVE_OF is null, never as the door before an act.
@@ -462,6 +413,9 @@ describe('every door function checks the door (source)', () => {
     if (ACT_CALL.test(body)) {
       expect(body, `${door.fn} checks the door under another kind than ${door.kind}`).toContain(`'${door.kind}'`)
     }
+    // An act that can cut a host's or a witness's link waits for a switch's commit too (OutwardDoor.cutsLinks).
+    if (door.cutsLinks) expect(body, `${door.fn} can cut a link: its door is assertLinkCutDoor or linkCutDoorRefusal`).toMatch(LINK_CUT_CALL)
+    else expect(body, `${door.fn} waits for a switch's commit: mark its OUTWARD_DOORS row cutsLinks: true`).not.toMatch(LINK_CUT_CALL)
     // A send with op ids registers its op (OutwardDoor.opIds); any other door does not.
     if (door.opIds) expect(body, `${door.fn} sends with op ids: it begins its op (beginOutwardSend)`).toMatch(OP_ID_CALL)
     else expect(body, `${door.fn} begins an op: mark its OUTWARD_DOORS row opIds: true`).not.toMatch(OP_ID_CALL)
@@ -470,7 +424,7 @@ describe('every door function checks the door (source)', () => {
     if (primitive) {
       const at = body.search(primitive)
       expect(at, `${key}: ${primitive} is not in its body any more: update PRIMITIVE_OF`).toBeGreaterThan(-1)
-      expect(body.search(door.opIds ? OP_ID_CALL : ACT_CALL), `${key}: the door must come before ${primitive}`).toBeLessThan(at)
+      expect(body.search(door.opIds ? OP_ID_CALL : door.cutsLinks ? LINK_CUT_CALL : ACT_CALL), `${key}: the door must come before ${primitive}`).toBeLessThan(at)
     }
   })
 

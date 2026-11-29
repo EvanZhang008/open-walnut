@@ -32,6 +32,7 @@ import {
   MACHINE_PROOF_HEADER, MachineCredentialRefused, adoptMachineCredential, mintMachineCredential, revokeMachineCredential,
 } from '../../core/machine-credentials.js'
 import { machineProofHeaders } from '../../integrations/cloud-bridge-config.js'
+import { accountDoorsGuarded, linkCutDoorRefusal } from '../../core/leader/switch/doors.js'
 import { cloudListGeneration, dropCloudList, forgetCloudDevice, keepCloudList, keepTailscale, lastCloudList, lastTailscale } from '../../core/devices/last-known.js'
 
 export const devicesRouter = Router()
@@ -292,6 +293,33 @@ async function pairingConnect(name: string): Promise<string | null> {
 }
 
 /**
+ * Remove a device's record on the companion: a re-pair's first step, a removal from the console.
+ * Behind the door of an act that can cut a link (doors.ts cutsLinks): a `bridge-*` name is a host's
+ * machine credential, so a server without the write permission, or a new leader whose switch has
+ * not committed yet, deletes nothing. `refused`: that door's sentence; `failure`: the companion did
+ * not answer (why, in plain words).
+ */
+async function deleteOnCloud(
+  cloud: { origin: string; token: string },
+  name: string,
+): Promise<{ res: globalThis.Response } | { refused: string } | { failure: string; error: string }> {
+  if (accountDoorsGuarded()) {
+    const refused = linkCutDoorRefusal('companion-upload', `device-delete:${name}`)
+    if (refused) return { refused }
+  }
+  try {
+    const res = await fetch(`${cloud.origin}/api/devices/${encodeURIComponent(name)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${cloud.token}`, ...await machineProofHeaders() },
+      signal: AbortSignal.timeout(CLOUD_CHANGE_TIMEOUT_MS),
+    })
+    return { res }
+  } catch (err) {
+    return { failure: plainFetchFailure(err, CLOUD_CHANGE_TIMEOUT_MS), error: String(err) }
+  }
+}
+
+/**
  * Mint a device on the cloud companion using the Mac's own cloud credential,
  * mirroring ensureMachineToken() in src/integrations/cloud-bridge-config.ts.
  * The plaintext token is relayed straight to the console and never stored.
@@ -312,9 +340,9 @@ async function mintOnCloud(
   try {
     if (replace) {
       // Rotate: the old hash must go before the cloud will accept the name.
-      const del = await fetch(`${cloud.origin}/api/devices/${encodeURIComponent(name)}`, {
-        method: 'DELETE', headers, signal: AbortSignal.timeout(CLOUD_CHANGE_TIMEOUT_MS),
-      }).catch(() => null)
+      const out = await deleteOnCloud(cloud, name)
+      if ('refused' in out) return { error: out.refused, status: 503 }
+      const del = 'res' in out ? out.res : null
       // The companion's own rules said no (this Mac may not re-pair that device): say its words.
       if (del && (del.status === 403 || del.status === 409)) {
         const body = await del.json().catch(() => ({})) as { error?: string }
@@ -551,20 +579,17 @@ devicesRouter.delete('/:name', async (req: Request, res: Response, next: NextFun
         res.status(400).json({ error: UNPAIRED_CANNOT })
         return
       }
-      let failure = ''
-      const upstream = await fetch(`${cloud.origin}/api/devices/${encodeURIComponent(name)}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${cloud.token}`, ...await machineProofHeaders() },
-        signal: AbortSignal.timeout(CLOUD_CHANGE_TIMEOUT_MS),
-      }).catch((err: unknown) => {
-        log.web.warn('devices: cloud revoke failed', { name, error: String(err) })
-        failure = plainFetchFailure(err, CLOUD_CHANGE_TIMEOUT_MS)
-        return null
-      })
-      if (!upstream) {
-        res.status(502).json({ error: `Could not reach the cloud companion (${failure}).` })
+      const out = await deleteOnCloud(cloud, name)
+      if ('refused' in out) {
+        res.status(503).json({ error: out.refused })
         return
       }
+      if ('failure' in out) {
+        log.web.warn('devices: cloud revoke failed', { name, error: out.error })
+        res.status(502).json({ error: `Could not reach the cloud companion (${out.failure}).` })
+        return
+      }
+      const upstream = out.res
       if (upstream.status === 404) {
         res.status(404).json({ error: `Device "${name}" not found on the cloud.` })
         return

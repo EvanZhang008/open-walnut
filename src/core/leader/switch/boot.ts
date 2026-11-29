@@ -28,12 +28,24 @@
  */
 import type { PermitRuntime } from './runtime.js'
 import type { HandedOverStandby } from './handed-over.js'
+import type { PermitSeen } from './moved-home.js'
+import { leaderPermitActive, setSwitchCommitGate } from './doors.js'
 
 let current: { runtime: PermitRuntime; machine: string; trial: boolean; takeover?: boolean } | null = null
 
 /** The running permit of this server (for its status route); null with the experiment off. */
 export function currentLeaderPermit(): { runtime: PermitRuntime; machine: string; trial: boolean } | null {
   return current
+}
+
+/**
+ * This permit as moved-home.ts judges a switch's commit: 'booting' while its runtime runs but is
+ * not named here yet (its first witness rounds may already open host links).
+ */
+export function permitSeenNow(): PermitSeen {
+  const p = current
+  if (p) return { machine: p.machine, trial: p.trial, status: () => p.runtime.status() }
+  return leaderPermitActive() ? 'booting' : null
 }
 
 /**
@@ -163,6 +175,10 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   let followStopped = false
   // WALNUT_LEADER_SWITCH_COMMIT: set only by `walnut leader switch` when it starts the new
   // leader after the trial; the number of the handover to this machine it may renew on.
+  // From the runtime's first round on, an act that can cut a host's or a witness's link waits for a switch's commit to
+  // stand (doors.ts assertLinkCutDoor): one the commit needs may be reached over that very link (the witness relay).
+  // A boot that throws leaves it for the next boot, which clears it (server.ts setOutwardDoorChecker(null)).
+  setSwitchCommitGate((await import('./moved-home.js')).switchCommitGate(input.home, permitSeenNow))
   rt = await startPermitRuntime({
     home: input.home,
     holderId: id,
@@ -199,6 +215,7 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   })
   if (rt.decision.kind === 'refuse') {
     await rt.stop()
+    setSwitchCommitGate(null)
     // The standby this becomes holds no link to a host (witness-transport.ts: none is opened before the runtime leads).
     await (await import('./witness-transport.js')).closeWitnessLinks()
     const d = rt.decision
@@ -223,7 +240,7 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
   // The experiment switched off while this server runs (Settings): the stand-down then, as at a boot with it off.
   const { standDownHere, standDownWhenExperimentOff } = await import('./stand-down.js')
   const offWatch = takeoverOn && !current.trial ? standDownWhenExperimentOff(input.home, () => standDownHere({ runtime: started, home: input.home, me: id, log: input.log })) : null
-  rt.stop = () => { if (current?.runtime === started) current = null; unreach(); follow?.stop(); offWatch?.stop(); doors.setRegisteredOpKinds([]); void import('./handover-host-steps.js').then((m) => m.setHandoverHostSteps(null)); return stop() }
+  rt.stop = () => { if (current?.runtime === started) current = null; setSwitchCommitGate(null); unreach(); follow?.stop(); offWatch?.stop(); doors.setRegisteredOpKinds([]); void import('./handover-host-steps.js').then((m) => m.setHandoverHostSteps(null)); return stop() }
   input.log?.('info', 'leader permit at boot', { decision: rt.decision.kind, ...(rt.decision.kind === 'waiting' ? { why: rt.decision.why } : {}), ...(standingDown ? { standingDown: true } : {}) })
   if (standingDown) void standDownHere({ runtime: started, home: input.home, me: id, log: input.log })
   return rt

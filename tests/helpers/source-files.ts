@@ -55,3 +55,62 @@ export async function loadSources(root: string, dirs: readonly string[]): Promis
   }
   return { files, code, filesWith: (re) => files.filter((f) => re.test(code(f))) }
 }
+
+/**
+ * The body of `fn` in `text`: a function, a method or an arrow bound to a const. From the first
+ * `{` after its parameter list and return type to the brace that closes it.
+ */
+export function functionBody(text: string, fn: string): string | null {
+  const span = functionBodySpan(text, fn)
+  return span ? text.slice(span[0], span[1]) : null
+}
+
+/** Where functionBody's body is in `text`: [the `{`, after the `}`], or null. */
+export function functionBodySpan(text: string, fn: string): [number, number] | null {
+  const def = new RegExp(
+    `^[ \\t]*(?:export\\s+)?(?:(?:private|public|protected|static)\\s+)*(?:async\\s+)?`
+    + `(?:function\\s+${fn}\\b|${fn}\\s*(?=[(<])|const\\s+${fn}\\s*=\\s*(?:async\\s*)?(?=\\())`,
+    'gm',
+  )
+  for (let m = def.exec(text); m; m = def.exec(text)) {
+    let i = m.index + m[0].length
+    // The parameter list.
+    while (i < text.length && text[i] !== '(') i++
+    let depth = 0
+    for (; i < text.length; i++) {
+      if (text[i] === '(') depth++
+      else if (text[i] === ')' && --depth === 0) { i++; break }
+    }
+    // A definition goes on to its body or its return type; a call statement (`  name(a, b)`
+    // at the start of a line) goes on to anything else, and is skipped.
+    const next = text.slice(i).match(/^\s*(\S)/)?.[1]
+    if (next !== '{' && next !== ':' && !(next === '=' && /^\s*=>/.test(text.slice(i)))) continue
+    return bodySpanFrom(text, i)
+  }
+  return null
+}
+
+/** From after a parameter list: past the return type to the body's `{`, then to its close. */
+function bodySpanFrom(text: string, from: number): [number, number] | null {
+  let i = from
+  let depth = 0
+  // The return type (it may hold braces inside <> or ()), up to the body's `{`.
+  let angle = 0
+  let paren = 0
+  for (; i < text.length; i++) {
+    const c = text[i]
+    if (c === '=' && text[i + 1] === '>') { i++; continue }
+    if (c === '<') angle++
+    else if (c === '>') angle--
+    else if (c === '(') paren++
+    else if (c === ')') paren--
+    else if (c === '{' && angle === 0 && paren === 0) break
+  }
+  const start = i
+  depth = 0
+  for (; i < text.length; i++) {
+    if (text[i] === '{') depth++
+    else if (text[i] === '}' && --depth === 0) return [start, i + 1]
+  }
+  return null
+}

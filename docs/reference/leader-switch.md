@@ -1613,6 +1613,32 @@ writes the held work away; a file that does not parse is moved aside to `.corrup
 that is not normal (a switch's trial), nothing reads or writes that file.
 Routes answer 503 with a plain message.
 
+**Acts that can cut a link wait for the commit.** A new leader holds the permission before its
+commit is confirmed, and a witness its commit needs may be reached over a host's own link (the
+[witness relay](#the-witness-relay) rides the host's bridge). So a door whose act can cut a host's
+or a witness's link (`OutwardDoor.cutsLinks`) asks `assertLinkCutDoor` / `linkCutDoorRefusal`:
+the permission, then the switch's commit. "Confirmed" is the rule a host connect already waits on
+before the new leader speaks from its home ([Hosts follow the new leader](#hosts-follow-the-new-leader),
+`moved-home.ts` `judgeSwitchedHere`): `promoted.json` is `led`, or this process's own record above
+the handover stands on a majority. Once it stood in a process it stays confirmed there; a home no
+switch made has nothing to wait for, and with the experiment off no gate is registered (boot.ts
+registers it before the permit's first round). The doors:
+
+| Door | Before the commit | Once it stands |
+|---|---|---|
+| `mintMachineToken` (a host's companion credential: a create, and on "already exists" a delete and a re-create) | mints nothing; the host is recorded (`machineTokensHeldForCommit`) | its bridge is pushed again, which mints it on the normal path |
+| `revokeBridgeTokens` (a banned host's tokens) | deletes nothing; every name answered failed | the next ban read (every minute) deletes them |
+| `deleteOnCloud` (`web/routes/devices.ts`: the console's re-pair and removal) | 503 with the reason | the person tries again |
+| `issueOnce` (a host's door credential: a rotation kills the key it dials with) | mints and sends nothing | checked again if the host is still on its link |
+
+2026-11-29, a lead rehearsal: the new leader's cache had no token for host H, its mint got
+"already exists", deleted and re-created the device, the companion revoked H's credential (4001),
+H's bridge and the witness relayed over it went down, and the commit could never be confirmed (the
+push to H was dropped 124 s later, `HomeMoveHeld`). The re-mint after the commit still cuts H's
+bridge for a moment (the companion has no rotation that keeps the old token): a renewal that needs
+the relayed witness may miss once (not measured in a rehearsal yet). `tests/core/leader/switch/link-cut-doors-ratchet.test.ts` lists every call of this server
+to the companion's devices, gated or with why it cuts no link, and fails on a new one.
+
 **Op ids.** A mail send also registers its op id (`mail:<idempotency key>`) with the witnesses
 before it goes out (`beginOutwardSend`: the permit core's `registerOps` and `beginSend`) and
 reports how it ended (`sent`, `not-sent` when it surely never left, else `unknown`). An op an

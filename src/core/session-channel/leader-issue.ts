@@ -10,8 +10,8 @@
  * changed), the leader asks the host what it holds; it issues when it keeps no record for that
  * machine, the record is older than 30 days (a rotation: the old token stays good 10 minutes),
  * the host holds none or another token, or the doors changed. With the write permission's system
- * on, an issue is an outward configure of a host: it passes its door (assertOutwardDoor). After
- * an issue or a revoke, one standby batch runs before it reports done (standby/runner.ts), so a
+ * on, an issue is an outward configure of a host: it passes its door (assertLinkCutDoor, which
+ * also waits for a leader switch's commit to stand, then checks the host again). After an issue or a revoke, one standby batch runs before it reports done (standby/runner.ts), so a
  * standby that takes over knows the credential its hosts hold.
  *
  * A host whose door was revoked (revokeHostDoorNow) is issued nothing until it is allowed again
@@ -33,7 +33,7 @@
 import { HOST_CREDENTIAL_PATH, HOST_DOORS_PATH, HOST_DOOR_CAP, cleanDoorUrls, doorKeyId } from './door-wire.js'
 import { allowHostDoor, credentialDue, dropHostCredential, hostCredentialOf, hostCredentials, hostDoorRevoked, HostDoorRevoked, keepBannedAliases, mintHostCredential, revokedRecordsOf, revokeHostDoor } from './host-credentials.js'
 import { requestOverStream, type HostCallAnswer } from './leader-links.js'
-import { assertOutwardDoor, leaderPermitActive } from '../leader/switch/doors.js'
+import { assertLinkCutDoor, isSwitchCommitHeld, leaderPermitActive, onceSwitchCommitConfirmed } from '../leader/switch/doors.js'
 import { foundHostUnadopted, type FoundFlags } from '../hosts/found-hosts.js'
 import { hostSwitchNow } from './switch.js'
 import { anyHostRevoked, hostAliasesNow, hostRevokedNow, revokedAsIn, setRevokedHosts, stickyAliasesOf } from './revoked-hosts.js'
@@ -101,8 +101,9 @@ export async function issueOnce(d: IssuerDeps, hostKey: string, machineId: strin
   const due = credentialDue(rec, (d.now ?? Date.now)()) || held.holds !== true || !rec?.verifyKey || held.keyId !== doorKeyId(rec.verifyKey)
     || !sameDoors(held.doors, doors) || rec.walnutId !== walnutId
   if (!due) return 'held'
-  // A configure of a host: only the machine that holds the write permission sends it.
-  if (leaderPermitActive()) assertOutwardDoor('host-credential', `host-credential:${machineId}`)
+  // A configure of a host: only the machine that holds the write permission sends it, and not before a leader
+  // switch's commit stands (a rotation kills the key the host dials this leader's door with: doors.ts cutsLinks).
+  if (leaderPermitActive()) assertLinkCutDoor('host-credential', `host-credential:${machineId}`)
   let minted: Awaited<ReturnType<typeof mintHostCredential>>
   try {
     minted = await mintHostCredential({ machineId, walnutId, hostKey, now: d.now?.() })
@@ -140,7 +141,7 @@ export function startCredentialIssuer(d: IssuerDeps): CredentialIssuer {
   const checkedAt = new Map<string, { at: number; doors: string }>()
   /** Hosts on their daemon link that name the door capability, with their machine id. */
   const known = new Map<string, string>()
-  return {
+  const issuer: CredentialIssuer = {
     noteHost(hostKey, o) {
       const machineId = o.connected && o.dials ? d.machineIdOf(hostKey) : null
       if (machineId) known.set(hostKey, machineId)
@@ -158,6 +159,14 @@ export function startCredentialIssuer(d: IssuerDeps): CredentialIssuer {
         if (out !== 'failed') checkedAt.set(hostKey, { at: now, doors: key })
         return out
       })().catch((err: unknown): IssueOutcome => {
+        // Held for a leader switch's commit: checked again once it stands, if the host is still on its link.
+        if (isSwitchCommitHeld(err)) {
+          d.log('info', 'host door: the host\'s credential waits for the leader switch\'s commit to be confirmed', { host: hostKey })
+          onceSwitchCommitConfirmed(`host-credential:${hostKey}`, () => {
+            if (known.has(hostKey)) issuer.noteHost(hostKey, { connected: true, dials: true })
+          })
+          return 'failed'
+        }
         d.log('warn', 'host door: issuing the host\'s credential failed; asked again at its next link', { host: hostKey, error: err instanceof Error ? err.message : String(err) })
         return 'failed'
       }).finally(() => { inFlight.delete(hostKey) })
@@ -181,6 +190,7 @@ export function startCredentialIssuer(d: IssuerDeps): CredentialIssuer {
     idle: (hostKey) => inFlight.get(hostKey) ?? Promise.resolve(null),
     stop() { stopped = true },
   }
+  return issuer
 }
 
 let syncStandbyNow: (() => Promise<unknown>) | null = null

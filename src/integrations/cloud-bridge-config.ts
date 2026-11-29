@@ -29,7 +29,7 @@ import { getConfig } from '../core/config-manager.js'
 import { MACHINE_PROOF_HEADER } from '../core/device-actor.js'
 import { log } from '../logging/index.js'
 import { isFollower } from '../core/server-role.js'
-import { accountDoorsGuarded, outwardDoorRefusal } from '../core/leader/switch/doors.js'
+import { accountDoorsGuarded, assertLinkCutDoor, isPermitRefusal, isSwitchCommitHeld, linkCutDoorRefusal, onceSwitchCommitConfirmed, outwardDoorRefusal } from '../core/leader/switch/doors.js'
 import { writeJsonFile } from '../utils/fs.js'
 import { withFileLock } from '../utils/file-lock.js'
 import { BridgeCredentialUnavailable, forgetCompanionEndpoint } from '../core/companion-endpoint.js'
@@ -254,11 +254,17 @@ async function mintMachineToken(
   }
   // The outward door before the companion's devices are touched (a create, a revoke): a machine
   // without the write permission mints nothing and does not spend the re-mint window; the
-  // periodic bridge push of the server holding the permission mints it.
+  // periodic bridge push of the server holding the permission mints it. A new leader whose switch
+  // has not committed yet mints nothing either: the name may exist at the companion, and its
+  // "already exists" path below revokes the host's credential, which cuts the host's bridge and
+  // the witness the commit may reach over it (the witness relay). Held: minted once it stands.
   if (accountDoorsGuarded()) {
-    const refused = outwardDoorRefusal('companion-upload', `bridge-token:${deviceName}`)
-    if (refused) {
-      log.session.info('bridge: no machine token minted: this server does not hold the write permission', { hostAlias, deviceName })
+    try {
+      assertLinkCutDoor('companion-upload', `bridge-token:${deviceName}`)
+    } catch (err) {
+      if (!isPermitRefusal(err)) throw err
+      if (isSwitchCommitHeld(err)) holdMintForCommit(hostAlias, deviceName)
+      else log.session.info('bridge: no machine token minted: this server does not hold the write permission', { hostAlias, deviceName })
       return null
     }
   }
@@ -317,6 +323,33 @@ async function mintMachineToken(
     })
     return null
   }
+}
+
+/** Hosts whose machine token a leader switch's commit holds back (mintMachineToken), minted once it stands. */
+const heldForCommit = new Set<string>()
+
+/**
+ * Record that `hostAlias` has no machine token yet because the switch's commit has not stood, and
+ * push its bridge again once it does: that push mints (or re-mints) it on the normal path.
+ */
+function holdMintForCommit(hostAlias: string, deviceName: string): void {
+  if (!heldForCommit.has(hostAlias)) {
+    log.session.info('bridge: no machine token minted until the leader switch\'s commit is confirmed (a mint may revoke the host\'s credential)', { hostAlias, deviceName })
+  }
+  heldForCommit.add(hostAlias)
+  onceSwitchCommitConfirmed('bridge-mint', () => {
+    const hosts = [...heldForCommit]
+    heldForCommit.clear()
+    log.session.info('bridge: the leader switch\'s commit is confirmed; minting the machine tokens it held back', { hosts })
+    void import('../providers/daemon-connection.js')
+      .then((m) => { for (const h of hosts) m.pushBridgeConfigToHost(h) })
+      .catch(() => { /* the periodic re-push still mints them */ })
+  })
+}
+
+/** The hosts whose machine token waits for a leader switch's commit now. */
+export function machineTokensHeldForCommit(): string[] {
+  return [...heldForCommit]
 }
 
 /**
@@ -453,6 +486,7 @@ export function resetMachineTokenStateForTest(): void {
   mintRefusals.clear()
   adoptionsSent.clear()
   faultsRaised.clear()
+  heldForCommit.clear()
 }
 
 /**
@@ -490,7 +524,8 @@ async function deleteMachineTokens(
 ): Promise<{ revoked: string[]; failed: string[]; refused?: MintRefusal }> {
   if (!opts.ownProof) keys = keys.filter((k) => bridgeDeviceName(k) !== PRIMARY_DEVICE_NAME)
   if (keys.length === 0) return { revoked: [], failed: [] }
-  if (accountDoorsGuarded() && outwardDoorRefusal('companion-upload', `bridge-token:${opId}`)) return { revoked: [], failed: [...keys] }
+  // Before a leader switch's commit stands, too: a deleted token cuts that host's bridge (doors.ts cutsLinks).
+  if (accountDoorsGuarded() && linkCutDoorRefusal('companion-upload', `bridge-token:${opId}`)) return { revoked: [], failed: [...keys] }
   // Only the proof is read here: a cache that does not read leaves it out, and the delete goes on (a ban must happen).
   const proof = (await tokensNow().catch(() => ({} as Record<string, string>)))[PRIMARY_DEVICE_NAME]
   const headers: Record<string, string> = { Authorization: `Bearer ${cloud.token}`, ...(proof ? { [MACHINE_PROOF_HEADER]: proof } : {}) }
