@@ -114,7 +114,7 @@ function render(): void {
     other.onclick = () => { usePassword = true; error = ''; render() }
     // The browser's own dialog names where it keeps Walnut's key (on a Mac: Passwords), which reads
     // as if the site's passkey went there: it did not.
-    parts.push(h('p', { class: 'pk-sub' }, 'Your browser asks for Touch ID with Walnut\'s own key (on a Mac, kept in Passwords). The passkey for the site stays in Walnut.'), go, other)
+    parts.push(h('p', { class: 'pk-sub', 'data-testid': 'passkey-key-note' }, 'Your browser asks for Touch ID with Walnut\'s own confirm key, which a Mac keeps in Passwords. Your passkey for this site stays in Walnut.'), go, other)
   } else if (d.enrollFree && platformOk && !usePassword) {
     // Unlocked with the master password moments ago: not asked again. The first yes sets up
     // Touch ID (the browser saves Walnut's key), then confirms with it.
@@ -127,8 +127,8 @@ function render(): void {
     })
     const other = h('button', { class: 'btn btn-quiet pk-link', type: 'button', 'data-testid': 'passkey-use-password' }, 'Use the master password instead') as HTMLButtonElement
     other.onclick = () => { usePassword = true; error = ''; render() }
-    parts.push(h('p', { class: 'pk-note' }, 'You unlocked Walnut a moment ago, so no master password this time.'),
-      h('p', { class: 'pk-sub', 'data-testid': 'passkey-setup-note' }, 'Your browser asks twice this first time: once to save a Walnut key (on a Mac, in Passwords), once to confirm. That key only confirms it\'s you: the passkey for the site stays in Walnut.'), go, other)
+    parts.push(h('p', { class: 'pk-sub', 'data-testid': 'passkey-setup-note' }, 'This first time your browser asks for Touch ID twice: once to save Walnut\'s confirm key, once to confirm. A Mac keeps that key in Passwords; it only confirms it\'s you. Your passkey for this site stays in Walnut.'),
+      h('p', { class: 'pk-note' }, 'Walnut is already unlocked: no master password needed.'), go, other)
   } else {
     const pw = h('input', { class: 'input', id: 'pk-pw', type: 'password', placeholder: 'Master password', autocomplete: 'current-password', 'data-testid': 'passkey-password', 'aria-label': 'Master password' }) as HTMLInputElement
     const remember = platformOk && !d.confirmKey
@@ -143,7 +143,7 @@ function render(): void {
     // could fake a Touch ID key, never the password).
     parts.push(h('p', { class: 'pk-note' }, remember ? 'Confirm with your Walnut master password. With Touch ID set up below, this is the only time.' : 'Confirm with your Walnut master password.'), pw)
     if (remember) parts.push(h('label', { class: 'pk-check', for: 'pk-touch' }, remember, h('span', { class: 'pk-check-text' }, h('span', {}, 'Confirm with Touch ID from now on'),
-      h('span', { class: 'pk-check-sub' }, 'Your browser asks once to save a Walnut key (on a Mac, in Passwords). It only confirms it\'s you: the passkey for the site stays in Walnut.'))))
+      h('span', { class: 'pk-check-sub' }, 'Your browser asks once to save Walnut\'s confirm key. A Mac keeps that key in Passwords; it only confirms it\'s you. Your passkey for this site stays in Walnut.'))))
     parts.push(go)
     setTimeout(() => pw.focus(), 0)
   }
