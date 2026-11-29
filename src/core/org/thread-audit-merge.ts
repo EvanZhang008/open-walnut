@@ -6,7 +6,8 @@
  * For a pair the judge called the same (thread-audit.ts), with the switch on:
  *   1. it must be mergeable now (pairRefusal, each refusal a named reason, thread-dup-words.ts):
  *      both open, neither waiting on him (needs), neither put aside, neither his own question still
- *      waiting for its answer, neither holding a letter, a Board choice or a task's own ask;
+ *      waiting for its answer, neither holding a letter, a Board choice or a task's own ask, neither
+ *      split off as its own matter;
  *   2. a second, independent read with another prompt: would he lose anything by reading the two as
  *      one card (MERGE or KEEP with a reason), kept on record by the cards' signature, so an
  *      unchanged pair costs no second call;
@@ -42,9 +43,15 @@ export async function autoMergeOn(): Promise<boolean> {
   }
 }
 
-/** Why one card may not be merged by Walnut now, or null. Pure but for the each-question switch. */
+/**
+ * Why one card may not be merged by Walnut now, or null. Pure but for the each-question switch.
+ * A card split off as its own matter (`splitOut`: he, the node or a check took its message out) is
+ * never put back by Walnut: it has a new id the verdicts do not know, so the next pass would judge it
+ * the same again and merge it back, in a loop (review 2026-11-29).
+ */
 export function cardRefusal(t: OrgThread, now: number): DupReason | null {
   if (!isOpen(t)) return 'not_open';
+  if (t.splitOut) return 'split_out';
   if (t.state === 'needs') return 'needs';
   if (snoozedNow(t, now)) return 'snoozed';
   if (isQuestionThread(t)) return 'his_question';

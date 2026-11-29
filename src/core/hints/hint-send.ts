@@ -146,7 +146,7 @@ export function planHints(input: {
       ...(away ? { away } : {}), ...(input.focus !== undefined ? { focus: input.focus } : {}), ...(input.brief ? { brief: input.brief } : {}),
       ...(input.thread ? { thread: input.thread } : {}),
       ...(input.threadsTidy ? { threadsTidy: input.threadsTidy } : {}),
-      ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send } : {}),
+      ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send, toldAt: told.at } : {}),
       ...(input.teamGuidance ? { teamGuidance: input.teamGuidance } : {}),
       ...(input.target.role ? { role: input.target.role } : {}),
     };

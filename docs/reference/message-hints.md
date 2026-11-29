@@ -182,11 +182,16 @@ closed in the last 24 hours; no summaries, the node reads one with `thread_get`
 (`src/core/org/threads-held.ts`; 2026-11-29, the user, paraphrased: the node must know which threads
 it holds, like a todo list it is reminded of, so it judges a new subject itself). A change the node
 made itself (its own open, close or merge) is no news; one by someone else (a task below opened or
-closed one shown here, his close, a merge Walnut made) sends it on the next message, never on two
-messages in a row for a change (`heldIdentity`, `HELD_MIN_GAP`), never as a wake, never with no open
-thread. At most 18 thread lines and 1,500 bytes (`THREADS_HELD_MAX_BYTES`), the rest a count that
+closed one shown here, his close, a merge Walnut made: the merger is kept with the merge, `wasBy`,
+never read from the kept card's last writer; a card it opened after the last list that someone else
+then ended counts too) sends only what changed on the next message, `+ th-x "title"` for each that
+came and `- th-y` for each that went (`threadsHeldDelta`), never on two messages in a row for a
+change (`heldIdentity`, `HELD_MIN_GAP`), never as a wake, never with no open thread; the whole list
+goes only at session start, after a compaction and every 10 messages. At most 18 thread lines and 1,500 bytes (`THREADS_HELD_MAX_BYTES`), the rest a count that
 points to `thread_list`. Measured 2026-11-29: about 820 bytes for nine open threads (880 as a block),
-1,410 bytes at the line cap with long titles; so about one message in ten carries under 1 KB.
+1,410 bytes at the line cap with long titles; so about one message in ten carries under 1 KB. A
+change alone (measured 2026-11-29): about 200 bytes for one thread of a task below that came, 270
+for two that came and one that went (about 60 more as a block).
 
 `hand-on` (Main and the leads, by its default audience; at session start, after a compaction and
 every 3 messages): one line, at most 3 commands of your own in a turn, then hand the rest to the team (`src/core/org/core-instructions.ts` `orgHandOnHint`; 2026-11-03, the user: "it shudo

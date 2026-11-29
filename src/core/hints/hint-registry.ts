@@ -32,7 +32,7 @@ import { getHintContext, hintContextText } from './hint-context.js';
 import { ASK_THREAD_RE, askHintText, askNameOf } from '../sessions/ask-thread.js';
 import { briefHintText, type BriefHintState } from '../sessions/brief-hint.js';
 import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidyState } from '../org/thread-capture.js';
-import { heldIdentity, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
+import { heldIdentity, threadsHeldDelta, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
 import { WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { orgHandOnHint } from '../org/core-instructions.js';
 import { teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../org/reflection/team-guidance-hint.js';
@@ -71,8 +71,9 @@ export interface HintContentInput {
   threadsTidy?: ThreadsTidyState | null;
   /** What a node that keeps Threads holds on them (org/threads-held.ts). Absent elsewhere. */
   threadsHeld?: ThreadsHeldState | null;
-  /** Messages since this hint was last told to the session; absent when never told. */
+  /** Messages since this hint was last told to the session, and when; absent when never told. */
   sinceTold?: number;
+  toldAt?: string;
   /** The role of the session's task, as the audience rules see it (hint-send.ts hintTargetOf). */
   role?: MessageHintRole;
   /** The guidance of the node that manages the session's task (org/reflection/team-guidance-hint.ts). */
@@ -232,12 +233,18 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'threads-held',
     label: 'Threads you hold',
-    description: 'Main, the leads and a task with Threads on: the ids and titles of their open threads (and those of tasks below shown on them), grouped by what each waits on, with counts. At session start, after a compaction, every 10 messages, and when they changed through someone else; never on two messages in a row for a change, never with no open thread.',
+    description: 'Main, the leads and a task with Threads on: the ids and titles of their open threads (and those of tasks below shown on them), grouped by what each waits on, with counts, at session start, after a compaction and every 10 messages; when they changed through someone else, only what changed. Never on two messages in a row for a change, never with no open thread.',
     allowed: SCHEDULED,
     // 2026-11-29, the user, paraphrased: the node must know which threads it holds, after a compaction and every so many turns, like a todo list.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'every_n_turns', 'on_change'], every_turns: 10, placement: 'after' },
-    identity: (i) => heldIdentity(i.threadsHeld, i.toldHash, i.sinceTold),
-    render: (i) => { const text = i.threadsHeld ? threadsHeldText(i.threadsHeld) : null; return text ? { text } : null; },
+    identity: (i) => heldIdentity(i.threadsHeld, i.toldHash, i.sinceTold, i.toldAt),
+    // A change alone sends only what changed; any other reason the whole list.
+    render: (i, reasons) => {
+      if (!i.threadsHeld) return null;
+      const delta = reasons?.size === 1 && reasons.has('on_change') ? threadsHeldDelta(i.threadsHeld, i.toldHash, i.toldAt) : null;
+      const text = delta ?? threadsHeldText(i.threadsHeld);
+      return text ? { text } : null;
+    },
   },
   {
     kind: 'hand-on',

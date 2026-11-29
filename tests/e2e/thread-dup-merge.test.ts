@@ -6,6 +6,7 @@
  *   - with threads_auto_merge on: the judge says SAME, the second read MERGE, and one pass makes them
  *     one thread that still reads answered; the lead hears it on its next message (no wake), and the
  *     route and the op list the pair: nominated by meaning, merged by Walnut;
+ *   - with it on, a card split back out after the merge: never merged again, the record says why;
  *   - with it on and one card waiting on his answer: nothing merges, the lead is told with why;
  *   - with it off: nothing merges, the lead is told as before, and the route says told.
  * Mocked: constants and the model (the check's read seams); no CLI is started.
@@ -125,6 +126,41 @@ describe('two cards on one matter in other words', () => {
     expect((await api('GET', `/api/v1/tasks/${lead.id}/threads/duplicates?days=31`)).status).toBe(400)
   })
 
+  // Review 2026-11-29: a card split back out has a new id the verdicts do not know, so the next pass
+  // judged the pair the same again and merged it back, in a loop.
+  it('a card split back out after Walnut merged it is never merged again: they stay two, and the record says why', async () => {
+    await setSwitches(true)
+    const lead = await newLead()
+    await twoCards(lead)
+    const r = await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
+    expect(r.json).toMatchObject({ ran: true, merged: 1 })
+    const [kept] = (await readThreads(lead.id)).threads.filter((t) => !t.closed && !t.movedTo)
+    const gone = kept.was![0]
+    const moved = new RegExp(`thread_split \\{"id":"${kept.id}","message":"(tm-[^"]+)"`).exec(ridingLine(lead.sid, `thread-auto-merge:${gone}`) ?? '')?.[1]
+    expect(moved).toBeTruthy()
+    const split = await executeOp('thread_split', { id: kept.id, message: moved, title: 'Wet hay bales in storage' }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: lead.sid })
+    expect(split.ok, JSON.stringify(split)).toBe(true)
+    const two = (await readThreads(lead.id)).threads.filter((t) => !t.closed && !t.movedTo)
+    expect(two).toHaveLength(2)
+    const back = two.find((t) => t.id !== kept.id)!
+    expect(back.splitOut).toBeTruthy()
+
+    const merges = reads.merge.length
+    for (let pass = 0; pass < 2; pass++) {
+      const again = await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
+      expect(again.json).toMatchObject({ ran: true, merged: 0 })
+      expect((await readThreads(lead.id)).threads.filter((t) => !t.closed && !t.movedTo).map((t) => t.id).sort()).toEqual([kept.id, back.id].sort())
+    }
+    // Held before the second read: no merge read was asked for the pair.
+    expect(reads.merge.length).toBe(merges)
+    const sent = await notes(lead)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].message).toContain('Walnut did not merge it itself: a card was split off as its own matter, so Walnut never puts it back')
+    const rows = (await api('GET', `/api/v1/tasks/${lead.id}/threads/duplicates`)).json.rows as Array<{ cards: Array<{ id: string }>; outcome: Record<string, unknown> }>
+    const row = rows.find((x) => x.cards.some((c) => c.id === back.id))!
+    expect(row.outcome).toMatchObject({ how: 'told', code: 'split_out', why: 'a card was split off as its own matter (by you, the agent or a check), so Walnut never puts it back' })
+  })
+
   it('with it on, a card that waits on his answer is not merged: the lead is told, with why', async () => {
     await setSwitches(true)
     const lead = await newLead()
@@ -136,7 +172,7 @@ describe('two cards on one matter in other words', () => {
     expect((await readThreads(lead.id)).threads.filter((t) => !t.closed).map((t) => t.id).sort()).toEqual([a, b].sort())
     const sent = await notes(lead)
     expect(sent).toHaveLength(1)
-    expect(sent[0].message).toContain('Walnut did not merge it itself: a card waits on your answer')
+    expect(sent[0].message).toContain('Walnut did not merge it itself: a card waits on the user\'s answer')
     const row = (await api('GET', `/api/v1/tasks/${lead.id}/threads/duplicates`)).json.rows[0]
     expect(row.outcome).toMatchObject({ how: 'told', code: 'needs', why: 'a card waits on your answer' })
   })

@@ -9,10 +9,12 @@
  * and fixes it itself; with threads_auto_merge on, a pair judged one subject that a second read
  * calls mergeable is merged by Walnut (thread-audit-merge.ts). Every judged pair is on record
  * (thread-dup-record.ts).
- * A repeat or an unasked decision changes what he sees, so that note wakes an idle node (into its
- * session under the source `thread-audit`, as the re-check sends: a wait it interrupts comes back),
- * at most once in 30 minutes, and otherwise rides its next message as stale and thin ones do
- * (status-riding.ts, thread-audit-tell.ts), carried into the next such note while unread. What it found,
+ * A repeat or an unasked decision changes what he sees, so that note goes into the node's session
+ * (under the source `thread-audit`, as the re-check sends: an idle node starts a turn, a running one
+ * gets it at the turn's end, a wait it interrupts comes back): an unasked decision always, repeats at
+ * most once in 30 minutes; otherwise it rides its next message as stale and thin ones do
+ * (status-riding.ts, thread-audit-tell.ts), carried into the next such note while unread and told
+ * again when a restart lost it. What it found,
  * told and saw fixed is counted per day (thread-audit-store.ts): the measure of the other parts.
  *
  * A node is also read soon after its threads changed (SOON_MS after an answer landed, a line was
@@ -47,7 +49,7 @@ import { proposeByMeaning } from './thread-audit-meaning.js';
 import { mergeSamePairs } from './thread-audit-merge.js';
 import { judgedEntry, settleOutcomes } from './thread-dup-record.js';
 import { reasonWords } from './thread-dup-words.js';
-import { RIDE_KEY, auditMessage, tell, tellMode, type Delivery } from './thread-audit-tell.js';
+import { auditMessage, rideStatus, tell, tellMode, type Delivery } from './thread-audit-tell.js';
 import { bufferPassed, clearBuffers, gatherOpened } from './thread-audit-buffer.js';
 
 export { THREAD_AUDIT_SOURCE, auditMessage };
@@ -108,17 +110,6 @@ const sigOf = (c: RepeatCandidate): string => crypto.createHash('sha1').update(p
 async function judgePairs(pairs: readonly RepeatCandidate[], taskId: string): Promise<{ verdicts: Array<{ verdict: PairVerdict; reason: string } | null> | null; called: boolean; ms: number }> {
   const r = await auditRead('judge', { system: AUDIT_JUDGE_SYSTEM, input: judgeInput(pairs, newMarker()), taskId });
   return { verdicts: r.text === null ? null : readJudgement(r.text, pairs.length), called: r.called, ms: r.ms };
-}
-
-/**
- * The findings of the node's last riding note still unread: its one slot (status-riding.ts) is
- * replaced by the next riding note, so those still found go again in it, never lost (review
- * 2026-11-25). Empty once the node's next message carried it.
- */
-async function unreadRide(state: NodeAudit): Promise<Set<string>> {
-  if (!state.ride?.keys.length) return new Set();
-  const { ridingLine } = await import('../sessions/status-riding.js');
-  return ridingLine(state.ride.sid, RIDE_KEY) !== undefined ? new Set(state.ride.keys) : new Set();
 }
 
 /**
@@ -205,26 +196,29 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
       if (verdictHolds(j, sigOf(c), now)) { if (j.verdict === 'same') same.push({ c, f: repeatFinding(c, j.reason ?? '') }); }
       else unjudged.add(c.key);
     }
-    // threads_auto_merge: what a second read calls mergeable is merged by Walnut (one more call); the rest is told, with why it was left.
-    const step = await mergeSamePairs({ task, all, same, judged, sig: sigOf, now, canCall: !homeWritesStopped() });
+    // threads_auto_merge: what a second read calls mergeable is merged by Walnut (one call of the same PASS_CALLS); the rest is told, with why it was left.
+    const step = await mergeSamePairs({ task, all, same, judged, sig: sigOf, now, canCall: !homeWritesStopped() && calls < PASS_CALLS });
     if (step.called) calls++;
     callMs += step.ms;
     const repeats = same.filter(({ c }) => !step.merged.has(c.key)).map(({ c, f }): AuditFinding => {
       const h = step.held.get(c.key);
-      return h ? { ...f, held: reasonWords(h.code, h.detail) } : f;
+      return h ? { ...f, held: reasonWords(h.code, h.detail, true) } : f;
     });
     const treeOpen = tree ? new Set(tree.flatMap((b) => b.threads.filter((t) => !t.closed && !t.movedTo).map((t) => t.id))) : null;
     const standing = standingRepeats(state.told, unjudged, new Set(mine.map((t) => t.id)), new Set(own.map((t) => t.id)), treeOpen);
     const found = [...repeats, ...rules];
-    let toldBefore = state.told;
+    // The last riding note: still in its slot (pending), or gone with no message that carried it (lost, a restart).
+    const ride = await rideStatus(state.ride);
+    const still = new Set(found.map((f) => f.key));
+    const without = (keys: ReadonlySet<string>) => Object.fromEntries(Object.entries(state.told).filter(([k]) => !(keys.has(k) && still.has(k))));
+    // A lost note's findings still found are told again, whatever way this note goes.
+    let toldBefore = ride.lost.size ? without(ride.lost) : state.told;
     let toTell = pickToTell(found, toldBefore, now);
-    // A repeat or an unasked decision wakes an idle node at most once in WAKE_GAP_MS; any other note rides (thread-audit-tell.ts).
+    // An unasked decision always goes into the session; a repeat does at most once in WAKE_GAP_MS; any other note rides (thread-audit-tell.ts).
     const mode = toTell.length ? await tellMode(task, toTell, state, now) : 'ride';
-    // A riding note replaces the last one: what of that one is unread and still found goes in it again.
-    const unread = toTell.length && mode === 'ride' ? await unreadRide(state) : new Set<string>();
-    if (unread.size) {
-      const still = new Set(found.map((f) => f.key));
-      toldBefore = Object.fromEntries(Object.entries(state.told).filter(([k]) => !(unread.has(k) && still.has(k))));
+    // A riding note replaces the last one in its slot: what of that one is pending and still found goes in it again.
+    if (toTell.length && mode === 'ride' && ride.pending.size) {
+      toldBefore = without(new Set([...ride.pending, ...ride.lost]));
       toTell = pickToTell(found, toldBefore, now);
     }
     const sent = toTell.length ? await tell(task, toTell, mode) : { delivery: 'none' as const };
@@ -232,14 +226,15 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     const told = delivery === 'woke' || delivery === 'rode' ? toTell : [];
     const settled = settleTold({ ...state, told: toldBefore, judged }, found, standing, told, now);
     if (delivery === 'woke') settled.node.wokeAt = at;
-    if (delivery === 'rode' && sent.sid) settled.node.ride = { sid: sent.sid, keys: told.map((f) => f.key) };
-    else if (state.ride && !(await unreadRide(state)).size) delete settled.node.ride;
+    if (delivery === 'rode' && 'sid' in sent && sent.sid) settled.node.ride = { sid: sent.sid, keys: told.map((f) => f.key), ...(sent.token ? { token: sent.token } : {}) };
+    // The last ride ends once nothing of it waits in its slot and what it lost was told again (or is fixed).
+    else if (state.ride && !ride.pending.size && (told.length || ![...ride.lost].some((k) => still.has(k)))) delete settled.node.ride;
     if (meaning?.proposal) settled.node.proposal = meaning.proposal;
     // His record: what came of each judged pair (one card, told, or left with why).
     const files = new Map<string, { threads: OrgThread[] }>((tree ?? []).map((b) => [b.task.id, { threads: [...b.threads] }])).set(taskId, { threads: [...mine] });
     settled.node.judged = settleOutcomes(settled.node.judged, { now, node: taskId, current: new Set(same.map(({ c }) => c.key)), told: settled.node.told, merged: step.merged, held: step.held, files });
-    // Told again only because its note was unread: one finding, counted told once.
-    const reported = told.filter((f) => !unread.has(f.key));
+    // Told again only because its note was unread or lost: one finding, counted told once.
+    const reported = told.filter((f) => !ride.pending.has(f.key) && !ride.lost.has(f.key));
     await updateAudit((cur) => recordPass(cur, taskId, settled.node, { found, reported, fixed: settled.fixed, calls, callMs }, now));
     const result: AuditResult = { taskId, ran: true, found: countKinds(found), told, fixed: settled.fixed, delivery, pairs: candidates.length, merged: step.merged.size, calls, callMs };
     log.task.info('thread audit: pass', { taskId, found: result.found, told: told.length, fixed: settled.fixed, pairs: candidates.length, byMeaning: meaning?.pairs.length ?? 0, judged: read, merged: step.merged.size, calls, callMs, delivery });

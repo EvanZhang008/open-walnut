@@ -5,11 +5,13 @@
  * id and title and how many are done or wait on him, like a todo list it is reminded of; it fetches
  * the rest itself and judges a new subject by itself).
  *
- * Two texts, both pure, both from the same rows:
+ * Three texts, all pure, all from the same rows:
  *   - the inventory (`threadsHeldText`): counts, then the open threads grouped as waiting on him,
  *     answered, working or waiting, newest first, each `th-... "title"`, a task below's marked with
- *     that task; rides the `threads-held` message hint (hint-registry.ts) and the compaction
- *     restatement through it;
+ *     that task; rides the `threads-held` message hint (hint-registry.ts) at session start, after a
+ *     compaction (the restatement goes through it) and every 10 messages;
+ *   - the change (`threadsHeldDelta`): on a change through someone else, only what changed since the
+ *     list it was told (`+ th-x "title"`, `- th-y`);
  *   - the create answer (`createdAnswer`): after thread_create, the node's other open threads and
  *     those of the tasks the new one names, with how to join the new one to one of them.
  * No word comparison picks or orders a line. The readers (threadsHeldFor, createdAnswerFor) never throw.
@@ -30,8 +32,9 @@ export interface ThreadsHeldState {
   closedDay: number;
   /** Each own open thread: who opened it. */
   openedBy: Record<string, ThreadWriter | undefined>;
-  /** Each own thread id no longer open: who ended it (its close, or the writer of the thread it was merged into). */
+  /** Each own thread id no longer open: who ended it (its close, or who merged it away) and when. */
   endedBy: Record<string, ThreadWriter | undefined>;
+  endedAt: Record<string, string | undefined>;
 }
 
 /** The inventory: at most this many thread lines and bytes; the rest as a count that points to thread_list. */
@@ -66,10 +69,12 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
   const own = threads.filter((t) => !t.closed && !t.movedTo);
   const openedBy: ThreadsHeldState['openedBy'] = {};
   const endedBy: ThreadsHeldState['endedBy'] = {};
+  const endedAt: ThreadsHeldState['endedAt'] = {};
   for (const t of own) openedBy[t.id] = t.opener?.by;
   for (const t of threads) {
-    if (t.closed) endedBy[t.id] = t.closed.by;
-    for (const was of t.was ?? []) endedBy[was] ??= t.by;
+    if (t.closed) { endedBy[t.id] = t.closed.by; endedAt[t.id] = t.closed.at; }
+    // Who merged it away: recorded with the merge (wasBy); an older merge has no writer (unknown, never the target's last one).
+    for (const was of t.was ?? []) if (!(was in endedBy)) { endedBy[was] = t.wasBy?.[was]?.by; endedAt[was] = t.wasBy?.[was]?.at; }
   }
   const mine = new Set(own.map((t) => t.id));
   return {
@@ -78,7 +83,7 @@ export function heldStateOf(node: string, threads: readonly OrgThread[], below: 
     below: below.filter((t) => !t.closed && !mine.has(t.id) && t.owner && t.owner.task_id !== node)
       .map((t) => rowOf(t, { id: t.owner!.task_id, title: t.owner!.title })).sort(newestFirst),
     closedDay: threads.filter((t) => t.closed && !t.movedTo && now - Date.parse(t.closed.at) <= DAY_MS).length,
-    openedBy, endedBy,
+    openedBy, endedBy, endedAt,
   };
 }
 
@@ -123,34 +128,71 @@ function parseKey(key: string | undefined): { own: Set<string>; below: Set<strin
   return { own: ids(m[1]!), below: ids(m[2]!) };
 }
 
+type Told = { own: ReadonlySet<string>; below: ReadonlySet<string> };
+export interface HeldChanges { added: HeldRow[]; removed: string[] }
+
 /**
- * Its open threads changed since `told` through someone else: a thread below came or went, or one
- * of its own was opened, closed or merged away by another writer (the user, Walnut, a task below).
+ * What changed on its open threads since `told` (the list told at `toldAt`) through someone else: a
+ * thread below that came or went, one of its own opened, closed or merged away by another writer (the
+ * user, Walnut, a task below), and one it opened after that list that another then closed or merged.
  * What the node did itself is no news to it. Pure.
  */
-export function changedByOthers(told: { own: ReadonlySet<string>; below: ReadonlySet<string> }, s: ThreadsHeldState): boolean {
+export function foreignChanges(told: Told, s: ThreadsHeldState, toldAt?: string): HeldChanges {
   const me: ThreadWriter = `task:${s.node}`;
   const below = new Set(s.below.map((r) => r.id));
-  if (below.size !== told.below.size || [...below].some((id) => !told.below.has(id))) return true;
   const own = new Set(s.own.map((r) => r.id));
-  for (const id of own) if (!told.own.has(id) && s.openedBy[id] !== me) return true;
-  for (const id of told.own) if (!own.has(id) && s.endedBy[id] !== me) return true;
-  return false;
+  const added = [...s.below.filter((r) => !told.below.has(r.id)), ...s.own.filter((r) => !told.own.has(r.id) && s.openedBy[r.id] !== me)];
+  const removed = [...told.below].filter((id) => !below.has(id));
+  for (const id of told.own) if (!own.has(id) && s.endedBy[id] !== me) removed.push(id);
+  // Opened after the list (so not in it) and ended since by another: the node never heard it went.
+  if (toldAt) {
+    for (const [id, at] of Object.entries(s.endedAt)) {
+      if (at && at > toldAt && !told.own.has(id) && !told.below.has(id) && s.endedBy[id] !== me) removed.push(id);
+    }
+  }
+  return { added: added.sort(newestFirst), removed: [...new Set(removed)] };
+}
+
+/** Whether anything changed through someone else (foreignChanges). Pure. */
+export function changedByOthers(told: Told, s: ThreadsHeldState, toldAt?: string): boolean {
+  const c = foreignChanges(told, s, toldAt);
+  return c.added.length + c.removed.length > 0;
 }
 
 /**
  * The hint's identity (its `on_change` compares it): the ids it holds now when they changed through
  * someone else since the list it was told and that list went out at least HELD_MIN_GAP messages ago;
  * else what it was told, so its own writes and a change right after the list say nothing. Null with
- * no open thread. `sinceTold`: messages since it was last told (none: never). Pure.
+ * no open thread. `sinceTold`: messages since it was last told (none: never); `toldAt`: when. Pure.
  */
-export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: string | undefined, sinceTold: number | undefined): string | null {
+export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: string | undefined, sinceTold: number | undefined, toldAt?: string): string | null {
   if (!s || (!s.own.length && !s.below.length)) return null;
   const now = keyOf(s);
   const told = parseKey(toldHash);
   if (!told || toldHash === undefined) return now;
   if (sinceTold !== undefined && sinceTold < HELD_MIN_GAP) return toldHash;
-  return changedByOthers(told, s) ? now : toldHash;
+  return changedByOthers(told, s, toldAt) ? now : toldHash;
+}
+
+/**
+ * The note for a change alone (`on_change`): only what changed through someone else since the list
+ * it was told, `+ th-x "title"` and `- th-y`, within THREADS_HELD_MAX_BYTES; the full list goes at
+ * session start, after a compaction and every 10 messages. Null when the told list cannot be read
+ * or nothing changed (the caller sends the full list then). Pure.
+ */
+export function threadsHeldDelta(s: ThreadsHeldState, toldHash: string | undefined, toldAt?: string): string | null {
+  const told = parseKey(toldHash);
+  if (!told) return null;
+  const { added, removed } = foreignChanges(told, s, toldAt);
+  if (!added.length && !removed.length) return null;
+  const n = s.own.length + s.below.length;
+  const head = `Your open threads changed through someone else (now ${n} open; thread_list reads them):`;
+  const lines = [...added.map((r) => `+ ${r.id} ${JSON.stringify(cut(r.title, TITLE_CUT))}${onTask(r)}`), ...removed.map((id) => `- ${id}`)];
+  for (let k = Math.min(lines.length, HELD_LINES_MAX); k >= 0; k--) {
+    const text = [head, ...lines.slice(0, k), ...(lines.length > k ? [`and ${lines.length - k} more: thread_list.`] : [])].join('\n');
+    if (Buffer.byteLength(text, 'utf8') <= THREADS_HELD_MAX_BYTES) return text;
+  }
+  return head;
 }
 
 /** A row of the create answer. Pure. */

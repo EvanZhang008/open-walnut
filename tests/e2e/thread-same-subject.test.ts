@@ -125,7 +125,8 @@ describe('new threads gather, then the lead\'s check runs', () => {
       expect(notes[0]).toContain(first)
       expect(notes[0]).toContain(second)
     }, { timeout: 30_000, interval: 200 })
-    expect((await readAudit()).nodes[leadId]?.wokeAt).toBeTruthy()
+    // The pass records its send after the note is queued: wait for that write too (a full run raced it).
+    await vi.waitFor(async () => expect((await readAudit()).nodes[leadId]?.wokeAt).toBeTruthy(), { timeout: 10_000, interval: 100 })
     // One more batch within 30 minutes wakes it no more.
     for (let i = 0; i < 4; i++) await openNodeThread(leadId, { title: `Orchard row ${i} pruning`, text: 'Due.', from: 'node', state: 'answered' }, `task:${leadId}`)
     await new Promise((r) => setTimeout(r, 1_500))

@@ -1,8 +1,8 @@
 /**
  * New threads gather, then the node's check runs (src/core/org/thread-audit-buffer.ts): at 5 new
  * threads, or 30 minutes after the first, whichever comes first, and not before; a pass of the node
- * empties its buffer. And the check's note wakes a node at most once in 30 minutes
- * (thread-audit-tell.ts mayWake).
+ * empties its buffer. And a check's note with only repeats goes into the node's session at most once
+ * in 30 minutes, an unasked decision always (thread-audit-tell.ts mayWake).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -70,9 +70,9 @@ describe('the buffer rule', () => {
   })
 })
 
-describe('the check wakes a node at most once in 30 minutes', () => {
+describe('the check sends a note with only repeats at most once in 30 minutes', () => {
   const f = (kind: AuditFinding['kind']) => ({ kind }) as AuditFinding
-  it('a repeat or an unasked decision may wake; stale or thin never; never twice within the gap', () => {
+  it('an unasked decision always goes in; repeats once a gap; stale or thin never', () => {
     expect(WAKE_GAP_MS).toBe(30 * MIN)
     expect(wakeGapMs()).toBe(WAKE_GAP_MS)
     expect(mayWake([f('repeat')], undefined, T0)).toBe(true)
@@ -80,5 +80,8 @@ describe('the check wakes a node at most once in 30 minutes', () => {
     expect(mayWake([f('stale'), f('thin')], undefined, T0)).toBe(false)
     expect(mayWake([f('repeat')], new Date(T0 - 29 * MIN).toISOString(), T0)).toBe(false)
     expect(mayWake([f('repeat')], new Date(T0 - 30 * MIN).toISOString(), T0)).toBe(true)
+    // The gap is for repeats only: an unasked decision goes in right after another note.
+    expect(mayWake([f('unasked')], new Date(T0 - 1 * MIN).toISOString(), T0)).toBe(true)
+    expect(mayWake([f('repeat'), f('unasked')], new Date(T0 - 1 * MIN).toISOString(), T0)).toBe(true)
   })
 })

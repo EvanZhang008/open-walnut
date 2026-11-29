@@ -18,7 +18,7 @@ export type DupHow = typeof DUP_HOWS[number];
 /** Why Walnut did not make a judged pair one card itself. */
 export const DUP_REASONS = [
   'judged_different', 'judged_unsure', 'not_told', 'not_open', 'needs', 'snoozed', 'his_question', 'not_its_words',
-  'second_keep', 'second_unread', 'across_tasks', 'refused',
+  'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out',
 ] as const;
 export type DupReason = typeof DUP_REASONS[number];
 
@@ -26,6 +26,8 @@ export const DUP_WORDS: {
   sources: Record<DupSource, string>;
   how: Record<DupHow, string>;
   reasons: Record<DupReason, string>;
+  /** The same reasons as the agent that keeps the cards reads them in its note (`your` there is the agent, never the user). */
+  nodeReasons: Record<DupReason, string>;
 } = {
   sources: {
     named: 'one card names the other',
@@ -51,11 +53,27 @@ export const DUP_WORDS: {
     second_unread: 'the second read gave no answer yet',
     across_tasks: 'the cards are on two tasks the merge cannot reach between',
     refused: 'the merge was refused',
+    split_out: 'a card was split off as its own matter (by you, the agent or a check), so Walnut never puts it back',
+  },
+  nodeReasons: {
+    judged_different: 'the judge read two separate matters',
+    judged_unsure: 'the judge was not sure they are one matter',
+    not_told: 'not told to you yet',
+    not_open: 'a card of the pair is no longer open',
+    needs: 'a card waits on the user\'s answer',
+    snoozed: 'a card is put aside until later',
+    his_question: 'the user\'s question there still waits for its answer',
+    not_its_words: 'a card holds a letter, a Board choice or a task\'s own ask',
+    second_keep: 'a second read said the user would lose something as one card',
+    second_unread: 'the second read gave no answer yet',
+    across_tasks: 'the cards are on two tasks the merge cannot reach between',
+    refused: 'the merge was refused',
+    split_out: 'a card was split off as its own matter, so Walnut never puts it back; merge it yourself only if the split was a mistake',
   },
 };
 
-/** The words of a reason, with the refusal's own first sentence when there is one. */
-export function reasonWords(code: DupReason, detail?: string): string {
-  const base = DUP_WORDS.reasons[code];
+/** The words of a reason, with the refusal's own first sentence when there is one; `node`: as the agent reads it in its note. */
+export function reasonWords(code: DupReason, detail?: string, node = false): string {
+  const base = (node ? DUP_WORDS.nodeReasons : DUP_WORDS.reasons)[code];
   return detail ? `${base}: ${detail}` : base;
 }

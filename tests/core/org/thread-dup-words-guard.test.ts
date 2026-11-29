@@ -53,12 +53,18 @@ describe('every duplicate pair has words for what nominated it and what came of 
     for (const s of DUP_SOURCES) expect(DUP_WORDS.sources[s].length, s).toBeGreaterThan(10)
     for (const h of DUP_HOWS) expect(DUP_WORDS.how[h].length, h).toBeGreaterThan(5)
     for (const r of DUP_REASONS) expect(DUP_WORDS.reasons[r].length, r).toBeGreaterThan(10)
+    // Each reason as the node reads it too, never in the user's second person.
+    for (const r of DUP_REASONS) expect(DUP_WORDS.nodeReasons[r].length, r).toBeGreaterThan(10)
+    for (const r of DUP_REASONS) expect(DUP_WORDS.nodeReasons[r], r).not.toMatch(/\byour answer\b/)
   })
 
   it('the record\'s API and the notes to the node read the table', () => {
     expect(read('src/core/org/thread-dup-record.ts')).toMatch(/import \{[^}]*\bDUP_WORDS\b[^}]*\breasonWords\b[^}]*\} from '\.\/thread-dup-words\.js'/)
-    // The repeat a node is told carries why Walnut left it, in the table's words.
-    expect(read('src/core/org/thread-audit.ts')).toMatch(/held: reasonWords\(h\.code, h\.detail\)/)
+    // What he reads in the record: the user's table (no node flag).
+    expect(code('src/core/org/thread-dup-record.ts')).toMatch(/why: reasonWords\(o\.code, o\.detail\)/)
+    // The repeat a node is told carries why Walnut left it, in the node's table (`your` there is the agent).
+    expect(code('src/core/org/thread-audit.ts')).toMatch(/held: reasonWords\(h\.code, h\.detail, true\)/)
+    expect(code('src/core/org/thread-dup-words.ts')).toMatch(/\(node \? DUP_WORDS\.nodeReasons : DUP_WORDS\.reasons\)\[code\]/)
     expect(read('src/web/routes/thread-audit-v1.ts')).toContain("import('../../core/org/thread-dup-record.js')")
   })
 })

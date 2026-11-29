@@ -349,6 +349,8 @@ export interface OrgThread {
    * given, and five of its card lines in a day were refused as naming no thread of its own.
    */
   was?: string[];
+  /** Who merged each id of `was` into it, and when (a later write's `by` is not the merger: threads-held.ts). */
+  wasBy?: Record<string, { by: ThreadWriter; at: string }>;
   /**
    * When its one message was taken out of another thread (splitThreadMessage): he, the node or one
    * of Walnut's checks said it is its own subject, so no rule of Walnut's puts it back under
@@ -602,6 +604,10 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.was !== undefined) {
     const was = Array.isArray(next.was) ? next.was.filter((id) => isStr(id) && id !== next.id).slice(0, THREAD_WAS_MAX) : [];
     if (was.length) next.was = was; else delete next.was;
+  }
+  if (next.wasBy !== undefined) {
+    const by = typeof next.wasBy === 'object' && next.wasBy ? Object.entries(next.wasBy).filter(([id, v]) => next.was?.includes(id) && isStr(v?.by) && isStr(v?.at)) : [];
+    if (by.length) next.wasBy = Object.fromEntries(by); else delete next.wasBy;
   }
   if (!validMove(next.movedFrom)) delete next.movedFrom;
   if (next.askOwner && !(typeof next.askOwner === 'object' && isStr(next.askOwner.task) && next.askOwner.task && isStr(next.askOwner.at))) delete next.askOwner;
@@ -1568,13 +1574,15 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // A watch goes with the messages: the thread he watches is the one they are in now (his watch wins).
   const watched = into.watched?.by === 'human' ? into.watched : from.watched?.by === 'human' ? from.watched : into.watched ?? from.watched;
   const messages = [...into.messages, ...from.messages].sort((a, b) => a.at.localeCompare(b.at));
+  const wasIds = [...new Set([fromId, ...(from.was ?? []), ...(into.was ?? [])])].filter((id) => id !== intoId).slice(0, THREAD_WAS_MAX);
   // The phone buzz either one gave this absence stays with the merged thread (push/thread-push.ts).
   const needsBuzzedAt = [into.needsBuzzedAt, from.needsBuzzedAt].filter((x): x is string => !!x).sort().pop();
   const needsAt = [into.needsAt, from.needsAt].filter((x): x is string => !!x).sort().pop();
   const next: OrgThread = {
     ...into, messages, updatedAt: at, by,
     // Its id, and the ids merged into it before, name the target from now on (threadIdNow).
-    was: [...new Set([fromId, ...(from.was ?? []), ...(into.was ?? [])])].filter((id) => id !== intoId).slice(0, THREAD_WAS_MAX),
+    was: wasIds,
+    wasBy: Object.fromEntries(Object.entries({ ...from.wasBy, ...into.wasBy, [fromId]: { by, at } }).filter(([id]) => wasIds.includes(id))),
     ...(watched ? { watched } : {}),
     ...(needsBuzzedAt ? { needsBuzzedAt } : {}),
     ...(needsAt ? { needsAt } : {}),

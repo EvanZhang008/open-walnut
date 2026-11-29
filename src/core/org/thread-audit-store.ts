@@ -32,11 +32,15 @@ export interface NodeAudit {
   /** `on`: a repeat's thread ids that are the node's own (a merge removes one from its file). */
   told: Record<string, { kind: AuditKind; at: string; on?: string[] }>;
   judged: Record<string, JudgedPair>;
-  /** The last note that rides the node's next message: its session and the findings it holds (thread-audit.ts unreadRide). */
-  ride?: { sid: string; keys: string[] };
+  /**
+   * The last note that rides the node's next message: its session, the findings it holds and its own
+   * token (thread-audit-tell.ts rideStatus: a note gone from the slot whose token no message carried
+   * was lost, and is told again).
+   */
+  ride?: { sid: string; keys: string[]; token?: string };
   /** Its last proposal by meaning (thread-audit-meaning.ts): no new call while its cards read the same. */
   proposal?: MeaningProposal;
-  /** When the check's note last started a turn of the node (thread-audit-tell.ts): at most one a WAKE_GAP_MS. */
+  /** When the check last sent a note into the node's session (thread-audit-tell.ts): one with only repeats at most once a WAKE_GAP_MS. */
   wokeAt?: string;
 }
 

@@ -5,10 +5,12 @@
  * other open threads instead (threads-held.ts), and the thread check reads new threads soon
  * (thread-audit-buffer.ts).
  *
- * Read from the source: every throw of `same_subject` under src/, by the function that throws it.
- * One stays, and why: `refuseSameSubjectAsk`, a thread_update that hands the user a decision a task
- * around already asks on its own card (one decision, one card); it refuses an ask, never an open or
- * a merge. A new thrower fails here until it is named with its reason.
+ * Read from the source: every literal 'same_subject' in quotes under src/ (comments left out), by the
+ * function or type it is in, so a refusal built another way (a code in a variable, a helper, a
+ * route's own answer) is caught too. Two stay, and why: the error code's type union, and
+ * `refuseSameSubjectAsk`, a thread_update that hands the user a decision a task around already asks
+ * on its own card (one decision, one card); it refuses an ask, never an open or a merge. A new use
+ * fails here until it is named with its reason.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -17,8 +19,9 @@ import path from 'node:path'
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const SRC = path.join(ROOT, 'src')
 
-/** The throwers that stay, each with why it is no creation or merge refusal. */
+/** The uses that stay, each with why it is no creation or merge refusal. */
 const STAYS: Record<string, string> = {
+  'src/core/org/threads-model.ts ThreadErrorCode': 'the error codes\' type: names the code, refuses nothing',
   'src/core/org/thread-same-subject.ts refuseSameSubjectAsk': 'thread_update handing him a decision a task around already asks on its own card: an ask, never an open or a merge',
 }
 
@@ -31,20 +34,27 @@ function files(dir: string): string[] {
 }
 const code = (file: string): string => fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1')
 
-/** The name of the function a position is in: the nearest `function name(` before it. */
+/** The name of the function or type a position is in: the nearest `function name(`, `type name =` or `interface name` before it. */
 function enclosing(text: string, at: number): string {
-  const all = [...text.slice(0, at).matchAll(/function\s+([A-Za-z_$][\w$]*)\s*[(<]/g)]
-  return all.at(-1)?.[1] ?? '?'
+  const all = [...text.slice(0, at).matchAll(/(?:function\s+([A-Za-z_$][\w$]*)\s*[(<]|\btype\s+([A-Za-z_$][\w$]*)\s*[=<]|\binterface\s+([A-Za-z_$][\w$]*))/g)]
+  const m = all.at(-1)
+  return m?.[1] ?? m?.[2] ?? m?.[3] ?? '?'
 }
 
 describe('no thread is refused for sharing words with another', () => {
-  it('every thrower of same_subject under src/ is named, and only the ask refusal stays', () => {
-    const found: string[] = []
+  it('every literal same_subject under src/ is named, and only the type and the ask refusal stay', () => {
+    const found = new Set<string>()
     for (const file of files(SRC)) {
       const text = code(file)
-      for (const m of text.matchAll(/new\s+ThreadError\(\s*'same_subject'/g)) found.push(`${path.relative(ROOT, file)} ${enclosing(text, m.index!)}`)
+      for (const m of text.matchAll(/(['"`])same_subject\1/g)) found.add(`${path.relative(ROOT, file)} ${enclosing(text, m.index!)}`)
     }
-    expect(found.sort()).toEqual(Object.keys(STAYS).sort())
+    expect([...found].sort()).toEqual(Object.keys(STAYS).sort())
+  })
+
+  it('the scan sees a refusal written another way', () => {
+    const sample = "export function openIt(x: string) {\n  const code = \"same_subject\"\n  throw new ThreadError(code, 409, x)\n}"
+    const m = /(['"`])same_subject\1/.exec(sample)
+    expect(m && enclosing(sample, m.index)).toBe('openIt')
   })
 
   it('the open and merge doors read no title words', () => {

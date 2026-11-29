@@ -6,7 +6,9 @@
  * wakes it; the counts route and the op show them; a second pass tells nothing new; after the lead
  * merges the two and rewrites the summary, the next pass counts both fixed. A lead with only a
  * quiet card hears it on its next message, no wake, and a second such note while the first is
- * unread carries its finding. With the switch off, or the org off, a pass does nothing.
+ * unread carries its finding. An unasked decision goes into a session mid-turn (queued), even right
+ * after another note; a repeat that rode and was lost to a restart is told again. With the switch
+ * off, or the org off, a pass does nothing.
  * Mocked: constants and the model (the judge seam); no CLI is started.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -31,18 +33,19 @@ import { fileThreadMessage, readThreads, writeThreadsFor } from '../../src/core/
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { runThreadAuditPass, setAuditJudgeOverride, startThreadAudit, threadAuditClockRuns, THREAD_AUDIT_SOURCE } from '../../src/core/org/thread-audit.js'
-import { pendingRiding, ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js'
+import { clearRiding, dropRidingStoreForTest, pendingRiding, ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js'
+import { readAudit, updateAudit } from '../../src/core/org/thread-audit-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 let server: Server
 let root = ''
 interface Lead { id: string; sid: string }
 let n = 0
-async function newLead(): Promise<Lead> {
+async function newLead(status: 'idle' | 'running' = 'idle'): Promise<Lead> {
   const lead = (await addTask({ title: `Orchard VP ${++n}`, project: `AuditProj${n}`, source: 'local', org_role: 'lead' } as never)).task
   const sid = `audit-lead-${n}`
-  // Idle between turns: the check's note may start a turn (thread-audit-tell.ts).
-  await createSessionRecord(sid, lead.id, `AuditProj${n}`, undefined, { initialProcessStatus: 'idle' })
+  // Idle between turns by default: the check's note may start a turn (thread-audit-tell.ts).
+  await createSessionRecord(sid, lead.id, `AuditProj${n}`, undefined, { initialProcessStatus: status })
   return { id: lead.id, sid }
 }
 async function api<T = Record<string, any>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {
@@ -189,6 +192,56 @@ describe('the thread check', () => {
     expect(third).toContain(`- stale: ${well}`)
     expect(third).not.toContain(id)
     expect(third).not.toContain(gate)
+  })
+
+  // Review 2026-11-29: an unasked decision of a node in a turn rode its next message, and a repeat that
+  // rode instead of waking was lost when a restart emptied the slot before any message carried it.
+  it('an unasked decision goes into a session mid-turn (queued for the turn\'s end), even right after another note', async () => {
+    const busy = await newLead('running')
+    const id = (await fileThreadMessage(busy.id, { text: 'which apples for the cider batch', via: 'chat', at: ago(40) })).thread.id
+    await setThread(busy.id, id, { title: 'Cider batch apples', titled: true, state: 'answered', reply: 'Both presses are clean. Please pick the apples: russet or crab.' })
+    // The check sent this node a note a minute ago: the gap holds repeats back, never an unasked decision.
+    await updateAudit((cur) => ({ ...cur, nodes: { ...cur.nodes, [busy.id]: { told: {}, judged: {}, wokeAt: ago(1) } } }))
+    const r = await api('POST', '/api/v1/thread-audit/run', { task: busy.id })
+    expect(r.json).toMatchObject({ ran: true, delivery: 'woke' })
+    expect(r.json.told.map((f: { kind: string }) => f.kind)).toEqual(['unasked'])
+    const sent = await notes(busy)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].message).toContain(`- unasked: ${id}`)
+    expect(ridingLine(busy.sid, 'thread-audit')).toBeUndefined()
+  })
+
+  it('a repeat that rode and was never read (a restart emptied its slot) is told again at the next pass', async () => {
+    const node = await newLead()
+    const a = (await fileThreadMessage(node.id, { text: 'the plum orchard sprinkler valve sticks', via: 'chat', at: ago(90) })).thread.id
+    const b = (await fileThreadMessage(node.id, { text: 'sprinkler valve sticking in the plum orchard', via: 'chat', at: ago(80) })).thread.id
+    await setThread(node.id, a, { title: 'Plum orchard sprinkler valve sticks', titled: true, state: 'answered', reply: 'The valve is cleaned; a new seal comes Monday.' })
+    await setThread(node.id, b, { title: 'Sprinkler valve sticking in the plum orchard', titled: true, state: 'working', reply: 'Reading the valve log of the plum orchard line.' })
+    // Woken by the check within the gap: this repeat rides instead.
+    await updateAudit((cur) => ({ ...cur, nodes: { ...cur.nodes, [node.id]: { told: {}, judged: {}, wokeAt: ago(5) } } }))
+    const first = await api('POST', '/api/v1/thread-audit/run', { task: node.id })
+    expect(first.json).toMatchObject({ ran: true, delivery: 'rode' })
+    expect(first.json.told.map((f: { kind: string }) => f.kind)).toEqual(['repeat'])
+    expect(ridingLine(node.sid, 'thread-audit')).toContain('merge_into')
+    expect(await notes(node)).toHaveLength(0)
+
+    // A restart before the slot was saved: what rode is gone, and no message carried it.
+    clearRiding()
+    await dropRidingStoreForTest()
+    expect(ridingLine(node.sid, 'thread-audit')).toBeUndefined()
+    const again = await api('POST', '/api/v1/thread-audit/run', { task: node.id })
+    expect(again.json).toMatchObject({ ran: true, delivery: 'rode' })
+    expect(again.json.told.map((f: { kind: string }) => f.kind)).toEqual(['repeat'])
+    expect(ridingLine(node.sid, 'thread-audit')).toContain('merge_into')
+    // One finding, counted told once.
+    const counted = await api('GET', `/api/v1/thread-audit?task=${node.id}`)
+    expect(counted.json.totals.reported.repeat).toBe(1)
+
+    // Once a message carries it, the next pass tells nothing more.
+    pendingRiding(node.sid)!.markTold()
+    const read = await api('POST', '/api/v1/thread-audit/run', { task: node.id })
+    expect(read.json).toMatchObject({ ran: true, delivery: 'none', told: [] })
+    expect((await readAudit()).nodes[node.id]?.ride).toBeUndefined()
   })
 
   /** Cards that name each other by id: every two of them are a pair worth asking about, whatever their words. */
