@@ -52,7 +52,7 @@ import { bulkForwardHook, laneForwardForTesting, sshLaneForward, StreamLane, typ
 import { resolveDaemonSourceVersion } from './daemon-version-resolve.js'
 import { REQUIRED_DAEMON_CAPABILITIES } from './daemon-capabilities.js'
 import { ACP_BUSY_FILE, acpTurnsHold } from './acp-upgrade-hold.js'
-import { assertDaemonDialsOpen, daemonDialsClosed } from './daemon-dial-gate.js'
+import { assertDaemonDialsOpen, assertNoTrialDial, daemonDialsClosed, trialDialRefusal } from './daemon-dial-gate.js'
 import { DAEMON_BINARIES_DIR, IS_DEMO, IS_EPHEMERAL, WALNUT_HOME } from '../constants.js'
 import { isHomeMoveHeld, settledHomeMove } from '../core/home-move.js'
 import { BUILD_BACKOFF_MS, backoffLeftMs, buildBackedOff, readBuildBackoff, writeBuildBackoff, type BuildBackoffEntry } from './daemon-build-backoff.js'
@@ -4996,6 +4996,8 @@ export class DaemonConnection {
   }
 
   private async dialPortForward(key: string, remotePort: number, target: string, evictable: boolean): Promise<number> {
+    // A trial start speaks to no host (daemon-dial-gate.ts): refused at every dial primitive, not only at connect.
+    assertNoTrialDial(this.hostKey)
     const gen = this.portForwardGen(key)
     const reused = await this.reusePortForward(key)
     if (reused !== null) return reused
@@ -5307,6 +5309,8 @@ export class DaemonConnection {
    * Returns true on success, false on any failure (caller decides whether to fall back).
    */
   private async pipeSingleStream(data: Buffer, remotePath: string, expectedSha256: string): Promise<boolean> {
+    // A trial start speaks to no host (daemon-dial-gate.ts): refused at every dial primitive, not only at connect.
+    assertNoTrialDial(this.hostKey)
     const q = shq(remotePath)
     const args = [
       ...this.freshSshArgs,
@@ -5359,6 +5363,8 @@ export class DaemonConnection {
    * Returns true on success, false if the connection was killed or data was truncated.
    */
   private async pipeChunk(data: Buffer, remoteDir: string, chunkIndex: number): Promise<boolean> {
+    // A trial start speaks to no host (daemon-dial-gate.ts): refused at every dial primitive, not only at connect.
+    assertNoTrialDial(this.hostKey)
     const chunkFile = `${remoteDir}/chunk_${String(chunkIndex).padStart(4, '0')}`
     // Write data then echo the byte count for verification (marked: see pipeSingleStream)
     const args = [...this.freshSshArgs, this.sshHostString, markedUploadCommand(chunkFile, data.length, `wc -c < ${shq(chunkFile)}`)]
@@ -8407,6 +8413,8 @@ export class DaemonConnection {
    * Returns the local port number.
    */
   private async createTunnel(remotePort: number): Promise<number> {
+    // A trial start speaks to no host (daemon-dial-gate.ts): refused at every dial primitive, not only at connect.
+    assertNoTrialDial(this.hostKey)
     // Find a free local port
     const { createServer } = await import('node:net')
     const localPort = await new Promise<number>((resolve, reject) => {
@@ -8690,7 +8698,8 @@ export class DaemonConnection {
   ): Promise<void> {
     const url = typeof urlOrPort === 'string' ? urlOrPort : `ws://127.0.0.1:${urlOrPort}`
     // Every socket of a connection opens here: a host replica's '__local__' one only as its own-sessions link (assertLocalDialAllowed).
-    try { assertLocalDialAllowed(this.hostKey, url) } catch (err) { return Promise.reject(err) }
+    // A trial start speaks to no host (daemon-dial-gate.ts): refused at every dial primitive, not only at connect.
+    try { assertNoTrialDial(this.hostKey); assertLocalDialAllowed(this.hostKey, url) } catch (err) { return Promise.reject(err) }
     return new Promise((resolve, reject) => {
       this._lastWsUrl = url
       this._lastWsHeaders = opts.headers ?? null
@@ -9215,6 +9224,8 @@ export class DaemonConnection {
 
   /** The bulk channel's socket, at `url` (the session tunnel's port, or its own forward's: `own`). */
   private openBulkSocket(url: string, seq: number, own: boolean): void {
+    // A trial start speaks to no host (daemon-dial-gate.ts): refused at every dial primitive, not only at connect.
+    if (trialDialRefusal(this.hostKey)) return
     const isCurrent = () => seq === this.bulkDialSeq && this._connected && !this._destroyed
     const headers = this._lastWsHeaders
 

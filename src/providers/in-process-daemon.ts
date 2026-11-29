@@ -194,8 +194,9 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
 
 /** The running in-process runtime's connect, or null when none runs. */
 export function inProcessDaemonConnect(): InProcessConnect | null {
-  // A trial start speaks to no daemon, one already running in its own process included (daemon-dial-gate.ts).
-  if (trialDialRefusal('__local__')) return null
+  // A trial start speaks to no daemon, one already running in its own process included (daemon-dial-gate.ts):
+  // it throws the trial's refusal (trial_dials_no_host, a no-link failure), so a dial reads why, not "not running".
+  assertNoTrialDial('__local__')
   const runtime = held && !held.ended ? held.runtime : null
   if (!runtime) return null
   return (onFrame, onClose) => runtime.connect(onFrame, onClose)

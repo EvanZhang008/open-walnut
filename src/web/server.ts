@@ -10,7 +10,7 @@ import { closeHttpServer } from './http-close.js'
 import { beginShutdownSteps, shutdownStep } from './shutdown-steps.js'
 // The bail's line names the step it caught (commands/web.ts).
 export { shutdownStepSuffix } from './shutdown-steps.js'
-import { closeDaemonDials, reopenDaemonDials } from '../providers/daemon-dial-gate.js'
+import { closeDaemonDials, closeDaemonDialsForTrial, resetDaemonDialsForBoot } from '../providers/daemon-dial-gate.js'
 import { reopenInProcessDaemon } from '../providers/in-process-daemon.js'
 import { serverBindAddress } from './bind-address.js'
 import { createServer, type Server as HttpServer } from 'node:http'
@@ -1418,7 +1418,13 @@ export function standbyEnded(): Promise<string> | null {
 export async function startServer(options: ServerOptions = {}): Promise<HttpServer> {
   resetServerStopping()
   if (httpServer || handedOverServer) throw new Error('Server already running. Call stopServer() first.')
-  reopenDaemonDials()
+  resetDaemonDialsForBoot()
+  // A trial start is known from here: no dial from its first line on, whatever the permit answers
+  // below (setBootMode closes it again). A switch's trial or commit start (set only by `walnut leader
+  // switch`) is always checked: boot.ts refuses it without the permit. The one read of WALNUT_LEADER_TRIAL.
+  const switchTrial = process.env.WALNUT_LEADER_TRIAL === '1'
+  if (options.trialStart) closeDaemonDialsForTrial(options.trialStart)
+  else if (switchTrial) closeDaemonDialsForTrial('leader-switch')
   // Bound before the first await: a stopServer or a newer boot from here on overtakes this
   // one's lane. An older boot's lane (its listener and timer) stops in this same tick.
   const laneOwner = ++localDaemonLaneOwner
@@ -1713,9 +1719,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // records.ts markerFile and promotedFile, spelled out: importing records.ts here would load switch code on every boot.
       const switchMarked = (await import('../core/handed-over-console.js')).hasHandedOverMarker(WALNUT_HOME)
         || fs.existsSync(path.join(WALNUT_HOME, 'local', 'leader-switch', 'promoted.json'))
-      // A switch's trial or commit start (set only by `walnut leader switch`) is always checked:
-      // boot.ts refuses it without the permit. The one read of WALNUT_LEADER_TRIAL.
-      const switchTrial = process.env.WALNUT_LEADER_TRIAL === '1'
+      // A switch's trial (switchTrial, read at the top) or commit start is always checked.
       const switchStart = switchTrial || !!process.env.WALNUT_LEADER_SWITCH_COMMIT
       // A home that ran with the automatic takeover (its note or its progress stamps, progress.ts TAKEOVER_RAN_REL and
       // PROGRESS_REL, spelled out) stands down through the witnesses when the experiment is off (stand-down.ts).
@@ -1754,6 +1758,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         ;(await import('../core/leader/switch/doors.js')).closeOutwardDoorsForTrial(options.trialStart)
       } else if (leaderPermitHandle?.decision.kind === 'trial') {
         setBootMode('trial', 'leader-switch')
+      } else if (switchTrial) {
+        // A switch's trial with no trial permit (a non-leader role, an ephemeral home): booting it as
+        // a normal server would run sessions, plugins and dials from a home that does not lead.
+        throw new Error('a leader switch started this server as its trial, but it holds no trial permit (not the leader role, or an ephemeral home): it does not boot as a normal server')
       } else {
         setBootMode('normal')
       }

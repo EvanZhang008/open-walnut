@@ -48,7 +48,7 @@ let purpose: TrialPurpose | null = null
  * Set once per boot by server.ts, before the first gate reads the table. A trial names its purpose.
  * A trial start also speaks to no host: every daemon or host dial of this process refuses from here
  * on (providers/daemon-dial-gate.ts), the one place both trial purposes pass. Back to normal does not
- * open them (the trial's own stop sets it): only the next startServer does (reopenDaemonDials).
+ * open them (the trial's own stop sets it): only the next startServer does (resetDaemonDialsForBoot).
  */
 export function setBootMode(next: 'normal'): void
 export function setBootMode(next: 'trial', why: TrialPurpose): void

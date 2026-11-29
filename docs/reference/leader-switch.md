@@ -774,15 +774,23 @@ trial column, and this table to the code.
 
 A row off is not enough on its own: code a trial still runs (the session runner's startup
 recovery, a route) can reach for a host. So a trial start also speaks to no host, enforced where
-links are made: `setBootMode('trial', ...)` closes the host dial gate
-(`src/providers/daemon-dial-gate.ts`) for the life of the process (its own stop included: only the
-next `startServer` opens it), and every dial refuses with
+links are made: the host dial gate (`src/providers/daemon-dial-gate.ts`) closes as soon as the boot
+knows it is a trial (a restore drill's at the first line of `startServer`, a switch's at its one read
+of `WALNUT_LEADER_TRIAL`; `setBootMode('trial', ...)` closes it too), for the life of the process
+(its own stop included: only the next `startServer` clears it, `resetDaemonDialsForBoot`). A switch
+trial that gets no trial permit (not the leader role, an ephemeral home) does not boot at all,
+rather than as a normal server. Every dial refuses with
 `trial_dials_no_host`, tagged `no-link` (the command never reached the host): the daemon pool
 (connect, connectDirect, the reconnect loop), this machine's own daemon (its dial, start and
 probes; an in-process runtime is neither started, so no daemon dir's lock is taken, nor reached
 when one already runs in the process: `in-process-daemon.ts`), the ssh one-shots, the terminal's host scripts, the stream lane, the companion's session
-stream and token probe, the session server client. A delivery, a stop or any session op fails
-closed and its queue row stays pending for the server that leads; no host is called lost on it.
+stream and token probe, the session server client; in the daemon pool each primitive under those
+(the socket, the tunnel, a port forward, the bulk socket, the piped copies) checks it too. The
+session runner delivers nothing in a trial: its queue rows stay pending and the session records
+are not touched, for the server that leads. A stop or any other session op fails closed; no host is
+called lost on it. The trial says its dials are closed (`daemonDialsClosed` in
+`GET /api/leader/status` and in the restore drill's `TrialServerInfo`), and the switch's online
+check and the restore drill refuse a trial that does not say so.
 Inbound too: a trial starts no session channels, so no host dials into its `/host-door`.
 Why not declare the home move from the trial instead: a host that took it would follow a home
 that may still roll back, and one that heard the trial before any move keeps the new home as a
@@ -791,7 +799,9 @@ stops of the sessions there `not_owned`). The trial's own checks need no daemon:
 job's online check reads the trial server over its local HTTP only (`self-check.ts`
 `onlineCheck`). `tests/core/leader/switch/trial-dials-no-host.test.ts` pins the refusals against a
 real mock daemon (no client, no command) and lists every dial primitive of `src/` with what keeps
-a trial from it, so a new one fails until it is listed.
+a trial from it, so a new one fails until it is listed: in a gated file each dial must sit in a
+function that checks the gate, and every child_process call whose program its file does not spell
+is listed with where the program comes from.
 
 | Job | Trial | Why |
 |---|---|---|

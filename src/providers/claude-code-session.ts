@@ -133,6 +133,7 @@ import { outlivingOf, type OutlivingSource } from '../core/sessions/outliving-wo
 import { noteSuppressedErrorReason } from '../core/session-snapshot-gate.js'
 import { BudgetCheckingError, BudgetPausedError, ClaudeRuntimeMissingError, classifyDeliveryFailure, EngineSignInRequiredError, isDaemonCommandOutcomeUnknown, isHostLinkFailure, isPermanentDeliveryFailure, isSlowHostFailure, SendHeldError, SendOutcomeUnknownError, SessionHeldElsewhereError } from './delivery-failure.js'
 import { linkFailureKind } from './link-failure.js'
+import { trialDialsClosed } from './daemon-dial-gate.js'
 import { describeClaudeLaunchFailure } from './host-runtime-core.js'
 import { hostLinkReason, isHostWaitReason, slowHostReason } from './host-wait-words.js'
 import { AcpSession, sessionMcpServerToAcp, splitAcpModelId } from './acp-session.js'
@@ -17491,6 +17492,13 @@ export class SessionRunner {
   }
 
   private async processNextNow(sessionId: string, mode?: string): Promise<void> {
+    // A trial start delivers nothing and writes no session record (the trial column, boot-policy.ts; its dials refuse,
+    // daemon-dial-gate.ts): a refused attempt would still mark the session errored and its batch tried. The rows wait,
+    // untouched, for the server that leads. The gate holds through the trial's own stop too.
+    if (trialDialsClosed()) {
+      log.session.info('processNext: none in a trial start; the rows wait for the server that leads', { sessionId })
+      return
+    }
     // The send this delivery is for, read once whatever this delivery does (a later one no send
     // asked for never frames its lines with this source).
     const sendSource = this.sendSources.get(sessionId)

@@ -56,10 +56,24 @@ export class TrialDialRefused extends Error {
 
 /** stopServer's entry: from now on no connection is dialled or re-dialled. */
 export function closeDaemonDials(): void { closed = true }
-/** startServer: this process serves again (a trial start's boot closes the trial gate again). */
-export function reopenDaemonDials(): void { closed = false; trial = null }
+/**
+ * startServer only: a new boot of this process, so both closures clear (a trial start's boot closes
+ * the trial gate again before anything dials).
+ */
+export function resetDaemonDialsForBoot(): void { closed = false; trial = null }
+/**
+ * Undo the stop's closure only (the Demo's last confirm, commands/demo-server.ts): a trial start
+ * stays a trial start, whatever reopens, until the next startServer.
+ */
+export function reopenDaemonDials(): void { closed = false }
 /** Whether either closure holds: the server stops, or it is a trial start. */
 export function daemonDialsClosed(): boolean { return closed || trial !== null }
+
+/**
+ * Whether this process is a trial start whose dials are refused: the trial reports it (TrialServerInfo,
+ * GET /api/leader/status) and the switch and the restore drill check it before trusting the trial.
+ */
+export function trialDialsClosed(): boolean { return trial !== null }
 
 /** setBootMode only (boot-policy.ts): a trial start closes every dial until the next startServer. */
 export function closeDaemonDialsForTrial(purpose: string): void { trial = purpose }

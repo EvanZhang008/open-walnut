@@ -22,6 +22,8 @@ export interface TrialServerInfo {
   bootMode: string
   purpose: string | null
   doorsClosed: boolean
+  /** Every dial to a host or daemon refuses (providers/daemon-dial-gate.ts): the drill stops a trial that would dial. */
+  daemonDialsClosed: boolean
   /** From the start of the boot to listening. */
   bootMs: number
 }
@@ -69,7 +71,8 @@ export async function runTrialChild(opts: { bailMs: number }): Promise<void> {
   const port = typeof addr === 'object' && addr ? addr.port : 0
   const { bootMode, trialPurpose } = await import('../core/boot-policy.js')
   const { doorsClosed } = await import('../core/leader/switch/doors.js')
-  const info: TrialServerInfo = { pid: process.pid, port, bootMode: bootMode(), purpose: trialPurpose(), doorsClosed: doorsClosed(), bootMs: Date.now() - started }
+  const { trialDialsClosed } = await import('../providers/daemon-dial-gate.js')
+  const info: TrialServerInfo = { pid: process.pid, port, bootMode: bootMode(), purpose: trialPurpose(), doorsClosed: doorsClosed(), daemonDialsClosed: trialDialsClosed(), bootMs: Date.now() - started }
   const file = path.join(WALNUT_HOME, TRIAL_SERVER_FILE)
   fs.writeFileSync(`${file}.tmp`, JSON.stringify(info), { mode: 0o600 })
   fs.renameSync(`${file}.tmp`, file)

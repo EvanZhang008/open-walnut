@@ -27,7 +27,7 @@ import { PACED_STREAM_PURPOSES } from './ssh-upload-budget.js'
 import { fixedPace, uploadPaceFor, type PaceSource } from './upload-pace.js'
 import { exitControlMaster, MASTER_CONTROL_TIMEOUT_MS, MAX_SOCKET_PATH, masterLogFile, ownedMuxClientArgs, startControlMaster, type SshRunner } from './ssh-control-master.js'
 import { learnSshClient, remoteCommandNone } from './ssh-client-options.js'
-import { trialDialRefusal } from './daemon-dial-gate.js'
+import { assertNoTrialDial, trialDialRefusal } from './daemon-dial-gate.js'
 
 /** What a forward that this side stopped says when it ends. */
 export const STOPPED = 'stopped'
@@ -203,6 +203,8 @@ export class StreamLane {
   }
 
   private connect(port: number, gen: number): Promise<void> {
+    const refused = trialDialRefusal(this.opts.hostKey)
+    if (refused) return Promise.reject(refused)
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}`, { handshakeTimeout: 10_000 })
       this.ws = ws
@@ -462,6 +464,8 @@ export async function sshLaneForward(
   sshArgs: string[], sshHost: string, remotePort: number,
   opts: { ownMaster?: { hostname: string }; deps?: LaneForwardDeps } = {},
 ): Promise<LaneForward> {
+  // A trial start speaks to no host (daemon-dial-gate.ts): the bulk channel's forward goes through here too.
+  assertNoTrialDial(sshHost)
   const deps = opts.deps ?? {}
   const port = await (deps.freePort ?? freePort)()
   const owned = opts.ownMaster ? await startLaneMaster(sshArgs, sshHost, opts.ownMaster.hostname, deps) : null

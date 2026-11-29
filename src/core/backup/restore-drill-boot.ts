@@ -208,6 +208,7 @@ export async function checkTrialBoot(input: BootCheckInput): Promise<DrillCheck>
     const wrong: string[] = [];
     if (info.bootMode !== 'trial' || info.purpose !== 'restore-drill') wrong.push(`it booted as ${info.bootMode}${info.purpose ? ` (${info.purpose})` : ''}, not as the restore drill's trial`);
     if (!info.doorsClosed) wrong.push('its outward doors are not closed');
+    if (info.daemonDialsClosed !== true) wrong.push('its dials to hosts are not closed');
     if (!(info.port > 0) || info.port === PRODUCTION_PORT) wrong.push(`it listens on port ${info.port}`);
     if (wrong.length) {
       await stop();

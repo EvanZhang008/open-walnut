@@ -3,6 +3,7 @@
  * while the permit runs (experiment switchable_leader with a leader_switch section).
  *
  *   GET  /status    its program version, machine, whether it is a trial start, its permission,
+ *                   whether its host dials are closed for a trial (`daemonDialsClosed`),
  *                   and the data dir its hosts know it by (`homeOnHosts`: a switch declares it to
  *                   them as where the Walnut moved from, core/leader/switch/moved-home.ts)
  *   POST /handover  { to }: this server writes the switch's handover record (the witnesses take
@@ -47,7 +48,9 @@ leaderSwitchRouter.get('/status', async (_req, res) => {
   const daemonShape = await (await import('../standby-service.js')).daemonShapeNow()
   // The experiment off on a home that ran with the automatic takeover: its stand-down (stand-down.ts).
   const standDown = (await import('../../core/leader/switch/stand-down.js')).standDownState()
-  res.json({ version, machine: p?.machine ?? null, trial: p?.trial ?? false, permit: p?.runtime.status() ?? null, daemonInProcess, daemonShape, ...(homeOnHosts ? { homeOnHosts } : {}), ...(standDown ? { standDown } : {}) })
+  // A trial start dials no host (providers/daemon-dial-gate.ts): the switch's check reads it here and refuses a trial that does.
+  const daemonDialsClosed = (await import('../../providers/daemon-dial-gate.js')).trialDialsClosed()
+  res.json({ version, machine: p?.machine ?? null, trial: p?.trial ?? false, permit: p?.runtime.status() ?? null, daemonInProcess, daemonShape, daemonDialsClosed, ...(homeOnHosts ? { homeOnHosts } : {}), ...(standDown ? { standDown } : {}) })
 })
 
 const thisMachineOnly = (req: Request, res: Response, next: NextFunction) => {

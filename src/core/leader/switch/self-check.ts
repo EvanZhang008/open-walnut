@@ -164,11 +164,13 @@ export async function onlineCheck(o: { side: SwitchSide; sourceVersion: string; 
   const problems: string[] = []
   const detail: Record<string, unknown> = {}
   const st = await o.side.api('GET', '/api/leader/status').catch((err) => ({ status: 0, json: { error: String(err) } }))
-  const s = st.json as { version?: string; permit?: { state?: string; mayAct?: boolean } } | null
+  const s = st.json as { version?: string; permit?: { state?: string; mayAct?: boolean }; daemonDialsClosed?: boolean } | null
   detail.status = s
   if (st.status !== 200 || !s?.version) problems.push(`the trial server's leader status did not answer (${st.status})`)
   else if (olderVersion(s.version, o.sourceVersion)) problems.push(`the trial server runs ${s.version}, older than ${o.sourceVersion} that wrote the data`)
   if (s?.permit?.mayAct) problems.push('the trial server says it may act: a trial must keep every outward door closed')
+  // Fail closed: an older server that does not say it is the same as one that dials (providers/daemon-dial-gate.ts).
+  if (st.status === 200 && s?.daemonDialsClosed !== true) problems.push('the trial server does not say its dials to hosts are closed: a trial start must speak to no host')
   // The newest task and a note the copy held, through the trial server (shared with the restore drill).
   const back = await readBackThroughServer((m, p) => o.side.api(m, p), { task: o.facts.task, note: o.facts.note })
   problems.push(...back.problems)
