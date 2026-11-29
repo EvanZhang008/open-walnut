@@ -8,7 +8,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
-import { SettingsGroup, SettingsRow } from '../SettingsSection';
+import { SettingsGroup, SettingsNotice, SettingsRow } from '../SettingsSection';
 import { SettingsButton } from '../inputs/SettingsButton';
 import { log } from '@/utils/log';
 import { engineSignInHosts, type EngineSignInStatus } from '@/api/engine-sign-in';
@@ -52,6 +52,11 @@ export function EngineSignInGroup({ engine }: { engine: SignInEngine }) {
       description={`${ui.name} signs in once on each machine; its sessions there use that sign-in.`}
       data-testid={`engine-sign-in-group-${engine}`}
     >
+      {/* Before any row: what a sign-in with the account can cost (engine-sign-in-model.ts). */}
+      <SettingsNotice kind="warn" role="note">
+        <span data-testid="engine-sign-in-risk">{ui.accountRisk.text}{' '}
+          <a href={ui.accountRisk.url} target="_blank" rel="noopener noreferrer">Google's answer ↗</a></span>
+      </SettingsNotice>
       {hosts?.map((s) => (
         <EngineSignInRow key={s.host} engine={engine} status={s} onStatus={onStatus} onUseKey={() => setKeyFocus((n) => n + 1)} request={request} />
       ))}

@@ -12,7 +12,19 @@ import { ENGINE_SIGN_IN_ROW_PREFIX } from '../settings-legacy-links';
 
 /** The engines with a sign-in of their own, and how their sign-in names its two ways in. */
 export const ENGINE_SIGN_IN_UI = {
-  antigravity: { name: 'Antigravity', account: 'Google', keyName: 'Gemini API key' },
+  antigravity: {
+    name: 'Antigravity', account: 'Google', keyName: 'Gemini API key',
+    /**
+     * What a sign-in with the account can cost, said above the rows. 2026-11-17, Google's forum
+     * staff: suspensions are triggered by "wrapping agy -p / agy acp inside external agent
+     * harnesses", which is how Walnut runs it; 2026-11-29 people reported whole Google accounts
+     * banned that way.
+     */
+    accountRisk: {
+      text: 'Google may suspend a Google account that uses Antigravity through another app: its staff name running agy acp inside an outside agent harness, which is how Walnut runs it, and a suspended account gets one appeal. A Gemini API key (below) does not use your Google account\'s sign-in.',
+      url: 'https://discuss.ai.google.dev/t/using-antigravity-custom-agent-lead-to-an-account-ban/201416/9',
+    },
+  },
 } as const;
 export type SignInEngine = keyof typeof ENGINE_SIGN_IN_UI;
 

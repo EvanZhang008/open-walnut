@@ -75,6 +75,12 @@ test('signs this computer in with Google, through a wrong code and the key row, 
   const row = localRow(page)
   await expect(row.getByTestId('engine-sign-in-row')).toContainText('This computer')
   await expect(row.locator('.wn-notice-status')).toHaveText('Not signed in', { timeout: 30_000 })
+  // 2026-11-29: Google suspends accounts used through an outside agent harness; the group says so
+  // before any sign-in, with Google's own answer.
+  const risk = group(page).getByTestId('engine-sign-in-risk')
+  await expect(risk).toContainText('Google may suspend a Google account')
+  await expect(risk.getByRole('link', { name: /Google's answer/ })).toHaveAttribute('href', /discuss\.ai\.google\.dev/)
+  await group(page).screenshot({ path: `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots/antigravity-risk.png` })
   await expect(row.locator('.wn-notice-status')).toHaveAttribute('data-tone', 'muted')
   await expect(keyRow(page)).toContainText('Not set')
   await video.hold(HOLD)
