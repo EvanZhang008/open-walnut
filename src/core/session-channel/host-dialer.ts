@@ -207,7 +207,7 @@ export function startHostDialer(o: HostDialerOptions): HostDialer {
           return
         }
         if (isChannelFrame(frame)) { handlers?.onFrame(frame); return }
-        if (isDoorFrame(frame) && frame.op === 'call') void answerCall(ws, frame, { walnutId: o.walnutId, machineId })
+        if (isDoorFrame(frame) && frame.op === 'call') void answerCall(ws, frame, { walnutId: o.walnutId, machineId, ...(welcomePair ? { permit: welcomePair } : {}) })
         if (isDoorFrame(frame) && frame.op === 'doors' && welcomePair) keepDoors(frame.doors, welcomePair)
       })
       ws.on('close', (code) => {

@@ -15,10 +15,10 @@ import { PTY_STREAM_CAPABILITY, ptyStreamMissingSentence } from './terminal-link
  * without terminal streams is refused in the words every surface says (ptyStreamMissingSentence).
  */
 export async function openTerminalStream(host: string, command: string, opts: PtyOpenOptions): Promise<PtyStream> {
-  const { dial, hostName, HostExecError } = await import('./host-exec.js')
-  let conn: Awaited<ReturnType<typeof dial>>
+  const { dialDaemon, hostName, HostExecError } = await import('./host-exec.js')
+  let conn: Awaited<ReturnType<typeof dialDaemon>>
   try {
-    conn = await dial(host, undefined, PTY_STREAM_CAPABILITY, 'open a terminal')
+    conn = await dialDaemon(host, undefined, PTY_STREAM_CAPABILITY, 'open a terminal')
   } catch (err) {
     if (err instanceof HostExecError && err.code === 'daemon_upgrade') throw new HostExecError(`${ptyStreamMissingSentence(await hostName(host))}.`, err.status, err.code)
     throw err

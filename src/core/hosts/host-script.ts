@@ -3,7 +3,7 @@
  * remote side of a plugin's `walnut.hosts.run` (src/core/plugins/plugin-hosts.ts).
  *
  * It goes the way every feature reaches a host (link.ts): the pooled link to the host's daemon,
- * dialled by host_exec's own `dial()` (the capability check, the quiet-link check), and the
+ * dialled by host_exec's own `dialDaemon()` (the capability check, the quiet-link check), and the
  * daemon's `exec.script` ('host-script-v1', host-exec-core.ts), which runs it with the same
  * bounded runner the server uses for this machine (src/providers/host-script-core.ts). So a host
  * on the host network (`transport: net`, no SSH route at all) works exactly like an SSH one.
@@ -66,8 +66,8 @@ const REASK_MS = 1_000
  */
 export async function runScriptOnHost(host: string, input: HostScriptInput, o: { dial?: (host: string) => Promise<ScriptConn>; reaskMs?: number } = {}): Promise<ScriptResult> {
   const dialHost = o.dial ?? (async (h: string) => {
-    const { dial } = await import('./host-exec.js')
-    return (await dial(h, undefined, HOST_SCRIPT_CAPABILITY, 'run plugin scripts')) as unknown as ScriptConn
+    const { dialDaemon } = await import('./host-exec.js')
+    return (await dialDaemon(h, undefined, HOST_SCRIPT_CAPABILITY, 'run plugin scripts')) as unknown as ScriptConn
   })
   let conn = await dialHost(host)
   if (!(await workSurvives(conn, HOST_SCRIPT_DETACH_CAPABILITY))) return runScriptOverLink(conn, input)

@@ -50,6 +50,8 @@ export { redact }
 import { GRANT_ID_RE, assertStillGranted, grantFor, isOwnHost, pinnedGrant } from './host-exec-grant.js'
 import { HostExecError, callerOf, hostName, normHost, targetHost, type Caller } from './host-exec-target.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
+import type { DaemonConnection } from '../../providers/daemon-connection.js'
+import { DoorDaemonLink, DoorDaemonRefusal } from './door-daemon-link.js'
 
 // Who asks and where it goes (host-exec-target.ts), for every host_exec-family call.
 export { HostExecError, callerOf, hostName, sameMachineAs, sameMachineNote, targetHost, type Caller } from './host-exec-target.js'
@@ -165,14 +167,35 @@ function countRunning(pred: (r: { taskId: string; host: string }) => boolean): n
   return n
 }
 
-/** The link to `host`, by `within` ms, with the daemon capability the call needs. */
-export async function dial(host: string, within = DIAL_MS, capability = 'host-exec-v1', what = 'run commands') {
+/**
+ * The link host_exec, host_http and host_mcp send on, by `within` ms, with the daemon capability the
+ * call needs: the daemon link, or, for a host reached only through its door with the experiment
+ * door_daemon_calls on, the door (door-daemon-link.ts linkOrDoor), which carries only their commands.
+ * Every caller has passed its own gate (the grant) before it dials.
+ */
+export async function dial(host: string, within = DIAL_MS, capability = 'host-exec-v1', what = 'run commands'): Promise<HostLink> {
+  const { linkOrDoor } = await import('./door-daemon-link.js')
+  return dialOn(linkOrDoor, host, within, capability, what)
+}
+
+/**
+ * The daemon link itself, dialled and checked as `dial` does, for a feature that needs more than a
+ * door carries (a terminal stream, a plugin's script).
+ */
+export async function dialDaemon(host: string, within = DIAL_MS, capability = 'host-exec-v1', what = 'run commands'): Promise<DaemonConnection> {
   const { link } = await import('./link.js')
+  return dialOn(link, host, within, capability, what)
+}
+
+/** What dial gives: the daemon link, or a host's door (door-daemon-link.ts DoorDaemonLink). */
+export type HostLink = DaemonConnection | DoorDaemonLink
+
+async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, host: string, within: number, capability: string, what: string): Promise<T> {
   const t0 = Date.now()
   let timer: AwakeTimer | undefined
   try {
     const conn = await Promise.race([
-      link(host),
+      open(host),
       // Counted awake (lib/awake-deadline.ts): a dial that began before this machine slept still has
       // its time after the wake, for the link to come back (2026-11-28: `dial timeout` at a dark wake).
       new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(new Error('dial timeout')), Math.max(1, Math.min(within, DIAL_MS))) }),
@@ -185,22 +208,32 @@ export async function dial(host: string, within = DIAL_MS, capability = 'host-ex
     // (2026-11-04: a pinned run sent 11 s after the Mac woke went into a link that never answered
     // again). The check stays inside the dial's time: one that does not answer by then is silent.
     // Never this machine's own daemon: a loopback socket survives a sleep, and a starved daemon's
-    // late pong is no dead link (work sent there waits in its socket, it is not lost).
-    if (normHost(host) !== LOCAL) {
+    // late pong is no dead link (work sent there waits in its socket, it is not lost). Never a door
+    // either: its socket is pinged by the host, which closes one that answers no ping (host-dialer.ts).
+    if (normHost(host) !== LOCAL && !(conn instanceof DoorDaemonLink)) {
+      const daemon = conn as DaemonConnection
       const left = Math.max(250, Math.min(within, DIAL_MS) - (Date.now() - t0))
       // As long as this link's round trip needs (review 4: a healthy link with a 3.4 s round trip
       // was refused at 3 s, its pong 0.4 s later), within the dial's time.
-      const needs = Math.max(QUIET_PROBE_MS, conn.probeDeadlineMs?.(QUIET_PROBE_MS) ?? QUIET_PROBE_MS)
-      const quiet = await quietCheck(conn, Math.min(left, needs))
+      const needs = Math.max(QUIET_PROBE_MS, daemon.probeDeadlineMs?.(QUIET_PROBE_MS) ?? QUIET_PROBE_MS)
+      const quiet = await quietCheck(daemon, Math.min(left, needs))
       if (quiet !== null) throw new HostExecError(quietRefusal(await hostName(host), quiet), 503, 'host_offline', { quietLink: quiet })
     }
     return conn
   } catch (err) {
     if (err instanceof HostExecError) throw err
+    const refused = await doorRefused(err, host)
+    if (refused) throw refused
     throw new HostExecError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}).`, 503, 'host_offline')
   } finally {
     timer?.clear()
   }
+}
+
+/** A host's door that did not carry the call (door-daemon-link.ts DoorDaemonRefusal): nothing was sent there. */
+async function doorRefused(err: unknown, host: string): Promise<HostExecError | null> {
+  if (!(err instanceof DoorDaemonRefusal)) return null
+  return new HostExecError(`${err.message}. Nothing was sent to ${await hostName(host)}.`, 503, err.code === 'not_permit_holder' ? 'not_permitted' : 'host_offline', { nothingSent: true })
 }
 
 type QuietVerdict = 'heard' | 'alive' | 'dropped' | 'silent' | 'down'
@@ -237,7 +270,7 @@ async function hideStepSecrets<T extends { command: string; text?: string; retur
 }
 
 /** The host's refusal as an answer: its words, and a status by its code. */
-const DAEMON_STATUS: Record<string, number> = { cwd_missing: 400, bad_request: 400, unknown_job: 404, task_dir_unset: 409, may_prompt: 409, job_exists: 409, busy: 429 }
+const DAEMON_STATUS: Record<string, number> = { cwd_missing: 400, bad_request: 400, unknown_job: 404, task_dir_unset: 409, may_prompt: 409, job_exists: 409, busy: 429, HOME_HANDED_OVER: 409 }
 
 export function daemonError(reply: Record<string, unknown>, fallback: string): HostExecError {
   const code = typeof reply.code === 'string' ? reply.code : 'host_failed'
@@ -246,10 +279,12 @@ export function daemonError(reply: Record<string, unknown>, fallback: string): H
 }
 
 /** A failed or timed-out send to the host: the host is away, never a server error. */
-export async function ask(conn: Awaited<ReturnType<typeof dial>>, host: string, cmd: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
+export async function ask(conn: HostLink, host: string, cmd: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
   try {
     return await conn.send(cmd, params, timeoutMs) as Record<string, unknown>
   } catch (err) {
+    const refused = await doorRefused(err, host)
+    if (refused) throw refused
     throw new HostExecError(`Walnut lost ${await hostName(host)} while it answered (${err instanceof Error ? err.message : String(err)}).`, 503, 'host_offline')
   }
 }
@@ -259,7 +294,7 @@ export async function ask(conn: Awaited<ReturnType<typeof dial>>, host: string, 
  * tests/core/hosts/grant-recheck-ratchet.test.ts): the task's grant is read right before the read
  * is sent and again when its answer comes back, so nothing a job printed after a revoke is shown.
  */
-export async function readJob(conn: Awaited<ReturnType<typeof dial>>, host: string, taskId: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
+export async function readJob(conn: HostLink, host: string, taskId: string, params: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown>> {
   const { assertMayRead, readStopWatch } = await import('./host-exec-grant.js')
   await assertMayRead(taskId, host, params.jobId)
   // A revoke while the host holds the read ends the call then; the host's answer, when it comes, is dropped.
@@ -512,7 +547,7 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
   const timeoutMs = Math.min(typeof params.timeout_ms === 'number' && params.timeout_ms > 0 ? params.timeout_ms : (background ? cap : 2 * 60_000), cap)
   // Too little time left to start it and get the answer back before the caller gives up: start nothing.
   const tooLate = async () => new HostExecError(`There was not time to start the command on ${await hostName(host)} and answer before your call gives up; nothing ran. Try again.`, 503, 'host_offline')
-  let conn: Awaited<ReturnType<typeof dial>>
+  let conn: HostLink
   let send: Record<string, unknown>
   let shape: RunShape | undefined
   let before: (() => void) | undefined
@@ -577,6 +612,11 @@ export async function execOnHost(params: ExecParams, callerSid: string | undefin
   // The host may have started it: the job keeps its slot until its deadline, and the
   // answer names it, so the session reads it instead of running the command again.
   const mayHaveStarted = (err: unknown) => {
+    // A door that refused the run sent nothing (door-daemon-link.ts): its slot is free, and no job is named.
+    if (err instanceof HostExecError && err.data.nothingSent === true) {
+      release(jobId)
+      return err
+    }
     if (err instanceof HostExecError) {
       err.message += ` It may have started there as job ${jobId}: read it with host_exec_read before running it again.`
       err.data = { ...err.data, jobId, mayHaveStarted: true }

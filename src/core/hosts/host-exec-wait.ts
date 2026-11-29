@@ -16,7 +16,7 @@
  */
 import { parseWaitFor, type WaitFor, type WaitedFor } from '../../providers/host-exec-wait.js'
 import { stripAnsi } from '../../providers/host-exec-matcher.js'
-import { HOST_WAIT_MAX_MS, HostExecError, REPLY_MARGIN_MS, budgetLeft, daemonError, hostName, readJob, redact, type Caller, type dial } from './host-exec.js'
+import { HOST_WAIT_MAX_MS, HostExecError, REPLY_MARGIN_MS, budgetLeft, daemonError, hostName, readJob, redact, type Caller, type HostLink } from './host-exec.js'
 import { isReadStop } from './host-exec-grant.js'
 import { clause } from '../../utils/format.js'
 
@@ -31,7 +31,7 @@ const BACKGROUND_DEFAULT_MS = 2 * 60 * 60_000
 const BACKGROUND_WAIT_MS = 2 * 60_000
 export const WAIT_MAX_MS = 10 * 60_000
 
-type Conn = Awaited<ReturnType<typeof dial>>
+type Conn = HostLink
 export type { WaitFor, WaitedFor }
 
 /** The wait ran out of time (no match, no pattern stopped as too slow, no error): only then did a hold end it. */

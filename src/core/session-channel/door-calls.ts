@@ -8,13 +8,15 @@
 import { HOST_CREDENTIAL_PATH, HOST_DOORS_PATH } from './door-wire.js'
 import { HOST_SESSIONS_PATH } from './host-api.js'
 import type { HostSessionRoutes } from './host-routes.js'
+import type { PermitPair } from './channel.js'
 
 /**
  * Who a call frame comes from: the leader at the other end of this host's dialed socket, which proved
  * it holds the verify key of this machine's credential for `walnutId` (door-wire.ts; the welcome's
- * proof), so these two ids are verified, not claimed by the frame.
+ * proof), so these two ids are verified, not claimed by the frame. `permit`: the standing that
+ * welcome proved (a call from that socket never stands below it; door-daemon.ts reads it).
  */
-export interface DoorPeer { walnutId: string; machineId: string }
+export interface DoorPeer { walnutId: string; machineId: string; permit?: PermitPair }
 
 export type DoorCallAnswer = (method: string, path: string, body: unknown, from: DoorPeer) => Promise<{ status: number; body: unknown }>
 

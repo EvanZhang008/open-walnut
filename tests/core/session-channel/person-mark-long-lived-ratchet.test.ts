@@ -73,7 +73,7 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
   'src/core/agents/engine-sign-in.ts': { 'withDeadline timer': 'call' },
   'src/core/daemon-file-reader.ts': { 'readSessionCost dial': 'link', 'readCodexOutside dial': 'link' },
   'src/core/hosts/host-copy.ts': { 'dropStaging timer': 'call', 'runCopy timer': 'call', 'waitFor timer': 'call' },
-  'src/core/hosts/host-exec.ts': { 'slotFreed timer': 'call', 'dial timer': 'call' },
+  'src/core/hosts/host-exec.ts': { 'slotFreed timer': 'call', 'dialOn timer': 'call' },
   'src/core/hosts/host-mcp-images.ts': { 'saveCallImages timer': 'call' },
   'src/core/hosts/host-script.ts': { 'runScriptOnHost timer': 'call' },
   // A switch job on this machine, detached and unref'd: nothing of it calls back here. The copy link's daemon
@@ -84,6 +84,8 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
   'src/core/routines/trigger-api.ts': { 'relinkTriggerDaemon timer': 'call' },
   'src/core/session-commit.ts': { 'connection timer': 'call', 'publish timer': 'call', 'askModel timer': 'call' },
   'src/core/sessions/ensure-cwd.ts': { 'ensureCwd timer': 'call' },
+  // The host's answer of one door call (door-daemon.ts): its deadline, cleared when the daemon answers.
+  'src/core/session-channel/door-daemon.ts': { 'within timer': 'call' },
   // The standby host's heartbeat into its apply's status file.
   'src/core/standby/apply-status.ts': { 'withStatus interval': 'no-send' },
   'src/core/standby/remote-apply.ts': { 'sleep timer': 'call' },

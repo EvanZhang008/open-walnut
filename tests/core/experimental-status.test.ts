@@ -60,7 +60,7 @@ describe('experimental choices', () => {
     // on a schedule, and each is measured alone, so none comes on with the rest.
     const own = EXPERIMENTAL_FEATURES.filter((f) => keepsOwnSwitch(f.id)).map((f) => f.id);
     // Macs running one Walnut service changes what runs on machines that may be other people's.
-    expect(own.sort()).toEqual(['host_runs_sessions', 'host_service_sets', 'macos_one_service', 'restore_drill', 'service_without_copy', 'switchable_leader', 'threads_audit', 'threads_one_id', 'threads_related', 'threads_reminder', 'threads_reply_tag']);
+    expect(own.sort()).toEqual(['door_daemon_calls', 'host_runs_sessions', 'host_service_sets', 'macos_one_service', 'restore_drill', 'service_without_copy', 'switchable_leader', 'threads_audit', 'threads_one_id', 'threads_related', 'threads_reminder', 'threads_reply_tag']);
     for (const id of own) {
       // "Every experiment on" changes none of them: each stays at its own default (host_runs_sessions
       // graduated by its default, so it is on with or without it), and its own choice wins either way.

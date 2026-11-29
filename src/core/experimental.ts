@@ -482,6 +482,14 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'When an agent needs your browser and the browser with the Walnut extension was quit or has no window open, Walnut opens it by itself in the background on this Mac, in the profile the extension is in, without bringing it to the front. It never does when you turned agents off in the extension or disconnected it. Off: the agent stops and asks you to open the browser.',
     default: false,
   },
+  {
+    id: 'door_daemon_calls',
+    name: 'Agent tools on machines that dial in',
+    summary: 'Agents can run commands, web requests and MCP tools on a machine that dialed in to Walnut, under the same grants.',
+    description: 'A machine Walnut reaches only because it dialed in (an old leader after a switch, or a Mac behind a home router) also takes host_exec and its reads and stops, host_http, host_mcp and the check of what the machine has, sent over that same connection to the Walnut service on it. Your grant for each task and machine is asked and checked as before, only the machine that holds the write permission now is answered, and nothing runs in a data folder that was handed over to another machine. Off: those tools answer that Walnut cannot reach that machine, as before. "Every experiment on" does not turn this on: it changes what agents can run on your other computers, so it keeps its own switch.',
+    default: false,
+    ownSwitchOnly: true,
+  },
 ] as const;
 
 /**

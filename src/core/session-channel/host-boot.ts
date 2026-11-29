@@ -61,6 +61,8 @@ export interface HostSessions {
   bundles: StartBundles
   resend: HostResendFamily
   dialer: HostDialer
+  /** The undo of the `/host-api/daemon/` prefix on the dialer's socket (door-daemon.ts). */
+  daemonCalls: () => void
   companion: CompanionDialer
   stranded: StrandedSweep
   oldLeader: OldLeaderWatch
@@ -283,6 +285,9 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
     log: say,
   })
   dialerRef = dialer
+  // The leader's allowlisted daemon commands over the dialer's socket (door-daemon.ts, door_daemon_calls).
+  const { doorDaemonCallsOn, serveDoorDaemonCalls } = await import('./door-daemon.js')
+  const daemonCalls = serveDoorDaemonCalls({ enabled: doorDaemonCallsOn, seenPermit: () => log.permitPair, daemon: () => runtimeConn(), log: say })
   const companion = startCompanionDialer({
     walnutId: o.walnutId, enabled: hostRunsSessionsAnyNow,
     channel: () => current?.channel ?? null,
@@ -308,7 +313,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
     log: say,
   })
   watchRef = oldLeader
-  const up: HostSessions = { log, gone, channel, emitter, routes, bundles, resend, dialer, companion, stranded, oldLeader, standDown, ownAttach: () => {} }
+  const up: HostSessions = { log, gone, channel, emitter, routes, bundles, resend, dialer, daemonCalls, companion, stranded, oldLeader, standDown, ownAttach: () => {} }
   current = up
   // The session runner may reach the runtime in this process from now on (the own-sessions link).
   ;(await import('../../providers/daemon-connection.js')).setOwnSessionsLink(true)
@@ -414,6 +419,7 @@ export async function stopHostSessions(): Promise<void> {
   c.standDown.stop()
   ;(await import('../sessions/judge-of.js')).setHostStandsDown(false)
   c.dialer.stop()
+  c.daemonCalls()
   c.companion.stop()
   c.stranded.stop()
   c.emitter.stop()
@@ -445,7 +451,7 @@ export async function resumeNotAtRest(
   return cli === null ? 'this host\'s runtime did not say whether its CLI runs' : null
 }
 
-type RuntimeConn = { send(cmd: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown> }
+type RuntimeConn = { send(cmd: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>; capabilityList?(): readonly string[] }
 
 /** This host's own link to its runtime (the own-sessions link), or null when it did not come within a few seconds. */
 async function runtimeConn(given?: RuntimeConn | null): Promise<RuntimeConn | null> {

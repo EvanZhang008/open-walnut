@@ -1778,6 +1778,8 @@ export class DaemonConnection {
   get host(): string { return this.hostKey }
   /** True when the last `hello` advertised the capability (false pre-handshake). A read only. */
   hasCapability(cap: string): boolean { return this._capabilities?.includes(cap) ?? false }
+  /** Every capability the last `hello` advertised (empty before one): what a host's door says its daemon has (door-daemon.ts). */
+  capabilityList(): readonly string[] { return [...(this._capabilities ?? [])] }
 
   /**
    * A feature here refuses or degrades without `cap`, which the running daemon lacks

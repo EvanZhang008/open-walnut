@@ -56,7 +56,8 @@ export interface TransferConn {
 // The errors a command answers, and the commands sent again on a lost link (transfer-errors.ts).
 export { RESEND_ON_LOST, TransferCommandError, TransferHostOfflineError, TransferServerStoppingError } from './transfer-errors.js'
 import { RESEND_ON_LOST, TransferCommandError, TransferHostOfflineError, TransferServerStoppingError } from './transfer-errors.js'
-import { firstWithCapability } from '../../providers/daemon-capability-need.js'
+import { firstWithCapability, needCapability } from '../../providers/daemon-capability-need.js'
+import { isDoorDaemonCommand } from '../session-channel/door-daemon.js'
 
 /** Every connected daemon of a host (a host can hold more than one link). */
 export type TransferConnectionResolver = (host: string) => Promise<TransferConn[]>
@@ -98,9 +99,16 @@ function noLink(host: string, waitedMs = 0): Error {
   return isServerStopping() ? new TransferServerStoppingError(host) : new TransferHostOfflineError(host, waitedMs)
 }
 
-async function connectionFor(host: string, capability: string): Promise<TransferConn> {
+async function connectionFor(host: string, capability: string, command?: string): Promise<TransferConn> {
   // No dial while stopping (daemon-dial-gate.ts), and a link found now closes in a moment.
   if (isServerStopping()) throw new TransferServerStoppingError(host)
+  // A host reached only through its door, for a command the door carries (host.facts here): over it,
+  // with the experiment door_daemon_calls on (core/hosts/door-daemon-link.ts); otherwise null.
+  const door = command !== undefined && isDoorDaemonCommand(command) ? await (await import('../hosts/door-daemon-link.js')).doorWhenNoDaemonLink(host) : null
+  if (door) {
+    if (!needCapability(door, capability)) throw new DaemonNeedsUpgradeError(host, capability)
+    return door
+  }
   let conns = await resolver(host)
   const wait = currentLinkWait()
   if (conns.length === 0 && wait) conns = await awaitLink(host, wait.ms, resolver, () => new TransferServerStoppingError(host))
@@ -130,7 +138,7 @@ async function call<T>(host: string, capability: string, command: string, params
   const waited = awakeStopwatch()
   let sent = params
   for (let attempt = 1; ; attempt++) {
-    const conn = await connectionFor(host, capability)
+    const conn = await connectionFor(host, capability, command)
     try {
       gate?.(host, command)
       res = await sendOn(conn, host, command, sent, timeoutMs)

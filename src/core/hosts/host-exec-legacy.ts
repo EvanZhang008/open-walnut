@@ -17,7 +17,7 @@
  * task's logs, and so its directory, only for ids it accepts (below).
  */
 import path from 'node:path'
-import { HostExecError, hostName, type Caller, type ExecParams, type dial } from './host-exec.js'
+import { HostExecError, hostName, type Caller, type ExecParams, type HostLink } from './host-exec.js'
 
 /** An older daemon's longest argv word (host-exec-core.ts ARG_MAX_CHARS). */
 const OLD_ARG_MAX_CHARS = 8 * 1024
@@ -63,7 +63,7 @@ export function shapeOf(reply: Record<string, unknown>, known: RunShape = {}): R
 }
 
 /** What exec.run sends for this line, and what the answer can say about it that the host will not. */
-export async function runRequest(conn: Awaited<ReturnType<typeof dial>>, host: string, caller: Caller, params: ExecParams, line: string): Promise<{ send: Record<string, unknown>; known: RunShape; before?: () => void }> {
+export async function runRequest(conn: HostLink, host: string, caller: Caller, params: ExecParams, line: string): Promise<{ send: Record<string, unknown>; known: RunShape; before?: () => void }> {
   const { WALNUT_HOME } = await import('../../constants.js')
   const original = typeof params.command === 'string' && params.command.trim() !== '' ? { command: params.command } : { argv: params.argv }
   // The host runs it in bash with WALNUT_TASK_DIR set, and names both (host-exec-core.ts).

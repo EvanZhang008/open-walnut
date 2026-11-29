@@ -97,7 +97,8 @@ describe('grant recheck ratchet', () => {
   // 2026-11-04 review: a wait that began before a revoke went on reading the job's new lines.
   it('every read of a job\'s output on the server goes through readJob, which reads the grant before the send and after the answer', () => {
     const readers = files(SRC).filter((f) => !f.includes(`${path.sep}providers${path.sep}`)).flatMap((f) => {
-      const n = (fs.readFileSync(f, 'utf8').match(/'exec\.read'/g) ?? []).length
+      // A key of a command list (door-daemon.ts DOOR_DAEMON_COMMANDS) names the command and sends nothing.
+      const n = (fs.readFileSync(f, 'utf8').match(/'exec\.read'(?!\s*:)/g) ?? []).length
       return n ? [[path.relative(SRC, f), n]] : []
     })
     expect(Object.fromEntries(readers)).toEqual({ 'core/hosts/host-exec.ts': 1 })

@@ -41,11 +41,11 @@ const EXEMPT = new Set(['src/providers/daemon-connection.ts', LINK_MODULE, 'src/
 type Kind = 'checks' | 'wake-recheck' | 'local' | 'no-send'
 const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
   // Asks a quiet link first.
-  'src/core/hosts/host-exec.ts': { calls: 4, kind: 'checks', why: 'dial() itself: every run, read and list here follows its quiet check' },
+  'src/core/hosts/host-exec.ts': { calls: 3, kind: 'checks', why: 'dial() itself: every run, read and list here follows its quiet check (a door link is pinged by its host instead)' },
   'src/core/hosts/host-exec-jobs.ts': { calls: 3, kind: 'checks', why: 'job reads and kills go through dial()' },
   'src/core/hosts/host-http.ts': { calls: 1, kind: 'checks', why: 'the request goes through dial()' },
-  'src/core/hosts/host-script.ts': { calls: 1, kind: 'checks', why: 'a plugin script run goes through dial()' },
-  'src/core/hosts/host-terminal.ts': { calls: 1, kind: 'checks', why: 'a terminal over the link opens through dial()' },
+  'src/core/hosts/host-script.ts': { calls: 1, kind: 'checks', why: 'a plugin script run goes through dialDaemon() (dial\'s check, on the daemon link only)' },
+  'src/core/hosts/host-terminal.ts': { calls: 1, kind: 'checks', why: 'a terminal over the link opens through dialDaemon() (dial\'s check, on the daemon link only)' },
   'src/core/hosts/host-mcp.ts': { calls: 3, kind: 'checks', why: 'every MCP list and call goes through dial()' },
   'src/core/session-service-preview.ts': { calls: 2, kind: 'checks', why: 'hostLinkAnswers asks the link before a port forward is opened on it; the machines\' own names come from the hellos of links that are up (a peek, nothing sent)' },
   'src/core/session-vscode-embed.ts': { calls: 1, kind: 'checks', why: 'hostLinkAnswers asks the link before code-server is set up on it' },
@@ -141,6 +141,7 @@ const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
 
   // Sends nothing on the link it takes.
   'src/core/hosts/host-connect-action.ts': { calls: 2, kind: 'no-send', why: 'Connect now only dials (and wires the wake recheck)' },
+  'src/core/hosts/door-daemon-link.ts': { calls: 3, kind: 'no-send', why: 'linkOrDoor hands link() back to host-exec.ts dial, whose quiet check runs before any work goes on it; the pool lookup only asks whether a daemon link is up (then the door is not used)' },
   'src/core/org/agents-follow.ts': { calls: 2, kind: 'no-send', why: 'asks the pool whether the old machine\'s link is up before an org node\'s move; the move itself goes through the transfer client and its link wait' },
   'src/core/sessions/engine-switch.ts': { calls: 3, kind: 'no-send', why: 'asks the pool whether the old host\'s link is up (a move from a host that is gone)' },
   'src/core/sessions/host-lost.ts': { calls: 3, kind: 'no-send', why: 'asks the pool whether a link is up, and dials one under its own deadline to see whether the host answers; no work rides it' },
@@ -155,7 +156,7 @@ const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
 }
 
 /** A file listed `checks` must hold the check it names. */
-const CHECK_CALLS = /\b(dial|hostLinkAnswers|recheckQuiet)\(/
+const CHECK_CALLS = /\b(dial|dialDaemon|hostLinkAnswers|recheckQuiet)\(/
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -168,7 +169,7 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 
 /** Link takings in `text` (the file at repo path `rel`): link(), dial() and the pool's lookups. */
 function scan(rel: string, text: string): number {
-  if (!/\blink\(|\bdial\(|Connection\b|DaemonsByHost/.test(text)) return 0
+  if (!/\blink\(|\bdial(Daemon)?\(|Connection\b|DaemonsByHost/.test(text)) return 0
   const sf = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true, rel.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const resolves = (spec: string, target: string) =>
     spec.startsWith('.') && path.posix.join(path.posix.dirname(rel), spec).replace(/\.js$/, '.ts') === target
@@ -200,7 +201,7 @@ function scan(rel: string, text: string): number {
       const callee = node.expression
       const name = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) ? callee.name.text : null
       if (name === 'link' && linkModule) n++
-      if (name === 'dial' && dialModule && ts.isIdentifier(callee)) n++
+      if ((name === 'dial' || name === 'dialDaemon') && dialModule && ts.isIdentifier(callee)) n++
     }
     ts.forEachChild(node, visit)
   }

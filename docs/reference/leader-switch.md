@@ -1258,8 +1258,9 @@ product time).
 
 A door host has no daemon link from the leader: the leader reaches only its Walnut service, by call
 frames on the socket the host dialed (`src/core/session-channel/door-calls.ts`, prefixes
-`/host-api/sessions/` and `/host-api/witness/`). Everything that is a daemon command needs the
-daemon link (`link(host)`, `src/core/hosts/link.ts`).
+`/host-api/sessions/`, `/host-api/witness/` and `/host-api/daemon/`). Everything that is a daemon
+command needs the daemon link (`link(host)`, `src/core/hosts/link.ts`), except the few the door
+carries with the experiment `door_daemon_calls` on (below).
 
 | Feature | Through the door | Why |
 |---|---|---|
@@ -1268,10 +1269,10 @@ daemon link (`link(host)`, `src/core/hosts/link.ts`).
 | The host's witness of the write permission | works | `/host-api/witness/*` on the call frames (above) |
 | Start prechecks (make the folder, check the cwd, the task dir, cancel an unconfirmed start) | no | `ensure-cwd.ts`, `cwd-check.ts`, `task-dir-place.ts`, `task-start.ts` send daemon commands before the start call |
 | Session start or resume of a session that is not host-judged | no | `remote-session-manager.ts` and `bridgeResume` are daemon commands |
-| `host_exec` and its read, stop, list, pinned | no | `host-exec.ts`, `host-exec-jobs.ts`: `exec.run` and its job state live in the daemon |
+| `host_exec` and its read, stop, list, pinned | works, with the experiment `door_daemon_calls` on | `/host-api/daemon/exec.run`, `exec.read`, `exec.kill`, `exec.list` on the call frames (`door-daemon.ts`); `keep` starts with a shell `cd` (the door names no task directory root, so its pointer file is not read) |
 | `host_copy` | no | `host-copy.ts` relays chunks with `fs.readRange` and `fs.writePart` on both ends |
-| `host_http` | no | `host-http.ts`: `http.request` runs on the host's daemon |
-| `host_mcp_*` | no | `host-mcp.ts`: `mcp.*` daemon commands and their result polling |
+| `host_http` | works, with the experiment `door_daemon_calls` on | `/host-api/daemon/http.request` on the call frames |
+| `host_mcp_*` | works, with the experiment `door_daemon_calls` on | `/host-api/daemon/mcp.list`, `mcp.tools`, `mcp.call`, `mcp.result` on the call frames |
 | `host_daemon_update` | no | `host-daemon-update.ts`; the credential route is never callable through the door either |
 | Triggers placed on the host (arm, test, fire claim, ack) | no | `triggers.configure` from `DaemonConnection`; the daemon keeps the last set it armed and fires into live sessions from its offline copy, and cannot tell the leader |
 | Plugin jobs placed on the host | no | `plugin-jobs/manager.ts`: `jobs.configure`, `jobs.status`, uploads |
@@ -1283,7 +1284,8 @@ daemon link (`link(host)`, `src/core/hosts/link.ts`).
 | Read copy pushes (`host.slice`), hooks, turns, bridge and workspace pushes, `leader.configure` | no | daemon pushes; the offline copy goes stale, and governance hooks come from `hooks.configure` |
 | Copies of notes, memory and skills for the host | no | `host-replica-sync.ts` pushes to daemons |
 | Usage scans and budgets | no | `usage/collection.ts`, `usage/session-budget.ts`: `usage.*` |
-| Host facts, load, vitals, the Fleet page, the host profile | no | `host.facts`, `host.load`, `host.vitals` |
+| The host facts probe and the host profile it writes | works, with the experiment `door_daemon_calls` on | `probeHostFacts` (`daemon-transfer-client.ts`) sends `host.facts` as `/host-api/daemon/host.facts` |
+| Load, vitals, the Fleet page's own probe | no | `host.load`, `host.vitals`, and `fleet.ts` reads a connected daemon link |
 | The user's browser through the extension | works | the extension talks to the leader over HTTP (`browser-control/hub.ts`); the host's browser facts do not (they come from `host.facts`) |
 | The leader's own claim on the host's leader book | unknown | `leader.configure` and `leader.claim` are daemon commands; the door's welcome carries the pair, and whether the book follows it is not designed |
 
@@ -1291,7 +1293,42 @@ Two quiet effects: a door host's "heard the primary" clock is fed only by a trus
 it grows and weakens the host's own check against a companion claim; and writes by sessions on that
 host stay in its offline journal until a daemon link returns. Adding a feature means a
 `/host-api/<name>/` route on the host's service that calls its local daemon, registered with
-`allowDoorCallPrefix` (never the credential or doors routes).
+`allowDoorCallPrefix` (never the credential or doors routes); a feature that is one daemon command
+can join the allowlist below instead.
+
+**Daemon commands through the door** (`src/core/session-channel/door-daemon.ts`, the host's half and
+the one allowlist `DOOR_DAEMON_COMMANDS`; `src/core/hosts/door-daemon-link.ts`, the leader's half).
+With the experiment `door_daemon_calls` on (default off; the host reads its copy of the leader's
+config), a host that has a linked door socket and no daemon link up gets a `DoorDaemonLink` from
+`host-exec.ts dial` and from the facts probe: its `send` carries one allowlisted command as
+`POST /host-api/daemon/<command>` `{params, timeoutMs, standing}`, and the host's service sends it to
+its own daemon (the own-sessions link) and answers the daemon's reply as it came. Any other command
+throws `needs_daemon_link` on the leader before anything leaves; the terminal and plugin scripts take
+`dialDaemon` (the daemon link only). The capabilities a caller checks are the host daemon's
+(`/host-api/daemon/capabilities`, asked again after 30 s). Who is answered, and what is checked:
+
+- **The leader's own gate first, unchanged**: the person's grant per task and host, the host's hard
+  stop, the caps, the sound and dialog guards run before the dial and again right before the send,
+  as on a daemon link (`host-exec.ts`, `host-http.ts`, `host-mcp.ts`); the door adds no way past them.
+- **Only the socket the host dialed**: the call frame comes from the leader that proved this machine's
+  door credential in the handshake (`door-wire.ts`); the credential and doors routes are never callable.
+- **Only the write permission's current holder**: every call carries the caller's standing (its own
+  machine, the holder its current record names, its pair). The leader sends nothing while its outward
+  doors are closed or while it is not that holder; the host refuses (403 `not_permit_holder`) a
+  standing whose machine is not its record's holder, or whose pair is below the highest the host has
+  seen or the one its socket's welcome proved. During a handover the record names the new holder, so
+  the machine handing over runs nothing through this prefix, though both are let in.
+- **Never in a handed-over data home**: a command whose working folder (`cwd` of `exec.run` and
+  `mcp.*`; an absent one is the daemon's home) is inside a home with
+  `local/leader-switch/handed-over.json` (either state) is refused 409 `HOME_HANDED_OVER`
+  (`lib/leader-home-gate.ts handedOverHomeAt`). A command line that itself writes there is not seen
+  by this check, as with the daemon's start guard.
+- **A deadline on every call**: the daemon's reply by the call's `timeoutMs` (at most 15 minutes) and
+  2 s more, else 504 `daemon_timeout`; no daemon link on the host, 503 `no_daemon_link`.
+
+With the experiment off on either side the door answers 403 `not_callable`, as a prefix nobody allowed
+did before, and every tool answers as it did (`link(host)`). Tests:
+`tests/core/session-channel/door-daemon.test.ts`, `tests/core/hosts/door-daemon-link.test.ts`.
 
 ### What a person sees
 

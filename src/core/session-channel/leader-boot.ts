@@ -39,7 +39,12 @@ let pushDoors: ((doors: readonly string[]) => Promise<HostDoorsPush>) | null = n
  * src/core/leader/switch/), 0 and this machine's id while the permit system is off, and the
  * leader's claim epoch on that host (primary-leader.ts).
  */
-export interface LeaderStanding { pair: PermitPair; holder: string }
+export interface LeaderStanding {
+  pair: PermitPair
+  holder: string
+  /** This process's own machine (the permit's, else this machine's id): it may act as the holder only when the two match (door-daemon.ts). */
+  self?: string
+}
 
 /** The running leader side's standing toward `hostKey`, or null when the leader side is not on. */
 export function leaderStandingOf(hostKey: string): LeaderStanding | null {
@@ -119,6 +124,7 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
     return {
       pair: { permitNumber: leaderPermitNumberForHosts(), epoch: hostLeaderStates()[hostKey]?.epoch ?? 0 },
       holder: permit?.runtime.status().record?.holder ?? permit?.machine ?? ownMachine,
+      self: permit?.machine ?? ownMachine,
     }
   }
   // M3: the turn ends a stop of this leader's left unsaid (committed, the phase not written), per
