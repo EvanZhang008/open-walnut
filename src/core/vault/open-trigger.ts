@@ -19,7 +19,7 @@ export const PASSWORDS_OPEN_OWNER = 'passwords'
 export const PASSWORDS_OPEN_TEMPLATE = `${PASSWORDS_OPEN_OWNER}:open`
 
 /** What a locked answer tells an agent to do: wait on this template, never a watcher of its own. */
-export const UNLOCK_WAIT_NEXT = `To go on once the person unlocks Passwords, arm trigger_create {"template":"${PASSWORDS_OPEN_TEMPLATE}"} (it fires within a minute of the unlock) and end your turn; never write your own watcher, and ask the person to unlock only once.`
+export const UNLOCK_WAIT_NEXT = `To go on once the person unlocks Passwords, arm trigger_create {"template":"${PASSWORDS_OPEN_TEMPLATE}"} (it fires within a minute of the unlock and brings this task back); never write your own watcher, and ask the person to unlock only once.`
 
 export interface PasswordsOpenDeps {
   /** Whether an agent's call would find the vault open now (routes/vault-v1.ts: closeIfNobody, then isOpen). */

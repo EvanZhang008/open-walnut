@@ -238,7 +238,7 @@ describe('guards: every way watched items reach a session goes through the frame
     // delivers the fire with buildTriggerMessage, which frames the items. A new definer draws a look.
     const definers = FILES.filter((f) => /\bregisterTriggerTemplate\(|\.triggerTemplate\(create\w*TriggerTemplate\(/.test(f.text)
       && f.rel !== 'src/core/routines/trigger-templates.ts' && f.rel !== 'src/core/plugins/server-api.ts').map((f) => f.rel).sort()
-    expect(definers).toEqual(['src/core/router/wake.ts', 'src/integrations/mail/index.ts'])
+    expect(definers).toEqual(['src/core/router/wake.ts', 'src/core/vault/open-trigger.ts', 'src/integrations/mail/index.ts'])
     const templates = FILES.find((f) => f.rel === 'src/core/routines/trigger-templates.ts')!.text
     expect(templates).toMatch(/export function templateRun\(/)
   })
