@@ -32,6 +32,7 @@ import { letterOpKey } from '../human-inbox/walnut-letters/kind.js'
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js'
 import { sshAliasOptions, sshDestination, type SshTarget } from '../../providers/session-io.js'
 import { certificateWarningDue, certificateWarningCheckMs, watchCertificatePresence } from './cert-warning-time.js'
+import { trialDialRefusal } from '../../providers/daemon-dial-gate.js'
 
 /** The first check after start. */
 export const FIRST_CHECK_MS = 2 * 60_000
@@ -471,6 +472,8 @@ export async function startCertExpiryAlert(opts: { enabled?: boolean }): Promise
       return t ? sshCertificateExpiry(sshDestination(t)) : null
     },
     freshSignIn: async (host) => {
+      // A trial start speaks to no host (daemon-dial-gate.ts): it cannot tell.
+      if (trialDialRefusal(host)) return { ok: false, unknown: true }
       const t = await targetOf(host)
       if (!t) return { ok: false, unknown: true }
       const args = certSignInArgs(t)

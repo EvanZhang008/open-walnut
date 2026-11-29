@@ -25,6 +25,7 @@ import { thisServer } from '../core/server-self-name.js';
 import { DaemonFrameTooLargeError, FRAME_TOO_LARGE } from './daemon-frame-cap.js';
 import { ENGINE_CONFIG_CODE, isCodexEngineConfigError } from './codex-engine-config.js';
 import { clause } from '../utils/format.js';
+import { TRIAL_DIAL_REFUSED } from './daemon-dial-gate.js';
 
 export type DeliveryFailureKind = 'permanent' | 'transient';
 
@@ -156,7 +157,10 @@ export function isSlowHostFailure(err: unknown): boolean {
 // (2026-11-06: "Send failed: The companion refused the session stream", sent a second later).
 const HOST_LINK_DOWN = /waiting for the connection to the session host|no companion connection is available|^DaemonConnection not connected to\b|connection to .+ failed \d+s ago|connection to .+ was closed|^The companion (refused the session stream|did not confirm the session stream|has no connection to the session host|credential is awaiting recovery)|^The connection to the companion failed|^The session stream closed before|^The session host bridge disconnected|this Walnut server is shutting down, and the next one connects/i;
 export function isHostLinkFailure(err: unknown): boolean {
-  return err instanceof Error && !(err instanceof SendOutcomeUnknownError) && HOST_LINK_DOWN.test(err.message);
+  if (!(err instanceof Error) || err instanceof SendOutcomeUnknownError) return false;
+  // A trial start's refusal (daemon-dial-gate.ts): nothing was sent, the row waits for the server that leads.
+  if ((err as { code?: unknown }).code === TRIAL_DIAL_REFUSED) return true;
+  return HOST_LINK_DOWN.test(err.message);
 }
 
 export function isDaemonCommandOutcomeUnknown(err: unknown): boolean {

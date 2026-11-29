@@ -2797,7 +2797,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // after the switch went off. The switch decides only where a new start goes (switch.ts).
     // WALNUT_LEADER_SESSION_CHANNELS=0 runs this leader as one from before the channel (tests of a
     // cluster that mixes versions: tests/e2e/host-judge-mixed-versions-e2e.test.ts).
-    if (role() === 'leader' && process.env.WALNUT_LEADER_SESSION_CHANNELS !== '0') {
+    // A trial start runs none: it speaks to no host, a host dialing into its door included (daemon-dial-gate.ts).
+    if (role() === 'leader' && bootMode() !== 'trial' && process.env.WALNUT_LEADER_SESSION_CHANNELS !== '0') {
       // Its stop is kept: stopServer closes the door's dialed-in sockets with it, which otherwise
       // kept a stopping leader alive until its hosts' sockets closed (minutes, 2026-11-23).
       const starting = import('../core/session-channel/leader-boot.js').then((m) => m.startLeaderSessionChannels())
@@ -8125,7 +8126,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // Any other stop of a server that handed over: nothing waits for its switch stop any more (no take-back
   // runs through the teardown; a rolled-back switch's next boot waits for the handover to run out).
   if (!finalStop) plainStopHook?.()
-  // The next boot in this process decides its own mode (a trial's must not outlive it).
+  // The next boot in this process decides its own mode (a trial's must not outlive it). A trial's dial
+  // gate stays closed through this stop: only the next startServer opens it (daemon-dial-gate.ts).
   setBootMode('normal')
   // A session that dies from here on died with this computer's shutdown (sessions/shutdown-death.ts).
   markServerStopping()

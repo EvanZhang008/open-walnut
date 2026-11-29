@@ -16,11 +16,15 @@ import { log } from '../logging/index.js'
 import { role } from '../core/server-role.js'
 import { assertLocalDialAllowed, getDirectDaemonConnection, type DaemonConnection } from './daemon-connection.js'
 import { IN_PROCESS_DAEMON_URL } from './in-process-daemon-socket.js'
+import { assertNoTrialDial } from './daemon-dial-gate.js'
 
 const refused = (err: unknown): boolean => /ECONNREFUSED/.test(err instanceof Error ? err.message : String(err))
 
 /** Runs `dial` with the local daemon's current address; once more after a refusal. */
 export async function dialLocalDaemon<T>(dial: (wsUrl: string) => Promise<T>): Promise<T> {
+  // A trial start reaches no daemon, its own machine's included, and starts none (daemon-dial-gate.ts):
+  // refused before ensureRunning.
+  assertNoTrialDial('__local__')
   // A host replica, the host's one Walnut service included, dials no local daemon (and starts none
   // for a caller): refused before ensureRunning (daemon-connection.ts assertLocalDialAllowed), but
   // for the service's own-sessions link, which reaches only the runtime in its own process (the

@@ -61,6 +61,7 @@ import { remoteDtachPath, localDtachPath } from './dtach-provision.js'
 import { dtachPidFileFor, dtachRecordScript } from './dtach-master.js'
 import { openLinkPty } from './link-pty.js'
 import { resolveTerminalRoute, sshControlMasterArgs } from './terminal-route.js'
+import { assertNoTrialDial } from '../../providers/daemon-dial-gate.js'
 
 export { sshControlMasterArgs, terminalControlSocket } from './terminal-route.js'
 
@@ -427,6 +428,8 @@ export async function resolveSpawnForSession(
   const key = opts.terminalKey ?? record.claudeSessionId
   const env = terminalEnv(process.env, record.host ? undefined : key)
   const remoteHost = record.host && record.host !== '__local__' ? record.host : undefined
+  // A trial start speaks to no host (daemon-dial-gate.ts): no ssh and no link pty.
+  if (remoteHost) assertNoTrialDial(remoteHost)
 
   if (!persistent) {
     if (remoteHost) {

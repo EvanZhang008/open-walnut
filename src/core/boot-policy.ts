@@ -33,6 +33,7 @@
 
 import { placement, type Placement } from './server-role.js'
 import { capabilitiesAt, capabilityOfJob, type Capability } from './capabilities.js'
+import { closeDaemonDialsForTrial } from '../providers/daemon-dial-gate.js'
 
 /** How this process booted: a normal server, or a trial start (the trial column). */
 export type BootMode = 'normal' | 'trial'
@@ -43,12 +44,18 @@ export type TrialPurpose = 'leader-switch' | 'restore-drill'
 let mode: BootMode = 'normal'
 let purpose: TrialPurpose | null = null
 
-/** Set once per boot by server.ts, before the first gate reads the table. A trial names its purpose. */
+/**
+ * Set once per boot by server.ts, before the first gate reads the table. A trial names its purpose.
+ * A trial start also speaks to no host: every daemon or host dial of this process refuses from here
+ * on (providers/daemon-dial-gate.ts), the one place both trial purposes pass. Back to normal does not
+ * open them (the trial's own stop sets it): only the next startServer does (reopenDaemonDials).
+ */
 export function setBootMode(next: 'normal'): void
 export function setBootMode(next: 'trial', why: TrialPurpose): void
 export function setBootMode(next: BootMode, why?: TrialPurpose): void {
   mode = next
   purpose = next === 'trial' ? why ?? null : null
+  if (next === 'trial') closeDaemonDialsForTrial(purpose ?? 'trial')
 }
 
 export function bootMode(): BootMode {

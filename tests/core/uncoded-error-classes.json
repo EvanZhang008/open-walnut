@@ -240,6 +240,7 @@
   "TooManyStates",
   "TransferCommandError",
   "TransferHostOfflineError",
+  "TrialDialRefused",
   "TrialStartRefused",
   "TriggerTemplateError",
   "UiPrefsInputError",

@@ -33,6 +33,7 @@ import { accountDoorsGuarded, outwardDoorRefusal } from '../core/leader/switch/d
 import { writeJsonFile } from '../utils/fs.js'
 import { withFileLock } from '../utils/file-lock.js'
 import { BridgeCredentialUnavailable, forgetCompanionEndpoint } from '../core/companion-endpoint.js'
+import { trialDialRefusal } from '../providers/daemon-dial-gate.js'
 
 export interface BridgeConfigPayload {
   enabled: boolean
@@ -395,6 +396,8 @@ export async function probeMachineToken(
   cloud: { domain: string; secure: boolean },
   token: string,
 ): Promise<'valid' | 'refused' | 'unknown'> {
+  // A trial start speaks to no host, the companion included (daemon-dial-gate.ts): it cannot tell.
+  if (trialDialRefusal(cloud.domain)) return 'unknown'
   const [{ WebSocket }, { TUNNEL_PROBE_HEADER, DAEMON_TUNNEL_PATH }] = await Promise.all([
     import('#ws'), import('../core/hosts/cloud-box-host.js'),
   ])

@@ -8,7 +8,8 @@
  *
  * Declared only when ALL hold:
  *   - the permit guards this process (experiment switchable_leader with a leader_switch section)
- *     and it is not the switch's trial start;
+ *     and it is not the switch's trial start (a trial declares nothing because it reaches no host
+ *     at all: every dial of it refuses, providers/daemon-dial-gate.ts);
  *   - this home carries no handed-over marker (a home that handed the lead away never speaks for
  *     this Walnut: it runs as a standby that opens no host link, handed-over.ts);
  *   - its promotion record (`local/leader-switch/promoted.json`) names this machine as the one

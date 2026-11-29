@@ -68,6 +68,7 @@ import { cliHostOf } from '../core/sessions/session-row-owner.js'
 import { busyRetryLeftMs, noteBusyRefusal } from './daemon-busy-retry.js'
 import { readDaemonInstanceHolder } from './daemon-instance-lock.js'
 import { recoverLostDaemonFiles } from './daemon-lost-files.js'
+import { assertNoTrialDial, trialDialRefusal } from './daemon-dial-gate.js'
 
 /** How long an in-process start waits for its fold prewarm before it adopts what is left itself (the first in-process dial waits as long; the event loop stays free). */
 const IN_PROCESS_PREWARM_MAX_MS = 120_000
@@ -400,6 +401,8 @@ export class LocalDaemon {
     // (docs/plan/walnut-replica-servers-impl.md, WP1).
     // The host's one Walnut service is the exception: it holds the host's runtime itself.
     if (isHostReplica() && !this.service) throw new Error('a host replica never starts or adopts a local session daemon')
+    // A trial start runs no session daemon and reaches none (boot-policy.ts local-daemon, daemon-dial-gate.ts).
+    assertNoTrialDial('__local__')
     // Posture guard: only an instance running as the real user may claim the
     // production daemon (daemon-ownership.ts documents the two incidents this
     // encodes and the one posture that is deliberately still allowed). It must
@@ -1558,6 +1561,8 @@ export class LocalDaemon {
 
   /** One command to the daemon on `port` and its answer (null on no answer). */
   private rpc(port: number, cmd: string, payload: Record<string, unknown>, timeoutMs: number): Promise<Record<string, unknown> | null> {
+    // A trial start sends no command to a daemon (daemon-dial-gate.ts): no answer, as for one that does not reply.
+    if (trialDialRefusal('__local__')) return Promise.resolve(null)
     return new Promise((resolve) => {
       let ws: WebSocket | null = null
       const timeout = setTimeout(() => { try { ws?.terminate() } catch { /* closed */ } resolve(null) }, timeoutMs)
@@ -1594,6 +1599,8 @@ export class LocalDaemon {
      *  connection without answering; an error means nothing is listening. */
     failure?: 'timeout' | 'error' | 'bad-reply'
   }> {
+    // A trial start reaches no daemon (daemon-dial-gate.ts): read as one that does not answer.
+    if (trialDialRefusal('__local__')) return Promise.resolve({ alive: false, failure: 'error' })
     return new Promise((resolve) => {
       // 2s is generous for localhost WebSocket (typically <10ms) but handles
       // daemon startup jitter. This blocks Walnut server startup, so keep short.

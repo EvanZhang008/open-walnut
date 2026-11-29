@@ -20,6 +20,7 @@
  */
 
 import { spawn } from 'node:child_process'
+import { trialDialRefusal } from './daemon-dial-gate.js'
 
 export const REMOTE_BEGIN_MARKER = '__WALNUT_BEGIN__'
 export const REMOTE_END_MARKER = '__WALNUT_END__'
@@ -127,6 +128,9 @@ const SSH_KILL_GRACE_MS = 2_000
  * (SSH_PIPE_GRACE_MS at most), not when the last pipe holder exits.
  */
 export function runSshBounded(args: string[], opts: { input?: string | Buffer; timeoutMs: number; bin?: string }): Promise<SshRun> {
+  // A trial start speaks to no host (daemon-dial-gate.ts): no ssh is spawned, the run fails as a spawn that could not start.
+  const refused = trialDialRefusal('a host over ssh')
+  if (refused) return Promise.resolve({ stdout: '', stderr: '', code: null, timedOut: false, spawnError: refused })
   return new Promise((resolve) => {
     const proc = spawn(opts.bin ?? 'ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] })
     let stdout = ''

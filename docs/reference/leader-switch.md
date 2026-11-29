@@ -772,6 +772,26 @@ are on in the replica column too), each with the leader and replica values its g
 `tests/core/boot-policy.test.ts` pins both columns, row by row, to their values before the
 trial column, and this table to the code.
 
+A row off is not enough on its own: code a trial still runs (the session runner's startup
+recovery, a route) can reach for a host. So a trial start also speaks to no host, enforced where
+links are made: `setBootMode('trial', ...)` closes the host dial gate
+(`src/providers/daemon-dial-gate.ts`) for the life of the process (its own stop included: only the
+next `startServer` opens it), and every dial refuses with
+`trial_dials_no_host`, tagged `no-link` (the command never reached the host): the daemon pool
+(connect, connectDirect, the reconnect loop), this machine's own daemon (its dial, start and
+probes), the ssh one-shots, the terminal's host scripts, the stream lane, the companion's session
+stream and token probe, the session server client. A delivery, a stop or any session op fails
+closed and its queue row stays pending for the server that leads; no host is called lost on it.
+Inbound too: a trial starts no session channels, so no host dials into its `/host-door`.
+Why not declare the home move from the trial instead: a host that took it would follow a home
+that may still roll back, and one that heard the trial before any move keeps the new home as a
+Walnut of its own (2026-11-29: the leading server's move was then refused `own_record_same`, its
+stops of the sessions there `not_owned`). The trial's own checks need no daemon: the target
+job's online check reads the trial server over its local HTTP only (`self-check.ts`
+`onlineCheck`). `tests/core/leader/switch/trial-dials-no-host.test.ts` pins the refusals against a
+real mock daemon (no client, no command) and lists every dial primitive of `src/` with what keeps
+a trial from it, so a new one fails until it is listed.
+
 | Job | Trial | Why |
 |---|---|---|
 | `foreign-db-guard` | on | the guard that no other process holds the databases the trial opens |

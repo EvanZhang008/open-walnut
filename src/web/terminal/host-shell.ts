@@ -25,6 +25,7 @@ import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { shellQuote, sshAliasOptions, sshDestination } from '../../providers/session-io.js'
 import { resolveTerminalRoute, sshControlMasterArgs } from './terminal-route.js'
+import { trialDialRefusal } from '../../providers/daemon-dial-gate.js'
 
 export interface HostShellRun {
   code: number
@@ -76,6 +77,9 @@ export function runProgram(cmd: string, args: string[], opts: { timeoutMs: numbe
 /** Run `script` on `host` (undefined: this machine). */
 export async function runOnTerminalHost(host: string | undefined, script: string, opts: HostShellOptions): Promise<HostShellRun> {
   if (!host) return runProgram('bash', ['-c', script], { timeoutMs: opts.timeoutMs })
+  // A trial start speaks to no host (daemon-dial-gate.ts): answered as an ssh that could not connect (255).
+  const refused = trialDialRefusal(host)
+  if (refused) return { code: 255, stdout: '', stderr: refused.message, timedOut: false }
   const route = await resolveTerminalRoute(host)
   if (route.via === 'link') return runOverLink(host, script, opts.timeoutMs)
   const target = route.target

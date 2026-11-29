@@ -13,6 +13,7 @@ import WebSocket from '#ws'
 import crypto from 'node:crypto'
 import { bus, EventNames } from '../core/event-bus.js'
 import { log } from '../logging/index.js'
+import { assertNoTrialDial } from './daemon-dial-gate.js'
 import type {
   CommandFrame,
   ResponseFrame,
@@ -113,6 +114,8 @@ export class SessionServerClient {
   /** Connect to the session server. Resolves when connection is open. */
   async connect(): Promise<void> {
     if (this._connected) return
+    // A trial start reaches no session runtime (daemon-dial-gate.ts).
+    assertNoTrialDial(`the session server at ${this.url}`)
 
     return new Promise((resolve, reject) => {
       try {

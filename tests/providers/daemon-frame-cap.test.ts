@@ -176,6 +176,7 @@ const NOT_WRITERS: Record<string, string> = {
   'src/web/ws/daemon-tunnel.ts': 'a byte pipe: the frames in it are DaemonConnection\'s, checked there',
   'src/providers/cloud-session-link.ts': 'writes no frame (a session link the companion reads)',
   'src/integrations/cloud-bridge-config.ts': 'writes no frame (a probe of the companion)',
+  'src/providers/session-server-client.ts': 'its frames go to the SDK session server, not a daemon (it names only the daemon dial gate)',
   'src/providers/daemon-standalone.ts': 'the daemon itself: what it sends goes to a Walnut server, whose limit is 100 MB',
   'src/providers/daemon-cloud-bridge-dial.ts': 'the daemon\'s dial to its cloud companion (a Walnut server): what it sends goes there, not to a daemon',
   'src/commands/net.ts': 'dials the Walnut server, not a daemon',

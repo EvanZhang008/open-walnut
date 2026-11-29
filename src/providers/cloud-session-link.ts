@@ -2,6 +2,7 @@ import { WebSocket } from '#ws'
 import { cloudSessionEndpoint, recoverCloudSessionCredential } from '../core/cloud-ingest.js'
 import type { DaemonEvent } from './daemon-connection.js'
 import { SendHeldError } from './delivery-failure.js'
+import { assertNoTrialDial } from './daemon-dial-gate.js'
 
 let activeDials = 0
 const queuedDials: Array<() => void> = []
@@ -62,10 +63,12 @@ export class CloudSessionLink {
 
   private async openStream(generation: number): Promise<Record<string, unknown>> {
     if (this.closed || generation !== this.generation) throw new SendHeldError('The cloud session connection was cancelled')
+    // A trial start speaks to no host, the companion included (daemon-dial-gate.ts).
+    assertNoTrialDial(this.host)
     // An unreadable pairing holds the send with its reason, never as "no companion".
     const endpoint = await cloudSessionEndpoint().catch((err: unknown) => {
-      throw new SendHeldError(`No companion connection is available for this session yet: ${err instanceof Error ? err.message : String(err)}`)
-    })
+    throw new SendHeldError(`No companion connection is available for this session yet: ${err instanceof Error ? err.message : String(err)}`)
+  })
     if (this.closed || generation !== this.generation) throw new SendHeldError('The cloud session connection was cancelled')
     if (!endpoint) throw new SendHeldError('No companion connection is available for this session')
     if (refusedCredential?.token === endpoint.token && refusedCredential.retryAt > Date.now()) {

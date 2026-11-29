@@ -27,6 +27,7 @@ import { PACED_STREAM_PURPOSES } from './ssh-upload-budget.js'
 import { fixedPace, uploadPaceFor, type PaceSource } from './upload-pace.js'
 import { exitControlMaster, MASTER_CONTROL_TIMEOUT_MS, MAX_SOCKET_PATH, masterLogFile, ownedMuxClientArgs, startControlMaster, type SshRunner } from './ssh-control-master.js'
 import { learnSshClient, remoteCommandNone } from './ssh-client-options.js'
+import { trialDialRefusal } from './daemon-dial-gate.js'
 
 /** What a forward that this side stopped says when it ends. */
 export const STOPPED = 'stopped'
@@ -177,6 +178,8 @@ export class StreamLane {
 
   private async dial(): Promise<void> {
     if (!this.wanted || this.dialing || this.ws) return
+    // A trial start speaks to no host (daemon-dial-gate.ts): its lane never dials, streams ride (and fail on) the session link.
+    if (trialDialRefusal(this.opts.hostKey)) return
     this.dialing = true
     const gen = this.gen
     try {
