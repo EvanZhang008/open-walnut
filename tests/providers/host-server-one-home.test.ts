@@ -202,4 +202,41 @@ describe('one home, one server', () => {
     expect(specFiles().map(savedHome).sort()).toEqual([c, own].sort())
     expect(sup.removeWalnut('')).toEqual([])
   })
+
+  it('a leading service keeps a follower of the Walnut it leads under another home without starting it, and its next start as that home\'s service runs it', () => {
+    const own = path.join(dir, 'old-home')
+    const next = path.join(dir, 'new-home')
+    const lead = createHostServerSupervisor({ ...deps({ home: own }), dir: path.join(dir, 'specs'), leads: 'w1' })
+    // The switch's configure before the handover, while this machine leads w1: kept, not started (it threw before).
+    expect(lead.configure(next, spec(next, { env: { WALNUT_ROLE: 'replica' } }))).toMatchObject({ state: 'off', held: 'leads' })
+    expect(lead.status(next)).toMatchObject({ state: 'off', held: 'leads' })
+    expect(spawned).toEqual([])
+    expect(specFiles().map(savedHome)).toEqual([next])
+    // Sent again, or changed: still never started while it leads.
+    lead.configure(next, spec(next, { args: ['/app/cli.js', 'web', '--replica', '--next'], env: { WALNUT_ROLE: 'replica' } }))
+    expect(spawned).toEqual([])
+    // Its own home's follower is still refused, as before.
+    expect(() => lead.configure(own, spec(own))).toThrow(/this machine leads Walnut w1/)
+    // A daemon start of the same leading service keeps it, not started, and finds it by its name.
+    const again = createHostServerSupervisor({ ...deps({ home: own }), dir: path.join(dir, 'specs'), leads: 'w1' })
+    again.boot()
+    expect(spawned).toEqual([])
+    expect(again.keptWalnutId(next)).toBe('w1')
+    // After the handover the launcher starts this machine's service as that home's follower: it is that spec.
+    const serving = createHostServerSupervisor({ ...deps({ home: next }), dir: path.join(dir, 'specs') })
+    serving.boot()
+    expect(serving.homes()).toEqual([next])
+    expect(changed).toEqual([])
+    expect(serving.configure(next, spec(next, { args: ['/app/cli.js', 'web', '--replica', '--next'], env: { WALNUT_ROLE: 'replica' } }))).toBeTruthy()
+    // A rollback while it still leads removes it by its name: no spec file is left.
+    const back = createHostServerSupervisor({ ...deps({ home: own }), dir: path.join(dir, 'specs'), leads: 'w1' })
+    back.boot()
+    back.configure(next, null)
+    expect(specFiles()).toEqual([])
+    // A move of the service set away (the Walnut leaves this daemon: removeWalnut, every home) takes a held one too.
+    back.configure(next, spec(next, { env: { WALNUT_ROLE: 'replica' } }))
+    expect(back.removeWalnut('w1')).toEqual([next])
+    expect(specFiles()).toEqual([])
+    expect(back.status(next)).not.toHaveProperty('held')
+  })
 })

@@ -236,4 +236,18 @@ describe.skipIf(!BUN)('the old machine\'s host service under the new leader\'s h
     expect((await (await socketFor(otherHome, OTHER)).send('server.configure', { home: otherHome, spec: null }, 15_000)).ok).toBe(true)
     expect(specsOf()).toEqual([])
   }, 60_000)
+
+  it('a home another Walnut registers later loses the follower this Walnut set up there before (it would read that Walnut\'s leader view)', async () => {
+    const unclaimed = path.join(dir, `unclaimed-${path.basename(oldHome).slice(-6)}`)
+    alsoHomes = [unclaimed]
+    expect((await daemon.send('server.configure', { home: unclaimed, spec: plainSpec(unclaimed, WALNUT, 'svc11', 41_311) }, 15_000)).ok).toBe(true)
+    expect(specsOf(WALNUT).map((s) => s.spec.home)).toEqual([unclaimed])
+    // That home's own Walnut reaches this daemon for the first time: the other Walnut's follower there goes.
+    await socketFor(unclaimed, OTHER)
+    expect(specsOf()).toEqual([])
+    expect((await stateOf(await socketFor(unclaimed, OTHER), unclaimed)).state).toBe('off')
+    // The Walnut that lost it hears why at its next look.
+    const asked = await (await socketFor(oldHome)).send('server.status', { home: unclaimed }, 10_000)
+    expect(String(asked.error)).toMatch(/is the data dir of another Walnut here \(c0ffee00c0ffee00c0ffee00c0ffee00\): it registered that home after this Walnut's follower was set up under it, so that follower was removed/)
+  }, 60_000)
 })

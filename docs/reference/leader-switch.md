@@ -1330,7 +1330,13 @@ link and keeps on disk with the spec (a daemon restart says them again):
   set that up on its own daemon (`host-server-other-home-v1`, `daemon-standalone.ts otherHomeRefusal`):
   another home is taken only when the spec's Walnut is the one the socket speaks for and that home has
   no leader record of another Walnut here and is no data dir of another Walnut's server, and no record is
-  made for it, so the new leader's declared move later is taken as for any moved home. Until then the
+  made for it, so the new leader's declared move later is taken as for any moved home. On a machine
+  whose one service leads that Walnut (the old leader running as its own service), the spec is kept
+  and not started (`host-server-core.ts`, status `held: 'leads'`): no follower of the Walnut it leads
+  runs here while it leads, and the launcher's next start, as that home's follower, runs it from the
+  kept file; a rollback or a leave removes it by its name. A follower set up under a home that another
+  Walnut registers later (`leader.configure`) is removed then, with a warning in the daemon's log, and
+  the Walnut that set it up hears why at its next look (`otherHomeRefusal`). Until then the
   follower of that home reads its Walnut's record under that Walnut's canonical home here
   (`follower-entry-core.ts recordHomeOf`). A Walnut that leaves the daemon (a service set move or leave,
   `daemon-leave.ts` follower duty, `everyHome`) takes its followers under every home with it, this one

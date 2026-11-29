@@ -95,6 +95,12 @@ export interface HostServerStatus {
   program?: HostServerProgram
   /** While the fallback runs: since when, until when, and the primary's last error. */
   fallback?: { since: number; until: number; lastError?: string }
+  /**
+   * Kept on purpose and not started (state 'off'): this machine leads the Walnut it follows, under another
+   * of that Walnut's homes (a leader switch's old machine before its handover). Nothing is wrong with it;
+   * it runs once this machine's service no longer leads that Walnut.
+   */
+  held?: 'leads'
 }
 
 interface ChildLike {
@@ -594,6 +600,7 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
       ...(e.report ? { report: e.report, reportedAt: e.reportedAt, reportAgeMs: Math.max(0, deps.now() - (e.reportedAt ?? 0)) } : {}),
       ...(e.spec.fallback ? { program: e.program } : {}),
       ...(e.fallback ? { fallback: e.fallback } : {}),
+      ...(deps.leads && e.spec.walnutId === deps.leads && e.state === 'off' ? { held: 'leads' as const } : {}),
     }
   }
 
@@ -662,8 +669,19 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
     if (!sameHome(asked.home, home)) throw new Error('server.configure: the spec belongs to another Walnut')
     // Kept under the home it was set up with: the one a service's mode file names (service-mode.ts).
     const spec: HostServerSpec = { ...asked, home: key }
-    if (deps.leads && spec.walnutId === deps.leads) throw new Error(`server.configure: this machine leads Walnut ${deps.leads}; no follower of it runs here`)
+    // A follower of the Walnut this machine leads, under another of its homes (a leader switch's old machine
+    // sets up the new leader's before its handover): kept, never started while this machine leads it. Its
+    // next start, once this machine no longer leads (the launcher's serve), runs it from the kept file.
+    const held = !!deps.leads && spec.walnutId === deps.leads
     checkDataDirs(spec, key)
+    if (held) {
+      if (prev) { if (prev.backTimer) { deps.clearTimer(prev.backTimer); prev.backTimer = undefined } stopRun(prev) }
+      const e: Entry = { spec, file: prev?.file ?? specFile(key), token: prev?.token ?? deps.randomToken(), state: 'off', since: deps.now(), restarts: 0, attempt: 0, gen: prev ? prev.gen + 1 : 0, program: 'primary', exitTimes: [] }
+      save(e)
+      entries.set(key, e)
+      deps.log('info', 'host server: kept, not started: this machine leads this Walnut', { home: key, walnutId: spec.walnutId })
+      return statusOf(e)
+    }
     if (prev && runKey(prev.spec) === runKey(spec)) {
       if (JSON.stringify(prev.spec.settings) !== JSON.stringify(spec.settings)) {
         prev.spec = spec
@@ -717,6 +735,8 @@ export function createHostServerSupervisor(deps: HostServerDeps) {
         continue
       }
       if (deps.leads && spec.walnutId === deps.leads) {
+        // Another home's is kept, not started (configure's `held`), so a removal by any of its names finds it.
+        if (!isSelf(spec.home)) entries.set(spec.home, { spec, file, token, state: 'off', since: deps.now(), restarts: 0, attempt: 0, gen: 0, program: 'primary', exitTimes: [] })
         deps.log('info', 'host server: this machine leads this Walnut; its follower is not started', { home: spec.home, walnutId: spec.walnutId })
         continue
       }

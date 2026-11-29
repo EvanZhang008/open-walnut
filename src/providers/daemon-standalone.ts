@@ -2678,6 +2678,15 @@ function cmdLeaderConfigure(ws: ServerWebSocket<WsData>, id: number, cmd: Record
   try {
     const rec = leaderBook.configure({ home: cmd.home as string, walnutId: cmd.walnutId as string, backup: cmd.backup === true, drains: cmd.drains })
     bindGatewayClientHome(ws, rec.home)
+    // A follower another Walnut set up under this home before this Walnut registered it here (otherHomeRefusal
+    // takes a home with no record): it would read this Walnut's leader view and journal, so it goes now.
+    const kept = hostServers.keptWalnutId(rec.home)
+    if (kept && kept !== cmd.walnutId) {
+      hostServers.configure(rec.home, null)
+      followerSaidOnline.delete(rec.home)
+      followerTakenBy.set(rec.home, { from: kept, by: cmd.walnutId as string })
+      logMsg('warn', 'host server: removed another Walnut\'s follower kept under a home this Walnut now registers', { walnut: walnutScope.label(rec.home), kept })
+    }
     const notTaken = moveNotTaken.get(cmd)
     // A home a declared move made an alias: the server hears the home this host keeps its Walnut
     // under, the one its words to this host's service name (one-service-mode.ts serviceModeAsk).
@@ -3415,6 +3424,9 @@ function freshServerLink(ws: object): boolean {
  * another Walnut is kept for it; (3) nothing makes a leader record for it (only leader.configure does), so the
  * new leader's own declared move later makes it an alias of `bound` as for any moved home.
  */
+/** A home whose follower of one Walnut went when another Walnut registered it (cmdLeaderConfigure): the first one's refusal says why. */
+const followerTakenBy = new Map<string, { from: string; by: string }>()
+
 function otherHomeRefusal(bound: string, home: string, specWalnutId?: unknown): string | null {
   const own = leaderBook.recordOf(bound)?.walnutId
   if (!own) return 'send leader.configure for this Walnut first'
@@ -3424,7 +3436,10 @@ function otherHomeRefusal(bound: string, home: string, specWalnutId?: unknown): 
   // Every leader record here whose home is `home` by the supervisor's one rule (an alias, a real path).
   for (const h of leaderBook.homes()) {
     const there = leaderBook.recordOf(h)?.walnutId
-    if (there && there !== own && hostServers.isSameHome(h, home)) return `${home} is the data dir of another Walnut here (${there})`
+    if (there && there !== own && hostServers.isSameHome(h, home)) {
+      const taken = followerTakenBy.get(h)
+      return `${home} is the data dir of another Walnut here (${there})${taken?.from === own && taken.by === there ? `: it registered that home after this Walnut's follower was set up under it, so that follower was removed` : ''}`
+    }
   }
   if (kept && kept !== own) return `the server kept for ${home} is another Walnut's (${kept})`
   // The data dir of another Walnut's server here (walnutOf): a second person's Walnut on a shared daemon has no leader record here.
