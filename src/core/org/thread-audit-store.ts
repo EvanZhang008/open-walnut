@@ -2,8 +2,11 @@
  * What the thread check (thread-audit.ts) remembers, in `WALNUT_HOME/org/thread-audit.json`:
  *   nodes   per node: when it was last checked, the findings told to it (a key told is not told
  *           again for TELL_AGAIN_MS, and is counted fixed once a later pass no longer finds it), and
- *           the model's verdict on each pair it judged (kept while the two cards read the same, at
- *           most TELL_AGAIN_MS, so an unchanged pair costs no second call);
+ *           the model's verdict on each pair it judged (used again while the two cards read the same,
+ *           at most TELL_AGAIN_MS, so an unchanged pair costs no second call), and with it the record
+ *           he reads (thread-dup-record.ts): both cards as they were, what nominated the pair, the
+ *           second read, and what came of it; kept JUDGED_KEPT_MS, at most JUDGED_MAX a node. And the
+ *           node's last proposal by meaning (thread-audit-meaning.ts);
  *   days    per day (UTC) and per node: passes, findings found, told and seen fixed per kind, the
  *           model calls made and their milliseconds. Kept DAYS_KEPT days. These counts are how the
  *           other parts of the Threads plan are judged (2026-11-25).
@@ -12,10 +15,15 @@
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
-import { AUDIT_KINDS, TELL_AGAIN_MS, type AuditFinding, type AuditKind, type PairVerdict } from './thread-audit-rules.js';
+import { AUDIT_KINDS, TELL_AGAIN_MS, type AuditCard, type AuditFinding, type AuditKind, type PairVerdict } from './thread-audit-rules.js';
+import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, type DupHow, type DupReason, type DupSource } from './thread-dup-words.js';
+import type { MeaningProposal } from './thread-audit-meaning.js';
 
 export const DAYS_KEPT = 60;
 const DAY_MS = 24 * 3_600_000;
+/** How long a judged pair stays on record, and how many a node keeps (newest first). */
+export const JUDGED_KEPT_MS = 30 * DAY_MS;
+export const JUDGED_MAX = 300;
 
 export type KindCounts = Record<AuditKind, number>;
 export interface DayCounts { passes: number; found: KindCounts; reported: KindCounts; fixed: KindCounts; calls: number; callMs: number }
@@ -23,9 +31,60 @@ export interface NodeAudit {
   lastPassAt?: string;
   /** `on`: a repeat's thread ids that are the node's own (a merge removes one from its file). */
   told: Record<string, { kind: AuditKind; at: string; on?: string[] }>;
-  judged: Record<string, { verdict: PairVerdict; sig: string; at: string; reason?: string }>;
+  judged: Record<string, JudgedPair>;
   /** The last note that rides the node's next message: its session and the findings it holds (thread-audit.ts unreadRide). */
   ride?: { sid: string; keys: string[] };
+  /** Its last proposal by meaning (thread-audit-meaning.ts): no new call while its cards read the same. */
+  proposal?: MeaningProposal;
+}
+
+/**
+ * One pair the judge read. verdict, sig, at and reason are what every release reads (the verdict
+ * cache); the rest is the record (2026-11-29), each field optional so an older file reads as before
+ * and an older release keeps them as they are.
+ */
+export interface JudgedPair {
+  verdict: PairVerdict;
+  sig: string;
+  at: string;
+  reason?: string;
+  /** Both cards as they were when judged: `a` the node's own. */
+  cards?: [AuditCard, AuditCard];
+  /** What nominated the pair. */
+  by?: DupSource;
+  /** The second read of a pair judged the same (threads_auto_merge): MERGE or KEEP, on cards that read as `sig`. */
+  second?: { verdict: 'merge' | 'keep'; sig: string; at: string; reason?: string };
+  outcome?: DupOutcome;
+}
+
+/** What came of a judged pair, and when: one card now (by Walnut or by the node, `into`), told to the node, or left, with why. */
+export interface DupOutcome { how: DupHow; at: string; by?: 'walnut' | 'node'; into?: string; code?: DupReason; detail?: string }
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isCard = (c: unknown): c is AuditCard => !!c && typeof c === 'object' && isStr((c as AuditCard).id) && isStr((c as AuditCard).taskId);
+
+/** A judged pair as read: a malformed record field is left out, the verdict and anything unknown kept. Pure. */
+function normalizeJudged(raw: unknown): JudgedPair | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const j = { ...(raw as JudgedPair) };
+  if (!Array.isArray(j.cards) || j.cards.length !== 2 || !j.cards.every(isCard)) delete j.cards;
+  if (j.by !== undefined && !(DUP_SOURCES as readonly string[]).includes(j.by)) delete j.by;
+  if (j.second !== undefined && !(j.second && (j.second.verdict === 'merge' || j.second.verdict === 'keep') && isStr(j.second.sig))) delete j.second;
+  const o = j.outcome;
+  if (o !== undefined && !(o && (DUP_HOWS as readonly string[]).includes(o.how) && isStr(o.at) && (o.code === undefined || (DUP_REASONS as readonly string[]).includes(o.code)))) delete j.outcome;
+  return j;
+}
+
+/** A proposal as read, or none. Pure. */
+function normalizeProposal(raw: unknown): MeaningProposal | undefined {
+  const p = raw as MeaningProposal | undefined;
+  if (!p || !isStr(p.sig) || !isStr(p.at) || !Array.isArray(p.pairs)) return undefined;
+  return { sig: p.sig, at: p.at, pairs: p.pairs.filter((x): x is [string, string] => Array.isArray(x) && x.length === 2 && isStr(x[0]) && isStr(x[1])) };
+}
+
+/** The verdict on record still stands for a pair whose cards read as `sig` now: no second call. Pure. */
+export function verdictHolds(j: Pick<JudgedPair, 'sig' | 'at'> | undefined, sig: string, now: number): boolean {
+  return !!j && j.sig === sig && now - Date.parse(j.at) < TELL_AGAIN_MS;
 }
 export interface AuditFile { version: 1; nodes: Record<string, NodeAudit>; days: Record<string, Record<string, DayCounts>> }
 
@@ -40,7 +99,13 @@ export function normalizeAudit(raw: unknown): AuditFile {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<AuditFile>;
   const obj = <T>(v: unknown): Record<string, T> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, T> : {});
   const nodes: Record<string, NodeAudit> = {};
-  for (const [id, n] of Object.entries(obj<Partial<NodeAudit>>(r.nodes))) nodes[id] = { ...n, told: obj(n?.told), judged: obj(n?.judged) };
+  for (const [id, n] of Object.entries(obj<Partial<NodeAudit>>(r.nodes))) {
+    const judged: Record<string, JudgedPair> = {};
+    for (const [key, j] of Object.entries(obj<unknown>(n?.judged))) { const v = normalizeJudged(j); if (v) judged[key] = v; }
+    const { proposal: rawProposal, ...rest } = n ?? {};
+    const proposal = normalizeProposal(rawProposal);
+    nodes[id] = { ...rest, told: obj(n?.told), judged, ...(proposal ? { proposal } : {}) };
+  }
   return { version: 1, nodes, days: obj(r.days) };
 }
 
@@ -68,14 +133,18 @@ export function settleTold(node: NodeAudit, found: readonly AuditFinding[], stan
   return { node: { ...node, told }, fixed };
 }
 
-/** Drops days past DAYS_KEPT, verdicts past TELL_AGAIN_MS and nodes not checked in DAYS_KEPT days. Pure. */
+/** Drops days past DAYS_KEPT, judged pairs past JUDGED_KEPT_MS (and past the newest JUDGED_MAX) and nodes not checked in DAYS_KEPT days. Pure. */
 export function trimAudit(file: AuditFile, now: number): AuditFile {
   const oldestDay = dayOf(now - (DAYS_KEPT - 1) * DAY_MS);
   const days = Object.fromEntries(Object.entries(file.days).filter(([d]) => d >= oldestDay));
   const nodes: Record<string, NodeAudit> = {};
   for (const [id, n] of Object.entries(file.nodes)) {
     if (n.lastPassAt && now - Date.parse(n.lastPassAt) > DAYS_KEPT * DAY_MS) continue;
-    const judged = Object.fromEntries(Object.entries(n.judged).filter(([, j]) => now - Date.parse(j.at) < TELL_AGAIN_MS));
+    // Kept past TELL_AGAIN_MS as his record; a verdict that old is asked again (verdictHolds).
+    const judged = Object.fromEntries(Object.entries(n.judged)
+      .filter(([, j]) => now - Date.parse(j.at) < JUDGED_KEPT_MS)
+      .sort(([, x], [, y]) => y.at.localeCompare(x.at))
+      .slice(0, JUDGED_MAX));
     nodes[id] = { ...n, judged };
   }
   return { ...file, days, nodes };

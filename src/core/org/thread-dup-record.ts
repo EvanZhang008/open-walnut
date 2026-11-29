@@ -1,0 +1,176 @@
+/**
+ * The record he reads of the thread check's duplicate pairs (2026-11-29, the user could not see
+ * which two cards were judged one matter, by whom, what was done, or why not): each judged pair of a
+ * node (thread-audit-store.ts `judged`, no map of its own) keeps both cards as they were, what
+ * nominated it, the verdict and reason, the second read, and what came of it: one card (merged by
+ * Walnut, or by the node: its two cards became one thread since, threadIdNow / `was`), told to the
+ * node and still open, or left as two cards with the named reason. The words are thread-dup-words.ts.
+ *
+ * Read with GET /api/v1/tasks/:id/threads/duplicates (thread-audit-v1.ts) and the op thread_audit
+ * (`duplicates: true`): newest first, the last 7 days by default.
+ */
+import type { AuditCard, RepeatCandidate } from './thread-audit-rules.js';
+import type { PairVerdict } from './thread-audit-rules.js';
+import { movedAway, threadIdNow, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { DUP_WORDS, reasonWords, type DupHow, type DupReason, type DupSource } from './thread-dup-words.js';
+import type { DupOutcome, JudgedPair, NodeAudit } from './thread-audit-store.js';
+
+type Files = ReadonlyMap<string, Pick<ThreadsFile, 'threads'>>;
+const DAY_MS = 24 * 3_600_000;
+
+const cardOf = (s: RepeatCandidate['a']): AuditCard =>
+  ({ id: s.thread.id, title: s.thread.title, state: s.thread.state, taskId: s.taskId, ...(s.taskTitle ? { taskTitle: s.taskTitle } : {}) });
+
+/** The record of a pair just judged: the verdict, both cards as they are, what nominated it; a second read on the same cards is kept. Pure. */
+export function judgedEntry(c: RepeatCandidate, v: { verdict: PairVerdict; reason: string }, sig: string, at: string, prev?: JudgedPair): JudgedPair {
+  return {
+    verdict: v.verdict, sig, at, ...(v.reason ? { reason: v.reason } : {}),
+    cards: [cardOf(c.a), cardOf(c.b)], by: c.why,
+    ...(prev?.second && prev.second.sig === sig && v.verdict === 'same' ? { second: prev.second } : {}),
+  };
+}
+
+/** The pair's two cards: as recorded, or (an older record) its ids on the node. Pure. */
+export function pairCards(key: string, j: Pick<JudgedPair, 'cards'>, node: string): [AuditCard, AuditCard] {
+  if (j.cards) return j.cards;
+  const [x, y] = key.slice('repeat:'.length).split('+');
+  return [{ id: x ?? '', title: '', state: '', taskId: node }, { id: y ?? '', title: '', state: '', taskId: node }];
+}
+
+/** The thread both cards of the pair are now, on a file that holds it, or null while they are two. Pure. */
+export function oneThreadNow(cards: readonly [AuditCard, AuditCard], files: Files): string | null {
+  for (const taskId of new Set(cards.map((c) => c.taskId))) {
+    const file = files.get(taskId);
+    if (!file) continue;
+    const [x, y] = cards.map((c) => threadIdNow(file, c.id));
+    if (x === y && file.threads.some((t) => t.id === x && !movedAway(t))) return x;
+  }
+  return null;
+}
+
+export interface OutcomeContext {
+  now: number;
+  node: string;
+  /** The pairs judged the same among this pass's candidates (both cards open). */
+  current: ReadonlySet<string>;
+  /** The node's told findings after the pass (thread-audit-store.ts settleTold). */
+  told: NodeAudit['told'];
+  /** Pairs Walnut made one card this pass: key to the thread kept. */
+  merged: ReadonlyMap<string, string>;
+  /** Pairs Walnut could have merged and did not, with why. */
+  held: ReadonlyMap<string, { code: DupReason; detail?: string }>;
+  /** The threads of the tasks the pass read (treeOpenThreads: whole files). */
+  files: Files;
+}
+
+const same = (o: DupOutcome | undefined, how: DupHow, code?: DupReason): boolean => !!o && o.how === how && o.code === code;
+
+/** Each judged pair's outcome after a pass. Pure. */
+export function settleOutcomes(judged: Readonly<Record<string, JudgedPair>>, ctx: OutcomeContext): Record<string, JudgedPair> {
+  const at = new Date(ctx.now).toISOString();
+  const out: Record<string, JudgedPair> = {};
+  for (const [key, j] of Object.entries(judged)) {
+    const o = j.outcome;
+    let next: DupOutcome | undefined = o;
+    if (o?.how === 'merged') next = o;
+    else if (j.verdict !== 'same') {
+      const code: DupReason = j.verdict === 'different' ? 'judged_different' : 'judged_unsure';
+      next = same(o, 'left', code) ? o : { how: 'left', at: j.at, code };
+    } else if (ctx.merged.has(key)) next = { how: 'merged', at, by: 'walnut', into: ctx.merged.get(key) };
+    else {
+      const into = oneThreadNow(pairCards(key, j, ctx.node), ctx.files);
+      if (into) next = { how: 'merged', at, by: 'node', into };
+      else if (ctx.current.has(key)) {
+        const h = ctx.held.get(key);
+        const told = ctx.told[key]?.at;
+        const how: DupHow = told ? 'told' : 'left';
+        const code = told ? h?.code : h?.code ?? 'not_told';
+        next = same(o, how, code) && o?.detail === h?.detail ? o : { how, at: told ?? at, ...(code ? { code } : {}), ...(h?.detail ? { detail: h.detail } : {}) };
+      }
+    }
+    out[key] = next ? { ...j, outcome: next } : j;
+  }
+  return out;
+}
+
+export type CardNow = 'open' | 'closed' | 'merged' | 'moved' | 'gone';
+export interface DupRowCard extends AuditCard {
+  /** Where the card is now: open, closed, merged into another (`into`), moved to another task (`into.taskId`), or gone. */
+  now: CardNow;
+  into?: { id: string; taskId: string; title?: string };
+}
+export interface DupRow {
+  key: string;
+  cards: [DupRowCard, DupRowCard];
+  nominatedBy?: DupSource;
+  /** What nominated it, in words. */
+  nominated?: string;
+  verdict: PairVerdict;
+  reason?: string;
+  judgedAt: string;
+  second?: { verdict: 'merge' | 'keep'; reason?: string; at: string };
+  outcome: { how: DupHow; at: string; by?: 'walnut' | 'node'; into?: string; code?: DupReason; why?: string };
+}
+
+/** Where one card is now, read from the thread files (`read`: one task's file, or null). */
+async function whereNow(card: AuditCard, read: (taskId: string) => Promise<Pick<ThreadsFile, 'threads'> | null>): Promise<Pick<DupRowCard, 'now' | 'into'>> {
+  const file = await read(card.taskId);
+  if (!file) return { now: 'gone' };
+  const title = (f: Pick<ThreadsFile, 'threads'>, id: string) => f.threads.find((t: OrgThread) => t.id === id)?.title;
+  const t = file.threads.find((x) => x.id === card.id);
+  if (t && !t.closed) return { now: 'open' };
+  if (t?.movedTo) {
+    const there = await read(t.movedTo.task);
+    const id = t.movedTo.merged ?? (there ? threadIdNow(there, card.id) : card.id);
+    if (id !== card.id) return { now: 'merged', into: { id, taskId: t.movedTo.task, ...(there && title(there, id) ? { title: title(there, id) } : {}) } };
+    return { now: 'moved', into: { id, taskId: t.movedTo.task } };
+  }
+  if (t) return { now: 'closed' };
+  const id = threadIdNow(file, card.id);
+  return id !== card.id ? { now: 'merged', into: { id, taskId: card.taskId, ...(title(file, id) ? { title: title(file, id) } : {}) } } : { now: 'gone' };
+}
+
+/** A pair's outcome as he reads it, for an older record too. Pure. */
+export function outcomeOf(key: string, j: JudgedPair, told: NodeAudit['told']): DupRow['outcome'] {
+  const o: DupOutcome = j.outcome ?? (j.verdict !== 'same'
+    ? { how: 'left', at: j.at, code: j.verdict === 'different' ? 'judged_different' : 'judged_unsure' }
+    : told[key] ? { how: 'told', at: told[key].at } : { how: 'left', at: j.at, code: 'not_told' });
+  return { how: o.how, at: o.at, ...(o.by ? { by: o.by } : {}), ...(o.into ? { into: o.into } : {}), ...(o.code ? { code: o.code, why: reasonWords(o.code, o.detail) } : {}) };
+}
+
+export interface DupRowsOpts { days: number; all?: boolean; limit?: number }
+
+/** The node's judged pairs of the last `days` days, newest first (only the ones judged the same unless `all`). Reads thread files. */
+export async function dupRows(node: string, audit: NodeAudit | undefined, opts: DupRowsOpts, now: number, readFile: (taskId: string) => Promise<Pick<ThreadsFile, 'threads'> | null>): Promise<DupRow[]> {
+  if (!audit) return [];
+  const from = now - Math.max(1, opts.days) * DAY_MS;
+  const cache = new Map<string, Promise<Pick<ThreadsFile, 'threads'> | null>>();
+  const read = (taskId: string) => { let p = cache.get(taskId); if (!p) { p = readFile(taskId).catch(() => null); cache.set(taskId, p); } return p; };
+  const entries = Object.entries(audit.judged)
+    .filter(([, j]) => Date.parse(j.at) >= from && (opts.all || j.verdict === 'same'))
+    .sort(([, x], [, y]) => y.at.localeCompare(x.at))
+    .slice(0, opts.limit ?? 100);
+  const rows: DupRow[] = [];
+  for (const [key, j] of entries) {
+    const cards = pairCards(key, j, node);
+    const [a, b] = await Promise.all(cards.map(async (c) => ({ ...c, ...(await whereNow(c, read)) })));
+    rows.push({
+      key, cards: [a, b],
+      ...(j.by ? { nominatedBy: j.by, nominated: DUP_WORDS.sources[j.by] } : {}),
+      verdict: j.verdict, ...(j.reason ? { reason: j.reason } : {}), judgedAt: j.at,
+      ...(j.second ? { second: { verdict: j.second.verdict, at: j.second.at, ...(j.second.reason ? { reason: j.second.reason } : {}) } } : {}),
+      outcome: outcomeOf(key, j, audit.told),
+    });
+  }
+  return rows;
+}
+
+/** GET /api/v1/tasks/:id/threads/duplicates: the switches and the node's rows. */
+export async function duplicateRows(taskId: string, opts: DupRowsOpts, now = Date.now()): Promise<{ on: boolean; autoMerge: boolean; rows: DupRow[] }> {
+  const [{ readAudit }, { threadAuditOn }, { autoMergeOn }, { readThreads }] = await Promise.all([
+    import('./thread-audit-store.js'), import('./thread-audit.js'), import('./thread-audit-merge.js'), import('./threads-store.js'),
+  ]);
+  const [audit, on, autoMerge] = await Promise.all([readAudit(), threadAuditOn(), autoMergeOn()]);
+  const rows = await dupRows(taskId, audit.nodes[taskId], opts, now, (id) => readThreads(id));
+  return { on, autoMerge, rows };
+}

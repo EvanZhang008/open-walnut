@@ -1,8 +1,10 @@
 /**
  * What the thread check remembers and counts (src/core/org/thread-audit-store.ts): a told finding
  * stays while it is found, is counted fixed once it is not, the day rows add up per node and kind,
- * and days past 60, verdicts past 14 days and nodes not checked in 60 days are dropped. Pure, plus
- * one locked write through a temp home.
+ * and days past 60, judged pairs past 30 days (or past the newest 300 of a node) and nodes not checked
+ * in 60 days are dropped; a verdict past 14 days is kept on record but asked again. An older file
+ * reads as before, and the previous release reads a file this one wrote. Pure, plus one locked write
+ * through a temp home.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -11,7 +13,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-au
 
 import type { AuditFinding } from '../../../src/core/org/thread-audit-rules.js'
 import {
-  DAYS_KEPT, countsView, dayOf, emptyNode, normalizeAudit, readAudit, recordPass, settleTold, trimAudit, updateAudit, zeroKinds, type AuditFile,
+  DAYS_KEPT, JUDGED_MAX, countsView, dayOf, emptyNode, normalizeAudit, readAudit, recordPass, settleTold, trimAudit, updateAudit, verdictHolds, zeroKinds, type AuditFile, type JudgedPair,
 } from '../../../src/core/org/thread-audit-store.js'
 
 const NOW = Date.parse('2026-11-25T12:00:00Z')
@@ -53,7 +55,7 @@ describe('the day rows', () => {
     expect(countsView(file, { days: 7, task: 'none' }, NOW).days).toEqual([])
   })
 
-  it('keeps 60 days: older days, verdicts past 14 days and nodes not checked in 60 days go', () => {
+  it('keeps 60 days: older days, judged pairs past 30 days and nodes not checked in 60 days go', () => {
     const old = new Date(NOW - (DAYS_KEPT + 1) * DAY).toISOString()
     const file: AuditFile = {
       version: 1,
@@ -63,18 +65,88 @@ describe('the day rows', () => {
         kept: { ...emptyNode(), lastPassAt: new Date(NOW).toISOString(), judged: {
           'repeat:a+b': { verdict: 'same', sig: 's', at: new Date(NOW - 15 * DAY).toISOString() },
           'repeat:c+d': { verdict: 'different', sig: 's', at: new Date(NOW - 13 * DAY).toISOString() },
+          'repeat:e+f': { verdict: 'same', sig: 's', at: new Date(NOW - 31 * DAY).toISOString() },
         } },
       },
     }
     const t = trimAudit(file, NOW)
     expect(Object.keys(t.days).sort()).toEqual([dayOf(NOW - (DAYS_KEPT - 1) * DAY), dayOf(NOW)])
     expect(Object.keys(t.nodes)).toEqual(['kept'])
-    expect(Object.keys(t.nodes.kept.judged)).toEqual(['repeat:c+d'])
+    expect(Object.keys(t.nodes.kept.judged).sort()).toEqual(['repeat:a+b', 'repeat:c+d'])
+    // On record past 14 days, but no longer the verdict: the pair is asked again.
+    expect(verdictHolds(t.nodes.kept.judged['repeat:a+b'], 's', NOW)).toBe(false)
+    expect(verdictHolds(t.nodes.kept.judged['repeat:c+d'], 's', NOW)).toBe(true)
+    expect(verdictHolds(t.nodes.kept.judged['repeat:c+d'], 'other', NOW)).toBe(false)
+  })
+
+  it('keeps the newest JUDGED_MAX pairs of a node', () => {
+    const judged: Record<string, JudgedPair> = {}
+    for (let i = 0; i < JUDGED_MAX + 5; i++) judged[`repeat:a${i}+b${i}`] = { verdict: 'different', sig: 's', at: new Date(NOW - i * 60_000).toISOString() }
+    const t = trimAudit({ version: 1, days: {}, nodes: { n: { ...emptyNode(), lastPassAt: new Date(NOW).toISOString(), judged } } }, NOW)
+    const kept = Object.keys(t.nodes.n.judged)
+    expect(kept).toHaveLength(JUDGED_MAX)
+    expect(kept).toContain('repeat:a0+b0')
+    expect(kept).not.toContain(`repeat:a${JUDGED_MAX}+b${JUDGED_MAX}`)
   })
 
   it('a malformed file reads as empty, and a write goes through the lock', async () => {
     expect(normalizeAudit({ nodes: { x: { told: 'bad' } }, days: [] })).toEqual({ version: 1, nodes: { x: { told: {}, judged: {} } }, days: {} })
     await updateAudit((cur) => recordPass(cur, 'n1', emptyNode(), { found: [], reported: [], fixed: zeroKinds(), calls: 0, callMs: 0 }, Date.now()))
     expect((await readAudit()).nodes.n1.lastPassAt).toBeTruthy()
+  })
+})
+
+describe('the record across releases', () => {
+  const card = (id: string) => ({ id, title: `Card ${id}`, state: 'answered', taskId: 'n1', taskTitle: 'Orchard VP' })
+  const newer: JudgedPair = {
+    verdict: 'same', sig: 's1', at: new Date(NOW - DAY).toISOString(), reason: 'one gate latch',
+    cards: [card('th-a1'), card('th-b1')], by: 'meaning',
+    second: { verdict: 'merge', sig: 's1', at: new Date(NOW - DAY).toISOString(), reason: 'nothing lost' },
+    outcome: { how: 'merged', at: new Date(NOW - DAY).toISOString(), by: 'walnut', into: 'th-b1' },
+  }
+
+  it('an older file (no record fields, no proposal) reads as before', () => {
+    const older = { version: 1, days: {}, nodes: { n1: { lastPassAt: new Date(NOW).toISOString(), told: {}, judged: { 'repeat:th-a1+th-b1': { verdict: 'same', sig: 's1', at: new Date(NOW).toISOString(), reason: 'r' } } } } }
+    const read = normalizeAudit(JSON.parse(JSON.stringify(older)))
+    expect(read.nodes.n1.judged['repeat:th-a1+th-b1']).toEqual({ verdict: 'same', sig: 's1', at: new Date(NOW).toISOString(), reason: 'r' })
+    expect(read.nodes.n1.proposal).toBeUndefined()
+  })
+
+  it('a newer file keeps its record; malformed record fields are left out, the verdict kept', () => {
+    const raw = { version: 1, days: {}, nodes: { n1: { told: {}, judged: {
+      'repeat:th-a1+th-b1': newer,
+      'repeat:th-c1+th-d1': { verdict: 'same', sig: 's2', at: new Date(NOW).toISOString(), cards: ['bad'], by: 'guess', outcome: { how: 'vanished', at: 'x' }, second: { verdict: 'maybe' } },
+      'repeat:th-e1+th-f1': 'not a pair',
+    }, proposal: { sig: 'p1', at: new Date(NOW).toISOString(), pairs: [['th-a1', 'th-b1'], ['only-one'], 7] } } } }
+    const read = normalizeAudit(JSON.parse(JSON.stringify(raw)))
+    expect(read.nodes.n1.judged['repeat:th-a1+th-b1']).toEqual(newer)
+    expect(read.nodes.n1.judged['repeat:th-c1+th-d1']).toEqual({ verdict: 'same', sig: 's2', at: new Date(NOW).toISOString() })
+    expect(read.nodes.n1.judged['repeat:th-e1+th-f1']).toBeUndefined()
+    expect(read.nodes.n1.proposal).toEqual({ sig: 'p1', at: new Date(NOW).toISOString(), pairs: [['th-a1', 'th-b1']] })
+  })
+
+  it('the previous release reads a file this one wrote: its normalize and trim keep the verdicts and the record as they are', () => {
+    // The previous release's reader, as it shipped (thread-audit-store.ts before 2026-11-29).
+    const prevNormalize = (raw: any) => {
+      const obj = (v: unknown): Record<string, any> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, any> : {})
+      const nodes: Record<string, any> = {}
+      for (const [id, n] of Object.entries(obj(raw?.nodes))) nodes[id] = { ...n, told: obj(n?.told), judged: obj(n?.judged) }
+      return { version: 1, nodes, days: obj(raw?.days) }
+    }
+    const prevTrim = (file: any, now: number) => {
+      const nodes: Record<string, any> = {}
+      for (const [id, n] of Object.entries<any>(file.nodes)) nodes[id] = { ...n, judged: Object.fromEntries(Object.entries<any>(n.judged).filter(([, j]) => now - Date.parse(j.at) < 14 * DAY)) }
+      return { ...file, nodes }
+    }
+    const written = recordPass(empty(), 'n1', { ...emptyNode(), judged: { 'repeat:th-a1+th-b1': newer }, proposal: { sig: 'p1', at: new Date(NOW).toISOString(), pairs: [['th-a1', 'th-b1']] } },
+      { found: [], reported: [], fixed: zeroKinds(), calls: 2, callMs: 10 }, NOW)
+    const prev = prevTrim(prevNormalize(JSON.parse(JSON.stringify(written))), NOW)
+    const j = prev.nodes.n1.judged['repeat:th-a1+th-b1']
+    // What the previous release reads of a verdict: the same fields, the same types.
+    expect([typeof j.verdict, typeof j.sig, typeof j.at, typeof j.reason]).toEqual(['string', 'string', 'string', 'string'])
+    expect(['same', 'different', 'unsure']).toContain(j.verdict)
+    // And it writes the rest back untouched (its spreads), so going forward again finds the record.
+    expect(normalizeAudit(JSON.parse(JSON.stringify(prev))).nodes.n1.judged['repeat:th-a1+th-b1']).toEqual(newer)
+    expect(prev.nodes.n1.proposal.sig).toBe('p1')
   })
 })

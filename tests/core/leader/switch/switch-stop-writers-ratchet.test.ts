@@ -375,6 +375,7 @@ const EVENT_GATES: Record<string, string> = {
   'src/providers/daemon-connection.ts': 'a host\'s unsolicited events (session records, the queue, relayed sends, the offline journal): handleFrame',
   'src/core/offline-handover.ts': 'the offline journal\'s drain into session-requests.json and tasks (a link event): runOfflineHandover',
   'src/core/org/thread-audit.ts': 'a thread audit pass in flight (one model call a node), checked before each node; its clock itself is stopped by stopServer',
+  'src/core/org/thread-audit-merge.ts': 'the merges of a thread audit pass in flight, checked before each merge',
   'src/core/deferred-door-work.ts': 'the retry of deferred outward work (a re-arming timer)',
   'src/core/private-tasks/kept-digest.ts': 'the kept digest\'s two timers (re-arming)',
   'src/core/sessions/session-stop.ts': 'a session stop\'s retry and its fail deadline (each re-arms)',

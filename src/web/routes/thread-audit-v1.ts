@@ -7,14 +7,20 @@
  *                                                     newest day first, N days (default 7, at most 60), one node with `task`
  *   POST /api/v1/thread-audit/run { task }            one pass for that node now: { ran, why?, found, told: [{ kind, key, thread, other?, why }],
  *                                                     fixed, delivery, pairs, calls, callMs }; with the switch off { ran: false, why: "off" }
+ *   GET  /api/v1/tasks/:id/threads/duplicates[?days=N][&all=1][&limit=N]
+ *                                                     { task_id, on, auto_merge, rows: [{ key, cards: [a, b], nominatedBy?, nominated?, verdict,
+ *                                                     reason?, judgedAt, second?, outcome: { how, at, by?, into?, code?, why? } }] }:
+ *                                                     the node's pairs the check judged one matter, newest first, of the last N days
+ *                                                     (default 7, at most 30), every verdict with `all`; each card { id, title, state,
+ *                                                     taskId, taskTitle?, now: open|closed|merged|moved|gone, into? } (core/org/thread-dup-record.ts)
  *
- * Both answer 503 primary_only on a replica (threads live on the leader). The read answers within
+ * All answer 503 primary_only on a replica (threads live on the leader). The reads answer within
  * READ_DEADLINE_MS or 503 busy; the run answers within RUN_HOLD_MS (sooner when its caller stops
  * waiting sooner) or 202 { running: true }: the pass goes on, its counts show on the read.
  */
 import { Router, type Request, type Response } from 'express'
 import { followerName, isFollower } from '../../core/server-role.js'
-import { body, resolveTask, RouteError } from './board-v1.js'
+import { body, param, resolveTask, RouteError } from './board-v1.js'
 import { sendV1Error } from './v1-control-relay.js'
 import { sendOwnAnswer } from '../middleware/coded-refusal-answer.js'
 import { ANSWER_BY_HEADER, parseAnswerBy } from '../../lib/answer-by.js'
@@ -86,5 +92,21 @@ threadAuditV1Router.post('/thread-audit/run', async (req: Request, res: Response
       return
     }
     res.json(out)
+  } catch (err) { fail(req, res, err) }
+})
+
+threadAuditV1Router.get('/tasks/:id/threads/duplicates', async (req: Request, res: Response) => {
+  try {
+    if (isFollower()) { primaryOnly(res); return }
+    const days = Number(req.query.days ?? 7)
+    if (!Number.isInteger(days) || days < 1 || days > 30) throw new RouteError(400, 'bad_request', '`days` must be a whole number from 1 to 30')
+    const limit = Number(req.query.limit ?? 100)
+    if (!Number.isInteger(limit) || limit < 1 || limit > 300) throw new RouteError(400, 'bad_request', '`limit` must be a whole number from 1 to 300')
+    const all = req.query.all === '1' || req.query.all === 'true'
+    const task = await resolveTask(param(req.params.id))
+    const { duplicateRows } = await import('../../core/org/thread-dup-record.js')
+    const out = await within(duplicateRows(task.id, { days, all, limit }), READ_DEADLINE_MS)
+    if (out === TIMED_OUT) { sendV1Error(res, 503, 'busy', 'The thread check\'s record could not be read in time: try again.'); return }
+    res.json({ task_id: task.id, on: out.on, auto_merge: out.autoMerge, rows: out.rows })
   } catch (err) { fail(req, res, err) }
 })

@@ -1279,6 +1279,13 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   { running: true }` past 8 s, or sooner when the caller's `x-walnut-answer-by` is sooner: the
   check goes on and its counts show on the read). Both are leader only (`503 primary_only` on a replica); the read
   answers `503 busy` past 5 s. Op `thread_audit`.
+  `GET /api/v1/tasks/:id/threads/duplicates[?days=N][&all=1][&limit=N]` (additive, 2026-11-29) answers
+  `{ task_id, on, auto_merge, rows }`: the node's pairs the check judged one matter, newest first, of
+  the last N days (1 to 30, default 7; every verdict with `all`), each `{ key, cards: [a, b],
+  nominatedBy?, nominated?, verdict, reason?, judgedAt, second?, outcome: { how, at, by?, into?, code?,
+  why? } }`, where a card is `{ id, title, state, taskId, taskTitle?, now, into? }` and `now` is
+  `open`, `closed`, `merged`, `moved` or `gone`. Leader only; `503 busy` past 5 s. Op `thread_audit`
+  with `duplicates: true`.
 - Director (additive, 2026-11-20): `PATCH /api/v1/tasks/:id` also accepts `director`:
   `"yes"` makes the task a Director under its VP even with no team, `"no"` keeps a leader
   from being one, `"auto"` or `null` goes back to the default (the field is then absent;

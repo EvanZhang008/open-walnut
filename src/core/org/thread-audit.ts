@@ -3,8 +3,12 @@
  * the agent. But we have an extra agent that scans once, maybe Haiku, periodically"). Every
  * AUDIT_EVERY_MS each node that keeps Threads and has open ones is read once, one node at a time:
  * the rules of thread-audit-rules.ts find stale, thin and unasked cards and pick candidate pairs,
- * and ONE fast-model call per node says which pairs are one subject. It only reports: the node
- * hears what is new in one note, each finding with the call that fixes it, and fixes it itself.
+ * and ONE fast-model call per node says which pairs are one subject. A fourth source nominates
+ * pairs by meaning (thread-audit-meaning.ts: one more call, only when the node's cards changed).
+ * It reports: the node hears what is new in one note, each finding with the call that fixes it,
+ * and fixes it itself; with threads_auto_merge on, a pair judged one subject that a second read
+ * calls mergeable is merged by Walnut (thread-audit-merge.ts). Every judged pair is on record
+ * (thread-dup-record.ts).
  * A repeat or an unasked decision changes what he sees, so that note wakes the node (into its
  * session under the source `thread-audit`, as the re-check sends: a wait it interrupts comes back);
  * stale and thin ones ride its next message (status-riding.ts), carried into the next such note
@@ -37,10 +41,14 @@ import {
   AUDIT_JUDGE_SYSTEM, MAX_PAIRS, PASS_CALLS, auditNote, judgeInput, pairSig, pickToTell, readJudgement, repeatCandidates, repeatFinding,
   ruleFindings, wakesNode, type AuditFinding, type PairVerdict, type RepeatCandidate,
 } from './thread-audit-rules.js';
-import { emptyNode, readAudit, recordPass, settleTold, updateAudit, zeroKinds, type KindCounts, type NodeAudit } from './thread-audit-store.js';
+import { emptyNode, readAudit, recordPass, settleTold, updateAudit, verdictHolds, zeroKinds, type KindCounts, type NodeAudit } from './thread-audit-store.js';
+import { THREAD_AUDIT_SOURCE, auditRead, auditSeamSet, newMarker, setAuditReadOverride } from './thread-audit-call.js';
+import { proposeByMeaning } from './thread-audit-meaning.js';
+import { mergeSamePairs } from './thread-audit-merge.js';
+import { judgedEntry, settleOutcomes } from './thread-dup-record.js';
+import { reasonWords } from './thread-dup-words.js';
 
-/** The send source of the note (org-enabled.ts ORG_OFF_BLOCKED_SOURCES, task-wait-resume.ts). */
-export const THREAD_AUDIT_SOURCE = 'thread-audit';
+export { THREAD_AUDIT_SOURCE };
 const RIDE_KEY = 'thread-audit';
 const HOUR = 3_600_000;
 /** How often one node is checked, how often the clock looks, and how many nodes one look checks. */
@@ -61,12 +69,10 @@ export const SOON_QUIET_MAX_MS = 30 * 60_000;
 /** The changes after which two of a node's cards may say one thing: an answer landed, a line was written, threads were joined. */
 const SOON_KINDS: ReadonlySet<string> = new Set(['answered', 'updated', 'merged']);
 const BUS_NAME = 'org-thread-audit';
-/** The judge's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
-const JUDGE_DIRECT_MS = 30_000;
 
-/** Test seam: a vitest run never reaches a real model (the call fails, the rule findings still go). */
-let override: ((input: string) => Promise<string>) | null = null;
-export function setAuditJudgeOverride(fn: ((input: string) => Promise<string>) | null): void { override = fn; }
+/** Test seam of the pair judge: a vitest run never reaches a real model (the call fails, the rule findings still go). The other reads: setAuditReadOverride. */
+export function setAuditJudgeOverride(fn: ((input: string) => Promise<string>) | null): void { setAuditReadOverride('judge', fn); }
+export { setAuditReadOverride };
 
 export async function threadAuditOn(): Promise<boolean> {
   try {
@@ -87,35 +93,20 @@ export interface AuditResult {
   /** woke: the note started a turn; rode: it waits for the node's next message; failed: nothing told (tried next pass). */
   delivery: 'woke' | 'rode' | 'none' | 'failed';
   pairs: number;
+  /** Pairs Walnut made one card this pass (threads_auto_merge). */
+  merged: number;
   calls: number;
   callMs: number;
 }
 
 const idle = (taskId: string, why: AuditResult['why']): AuditResult =>
-  ({ taskId, ran: false, why, found: zeroKinds(), told: [], fixed: zeroKinds(), delivery: 'none', pairs: 0, calls: 0, callMs: 0 });
+  ({ taskId, ran: false, why, found: zeroKinds(), told: [], fixed: zeroKinds(), delivery: 'none', pairs: 0, merged: 0, calls: 0, callMs: 0 });
 const sigOf = (c: RepeatCandidate): string => crypto.createHash('sha1').update(pairSig(c)).digest('hex').slice(0, 16);
 
-/**
- * The model's verdicts on `pairs` (null each where it gave none, all null with no answer), and
- * whether a call was made and how long it took. No call while background AI is off, unless a test set the seam.
- */
+/** The model's verdicts on `pairs` (null each where it gave none, all null with no answer), and whether a call was made and how long it took. */
 async function judgePairs(pairs: readonly RepeatCandidate[], taskId: string): Promise<{ verdicts: Array<{ verdict: PairVerdict; reason: string } | null> | null; called: boolean; ms: number }> {
-  if (!override) {
-    const [{ ambientTestRun }, { backgroundAiDisabled }] = await Promise.all([import('../test-run.js'), import('../cheap-model.js')]);
-    if (ambientTestRun() || backgroundAiDisabled()) return { verdicts: null, called: false, ms: 0 };
-  }
-  const marker = `<<${crypto.randomBytes(8).toString('hex')}>>`;
-  const input = judgeInput(pairs, marker);
-  const started = Date.now();
-  try {
-    const text = override ? await override(input) : (await (await import('../fast-model-call.js')).callFastModel({
-      system: AUDIT_JUDGE_SYSTEM, input, source: THREAD_AUDIT_SOURCE, taskId, directMs: JUDGE_DIRECT_MS, maxTokens: 2048,
-    })).text;
-    return { verdicts: readJudgement(text, pairs.length), called: true, ms: Date.now() - started };
-  } catch (err) {
-    log.task.debug('thread audit: no answer from the judge, the rule findings still go', { taskId, error: err instanceof Error ? err.message : String(err) });
-    return { verdicts: null, called: true, ms: Date.now() - started };
-  }
+  const r = await auditRead('judge', { system: AUDIT_JUDGE_SYSTEM, input: judgeInput(pairs, newMarker()), taskId });
+  return { verdicts: r.text === null ? null : readJudgement(r.text, pairs.length), called: r.called, ms: r.ms };
 }
 
 /** The waking note as it goes in: a notification (wake-policy.ts NOTICE_WAKES 'threads-audit'), not a trigger. */
@@ -215,15 +206,19 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     // A tree that could not be read finds no repeat and fixes none (standingRepeats).
     const tree = await treeOpenThreads(taskId, [...new Set(own.flatMap((t) => t.tasks ?? []))]).catch(() => null);
     const rules = ruleFindings(own, taskId, now);
-    const candidates = tree ? repeatCandidates(taskId, tree, now) : [];
     const state: NodeAudit = (await readAudit()).nodes[taskId] ?? emptyNode();
-    const judged = { ...state.judged };
-    // A pair whose cards read as when it was judged keeps its verdict: no second call.
-    const fresh = candidates.filter((c) => judged[c.key]?.sig !== sigOf(c));
-    const at = new Date(now).toISOString();
-    // One list of MAX_PAIRS at a time, at most PASS_CALLS of them; a list with no answer ends it, and what is left waits for the next pass.
     let calls = 0;
     let callMs = 0;
+    // Pairs by meaning: one call of the pass's budget, only when the node's cards changed since the last proposal.
+    const meaning = tree ? await proposeByMeaning(taskId, tree, state.proposal, now, true) : null;
+    if (meaning?.called) calls++;
+    callMs += meaning?.ms ?? 0;
+    const candidates = tree ? repeatCandidates(taskId, tree, now, meaning?.pairs) : [];
+    const judged = { ...state.judged };
+    // A pair whose cards read as when it was judged keeps its verdict: no second call.
+    const fresh = candidates.filter((c) => !verdictHolds(judged[c.key], sigOf(c), now));
+    const at = new Date(now).toISOString();
+    // One list of MAX_PAIRS at a time, at most PASS_CALLS calls; a list with no answer ends it, and what is left waits for the next pass.
     let asked = 0;
     let read = 0;
     while (calls < PASS_CALLS && asked < fresh.length) {
@@ -236,15 +231,23 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
       if (answer.called) calls++;
       if (!answer.verdicts) break;
       read += ask.length;
-      ask.forEach((c, i) => { const v = answer.verdicts?.[i]; if (v) judged[c.key] = { verdict: v.verdict, sig: sigOf(c), at, ...(v.reason ? { reason: v.reason } : {}) }; });
+      ask.forEach((c, i) => { const v = answer.verdicts?.[i]; if (v) judged[c.key] = judgedEntry(c, v, sigOf(c), at, judged[c.key]); });
     }
-    const repeats: AuditFinding[] = [];
+    const same: Array<{ c: RepeatCandidate; f: AuditFinding }> = [];
     const unjudged = new Set<string>();
     for (const c of candidates) {
       const j = judged[c.key];
-      if (j && j.sig === sigOf(c)) { if (j.verdict === 'same') repeats.push(repeatFinding(c, j.reason ?? '')); }
+      if (verdictHolds(j, sigOf(c), now)) { if (j.verdict === 'same') same.push({ c, f: repeatFinding(c, j.reason ?? '') }); }
       else unjudged.add(c.key);
     }
+    // threads_auto_merge: what a second read calls mergeable is merged by Walnut (one more call); the rest is told, with why it was left.
+    const step = await mergeSamePairs({ task, all, same, judged, sig: sigOf, now, canCall: !homeWritesStopped() });
+    if (step.called) calls++;
+    callMs += step.ms;
+    const repeats = same.filter(({ c }) => !step.merged.has(c.key)).map(({ c, f }): AuditFinding => {
+      const h = step.held.get(c.key);
+      return h ? { ...f, held: reasonWords(h.code, h.detail) } : f;
+    });
     const treeOpen = tree ? new Set(tree.flatMap((b) => b.threads.filter((t) => !t.closed && !t.movedTo).map((t) => t.id))) : null;
     const standing = standingRepeats(state.told, unjudged, new Set(mine.map((t) => t.id)), new Set(own.map((t) => t.id)), treeOpen);
     const found = [...repeats, ...rules];
@@ -263,11 +266,15 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     const settled = settleTold({ ...state, told: toldBefore, judged }, found, standing, told, now);
     if (delivery === 'rode' && sent.sid) settled.node.ride = { sid: sent.sid, keys: told.map((f) => f.key) };
     else if (state.ride && !(await unreadRide(state)).size) delete settled.node.ride;
+    if (meaning?.proposal) settled.node.proposal = meaning.proposal;
+    // His record: what came of each judged pair (one card, told, or left with why).
+    const files = new Map<string, { threads: OrgThread[] }>((tree ?? []).map((b) => [b.task.id, { threads: [...b.threads] }])).set(taskId, { threads: [...mine] });
+    settled.node.judged = settleOutcomes(settled.node.judged, { now, node: taskId, current: new Set(same.map(({ c }) => c.key)), told: settled.node.told, merged: step.merged, held: step.held, files });
     // Told again only because its note was unread: one finding, counted told once.
     const reported = told.filter((f) => !unread.has(f.key));
     await updateAudit((cur) => recordPass(cur, taskId, settled.node, { found, reported, fixed: settled.fixed, calls, callMs }, now));
-    const result: AuditResult = { taskId, ran: true, found: countKinds(found), told, fixed: settled.fixed, delivery, pairs: candidates.length, calls, callMs };
-    log.task.info('thread audit: pass', { taskId, found: result.found, told: told.length, fixed: settled.fixed, pairs: candidates.length, judged: read, calls, callMs, delivery });
+    const result: AuditResult = { taskId, ran: true, found: countKinds(found), told, fixed: settled.fixed, delivery, pairs: candidates.length, merged: step.merged.size, calls, callMs };
+    log.task.info('thread audit: pass', { taskId, found: result.found, told: told.length, fixed: settled.fixed, pairs: candidates.length, byMeaning: meaning?.pairs.length ?? 0, judged: read, merged: step.merged.size, calls, callMs, delivery });
     return result;
   } catch (err) {
     log.task.warn('thread audit: pass failed for a node', { taskId, error: err instanceof Error ? err.message : String(err) });
@@ -388,7 +395,7 @@ export async function runThreadAuditSoon(taskId: string, now: number = Date.now(
       import('../server-role.js'), import('../cheap-model.js'), import('./org-enabled.js'),
     ]);
     // Background AI off: no model to compare the cards with (a test's judge seam stands in for it).
-    if (isFollower() || homeWritesStopped() || (!override && backgroundAiDisabled()) || !(await threadAuditOn()) || !(await isOrgEnabled())) return null;
+    if (isFollower() || homeWritesStopped() || (!auditSeamSet() && backgroundAiDisabled()) || !(await threadAuditOn()) || !(await isOrgEnabled())) return null;
     const all = await (await import('../task-manager.js')).listTasks();
     const task = all.find((t) => t.id === taskId);
     const { keepsThreads } = await import('./keeps-threads.js');

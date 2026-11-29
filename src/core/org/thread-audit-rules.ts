@@ -22,6 +22,7 @@ import { firstSentence, showsOnlyItsQuestion } from './ask-clarity.js';
 import { agoWords } from '../user-status.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { clause } from '../../utils/format.js';
+import { DUP_SOURCES, type DupSource } from './thread-dup-words.js';
 
 export const AUDIT_KINDS = ['repeat', 'unasked', 'stale', 'thin'] as const;
 export type AuditKind = typeof AUDIT_KINDS[number];
@@ -59,9 +60,11 @@ export interface AuditFinding {
   onTask?: string;
   /** What is wrong, in a few words (the model's reason for a repeat). */
   why: string;
+  /** A repeat Walnut could have merged itself (threads_auto_merge) and did not: why, in the words of thread-dup-words.ts. */
+  held?: string;
 }
 
-const isOpen = (t: Pick<OrgThread, 'closed' | 'movedTo'>): boolean => !t.closed && !t.movedTo;
+export const isOpen = (t: Pick<OrgThread, 'closed' | 'movedTo'>): boolean => !t.closed && !t.movedTo;
 const cardOf = (t: Pick<OrgThread, 'id' | 'title' | 'state'>, taskId: string, taskTitle?: string): AuditCard =>
   ({ id: t.id, title: t.title, state: t.state, taskId, ...(taskTitle ? { taskTitle } : {}) });
 /** Its length as read: a CJK character carries about two Latin ones. */
@@ -69,7 +72,7 @@ export function readLength(text: string): number {
   return text.replace(/\s+/g, ' ').trim().length + (text.match(/[\u3400-\u9fff\uf900-\ufaff]/g)?.length ?? 0);
 }
 /** A card the node does not word itself: the task's own ask, another task's ask, a letter, a Board choice. */
-const notItsWords = (t: OrgThread): boolean => !!(t.reportAsk || t.askOwner || t.letter || t.choice);
+export const notItsWords = (t: OrgThread): boolean => !!(t.reportAsk || t.askOwner || t.letter || t.choice);
 
 /** New or working with nothing written for a day, or in needs for three days; never snoozed. */
 export function staleFinding(t: OrgThread, taskId: string, now: number): AuditFinding | null {
@@ -121,33 +124,26 @@ export interface RepeatCandidate {
   /** `a` is always the node's own card; `b` the node's other card or the card of a task. */
   a: RepeatSide;
   b: RepeatSide;
-  /** Why the rules paired them: one names the other, telling words shared, the same linked task. */
-  why: 'named' | 'words' | 'task';
+  /** Why it was paired: one names the other, a small model read them as one matter, telling words shared, the same linked task. */
+  why: DupSource;
   score: number;
 }
 
 export const pairKey = (x: string, y: string): string => `repeat:${[x, y].sort().join('+')}`;
 const namesId = (t: OrgThread, id: string): boolean => [t.title, t.ask, t.reply].some((s) => !!s && s.includes(id));
 const linked = (t: OrgThread, node: string): string[] => (t.tasks ?? []).filter((id) => id !== node);
+/** A pair found by a better source wins (DUP_SOURCES order), then by its score. */
+const better = (x: Pick<RepeatCandidate, 'why' | 'score'>, y: Pick<RepeatCandidate, 'why' | 'score'>): number =>
+  DUP_SOURCES.indexOf(x.why) - DUP_SOURCES.indexOf(y.why) || y.score - x.score;
 
 /**
- * The pairs worth asking the model about, best first, uncapped (the caller takes MAX_PAIRS). The
- * node's own cards with each other, and with the cards of a task that is below it or that its card
- * names (a task above pairs its cards with this one when it is checked). `tree`: treeOpenThreads.
+ * The open cards a check of `taskId` may pair: the node's own, and every open card of its tree by
+ * id; `allowed(from, other)`: the node's card `from` may pair with `other` (another of its own, or
+ * the card of a task below it or that `from` names). Pure.
  */
-export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], now: number): RepeatCandidate[] {
+export function pairSides(taskId: string, tree: readonly TreeThreads[]): { own: RepeatSide[]; sideOf: Map<string, RepeatSide>; allowed: (from: OrgThread, other: RepeatSide) => boolean } {
   const self = tree.find((b) => b.task.id === taskId);
-  const own = (self?.threads ?? []).filter(isOpen);
-  if (!own.length) return [];
-  const index = subjectIndex(tree, now);
-  const byPair = new Map<string, RepeatCandidate>();
-  const add = (a: RepeatSide, b: RepeatSide, why: RepeatCandidate['why'], score: number) => {
-    // threads_each_question: his own question never merges, so a pair whose other card cannot go into it is no repeat.
-    if (stuck(a, b) || stuck(b, a)) return;
-    const key = pairKey(a.thread.id, b.thread.id);
-    const had = byPair.get(key);
-    if (!had || had.score < score) byPair.set(key, { key, a, b, why, score });
-  };
+  const own = (self?.threads ?? []).filter(isOpen).map((t): RepeatSide => ({ thread: t, taskId, taskTitle: self?.task.title }));
   const sideOf = new Map<string, RepeatSide>();
   for (const b of tree) for (const t of b.threads) if (isOpen(t)) sideOf.set(t.id, { thread: t, taskId: b.task.id, taskTitle: b.task.title });
   const allowed = (from: OrgThread, other: RepeatSide): boolean => {
@@ -156,8 +152,33 @@ export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], n
     const row = tree.find((b) => b.task.id === other.taskId);
     return !!row?.below || linked(from, taskId).includes(other.taskId);
   };
-  for (const t of own) {
-    const mine: RepeatSide = { thread: t, taskId, taskTitle: self?.task.title };
+  return { own, sideOf, allowed };
+}
+
+/** Where a pair the small model proposed stands among the others: under one card naming the other, above any shared words. */
+const MEANING_SCORE = 50;
+
+/**
+ * The pairs worth asking the model about, best first, uncapped (the caller takes MAX_PAIRS). The
+ * node's own cards with each other, and with the cards of a task that is below it or that its card
+ * names (a task above pairs its cards with this one when it is checked). `tree`: treeOpenThreads.
+ * `meaning`: the pairs of thread ids a small model read as possibly one matter (thread-audit-meaning.ts),
+ * held to the same rules.
+ */
+export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], now: number, meaning: ReadonlyArray<readonly [string, string]> = []): RepeatCandidate[] {
+  const { own, sideOf, allowed } = pairSides(taskId, tree);
+  if (!own.length) return [];
+  const index = subjectIndex(tree, now);
+  const byPair = new Map<string, RepeatCandidate>();
+  const add = (a: RepeatSide, b: RepeatSide, why: RepeatCandidate['why'], score: number) => {
+    // threads_each_question: his own question never merges, so a pair whose other card cannot go into it is no repeat.
+    if (stuck(a, b) || stuck(b, a)) return;
+    const key = pairKey(a.thread.id, b.thread.id);
+    const had = byPair.get(key);
+    if (!had || better({ why, score }, had) < 0) byPair.set(key, { key, a, b, why, score });
+  };
+  for (const mine of own) {
+    const t = mine.thread;
     // Telling words of the titles (the same-subject rule's index, its filters for other items and heads).
     for (const c of candidatesIn(index, t.title)) {
       const other = sideOf.get(c.id);
@@ -179,7 +200,15 @@ export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], n
       }
     }
   }
-  return [...byPair.values()].sort((x, y) => y.score - x.score || x.key.localeCompare(y.key));
+  // One matter told in other words: what the small model proposed, where the rules allow the pair.
+  for (const [x, y] of meaning) {
+    const [sx, sy] = [sideOf.get(x), sideOf.get(y)];
+    if (!sx || !sy) continue;
+    const [mine, other] = sx.taskId === taskId ? [sx, sy] : [sy, sx];
+    if (mine.taskId !== taskId || !allowed(mine.thread, other)) continue;
+    add(mine, other, 'meaning', MEANING_SCORE);
+  }
+  return [...byPair.values()].sort((x, y) => better(x, y) || x.key.localeCompare(y.key));
 }
 
 // the judge
@@ -194,7 +223,8 @@ const JUDGE_RULES = [
   'Answer exactly one line per pair, in order: "<number> SAME|DIFFERENT|UNSURE: <reason in at most 12 words>".',
 ].join(' ');
 
-const clip = (s: string | undefined, max: number, marker: string): string => (s ?? '').split(marker).join('').replace(/\s+/g, ' ').trim().slice(0, max);
+/** Untrusted text as a prompt holds it: the marker taken out, on one line, cut to `max`. */
+export const clip = (s: string | undefined, max: number, marker: string): string => (s ?? '').split(marker).join('').replace(/\s+/g, ' ').trim().slice(0, max);
 /** What the model reads of one card: its title, ask and first summary sentence; never his messages. */
 export function cardText(t: OrgThread, marker: string): string {
   const parts = [`Title: ${clip(t.title, TITLE_MAX, marker)}`];
@@ -213,16 +243,25 @@ export function judgeInput(pairs: readonly RepeatCandidate[], marker: string): s
   return `${JUDGE_RULES}\n\n${marker} pairs\n${rows.join('\n')}\n${marker} end`;
 }
 
-/** The verdict and reason for each of `n` pairs, null where the answer gave none. */
-export function readJudgement(answer: string, n: number): Array<{ verdict: PairVerdict; reason: string } | null> {
-  const out: Array<{ verdict: PairVerdict; reason: string } | null> = Array.from({ length: n }, () => null);
+/**
+ * The word and reason of each of `n` numbered items in an answer of lines "<n> WORD: reason", null
+ * where it gave none; `words`: the words an item may answer (upper case). Pure.
+ */
+export function readNumbered<W extends string>(answer: string, n: number, words: readonly W[]): Array<{ word: W; reason: string } | null> {
+  const out: Array<{ word: W; reason: string } | null> = Array.from({ length: n }, () => null);
+  const re = new RegExp(String.raw`^\s*\**\s*(\d+)\s*[.):-]?\s*\**\s*(${words.join('|')})\b\**\s*[:\-\u2013]?\s*(.*)$`, 'i');
   for (const line of answer.split('\n')) {
-    const m = /^\s*\**\s*(\d+)\s*[.):-]?\s*\**\s*(SAME|DIFFERENT|UNSURE)\b\**\s*[:\-\u2013]?\s*(.*)$/i.exec(line);
+    const m = re.exec(line);
     const i = m ? Number(m[1]) - 1 : -1;
     if (!m || i < 0 || i >= n || out[i]) continue;
-    out[i] = { verdict: m[2].toLowerCase() as PairVerdict, reason: m[3].replace(/\s+/g, ' ').trim().slice(0, 120) };
+    out[i] = { word: m[2].toUpperCase() as W, reason: m[3].replace(/\s+/g, ' ').trim().slice(0, 120) };
   }
   return out;
+}
+
+/** The verdict and reason for each of `n` pairs, null where the answer gave none. */
+export function readJudgement(answer: string, n: number): Array<{ verdict: PairVerdict; reason: string } | null> {
+  return readNumbered(answer, n, ['SAME', 'DIFFERENT', 'UNSURE'] as const).map((r) => (r ? { verdict: r.word.toLowerCase() as PairVerdict, reason: r.reason } : null));
 }
 
 /** What a repeat's note to the node says when the model gave no reason (the node reads it, never the user). */
@@ -285,8 +324,10 @@ export function findingLine(f: AuditFinding, kept: boolean): string {
       const tWhere = f.onTask ? ` on task ${f.onTask}` : '';
       const oWhere = !f.onTask && o.taskId !== t.taskId ? ` on task ${o.taskId}` : '';
       const task = f.onTask ? `"task":"${f.onTask}",` : '';
+      // threads_auto_merge: why Walnut left this one to the node.
+      const held = f.held ? ` Walnut did not merge it itself: ${f.held.slice(0, WHY_MAX)}.` : '';
       return `- repeat: ${t.id} ${q(t.title)}${tWhere} and ${o.id} ${q(o.title)}${oWhere} are one subject (${why}). `
-        + `Merge: thread_update {${task}"id":"${t.id}","merge_into":"${o.id}"}; if they are two matters, say how in each summary.`;
+        + `Merge: thread_update {${task}"id":"${t.id}","merge_into":"${o.id}"}; if they are two matters, say how in each summary.${held}`;
     }
     case 'unasked':
       return `- unasked: ${t.id} ${q(t.title)}: ${clause(why)}. Hand it to him: thread_update {"id":"${t.id}","state":"needs","options":[...],"user_kind":"...","user_kind_why":"..."}; or write only the result and ask nothing.`;

@@ -292,6 +292,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_auto_merge',
+    name: 'Walnut merges cards on one matter',
+    description: 'When the thread check reads two open cards as one matter told twice, a second read asks whether you would lose anything as one card; if not, Walnut merges them itself instead of only telling their agent, and the agent hears what was merged and how to split it back. A card that waits on your answer, is put aside, is your question still waiting for its answer, or holds a letter, a Board choice or a task\'s own ask is never merged. Off: the check only tells the agent, as before. Needs the thread check on. "Every experiment on" does not turn this on: it changes your cards without asking, so it keeps its own switch.',
+    summary: 'When the thread check reads two cards as one matter and a second read agrees, Walnut merges them itself.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'ack_means_known',
     name: 'Acknowledge means you know',
     description: 'Acknowledging a card that already holds the result closes it, as before. Acknowledging a thread whose work is still open (a task it went to not done, your reply still on its way, its letter still waiting) no longer closes it: it moves to a Known group that says what it waits on. When that work ends it comes back to To read only if there is something new for you; otherwise it closes (Walnut closes it 10 minutes later if its agent has not). Neither buzzes your phone.',

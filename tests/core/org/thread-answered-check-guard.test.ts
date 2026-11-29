@@ -84,10 +84,10 @@ describe('every stored turn-end status answer reaches the answered check', () =>
  * quotedEvidence); the others only refuse a claim or an ask, tell the node, or file his own words.
  * Enumerated from the source, the whole of src: a new judge fails here until it is listed with its bound.
  */
-const JUDGES: Record<string, { does: 'writes a card' | 'refuses a claim' | 'tells the node' | 'files his words'; why: string }> = {
+const JUDGES: Record<string, { does: 'writes a card' | 'refuses a claim' | 'tells the node' | 'files his words' | 'merges two cards'; why: string }> = {
   'src/core/org/thread-answered-check.ts': { does: 'writes a card', why: 'marks his question answered with the reply: two reads, the second quoting the reply' },
   'src/core/org/thread-seen-check.ts': { does: 'refuses a claim', why: 'a node says he saw an answer; the judge can only refuse it, on the words of his it quotes' },
-  'src/core/org/thread-audit.ts': { does: 'tells the node', why: 'two cards on one subject: the node is told and decides, the check changes nothing' },
+  'src/core/org/thread-audit-call.ts': { does: 'merges two cards', why: 'the thread check\'s reads: pairs proposed and judged one subject are told to the node; with threads_auto_merge a pair merges only after a second, independent read (MERGE), and thread_split undoes it' },
   'src/core/org/thread-join-check.ts': { does: 'files his words', why: 'which thread his own new message goes under; no answer and no state is written on its word' },
   'src/core/same-ask-meaning.ts': { does: 'refuses a claim', why: 'a node asks him what another card already asks; the judge can only refuse the new ask' },
   'src/core/sessions/unclear-ask.ts': { does: 'tells the node', why: 'an ask that does not read alone goes back to the session to rewrite; nothing is written on its word' },
@@ -97,6 +97,15 @@ describe('a small model\'s word alone never changes what his card shows', () => 
   it('every module that calls the fast model is listed with its bound', () => {
     const found = srcFiles('src').filter((f) => f !== 'src/core/fast-model-call.ts' && /\bcallFastModel\(/.test(read(f))).sort()
     expect(found, 'a new judge: list it here with what its word can do; one that writes a card must check the model\'s quote').toEqual(Object.keys(JUDGES).sort())
+  })
+
+  it('a judge whose word merges two cards merges only on two reads, behind its own switch', () => {
+    const merge = read('src/core/org/thread-audit-merge.ts')
+    // The pair judge said the same (the caller passes only those), then the second read said MERGE.
+    expect(read('src/core/org/thread-audit.ts')).toMatch(/if \(j\.verdict === 'same'\) same\.push[\s\S]*mergeSamePairs\(\{ task, all, same,/)
+    expect(merge).toMatch(/if \(!input\.same\.length \|\| !\(await autoMergeOn\(\)\)\) return step;/)
+    expect(merge).toMatch(/if \(second\.verdict === 'keep'\)[\s\S]*await mergePair\(/)
+    expect(merge).toContain("experimentalEnabled((await getConfig()).experimental, 'threads_auto_merge')")
   })
 
   it('a judge whose word writes a card reads the model\'s quote against the text', () => {

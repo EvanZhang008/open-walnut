@@ -61,6 +61,7 @@ const OWN_WRITERS: Record<string, { calls: number; why: string }> = {
   'src/core/org/thread-ended.ts': { calls: 1, why: 'closes threads whose work ended: a closed thread is no card' },
   'src/core/org/thread-ack.ts': { calls: 1, why: 'settles a thread after his Acknowledge or reaction: one he acknowledged never joins' },
   'src/core/org/thread-supersede.ts': { calls: 2, why: 'sets aside or closes a thread a newer ask replaced: pending or closed, never answered' },
+  'src/core/org/thread-audit-merge.ts': { calls: 1, why: 'keepState: gives a card Walnut merged back the state it had, when every message on it has its answer; it lands no answer and joins no cards' },
 }
 
 describe('every write that lands an answer or turns a thread answered keeps one reply on one card', () => {
