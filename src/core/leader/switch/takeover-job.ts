@@ -19,7 +19,7 @@ import { writeFence } from '../../standby/fence.js'
 import { takeoverCarry } from './takeover-carry.js'
 import { StepFailed, type TargetState } from './flow.js'
 import { copyProgress } from './progress.js'
-import { judgeTakeoverWaiting, type TakeoverReading } from './takeover.js'
+import { copyWalnutId, judgeTakeoverWaiting, type TakeoverRead } from './takeover.js'
 import { writeDurableJson } from './records.js'
 import { holderLeaseMs } from '../permit/rules.js'
 import type { LeaderSwitchSettings } from './settings.js'
@@ -74,10 +74,10 @@ export function readTakeoverBase(home: string, id: string): { batch: number; tak
  * The takeover's first step, checked again now (its watch decided a moment ago, or a person typed it): throws
  * StepFailed with the reason, which rolls the job back before anything changed. Returns the batch that becomes the home.
  */
-export async function checkTakeoverAgain(o: { st: TargetState; settings: LeaderSwitchSettings; standbyDir: string; read?: (s: LeaderSwitchSettings, me: string) => Promise<TakeoverReading>; waitMs?: number }): Promise<{ batch: number; takenAt: string; why: string }> {
+export async function checkTakeoverAgain(o: { st: TargetState; settings: LeaderSwitchSettings; standbyDir: string; read?: TakeoverRead; waitMs?: number }): Promise<{ batch: number; takenAt: string; why: string }> {
   const t = o.st.takeover!
   // This job's own first read: the gone record may read live to it for one witness hold (judgeTakeoverWaiting).
-  const v = await judgeTakeoverWaiting({ me: o.st.to, settings: o.settings, maxBehindMs: o.settings.takeover?.maxBehindMs ?? 0, copy: copyProgress(o.standbyDir), acceptBehind: !!t.acceptedBehind, acceptNoStamp: !!t.acceptedNoStamp, record: o.st.handover, ...(o.read ? { read: o.read } : {}), ...(o.waitMs !== undefined ? { waitMs: o.waitMs } : {}) })
+  const v = await judgeTakeoverWaiting({ me: o.st.to, settings: o.settings, maxBehindMs: o.settings.takeover?.maxBehindMs ?? 0, copy: copyProgress(o.standbyDir), acceptBehind: !!t.acceptedBehind, acceptNoStamp: !!t.acceptedNoStamp, record: o.st.handover, walnutId: await copyWalnutId(o.standbyDir), ...(o.read ? { read: o.read } : {}), ...(o.waitMs !== undefined ? { waitMs: o.waitMs } : {}) })
   if (!v.ok) throw new StepFailed(`no takeover: ${v.why}`, 'not-now')
   if (v.record.number !== o.st.handover) throw new StepFailed(`no takeover: the witnesses hold record ${v.record.number} now, not record ${o.st.handover} that the takeover began on`, 'not-now')
   if (!o.settings.takeover && !t.acceptedBehind) throw new StepFailed('no takeover: leader_switch.takeover is off in the copy\'s config', 'not-now')

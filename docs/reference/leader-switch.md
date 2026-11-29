@@ -2296,7 +2296,8 @@ running, never starts a second, and ends it with its own stop, so an update star
 a service set, a trial or a test's daemon, nor while a handed-over home's standby runs there (it keeps its own);
 `walnut daemon uninstall` stops one left running. It reads the witnesses read only,
 and writes only its standby folder: the ticket and the job's files. One takeover at a time per standby folder and
-per home: a takeover under way is looked for first, before the copy's config (after its promotion the copy is the
+per home (one begins at a time, whichever process asks: the daemon's watch, one a person runs, `walnut leader
+takeover`, through an exclusive claim, `switch/takeover-begin.claim`, held until its job started): a takeover under way is looked for first, before the copy's config (after its promotion the copy is the
 home), and one whose job ended part way (a reboot, a kill) is started again on its state, once a minute and three
 times at most (counted in its state); past that a person finishes it (`walnut leader switch --resume`). A server started on the
 home while it is being promoted waits (`promotion-wait.ts`) and starts such a job again too, since no watch runs
@@ -2380,13 +2381,50 @@ leader ran after the copy is set aside, never run twice.
 **Rehearsed** on one computer (`bun scripts/leader-switch-rehearsal.ts <dir> --takeover [kill,cut,sleep,off]`,
 `scripts/leader-switch/takeover-rehearsal.ts`): real servers, three local witnesses, the permit's clocks
 scaled to a 6 s record and `after_s` 10. Each fault once: SIGKILL of the leader's server; a cut of its
-witnesses for it alone (the rehearsal's cut file, which only a rehearsal server honours) while it runs on;
-SIGSTOP for as long as the takeover takes, then SIGCONT. Each checks that the standby takes the lead by
-itself, that the old leader's last lease ended before the new one's first, that no routine slot or send
-passed a door on both machines, that the old leader comes back as the marker's standby, and that its tail is
-saved and read. `off` is the control: with the takeover off nobody takes over and nothing is written.
+witnesses for it alone (the rehearsal's cut file, which only a rehearsal server honours: every way of the
+server's own calls to a witness goes silent, while a witness door the server keeps still answers others)
+while it runs on; SIGSTOP for as long as the takeover takes, then SIGCONT. A fault signals only a process
+the rehearsal started and recorded, never by name. Each checks that the standby takes the lead by itself,
+that the old leader's last lease ended before the new one's first, that no routine slot or send passed a
+door on both machines (a slot or a mail send counts from its `send` door line, written once its op id
+reached a majority; a check line that neither a send nor a refusal followed counts too), that the old
+leader comes back as the marker's standby, and that its tail is saved and read. `off` is the control: with
+the takeover off nobody takes over and nothing is written.
+
+Across machines (`--remote --only takeover`, `scripts/leader-switch/remote-takeover.ts`): one world per
+fault in the world of [Rehearsal](#rehearsal) (machines A, B and H with real daemons, the copy over A's
+link to B's daemon, `walnut leader watch` on B) with door witnesses (w-a in A's server, w-b in B's host
+service, w-k on the companion), so on the product's 60 s lease: door witnesses refuse scaled clocks. The
+same checks, and who answered while A was gone: killed or stopped, w-a answered nobody (it still held A's
+record) and B led on w-b and w-k; cut off, w-a still answered B and all three held B. The cut covers A's
+own calls only: A's daemon links stay up and B still reaches A's door, so it is not a network cut of A's
+machine. Measured on 2026-11-29, one run each:
+
+| Fault | To B leading | To the tail read on B | A's last lease end to B's first lease |
+|---|---|---|---|
+| kill, one computer (6 s record) | 38.1 s | 99.0 s | 33.5 s |
+| cut, one computer | 38.2 s | 98.9 s | 33.3 s |
+| sleep, one computer | 37.6 s | 98.5 s | 33.2 s |
+| kill, across machines (60 s lease) | 225.1 s | 346.0 s | 167.9 s |
+| cut, across machines | 79.4 s | 199.5 s | 20.5 s |
+| sleep, across machines | 227.1 s | 360.8 s | 179.2 s |
+
+A killed or stopped leader takes nearly four minutes across machines, a cut one about 80 s. With A's own
+witness gone, every majority needs B's own witness, and each new process on B that opens it (the job's
+check before the promotion, the server that commits) counts A's record it loads as live for one hold
+first: one run's job log shows 64 s before the promotion and 74 s to the commit. The tail read also waits for
+A to be started again (by hand here) and for the leader's next round of the follow-up (every 60 s).
+
+The rehearsal found three faults, each fixed with a test: the watch on a machine that never led read the
+witnesses as a Walnut id of its own folder, which no witness knew (now as the copy's: `takeover.ts
+copyWalnutId`); a takeover's grant that some witnesses took while another still held the gone record stood
+at no majority until the commit window ran out (now asked again once the record ran out there: `runtime.ts
+takeoverSplit`); the new leader's follow-up ended for good when its first round came before the job wrote
+the lead into the takeover's record, so no Health line, no letter and no tail read (now a takeover not led
+yet is followed on).
 Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
-`tests/core/cron/scheduled-run-entry-guard.test.ts` (the routine slots).
+`tests/core/cron/scheduled-run-entry-guard.test.ts` (the routine slots), `tests/scripts/rehearsal-b-driver.test.ts`
+(the fault signal), `tests/scripts/takeover-rehearsal-doors.test.ts` (how the door lines are read).
 
 ## Not built yet
 

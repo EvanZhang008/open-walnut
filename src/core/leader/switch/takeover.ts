@@ -21,7 +21,8 @@ import { getVersion } from '../../version.js'
 import { mayAskForTakeover, oldPermissionRanOut } from '../permit/takeover-rule.js'
 import { witnessHoldMs } from '../permit/rules.js'
 import type { PermitRecord, PermitReply } from '../permit/types.js'
-import { openPermitClient, READ_WAIT_MS, readStanding } from './permit-ops.js'
+import { instanceIdAt } from '../../device-store.js'
+import { openPermitClient, READ_WAIT_MS, readStanding, thisMachine } from './permit-ops.js'
 import { permitWays } from './witness-transport.js'
 import { machineById, type HomeSwitchConfig, type LeaderSwitchSettings, type MachinePlace } from './settings.js'
 import type { ProgressStamp } from './progress.js'
@@ -61,10 +62,19 @@ export interface TakeoverReading {
   of: number
 }
 
-/** One read of the witnesses as this machine reaches them with no leader link (read only: it proposes nothing). */
-export async function readForTakeover(settings: LeaderSwitchSettings, me: string): Promise<TakeoverReading> {
+/** How a takeover reads the witnesses (readForTakeover; tests pass their own). */
+export type TakeoverRead = (s: LeaderSwitchSettings, me: string, walnutId?: string | null) => Promise<TakeoverReading>
+
+/**
+ * One read of the witnesses as this machine reaches them with no leader link (read only: it proposes nothing), for the
+ * Walnut `walnutId` (copyWalnutId: the copy's). A witness kept by a machine or behind a door files its records under the
+ * Walnut's id; without one the read asks as this process's own home, which on a machine with no home of this Walnut
+ * (the watch's usual place) is no home of it at all: its id would be minted there and no witness would know it.
+ */
+export async function readForTakeover(settings: LeaderSwitchSettings, me: string, walnutId?: string | null): Promise<TakeoverReading> {
   // The same ways a lead of this machine would take (the relay only with relay_commit), never a host link.
-  const h = openPermitClient(`${me}-takeover-reader`, settings.witnesses, settings.params, undefined, { ways: permitWays(settings.relayCommit) })
+  const asWalnut = walnutId ? { walnutId, here: thisMachine(process.env, walnutId) } : {}
+  const h = openPermitClient(`${me}-takeover-reader`, settings.witnesses, settings.params, undefined, { ways: permitWays(settings.relayCommit), ...asWalnut })
   try {
     const r = await readStanding(h)
     const c = h.client.config()
@@ -122,11 +132,11 @@ export function judgeTakeover(o: { reading: TakeoverReading; me: string; setting
  * none is named, held at a majority and not run out yet), and a reading where no record had a majority (a witness out
  * of reach for a moment); any other answer, ok or not, returns at once.
  */
-export async function judgeTakeoverWaiting(o: Omit<Parameters<typeof judgeTakeover>[0], 'reading'> & { record?: number; waitMs?: number; read?: (s: LeaderSwitchSettings, me: string) => Promise<TakeoverReading>; copyNow?: () => ProgressStamp | null }): Promise<TakeoverVerdict> {
+export async function judgeTakeoverWaiting(o: Omit<Parameters<typeof judgeTakeover>[0], 'reading'> & { record?: number; waitMs?: number; read?: TakeoverRead; walnutId?: string | null; copyNow?: () => ProgressStamp | null }): Promise<TakeoverVerdict> {
   const p = o.settings.params
   const until = Date.now() + (o.waitMs ?? Math.ceil(witnessHoldMs(p) / (1 - p.maxDriftRate)) + 2 * READ_WAIT_MS)
   for (;;) {
-    const v = judgeTakeover({ ...o, reading: await (o.read ?? readForTakeover)(o.settings, o.me), copy: o.copyNow ? o.copyNow() : o.copy })
+    const v = judgeTakeover({ ...o, reading: await (o.read ?? readForTakeover)(o.settings, o.me, o.walnutId), copy: o.copyNow ? o.copyNow() : o.copy })
     const stillLive = !v.ok && !v.gone && !!v.record && v.record.kind !== 'handover' && v.from !== o.me && (o.record === undefined || v.record.number === o.record)
     if (!(stillLive || (!v.ok && v.unread)) || Date.now() >= until) return v
     await new Promise((r) => setTimeout(r, Math.min(1_000, Math.max(100, Math.floor(p.renewEveryMs / 2)))))
@@ -157,3 +167,8 @@ export function takeoverTicket(o: { switchId: string; settings: LeaderSwitchSett
 
 /** The copy the takeover promotes, where the standby folder keeps it. */
 export const copyHomeOf = (standbyDir: string) => path.join(standbyDir, 'copy')
+
+/** The Walnut id the standby folder's copy holds (the leader's), or null: what a takeover reads the witnesses as. */
+export async function copyWalnutId(standbyDir: string): Promise<string | null> {
+  return instanceIdAt(copyHomeOf(standbyDir)).catch(() => null)
+}

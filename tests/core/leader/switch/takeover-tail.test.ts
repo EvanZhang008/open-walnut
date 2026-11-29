@@ -161,6 +161,26 @@ describe('the settle, on the new leader', () => {
     expect(await followTakeoversOnce({ home: home('machine-a'), me: 'machine-a', runtime: () => runtime as unknown as PermitRuntime, peerOf: async () => ({ refused: 'not asked' }) })).toBe(true)
   }, 30_000)
 
+  it('a takeover its job has not recorded as led yet is followed on, never dropped (the job records the lead a moment after the server first leads)', async () => {
+    // The remote rehearsal's kill: the first round ran 1 s after the first lead, the job wrote ledAt 0.2 s later, and
+    // a round that counted the record as done ended the follow-up: no Health line, no letter, the tail never read.
+    put(home('machine-b'), 'notes/a.md', 'a\n')
+    expect((await snapshotTo(home('machine-b'), standby('machine-a'))).ok).toBe(true)
+    const st = { id: 'takeover-t2', from: 'machine-b', to: 'machine-a', handover: 4, finalBatch: 1, takeover: { record: 4, from: 'machine-b', batch: 1, takenAt: new Date().toISOString(), goneForMs: 12_000, by: 'watch' } } as unknown as TargetState
+    await recordTakeover({ home: home('machine-a'), st, standbyDir: standby('machine-a') })
+    const asked: string[] = []
+    const told: string[] = []
+    const o = {
+      home: home('machine-a'), me: 'machine-a', runtime: () => ({ mayAct: () => true, settleUnknownOp: () => false }) as unknown as PermitRuntime,
+      peerOf: async (m: string) => { asked.push(m); return { refused: 'not back yet' } }, tellPerson: async (r: { id: string }) => { told.push(r.id) },
+    }
+    expect(await followTakeoversOnce(o)).toBe(false)
+    expect([asked, told]).toEqual([[], []])
+    await recordTakeover({ home: home('machine-a'), st, standbyDir: standby('machine-a'), led: { commit: 5 } })
+    expect(await followTakeoversOnce(o)).toBe(false)
+    expect([asked, told]).toEqual([['machine-b'], ['takeover-t2']])
+  }, 30_000)
+
   it('over a real permit: an op the gone leader registered is unknown to its successor, never sent, and settled sent by the tail', async () => {
     const witnesses: LocalWitnessPlace[] = ['w1', 'w2', 'w3'].map((id) => ({ id, dir: path.join(root, 'witnesses', id) }))
     setUpLocalWitnesses(witnesses)

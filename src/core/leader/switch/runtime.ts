@@ -295,6 +295,26 @@ function splitOwnRecords(h: PermitHandle, read: { standing: PermitRecord | null 
   return { want: 'grant', why: `the witnesses hold different records (${numbers.join(', ')}), every one this machine's or one that never stood: asking for a grant, which stands where each ran out` }
 }
 
+/**
+ * An automatic takeover's own split: a majority answered, and each answer holds either the record the takeover goes
+ * over (number `commitHandover`, of the machine taken over, never a handover) or a grant or renew of this machine above
+ * it. The takeover's grant stood at some witnesses only: each takes it once that record ran out there, and one may run
+ * out later than another (a witness this process opens itself counts the record it loads as live for one hold:
+ * local-witnesses.ts). wantFor asks for that grant only while a majority still holds the record, so with the other
+ * witness out of reach (the old leader's own, gone with it) nothing would ask again and the takeover would wait out its
+ * window. The same grant is asked for again: each witness still judges it against what it holds.
+ */
+function takeoverSplit(h: PermitHandle, read: { standing: PermitRecord | null | undefined; replies: PermitReply[] }, me: string, commitHandover: number | undefined): ReturnType<typeof wantFor> | null {
+  if (read.standing !== undefined || commitHandover === undefined) return null
+  const list = h.client.witnessList()
+  const answers = read.replies.filter((r) => list.includes(r.witness) && r.list && r.held)
+  if (answers.length < majorityOf(list)) return null
+  const taken = (x: PermitRecord) => x.number === commitHandover && x.kind !== 'handover' && (x.kind === 'release' ? x.by : x.holder) !== me
+  const mine = (x: PermitRecord) => (x.kind === 'grant' || x.kind === 'renew') && x.holder === me && x.number > commitHandover
+  if (!answers.every((r) => taken(r.held!) || mine(r.held!)) || !answers.some((r) => taken(r.held!))) return null
+  return { want: 'grant', why: `the takeover's grant stands at some witnesses only (records ${answers.map((r) => r.held!.number).join(', ')}): asked again, each takes it once record ${commitHandover} ran out there` }
+}
+
 type Acquired = { ok: boolean; record?: PermitRecord; why?: string; refused?: boolean; leader?: string; standing?: PermitRecord }
 
 /** A proposal stamped with the next progress stamp when the keeper runs (progress.ts), the stamp kept once it went out. */
@@ -312,7 +332,7 @@ async function acquire(h: PermitHandle, me: string, commitHandover?: number, o: 
   const refusal = (w: ReturnType<typeof wantFor>, standing: PermitRecord | null | undefined): Acquired =>
     ({ ok: false, why: w.why, refused: !!w.refuse, ...(w.leader ? { leader: w.leader } : {}), ...(standing ? { standing } : {}) })
   const read = await readStanding(h)
-  const w = splitOwnRecords(h, read, me) ?? wantFor(read.standing, me, h.client.incarnation(), commitHandover, o.takeover)
+  const w = splitOwnRecords(h, read, me) ?? (o.takeover ? takeoverSplit(h, read, me, commitHandover) : null) ?? wantFor(read.standing, me, h.client.incarnation(), commitHandover, o.takeover)
   if (w.want === 'none') return refusal(w, read.standing)
   if (w.want === 'renew') {
     const r = await proposeAndWait(h, stamped(keeper, (c, p) => c.renew(p)))
@@ -325,7 +345,7 @@ async function acquire(h: PermitHandle, me: string, commitHandover?: number, o: 
   // machine's own has no other candidate: asked at once.
   if (!w.released) await tick(h.client.grantDelayMs())
   const again = await readStanding(h)
-  const w2 = splitOwnRecords(h, again, me) ?? wantFor(again.standing, me, h.client.incarnation(), commitHandover, o.takeover)
+  const w2 = splitOwnRecords(h, again, me) ?? (o.takeover ? takeoverSplit(h, again, me, commitHandover) : null) ?? wantFor(again.standing, me, h.client.incarnation(), commitHandover, o.takeover)
   if (w2.want === 'none') return refusal(w2, again.standing)
   const g = await proposeAndWait(h, stamped(keeper, (c, p) => c.requestGrant(p)))
   if (g?.outcome === 'chosen') return { ok: true, record: g.record }

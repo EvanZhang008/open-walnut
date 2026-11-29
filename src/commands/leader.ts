@@ -16,7 +16,8 @@
  *                                  (its permission ran out at a majority of the witnesses); the standby's
  *                                  watch does the same by itself with leader_switch.takeover on
  *   leader watch [--standby-dir <dir>]  that watch in the foreground, for a machine that holds the leader's
- *                                  standby copy and no home of this Walnut (it never led); a service runs it
+ *                                  standby copy and no home of this Walnut (it never led); the machine's daemon
+ *                                  runs it by itself (providers/daemon-standby-watch.ts)
  *
  * Run it with the leader's home (OPEN_WALNUT_HOME, default this Walnut's). Experiment
  * switchable_leader; off, every subcommand refuses and changes nothing.
@@ -119,6 +120,11 @@ export async function runLeaderStatus(options: Record<string, unknown>): Promise
   }
 }
 
+/** How often a watch whose standby folder does not name this machine yet looks again. */
+const PLACE_LOOK_MS = 60_000
+/** Set by the daemon's clock for the watch it runs: wait for the place instead of ending (providers/daemon-standby-watch.ts). */
+const LEADER_WATCH_WAITS_ENV = 'WALNUT_LEADER_WATCH_WAITS'
+
 /**
  * This machine's place in the switch for a takeover or its watch: by `--standby-dir` (a machine with no home of this
  * Walnut: the leader's config is read from the copy there), else by the home's config. The copy's config decides.
@@ -158,7 +164,7 @@ export async function runLeaderTakeover(options: Record<string, unknown>): Promi
     const acceptNoStamp = options.goneForGood === true
     if (acceptNoStamp && !acceptBehind) return fail('--gone-for-good goes with --accept-behind')
     // A first read here may see the gone record live for one witness hold: read again until it says (judgeTakeoverWaiting).
-    const v = await t.judgeTakeoverWaiting({ me, settings: copyConfig.settings, maxBehindMs: copyConfig.settings.takeover?.maxBehindMs ?? 300_000, copy: copyProgress(standbyDir), acceptBehind, acceptNoStamp })
+    const v = await t.judgeTakeoverWaiting({ me, settings: copyConfig.settings, maxBehindMs: copyConfig.settings.takeover?.maxBehindMs ?? 300_000, copy: copyProgress(standbyDir), acceptBehind, acceptNoStamp, walnutId: await t.copyWalnutId(standbyDir) })
     if (!v.ok) return fail(`no takeover: ${v.why}${v.gone ? ' (--accept-behind takes over anyway; what the old leader wrote after the copy is kept on that machine)' : ''}`)
     const began = await w.beginTakeover({
       me: self, settings: copyConfig.settings, copyConfig, standbyDir, env: process.env,
@@ -182,10 +188,18 @@ export async function runLeaderTakeover(options: Record<string, unknown>): Promi
  */
 export async function runLeaderWatch(options: Record<string, unknown>): Promise<void> {
   try {
-    const place = await takeoverPlace(options)
+    const say = (line: string) => console.log(`${new Date().toISOString()}  ${line}`)
+    let place = await takeoverPlace(options)
+    // Started by the daemon's clock (daemon-standby-watch.ts, which sets WALNUT_LEADER_WATCH_WAITS), what the place
+    // lacks may come with the leader's next batch (a leader_switch section naming this machine): the watch waits for
+    // it, never an exit the clock would start again every few minutes. A person's run says why and ends.
+    for (let told = ''; typeof place === 'string' && process.env[LEADER_WATCH_WAITS_ENV] === '1';) {
+      if (place !== told) { say(`waiting: ${place}`); told = place }
+      await new Promise((r) => setTimeout(r, PLACE_LOOK_MS))
+      place = await takeoverPlace(options)
+    }
     if (typeof place === 'string') return fail(place)
     const [{ startTakeoverWatch }, { readTargetState }] = await Promise.all([import('../core/leader/switch/takeover-watch.js'), import('../core/leader/switch/flow.js')])
-    const say = (line: string) => console.log(`${new Date().toISOString()}  ${line}`)
     say(`watching for ${place.me} over ${place.standbyDir}`)
     for (;;) {
       const watch = startTakeoverWatch({ standbyDir: place.standbyDir, log: (level, msg, data) => say(`${level}: ${msg}${data ? ` ${JSON.stringify(data)}` : ''}`) })

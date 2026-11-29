@@ -79,6 +79,22 @@ async function stopOne(pid: number, graceMs: number): Promise<boolean> {
   return true
 }
 
+/** The signals a rehearsal sends as a fault: a crash, a machine asleep, and its waking. */
+const FAULT_SIGNALS = new Set(['SIGKILL', 'SIGSTOP', 'SIGCONT'])
+
+/**
+ * One fault signal to one process an operation of this process started (recorded at its start, startedHere), while it
+ * is still that process; never a group, never pid 1 or below, never by name. Throws with the reason when refused.
+ */
+function faultSignal(pid: number, sig: string): true {
+  if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) throw new Error(`refused to signal pid ${pid}`)
+  if (!FAULT_SIGNALS.has(sig)) throw new Error(`refused the signal ${sig}: only ${[...FAULT_SIGNALS].join(', ')}`)
+  if (!startedHere.has(pid)) throw new Error(`refused to signal pid ${pid}: no operation here started it`)
+  if (!stillOurs(pid)) throw new Error(`refused to signal pid ${pid}: it is gone, or no longer the process started here`)
+  process.kill(pid, sig as NodeJS.Signals)
+  return true
+}
+
 /**
  * A log line's time is when it was written, a little after its batch ended: a batch's start is taken this much
  * earlier still, so one that began just before `since` is never counted as begun after it (review round 1).
@@ -177,6 +193,15 @@ export const OPS = {
   readSwitchOutcome: async (home: string) => (await import('../../src/core/leader/switch/flow.js')).readSwitchOutcome(home),
   readTargetState: async (dir: string, id: string) => (await import('../../src/core/leader/switch/flow.js')).readTargetState(dir, id),
   targetJobRunning: async (dir: string, id: string) => (await import('../../src/core/leader/switch/target-job.js')).targetJobRunning(dir, id),
+  /** The takeovers a home records (takeover-job.ts: the new leader's `cache/leader-takeover/<id>/takeover.json`). */
+  readTakeovers: async (home: string) => (await import('../../src/core/leader/switch/takeover-job.js')).readTakeovers(home),
+  /** What the new leader read and settled of the old leader's tail (takeover-settle.ts), or null. */
+  readSettledTail: async (home: string, id: string) => (await import('../../src/core/leader/switch/takeover-settle.js')).readSettledTail(home, id),
+  /** The old leader's tail of takeover `id`, as its standby saved it in its standby folder (takeover-tail.ts), or null. */
+  readTakeoverTail: async (dir: string, id: string) => {
+    const [{ readSwitchFile }, { tailName }] = await Promise.all([import('../../src/core/leader/switch/ticket.js'), import('../../src/core/leader/switch/takeover-tail.js')])
+    return readSwitchFile<import('../../src/core/leader/switch/takeover-tail.js').TakeoverTail>(dir, tailName(id))
+  },
   /** A home's snapshot by the manifest's classes (home-kept.ts), as its entries. */
   snapshotHome: async (home: string) => [...(await (await import('../../src/core/home-manifest/home-kept.js')).snapshotHome(home))],
   standbyStatus: async (dir: string) => (await import('../../src/core/standby/index.js')).standbyStatus(dir),
@@ -355,6 +380,26 @@ export const OPS = {
   },
   /** SIGTERM, then SIGKILL after `graceMs`: one pid (never a group, never 1 or below). Whether it was alive. */
   stopPid: (pid: number, graceMs = 30_000): Promise<boolean> => stopOne(pid, graceMs),
+  /** A fault: SIGKILL, SIGSTOP or SIGCONT to one process an operation here started, while it still is that one (faultSignal). */
+  signal: (pid: number, sig: 'SIGKILL' | 'SIGSTOP' | 'SIGCONT'): true => faultSignal(pid, sig),
+  /**
+   * `walnut leader watch --standby-dir <standbyDir>` on this machine, as its service would run it: the machine's env,
+   * no home of this Walnut (OPEN_WALNUT_HOME a folder of its own, `<dir>/watch-home`), its output in
+   * `<dir>/leader-watch.log`. Kept here: its handle (stopKept ends it), its pid and its log.
+   */
+  startWatch: (o: { dir: string; standbyDir: string; env: Record<string, string> }): { handle: string; pid: number; log: string } => {
+    const log = path.join(o.dir, 'leader-watch.log')
+    const fd = fs.openSync(log, 'a', 0o600)
+    const argv = [path.join(REPO, 'src/cli.ts'), 'leader', 'watch', '--standby-dir', o.standbyDir]
+    const child = spawn(process.execPath, argv, { env: { ...process.env, ...o.env, OPEN_WALNUT_HOME: path.join(o.dir, 'watch-home') }, detached: true, stdio: ['ignore', fd, fd] })
+    fs.closeSync(fd)
+    child.unref()
+    recordStart('watch', child.pid, ['walnut', ...argv.slice(1)])
+    const pid = child.pid!
+    const handle = `watch-${nextHandle++}`
+    kept.set(handle, { pid, stop: async () => { await stopOne(pid, 5_000).catch(() => {}) }, log: () => { try { return fs.readFileSync(log, 'utf8') } catch { return '' } } })
+    return { handle, pid, log }
+  },
   /** The mock Claude CLI and a refusing ssh in `bin` (replica-cluster.ts writeStubBin), and `walnut-rehearsal`: this machine's walnut program. */
   writeBin: async (bin: string, o: { profileHome?: string } = {}): Promise<void> => {
     const { writeStubBin } = await import('../../tests/helpers/replica-cluster.js')

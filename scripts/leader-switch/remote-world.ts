@@ -221,6 +221,13 @@ export interface WorldOptions {
   shape?: WorldShape
   /** Rehearsal diagnostics: log every git on a machine's home here (git-watch.ts; the machines on this computer only). */
   gitWatch?: string
+  /**
+   * `leader_switch.takeover` in the leader's config (the automatic takeover, remote-takeover.ts), e.g. `{ enabled: true,
+   * after_s: 10, max_behind_s: 300 }`. Absent: no takeover section (the shared world: its scenarios kill a leader on purpose).
+   */
+  takeover?: Record<string, unknown>
+  /** More env of machine A's and B's processes (a path in it is one on that machine): the rehearsal's cut file. */
+  machineEnv?: (m: Machine) => Record<string, string>
 }
 
 /** Rehearsal (a): B on this computer, a folder beside A's. */
@@ -352,7 +359,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       // shouldReapOnExit). A daemon program of its own outlives every server either way.
       ...(inProcessDaemon === 'off' ? {} : { WALNUT_DAEMON_PERSISTENT: '1' }),
       ...(k === 'b' ? place.envExtra : place.envExtraA),
-      ...windowEnv(), ...extra,
+      ...windowEnv(), ...extra, ...(opts.machineEnv?.(m) ?? {}),
     })
     // Each machine's server runs from its own checkout (B's: the code staged on B).
     const server = async (x: Machine) => { const r = await ioOf(x).op('runtime'); return [r.bun, path.join(r.repo, 'scripts/leader-switch/machine-server.ts'), '--port', String(x.port), '--dev'] }
@@ -390,6 +397,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         ],
         machines: [m(a), m(b)],
         back_window_hours: 24,
+        ...(opts.takeover ? { takeover: opts.takeover } : {}),
       },
     }
     fs.mkdirSync(a.home, { recursive: true, mode: 0o700 })

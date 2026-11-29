@@ -27,7 +27,9 @@
  * `in_process_daemon`); `--in-process-daemon off` pins the daemon program of its own (the legacy shape).
  * The header and every TIME line name the setting. After its scenarios (a) runs `mac-shaped` in a world of its own
  * (B keeps no witness and nobody dials it: it commits through the companion's witness relay with A's server stopped);
- * `--only mac-shaped` runs that alone. `--git-watch <log>` (diagnostics) puts a git shim first on every
+ * `--only mac-shaped` runs that alone. Then the automatic takeover, each fault in a world of its own with the takeover on
+ * (leader-switch/remote-takeover.ts: `takeover-kill`, `takeover-cut`, `takeover-sleep`; `--only takeover` runs the three
+ * alone; with `--real` only when `--only` names them). `--git-watch <log>` (diagnostics) puts a git shim first on every
  * machine's PATH and logs each git on a machine's home there, and who wrote a home's empty tree object (leader-switch/git-watch.ts).
  * `--real-known-written <file>` names the other machine's own host components' files (globs under /tmp, one a line,
  * real-world.ts knownWrittenPatterns): listed apart in written-since.txt; every other file it lists fails the run.

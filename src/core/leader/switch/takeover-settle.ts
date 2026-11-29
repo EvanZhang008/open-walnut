@@ -147,7 +147,11 @@ export async function followTakeoversOnce(o: { home: string; me: string; runtime
   const log = o.log ?? (() => {})
   let left = false
   for (const r of readTakeovers(o.home)) {
-    if (r.to !== o.me || !r.ledAt) continue
+    if (r.to !== o.me) continue
+    // Recorded at the promotion; the job adds ledAt once it reads the commit at a majority, which can be a moment
+    // after this server's first lead (a read of door witnesses takes about a second). Not led yet is still to follow,
+    // never done: a failed promotion takes its home's record aside with it (promote.ts demoteTrialHome).
+    if (!r.ledAt) { left = true; continue }
     await raise(`leader-takeover:${r.id}`, tookOverLine(r)).catch(() => {})
     await (o.tellPerson ?? tellPerson)(r).catch((err: unknown) => { left = true; log('warn', 'leader takeover: the letter to the person could not be sent; tried again next round', { id: r.id, error: err instanceof Error ? err.message : String(err) }) })
     if (carryFenceHeld(ownStandbyDir(o.home, o.me), r)) left = true

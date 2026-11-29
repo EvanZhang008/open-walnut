@@ -441,6 +441,34 @@ describe('the agent over the fake transport (machine-agent.ts, machine-io.ts Age
       await io.close(5_000)
     }
   })
+  it('sends a fault signal only to a process one of its operations started, while it still is that one (signal)', async () => {
+    const root = tmp('agent-signal')
+    const io = startAgent(root, agentEnv(root))
+    await io.hello
+    const outside = sleeper(os.tmpdir())
+    await until(() => !!outside.pid && alive(outside.pid))
+    // Started by an operation of the agent (a server by hand), working under its root as everything it starts there does.
+    const m = { id: 'machine-x', dir: path.join(root, 'machine'), home: path.join(root, 'machine', 'home'), standbyDir: path.join(root, 'machine', 'standby'), port: 1, env: {}, start: ['/bin/sh', '-c', `cd ${shq(root)} && exec sleep 300`] }
+    const state = (pid: number) => { try { return fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]![0] } catch { return 'gone' } }
+    try {
+      const { pid } = await io.op('byHandStart', m, 'signal')
+      await until(() => { try { return fs.readlinkSync(`/proc/${pid}/cwd`) === fs.realpathSync(root) } catch { return false } })
+      await expect(io.op('signal', 1, 'SIGKILL')).rejects.toThrow(/refused to signal pid 1\b/)
+      await expect(io.op('signal', -pid, 'SIGKILL')).rejects.toThrow(/refused to signal pid -\d+/)
+      await expect(io.op('signal', outside.pid!, 'SIGKILL')).rejects.toThrow(/no operation here started it/)
+      await expect(io.op('signal', pid, 'SIGTERM' as 'SIGKILL')).rejects.toThrow(/refused the signal SIGTERM/)
+      expect(ended(outside)).toBe(false)
+      expect(await io.op('signal', pid, 'SIGSTOP')).toBe(true)
+      await until(() => state(pid) === 'T')
+      expect(await io.op('signal', pid, 'SIGCONT')).toBe(true)
+      await until(() => state(pid) !== 'T')
+      expect(await io.op('signal', pid, 'SIGKILL')).toBe(true)
+      await until(() => state(pid) === 'gone' || state(pid) === 'Z')
+      await expect(io.op('signal', pid, 'SIGCONT')).rejects.toThrow(/gone, or no longer the process started here/)
+    } finally {
+      await io.close(5_000)
+    }
+  })
   it('refuses to run when a place of its env is outside its root, and the channel says so', async () => {
     const root = tmp('agent-refuse')
     const io = startAgent(root, { ...agentEnv(root), TMPDIR: os.tmpdir() })

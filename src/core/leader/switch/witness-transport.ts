@@ -52,7 +52,9 @@ import {
 /**
  * The leader-switch rehearsal's network cut (scripts/leader-switch/takeover-rehearsal.ts): with the rehearsal's test
  * knobs on (WALNUT_LEADER_SWITCH_TEST_KNOBS, set only by its server) and the file WALNUT_LEADER_SWITCH_CUT_FILE there,
- * this process's local witnesses do not answer it, as witnesses behind a cut link would not. Never on a real machine.
+ * no witness answers this process, by any way (a witness dir, this machine's own record, a door, a link, the relay),
+ * as witnesses behind a cut link would not. It silences only this process's own calls: a door this process serves
+ * still answers other machines. Never on a real machine.
  */
 function rehearsalCut(): boolean {
   const f = process.env.WALNUT_LEADER_SWITCH_TEST_KNOBS === '1' ? process.env.WALNUT_LEADER_SWITCH_CUT_FILE : undefined
@@ -236,11 +238,12 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
 
   return {
     send(witness, req) {
+      // The rehearsal's cut, before any way is chosen: it silences every witness of this process alike.
+      if (rehearsalCut()) return
       const place = opts.placeOf(witness)
       if (!place) return
       if (isRemoteWitness(place)) { sendRemote(place, req); return }
       // A local witness: served here, its answer on a later tick, as a network's would be.
-      if (rehearsalCut()) return
       defer(() => {
         void serveLocalWitness(place, req, opts.params).catch(() => null).then((reply) => { if (reply) opts.deliver(reply) })
       })

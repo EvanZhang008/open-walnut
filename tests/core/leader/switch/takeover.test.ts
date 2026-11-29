@@ -17,7 +17,7 @@ import { openPermitClient, proposeAndWait } from '../../../../src/core/leader/sw
 import { readMarker, readMayAct } from '../../../../src/core/leader/switch/records.js'
 import { MAX_TAKEOVER_AFTER_S, MAX_TAKEOVER_MAX_BEHIND_S, parseSwitchSettings, type LeaderSwitchSettings, type LocalWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 import { readProgress, progressFile } from '../../../../src/core/leader/switch/progress.js'
-import { judgeTakeover, judgeTakeoverWaiting, readForTakeover } from '../../../../src/core/leader/switch/takeover.js'
+import { copyWalnutId, judgeTakeover, judgeTakeoverWaiting, readForTakeover } from '../../../../src/core/leader/switch/takeover.js'
 import { startTakeoverWatch } from '../../../../src/core/leader/switch/takeover-watch.js'
 import { checkTakeoverAgain, promoteFenced, readTakeoverBase, readTakeovers, recordTakeover, takeoverTooLate } from '../../../../src/core/leader/switch/takeover-job.js'
 import { dropFence, readFence, writeFence } from '../../../../src/core/standby/fence.js'
@@ -214,6 +214,21 @@ describe('the takeover\'s grant (commit kind takeover)', () => {
     expect(first.record).toBeGreaterThan(rec.number)
   }, 20_000)
 
+  it('a grant only some witnesses took is asked for again, with the old leader\'s own witness out of reach (never left waiting on the split)', async () => {
+    const rec = await crashedLeader('machine-a', { seq: 7, writtenAt: Date.now() })
+    const place = (id: string) => settings.witnesses.find((w) => w.id === id)
+    // The old leader's record ran out at the witnesses (its lease and their hold), then a grant of machine-b stood at
+    // w1 only (w2 and w3 out of its reach): w1 holds machine-b's grant, w2 still the gone record.
+    await new Promise((r) => setTimeout(r, params.validMs + 2_000))
+    const part = openPermitClient('machine-b', settings.witnesses, params, undefined, { placeOf: (id) => (id === 'w1' ? place(id) : undefined) })
+    await proposeAndWait(part, (c) => c.requestGrant(), 2_000)
+    part.client.stop('split')
+    // From here w3 (the old leader's own witness) is out of reach: w1 and w2 answer, on two records.
+    const b = await start('machine-b', { commitHandover: rec.number, commitKind: 'takeover', net: { placeOf: (id) => (id === 'w3' ? undefined : place(id)) } })
+    await until('the takeover to lead on w1 and w2', () => b.mayAct(), 15_000, () => b.status())
+    expect(b.mayAct()).toBe(true)
+  }, 30_000)
+
   it('a record newer than the one it was told (the old leader came back): refused, never a grant over it', () => {
     const mk = (n: number, holder: string, kind: PermitRecord['kind'] = 'renew') => ({ number: n, kind, holder, by: holder, nonce: 'x', validMs: 3_000, list: ['w1', 'w2', 'w3'], cfg: 'c', epoch: 0 }) as PermitRecord
     expect(wantFor(mk(5, 'machine-a'), 'machine-b', 'n', 5, true)).toMatchObject({ want: 'grant' })
@@ -340,6 +355,64 @@ describe('the standby\'s watch', () => {
     expect(started).toEqual([])
     watch.stop()
   }, 30_000)
+
+  it('a watch stopped while its round runs writes no ticket and starts no job after the stop', async () => {
+    // Found as a flake: a stopped watch's round in flight started the job again, and the watch after it found that try
+    // "a moment ago" and gave up.
+    const t0 = Date.now()
+    await leaderCopied(true, { seq: 9, writtenAt: t0 })
+    await crashedLeader('machine-b', { seq: 9, writtenAt: t0 })
+    const started: string[] = []
+    let entered = false
+    let release = () => {}
+    const held = new Promise<void>((r) => { release = r })
+    const watch = startTakeoverWatch({
+      home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, read,
+      verify: async () => { entered = true; await held; return { drift: 0 } },
+      start: async ({ switchId }) => { started.push(switchId); return { ok: true } },
+    })!
+    await until('the round to verify the copy', () => entered, 20_000, () => watch.status())
+    watch.stop()
+    release()
+    await until('the round to end', () => watch.status().why === 'the watch stopped', 20_000, () => watch.status())
+    expect(started).toEqual([])
+    const folder = switchFolder(standby('machine-a'))
+    expect(fs.existsSync(folder) ? fs.readdirSync(folder).filter((f) => f.startsWith('takeover-')) : []).toEqual([])
+  }, 30_000)
+
+  it('reads the witnesses as the Walnut of its copy, not as its own process\'s home (a machine with no home of this Walnut)', async () => {
+    // The leader's Walnut id rides its copy (auth.json); the watch's own OPEN_WALNUT_HOME is no home of this Walnut.
+    const COPY_ID = '0123456789abcdef0123456789abcdef'
+    fs.writeFileSync(path.join(home('machine-b'), 'auth.json'), JSON.stringify({ devices: [], instanceId: COPY_ID }))
+    await leaderCopied(true, { seq: 1, writtenAt: Date.now() })
+    expect(await copyWalnutId(standby('machine-a'))).toBe(COPY_ID)
+    const asked: Array<string | null | undefined> = []
+    const asWho = async (s: LeaderSwitchSettings, me: string, walnutId?: string | null) => { asked.push(walnutId); return readForTakeover(s, me, walnutId) }
+    const watch = startTakeoverWatch({ standbyDir: standby('machine-a'), env: idEnv(), everyMs: 250, now: fast, read: asWho, start: async () => ({ ok: true }) })!
+    await until('a read of the witnesses', () => asked.length > 0, 15_000, () => watch.status())
+    watch.stop()
+    expect(new Set(asked)).toEqual(new Set([COPY_ID]))
+    // The takeover job's own re-check asks as the same Walnut.
+    const st = { id: 'takeover-w1', from: 'machine-b', to: 'machine-a', handover: 1, step: 'wait-mark', takeover: { record: 1, from: 'machine-b', batch: 1, takenAt: null, goneForMs: 12_000, by: 'watch' } } as unknown as TargetState
+    asked.length = 0
+    await checkTakeoverAgain({ st, settings, standbyDir: standby('machine-a'), read: asWho, waitMs: 0 }).catch(() => null)
+    expect(asked).toEqual([COPY_ID])
+  }, 30_000)
+
+  it('every takeover read in src names the Walnut it reads for (the class: a reader without it asks as a home that is not this Walnut\'s)', () => {
+    const src = path.resolve(__dirname, '../../../../src')
+    const files = (fs.readdirSync(src, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')).map((f) => path.join(src, f))
+    const calls: string[] = []
+    for (const f of files) {
+      fs.readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+        if (/^\s*(\*|\/\/)/.test(line) || /\bexport (async )?function (readForTakeover|judgeTakeoverWaiting)\b/.test(line)) return
+        if (/\bjudgeTakeoverWaiting\(|readForTakeover\)\(|\breadForTakeover\(/.test(line)) calls.push(`${path.relative(src, f)}:${i + 1}: ${line.trim()}`)
+      })
+    }
+    // The watch's round, the takeover job's re-check, the person's `walnut leader takeover`, and the waiting judge itself.
+    expect(calls.length).toBeGreaterThanOrEqual(4)
+    expect(calls.filter((c) => !/walnutId/i.test(c))).toEqual([])
+  })
 
   it('a leader gone with a copy too far behind waits for a person; a rolled-back takeover of the record is not tried again', async () => {
     await leaderCopied(true, { seq: 3, writtenAt: Date.now() - 3_600_000 })

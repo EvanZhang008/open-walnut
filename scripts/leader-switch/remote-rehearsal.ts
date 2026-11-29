@@ -54,13 +54,13 @@ const cliPidOf = (daemonDir: string, sid: string) => ioAt(daemonDir).op('cliPidO
 /** Is pid `pid` of machine `m` alive there. */
 const pidAlive = async (m: Machine, pid: number | null) => !!pid && pid > 1 && await ioAt(m.dir).op('alive', pid)
 
-type Held = { number: number; holder: string; kind: string; to?: string; by?: string; nonce?: string } | null
-async function recordAt(root: string, walnutId: string, id: string): Promise<Held> {
+export type Held = { number: number; holder: string; kind: string; to?: string; by?: string; nonce?: string } | null
+export async function recordAt(root: string, walnutId: string, id: string): Promise<Held> {
   try { return (JSON.parse((await text(path.join(witnessDir(root, walnutId, id), 'permit-record.json'))) ?? 'null') as { held: Held } | null)?.held ?? null } catch { return null }
 }
 
 /** Who leads now and who holds its standby copy. */
-interface Roles { leader: Machine; other: Machine }
+export interface Roles { leader: Machine; other: Machine }
 
 /** `notes`: what the run says of itself beside its checks (rehearsal (b): no way c; the data it was cut to). */
 export interface RemoteResult { checks: Checks; times: Record<string, string>; inProcessDaemon: string; notes: string[] }
@@ -206,9 +206,24 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
   // A daemon built from older source would rehearse that one: nothing runs on a stale build.
   const daemon = builtDaemon()
   if (!c.add('boot: the built daemon every machine runs is built from this source', daemon.ok, daemon.why)) return { checks: c, times, inProcessDaemon, notes }
-  // `--only mac-shaped`: its own world alone.
-  if (opts.only?.length && opts.only.every((n) => n === 'mac-shaped') && !opts.world) {
-    await rehearseMacShaped(root, c, { ...opts, inProcessDaemon: setting }, times, notes, log)
+  // `takeover` names its three faults.
+  const only = opts.only?.flatMap((n) => (n === 'takeover' ? Object.keys(TAKEOVER_SCENARIOS) : [n]))
+  const want = (name: string) => !only?.length || only.includes(name)
+  // The worlds of their own, after the shared one: mac-shaped (rehearsal (a) only: its B keeps no witness), and each
+  // takeover fault (the takeover on: the shared world keeps it off). In rehearsal (b) a takeover runs only when named:
+  // each fault then makes a world of its own there.
+  const ownWorlds = async () => {
+    if (want('mac-shaped') && !opts.world) await rehearseMacShaped(root, c, { ...opts, inProcessDaemon: setting }, times, notes, log)
+    for (const [i, [name, fault]] of Object.entries(TAKEOVER_SCENARIOS).entries()) {
+      if (!want(name) || (opts.world && !only?.includes(name))) continue
+      const { rehearseRemoteTakeover } = await import('./remote-takeover.js')
+      // A short folder: the leader relay's socket path under it is capped (shortEnough).
+      await rehearseRemoteTakeover(path.join(root, fault), c, fault, { portA: opts.portA + 30 + 2 * i, portB: opts.portB + 30 + 2 * i, inProcessDaemon: setting, log, ...(opts.world ? { world: opts.world } : {}) }, times, notes)
+    }
+  }
+  // `--only` of worlds of their own (mac-shaped, the takeovers): those alone.
+  if (only?.length && only.every((n) => n === 'mac-shaped' || n in TAKEOVER_SCENARIOS) && (!opts.world || !only.includes('mac-shaped'))) {
+    await ownWorlds()
     return { checks: c, times, inProcessDaemon, notes }
   }
   let w: RemoteWorld
@@ -225,7 +240,6 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
   const fillerGb = w.noFiller ? 0 : opts.fillerGb
   if (w.noFiller) notes.push(`no --gb ${opts.fillerGb} filler: ${w.noFiller}`)
   const roles: Roles = { leader: w.a, other: w.b }
-  const want = (name: string) => !opts.only?.length || opts.only.includes(name)
   try {
     // A work dir too deep for the leader relay's unix socket: every machine's service refuses to serve the relay (its
     // `.sock.why` says so), and the forwarded scenario fails for that alone (the lead's 2026-11-26 run, 177 bytes).
@@ -259,13 +273,15 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
   } finally {
     await w.stop().catch(() => {})
   }
-  // The Mac shape, a world of its own (rehearsal (a) only: its B keeps no witness).
-  if (want('mac-shaped') && !opts.world) await rehearseMacShaped(root, c, { ...opts, inProcessDaemon: setting }, times, notes, log)
+  await ownWorlds()
   return { checks: c, times, inProcessDaemon, notes }
 }
 
+/** The takeover's faults between machines (remote-takeover.ts), each a world of its own; `--only takeover` names all three. */
+const TAKEOVER_SCENARIOS = { 'takeover-kill': 'kill', 'takeover-cut': 'cut', 'takeover-sleep': 'sleep' } as const
+
 /** The work dir is short enough for every machine's leader relay socket (a check of its own). */
-function shortEnough(c: Checks, w: RemoteWorld): boolean {
+export function shortEnough(c: Checks, w: RemoteWorld): boolean {
   const deep = (['a', 'b', 'h'] as const).map((k) => leaderRelaySocketPath(w.daemons[k].dir, 'any')).filter((p) => Buffer.byteLength(p) > RELAY_SOCKET_MAX_BYTES)
   return c.add(`boot: the work dir is short enough for the leader relay's socket (${RELAY_SOCKET_MAX_BYTES} bytes at most)${w.shape === 'mac' ? ' (the Mac-shaped world)' : ''}`, deep.length === 0,
     deep.length ? `${Buffer.byteLength(deep[0]!)} bytes: ${deep[0]}; use a shorter work dir` : '')
@@ -275,7 +291,7 @@ function shortEnough(c: Checks, w: RemoteWorld): boolean {
  * The boot every world takes: A leads on the three witnesses (init sets them up as an operator runs it), a seed on A,
  * and A's first batch at B's standby folder. Null when a boot check failed (the run stops there).
  */
-async function bootWorld(c: Checks, w: RemoteWorld, o: { fillerGb?: number; filler?: FillerPlace; log: (s: string) => void; times: Record<string, string>; notes: string[] }): Promise<{ walnutId: string; s: Seeded } | null> {
+export async function bootWorld(c: Checks, w: RemoteWorld, o: { fillerGb?: number; filler?: FillerPlace; log: (s: string) => void; times: Record<string, string>; notes: string[] }): Promise<{ walnutId: string; s: Seeded } | null> {
   const { log, times, notes, fillerGb } = o
   const [, third] = w.witnessIds as [string, string, string]
   const started = await w.side(w.a).startServer('leader', 300_000)
@@ -815,7 +831,7 @@ async function readCfgParams(m: Machine): Promise<{ validMs: number }> {
 }
 const parseCfg = (raw: unknown) => parseSwitchSettings(raw).settings
 /** The permit clocks a machine's server runs on, read as it reads them (remote witnesses: the default ones). */
-async function readPermitParams(m: Machine): Promise<PermitParams> {
+export async function readPermitParams(m: Machine): Promise<PermitParams> {
   const cfg = YAML.parse((await text(path.join(m.home, 'config.yaml'))) ?? '') as { leader_switch?: unknown }
   return parseCfg(cfg.leader_switch)?.params ?? DEFAULT_PERMIT_PARAMS
 }
@@ -1078,7 +1094,7 @@ function switchWhenCaughtUp(x: Ctx, label: string, seen: Extract<CaughtUp, { ok:
  * witnesses of three from then on: the 2026-11-26 standby-behind red, caused by trial-fails and seen only in
  * standby-behind, three scenarios later. Checked here, the scenario that leaves a witness behind is the one that fails.
  */
-async function everyWitnessHoldsLeader(x: Ctx, scenario: string, walnutId: string): Promise<void> {
+export async function everyWitnessHoldsLeader(x: { c: Checks; w: RemoteWorld; roles: Roles }, scenario: string, walnutId: string): Promise<void> {
   const { c, w, roles } = x
   const L = roles.leader
   const ids = w.witnessIds
