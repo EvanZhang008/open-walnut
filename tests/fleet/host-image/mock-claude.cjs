@@ -7,7 +7,8 @@
  *   claude -p --input-format stream-json ...
  *                               long-running: one process across turns, reading user
  *                               lines from stdin between them (as
- *                               tests/helpers/replica-mock-cli.cjs does)
+ *                               tests/helpers/replica-mock-cli.cjs does); its
+ *                               init comes with each line it takes, never at boot
  *
  * A turn answers "echo: <the person's words>" after MOCK_THINK_MS (default 300 ms),
  * with Walnut's own wrapping (banners, notes, reminders, the reference card) peeled off.
@@ -145,8 +146,6 @@ async function updateTurn(taskId, title, waitMs) {
   return `echo: updated ${taskId} after ${attempt} attempt(s), exit ${r.code}`
 }
 
-out({ type: 'system', subtype: 'init', cwd: process.cwd(), model: 'mock-model', tools: ['Bash'], mcp_servers: [], permissionMode: 'default' })
-
 const queue = []
 let busy = false
 // Rises every turn, as the real CLI's does: an unchanged cost tells Walnut a result line is a stale replay.
@@ -161,6 +160,9 @@ function runNext() {
   const userUuid = typeof msg.uuid === 'string' && msg.uuid ? msg.uuid : crypto.randomUUID()
   if (msg.uuid) out({ type: 'command_lifecycle', command_uuid: msg.uuid, state: 'started' })
   out({ type: 'system', subtype: 'session_state_changed', state: 'running' })
+  // Each turn's init, after it says it runs, as the real CLI prints them (never at boot: a session
+  // started with no message would read as mid-turn for good).
+  out({ type: 'system', subtype: 'init', cwd: process.cwd(), model: 'mock-model', tools: ['Bash'], mcp_servers: [], permissionMode: 'default' })
   file({ type: 'user', uuid: userUuid, parentUuid: parent, message: { role: 'user', content: raw } })
   parent = userUuid
   const upd = /^please update (\S+) title (.+?)(?: after (\d+)s)?$/i.exec(words)

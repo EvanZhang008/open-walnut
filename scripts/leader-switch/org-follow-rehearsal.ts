@@ -146,10 +146,12 @@ export async function orgNodes(k: OrgKit, o: { resume?: boolean } = {}): Promise
 
   // ---- after: the VP moves to O at once; the lead waits for its turn, then moves; the plain task stays ----
   const follow = async () => (await w.api(O, 'GET', '/api/leader/agents-follow').catch(() => null))?.json?.follow as Follow | null
+  // The rounds share one world: a follow also lists an earlier round's nodes that are on the old machine, by their task id.
+  const says = (f: Follow | null | undefined) => JSON.stringify(f?.nodes.map((n) => [n.taskId === vp.taskId ? 'vp' : n.taskId === lead.taskId ? 'lead' : n.taskId, n.state, n.why ?? '']))
   const vpMoved = await k.waitFor('the VP to move to the new leader', async () => (await follow())?.nodes.find((n) => n.taskId === vp.taskId && n.state === 'moved') ?? null, 300_000, 1000).catch(() => null)
   const f1 = await follow()
   c.add(`${label}: the new leader moves the VP onto its own daemon after the commit (its follow record names the old machine)`, !!vpMoved && f1?.oldMachine === L.id,
-    `${JSON.stringify(f1?.nodes.map((n) => [n.taskId === vp.taskId ? 'vp' : n.taskId === lead.taskId ? 'lead' : n.taskId, n.state, n.why ?? '']))}; old machine ${f1?.oldMachine}`)
+    `${says(f1)}; old machine ${f1?.oldMachine}`)
   const leadNode = f1?.nodes.find((n) => n.taskId === lead.taskId)
   c.add(`${label}: the lead, mid-turn, waits for its turn to end (not cut)`, !!leadNode && leadNode.state !== 'moved' && (await k.sessionOn(O, lead.sid))?.process_status === 'running',
     `${leadNode?.state} (${leadNode?.why ?? ''})`)
@@ -232,7 +234,7 @@ export async function orgNodes(k: OrgKit, o: { resume?: boolean } = {}): Promise
   await k.write(gate, 'go')
   const leadMoved = await k.waitFor('the lead to move once its turn ended', async () => (await follow())?.nodes.find((n) => n.taskId === lead.taskId && n.state === 'moved') ?? null, 300_000, 1000).catch(() => null)
   const f2 = await follow()
-  c.add(`${label}: once its turn ended the lead moves too, and the follow is done`, !!leadMoved && !!f2?.doneAt, JSON.stringify(f2?.nodes.map((n) => [n.state, n.why ?? ''])))
+  c.add(`${label}: once its turn ended the lead moves too, and the follow is done`, !!leadMoved && !!f2?.doneAt, says(f2))
   if (leadMoved?.toSession) {
     // The message that waited behind its turn: the old CLI already had it (a long-running CLI reads its input as it
     // comes), so it answers it as its turn ends, and the move goes after that. Answered once, by one of the two, and
@@ -260,11 +262,11 @@ export async function orgNodes(k: OrgKit, o: { resume?: boolean } = {}): Promise
   const back = await k.runSwitch(`${label}: switch back ${O.id} -> ${L.id}`)
   if (!c.add(`${label}: the switch back ${O.id} -> ${L.id} completes`, back.state?.step === 'done' && back.target?.step === 'done', `exit ${back.code}: ${back.out.trim().split('\n').slice(-2).join(' | ')}`)) return
   const followL = async () => (await w.api(L, 'GET', '/api/leader/agents-follow').catch(() => null))?.json?.follow as Follow | null
-  // Both follow back, one after the other: the follow is done once every node settled.
+  // Both follow back, one after the other (with any earlier round's nodes on O): the follow is done once every node settled.
   const fb = await k.waitFor('the VP and the lead to follow back', async () => { const f = await followL(); return f?.oldMachine === O.id && f.doneAt ? f : null }, 300_000, 1000).catch(() => followL())
   const vpBack = fb?.nodes.find((n) => n.taskId === vp.taskId && n.state === 'moved') ?? null
-  c.add(`${label}: after the switch back the VP and the lead follow back to ${L.id}`, !!vpBack && fb?.oldMachine === O.id && fb.nodes.filter((n) => n.state === 'moved').length === 2,
-    JSON.stringify(fb?.nodes.map((n) => [n.state, n.why ?? ''])))
+  const leadBack = !!fb?.nodes.some((n) => n.taskId === lead.taskId && n.state === 'moved')
+  c.add(`${label}: after the switch back the VP and the lead follow back to ${L.id}, and the follow is done`, !!vpBack && leadBack && fb?.oldMachine === O.id && !!fb.doneAt, says(fb))
   if (!vpBack?.toSession) return
   const rowBack = await k.sessionOn(L, vpBack.toSession)
   c.add(`${label}: the VP is on ${L.id}'s own daemon again`, LOCAL(rowBack?.host), `host ${rowBack?.host ?? null}; cwd ${rowBack?.cwd}`)

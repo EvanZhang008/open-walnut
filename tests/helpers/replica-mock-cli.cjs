@@ -2,9 +2,14 @@
  * The `claude` of tests/helpers/replica-cluster.ts: a long-running stream-json
  * CLI, the shape of the real one (one process across turns, reading user lines
  * from stdin between them). Each user line is one turn: the CLI says it runs,
- * thinks for MOCK_THINK_MS (default 300 ms, so the person's words land before the
- * reply, as with a real model), answers "echo: <the person's words>" and says it
- * is idle. A line that lands while a turn runs waits for it (the real CLI queues).
+ * prints its init, thinks for MOCK_THINK_MS (default 300 ms, so the person's words
+ * land before the reply, as with a real model), answers "echo: <the person's words>"
+ * and says it is idle. A line that lands while a turn runs waits for it (the real
+ * CLI queues). Started with no line it prints nothing, no init either: Claude Code
+ * prints its init with each line it takes, never at boot (real CLI 2.1.322,
+ * 2026-11-29). Printed at boot, Walnut's turn fold read every session started with
+ * no message (a moved org node) as mid-turn for good, so its next move waited for a
+ * turn's end that never came (the leader-switch rehearsal's second tier).
  *
  * The person's words: what Walnut wraps around them (its `[Name] ... [/Name]`
  * banners, the rich output reminder, the reference card, thread lines) is peeled
@@ -140,8 +145,6 @@ const launchDir = path.join(configDir, 'fixture-launches')
 fs.mkdirSync(launchDir, { recursive: true, mode: 0o700 })
 fs.writeFileSync(path.join(launchDir, `${sid}.json`), JSON.stringify({ context, cwd: process.cwd() }), { mode: 0o600 })
 
-out({ type: 'system', subtype: 'init', cwd: process.cwd(), model: 'mock-model', tools: [], mcp_servers: [], permissionMode: 'default' })
-
 const queue = []
 let busy = false
 /** Turns ended so far: the result's cost is cumulative, as the real CLI's is (an unchanged cost reads as a stale result). */
@@ -156,6 +159,8 @@ function runNext() {
   const userUuid = typeof msg.uuid === 'string' && msg.uuid ? msg.uuid : crypto.randomUUID()
   if (msg.uuid) out({ type: 'command_lifecycle', command_uuid: msg.uuid, state: 'started' })
   out({ type: 'system', subtype: 'session_state_changed', state: 'running' })
+  // Each turn's init, after it says it runs, as the real CLI prints them (never at boot).
+  out({ type: 'system', subtype: 'init', cwd: process.cwd(), model: 'mock-model', tools: [], mcp_servers: [], permissionMode: 'default' })
   file({ type: 'user', uuid: userUuid, parentUuid: parent, message: { role: 'user', content: raw } })
   parent = userUuid
   // "please run <command>": the turn asks for the Bash tool first (a can_use_tool prompt,

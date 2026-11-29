@@ -64,7 +64,6 @@ afterEach(async () => {
 describe('the replica cluster\'s mock CLI', () => {
   it('thinks before it answers, answers the words with the wrapping peeled off, and goes idle', async () => {
     const m = start()
-    await m.until((ls) => ls.some((l) => l.o.subtype === 'init'))
     const wrapped = [
       '[Walnut Context]', 'task: Release plan', '[/Walnut Context]',
       'Why does the build fail on devbox?',
@@ -77,11 +76,12 @@ describe('the replica cluster\'s mock CLI', () => {
     const at = (pred: (o: Record<string, any>) => boolean) => m.lines.find((l) => pred(l.o))!
     const startedAt = at((o) => o.type === 'command_lifecycle' && o.state === 'started' && o.command_uuid === 'u-1')
     const running = at((o) => o.subtype === 'session_state_changed' && o.state === 'running')
+    const init = at((o) => o.subtype === 'init')
     const answer = at((o) => o.type === 'assistant')
     const result = at((o) => o.type === 'result')
     const completed = at((o) => o.type === 'command_lifecycle' && o.state === 'completed')
-    // The order of a real turn, and a think between the words and the reply.
-    const order = [startedAt, running, answer, result, completed, idles(m.lines)[0]!].map((l) => m.lines.indexOf(l))
+    // The order of a real turn (its init after it says it runs), and a think between the words and the reply.
+    const order = [startedAt, running, init, answer, result, completed, idles(m.lines)[0]!].map((l) => m.lines.indexOf(l))
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(answer.at - sent).toBeGreaterThanOrEqual(250)
     expect(answer.o.message.content[0].text).toBe('echo: Why does the build fail on devbox?')
@@ -95,7 +95,6 @@ describe('the replica cluster\'s mock CLI', () => {
 
   it('a line that lands mid-turn waits for that turn; control requests are answered at once', async () => {
     const m = start({ MOCK_THINK_MS: '400' })
-    await m.until((ls) => ls.some((l) => l.o.subtype === 'init'))
     m.send(user('u-1', 'first'))
     await m.until((ls) => ls.some((l) => l.o.subtype === 'session_state_changed' && l.o.state === 'running'))
     m.send(user('u-2', 'second'))
@@ -115,7 +114,6 @@ describe('the replica cluster\'s mock CLI', () => {
 describe('the mock CLI asks before a tool (WP10 W9)', () => {
   it('an interrupt ends a held turn at once; the next line runs after it', async () => {
     const m = start()
-    await m.until((ls) => ls.some((l) => l.o.subtype === 'init'))
     m.send(user('u-h', `please hold until ${path.join(home, 'never-made')}`))
     await m.until((ls) => ls.some((l) => l.o.state === 'running'))
     m.send(user('u-n', 'next one'))
@@ -128,7 +126,6 @@ describe('the mock CLI asks before a tool (WP10 W9)', () => {
 
   it('an interrupt with cancel_queued (Walnut\'s Stop) drops the queued line and names it in its receipt', async () => {
     const m = start()
-    await m.until((ls) => ls.some((l) => l.o.subtype === 'init'))
     m.send(user('u-h', `please hold until ${path.join(home, 'never-made')}`))
     await m.until((ls) => ls.some((l) => l.o.state === 'running'))
     m.send(user('u-n', 'next one'))
@@ -178,10 +175,11 @@ describe('the mock CLI asks before a tool (WP10 W9)', () => {
         fs.writeFileSync(path.join(folder, `${PARENT}.jsonl`), `${JSON.stringify({ type: 'user', uuid: 'p-1', sessionId: PARENT, message: { role: 'user', content: 'old words' } })}\n`)
       },
     })
-    // Up and idle: it answers a control request, and has written no transcript yet.
+    // Up and idle: it answers a control request, and has written no transcript yet, nor an init.
     m.send({ type: 'control_request', request_id: 'r-up', request: { subtype: 'get_settings' } })
     await m.until((ls) => ls.some((l) => l.o.type === 'control_response' && l.o.response?.request_id === 'r-up'))
     expect(fs.existsSync(m.transcript)).toBe(false)
+    expect(m.lines.filter((l) => l.o.subtype === 'init')).toEqual([])
     m.send(user('u-1', 'hello after the fork'))
     await m.until((ls) => idles(ls).length >= 1)
     const rows = fs.readFileSync(m.transcript, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
