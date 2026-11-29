@@ -40,10 +40,19 @@
 }
 
 /* Inside Settings the muted grey is the contrast-safe one, so every `--fg-muted`
-   consumer there (help, footers, counts) passes axe at 12.5px. */
+   consumer there (help, footers, counts) passes axe at 12.5px. Its detail dialog is
+   portalled to <body>, out of the pane, so it is named too (the global grey read
+   4.27:1 on its dark glass; this one 4.85:1). */
 .settings-layout,
-.settings-section {
+.settings-section,
+.settings-detail-dialog {
   --fg-muted: var(--settings-help-fg);
+}
+
+/* A red state word in Settings and its dialog: Settings' own red, which reads 4.5:1
+   (the global --error read 3.55:1 on white). */
+:is(.settings-section, .settings-detail-dialog) .wn-notice-status[data-tone='error'] {
+  color: var(--settings-error-text);
 }
 
 /* Build identity under the open pane: one muted, selectable line. */

@@ -188,66 +188,7 @@
   text-align: right;
 }
 
-/* A recording's dialog: the app's modal (app-modal, globals.css) in the shared legible glass
-   (wn-glass: frosted, but opaque enough that the table behind never shows through long text). Its head with the close key
-   stays put; only its body scrolls, up and down. The family (overlay-family.css) draws the frame:
-   wn-scrim the layer and the dimming, wn-dialog the corner, wn-glass the material, wn-dialog-head the
-   header row. Only size, padding and layout here. */
-.app-modal.va-take-dialog {
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  width: min(760px, calc(100vw - 48px));
-  max-height: calc(100dvh - 48px);
-  padding: 0;
-  overflow: hidden;
-}
-
-.app-modal.va-take-dialog:focus { outline: none; }
-
-.va-take-dialog-head {
-  flex: none;
-  gap: 12px;
-  padding: 12px 12px 12px 20px;
-  border-bottom: 1px solid var(--border);
-}
-
-.va-take-dialog-title {
-  margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: 600;
-  line-height: 20px;
-  overflow-wrap: anywhere;
-}
-
-.va-take-dialog-body {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: 16px 20px 20px;
-}
-
-/* On a phone: a sheet the full height and width of the screen. */
-.app-modal-overlay.va-take-overlay[data-sheet='true'] {
-  align-items: stretch;
-  justify-content: stretch;
-}
-
-.app-modal.va-take-dialog[data-sheet='true'] {
-  width: 100%;
-  height: 100%;
-  max-height: none;
-}
-
-/* A sheet has square corners: the override convention over the family (`html body`). */
-html body .va-take-dialog[data-sheet='true'] {
-  border-radius: 0;
-}
-
-.va-take-dialog[data-sheet='true'] .va-take-dialog-body {
-  padding: 16px;
-}
+/* A recording's dialog is the Settings detail dialog (settings-detail-dialog.css): its size and its sheet live there. */
 
 /* The opened recording: actions, the text switch, one engine's text beside the AI's guess, the legend. */
 .va-detail {
@@ -388,13 +329,6 @@ html body .va-take-dialog[data-sheet='true'] {
 .va-summary-label .badge {
   overflow: visible;
   text-overflow: clip;
-}
-
-/* The recording's title wraps instead of being cut: its date is the whole point of it (the
-   header rule's title cuts with an ellipsis, header-fit.css). */
-.va-take-dialog-head .va-take-dialog-title[data-fit-title] {
-  text-overflow: clip;
-  white-space: normal;
 }
 
 /* Over time (VoiceAccuracyTrend.tsx): one line per engine on the chart palette, the in-use one

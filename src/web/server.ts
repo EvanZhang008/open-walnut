@@ -3022,7 +3022,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/health', (await import('./routes/health.js')).healthRouter)
   // A switchable leader's status (core/leader/switch/): mounted only while its permit runs.
   if (leaderPermitHandle) app.use('/api/leader', (await import('./routes/leader-switch.js')).leaderSwitchRouter)
-  if (leaderPermitHandle) app.use('/api/leader', (await import('./routes/agents-follow.js')).agentsFollowRouter)
+  // The org nodes' move after a switch (routes/agents-follow.ts): file reads, answered while the permit runs or the
+  // experiment is on, so the experiment's switch decides at once whether Settings shows its card.
+  app.use('/api/leader', (await import('./routes/agents-follow.js')).agentsFollowRouter(() => leaderPermitHandle !== null))
   app.use('/api/places', (await import('./routes/places.js')).placesRouter)
   app.use('/api/images', imagesRouter)
   app.use('/api/local-image', localImageRouter)

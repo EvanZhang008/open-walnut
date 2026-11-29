@@ -639,8 +639,23 @@ experiment on). The server runs from `promoted` on and the commit may land after
   old machine's daemon did it from a home not declared there yet, that daemon kept the new home as a Walnut of its
   own (`own_record_same`), and refused every later stop of its sessions as another Walnut's (`other_walnut`).
 - **Record and status:** `local/leader-switch/agents-follow.json` (machine data, never copied): each node's state,
-  so a restart goes on where it was; `walnut leader switch --status` prints it (`agents`), and
-  `GET /api/leader/agents-follow` answers it.
+  so a restart goes on where it was; `walnut leader switch --status` prints it (`agents`: state, outcome, code), and
+  `GET /api/leader/agents-follow` answers it with the switch it belongs to (`promoted.json`) and this machine's name.
+  The route answers while the permit runs or the experiment is on (read only, two file reads), else 404. Besides its
+  `why` words each node carries fields a reader takes as they are: what it waits for (`wait`: the old machine's link,
+  its turn, a retry, a read again), how a node that stayed ended (`outcome`: not moved, no move needed, not known) with
+  the move's `errorCode` and `oldStopped` (the move had stopped its old session before it failed: back on it, versus
+  refused before, still answering there), where its session runs (`host`), and for a moved one whether it continues
+  the old session or got it as text (`session`) and Claude Code's records: came (`records`: the memory count, and
+  `stayed`, each piece left on the old machine by kind and name), none came (`recordsNotCarried: 'host_lost'`), or no
+  such field (an older record: not known, never "none came").
+- **Settings card:** Settings > Phones & Cloud shows it as one row under "Your Walnut runs on", "Agent move progress"
+  (`web/src/components/settings/sections/cloud/AgentsFollowCard.tsx`, its words in `agents-follow-model.ts`): the
+  switch, the progress or when it was done, the records short, and one status in the worst tone; Details opens every
+  node in the Settings detail dialog, with Open agent for each that ended without moving. It reads every 5 s until the
+  record is done; a read that fails keeps the last one marked "not live", and five minutes of them are logged once as
+  an error (Walnut Health, no popup: `POST /api/leader/agents-follow/unread`). No card with the experiment off, on a
+  server without the route, without a switch that made this machine the leader, or with no VP or lead to move.
 - **Back:** a switch back moves them back the same way; the memory the folder had there is set aside, never lost.
 
 Rehearsed with real servers and daemons and the mock CLI (`scripts/leader-switch/org-follow-rehearsal.ts`, with
@@ -2524,8 +2539,8 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
 - **Org nodes** ([Org nodes follow the leader](#org-nodes-follow-the-leader)): the second tier only on Claude Code
   2.1.322; the follow job never starts a node from the standby's copy of its records by itself (no automatic
   takeover; a `task_move` from a lost host does).
-- **Org nodes: no card for the follow.** Each node's state and why are in its follow record
-  (`GET /api/leader/agents-follow`) and in `walnut leader switch --status`; Settings shows neither.
+- **Org nodes: no retry from the card.** A node that did not move stays on the old machine; the card's Open agent opens
+  its task, and a move again is a `task_move` of its own.
 
 - **Sessions in the data home: no check of the new machine's Claude Code version.** A session moves to the new
   leader's Claude Code whatever its version ([Sessions in the data home](#sessions-in-the-data-home)).

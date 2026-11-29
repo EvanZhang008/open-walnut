@@ -61,6 +61,21 @@ export interface EngineRecordsCarry {
   crons?: { durable?: { from: string; to: string; carried: boolean }; session: string[] };
   /** What did not come, in plain words. */
   missed: string[];
+  /** The same pieces by kind (and name when one has it), for a reader that names them (Settings' agent move card,
+   *  org/agents-follow.ts). One sentence of `missed` may name two; absent on a record written before it. */
+  missedPieces?: MissedPiece[];
+}
+
+/** One piece of Claude Code's records that did not come. `rest`: the carry broke off, so the rest of them stayed. */
+export interface MissedPiece {
+  kind: 'memory' | 'transcript' | 'subagents' | 'tasks' | 'plan' | 'picture' | 'scheduled' | 'rest';
+  name?: string;
+}
+
+/** A piece that did not come: said in words (the new session's context) and kept by kind. */
+function miss(out: EngineRecordsCarry, words: string, ...pieces: MissedPiece[]): void {
+  out.missed.push(words);
+  (out.missedPieces ??= []).push(...pieces);
 }
 
 export interface RecordsEntry { name: string; type: string; size?: number }
@@ -162,9 +177,9 @@ export function setAsideName(p: string, moveId: string): string {
 }
 
 async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to: string, out: EngineRecordsCarry): Promise<void> {
-  const found = await walk(io, i.sourceHost, from, MEMORY_FILES_MAX).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; out.missed.push(`The folder's memory could not be listed on the old host (${errClause(e)}).`); return undefined; });
+  const found = await walk(io, i.sourceHost, from, MEMORY_FILES_MAX).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; miss(out, `The folder's memory could not be listed on the old host (${errClause(e)}).`, { kind: 'memory' }); return undefined; });
   if (found === undefined || found === null) return;
-  if (found.cut) out.missed.push(`The folder's memory holds more than ${MEMORY_FILES_MAX} files: only the first ${MEMORY_FILES_MAX} came.`);
+  if (found.cut) miss(out, `The folder's memory holds more than ${MEMORY_FILES_MAX} files: only the first ${MEMORY_FILES_MAX} came.`, { kind: 'memory' });
   const m: NonNullable<EngineRecordsCarry['memory']> = { dir: to, files: found.files.length, placed: 0, same: 0, setAside: [], verified: true };
   out.memory = m;
   for (const f of found.files) {
@@ -191,7 +206,7 @@ async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to
     } catch (e) {
       if (interruptedByShutdown(e)) throw e;
       m.verified = false;
-      out.missed.push(`Memory note ${f.rel} did not come: ${errClause(e)}.`);
+      miss(out, `Memory note ${f.rel} did not come: ${errClause(e)}.`, { kind: 'memory', name: f.rel });
     }
   }
 }
@@ -202,11 +217,11 @@ async function carrySidecar(io: RecordsIo, i: CarryRecordsInput, from: string, t
   let bytes = 0;
   let files = 0;
   for (const f of found.files) {
-    if (bytes + f.size > SIDECAR_BYTES_MAX) { out.missed.push(`Subagent transcripts and tool results past ${SIDECAR_BYTES_MAX / 1024 / 1024} MB stayed on the old host at ${from}.`); break; }
-    if (Date.now() > by) { out.missed.push(`Subagent transcripts and tool results past ${files} file(s) stayed on the old host at ${from} (the copy took too long).`); break; }
-    try { bytes += (await io.relay(i.sourceHost, join(from, f.rel), i.targetHost, join(to, f.rel))).bytes; files++; } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`${join(from, f.rel)} did not come: ${errClause(e)}.`); }
+    if (bytes + f.size > SIDECAR_BYTES_MAX) { miss(out, `Subagent transcripts and tool results past ${SIDECAR_BYTES_MAX / 1024 / 1024} MB stayed on the old host at ${from}.`, { kind: 'subagents' }); break; }
+    if (Date.now() > by) { miss(out, `Subagent transcripts and tool results past ${files} file(s) stayed on the old host at ${from} (the copy took too long).`, { kind: 'subagents' }); break; }
+    try { bytes += (await io.relay(i.sourceHost, join(from, f.rel), i.targetHost, join(to, f.rel))).bytes; files++; } catch (e) { if (interruptedByShutdown(e)) throw e; miss(out, `${join(from, f.rel)} did not come: ${errClause(e)}.`, { kind: 'subagents', name: path.posix.basename(f.rel) }); }
   }
-  if (found.cut) out.missed.push(`The session's sidecar holds more than ${SIDECAR_FILES_MAX} files: the rest stayed at ${from} on the old host.`);
+  if (found.cut) miss(out, `The session's sidecar holds more than ${SIDECAR_FILES_MAX} files: the rest stayed at ${from} on the old host.`, { kind: 'subagents' });
   out.sidecar = { files, bytes };
 }
 
@@ -236,7 +251,7 @@ async function carryTasks(io: RecordsIo, i: CarryRecordsInput, from: string, to:
       // A torn item is kept as it is, not named.
       const item = parseJson(b.toString('utf8'));
       if (item !== undefined) items.push(item as never);
-    } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`Task list item ${f.name} did not come: ${errClause(e)}.`); }
+    } catch (e) { if (interruptedByShutdown(e)) throw e; miss(out, `Task list item ${f.name} did not come: ${errClause(e)}.`, { kind: 'tasks', name: f.name }); }
   }
   const order = (x: unknown) => Number((x as { id?: unknown })?.id) || 0;
   out.tasks = { files: n, open: openTaskLines(items.sort((a, b) => order(a) - order(b))) };
@@ -292,7 +307,7 @@ async function carryPlans(io: RecordsIo, i: CarryRecordsInput, plans: string[], 
       }
       await io.write(i.targetHost, dest, bytes);
       placed.push(`${p} -> ${dest}`);
-    } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`Plan ${p} did not come: ${errClause(e)}.`); }
+    } catch (e) { if (interruptedByShutdown(e)) throw e; miss(out, `Plan ${p} did not come: ${errClause(e)}.`, { kind: 'plan', name: path.posix.basename(p) }); }
   }
   if (placed.length) out.plans = placed;
 }
@@ -302,15 +317,15 @@ async function carryImages(io: RecordsIo, i: CarryRecordsInput, images: string[]
   const took: Array<{ from: string; to: string }> = [];
   for (const p of images) {
     if (inside(p, i.sourceTaskDir) || inside(p, i.sourceCwd) || p.startsWith('~')) continue;
-    if (took.length >= IMAGES_MAX) { out.missed.push(`The conversation names more than ${IMAGES_MAX} pictures outside the task: the rest stayed on the old host.`); break; }
-    if (Date.now() > by) { out.missed.push('Pictures the conversation names past those listed stayed on the old host (the copy took too long).'); break; }
+    if (took.length >= IMAGES_MAX) { miss(out, `The conversation names more than ${IMAGES_MAX} pictures outside the task: the rest stayed on the old host.`, { kind: 'picture' }); break; }
+    if (Date.now() > by) { miss(out, 'Pictures the conversation names past those listed stayed on the old host (the copy took too long).', { kind: 'picture' }); break; }
     const dest = join(to, `${took.length + 1}-${path.posix.basename(p)}`);
     try {
       const head = await io.read(i.sourceHost, p, IMAGE_BYTES_MAX);
       if (!head) continue; // gone on the old host too: nothing to carry
       await io.write(i.targetHost, dest, head);
       took.push({ from: p, to: dest });
-    } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`Picture ${p} did not come: ${errClause(e)}.`); }
+    } catch (e) { if (interruptedByShutdown(e)) throw e; miss(out, `Picture ${p} did not come: ${errClause(e)}.`, { kind: 'picture', name: path.posix.basename(p) }); }
   }
   if (took.length) out.images = took;
 }
@@ -331,12 +346,12 @@ async function carryDurableCrons(io: RecordsIo, i: CarryRecordsInput, out: Engin
       // The work brought it (the same file), or the new folder has its own: then the old host's stays and runs there.
       const there = await io.read(i.targetHost, to, MEMORY_FILE_MAX);
       if (!there || sha(there) !== sha(b)) {
-        out.missed.push(`The new folder has scheduled tasks of its own (${to}), not the old folder's: the old host's (${from}) stay there and run there.`);
+        miss(out, `The new folder has scheduled tasks of its own (${to}), not the old folder's: the old host's (${from}) stay there and run there.`, { kind: 'scheduled' });
         return;
       }
     }
     out.crons = { ...(out.crons ?? { session: [] }), durable: { from, to, carried } };
-  } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`The folder's scheduled tasks (${from}) did not come: ${errClause(e)}. They stay on the old host.`); }
+  } catch (e) { if (interruptedByShutdown(e)) throw e; miss(out, `The folder's scheduled tasks (${from}) did not come: ${errClause(e)}. They stay on the old host.`, { kind: 'scheduled' }); }
 }
 
 /** A session's transcript in a copy of an engine dir (`<dir>/projects/<F>/<sid>.jsonl`), looked for in each folder. */
@@ -427,10 +442,10 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
     const found = i.copy ? await findIn(io, i.copy.host, i.copy.engineDir, i.sessionId) : await io.find(i.sourceHost, i.sessionId);
     const srcFile = found.kind === 'one' ? found.path : null;
     if (i.copy && !srcFile) {
-      out.missed.push(`The standby's copy of the old host's records holds no transcript of this session (${found.kind}): only Walnut's own copy of the conversation came.`);
+      miss(out, `The standby's copy of the old host's records holds no transcript of this session (${found.kind}): only Walnut's own copy of the conversation came.`, { kind: 'transcript' });
       return { carry: out, lines: recordsLines(out) };
     }
-    if (!srcFile) out.missed.push(`The old session's own transcript was not found on the old host (${found.kind}${'error' in found && found.error ? `: ${found.error}` : ''}): only the text below came.`);
+    if (!srcFile) miss(out, `The old session's own transcript was not found on the old host (${found.kind}${'error' in found && found.error ? `: ${found.error}` : ''}): only the text below came.`, { kind: 'transcript' });
     // The engine dir the old CLI wrote in, from its transcript's place; its folder name, from that place too.
     const srcDir = srcFile ? path.posix.dirname(path.posix.dirname(path.posix.dirname(srcFile))) : await io.engineDirOn(i.sourceHost);
     const srcFolder = srcFile ? path.posix.basename(path.posix.dirname(srcFile)) : await folderOn(io, i.sourceHost, i.sourceCwd);
@@ -439,14 +454,14 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
     const archive = join(io.moveDir(i.targetHost, i.moveId), 'claude');
     const by = t0 + ARCHIVE_MS_MAX;
     out.archive = archive;
-    if (!i.targetCwd || !i.sourceCwd) out.missed.push('The folder\'s memory and scheduled tasks could not be placed: the old or the new folder is not known.');
+    if (!i.targetCwd || !i.sourceCwd) miss(out, 'The folder\'s memory and scheduled tasks could not be placed: the old or the new folder is not known.', { kind: 'memory' }, { kind: 'scheduled' });
     else if (srcFolder && dstFolder) await carryMemory(io, src, join(srcDir, 'projects', srcFolder, 'memory'), join(dstDir, 'projects', dstFolder, 'memory'), out);
-    else out.missed.push('The folder\'s memory could not be placed: a folder name is longer than Claude Code names a folder by.');
+    else miss(out, 'The folder\'s memory could not be placed: a folder name is longer than Claude Code names a folder by.', { kind: 'memory' });
     if (srcFile) {
       try {
         const r = await io.relay(src.sourceHost, srcFile, i.targetHost, join(archive, `${i.sessionId}.jsonl`));
         out.transcript = { path: join(archive, `${i.sessionId}.jsonl`), bytes: r.bytes, ...(r.sha256 ? { sha256: r.sha256 } : {}) };
-      } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`The raw transcript did not come (${errClause(e)}); it stays at ${srcFile} on the old host.`); }
+      } catch (e) { if (interruptedByShutdown(e)) throw e; miss(out, `The raw transcript did not come (${errClause(e)}); it stays at ${srcFile} on the old host.`, { kind: 'transcript' }); }
       await carrySidecar(io, src, join(path.posix.dirname(srcFile), i.sessionId), join(archive, i.sessionId), out, by);
     }
     if (i.resume) {
@@ -462,8 +477,8 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
     const named = namedPaths(i.messages);
     if (i.copy) {
       // The copy holds only the engine dir's records: these live on the old host, which is lost.
-      if (named.plans.length || named.images.length) out.missed.push('Plans and pictures the conversation names stayed on the old host, which could not be reached.');
-      out.missed.push(`The folder's scheduled tasks (${CRON_FILE}), if it had any, stayed on the old host: recreate those still needed.`);
+      if (named.plans.length || named.images.length) miss(out, 'Plans and pictures the conversation names stayed on the old host, which could not be reached.', ...(named.plans.length ? [{ kind: 'plan' as const }] : []), ...(named.images.length ? [{ kind: 'picture' as const }] : []));
+      miss(out, `The folder's scheduled tasks (${CRON_FILE}), if it had any, stayed on the old host: recreate those still needed.`, { kind: 'scheduled' });
     } else {
       await carryPlans(io, i, named.plans, dstDir, out);
       await carryImages(io, i, named.images, join(archive, 'images'), out, by);
@@ -473,7 +488,7 @@ export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry:
     if (session.length) out.crons = { ...(out.crons ?? {}), session };
   } catch (e) {
     if (interruptedByShutdown(e)) throw e;
-    out.missed.push(`Claude Code's own records could not be carried: ${errClause(e)}.`);
+    miss(out, `Claude Code's own records could not be carried: ${errClause(e)}.`, { kind: 'rest' });
   }
   log.session.info('task move: Claude Code records carried', {
     sessionId: i.sessionId, from: i.sourceHost, to: i.targetHost, ms: Date.now() - t0, memory: out.memory?.placed ?? 0,

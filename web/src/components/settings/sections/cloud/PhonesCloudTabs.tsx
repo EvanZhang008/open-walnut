@@ -18,6 +18,7 @@ import { DEVICES_TAB, WAY_PANES, type PhonesCloudTab } from '../../settings-way-
 import { useTunnelName } from './tunnel-name';
 import { useDevicesData, useExposeStatus, type DeviceEntry } from './useDevicesData';
 import { WalnutServersStrip } from './WalnutServersStrip';
+import { AgentsFollowCard } from './AgentsFollowCard';
 import { DEVICES_INTRO, deriveWays, landingWay, type NowLine, type Way, type WayDot } from './ways-model';
 import { badge, type BadgeTone } from '@/components/common/badge';
 import '@/styles/devices-ways.css';
@@ -187,6 +188,8 @@ export function PhonesCloudTabHead({ tab, view }: { tab: PhonesCloudTab; view: P
   return (
     <div className="pc-head">
       {view.servers && <WalnutServersStrip companion={view.servers.companion} companionError={view.servers.companionError} />}
+      {/* After a switch of the leader machine: how its VPs and leads move here (one row; the rest under Details). */}
+      {view.servers && <AgentsFollowCard />}
       <TabBar tabs={view.tabs} current={tab} />
       {t && (
         <div className="pc-intro" data-testid={`pc-intro-${tab}`}>

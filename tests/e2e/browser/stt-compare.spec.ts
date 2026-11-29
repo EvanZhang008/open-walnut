@@ -125,7 +125,7 @@ async function dialogFits(page: Page): Promise<{ top: number; bottom: number; vh
   return page.evaluate(() => {
     const box = document.querySelector('[data-testid="va-take-dialog"]') as HTMLElement
     const r = box.getBoundingClientRect()
-    const scrollers = [document.documentElement, box, box.querySelector('.va-take-dialog-body'), box.querySelector('.settings-segmented')]
+    const scrollers = [document.documentElement, box, box.querySelector('.settings-detail-dialog-body'), box.querySelector('.settings-segmented')]
       .filter((el): el is HTMLElement => !!el)
     return { top: r.top, bottom: r.bottom, vh: window.innerHeight, extra: scrollers.map((el) => el.scrollWidth - el.clientWidth) }
   })

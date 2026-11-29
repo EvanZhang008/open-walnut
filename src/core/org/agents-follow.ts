@@ -35,8 +35,26 @@ import path from 'node:path';
 import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import type { Task } from '../types.js';
+import type { MissedPiece } from '../transfer/engine-records.js';
 
 export type FollowState = 'queued' | 'waiting' | 'moving' | 'moved' | 'stayed';
+
+/**
+ * How a node that stayed ended (Settings' card reads it, never `why`): `not_moved` its move was refused or failed,
+ * `no_move` there was nothing to move (no conversation any more, or it runs on another machine: `host`), `not_known`
+ * its conversation could not be read, so where it runs is not known. A record written before it has none.
+ */
+export type FollowOutcome = 'not_moved' | 'no_move' | 'not_known';
+
+/**
+ * What a node still under way waits for: `link` the old machine to connect (after a takeover, or to be known gone),
+ * `turn` its current turn to end, `retry` a try that may pass, again a minute later (`errorCode` says what the last
+ * one answered), `read` its conversation, which could not be read yet (`reads` rounds failed).
+ */
+export type FollowWait = 'link' | 'turn' | 'retry' | 'read';
+
+/** One piece of Claude Code's records that stayed on the old machine (transfer/engine-records.ts MissedPiece). */
+export type StayedPiece = MissedPiece;
 
 export interface FollowNode {
   taskId: string;
@@ -53,13 +71,29 @@ export interface FollowNode {
   tries: number;
   /** Why it waits, or why it stayed. */
   why?: string;
-  /** What of Claude Code's records came (memory files placed, what did not come). */
-  records?: { memory: number; missed: string[] };
+  wait?: FollowWait;
+  outcome?: FollowOutcome;
+  /** The last try's refusal (Task.engine_switch.error_code, or the code a refusal answered with). */
+  errorCode?: string;
+  /** That try had stopped the old session before it failed, and put it back (engine-switch.ts old_stopped); unset:
+   *  it was refused before the old session was touched. */
+  oldStopped?: boolean;
+  /** Where its session runs now, when that is known: a host key, `__local__` for this machine. */
+  host?: string;
+  /** A moved node: the new session continues the old one (`continued`, the move's second tier) or has it as text. */
+  session?: 'continued' | 'text';
+  /** Claude Code's records came: memory files there, what did not come in words, and each piece that stayed (`stayed`;
+   *  absent on a record written before it). */
+  records?: { memory: number; missed: string[]; stayed?: StayedPiece[] };
+  /** None of Claude Code's records came, and why: `host_lost`, the old machine could not be reached (from_host_lost). */
+  recordsNotCarried?: 'host_lost';
 }
 
 export interface FollowRecord {
   switchId: string;
   oldMachine: string;
+  /** The switch was an automatic takeover: a node waits for the old machine to connect, or to be known gone. */
+  takeover?: boolean;
   startedAt: string;
   doneAt?: string;
   nodes: FollowNode[];
@@ -185,13 +219,13 @@ export async function followAgents(home: string, partial: Partial<FollowDeps> = 
       if (conv && 'stopping' in conv) return null;
       // One that could not be read is listed, never left out unseen: it is looked at again (followOne), and says why.
       if (conv && 'error' in conv) {
-        nodes.push({ taskId: t.id, title: t.title, state: 'queued', at: new Date().toISOString(), tries: 0, why: `its conversation could not be read yet (${conv.error})` });
+        nodes.push({ taskId: t.id, title: t.title, state: 'queued', at: new Date().toISOString(), tries: 0, wait: 'read', why: `its conversation could not be read yet (${conv.error})` });
         continue;
       }
       if (!conv || norm(conv.host) !== oldMachine) continue;
       nodes.push({ taskId: t.id, title: t.title, state: 'queued', at: new Date().toISOString(), fromSession: conv.claudeSessionId, tries: 0 });
     }
-    rec = { switchId: p.switchId, oldMachine, startedAt: new Date().toISOString(), nodes };
+    rec = { switchId: p.switchId, oldMachine, ...(p.takeover ? { takeover: true } : {}), startedAt: new Date().toISOString(), nodes };
     writeFollow(home, rec);
     log.session.info('leader switch: the org nodes on the old machine move here, one at a time', { switchId: p.switchId, oldMachine, nodes: nodes.length });
   }
@@ -226,7 +260,11 @@ export async function followAgents(home: string, partial: Partial<FollowDeps> = 
 type SetNode = (state: FollowState, extra?: Partial<FollowNode>) => void;
 /** A refusal's words, then where the node works now, as two sentences (a refusal may end without its period). */
 const staysOn = (why: string, where: string): string => `${why.trim().replace(/[.!?]*$/, '.')} It works on ${where} as before.`;
-const set = (n: FollowNode, save: () => void): SetNode => (state, extra = {}) => { Object.assign(n, { state, at: new Date().toISOString(), ...extra }); save(); };
+/** A new state: what it waited for is over unless `extra` says it waits again. */
+const set = (n: FollowNode, save: () => void): SetNode => (state, extra = {}) => { Object.assign(n, { state, at: new Date().toISOString(), wait: undefined, ...extra }); save(); };
+/** How a node that stayed after a try ended: refused or failed, on the old machine, the try's code and whether it had stopped the old session. */
+const notMoved = (oldMachine: string, code: string | undefined, oldStopped: boolean | undefined): Partial<FollowNode> =>
+  ({ outcome: 'not_moved', host: oldMachine, errorCode: code, oldStopped: oldStopped || undefined });
 
 /** Start one node's move (or settle why it does not move); a move that waits for its turn is left to the loop. */
 async function followOne(n: FollowNode, at: { oldMachine: string; takeover: boolean }, d: FollowDeps, save: () => void): Promise<void> {
@@ -239,28 +277,29 @@ async function followOne(n: FollowNode, at: { oldMachine: string; takeover: bool
     if (conv && 'error' in conv) {
       // A short outage of the store is looked at again a few rounds later; only then does the node stay.
       n.reads = (n.reads ?? 0) + 1;
-      if (n.reads >= MAX_TRIES) return setN('stayed', { why: unreadable(conv.error, n.reads) });
-      setN('queued', { why: `its conversation could not be read yet (${conv.error}); looked at again` });
+      if (n.reads >= MAX_TRIES) return setN('stayed', { why: unreadable(conv.error, n.reads), outcome: 'not_known' });
+      setN('queued', { why: `its conversation could not be read yet (${conv.error}); looked at again`, wait: 'read' });
       await d.sleep(READ_RETRY_MS);
       continue;
     }
-    if (!conv) return setN('stayed', { why: 'it has no conversation any more' });
+    if (!conv) return setN('stayed', { why: 'it has no conversation any more', outcome: 'no_move' });
     // Chosen while its conversation could not be read: the one it has now is the one that moves.
     if (!n.fromSession && norm(conv.host) === oldMachine) { n.fromSession = conv.claudeSessionId; save(); }
     if (norm(conv.host) !== oldMachine) {
+      // Moved by hand: how its conversation and records came is in that move's own record, not this one's.
       return !!n.fromSession && conv.claudeSessionId !== n.fromSession && norm(conv.host) === '__local__'
-        ? setN('moved', { toSession: conv.claudeSessionId, why: 'it was already moved here' })
-        : setN('stayed', { why: `its conversation is on ${norm(conv.host) === '__local__' ? 'this machine' : conv.host} now, not the old machine` });
+        ? setN('moved', { toSession: conv.claudeSessionId, why: 'it was already moved here', host: '__local__' })
+        : setN('stayed', { why: `its conversation is on ${norm(conv.host) === '__local__' ? 'this machine' : conv.host} now, not the old machine`, outcome: 'no_move', host: norm(conv.host) });
     }
     // A switch's old machine comes back (a Mac asleep): waited for. A takeover's may not: once it is gone, the move
     // goes on without it (engine-switch.ts checks the same verdict again and records from_host_lost).
     const g = d.linked(oldMachine) ? null : at.takeover ? await d.gone(oldMachine).catch((err: unknown) => ({ gone: false as const, why: String(err) })) : { gone: false as const, why: '' };
     if (g && !g.gone) {
-      if (n.state !== 'waiting') setN('waiting', { why: at.takeover ? `waiting for ${oldMachine} to connect, or to be known gone (${g.why})` : `waiting for ${oldMachine} to connect` });
+      if (n.state !== 'waiting') setN('waiting', { why: at.takeover ? `waiting for ${oldMachine} to connect, or to be known gone (${g.why})` : `waiting for ${oldMachine} to connect`, wait: 'link' });
       await d.sleep(LINK_WAIT_MS);
       continue;
     }
-    if (n.tries >= MAX_TRIES) return setN('stayed', { why: `${n.why ?? 'the move did not go through'} (tried ${n.tries} times); it works on ${oldMachine} as before` });
+    if (n.tries >= MAX_TRIES) return setN('stayed', { why: `${n.why ?? 'the move did not go through'} (tried ${n.tries} times); it works on ${oldMachine} as before`, ...notMoved(oldMachine, n.errorCode, n.oldStopped) });
     setN('moving', { tries: n.tries + 1, why: undefined });
     try {
       const r = await d.move(n.taskId, conv.engine ?? 'claude');
@@ -268,12 +307,14 @@ async function followOne(n: FollowNode, at: { oldMachine: string; takeover: bool
       save();
       if (r.state === 'done') { await settled(n, d, setN, oldMachine); return; }
       // Pending: its turn is running; the move goes at the turn's end (the loop looks at it, settled()).
-      return setN('waiting', { why: 'waiting for its turn to end' });
+      return setN('waiting', { why: 'waiting for its turn to end', wait: 'turn' });
     } catch (err) {
-      const code = (err as { code?: unknown }).code;
+      const code = typeof (err as { code?: unknown }).code === 'string' ? (err as { code: string }).code : undefined;
+      // A refusal of the move's own run says whether it had stopped the old session (engine-switch.ts fail()).
+      const stopped = (err as { oldStopped?: unknown }).oldStopped === true;
       const why = err instanceof Error ? err.message : String(err);
-      if (typeof code === 'string' && RETRY_CODES.has(code)) { setN('moving', { why }); await d.sleep(60_000); continue; }
-      return setN('stayed', { why: staysOn(why, oldMachine) });
+      if (code && RETRY_CODES.has(code)) { setN('moving', { why, wait: 'retry', errorCode: code, oldStopped: stopped || undefined }); await d.sleep(60_000); continue; }
+      return setN('stayed', { why: staysOn(why, oldMachine), ...notMoved(oldMachine, code, stopped) });
     }
   }
 }
@@ -290,18 +331,27 @@ async function settled(n: FollowNode, d: FollowDeps, setN: SetNode, oldMachine: 
     return 'settled';
   }
   if (sw.state === 'done') {
+    const r = sw.records;
     setN('moved', {
       ...(sw.session_id ? { toSession: sw.session_id } : {}),
-      why: sw.from_host_lost ? `${oldMachine} was lost, so it moved from Walnut's own copy of its conversation: Claude Code's own records (its memory, subagents and task list) did not come` : undefined,
-      ...(sw.records ? { records: { memory: sw.records.memory?.placed ?? 0, missed: sw.records.missed.slice(0, 20) } } : {}),
+      host: '__local__', errorCode: undefined, oldStopped: undefined,
+      // The second tier placed the old transcript, so the new session continues it; else it has it as text.
+      session: r?.resumed ? 'continued' : 'text',
+      why: sw.from_host_lost
+        ? r ? `${oldMachine} was lost, so it moved from this machine's standby copy of its conversation and of Claude Code's own records` : `${oldMachine} was lost, so it moved from Walnut's own copy of its conversation: Claude Code's own records (its memory, subagents and task list) did not come`
+        : undefined,
+      // Memory files there: the ones placed and the ones already there the same. Each piece that stayed, by kind
+      // (an engine record from before pieces were kept, with sentences only, leaves them unknown).
+      ...(r ? { records: { memory: (r.memory?.placed ?? 0) + (r.memory?.same ?? 0), missed: r.missed.slice(0, 20), ...(r.missedPieces || !r.missed.length ? { stayed: (r.missedPieces ?? []).slice(0, 20) } : {}) } } : {}),
+      ...(!r && sw.from_host_lost ? { recordsNotCarried: 'host_lost' as const } : {}),
     });
     return 'settled';
   }
   if (sw.state === 'failed') {
     n.moveId = undefined;
     const why = sw.error ?? 'the move failed';
-    if (sw.error_code && !RETRY_CODES.has(sw.error_code)) setN('stayed', { why: staysOn(why, 'the old machine') });
-    else setN('queued', { why });
+    if (sw.error_code && !RETRY_CODES.has(sw.error_code)) setN('stayed', { why: staysOn(why, 'the old machine'), ...notMoved(oldMachine, sw.error_code, sw.old_stopped) });
+    else setN('queued', { why, wait: 'retry', errorCode: sw.error_code, oldStopped: sw.old_stopped || undefined });
     return 'settled';
   }
   return sw.state === 'pending' ? 'pending' : 'running';

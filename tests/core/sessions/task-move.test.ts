@@ -909,12 +909,13 @@ describe('task_move', () => {
     write(path.join(shared, 'own.txt'), 'the task\'s edit\n');
     W.changes = [{ repoRoot: shared, label: 'marina', kind: 'cwd', files: [{ relPath: 'own.txt' }] }];
     W.failStart = true;
+    // The old session was stopped for the move before the start failed, then put back: the refusal and the record say so.
     await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' }))
-      .rejects.toMatchObject({ code: 'start_failed', message: expect.stringContaining('The task stays on this Mac') });
+      .rejects.toMatchObject({ code: 'start_failed', message: expect.stringContaining('The task stays on this Mac'), oldStopped: true });
     expect((await taskConversation(taskId))?.claudeSessionId).toBe(sid);
     const old = await getSessionByClaudeId(sid);
     expect(old?.archived).toBeFalsy();
-    expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', move: true });
+    expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', move: true, old_stopped: true });
     expect(fs.readFileSync(path.join(shared, 'own.txt'), 'utf8')).toBe('the task\'s edit\n');
   }, 120_000);
 
@@ -1016,7 +1017,10 @@ describe('task_move', () => {
 
   it('a move waits for a running turn (an agent moving itself), and refuses the host it is on', async () => {
     const { taskId, sid } = await taskInSharedCheckout();
-    await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'local', message: 'x', source: 'test' })).rejects.toMatchObject({ code: 'same_host' });
+    // Refused before anything changed: the old session was never stopped.
+    const sameHost = await requestEngineSwitch({ taskId, engine: 'claude', host: 'local', message: 'x', source: 'test' }).catch((e: unknown) => e);
+    expect(sameHost).toMatchObject({ code: 'same_host' });
+    expect((sameHost as { oldStopped?: boolean }).oldStopped).toBeUndefined();
     await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'nowhere', message: 'x', source: 'test' })).rejects.toMatchObject({ code: 'unknown_host' });
     await updateSessionRecord(sid, { process_status: 'running' } as never);
     const res = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' });
@@ -1293,6 +1297,8 @@ describe('task_move leaves exactly one live session, there and back', () => {
     W.stopRefused.add(sid);
     await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' }))
       .rejects.toMatchObject({ status: 409, code: 'old_session_live' });
+    // Its stop did not take: the old session was never stopped, so the record does not say it was.
+    expect((await getTask(taskId)).engine_switch?.old_stopped).toBeUndefined();
     expect(W.starts).toHaveLength(0);
     expect(fs.existsSync(`${W.homes.cloud}/tasks/${taskId}/marina`)).toBe(false);
     expect((await taskConversation(taskId))?.claudeSessionId).toBe(sid);
@@ -1516,11 +1522,13 @@ describe('task_move cut short by this server\'s stop (a deploy)', () => {
     const cutSid = `moved-sid-${W.nextSid + 1}`;
     const nextSid = `moved-sid-${W.nextSid + 2}`;
     W.stopAtStart = true;
+    // Its old session was stopped before the cut start: the pause says so, as a failure would (old_stopped).
     await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' }))
-      .rejects.toMatchObject({ code: 'server_restarting' });
+      .rejects.toMatchObject({ code: 'server_restarting', oldStopped: true });
     W.stopAtStart = false;
     const paused = (await getTask(taskId)).engine_switch!;
     expect(paused.state).toBe('switching');
+    expect(paused.old_stopped).toBe(true);
     expect(paused.interrupted?.unconfirmed_start?.since).toBeTruthy();
     // Its detach did not land (the store was closing): the task still holds the cut start.
     await updateSessionRecord(cutSid, { taskId, legacyTaskId: undefined } as never);
@@ -1793,7 +1801,9 @@ describe('task_move carrying Claude Code\'s own records (an org node following a
     const { taskId } = await vpInTaskDir();
     W.failTranscript = true;
     await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'leader-follow', carryRecords: true }))
-      .rejects.toMatchObject({ code: 'transcript_not_written' });
+      .rejects.toMatchObject({ code: 'transcript_not_written', oldStopped: true });
+    // A move stops the old session before it prepares: its record says so, with the refusal's code.
+    expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'failed', error_code: 'transcript_not_written', old_stopped: true });
     expect(W.starts).toHaveLength(0);
     expect((await taskConversation(taskId))?.claudeSessionId).toBe(SID);
     expect((await getSessionByClaudeId(SID))?.archived).toBeFalsy();

@@ -108,9 +108,9 @@
 .ru-detail { font-size: var(--font-size-sm); line-height: 16px; }
 .ru-more-row td { padding: 8px; border-bottom: 1px solid var(--border); }
 
-/* States: the dot keeps its colour; the words reach 4.5:1 on white, and wrap rather than cut. */
+/* States: the dot keeps its colour; the words reach 4.5:1 on white, and wrap rather than cut
+   (a red one takes Settings' red, settings-shell.css). */
 .real-use .wn-notice-status { color: var(--fg-secondary); white-space: normal; }
-.real-use .wn-notice-status[data-tone='error'] { color: var(--settings-error-text); }
 
 /* ── Watches ── */
 .ru-watch-table td {

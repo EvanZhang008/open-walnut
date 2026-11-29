@@ -3835,6 +3835,9 @@ export interface EngineSwitchState {
   carry_records?: boolean;
   /** A failed move that carried the records: its refusal's code (agents-follow.ts reads whether a try may pass). */
   error_code?: string;
+  /** A failed run that had stopped the old session first (a move retires it before it prepares) and then put it back
+   *  as the task's session; absent: the old session was never touched (refused before its stop). */
+  old_stopped?: boolean;
   /** What of those records it carried, and what it did not (done). */
   records?: import('./transfer/engine-records.js').EngineRecordsCarry;
   /** The user's words asking for it, when an agent passed them on (task_move user_request). */

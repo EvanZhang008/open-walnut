@@ -63,7 +63,7 @@ function merged(prior: EngineSwitchInterrupted | undefined, progress: SwitchProg
  * When `err` came from this server's stop: record the switch as cut short (still `switching`,
  * with what its run reached) and answer the plain words for it. Null for any other failure.
  */
-export async function pauseForRestart(taskId: string, state: EngineSwitchState, err: unknown, progress?: SwitchProgress): Promise<string | null> {
+export async function pauseForRestart(taskId: string, state: EngineSwitchState, err: unknown, progress?: SwitchProgress, oldStopped?: boolean): Promise<string | null> {
   if (!interruptedByShutdown(err)) return null;
   const text = restartPauseText(state);
   const cause = err instanceof Error ? err.message : String(err);
@@ -76,6 +76,8 @@ export async function pauseForRestart(taskId: string, state: EngineSwitchState, 
       return {
         engine_switch: {
           ...sw, error: text,
+          // The run had stopped the old session and put it back: kept for whoever reads how the move ended (old_stopped).
+          ...(oldStopped ? { old_stopped: true } : {}),
           interrupted: { at: new Date().toISOString(), by: serverStopWords(), cause: cause.slice(0, 500), ...merged(sw.interrupted, progress) },
         },
       };

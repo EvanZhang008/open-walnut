@@ -41,6 +41,7 @@ const WEB_SRC = join(ROOT, 'web/src');
 const PASSING: Record<string, string> = {
   'components/quickbar/QuickBar.tsx#mode': 'what the quick bar does with the words (send, a search, a question); every open starts on the message',
   'components/tasks/ChangeDeployView.tsx#openStages': 'the stages opened in one change card, a popover, for one look',
+  'components/settings/sections/cloud/AgentsFollowDialog.tsx#stayedOpen': 'what stayed of one agent\'s records, folded in the open Agent move progress dialog: it opens fresh with the dialog',
   'components/org/RouterFolderPicker.tsx#filter': 'the words typed in the folder finder of one open settings dialog',
   'pages/AgentsPage.tsx#showForm': 'the new-agent form, a dialog',
   'pages/CommandsPage.tsx#showForm': 'the new-command form, a dialog',

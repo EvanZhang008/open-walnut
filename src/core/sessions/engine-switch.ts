@@ -71,6 +71,8 @@ import {
 const OWED_READ_MS = 5_000;
 
 export class EngineSwitchError extends Error {
+  /** Set by fail() when the run had stopped the old session before it failed, then put it back (old_stopped). */
+  oldStopped?: boolean;
   /** `detail`: more fields of the answer (a sign-in refusal's engine and host). */
   constructor(message: string, readonly status: number, readonly code: string, readonly detail?: Record<string, unknown>) {
     super(message);
@@ -731,6 +733,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
       // no notice to its leader); a failure from here un-retires it (restore).
       await tracker.updateSessionRecord(old.claudeSessionId, { archived: true, archive_reason: engineSwitchedReason(engine) }).catch(() => {});
       await stopTurnForSwitch(old.claudeSessionId);
+      stoppedOld.add(state.id);
     }
     rows = await tracker.getSessionsForTask(taskId);
   } catch (err) {
@@ -762,6 +765,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     try {
       const { endReplacedSession } = await import('./replaced-session.js');
       await endReplacedSession(old, { taskId, ...(state.by ? { by: state.by } : {}) });
+      stoppedOld.add(state.id);
     } catch (err) {
       await restore(taskId, old, undefined, new Date().toISOString(), state.id, err);
       throw await fail(taskId, state, err, err instanceof EngineSwitchError ? err
@@ -799,8 +803,14 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
 
   // From the start on, no step waits out a dropped link: the new session holds the task, and
   // a message for it, or a deploy, must never wait 10 minutes on a cleanup (link-wait.ts).
-  return noLinkWait(() => handOver(taskId, state, old, prepared, held, host, engine, progress));
+  return noLinkWait(() => handOver(taskId, state, old, prepared, held, host, engine, progress)).finally(() => stoppedOld.delete(state.id));
 }
+
+/**
+ * Runs that stopped their old session (its CLI through its owner, or its turn) on the way: a failure from then on puts
+ * it back as the task's session, and fail() records that it had been stopped (old_stopped). Ended with the run.
+ */
+const stoppedOld = new Set<string>();
 
 /** The new session started (or an earlier one resumed), the task handed to it, the switch recorded done. */
 async function handOver(
@@ -1267,8 +1277,14 @@ function mayRun(cur: EngineSwitchState | undefined, state: EngineSwitchState): b
  * next boot, with what the run reached (`progress`), and the answer says so.
  */
 async function fail(taskId: string, state: EngineSwitchState, err: unknown, as?: unknown, progress?: SwitchProgress): Promise<unknown> {
-  const paused = await pauseForRestart(taskId, state, err, progress);
-  if (paused) return recorded(new EngineSwitchError(paused, 503, 'server_restarting'));
+  const oldStopped = stoppedOld.delete(state.id);
+  const paused = await pauseForRestart(taskId, state, err, progress, oldStopped);
+  if (paused) {
+    // Paused for the next boot: whether its old session was stopped on the way still goes with the answer.
+    const answer = new EngineSwitchError(paused, 503, 'server_restarting');
+    if (oldStopped) answer.oldStopped = true;
+    return recorded(answer);
+  }
   const message = err instanceof Error ? err.message : String(err);
   log.session.warn('engine switch failed; the task stays on its session', { taskId, switchId: state.id, error: message });
   const tm = await import('../task-manager.js');
@@ -1278,9 +1294,11 @@ async function fail(taskId: string, state: EngineSwitchState, err: unknown, as?:
     // A cut run's note is over: this run ended on its own.
     // A move carrying the engine's records keeps the refusal's code too (org/agents-follow.ts tries only what may pass).
     const code = state.carry_records ? (as ?? err as { code?: unknown } | undefined) as { code?: unknown } | undefined : undefined;
-    return { engine_switch: { ...state, state: 'failed', error: message, ...(typeof code?.code === 'string' ? { error_code: code.code } : {}), held_rows: undefined, interrupted: undefined } };
+    return { engine_switch: { ...state, state: 'failed', error: message, ...(typeof code?.code === 'string' ? { error_code: code.code } : {}), ...(oldStopped ? { old_stopped: true } : {}), held_rows: undefined, interrupted: undefined } };
   }, { source: 'engine-switch', emitEvent: true }).catch(() => {});
-  return recorded(as ?? err);
+  const answer = as ?? err;
+  if (oldStopped && answer instanceof EngineSwitchError) answer.oldStopped = true;
+  return recorded(answer);
 }
 
 /** Answers fail() gave: the switch's outcome is on the task already (noteRefusedAfterWait). */

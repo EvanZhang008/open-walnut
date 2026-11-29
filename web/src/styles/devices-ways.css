@@ -160,3 +160,7 @@ a.pc-server:focus-visible { outline: 2px solid var(--accent); outline-offset: 1p
   .settings-addons-link.devices-go-link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 4px; vertical-align: middle; }
 }
 
+/* Agent move progress, opened (cloud/AgentsFollowDialog.tsx): what stayed of an agent's records folds on a line of its
+   own under the agent's line, its list under the fold's words (the chevron's 12 px and its 4 px gap). */
+.af-stayed { margin-top: 2px; }
+.af-stayed-list { padding-left: 16px; }

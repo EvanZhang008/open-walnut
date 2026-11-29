@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { followAgents, readFollow, readFollowState, followFile, type FollowDeps } from '../../../src/core/org/agents-follow.js';
+import { followAgents, readFollow, readFollowState, followFile, type FollowDeps, type FollowNode } from '../../../src/core/org/agents-follow.js';
 import type { Task } from '../../../src/core/types.js';
 
 let home: string;
@@ -34,6 +34,8 @@ function world() {
     plan: new Map<string, Array<'done' | 'pending' | string>>(),
     deps: {} as Partial<FollowDeps>,
     release: new Map<string, () => void>(),
+    /** Per task: what its done move's record says it carried (else 2 memory files, nothing missed). */
+    records: new Map<string, Sw['records'] | null>(),
   };
   w.deps = {
     promoted: () => ({ switchId: 'sw-1', state: 'led', oldMachineHost: 'mac' }),
@@ -53,18 +55,23 @@ function world() {
       const id = `es-${taskId}-${log.length}`;
       const finish = () => {
         convs.set(taskId, { claudeSessionId: `new-${taskId}`, host: null, engine: 'claude' });
-        switches.set(taskId, { id, state: 'done', at: 'now', from_session_id: `s-${taskId}`, to: { engine: 'claude' }, session_id: `new-${taskId}`, records: { memory: { dir: '/m', files: 2, placed: 2, same: 0, setAside: [], verified: true }, missed: [] } } as Sw);
+        const records = w.records.has(taskId) ? w.records.get(taskId) : { memory: { dir: '/m', files: 2, placed: 2, same: 0, setAside: [], verified: true }, missed: [] };
+        switches.set(taskId, { id, state: 'done', at: 'now', from_session_id: `s-${taskId}`, to: { engine: 'claude' }, session_id: `new-${taskId}`, ...(records ? { records } : {}) } as Sw);
       };
       try {
         if (step === 'done') { finish(); return { state: 'done', switchId: id, sessionId: `new-${taskId}` }; }
-        if (step === 'pending' || step === 'hold' || step.startsWith('fail:')) {
+        if (step === 'pending' || step === 'hold' || step.startsWith('fail:') || step.startsWith('failstop:')) {
           switches.set(taskId, { id, state: 'pending', at: 'now', from_session_id: `s-${taskId}`, to: { engine: 'claude' } } as Sw);
-          // 'hold': its turn runs until the test releases it; 'fail:<code>': the move fails at the turn's end.
+          // 'hold': its turn runs until the test releases it; 'fail:<code>': the move fails at the turn's end;
+          // 'failstop:<code>': it fails after it had stopped the old session (engine-switch.ts old_stopped).
+          const code = step.slice(step.indexOf(':') + 1);
           if (step === 'hold') w.release.set(taskId, finish);
           else if (step === 'pending') setTimeout(finish, 5);
-          else setTimeout(() => switches.set(taskId, { ...switches.get(taskId)!, state: 'failed', error: `Refused: ${step.slice(5)}.`, error_code: step.slice(5) } as Sw), 5);
+          else setTimeout(() => switches.set(taskId, { ...switches.get(taskId)!, state: 'failed', error: `Refused: ${code}.`, error_code: code, ...(step.startsWith('failstop:') ? { old_stopped: true } : {}) } as Sw), 5);
           return { state: 'pending', switchId: id };
         }
+        // 'stop:<code>': refused by the move's own run after it had stopped the old session (EngineSwitchError.oldStopped).
+        if (step.startsWith('stop:')) throw Object.assign(new Error(`refused: ${step.slice(5)}.`), { code: step.slice(5), oldStopped: true });
         // One refusal ends without its period, as engine-switch's own messages may: the reason still reads as two sentences.
         throw Object.assign(new Error(step === 'no_period' ? 'refused: no_period' : `refused: ${step}.`), { code: step });
       } finally { active--; }
@@ -80,7 +87,8 @@ describe('followAgents', () => {
     expect(w.log).toEqual(['move vp-1', 'move lead-2']);
     expect(rec?.doneAt).toBeTruthy();
     expect(rec?.nodes.map((n) => [n.taskId, n.state, n.toSession])).toEqual([['vp-1', 'moved', 'new-vp-1'], ['lead-2', 'moved', 'new-lead-2']]);
-    expect(rec?.nodes[0].records).toEqual({ memory: 2, missed: [] });
+    expect(rec?.nodes[0].records).toEqual({ memory: 2, missed: [], stayed: [] });
+    expect(rec?.nodes[0]).toMatchObject({ session: 'text', host: '__local__' });
     expect(readFollow(home)?.nodes).toHaveLength(2);
     // Settled: a later boot does nothing again.
     w.log.length = 0;
@@ -136,17 +144,28 @@ describe('followAgents', () => {
     const whys: Array<string | undefined> = [];
     w.deps.sleep = async () => { whys.push(readFollow(home)?.nodes[0]?.why); };
     const move = w.deps.move!;
+    // No standby copy of the records for vp-1 (none came); lead-2's came from this machine's copy of them.
+    w.records.set('vp-1', null);
     w.deps.move = async (taskId, engine) => {
       const r = await move(taskId, engine);
       w.switches.set(taskId, { ...w.switches.get(taskId)!, from_host_lost: { at: 'now', error: 'connect ECONNREFUSED' } } as Sw);
       return r;
     };
+    const waits: Array<string | undefined> = [];
+    w.deps.sleep = async () => { const n = readFollow(home)?.nodes[0]; whys.push(n?.why); waits.push(n?.wait); };
     const rec = await followAgents(home, w.deps);
     expect(asked.every((h) => h === 'mac')).toBe(true);
     expect(whys[0]).toBe('waiting for mac to connect, or to be known gone (mac has been unreachable for only 30 s)');
+    expect(waits[0]).toBe('link');
+    expect(rec?.takeover).toBe(true);
     expect(w.log).toEqual(['move vp-1', 'move lead-2']);
     expect(rec?.nodes.map((x) => x.state)).toEqual(['moved', 'moved']);
     expect(rec?.nodes[0].why).toBe('mac was lost, so it moved from Walnut\'s own copy of its conversation: Claude Code\'s own records (its memory, subagents and task list) did not come');
+    expect(rec?.nodes[0]).toMatchObject({ recordsNotCarried: 'host_lost', session: 'text' });
+    expect(rec?.nodes[0].records).toBeUndefined();
+    expect(rec?.nodes[1].why).toBe('mac was lost, so it moved from this machine\'s standby copy of its conversation and of Claude Code\'s own records');
+    expect(rec?.nodes[1].records).toEqual({ memory: 2, missed: [], stayed: [] });
+    expect(rec?.nodes[1].recordsNotCarried).toBeUndefined();
   });
 
   it('a refusal leaves the node on the old machine with why; a failure that may pass is tried again, at most three times', async () => {
@@ -158,8 +177,13 @@ describe('followAgents', () => {
     expect(vp.state).toBe('stayed');
     expect(vp.why).toContain('refused: engine_not_on_host.');
     expect(vp.why).toBe('refused: engine_not_on_host. It works on mac as before.');
+    // Refused before its old session was touched; on the old machine, with the refusal's code.
+    expect(vp).toMatchObject({ outcome: 'not_moved', errorCode: 'engine_not_on_host', host: 'mac' });
+    expect(vp.oldStopped).toBeUndefined();
     expect(lead.state).toBe('stayed');
     expect(lead.tries).toBe(3);
+    expect(lead).toMatchObject({ outcome: 'not_moved', errorCode: 'start_failed', host: 'mac' });
+    expect(lead.wait).toBeUndefined();
     expect(w.log.filter((l) => l === 'move lead-2')).toHaveLength(3);
   });
 
@@ -249,7 +273,8 @@ describe('followAgents', () => {
     expect(w.log).toEqual(['move vp-1']);
     const [vp, lead] = rec!.nodes;
     expect(vp).toMatchObject({ taskId: 'vp-1', state: 'moved' });
-    expect(lead).toMatchObject({ taskId: 'lead-2', state: 'stayed', tries: 0, reads: 3 });
+    expect(lead).toMatchObject({ taskId: 'lead-2', state: 'stayed', tries: 0, reads: 3, outcome: 'not_known' });
+    expect(lead.host).toBeUndefined();
     expect(lead.why).toContain('could not be read (the session store is gone; 3 rounds of looks)');
     expect(lead.why).not.toContain('no conversation');
   });
@@ -304,5 +329,118 @@ describe('followAgents', () => {
     const rec = await followAgents(home, w.deps);
     expect(rec?.nodes[0]).toMatchObject({ state: 'moved', toSession: 'by-hand' });
     expect(w.log).toEqual([]);
+  });
+  it('a moved node says how its conversation came and what of Claude Code\'s records came, piece by piece', async () => {
+    const w = world();
+    // vp-1: the second tier (the new session continues the old one), 2 memory files placed and 1 already there.
+    w.records.set('vp-1', { memory: { dir: '/m', files: 3, placed: 2, same: 1, setAside: [], verified: true }, resumed: { path: '/p' }, missed: [] });
+    // lead-2: as text; two pieces stayed on the old machine, one sentence naming them.
+    w.records.set('lead-2', {
+      missed: ['The folder\'s scheduled tasks did not come.', 'Picture /a/trip-plan.png did not come.'],
+      missedPieces: [{ kind: 'scheduled' }, { kind: 'picture', name: 'trip-plan.png' }],
+    });
+    const rec = await followAgents(home, w.deps);
+    const [vp, lead] = rec!.nodes;
+    expect(vp).toMatchObject({ state: 'moved', session: 'continued', host: '__local__', records: { memory: 3, missed: [], stayed: [] } });
+    expect(lead).toMatchObject({ state: 'moved', session: 'text', records: { memory: 0, stayed: [{ kind: 'scheduled' }, { kind: 'picture', name: 'trip-plan.png' }] } });
+    expect(lead.records?.missed).toHaveLength(2);
+    expect(lead.recordsNotCarried).toBeUndefined();
+  });
+
+  it('an engine record from before its pieces were kept leaves them unknown, never as nothing that stayed', async () => {
+    const w = world();
+    w.records.set('vp-1', { memory: { dir: '/m', files: 1, placed: 1, same: 0, setAside: [], verified: true }, missed: ['Plan /x/plan.md did not come.'] });
+    const rec = await followAgents(home, w.deps);
+    expect(rec!.nodes[0].records).toEqual({ memory: 1, missed: ['Plan /x/plan.md did not come.'] });
+  });
+
+  it('a node that was not moved says whether its old session had been stopped first, by the try that failed', async () => {
+    const w = world();
+    // vp-1: the move's own run stopped the old session, then failed past a retry (the thrown refusal says so).
+    w.plan.set('vp-1', ['stop:transcript_not_written']);
+    // lead-2: the move waited for its turn, then failed after it stopped the old session (its record says so).
+    w.plan.set('lead-2', ['failstop:target_task_dir']);
+    const rec = await followAgents(home, w.deps);
+    const [vp, lead] = rec!.nodes;
+    expect(vp).toMatchObject({ state: 'stayed', outcome: 'not_moved', errorCode: 'transcript_not_written', oldStopped: true, host: 'mac', tries: 1 });
+    expect(lead).toMatchObject({ state: 'stayed', outcome: 'not_moved', errorCode: 'target_task_dir', oldStopped: true, host: 'mac', tries: 1 });
+  });
+
+  it('a failure that may pass waits a minute for its next try, saying so; the record of a later try that moved drops it', async () => {
+    const w = world();
+    w.plan.set('vp-1', ['server_restarting', 'done']);
+    const seen: Array<Partial<FollowNode> | undefined> = [];
+    w.deps.sleep = async () => { const n = readFollow(home)?.nodes[0]; seen.push(n && { state: n.state, wait: n.wait, errorCode: n.errorCode, tries: n.tries }); };
+    const rec = await followAgents(home, w.deps);
+    expect(seen[0]).toEqual({ state: 'moving', wait: 'retry', errorCode: 'server_restarting', tries: 1 });
+    const vp = rec!.nodes[0];
+    expect(vp).toMatchObject({ state: 'moved', tries: 2 });
+    expect(vp.wait).toBeUndefined();
+    expect(vp.errorCode).toBeUndefined();
+  });
+
+  it('a node whose move waits for its turn says so while it waits', async () => {
+    const w = world();
+    w.plan.set('vp-1', ['hold']);
+    let looked: FollowNode | undefined;
+    w.deps.sleep = async () => {
+      looked ??= readFollow(home)?.nodes.find((n) => n.taskId === 'vp-1');
+      w.release.get('vp-1')?.();
+      await new Promise((r) => setImmediate(r));
+    };
+    await followAgents(home, w.deps);
+    expect(looked).toMatchObject({ state: 'waiting', wait: 'turn', tries: 1 });
+  });
+
+  it('nothing to move: no conversation any more, or it runs on another machine now (named)', async () => {
+    const w = world();
+    const first = w.deps.conversation!;
+    const looks = new Map<string, number>();
+    // Chosen on the old machine; by its turn vp-1 has no conversation and lead-2's runs on devbox.
+    w.deps.conversation = async (id) => {
+      const n = (looks.get(id) ?? 0) + 1;
+      looks.set(id, n);
+      if (n === 1) return first(id);
+      return id === 'vp-1' ? undefined : { claudeSessionId: 's-lead-2', host: 'devbox', engine: 'claude' };
+    };
+    const rec = await followAgents(home, w.deps);
+    const [vp, lead] = rec!.nodes;
+    expect(vp).toMatchObject({ state: 'stayed', outcome: 'no_move', tries: 0 });
+    expect(vp.host).toBeUndefined();
+    expect(lead).toMatchObject({ state: 'stayed', outcome: 'no_move', host: 'devbox', tries: 0 });
+    expect(w.log).toEqual([]);
+  });
+
+  it('a conversation that could not be read is waited for as a read, round by round', async () => {
+    const w = world();
+    const first = w.deps.conversation!;
+    let fails = 0;
+    w.deps.conversation = async (id) => {
+      if (id === 'lead-2' && fails++ < 6) throw new Error('the session store is busy');
+      return first(id);
+    };
+    const waits: Array<[string | undefined, number | undefined]> = [];
+    w.deps.sleep = async () => { const n = readFollow(home)?.nodes.find((x) => x.taskId === 'lead-2'); waits.push([n?.wait, n?.reads]); };
+    await followAgents(home, w.deps);
+    // Chosen while unreadable, then its own first round failed: a read it waits for, one round counted.
+    expect(waits).toContainEqual(['read', 1]);
+  });
+
+  it('an older record (before outcomes, waits and records were kept) goes on, and its nodes settle with them', async () => {
+    const w = world();
+    fs.mkdirSync(path.dirname(followFile(home)), { recursive: true });
+    fs.writeFileSync(followFile(home), JSON.stringify({
+      switchId: 'sw-1', oldMachine: 'mac', startedAt: 'then',
+      nodes: [
+        { taskId: 'vp-1', title: 'VP', state: 'stayed', at: 'then', fromSession: 's-vp-1', tries: 1, why: 'refused: model_not_offered. It works on mac as before.' },
+        { taskId: 'lead-2', title: 'Lead', state: 'queued', at: 'then', fromSession: 's-lead-2', tries: 0 },
+      ],
+    }));
+    const rec = await followAgents(home, w.deps);
+    expect(w.log).toEqual(['move lead-2']);
+    // What the older record did not say stays unsaid (the card reads it as not known).
+    expect(rec!.nodes[0]).toEqual({ taskId: 'vp-1', title: 'VP', state: 'stayed', at: 'then', fromSession: 's-vp-1', tries: 1, why: 'refused: model_not_offered. It works on mac as before.' });
+    expect(rec!.nodes[1]).toMatchObject({ state: 'moved', session: 'text', records: { memory: 2, stayed: [] } });
+    expect((await readFollowState(home)).follow?.nodes[0].outcome).toBeUndefined();
   });
 });
