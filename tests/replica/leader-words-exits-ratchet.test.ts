@@ -35,6 +35,7 @@ const RAW_WRITERS: Record<string, { count: number; why: string }> = {
   'src/replica/console-door.ts': { count: 2, why: 'the leader\'s answer to GET /api/config, held only to set its login session' },
   'src/replica/host-call-entry.ts': { count: 2, why: 'the daemon\'s answer to a session\'s call, as the socket would give it' },
   'src/replica/leader-door.ts': { count: 1, why: 'the leader\'s own door: answers the leader, never a person' },
+  'src/replica/backend-door.ts': { count: 1, why: 'behind the leader\'s own door: a placed plugin\'s op list and op answers to the leader, which words them' },
   'src/replica/notes-routes.ts': { count: 1, why: 'the notes tree as stored JSON; its partial note passes leaderWords' },
 }
 const RAW_WRITE = /writeHead\(|\.type\('application\/json'\)\.send\(/g

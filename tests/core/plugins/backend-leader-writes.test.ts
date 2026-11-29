@@ -1,0 +1,227 @@
+/**
+ * What a plugin placed on another machine writes to Walnut lands on the leader, as that plugin
+ * (experiment plugin_backend_on_host; plugins/backend-leader-writes.ts through the backend door).
+ * A real task store, real notes vault and config in a temp home; fake plugin and host names only.
+ * The replica side is a real plugin API in a replica's environment whose client reaches the door
+ * in this same process, with the process's role flipped to the leader's for the door's answer, so
+ * one write is followed from the plugin's call to the leader's store.
+ */
+import path from 'node:path'
+import fs from 'node:fs/promises'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('backend-leader-writes-test'))
+
+import { CONFIG_FILE, WALNUT_HOME } from '../../../src/constants.js'
+import { bus, EventNames } from '../../../src/core/event-bus.js'
+import { IntegrationRegistry } from '../../../src/core/integration-registry.js'
+import { PluginContext, type PluginLogger } from '../../../src/core/plugins/plugin-context.js'
+import { createServerPluginApi } from '../../../src/core/plugins/server-api.js'
+import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
+import { answerBackendLeader, type BackendCaller } from '../../../src/core/plugins/backend-leader-door.js'
+import { _resetBackendWritesForTesting, installBackendLeaderWrites } from '../../../src/core/plugins/backend-leader-writes.js'
+import { _flushSyncEventsForTesting, syncTaskWrites } from '../../../src/core/plugins/plugin-sync-writes.js'
+import { writeForwardTuning } from '../../../src/core/plugins/plugin-write-forward.js'
+import { setBackendLeaderClient, type BackendLeaderClient } from '../../../src/replica/backend-leader-client.js'
+import { addTask, getTask, listTasks } from '../../../src/core/task-manager.js'
+import { createTestPluginApi } from '../plugin-test-utils.js'
+
+const PLUGIN = 'acme-mail'
+const HOST: BackendCaller = { hostKey: 'old-box', machineId: 'machine-old' }
+const logger: PluginLogger = {
+  trace: vi.fn(), debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), fatal: vi.fn(), child: vi.fn(() => logger),
+}
+const contexts: PluginContext[] = []
+const ENV_KEYS = ['WALNUT_ROLE', 'WALNUT_PLACEMENT', 'WALNUT_CAPABILITIES'] as const
+
+function replicaEnv(): void {
+  process.env.WALNUT_ROLE = 'replica'
+  process.env.WALNUT_PLACEMENT = 'host'
+  process.env.WALNUT_CAPABILITIES = 'plugin-backends'
+}
+function leaderEnv(): void {
+  for (const k of ENV_KEYS) delete process.env[k]
+}
+
+/** The replica's client, wired straight to the leader's door: the door answers as the leader (its role). */
+function clientToDoor(from: BackendCaller = HOST, calls: Array<Record<string, unknown>> = []): BackendLeaderClient {
+  return {
+    async call(route, body) {
+      calls.push(body)
+      leaderEnv()
+      try {
+        const a = await answerBackendLeader(from, 'POST', `/plugin-backend/${route}`, async () => JSON.parse(JSON.stringify(body)))
+        return { status: a.status, json: JSON.parse(JSON.stringify(a.json)) as Record<string, unknown> }
+      } finally {
+        replicaEnv()
+      }
+    },
+  }
+}
+
+function pluginApi(options: { taskVisibility?: 'plugin' } = {}) {
+  const context = new PluginContext({ id: PLUGIN, dataDir: path.join(WALNUT_HOME, 'plugin-data', PLUGIN), logger })
+  contexts.push(context)
+  const { api: legacyApi, collected } = createTestPluginApi({ id: PLUGIN, name: 'Acme Mail' })
+  return createServerPluginApi({
+    context, pluginName: 'Acme Mail', legacyApi, contributions: collected, integrationRegistry: new IntegrationRegistry(), ...options,
+  })
+}
+
+let removeRoute: () => void
+
+beforeEach(() => {
+  leaderEnv()
+  removeRoute = installBackendLeaderWrites()
+  setPluginBackendAnswers({ elsewhere: (id) => (id === PLUGIN ? 'runs on old-box' : null), heldOn: (id) => (id === PLUGIN ? HOST.hostKey : null) })
+  writeForwardTuning.retryDelayMs = 0
+})
+
+afterEach(async () => {
+  removeRoute()
+  setPluginBackendAnswers(null)
+  setBackendLeaderClient(null)
+  leaderEnv()
+  _resetBackendWritesForTesting()
+  _flushSyncEventsForTesting()
+  bus.unsubscribe('test-observer')
+  for (const c of contexts.splice(0)) await c.dispose().catch(() => undefined)
+})
+
+const door = (body: Record<string, unknown>, from: BackendCaller | null = HOST) =>
+  answerBackendLeader(from ?? undefined, 'POST', '/plugin-backend/write', async () => JSON.parse(JSON.stringify(body)))
+
+describe('the leader runs a placed plugin\'s write as that plugin', () => {
+  it('tasks.create lands in the leader\'s store with the plugin as source and owner, and a repeat of the same op does not create a second task', async () => {
+    const seen: Array<{ source: string; task: { id: string } }> = []
+    bus.subscribe('test-observer', (e) => { seen.push({ source: e.source, task: (e.data as { task: { id: string } }).task }) }, { global: true, interest: [EventNames.TASK_CREATED] })
+    const body = { pluginId: PLUGIN, call: 'tasks.create', args: [{ title: 'Reply to the Acme invoice', project: 'Mail' }], opId: 'op-1', scope: { keepsTasks: true, syncs: false } }
+
+    const first = await door(body)
+    expect(first.status).toBe(200)
+    const made = (first.json as { result: { id: string; pluginOnly?: boolean } }).result
+    const stored = await getTask(made.id)
+    expect(stored.title).toBe('Reply to the Acme invoice')
+    expect(stored.plugin_only).toBe(PLUGIN)
+    expect(seen.map((s) => s.source)).toEqual([`plugin/${PLUGIN}`])
+
+    const again = await door(body)
+    expect((again.json as { result: { id: string } }).result.id).toBe(made.id)
+    expect((await listTasks()).filter((t) => t.title === 'Reply to the Acme invoice')).toHaveLength(1)
+    expect(seen).toHaveLength(1)
+  })
+
+  it('a create with the plugin\'s own idempotency key makes one task even when the op id differs (a leader that restarted between two sends)', async () => {
+    const args = [{ title: 'Weekly digest', idempotency_key: 'weekly-digest' }]
+    const a = await door({ pluginId: PLUGIN, call: 'tasks.create', args, opId: 'op-a' })
+    _resetBackendWritesForTesting()
+    const b = await door({ pluginId: PLUGIN, call: 'tasks.create', args, opId: 'op-b' })
+    expect((a.json as { result: { id: string } }).result.id).toBe((b.json as { result: { id: string } }).result.id)
+    expect((await listTasks()).filter((t) => t.title === 'Weekly digest')).toHaveLength(1)
+  })
+
+  it('a call from a host the plugin is not held on is refused with 403 and nothing runs', async () => {
+    const wrong = await door({ pluginId: PLUGIN, call: 'tasks.create', args: [{ title: 'Should not exist' }], opId: 'op-x' }, { hostKey: 'other-box', machineId: 'machine-other' })
+    expect(wrong.status).toBe(403)
+    const unplaced = await door({ pluginId: 'acme-calendar', call: 'tasks.create', args: [{ title: 'Should not exist' }], opId: 'op-y' })
+    expect(unplaced.status).toBe(403)
+    expect(await door({ pluginId: PLUGIN, call: 'tasks.create', args: [{ title: 'Should not exist' }] }, null)).toMatchObject({ status: 403 })
+    expect((await listTasks()).some((t) => t.title === 'Should not exist')).toBe(false)
+  })
+
+  it('an unknown call is 404, bad arguments 400, and a failing write answers 422 with the plugin\'s own error words', async () => {
+    expect((await door({ pluginId: PLUGIN, call: 'tasks.explode', args: [] })).status).toBe(404)
+    expect((await door({ pluginId: PLUGIN, call: 'tasks.create', args: 'nope' })).status).toBe(400)
+    const missing = await door({ pluginId: PLUGIN, call: 'tasks.appendNote', args: ['no-such-task', 'x'], opId: 'op-m' })
+    expect(missing.status).toBe(422)
+    expect((missing.json as { error: string }).error).toMatch(/no task|not found/i)
+  })
+
+  it('tasks.update and appendNote change the leader\'s task', async () => {
+    const { task } = await addTask({ title: 'Quarterly report', project: 'Mail' })
+    const updated = await door({ pluginId: PLUGIN, call: 'tasks.update', args: [task.id, { title: 'Quarterly report (final)' }], opId: 'op-u' })
+    expect(updated.status).toBe(200)
+    expect((await getTask(task.id)).title).toBe('Quarterly report (final)')
+    const noted = await door({ pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Sent to Marina'], opId: 'op-n' })
+    expect(noted.status).toBe(200)
+    expect((await getTask(task.id)).note).toContain('Sent to Marina')
+  })
+
+  it('config.patch writes the plugin\'s section of the leader\'s config and tells the windows', async () => {
+    const heard: unknown[] = []
+    bus.subscribe('test-observer', (e) => { heard.push(e.source) }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+    const r = await door({ pluginId: PLUGIN, call: 'config.patch', args: [{ cursor: 'c-42' }], opId: 'op-c' })
+    expect(r.status).toBe(200)
+    expect(await fs.readFile(CONFIG_FILE, 'utf8')).toMatch(/cursor: c-42/)
+    expect(heard).toContain(`plugin/${PLUGIN}`)
+  })
+
+  it('events.emit is heard on the leader under the plugin\'s own event name', async () => {
+    const heard: string[] = []
+    bus.subscribe('test-observer', (e) => { heard.push(e.name) }, { global: true, interest: [`plugin:${PLUGIN}:`] })
+    expect((await door({ pluginId: PLUGIN, call: 'events.emit', args: ['inbox.changed', { n: 2 }], opId: 'op-e' })).status).toBe(200)
+    expect(heard).toEqual([`plugin:${PLUGIN}:inbox.changed`])
+  })
+})
+
+describe('from the plugin\'s call on the replica to the leader\'s store', () => {
+  it('a placed plugin\'s tasks.create, notes.write and config.patch land on the leader; its note conflict arrives as the plugin\'s own error', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    replicaEnv()
+    setBackendLeaderClient(clientToDoor(HOST, calls))
+    const api = pluginApi({ taskVisibility: 'plugin' })
+
+    const task = await api.tasks.create({ title: 'From the old machine', project: 'Mail' })
+    expect((await getTask(task.id)).plugin_only).toBe(PLUGIN)
+    expect(calls[0]).toMatchObject({ pluginId: PLUGIN, call: 'tasks.create', scope: { keepsTasks: true } })
+
+    const note = await api.notes.write('Mail/digest', '# Digest\n')
+    expect(note.created).toBe(true)
+    expect(await fs.readFile(path.join(WALNUT_HOME, 'notes', 'Mail', 'digest.md'), 'utf8')).toContain('# Digest')
+    await expect(api.notes.write('Mail/digest', 'other', { createOnly: true })).rejects.toMatchObject({ code: 'note_exists', path: 'Mail/digest.md' })
+
+    await api.config.patch({ cursor: 'c-7' })
+    expect(await fs.readFile(CONFIG_FILE, 'utf8')).toMatch(/cursor: c-7/)
+  })
+
+  it('a create the plugin sent no key for gets one from the op id, so a second send of the same call makes one task', async () => {
+    const calls: Array<Record<string, unknown>> = []
+    let lose = true
+    const inner = clientToDoor(HOST, calls)
+    // The first answer is lost after the leader ran the call: the replica resends with the same op id.
+    setBackendLeaderClient({
+      async call(route, body) {
+        const answer = await inner.call(route, body)
+        if (lose) { lose = false; const { LeaderAway } = await import('../../../src/replica/backend-leader-client.js'); throw new LeaderAway('answer lost') }
+        return answer
+      },
+    })
+    replicaEnv()
+    const api = pluginApi()
+    const task = await api.tasks.create({ title: 'Lost answer' })
+    expect(calls).toHaveLength(2)
+    expect(calls[0]!.opId).toBe(calls[1]!.opId)
+    expect((calls[0]!.args as Array<{ idempotency_key: string }>)[0]!.idempotency_key).toMatch(/^plugin-backend:acme-mail:/)
+    expect((await listTasks()).filter((t) => t.title === 'Lost answer').map((t) => t.id)).toEqual([task.id])
+  })
+
+  it('the sync poll\'s task writes go to the leader, which keeps a task kept local out of a pull and announces what changed', async () => {
+    replicaEnv()
+    setBackendLeaderClient(clientToDoor())
+    const writes = await syncTaskWrites(PLUGIN)
+    const heard: string[] = []
+    bus.subscribe('test-observer', (e) => { heard.push(e.name) }, { global: true, interest: [EventNames.TASK_CREATED, EventNames.TASK_UPDATED, EventNames.TASK_DELETED] })
+
+    const created = await writes.addTaskFull({ title: 'Pulled from the mailbox', source: 'local', status: 'todo', phase: 'TODO', priority: 'none', category: 'personal', project: 'Mail' } as never)
+    expect((await getTask(created.id)).title).toBe('Pulled from the mailbox')
+    const patched = await writes.updateTaskRaw(created.id, { title: 'Pulled (renamed)' }, { pulledTags: true })
+    expect(patched.changed).toBe(true)
+    expect((await getTask(created.id)).title).toBe('Pulled (renamed)')
+    const bulk = await writes.updateTasksBulk([{ id: created.id, patch: { description: 'from the server' } }])
+    expect(bulk.changed.map((t) => t.id)).toEqual([created.id])
+    await writes.deleteTask(created.id)
+    await expect(getTask(created.id)).rejects.toThrow()
+    expect(heard).toEqual([EventNames.TASK_CREATED, EventNames.TASK_UPDATED, EventNames.TASK_UPDATED, EventNames.TASK_DELETED])
+  })
+})

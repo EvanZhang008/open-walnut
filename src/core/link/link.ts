@@ -21,9 +21,10 @@ export type LinkPeerRole = 'primary' | 'companion' | 'follower'
  * Which door of the other server a stream is for. `leader-relay`: the leader's relay door
  * (src/core/leader/switch/leader-relay.ts), opened only by a host replica's relay socket.
  * `witness-relay`: a stream a host replica parks at the companion for its witness door
- * (src/core/leader/switch/witness-relay.ts).
+ * (src/core/leader/switch/witness-relay.ts). `plugin-backend`: the leader's backend door for the
+ * plugins it placed on this host (src/core/plugins/backend-leader-door.ts, lib/plugin-backend-names.ts).
  */
-export type LinkDoor = 'web' | 'replica' | 'leader-relay' | 'witness-relay'
+export type LinkDoor = 'web' | 'replica' | 'leader-relay' | 'witness-relay' | 'plugin-backend'
 
 export interface Link {
   readonly peer: { host: string; walnutId: string }

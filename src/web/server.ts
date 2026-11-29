@@ -117,7 +117,7 @@ import { createPluginRuntimeRouter, defaultLinkedCheckoutOps } from './routes/pl
 import { createPluginUpdatesRouter } from './routes/plugin-updates.js'
 import { relayPrimaryPluginHttpRequest } from './routes/plugin-runtime-bridge.js'
 import { appsRouter, pluginAppStaticRouter } from './routes/apps.js'
-import { createPluginBodyParser, createPluginRouteDispatcher } from './plugin-route-dispatcher.js'
+import { combineRouteForwards, createPluginBodyParser, createPluginRouteDispatcher } from './plugin-route-dispatcher.js'
 import { pluginJobRoutes } from '../core/plugin-jobs/serve.js'
 import { setPluginApiBase } from '../core/plugins/server-api.js'
 import { endSelfApiStarting, markSelfApiStarting, setSelfApiRoot } from '../lib/self-api-root.js'
@@ -1617,10 +1617,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       if (!front.link.capabilities()?.includes('attachment-copy-v1')) return Promise.reject(new Error('daemon_needs_upgrade: this host\'s daemon has no attachment-copy-v1'))
       return front.link.request(cmd, params, timeoutMs)
     })
+    // The plugin backends its leader placed here (capability plugin-backends): their routes and agent
+    // tools as the leader forwards them (replica/backend-door.ts), once they run (below).
+    const backendDoor = hasCapability('plugin-backends')
+      ? (await import('../replica/backend-door.js')).createBackendDoor({ registry, runs: (id) => hostPluginBackends?.runs(id) === true })
+      : null
     hostReplicaDoor = createLeaderDoor({
       devices: replicaDeviceCopy(),
       status: () => front.status(),
       sessions: () => hostSessionsRoutes?.() ?? null,
+      ...(backendDoor ? { pluginBackends: backendDoor } : {}),
       log: (level, msg, data) => log.web[level](msg, data),
     })
     ws.setUpgradeInterceptor((request, socket, head, own) => { front.upgrade(request, socket, head, own); return true })
@@ -2301,7 +2307,13 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // The leader forwards what a plugin's server half does not answer to its job that serves
   // routes, if it has one (core/plugin-jobs/serve.ts); only the leader places jobs.
   const pluginJobRouteDoor = bootPolicy('plugin-jobs') ? pluginJobRoutes(() => getPluginJobSources(registry)) : undefined
-  app.use('/api/plugins/:pluginId', createPluginBodyParser(registry, isCompanion(), pluginJobRouteDoor?.serves))
+  // A built-in plugin placed on the machine that led before (experiment plugin_backend_on_host): its
+  // routes go to that host's replica while it runs there (core/plugins/backend-forward.ts).
+  const pluginRouteForwards = combineRouteForwards(
+    isFollower() ? undefined : (await import('../core/plugins/backend-forward.js')).backendRouteForward(),
+    pluginJobRouteDoor,
+  )
+  app.use('/api/plugins/:pluginId', createPluginBodyParser(registry, isCompanion(), pluginRouteForwards?.serves))
   // Letters carry inline media (a digest's base64 audio/video), so their write
   // routes get their own parser above the 15mb default — same shape as the STT
   // route right above. This bounds the INLINE lane only: a document bigger than
@@ -3197,7 +3209,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // disable/reload removes old handlers without mutating Express's private stack.
   const pluginRouteDispatcher = createPluginRouteDispatcher(registry, {
     ...(isCompanion() ? { relay: relayPrimaryPluginHttpRequest } : {}),
-    ...(pluginJobRouteDoor ? { jobs: pluginJobRouteDoor } : {}),
+    ...(pluginRouteForwards ? { forwards: pluginRouteForwards } : {}),
     starting: (pluginId) => pluginStarting(registry, pluginId),
   })
   // Legacy path for the calendar, which is a plugin now. Shares the dispatcher instance
@@ -7100,11 +7112,18 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // plugin_backend_on_host) runs here until that machine's replica reports it live there.
       if (!isFollower()) {
         try {
-          stopLeaderBackendRunner = await (await import('../core/plugins/backend-runner.js')).startLeaderBackendRunner({
+          const [{ startLeaderBackendRunner }, ops, { serverBackendForwardDeps }] = await Promise.all([
+            import('../core/plugins/backend-runner.js'), import('../core/plugins/backend-op-forward.js'), import('../core/plugins/backend-forward.js'),
+          ])
+          const forwardDeps = await serverBackendForwardDeps()
+          stopLeaderBackendRunner = await startLeaderBackendRunner({
             settle: (id) => runPluginMutation(async () => {
               await stopPluginSyncPolling(id)
               try { await settlePluginBackend(registry, id) } finally { startPluginSyncPolling() }
             }),
+            // Its agent tools: forwards to the machine it runs on while it is held here (backend-op-forward.ts).
+            held: async (id) => { await ops.forwardPluginOps(forwardDeps, id) },
+            released: async (id) => { ops.dropForwardedOps(id) },
             log: (level, msg, data) => log.web[level](msg, data),
           })
         } catch (err) {
@@ -7175,6 +7194,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     try {
       ;(await import('../core/leader/switch/doors.js')).holdAccountDoorsUntilLeader('its plugins run here for the leader, which has not given this machine its write permission')
       const [{ startHostPluginBackends }, storage] = await Promise.all([import('../replica/plugin-backends.js'), import('../core/plugins/plugin-storage.js')])
+      const { backendLeaderClient, createBackendLeaderClient, setBackendLeaderClient } = await import('../replica/backend-leader-client.js')
+      const { PLUGIN_BACKEND_PURPOSE } = await import('../lib/plugin-backend-names.js')
+      // Its writes to Walnut and its sends' write permission go to the leader over the follower link.
+      setBackendLeaderClient(createBackendLeaderClient({
+        open: () => front.link.openStream('primary', PLUGIN_BACKEND_PURPOSE),
+        linked: () => front.link.linkState() === 'following',
+      }))
+      // The only way the hold above lifts: each send asks the leader's write permission first, under
+      // the plugin's own send id (replica/leader-sends.ts). Before any plugin loads: the loader asks.
+      ;(await import('../replica/leader-sends.js')).installReplicaLeaderSends(() => backendLeaderClient())
       const backends = startHostPluginBackends({
         walnutId: (process.env.WALNUT_WALNUT_ID ?? '').trim(),
         named: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackends,
@@ -7778,12 +7807,11 @@ function startPluginSyncPolling(): void {
           listTasks,
           listUnsyncedTasks,
           listSyncErrorTasks,
-          updateTaskRaw,
-          updateTasksBulk,
-          addTaskFull,
-          deleteTask,
           autoPushIfConfigured,
         } = await import('../core/task-manager.js')
+        // The task manager's own writes; on a host replica running a placed backend, the leader's.
+        const { syncTaskWrites } = await import('../core/plugins/plugin-sync-writes.js')
+        const { updateTaskRaw, updateTasksBulk, addTaskFull, deleteTask, approveOutsideText } = await syncTaskWrites(plugin.id)
 
         // Step 1: Retry unsynced tasks (source matches plugin but no ext data yet).
         // Was `listTasks().filter(...)` — now pushed into SQL so we don't
@@ -7891,7 +7919,6 @@ function startPluginSyncPolling(): void {
         // A task kept local in a project that syncs is not the plugin's to read or write
         // (private-tasks/visibility.ts): its pull context never holds one.
         const { providerTaskFilter, redactedForProvider } = await import('../core/private-tasks/visibility.js')
-        const { approveOutsideText } = await import('../core/private-tasks/push-check.js')
         const providerVisible = await providerTaskFilter()
         const localTasks = (await listTasks()).filter(providerVisible)
         // Links a plugin carries as id prefixes (the To Do body's `Parent:`) resolve to full ids:
@@ -8298,6 +8325,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   const pluginBackends = hostPluginBackends
   hostPluginBackends = null
   await shutdownStep('host plugin backends', () => pluginBackends?.stop())
+  if (pluginBackends) (await import('../replica/backend-leader-client.js')).setBackendLeaderClient(null)
   // Before the front: its watch timer asks the link, and its copy watcher and RPC answer are module globals.
   if (hostReplicaAway) {
     try { hostReplicaAway.stop() } catch { /* best-effort */ }

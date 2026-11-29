@@ -27,8 +27,12 @@ const PIECE = 64 * 1024
 /** The whole call's bound, as a multiple of its idle bound. */
 export const TOTAL_FACTOR = 10
 
-/** One HTTP request to the host server over a stream, answered as a fetch Response. */
-export function requestOver(stream: Duplex, method: string, route: string, body: Buffer | null, timeoutMs: number): Promise<Response> {
+/**
+ * One HTTP request to the host server over a stream, answered as a fetch Response. `headers`: the
+ * request's own (a plugin route forwarded as it was asked, core/plugins/backend-forward.ts); absent,
+ * a body is JSON.
+ */
+export function requestOver(stream: Duplex, method: string, route: string, body: Buffer | null, timeoutMs: number, headers?: Record<string, string>): Promise<Response> {
   return new Promise((resolve, reject) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -61,7 +65,7 @@ export function requestOver(stream: Duplex, method: string, route: string, body:
     }
     const req = http.request({
       method, path: route,
-      headers: { host: 'host-server', ...(body ? { 'content-type': 'application/json', 'content-length': body.length } : {}) },
+      headers: { ...(headers ?? {}), host: 'host-server', ...(body ? { ...(headers ? {} : { 'content-type': 'application/json' }), 'content-length': body.length } : {}) },
       createConnection: () => stream,
     } as http.RequestOptions, (res) => {
       moved()

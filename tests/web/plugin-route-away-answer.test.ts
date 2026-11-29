@@ -331,7 +331,7 @@ describe('through the real request logger: the job\'s machine away is unreachabl
       next()
     })
     app.use('/api/plugins/:pluginId', createPluginBodyParser(registry, false, jobs.serves))
-    app.use('/api/plugins', createPluginRouteDispatcher(registry, { jobs }))
+    app.use('/api/plugins', createPluginRouteDispatcher(registry, { forwards: jobs }))
     server = await new Promise<Server>((ok) => { const s = app.listen(0, () => ok(s)) })
     return (server.address() as { port: number }).port
   }

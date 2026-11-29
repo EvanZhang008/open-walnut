@@ -18,14 +18,19 @@ export interface PluginRouteDispatcherOptions {
   /** A replica: a plugin with no route here is asked of the primary. */
   relay?(request: PluginHttpRelayRequest): Promise<PluginHttpRelayResponse>
   /**
-   * The leader: a request no route of the plugin's server half answers goes to the plugin's
-   * job that serves routes, when it has one (core/plugin-jobs/serve.ts). Never with `relay`:
-   * on a replica the primary decides.
+   * The leader: a request no route of the plugin's server half answers goes to where the plugin's
+   * routes are served on another machine, when they are: its job that serves routes
+   * (core/plugin-jobs/serve.ts) or its backend placed on the machine that led before
+   * (core/plugins/backend-forward.ts); several are joined with combineRouteForwards. Never with
+   * `relay`: on a replica the primary decides.
    */
-  jobs?: {
-    serves(pluginId: string): boolean
-    forward(request: PluginHttpRelayRequest): Promise<PluginHttpRelayResponse>
-  }
+  forwards?: PluginRouteForward
+  /**
+   * The caller's origin and whether it is this machine's own request, when not read off the request
+   * (requestOrigin): a host replica answering its leader's forward (replica/backend-door.ts) runs it
+   * for the leader's caller, lowered, and never as this machine.
+   */
+  originOf?(request: Request): { origin: string; loopback: boolean }
   /**
    * Whether a plugin with no routes right now is on its way up (the boot load, a reload): its name
    * when it is, so the answer can say who. Such a request is answered 503 `plugin_starting` with a
@@ -34,6 +39,26 @@ export interface PluginRouteDispatcherOptions {
    * tell a plugin coming back from a route that does not exist.
    */
   starting?(pluginId: string): { name?: string } | undefined
+}
+
+/** Where a plugin's routes are served on another machine (the dispatcher's `forwards`). */
+export interface PluginRouteForward {
+  serves(pluginId: string): boolean
+  forward(request: PluginHttpRelayRequest): Promise<PluginHttpRelayResponse>
+}
+
+/** One forward from several: the first that serves a plugin takes its requests. */
+export function combineRouteForwards(...all: Array<PluginRouteForward | undefined>): PluginRouteForward | undefined {
+  const list = all.filter((f): f is PluginRouteForward => f !== undefined)
+  if (list.length <= 1) return list[0]
+  return {
+    serves: (pluginId) => list.some((f) => f.serves(pluginId)),
+    forward: (request) => {
+      const f = list.find((x) => x.serves(request.pluginId))
+      if (!f) return Promise.reject(new JobRouteError(`no machine serves ${request.pluginId}'s routes now`, 503))
+      return f.forward(request)
+    },
+  }
 }
 
 /** Seconds a client should wait before asking a starting plugin again. */
@@ -135,12 +160,12 @@ export function createPluginRouteDispatcher(
     // paired phone, an API key or a relayed request. The header the route reads
     // says the same, over any value the client sent (a LAN device's spoofed
     // `__local__` reached a plugin as local), as the bridge relay does.
-    const origin = requestOrigin(req)
+    const { origin, loopback } = options.originOf?.(req) ?? { origin: requestOrigin(req), loopback: classifyLocalRequest(req).trusted }
     req.headers[ORIGIN_HEADER] = origin
     // A request from this computer with no proof that it is one of the person's own clients reaches
     // the plugin marked as an automation (the /api middleware stamps it too; this mount may stand
     // alone), so every plugin's person-only check refuses it as the host's routes do.
-    stampUnproven(req, origin, classifyLocalRequest(req).trusted)
+    stampUnproven(req, origin, loopback)
     // One away answer per plugin is the signal; the ones a page or a check polls after it are repeats.
     const awayKey = `plugin-route-away\u0000${pluginId}`
     const forward = async (send: (request: PluginHttpRelayRequest) => Promise<PluginHttpRelayResponse>) => {
@@ -167,8 +192,8 @@ export function createPluginRouteDispatcher(
         res.status(http.status).json(http.body)
       }
     }
-    // The leader: what the server half does not answer, the plugin's serving job may.
-    const jobsFor = () => (!options.relay && options.jobs?.serves(pluginId) ? options.jobs : undefined)
+    // The leader: what the server half does not answer, another machine that serves its routes may.
+    const jobsFor = () => (!options.relay && options.forwards?.serves(pluginId) ? options.forwards : undefined)
     if (router) {
       withCallerOrigin(origin, () => router(req, res, (error?: unknown) => {
         const jobs = error ? undefined : jobsFor()

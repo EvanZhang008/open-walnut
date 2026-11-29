@@ -141,7 +141,7 @@ describe('a plugin whose job serves routes (the leader)', () => {
   function app(registry: IntegrationRegistry, jobs: ReturnType<typeof jobRoutes>['jobs'], extra: Parameters<typeof createPluginRouteDispatcher>[1] = {}) {
     const a = express()
     a.use('/api/plugins/:pluginId', createPluginBodyParser(registry, false, jobs.serves))
-    a.use('/api/plugins', createPluginRouteDispatcher(registry, { jobs, ...extra }))
+    a.use('/api/plugins', createPluginRouteDispatcher(registry, { forwards: jobs, ...extra }))
     return a
   }
 

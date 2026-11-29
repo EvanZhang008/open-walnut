@@ -12,6 +12,10 @@
  * `/git/data` (replicaPublicRefusal below), so a browser or anything else
  * reaching the tunnel port can never write a copy.
  *
+ * The plugin backends its leader placed on this host (capability plugin-backends): the plugin's
+ * `/api/plugins/<id>/*` routes and `/host-api/plugin-backend/*` (its ops), as the leader forwards
+ * them (backend-door.ts); without the capability those paths answer 404 as before.
+ *
  * The session routes of a host that runs its sessions (`/host-api/sessions/*` and the
  * `/host-api/session-channel` WebSocket, core/session-channel/host-routes.ts) live here too;
  * without them (the switch off at boot) each answers `host_runs_sessions_off`.
@@ -22,6 +26,7 @@ import type { Duplex } from 'node:stream'
 import type { DeviceCopy } from '../host-server/device-copy.js'
 import { answerHostSessionsOff, isHostSessionsPath, refuseChannelUpgrade, type HostSessionRoutes } from '../core/session-channel/host-routes.js'
 import { allowDoorCallPrefix, type DoorPeer } from '../core/session-channel/door-calls.js'
+import { isBackendDoorPath } from './backend-door.js'
 
 export interface LeaderDoor {
   /** A stream the host daemon accepted from the Mac (`primary`): served here. */
@@ -50,6 +55,11 @@ export interface LeaderDoorOptions {
   status?: () => Record<string, unknown>
   /** The session routes of a host that runs its sessions, once installed (null: none). */
   sessions?: () => HostSessionRoutes | null
+  /**
+   * The plugin backends its leader placed here (capability plugin-backends, backend-door.ts): their
+   * routes, ops and op calls as the leader forwards them. Absent: those paths answer 404 as before.
+   */
+  pluginBackends?: (req: IncomingMessage, res: ServerResponse, pathname: string) => Promise<void>
   log?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 }
 
@@ -110,6 +120,7 @@ export function createLeaderDoor(opts: LeaderDoorOptions): LeaderDoor {
         return sendJson(res, 200, { ok: true, ...(opts.status?.() ?? {}) })
       }
       if (url.pathname.startsWith(WITNESS_PATH_PREFIX) && await witnessAnswered(req, res, opts)) return
+      if (opts.pluginBackends && isBackendDoorPath(url.pathname)) return await opts.pluginBackends(req, res, url.pathname)
       if (url.pathname === '/bridge/replica') {
         if (!replicaRouter) {
           const [{ default: express }, { createLinkedReplicaRouter }] = await Promise.all([

@@ -10,7 +10,7 @@ import type {
   PluginToolSpec,
   ProjectClaimFn,
 } from '../integration-types.js'
-import { INBOX_PROJECT, isInboxProject, projectOrInbox } from '../inbox-project.js'
+import { isInboxProject } from '../inbox-project.js'
 import { ambientTestRun } from '../test-run.js'
 import { notePluginName } from './plugin-caller.js'
 import fsp from 'node:fs/promises'
@@ -44,8 +44,7 @@ import { createPluginNotifications } from './plugin-notifications.js'
 import { createPluginLetters } from './plugin-letters.js'
 import { createPluginUi } from './plugin-status-items.js'
 import { bus, EventNames, type BusEvent } from '../event-bus.js'
-import { getConfig, patchPluginConfig } from '../config-manager.js'
-import { emitConfigChanged } from '../config-broadcast.js'
+import { getConfig } from '../config-manager.js'
 import { getVersion } from '../version.js'
 import { WALNUT_HOME } from '../../constants.js'
 import { isFollower } from '../server-role.js'
@@ -55,10 +54,12 @@ import { createPluginMacos } from './plugin-macos.js'
 import { createPluginMcp } from './plugin-mcp.js'
 import { createPluginExpose } from './plugin-expose.js'
 import { createPluginNotes } from './notes-service.js'
+import { createPluginWriter, leaderNotes, needsLeader, refuseOnPlacedBackend } from './plugin-write-forward.js'
+import { patchSourceConfig, pluginConfigsOf } from './backend-load.js'
+import type { PluginWriteScope, TaskCreateInput } from './plugin-walnut-writes.js'
+import { publicFolder, publicPinGroup, publicTask, publicTaskSummary, type FilingItemInput } from './plugin-task-shapes.js'
 import { getDb } from '../task-db.js'
-import type { AgentDefinition, Task, TaskPhase, TaskPriority } from '../types.js'
-import { PLUGIN_RUN_TAG } from '../types.js'
-import type { SlimTask } from '../task-manager.js'
+import type { AgentDefinition, Task, TaskPhase } from '../types.js'
 import type { TaskQuery } from '../task-query.js'
 import { registerOwnedAction, type ActionResult } from '../cron/actions.js'
 import { getSessionHookDispatcher } from '../session-hooks/index.js'
@@ -328,118 +329,6 @@ function removeIdentity<T>(items: T[], value: T): void {
   if (index >= 0) items.splice(index, 1)
 }
 
-function publicTask(task: Task) {
-  return {
-    id: task.id,
-    title: task.title,
-    phase: task.phase,
-    priority: task.priority,
-    project: task.project,
-    description: task.description,
-    summary: task.summary,
-    note: task.note || undefined,
-    parentTaskId: task.parent_task_id,
-    dependsOn: task.depends_on ? [...task.depends_on] : undefined,
-    tags: task.tags ? [...task.tags] : undefined,
-    source: task.source,
-    groupId: task.group_id || undefined,
-    sessionIds: task.session_ids?.length ? [...task.session_ids] : undefined,
-    pinned: task.pinned ? true : undefined,
-    focusTier: task.pinned && task.focus_tier ? task.focus_tier : undefined,
-    pinOrder: task.pinned && typeof task.pin_order === 'number' ? task.pin_order : undefined,
-    dueDate: task.due_date,
-    startDate: task.start_date,
-    endDate: task.end_date,
-    createdAt: task.created_at,
-    updatedAt: task.updated_at,
-    completedAt: task.completed_at,
-    pluginOnly: task.plugin_only ? true : undefined,
-  }
-}
-
-/** Tasks per transaction in tasks.fileIntoFolder / fileIntoProject. */
-const FILE_INTO_FOLDER_CHUNK = 200
-
-/** A plugin's filing item in core's shape; anything malformed is dropped, never trusted. */
-/** A plugin's filing item as the API takes it (packages/plugin-api TaskFilingInput). */
-type FilingItemInput = {
-  id: string; addTags?: string[]; removeTags?: string[]; title?: string; expectProject?: string; expectTitle?: string
-  topLevel?: boolean; pinTier?: string | null; pinAt?: 'top' | 'bottom'; createdAt?: string
-}
-
-function filingItem(item: FilingItemInput) {
-  return {
-    id: item?.id,
-    ...(Array.isArray(item?.addTags) ? { add_tags: item.addTags } : {}),
-    ...(Array.isArray(item?.removeTags) ? { remove_tags: item.removeTags } : {}),
-    ...(typeof item?.title === 'string' ? { title: item.title } : {}),
-    ...(typeof item?.expectProject === 'string' ? { expect_project: item.expectProject } : {}),
-    ...(typeof item?.expectTitle === 'string' ? { expect_title: item.expectTitle } : {}),
-    ...(item?.topLevel === true ? { top_level: true } : {}),
-    ...(item?.pinTier === null ? { pin_tier: null } : {}),
-    ...(typeof item?.pinTier === 'string' && item.pinTier.trim() ? { pin_tier: item.pinTier.trim() } : {}),
-    ...(item?.pinAt === 'top' || item?.pinAt === 'bottom' ? { pin_at: item.pinAt } : {}),
-    ...(typeof item?.createdAt === 'string' ? { created_at: item.createdAt } : {}),
-  }
-}
-
-/** The fields a filing chunk may have changed, for the bulk task:updated. */
-function filingFields(items: FilingItemInput[]): string[] {
-  const fields = ['project', 'group_id', 'tags', 'title']
-  if (items.some((item) => typeof item?.createdAt === 'string')) fields.push('created_at')
-  return items.some((item) => item?.pinTier === null || typeof item?.pinTier === 'string') ? [...fields, 'pinned', 'pin_order', 'focus_tier'] : fields
-}
-
-function publicPinGroup(tier: { id: string; label: string }) {
-  return { id: tier.id, label: tier.label }
-}
-
-function publicFolder(folder: { group_id: string; label: string; project: string; parent_id?: string; member_ids: string[] }) {
-  return {
-    id: folder.group_id,
-    label: folder.label,
-    project: projectOrInbox(folder.project),
-    ...(folder.parent_id ? { parentId: folder.parent_id } : {}),
-    memberCount: folder.member_ids.length,
-  }
-}
-
-function publicTaskSummary(task: Task | SlimTask) {
-  return {
-    id: task.id,
-    title: task.title,
-    phase: task.phase,
-    priority: task.priority,
-    project: task.project,
-    parentTaskId: task.parent_task_id,
-    dependsOn: task.depends_on ? [...task.depends_on] : undefined,
-    tags: task.tags ? [...task.tags] : undefined,
-    source: task.source,
-    groupId: task.group_id || undefined,
-    sessionIds: task.session_ids?.length ? [...task.session_ids] : undefined,
-    pinned: task.pinned ? true : undefined,
-    focusTier: task.pinned && task.focus_tier ? task.focus_tier : undefined,
-    pinOrder: task.pinned && typeof task.pin_order === 'number' ? task.pin_order : undefined,
-    dueDate: task.due_date,
-    startDate: task.start_date,
-    endDate: task.end_date,
-    createdAt: task.created_at,
-    updatedAt: task.updated_at,
-    completedAt: task.completed_at,
-    pluginOnly: task.plugin_only ? true : undefined,
-    hasDescription: 'has_description' in task ? !!task.has_description : !!task.description,
-    hasSummary: 'has_summary' in task ? !!task.has_summary : !!task.summary,
-    hasNote: 'has_note' in task ? !!task.has_note : !!task.note,
-  }
-}
-
-function normalizeCustomEventName(pluginId: string, name: string): string {
-  if (!/^[a-z0-9][a-z0-9._:/-]{0,127}$/i.test(name)) {
-    throw new Error(`Invalid Plugin event name: ${JSON.stringify(name)}`)
-  }
-  return `plugin:${pluginId}:${name}`
-}
-
 function publicFetchResponse(response: Response) {
   return {
     ok: response.ok,
@@ -536,31 +425,13 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
     const { pluginSyncs, providerTaskFilter } = await import('../private-tasks/visibility.js')
     return await pluginSyncs(pluginId) ? providerTaskFilter() : () => true
   }
-  /** A sync plugin never changes a task kept local (it may still hold its id from before). */
-  const assertProviderMayWrite = async (id: string, op: string): Promise<void> => {
-    const { pluginSyncs, providerTaskFilter } = await import('../private-tasks/visibility.js')
-    if (!(await pluginSyncs(pluginId))) return
-    const { getTask } = await import('../task-manager.js')
-    const task = await getTask(id).catch(() => null)
-    if (task && !(await providerTaskFilter())(task)) {
-      throw new Error(`${op}: task ${id} is kept local; a sync plugin cannot change it`)
-    }
+  // What the plugin writes to Walnut: this server's own stores, or on a placed backend the leader's.
+  const scope: PluginWriteScope = {
+    pluginId,
+    keepsTasks,
+    syncs: async () => (await import('../private-tasks/visibility.js')).pluginSyncs(pluginId),
   }
-  /** For a sync plugin: the filing items that name a task kept local, refused as `rejected`. */
-  const withoutKept = async (items: FilingItemInput[]): Promise<{ items: FilingItemInput[]; refused: Array<{ id: string; reason: 'rejected' }> }> => {
-    const { pluginSyncs, providerTaskFilter } = await import('../private-tasks/visibility.js')
-    if (!(await pluginSyncs(pluginId))) return { items, refused: [] }
-    const { getTask } = await import('../task-manager.js')
-    const visible = await providerTaskFilter()
-    const keep: FilingItemInput[] = []
-    const refused: Array<{ id: string; reason: 'rejected' }> = []
-    for (const item of items) {
-      const task = item?.id ? await getTask(item.id).catch(() => null) : null
-      if (task && !visible(task)) refused.push({ id: item.id, reason: 'rejected' })
-      else keep.push(item)
-    }
-    return { items: keep, refused }
-  }
+  const write = createPluginWriter(scope, context.logger)
   if (keepsTasks) context.own(toDisposable(registerPluginKeepsTasks(pluginId)))
   // Its hub port grants are in force while this generation lives (hub-port-grants.ts).
   if (options.hubPorts?.length) context.own(toDisposable(declareHubPorts(pluginId, options.hubPorts)))
@@ -583,12 +454,6 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
    *  leader switch's stop began (lib/leader-clocks.ts); the next leader runs the plugin again. */
   const assertMayWrite = (call: string): void => {
     if (homeWritesStopped()) throw new Error(`${call}: this server is stopping for a leader switch; the next leader takes this write`)
-  }
-
-  /** Folder writes are primary-only: a replica's own store is replaced by the next projection
-   *  import, and its outbox forwards single-task updates, not these batches. */
-  const assertPrimaryWrite = (call: string): void => {
-    if (isFollower()) throw new Error(`${call} is not available on a replica; the primary Walnut owns the board.`)
   }
 
   // Declared as consts, not methods on the bag: a plugin may destructure
@@ -672,201 +537,51 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         const { getChildTasks } = await import('../task-manager.js')
         return (await getChildTasks(id)).filter(visibleToThisPlugin).filter(await providerVisible()).map(publicTaskSummary)
       },
-      async create(input: {
-        title: string; description?: string; priority?: TaskPriority; phase?: TaskPhase; project?: string;
-        parentTaskId?: string; dependsOn?: string[]; tags?: string[]; dueDate?: string; startDate?: string; endDate?: string; idempotency_key?: string;
-      }) {
-        assertMayWrite('tasks.create')
-        const { updateTask } = await import('../task-manager.js')
-        const { addTaskIdempotently } = await import('../task-create-idempotency.js')
-        const { task, reused } = await addTaskIdempotently({
-          title: input.title,
-          description: input.description,
-          priority: input.priority,
-          project: input.project,
-          parent_task_id: input.parentTaskId,
-          depends_on: input.dependsOn,
-          tags: input.tags,
-          // The plugin's own call: the walnut:plugin-run tag files the task as its program's run
-          // (core/sessions/plugin-run.ts), as POST /api/v1/tasks does for its job.
-          ...(input.tags?.some((t) => t.trim() === PLUGIN_RUN_TAG) ? { program_run: true } : {}),
-          due_date: input.dueDate,
-          start_date: input.startDate,
-          end_date: input.endDate,
-          ...(keepsTasks ? { plugin_only: pluginId } : {}),
-        }, input.idempotency_key, input)
-        if (reused) return publicTask(task)
-        const created = input.phase && input.phase !== task.phase
-          ? (await updateTask(task.id, { phase: input.phase })).task
-          : task
-        // `addTask` emits NOTHING, so every create path emits at its own call site. This one did
-        // not, and the symptom was a task nobody could see: no open browser learned the row existed
-        // (its list only refetches on the event), and the search index never picked it up, so a task
-        // a plugin made was unfindable until something unrelated triggered a full reload. Emitted
-        // AFTER the optional phase update so the payload is the task as it was persisted.
-        bus.emit(EventNames.TASK_CREATED, { task: created }, ['web-ui'], { source: `plugin/${pluginId}` })
-        return publicTask(created)
+      async create(input: TaskCreateInput) {
+        return write.run('tasks.create', input)
       },
       async update(id: string, patch: Record<string, unknown>) {
-        await assertProviderMayWrite(id, 'tasks.update')
-        const { updateTask, updateDescription, updateNote, getTask } = await import('../task-manager.js')
-        if (typeof patch.description === 'string') await updateDescription(id, patch.description)
-        if (typeof patch.note === 'string') await updateNote(id, patch.note)
-        const structural = {
-          ...(typeof patch.title === 'string' ? { title: patch.title } : {}),
-          ...(typeof patch.priority === 'string' ? { priority: patch.priority as TaskPriority } : {}),
-          ...(typeof patch.phase === 'string' ? { phase: patch.phase as TaskPhase } : {}),
-          ...(typeof patch.project === 'string' ? { project: patch.project } : {}),
-          ...(typeof patch.dueDate === 'string' || patch.dueDate === null ? { due_date: patch.dueDate ?? '' } : {}),
-          ...(typeof patch.startDate === 'string' || patch.startDate === null ? { start_date: patch.startDate ?? '' } : {}),
-          ...(typeof patch.endDate === 'string' || patch.endDate === null ? { end_date: patch.endDate ?? '' } : {}),
-          ...(typeof patch.sprint === 'string' || patch.sprint === null ? { sprint: patch.sprint ?? '' } : {}),
-          ...(Array.isArray(patch.tags) ? { set_tags: patch.tags as string[] } : {}),
-          ...(Array.isArray(patch.addTags) ? { add_tags: patch.addTags as string[] } : {}),
-          ...(Array.isArray(patch.removeTags) ? { remove_tags: patch.removeTags as string[] } : {}),
-          ...(Array.isArray(patch.dependsOn) ? { set_depends_on: patch.dependsOn as string[] } : {}),
-        }
-        const task = Object.keys(structural).length > 0 ? (await updateTask(id, structural)).task : await getTask(id)
-        return publicTask(task)
+        return write.run('tasks.update', id, patch)
       },
       async keepInPlugin(ids: string[], keep = true) {
-        assertMayWrite('tasks.update')
-        if (keep && !keepsTasks) {
-        assertMayWrite('tasks.keepInPlugin')
-          throw new Error(`Plugin "${pluginId}" keeps no tasks of its own: declare "taskVisibility": "plugin" in its manifest first`)
-        }
-        assertPrimaryWrite('tasks.keepInPlugin')
-        const { setTasksPluginOnly } = await import('../task-manager.js')
-        const list = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && id.length > 0) : []
-        const done = await setTasksPluginOnly([...new Set(list)], pluginId, keep)
-        // One event per task (this is rare and small): a window drops or regains the row, and
-        // the phone's feed sends its delete, from the task itself (a bulk signal carries none).
-        for (const task of done.changed) {
-          bus.emit(EventNames.TASK_UPDATED, { task }, ['web-ui'], { source: `plugin/${pluginId}` })
-        }
-        return { changed: done.changed.map((task) => task.id), skipped: done.skipped }
+        return write.run('tasks.keepInPlugin', ids, keep)
       },
       async appendNote(id: string, markdown: string) {
-        await assertProviderMayWrite(id, 'tasks.appendNote')
-        const { addNote } = await import('../task-manager.js')
-        await addNote(id, markdown)
+        await write.run('tasks.appendNote', id, markdown)
       },
       async appendLog(id: string, entry: string) {
-        assertMayWrite('tasks.appendNote')
-        await assertProviderMayWrite(id, 'tasks.appendLog')
-        const { appendConversationLog } = await import('../task-manager.js')
-        await appendConversationLog(id, entry)
+        await write.run('tasks.appendLog', id, entry)
       },
       async complete(id: string) {
-        assertMayWrite('tasks.appendLog')
-        await assertProviderMayWrite(id, 'tasks.complete')
-        const { completeTask } = await import('../task-manager.js')
-        return publicTask((await completeTask(id, { source: 'plugin' })).task)
+        return write.run('tasks.complete', id)
       },
       async delete(id: string) {
-        assertMayWrite('tasks.complete')
-        await assertProviderMayWrite(id, 'tasks.delete')
-        const { deleteTask } = await import('../task-manager.js')
-        await deleteTask(id)
+        await write.run('tasks.delete', id)
       },
       async folders() {
-        assertMayWrite('tasks.delete')
         const { listGroups } = await import('../task-manager.js')
         return (await listGroups()).map(publicFolder)
       },
       async createFolder(input: { label: string; project: string; parentId?: string }) {
-        assertPrimaryWrite('tasks.createFolder')
-        if (!(input?.label ?? '').trim()) throw new Error('Folder name cannot be empty.')
-        const { createFolder, ensureProject } = await import('../task-manager.js')
-        const asked = (input.project ?? '').trim()
-        // A folder needs its project on the board: mint the registry row the way a task
-        // filed under a new name would (local), and refuse a project the user deleted.
-        const project = isInboxProject(asked) ? { name: INBOX_PROJECT, blocked: false } : await ensureProject(asked, 'local', { writer: `plugin/${pluginId}` })
-        if (project.blocked) throw new Error(`Project "${asked}" was deleted; a folder cannot bring it back.`)
-        const created = await createFolder(input.label, project.name, input.parentId)
-        // The web keeps folder labels in a registry of their own and refetches it on this
-        // event; without it a folder a plugin made stays invisible until a full reload.
-        bus.emit(EventNames.TASK_GROUPS_CHANGED, { group_id: created.group_id, label: created.label }, ['web-ui'], { source: `plugin/${pluginId}` })
-        return publicFolder({ ...created, member_ids: [] })
+        return write.run('tasks.createFolder', input)
       },
       async fileIntoFolder(folderId: string, items: FilingItemInput[]) {
-        assertMayWrite('tasks.createFolder')
-        assertPrimaryWrite('tasks.fileIntoFolder')
-        const result: { filed: string[]; skipped: Array<{ id: string; reason: 'missing' | 'synced' | 'rejected' | 'changed' }> } = { filed: [], skipped: [] }
-        if (!Array.isArray(items) || items.length === 0) return result
-        // A sync plugin never files a task kept local (private-tasks/visibility.ts).
-        const screened = await withoutKept(items)
-        result.skipped.push(...screened.refused)
-        items = screened.items
-        const { fileTasksIntoFolder } = await import('../task-manager.js')
-        let folder: { group_id: string; label: string } | undefined
-        try {
-          // One transaction per chunk, yielding in between, so a plugin handing over thousands
-          // of tasks never holds the event loop for the whole batch.
-          for (let i = 0; i < items.length; i += FILE_INTO_FOLDER_CHUNK) {
-        assertMayWrite('tasks.fileIntoFolder')
-            if (i > 0) await new Promise<void>((resolve) => setImmediate(resolve))
-            const done = await fileTasksIntoFolder(folderId, items.slice(i, i + FILE_INTO_FOLDER_CHUNK).map(filingItem))
-            result.skipped.push(...done.skipped)
-            if (done.filed.length === 0) continue
-            folder = { group_id: done.group_id, label: done.label }
-            result.filed.push(...done.filed.map((task) => task.id))
-            // The bulk shape (no `task`, a `taskIds` list): the browser refetches once and the
-            // indexers re-read exactly these ids, instead of one frame per task.
-            bus.emit(EventNames.TASK_UPDATED, { task: null, taskIds: done.filed.map((task) => task.id), fields: filingFields(items) }, ['web-ui'], { source: `plugin/${pluginId}` })
-          }
-        } finally {
-          if (folder) bus.emit(EventNames.TASK_GROUPS_CHANGED, folder, ['web-ui'], { source: `plugin/${pluginId}` })
-        }
-        return result
+        return write.run('tasks.fileIntoFolder', folderId, items)
       },
       async fileIntoProject(project: string, items: FilingItemInput[]) {
-        assertPrimaryWrite('tasks.fileIntoProject')
-        if (typeof project !== 'string' || !project.trim()) throw new Error('Project name cannot be empty.')
-        const result: { filed: string[]; skipped: Array<{ id: string; reason: 'missing' | 'synced' | 'rejected' | 'changed' }> } = { filed: [], skipped: [] }
-        if (!Array.isArray(items) || items.length === 0) return result
-        // A sync plugin never files a task kept local (private-tasks/visibility.ts).
-        const screened = await withoutKept(items)
-        result.skipped.push(...screened.refused)
-        items = screened.items
-        const { fileTasksIntoProject } = await import('../task-manager.js')
-        // Same chunking and event shape as fileIntoFolder.
-        for (let i = 0; i < items.length; i += FILE_INTO_FOLDER_CHUNK) {
-        assertMayWrite('tasks.fileIntoProject')
-          if (i > 0) await new Promise<void>((resolve) => setImmediate(resolve))
-          const done = await fileTasksIntoProject(project, items.slice(i, i + FILE_INTO_FOLDER_CHUNK).map(filingItem))
-          result.skipped.push(...done.skipped)
-          if (done.filed.length === 0) continue
-          result.filed.push(...done.filed.map((task) => task.id))
-          bus.emit(EventNames.TASK_UPDATED, { task: null, taskIds: done.filed.map((task) => task.id), fields: filingFields(items) }, ['web-ui'], { source: `plugin/${pluginId}` })
-        }
-        return result
+        return write.run('tasks.fileIntoProject', project, items)
       },
       async deleteFolder(folderId: string) {
-        assertPrimaryWrite('tasks.deleteFolder')
-        const { listGroups, deleteFolder } = await import('../task-manager.js')
-        const groups = await listGroups()
-        const folder = groups.find((one) => one.group_id === folderId)
-        if (!folder) throw new Error(`Folder "${folderId}" not found.`)
-        if (folder.member_ids.length > 0 || groups.some((one) => one.parent_id === folderId)) {
-        assertMayWrite('tasks.deleteFolder')
-          throw new Error(`Folder "${folder.label}" is not empty; a plugin only deletes an empty folder.`)
-        }
-        await deleteFolder(folderId)
-        bus.emit(EventNames.TASK_GROUPS_CHANGED, { group_id: folderId, label: folder.label }, ['web-ui'], { source: `plugin/${pluginId}` })
+        await write.run('tasks.deleteFolder', folderId)
       },
       async pinGroups() {
         const { getCustomTiers } = await import('../task-manager.js')
         return (await getCustomTiers()).map(publicPinGroup)
       },
       async ensurePinGroup(label: string) {
-        assertMayWrite('tasks.ensurePinGroup')
-        assertPrimaryWrite('tasks.ensurePinGroup')
-        if (typeof label !== 'string' || !label.trim()) throw new Error('Pin group name cannot be empty.')
-        const { ensureCustomTier } = await import('../task-manager.js')
-        const { tier, created } = await ensureCustomTier(label)
-        if (created) context.logger.info('Plugin created a pin group', { tier: tier.id, label: tier.label })
-        return publicPinGroup(tier)
+        const { group, created } = await write.run('tasks.ensurePinGroup', label)
+        if (created) context.logger.info('Plugin created a pin group', { tier: group.id, label: group.label })
+        return group
       },
     },
 
@@ -991,14 +706,12 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
 
     config: {
       async get<T extends Record<string, unknown>>() {
-        const config = await getConfig()
-        return structuredClone((config.plugins?.[pluginId] ?? {}) as T)
+        // config.yaml's, or on a host replica running a placed backend the settings it was loaded with.
+        return structuredClone(((await pluginConfigsOf(integrationRegistry))[pluginId] ?? {}) as T)
       },
       async patch(partial: Record<string, unknown>) {
-        assertMayWrite('config.patch')
-        const { config: next, changed } = await patchPluginConfig(pluginId, partial)
-        // A reload re-applying the same settings tells no client (and no onChange handler).
-        if (changed) emitConfigChanged({ plugins: { [pluginId]: next } }, ['web-ui'], { source: `plugin/${pluginId}` })
+        await write.run('config.patch', partial)
+        patchSourceConfig(integrationRegistry, pluginId, partial)
       },
       onChange(handler: (config: Record<string, unknown>) => void | Promise<void>) {
         assertLive('config.onChange')
@@ -1012,7 +725,8 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
       },
     },
 
-    notifications: createPluginNotifications({ pluginId, own, assertLive }),
+    // Not sent to the leader yet: on a placed backend these refuse (plugin-write-forward.ts).
+    notifications: refuseOnPlacedBackend('notifications', createPluginNotifications({ pluginId, own, assertLive }), ['notify', 'error', 'recover', 'dismiss']),
 
     /** The focus space the person is in, as this plugin's App should treat it (focus-spaces/apps.ts). */
     focus: {
@@ -1073,6 +787,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
     router: {
       async intake(kind: RouterSourceKind, account: string, arrivals: Array<{ message: string; version?: string; labels?: string[] }>) {
         assertLive('router.intake')
+        needsLeader('router.intake')
         assertMayWrite('router.intake')
         // Only the plugin that serves this kind's items may enter them: another plugin could
         // otherwise bind made-up accounts into the person's router.
@@ -1083,10 +798,10 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         return routerIntake(kind, account, arrivals)
       },
     },
-    letters: createPluginLetters({
+    letters: refuseOnPlacedBackend('letters', createPluginLetters({
       pluginId, pluginName: options.pluginName, own, assertLive, logger: context.logger, notifyError,
       subscriber: () => `plugin:${pluginId}:letters:${++subscriberSequence}`,
-    }),
+    }), ['send', 'reply', 'withdraw', 'recordUnasked']),
 
     ops: {
       async call<T = unknown>(
@@ -1171,7 +886,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         return own(toDisposable(() => bus.unsubscribe(subscriber)))
       },
       emit(name: string, data: unknown) {
-        bus.emit(normalizeCustomEventName(pluginId, name), data, ['web-ui'], { source: `plugin/${pluginId}` })
+        write.emitEvent(name, data)
       },
     },
 
@@ -1532,7 +1247,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
     },
 
     // The person's notes vault, through the notes routes' own write path (notes-service.ts).
-    notes: createPluginNotes(),
+    notes: leaderNotes(createPluginNotes(), write),
 
     get unsafe(): { readonly database: unknown; readonly bus: unknown; readonly walnutHome: string; readonly host: unknown } {
       if (!unsafeWarned) {

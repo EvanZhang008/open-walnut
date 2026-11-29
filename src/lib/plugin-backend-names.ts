@@ -1,0 +1,54 @@
+/**
+ * The names both ends of a placed plugin backend share (the experiment plugin_backend_on_host): the
+ * stream purpose of its two channels and the paths on each. No imports: the daemon connection and
+ * the host replica load it with the experiment off, and it carries no plugin code.
+ *
+ *   leader ── h.openStream('follower', PLUGIN_BACKEND_PURPOSE) ──► the replica's leader door
+ *            /api/plugins/<id>/*      the plugin's own routes, as a browser asked them of the leader
+ *            BACKEND_OPS_PATH         the plugin's agent tools (its ops) with their input schemas
+ *            BACKEND_OP_PATH          one call of one of them
+ *   replica ── link.openStream('primary', PLUGIN_BACKEND_PURPOSE) ──► the leader's backend door
+ *            BACKEND_LEADER_PREFIX<route>   what the plugin writes to Walnut, and each outward send's
+ *                                           begin and report against the leader's write permission
+ */
+
+export const PLUGIN_BACKEND_PURPOSE = 'plugin-backend'
+
+/** On the replica's leader door: the op catalogue of one placed plugin. */
+export const BACKEND_OPS_PATH = '/host-api/plugin-backend/ops'
+/** On the replica's leader door: one op call of one placed plugin. */
+export const BACKEND_OP_PATH = '/host-api/plugin-backend/op'
+
+/** On the leader's backend door (backend-leader-door.ts): every route starts so. */
+export const BACKEND_LEADER_PREFIX = '/plugin-backend/'
+
+/**
+ * The op id of one outward send of a placed plugin, as both ends and the write permission know it:
+ * the plugin's id first, so a send is never counted under another plugin's name, then the send id
+ * the plugin gave it (a stable key of one logical send: a Walnut task id, a message key).
+ */
+const PLUGIN_SEND_PREFIX = 'plugin-backend:'
+/** The longest send id a plugin names (an id, not a payload). */
+export const PLUGIN_SEND_ID_MAX = 200
+
+export function pluginSendOpId(pluginId: string, sendId: string): string {
+  return `${PLUGIN_SEND_PREFIX}${pluginId}:${sendId}`
+}
+
+/** A send id the permit takes: non-empty, bounded, printable. Why not, or null. */
+export function pluginSendIdProblem(sendId: unknown): string | null {
+  if (typeof sendId !== 'string' || sendId.length === 0) return 'it has no send id'
+  if (sendId.length > PLUGIN_SEND_ID_MAX) return `its send id is longer than ${PLUGIN_SEND_ID_MAX} characters`
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/.test(sendId)) return 'its send id holds a control character'
+  return null
+}
+
+/** The plugin and send id inside an op id made by pluginSendOpId, or null for any other op id. */
+export function parsePluginSendOpId(opId: string): { pluginId: string; sendId: string } | null {
+  if (!opId.startsWith(PLUGIN_SEND_PREFIX)) return null
+  const rest = opId.slice(PLUGIN_SEND_PREFIX.length)
+  const at = rest.indexOf(':')
+  if (at <= 0 || at === rest.length - 1) return null
+  return { pluginId: rest.slice(0, at), sendId: rest.slice(at + 1) }
+}

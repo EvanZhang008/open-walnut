@@ -134,7 +134,8 @@ describe('the source: config:changed carries a config only through the helper', 
       'src/core/config-broadcast.ts',
       // An AI's plugin_settings_set: the one plugin section it wrote.
       'src/core/plugins/plugin-settings.ts',
-      'src/core/plugins/server-api.ts',
+      // A plugin's config.patch: the one implementation, run on this server or on the leader for a placed backend.
+      'src/core/plugins/plugin-walnut-writes.ts',
       'src/core/stt/auto-setup.ts',
       'src/web/routes/config.ts',
       // The phone's write of its ui switches (PUT /api/v1/config/ui), through the Settings wrapper.

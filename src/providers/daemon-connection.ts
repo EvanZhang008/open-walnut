@@ -48,6 +48,7 @@ import { createStreamEndpoint, listenLoopback, spliceStream, type PtyOpenOptions
 import { bareHost, isLoopbackHostname } from '../core/service-url.js'
 import { registerForwardSocket } from '../lib/forward-lane-ports.js'
 import { LEADER_RELAY_PURPOSE } from '../lib/leader-relay-names.js'
+import { PLUGIN_BACKEND_PURPOSE } from '../lib/plugin-backend-names.js'
 import { bulkForwardHook, laneForwardForTesting, sshLaneForward, StreamLane, type LaneForward } from './stream-lane.js'
 import { resolveDaemonSourceVersion } from './daemon-version-resolve.js'
 import { REQUIRED_DAEMON_CAPABILITIES } from './daemon-capabilities.js'
@@ -4721,7 +4722,21 @@ export class DaemonConnection {
 
   /** Where a stream this host's own service opened goes, on the session socket and the lane alike: by its purpose. */
   private followerStreamPlug(purpose: string | undefined): (stream: Duplex) => void {
-    return purpose === LEADER_RELAY_PURPOSE ? (stream) => { void this.plugRelayStream(stream) } : (stream) => { void this.plugFollowerStream(stream) }
+    if (purpose === LEADER_RELAY_PURPOSE) return (stream) => { void this.plugRelayStream(stream) }
+    if (purpose === PLUGIN_BACKEND_PURPOSE) return (stream) => { void this.plugPluginBackendStream(stream) }
+    return (stream) => { void this.plugFollowerStream(stream) }
+  }
+
+  /**
+   * A stream this host's own service opened for a plugin backend placed on it (the experiment
+   * plugin_backend_on_host, lib/plugin-backend-names.ts): the leader's backend door, told who it came
+   * from by this connection itself. The door takes a call for a plugin only from the host that plugin
+   * runs on now; with the experiment off none does, and every call is refused there.
+   */
+  private async plugPluginBackendStream(stream: Duplex): Promise<void> {
+    const revoked = this.revokedReach('stream:follower')
+    if (revoked) { stream.destroy(new Error(revoked)); return }
+    ;(await import('../core/plugins/backend-leader-door.js')).acceptBackendLeaderStream({ hostKey: this.hostKey, machineId: this.helloMachineId ?? null }, stream)
   }
 
   /**

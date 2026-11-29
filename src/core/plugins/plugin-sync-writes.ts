@@ -1,0 +1,149 @@
+/**
+ * The task writes of a sync plugin's poll (web/server.ts startPluginSyncPolling): what a pull
+ * applies to Walnut's tasks. `syncTaskWrites(pluginId)` returns the five functions the poll's context
+ * calls. On every server but a host replica that runs a placed plugin backend (the experiment
+ * plugin_backend_on_host, capability plugin-backends) they are the task manager's own, unchanged. On
+ * that replica they go to the leader, which runs them as that plugin (SYNC_WRITES below, through
+ * backend-leader-writes.ts); this machine's copies change only by replication.
+ *
+ * The poll itself tells its own listeners about a change (its events, batched per tick). The leader
+ * has no tick to batch with, so SYNC_WRITES emit through a small batch: the first changes of a
+ * moment go to the windows one by one, a bigger run as one refetch signal, as the poll does.
+ */
+import { bus, EventNames } from '../event-bus.js'
+import { homeWritesStopped } from '../../lib/leader-clocks.js'
+import type { Task, TaskRawPatch } from '../types.js'
+import type { PluginWriteScope } from './plugin-walnut-writes.js'
+import { writesGoToLeader, leaderWrite } from './plugin-write-forward.js'
+
+type TaskManager = typeof import('../task-manager.js')
+
+/** The poll's five task writes, as the task manager has them (a patch is data: no function form). */
+export interface SyncTaskWrites {
+  updateTaskRaw(id: string, updates: TaskRawPatch, opts?: { pulledTags?: boolean }): Promise<{ changed: boolean; task?: Task }>
+  addTaskFull: TaskManager['addTaskFull']
+  deleteTask(id: string): Promise<{ task?: Task }>
+  updateTasksBulk: TaskManager['updateTasksBulk']
+  approveOutsideText(taskId: string, fields: Record<string, string>, target?: string): Promise<void>
+}
+
+/** The scope of a pull: it is always a plugin that syncs. */
+const syncScope = (pluginId: string): PluginWriteScope => ({ pluginId, keepsTasks: false, syncs: async () => true })
+
+export async function syncTaskWrites(pluginId: string): Promise<SyncTaskWrites> {
+  if (!writesGoToLeader()) {
+    const tm = await import('../task-manager.js')
+    const { approveOutsideText } = await import('../private-tasks/push-check.js')
+    return {
+      updateTaskRaw: (id, updates, opts) => tm.updateTaskRaw(id, updates, opts),
+      addTaskFull: tm.addTaskFull,
+      deleteTask: tm.deleteTask,
+      updateTasksBulk: tm.updateTasksBulk,
+      approveOutsideText: (id, fields, target) => approveOutsideText(id, fields, target),
+    }
+  }
+  const scope = syncScope(pluginId)
+  const send = <T>(call: string, ...args: unknown[]) => leaderWrite(scope, call, args) as Promise<T>
+  return {
+    updateTaskRaw(id, updates, opts) {
+      // A patch that is a function of the current row cannot cross to the leader: the poll never uses one.
+      if (typeof updates === 'function') return Promise.reject(new TypeError('sync.updateTaskRaw needs the leader: a function patch cannot be sent to it'))
+      return send('sync.updateTaskRaw', id, updates, opts?.pulledTags ? { pulledTags: true } : {})
+    },
+    addTaskFull: (taskData) => send('sync.addTaskFull', taskData),
+    deleteTask: (id) => send('sync.deleteTask', id),
+    updateTasksBulk: (updates, opts) => send('sync.updateTasksBulk', updates, opts?.pulledTags ? { pulledTags: true } : {}),
+    approveOutsideText: (id, fields, target) => send('sync.approveOutsideText', id, fields, target),
+  }
+}
+
+// ── The leader's side ─────────────────────────────────────────────────────
+
+/** More than this many changes in one moment reach the windows as one refetch signal. */
+const MAX_INDIVIDUAL = 25
+const FLUSH_MS = 1000
+
+interface Batch { events: Array<{ name: string; data: unknown }>; timer: ReturnType<typeof setTimeout> | null }
+const batches = new Map<string, Batch>()
+
+function flush(pluginId: string): void {
+  const batch = batches.get(pluginId)
+  if (!batch) return
+  batches.delete(pluginId)
+  if (batch.timer) clearTimeout(batch.timer)
+  try {
+    if (batch.events.length <= MAX_INDIVIDUAL) {
+      // The originals went to the global subscribers when they happened (reemit: they skip these).
+      for (const ev of batch.events) bus.emit(ev.name as 'task:updated', ev.data as never, ['web-ui'], { source: `${pluginId}-sync-batch`, reemit: true })
+    } else {
+      bus.emit(EventNames.TASK_UPDATED, { task: null } as never, ['web-ui'], { source: `${pluginId}-sync-batch` })
+    }
+  } catch { /* a listener's failure is its own */ }
+}
+
+function announce(pluginId: string, name: string, data: unknown): void {
+  bus.emit(name as 'task:updated', data as never, [], { source: `${pluginId}-sync` })
+  let batch = batches.get(pluginId)
+  if (!batch) batches.set(pluginId, batch = { events: [], timer: setTimeout(() => flush(pluginId), FLUSH_MS) })
+  batch.events.push({ name, data })
+  batch.timer?.unref?.()
+}
+
+/** Tests: send what is waiting and forget the rest. */
+export function _flushSyncEventsForTesting(): void {
+  for (const id of [...batches.keys()]) flush(id)
+}
+
+function mayWrite(call: string): void {
+  if (homeWritesStopped()) throw new Error(`${call}: this server is stopping for a leader switch; the next leader takes this write`)
+}
+
+async function keptLocal(id: string): Promise<boolean> {
+  const { providerTaskFilter } = await import('../private-tasks/visibility.js')
+  const { getTask } = await import('../task-manager.js')
+  const current = await getTask(id).catch(() => null)
+  return !!current && !(await providerTaskFilter())(current)
+}
+
+/** What the leader runs for a poll write a placed plugin backend sends: the task manager's call, the kept-local screen, and the events. */
+export const SYNC_WRITES = {
+  async 'sync.updateTaskRaw'(scope: PluginWriteScope, id: string, updates: TaskRawPatch, opts: { pulledTags?: boolean } = {}) {
+    mayWrite('sync.updateTaskRaw')
+    if (!updates || typeof updates !== 'object') throw new TypeError('sync.updateTaskRaw takes a patch object')
+    // A task kept local in a project that syncs is not the plugin's to change (private-tasks/visibility.ts).
+    if (await keptLocal(id)) return { changed: false }
+    const { updateTaskRaw } = await import('../task-manager.js')
+    const res = await updateTaskRaw(id, updates, { pulledTags: opts.pulledTags === true })
+    if (res.changed && res.task) announce(scope.pluginId, EventNames.TASK_UPDATED, { task: res.task })
+    return res
+  },
+  async 'sync.addTaskFull'(scope: PluginWriteScope, taskData: Parameters<TaskManager['addTaskFull']>[0]) {
+    mayWrite('sync.addTaskFull')
+    const { addTaskFull } = await import('../task-manager.js')
+    const task = await addTaskFull(taskData)
+    announce(scope.pluginId, EventNames.TASK_CREATED, { task })
+    return task
+  },
+  async 'sync.deleteTask'(scope: PluginWriteScope, id: string) {
+    mayWrite('sync.deleteTask')
+    if (await keptLocal(id)) return {}
+    const { deleteTask } = await import('../task-manager.js')
+    const { task } = await deleteTask(id)
+    announce(scope.pluginId, EventNames.TASK_DELETED, { id: task?.id ?? id, task })
+    return { task }
+  },
+  async 'sync.updateTasksBulk'(scope: PluginWriteScope, updates: Parameters<TaskManager['updateTasksBulk']>[0], opts: { pulledTags?: boolean } = {}) {
+    mayWrite('sync.updateTasksBulk')
+    if (!Array.isArray(updates)) throw new TypeError('sync.updateTasksBulk takes a list of updates')
+    const { updateTasksBulk } = await import('../task-manager.js')
+    const res = await updateTasksBulk(updates, { pulledTags: opts.pulledTags === true })
+    for (const task of res.changed) announce(scope.pluginId, EventNames.TASK_UPDATED, { task })
+    return res
+  },
+  async 'sync.approveOutsideText'(scope: PluginWriteScope, taskId: string, fields: Record<string, string>, target?: string) {
+    const { approveOutsideText } = await import('../private-tasks/push-check.js')
+    await approveOutsideText(taskId, fields, target ?? scope.pluginId)
+  },
+} satisfies Record<string, (scope: PluginWriteScope, ...args: never[]) => Promise<unknown>>
+
+export type SyncWriteName = keyof typeof SYNC_WRITES

@@ -52,7 +52,7 @@ describe('Recent human touches', () => {
       'src/core/router/nodes.ts', 'src/core/org/org-store.ts', 'src/core/sessions/lane-ask-link.ts',
       'src/core/routines/executors/watcher.ts', 'src/core/sessions/external-session-import.ts',
       'src/core/sessions/personal-ai-lane.ts', 'src/web/routes/content-v1.ts', 'src/core/health-monitor/fix-task.ts',
-      'src/core/sync-reconciler.ts', 'src/core/plugins/server-api.ts', 'src/web/server.ts',
+      'src/core/sync-reconciler.ts', 'src/core/plugins/plugin-walnut-writes.ts', 'src/core/plugins/plugin-sync-writes.ts', 'src/web/server.ts',
     ]
     // AI search and conversation promotion record at their HTTP caller, which identifies the person.
     const caller = ['src/core/sessions/adopt-search-session.ts', 'src/web/routes/api-v1.ts', 'src/core/task-outbox.ts']
