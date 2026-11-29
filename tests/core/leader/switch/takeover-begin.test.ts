@@ -49,6 +49,12 @@ describe('claimTakeoverBegin', () => {
     expect(claimTakeoverBegin(standby())).toBeNull()
     expect(claimTakeoverBegin(standby(), fs.statSync(file).mtimeMs + BEGIN_CLAIM_STALE_MS)).toBeTypeOf('function')
     expect(fs.readdirSync(path.dirname(file)).filter((n) => n.endsWith('.stale'))).toEqual([])
+    // One left by a process that died between its rename and its removal goes at the next claim, a minute on.
+    const left = `${file}.4242.x.stale`
+    fs.writeFileSync(left, '{}')
+    fs.rmSync(file, { force: true })
+    claimTakeoverBegin(standby(), fs.statSync(left).mtimeMs + 61_000)!()
+    expect(fs.existsSync(left)).toBe(false)
   })
 })
 

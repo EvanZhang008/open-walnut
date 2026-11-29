@@ -95,6 +95,7 @@ describe('every write that asks the user is checked', () => {
       'src/core/usage/session-budget.ts': 'Walnut\'s own budget alert',
       'src/core/router/service.ts': 'a router\'s per-item letter: what arrived for the person to act on, once per item; no task\'s decision ask',
       'src/core/router/account-intake.ts': 'Walnut\'s own letter: no router reads a mailbox (one per episode under its op key), no task asks it',
+      'src/core/leader/switch/takeover-settle.ts': 'Walnut\'s own letter: another machine took over the lead (one per takeover under its op key), no task asks it',
     }
     expect(callers, 'a new letter sender: send through sendLetterAsCaller (which runs the same-ask check) or list it here with why').toEqual(Object.keys(SENDERS).sort())
     expect(code('src/core/human-inbox/letter-ops.ts')).toMatch(/async function sendLetterAsCallerOnce[\s\S]*?refuseSameAsk\([\s\S]*?sendLetterOnce\(/)

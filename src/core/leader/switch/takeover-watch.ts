@@ -213,6 +213,11 @@ function beginClaimStale(file: string, now: number): boolean {
 export function claimTakeoverBegin(standbyDir: string, now = Date.now()): (() => void) | null {
   const file = path.join(switchFolder(standbyDir), BEGIN_CLAIM_NAME)
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  // One a process took aside and then died before it removed it (a minute is far past the few calls in between).
+  for (const n of fs.readdirSync(path.dirname(file))) {
+    const p = path.join(path.dirname(file), n)
+    if (n.startsWith(`${BEGIN_CLAIM_NAME}.`) && n.endsWith('.stale') && now - (fs.statSync(p, { throwIfNoEntry: false })?.mtimeMs ?? now) > 60_000) fs.rmSync(p, { force: true })
+  }
   const token = randomUUID()
   for (let i = 0; i < 3; i++) {
     try {
