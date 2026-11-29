@@ -12,8 +12,9 @@
  *     standby (its promotion stops whatever serves the home) and checks everything again first;
  *   - gone, and the copy too far behind or not provably close: it waits, says why on its status, and a person decides
  *     (`walnut leader takeover --accept-behind`).
- * One takeover per gone record: a takeover of a record that rolled back is not tried again on that record (the copy or
- * the trial failed: a person looks), so a failing takeover never loops.
+ * One takeover at a time per gone record: one under way whose job ended part way (a reboot) goes on from its state. A
+ * takeover that rolled back on the copy or the trial is not tried again on that record (a person looks); one whose own
+ * re-check said "not now" is, up to three times, so a failing takeover never loops.
  *
  * It writes nothing in the home (the standby's rule): the ticket, the job's state and its log go to this machine's
  * standby folder, as a switch's do.
@@ -21,8 +22,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { newSwitchId, readSwitchClaim, switchFolder, ticketName, writeSwitchFile } from './ticket.js'
-import { readTargetState } from './flow.js'
+import { newSwitchId, readSwitchClaim, readSwitchFile, switchFolder, ticketName, writeSwitchFile } from './ticket.js'
+import { readTargetState, type TargetState } from './flow.js'
+import { targetJobRunning } from './target-job.js'
 import { copyProgress } from './progress.js'
 import { copyHomeOf, judgeTakeover, readForTakeover, takeoverTicket, TAKEOVER_ID_PREFIX, type TakeoverInfo, type TakeoverReading } from './takeover.js'
 import { machineById, readCopySwitchConfig, readHomeSwitchConfig, type LeaderSwitchSettings, type MachinePlace } from './settings.js'
@@ -59,7 +61,7 @@ export interface TakeoverWatchOptions {
   standbyDir?: string
   env?: NodeJS.ProcessEnv
   log?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
-  /** How often it reads the witnesses (default 5 s, never more than a quarter of after_s). */
+  /** How often it reads the witnesses (default 5 s, never more than a quarter of after_s; with the takeover off, 60 s). */
   everyMs?: number
   /** Tests: the clock it counts on (default the monotonic clock), the read, the job's start. */
   now?: () => number
@@ -69,27 +71,59 @@ export interface TakeoverWatchOptions {
 }
 
 const DEFAULT_EVERY_MS = 5_000
+/** With the takeover off in the leader's config: a look a minute (turning it on needs no restart of the watch). */
+const OFF_EVERY_MS = 60_000
+/** Rollbacks of one record that only said "not now" (takeover-job.ts: the re-check found no takeover) before it gives up. */
+const NOT_NOW_TRIES = 3
+/** A ticket whose job has written no state yet counts as starting this long. */
+const STARTING_MS = 120_000
 
-/** The takeovers this machine began on record `record` and that rolled back (their target states in its standby folder). */
-function rolledBackOn(standbyDir: string, record: number): string | null {
+/** The takeovers this machine began on record `record` (their target states in its standby folder). */
+function takeoversOn(standbyDir: string, record: number): TargetState[] {
   let names: string[] = []
-  try { names = fs.readdirSync(switchFolder(standbyDir)) } catch { return null }
+  try { names = fs.readdirSync(switchFolder(standbyDir)) } catch { return [] }
+  const out: TargetState[] = []
   for (const n of names) {
     if (!n.startsWith(TAKEOVER_ID_PREFIX) || !n.endsWith('.state.json')) continue
     const st = readTargetState(standbyDir, n.slice(0, -'.state.json'.length))
-    if (st?.takeover && st.handover === record && st.step === 'rolled-back') return `takeover ${st.id} of record ${record} rolled back: ${st.rollbackWhy ?? 'no reason kept'}`
+    if (st?.takeover && st.handover === record) out.push(st)
   }
+  return out
+}
+
+/**
+ * Why the watch tries no more on this record, or null. A rollback of the copy or the trial: a person looks. One whose
+ * re-check said "no takeover" (a witness out of reach for a moment, the leader back for a moment): tried again, up to
+ * NOT_NOW_TRIES, so a failing takeover never loops.
+ */
+function rolledBackOn(standbyDir: string, record: number): string | null {
+  const back = takeoversOn(standbyDir, record).filter((st) => st.step === 'rolled-back')
+  const final = back.find((st) => !(st.rollbackWhy ?? '').startsWith('no takeover:'))
+  if (final) return `takeover ${final.id} of record ${record} rolled back: ${final.rollbackWhy ?? 'no reason kept'}`
+  if (back.length >= NOT_NOW_TRIES) return `${back.length} takeovers of record ${record} rolled back on their re-check, the last: ${back[back.length - 1]!.rollbackWhy}`
   return null
 }
 
-/** A takeover of this record that is still running (its state not final): the watch starts none beside it. */
-function runningOn(standbyDir: string, record: number): string | null {
+/**
+ * A takeover of this record still under way (its state not final, or a ticket whose job has not written one yet): the
+ * watch starts none beside it. `alive` false: its job is gone (a reboot, a kill), and is started again on its state.
+ */
+function runningOn(standbyDir: string, record: number, nowMs = Date.now()): { id: string; alive: boolean } | null {
+  for (const st of takeoversOn(standbyDir, record)) {
+    if (st.step === 'rolled-back' || st.step === 'done') continue
+    return { id: st.id, alive: !!targetJobRunning(standbyDir, st.id) }
+  }
   let names: string[] = []
   try { names = fs.readdirSync(switchFolder(standbyDir)) } catch { return null }
   for (const n of names) {
-    if (!n.startsWith(TAKEOVER_ID_PREFIX) || !n.endsWith('.state.json')) continue
-    const st = readTargetState(standbyDir, n.slice(0, -'.state.json'.length))
-    if (st?.takeover && st.handover === record && st.step !== 'rolled-back' && st.step !== 'done') return st.id
+    // A ticket is `<id>.json` (ticket.ts ticketName), and an id has no dot.
+    if (!n.startsWith(TAKEOVER_ID_PREFIX) || !n.endsWith('.json') || n.indexOf('.') !== n.length - 5) continue
+    const id = n.slice(0, -'.json'.length)
+    if (readTargetState(standbyDir, id)) continue
+    const t = readSwitchFile<{ takeover?: TakeoverInfo }>(standbyDir, ticketName(id))
+    if (t?.takeover?.record !== record) continue
+    const age = nowMs - (fs.statSync(path.join(switchFolder(standbyDir), n), { throwIfNoEntry: false })?.mtimeMs ?? 0)
+    return { id, alive: age < STARTING_MS || !!targetJobRunning(standbyDir, id) }
   }
   return null
 }
@@ -107,9 +141,14 @@ export async function beginTakeover(o: {
   me: MachinePlace; settings: LeaderSwitchSettings; copyConfig: import('./settings.js').HomeSwitchConfig; standbyDir: string; env: NodeJS.ProcessEnv
   info: Omit<TakeoverInfo, 'batch' | 'takenAt'>
   start?: TakeoverWatchOptions['start']; verify?: TakeoverWatchOptions['verify']
-}): Promise<{ ok: true; switchId: string; pid?: number; drift?: number } | { ok: false; why: string }> {
+}): Promise<{ ok: true; switchId: string; pid?: number; drift?: number; resumed?: true } | { ok: false; why: string }> {
   const running = runningOn(o.standbyDir, o.info.record)
-  if (running) return { ok: true, switchId: running }
+  if (running?.alive) return { ok: true, switchId: running.id }
+  if (running) {
+    // Its job ended part way (a reboot, a kill): it goes on from its own state, never a second takeover beside it.
+    const job = await (o.start ?? startJob)({ me: o.me, standbyDir: o.standbyDir, switchId: running.id, env: o.env }).catch((err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) }))
+    return job.ok ? { ok: true, switchId: running.id, ...(job.pid ? { pid: job.pid } : {}), resumed: true } : { ok: false, why: `the takeover job ${running.id} ended part way and did not start again: ${job.why ?? 'no reason'}` }
+  }
   const v = await (o.verify ?? (async (d: string) => ({ drift: (await (await import('../../standby/index.js')).verifyStandby(d)).drift.length })))(o.standbyDir)
   const { standbyStatus } = await import('../../standby/index.js')
   const st = await standbyStatus(o.standbyDir).catch(() => null)
@@ -134,6 +173,8 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
   const standbyDir = path.resolve(o.standbyDir ?? self!.standbyDir)
   let status: TakeoverWatchStatus = { state: 'off', at: new Date().toISOString() }
   let gone: { record: number; since: number } | null = null
+  /** The takeover this watch last began or saw under way (said once). */
+  let started = ''
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | null = null
   const said = new Set<string>()
@@ -155,7 +196,7 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
     const settings = copyCfg.flag ? copyCfg.settings : null
     const t = settings?.takeover
     const every = Math.max(250, Math.min(o.everyMs ?? DEFAULT_EVERY_MS, t ? Math.floor(t.afterMs / 4) : DEFAULT_EVERY_MS))
-    if (!settings || !t) { gone = null; set({ state: 'off', why: 'leader_switch.takeover is off in the leader\'s config (as the standby copy has it)' }); return DEFAULT_EVERY_MS }
+    if (!settings || !t) { gone = null; set({ state: 'off', why: 'leader_switch.takeover is off in the leader\'s config (as the standby copy has it)' }); return o.everyMs ?? OFF_EVERY_MS }
     const target = machineById(settings, me)
     if (!target) { gone = null; set({ state: 'off', why: `this machine (${me}) is not one of leader_switch.machines in the leader's config` }); return every }
     if (path.resolve(target.standbyDir) !== standbyDir) { gone = null; set({ state: 'off', why: `the leader's config names ${target.standbyDir} as this machine's standby_dir, not ${standbyDir}` }); return every }
@@ -182,9 +223,10 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
       set({ state: 'waiting-for-person', ...base, why: `${v.why}: take over by hand with \`walnut leader takeover --accept-behind\` (what the old leader wrote after this copy is kept on it)` })
       return every
     }
-    // One takeover at a time on this home: a switch's (or a takeover's) claim stands already.
+    // One takeover at a time on this home: a switch's claim stands already (a takeover's own is beginTakeover's to judge:
+    // under way, or ended part way and started again).
     const claim = readSwitchClaim(target.home, env)
-    if (claim) { set({ state: 'started', ...base, switchId: claim.switchId, why: `switch ${claim.switchId} is making this home the leader's` }); return every }
+    if (claim && !claim.switchId.startsWith(TAKEOVER_ID_PREFIX)) { set({ state: 'started', ...base, switchId: claim.switchId, why: `switch ${claim.switchId} is making this home the leader's` }); return every }
     const began = await beginTakeover({
       me: target, settings, copyConfig: copyCfg, standbyDir, env,
       info: { record: v.record.number, from: v.from!, ...(v.behindAtMostMs !== undefined ? { behindAtMostMs: v.behindAtMostMs } : {}), goneForMs, by: 'watch' },
@@ -195,9 +237,13 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
       set({ state: 'gone', ...base, why: began.why })
       return every
     }
-    log('warn', 'leader takeover: the leader has been gone past leader_switch.takeover.after_s; this machine takes the lead with its standby copy', { ...base, switchId: began.switchId, behindAtMostMs: v.behindAtMostMs })
+    if (began.switchId !== started) {
+      started = began.switchId
+      log('warn', began.resumed ? 'leader takeover: its job had ended part way; started again on its state' : 'leader takeover: the leader has been gone past leader_switch.takeover.after_s; this machine takes the lead with its standby copy', { ...base, switchId: began.switchId, behindAtMostMs: v.behindAtMostMs })
+    }
     set({ state: 'started', ...base, switchId: began.switchId, why: v.why })
-    return 0
+    // On watching: the job leads (the witnesses name this machine), or rolls back and the next round judges again.
+    return every
   }
   const schedule = (ms: number) => {
     if (stopped || ms <= 0) return

@@ -83,7 +83,9 @@ async function wroteAfter(): Promise<void> {
   db.exec("CREATE TABLE sends (idempotency_key TEXT PRIMARY KEY, state TEXT); INSERT INTO sends VALUES ('k1', 'sent'), ('k2', 'sending')")
   db.close()
   fs.mkdirSync(path.dirname(opOutcomesFile(home('machine-b'))), { recursive: true })
-  fs.writeFileSync(opOutcomesFile(home('machine-b')), JSON.stringify([{ id: 'op-x', state: 'sent', by: 'machine-b', at: new Date().toISOString() }, { id: 'op-y', state: 'not-sent', by: 'machine-b', at: new Date().toISOString() }]))
+  // op-old ended before the copy (no door line after it): the new leader's data holds it, the tail lists it not.
+  fs.writeFileSync(opOutcomesFile(home('machine-b')), JSON.stringify([{ id: 'op-x', state: 'sent', by: 'machine-b', at: new Date().toISOString() }, { id: 'op-y', state: 'not-sent', by: 'machine-b', at: new Date().toISOString() }, { id: 'op-old', state: 'sent', by: 'machine-b', at: new Date().toISOString() }]))
+  for (const opId of ['op-x', 'op-y']) appendMayAct(home('machine-b'), { machine: 'machine-b', event: 'door', mayAct: true, kind: 'trigger-fire', opId, why: 'send' })
   appendMayAct(home('machine-b'), { machine: 'machine-b', event: 'door', mayAct: true, kind: 'mail-send', opId: 'mail:k2', why: 'send' })
   appendMayAct(home('machine-b'), { machine: 'machine-b', event: 'door', mayAct: true, kind: 'mail-send', opId: 'mail:k1', why: 'send' })
 }
@@ -140,6 +142,21 @@ describe('the settle, on the new leader', () => {
     expect(s.files).toEqual({ added: 1, changed: 1, deleted: 0, notSaved: 0 })
     expect(readSettledTail(home('machine-a'), 'takeover-t1')).toEqual(s)
   })
+
+  it('a settled tail\'s outcomes are asked again by the next process that leads (one that ended before its renew carried them)', async () => {
+    await tookOver()
+    const tail = { v: 1, id: 'takeover-t1', from: 'machine-b', to: 'machine-a', record: 4, base: { batch: 1, takenAt: '' }, capturedAt: '', home: '/b', savedIn: '/b/s', unreadable: [], files: [],
+      ops: { sent: ['mail:k1'], notSent: ['op-y'], begun: [] } } as unknown as TakeoverTail
+    settleTail({ home: home('machine-a'), tail, runtime: { settleUnknownOp: () => true }, unknownBefore: [] })
+    // The process that settled them ended first: the witnesses still hold both as unknown to the next one.
+    const unknown = new Map<string, boolean | null>([['mail:k1', null], ['op-y', null]])
+    const runtime = { mayAct: () => true, settleUnknownOp: (id: string, sent: boolean) => { if (!unknown.has(id) || unknown.get(id) !== null) return false; unknown.set(id, sent); return true } }
+    const done = await followTakeoversOnce({ home: home('machine-a'), me: 'machine-a', runtime: () => runtime as unknown as PermitRuntime, peerOf: async () => ({ refused: 'not asked' }) })
+    expect(done).toBe(true)
+    expect([...unknown]).toEqual([['mail:k1', true], ['op-y', false]])
+    // Once the witnesses hold them, asking again is a no-op.
+    expect(await followTakeoversOnce({ home: home('machine-a'), me: 'machine-a', runtime: () => runtime as unknown as PermitRuntime, peerOf: async () => ({ refused: 'not asked' }) })).toBe(true)
+  }, 30_000)
 
   it('over a real permit: an op the gone leader registered is unknown to its successor, never sent, and settled sent by the tail', async () => {
     const witnesses: LocalWitnessPlace[] = ['w1', 'w2', 'w3'].map((id) => ({ id, dir: path.join(root, 'witnesses', id) }))

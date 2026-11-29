@@ -20,7 +20,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants())
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import * as ops from '../../../src/core/cron/ops.js'
-import { onTimer, stopTimer } from '../../../src/core/cron/timer.js'
+import { executeJob, onTimer, stopTimer } from '../../../src/core/cron/timer.js'
 import { missedRuns } from '../../../src/core/cron/run-log.js'
 import type { CronJob, CronJobCreate, CronServiceState } from '../../../src/core/cron/types.js'
 import { notifyOutwardDoorsOpened, setOutwardDoorChecker, setOutwardSender, setRegisteredOpKinds } from '../../../src/core/leader/switch/doors.js'
@@ -348,6 +348,18 @@ describe('with the automatic takeover on (a slot registers its op id with the wi
       expect(j.state.runningAtMs).toBeUndefined()
       expect(j.state.nextRunAtMs, state).toBeGreaterThan(at)
     }
+  })
+
+  it('a run with no slot (nextRunAtMs unset) registers nothing: `<job>:now` would name every such run at once', async () => {
+    const { storePath, id } = await routineDueSince()
+    const o = ops_({ [`${id}:now`]: 'sent' })
+    const state = makeState(storePath)
+    const job = await stored(state, id)
+    job.state.nextRunAtMs = undefined
+    now.value = BASE + HOUR
+    await executeJob(state, job)
+    expect(executed).toHaveLength(1)
+    expect(o.begun).toEqual([])
   })
 
   it('a Run now registers nothing (its op id is the next slot\'s, which it must not take)', async () => {

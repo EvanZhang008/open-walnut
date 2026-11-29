@@ -39,8 +39,10 @@ export function batchRefusal(): string | null {
   if (!current?.takeover) return null
   const rt = current.runtime
   const st = rt.status().state
-  // A switch's own final batch (handing over) and a trial are the switch's; a server that never led sends as before.
-  if (st === 'handing-over' || st === 'handed-over' || st === 'trial' || !rt.hasLed()) return null
+  // A switch's own final batch (handing over) and a trial are the switch's. Any other server sends only while it may act,
+  // whether or not it led yet: one started again after a crash, still asking for the permission, may be the old leader
+  // another machine took over from (its home is the tail, never the copy).
+  if (st === 'handing-over' || st === 'handed-over' || st === 'trial') return null
   // By the permission's own clock, not the state a tick last set: a server back from a sleep asks before its first tick.
   return rt.mayAct() ? null : 'this server\'s write permission ran out: another machine may be taking over with the standby copy'
 }
@@ -158,8 +160,8 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
     ...(commitUntil !== undefined ? { commitUntil } : {}),
     ...(commitKind ? { commitKind } : {}),
     ...(cfg.settings.takeover ? {
-      onSuperseded: ({ leader, why }: { leader: string; why: string }) => {
-        const record = rt?.status().record?.number
+      onSuperseded: ({ leader, why, record }: { leader: string; why: string; record?: number }) => {
+        // The standing record that named the other machine (as the boot path marks), never this machine's own last one.
         void markSuperseded(input.home, cfg.settings!, id, leader, record, input.log)
           .catch((err: unknown) => input.log?.('warn', 'leader switch: the home another machine took over could not be marked', { error: err instanceof Error ? err.message : String(err) }))
           .finally(() => input.onSuperseded?.({ leader, why }))

@@ -74,7 +74,8 @@ export async function readForTakeover(settings: LeaderSwitchSettings, me: string
 export type TakeoverVerdict =
   /** `gone`: the record of another machine ran out at a majority (the watch counts how long); `ok`: take over now. */
   | { ok: true; gone: true; record: PermitRecord; from: string; behindAtMostMs?: number; why: string }
-  | { ok: false; gone: boolean; record?: PermitRecord; from?: string; why: string }
+  /** `unread`: no record had a majority among the answers (a witness out of reach for a moment): read again. */
+  | { ok: false; gone: boolean; record?: PermitRecord; from?: string; unread?: true; why: string }
 
 /** The holder a record names (a release's writer gave it back, and still is the one to take over from). */
 export function holderOf(r: PermitRecord): string {
@@ -87,13 +88,20 @@ export function holderOf(r: PermitRecord): string {
  */
 export function judgeTakeover(o: { reading: TakeoverReading; me: string; settings: LeaderSwitchSettings; maxBehindMs: number; copy: ProgressStamp | null; acceptBehind?: boolean }): TakeoverVerdict {
   const s = o.reading.standing
-  if (s === undefined) return { ok: false, gone: false, why: `no record has a majority among the witnesses that answered (${o.reading.answered} of ${o.reading.of})` }
+  if (s === undefined) return { ok: false, gone: false, unread: true, why: `no record has a majority among the witnesses that answered (${o.reading.answered} of ${o.reading.of})` }
   if (s === null) return { ok: false, gone: false, why: 'no machine ever held the write permission: there is no leader to take over from' }
   if (s.kind === 'handover') return { ok: false, gone: false, record: s, why: `the witnesses hold a handover from ${s.from} to ${s.to} (record ${s.number}): a switch is settling, never taken over` }
   const from = holderOf(s)
   if (from === o.me) return { ok: false, gone: false, record: s, from, why: `the witnesses name this machine (record ${s.number})` }
   const ran = oldPermissionRanOut({ list: o.reading.config.list, cfg: o.reading.config.cfg, joint: o.reading.config.joint, reads: o.reading.replies })
   if (!ran.ok) return { ok: false, gone: false, record: s, from, why: `machine ${from} still holds the write permission: ${ran.reason}` }
+  // The gone record must carry its holder's own stamp: its process ran the takeover's machinery (the stamps, the
+  // registered slots, the stand-down when it is back). A witness keeps the highest stamp it ever took, so without this
+  // a stamp from an earlier run of the leader would "prove" a copy days old one lease behind. A person's takeover too:
+  // a leader without that machinery would lead on when it comes back.
+  if (s.progress?.by !== from) {
+    return { ok: false, gone: true, record: s, from, why: `machine ${from}'s record ${s.number} carries no progress stamp of its own: it did not run with leader_switch.takeover on, so neither how far behind the copy is nor that it stands down when it is back is proven; switch by hand once it is back` }
+  }
   if (o.acceptBehind) return { ok: true, gone: true, record: s, from, why: `machine ${from}'s record ${s.number} ran out at a majority; taken over by hand, past the copy's proof` }
   const rule = mayAskForTakeover({
     list: o.reading.config.list, cfg: o.reading.config.cfg, joint: o.reading.config.joint, reads: o.reading.replies,
@@ -108,7 +116,8 @@ export function judgeTakeover(o: { reading: TakeoverReading; me: string; setting
  * Read and judge until the takeover may go, or `waitMs` passed: a process that reads the witnesses for the first time
  * may still see the gone record live (a witness in a directory counts a record it loads as taken at that load, so a
  * fresh reader waits one hold, local-witnesses.ts). Only that verdict is read again (the record `record`, or any when
- * none is named, held at a majority and not run out yet); any other answer, ok or not, returns at once.
+ * none is named, held at a majority and not run out yet), and a reading where no record had a majority (a witness out
+ * of reach for a moment); any other answer, ok or not, returns at once.
  */
 export async function judgeTakeoverWaiting(o: Omit<Parameters<typeof judgeTakeover>[0], 'reading'> & { record?: number; waitMs?: number; read?: (s: LeaderSwitchSettings, me: string) => Promise<TakeoverReading>; copyNow?: () => ProgressStamp | null }): Promise<TakeoverVerdict> {
   const p = o.settings.params
@@ -116,7 +125,7 @@ export async function judgeTakeoverWaiting(o: Omit<Parameters<typeof judgeTakeov
   for (;;) {
     const v = judgeTakeover({ ...o, reading: await (o.read ?? readForTakeover)(o.settings, o.me), copy: o.copyNow ? o.copyNow() : o.copy })
     const stillLive = !v.ok && !v.gone && !!v.record && v.record.kind !== 'handover' && v.from !== o.me && (o.record === undefined || v.record.number === o.record)
-    if (!stillLive || Date.now() >= until) return v
+    if (!(stillLive || (!v.ok && v.unread)) || Date.now() >= until) return v
     await new Promise((r) => setTimeout(r, Math.min(1_000, Math.max(100, Math.floor(p.renewEveryMs / 2)))))
   }
 }

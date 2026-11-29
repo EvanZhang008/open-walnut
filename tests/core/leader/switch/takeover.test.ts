@@ -15,11 +15,12 @@ import { leaderPermitAtBoot, LeaderBootRefused } from '../../../../src/core/lead
 import { setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
 import { openPermitClient, proposeAndWait } from '../../../../src/core/leader/switch/permit-ops.js'
 import { readMarker, readMayAct } from '../../../../src/core/leader/switch/records.js'
-import { parseSwitchSettings, type LeaderSwitchSettings, type LocalWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
+import { MAX_TAKEOVER_AFTER_S, MAX_TAKEOVER_MAX_BEHIND_S, parseSwitchSettings, type LeaderSwitchSettings, type LocalWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 import { readProgress, progressFile } from '../../../../src/core/leader/switch/progress.js'
-import { judgeTakeover, readForTakeover } from '../../../../src/core/leader/switch/takeover.js'
+import { judgeTakeover, judgeTakeoverWaiting, readForTakeover } from '../../../../src/core/leader/switch/takeover.js'
 import { startTakeoverWatch } from '../../../../src/core/leader/switch/takeover-watch.js'
-import { checkTakeoverAgain, readTakeoverBase, readTakeovers, recordTakeover } from '../../../../src/core/leader/switch/takeover-job.js'
+import { checkTakeoverAgain, promoteFenced, readTakeoverBase, readTakeovers, recordTakeover } from '../../../../src/core/leader/switch/takeover-job.js'
+import { dropFence, readFence, writeFence } from '../../../../src/core/standby/fence.js'
 import { switchFolder, ticketName } from '../../../../src/core/leader/switch/ticket.js'
 import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
@@ -86,6 +87,12 @@ describe('leader_switch.takeover', () => {
     expect(parseSwitchSettings({ ...base, takeover: { enabled: true } }).settings?.takeover).toEqual({ afterMs: 600_000, maxBehindMs: 300_000 })
     expect(parseSwitchSettings({ ...base, takeover: { enabled: true, after_s: 20, max_behind_s: 90 } }).settings?.takeover).toEqual({ afterMs: 20_000, maxBehindMs: 90_000 })
   })
+
+  it('caps after_s and max_behind_s inside the hour the witnesses keep a settled op (no slot runs twice)', () => {
+    expect(parseSwitchSettings({ ...base, takeover: { enabled: true, after_s: 99_999, max_behind_s: 99_999 } }).settings?.takeover).toEqual({ afterMs: MAX_TAKEOVER_AFTER_S * 1000, maxBehindMs: MAX_TAKEOVER_MAX_BEHIND_S * 1000 })
+    // A slot the old leader ran is reached by the new one at most max_behind + after + a lease + its job (minutes) later.
+    expect((MAX_TAKEOVER_AFTER_S + MAX_TAKEOVER_MAX_BEHIND_S) * 1000 + holderLeaseMs(DEFAULT_PERMIT_PARAMS) + 120_000).toBeLessThan(DEFAULT_PERMIT_PARAMS.opRetainMs)
+  })
 })
 
 describe('progress stamps', () => {
@@ -144,6 +151,38 @@ describe('judgeTakeover', () => {
     expect(judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy: null })).toMatchObject({ ok: false, gone: true })
     // A person takes over past the proof.
     expect(judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy: null, acceptBehind: true })).toMatchObject({ ok: true, gone: true })
+  }, 20_000)
+
+  it('a stamp the witnesses kept from an earlier run proves nothing: the gone record must carry its holder\'s own', async () => {
+    // Run 1 of the leader stamped seq 40 (the copy has it); run 2 started with the takeover off: no stamps, days of writes.
+    const t0 = Date.now()
+    await crashedLeader('machine-a', { seq: 40, writtenAt: t0 })
+    await new Promise((r) => setTimeout(r, params.validMs + params.witnessMarginMs + 300))
+    await crashedLeader('machine-a')
+    await new Promise((r) => setTimeout(r, params.validMs + params.witnessMarginMs + 300))
+    const reading = await readForTakeover(settings, 'machine-b')
+    expect(reading.replies.some((r) => r.progress?.seq === 40)).toBe(true)
+    const copy = { seq: 40, writtenAt: t0, by: 'machine-a' }
+    const v = judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy })
+    expect(v).toMatchObject({ ok: false, gone: true, from: 'machine-a' })
+    expect(v.why).toMatch(/carries no progress stamp of its own/)
+    // Nor by hand: that leader would lead on when it comes back.
+    expect(judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy, acceptBehind: true })).toMatchObject({ ok: false, gone: true })
+  }, 30_000)
+
+  it('a reading where no record had a majority (a witness out of reach for a moment) is read again, not taken as an answer', async () => {
+    const t0 = Date.now()
+    await crashedLeader('machine-a', { seq: 40, writtenAt: t0 })
+    await new Promise((r) => setTimeout(r, params.validMs + params.witnessMarginMs + 300))
+    const real = await readForTakeover(settings, 'machine-b')
+    const copy = { seq: 40, writtenAt: t0, by: 'machine-a' }
+    let reads = 0
+    const blip = async () => (++reads <= 2 ? { ...real, standing: undefined, answered: 1 } : real)
+    const v = await judgeTakeoverWaiting({ me: 'machine-b', settings, maxBehindMs: 60_000, copy, read: blip, waitMs: 10_000 })
+    expect(v).toMatchObject({ ok: true, from: 'machine-a' })
+    expect(reads).toBe(3)
+    const none = await judgeTakeoverWaiting({ me: 'machine-b', settings, maxBehindMs: 60_000, copy, read: async () => ({ ...real, standing: undefined }), waitMs: 0 })
+    expect(none).toMatchObject({ ok: false, gone: false, unread: true })
   }, 20_000)
 
   it('never over a handover: the switch settles it', async () => {
@@ -308,6 +347,41 @@ describe('the standby\'s watch', () => {
     expect(started).toEqual([])
     watch.stop()
   }, 30_000)
+
+  it('a takeover whose re-check said "not now" is tried again (three times at most); one whose job ended part way goes on', async () => {
+    const t0 = Date.now()
+    await leaderCopied(true, { seq: 9, writtenAt: t0 })
+    await crashedLeader('machine-b', { seq: 9, writtenAt: t0 })
+    const folder = switchFolder(standby('machine-a'))
+    fs.mkdirSync(folder, { recursive: true })
+    const state = (id: string, step: string, rollbackWhy?: string) => fs.writeFileSync(path.join(folder, `${id}.state.json`), JSON.stringify({ id, from: 'machine-b', to: 'machine-a', handover: 1, step, ...(rollbackWhy ? { rollbackWhy } : {}), takeover: { record: 1 } }))
+    const watchFor = (started: string[]) => startTakeoverWatch({ home: home('machine-a'), env: idEnv(), everyMs: 250, now: fast, start: async ({ switchId }) => { started.push(switchId); return { ok: true } } })!
+    // One "not now": a new takeover begins.
+    state('takeover-n1', 'rolled-back', 'no takeover: no record has a majority among the witnesses that answered (1 of 3)')
+    const first: string[] = []
+    let watch = watchFor(first)
+    await until('a new takeover', () => first.length > 0, 20_000, () => watch.status())
+    await new Promise((r) => setTimeout(r, 1_000))
+    watch.stop()
+    expect(first).toHaveLength(1)
+    expect(first[0]).not.toBe('takeover-n1')
+    // Its job ended part way (no process holds its lock): the watch starts it again on its state, no second takeover.
+    state(first[0]!, 'promote')
+    const resumed: string[] = []
+    watch = watchFor(resumed)
+    await until('the job started again', () => resumed.length > 0, 20_000, () => watch.status())
+    watch.stop()
+    expect(resumed[0]).toBe(first[0])
+    // Three "not now" on the record: the watch gives up, a person decides.
+    state(first[0]!, 'rolled-back', 'no takeover: machine-b still holds the write permission')
+    state('takeover-n3', 'rolled-back', 'no takeover: the witnesses hold record 2 now')
+    const after: string[] = []
+    watch = watchFor(after)
+    await until('the watch to give up', () => watch.status().state === 'given-up', 20_000, () => watch.status())
+    watch.stop()
+    expect(after).toEqual([])
+    expect(watch.status().why).toMatch(/3 takeovers of record 1 rolled back on their re-check/)
+  }, 40_000)
 })
 
 describe('the takeover job\'s own steps', () => {
@@ -342,5 +416,28 @@ describe('the takeover job\'s own steps', () => {
     const base = readTakeoverBase(home('machine-a'), 'takeover-t1')!
     expect(base.batch).toBe(1)
     expect(base.files.map((f) => f.p)).toContain('notes/a.md')
+  }, 30_000)
+
+  it('the promotion runs behind the receiving side\'s fence: no batch of the old leader commits into the copy meanwhile', async () => {
+    fs.mkdirSync(path.join(home('machine-b'), 'notes'), { recursive: true })
+    fs.writeFileSync(path.join(home('machine-b'), 'notes', 'a.md'), 'a\n')
+    expect((await snapshotTo(home('machine-b'), standby('machine-a'))).ok).toBe(true)
+    writeFence(standby('machine-a'), { id: 'takeover-f', from: 'machine-b', why: 'test' })
+    fs.writeFileSync(path.join(home('machine-b'), 'notes', 'b.md'), 'b\n')
+    const late = await snapshotTo(home('machine-b'), standby('machine-a')).catch((e: Error) => ({ ok: false as const, reason: e.message }))
+    expect(late.ok).toBe(false)
+    expect(JSON.stringify(late)).toMatch(/being promoted by takeover takeover-f/)
+    dropFence(standby('machine-a'), 'takeover-other')
+    expect(readFence(standby('machine-a'))?.id).toBe('takeover-f')
+    dropFence(standby('machine-a'), 'takeover-f')
+    expect((await snapshotTo(home('machine-b'), standby('machine-a'))).ok).toBe(true)
+    // The batch promoted is the one at the lock: a batch that committed since the check (only fresher) is named.
+    const st = { id: 'takeover-g', from: 'machine-b', finalBatch: 1, takeover: { record: 1, batch: 1, takenAt: null } } as unknown as TargetState
+    let saved = 0
+    expect(await promoteFenced({ st, standbyDir: standby('machine-a'), save: () => { saved++ } }, async () => 'promoted')).toBe('promoted')
+    expect(st.finalBatch).toBe(2)
+    expect(st.takeover).toMatchObject({ batch: 2 })
+    expect(saved).toBe(1)
+    expect(readFence(standby('machine-a'))).toMatchObject({ id: 'takeover-g', from: 'machine-b' })
   }, 30_000)
 })

@@ -767,7 +767,8 @@ export async function executeJob(
   }
   // The leader switch's automatic takeover on (doors.ts registersOps): a scheduled slot's op id goes to the witnesses
   // first, so a slot the old leader ran after the copy this server started from is set aside here, never run twice.
-  if (!options.forced && registersOps('cron-fire')) {
+  // Only a slot names one operation: a run with no slot (nextRunAtMs unset) would share `<job>:now` with every other.
+  if (!options.forced && typeof job.state.nextRunAtMs === 'number' && registersOps('cron-fire')) {
     const opId = cronFireOpId(job);
     try {
       await beginOutwardSend('cron-fire', opId);

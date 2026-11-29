@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { StandbyTarget, standbyStatus, verifyStandby } from '../../standby/index.js'
+import { writeFence } from '../../standby/fence.js'
 import { StepFailed, type TargetState } from './flow.js'
 import { copyProgress } from './progress.js'
 import { judgeTakeoverWaiting, type TakeoverReading } from './takeover.js'
@@ -81,6 +82,26 @@ export async function checkTakeoverAgain(o: { st: TargetState; settings: LeaderS
   const st = await standbyStatus(o.standbyDir)
   if (st.batch === null || st.takenAt === null) throw new StepFailed(`no takeover: the standby copy ${o.standbyDir} holds no complete batch`)
   return { batch: st.batch, takenAt: st.takenAt, why: `${v.why}; copy batch ${st.batch} of ${st.takenAt}${verified.drift.length ? ` (${verified.drift.length} changed file(s) in it put back first)` : ''}` }
+}
+
+/**
+ * A takeover's promotion of the copy (fence.ts): the old leader is not cooperative (one started again after a crash,
+ * a batch in flight from before its lease ran out, an older build), so no batch commits into the copy from here on,
+ * and the promotion holds the target's lock: one already committing ends first, and the batch promoted is the one the
+ * state names (a batch that committed since the check: the copy is that one now, only fresher).
+ */
+export async function promoteFenced<T>(o: { st: TargetState; standbyDir: string; save: () => void }, promote: () => Promise<T>): Promise<T> {
+  writeFence(o.standbyDir, { id: o.st.id, from: o.st.from, why: 'automatic takeover' })
+  const target = new StandbyTarget(o.standbyDir)
+  return target.locked(async () => {
+    const at = (await target.state()).current
+    if (at && at.batch !== o.st.finalBatch) {
+      o.st.finalBatch = at.batch
+      if (o.st.takeover) Object.assign(o.st.takeover, { batch: at.batch, takenAt: at.takenAt })
+      o.save()
+    }
+    return promote()
+  })
 }
 
 /** The takeover's record (and, once, the batch list it started from) in the new home. Durable when it returns. */

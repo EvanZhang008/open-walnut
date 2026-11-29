@@ -126,21 +126,20 @@ export async function captureTail(o: { home: string; standbyDir: string; me: str
       f.saved = true
     } catch { notSaved.files++; notSaved.bytes += f.size }
   }
-  const outcomes = readOpOutcomes(o.home)
+  // Only ops the old leader began after the copy (its door lines from then on): the new leader holds every earlier one.
+  const since = Date.parse(base.takenAt)
+  const after = new Set<string>()
+  for (const l of readMayAct(o.home)) if (l.event === 'door' && l.why === 'send' && l.opId && l.t >= since) after.add(l.opId)
   const sent = new Set<string>()
   const notSent = new Set<string>()
-  for (const [id, x] of outcomes) (x.state === 'sent' ? sent : x.state === 'not-sent' ? notSent : null)?.add(id)
-  for (const r of mailSendRows(o.home, ['sent'])) { sent.add(`mail:${r.key}`); notSent.delete(`mail:${r.key}`) }
-  const since = Date.parse(base.takenAt)
-  const begun = new Set<string>()
-  for (const l of readMayAct(o.home)) {
-    if (l.event === 'door' && l.why === 'send' && l.opId && l.t >= since && !sent.has(l.opId) && !notSent.has(l.opId)) begun.add(l.opId)
-  }
+  for (const [id, x] of readOpOutcomes(o.home)) if (after.has(id)) (x.state === 'sent' ? sent : x.state === 'not-sent' ? notSent : null)?.add(id)
+  for (const r of mailSendRows(o.home, ['sent'])) if (after.has(`mail:${r.key}`)) { sent.add(`mail:${r.key}`); notSent.delete(`mail:${r.key}`) }
+  const begun = [...after].filter((id) => !sent.has(id) && !notSent.has(id))
   const tail: TakeoverTail = {
     v: 1, id: o.id, from: o.me, to: rec.to, record: rec.record, base: { batch: base.batch, takenAt: base.takenAt },
     capturedAt: new Date().toISOString(), home: o.home, savedIn, files,
     ...(notSaved.files ? { notSaved } : {}), unreadable: [...unreadable].sort(),
-    ops: { sent: [...sent].sort(), notSent: [...notSent].sort(), begun: [...begun].sort() },
+    ops: { sent: [...sent].sort(), notSent: [...notSent].sort(), begun: begun.sort() },
   }
   writeSwitchFile(o.standbyDir, tailName(o.id), tail)
   return tail

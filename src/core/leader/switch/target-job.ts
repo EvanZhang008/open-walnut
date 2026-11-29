@@ -15,6 +15,7 @@ import { APPLY_MAX_MS, batchUnderWay, verifyStandby, StandbyTarget, standbyStatu
 import { majorityOf, type PermitRecord } from '../permit/types.js'
 import { appendHistory, lockHolder, promotedFile, readMarker, readPromoted, summarize, takeJobLock, writePromoted } from './records.js'
 import { demoteTrialHome, moveRoots, promoteCopy } from './promote.js'
+import { dropFence } from '../../standby/fence.js'
 import { SESSION_HOSTS_FILE, SESSION_HOSTS_MARK_TABLE, sessionHostsMarked } from './session-hosts.js'
 import { carryTargetDir } from '../../standby/target-files.js'
 import { homePathRules } from './home-path-rules.js'
@@ -38,7 +39,7 @@ import { instanceIdAt } from '../../device-store.js'
 import { clause } from '../../../utils/format.js'
 import { serviceInstallRoot } from '../../server-role.js'
 import { SESSION_STORE_FORMATS } from '../../session-prompts.js'
-import { checkTakeoverAgain, recordTakeover } from './takeover-job.js'
+import { checkTakeoverAgain, promoteFenced, recordTakeover } from './takeover-job.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -334,7 +335,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           // A switch back: the old home's standby (handed-over.ts) may still run there; it ends by itself once
           // the claim stands, and is stopped here if it has not yet.
           await side.stopServer()
-          const r = await promoteCopy({
+          const promote = (): ReturnType<typeof promoteCopy> => promoteCopy({
             switchId: s.id, standbyDir: o.standbyDir, home: s.targetHome, previousHome: s.sourceHome, reverseStandbyDir: s.reverseStandbyDir,
             ...(s.reverseStandbyHost ? { reverseStandbyHost: s.reverseStandbyHost } : {}), ...(s.targetHostKey ? { ownHostKey: s.targetHostKey } : {}), ...accountHomes(s), skipLedgerRewrite: skipLedger, afterRename: () => diesAt('during-promote'),
             ...(s.carry ? { homeSessions: { fromMachine: s.from, toMachine: s.to, homeFolder: s.carry.homeFolder } } : {}),
@@ -345,6 +346,8 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
               writeSwitchFile(o.standbyDir, targetStateName(s.id), s)
             },
           })
+          // A takeover's old leader may still send: its promotion runs behind the receiving side's fence.
+          const r = s.takeover ? await promoteFenced({ st: s, standbyDir: o.standbyDir, save: () => writeSwitchFile(o.standbyDir, targetStateName(s.id), s) }, promote) : await promote()
           if (s.takeover) await recordTakeover({ home: s.targetHome, st: s, standbyDir: o.standbyDir })
           s.outcomeUnknown = listUnsettledSends(s.targetHome)
           const moved = r.rewritten.reduce((n, d) => n + d.values, 0)
@@ -457,6 +460,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           if (s.stoppedAt) s.downtimeMs = Date.parse(s.readyAt) - Date.parse(s.stoppedAt)
           diesAt('after-commit')
           removeSwitchClaim(s.targetHome, s.id, env)
+          dropFence(o.standbyDir, s.id)
           save('done', `${s.to} leads${s.downtimeMs !== undefined ? `; downtime ${(s.downtimeMs / 1000).toFixed(1)} s` : ''}`)
           await note('done')
           return s
@@ -474,6 +478,8 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           const d = await demoteTrialHome({ switchId: s.id, home: s.targetHome })
           // A kill just before the copy's rename left the promotion mark in the copy itself: the switch's own, not drift.
           dropPromotionMark(path.join(o.standbyDir, 'copy'), s.id)
+          // The copy is built again and the old leader's batches may come again (it leads on).
+          dropFence(o.standbyDir, s.id)
           if (fs.existsSync(o.standbyDir)) await verifyStandby(o.standbyDir).catch(() => null)
           removeSwitchClaim(s.targetHome, s.id, env)
           // This machine's home handed the leader over before (a switch back that rolled back): it runs as its

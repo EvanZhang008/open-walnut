@@ -20,6 +20,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { withFileLock } from '../../utils/file-lock.js'
+import { fenceRefusal } from './fence.js'
 import { log } from '../../logging/index.js'
 import { keptDirs, removeStaleDirs, sameDirs } from './batch-dirs.js'
 import { saveDirectEdits, type JournalStep } from './target-edits.js'
@@ -176,7 +177,12 @@ export class StandbyTarget {
   }
 
   async commit(manifest: BatchManifest, hooks: CommitHooks = {}): Promise<CommitResult> {
-    return this.locked(() => this.commitNow(manifest, hooks))
+    return this.locked(() => {
+      // An automatic takeover promotes this copy (fence.ts): checked under the lock its promotion holds.
+      const fenced = fenceRefusal(this.t.root)
+      if (fenced) throw new Error(fenced)
+      return this.commitNow(manifest, hooks)
+    })
   }
 
   private async commitNow(manifest: BatchManifest, hooks: CommitHooks): Promise<CommitResult> {

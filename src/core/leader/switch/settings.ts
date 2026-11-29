@@ -33,8 +33,8 @@
  *   stop_wait_s: 120           # the old leader cancels its own handover when no switch stop came this long after it
  *   takeover:                  # the automatic takeover (takeover-watch.ts); absent or enabled false: off (the default)
  *     enabled: true
- *     after_s: 600             # the old permission ran out at a majority this long, as the standby reads it, before it takes over
- *     max_behind_s: 300        # and its standby copy is provably no further behind (permit/takeover-rule.ts)
+ *     after_s: 600             # the old permission ran out at a majority this long, as the standby reads it, before it takes over (at most 2400)
+ *     max_behind_s: 300        # and its standby copy is provably no further behind (permit/takeover-rule.ts; at most 900)
  * ```
  */
 import fs from 'node:fs'
@@ -130,6 +130,13 @@ export interface TakeoverSettings {
 
 export const DEFAULT_TAKEOVER_AFTER_S = 600
 export const DEFAULT_TAKEOVER_MAX_BEHIND_S = 300
+/**
+ * Ceilings (a larger value counts as these): a routine slot the old leader ran is registered at the witnesses, which
+ * keep a settled op for an hour (permit opRetainMs). The new leader reaches a slot of the copy at most max_behind_s +
+ * after_s + a lease + its job after the old leader ran it: 900 + 2400 + 60 s and the job stay inside that hour.
+ */
+export const MAX_TAKEOVER_AFTER_S = 2_400
+export const MAX_TAKEOVER_MAX_BEHIND_S = 900
 
 export const DEFAULT_COMMIT_WINDOW_S = 300
 export const DEFAULT_STOP_WAIT_S = 120
@@ -273,11 +280,11 @@ export function parseSwitchSettings(raw: unknown): { settings: LeaderSwitchSetti
   if (machines.length < 2) return { settings: null, problem: 'leader_switch.machines must list the two machines a leader can move between' }
   if (new Set(machines.map((m) => m.id)).size !== machines.length) return { settings: null, problem: 'leader_switch.machines: ids must be unique' }
   const hours = Number(o.back_window_hours)
-  const seconds = (v: unknown, dflt: number, min: number) => { const n = Number(v); return (Number.isFinite(n) && n >= min ? n : dflt) * 1000 }
+  const seconds = (v: unknown, dflt: number, min: number, max = Infinity) => { const n = Number(v); return Math.min(Number.isFinite(n) && n >= min ? n : dflt, max) * 1000 }
   const t = o.takeover && typeof o.takeover === 'object' ? o.takeover as Record<string, unknown> : null
   // Only an explicit `enabled: true` turns it on: a section with anything else (or none) is off.
   const takeover: TakeoverSettings | undefined = t?.enabled === true
-    ? { afterMs: seconds(t.after_s, DEFAULT_TAKEOVER_AFTER_S, 10), maxBehindMs: seconds(t.max_behind_s, DEFAULT_TAKEOVER_MAX_BEHIND_S, 0) }
+    ? { afterMs: seconds(t.after_s, DEFAULT_TAKEOVER_AFTER_S, 10, MAX_TAKEOVER_AFTER_S), maxBehindMs: seconds(t.max_behind_s, DEFAULT_TAKEOVER_MAX_BEHIND_S, 0, MAX_TAKEOVER_MAX_BEHIND_S) }
     : undefined
   return {
     settings: {

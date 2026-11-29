@@ -11,7 +11,8 @@
  *   - the tail's summary goes into this home (`cache/leader-takeover/<id>/tail.json`, leader data), and Walnut Health
  *     lists what a person must look at: the files the old home wrote after the copy (saved apart there, never merged
  *     here: this data is newer) and the sends left unknown.
- * It runs in the leader's server from its first lead (boot.ts), every SETTLE_EVERY_MS while a takeover is unsettled.
+ * It runs in the leader's server from its first lead (boot.ts), every SETTLE_EVERY_MS while a takeover is unsettled; a
+ * settled one's outcomes are asked again once per process that leads (one that ended before its renew carried them).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -107,8 +108,16 @@ export async function followTakeoversOnce(o: { home: string; me: string; runtime
   for (const r of readTakeovers(o.home)) {
     if (r.to !== o.me || !r.ledAt) continue
     await raise(`leader-takeover:${r.id}`, tookOverLine(r)).catch(() => {})
-    if (readSettledTail(o.home, r.id)) continue
+    const had = readSettledTail(o.home, r.id)
     const rt = o.runtime()
+    if (had) {
+      // Its outcomes ride a renew after they were asked: a process that ended first left them unknown at the witnesses.
+      // Asked again by each process that leads (a no-op for an op the witnesses hold settled).
+      if (!rt?.mayAct()) { left = true; continue }
+      const again = had.settled.filter((x) => rt.settleUnknownOp(x.id, x.state === 'sent'))
+      if (again.length) log('info', 'leader takeover: outcomes settled before were not at the witnesses yet; asked again', { id: r.id, ops: again.map((x) => x.id) })
+      continue
+    }
     if (!rt?.mayAct()) { left = true; continue }
     const peer = await (o.peerOf ?? ((m) => peerTo(o.home, m)))(r.from).catch((err: unknown) => ({ refused: err instanceof Error ? err.message : String(err) }))
     if ('refused' in peer) { left = true; log('info', 'leader takeover: no copy link to the old leader to read its tail over', { id: r.id, from: r.from, why: peer.refused }); continue }

@@ -157,7 +157,8 @@ export interface RuntimeOptions {
    * here): an automatic takeover superseded it. Called once, never for a switch's trial or commit start. boot.ts marks
    * the home and the server restarts as the standby (server.ts).
    */
-  onSuperseded?: (o: { leader: string; why: string }) => void
+  /** `record`: the standing record that named the other machine. */
+  onSuperseded?: (o: { leader: string; why: string; record?: number }) => void
   /** Wall-clock ms: after it the handover is no longer renewed on (the commit window ended; the old leader takes it back). */
   commitUntil?: number
   /** Tests: how remote witnesses are reached (witness-transport.ts), in place of the host links. */
@@ -342,10 +343,10 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
   /** A switch's trial or commit start (or a takeover's): its home is not the data home until it leads. */
   const switchStart = opts.trial || opts.commitHandover !== undefined
   let supersededSaid = false
-  const superseded = (leader: string | undefined, why: string | undefined) => {
+  const superseded = (leader: string | undefined, why: string | undefined, standing: PermitRecord | null | undefined) => {
     if (!leader || leader === me || switchStart || supersededSaid || !opts.onSuperseded) return
     supersededSaid = true
-    try { opts.onSuperseded({ leader, why: why ?? `machine ${leader} leads` }) } catch (err) { log('warn', 'leader permit: the step after another machine took over failed', { error: (err as Error).message }) }
+    try { opts.onSuperseded({ leader, why: why ?? `machine ${leader} leads`, ...(standing ? { record: standing.number } : {}) }) } catch (err) { log('warn', 'leader permit: the step after another machine took over failed', { error: (err as Error).message }) }
   }
   let lock: InstanceLock | null = null
   let state: RuntimeState = 'waiting'
@@ -603,7 +604,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
           why = w.why
           note('lost', { why: w.why })
           log('warn', 'leader permit: another machine holds the permission; this server no longer acts as the leader', { why: w.why })
-          superseded(w.leader, w.why)
+          superseded(w.leader, w.why, read.standing)
           return
         }
         observe()
@@ -635,7 +636,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
         state = 'lost'
         why = got.why
         note('lost', { why: got.why })
-        superseded(got.leader, got.why)
+        superseded(got.leader, got.why, got.standing)
         return
       }
       why = got.why

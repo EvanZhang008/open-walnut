@@ -118,7 +118,6 @@ export async function runLeaderStatus(options: Record<string, unknown>): Promise
   }
 }
 
-/** `walnut leader takeover`: a person's takeover, on the same rule as the standby's watch less its wait (takeover.ts). */
 /**
  * This machine's place in the switch for a takeover or its watch: by `--standby-dir` (a machine with no home of this
  * Walnut: the leader's config is read from the copy there), else by the home's config. The copy's config decides.
@@ -147,6 +146,7 @@ async function takeoverPlace(options: Record<string, unknown>): Promise<{ me: st
   return { me, self, standbyDir, copyConfig: copyConfig as typeof copyConfig & { settings: NonNullable<typeof copyConfig.settings> } }
 }
 
+/** `walnut leader takeover`: a person's takeover, on the same rule as the standby's watch less its wait (takeover.ts). */
 export async function runLeaderTakeover(options: Record<string, unknown>): Promise<void> {
   try {
     const place = await takeoverPlace(options)
@@ -163,6 +163,8 @@ export async function runLeaderTakeover(options: Record<string, unknown>): Promi
     })
     if (!began.ok) return fail(began.why)
     console.log(`Taking over from ${v.from} (its record ${v.record.number}): ${v.why}. Takeover ${began.switchId} runs on this machine; \`walnut leader switch --status\` follows it.`)
+    // The witnesses keep a settled op an hour (permit opRetainMs): past the proof, a slot the old leader ran before that is unknown to them.
+    if (acceptBehind) console.log('Past the copy\'s proof: a routine slot the old leader ran more than an hour before it stopped, and after this copy, may run once more here. Its sends of unknown outcome are never sent again.')
   } catch (err) {
     fail(err)
   }
@@ -171,7 +173,8 @@ export async function runLeaderTakeover(options: Record<string, unknown>): Promi
 /**
  * The standby's watch in the foreground (takeover-watch.ts), for a machine that holds the leader's standby copy and no
  * home of this Walnut. Prints each change of its state; ends once a takeover it began made this machine the leader.
- * A takeover that rolled back is not tried again on that record: the watch goes on, a person decides.
+ * After a takeover that rolled back the watch goes on: one that failed on the copy or the trial is not tried again on
+ * that record (a person decides), one whose re-check said "not now" is, up to three times.
  */
 export async function runLeaderWatch(options: Record<string, unknown>): Promise<void> {
   try {
