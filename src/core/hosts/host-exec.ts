@@ -50,6 +50,7 @@ export { redact }
 import { GRANT_ID_RE, assertStillGranted, grantFor, isOwnHost, pinnedGrant } from './host-exec-grant.js'
 import { HostExecError, callerOf, hostName, normHost, targetHost, type Caller } from './host-exec-target.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
+import { clause } from '../../utils/format.js'
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
 import { DoorDaemonLink, DoorDaemonRefusal } from './door-daemon-link.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
@@ -236,7 +237,7 @@ async function dialOn<T extends HostLink>(open: (host: string) => Promise<T>, ho
  * (HostRequestNotSent: a door that carried nothing, then no daemon link in the time left either).
  */
 async function nothingSent(err: unknown, host: string): Promise<HostExecError | null> {
-  if (err instanceof DoorDaemonRefusal) return new HostExecError(`${err.message}. Nothing was sent to ${await hostName(host)}.`, 503, 'not_permitted', { nothingSent: true })
+  if (err instanceof DoorDaemonRefusal) return new HostExecError(`${clause(err.message)}. Nothing was sent to ${await hostName(host)}.`, 503, 'not_permitted', { nothingSent: true })
   if (requestNotSent(err)) return new HostExecError(`Walnut cannot reach ${await hostName(host)} right now (${err instanceof Error ? err.message : String(err)}). Nothing was sent there.`, 503, 'host_offline', { nothingSent: true })
   return null
 }
