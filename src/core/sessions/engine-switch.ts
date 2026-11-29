@@ -58,6 +58,7 @@ import { interruptedByShutdown } from '../server-stopping.js';
 import { engineSignInOf, SIGN_IN_REQUIRED } from '../../providers/delivery-failure.js';
 import { clearSwitchRunning, markSwitchRunning } from './running-switches.js';
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
+import { carriesRecords, carryForMove, carryRecordsWanted, stopInDoubtStart } from './engine-switch-records.js';
 import { MOVE_LINK_WAIT_MS, noLinkWait, withLinkWait } from '../transfer/link-wait.js';
 import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -118,6 +119,9 @@ export interface EngineSwitchRequest {
   source: string;
   /** Answer once the switch is checked and under way, not when the new session is up. */
   detach?: boolean;
+  /** A move also carries Claude Code's own records of the session's folder (engine-switch-records.ts);
+   *  unset: the `move_carries_engine_data` experiment decides. */
+  carryRecords?: boolean;
   /** `now`: a running turn is stopped and the switch runs at once. `turn_end`: it waits for
    *  the turn. Default: now for a person, turn_end for an agent. A move, and the replaced
    *  session asking for itself (it cannot cut its own turn), always wait. */
@@ -445,7 +449,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
       engine, ...(req.model ? { model: req.model } : {}), ...(req.effort ? { effort: req.effort } : {}),
       ...(req.permissionMode ? { permission_mode: req.permissionMode } : {}), host,
     },
-    ...(move ? { move: true, from_host: oldHost, ...(old.cwd ? { from_cwd: old.cwd } : {}) } : {}),
+    ...(move ? { move: true, from_host: oldHost, ...(old.cwd ? { from_cwd: old.cwd } : {}), ...(await carryRecordsWanted(req.carryRecords) ? { carry_records: true } : {}) } : {}),
     ...(lost ? { from_host_lost: lost } : {}),
     ...(req.userWords?.trim() ? { user_words: req.userWords.trim().slice(0, 2000) } : {}),
     ...(req.reason?.trim() ? { reason: req.reason.trim().slice(0, 200) } : {}),
@@ -550,6 +554,26 @@ async function carryLateRows(taskId: string, from: string, to: string, attempt =
 }
 const LATE_CARRY_RETRY_MS = 30_000;
 const LATE_CARRY_MAX_MS = 5 * 60_000;
+
+/**
+ * A cut move whose new session's start is in doubt, found by the boot (engine-switch-watch.ts): held as a move in
+ * flight while `wait` runs, as handOver holds it (engine-switch-records.ts), so a message for the task is held on its
+ * old session (MOVE_HELD), no start of the task goes ahead, and the sweep leaves the move's transit to it. Resolves
+ * when the wait ended (the boot's resume then runs the move again); this server's stop rejects it, for the next boot.
+ */
+export async function holdInDoubtMove(taskId: string, state: EngineSwitchState, wait: () => Promise<void>): Promise<void> {
+  if (inFlight.has(taskId)) return;
+  const { keepTransit } = await import('../session-queue-transit.js');
+  keepTransit(state.id);
+  const done = wait();
+  const work = done.then((): EngineSwitchResult => ({
+    state: 'switching', taskId, switchId: state.id, fromSessionId: state.from_session_id, engine: resolveEngine(state.to.engine), host: normalizeHost(state.to.host),
+  }));
+  work.catch(() => { /* this server stops: its waiters read it */ });
+  inFlight.set(taskId, { from: state.from_session_id, work, maxMs: MOVE_WAIT_MS, move: true });
+  void done.then(() => {}, () => {}).finally(() => { if (inFlight.get(taskId)?.work === work) inFlight.delete(taskId); });
+  // Held from here on: the caller does not wait for the end.
+}
 
 export function isSwitching(taskId: string): boolean {
   return inFlight.has(taskId);
@@ -784,7 +808,11 @@ async function handOver(
   } catch (err) {
     // A start that did not confirm may still have spawned (a daemon timeout): stop it
     // before the old session is the task's again, so two CLIs never share the work.
-    if (sessionId) {
+    if (carriesRecords(state, old.engine, engine)) {
+      // Never back to the old session while this one may run: stopped through its owner first, the move
+      // in flight meanwhile (engine-switch-records.ts). Only this server's stop ends the wait.
+      try { await stopInDoubtStart(taskId, state, sessionId, startedAt); } catch (stopErr) { err = stopErr; }
+    } else if (sessionId) {
       try {
         const { terminateSession } = await import('./session-lifecycle.js');
         await terminateSession(sessionId, { force: true });
@@ -864,6 +892,12 @@ async function handOver(
     const cleared = await clearMovedCopies(prepared.clearable, { taskId, sourceHost: normalizeHost(old.host), targetHost: host }).catch(() => [] as string[]);
     if (cleared.length) prepared.moved = [...(prepared.moved ?? []), ...cleared];
   }
+  if (prepared.records) {
+    // The folder's crons run on one host only: the old host's file is set aside now the new session holds the task.
+    const { finishEngineRecords } = await import('../transfer/engine-records.js');
+    const done = await finishEngineRecords(prepared.records, normalizeHost(old.host), `xf-${state.id.replace(/^es-/, '')}`);
+    if (done) prepared.moved = [...(prepared.moved ?? []), `Scheduled tasks: ${done}.`];
+  }
   await tm.updateTaskRaw(taskId, {
     // The task is on the engine its user picked now: a fallback start's note is done.
     engine_fallback: null,
@@ -872,6 +906,7 @@ async function handOver(
       error: undefined, interrupted: undefined, carried_turns: prepared.carried.carriedTurns, trimmed_turns: prepared.carried.trimmedTurns,
       ...(prepared.transcriptPath ? { transcript_path: prepared.transcriptPath } : {}),
       ...(prepared.moved ? { moved: prepared.moved } : {}),
+      ...(prepared.records ? { records: prepared.records } : {}),
     },
   }, { source: 'engine-switch', emitEvent: true });
   log.session.info('engine switch: done', {
@@ -949,11 +984,27 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   if (lostHost && moveMeta?.lost) moveMeta.lost.cached = ctx.messages.length > 0;
   const left = await contextFingerprint(ctx.messages);
   const readMs = Date.now() - t0;
+  let transcriptError: unknown;
   const transcriptPath = await writeTaskTranscript(task, rows, host, state.id, lostHost ? { cachedFrom: lostHost } : undefined).catch((err: unknown) => {
     log.session.warn('engine switch: the full transcript could not be written', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
+    transcriptError = err;
     return undefined;
   });
   const transcriptMs = Date.now() - t0 - readMs;
+  // A move that carries the engine's records never goes without the whole transcript: the new session is told
+  // to read it for what the text leaves out (design, section 11: a transcript that failed must stop the move).
+  let records: import('../transfer/engine-records.js').EngineRecordsCarry | undefined;
+  if (carriesRecords(state, old.engine, engine) && moveMeta && !cwd) {
+    // Said to the new session, never skipped in silence.
+    moveMeta.records = ['Not carried:\n- Claude Code\'s own records of the old folder (its memory, task list, scheduled tasks): the new folder is not known.'];
+  } else if (carriesRecords(state, old.engine, engine) && moveMeta && cwd) {
+    if (transcriptError !== undefined) throw new EngineSwitchError(`The task's transcript could not be written on ${label(host)} (${errClause(transcriptError)}), so the move did not happen. The task stays where it was.`, 502, 'transcript_not_written');
+    const { taskDirForHost } = await import('./task-dir-place.js');
+    const sourceTaskDir = await taskDirForHost(task.id, oldHost).catch(() => null);
+    const carried = await carryForMove({ old, state, host, cwd, messages: ctx.messages, ...(sourceTaskDir ? { sourceTaskDir } : {}) });
+    records = carried.carry;
+    moveMeta.records = carried.lines;
+  }
   const kept = await keptSettings(old, state, engine, host);
   const window = await targetWindowTokens(engine, kept.model, host, rows);
   // Back to an engine the task used before: resume that session when its history is still a
@@ -1013,7 +1064,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const mode = state.to.permission_mode ?? (recordedSessionMode(old).chosen ? old.mode : undefined);
   const { model, effort } = kept;
   return {
-    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, model, effort, left, moved, clearable, leftCopies,
+    message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, model, effort, left, moved, clearable, leftCopies, records,
     ...(resume && resumeBlock ? { resume: { ...resume, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };
 }
@@ -1181,7 +1232,9 @@ async function fail(taskId: string, state: EngineSwitchState, err: unknown, as?:
     const sw = cur.engine_switch;
     if (sw && sw.id !== state.id && (sw.state === 'pending' || sw.state === 'switching')) return null;
     // A cut run's note is over: this run ended on its own.
-    return { engine_switch: { ...state, state: 'failed', error: message, held_rows: undefined, interrupted: undefined } };
+    // A move carrying the engine's records keeps the refusal's code too (org/agents-follow.ts tries only what may pass).
+    const code = state.carry_records ? (as ?? err as { code?: unknown } | undefined) as { code?: unknown } | undefined : undefined;
+    return { engine_switch: { ...state, state: 'failed', error: message, ...(typeof code?.code === 'string' ? { error_code: code.code } : {}), held_rows: undefined, interrupted: undefined } };
   }, { source: 'engine-switch', emitEvent: true }).catch(() => {});
   return recorded(as ?? err);
 }

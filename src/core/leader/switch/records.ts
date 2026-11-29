@@ -114,6 +114,11 @@ export interface PromotedRecord {
   handover?: number
   fromHomeOnHosts?: string
   fromFormerHomes?: string[]
+  /**
+   * The old leader's host key in this home's config (the target's reverse standby host): its own daemon's
+   * sessions are on it now (session-hosts.ts), and the org nodes among them move here (org/agents-follow.ts).
+   */
+  oldMachineHost?: string
   at: string
   torn?: true
 }

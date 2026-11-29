@@ -1,0 +1,222 @@
+/**
+ * Claude Code's own records of a moving session's folder (src/core/transfer/engine-records.ts), over two
+ * folders of this machine standing in for the two hosts (tests/helpers/records-io.ts).
+ *
+ * Pinned: the folder's memory lands under the new folder's engine name and is checked by sha256; a memory
+ * file already there is never written over (set aside, MEMORY.md keeps its lines); the raw transcript, its
+ * subagents and tool results and the task list go to the move's archive; open task items, plans, pictures
+ * and crons are named for the new session; the old folder's cron file is carried and later set aside; what
+ * did not come is said.
+ */
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { carryEngineRecords, finishEngineRecords, mergeMemoryIndex, openTaskLines, recordsLines, sessionCronLines, setAsideName } from '../../../src/core/transfer/engine-records.js';
+import { encodeProjectPath } from '../../../src/core/session-file-reader.js';
+import { folderRecordsIo, type FolderHosts } from '../../helpers/records-io.js';
+import type { SessionHistoryMessage } from '../../../src/core/history-parse.js';
+
+const SID = '11111111-2222-4333-8444-555555555555';
+let root: string;
+let hosts: FolderHosts;
+let A: string;
+let B: string;
+let srcCwd: string;
+let dstCwd: string;
+
+const put = (f: string, text: string) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+const projects = (home: string, cwd: string) => path.join(home, '.claude', 'projects', encodeProjectPath(fs.realpathSync(cwd)));
+
+beforeEach(() => {
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-engine-records-')));
+  A = path.join(root, 'mac');
+  B = path.join(root, 'cloud');
+  srcCwd = path.join(A, 'tasks', 'vp-1');
+  dstCwd = path.join(B, 'tasks', 'vp-1');
+  for (const d of [srcCwd, dstCwd, path.join(A, '.claude'), path.join(B, '.claude')]) fs.mkdirSync(d, { recursive: true });
+  hosts = { homes: { __local__: A, cloud: B }, writes: [], failWrite: new Set(), failRename: new Set() };
+});
+afterEach(() => { fs.rmSync(root, { recursive: true, force: true }); });
+
+function seedSource(): void {
+  const p = projects(A, srcCwd);
+  put(path.join(p, `${SID}.jsonl`), '{"type":"user","uuid":"u1"}\n{"type":"assistant","uuid":"a1"}\n');
+  put(path.join(p, SID, 'subagents', 'agent-x.jsonl'), '{"type":"user"}\n');
+  put(path.join(p, SID, 'tool-results', 'r1.txt'), 'big output');
+  put(path.join(p, 'memory', 'MEMORY.md'), '# Memory\n- [Rule](rule.md) - the VP rule\n');
+  put(path.join(p, 'memory', 'rule.md'), 'The answer is 42.\n');
+  put(path.join(A, '.claude', 'tasks', SID, '1.json'), JSON.stringify({ id: '1', subject: 'Ship the follow job', status: 'in_progress' }));
+  put(path.join(A, '.claude', 'tasks', SID, '2.json'), JSON.stringify({ id: '2', subject: 'Old step', status: 'completed' }));
+}
+
+const input = (messages: SessionHistoryMessage[] = []) => ({
+  sessionId: SID, sourceHost: '__local__', targetHost: 'cloud', sourceCwd: srcCwd, targetCwd: dstCwd,
+  sourceTaskDir: srcCwd, moveId: 'xf-1', messages, io: folderRecordsIo(hosts),
+});
+
+describe('carryEngineRecords', () => {
+  it('places the folder\'s memory under the new folder, archives the transcript, sidecar and task list, and names open items', async () => {
+    seedSource();
+    const { carry, lines } = await carryEngineRecords(input());
+    const mem = path.join(projects(B, dstCwd), 'memory');
+    expect(fs.readFileSync(path.join(mem, 'rule.md'), 'utf8')).toBe('The answer is 42.\n');
+    expect(fs.readFileSync(path.join(mem, 'MEMORY.md'), 'utf8')).toContain('[Rule](rule.md)');
+    expect(carry.memory).toMatchObject({ files: 2, placed: 2, same: 0, setAside: [], verified: true });
+    const archive = path.join(B, '.open-walnut-transfers', 'xf-1', 'claude');
+    expect(fs.readFileSync(path.join(archive, `${SID}.jsonl`), 'utf8')).toContain('"a1"');
+    expect(fs.existsSync(path.join(archive, SID, 'subagents', 'agent-x.jsonl'))).toBe(true);
+    expect(fs.existsSync(path.join(archive, SID, 'tool-results', 'r1.txt'))).toBe(true);
+    expect(carry.sidecar).toMatchObject({ files: 2 });
+    expect(fs.existsSync(path.join(archive, 'tasks', '1.json'))).toBe(true);
+    expect(carry.tasks?.open).toEqual(['#1 [in_progress] Ship the follow job']);
+    expect(carry.missed).toEqual([]);
+    const text = lines.join('\n');
+    expect(text).toContain(mem);
+    expect(text).toContain('Ship the follow job');
+    expect(text).not.toContain('Old step');
+    // The old host's records stay as they were.
+    expect(fs.existsSync(path.join(projects(A, srcCwd), 'memory', 'rule.md'))).toBe(true);
+  });
+
+  it('never writes over a memory file already there: the target\'s is set aside, and MEMORY.md keeps its own lines', async () => {
+    seedSource();
+    const mem = path.join(projects(B, dstCwd), 'memory');
+    put(path.join(mem, 'MEMORY.md'), '# Memory\n- [Here](here.md) - only on the new host\n');
+    put(path.join(mem, 'rule.md'), 'The answer was 41.\n');
+    put(path.join(mem, 'here.md'), 'a note only the new host has\n');
+    const { carry } = await carryEngineRecords(input());
+    expect(fs.readFileSync(path.join(mem, 'rule.md'), 'utf8')).toBe('The answer is 42.\n');
+    expect(fs.readFileSync(path.join(mem, setAsideName('rule.md', 'xf-1')), 'utf8')).toBe('The answer was 41.\n');
+    const index = fs.readFileSync(path.join(mem, 'MEMORY.md'), 'utf8');
+    expect(index).toContain('[Rule](rule.md)');
+    expect(index).toContain('[Here](here.md)');
+    expect(fs.readFileSync(path.join(mem, 'here.md'), 'utf8')).toBe('a note only the new host has\n');
+    expect(carry.memory?.setAside.map((p) => path.basename(p)).sort()).toEqual(['MEMORY.before-xf-1.md', 'rule.before-xf-1.md']);
+    expect(carry.memory?.verified).toBe(true);
+    // The same move run again after a restart: its first result is set aside beside the original, never over it.
+    put(path.join(mem, 'rule.md'), 'Changed meanwhile.\n');
+    const again = await carryEngineRecords(input());
+    expect(fs.readFileSync(path.join(mem, setAsideName('rule.md', 'xf-1')), 'utf8')).toBe('The answer was 41.\n');
+    expect(fs.readFileSync(path.join(mem, setAsideName('rule.md', 'xf-1-2')), 'utf8')).toBe('Changed meanwhile.\n');
+    expect(again.carry.memory?.verified).toBe(true);
+  });
+
+  it('a memory file the same on both hosts is left alone; one that cannot be written is said, and the check fails', async () => {
+    seedSource();
+    const mem = path.join(projects(B, dstCwd), 'memory');
+    put(path.join(mem, 'rule.md'), 'The answer is 42.\n');
+    hosts.failWrite!.add(path.join(mem, 'MEMORY.md'));
+    const { carry, lines } = await carryEngineRecords(input());
+    expect(carry.memory).toMatchObject({ same: 1, placed: 0, verified: false });
+    expect(carry.missed.join(' ')).toContain('Memory note MEMORY.md did not come');
+    expect(lines.join('\n')).toContain('Not carried:');
+  });
+
+  it('a session whose transcript is not on the old host carries the folder\'s memory still and says what is missing', async () => {
+    const p = projects(A, srcCwd);
+    put(path.join(p, 'memory', 'MEMORY.md'), '- a note\n');
+    const { carry } = await carryEngineRecords({ ...input(), io: { ...folderRecordsIo(hosts), find: async () => ({ kind: 'none' as const }) } });
+    expect(carry.memory?.placed).toBe(1);
+    expect(carry.transcript).toBeUndefined();
+    expect(carry.missed[0]).toContain('transcript was not found');
+  });
+
+  it('plans and pictures the conversation names come along, beside (never over) a file already there; pictures in the task stay with its work', async () => {
+    seedSource();
+    const plan = path.join(A, '.claude', 'plans', 'brave-plan.md');
+    put(plan, '# Plan\n');
+    put(path.join(B, '.claude', 'plans', 'brave-plan.md'), '# Another plan\n');
+    const shot = path.join(root, 'shots', 'screen.png');
+    put(shot, 'PNG');
+    const inTask = path.join(srcCwd, 'evidence', 'in-task.png');
+    put(inTask, 'PNG2');
+    const messages: SessionHistoryMessage[] = [
+      { role: 'assistant', text: `Plan written to ${plan}.`, timestamp: 't1' },
+      { role: 'assistant', text: 'look', timestamp: 't2', tools: [{ name: 'Read', input: { file_path: shot } }, { name: 'Read', input: { file_path: inTask } }] },
+    ];
+    const { carry } = await carryEngineRecords(input(messages));
+    expect(fs.readFileSync(path.join(B, '.claude', 'plans', 'brave-plan.moved-xf-1.md'), 'utf8')).toBe('# Plan\n');
+    expect(fs.readFileSync(path.join(B, '.claude', 'plans', 'brave-plan.md'), 'utf8')).toBe('# Another plan\n');
+    expect(carry.images).toHaveLength(1);
+    expect(carry.images![0].from).toBe(shot);
+    expect(fs.readFileSync(carry.images![0].to, 'utf8')).toBe('PNG');
+  });
+
+  it('the folder\'s cron file is carried when the work did not bring it, and set aside on the old host only after the move', async () => {
+    seedSource();
+    const crons = path.join(srcCwd, '.claude', 'scheduled_tasks.json');
+    put(crons, '[{"cron":"*/5 * * * *"}]');
+    const { carry, lines } = await carryEngineRecords(input());
+    expect(fs.readFileSync(path.join(dstCwd, '.claude', 'scheduled_tasks.json'), 'utf8')).toContain('*/5');
+    expect(carry.crons?.durable).toMatchObject({ carried: true });
+    expect(fs.existsSync(crons)).toBe(true);
+    expect(lines.join('\n')).toContain('run only here');
+    expect(await finishEngineRecords(carry, '__local__', 'xf-1', folderRecordsIo(hosts))).toContain('set aside');
+    expect(fs.existsSync(crons)).toBe(false);
+    expect(fs.existsSync(`${crons}.moved-xf-1`)).toBe(true);
+  });
+
+  it('a cron file the new folder has of its own is never set aside for: the old host\'s stays and runs there; one the work brought is', async () => {
+    seedSource();
+    const crons = path.join(srcCwd, '.claude', 'scheduled_tasks.json');
+    put(crons, '[{"cron":"*/5 * * * *"}]');
+    put(path.join(dstCwd, '.claude', 'scheduled_tasks.json'), '[{"cron":"0 1 * * *"}]');
+    const own = await carryEngineRecords(input());
+    expect(own.carry.crons?.durable).toBeUndefined();
+    expect(own.carry.missed.join(' ')).toContain('scheduled tasks of its own');
+    expect(await finishEngineRecords(own.carry, '__local__', 'xf-1', folderRecordsIo(hosts))).toBeNull();
+    expect(fs.existsSync(crons)).toBe(true);
+    expect(fs.readFileSync(path.join(dstCwd, '.claude', 'scheduled_tasks.json'), 'utf8')).toContain('0 1');
+    // The same file (the work's copy brought it): the old one is set aside.
+    put(path.join(dstCwd, '.claude', 'scheduled_tasks.json'), '[{"cron":"*/5 * * * *"}]');
+    const same = await carryEngineRecords(input());
+    expect(same.carry.crons?.durable).toMatchObject({ carried: false });
+    expect(await finishEngineRecords(same.carry, '__local__', 'xf-1', folderRecordsIo(hosts))).toContain('set aside');
+  });
+
+  it('a move whose folder is not known places no memory and no crons, and says so', async () => {
+    seedSource();
+    const { carry, lines } = await carryEngineRecords({ ...input(), targetCwd: '' });
+    expect(carry.memory).toBeUndefined();
+    expect(carry.crons?.durable).toBeUndefined();
+    expect(lines.join('\n')).toContain('folder is not known');
+  });
+
+  it('a set-aside that fails is said, never hidden', async () => {
+    seedSource();
+    const crons = path.join(srcCwd, '.claude', 'scheduled_tasks.json');
+    put(crons, '[]');
+    const { carry } = await carryEngineRecords(input());
+    hosts.failRename!.add(crons);
+    expect(await finishEngineRecords(carry, '__local__', 'xf-1', folderRecordsIo(hosts))).toContain('could not be set aside');
+  });
+});
+
+describe('engine records: the small rules', () => {
+  it('session crons: CronCreate calls that are not durable, with a note when deletes followed', () => {
+    const lines = sessionCronLines([
+      { role: 'assistant', text: '', timestamp: 't', tools: [
+        { name: 'CronCreate', input: { cron: '0 9 * * *', prompt: 'Check the build', recurring: true } },
+        { name: 'CronCreate', input: { cron: '0 * * * *', prompt: 'durable one', durable: true } },
+        { name: 'CronDelete', input: { id: 'x' } },
+      ] },
+    ]);
+    expect(lines[0]).toBe('`0 9 * * *`: Check the build');
+    expect(lines).toHaveLength(2);
+    expect(lines[1]).toContain('CronDelete');
+  });
+
+  it('open task items skip completed ones', () => {
+    expect(openTaskLines([{ id: 3, subject: 'A', status: 'pending', description: 'why' }, { id: 4, subject: 'B', status: 'completed' }, null])).toEqual(['#3 [pending] A: why']);
+  });
+
+  it('MEMORY.md union keeps the carried text first and adds only the lines the target alone had', () => {
+    expect(mergeMemoryIndex('a\nb\n', 'b\nc\n')).toBe('a\nb\n\nc\n');
+    expect(mergeMemoryIndex('a\n', 'a\n')).toBe('a\n');
+  });
+
+  it('nothing carried, nothing said', () => {
+    expect(recordsLines({ missed: [] })).toEqual([]);
+  });
+});

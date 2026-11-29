@@ -3821,6 +3821,13 @@ export interface EngineSwitchState {
   from_host_lost?: { at: string; error: string };
   /** What the move carried, one plain line per piece (describeMovedWork). */
   moved?: string[];
+  /** The move carries Claude Code's own records of the session's folder too (transfer/engine-records.ts):
+   *  asked for by the move (an org node following a new leader), or the `move_carries_engine_data` experiment. */
+  carry_records?: boolean;
+  /** A failed move that carried the records: its refusal's code (agents-follow.ts reads whether a try may pass). */
+  error_code?: string;
+  /** What of those records it carried, and what it did not (done). */
+  records?: import('./transfer/engine-records.js').EngineRecordsCarry;
   /** The user's words asking for it, when an agent passed them on (task_move user_request). */
   user_words?: string;
   /** The session that took over (done). */

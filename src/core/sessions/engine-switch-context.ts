@@ -255,6 +255,8 @@ export interface CarryMeta {
   /** A move to another host (task_move): the hosts, and what of the work came along. */
   move?: {
     fromHost: string; toHost: string; fromCwd?: string; cwd: string; work: string[]; steps: string[];
+    /** Claude Code's own records of the folder that came along, and what did not (transfer/engine-records.ts). */
+    records?: string[];
     /** The old host could not be reached (host-lost.ts): nothing was copied, and the conversation is
      *  Walnut's own copy (`cached`), else only what Walnut recorded of the task (`recorded`). */
     lost?: { error: string; cached?: boolean; recorded?: string };
@@ -326,6 +328,7 @@ export async function renderCarriedContext(
       : 'It had no work of its own to carry (no repository in its task directory with anything a remote lacks).');
     lines.push('Paths in the conversation below name the old host; the same work lives at the places above now. Work only there: the old host\'s copies stay as a backup, never edit them.');
     if (meta.move.steps.length) lines.push(`Set up what the move could not, first:\n${meta.move.steps.join('\n\n')}`);
+    if (meta.move.records?.length) lines.push(...meta.move.records);
   }
   if (trimmedTurns > 0) {
     lines.push(`${trimmedTurns} older turn${trimmedTurns === 1 ? '' : 's'} after the summary did not fit your context window and ${trimmedTurns === 1 ? 'is' : 'are'} left out here.`);

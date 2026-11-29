@@ -1,0 +1,440 @@
+/**
+ * Claude Code's own data of a session's folder, carried on a move to another host (task_move with
+ * `carry_records`, the `move_carries_engine_data` experiment, and every org node that follows a new
+ * leader: org/agents-follow.ts). A move starts a new session on the target with the conversation as
+ * text (engine-switch.ts); without this, nothing of Claude Code's own dir went along. What goes, and
+ * where (CD = the engine's dir on a host: the one the old transcript is under, `localClaudeProjectsDir`'s
+ * parent for this machine's own daemon, else `~/.claude`; F = the engine's folder name of a cwd):
+ *
+ *   CD/projects/F(old)/memory/**        -> CD/projects/F(new)/memory/**   the folder's memory, read by the
+ *                                          new session at its start. Never over a file already there: one
+ *                                          that differs is set aside as `<name>.before-<move>` first and the
+ *                                          carried one (the newer) takes its place; MEMORY.md keeps the lines
+ *                                          only the target's held, so no note drops out of its index.
+ *   CD/projects/F(old)/<sid>.jsonl      -> <move dir>/claude/<sid>.jsonl  the raw transcript, as it was
+ *   CD/projects/F(old)/<sid>/**         -> <move dir>/claude/<sid>/**     subagent transcripts, tool results
+ *   CD/tasks/<sid>/*.json               -> <move dir>/claude/tasks/        the task list (its open items are
+ *                                          named in the carried context: the new session has another id)
+ *   plans the conversation names        -> CD/plans/<name> on the target (beside, never over, one there)
+ *   pictures it names outside the task  -> <move dir>/claude/images/
+ *   <cwd>/.claude/scheduled_tasks.json  -> the same place under the new cwd (when the task's work did not
+ *                                          bring it), then set aside on the old host once the new session
+ *                                          holds the task (finishEngineRecords), so its crons run on one host
+ *   session crons (CronCreate, not durable) the conversation made: named for the new session to recreate
+ *
+ * The move's other pieces carry the task's work (task-work.ts); this adds only the engine's records. A piece
+ * that did not come is said, never silent (`missed`), and the memory is checked on the target by sha256.
+ * Nothing else of the engine's dir is read: not its settings, credentials, plugins, history or another
+ * folder's records. All I/O goes through `RecordsIo` (defaultRecordsIo: the hosts' daemons).
+ */
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { log } from '../../logging/index.js';
+import type { SessionHistoryMessage } from '../history-parse.js';
+import { extractImageFilePathFromInput, isImagePath } from '../history-parse.js';
+import { encodeProjectPath, isSafeForProjectEncoding } from '../session-file-reader.js';
+import { interruptedByShutdown } from '../server-stopping.js';
+import { errClause } from '../../utils/format.js';
+import { LOCAL_HOST } from './planner.js';
+import { transfersDir } from './workspace.js';
+
+/** What a move carried of the engine's records (Task.engine_switch.records). */
+export interface EngineRecordsCarry {
+  /** The archive on the target: the raw transcript, its sidecar, the task list, pictures. */
+  archive?: string;
+  memory?: { dir: string; files: number; placed: number; same: number; setAside: string[]; verified: boolean };
+  transcript?: { path: string; bytes: number };
+  sidecar?: { files: number; bytes: number };
+  tasks?: { files: number; open: string[] };
+  plans?: string[];
+  images?: Array<{ from: string; to: string }>;
+  crons?: { durable?: { from: string; to: string; carried: boolean }; session: string[] };
+  /** What did not come, in plain words. */
+  missed: string[];
+}
+
+export interface RecordsEntry { name: string; type: string; size?: number }
+
+export interface RecordsIo {
+  find(host: string, sid: string): Promise<{ kind: 'one'; path: string } | { kind: 'none' | 'unreachable' | 'many'; error?: string }>;
+  realpath(host: string, p: string): Promise<string>;
+  /** Null: the folder is not there. */
+  list(host: string, dir: string): Promise<RecordsEntry[] | null>;
+  read(host: string, p: string, maxBytes: number): Promise<Buffer | null>;
+  /** Writes (replacing) and answers the sha256 the host stored. */
+  write(host: string, p: string, data: Buffer): Promise<string>;
+  relay(fromHost: string, fromPath: string, toHost: string, toPath: string): Promise<{ bytes: number; sha256: string }>;
+  rename(host: string, from: string, to: string): Promise<void>;
+  exists(host: string, p: string): Promise<boolean>;
+  engineDirOn(host: string): Promise<string>;
+  moveDir(host: string, moveId: string): string;
+}
+
+export interface CarryRecordsInput {
+  sessionId: string;
+  sourceHost: string;
+  targetHost: string;
+  sourceCwd: string;
+  targetCwd: string;
+  /** The task directory on the source host: pictures inside it came with the task's work. */
+  sourceTaskDir?: string;
+  moveId: string;
+  /** The old session's context as read for the move (plans, pictures and crons it names). */
+  messages: readonly SessionHistoryMessage[];
+  io?: RecordsIo;
+}
+
+export const MEMORY_FILE_MAX = 5 * 1024 * 1024;
+const MEMORY_FILES_MAX = 500;
+const SIDECAR_BYTES_MAX = 512 * 1024 * 1024;
+const SIDECAR_FILES_MAX = 5000;
+const TASK_FILE_MAX = 256 * 1024;
+const PLANS_MAX = 20;
+const IMAGES_MAX = 40;
+const IMAGE_BYTES_MAX = 20 * 1024 * 1024;
+/** The archive's copies (the sidecar, pictures) end here: the move holds the task's messages while it carries. */
+const ARCHIVE_MS_MAX = 90_000;
+const CRON_FILE = '.claude/scheduled_tasks.json';
+
+const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+const join = (...p: string[]) => path.posix.join(...p);
+
+/** The engine's folder name of `cwd` on `host` (its real path, as the CLI there names it), or null past its length. */
+async function folderOn(io: RecordsIo, host: string, cwd: string): Promise<string | null> {
+  if (!cwd) return null;
+  const real = await io.realpath(host, cwd).catch(() => cwd);
+  return isSafeForProjectEncoding(real) ? encodeProjectPath(real) : null;
+}
+
+/** Every file under `dir` on `host` (relative paths), depth first, up to `max` files. */
+async function walk(io: RecordsIo, host: string, dir: string, max: number): Promise<{ files: Array<{ rel: string; size: number }>; cut: boolean } | null> {
+  const top = await io.list(host, dir);
+  if (top === null) return null;
+  const files: Array<{ rel: string; size: number }> = [];
+  const queue: Array<{ rel: string; entries: RecordsEntry[] }> = [{ rel: '', entries: top }];
+  while (queue.length) {
+    const { rel, entries } = queue.shift()!;
+    for (const e of entries) {
+      if (e.name.endsWith('.walnut-part')) continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.type === 'directory' || e.type === 'dir') {
+        const sub = await io.list(host, join(dir, r));
+        if (sub) queue.push({ rel: r, entries: sub });
+      } else if (e.type === 'file') {
+        if (files.length >= max) return { files, cut: true };
+        files.push({ rel: r, size: e.size ?? 0 });
+      }
+    }
+  }
+  return { files, cut: false };
+}
+
+/** MEMORY.md as placed: the carried text, then the lines only the target's held (its own notes stay indexed). */
+export function mergeMemoryIndex(carried: string, there: string): string {
+  const have = new Set(carried.split('\n').map((l) => l.trim()).filter(Boolean));
+  const extra = there.split('\n').filter((l) => l.trim() && !have.has(l.trim()));
+  if (!extra.length) return carried;
+  return `${carried.replace(/\n*$/, '\n')}\n${extra.join('\n')}\n`;
+}
+
+/** The setaside name of `p` for this move: `<base>.before-<move><ext>`. */
+export function setAsideName(p: string, moveId: string): string {
+  const ext = path.posix.extname(p);
+  return `${p.slice(0, p.length - ext.length)}.before-${moveId}${ext}`;
+}
+
+async function carryMemory(io: RecordsIo, i: CarryRecordsInput, from: string, to: string, out: EngineRecordsCarry): Promise<void> {
+  const found = await walk(io, i.sourceHost, from, MEMORY_FILES_MAX).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; out.missed.push(`The folder's memory could not be listed on the old host (${errClause(e)}).`); return undefined; });
+  if (found === undefined || found === null) return;
+  if (found.cut) out.missed.push(`The folder's memory holds more than ${MEMORY_FILES_MAX} files: only the first ${MEMORY_FILES_MAX} came.`);
+  const m: NonNullable<EngineRecordsCarry['memory']> = { dir: to, files: found.files.length, placed: 0, same: 0, setAside: [], verified: true };
+  out.memory = m;
+  for (const f of found.files) {
+    const target = join(to, f.rel);
+    try {
+      if (f.size > MEMORY_FILE_MAX) throw new Error(`it is over ${MEMORY_FILE_MAX / 1024 / 1024} MB`);
+      const bytes = await io.read(i.sourceHost, join(from, f.rel), MEMORY_FILE_MAX);
+      if (!bytes) throw new Error('it could not be read');
+      const there = await io.exists(i.targetHost, target) ? await io.read(i.targetHost, target, MEMORY_FILE_MAX) : null;
+      if (there && sha(there) === sha(bytes)) { m.same++; continue; }
+      let place = bytes;
+      if (there) {
+        // The target's own copy is kept, never written over (an older one from an earlier move here, or another; a
+        // rerun of this move after a restart sets its first result aside beside the original, never over it).
+        let aside = setAsideName(target, i.moveId);
+        for (let k = 2; await io.exists(i.targetHost, aside); k++) aside = setAsideName(target, `${i.moveId}-${k}`);
+        await io.rename(i.targetHost, target, aside);
+        m.setAside.push(aside);
+        if (f.rel === 'MEMORY.md') place = Buffer.from(mergeMemoryIndex(bytes.toString('utf8'), there.toString('utf8')), 'utf8');
+      }
+      const stored = await io.write(i.targetHost, target, place);
+      if (stored !== sha(place)) throw new Error('the copy on the new host does not match');
+      m.placed++;
+    } catch (e) {
+      if (interruptedByShutdown(e)) throw e;
+      m.verified = false;
+      out.missed.push(`Memory note ${f.rel} did not come: ${errClause(e)}.`);
+    }
+  }
+}
+
+async function carrySidecar(io: RecordsIo, i: CarryRecordsInput, from: string, to: string, out: EngineRecordsCarry, by: number): Promise<void> {
+  const found = await walk(io, i.sourceHost, from, SIDECAR_FILES_MAX).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; return null; });
+  if (!found || !found.files.length) return;
+  let bytes = 0;
+  let files = 0;
+  for (const f of found.files) {
+    if (bytes + f.size > SIDECAR_BYTES_MAX) { out.missed.push(`Subagent transcripts and tool results past ${SIDECAR_BYTES_MAX / 1024 / 1024} MB stayed on the old host at ${from}.`); break; }
+    if (Date.now() > by) { out.missed.push(`Subagent transcripts and tool results past ${files} file(s) stayed on the old host at ${from} (the copy took too long).`); break; }
+    try { bytes += (await io.relay(i.sourceHost, join(from, f.rel), i.targetHost, join(to, f.rel))).bytes; files++; } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`${join(from, f.rel)} did not come: ${errClause(e)}.`); }
+  }
+  if (found.cut) out.missed.push(`The session's sidecar holds more than ${SIDECAR_FILES_MAX} files: the rest stayed at ${from} on the old host.`);
+  out.sidecar = { files, bytes };
+}
+
+/** The task list's open items, one line each ("#3 [in_progress] Fix the build"). */
+export function openTaskLines(items: unknown[]): string[] {
+  const out: string[] = [];
+  for (const raw of items) {
+    const t = raw as { id?: unknown; subject?: unknown; status?: unknown; description?: unknown };
+    if (!t || typeof t.subject !== 'string' || t.status === 'completed' || t.status === 'deleted') continue;
+    out.push(`#${String(t.id ?? '?')} [${String(t.status ?? 'pending')}] ${t.subject}${typeof t.description === 'string' && t.description ? `: ${t.description.slice(0, 300)}` : ''}`);
+  }
+  return out;
+}
+
+async function carryTasks(io: RecordsIo, i: CarryRecordsInput, from: string, to: string, out: EngineRecordsCarry): Promise<void> {
+  const list = await io.list(i.sourceHost, from).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; return null; });
+  const files = (list ?? []).filter((e) => e.type === 'file' && e.name.endsWith('.json'));
+  if (!files.length) return;
+  const items: unknown[] = [];
+  let n = 0;
+  for (const f of files) {
+    try {
+      const b = await io.read(i.sourceHost, join(from, f.name), TASK_FILE_MAX);
+      if (!b) continue;
+      await io.write(i.targetHost, join(to, f.name), b);
+      n++;
+      try { items.push(JSON.parse(b.toString('utf8'))); } catch { /* kept as it is, not named */ }
+    } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`Task list item ${f.name} did not come: ${errClause(e)}.`); }
+  }
+  const order = (x: unknown) => Number((x as { id?: unknown })?.id) || 0;
+  out.tasks = { files: n, open: openTaskLines(items.sort((a, b) => order(a) - order(b))) };
+}
+
+/** Paths the conversation names: plan files under an engine dir's plans/, and pictures (tool inputs and words). */
+export function namedPaths(messages: readonly SessionHistoryMessage[]): { plans: string[]; images: string[] } {
+  const plans = new Set<string>();
+  const images = new Set<string>();
+  const scan = (text: string) => {
+    for (const m of text.matchAll(/(?:~|\/[^\s'"`()<>]*)\/\.claude\/plans\/[A-Za-z0-9._-]+\.md/g)) plans.add(m[0]);
+    for (const m of text.matchAll(/(?:~|\/)[^\s'"`()<>]*\.(?:png|jpe?g|gif|webp)\b/gi)) if (isImagePath(m[0])) images.add(m[0]);
+  };
+  for (const msg of messages) {
+    if (msg.text) scan(msg.text);
+    for (const t of msg.tools ?? []) {
+      const img = extractImageFilePathFromInput(t.input ?? {});
+      if (img && path.posix.isAbsolute(img)) images.add(img);
+      const fp = (t.input as { file_path?: unknown; plan_file?: unknown })?.file_path;
+      if (typeof fp === 'string') scan(fp);
+    }
+  }
+  return { plans: [...plans].slice(0, PLANS_MAX), images: [...images] };
+}
+
+/** The crons the old session made of its own (CronCreate, not durable), named for the new one. */
+export function sessionCronLines(messages: readonly SessionHistoryMessage[]): string[] {
+  const out: string[] = [];
+  let deletes = 0;
+  for (const msg of messages) for (const t of msg.tools ?? []) {
+    if (t.name === 'CronDelete') deletes++;
+    if (t.name !== 'CronCreate') continue;
+    const inp = t.input as { cron?: unknown; prompt?: unknown; recurring?: unknown; durable?: unknown };
+    if (inp.durable === true) continue;
+    out.push(`\`${String(inp.cron ?? '?')}\`${inp.recurring === false ? ' (once)' : ''}: ${String(inp.prompt ?? '').slice(0, 200)}`);
+  }
+  if (out.length && deletes) out.push(`(${deletes} CronDelete call(s) came later in the conversation: some above may already be gone.)`);
+  return out.slice(0, 30);
+}
+
+async function carryPlans(io: RecordsIo, i: CarryRecordsInput, plans: string[], targetDir: string, out: EngineRecordsCarry): Promise<void> {
+  const placed: string[] = [];
+  for (const p of plans) {
+    const name = path.posix.basename(p);
+    let dest = join(targetDir, 'plans', name);
+    try {
+      const bytes = await io.read(i.sourceHost, p, MEMORY_FILE_MAX);
+      if (!bytes) continue;
+      if (await io.exists(i.targetHost, dest)) {
+        const there = await io.read(i.targetHost, dest, MEMORY_FILE_MAX);
+        if (there && sha(there) === sha(bytes)) { placed.push(dest); continue; }
+        dest = join(targetDir, 'plans', `${name.replace(/\.md$/, '')}.moved-${i.moveId}.md`);
+      }
+      await io.write(i.targetHost, dest, bytes);
+      placed.push(`${p} -> ${dest}`);
+    } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`Plan ${p} did not come: ${errClause(e)}.`); }
+  }
+  if (placed.length) out.plans = placed;
+}
+
+async function carryImages(io: RecordsIo, i: CarryRecordsInput, images: string[], to: string, out: EngineRecordsCarry, by: number): Promise<void> {
+  const inside = (p: string, dir?: string) => !!dir && (p === dir || p.startsWith(dir.replace(/\/+$/, '') + '/'));
+  const took: Array<{ from: string; to: string }> = [];
+  for (const p of images) {
+    if (inside(p, i.sourceTaskDir) || inside(p, i.sourceCwd) || p.startsWith('~')) continue;
+    if (took.length >= IMAGES_MAX) { out.missed.push(`The conversation names more than ${IMAGES_MAX} pictures outside the task: the rest stayed on the old host.`); break; }
+    if (Date.now() > by) { out.missed.push('Pictures the conversation names past those listed stayed on the old host (the copy took too long).'); break; }
+    const dest = join(to, `${took.length + 1}-${path.posix.basename(p)}`);
+    try {
+      const head = await io.read(i.sourceHost, p, IMAGE_BYTES_MAX);
+      if (!head) continue; // gone on the old host too: nothing to carry
+      await io.write(i.targetHost, dest, head);
+      took.push({ from: p, to: dest });
+    } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`Picture ${p} did not come: ${errClause(e)}.`); }
+  }
+  if (took.length) out.images = took;
+}
+
+async function carryDurableCrons(io: RecordsIo, i: CarryRecordsInput, out: EngineRecordsCarry): Promise<void> {
+  if (!i.sourceCwd || !i.targetCwd) return;
+  const from = join(i.sourceCwd, CRON_FILE);
+  if (!await io.exists(i.sourceHost, from).catch((e: unknown) => { if (interruptedByShutdown(e)) throw e; return false; })) return;
+  const to = join(i.targetCwd, CRON_FILE);
+  try {
+    let carried = false;
+    const b = await io.read(i.sourceHost, from, MEMORY_FILE_MAX);
+    if (!b) throw new Error('it could not be read');
+    if (!await io.exists(i.targetHost, to)) {
+      await io.write(i.targetHost, to, b);
+      carried = true;
+    } else {
+      // The work brought it (the same file), or the new folder has its own: then the old host's stays and runs there.
+      const there = await io.read(i.targetHost, to, MEMORY_FILE_MAX);
+      if (!there || sha(there) !== sha(b)) {
+        out.missed.push(`The new folder has scheduled tasks of its own (${to}), not the old folder's: the old host's (${from}) stay there and run there.`);
+        return;
+      }
+    }
+    out.crons = { ...(out.crons ?? { session: [] }), durable: { from, to, carried } };
+  } catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`The folder's scheduled tasks (${from}) did not come: ${errClause(e)}. They stay on the old host.`); }
+}
+
+/**
+ * Carry the engine's records of a Claude Code session moving from `sourceHost` to `targetHost` (both its
+ * engine). Throws only this server's stop (the move pauses for the next boot): what did not come is in `missed`. Its `lines` go into the new session's context.
+ */
+export async function carryEngineRecords(i: CarryRecordsInput): Promise<{ carry: EngineRecordsCarry; lines: string[] }> {
+  const io = i.io ?? testIo ?? defaultRecordsIo();
+  const out: EngineRecordsCarry = { missed: [] };
+  const t0 = Date.now();
+  try {
+    const found = await io.find(i.sourceHost, i.sessionId);
+    const srcFile = found.kind === 'one' ? found.path : null;
+    if (!srcFile) out.missed.push(`The old session's own transcript was not found on the old host (${found.kind}${'error' in found && found.error ? `: ${found.error}` : ''}): only the text below came.`);
+    // The engine dir the old CLI wrote in, from its transcript's place; its folder name, from that place too.
+    const srcDir = srcFile ? path.posix.dirname(path.posix.dirname(path.posix.dirname(srcFile))) : await io.engineDirOn(i.sourceHost);
+    const srcFolder = srcFile ? path.posix.basename(path.posix.dirname(srcFile)) : await folderOn(io, i.sourceHost, i.sourceCwd);
+    const dstDir = await io.engineDirOn(i.targetHost);
+    const dstFolder = await folderOn(io, i.targetHost, i.targetCwd);
+    const archive = join(io.moveDir(i.targetHost, i.moveId), 'claude');
+    const by = t0 + ARCHIVE_MS_MAX;
+    out.archive = archive;
+    if (!i.targetCwd || !i.sourceCwd) out.missed.push('The folder\'s memory and scheduled tasks could not be placed: the old or the new folder is not known.');
+    else if (srcFolder && dstFolder) await carryMemory(io, i, join(srcDir, 'projects', srcFolder, 'memory'), join(dstDir, 'projects', dstFolder, 'memory'), out);
+    else out.missed.push('The folder\'s memory could not be placed: a folder name is longer than Claude Code names a folder by.');
+    if (srcFile) {
+      try { out.transcript = { path: join(archive, `${i.sessionId}.jsonl`), bytes: (await io.relay(i.sourceHost, srcFile, i.targetHost, join(archive, `${i.sessionId}.jsonl`))).bytes }; }
+      catch (e) { if (interruptedByShutdown(e)) throw e; out.missed.push(`The raw transcript did not come (${errClause(e)}); it stays at ${srcFile} on the old host.`); }
+      await carrySidecar(io, i, join(path.posix.dirname(srcFile), i.sessionId), join(archive, i.sessionId), out, by);
+    }
+    await carryTasks(io, i, join(srcDir, 'tasks', i.sessionId), join(archive, 'tasks'), out);
+    const named = namedPaths(i.messages);
+    await carryPlans(io, i, named.plans, dstDir, out);
+    await carryImages(io, i, named.images, join(archive, 'images'), out, by);
+    await carryDurableCrons(io, i, out);
+    const session = sessionCronLines(i.messages);
+    if (session.length) out.crons = { ...(out.crons ?? {}), session };
+  } catch (e) {
+    if (interruptedByShutdown(e)) throw e;
+    out.missed.push(`Claude Code's own records could not be carried: ${errClause(e)}.`);
+  }
+  log.session.info('task move: Claude Code records carried', {
+    sessionId: i.sessionId, from: i.sourceHost, to: i.targetHost, ms: Date.now() - t0, memory: out.memory?.placed ?? 0,
+    memorySame: out.memory?.same ?? 0, setAside: out.memory?.setAside.length ?? 0, sidecar: out.sidecar?.files ?? 0,
+    tasks: out.tasks?.files ?? 0, plans: out.plans?.length ?? 0, images: out.images?.length ?? 0, missed: out.missed.length,
+  });
+  return { carry: out, lines: recordsLines(out) };
+}
+
+/** The carried context's lines for the records (engine-switch-context.ts renders them after the work). */
+export function recordsLines(c: EngineRecordsCarry): string[] {
+  const lines: string[] = [];
+  if (c.memory && c.memory.files) {
+    lines.push(`Claude Code's memory of the old folder (${c.memory.files} file(s)) is in place for this folder at ${c.memory.dir}`
+      + `${c.memory.setAside.length ? `; what this host held there before is kept beside it (${c.memory.setAside.map((p) => path.posix.basename(p)).join(', ')})` : ''}.`);
+  }
+  if (c.transcript) lines.push(`The old session's raw transcript is at ${c.transcript.path}${c.sidecar?.files ? `, with its subagents' transcripts and tool results beside it (${c.sidecar.files} file(s))` : ''}: read it for any detail the text below lacks.`);
+  if (c.tasks?.open.length) lines.push(`Its task list had these open items (it is a new session, so recreate those still to do):\n${c.tasks.open.map((l) => `- ${l}`).join('\n')}`);
+  if (c.plans?.length) lines.push(`Plan files it named, now on this host: ${c.plans.join('; ')}.`);
+  if (c.images?.length) lines.push(`Pictures it named, copied here: ${c.images.map((x) => `${x.from} -> ${x.to}`).join('; ')}.`);
+  if (c.crons?.durable) lines.push(`The folder's scheduled tasks (${CRON_FILE}) are at ${c.crons.durable.to}; the old host's copy is set aside, so they run only here.`);
+  if (c.crons?.session.length) lines.push(`The old session had scheduled tasks of its own, which ended with it. Recreate each one still needed (CronCreate):\n${c.crons.session.map((l) => `- ${l}`).join('\n')}`);
+  if (c.missed.length) lines.push(`Not carried:\n${c.missed.map((l) => `- ${l}`).join('\n')}`);
+  return lines;
+}
+
+/**
+ * After the new session holds the task: the old host's durable cron file is set aside, so a CLI started in the
+ * old folder later never runs the folder's crons beside the new host's. Answers what it did, for the record.
+ */
+export async function finishEngineRecords(c: EngineRecordsCarry | undefined, sourceHost: string, moveId: string, io: RecordsIo = testIo ?? defaultRecordsIo()): Promise<string | null> {
+  const d = c?.crons?.durable;
+  if (!d) return null;
+  try {
+    await io.rename(sourceHost, d.from, `${d.from}.moved-${moveId}`);
+    return `${d.from} set aside on the old host`;
+  } catch (e) {
+    log.session.warn('task move: the old folder\'s scheduled tasks could not be set aside', { sourceHost, file: d.from, error: errClause(e) });
+    return `${d.from} could not be set aside on the old host (${errClause(e)}): its crons may run there too`;
+  }
+}
+
+let testIo: RecordsIo | undefined;
+/** Tests: the hosts' files as a test gives them (null: the daemons again). */
+export function __setRecordsIoForTesting(io: RecordsIo | null): void { testIo = io ?? undefined; }
+
+/** The hosts' daemons: reads, writes and relays through the move's own commands. */
+export function defaultRecordsIo(): RecordsIo {
+  const reader = async (host: string) => new (await import('../daemon-file-reader.js')).DaemonFileReader(host);
+  return {
+    find: async (host, sid) => (await import('./daemon-transfer-client.js')).findTranscript(host, sid) as never,
+    realpath: async (host, p) => (await import('./daemon-transfer-client.js')).realpathOn(host, p),
+    list: async (host, dir) => {
+      const r = await reader(host);
+      if (!await r.stat(dir).catch(() => null)) return null;
+      return (await r.listDirDetailed(dir)).map((e) => ({ name: e.name, type: e.type, ...(e.size !== undefined ? { size: e.size } : {}) }));
+    },
+    read: async (host, p, max) => (await reader(host)).readFileBytes(p, max),
+    write: async (host, p, data) => {
+      const { writeFileInParts } = await import('./daemon-transfer-client.js');
+      const r = await writeFileInParts(host, p, data);
+      return r.sha256 ?? sha(data);
+    },
+    relay: async (from, fp, to, tp) => {
+      const { relayFile } = await import('./daemon-transfer-client.js');
+      const r = await relayFile(from, fp, to, tp, {});
+      return { bytes: r.bytes, sha256: r.sha256 };
+    },
+    rename: async (host, from, to) => (await reader(host)).renamePath(from, to),
+    exists: async (host, p) => !!(await (await reader(host)).stat(p).catch(() => null)),
+    engineDirOn: async (host) => {
+      if (host === LOCAL_HOST) {
+        const { localEngineDir } = await import('../leader/switch/session-carry.js');
+        return localEngineDir();
+      }
+      // The host's own spelling of its engine dir (its home), so every later path is absolute there.
+      return (await import('./daemon-transfer-client.js')).realpathOn(host, '~/.claude').catch(() => '~/.claude');
+    },
+    moveDir: (host, moveId) => `${transfersDir(host)}/${moveId}`,
+  };
+}

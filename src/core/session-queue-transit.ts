@@ -137,6 +137,11 @@ export async function noteTransitTarget(id: string, to: string): Promise<void> {
   await mutateStore((s) => { const t = s.transit?.[id]; if (t && t.to !== to) t.to = to; }).catch(() => {});
 }
 
+/** A transit this process owns again (a cut move the boot holds while its start is in doubt): the sweep leaves it. */
+export function keepTransit(id: string): void {
+  live.add(id);
+}
+
 /** A transit that never took a row: nothing to place. */
 export function forgetTransit(id: string): void {
   live.delete(id);

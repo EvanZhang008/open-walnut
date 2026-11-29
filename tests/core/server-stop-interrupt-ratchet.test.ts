@@ -105,6 +105,10 @@ describe('a server stop is never a host offline', () => {
     // The catches no daemon call reaches, by file and a word of their body.
     const LISTED: Record<string, { marks: string[]; why: string }> = {
       'src/core/transfer/brief.ts': { marks: ['handoff brief model call failed'], why: 'a model call; the transcript tail stands in' },
+      'src/core/transfer/engine-records.ts': {
+        marks: ['{   }', 'could not be set aside'],
+        why: 'a torn task item read from bytes already in hand; the old cron file\'s set-aside runs after the new session holds the task, and its failure is said in the move\'s record',
+      },
       'src/core/transfer/source-in-use.ts': { marks: ['{   }', '{   }', '{   }'], why: 'local store reads for a refusal; no daemon call' },
       'src/core/transfer/transfer.ts': {
         marks: ['keepForUser(', 'keepForUser(', 'staged transcript could not be removed', 'return undefined', 'completing the source task failed', '{   }'],
@@ -215,6 +219,7 @@ describe('a long transfer waits out a dropped link', () => {
     'src/core/transfer/target-base.ts': { count: 3, way: 'packAgainstTarget: called from moveWork (under withLinkWait) and from start-placement\'s setUpOn (its own deadline)' },
     'src/core/transfer/workspace.ts': { count: 4, way: 'moveWorkspace runs under withLinkWait; copyPack is called from waits only (and start-placement)' },
     'src/core/transfer/transfer.ts': { count: 2, way: 'task_transfer: the transcript relay runs under withLinkWait, the workspace through moveWorkspace' },
+    'src/core/transfer/engine-records.ts': { count: 1, way: 'a move\'s Claude Code records (carryEngineRecords), in its prepare: runEngineSwitch runs it under withLinkWait' },
     'src/core/sessions/start-placement.ts': { count: 3, way: 'a first start placed on another host: its own deadline (a start never hangs; task-start.ts runs it under noLinkWait), then it starts where the folder is' },
     'src/core/hosts/host-copy.ts': { count: 1, way: 'host_copy: its own deadline and grant gate; a dropped link answers "Copy it again"' },
     'src/core/subagents/work-copy.ts': { count: 5, way: 'subagent_run with host: placeWorkCopy runs the copy under withLinkWait (2 min), inside the run\'s own deadline' },
@@ -245,6 +250,7 @@ describe('a long transfer waits out a dropped link', () => {
     const WRITERS: Record<string, { count: number; way: string }> = {
       'src/core/transfer/daemon-transfer-client.ts': { count: 2, way: 'relayFile and writeFileInParts, each part through partRetry (part-retry.ts)' },
       'src/core/transfer/transfer.ts': { count: 3, way: 'writeTargetFile: in parts that wait inside a wait; task_transfer writes its transcript under withLinkWait' },
+      'src/core/transfer/engine-records.ts': { count: 1, way: 'a move\'s Claude Code records in prepare, under withLinkWait (runEngineSwitch); each part through partRetry' },
       'src/core/sessions/engine-switch-io.ts': { count: 1, way: 'the switch\'s transcript, in prepare: a move runs it under withLinkWait (runEngineSwitch), a plain switch keeps one try' },
       'src/core/plugins/plugin-host-push.ts': { count: 1, way: 'a plugin\'s hosts.push, its own deadline; no wait: a dropped link fails the push and the target stays as it was' },
       'src/core/hosts/host-mcp-images.ts': { count: 1, way: 'one picture for a tool\'s answer, its own deadline; no wait' },

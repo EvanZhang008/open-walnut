@@ -12747,6 +12747,15 @@ export class SessionRunner {
       // parked, not retried. Without it an unrecognized permanent failure keeps
       // re-attempting (and re-notifying) on every single boot, forever.
       await parkStalePending().catch(() => [])
+      // A trial start delivers nothing (the trial column, boot-policy.ts: it starts, wakes and recovers no session):
+      // a leader switch's trial that sent a queued row to the old machine's daemon answered it from a home not yet
+      // declared there, and that host then kept the new home as a Walnut of its own (it refused the new leader's
+      // stops of the sessions it holds as another Walnut's). The rows wait for the server that leads.
+      const { bootMode } = await import('../core/boot-policy.js')
+      if (bootMode() === 'trial') {
+        log.session.info('startup queue recovery: none in a trial start; the rows wait for the server that leads')
+        return
+      }
       const pendingSessions = await getAllSessionsWithPending()
       for (const sessionId of pendingSessions) {
         log.session.info('recovering pending queue messages on startup', { sessionId })

@@ -78,6 +78,7 @@ const MARKERS: Record<string, { re: RegExp; files: Record<string, { count: numbe
     files: {
       'src/core/sessions/engine-switch.ts': { count: 1, way: 'a move off a host that does not answer but is not gone yet (hostGone): says why and when to try again, never the old 502' },
       'src/core/sessions/task-start.ts': { count: 1, way: 'the same for a start on another host (moveFromLostHost)' },
+      'src/core/org/agents-follow.ts': { count: 1, way: 'an org node\'s move after a leader switch: tried again a minute later, at most three times, then the node stays on the old machine and works there as before' },
       'src/core/sessions/folder-gone.ts': { count: 2, way: 'the folder check needs the host; the answer names task_move' },
       'src/core/sessions/host-start-gate.ts': { count: 1, way: 'the NEW host of a start does not answer: no old session involved' },
       'src/core/hosts/host-gate-body.ts': { count: 1, way: 'the gate code type' },

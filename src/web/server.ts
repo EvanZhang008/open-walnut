@@ -2983,6 +2983,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/health', (await import('./routes/health.js')).healthRouter)
   // A switchable leader's status (core/leader/switch/): mounted only while its permit runs.
   if (leaderPermitHandle) app.use('/api/leader', (await import('./routes/leader-switch.js')).leaderSwitchRouter)
+  if (leaderPermitHandle) app.use('/api/leader', (await import('./routes/agents-follow.js')).agentsFollowRouter)
   app.use('/api/places', (await import('./routes/places.js')).placesRouter)
   app.use('/api/images', imagesRouter)
   app.use('/api/local-image', localImageRouter)
@@ -4228,6 +4229,17 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     if (!IS_EPHEMERAL) setTimeout(() => {
       void import('../core/sessions/engine-switch-watch.js').then((m) => m.resumeEngineSwitches()).catch((err) => {
         log.session.warn('engine switch resume failed', { error: err instanceof Error ? err.message : String(err) })
+      }).then(async () => {
+        // After a switch that committed here, the org nodes left on the old machine move here one at a time
+        // (core/org/agents-follow.ts): after the switches above resumed, so none of theirs is taken twice.
+        if (!leaderPermitHandle || !bootPolicy('session-reconcile')) return
+        // A trial server (a rehearsal's look at this home) never moves anyone here.
+        const { currentLeaderPermit } = await import('../core/leader/switch/boot.js')
+        if (currentLeaderPermit()?.trial !== false) return
+        const { startAgentsFollow } = await import('../core/org/agents-follow.js')
+        void startAgentsFollow(WALNUT_HOME)
+      }).catch((err) => {
+        log.session.warn('leader switch: the org nodes\' follow did not start', { error: err instanceof Error ? err.message : String(err) })
       })
       // A stop its host never confirmed keeps its deadline (core/sessions/session-stop.ts).
       void import('../core/sessions/session-stop.js').then((m) => m.sessionStops.resumeDeadlines()).catch((err) => {

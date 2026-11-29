@@ -239,6 +239,7 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
   'src/core/link-tags-apply.ts': ['once', 'Bus subscriber that tags links only on a person\'s session start or send (a user action), one task write per event; never repeats on its own.'],
   'src/core/notes-watcher.ts': ['stopped', 'fs.watch on the notes and memory dirs with debounce timers feeding the search index (rebuildable); the handle closes the watchers.', 'notesWatcherHandle.stop()'],
   'src/core/org/thread-merged-ids.ts': ['gated', 'One 30s boot timer whose single pass writes the ids of threads merged on another task onto the threads they joined; the pass asks the gate before it starts and before each task, and stopServer clears the timer.'],
+  'src/core/org/agents-follow.ts': ['gated', 'After a switch that committed here, moves the org nodes still on the old machine one at a time (task moves) and writes local/leader-switch/agents-follow.json; its loop asks the gate before each move and between its waits.'],
   'src/core/org/org-autostart.ts': ['once', 'One 60s boot timer that starts org nodes lacking a session once; the handle is thrown away and nothing re-arms.'],
   'src/core/overview-maintainer.ts': ['stopped', 'Bus subscriber on task:created and task:completed that regenerates overviews; stopOverviewMaintainer unsubscribes it.', 'stopOverviewMaintainer()'],
   'src/core/plugin-jobs/index.ts': ['none', 'Debounced bus reconcile and 15s dial retry that only send job sets to daemons; its one local write is a content-hashed bundle in cache/plugin-jobs (rebuildable).'],

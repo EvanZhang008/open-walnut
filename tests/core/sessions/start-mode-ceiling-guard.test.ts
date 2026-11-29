@@ -33,6 +33,7 @@ const MODE_CHANGES = ['patchSession', 'applySessionControl']
 
 /** file -> why its uncapped start calls need no caller's ceiling (one reason per file, with the count). */
 const NOT_A_SESSIONS_START: Record<string, { count: number; why: string }> = {
+  'src/core/org/agents-follow.ts': { count: 1, why: 'Walnut moves an org node to a new leader by itself; no session asks for it, and the move keeps the node\'s own mode' },
   'src/core/org/org-autostart.ts': { count: 1, why: 'Walnut starts Main or a VP by itself; no session asks for it' },
   'src/core/routines/run-start-deps.ts': { count: 2, why: 'a routine or watcher run names no mode; the engine settings decide it' },
   'src/core/sessions/mobile-launch.ts': { count: 1, why: 'the companion relay: the primary sees no calling session across the bridge' },

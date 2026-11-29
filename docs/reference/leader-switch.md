@@ -571,6 +571,65 @@ Not carried: `file-history/<sid>/` (checkpoints keyed by the old machine's absol
 the switch does not work after it), `session-env/`, debug logs. A process that is no session (a `host_exec` command, a
 trigger check script, a terminal) is not stopped; what it writes in the old home after the final batch stays there.
 
+### Org nodes follow the leader
+
+A VP or lead runs in its own task folder, outside the data home, so the switch itself leaves it where it ran: on the
+old leader's own daemon, which is a host of the new leader now (the row's host key is the old machine's,
+`session-hosts.ts`). Once the switch committed, the new leader moves each such node onto its own daemon, one at a time
+(`src/core/org/agents-follow.ts`, started by the boot right after its engine switches resumed, only with this
+experiment on). The server runs from `promoted` on and the commit may land after that boot: the job waits for it
+(`committedHere`, as the moved sessions' records do), and a rollback or a stop ends it with nothing moved:
+
+- **Which:** every lead (a VP is one) whose conversation is on the old machine's host key. The promotion records that
+  key (`promoted.json` `oldMachineHost`: the target's reverse standby host). Main and the other sessions in the data home
+  moved with the switch ([Sessions in the data home](#sessions-in-the-data-home)); a router's area conversation runs on
+  the leader's own daemon already and is not moved; any other task stays where it runs.
+- **How:** the task move (`task_move`, `engine-switch.ts`) to this machine's own daemon, with Claude Code's own records
+  (`carryRecords`, `src/core/transfer/engine-records.ts`): the folder's memory placed under the new folder (a file
+  already there is set aside as `<name>.before-<move>`, never written over; `MEMORY.md` keeps the lines only the target
+  had) and checked by sha256; the old session's raw transcript, its subagents' transcripts and tool results, and its
+  task list in the move's folder; the open task items, the plans and pictures the conversation names and its own
+  crons (CronCreate) named in the new session's context; the folder's `.claude/scheduled_tasks.json` on the new host
+  and set aside on the old one once the new session holds the task (only when the new folder has none of its own, or
+  the same: a different one there keeps the old host's where it is, said in the context). The archive's copies (the
+  sidecar, pictures) stop after 90 s, as the task's messages wait meanwhile; the rest stays on the old host, named.
+  Not carried pieces are named, never silent; this server's stop ends the carry and pauses the move for the next boot. The
+  move's transcript that cannot be written stops the move. The new session starts with no message: the node's next
+  message reads the carried context (a new session id, the conversation as text: tier 1 of the design).
+- **Order:** one new move at a time, never beside one that runs; an idle node before one in a turn, whose move waits
+  for the turn's end (the engine switch's own wait), never cuts it, and holds no other node up meanwhile (so once that
+  turn ends, its move may run beside a later node's). A trial server never runs it. The old machine's link is waited for first: never a move
+  from a "lost" host, which would leave the work behind. A node that could not move (refused, or after three tries of
+  a failure that may pass, by its refusal's code) stays on the old machine, working as before, with why.
+- **Never two of it:** a start whose answer was lost is stopped through its owner before the old session comes back
+  (`engine-switch-records.ts stopInDoubtStart`); until its owner confirms, the move stays in flight: no message goes to
+  either session (they wait on the old one, held for the move) and the task starts nothing. A boot that finds such a
+  start of a cut move holds the move in flight the same way (`holdInDoubtMove`): its rows stay with it, never put on
+  the old session by the sweep. The boot also stops a cut start the run had already let go of (its id only among the
+  task's `legacy_session_ids`), for every switch, not only these: one it cannot stop now fails a plain switch instead of
+  running it again beside it.
+- **Stops on the old machine:** the new leader stops a node's old CLI through the old machine's daemon, which takes
+  it only from the same Walnut (the home move the switch declares there). The switch's trial start therefore
+  delivers no queued message (the session runner's startup recovery is off in a trial): a trial that sent one to the
+  old machine's daemon did it from a home not declared there yet, that daemon kept the new home as a Walnut of its
+  own (`own_record_same`), and refused every later stop of its sessions as another Walnut's (`other_walnut`).
+- **Record and status:** `local/leader-switch/agents-follow.json` (machine data, never copied): each node's state,
+  so a restart goes on where it was; `walnut leader switch --status` prints it (`agents`), and
+  `GET /api/leader/agents-follow` answers it.
+- **Back:** a switch back moves them back the same way; the memory the folder had there is set aside, never lost.
+
+Rehearsed with real servers and daemons and the mock CLI (`--remote --only org-nodes`,
+`scripts/leader-switch/org-follow-rehearsal.ts`): a VP and a lead (mid-turn) on A, a plain task beside them, the switch,
+the VP moved at once, the lead after its turn, the message queued for it during that turn answered once (the old CLI
+had it already and answered it as the turn ended, before the move) and in the new session's context, the plain task
+still on A,
+and the switch back. That the new session reads the placed memory and the carried conversation was checked once by
+hand on the real Claude Code (2.1.322), with fake data.
+
+Not built: the second tier (the new session continues the old transcript itself, `--resume` of a placed copy) and a
+copy of the org nodes' Claude Code records kept with the standby between switches (if the old machine is lost, a
+node's conversation comes only from Walnut's own copy, `task_move` from a lost host).
+
 ### Switch notes
 
 Each job writes a note at its steps (`handed-over`, `waiting-mark`, `stopped`, `committed`,
@@ -2004,6 +2063,10 @@ outcome adds up to 20 ms). Way c on loopback measured median 102 ms the same day
 witness, above).
 
 ## Not built yet
+
+- **Org nodes: the first tier only** ([Org nodes follow the leader](#org-nodes-follow-the-leader)): each moves as a new
+  session with its conversation as text and Claude Code's records beside it; no continuation of the original transcript,
+  and no standby copy of their records between switches.
 
 - **Sessions in the data home: no check of the new machine's Claude Code version.** A session moves to the new
   leader's Claude Code whatever its version ([Sessions in the data home](#sessions-in-the-data-home)).

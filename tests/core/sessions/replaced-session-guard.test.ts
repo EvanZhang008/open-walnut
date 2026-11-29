@@ -41,6 +41,7 @@ describe('one live session after a move or switch: every path goes through the o
   it('every entry that moves or switches a task goes through the funnel', () => {
     // A new entry is fine as long as it calls the funnel; one that starts a session itself fails above.
     expect(grep(/\b(requestEngineSwitch|runEngineSwitch)\(/)).toEqual([
+      'src/core/org/agents-follow.ts',
       'src/core/sessions/engine-switch-watch.ts',
       'src/core/sessions/engine-switch.ts',
       'src/core/sessions/task-start.ts',

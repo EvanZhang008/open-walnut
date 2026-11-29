@@ -34,6 +34,7 @@ import { DEFAULT_PERMIT_PARAMS, type PermitParams } from '../../src/core/leader/
 import { witnessHoldMs } from '../../src/core/leader/permit/rules.js'
 import { computeExpectedDaemonVersion } from '../../src/providers/daemon-version-check.js'
 import { ioAt } from './machine-io.js'
+import { orgNodes, type OrgKit } from './org-follow-rehearsal.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const last = (out: string, n = 3) => out.trim().split('\n').slice(-n).join(' | ')
@@ -1548,6 +1549,17 @@ async function homeSessions(x: Ctx): Promise<void> {
   }
 }
 
+/** The org-node scenario's helpers (org-follow-rehearsal.ts): this file's own, passed in. */
+function orgKit(x: Ctx): OrgKit {
+  return {
+    c: x.c, w: x.w, roles: x.roles, waitFor, sessionOn: (m, sid) => sessionOn(x.w, m, sid),
+    turnAnswered: (m, taskId, sid, message) => turnAnswered(x.w, m, taskId, sid, message),
+    echoes: (m, sid, words) => echoesWith(x.w, m, sid, words),
+    writeAndBatch: (label) => writeAndBatch(x, label), runSwitch: (label) => runSwitch(x, label),
+    daemonDir: (m) => x.w.daemons[keyOf(x.w, m)].dir, text, exists, write, ls, cliPidOf, pidAlive, transcriptHas,
+  }
+}
+
 const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['forwarded', forwarded],
   ['net-miss', netMiss],
@@ -1560,6 +1572,7 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['trial-fails', trialFails],
   ['kills', kills],
   ['home-sessions', homeSessions],
+  ['org-nodes', (x) => orgNodes(orgKit(x))],
   ['standby-behind', standbyBehind],
   ['measure', measure],
 ]

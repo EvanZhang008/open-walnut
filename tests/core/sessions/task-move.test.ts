@@ -58,6 +58,8 @@ const W = vi.hoisted(() => {
     changesFail: false,
     /** Every transfer.pack the daemons ran: where, and with which of the base options. */
     packs: [] as Array<{ cwd: string; haves: boolean; noBundle: boolean }>,
+    /** fs.writePart of the move's transcript.md fails (a full disk on the target). */
+    failTranscript: false,
   };
 });
 
@@ -190,10 +192,13 @@ import { MOVE_HELD_REASON } from '../../../src/core/sessions/engine-switch-io.js
 import { __setHostProbeForTesting } from '../../../src/core/sessions/host-lost.js';
 import { writeHistoryCache, flushHistoryCacheWrites, readHistoryCache } from '../../../src/core/history-disk-cache.js';
 import { __setOwnerViewForTesting } from '../../../src/core/sessions/replaced-session.js';
-import { runEngineSwitch } from '../../../src/core/sessions/engine-switch.js';
+import { runEngineSwitch, isSwitching, movingFrom } from '../../../src/core/sessions/engine-switch.js';
 import { markServerStopping, noteServerStopReason, resetServerStopping } from '../../../src/core/server-stopping.js';
 import { __setLinkWaitPollForTesting } from '../../../src/core/transfer/link-wait.js';
 import { markLinkFailure } from '../../../src/providers/link-failure.js';
+import { __setRecordsIoForTesting } from '../../../src/core/transfer/engine-records.js';
+import { __setInDoubtWaitForTesting } from '../../../src/core/sessions/engine-switch-records.js';
+import { folderRecordsIo, type FolderHosts } from '../../helpers/records-io.js';
 
 const gitconfig = path.join(W.root, 'gitconfig');
 fs.writeFileSync(gitconfig, '[user]\n\tname = Mover\n\temail = mover@example.com\n[init]\n\tdefaultBranch = main\n')
@@ -225,7 +230,9 @@ function daemonFor(host: string): TransferConn {
         case 'transfer.apply': return W.failApply ? { ok: false, error: 'clone: the network is down', code: 'apply_failed' } : answer(() => pack.apply(p));
         case 'transfer.clear': return answer(() => pack.clear(p));
         case 'transfer.recent': return answer(() => pack.recent(p));
-        case 'fs.writePart': return answer(() => core.writePart(p, { boundHome: null, origin: null }));
+        case 'fs.writePart':
+          if (W.failTranscript && String(p.path).endsWith('/transcript.md')) return { ok: false, error: 'no space left on device', code: 'no_space' };
+          return answer(() => core.writePart(p, { boundHome: null, origin: null }));
         case 'fs.find': return { ok: true, files: [] };
         case 'fs.readRange': {
           const f = expand(String(p.path));
@@ -292,7 +299,7 @@ beforeEach(async () => {
   for (const h of Object.values(W.homes)) { fs.rmSync(h, { recursive: true, force: true }); fs.mkdirSync(h, { recursive: true }); }
   W.owner.clear(); W.stopRefused.clear(); W.stopsAtStart.length = 0;
   __setOwnerViewForTesting(async (rec) => W.owner.get(rec.claudeSessionId) ?? null);
-  W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.gate = null; W.failList = false; W.failApply = false;
+  W.starts.length = 0; W.stops.length = 0; W.failStart = false; W.failWith = null; W.stopAtStart = false; W.history = {}; W.changes = []; W.changesFail = false; W.packs = []; W.gate = null; W.failList = false; W.failApply = false; W.failTranscript = false;
   await mutateStore((st) => { st.queues = {}; }, false, true);
   __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
   // Each host's daemon answers fs.stat for its own folders only (both live on this machine).
@@ -1398,6 +1405,23 @@ describe('task_move cut short by this server\'s stop (a deploy)', () => {
     expect((await getSessionByClaudeId(sid))?.supersededBy).toBe(nextSid);
   }, 180_000);
 
+  it('a start the stop cut off that the task already let go of (its detach landed) is stopped through its owner before the rerun too', async () => {
+    const { taskId } = await taskInSharedCheckout();
+    const cutSid = `moved-sid-${W.nextSid + 1}`;
+    W.stopAtStart = true;
+    await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', message: 'Carry on.', source: 'test' }))
+      .rejects.toMatchObject({ code: 'server_restarting' });
+    W.stopAtStart = false;
+    // The start never answered with its id, and the task let it go: only the task's legacy ids name it.
+    expect((await getTask(taskId)).engine_switch?.interrupted?.unconfirmed_start?.session_id).toBeUndefined();
+    expect((await getTask(taskId)).legacy_session_ids).toContain(cutSid);
+    expect((await taskConversation(taskId))?.claudeSessionId).not.toBe(cutSid);
+    await reboot(taskId);
+    expect(W.stops).toContain(cutSid);
+    expect(W.stops.indexOf(cutSid)).toBeLessThan(W.stopsAtStart[1].length);
+    expect(W.starts).toHaveLength(2);
+  }, 180_000);
+
   it('is paused, not failed, says so plainly, and runs again by itself at the next boot without making its work twice', async () => {
     const { taskId, sid, clone } = await taskInSharedCheckout();
     const head = git(clone, ['rev-parse', 'HEAD']);
@@ -1531,4 +1555,156 @@ describe('task_move through a dropped link', () => {
     expect(fs.existsSync(path.join(shared, 'own.txt'))).toBe(true);
     expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done' });
   }, 120_000);
+});
+
+describe('task_move carrying Claude Code\'s own records (an org node following a new leader)', () => {
+  const SID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const enc = (p: string) => p.replace(/[^a-zA-Z0-9]/g, '-');
+  let io: FolderHosts;
+
+  beforeEach(() => {
+    io = { homes: W.homes, writes: [] };
+    __setRecordsIoForTesting(folderRecordsIo(io));
+    __setInDoubtWaitForTesting(50);
+  });
+  afterEach(() => { __setRecordsIoForTesting(null); __setInDoubtWaitForTesting(null); });
+
+  /** A VP whose session runs in its own task directory, with Claude Code's records of that folder on this Mac. */
+  async function vpInTaskDir(): Promise<{ taskId: string; taskDir: string }> {
+    const { task } = await addTask({ title: 'Walnut VP', project: 'Marina' } as never);
+    const taskDir = `${W.homes.__local__}/tasks/${task.id}`;
+    write(path.join(taskDir, 'brief.md'), '# what the VP keeps\n');
+    write(path.join(taskDir, '.claude', 'scheduled_tasks.json'), '[{"id":"c1","cron":"0 9 * * *","prompt":"morning check"}]');
+    const proj = path.join(W.homes.__local__, '.claude', 'projects', enc(taskDir));
+    write(path.join(proj, `${SID}.jsonl`), '{"type":"user","uuid":"u1"}\n');
+    write(path.join(proj, 'memory', 'MEMORY.md'), '- [Codename](codename.md)\n');
+    write(path.join(proj, 'memory', 'codename.md'), 'The codename is LARCH.\n');
+    write(path.join(W.homes.__local__, '.claude', 'tasks', SID, '1.json'), JSON.stringify({ id: '1', subject: 'Reply to the lead', status: 'pending' }));
+    fs.mkdirSync(path.join(W.homes.cloud, '.claude'), { recursive: true });
+    await createSessionRecord(SID, task.id, 'Marina', taskDir);
+    await updateSessionRecord(SID, { process_status: 'idle', messageCount: 2 } as never);
+    W.history[SID] = [
+      { role: 'user', text: 'Remember the codename', timestamp: '2026-11-29T01:00:00Z' },
+      { role: 'assistant', text: 'Noted: LARCH.', timestamp: '2026-11-29T01:01:00Z', tools: [{ name: 'CronCreate', input: { cron: '*/30 * * * *', prompt: 'watch CI', recurring: true } }] } as never,
+    ];
+    return { taskId: task.id, taskDir };
+  }
+
+  it('memory lands under the new folder, the raw transcript and task list ride along, and the new session is told; the old cron file is set aside', async () => {
+    const { taskId, taskDir } = await vpInTaskDir();
+    const r = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'leader-follow', carryRecords: true });
+    expect(r.state).toBe('done');
+    const sw = (await getTask(taskId)).engine_switch!;
+    expect(sw).toMatchObject({ state: 'done', move: true, carry_records: true });
+    expect(sw.records?.memory).toMatchObject({ files: 2, placed: 2, verified: true });
+    expect(sw.records?.missed).toEqual([]);
+    const cloudDir = `${W.homes.cloud}/tasks/${taskId}`;
+    const mem = path.join(W.homes.cloud, '.claude', 'projects', enc(cloudDir), 'memory');
+    expect(fs.readFileSync(path.join(mem, 'codename.md'), 'utf8')).toBe('The codename is LARCH.\n');
+    expect(fs.readFileSync(sw.records!.transcript!.path, 'utf8')).toContain('"u1"');
+    // No message: the new session reads the carried context with its next one.
+    const rec = await getSessionByClaudeId(r.sessionId!);
+    const ctx = rec?.switchContext?.text ?? '';
+    expect(ctx).toContain(mem);
+    expect(ctx).toContain('#1 [pending] Reply to the lead');
+    expect(ctx).toContain('watch CI');
+    expect(ctx).toContain('Noted: LARCH.');
+    // The folder's crons came with its work, and the old folder holds them no more.
+    expect(fs.readFileSync(path.join(cloudDir, '.claude', 'scheduled_tasks.json'), 'utf8')).toContain('morning check');
+    expect(fs.existsSync(path.join(taskDir, '.claude', 'scheduled_tasks.json'))).toBe(false);
+    expect(fs.readdirSync(path.join(taskDir, '.claude')).some((n) => n.startsWith('scheduled_tasks.json.moved-'))).toBe(true);
+    // The old host keeps its records as they were.
+    expect(fs.existsSync(path.join(W.homes.__local__, '.claude', 'projects', enc(taskDir), 'memory', 'codename.md'))).toBe(true);
+  }, 120_000);
+
+  it('neither asked nor the experiment on: the move carries none of it, as before', async () => {
+    const { taskId } = await vpInTaskDir();
+    const r = await requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'test' });
+    expect(r.state).toBe('done');
+    const sw = (await getTask(taskId)).engine_switch!;
+    expect(sw.carry_records).toBeUndefined();
+    expect(sw.records).toBeUndefined();
+    expect(io.writes).toEqual([]);
+  }, 120_000);
+
+  it('the transcript that cannot be written stops the move: nothing starts and the task stays on its session', async () => {
+    const { taskId } = await vpInTaskDir();
+    W.failTranscript = true;
+    await expect(requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'leader-follow', carryRecords: true }))
+      .rejects.toMatchObject({ code: 'transcript_not_written' });
+    expect(W.starts).toHaveLength(0);
+    expect((await taskConversation(taskId))?.claudeSessionId).toBe(SID);
+    expect((await getSessionByClaudeId(SID))?.archived).toBeFalsy();
+  }, 120_000);
+
+  it('a start in doubt: the old session stays stopped while the new one may run, then comes back once its owner confirms the stop', async () => {
+    const { taskId } = await vpInTaskDir();
+    const next = `moved-sid-${W.nextSid + 1}`;
+    W.failStart = true;
+    W.failWith = new Error('the start\'s answer was lost');
+    W.stopRefused.add(next);
+    W.owner.set(next, { alive: true, hold: 'idle' });
+    const run = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'leader-follow', carryRecords: true });
+    run.catch(() => {});
+    for (let i = 0; i < 200 && W.stops.filter((s) => s === next).length < 2; i++) await new Promise((r) => setTimeout(r, 25));
+    expect(W.stops.filter((s) => s === next).length).toBeGreaterThanOrEqual(2);
+    // Meanwhile: the old session is not the task's again, and the move is still in flight.
+    expect((await getSessionByClaudeId(SID))?.archived).toBe(true);
+    expect((await getTask(taskId)).engine_switch?.state).toBe('switching');
+    W.stopRefused.delete(next);
+    await expect(run).rejects.toMatchObject({ code: 'start_failed' });
+    expect((await getSessionByClaudeId(SID))?.archived).toBeFalsy();
+    expect((await taskConversation(taskId))?.claudeSessionId).toBe(SID);
+  }, 120_000);
+
+  it('cut by a restart with its start in doubt: the boot keeps the old session stopped until the start is, then the move runs again', async () => {
+    const { taskId } = await vpInTaskDir();
+    const cutSid = `moved-sid-${W.nextSid + 1}`;
+    // Its owner does not confirm the cut start's stop, before the restart and after it.
+    W.stopRefused.add(cutSid);
+    W.owner.set(cutSid, { alive: true, hold: 'idle' });
+    W.stopAtStart = true;
+    // A message comes while the cut run starts its new session: held for the move.
+    let open!: () => void;
+    W.gate = new Promise<void>((r) => { open = r; });
+    const cut = requestEngineSwitch({ taskId, engine: 'claude', host: 'cloud', source: 'leader-follow', carryRecords: true });
+    await vi.waitFor(() => expect(W.starts).toHaveLength(1), { timeout: 60_000, interval: 50 });
+    const before = await sendMessageToSession(SID, 'Sent during the cut run.', { source: 'ui', taskId });
+    open();
+    await expect(cut).rejects.toMatchObject({ code: 'server_restarting' });
+    W.gate = null;
+    W.stopAtStart = false;
+    expect((await getTask(taskId)).engine_switch?.interrupted?.unconfirmed_start).toBeTruthy();
+    resetServerStopping();
+    __setTransferConnectionResolverForTesting(async (host) => (W.homes[host] ? [daemonFor(host)] : []));
+    const { resumeEngineSwitches } = await import('../../../src/core/sessions/engine-switch-watch.js');
+    expect(await resumeEngineSwitches()).toBe(1);
+    // Its first look found the start still in doubt and said so on the task.
+    await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.error).toContain('was not confirmed'); }, { timeout: 30_000, interval: 50 });
+    expect((await getSessionByClaudeId(SID))?.archived).toBe(true);
+    expect((await getTask(taskId)).engine_switch?.state).toBe('switching');
+    expect(W.starts).toHaveLength(1);
+    // Held as a move in flight while it waits: no start of the task goes ahead, a new message is held too, and
+    // nothing is put on the old session to run (the sweep leaves the cut run's rows to the move).
+    expect(isSwitching(taskId)).toBe(true);
+    expect(movingFrom({ taskId })).toBe(SID);
+    const during = await performSessionSend({ to: taskId, text: 'Sent while the start is in doubt.', expectReply: false });
+    expect(during.targetSessionId).toBe(SID);
+    const { settleStrandedTransits } = await import('../../../src/core/session-queue-transit.js');
+    await settleStrandedTransits({ switches: true });
+    const onOld = (await getStore()).queues[SID] ?? [];
+    expect(onOld.filter((r) => r.parkedReason !== MOVE_HELD_REASON)).toEqual([]);
+    // The owner confirms: the old session is the task's for a moment, and the move runs again to its end.
+    W.stopRefused.delete(cutSid);
+    await vi.waitFor(async () => { expect((await getTask(taskId)).engine_switch?.state).toBe('done'); }, { timeout: 60_000, interval: 250 });
+    expect(W.starts).toHaveLength(2);
+    expect(isSwitching(taskId)).toBe(false);
+    const done = (await getTask(taskId)).engine_switch!;
+    expect(done.records?.memory?.verified).toBe(true);
+    // Both messages went with the task, once each.
+    const queued = (await getStore()).queues[done.session_id!] ?? [];
+    expect(queued.filter((r) => r.id === before.id)).toHaveLength(1);
+    expect(queued.filter((r) => String(r.message).includes('Sent while the start is in doubt.'))).toHaveLength(1);
+    expect((await getStore()).queues[SID] ?? []).toEqual([]);
+  }, 180_000);
 });

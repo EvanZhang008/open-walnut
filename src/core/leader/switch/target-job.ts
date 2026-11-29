@@ -394,7 +394,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
             const refusal = await (o.serviceLeadRefusal ?? serviceLeadRefusalHere)()
             if (refusal) fail(refusal)
           }
-          if (readPromoted(s.targetHome)?.state !== 'led') writePromoted(s.targetHome, { switchId: s.id, state: 'promoted', from: s.sourceHome, ...onHosts, at: new Date().toISOString() })
+          if (readPromoted(s.targetHome)?.state !== 'led') writePromoted(s.targetHome, { switchId: s.id, state: 'promoted', from: s.sourceHome, ...onHosts, ...(s.reverseStandbyHost ? { oldMachineHost: s.reverseStandbyHost } : {}), at: new Date().toISOString() })
           // A commit start began inside the window may take a little past it to reach its majority; none starts after it.
           const until = Math.min(Date.now() + takeBackMs(settings), deadline + COMMIT_GRACE_MS)
           while (!committed && Date.now() < until) {
@@ -417,7 +417,7 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           }
           s.commit = committed!.number
           diesAt('after-commit-majority')
-          writePromoted(s.targetHome, { switchId: s.id, state: 'led', from: s.sourceHome, ...onHosts, at: new Date().toISOString() })
+          writePromoted(s.targetHome, { switchId: s.id, state: 'led', from: s.sourceHome, ...onHosts, ...(s.reverseStandbyHost ? { oldMachineHost: s.reverseStandbyHost } : {}), at: new Date().toISOString() })
           appendHistory(s.targetHome, { switchId: s.id, from: s.from, to: s.to, committedAt: new Date().toISOString(), record: s.commit })
           save('role', `record ${s.commit} at a majority: ${s.to} holds the write permission, ${s.from} never acts again`)
           await note('committed')

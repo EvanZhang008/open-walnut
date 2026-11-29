@@ -133,7 +133,15 @@ async function tellExpired(taskId: string, sw: EngineSwitchState, error: string)
  * short (a deploy) is such a one: it kept `switching` (engine-switch-restart.ts) and keeps its
  * `interrupted` note, whose pieces already set up the rerun reuses.
  */
-export async function resumeEngineSwitches(): Promise<number> {
+export function resumeEngineSwitches(): Promise<number> {
+  // One pass at a time: a hold's end (a start in doubt now stopped) asks for one while another may run.
+  const run = passes.then(resumePass, resumePass);
+  passes = run.catch(() => 0);
+  return run;
+}
+let passes: Promise<unknown> = Promise.resolve();
+
+async function resumePass(): Promise<number> {
   try {
     return await resumeSwitches();
   } finally {
@@ -222,6 +230,18 @@ async function resumeSwitches(): Promise<number> {
       // A start the cut run made that never confirmed is stopped through its owner first: one that
       // may still run keeps the switch from running again (two CLIs would share the work).
       const live = sw.interrupted ? await endUnconfirmedStarts(task.id, sw, holding) : null;
+      if (live && sw.carry_records) {
+        // A move that carries the engine's records never puts the old session back while its new one may run
+        // (engine-switch-records.ts): it waits for the owner's stop, then this resume runs again for it.
+        log.session.warn('engine switch: a cut start may still run; the move waits for its stop before the old session comes back', { taskId: task.id, switchId: sw.id, why: live });
+        // Held as a move in flight meanwhile (holdInDoubtMove): messages wait, no start goes ahead, its transit stays.
+        const start = sw.interrupted?.unconfirmed_start;
+        const [{ stopInDoubtStart }, { holdInDoubtMove }] = await Promise.all([import('./engine-switch-records.js'), import('./engine-switch.js')]);
+        let ended!: Promise<void>;
+        await holdInDoubtMove(task.id, sw, () => (ended = stopInDoubtStart(task.id, sw, start?.session_id ?? holding, start?.since ?? sw.at)));
+        void ended?.then(() => resumeEngineSwitches()).catch(() => { /* this server stops: the next boot looks again */ });
+        continue;
+      }
       const old = await getSessionByClaudeId(sw.from_session_id).catch(() => null);
       if (old?.archived) await updateSessionRecord(old.claudeSessionId, { archived: false, archive_reason: undefined }).catch(() => {});
       if (old) {

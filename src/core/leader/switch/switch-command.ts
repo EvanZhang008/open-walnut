@@ -281,6 +281,10 @@ export async function switchStatus(o: { home: string; env?: NodeJS.ProcessEnv })
     source: source ? { id: source.id, from: source.from, to: source.to, step: source.step, running: lockHolder(lock), handover: source.handover ?? null, commit: source.commit ?? null, startedBy: source.startedBy ?? null, rollbackWhy: source.rollbackWhy ?? null, last: source.log.at(-1) ?? null } : null,
     targets,
   }
+  // The org nodes following this home's lead after a switch (org/agents-follow.ts), when one ran here.
+  const { readFollow } = await import('../../org/agents-follow.js')
+  const follow = readFollow(home)
+  if (follow) out.agents = { switchId: follow.switchId, from: follow.oldMachine, done: !!follow.doneAt, nodes: follow.nodes.map((n) => ({ title: n.title, state: n.state, ...(n.why ? { why: n.why } : {}), ...(n.records ? { memory: n.records.memory, missed: n.records.missed.length } : {}) })) }
   // The witnesses as THIS machine reads them (its own ways, or its running server), and the newest note of each machine.
   const { makeWitnessReader } = await import('./witness-reader.js')
   const { LocalSide } = await import('./side.js')

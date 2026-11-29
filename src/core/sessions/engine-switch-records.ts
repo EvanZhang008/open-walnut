@@ -1,0 +1,95 @@
+/**
+ * A move that carries Claude Code's own records of the session's folder (transfer/engine-records.ts):
+ * whether it does, and how its new session's start is settled when its answer was lost.
+ *
+ * A move carries them when its asker says so (an org node following a new leader: org/agents-follow.ts)
+ * or the `move_carries_engine_data` experiment is on, decided once when the move is asked for and kept on
+ * the switch (`carry_records`), so a move that waits for its turn or runs again after a restart does the
+ * same. Only between Claude Code sessions: another engine keeps its records elsewhere.
+ *
+ * Such a move never puts the old session back while its new one may still run (design: leader switch,
+ * section 11, "结果不明就暂停，不恢复旧会话、不重发"). A start whose answer did not come (a lost link, a
+ * timeout) is stopped through its owner first, and the move stays in flight meanwhile: messages for the
+ * task wait on the old session (MOVE_HELD), no start of the task goes ahead, and nothing goes to either
+ * session. The check is tried again until its owner confirms (this server's stop ends the wait: the next
+ * boot stops the start, engine-switch-restart.ts); then the move fails the usual way and the old session
+ * is the task's again.
+ */
+import { log } from '../../logging/index.js';
+import type { EngineSwitchState, SessionEngine, SessionRecord } from '../types.js';
+import { resolveEngine } from '../agents/engine-registry.js';
+import { interruptedByShutdown, isServerStopping, ServerStoppingError } from '../server-stopping.js';
+
+/** Whether a move asked for now carries the records: asked by the move, or the experiment is on. */
+export async function carryRecordsWanted(asked: boolean | undefined): Promise<boolean> {
+  if (asked) return true;
+  try {
+    const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')]);
+    return experimentalEnabled((await getConfig()).experimental, 'move_carries_engine_data');
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this run of `state` carries them: a move between Claude Code sessions that asked for it. */
+export function carriesRecords(state: Pick<EngineSwitchState, 'move' | 'carry_records' | 'from_host_lost'>, from: SessionEngine | undefined, to: SessionEngine): boolean {
+  return !!state.move && !!state.carry_records && !state.from_host_lost && resolveEngine(from) === 'claude' && resolveEngine(to) === 'claude';
+}
+
+let FIRST_WAIT_MS = 5_000;
+/** Tests: the first wait between checks of a start in doubt. */
+export function __setInDoubtWaitForTesting(ms: number | null): void { FIRST_WAIT_MS = ms ?? 5_000; }
+const MAX_WAIT_MS = 5 * 60_000;
+
+/**
+ * A new session whose start was not confirmed (`sid`, or with no id every session of the task started since
+ * `since`) is stopped through its owner before the old session comes back; tried until confirmed. Throws only
+ * this server's stop (the caller pauses the move for the next boot).
+ */
+export async function stopInDoubtStart(taskId: string, state: EngineSwitchState, sid: string | undefined, since: string, o: { sleep?: (ms: number) => Promise<void>; stopping?: () => boolean } = {}): Promise<void> {
+  const { endUnconfirmedStarts } = await import('./engine-switch-restart.js');
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => { setTimeout(r, ms).unref?.(); }));
+  const stopping = o.stopping ?? isServerStopping;
+  const probe: EngineSwitchState = { ...state, interrupted: { at: since, by: '', cause: 'start not confirmed', unconfirmed_start: { ...(sid ? { session_id: sid } : {}), since } } };
+  let wait = FIRST_WAIT_MS;
+  for (let n = 1; ; n++) {
+    const why = await endUnconfirmedStarts(taskId, probe).catch((err: unknown) => {
+      if (interruptedByShutdown(err)) throw err;
+      return err instanceof Error ? err.message : String(err);
+    });
+    if (why === null) {
+      if (n > 1) log.session.info('task move: the start in doubt is stopped; the old session is the task\'s again', { taskId, switchId: state.id, sessionId: sid, tries: n });
+      return;
+    }
+    if (stopping()) throw new ServerStoppingError();
+    if (n === 1 || n % 10 === 0) {
+      log.session.warn('task move: its new session\'s start is in doubt and it cannot be stopped yet; the move waits (the old session stays stopped, messages wait)', { taskId, switchId: state.id, sessionId: sid, why, tries: n });
+      await noteInDoubt(taskId, state, why).catch(() => {});
+    }
+    await sleep(wait);
+    wait = Math.min(wait * 2, MAX_WAIT_MS);
+  }
+}
+
+/** The task says why its move waits (its switch stays `switching`; the panel and task_get read `error`). */
+async function noteInDoubt(taskId: string, state: EngineSwitchState, why: string): Promise<void> {
+  const { updateTaskRaw } = await import('../task-manager.js');
+  const text = `The new session's start on ${state.to.host ?? 'the new host'} was not confirmed, and it cannot be stopped yet (${why}). `
+    + 'The move waits until it can tell: the old session stays stopped and messages wait, so the task never runs twice. It checks again by itself.';
+  await updateTaskRaw(taskId, (cur) => (cur.engine_switch?.id === state.id && cur.engine_switch.state === 'switching'
+    ? { engine_switch: { ...cur.engine_switch, error: text } } : null), { source: 'engine-switch', emitEvent: true });
+}
+
+/** The move's records carried for the old session, with its context's lines (engine-switch.ts prepare). */
+export async function carryForMove(o: {
+  old: SessionRecord; state: EngineSwitchState; host: string; cwd: string; sourceTaskDir?: string;
+  messages: Parameters<typeof import('../transfer/engine-records.js').carryEngineRecords>[0]['messages'];
+}) {
+  const { carryEngineRecords } = await import('../transfer/engine-records.js');
+  const { normalizeHost } = await import('../transfer/planner.js');
+  return carryEngineRecords({
+    sessionId: o.old.claudeSessionId, sourceHost: normalizeHost(o.old.host), targetHost: o.host,
+    sourceCwd: o.old.cwd ?? o.state.from_cwd ?? '', targetCwd: o.cwd, ...(o.sourceTaskDir ? { sourceTaskDir: o.sourceTaskDir } : {}),
+    moveId: `xf-${o.state.id.replace(/^es-/, '')}`, messages: o.messages,
+  });
+}

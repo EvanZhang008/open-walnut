@@ -105,7 +105,8 @@ export function tookOver(rec: Pick<SessionRecord, 'engineSwitch' | 'resumedBySwi
 /**
  * Stop, through their owners, the sessions a cut switch started that never confirmed: the one it
  * named, the one the task holds now when that never took over, and any other of the task started
- * since the start was asked for. Each is let go of by the task. Null when all are stopped; else why
+ * since the start was asked for, linked to it still or already let go of (detached). Each is let go
+ * of by the task. Null when all are stopped; else why
  * one may still run (then the switch must not run again: two CLIs would share the work).
  */
 export async function endUnconfirmedStarts(taskId: string, sw: EngineSwitchState, holding?: string): Promise<string | null> {
@@ -114,6 +115,16 @@ export async function endUnconfirmedStarts(taskId: string, sw: EngineSwitchState
   const { endReplacedSession } = await import('./replaced-session.js');
   const start = sw.interrupted?.unconfirmed_start;
   const rows = await tracker.getSessionsForTask(taskId).catch(() => [] as SessionRecord[]);
+  // A start the cut run already let go of (detached: its id is among the task's legacy ones) may still run too.
+  if (start) {
+    const { getTask } = await import('../task-manager.js');
+    const legacy = (await getTask(taskId).catch(() => null))?.legacy_session_ids ?? [];
+    for (const sid of legacy) {
+      if (rows.some((r) => r.claudeSessionId === sid)) continue;
+      const r = await tracker.getSessionByClaudeId(sid).catch(() => null);
+      if (r && !r.taskId && r.legacyTaskId === taskId) rows.push(r);
+    }
+  }
   const ids = new Set<string>([...(start?.session_id ? [start.session_id] : []), ...(holding ? [holding] : [])]);
   for (const r of rows) {
     if (start && r.claudeSessionId !== sw.from_session_id && !r.supersededBy && (r.startedAt ?? '') >= start.since && !tookOver(r, sw)) ids.add(r.claudeSessionId);
