@@ -34,7 +34,7 @@ import { machineHold } from '../lib/machine-hold.js'
 import { DATA_COPY_MARKER } from '../core/remote-sync-isolation.js'
 import { ownerGone, processStartOf, resolveEphemeralOwner, startOwnerWatch, type EphemeralOwner } from './ephemeral-owner.js'
 import { EPHEMERAL_SLOT_FILE, acquireEphemeralSlot, ephemeralMaxServers, ephemeralSlotDir, ephemeralWaitMs, giveUpLines, releaseSlot, slotWanted, updateSlot, type HeldSlot } from './ephemeral-slots.js'
-import { copyDataSnapshot, dropSnapshotQueuedMessages, ephemeralChildEnv, pauseSnapshotCronJobs, stopSnapshotTriage, stopSnapshotTunnels, stripSnapshotPushTokens } from './ephemeral-snapshot.js'
+import { copyDataSnapshot, dropSnapshotQueuedMessages, snapshotDirsToRemove, ephemeralChildEnv, pauseSnapshotCronJobs, stopSnapshotTriage, stopSnapshotTunnels, stripSnapshotPushTokens } from './ephemeral-snapshot.js'
 
 /** Auto-shutdown after this long with no HTTP request (WALNUT_EPHEMERAL_IDLE_MINUTES, default 10). */
 const EPHEMERAL_IDLE_TTL_MS = ephemeralIdleTtlMs()
@@ -426,7 +426,9 @@ export async function runEphemeralChild(): Promise<void> {
     // pid records, which live in the runtime dir), each step bounded; `waitMs`
     // caps the wait, after which the dirs are removed regardless.
     const removeAll = async (waitMs: number) => {
-      try { fs.rmSync(tmpDir!, { recursive: true, force: true }) } catch { /* best-effort */ }
+      for (const dir of snapshotDirsToRemove(tmpDir!)) {
+        try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* best-effort */ }
+      }
       if (!runtimeDir) return
       await Promise.race([removeEphemeralRuntimeDirs(runtimeDir), new Promise((r) => setTimeout(r, waitMs))])
       removeEphemeralRuntimeDirsNow(runtimeDir)

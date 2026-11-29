@@ -40,6 +40,16 @@ export const SNAPSHOT_SKIP_TOP_LEVEL = new Set(['.git', '.smart-env', 'cache', '
  * and session stores are copied apart (snapshotStoreDatabases). This is the
  * launcher's one copy step, and the tests run this very function on a real tree.
  */
+/**
+ * Every folder a test server's run keeps of the data, removed when it ends: the snapshot itself and the folders its
+ * daemon keeps beside a data dir (src/providers/transfer-core.ts privateRoot: `<data dir>-transfers`, where a moved
+ * session's transcript is staged). A server on a copy of real data would otherwise leave a copy of a conversation in
+ * the temp dir (2026-11-29: one move left on a test server).
+ */
+export function snapshotDirsToRemove(snapshotDir: string): string[] {
+  return [snapshotDir, `${snapshotDir}-transfers`]
+}
+
 export function copyDataSnapshot(home: string, dest: string, opts: SnapshotCopyOptions = {}): SnapshotReport {
   const report = copySnapshotTree(home, dest, snapshotFilter(home), opts)
   snapshotStoreDatabases(home, dest)
