@@ -111,7 +111,8 @@ describe('the status question after the turn', () => {
     setThreadsKept(true)
     setReplyTag(true)
     noteCarded(TASK.id, [{ id: FENCE, upTo: 'tm-feec0de1' }, { id: SEEDS, upTo: 'tm-feec0de2' }])
-    expect(await threadQuestionFor(TASK)).toEqual({ block: '', refs: new Map() })
+    // No block, no thread asked about, and no refused line to tell on a row (toldRows, status-question.ts).
+    expect(await threadQuestionFor(TASK)).toEqual({ block: '', refs: new Map(), toldRows: [] })
   })
 
   it('asks again about a thread whose line did not see his newest message', async () => {
