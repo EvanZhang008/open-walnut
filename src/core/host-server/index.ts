@@ -19,6 +19,7 @@ import { getExposeProvider, onExposeProvidersChanged, type CommandProviderConfig
 import { exposePlacement, tunnelKey, type PlacementHost } from '../expose/placement.js'
 import { COMMAND_PROVIDER_ID, type ExposeProviderDefinition } from '../expose/types.js'
 import { followerOnByDefault } from './follower-default.js'
+import type { Config } from '../types.js'
 import { onPluginsKeepingTasksChanged } from '../plugins/plugin-task-visibility.js'
 
 let manager: HostServerManager | null = null
@@ -172,6 +173,21 @@ export function withThisWalnutTunnel(
 }
 
 /**
+ * One host's server settings as the manager reads them from `config` (its own switch or the default, and this
+ * Walnut's tunnel placed), the plugin backends aside; null: no such row. A leader switch's preflight reads the old
+ * machine's row the same way (leader/switch/old-machine-service.ts).
+ */
+export function hostServerSettingsOf(
+  hostKey: string,
+  config: Pick<Config, 'hosts' | 'expose'>,
+  lookup: (id: string, command?: CommandProviderConfig) => ExposeProviderDefinition | null = getExposeProvider,
+): HostServerSettings | null {
+  const host = config.hosts && Object.hasOwn(config.hosts, hostKey) ? config.hosts[hostKey] : undefined
+  if (!host) return null
+  return withThisWalnutTunnel(hostKey, hostServerSettingsFrom(host.server, host.server_program, followerOnByDefault(host)), config, lookup)
+}
+
+/**
  * Whether this host is dialled for its server: the person's own switch turned on, or this
  * computer's tunnel placed there. The server starts only on a connect to the host, so such a
  * host is dialled at startup even when it is known only from ~/.ssh/config (hosts/host-warmup.ts
@@ -233,9 +249,8 @@ export function getHostServerManager(): HostServerManager | null {
       await registry.waitForPlugins(60_000)
       const { getConfig } = await import('../config-manager.js')
       const config = await getConfig()
-      const host = config.hosts?.[hostKey]
-      if (!host) return null
-      const settings = withThisWalnutTunnel(hostKey, hostServerSettingsFrom(host.server, host.server_program, followerOnByDefault(host)), config)
+      const settings = hostServerSettingsOf(hostKey, config)
+      if (!settings) return null
       // The built-in plugins whose backend runs there (experiment plugin_backend_on_host): none, no field.
       const runner = await import('../plugins/backend-places.js')
       const { home: backends, own } = await runner.pluginBackendsOnHost(hostKey, config)

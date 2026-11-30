@@ -133,6 +133,19 @@ interface ConfigMove {
   oldKey: string | null
 }
 
+/**
+ * The old machine's row in `hosts`, as the new leader will hold it: the one for its network id (under any name) when
+ * it is on a host network, else the one under its key; null: none (the step writes one). The switch's preflight reads
+ * the same row (old-machine-service.ts).
+ */
+export function oldMachineRow(hosts: Record<string, unknown>, key: string, endpoint?: string | null): { key: string; byEndpoint: boolean } | null {
+  const id = endpoint?.toLowerCase()
+  const byEndpoint = id ? netRows(hosts as Record<string, Record<string, unknown>>).find(([, h]) => h.endpoint.toLowerCase() === id)?.[0] : undefined
+  if (byEndpoint) return { key: byEndpoint, byEndpoint: true }
+  const own = Object.hasOwn(hosts, key) ? hosts[key] : undefined
+  return own && typeof own === 'object' ? { key, byEndpoint: false } : null
+}
+
 /** Delete a top-level key, keeping the comment above it (it may be the file's own first comment). */
 function deleteKeepingComment(doc: YAML.Document, key: string): void {
   const map = doc.contents
@@ -166,12 +179,12 @@ function moveConfig(home: string, o: MachineFactsInput, kept: { localCaps: strin
   const endpoint = o.oldEndpoint?.toLowerCase()
   let oldKey: string | null = null
   if (hostsUsable) {
-    const byEndpoint = endpoint ? netRows(hostsJs()).find(([, h]) => h.endpoint.toLowerCase() === endpoint)?.[0] : undefined
+    const found = oldMachineRow(hostsJs(), o.oldMachine, endpoint)
     const own = hostsJs()[o.oldMachine]
-    oldKey = byEndpoint ?? (own && typeof own === 'object' ? o.oldMachine : null)
+    oldKey = found?.key ?? null
     // A door row an earlier switch wrote for it (only a switch writes one), now that this switch knows its
     // network id: the network row it would write, the row's other words kept, so the new leader dials it.
-    if (oldKey === o.oldMachine && !byEndpoint && endpoint && reachedOnlyThroughDoor(own)) {
+    if (oldKey === o.oldMachine && !found?.byEndpoint && endpoint && reachedOnlyThroughDoor(own)) {
       doc.setIn(['hosts', o.oldMachine, 'hostname'], netHostname(o.oldMachine))
       doc.setIn(['hosts', o.oldMachine, 'transport'], 'net')
       doc.setIn(['hosts', o.oldMachine, 'endpoint'], endpoint)

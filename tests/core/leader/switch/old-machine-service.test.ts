@@ -1,0 +1,169 @@
+/**
+ * The switch's preflight refuses a switch that would leave this machine with its Walnut service turned off under the
+ * new leader (old-machine-service.ts, through handover-host-steps.ts beforeHandoverRefusal): the row the new leader
+ * will hold for this machine (this config as the switch copies it) turns its server off, so the new leader would stop
+ * the host service the handover leaves here seconds after the commit (host-server/manager.ts offNow), its relay socket
+ * with it. The row is the person's: the switch leaves it, says so in one sentence, and changes nothing.
+ * The begin route's answer (409, its code) is tested in handover-route.test.ts.
+ *
+ * 2026-11-30: a rehearsal's world held A's row with `server: { enabled: false }`, and every A -> B switch left A with
+ * no host service 11 s after its commit (no relay switch could start from A again).
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import YAML from 'yaml'
+import { createMockConstants } from '../../../helpers/mock-constants.js'
+
+vi.mock('../../../../src/constants.js', () => createMockConstants('walnut-old-machine-service'))
+// This machine's host-network id (old-machine-reach.ts ownNetEndpoint reads it): off unless a test turns it on.
+const net = vi.hoisted(() => ({ state: { enabled: false, macId: null as string | null } }))
+vi.mock('../../../../src/core/net/net-mac.js', () => ({ netState: () => net.state }))
+
+import { CONFIG_FILE } from '../../../../src/constants.js'
+import { oldMachineServiceLine } from '../../../../src/core/leader/switch/old-machine-service.js'
+import { beforeHandoverRefusal, setHandoverHostSteps, type HandoverHostSteps, type HostStepsContext } from '../../../../src/core/leader/switch/handover-host-steps.js'
+import { runSourceJob } from '../../../../src/core/leader/switch/source-job.js'
+import { switchStateFile } from '../../../../src/core/leader/switch/flow.js'
+import { readMarker } from '../../../../src/core/leader/switch/records.js'
+import type { SwitchSide } from '../../../../src/core/leader/switch/side.js'
+
+const ROW_OFF = 'machine-a would be left with its Walnut service turned off under machine-b: machine-b\'s row for it, machine-a, turns its Walnut service off '
+  + '(hosts.machine-a.server.enabled: false), and machine-b would stop the host service this switch leaves there seconds after the commit. '
+  + 'So machine-a could not switch back from there or reach its sessions, and the switch leaves the row as it is: '
+  + 'turn on its Walnut service in Settings > Remote Hosts, the machine-a row before you switch'
+
+const machine = (id: string, home: string) => ({ id, home, standbyDir: `${home}-standby`, port: 1, doors: ['wss://x.example/host-door'], hostKey: id })
+const ctx = (over: Partial<HostStepsContext> = {}): HostStepsContext => ({
+  home: '/a/home', walnutId: 'w1', machineId: 'machine-a', self: machine('machine-a', '/a/home'), target: machine('machine-b', '/b/home'),
+  commitWindowMs: 300_000, log: () => {}, ...over,
+})
+
+/** The host steps as a leader's permit sets them, every step a stand-in that records its call. */
+function steps(asked: string[], daemon: string | null = null): HandoverHostSteps {
+  const ok = async () => ({ ok: true as const })
+  return {
+    prepareOldMachineAsHost: ok, pushNewLeaderDoors: ok, configureOldMachineHostService: ok, retellNetMembers: ok, dropOwnDaemonDuties: ok, undoHandoverHostSteps: ok,
+    announceSwitchStop: async () => null,
+    oldMachineDaemonRefusal: async () => { asked.push('daemon'); return daemon },
+  }
+}
+
+function writeConfig(cfg: Record<string, unknown>): void {
+  fs.mkdirSync(path.dirname(CONFIG_FILE), { recursive: true })
+  fs.writeFileSync(CONFIG_FILE, YAML.stringify(cfg))
+}
+
+afterEach(() => {
+  setHandoverHostSteps(null)
+  net.state = { enabled: false, macId: null }
+})
+
+describe('oldMachineServiceLine', () => {
+  const base = { machine: 'machine-a', to: 'machine-b', rowKey: 'machine-a', row: { hostname: 'a.example', server: { enabled: false } }, serverOn: false }
+  it('names the machine, what would break and the fix, for the person\'s switch and for the host turned off', () => {
+    expect(oldMachineServiceLine(base)).toBe(ROW_OFF)
+    expect(oldMachineServiceLine({ ...base, row: { hostname: 'a.example', enabled: false } }))
+      .toMatch(/^machine-a would be left with its Walnut service turned off under machine-b: machine-b's row for it, machine-a, turns the host off \(hosts\.machine-a\.enabled: false\).*turn the machine-a host on in Settings > Remote Hosts before you switch$/)
+  })
+  it('nothing to say: no row (the switch writes one, on by default), or a row the new leader reads as on', () => {
+    expect(oldMachineServiceLine({ ...base, rowKey: null, row: undefined })).toBeNull()
+    expect(oldMachineServiceLine({ ...base, serverOn: true })).toBeNull()
+  })
+})
+
+describe('the preflight reads the row the new leader will hold for this machine', () => {
+  it('its server switch off: refused with its own code, before this machine\'s daemon is asked anything', async () => {
+    writeConfig({ hosts: { 'machine-a': { hostname: 'a.example', server: { enabled: false } }, 'machine-b': { hostname: 'b.example' } } })
+    const asked: string[] = []
+    setHandoverHostSteps(steps(asked))
+    expect(await beforeHandoverRefusal(ctx())).toEqual({ why: ROW_OFF, code: 'old_machine_service_off' })
+    expect(asked).toEqual([])
+  })
+
+  it('on, absent, or an older config whose row has no server field: no refusal, and the daemon is asked as before', async () => {
+    for (const hosts of [
+      { 'machine-a': { hostname: 'a.example', server: { enabled: true } } },
+      { 'machine-b': { hostname: 'b.example' } },
+      { 'machine-a': { hostname: 'a.example', label: 'A' } },
+      { 'machine-a': { hostname: 'a.example', server: { copies: { inbox: false } } } },
+    ]) {
+      writeConfig({ hosts })
+      const asked: string[] = []
+      setHandoverHostSteps(steps(asked))
+      expect(await beforeHandoverRefusal(ctx()), JSON.stringify(hosts)).toBeNull()
+      expect(asked, JSON.stringify(hosts)).toEqual(['daemon'])
+    }
+    // The daemon's own refusal keeps its code.
+    setHandoverHostSteps(steps([], 'this machine\'s daemon is older (test)'))
+    expect(await beforeHandoverRefusal(ctx())).toEqual({ why: 'this machine\'s daemon is older (test)', code: 'host_daemon_update' })
+  })
+
+  it('on the host network: the network row for this machine, under any name, is the one read (machine-facts.ts)', async () => {
+    net.state = { enabled: true, macId: 'NET-A' }
+    writeConfig({ hosts: { 'machine-a': { hostname: 'a.example' }, 'a-net': { hostname: 'a-net.walnut-net.invalid', transport: 'net', endpoint: 'net-a', server: { enabled: false } } } })
+    setHandoverHostSteps(steps([]))
+    expect((await beforeHandoverRefusal(ctx()))?.why).toMatch(/^machine-a would be left .*: machine-b's row for it, a-net, turns its Walnut service off \(hosts\.a-net\.server\.enabled: false\)/)
+    // Off the network, the row under its host key is the one, and it is on by default.
+    net.state = { enabled: false, macId: null }
+    expect(await beforeHandoverRefusal(ctx())).toBeNull()
+  })
+
+  it('no host step runs for this handover (none set, no doors for the new leader, no host key here): nothing to refuse', async () => {
+    writeConfig({ hosts: { 'machine-a': { hostname: 'a.example', server: { enabled: false } } } })
+    expect(await beforeHandoverRefusal(ctx())).toBeNull()
+    setHandoverHostSteps(steps([]))
+    expect(await beforeHandoverRefusal(ctx({ target: { ...machine('machine-b', '/b/home'), doors: [] } }))).toBeNull()
+    expect(await beforeHandoverRefusal(ctx({ self: { ...machine('machine-a', '/a/home'), hostKey: undefined } }))).toBeNull()
+  })
+
+  it('the switch command hears it through the old leader\'s begin and changes nothing', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-machine-service-'))
+    try {
+      const home = path.join(dir, 'a-home')
+      fs.mkdirSync(home, { recursive: true })
+      const switchCfg = {
+        experimental: { switchable_leader: true },
+        hosts: { 'machine-a': { hostname: 'a.example', server: { enabled: false } } },
+        leader_switch: {
+          witnesses: [{ id: 'w1', machine: 'machine-a' }, { id: 'w2', machine: 'machine-b' }, { id: 'w3', url: 'https://k.example/leader-witness', key: 'ab'.repeat(32) }],
+          machines: [
+            { id: 'machine-a', home, standby_dir: path.join(dir, 'a-standby'), port: 4991, doors: ['wss://a.example/host-door'], host_key: 'machine-a' },
+            { id: 'machine-b', home: path.join(dir, 'b-home'), standby_dir: path.join(dir, 'b-standby'), port: 4992, doors: ['wss://b.example/host-door'], host_key: 'machine-b' },
+          ],
+        },
+      }
+      fs.writeFileSync(path.join(home, 'config.yaml'), YAML.stringify(switchCfg))
+      // The running server's config (the begin route reads it): the same file a real leader reads.
+      writeConfig(switchCfg)
+      const asked: string[] = []
+      setHandoverHostSteps(steps(asked))
+      const calls: string[] = []
+      const side = {
+        machine: { ...machine('machine-a', home), standbyDir: path.join(dir, 'a-standby') },
+        runningServer: () => ({ pid: process.pid, port: 4991 }),
+        standbyServer: () => null,
+        async api(method: string, url: string, body?: { switchId?: string }) {
+          calls.push(`${method} ${url}`)
+          if (method === 'GET' && url === '/api/leader/status') return { status: 200, json: { version: '1', permit: { mayAct: true, state: 'leading' }, homeOnHosts: { home, formerHomes: [] }, daemonShape: 'program' } }
+          // The begin route's own step (web/routes/leader-switch.ts): the host steps' look ahead, as the route answers it.
+          if (method === 'POST' && url === '/api/leader/switch/begin') {
+            const r = await beforeHandoverRefusal(ctx({ home, self: machine('machine-a', home), switchId: body?.switchId }))
+            return r ? { status: 409, json: { ok: false, why: r.why, code: r.code, machine: 'machine-a' } } : { status: 200, json: { ok: true } }
+          }
+          return { status: 404, json: null }
+        },
+      } as unknown as SwitchSide
+      const held = { kind: 'renew', holder: 'machine-a', by: 'machine-a', number: 10, nonce: 'n', validMs: 60_000, list: ['w1', 'w2', 'w3'], cfg: 'c', epoch: 0 }
+      await expect(runSourceJob({ home, to: 'machine-b', side, notes: null, readWitnesses: async () => ({ standing: held, answered: 3 }) as never, setServiceRole: async () => ({ changed: false }) as never }))
+        .rejects.toThrow(`the old leader refused the switch: ${ROW_OFF}`)
+      expect(calls).toEqual(['GET /api/leader/status', 'POST /api/leader/switch/begin'])
+      expect(asked).toEqual([])
+      expect(fs.existsSync(switchStateFile(home))).toBe(false)
+      expect(readMarker(home)).toBeNull()
+      // The row as the person set it.
+      expect(YAML.parse(fs.readFileSync(CONFIG_FILE, 'utf8')).hosts['machine-a']).toEqual({ hostname: 'a.example', server: { enabled: false } })
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+})

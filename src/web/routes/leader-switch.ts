@@ -569,13 +569,14 @@ leaderSwitchRouter.post('/switch/begin', thisMachineOnly, async (req, res) => {
   const plan = planHomeSessions(await listSessions(), WALNUT_HOME)
   const cannot = await homeStopRuntimeRefusal(plan.live.turn + plan.live.idle)
   if (cannot) { res.status(409).json({ ok: false, why: cannot, code: 'home_stop_unavailable', machine: p.machine }); return }
-  // This machine's daemon must take the new leader's follower the handover sets up (host-follow-ready.ts): refused
-  // now, before anything changes, never halfway through the handover.
+  // The host service the handover leaves on this machine must stay on under the new leader (its row for this machine,
+  // old-machine-service.ts), and this machine's daemon must take it (host-follow-ready.ts): refused now, before
+  // anything changes, never halfway through the handover or seconds after the commit.
   const ctx = await hostStepsContext(link.settings, p.machine, to, switchId)
   // A look that cannot be made (no link to the daemon) leaves it to the handover's configure, as before.
-  const daemonNotReady = ctx ? await (await import('../../core/leader/switch/handover-host-steps.js')).beforeHandoverRefusal(ctx)
-    .catch((err: unknown) => { log.web.warn('leader switch: this machine\'s daemon was not asked whether it takes the new leader\'s follower', { error: err instanceof Error ? err.message : String(err) }); return null }) : null
-  if (daemonNotReady) { res.status(409).json({ ok: false, why: daemonNotReady, code: 'host_daemon_update', machine: p.machine }); return }
+  const hostSteps = ctx ? await (await import('../../core/leader/switch/handover-host-steps.js')).beforeHandoverRefusal(ctx)
+    .catch((err: unknown) => { log.web.warn('leader switch: the host steps were not looked at before the switch', { error: err instanceof Error ? err.message : String(err) }); return null }) : null
+  if (hostSteps) { res.status(409).json({ ok: false, why: hostSteps.why, code: hostSteps.code, machine: p.machine }); return }
   const homeSessions = planLine(plan)
   // Will the new leader reach this machine as a host afterwards (old-machine-reach.ts)? Said now, in plain words.
   const reach = await (await import('../../core/leader/switch/old-machine-reach.js')).oldMachineReachNow({ settings: link.settings, machine: p.machine, to, peerKind: link.peer.kind })

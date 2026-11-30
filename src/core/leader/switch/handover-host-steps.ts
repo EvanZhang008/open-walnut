@@ -91,14 +91,29 @@ function stepsFor(c: HostStepsContext, quiet = false): { s: HandoverHostSteps; h
 /** What afterHandoverRecord answers when the handover was taken back while it ran (nothing was dropped). */
 export const TAKEN_BACK = 'the handover was taken back while the hosts were told'
 
+/** Why the preflight refuses a switch for its host steps, and the code the begin route answers with it (a 409). */
+export interface HostStepsRefusal {
+  why: string
+  /**
+   * `old_machine_service_off`: the new leader would hold this machine's Walnut service turned off (old-machine-service.ts);
+   * `host_daemon_update`: this machine's daemon would refuse the new leader's follower (host-follow-ready.ts).
+   */
+  code: 'old_machine_service_off' | 'host_daemon_update'
+}
+
 /**
- * Before the switch starts (the old leader's begin, the preflight's): why these host steps would fail halfway
- * through the handover, or null. Today the one known: this machine's daemon would refuse the new leader's
- * follower (configureOldMachineHostService). No step runs for this handover: nothing to refuse.
+ * Before the switch starts (the old leader's begin, the preflight's): why these host steps would leave this machine
+ * broken, or fail halfway through the handover, or null. The new leader would turn off the host service they leave
+ * here (its row for this machine turns it off: old-machine-service.ts), or this machine's daemon would refuse that
+ * follower (configureOldMachineHostService, host-follow-ready.ts). No step runs for this handover: nothing to refuse.
  */
-export async function beforeHandoverRefusal(c: HostStepsContext): Promise<string | null> {
+export async function beforeHandoverRefusal(c: HostStepsContext): Promise<HostStepsRefusal | null> {
   const h = stepsFor(c, true)
-  return h?.s.oldMachineDaemonRefusal ? h.s.oldMachineDaemonRefusal({ home: c.home, leaderHome: c.target.home }) : null
+  if (!h) return null
+  const off = await (await import('./old-machine-service.js')).oldMachineServiceNow({ machine: c.machineId, hostKey: h.hostKey, to: c.target.id })
+  if (off) return { why: off, code: 'old_machine_service_off' }
+  const daemon = h.s.oldMachineDaemonRefusal ? await h.s.oldMachineDaemonRefusal({ home: c.home, leaderHome: c.target.home }) : null
+  return daemon ? { why: daemon, code: 'host_daemon_update' } : null
 }
 
 /** Before the handover record, in order; the first that fails takes back the ones before it and refuses. */

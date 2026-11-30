@@ -69,9 +69,12 @@ const caughtUp = { ok: true, manifest: {}, commit: { batch: 9, unchanged: false,
 let looks: unknown[] = []
 vi.mock('../../../../src/core/standby/runner.js', () => ({ standbyRunner: () => ({ runOnce: async () => { calls.push('look'); return looks.shift() ?? caughtUp } }) }))
 // What this machine's daemon would say of the follower the handover sets up (host-follow-ready.ts): null, it takes it.
-const daemonCtl = vi.hoisted(() => ({ refusal: null as string | null, asked: [] as Array<{ home: string; leaderHome: string }> }))
+const daemonCtl = vi.hoisted(() => ({ refusal: null as string | null, code: 'host_daemon_update', asked: [] as Array<{ home: string; leaderHome: string }> }))
 vi.mock('../../../../src/core/leader/switch/handover-host-steps.js', () => ({
-  beforeHandoverRefusal: async (c: { home: string; target: { home: string } }) => { daemonCtl.asked.push({ home: c.home, leaderHome: c.target.home }); return daemonCtl.refusal },
+  beforeHandoverRefusal: async (c: { home: string; target: { home: string } }) => {
+    daemonCtl.asked.push({ home: c.home, leaderHome: c.target.home })
+    return daemonCtl.refusal ? { why: daemonCtl.refusal, code: daemonCtl.code } : null
+  },
   beforeHandoverRecord: async () => { calls.push('host steps before'); return { ok: true } },
   afterHandoverRecord: async () => { calls.push('retell'); return { ok: false, why: 'retellNetMembers: not told: box-net-only' } },
   retellWaitMs: () => 60_000,
@@ -275,6 +278,20 @@ describe('the begin a source job asks on loopback', () => {
       daemonCtl.refusal = null
       expect((await begin({ to: 'machine-b', switchId: '20261130T000000-aaaaab' })).json).toMatchObject({ ok: true })
     } finally { daemonCtl.refusal = null }
+  })
+
+  it('refuses before anything changes when the new leader would hold this machine\'s Walnut service turned off (its own code)', async () => {
+    began.length = 0
+    calls.length = 0
+    daemonCtl.refusal = 'machine-a would be left with its Walnut service turned off under machine-b: (test)'
+    daemonCtl.code = 'old_machine_service_off'
+    try {
+      const r = await begin({ to: 'machine-b', switchId: '20261130T000000-aaaaac' })
+      expect(r.status).toBe(409)
+      expect(r.json).toMatchObject({ ok: false, why: daemonCtl.refusal, code: 'old_machine_service_off', machine: 'machine-a' })
+      expect(began).toEqual([])
+      expect(calls).toEqual(['peer close'])
+    } finally { daemonCtl.refusal = null; daemonCtl.code = 'host_daemon_update' }
   })
 
   it('says plainly when the old machine becomes a host Walnut cannot reach, and only then', async () => {

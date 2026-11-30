@@ -1428,6 +1428,19 @@ link and keeps on disk with the spec (a daemon restart says them again):
   `tests/core/leader/switch/old-machine-switch-back.test.ts` (two daemon twins, four switches there and
   back with the follower's journal home, a rollback of a switch back, a stale socket, an older daemon refused
   at the preflight) and `tests/core/leader/switch/handover-route.test.ts` (the begin's refusal).
+- **The new leader keeps that service on.** Its host-server manager manages the new leader's home on the old
+  machine from the row its config holds for that machine (this config as the switch copies it: the row for the
+  machine's network id, else the one under its host key, `machine-facts.ts oldMachineRow`). A row whose server it
+  reads as off (the person's `server.enabled: false`, or the host turned off) would have it stop the switch's host
+  service seconds after the commit (`manager.ts offNow`), its relay socket with it: no switch could start from that
+  machine again, and its sessions would never reach the new leader. The row is the person's, so the switch does not
+  change it: the preflight refuses first (`old-machine-service.ts`, beside `host-follow-ready.ts` in
+  `beforeHandoverRefusal`), the begin answers 409 with `code: 'old_machine_service_off'` and one sentence naming
+  the machine, what would break and the switch to turn on (Settings > Remote Hosts, that machine's row), and
+  nothing changes. No row (the switch writes one, on by default), a row on, or an older config whose row has no
+  `server` field: no refusal. Before this (2026-11-30) a rehearsal world held A's row turned off, and every A to B
+  switch lost A's host service 11 s after its commit. Tests: `tests/core/leader/switch/old-machine-service.test.ts`
+  and `tests/core/leader/switch/handover-route.test.ts`.
 
 **The permit number hosts are told** (`leaderPermitNumberForHosts()`,
 `src/core/session-channel/leader-permit.ts`): the running permit's record number; with the permit

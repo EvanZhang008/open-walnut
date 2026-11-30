@@ -256,7 +256,7 @@ describe.skipIf(!BUN)('every switch finds the old machine\'s daemon ready: there
         if (method === 'POST' && url === '/api/leader/switch/begin') {
           const c: HostStepsContext = { home: homes.b, walnutId: W, machineId: 'machine-b', self: machine('machine-b', homes.b), target: machine('machine-a', homes.a), commitWindowMs: 300_000, switchId: body?.switchId, log: () => {} }
           const notReady = await beforeHandoverRefusal(c)
-          return notReady ? { status: 409, json: { ok: false, why: notReady, code: 'host_daemon_update', machine: 'machine-b' } } : { status: 200, json: { ok: true } }
+          return notReady ? { status: 409, json: { ok: false, why: notReady.why, code: notReady.code, machine: 'machine-b' } } : { status: 200, json: { ok: true } }
         }
         return { status: 404, json: null }
       },
