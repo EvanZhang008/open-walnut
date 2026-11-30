@@ -56,6 +56,11 @@ async function sessionOf(taskId: string): Promise<SessionRecord | null> {
   return pickDeliverySession(await getSessionsForTask(taskId).catch(() => [] as SessionRecord[]));
 }
 
+/** The session a note to the node goes into now (its queue rows keep their ids when it is replaced). Never throws. */
+export async function currentSessionOf(taskId: string): Promise<string | undefined> {
+  return (await sessionOf(taskId).catch(() => null))?.claudeSessionId;
+}
+
 /** How this note goes: into the session when it may (mayWake) and the session is not one the user stopped himself. Never throws. */
 export async function tellMode(task: Task, findings: readonly AuditFinding[], state: Pick<NodeAudit, 'wokeAt'>, now: number): Promise<TellMode> {
   if (!mayWake(findings, state.wokeAt, now)) return 'ride';

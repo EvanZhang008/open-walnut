@@ -376,7 +376,7 @@ async function heIsInChat(taskId: string, now: number): Promise<boolean> {
 }
 
 /** `buffered`: the read of new threads that gathered (thread-audit-buffer.ts): it needs no two cards of the node's own he can see, one of a task below may repeat its one. */
-export interface SoonOptions { buffered?: boolean }
+export interface SoonOptions { buffered?: boolean; /** Already asked again once after the node was busy. */ requeued?: boolean }
 
 /**
  * The soon read of one node: under the clock's own conditions (leader, switch, org and background AI
@@ -408,7 +408,10 @@ export async function runThreadAuditSoon(taskId: string, now: number = Date.now(
     }
     heldSince.delete(taskId);
     readAt.set(taskId, now);
-    return await auditNode(taskId, { now, tasks: all });
+    const r = await auditNode(taskId, { now, tasks: all });
+    // The node was held by a review of its notes on their way (thread-audit-outstanding.ts): read once more shortly, never dropped.
+    if (r.why === 'busy' && !opts.requeued) armSoon(taskId, SOON_MS, { ...opts, requeued: true });
+    return r;
   } catch (err) {
     log.task.warn('thread audit: the soon read failed for a node', { taskId, error: err instanceof Error ? err.message : String(err) });
     return null;

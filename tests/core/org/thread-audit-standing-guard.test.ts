@@ -95,6 +95,15 @@ describe('every note of the thread check is built from findings that stand now',
     expect(body).toContain('auditSoonUnchecked(')
   })
 
+  it('every way into a review asks the check\'s own switch first: off leaves the notes on their way alone', () => {
+    const src = read('src/core/org/thread-audit-outstanding.ts')
+    for (const fn of ['loadNotes', 'forgetSent', 'reviewNode']) expect(bodyOf('src/core/org/thread-audit-outstanding.ts', fn), fn).toContain('await checkOn()')
+    expect(bodyOf('src/core/org/thread-audit-outstanding.ts', 'checkOn')).toMatch(/threadAuditOn\(\)\) && \(await isOrgEnabled\(\)\)/)
+    // A row on its way to the host is never read as read.
+    expect(bodyOf('src/core/org/thread-audit-outstanding.ts', 'takeBackSent')).toMatch(/if \(await rowOnTheWay\(sent\.qm\)\) return 'moving'/)
+    expect(src).not.toMatch(/'gone'/)
+  })
+
   it('every note a pass sends or rides is kept with its findings, so it can be reviewed while on its way', () => {
     const body = bodyOf('src/core/org/thread-audit.ts', 'auditNode')
     expect(body).toMatch(/settled\.node\.sent = withSent\(prior\.sent, \{ sid: sent\.sid, qm: sent\.qm, at, findings: told \}\)/)

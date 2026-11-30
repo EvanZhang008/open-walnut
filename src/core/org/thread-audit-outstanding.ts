@@ -15,6 +15,7 @@
  */
 import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { registerMemoryHolder, stringCharsOf } from '../observability/memory-ledger.js';
 import type { AuditFinding } from './thread-audit-rules.js';
 import { readAudit, updateAudit, type NodeAudit, type SentNote } from './thread-audit-store.js';
 import { cardsOf, standing, type ThreadFiles } from './thread-audit-stands.js';
@@ -23,6 +24,13 @@ import type { OrgThread } from './threads-model.js';
 
 /** How long after a change of a named task's threads a node's notes are reviewed: a burst of changes is read once. */
 export const REVIEW_MS = 3_000;
+/**
+ * A note that cannot be settled now (its row on its way to the host, the host not answering, a card's
+ * file not read) is reviewed again this much later, at most REVIEW_TRIES times; past that it stays on
+ * record and the node's next pass reviews it.
+ */
+export const RETRY_MS = 15_000;
+export const REVIEW_TRIES = 20;
 const OF = 'thread audit note';
 
 /** One writer of a node's audit state at a time: its pass (thread-audit.ts auditNode) or a review here. */
@@ -39,6 +47,15 @@ export function unlockNode(taskId: string): void {
 /** Each node's notes on their way as its state last said (a few findings a node), and the reviews armed. */
 const onTheirWay = new Map<string, Pick<NodeAudit, 'sent' | 'ride'>>();
 const reviews = new Map<string, ReturnType<typeof setTimeout>>();
+/** The reviews each unsettled note has had (by its row, or `ride:<node>`): bounded by REVIEW_TRIES. */
+const tries = new Map<string, number>();
+
+registerMemoryHolder({
+  name: 'thread-audit.notes-on-their-way',
+  // One entry a node with a note unread: at most SENT_MAX notes and a riding one, 8 findings each.
+  budgetBytes: 4 * 1048576,
+  read: () => ({ entries: onTheirWay.size + tries.size, chars: stringCharsOf([...onTheirWay.values()], 6) }),
+});
 
 /** At most this many sent notes are kept on their way a node (the oldest is let go: it was most likely read). */
 export const SENT_MAX = 5;
@@ -56,9 +73,16 @@ export function noteState(taskId: string, node: Pick<NodeAudit, 'sent' | 'ride'>
   if (notes.sent || notes.ride) onTheirWay.set(taskId, notes); else onTheirWay.delete(taskId);
 }
 
+/** The check runs: its switch on and the org on, as for a pass. Off leaves the notes on their way alone (reviewed again once it is on). */
+async function checkOn(): Promise<boolean> {
+  const [{ threadAuditOn }, { isOrgEnabled }] = await Promise.all([import('./thread-audit.js'), import('./org-enabled.js')]);
+  return (await threadAuditOn()) && (await isOrgEnabled());
+}
+
 /** The index read once from the store (the clock's start). Never throws. */
 export async function loadNotes(): Promise<void> {
   try {
+    if (!(await checkOn())) return;
     for (const [id, node] of Object.entries((await readAudit()).nodes)) noteState(id, node);
   } catch (err) {
     log.task.warn('thread audit: the notes on their way were not read', { error: err instanceof Error ? err.message : String(err) });
@@ -70,6 +94,7 @@ export function clearNotes(): void {
   for (const t of reviews.values()) clearTimeout(t);
   reviews.clear();
   onTheirWay.clear();
+  tries.clear();
 }
 
 /** Tests: the nodes with a note on its way, and the rows they wait in. */
@@ -77,22 +102,51 @@ export function notesOnTheirWay(): { nodes: string[]; rows: string[] } {
   return { nodes: [...onTheirWay.keys()], rows: [...onTheirWay.values()].flatMap((n) => (n.sent ?? []).map((x) => x.qm)) };
 }
 
-/** The thread files of the tasks these findings name (a file that could not be read is left out: its findings read as unknown). */
-export async function filesFor(findings: readonly AuditFinding[]): Promise<Map<string, { threads: OrgThread[] }>> {
+/** The thread files of the tasks these findings name, beside `have` (a file that could not be read is left out: its findings read as unknown). */
+export async function filesFor(findings: readonly AuditFinding[], have: ThreadFiles = new Map()): Promise<Map<string, { threads: OrgThread[] }>> {
   const { readThreads } = await import('./threads-store.js');
-  const out = new Map<string, { threads: OrgThread[] }>();
+  const out = new Map<string, { threads: OrgThread[] }>([...have].map(([k, v]) => [k, { threads: [...v.threads] }]));
   for (const taskId of new Set(findings.flatMap(cardsOf).map((c) => c.taskId))) {
+    if (out.has(taskId)) continue;
     const file = await readThreads(taskId).catch(() => null);
     if (file) out.set(taskId, { threads: [...file.threads] });
   }
   return out;
 }
 
-/** Take back a sent note's queue row, here or on the host that runs the session: taken, gone (read, or in its CLI's hands), or unknown (the host could not be asked). */
-export async function takeBackSent(sent: Pick<SentNote, 'sid' | 'qm'>): Promise<'taken' | 'gone' | 'unknown'> {
+/**
+ * Take back a sent note's queue row: `taken` (removed here or on a host, or in no queue we asked:
+ * what of it stands is told again), `read` (in its CLI's hands here), `moving` (on its way to the
+ * host, a transit or the spool: asked again later), `unknown` (a host could not be asked). A row
+ * keeps its id when its session is replaced (session-queue-park.ts migrateSessionQueue), so the host
+ * of the node's session now is asked too.
+ */
+export async function takeBackSent(taskId: string, sent: Pick<SentNote, 'sid' | 'qm'>): Promise<'taken' | 'read' | 'moving' | 'unknown'> {
+  const { rowOnTheWay } = await import('../session-queue-transit.js');
+  if (await rowOnTheWay(sent.qm)) return 'moving';
   const { takeBackRow } = await import('./thread-reply-rows.js');
   const r = await takeBackRow(sent.qm, sent.sid, OF);
-  return !r.asked ? 'unknown' : r.taken ? 'taken' : 'gone';
+  if (!r.asked) return 'unknown';
+  if (r.taken) return 'taken';
+  if (r.row) return r.row.status === 'processing' ? 'read' : 'moving';
+  const { currentSessionOf } = await import('./thread-audit-tell.js');
+  const now = await currentSessionOf(taskId);
+  if (now && now !== sent.sid) {
+    const again = await takeBackRow(sent.qm, now, OF);
+    if (!again.asked) return 'unknown';
+    if (again.row) return again.taken ? 'taken' : again.row.status === 'processing' ? 'read' : 'moving';
+  }
+  // In no queue we asked, after we asked to remove it: a host that removed it and answered late, or a
+  // pass that took it back and stopped before it wrote. A read row ends its review by its delivered
+  // event first (rowsDelivered), so this is a note taken back: what of it stands is told again.
+  return 'taken';
+}
+
+/** One more review of an unsettled note, while it has tries left. */
+function retryLater(taskId: string, key: string): void {
+  const n = (tries.get(key) ?? 0) + 1;
+  tries.set(key, n);
+  if (n <= REVIEW_TRIES) armReview(taskId, RETRY_MS);
 }
 
 export interface Reviewed {
@@ -104,25 +158,30 @@ export interface Reviewed {
 }
 
 /**
- * A node's notes on their way, against the threads as read (`files`): one whose findings all stand
- * (or whose files were not read) stays; one with a finding that no longer stands is taken back and
- * what of it still stands is returned to be told again. A riding note no message carried and the slot
- * lost is told again the same way. A row the host could not be asked about stays for the next review;
- * a row already read ends its review. Never throws.
+ * A node's notes on their way, against the threads as read (`files`, with the file of any task a
+ * note names that they lack): one whose findings all stand stays; one with a finding that no longer
+ * stands is taken back and what of it still stands or is not known is returned to be told again. One
+ * that also names a card whose file could not be read is left on its way and reviewed again (a
+ * finding not known is never dropped), as is a row on its way to the host or a host that could not be
+ * asked. A riding note no message carried and the slot lost is told again the same way. A row in its
+ * CLI's hands ends its review. Never throws.
  */
 export async function reviewNotes(taskId: string, node: NodeAudit, files: ThreadFiles): Promise<Reviewed> {
   let next = node;
   const retell: AuditFinding[] = [];
   let tookBack = 0;
   try {
+    const all = await filesFor(findingsOf(node), files);
     const kept: SentNote[] = [];
     for (const sent of node.sent ?? []) {
-      const s = standing(sent.findings, files);
-      if (!s.gone.length) { kept.push(sent); continue; }
-      const back = await takeBackSent(sent);
-      if (back === 'unknown') kept.push(sent);
-      if (back === 'taken') { tookBack++; retell.push(...s.stand); }
-      log.task.info('thread audit: a note on its way names a card no longer open as itself', { taskId, messageId: sent.qm, gone: s.gone.map((f) => f.key), back });
+      const s = standing(sent.findings, all);
+      if (!s.gone.length) { kept.push(sent); tries.delete(sent.qm); continue; }
+      const unsure = s.unknown.length > 0 && (tries.get(sent.qm) ?? 0) < REVIEW_TRIES;
+      const back = unsure ? 'unknown' : await takeBackSent(taskId, sent);
+      if (back === 'unknown' || back === 'moving') { kept.push(sent); retryLater(taskId, sent.qm); }
+      else tries.delete(sent.qm);
+      if (back === 'taken') { tookBack++; retell.push(...s.stand, ...s.unknown); }
+      log.task.info('thread audit: a note on its way names a card no longer open as itself', { taskId, messageId: sent.qm, gone: s.gone.map((f) => f.key), unknown: s.unknown.length, back });
     }
     if (kept.length !== (node.sent ?? []).length) {
       const { sent: _sent, ...rest } = next;
@@ -130,15 +189,18 @@ export async function reviewNotes(taskId: string, node: NodeAudit, files: Thread
     }
     const ride = node.ride;
     if (ride?.findings?.length) {
-      const s = standing(ride.findings, files);
-      if (s.gone.length) {
+      const s = standing(ride.findings, all);
+      const key = `ride:${taskId}`;
+      if (s.gone.length && s.unknown.length && (tries.get(key) ?? 0) < REVIEW_TRIES) retryLater(taskId, key);
+      else if (s.gone.length) {
+        tries.delete(key);
         const status = await rideStatus(ride);
         if (status.pending.size) {
           const { unrideLine } = await import('../sessions/status-riding.js');
           unrideLine(ride.sid, RIDE_KEY);
           tookBack++;
         }
-        if (status.pending.size || status.lost.size) retell.push(...s.stand);
+        if (status.pending.size || status.lost.size) retell.push(...s.stand, ...s.unknown);
         const { ride: _ride, ...rest } = next;
         next = rest;
         log.task.info('thread audit: a riding note names a card no longer open as itself', { taskId, gone: s.gone.map((f) => f.key), pending: status.pending.size > 0 });
@@ -182,9 +244,16 @@ async function writeNotes(taskId: string, patch: (n: NodeAudit) => NodeAudit): P
   noteState(taskId, after);
 }
 
-async function forgetSent(taskId: string, qm: string): Promise<void> {
-  if (!lockNode(taskId)) return;
+async function forgetSent(taskId: string, qm: string, attempt = 0): Promise<void> {
+  if (homeWritesStopped()) return;
+  // A pass or a review holds the node: asked again shortly (a read row must never read as taken back later).
+  if (!lockNode(taskId)) {
+    if (attempt < REVIEW_TRIES) setTimeout(() => { void forgetSent(taskId, qm, attempt + 1); }, 1_000).unref?.();
+    return;
+  }
   try {
+    tries.delete(qm);
+    if (!(await checkOn())) return;
     await writeNotes(taskId, (n) => {
       const left = (n.sent ?? []).filter((x) => x.qm !== qm);
       if (left.length === (n.sent ?? []).length) return n;
@@ -209,14 +278,14 @@ export async function reviewNode(taskId: string): Promise<Reviewed | null> {
   let retold = false;
   try {
     const { isFollower } = await import('../server-role.js');
-    if (isFollower() || homeWritesStopped()) return null;
+    if (isFollower() || homeWritesStopped() || !(await checkOn())) return null;
     const known = onTheirWay.get(taskId);
     if (!known) return null;
     // Read the store only when a note on its way names a card that no longer stands (the threads change often, the store is big).
     if (!standing(findingsOf(known), await filesFor(findingsOf(known))).gone.length) return null;
     const node = (await readAudit()).nodes[taskId];
     if (!node) { noteState(taskId, undefined); return null; }
-    const r = await reviewNotes(taskId, node, await filesFor(findingsOf(node)));
+    const r = await reviewNotes(taskId, node, new Map());
     if (r.node === node) return r;
     const again = [...new Set([...(node.again ?? []), ...r.retell.map((f) => f.key)])];
     // Every writer of this node's state holds its lock, so the notes are as this review read them.

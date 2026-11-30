@@ -12,10 +12,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-audit-outstanding'))
-const takeBack = vi.fn(async (_qm: string, _sid: string | undefined, _of?: string) => ({ row: null, asked: true, taken: true }))
+type Back = { row: { status: string } | null; asked: boolean; taken: boolean }
+const takeBack = vi.fn(async (_qm: string, _sid: string | undefined, _of?: string): Promise<Back> => ({ row: null, asked: true, taken: true }))
 vi.mock('../../../src/core/org/thread-reply-rows.js', () => ({ takeBackRow: (qm: string, sid: string | undefined, of?: string) => takeBack(qm, sid, of) }))
+// A row on its way to the host (a transit, the spool): the queue's own lookup, at its one seam.
+const onTheWay = vi.fn(async (_qm: string): Promise<{ id: string; status: string } | null> => null)
+vi.mock('../../../src/core/session-queue-transit.js', async (orig) => ({ ...(await orig<object>()), rowOnTheWay: (qm: string) => onTheWay(qm) }))
+// The thread files a review reads for a task its files lack; one task's read fails.
+const unreadable = new Set<string>()
+vi.mock('../../../src/core/org/threads-store.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/core/org/threads-store.js')>()
+  return { ...real, readThreads: async (taskId: string) => { if (unreadable.has(taskId)) throw new Error('disk read failed'); return real.readThreads(taskId) } }
+})
 
-import { reviewNotes, withSent, SENT_MAX } from '../../../src/core/org/thread-audit-outstanding.js'
+import { REVIEW_TRIES, clearNotes, noteState, reviewNode, reviewNotes, withSent, SENT_MAX } from '../../../src/core/org/thread-audit-outstanding.js'
+import { updateAudit } from '../../../src/core/org/thread-audit-store.js'
+import { fileThreadMessage, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { RIDE_KEY } from '../../../src/core/org/thread-audit-tell.js'
 import { clearRiding, rideLine, ridingLine } from '../../../src/core/sessions/status-riding.js'
 import { emptyNode, type NodeAudit } from '../../../src/core/org/thread-audit-store.js'
@@ -34,7 +46,7 @@ const merged = files([t('th-01', { was: ['th-02'] }), t('th-02', { closed: { how
 const open = files([t('th-01'), t('th-02'), t('th-03')])
 const withNote = (findings: AuditFinding[]): NodeAudit => ({ ...emptyNode(), sent: [{ sid: SID, qm: 'qm-audit-1', at: '2026-11-30T01:35:41Z', findings }] })
 
-afterEach(() => { takeBack.mockClear(); clearRiding() })
+afterEach(() => { takeBack.mockClear(); onTheWay.mockClear(); unreadable.clear(); clearRiding(); clearNotes() })
 
 describe('a note on its way into the session', () => {
   it('names a pair merged since: taken back, and what of it still stands is handed back to be told again', async () => {
@@ -53,11 +65,39 @@ describe('a note on its way into the session', () => {
     expect(takeBack).not.toHaveBeenCalled()
   })
 
-  it('already read (the row is gone): its review ends, nothing is told again', async () => {
-    takeBack.mockResolvedValueOnce({ row: null, asked: true, taken: false })
+  // Review 2026-11-30: a host that removed the row and answered after its deadline, or a pass that
+  // took the row back and stopped before it wrote, left the note on record; the next review found the
+  // row nowhere and read it as read, so the standing decision was never told.
+  it('in no queue we asked (taken back already, its answer or its write lost): what stands is told again', async () => {
+    takeBack.mockResolvedValue({ row: null, asked: true, taken: false })
+    try {
+      const r = await reviewNotes(NODE, withNote([repeat('th-01', 'th-02'), unasked('th-03')]), merged)
+      expect(r.node.sent).toBeUndefined()
+      expect(r.retell.map((f) => f.key)).toEqual(['unasked:th-03'])
+    } finally { takeBack.mockReset(); takeBack.mockResolvedValue({ row: null, asked: true, taken: true }) }
+  })
+
+  it('in its CLI\'s hands here: its review ends, nothing is told again', async () => {
+    takeBack.mockResolvedValueOnce({ row: { status: 'processing' }, asked: true, taken: false })
     const r = await reviewNotes(NODE, withNote([repeat('th-01', 'th-02'), unasked('th-03')]), merged)
     expect(r.node.sent).toBeUndefined()
     expect(r.retell).toEqual([])
+  })
+
+  // Review 2026-11-30: a row still on its way to the host was found by the queue's lookup, could not be
+  // deleted here and read as already read; it then reached the host and its outdated text was read.
+  it('on its way to the host (a transit): kept on its way and reviewed again, never read as read', async () => {
+    onTheWay.mockResolvedValue({ id: 'qm-audit-1', status: 'pending' })
+    takeBack.mockResolvedValue({ row: { status: 'pending' }, asked: true, taken: false })
+    try {
+      const node = withNote([repeat('th-01', 'th-02'), unasked('th-03')])
+      const r = await reviewNotes(NODE, node, merged)
+      expect(r.node.sent).toEqual(node.sent)
+      expect(r.retell).toEqual([])
+    } finally {
+      onTheWay.mockReset(); onTheWay.mockResolvedValue(null)
+      takeBack.mockReset(); takeBack.mockResolvedValue({ row: null, asked: true, taken: true })
+    }
   })
 
   it('on a host that cannot be asked: kept for the next review', async () => {
@@ -66,6 +106,37 @@ describe('a note on its way into the session', () => {
     const r = await reviewNotes(NODE, node, merged)
     expect(r.node.sent).toEqual(node.sent)
     expect(r.retell).toEqual([])
+  })
+
+  // Review 2026-11-30: a finding whose card's file was not read was neither kept nor told again.
+  it('also naming a card whose file could not be read: left on its way (nothing dropped), and taken back with it once the tries are spent', async () => {
+    unreadable.add('task-cellar')
+    const far: AuditFinding = { ...unasked('th-ab7777'), key: 'unasked:th-ab7777', thread: { ...card('th-ab7777'), taskId: 'task-cellar' } }
+    const node = withNote([repeat('th-01', 'th-02'), far])
+    const r = await reviewNotes(NODE, node, merged)
+    expect(takeBack).not.toHaveBeenCalled()
+    expect(r.node.sent).toEqual(node.sent)
+    for (let i = 1; i < REVIEW_TRIES; i++) await reviewNotes(NODE, node, merged)
+    const last = await reviewNotes(NODE, node, merged)
+    expect(takeBack).toHaveBeenCalledTimes(1)
+    expect(last.retell.map((f) => f.key)).toEqual(['unasked:th-ab7777'])
+  })
+
+  it('names a card of a task its files lack: that file is read, and what stands there is told again', async () => {
+    const id = (await fileThreadMessage('task-cellar', { text: 'the cellar door sticks', via: 'chat', at: '2026-11-30T00:00:00Z' })).thread.id
+    const far: AuditFinding = { ...unasked(id), key: `unasked:${id}`, thread: { ...card(id), taskId: 'task-cellar' } }
+    const r = await reviewNotes(NODE, withNote([repeat('th-01', 'th-02'), far]), merged)
+    expect(r.retell.map((f) => f.key)).toEqual([`unasked:${id}`])
+  })
+
+  // Review 2026-11-30: with the check's switch off, notes on their way were still reviewed and rows deleted.
+  it('with the check\'s switch off, a review leaves the notes on their way alone', async () => {
+    await writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: [...merged.get(NODE)!.threads] }, out: undefined }))
+    const node = withNote([repeat('th-01', 'th-02'), unasked('th-03')])
+    await updateAudit((cur) => ({ ...cur, nodes: { ...cur.nodes, [NODE]: node } }))
+    noteState(NODE, node)
+    expect(await reviewNode(NODE)).toBeNull()
+    expect(takeBack).not.toHaveBeenCalled()
   })
 
   it('keeps at most SENT_MAX notes, newest last', () => {

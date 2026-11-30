@@ -162,4 +162,27 @@ describe('the record across releases', () => {
     expect(normalizeAudit(JSON.parse(JSON.stringify(prev))).nodes.n1.judged['repeat:th-a1+th-b1']).toEqual(newer)
     expect(prev.nodes.n1.proposal.sig).toBe('p1')
   })
+
+  it('the notes on their way (sent, a riding note\'s findings, again) survive a round trip through the previous release', () => {
+    const prevNormalize = (raw: any) => {
+      const obj = (v: unknown): Record<string, any> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, any> : {})
+      const nodes: Record<string, any> = {}
+      for (const [id, n] of Object.entries(obj(raw?.nodes))) nodes[id] = { ...n, told: obj(n?.told), judged: obj(n?.judged) }
+      return { version: 1, nodes, days: obj(raw?.days) }
+    }
+    const finding = f('unasked', 'th-a7')
+    const node = { ...emptyNode(), sent: [{ sid: 's1', qm: 'qm-1', at: new Date(NOW).toISOString(), findings: [finding] }], ride: { sid: 's1', keys: [finding.key], token: 't1', findings: [finding] }, again: [finding.key] }
+    const written = recordPass(empty(), 'n1', node, { found: [], reported: [], fixed: zeroKinds(), calls: 0, callMs: 0 }, NOW)
+    const prev = prevNormalize(JSON.parse(JSON.stringify(written)))
+    // The previous release reads its own ride fields as before, and writes the new ones back untouched.
+    expect(prev.nodes.n1.ride).toMatchObject({ sid: 's1', keys: [finding.key], token: 't1' })
+    const back = normalizeAudit(JSON.parse(JSON.stringify(prev))).nodes.n1
+    expect(back.sent).toEqual(node.sent)
+    expect(back.ride).toEqual(node.ride)
+    expect(back.again).toEqual(node.again)
+    // A malformed note is left out, a malformed finding of a kept note too.
+    const bad = normalizeAudit({ version: 1, days: {}, nodes: { n1: { told: {}, judged: {}, sent: [{ sid: 1 }, { sid: 's', qm: 'q', at: 'a', findings: [{ kind: 'nope' }, finding] }], again: [3, 'k'] } } }).nodes.n1
+    expect(bad.sent).toEqual([{ sid: 's', qm: 'q', at: 'a', findings: [finding] }])
+    expect(bad.again).toEqual(['k'])
+  })
 })

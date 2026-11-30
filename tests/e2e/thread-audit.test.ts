@@ -30,10 +30,11 @@ import { REQUEST_TIMEOUT_MS } from '../../src/ops/executor.js'
 import { RUN_HOLD_MS } from '../../src/web/routes/thread-audit-v1.js'
 import { ANSWER_BY_HEADER } from '../../src/lib/answer-by.js'
 import { fileThreadMessage, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
-import { getQueue } from '../../src/core/session-message-queue.js'
+import { deleteMessage, getQueue } from '../../src/core/session-message-queue.js'
 import { AFTER_TURN_REASON, isAfterTurnHold } from '../../src/core/sessions/queue-after-turn.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
-import { runThreadAuditPass, setAuditJudgeOverride, startThreadAudit, threadAuditClockRuns, THREAD_AUDIT_SOURCE } from '../../src/core/org/thread-audit.js'
+import { resetThreadAuditSoonForTests, runThreadAuditPass, runThreadAuditSoon, setAuditJudgeOverride, startThreadAudit, threadAuditClockRuns, threadAuditSoonWaiting, THREAD_AUDIT_SOURCE } from '../../src/core/org/thread-audit.js'
+import { lockNode, unlockNode } from '../../src/core/org/thread-audit-outstanding.js'
 import { clearRiding, dropRidingStoreForTest, pendingRiding, ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js'
 import { readAudit, updateAudit } from '../../src/core/org/thread-audit-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
@@ -306,6 +307,44 @@ describe('the thread check', () => {
     }
   })
 
+  // Review 2026-11-30: a pass took the row back and stopped before it wrote, so the store still held the
+  // note; the next review found the row nowhere, read it as read, and the standing decision was never told.
+  it('a note taken back whose write was lost: its outdated repeat is never told, its standing decision is told again', async () => {
+    const busy = await newLead('running')
+    const { sessionRunner } = await import('../../src/providers/claude-code-session.js')
+    const running = vi.spyOn(sessionRunner, 'isTurnRunning').mockImplementation((sid) => sid === busy.sid)
+    try {
+      const a = (await fileThreadMessage(busy.id, { text: 'the medlar tree needs netting against birds', via: 'chat', at: ago(90) })).thread.id
+      const b = (await fileThreadMessage(busy.id, { text: 'net the medlar tree against the birds', via: 'chat', at: ago(80) })).thread.id
+      const ask = (await fileThreadMessage(busy.id, { text: 'which mesh for the berry cage', via: 'chat', at: ago(70) })).thread.id
+      await setThread(busy.id, a, { title: 'Medlar tree netting against birds', titled: true, state: 'answered', reply: 'Netting for the medlar tree is cut and goes up on Friday.' })
+      await setThread(busy.id, b, { title: 'Net the medlar tree against birds', titled: true, state: 'working', reply: 'Measuring the medlar tree crown for its net.' })
+      await setThread(busy.id, ask, { title: 'Berry cage mesh', titled: true, state: 'answered', reply: 'Both meshes are in stock. Please pick the mesh: fine or coarse.' })
+      const first = await api('POST', '/api/v1/thread-audit/run', { task: busy.id })
+      expect(first.json).toMatchObject({ ran: true, delivery: 'woke' })
+      expect(first.json.told.map((f: { kind: string }) => f.kind).sort()).toEqual(['repeat', 'unasked'])
+      const [row] = await notes(busy)
+      expect((await readAudit()).nodes[busy.id]?.sent?.map((n) => n.qm)).toEqual([row.id])
+      // The take-back of a pass that stopped before it wrote: the row is gone, the store still holds the note.
+      expect(await deleteMessage(busy.sid, row.id)).toBe(true)
+      const told = first.json.told.find((f: { kind: string }) => f.kind === 'repeat') as { thread: { id: string }; other: { id: string } }
+      const merged = await executeOp('thread_update', { id: told.other.id, merge_into: told.thread.id }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: busy.sid })
+      expect(merged.ok, JSON.stringify(merged)).toBe(true)
+      // The review the merge arms reads the note as taken back: its standing decision waits to be told again.
+      await vi.waitFor(async () => expect((await readAudit()).nodes[busy.id]?.again).toEqual([`unasked:${ask}`]), { timeout: 15_000, interval: 250 })
+      const next = await api('POST', '/api/v1/thread-audit/run', { task: busy.id })
+      expect(next.json).toMatchObject({ ran: true, delivery: 'woke' })
+      expect(next.json.told.map((f: { kind: string }) => f.key)).toEqual([`unasked:${ask}`])
+      const [again] = await notes(busy)
+      expect(again.message).toContain(`- unasked: ${ask}`)
+      expect(again.message).not.toContain('merge_into')
+      // Counted told once.
+      expect((await api('GET', `/api/v1/thread-audit?task=${busy.id}`)).json.totals.reported.unasked).toBe(1)
+    } finally {
+      running.mockRestore()
+    }
+  })
+
   it('a riding note lost to a restart whose pair was merged since is not told again', async () => {
     const node = await newLead()
     const a = (await fileThreadMessage(node.id, { text: 'the walnut tree needs a brace on its north limb', via: 'chat', at: ago(90) })).thread.id
@@ -325,6 +364,21 @@ describe('the thread check', () => {
     expect(again.json).toMatchObject({ ran: true, told: [], delivery: 'none' })
     expect(ridingLine(node.sid, 'thread-audit')).toBeUndefined()
     expect((await readAudit()).nodes[node.id]?.ride).toBeUndefined()
+  })
+
+  // Review 2026-11-30: a soon read that met the node held by a review of its notes was dropped.
+  it('a soon read that meets the node held by a review is asked again once, never dropped', async () => {
+    const node = await newLead()
+    await fileThreadMessage(node.id, { text: 'the pear press needs a new screw', via: 'chat', at: ago(30) })
+    expect(lockNode(node.id)).toBe(true)
+    try {
+      const r = await runThreadAuditSoon(node.id, Date.now(), { buffered: true })
+      expect(r).toMatchObject({ ran: false, why: 'busy' })
+      expect(threadAuditSoonWaiting()).toContain(node.id)
+    } finally {
+      unlockNode(node.id)
+      resetThreadAuditSoonForTests()
+    }
   })
 
   /** Cards that name each other by id: every two of them are a pair worth asking about, whatever their words. */
