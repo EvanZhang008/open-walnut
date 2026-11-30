@@ -29,6 +29,7 @@
  */
 
 import { log } from '../../logging/index.js';
+import { errClause } from '../../utils/format.js';
 import { thisMachine, thisMachineLabel } from '../own-machine.js';
 import { ALWAYS_ON_TAG } from '../hosts/capabilities.js';
 import { macLackSentence, macToolsHead, macToolsMustLeave, macToolsNeed, NoMacHostError, type MacToolsNeed } from '../hosts/mac-tools-place.js';
@@ -147,7 +148,7 @@ export async function admitRoutineLaunch(
         because = `${err.detail.label ?? err.detail.host} has no room (${err.detail.reason})`;
       } else if (err instanceof MacCannotMove) {
         // It may neither stay nor move: it fails, with both reasons (no wait would ever start it).
-        if (mac.strong) throw new Error(`Not started: ${head} It cannot move to a Mac: ${err.message}.`);
+        if (mac.strong) throw new Error(`Not started: ${head} It cannot move to a Mac: ${errClause(err)}.`);
         because = err.message;
       } else throw err;
     }
