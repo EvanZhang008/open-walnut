@@ -4,7 +4,7 @@
  * the line each node hears after a merge. Invented orchard data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { cardRefusal, mergedLine, mergeReadInput, pairRefusal, readMergeRead } from '../../../src/core/org/thread-audit-merge.js'
+import { cardRefusal, mergedLine, mergeReadInput, pairRefusal, readMergeRead, sightRefusal } from '../../../src/core/org/thread-audit-merge.js'
 import { repeatFinding, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
 import { setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { DUP_REASONS } from '../../../src/core/org/thread-dup-words.js'
@@ -50,6 +50,28 @@ describe('the mergeable predicate', () => {
   it('a pair is refused for either card, the first card\'s reason first', () => {
     expect(pairRefusal(thread('th-c1'), thread('th-c2', { state: 'needs' }), NOW)).toBe('needs')
     expect(pairRefusal(thread('th-c1', { state: 'needs' }), thread('th-c2', { letter: { id: 'lt-2' } as OrgThread['letter'] }), NOW)).toBe('needs')
+  })
+})
+
+describe('a card he sees never goes under one out of his sight', () => {
+  // The factory's card is answered with a result he has not reacted to: his Threads show it.
+  const seen = thread('th-s1')
+  it('a seen card moving under a waiting, working or pending card is refused, and the reason is in the table', () => {
+    // A card the node holds since a minute ago (not overdue yet) and one it judged no news: neither is on his view.
+    for (const state of ['pending', 'working', 'new'] as const) {
+      const unseen = thread('th-s2', { state, createdAt: at(60_000), updatedAt: at(60_000), reply: '', messages: [] })
+      expect(sightRefusal(seen, unseen, NOW), state).toBe('seen_into_unseen')
+    }
+    expect(DUP_REASONS).toContain('seen_into_unseen')
+  })
+  it('two seen cards, or an unseen card moving under a seen one, may merge', () => {
+    expect(sightRefusal(seen, thread('th-s3'), NOW)).toBeNull()
+    expect(sightRefusal(thread('th-s4', { state: 'pending' }), seen, NOW)).toBeNull()
+    expect(sightRefusal(thread('th-s5', { state: 'pending' }), thread('th-s6', { state: 'working' }), NOW)).toBeNull()
+  })
+  it('a card whose result he already acknowledged is not seen any more, so it may go under a waiting one', () => {
+    const known = thread('th-s7', { known: { by: 'human', at: at(0) } as OrgThread['known'], messages: [] })
+    expect(sightRefusal(known, thread('th-s8', { state: 'pending' }), NOW)).toBeNull()
   })
 })
 

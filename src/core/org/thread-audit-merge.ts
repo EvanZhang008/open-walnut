@@ -7,7 +7,8 @@
  *   1. it must be mergeable now (pairRefusal, each refusal a named reason, thread-dup-words.ts):
  *      both open, neither waiting on him (needs), neither put aside, neither his own question still
  *      waiting for its answer, neither holding a letter, a Board choice or a task's own ask, neither
- *      split off as its own matter;
+ *      split off as its own matter, and the card that moves is not one he sees while the card that
+ *      stays is out of his sight (sightRefusal);
  *   2. a second, independent read with another prompt: would he lose anything by reading the two as
  *      one card (MERGE or KEEP with a reason), kept on record by the cards' signature, so an
  *      unchanged pair costs no second call;
@@ -27,7 +28,7 @@ import { experimentalEnabled } from '../experimental.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { firstSentence } from './ask-clarity.js';
 import { isQuestionThread } from './thread-question.js';
-import { snoozedNow } from './thread-view.js';
+import { shownToHim, snoozedNow } from './thread-view.js';
 import { ThreadError, threadIdNow, type OrgThread, type ThreadState } from './threads-model.js';
 import { MAX_PAIRS, cardText, isOpen, notItsWords, readNumbered, type AuditFinding, type RepeatCandidate } from './thread-audit-rules.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
@@ -62,6 +63,18 @@ export function cardRefusal(t: OrgThread, now: number): DupReason | null {
 /** Why the pair may not be merged by Walnut now (the first card's reason first), or null when it may. */
 export function pairRefusal(a: OrgThread, b: OrgThread, now: number): DupReason | null {
   return cardRefusal(a, now) ?? cardRefusal(b, now);
+}
+
+/**
+ * A card he sees now (it holds a result he has not reacted to) never goes under one that is out of
+ * his sight: the kept card stays as it was, so the result would leave his Threads until that card's
+ * node writes again (2026-11-30, the switch's first day in real use: an answered card went under a
+ * waiting one and his unread answer went with it). The node is told instead, and merges with a
+ * summary that carries both. `from` moves, `into` stays (repeatFinding's direction).
+ */
+export function sightRefusal(from: OrgThread, into: OrgThread, now: number): DupReason | null {
+  if (shownToHim(from, undefined, now) && !shownToHim(into, undefined, now)) return 'seen_into_unseen';
+  return null;
 }
 
 export const MERGE_READ_SYSTEM = 'You decide whether two cards a user reads can become one card without him losing anything. Answer one line per pair.';
@@ -125,8 +138,9 @@ export async function mergeSamePairs(input: { task: Task; all: readonly Task[]; 
   const step: MergeStep = { merged: new Map(), held: new Map(), called: false, ms: 0 };
   if (!input.same.length || !(await autoMergeOn())) return step;
   const at = new Date(input.now).toISOString();
-  const mergeable = input.same.filter(({ c }) => {
-    const r = pairRefusal(c.a.thread, c.b.thread, input.now);
+  const mergeable = input.same.filter(({ c, f }) => {
+    const [from, into] = c.a.thread.id === f.thread.id ? [c.a.thread, c.b.thread] : [c.b.thread, c.a.thread];
+    const r = pairRefusal(c.a.thread, c.b.thread, input.now) ?? sightRefusal(from, into, input.now);
     if (r) step.held.set(c.key, { code: r });
     return !r;
   });
@@ -173,7 +187,7 @@ async function mergePair(f: AuditFinding, all: readonly Task[], now: number): Pr
   const b = intoFile.threads.find((t) => t.id === into.id);
   if (!a || !b) return { refused: 'not_open' };
   // Read again: a card that changed since the pass read it is held to the rules as it is now.
-  const r = pairRefusal(a, b, now);
+  const r = pairRefusal(a, b, now) ?? sightRefusal(a, b, now);
   if (r) return { refused: r };
   const kept = { state: b.state, answered: a.messages.every((m) => !!m.answer) };
   let holder = into.taskId;

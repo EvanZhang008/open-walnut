@@ -177,6 +177,27 @@ describe('two cards on one matter in other words', () => {
     expect(row.outcome).toMatchObject({ how: 'told', code: 'needs', why: 'a card waits on your answer' })
   })
 
+  it('with it on, a card he sees is not put under one out of his sight: the lead is told, with why', async () => {
+    await setSwitches(true)
+    const lead = await newLead()
+    const before = reads.merge.length
+    const [a, b] = await twoCards(lead)
+    // The older card stays (repeatFinding); here it is one the node judged no news, so it is not on his view,
+    // while the newer one holds a result he has not reacted to.
+    await setThread(lead.id, a, { state: 'pending' })
+    const r = await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
+    expect(r.json).toMatchObject({ ran: true, merged: 0, delivery: 'woke' })
+    expect(reads.merge.length).toBe(before)
+    const open = (await readThreads(lead.id)).threads.filter((t) => !t.closed)
+    expect(open.map((t) => t.id).sort()).toEqual([a, b].sort())
+    expect(open.find((t) => t.id === b)?.state).toBe('answered')
+    const sent = await notes(lead)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].message).toContain('Walnut did not merge it itself: a card the user sees would go under one out of his sight')
+    const row = (await api('GET', `/api/v1/tasks/${lead.id}/threads/duplicates`)).json.rows[0]
+    expect(row.outcome).toMatchObject({ how: 'told', code: 'seen_into_unseen', why: 'a card you see would go under one that is out of your sight' })
+  })
+
   it('with it off, nothing merges and the lead is told as before', async () => {
     await setSwitches(false)
     const lead = await newLead()

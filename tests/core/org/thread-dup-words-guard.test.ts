@@ -40,6 +40,7 @@ describe('every duplicate pair has words for what nominated it and what came of 
       ...[...src.matchAll(/: DupReason = [^;]*?\? '([a-z_]+)' : '([a-z_]+)';/g)].flatMap((m) => [m[1], m[2]]),
       // The predicate's own refusals.
       ...all(/return '([a-z_]+)';/g, bodyOf(code('src/core/org/thread-audit-merge.ts'), 'cardRefusal')),
+      ...all(/return '([a-z_]+)';/g, bodyOf(code('src/core/org/thread-audit-merge.ts'), 'sightRefusal')),
       // A default reason: `h?.code ?? 'x'`.
       ...all(/\?\? '([a-z_]+)'/g, src).filter((x) => x.includes('_')),
     ])

@@ -24,7 +24,7 @@ export type DupVerdict = typeof DUP_VERDICTS[number];
 /** Why Walnut did not make a judged pair one card itself. */
 export const DUP_REASONS = [
   'judged_different', 'judged_unsure', 'not_told', 'not_open', 'needs', 'snoozed', 'his_question', 'not_its_words',
-  'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out',
+  'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out', 'seen_into_unseen',
 ] as const;
 export type DupReason = typeof DUP_REASONS[number];
 
@@ -86,6 +86,7 @@ export const DUP_WORDS: {
     across_tasks: 'the cards are on two tasks the merge cannot reach between',
     refused: 'the merge was refused',
     split_out: 'a card was split off as its own matter (by you, the agent or a check), so Walnut never puts it back',
+    seen_into_unseen: 'a card you see would go under one that is out of your sight',
   },
   nodeReasons: {
     judged_different: 'the judge read two separate matters',
@@ -101,6 +102,7 @@ export const DUP_WORDS: {
     across_tasks: 'the cards are on two tasks the merge cannot reach between',
     refused: 'the merge was refused',
     split_out: 'a card was split off as its own matter, so Walnut never puts it back; merge it yourself only if the split was a mistake',
+    seen_into_unseen: 'a card the user sees would go under one out of his sight; merge it yourself and write the kept card\'s summary so its result stays in front of him',
   },
 };
 
