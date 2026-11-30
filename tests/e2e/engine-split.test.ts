@@ -9,7 +9,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import fs from 'node:fs/promises'
+import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { vi } from 'vitest'
 import type { Server as HttpServer } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -33,6 +35,9 @@ import { getConfig, updateConfig } from '../../src/core/config-manager.js'
 import { getSessionsForTask } from '../../src/core/session-tracker.js'
 import { updateTaskRaw } from '../../src/core/task-manager.js'
 import { startSessionForTask } from '../../src/core/sessions/task-start.js'
+import { getTask } from '../../src/core/task-manager.js'
+import { __setWorkspaceConnectionForTesting } from '../../src/core/workspaces/daemon-client.js'
+import { getDirectDaemonConnection } from '../../src/providers/daemon-connection.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 let server: HttpServer
@@ -331,7 +336,9 @@ describe('the engine split: a subagent model on an entry', () => {
     expect(settingsEnv(startsOf(sid)[0].args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
     // Its turn ended and the CLI exited: the next message is a cold resume built from the record.
     await expect.poll(async () => (await getSessionsForTask(placeholder.id))[0]?.firstTurnAt, { timeout: 30_000 }).toBeTruthy()
-    await startSessionForTask({ taskIdPrefix: placeholder.id, cwd: WALNUT_HOME, message: 'Again', expectReply: false })
+    // The first turn's record can still read as live for a moment after its CLI exits: send again until it is not.
+    await expect.poll(() => startSessionForTask({ taskIdPrefix: placeholder.id, cwd: WALNUT_HOME, message: 'Again', expectReply: false })
+      .then(() => true, (err: Error) => /already started or starting/.test(String(err?.message)) ? false : Promise.reject(err)), { timeout: 30_000 }).toBe(true)
     await expect.poll(() => startsOf(sid).filter((s) => s.resume).length, { timeout: 30_000 }).toBeGreaterThan(0)
     expect(settingsEnv(startsOf(sid).find((s) => s.resume)!.args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
   }, 90_000)
@@ -373,6 +380,80 @@ describe('the engine split: a subagent model on an entry', () => {
       expect(record.subagentModel).toBeUndefined()
     } finally {
       fallbackNow.decision = null
+    }
+  }, 90_000)
+})
+
+describe('the engine split: a start that waits for its isolated workspace', () => {
+  const settingsEnv = (args: readonly string[]): Record<string, string> => {
+    const raw = args[args.indexOf('--settings') + 1]
+    return (JSON.parse(raw) as { env?: Record<string, string> }).env ?? {}
+  }
+  let scratch = ''
+  let repo = ''
+  let before: Awaited<ReturnType<typeof getConfig>>['defaults']
+
+  beforeAll(async () => {
+    scratch = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'walnut-split-ws-')))
+    repo = path.join(scratch, 'marina')
+    await fs.mkdir(repo, { recursive: true })
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo, stdio: 'ignore' })
+    execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init'], { cwd: repo, stdio: 'ignore' })
+    // The workspace is made by the mock daemon's own workspace core (a real git worktree).
+    __setWorkspaceConnectionForTesting(async () => getDirectDaemonConnection('__local__', `ws://127.0.0.1:${daemon.port}`))
+    before = (await getConfig()).defaults
+    // An entry with another model for the leader and a subagent model, beside the plain one.
+    await updateConfig({ defaults: { ...before, engine_split: [{ engine: 'claude' }, { engine: 'claude', model: 'haiku', subagent_model: 'sonnet' }] } })
+  })
+
+  afterAll(async () => {
+    __setWorkspaceConnectionForTesting(null)
+    await updateConfig({ defaults: before })
+    await fs.rm(scratch, { recursive: true, force: true }).catch(() => {})
+  })
+
+  /** A task whose first try kept the entry with the subagent model, then waits for its workspace. */
+  async function pickedTask(title: string): Promise<string> {
+    const placeholder = await op('task_create', { title, project: 'Marina', record_only: true })
+    await updateTaskRaw(placeholder.id, { cwd: repo, engine_pick: { key: 'claude:haiku>sonnet', engine: 'claude', model: 'haiku', subagent_model: 'sonnet', at: new Date().toISOString() } })
+    return placeholder.id
+  }
+
+  /** The replayed start: its task has a ready workspace, one session ran in it, on the entry's model and subagent model. */
+  async function expectReplayKept(taskId: string): Promise<void> {
+    await vi.waitFor(async () => {
+      expect((await getTask(taskId)).workspace?.state).toBe('ready')
+      expect((await getSessionsForTask(taskId))[0]?.claudeSessionId).toBeTruthy()
+    }, { timeout: 45_000 })
+    const [record] = await getSessionsForTask(taskId)
+    expect((await getTask(taskId)).workspace?.cwd).toBeTruthy()
+    expect(record.subagentModel).toBe('sonnet')
+    await expect.poll(async () => (await getSessionsForTask(taskId))[0]?.cliModel ?? '', { timeout: 20_000 }).toMatch(/haiku/i)
+    await expect.poll(() => daemon.getStartHistory().filter((s) => s.sid === record.claudeSessionId).length, { timeout: 20_000 }).toBeGreaterThan(0)
+    const start = daemon.getStartHistory().filter((s) => s.sid === record.claudeSessionId)[0]
+    expect(settingsEnv(start.args)).toMatchObject({ CLAUDE_CODE_SUBAGENT_MODEL: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
+  }
+
+  it('a start that names a workspace keeps the entry\'s model and subagent model when it replays in the made workspace', async () => {
+    const id = await pickedTask('Split pick, asked workspace')
+    const first = await startSessionForTask({
+      taskIdPrefix: id, cwd: repo, message: 'Ready', expectReply: false, workspace: { provider: 'git-worktree' },
+    })
+    // The first try waits for the workspace, and the replay starts the session on the kept pick.
+    expect(first).toMatchObject({ preparing: true })
+    await expectReplayKept(id)
+  }, 90_000)
+
+  it('a start in the default isolated workspace keeps them too', async () => {
+    const config = await getConfig()
+    await updateConfig({ experimental: { ...config.experimental, isolated_workspace_by_default: true } })
+    try {
+      const id = await pickedTask('Split pick, default workspace')
+      const first = await startSessionForTask({ taskIdPrefix: id, cwd: repo, message: 'Ready', expectReply: false, source: 'api-v1' })
+      expect(first).toMatchObject({ preparing: true })
+      await expectReplayKept(id)
+    } finally {
+      await updateConfig({ experimental: config.experimental })
     }
   }, 90_000)
 })

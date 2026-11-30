@@ -513,6 +513,9 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   // An area task is always Claude Code: neither the engine split nor the install's default engine applies to it.
   // The order: a named engine, the project's default engine, the engine split (engine-split.ts), the default engine.
   const split = !area && params.engine === undefined && !defaults.engine ? await splitPick(task, params) : null;
+  // The start as asked, before the split's model is put in: a start that waits for its workspace or a slot replays
+  // this, so the replay reuses the kept pick (its model and subagent model) instead of reading a named model.
+  const asked = params;
   if (split?.model) params = { ...params, model: split.model };
   // A pick that is the default engine itself (no model of its own) still falls back while that
   // engine is out of usage, as every other new task does (fallback-engine.ts).
@@ -556,10 +559,10 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   // A start that waits for a workspace replays these later; a bad one fails now.
   validateLaunchChoices(params);
   if (params.workspace) {
-    const made = await startInNewWorkspace(task, params, params.workspace);
+    const made = await startInNewWorkspace(task, asked, params.workspace);
     if (made) return made;
   } else if (!area) {
-    const made = await startInDefaultWorkspace(task, params);
+    const made = await startInDefaultWorkspace(task, asked);
     if (made) return made;
     // The host was asked meanwhile: read the task again, another start may have changed it.
     if (made === null) task = await getTask(task.id);
@@ -567,8 +570,8 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: { spli
   if (!area && willDeferStart(task, params)) {
     // Its host's slot is taken when the workspace is ready and the start runs (manager.ts).
     await checkUserRequest(task, params.callerSid, params.userRequest);
-    const deferred = await deferTaskStart(task, params);
-    if (deferred) return { ...deferred, applied: pendingApplied(params) };
+    const deferred = await deferTaskStart(task, asked);
+    if (deferred) return { ...deferred, applied: pendingApplied(asked) };
   }
   const sid = engineCaps(engine).idProvisioning === 'provider-issued' ? undefined : randomUUID();
   const runtimeId = sid ?? `acp-${randomUUID()}`;
