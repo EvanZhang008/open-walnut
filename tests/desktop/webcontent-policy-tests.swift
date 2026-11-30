@@ -121,19 +121,46 @@ struct WebContentPolicyTests {
         precondition(!notice.shown && !notice.spent)
         precondition(!notice.update(level: .critical, verdict: .recycle(.footprint), now: now),
                      "a swap that goes now needs no notice")
-        precondition(notice.update(level: .critical, verdict: .suppressed(.footprint, why: "unsaved_work"), now: now),
-                     "text a reload would lose: the notice at once")
+        let spike = MemoryNoticeState.spikeWindow
+        precondition(!notice.update(level: .critical, verdict: .suppressed(.footprint, why: "unsaved_work"), now: now),
+                     "one critical sample is not yet a page that stays this large")
+        precondition(notice.update(level: .critical, verdict: .suppressed(.footprint, why: "unsaved_work"), now: now.addingTimeInterval(spike)),
+                     "text a reload would lose: the notice once the page stayed critical")
         notice.reset()
-        precondition(notice.update(level: .critical, verdict: .suppressed(.footprint, why: "rate_limited"), now: now),
-                     "the hourly budget spent: the notice at once")
+        precondition(!notice.update(level: .critical, verdict: .suppressed(.footprint, why: "rate_limited"), now: now))
+        precondition(notice.update(level: .critical, verdict: .suppressed(.footprint, why: "rate_limited"), now: now.addingTimeInterval(spike)),
+                     "the hourly budget spent: the notice once the page stayed critical")
         notice.reset()
+
+        // A spike is not a page that stays large: a drawing redraw lifts it 500 to 750 MB for about
+        // a minute and it falls back by itself (2026-11-29: 2276 MB, then 1962 and 1633 MB a minute
+        // apart; the notice showed 11 s into it, on a wait begun at an earlier spike). Every run of
+        // critical samples shorter than the spike window, with any dip between them, shows nothing.
+        do {
+            var spiky = MemoryNoticeState()
+            for why in ["unsaved_work", "rate_limited", "user_active", "process_too_young"] {
+                let v = WatchdogVerdict.suppressed(.footprint, why: why)
+                for round in 0..<12 {
+                    let base = now.addingTimeInterval(Double(round) * 600)
+                    for dip in [FootprintLevel.high, .normal] {
+                        precondition(!spiky.update(level: .critical, verdict: v, now: base),
+                                     "a spike showed the notice (\(why), round \(round))")
+                        precondition(!spiky.update(level: .critical, verdict: v, now: base.addingTimeInterval(spike - 31)),
+                                     "a spike shorter than the window showed the notice (\(why))")
+                        precondition(!spiky.update(level: dip, verdict: .hold, now: base.addingTimeInterval(spike - 1)))
+                    }
+                }
+            }
+            precondition(!spiky.spent, "spikes alone never spend the notice")
+        }
 
         // Once per page process: a reload in place (a newer bundle, a reload for memory) does not
         // bring back a notice already shown; only a new process starts over (2026-11-29, "this keep showing").
         do {
             let held = WatchdogVerdict.suppressed(.footprint, why: "unsaved_work")
             var once = MemoryNoticeState()
-            precondition(once.update(level: .critical, verdict: held, now: now), "shown the first time")
+            precondition(!once.update(level: .critical, verdict: held, now: now))
+            precondition(once.update(level: .critical, verdict: held, now: now.addingTimeInterval(spike)), "shown the first time")
             once.dismiss(at: now)
             once.pageLoadedAgain()
             for minutes in [0, 5, 30, 120] as [TimeInterval] {
@@ -141,7 +168,8 @@ struct WebContentPolicyTests {
                              "a reload in place brought the dismissed notice back after \(minutes) min")
             }
             var upNotDismissed = MemoryNoticeState()
-            precondition(upNotDismissed.update(level: .critical, verdict: held, now: now))
+            precondition(!upNotDismissed.update(level: .critical, verdict: held, now: now))
+            precondition(upNotDismissed.update(level: .critical, verdict: held, now: now.addingTimeInterval(spike)))
             upNotDismissed.pageLoadedAgain()
             precondition(!upNotDismissed.update(level: .critical, verdict: held, now: now.addingTimeInterval(600)),
                          "a notice up when the page reloaded does not come back in the same process")
@@ -149,7 +177,8 @@ struct WebContentPolicyTests {
             precondition(!once.update(level: .critical, verdict: held, now: now.addingTimeInterval(7_300)),
                          "a reload, a normal size and a new climb in the same process: still not again")
             once.reset()
-            precondition(once.update(level: .critical, verdict: held, now: now), "a new process starts fresh")
+            precondition(!once.update(level: .critical, verdict: held, now: now))
+            precondition(once.update(level: .critical, verdict: held, now: now.addingTimeInterval(spike)), "a new process starts fresh")
         }
 
         // Guard for the whole class of holds: every reason a swap can be held for is
@@ -198,7 +227,8 @@ struct WebContentPolicyTests {
                                     verdict = .suppressed(reason, why: "unsaved_work")
                                 }
                                 var n = MemoryNoticeState()
-                                let shown = n.update(level: .critical, verdict: verdict, now: now)
+                                precondition(!n.update(level: .critical, verdict: verdict, now: now), "one critical sample shows no notice")
+                                let shown = n.update(level: .critical, verdict: verdict, now: now.addingTimeInterval(MemoryNoticeState.spikeWindow))
                                 let goesNow: Bool = { if case .recycle = verdict { return true }; return false }()
                                 let heldBy: String? = { if case let .suppressed(_, why) = verdict { return why }; return nil }()
                                 let endsAlone = heldBy.map { endsByItself.contains($0) } ?? false
@@ -235,7 +265,8 @@ struct WebContentPolicyTests {
                         let s = sample(mbValue, age: 9_000, idle: idle, visible: visible, stale: stale)
                         let verdict = policy.verdict(for: s, state: failed, now: now)
                         var n = MemoryNoticeState()
-                        let shown = n.update(level: .critical, verdict: verdict, now: now)
+                        precondition(!n.update(level: .critical, verdict: verdict, now: now), "one critical sample shows no notice")
+                        let shown = n.update(level: .critical, verdict: verdict, now: now.addingTimeInterval(MemoryNoticeState.spikeWindow))
                         let goesNow: Bool = { if case .recycle = verdict { return true }; return false }()
                         let heldBy: String? = { if case let .suppressed(_, why) = verdict { return why }; return nil }()
                         if mbValue < 3_500 {

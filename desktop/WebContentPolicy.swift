@@ -236,6 +236,11 @@ struct WebContentPolicy {
 struct MemoryNoticeState {
     /// How long a critical page may wait for the quiet swap before the notice shows.
     static let quietWindow: TimeInterval = 300
+    /// How long a page must stay critical before even a hold only the person can end shows the
+    /// notice. A drawing redraw lifts the page 500 to 750 MB for about a minute and falls back by
+    /// itself (2026-11-29: 1392, 1944, 1207 MB; 2276 then 1962, 1633 MB a minute apart), and a
+    /// notice judged on that spike asked for a reload nothing needed.
+    static let spikeWindow: TimeInterval = 150
     /// Holds that only the person can end: no pause will swap such a page.
     static let needsPerson: Set<String> = ["unsaved_work", "rate_limited"]
 
@@ -256,15 +261,19 @@ struct MemoryNoticeState {
         }
         if case .recycle = verdict { shown = false; return false }
         if shown { return true }
-        guard !spent, level == .critical else { return false }
+        // The wait counts only an unbroken run of critical samples: a page that fell back under
+        // the recycle level was not waiting, and a later spike starts it over (2026-11-29, the
+        // notice showed 11 s into a one-minute spike, on a wait that began at an earlier one).
+        guard level == .critical else { criticalSince = nil; return false }
+        guard !spent else { return false }
         // Its Reload Page would not help either: the page already reloaded and stayed this large.
         // The wait starts over, so a page that later passes forceBytes gets its full quiet window.
         if case .suppressed(_, "reload_did_not_help") = verdict { criticalSince = nil; return false }
         if criticalSince == nil { criticalSince = now }
         var waitsOnPerson = false
         if case let .suppressed(_, why) = verdict { waitsOnPerson = Self.needsPerson.contains(why) }
-        let waitedTooLong = now.timeIntervalSince(criticalSince ?? now) >= Self.quietWindow
-        if waitsOnPerson || waitedTooLong {
+        let waited = now.timeIntervalSince(criticalSince ?? now)
+        if (waitsOnPerson && waited >= Self.spikeWindow) || waited >= Self.quietWindow {
             shown = true
             spent = true
         }
