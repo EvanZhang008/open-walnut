@@ -9,7 +9,8 @@
  *     unsure passes; the held line is still written at the turn's end when the session gives no
  *     other; the same summary is never read again (the node has the last word), and its fixed line
  *     with the result passes;
- *   - a read past its deadline, or one that fails: nothing held, inside the check's time;
+ *   - a read past the Stop check's wait, or one that fails: nothing held, inside the check's time
+ *     (a verdict after it is told at the turn's end: tests/e2e/done-late.test.ts);
  *   - every read is counted on the thread check's day row.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -39,7 +40,8 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { applyReplyCards, resetHeldCards } from '../../src/core/org/reply-card.js'
 import { CARD_STOP_LINES, resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { resetCarded } from '../../src/core/sessions/status-thread-carded.js'
-import { DONE_READ_MS, resetDoneReads, setDoneJudgeOverride } from '../../src/core/org/done-has-result.js'
+import { doneReadTimes, resetDoneReads, setDoneJudgeOverride, setDoneReadTimes } from '../../src/core/org/done-has-result.js'
+import { doneLateSettled } from '../../src/core/org/done-read.js'
 import { countsView, readAudit } from '../../src/core/org/thread-audit-store.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
 import { executeOp } from '../../src/ops/executor.js'
@@ -147,6 +149,8 @@ describe('a Done card holds something for him', () => {
     // The session gives no other line: the held one is written as it gave it (the model decides nothing).
     const done = await applyReplyCards({ task: await getTask(taskId) as Task, sessionId: SID, reply: 'Nothing more.' })
     expect(done.applied).toEqual(expect.arrayContaining([POTS, HOSE]))
+    // Its telling of a late verdict runs on its own: done before the next test forgets what was read.
+    await doneLateSettled(SID)
     expect(await threadOf(POTS)).toMatchObject({ state: 'answered', reply: HANDED })
   })
 
@@ -191,12 +195,15 @@ describe('a Done card holds something for him', () => {
     expect(on - off).toBeLessThan(500)
   }, 30_000)
 
-  it('a read past its deadline, or one that fails: nothing held, within the check\'s time', async () => {
+  it('a read past the Stop check\'s wait, or one that fails: nothing held, within the check\'s time', async () => {
     fresh()
-    setDoneJudgeOverride(() => new Promise((r) => setTimeout(() => r(`{"id":"${POTS}","kind":"handed","why":"late"}`), DONE_READ_MS + 2_000)))
+    // Shortened times: the Stop check waits 300 ms; this read runs out of its cap (a timeout, counted as none).
+    setDoneReadTimes({ capMs: 1_200, stopWaitMs: 300 })
+    setDoneJudgeOverride(() => new Promise((r) => setTimeout(() => r(`{"id":"${POTS}","kind":"handed","why":"late"}`), 2_000)))
     const started = Date.now()
     expect(JSON.stringify(await stop(`x\n\n${answered(POTS, 'Handed on to the potting task.')}`))).not.toContain('card line')
-    expect(Date.now() - started).toBeLessThan(DONE_READ_MS + 1_000)
+    expect(Date.now() - started).toBeLessThan(doneReadTimes().stopWaitMs + 1_000)
+    setDoneReadTimes()
     fresh()
     setDoneJudgeOverride(async () => { throw new Error('no model here') })
     expect(JSON.stringify(await stop(`x\n\n${answered(POTS, 'Handed on to the potting task.')}`))).not.toContain('card line')

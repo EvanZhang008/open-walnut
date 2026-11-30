@@ -2,14 +2,17 @@
  * Does a Done card hold something for him (experiment threads_done_has_result; 2026-11-29, read on
  * a private copy of his data: of 277 open answered cards, 11 held nothing for him, and one read by
  * the fast model caught 7 of them but flagged 5 that did hold a result). So the read never hides a
- * card: it only asks the node, once, in the same turn (reply-card-stop.ts), and the node's next line
- * is taken as written.
+ * card: it only asks the node, once, and the node's next line is taken as written: in the same turn
+ * when the verdict comes within the Stop check's time (reply-card-stop.ts), else at the turn's end,
+ * after the cards are written as given (done-read.ts; 2026-11-30, production: all eight reads hit
+ * the old 2.5 s deadline, under the fast model's median of 2.9 s, so none ever answered).
  *
  * One call per reply for all of its answered or done lines that carry a summary (what the card would
  * show him; the Stop hook sends the reply's shape, never its prose, so a line with no summary, whose
  * card shows the reply itself, is not read here). Card texts are untrusted data between lines that
- * hold a fresh random marker. A deadline of DONE_READ_MS; a timeout, a failure, a test run or
- * background AI off: no verdict, and the line is written as today. The call is `callFastModel`, with
+ * hold a fresh random marker. A cap of DONE_READ_CAP_MS awake; a timeout, a failure, a test run or
+ * background AI off: no verdict, the line is written as given, and it may be read again the next time
+ * it is written, at most DONE_READ_TRIES times. The call is `callFastModel`, with
  * a test seam (setDoneJudgeOverride) as the thread check has (thread-audit.ts). Every read is logged
  * and counted on the thread check's day rows (thread-audit-store.ts recordDoneReads).
  */
@@ -21,8 +24,21 @@ import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 export const DONE_KINDS = ['result', 'handed', 'merged', 'ack', 'asks', 'unsure'] as const;
 export type DoneKind = (typeof DONE_KINDS)[number];
 export const DONE_CHECK_SOURCE = 'thread-done-check';
-/** The read's deadline inside the Stop hook's check (reply-card-stop.ts CHECK_MS is 3 s). */
-export const DONE_READ_MS = 2_500;
+/** How long the read may take in all, in awake time: it may outlast the Stop check (done-read.ts). */
+export const DONE_READ_CAP_MS = 8_000;
+/** What of the Stop hook's check (reply-card-stop.ts CHECK_MS is 3 s) waits for the read's verdict. */
+export const DONE_STOP_WAIT_MS = 2_500;
+/** A line whose read gave no answer is read again when written again, this many times in all. */
+export const DONE_READ_TRIES = 3;
+
+const times = { capMs: DONE_READ_CAP_MS, stopWaitMs: DONE_STOP_WAIT_MS };
+/** The read's cap and the Stop check's wait as they are now. */
+export const doneReadTimes = (): Readonly<typeof times> => times;
+/** Tests: shorter times, so a late verdict is quick to make; no argument restores the defaults. */
+export function setDoneReadTimes(t: Partial<typeof times> = {}): void {
+  times.capMs = t.capMs ?? DONE_READ_CAP_MS;
+  times.stopWaitMs = t.stopWaitMs ?? DONE_STOP_WAIT_MS;
+}
 /** What one card sends the model at most, of its summary and of his last message. */
 const TEXT_MAX = 600;
 
@@ -87,9 +103,9 @@ export function readDoneKinds(text: string, ids: readonly string[]): Map<string,
 
 /**
  * The read of `cards` in one call: their verdicts (null when no answer came), whether a call was
- * made, and its milliseconds. Never throws.
+ * made, whether it ran out of its cap, and its milliseconds. Never throws.
  */
-export async function judgeDoneCards(taskId: string, cards: readonly DoneCard[]): Promise<{ verdicts: Map<string, DoneVerdict> | null; called: boolean; ms: number }> {
+export async function judgeDoneCards(taskId: string, cards: readonly DoneCard[]): Promise<{ verdicts: Map<string, DoneVerdict> | null; called: boolean; ms: number; timedOut?: true }> {
   if (!cards.length) return { verdicts: null, called: false, ms: 0 };
   if (!override) {
     const [{ ambientTestRun }, { backgroundAiDisabled }] = await Promise.all([import('../test-run.js'), import('../cheap-model.js')]);
@@ -98,16 +114,20 @@ export async function judgeDoneCards(taskId: string, cards: readonly DoneCard[])
   const marker = `<<${crypto.randomBytes(8).toString('hex')}>>`;
   const input = doneInput(cards, marker);
   const started = Date.now();
+  const capMs = times.capMs;
+  let capped = false;
   try {
     const text = override
-      ? await Promise.race([override(input), new Promise<never>((_, no) => { setAwakeTimeout(() => no(new Error('timed out')), DONE_READ_MS).unref(); })])
+      ? await Promise.race([override(input), new Promise<never>((_, no) => { setAwakeTimeout(() => { capped = true; no(new Error('timed out')); }, capMs).unref(); })])
       : (await (await import('../fast-model-call.js')).callFastModel({
-        system: DONE_JUDGE_SYSTEM, input, source: DONE_CHECK_SOURCE, taskId, directMs: DONE_READ_MS, capMs: DONE_READ_MS, maxTokens: 1024,
+        system: DONE_JUDGE_SYSTEM, input, source: DONE_CHECK_SOURCE, taskId, directMs: capMs, capMs, maxTokens: 1024,
       })).text;
     return { verdicts: readDoneKinds(text, cards.map((c) => c.id)), called: true, ms: Date.now() - started };
   } catch (err) {
     log.task.debug('thread done check: no answer, the lines are written as given', { taskId, error: err instanceof Error ? err.message : String(err) });
-    return { verdicts: null, called: true, ms: Date.now() - started };
+    const ms = Date.now() - started;
+    // Its cap ran out (the model call's own deadline is the same cap): no answer in time.
+    return { verdicts: null, called: true, ms, ...(capped || ms >= capMs - 50 ? { timedOut: true as const } : {}) };
   }
 }
 
@@ -122,67 +142,82 @@ export const DONE_SAYS: Record<DoneKind, string> = {
 };
 
 /**
- * Line texts read already (task, thread, summary), with what the read said: one is read once, so the
- * node's next word stands, and a done line it read as a result is written as the answered kind
- * (thread-done-kind.ts; status-threads.ts patchForLine reads it with doneReadKind).
+ * Line texts read with a verdict (task, thread, summary), with what the read said: one is read once,
+ * so the node's next word stands, and a done line it read as a result is written as the answered
+ * kind (thread-done-kind.ts; status-threads.ts patchForLine reads it with doneReadKind). A line whose
+ * read gave no answer is not kept here (it counts a try instead).
  */
 const readOnce = new Map<string, DoneKind | 'none'>();
+/** Reads of a line text that gave no answer (DONE_READ_TRIES at most). */
+const tries = new Map<string, number>();
 const READ_ONCE_MAX = 2_000;
-const readKey = (taskId: string, threadId: string, summary: string): string => `${taskId}:${threadId}:${crypto.createHash('sha1').update(summary.trim()).digest('hex').slice(0, 16)}`;
-/** What the Done check read this line's summary as (`none`: no answer), or undefined when it was not read. */
+/** One line text's key: the same summary on the same thread is the same line. Pure. */
+export const doneLineKey = (taskId: string, thread: string, summary: string): string =>
+  `${taskId}:${thread}:${crypto.createHash('sha1').update(summary.trim()).digest('hex').slice(0, 16)}`;
+/** What the Done check read this line's summary as, or undefined when no read of it answered (yet). */
 export function doneReadKind(taskId: string, threadId: string, summary: string | undefined): DoneKind | 'none' | undefined {
-  return summary?.trim() ? readOnce.get(readKey(taskId, threadId, summary)) : undefined;
+  return summary?.trim() ? readOnce.get(doneLineKey(taskId, threadId, summary)) : undefined;
 }
 /** Keep what the read said of one line's summary (bounded, oldest first out). */
 export function rememberDoneRead(taskId: string, threadId: string, summary: string, kind: DoneKind | 'none'): void {
-  readOnce.delete(readKey(taskId, threadId, summary));
-  readOnce.set(readKey(taskId, threadId, summary), kind);
+  readOnce.delete(doneLineKey(taskId, threadId, summary));
+  readOnce.set(doneLineKey(taskId, threadId, summary), kind);
   while (readOnce.size > READ_ONCE_MAX) readOnce.delete(readOnce.keys().next().value as string);
 }
 /** Tests only. */
-export function resetDoneReads(): void { readOnce.clear(); }
+export function resetDoneReads(): void { readOnce.clear(); tries.clear(); }
 
 /** The lines of a reply the read takes: answered or done with a summary, on an open thread not waiting on him. */
-interface LineLike { thread: string; state?: string; merge?: string; summary?: string; words?: string }
-interface ThreadLike { id: string; title: string; state: string; closed?: unknown; movedTo?: unknown; messages: ReadonlyArray<{ text: string; via?: string }> }
+export interface LineLike { thread: string; state?: string; merge?: string; summary?: string; words?: string }
+export interface ThreadLike { id: string; title: string; state: string; closed?: unknown; movedTo?: unknown; messages: ReadonlyArray<{ text: string; via?: string }> }
 
 /**
- * Of a reply's card lines, the threads whose line goes back to the session once (class and why), read
- * in one call. Empty with the switch off, with no such line, or with no answer. Logs each verdict and
- * counts the read on the thread check's day row. Never throws.
+ * Of a reply's card lines, the cards one read takes (with each line's key): none read with a verdict
+ * before, none tried DONE_READ_TRIES times with no answer, none whose key is in `skip`. Pure but for
+ * what was read before.
  */
-export async function doneLinesToAsk(taskId: string, threads: readonly ThreadLike[], lines: readonly LineLike[]): Promise<Map<string, DoneVerdict>> {
+export function doneCardsToRead(taskId: string, threads: readonly ThreadLike[], lines: readonly LineLike[], skip: ReadonlySet<string> = new Set()): { cards: DoneCard[]; keys: Map<string, string> } {
+  const cards: DoneCard[] = [];
+  const keys = new Map<string, string>();
+  for (const c of lines) {
+    const summary = c.summary?.trim();
+    // A close on his words (done with words) is his ask: nothing to show him.
+    if ((c.state !== 'answered' && c.state !== 'done') || c.merge || c.words || !summary) continue;
+    const t = threads.find((x) => x.id === c.thread);
+    if (!t || t.closed || t.movedTo || t.state === 'needs' || cards.some((x) => x.id === t.id)) continue;
+    const key = doneLineKey(taskId, t.id, summary);
+    if (readOnce.has(key) || skip.has(key) || (tries.get(key) ?? 0) >= DONE_READ_TRIES) continue;
+    const his = [...t.messages].reverse().find((m) => m.via !== 'letter')?.text;
+    cards.push({ id: t.id, title: t.title, summary, ...(his ? { his } : {}) });
+    keys.set(t.id, key);
+  }
+  return { cards, keys };
+}
+
+/**
+ * What one read came to: a line with a verdict is read once; one with none counts a try. Logs each
+ * line (`late`: its verdict came after the Stop check stopped waiting, or with no Stop check;
+ * `timedOut`: no answer by the cap) and counts the read on the thread check's day row. Answers the
+ * verdicts that ask the node. Never throws.
+ */
+export function noteDoneRead(taskId: string, cards: readonly DoneCard[], keys: ReadonlyMap<string, string>, r: Awaited<ReturnType<typeof judgeDoneCards>>, late: boolean): Map<string, DoneVerdict> {
   const out = new Map<string, DoneVerdict>();
   try {
-    if (!(await doneHasResultOn())) return out;
-    const cards: DoneCard[] = [];
-    const keys = new Map<string, string>();
-    const summaries = new Map<string, string>();
-    for (const c of lines) {
-      const summary = c.summary?.trim();
-      // A close on his words (done with words) is his ask: nothing to show him.
-      if ((c.state !== 'answered' && c.state !== 'done') || c.merge || c.words || !summary) continue;
-      const t = threads.find((x) => x.id === c.thread);
-      if (!t || t.closed || t.movedTo || t.state === 'needs' || cards.some((x) => x.id === t.id)) continue;
-      const key = readKey(taskId, t.id, summary);
-      if (readOnce.has(key)) continue;
-      const his = [...t.messages].reverse().find((m) => m.via !== 'letter')?.text;
-      cards.push({ id: t.id, title: t.title, summary, ...(his ? { his } : {}) });
-      keys.set(t.id, key);
-      summaries.set(t.id, summary);
+    for (const c of cards) {
+      const key = keys.get(c.id)!;
+      const v = r.verdicts?.get(c.id);
+      if (v) { rememberDoneRead(taskId, c.id, c.summary, v.kind); tries.delete(key); } else tries.set(key, (tries.get(key) ?? 0) + 1);
     }
-    if (!cards.length) return out;
-    const r = await judgeDoneCards(taskId, cards);
-    for (const id of keys.keys()) rememberDoneRead(taskId, id, summaries.get(id)!, r.verdicts?.get(id)?.kind ?? 'none');
+    while (tries.size > READ_ONCE_MAX) tries.delete(tries.keys().next().value as string);
     const kinds = cards.map((c) => r.verdicts?.get(c.id)?.kind ?? 'none');
+    const isLate = late && !!r.verdicts;
     cards.forEach((c, i) => {
       const v = r.verdicts?.get(c.id);
-      log.task.info('thread done check: read', { taskId, threadId: c.id, kind: kinds[i], why: v?.why ?? '', ms: r.ms, called: r.called });
+      log.task.info('thread done check: read', { taskId, threadId: c.id, kind: kinds[i], why: v?.why ?? '', ms: r.ms, called: r.called, ...(isLate && v ? { late: true } : {}), ...(r.timedOut ? { timedOut: true } : {}) });
       if (v && asksTheNode(v.kind)) out.set(c.id, v);
     });
     if (r.called) {
-      const { recordDoneReads, updateAudit } = await import('./thread-audit-store.js');
-      void updateAudit((f) => recordDoneReads(f, taskId, kinds, r.ms, Date.now())).catch(() => undefined);
+      void import('./thread-audit-store.js').then(({ recordDoneReads, updateAudit }) => updateAudit((f) => recordDoneReads(f, taskId, kinds, r.ms, Date.now(), { late: isLate, timedOut: !!r.timedOut }))).catch(() => undefined);
     }
   } catch (err) {
     log.task.debug('thread done check: not read', { taskId, error: err instanceof Error ? err.message : String(err) });

@@ -584,16 +584,23 @@ message beside each). A line read as handed, merged, ack or asks goes back once
 (`CARD_STOP_LINES.nothing`: what the card would show him, and the line to send: waiting or
 working, a merge, the decision line, or the same line with the result in its summary); result and
 unsure pass. The line stays held as written, so with no other line from the session it is written
-so; the same summary is never read twice, so the node's next word stands. The read has a deadline
-of 2.5 s and starts before the check's other steps, so it runs beside them (the check itself takes
-about 15 to 20 ms on a test server); a timeout, a failure, a test run, background AI off or the
-switch off: nothing is asked. Every read is logged (`thread done check: read`, with the thread, the
-class, the reason and the time) and counted per class on the thread check's day row
-(`thread-audit-store.ts` `done`, `doneMs`). Not read: a line with no summary, whose card shows the
+so; a summary read with a verdict is never read twice, so the node's next word stands. The read
+starts before the check's other steps, so it runs beside them (the check itself takes about 15 to
+20 ms on a test server), and the check waits for it up to 2.5 s (`DONE_STOP_WAIT_MS`). The read
+itself may take up to 8 s awake (`DONE_READ_CAP_MS`; 2026-11-30, production: all eight reads hit
+the old 2.5 s deadline, under the fast model's median of 2.9 s): a verdict after the check's wait
+is told at the turn's end, after the cards were written as given, through the told path
+(`done-read.ts`, `reply-card-told.ts` kind `nothing`, the Stop check's key, so once however it
+arrives), on the session's next message; a turn end with no Stop check starts the read itself, one
+model call per line text either way. No answer by the cap, a failure, a test run, background AI
+off or the switch off: nothing is asked, and a line with no answer is read again when written
+again, at most `DONE_READ_TRIES` (3) times. Every read is logged (`thread done check: read`, with
+the thread, the class, the reason, the time, and `late` or `timedOut`) and counted per class on the
+thread check's day row (`thread-audit-store.ts` `done`, `doneMs`, `doneLate`, `doneTimedOut`). Not read: a line with no summary, whose card shows the
 reply itself (the Stop hook sends the reply's shape, never its prose), and `thread_update` (the op
 has no "refused once, the same call again passes" pattern to put it in, and a model read would
 hold every answered write for up to 2.5 s). Tests: `tests/core/org/done-has-result.test.ts`,
-`tests/e2e/done-has-result.test.ts`.
+`tests/core/org/done-read.test.ts`, `tests/e2e/done-has-result.test.ts`, `tests/e2e/done-late.test.ts`.
 
 ### threads_audit
 

@@ -24,8 +24,9 @@
 import { log } from '../../logging/index.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
+import type { DoneKind } from './done-has-result.js';
 
-export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded';
+export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing';
 
 /** A card line that was not written. */
 export interface LineRefusal {
@@ -39,6 +40,8 @@ export interface LineRefusal {
   lacks?: readonly CardLack[];
   /** A line for a closed thread that carried a result: that result is on no card now. */
   lostResult?: boolean;
+  /** A Done check verdict that came after the Stop check (done-read.ts): what the card shows him. */
+  done?: DoneKind;
 }
 
 /** A line that was not written, and why (one line, for the session or the log). */
@@ -66,7 +69,12 @@ export const refusal = {
   waits: (thread: string): LineRefusal => ({ kind: 'waits', thread, key: `waits:${thread}`, reason: `${thread} waits on his decision: a state line does not end it` }),
   /** The turn's own thread_update wrote the thread, and the line says another state or summary (reply-card.ts cardLines). */
   yielded: (c: CardTag): LineRefusal => ({ kind: 'yielded', thread: c.thread, key: `yielded:${c.thread}`, reason: `${c.thread}: the thread_update of this turn stands, its line was not written` }),
+  /** The Done check read the line's card as holding nothing for him, after the Stop check's time (done-read.ts); the Stop check's key. */
+  nothing: (thread: string, kind: DoneKind, summary: string, why = ''): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as ${kind}${why ? ` (${why})` : ''}; it was written as given`, done: kind }),
 };
+
+/** After the Stop line of a late Done verdict: the card stands as given, and the node's next line is its word. */
+export const DONE_LATE_TAIL = 'It was written as you gave it (the check answered after your turn could be sent back); your next line for it is taken as written.';
 
 /** A line that yielded to the turn's own thread_update: what stands, and where a newer word goes. */
 export const yieldedText = (thread: string): string =>
@@ -93,6 +101,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'returned': return L.returned(t, r.lacks ?? []);
     case 'waits': return L.waits(t);
     case 'yielded': return yieldedText(t);
+    case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${DONE_LATE_TAIL}`;
   }
 }
 

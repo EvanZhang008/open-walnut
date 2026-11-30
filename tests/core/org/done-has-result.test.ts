@@ -5,7 +5,7 @@
  * gives no verdict, and only result and unsure leave a line alone.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { asksTheNode, DONE_JUDGE_SYSTEM, DONE_KINDS, doneInput, judgeDoneCards, readDoneKinds, setDoneJudgeOverride, DONE_READ_MS } from '../../../src/core/org/done-has-result.js'
+import { asksTheNode, DONE_JUDGE_SYSTEM, DONE_KINDS, doneInput, judgeDoneCards, readDoneKinds, setDoneJudgeOverride, setDoneReadTimes } from '../../../src/core/org/done-has-result.js'
 
 afterEach(() => setDoneJudgeOverride(null))
 
@@ -67,12 +67,20 @@ describe('the read of a Done card', () => {
     expect(calls).toBe(1)
   })
 
-  it('a read past its deadline, or one that fails, gives no verdict and never throws', async () => {
-    setDoneJudgeOverride(() => new Promise((r) => setTimeout(() => r('{}'), DONE_READ_MS + 1_000)))
-    const slow = await judgeDoneCards('orchard-1', CARDS)
-    expect(slow.verdicts).toBeNull()
-    expect(slow.ms).toBeLessThan(DONE_READ_MS + 500)
-    setDoneJudgeOverride(async () => { throw new Error('no model') })
-    expect((await judgeDoneCards('orchard-1', CARDS)).verdicts).toBeNull()
+  it('a read past its cap, or one that fails, gives no verdict and never throws; only the cap says timed out', async () => {
+    setDoneReadTimes({ capMs: 300 })
+    try {
+      setDoneJudgeOverride(() => new Promise((r) => setTimeout(() => r('{}'), 1_000)))
+      const slow = await judgeDoneCards('orchard-1', CARDS)
+      expect(slow.verdicts).toBeNull()
+      expect(slow.timedOut).toBe(true)
+      expect(slow.ms).toBeLessThan(800)
+      setDoneJudgeOverride(async () => { throw new Error('no model') })
+      const failed = await judgeDoneCards('orchard-1', CARDS)
+      expect(failed.verdicts).toBeNull()
+      expect(failed.timedOut).toBeUndefined()
+    } finally {
+      setDoneReadTimes()
+    }
   }, 10_000)
 })

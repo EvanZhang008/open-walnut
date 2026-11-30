@@ -43,6 +43,7 @@ import { noteLinesSpoken } from './lines-spoken.js';
 import { openNotWaiting } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
+import { resetDoneReadsShared, tellDoneLate } from './done-read.js';
 import { THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { NO_LINE_REPLY } from './thread-known.js';
 import type { ReplyTurn } from './thread-question.js';
@@ -286,6 +287,7 @@ export function resetHeldCards(): void {
   checking.clear();
   readUpTo.clear();
   resetToldRefusals();
+  resetDoneReadsShared();
 }
 
 /**
@@ -341,6 +343,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // Two lines of the reply named one thread, one of them by an id merged into it: one was written.
     refuse(...saidNow.dropped.map((d) => refusal.unread(`${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`, d.thread)));
     if (cards.length) await writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, out: wrote, ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}) });
+    // The cards are written as given; a Done check verdict that came after the Stop check is told on its own, never waited for here (done-read.ts).
+    if (cards.length) tellDoneLate({ taskId: task.id, sessionId, threads: nowFile.threads, lines: cards, turnEnd: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString() });
     if (!cards.length && !input.wordless) noteCarded(task.id, []);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);

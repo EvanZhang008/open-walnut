@@ -1,0 +1,92 @@
+/**
+ * A Done check verdict that comes after the Stop check stopped waiting still reaches the session,
+ * once, on its next message (experiment threads_done_has_result; src/core/org/done-read.ts), on a
+ * real server walked as a real turn (tests/helpers/reply-card-flow.ts), the fast model faked by the
+ * test seam and the times shortened:
+ *
+ *   - the Stop check holds nothing (no verdict within its wait) and returns inside it;
+ *   - the turn's end writes the card as given at once, before the verdict;
+ *   - the verdict, when it comes, rides his next message, with the one text that says what to send;
+ *     one model call in all; and the next turn's end with the same line tells nothing again.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-done-late'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { setDoneJudgeOverride, setDoneReadTimes } from '../../src/core/org/done-has-result.js'
+import { doneLateSettled } from '../../src/core/org/done-read.js'
+import { CARD_STOP_LINES } from '../../src/core/org/reply-card-stop.js'
+import { DONE_LATE_TAIL } from '../../src/core/org/reply-card-told.js'
+import { ridingKeys } from '../../src/core/sessions/status-riding.js'
+import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+
+const SID = '5e55104a-0000-4000-8000-0000000d0a7e'
+const HANDED = 'Handed to the nursery task; it reports back here.'
+const MODEL_MS = 2_500
+
+const model = { calls: 0 }
+
+beforeAll(async () => {
+  await startFlow({ sid: SID, title: 'Garden plan helper', project: 'Garden' })
+  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_done_has_result: true })
+  // The Stop check waits 300 ms for the read; the read may take 6 s; the model answers after 2.5 s.
+  setDoneReadTimes({ capMs: 6_000, stopWaitMs: 300 })
+  setDoneJudgeOverride((input) => {
+    model.calls++
+    const ids = input.split('\n').filter((l) => l.startsWith('{')).map((l) => (JSON.parse(l) as { id: string }).id)
+    return new Promise((r) => setTimeout(() => r(ids.map((id) => JSON.stringify({ id, kind: 'handed', why: 'only passed on' })).join('\n')), MODEL_MS))
+  })
+}, 40_000)
+
+afterAll(async () => {
+  setDoneJudgeOverride(null)
+  setDoneReadTimes()
+  await stopFlow()
+})
+
+describe('a late Done check verdict', () => {
+  it('the card is written as given at once; the verdict rides his next message, once, from one call', async () => {
+    await say('Buy a dozen clay pots.')
+    const rows = await cliTakes()
+    const pots = filedUnder(rows[0])
+    const line = `<walnut-card thread="${pots}" state="answered" title="Clay pots" summary="${HANDED}"/>`
+    const reply = `The nursery task has it.\n\n${line}`
+    const key = `card-line:${pots}:nothing`
+
+    // The Stop check: no verdict within its wait, nothing held, back inside it.
+    const t0 = Date.now()
+    expect(JSON.stringify(await stopHook(reply))).not.toContain('card line')
+    expect(Date.now() - t0).toBeLessThan(MODEL_MS - 500)
+
+    // The turn's end writes the card as given, before the verdict came.
+    const ended = await turnEnds(rows, reply)
+    await vi.waitFor(async () => {
+      expect((await readThreads(flow.taskId)).threads.find((t) => t.id === pots)).toMatchObject({ state: 'answered', reply: HANDED })
+    }, { timeout: 2_000, interval: 50 })
+    expect(Date.now() - t0).toBeLessThan(MODEL_MS)
+    expect(ridingKeys(SID)).not.toContain(key)
+
+    // The verdict comes after: it rides the session's next message.
+    await vi.waitFor(() => { expect(ridingKeys(SID)).toContain(key) }, { timeout: 8_000, interval: 50 })
+    await doneLateSettled(SID)
+    expect(model.calls).toBe(1)
+    await questionAfter(ended)
+
+    await say('Thanks. And the hose?')
+    const next = await cliTakes()
+    expect(next[0].message).toContain(CARD_STOP_LINES.nothing(pots, 'handed'))
+    expect(next[0].message).toContain(DONE_LATE_TAIL)
+    expect(ridingKeys(SID)).not.toContain(key)
+
+    // The same line at the next turn's end: no second read, nothing told again.
+    const ended2 = await turnEnds(next, `The hose is next.\n\n${line}`)
+    await doneLateSettled(SID)
+    await questionAfter(ended2)
+    expect(ridingKeys(SID)).not.toContain(key)
+    expect(model.calls).toBe(1)
+  }, 60_000)
+})

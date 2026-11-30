@@ -32,6 +32,8 @@ export interface DayCounts {
   passes: number; found: KindCounts; reported: KindCounts; fixed: KindCounts; calls: number; callMs: number;
   /** Lines read by the Done check, per class it gave (result, handed, ...; none: no answer), and the reads' milliseconds. */
   done?: Record<string, number>; doneMs?: number;
+  /** Of those reads: verdicts that came after the Stop check stopped waiting (told at the turn's end), and reads with no answer by their cap. */
+  doneLate?: number; doneTimedOut?: number;
 }
 export interface NodeAudit {
   lastPassAt?: string;
@@ -196,6 +198,7 @@ export function recordPass(file: AuditFile, taskId: string, node: NodeAudit, cou
     passes: row.passes + 1, found: add(row.found, counts.found), reported: add(row.reported, counts.reported), fixed,
     calls: row.calls + counts.calls, callMs: row.callMs + counts.callMs,
     ...(row.done ? { done: row.done, doneMs: row.doneMs ?? 0 } : {}),
+    ...(row.doneLate ? { doneLate: row.doneLate } : {}), ...(row.doneTimedOut ? { doneTimedOut: row.doneTimedOut } : {}),
   };
   return trimAudit({
     ...file,
@@ -204,13 +207,19 @@ export function recordPass(file: AuditFile, taskId: string, node: NodeAudit, cou
   }, now);
 }
 
-/** The file with one read of the Done check on its node's day row: one count per line by its class. Pure. */
-export function recordDoneReads(file: AuditFile, taskId: string, kinds: readonly string[], ms: number, now: number): AuditFile {
+/**
+ * The file with one read of the Done check on its node's day row: one count per line by its class,
+ * and the read counted as late (its verdict after the Stop check) or timed out (no answer by its cap). Pure.
+ */
+export function recordDoneReads(file: AuditFile, taskId: string, kinds: readonly string[], ms: number, now: number, how: { late?: boolean; timedOut?: boolean } = {}): AuditFile {
   const day = dayOf(now);
-  const row = { ...zeroDay(), ...file.days[day]?.[taskId] };
+  const row: DayCounts = { ...zeroDay(), ...file.days[day]?.[taskId] };
   const done = { ...row.done };
   for (const k of kinds) done[k] = (done[k] ?? 0) + 1;
-  return trimAudit({ ...file, days: { ...file.days, [day]: { ...file.days[day], [taskId]: { ...row, done, doneMs: (row.doneMs ?? 0) + ms } } } }, now);
+  const next: DayCounts = { ...row, done, doneMs: (row.doneMs ?? 0) + ms };
+  if (how.late) next.doneLate = (row.doneLate ?? 0) + 1;
+  if (how.timedOut) next.doneTimedOut = (row.doneTimedOut ?? 0) + 1;
+  return trimAudit({ ...file, days: { ...file.days, [day]: { ...file.days[day], [taskId]: next } } }, now);
 }
 
 export async function readAudit(): Promise<AuditFile> {
@@ -237,7 +246,9 @@ export function countsView(file: AuditFile, opts: { days: number; task?: string 
     if (!into.done && !d.done) return out;
     const done = { ...into.done };
     for (const [k, n] of Object.entries(d.done ?? {})) done[k] = (done[k] ?? 0) + n;
-    return { ...out, done, doneMs: (into.doneMs ?? 0) + (d.doneMs ?? 0) };
+    const late = (into.doneLate ?? 0) + (d.doneLate ?? 0);
+    const timedOut = (into.doneTimedOut ?? 0) + (d.doneTimedOut ?? 0);
+    return { ...out, done, doneMs: (into.doneMs ?? 0) + (d.doneMs ?? 0), ...(late ? { doneLate: late } : {}), ...(timedOut ? { doneTimedOut: timedOut } : {}) };
   };
   let totals = zeroDay();
   const days = Object.keys(file.days).filter((d) => d >= from).sort().reverse().map((date) => {

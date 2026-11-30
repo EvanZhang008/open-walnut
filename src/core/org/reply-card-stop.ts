@@ -49,8 +49,9 @@ import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { mergeThreads, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
-import { DONE_SAYS, doneLinesToAsk, type DoneKind } from './done-has-result.js';
+import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
+import { doneInTime, notSentAtStop, startDoneRead } from './done-read.js';
 
 export const MAX_CARD_NUDGES = 2;
 /** A message of his older than this is not this turn's: its thread is the status question's to ask. */
@@ -184,8 +185,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const refusedNeeds = new Map<string, LineRefusal>();
   const named = new Set<string>();
   const now = cardsNow(file, read.cards);
-  // Begun first, so its model read runs beside the writes below (its own deadline is DONE_READ_MS).
-  const nothingNew = doneLinesToAsk(taskId, file.threads, now);
+  // Begun first, so its model read runs beside the writes below; it may outlast this check (done-read.ts).
+  const doneRead = startDoneRead(taskId, sid, file.threads, now, true);
   for (const c of now) {
     named.add(c.thread);
     const gone = notOpenReason(file, c.thread);
@@ -250,16 +251,21 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     if (!m) continue;
     things.push({ key: `missing:${t.id}:${m.id}`, kind: 'missing', thread: t.id, line: CARD_STOP_LINES.missing(t) });
   }
-  for (const [thread, v] of await nothingNew) {
+  // A verdict within its share of this check goes back now; a later one is told at the turn's end.
+  const done = await doneRead;
+  const inTime = await doneInTime(done);
+  for (const [thread, v] of inTime) {
     if (things.some((x) => x.thread === thread)) continue;
     things.push({ key: `nothing:${thread}:${now.find((c) => c.thread === thread)?.summary ?? ''}`, kind: 'nothing', thread, line: CARD_STOP_LINES.nothing(thread, v.kind) });
   }
-  // Nobody waits for this answer any more, so nothing goes back: nothing counts as named.
-  if (turn.gaveUp) return null;
+  // Nobody waits for this answer any more, so nothing goes back: nothing counts as named, and the turn's end tells the verdict.
+  if (turn.gaveUp) { notSentAtStop(done, inTime.keys()); return null; }
   const open = things.filter((x) => (nudged.get(`${taskId}:${x.key}`) ?? 0) < MAX_CARD_NUDGES).slice(0, 8);
   // A line for no open thread, or for no thread at all, has nothing to write in its place: it holds no turn by itself.
   const due = open.some((x) => !CARD_STOP_NO_HOLD.includes(x.kind)) ? open : [];
   for (const x of due) nudged.set(`${taskId}:${x.key}`, (nudged.get(`${taskId}:${x.key}`) ?? 0) + 1);
+  // A verdict that does not go back now (past its sends, or nothing held the turn): the turn's end tells it.
+  notSentAtStop(done, [...inTime.keys()].filter((thread) => !due.some((x) => x.kind === 'nothing' && x.thread === thread)));
   // What goes back now marks nothing said: its hook may time out at the CLI, so the turn's end tells it too (reply-card-told.ts).
   // A long-running server: forget the oldest names.
   while (nudged.size > 2000) nudged.delete(nudged.keys().next().value as string);
