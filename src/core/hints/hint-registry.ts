@@ -35,7 +35,7 @@ import { threadHintText, threadsTidyText, type ThreadHintState, type ThreadsTidy
 import { heldIdentity, threadsHeldDelta, threadsHeldText, type ThreadsHeldState } from '../org/threads-held.js';
 import { WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { orgHandOnHint } from '../org/core-instructions.js';
-import { teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../org/reflection/team-guidance-hint.js';
+import { teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../org/reflection/team-guidance-hint.js';
 
 export const HINT_TRIGGERS: readonly MessageHintTrigger[] = [
   'every_turn', 'every_n_turns', 'session_start', 'after_compaction', 'on_change', 'on_request',
@@ -261,12 +261,14 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'team-guidance',
     label: 'Team guidance',
-    description: 'The lessons the reflection of the VP (or the CEO) that manages this task wrote for its team, one rule a line, and for a session that is no org node the index of the org\'s skills. At session start, after a compaction, and when they change; nothing when there are none.',
+    description: 'The lessons the reflection of the VP (or the CEO) that manages this task wrote for its team, one rule a line, and for a session that is no org node the index of the org\'s skills. At session start, after a compaction, and when they change (then only the lines that changed); nothing when there are none.',
     allowed: SCHEDULED,
     // 2026-11-19, the user's lead for the user: the sessions under a VP read it when they start and after every compaction.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'on_change'], placement: 'after' },
     identity: (i) => (i.teamGuidance ? teamGuidanceIdentity(i.teamGuidance) : null),
-    render: (i) => (i.teamGuidance ? { text: teamGuidanceText(i.teamGuidance) } : null),
+    // A change alone tells only what changed; a start or a compaction, where nothing is held, the whole.
+    render: (i, reasons) => (!i.teamGuidance ? null
+      : { text: i.toldHash !== undefined && [...reasons].every((r) => r === 'on_change') ? teamGuidanceChangeText(i.teamGuidance, i.toldHash) : teamGuidanceText(i.teamGuidance) }),
   },
 ];
 

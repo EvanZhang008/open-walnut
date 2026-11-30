@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import type { SessionHintState, Task } from '../../../src/core/types.js'
 import { effectiveHints, findHint } from '../../../src/core/hints/hint-registry.js'
 import { advanceHintState, hintTargetOf, planHints } from '../../../src/core/hints/hint-send.js'
-import { teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../../../src/core/org/reflection/team-guidance-hint.js'
+import { teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../../../src/core/org/reflection/team-guidance-hint.js'
 import { managerOf } from '../../../src/core/org/reflection/team.js'
 
 type Rec = { claudeSessionId: string; output_mode: 'markdown'; hintState?: SessionHintState; lastCompactUuid?: string }
@@ -42,11 +42,40 @@ describe('the team-guidance hint', () => {
     expect(Array.from({ length: 5 }, () => send(rec, g)).flat()).toEqual([])
     // A new line is told with the next message.
     const more = guidance([...g.lines, 'On a real account of the user, try once and stop on a failure.'])
-    expect(send(rec, more)[0]).toContain('try once and stop')
+    const changed = send(rec, more)[0]
+    expect(changed).toContain('try once and stop')
     expect(send(rec, more)).toEqual([])
     // After a compaction, the hook says it again.
     rec.lastCompactUuid = 'compact-1'
     expect(send(rec, more, { afterCompaction: true })).toHaveLength(1)
+  })
+
+  // 2026-11-30: one session read the whole guidance (about 7.5 KB) 14 times between its compactions,
+  // once for every line the reflection added or reworded.
+  it('a change tells only the lines that changed, and the start of each that left', () => {
+    const rec: Rec = { claudeSessionId: 's-change', output_mode: 'markdown' }
+    const base = Array.from({ length: 12 }, (_, i) => `Rule ${i}: ${'a careful sentence about the work '.repeat(6)}`)
+    const whole = send(rec, guidance(base))[0]
+    const next = [...base.slice(0, 5), 'Rule 5, reworded: check the live state first.', ...base.slice(6), 'A new lesson about deploys.']
+    const told = send(rec, guidance(next))[0]
+    expect(told).toContain('Team guidance from Marina VP changed')
+    expect(told).toContain('- Rule 5, reworded: check the live state first.')
+    expect(told).toContain('- A new lesson about deploys.')
+    expect(told).toContain(`- ${base[5].slice(0, 60)}...`)
+    expect(told).not.toContain(base[0])
+    expect(told.length).toBeLessThan(whole.length / 4)
+    expect(send(rec, guidance(next))).toEqual([])
+    // A line that only left is still told, by its start.
+    const fewer = send(rec, guidance(next.slice(1)))[0]
+    expect(fewer).toContain(`- ${base[0].slice(0, 60)}...`)
+    expect(fewer).not.toContain('New or reworded lines')
+    // Most of it changed: the whole text is shorter than a list of changes.
+    const other = Array.from({ length: 12 }, (_, i) => `Other ${i}: ${'a different sentence '.repeat(6)}`)
+    expect(send(rec, guidance(other))[0]).toContain('lessons its reflection took')
+    // After a compaction nothing is held: the whole again.
+    rec.lastCompactUuid = 'compact-2'
+    expect(send(rec, guidance([...other, 'One more.']), { afterCompaction: true })[0]).toContain('lessons its reflection took')
+    expect(teamGuidanceChangeText(guidance(other), teamGuidanceIdentity(guidance(other)))).toBe(teamGuidanceText(guidance(other)))
   })
 
   it('says nothing when the manager wrote no guidance', () => {

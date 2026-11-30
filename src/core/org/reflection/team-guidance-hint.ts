@@ -65,7 +65,7 @@ export async function teamGuidanceFor(task: Task | undefined | null): Promise<Te
 
 /** What changes the hint's text: told again when it changes. */
 export function teamGuidanceIdentity(s: TeamGuidanceState): string {
-  return [...s.lines, ...(s.skills ?? []).map((k) => `skill ${k.name}: ${k.description}`)].join('\n');
+  return [...s.lines, ...(s.skills ?? []).map(skillRow)].join('\n');
 }
 
 function fit(rows: string[], room: number, more: (left: number) => string): string[] {
@@ -109,4 +109,31 @@ export function teamGuidanceText(s: TeamGuidanceState): string {
   }
   // Both files can be edited by hand (guidance.md, a SKILL.md's description): screened as the skills index is.
   return screenDocumentForPrompt(out.join('\n'), 'team guidance');
+}
+
+const skillRow = (k: { name: string; description: string }): string => `skill ${k.name}: ${k.description}`;
+/** A line that left the guidance is named by its start: the session holds its whole text. */
+const GONE_SHOWN = 60;
+
+/**
+ * What a session that was already told `told` (an earlier teamGuidanceIdentity) reads when the lines
+ * change: only the lines and skills that are new or reworded, and the start of each that left. The
+ * whole text again cost a session about 7.5 KB at every change (2026-11-30: one session read it 14
+ * times, 105 KB, between its compactions). The whole text when most of it changed anyway.
+ */
+export function teamGuidanceChangeText(s: TeamGuidanceState, told: string): string {
+  const whole = teamGuidanceText(s);
+  const had = new Set(told.split('\n'));
+  const lines = s.lines.filter((l) => !had.has(l));
+  const skills = (s.skills ?? []).filter((k) => !had.has(skillRow(k)));
+  const now = new Set([...s.lines, ...(s.skills ?? []).map(skillRow)]);
+  const gone = [...had].filter((row) => row && !now.has(row));
+  if (!lines.length && !skills.length && !gone.length) return whole;
+  const start = (row: string) => (row.length > GONE_SHOWN ? `${row.slice(0, GONE_SHOWN)}...` : row);
+  const out = [`Team guidance${s.node ? ` from ${s.node}` : ''} changed. Only what changed is below; every other line you hold stays in force.`];
+  if (lines.length) out.push('New or reworded lines:', ...lines.map((l) => `- ${l}`));
+  if (skills.length) out.push('New or reworded org skills (agent_skill_read name:"<name>"):', ...skills.map((k) => `- ${k.name}: ${k.description}`));
+  if (gone.length) out.push('No longer in force (a reworded one is above), by its start:', ...gone.map((row) => `- ${start(row)}`));
+  const text = screenDocumentForPrompt(out.join('\n'), 'team guidance');
+  return text.length < whole.length * 0.7 ? text : whole;
 }
