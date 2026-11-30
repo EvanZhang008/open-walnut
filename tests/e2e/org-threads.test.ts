@@ -66,6 +66,11 @@ async function threads(id = leadId): Promise<OrgThread[]> {
   return ((await res.json()) as { threads: OrgThread[] }).threads
 }
 
+/** Its threads but the closed records merges left (core/org/thread-merged-record.ts). */
+async function liveThreads(id = leadId): Promise<OrgThread[]> {
+  return (await threads(id)).filter((t) => !t.mergedInto)
+}
+
 async function patch(id: string, body: unknown, sid?: string): Promise<Response> {
   return fetch(`${base}/api/v1/tasks/${leadId}/threads/${id}`, {
     method: 'PATCH', headers: { 'content-type': 'application/json', ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }, body: JSON.stringify(body),
@@ -150,7 +155,7 @@ describe('Org Threads', () => {
     const merged = await patch(second.id, { merge_into: first.id }, LEAD_SID)
     expect(merged.status).toBe(200)
     expect((await patch(first.id, { title: 'Org: Threads view', state: 'working', add_tasks: [workerId] }, LEAD_SID)).status).toBe(200)
-    let list = await threads()
+    let list = await liveThreads()
     expect(list).toHaveLength(1)
     expect(list[0].messages.map((m) => m.text)).toEqual(['The Org page is a mess: add a Threads view, one per request', 'and asks about the same thing go under one thread'])
     expect(list[0]).toMatchObject({ title: 'Org: Threads view', titled: true, state: 'working', tasks: [workerId], by: `task:${leadId}` })
@@ -159,13 +164,15 @@ describe('Org Threads', () => {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: list[0].messages[1].id }),
     })
     expect(res.status).toBe(201)
-    list = await threads()
+    list = await liveThreads()
     expect(list).toHaveLength(2)
     const split = list.find((t) => t.id !== first.id)!
     expect(split.by).toBe('human')
     // And merges back, as the lead would after hearing it.
     expect((await patch(split.id, { merge_into: first.id }, LEAD_SID)).status).toBe(200)
-    expect(await threads()).toHaveLength(1)
+    expect(await liveThreads()).toHaveLength(1)
+    // Each merge left its closed record, pointing at the thread it went into.
+    expect((await threads()).filter((t) => t.mergedInto).map((t) => t.mergedInto!.id)).toEqual([first.id, first.id])
   })
 
   it('a Follow up is filed under its thread; a retry of one send is one message; a side question and a Retry file nothing', async () => {
@@ -175,7 +182,7 @@ describe('Org Threads', () => {
     const retry = await typeIntoChat(LEAD_SID, 'also show pictures in the thread', first.id, { threadKey: 'qm-phone-1' })
     expect(hintOf(retry)).toContain('already filed under thread')
     await typeIntoChat(LEAD_SID, 'a side question beside the chat', undefined, { threads: false })
-    const list = await threads()
+    const list = await liveThreads()
     expect(list).toHaveLength(1)
     expect(list[0].messages.map((m) => m.via)).toEqual(['chat', 'chat', 'follow-up'])
   })

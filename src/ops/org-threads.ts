@@ -284,7 +284,7 @@ defineOp({
   },
   handler: async (args, call) => {
     const id = await ownTask(args, call)
-    const body = await call('GET', `/tasks/${encodeURIComponent(id)}/threads/${encodeURIComponent(String(args.id))}`) as { task_id?: string; thread: ThreadView }
+    const body = await call('GET', `/tasks/${encodeURIComponent(id)}/threads/${encodeURIComponent(String(args.id))}`) as { task_id?: string; thread: ThreadView; merged_from?: { words?: string } }
     const t = body.thread
     const messages = (t.messages ?? []) as Array<{ id: string; answer?: unknown }>
     if (typeof args.message === 'string' && !messages.some((m) => m.id === args.message)) {
@@ -293,7 +293,8 @@ defineOp({
     const open = messages.filter((m) => !m.answer).length
     return withOutcome(
       body,
-      `Thread ${t.id} "${t.title}": ${t.closed ? `closed (${t.closed.how})` : t.state}, ${messages.length} message(s)${open ? `, ${open} with no answer yet` : ''}.`,
+      // A merged thread's id: what happened to it, then the thread it went into (core/org/thread-merged-record.ts).
+      `${body.merged_from?.words ? `${body.merged_from.words}; that thread is read here. ` : ''}Thread ${t.id} "${t.title}": ${t.closed ? `closed (${t.closed.how})` : t.state}, ${messages.length} message(s)${open ? `, ${open} with no answer yet` : ''}.`,
       'No further action is required.',
     )
   },

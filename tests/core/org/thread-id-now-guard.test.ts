@@ -93,7 +93,7 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
   it('a pointer says its thread was merged elsewhere only after the merge that keeps its id, and older pointers are read at every start', () => {
     const writers = tsFiles('src').filter((f) => /movedTo: \{[^}]*\bmerged\b/.test(read(f)))
     expect(writers).toEqual(['src/core/org/threads-store.ts'])
-    expect(bodyOf('src/core/org/threads-store.ts', 'markMergedThere')).toContain('merged: intoId')
+    expect(bodyOf('src/core/org/threads-store.ts', 'markMergedThere')).toContain('merged: into.id')
     const callers = tsFiles('src').filter((f) => f !== 'src/core/org/threads-store.ts' && read(f).includes('markMergedThere(')).sort()
     expect(callers).toEqual(['src/core/org/thread-tree-merge.ts'])
     for (const f of callers) {

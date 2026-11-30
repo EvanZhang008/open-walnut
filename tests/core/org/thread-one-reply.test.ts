@@ -72,7 +72,7 @@ describe('two questions one reply answered become one thread', () => {
     expect(threadIdNow(one.file, s.order)).toBe(s.hinge)
     expect(kept.title).toBe('Top hinge needs oil first \u00b7 Paint order: primer, then gloss')
     expect(kept.titled).toBe(true)
-    expect(one.file.threads.some((t) => t.id === s.order)).toBe(false)
+    expect(one.file.threads.find((t) => t.id === s.order)?.mergedInto?.id).toBe(s.hinge)
     expect(listed(one.file).sort()).toEqual([s.paint, s.hinge].sort())
   })
 

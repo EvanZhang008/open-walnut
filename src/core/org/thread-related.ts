@@ -21,6 +21,7 @@ import { experimentCache } from '../experimental-cache.js';
 import { firstSentence } from './ask-clarity.js';
 import { candidatesIn, sharedPlaces, subjectIndex, treeOpenThreads, type SubjectCandidate, type TreeThreads } from './thread-same-subject.js';
 import { movedAway, type OrgThread, type ThreadState } from './threads-model.js';
+import { mergedAway } from './thread-merged-record.js';
 import type { ShortTextEmbedder } from '../search/short-text-vectors.js';
 
 const flag = experimentCache('threads_related');
@@ -94,9 +95,9 @@ export function relatedTextOf(t: Pick<OrgThread, 'title' | 'ask' | 'reply'>): st
   return parts.join('. ').slice(0, 600);
 }
 
-/** A thread that may be offered: open, or closed within the week; never a moved-away pointer or the new thread. Pure. */
+/** A thread that may be offered: open, or closed within the week; never a moved-away pointer, a merged one's record (the thread it went into is offered) or the new thread. Pure. */
 export function offerable(t: OrgThread, now: number, newThreadId: string): boolean {
-  if (t.id === newThreadId || movedAway(t)) return false;
+  if (t.id === newThreadId || movedAway(t) || mergedAway(t)) return false;
   return !t.closed || now - Date.parse(t.closed.at) <= RELATED_CLOSED_MS;
 }
 

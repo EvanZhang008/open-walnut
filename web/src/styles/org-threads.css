@@ -75,6 +75,10 @@
 }
 .org-thread-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-xs); }
 .org-thread-follows { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
+/* A merged thread's record (MergedThreadRow.tsx): one quiet line, its title then where it went. */
+.org-thread.is-merged { gap: 2px; padding: 6px 10px; }
+.org-thread.is-merged .org-thread-title { font-weight: 500; color: var(--fg-secondary); }
+.org-thread-merged { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); overflow-wrap: break-word; }
 /* A thread holding its task's own ask: the ask card, then the thread's own summary under it. They
    are rows of the card itself (no box of their own), so they stack and give way as its other rows
    do. A box around them could shrink below them in the top of a chat (top-thread.css) and let the

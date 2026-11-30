@@ -48,6 +48,7 @@ import type { Task } from '../../core/types.js'
 import { log } from '../../logging/index.js'
 import { resolveThreadCaller, type ThreadCaller } from '../../core/org/thread-caller.js'
 import { movedAway, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, threadIdNow, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
+import { mergedAway, mergedWords } from '../../core/org/thread-merged-record.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
 import { threadsForEveryTask } from '../../core/org/keeps-threads.js'
 import { fileThreadMessage, mergeThread, nodeView, openNodeThread, patchThread, readThreads, splitThread, withTaskAsks } from '../../core/org/threads-store.js'
@@ -312,6 +313,10 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
   }
   const id = await threadNowOf(req, task.id)
   await ownerReads(req, task.id, [id])
+  // A merged thread's id reads the thread it went into, with what happened to it (core/org/thread-merged-record.ts):
+  // its record here, or the pointer a merge on another task of the tree left (thread-tree-merge.ts).
+  const record = (await readThreads(task.id)).threads.find((t) => t.id === raw && mergedAway(t))
+  const mergedFrom = record?.mergedInto ? { merged_from: { id: raw, into: record.mergedInto, words: mergedWords(record) } } : {}
   const view = await nodeView(task.id, (await readThreads(task.id)).threads)
   const all = await withKnownAwaits(view.threads)
   const thread = all.find((t) => t.id === id)
@@ -322,13 +327,13 @@ orgThreadsV1Router.get('/tasks/:id/threads/:thread', route(async (req, res) => {
     if (there) {
       const carries = view.carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
       const one = { ...await poppedOne(there), ...(carries ? { carries } : {}) }
-      res.json({ task_id: task.id, thread: { ...one, shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one) } })
+      res.json({ task_id: task.id, ...mergedFrom, thread: { ...one, shown: shownToHim(one, sharedAnswers([one]), Date.now()), counted: threadsForHim([one]).includes(one) } })
       return
     }
     if (!thread) throw new RouteError(404, 'no_thread', `No thread ${id} on this node.`)
   }
   const shared = sharedAnswers(all)
-  res.json({ task_id: task.id, thread: { ...markShared(thread, shared), shown: shownToHim(thread, shared, Date.now()), counted: threadsForHim(all).includes(thread) } })
+  res.json({ task_id: task.id, ...mergedFrom, thread: { ...markShared(thread, shared), shown: shownToHim(thread, shared, Date.now()), counted: threadsForHim(all).includes(thread) } })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {

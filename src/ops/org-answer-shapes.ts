@@ -136,6 +136,8 @@ export function threadReceipt(t: ThreadLike | undefined): Obj | undefined {
     ...(t.askedIn?.task ? { asked_in: t.askedIn.task } : {}),
     ...(t.ackPlaced && !t.closed ? { placed: t.ackPlaced.to } : {}),
     ...(t.movedTo ? { moved_to: t.movedTo.task } : {}),
+    // Closed as merged (core/org/thread-merged-record.ts): the thread it went into.
+    ...(t.closed && t.mergedInto?.id ? { merged_into: t.mergedInto.id } : {}),
   }
 }
 

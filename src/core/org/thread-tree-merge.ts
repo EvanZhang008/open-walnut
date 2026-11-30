@@ -67,9 +67,11 @@ export async function mergeAcrossTree(input: { from: Task; threadId: string; int
   if (moved.to.task !== holder.id) await tellMergedIn({ ...told, to: moved.to.task }, null);
   if (moved.to.task !== holder.id) throw new ThreadError('bad_input', 409, `Thread ${threadId} moved to ${moved.to.title} (${moved.to.task}), not to ${on.title}: merge it there with thread_update.`);
   try {
-    const thread = await store.mergeThread(holder.id, threadId, intoId, by, opts);
+    // The record of the merge is the pointer on the caller's node (markMergedThere), where he saw the
+    // thread: the copy that came in here for the merge leaves none (thread-merged-record.ts).
+    const thread = await store.mergeThread(holder.id, threadId, intoId, by, { ...opts, record: false });
     // His follow-up from a card of the old thread goes to the one it joined (review 2026-11-23).
-    await store.markMergedThere(from.id, threadId, intoId).catch(() => undefined);
+    await store.markMergedThere(from.id, threadId, { id: intoId, title: thread.title, task: holder.id, taskTitle: on.title }, by).catch(() => undefined);
     await tellMergedIn(told, { id: intoId, title: thread.title });
     return { thread, on };
   } catch (err) {

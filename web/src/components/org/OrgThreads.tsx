@@ -84,9 +84,11 @@ import { AskCard } from '@/components/actions/ActionNeeded';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
+import { closedReason } from './closed-reason';
+import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardWords, Words } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
-import { FOLDED_GROUPS, THREAD_GROUPS, THREAD_GROUP_LABELS, ackCardLine, backFromKnown, groupThreads, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
+import { FOLDED_GROUPS, THREAD_GROUPS, ackCardLine, backFromKnown, groupThreads, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
 import { TaskChips } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
 import { quietTitle, waitingOn, waitingWords } from '@/components/approvals/thread-approvals';
@@ -141,12 +143,9 @@ interface Props {
 /** Held since his Acknowledge (its card says what holds it): no ask of a task (askedIn) or a task's thread below. */
 const knownHere = (t: OrgThread): boolean => !t.askedIn && !t.owner && isKnown(t);
 
-function closedWords(t: OrgThread, now: number): string {
-  const c = t.closed!;
-  // It went to another node with its work (core/org/thread-follow.ts): open there.
-  if (t.movedTo) return `Moved to ${t.movedTo.title} ${timeAgo(c.at, { now })}`;
-  const who = c.by === 'human' ? '' : ' by the agent';
-  return `${c.how === 'acked' ? THREAD_GROUP_LABELS.done : 'Dropped'}${who} ${timeAgo(c.at, { now })}`;
+/** Why it is closed, in the words every closed row uses (closed-reason.ts), and when. */
+function closedWords(t: OrgThread, name: string, now: number): string {
+  return `${closedReason(t, name)} \u00b7 ${timeAgo(t.closed!.at, { now })}`;
 }
 
 function oneLine(text: string, max: number): string {
@@ -385,7 +384,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {needs || choice ? null : (
         <div className="ask-card-answer org-thread-actions">
           {closed ? (<>
-            <span className="org-thread-closed" data-testid="org-thread-closed">{closedWords(t, now)}</span>
+            <span className="org-thread-closed" data-testid="org-thread-closed">{closedWords(t, name, now)}</span>
             <button type="button" className="btn btn-sm" data-testid="org-thread-reopen" onClick={() => void state.update(t.id, { reopen: true })}>Reopen</button>
           </>) : (<>
             {/* Acknowledged already: the AI places it (core/org/thread-known.ts), no second button. */}
@@ -419,6 +418,8 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
   /** Its × folds the card to one line in its list; false where the room around it folds instead (TopThread). */
   foldable?: boolean;
 }) {
+  // A merged thread's record: one quiet line with where it went, nothing to act on (MergedThreadRow.tsx).
+  if (t.closed && t.mergedInto) return <MergedThreadRow t={t} node={owner?.id} name={name} now={now} />;
   return t.owner && owner
     ? <PoppedThreadCard node={owner.id} name={name} t={t} state={state} now={now} snoozed={snoozed} listed={listed} foldable={foldable} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} />} />
     : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} />;

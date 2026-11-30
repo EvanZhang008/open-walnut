@@ -72,6 +72,7 @@ import { ASKS_OUTSIDE_NEEDS, asksHimNow, summaryPointsElsewhere, summaryRepeatsH
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
 import { asksQuestion, eachQuestionNow, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey } from './thread-question.js';
+import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged } from './thread-merged-record.js';
 
 export { isPlainReaction };
 
@@ -383,6 +384,8 @@ export interface OrgThread {
   recheck?: ThreadRecheck;
   /** Closed here as `moved`: the node it went to (the open copy lives there now). */
   movedTo?: ThreadMove;
+  /** Closed here as merged: the thread it went into (thread-merged-record.ts), its messages there. */
+  mergedInto?: ThreadMerged;
   /** It came from this node with its work: his messages and that node's answers came with it. */
   movedFrom?: ThreadMove;
   /** The node said this thread's ask is the decision a task of its team already asks (thread-task-ask.ts). */
@@ -559,6 +562,9 @@ function normalizeThread(t: unknown): OrgThread | null {
   const x = t as Partial<OrgThread>;
   if (!isStr(x.id) || !Array.isArray(x.messages)) return null;
   const messages = x.messages.map(normalizeMessage).filter((m): m is ThreadMessage => !!m);
+  // A merged thread's record (thread-merged-record.ts): only where it went.
+  const record = normalizeMergedRecord(x, messages.length);
+  if (record) return record;
   // A moved thread's pointer (relocateThreadOut): only where it lives now.
   if (!messages.length && !x.opener && validMove(x.movedTo) && x.closed && isStr(x.title) && isStr(x.updatedAt)) {
     return { ...x, id: x.id, title: x.title, state: THREAD_STATES.includes(x.state as ThreadState) ? x.state as ThreadState : 'new', messages: [], createdAt: isStr(x.createdAt) ? x.createdAt : x.updatedAt, updatedAt: x.updatedAt, closed: { ...x.closed, by: isStr(x.closed.by) ? x.closed.by : 'human', at: isStr(x.closed.at) ? x.closed.at : x.updatedAt } } as OrgThread;
@@ -601,6 +607,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.reactedAt !== undefined && !(isStr(next.reactedAt) && Number.isFinite(Date.parse(next.reactedAt)))) delete next.reactedAt;
   if (next.needsAt !== undefined && !(isStr(next.needsAt) && Number.isFinite(Date.parse(next.needsAt)))) delete next.needsAt;
   if (!validMove(next.movedTo)) delete next.movedTo;
+  if (next.mergedInto !== undefined && !(next.closed && validMerged(next.mergedInto))) delete next.mergedInto;
   if (next.was !== undefined) {
     const was = Array.isArray(next.was) ? next.was.filter((id) => isStr(id) && id !== next.id).slice(0, THREAD_WAS_MAX) : [];
     if (was.length) next.was = was; else delete next.was;
@@ -716,7 +723,8 @@ export function sweepClosed(file: ThreadsFile, at: string): { file: ThreadsFile;
  * the model's own functions take the id as it is. Pure.
  */
 export function threadIdNow(file: Pick<ThreadsFile, 'threads'>, id: string): string {
-  const here = (t: OrgThread) => !movedAway(t);
+  // A merged thread's record names where it went (`was`), as a moved thread's pointer does.
+  const here = (t: OrgThread) => !movedAway(t) && !mergedAway(t);
   const was = (t: OrgThread) => Array.isArray(t.was) && t.was.includes(id);
   const all = file.threads;
   return (all.find((t) => t.id === id && here(t)) ?? all.find((t) => here(t) && was(t)) ?? all.find((t) => t.id === id) ?? all.find(was))?.id ?? id;
@@ -1537,6 +1545,8 @@ export interface MergeOptions {
   userWords?: string;
   /** The session whose reply carries this merge as it ends its turn (a card line): it answers his question there (thread-question.ts questionAnswered). */
   replySid?: string;
+  /** False: the merged thread leaves no record (a thread made in the same write only to carry one message on). */
+  record?: boolean;
 }
 
 /**
@@ -1605,7 +1615,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     setReply(next, clip(carried.text, THREAD_REPLY_MAX), carried.by ?? null, carried.sid ? { sid: carried.sid, ...(carried.host ? { host: carried.host } : {}) } : undefined);
     next.replyAt = carried.at;
   }
-  return { file: { ...file, threads: file.threads.filter((t) => t.id !== fromId).map((t) => (t.id === intoId ? next : t)) }, thread: next };
+  // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
+  return { file: { ...file, threads: threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false) }, thread: next };
 }
 
 export interface MoveEnd { task: string; title: string }
@@ -1758,7 +1769,8 @@ export function splitMessageInto(file: ThreadsFile, threadId: string, messageId:
   // The message moves alone: the question rule holds for it only when it opened its thread (ownQuestionOf).
   const opened = ownQuestionOf(find(file, threadId))?.id === messageId;
   const split = splitThreadMessage(file, threadId, messageId, by, at, undefined, lang, opts);
-  const merged = mergeThreads(split.file, split.thread.id, intoId, by, at, { questionMoves: opened });
+  // The thread the split made in this write leaves no record: it never stood on its own.
+  const merged = mergeThreads(split.file, split.thread.id, intoId, by, at, { questionMoves: opened, record: false });
   return { file: merged.file, thread: merged.thread, from: split.from, closedFrom: split.closedFrom };
 }
 

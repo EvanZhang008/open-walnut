@@ -198,7 +198,7 @@ describe('mergeThreads: a thread his question opened stays its own', () => {
     const merged = mergeThreads(answered, b, a, NODE, at(100))
     expect(merged.thread.id).toBe(a)
     expect(merged.thread.messages.map((m) => m.text)).toEqual([Q_A, Q_B])
-    expect(merged.file.threads.find((t) => t.id === b)).toBeUndefined()
+    expect(merged.file.threads.find((t) => t.id === b)?.mergedInto?.id).toBe(a)
   })
 
   // 2026-11-29, real use: the reply that answered his question ended with a merge line, and the

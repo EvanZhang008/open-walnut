@@ -310,7 +310,8 @@ describe('the write', () => {
     const r = markAnsweredGroup(b.file, ids, reply(both, 20), at(21), at(19))
     // The oldest question's thread keeps; the other merged into it (gone from the file, its messages moved).
     expect(r.out).toEqual({ marked: w.thread, merged: [b.thread.id], left: [] })
-    expect(r.file.threads.map((t) => t.id)).toEqual([w.thread])
+    expect(r.file.threads.filter((t) => !t.mergedInto).map((t) => t.id)).toEqual([w.thread])
+    expect(r.file.threads.find((t) => t.id === b.thread.id)?.mergedInto?.id).toBe(w.thread)
     const t = r.file.threads[0]
     expect(t.messages.map((m) => [m.text, m.answer?.text])).toEqual([[Q_TRAIN, both], [Q_BIKE, both]])
     expect(t).toMatchObject({ state: 'answered' })

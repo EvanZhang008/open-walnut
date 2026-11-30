@@ -250,7 +250,8 @@ describe('a reply is its thread\'s reply', () => {
     await vi.waitFor(async () => {
       expect(await threadOf(fence)).toMatchObject({ state: 'answered', reply: 'The gate is hung on Tuesday.' })
     }, { timeout: 20_000, interval: 300 })
-    expect((await threads()).find((t) => t.id === gate)).toBeUndefined()
+    // The merged thread is its closed record now (thread-merged-record.ts), with no message.
+    expect((await threads()).find((t) => t.id === gate)).toMatchObject({ messages: [], mergedInto: { id: fence } })
     const got = (await (await fetch(`${base}/api/v1/tasks/${leadId}/threads/${gate}`)).json()) as { thread: OrgThread }
     expect(got.thread.id).toBe(fence)
   }, 60_000)

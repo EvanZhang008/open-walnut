@@ -201,7 +201,9 @@ describe('several asks about one subject are one thread', () => {
     const [a, b] = f.threads
     f = updateThread(f, b.id, { add_tasks: ['t-9'] }, 'task:lead-1', at(15)).file
     const { file: merged, thread } = mergeThreads(f, b.id, a.id, 'task:lead-1', at(20))
-    expect(merged.threads.map((t) => t.id)).toEqual([a.id])
+    // The source stays only as its closed record (thread-merged-record.ts): no message, no task.
+    expect(merged.threads.filter((t) => !t.mergedInto).map((t) => t.id)).toEqual([a.id])
+    expect(merged.threads.find((t) => t.id === b.id)).toMatchObject({ messages: [], mergedInto: { id: a.id } })
     expect(thread.messages.map((m) => m.text)).toEqual(['Hints: show which are built in', 'Rich output should not be built in'])
     expect(thread.tasks).toEqual(['t-9'])
   })
@@ -232,7 +234,7 @@ describe('several asks about one subject are one thread', () => {
     const again = normalizeThreads(JSON.parse(JSON.stringify(f)), 'lead-1')
     expect(threadIdNow(again, a.id)).toBe(c.id)
     // A split takes one message out under a new id: the old ids stay with the thread they were merged into.
-    const out = splitThreadMessage(f, c.id, f.threads[0].messages[0].id, 'human', at(42))
+    const out = splitThreadMessage(f, c.id, f.threads.find((t) => t.id === c.id)!.messages[0].id, 'human', at(42))
     expect(out.thread.was).toBeUndefined()
     expect(threadIdNow(out.file, a.id)).toBe(c.id)
   })
@@ -278,12 +280,13 @@ describe('several asks about one subject are one thread', () => {
     let f = file('Website redesign', 'Inbox and Needs action are two things')
     const [a, b] = f.threads
     f = mergeThreads(f, b.id, a.id, 'task:lead-1', at(25)).file
-    const msg = f.threads[0].messages[1]
+    const msg = f.threads.find((t) => t.id === a.id)!.messages[1]
     const out = splitThreadMessage(f, a.id, msg.id, 'human', at(26))
     expect(out.from.messages.map((m) => m.text)).toEqual(['Website redesign'])
     expect(out.thread.messages.map((m) => m.text)).toEqual(['Inbox and Needs action are two things'])
     expect(out.thread.title).toBe('Inbox and Needs action are two things')
-    expect(out.file.threads).toHaveLength(2)
+    // The two threads, and the merge's closed record beside them (it says what happened then).
+    expect(out.file.threads.filter((t) => !t.mergedInto)).toHaveLength(2)
     // A thread keeps one message: nothing left to split.
     expect(() => splitThreadMessage(out.file, out.thread.id, msg.id, 'human', at(27))).toThrow(/at least one/)
   })
@@ -452,10 +455,11 @@ describe('a thread the node opens itself', () => {
     // The refusal names the call that goes through.
     expect(() => mergeThreads(f, opened.id, mine.id, 'task:lead-1', at(4))).toThrow(`thread_update {"id":"${mine.id}","merge_into":"${opened.id}"}`)
     f = mergeThreads(f, mine.id, opened.id, 'task:lead-1', at(4)).file
-    expect(f.threads).toHaveLength(1)
-    expect(f.threads[0].messages.map((m) => m.text)).toEqual(['wait until Tuesday'])
+    expect(f.threads.filter((t) => !t.mergedInto)).toHaveLength(1)
+    const kept = f.threads.find((t) => t.id === opened.id)!
+    expect(kept.messages.map((m) => m.text)).toEqual(['wait until Tuesday'])
     // A split of his only message leaves the node's post standing.
-    const out = splitThreadMessage(f, opened.id, f.threads[0].messages[0].id, 'human', at(5))
+    const out = splitThreadMessage(f, opened.id, kept.messages[0].id, 'human', at(5))
     expect(out.from.messages).toEqual([])
     expect(out.from.opener?.text).toBe(post)
   })
@@ -468,7 +472,7 @@ describe('a thread the node opens itself', () => {
     const second = f.threads.find((t) => t.id !== first.id)!
     f = fileMessage(f, { text: 'is it the cache again?', via: 'follow-up', threadId: second.id, at: at(6) }).file
     const { file: merged, thread } = mergeThreads(f, second.id, first.id, 'task:lead-1', at(10))
-    expect(merged.threads.map((t) => t.id)).toEqual([first.id])
+    expect(merged.threads.filter((t) => !t.mergedInto).map((t) => t.id)).toEqual([first.id])
     expect(thread.opener?.text).toBe('The deploy test fails on main.')
     expect(thread).toMatchObject({ reply: 'The deploy test fails again after the retry.', replyAt: at(5), reply_by: 'task:lead-2', reply_sid: 'sid-lead-2', reply_host: 'devbox' })
     expect(thread.messages.map((m) => m.text)).toEqual(['is it the cache again?'])

@@ -484,7 +484,7 @@ describe('a line that names a thread a merge put under another', () => {
   it('a merge line whose two ends are one thread now is done, and one aimed at the old id reaches the thread', () => {
     const { file: f0, fence, seeds } = merged()
     const file = fileMessage(f0, { text: 'and the gate, which way should it open?', via: 'chat', at: at(8) }).file
-    const gate = file.threads.find((t) => t.id !== fence)!.id
+    const gate = file.threads.find((t) => t.id !== fence && !t.mergedInto)!.id
     const tag = (thread: string, merge: string): CardTag => ({ thread, merge } as CardTag)
     expect(cardsNow(file, [tag(seeds, fence), tag(fence, seeds)])).toEqual([])
     expect(cardsNow(file, [tag(gate, seeds)])).toEqual([{ thread: gate, merge: fence }])
@@ -497,7 +497,7 @@ describe('a line that names a thread a merge put under another', () => {
     expect(cardsNow(file, [tag(seeds, 'old id'), tag(fence, 'own')]).map((c) => c.summary)).toEqual(['own'])
     // Both through ids merged away (a second merge): the last written stays.
     const more = fileMessage(file, { text: 'and the gate, which way should it open?', via: 'chat', at: at(8) }).file
-    const gate = more.threads.find((t) => t.id !== fence)!.id
+    const gate = more.threads.find((t) => t.id !== fence && !t.mergedInto)!.id
     const both = mergeThreads(more, fence, gate, 'task:lead-1', at(9)).file
     expect(cardsNow(both, [tag(seeds, 'first'), tag(fence, 'second')])).toEqual([{ thread: gate, state: 'working', summary: 'second' }])
   })

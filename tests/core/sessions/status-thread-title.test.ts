@@ -141,7 +141,7 @@ describe('the answer settles it', () => {
     const q = ask(await readThreads(TASK))
     await applyThreadLines(TASK, readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, second)}\nFOR_USER_THREAD: ${refOf(q.refs, first)} | answered | The oven timer change reached all 12 ovens.\nFOR_USER_THREAD: ${refOf(q.refs, second)} | working | Lost with the merge.`, q.refs))
     const f = await readThreads(TASK)
-    expect(f.threads.find((t) => t.id === second)).toBeUndefined()
+    expect(f.threads.find((t) => t.id === second)?.mergedInto?.id).toBe(first)
     const t = f.threads.find((x) => x.id === first)!
     expect(t.messages.map((m) => m.text)).toContain('did it reach every oven yet?')
     expect(t).toMatchObject({ title: FIRST, state: 'answered', reply: 'The oven timer change reached all 12 ovens.' })
@@ -208,7 +208,7 @@ describe('the same answer can merge an untitled thread (review: no wait for the 
     expect(q.block).toContain('FOR_USER_THREAD_MERGE: <ref> | <that ref>')
     await applyThreadLines(TASK, readThreadLines(`FOR_USER_THREAD_MERGE: ${refOf(q.refs, second)} | ${refOf(q.refs, first)}\nFOR_USER_THREAD: ${refOf(q.refs, second)} | answered | The change reached all 12 ovens: https://example.com/ovens/rollout`, q.refs))
     const after = await readThreads(TASK)
-    expect(after.threads.find((t) => t.id === second)).toBeUndefined()
+    expect(after.threads.find((t) => t.id === second)?.mergedInto?.id).toBe(first)
     // The open thread had no line of its own: the merged one's line is its line now (review MEDIUM-1).
     expect(after.threads.find((t) => t.id === first)).toMatchObject({ title: FIRST, state: 'answered', reply: 'The change reached all 12 ovens: https://example.com/ovens/rollout' })
   })

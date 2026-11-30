@@ -189,7 +189,7 @@ describe('each question he asks is its own thread', () => {
     expect(notHis.ok).toBe(false)
     const merged = await asSession('thread_update', { id: q2, merge_into: q1, user_words: 'combine them' })
     expect(merged.ok, JSON.stringify(merged)).toBe(true)
-    expect(await thread(q2)).toBeUndefined()
+    expect((await thread(q2))?.mergedInto?.id).toBe(q1)
     expect((await texts(q1)).slice(0, 2)).toEqual(['Is the bike rack on the early train free?', 'Does the rack on that train cost extra?'])
   }, 30_000)
 

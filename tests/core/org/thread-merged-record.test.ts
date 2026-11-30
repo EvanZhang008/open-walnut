@@ -1,0 +1,170 @@
+/**
+ * A merged thread stays on its node as a closed record with its reason and where it went
+ * (src/core/org/thread-merged-record.ts; 2026-11-29, the user, paraphrased: a merged thread is
+ * closed, archived with a clear reason, and links to where it went, for every node).
+ *
+ *   - the record: its id, title and state, closed at the merge, pointing at the thread it went into;
+ *     his words only in that thread, never twice;
+ *   - every way in that takes an id lands on the thread it went into (threadIdNow), the record
+ *     answers what happened (mergedWords);
+ *   - it reads back from disk, is swept after its week like every closed thread, and a thread made
+ *     only to carry one message on (splitMessageInto) leaves none;
+ *   - back and forth with the last release: its own reader (git show of the newest release tag)
+ *     reads the new file with the merged thread simply gone, nothing open that was closed, and the
+ *     new reader reads a file the release wrote as before.
+ */
+import { describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import {
+  CLOSED_KEEP_MS, emptyThreads, fileMessage, mergeThreads, normalizeThreads, splitMessageInto, sweepClosed, threadIdNow, THREAD_CLOSE_HOWS,
+  type ThreadsFile,
+} from '../../../src/core/org/threads-model.js'
+import { mergedAway, mergedRecord, mergedWords, normalizeMergedRecord, validMerged } from '../../../src/core/org/thread-merged-record.js'
+
+const TASK = 'orchard-merged-record'
+const NODE = `task:${TASK}` as const
+const T0 = Date.parse('2026-11-29T09:00:00.000Z')
+const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const ROOT = path.resolve(__dirname, '../../..')
+
+/** Two of his remarks on one subject, hours apart: two threads. */
+function two(): { f: ThreadsFile; a: string; b: string } {
+  const one = fileMessage(emptyThreads(TASK), { text: 'the orchard fence leans to the north', via: 'chat', at: at(0) })
+  const second = fileMessage(one.file, { text: 'the fence posts by the gate are loose too', via: 'chat', at: at(240) })
+  return { f: second.file, a: one.thread.id, b: second.thread.id }
+}
+
+describe('a merge leaves a closed record', () => {
+  it('the merged thread stays closed, pointing at the thread it went into; his words are only there', () => {
+    const { f, a, b } = two()
+    const r = mergeThreads(f, b, a, NODE, at(250))
+    const rec = r.file.threads.find((t) => t.id === b)!
+    expect(rec).toMatchObject({
+      id: b, title: 'the fence posts by the gate are loose too', messages: [],
+      closed: { how: 'dropped', at: at(250), by: NODE, told: true },
+      mergedInto: { id: a, title: 'the orchard fence leans to the north', at: at(250), by: NODE },
+    })
+    expect(mergedAway(rec)).toBe(true)
+    expect(r.thread.messages.map((m) => m.text)).toEqual(['the orchard fence leans to the north', 'the fence posts by the gate are loose too'])
+    expect(r.thread.was).toEqual([b])
+    // One copy of his words in the file.
+    expect(r.file.threads.flatMap((t) => t.messages).filter((m) => m.text.includes('loose too'))).toHaveLength(1)
+    // A close kind an older release knows: never one of its own.
+    expect(THREAD_CLOSE_HOWS).toContain(rec.closed!.how)
+  })
+
+  it('every way in that takes the id lands on the thread it went into; the record says what happened', () => {
+    const { f, a, b } = two()
+    const merged = mergeThreads(f, b, a, NODE, at(250)).file
+    expect(threadIdNow(merged, b)).toBe(a)
+    expect(threadIdNow(merged, a)).toBe(a)
+    // Merged on again: the old id follows the chain.
+    const third = fileMessage(merged, { text: 'and the hedge needs a cut by the fence', via: 'chat', at: at(600) })
+    const again = mergeThreads(third.file, a, third.thread.id, NODE, at(610)).file
+    expect(threadIdNow(again, b)).toBe(third.thread.id)
+    expect(threadIdNow(again, a)).toBe(third.thread.id)
+    expect(mergedWords(merged.threads.find((t) => t.id === b)!)).toBe(`${b} was merged into ${a} "the orchard fence leans to the north" by the node (${TASK}), ${at(250)}`)
+    // A record is closed: a second merge of it is refused, never a silent second copy.
+    expect(() => mergeThreads(merged, b, a, NODE, at(260))).toThrow(/closed/)
+  })
+
+  it('reads back from disk as it was; a stray mergedInto on an open thread is dropped', () => {
+    const { f, a, b } = two()
+    const merged = mergeThreads(f, b, a, 'human', at(250)).file
+    const back = normalizeThreads(JSON.parse(JSON.stringify(merged)), TASK)
+    expect(back.threads.find((t) => t.id === b)).toEqual(merged.threads.find((t) => t.id === b))
+    expect(validMerged({ id: a, title: 'x', at: at(1), by: 'human' })).toEqual({ id: a, title: 'x', at: at(1), by: 'human' })
+    expect(validMerged({ id: a, title: 'x' })).toBeUndefined()
+    const stray = normalizeThreads({ threads: [{ ...f.threads[0], mergedInto: { id: b, title: 'x', at: at(1), by: 'human' } }] }, TASK)
+    expect(stray.threads[0].mergedInto).toBeUndefined()
+    // Not a record: messages on it, or no valid mergedInto.
+    expect(normalizeMergedRecord({ ...f.threads[0], closed: { how: 'dropped', at: at(1), by: 'human' }, mergedInto: { id: a, title: 'x', at: at(1), by: 'human' } }, 1)).toBeNull()
+  })
+
+  it('is swept after its week like every closed thread', () => {
+    const { f, a, b } = two()
+    const merged = mergeThreads(f, b, a, NODE, at(250)).file
+    expect(sweepClosed(merged, at(250 + 60)).file.threads.some((t) => t.id === b)).toBe(true)
+    const later = new Date(T0 + 250 * 60_000 + CLOSED_KEEP_MS + 60_000).toISOString()
+    expect(sweepClosed(merged, later).file.threads.some((t) => t.id === b)).toBe(false)
+  })
+
+  it('a thread made only to carry one message on (thread_split with merge_into) leaves none', () => {
+    const { f, a } = two()
+    const withRemark = fileMessage(f, { text: 'the fence paint is peeling', via: 'chat', threadId: a, at: at(260) }).file
+    const remark = withRemark.threads.find((t) => t.id === a)!.messages[1]
+    const third = fileMessage(withRemark, { text: 'the gate hinge squeaks', via: 'chat', at: at(600) })
+    const before = third.file.threads.length
+    const r = splitMessageInto(third.file, a, remark.id, third.thread.id, NODE, at(610))
+    expect(r.file.threads).toHaveLength(before)
+    expect(r.file.threads.some((t) => t.mergedInto)).toBe(false)
+  })
+
+  it('the record holds nothing of the thread but its id, title and state', () => {
+    const { f, b } = two()
+    const from = { ...f.threads.find((t) => t.id === b)!, reply: 'Checked the posts.', tasks: ['t-1'], watched: { at: at(1), by: 'human' as const } }
+    const rec = mergedRecord(from, { id: 'th-00aa00aa', title: 'Fence' }, 'agent', at(300))
+    expect(Object.keys(rec).sort()).toEqual(['by', 'closed', 'createdAt', 'id', 'mergedInto', 'messages', 'state', 'title', 'updatedAt'].sort())
+  })
+})
+
+/** The newest release tag's reader of a threads file, run against today's helpers. Null when this clone has no such tag. */
+function releaseReader(): ((raw: unknown, taskId: string) => ThreadsFile) | null {
+  // The newest release by its version (a release's commit need not be an ancestor of this branch).
+  let tags: string[] = []
+  try { tags = execFileSync('git', ['tag', '--list', 'v*', '--sort=-v:refname'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean) } catch { return null }
+  let src = ''
+  for (const tag of tags.slice(0, 1)) {
+    try { src = execFileSync('git', ['show', `${tag}:src/core/org/threads-model.ts`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch { return null }
+  }
+  if (!src) return null
+  // Today's merge record is not in that release (that is the point): its reader must not know it.
+  if (src.includes('mergedInto')) return null
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-release-reader-'))
+  const org = path.join(ROOT, 'src/core/org/')
+  const core = path.join(ROOT, 'src/core/')
+  const file = path.join(dir, 'threads-model.ts')
+  fs.writeFileSync(file, src.replace(/from '\.\/([^']+)'/g, (_m, p: string) => `from '${org}${p}'`).replace(/from '\.\.\/([^']+)'/g, (_m, p: string) => `from '${core}${p}'`))
+  return file as never
+}
+
+describe('back and forth with the last release', () => {
+  const reader = releaseReader() as unknown as string | null
+
+  it.skipIf(!reader)('the release reads the new file: the merged thread is gone as it was then, nothing closed reads open, the rest unchanged', async () => {
+    const old = await import(reader!) as { normalizeThreads: (raw: unknown, taskId: string) => ThreadsFile }
+    const { f, a, b } = two()
+    const merged = mergeThreads(f, b, a, NODE, at(250)).file
+    const read = old.normalizeThreads(JSON.parse(JSON.stringify(merged)), TASK)
+    expect(read.threads.map((t) => t.id)).toEqual([a])
+    expect(read.threads[0].messages).toHaveLength(2)
+    expect(read.threads[0].was).toEqual([b])
+    // A closed thread beside it stays closed there.
+    const acked = { ...f.threads.find((t) => t.id === a)!, id: 'th-0c0c0c0c', closed: { how: 'acked' as const, at: at(5), by: 'human' as const } }
+    const mixed = { ...merged, threads: [...merged.threads, acked] }
+    expect(old.normalizeThreads(JSON.parse(JSON.stringify(mixed)), TASK).threads.find((t) => t.id === acked.id)?.closed?.how).toBe('acked')
+  })
+
+  it.skipIf(!reader)('the new reader reads what the release wrote as before', async () => {
+    const old = await import(reader!) as { mergeThreads: typeof mergeThreads; normalizeThreads: (raw: unknown, taskId: string) => ThreadsFile }
+    const { f, a, b } = two()
+    const theirs = old.mergeThreads(f, b, a, NODE, at(250)).file
+    const ours = normalizeThreads(JSON.parse(JSON.stringify(theirs)), TASK)
+    expect(ours.threads.map((t) => t.id)).toEqual([a])
+    expect(threadIdNow(ours, b)).toBe(a)
+  })
+
+  it('the stored record carries only what the release\'s database read keeps closed: a known close kind and no message', () => {
+    const { f, a, b } = two()
+    const rec = mergeThreads(f, b, a, NODE, at(250)).file.threads.find((t) => t.id === b)!
+    // threads-db.ts stores the body with messages [] and reads it back as written (no normalizing):
+    // the release's readers then see a closed thread of a kind they know, swept after its week.
+    expect(['acked', 'dropped']).toContain(rec.closed!.how)
+    expect(rec.messages).toEqual([])
+    expect(rec.opener).toBeUndefined()
+    expect(rec.movedTo).toBeUndefined()
+  })
+})

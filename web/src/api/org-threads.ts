@@ -62,6 +62,8 @@ export interface OrgThread {
   movedTo?: OrgThreadMove;
   /** It came from this node with its work. */
   movedFrom?: OrgThreadMove;
+  /** Closed here as merged (core/org/thread-merged-record.ts): the thread it went into, its title then, who merged it and when; `task` when that thread is on another node. */
+  mergedInto?: { id: string; title: string; at: string; by: string; task?: string; taskTitle?: string };
   /** He reacted to the answers through this message, as the node judged it. */
   known?: { through: string; by: string; at: string };
   reactedAt?: string;

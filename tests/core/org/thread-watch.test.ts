@@ -162,7 +162,7 @@ describe('a watched thread', () => {
     const { f, a, b } = three()
     const both = watch(watch(f, b, true), a, true, NODE, at(11))
     const merged = mergeThreads(both, b, a, NODE, at(12)).file
-    expect(merged.threads.find((t) => t.id === b)).toBeUndefined()
+    expect(merged.threads.find((t) => t.id === b)?.mergedInto?.id).toBe(a)
     expect(byId(merged, a).watched).toEqual({ at: at(10), by: 'human' })
     const snoozedTarget = updateThread(watch(f, b, true), a, { snooze: at(300) }, 'human', at(11)).file
     const m2 = mergeThreads(snoozedTarget, b, a, NODE, at(12)).file

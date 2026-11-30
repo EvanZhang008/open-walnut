@@ -37,7 +37,7 @@ export interface ReplyRow {
 
 /** A filed message of his, with its time read once. */
 interface Kept { m: ThreadMessage; atMs: number }
-interface Entry { id: string; title: string; closed: boolean; movedTo?: string; messages: readonly Kept[] }
+interface Entry { id: string; title: string; closed: boolean; movedTo?: string; into?: string; messages: readonly Kept[] }
 /** An answer a thread keeps, by the time of its row: two rows of one moment are told apart by their words. */
 interface KeptAnswer { thread: string; head: string; askedAt: number }
 interface NodeIndex {
@@ -85,7 +85,7 @@ async function readIndex(node: string): Promise<NodeIndex> {
   const timeline: NodeIndex['timeline'] = [];
   for (const t of file.threads) {
     const messages = t.messages.map((m) => ({ m, atMs: Date.parse(m.at) }));
-    const entry: Entry = { id: t.id, title: t.title, closed: !!t.closed, ...(t.movedTo?.task && t.movedTo.task !== node ? { movedTo: t.movedTo.task } : {}), messages };
+    const entry: Entry = { id: t.id, title: t.title, closed: !!t.closed, ...(t.movedTo?.task && t.movedTo.task !== node ? { movedTo: t.movedTo.task } : {}), ...(t.closed && t.mergedInto && !t.movedTo ? { into: t.mergedInto.id } : {}), messages };
     byId.set(t.id, entry);
     for (const k of messages) {
       if (Number.isFinite(k.atMs)) timeline.push({ ...k, entry });
@@ -169,6 +169,8 @@ async function userThread(row: ReplyRow | null, told: ReplyThread, chat: string,
     if (!entry) entry = holdersOf(index, row, ts, sid).best;
     else if (!entry.messages.some((k) => holds(row, ts, k, sid))) entry = holdersOf(index, row, ts, sid).only ?? entry;
   }
+  // A merged thread's record: his message is in the thread it went into (thread-merged-record.ts).
+  if (entry?.into) entry = index.byId.get(entry.into) ?? entry;
   if (!entry) return { id: told.id, ...(told.title ? { title: told.title } : {}), ...(home !== chat ? { node: home } : {}), gone: true };
   return lineOf(await holderOf(home, entry), chat);
 }

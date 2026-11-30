@@ -224,8 +224,8 @@ test('Follow up files under the thread; Acknowledge closes it, Reopen preserves 
   await expect.poll(async () => (await threads(request)).find((t) => t.id === t1.id)?.closed?.by, { timeout: 15_000 }).toBe('human')
   await expect(page.getByTestId('org-threads-closed')).toHaveText(/^\d+ closed this week/)
   await page.getByTestId('org-threads-closed').click()
-  // Closed, never Done: Done is a result waiting on its card (core/org/thread-groups.ts).
-  await expect(c1.getByTestId('org-thread-closed')).toHaveText(/^Closed /)
+  // Its reason in plain words (closed-reason.ts), never Done: Done is a result waiting on its card (core/org/thread-groups.ts).
+  await expect(c1.getByTestId('org-thread-closed')).toHaveText(/^You acknowledged it \u00b7 /)
   await expect(c1.getByTestId('org-thread-state')).toHaveText('Closed')
   await shot(page, 'closed')
   await c1.getByTestId('org-thread-reopen').click()

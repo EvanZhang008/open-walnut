@@ -191,7 +191,7 @@ describe('a card answer is never a question of his', () => {
     const made = f.threads.find((t) => t.id === filed.thread.id)!
     expect(isQuestionThread(made)).toBe(false)
     const merged = mergeThreads(f, made.id, first, NODE, at(3700))
-    expect(merged.file.threads.map((t) => t.id)).toEqual([first])
+    expect(merged.file.threads.filter((t) => !t.mergedInto).map((t) => t.id)).toEqual([first])
   })
 })
 

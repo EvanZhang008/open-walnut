@@ -468,11 +468,11 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
 }
 
 /** `opts`: his words asking to combine them, and the session whose reply carries the merge (threads-model.ts MergeOptions). */
-export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replySid'> = {}): Promise<OrgThread> {
+export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replySid' | 'record'> = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
   const thread = await mutateThreads(taskId, (cur) => {
-    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replySid ? { replySid: opts.replySid } : {}) });
+    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replySid ? { replySid: opts.replySid } : {}), ...(opts.record === false ? { record: false } : {}) });
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };
@@ -481,12 +481,17 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
   return thread;
 }
 
-/** The thread that left `taskId` was merged into `intoId` where it went: its pointer here says so (thread-tree-merge.ts). */
-export async function markMergedThere(taskId: string, threadId: string, intoId: string): Promise<void> {
+/**
+ * The thread that left `taskId` was merged into `into` where it went: its pointer here says so
+ * (thread-tree-merge.ts), as a merge on one node's record does (thread-merged-record.ts `mergedInto`,
+ * with the task it is on), so both read alike. `movedTo.merged` stays for an older release.
+ */
+export async function markMergedThere(taskId: string, threadId: string, into: { id: string; title: string; task: string; taskTitle: string }, by: ThreadWriter): Promise<void> {
   await mutateThreads(taskId, (cur) => {
     const t = cur.threads.find((x) => x.id === threadId);
-    if (!t?.movedTo || t.movedTo.merged === intoId) return { file: cur, out: null };
-    return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? { ...t, movedTo: { ...t.movedTo!, merged: intoId } } : x)) }, out: null };
+    if (!t?.movedTo || (t.movedTo.merged === into.id && t.mergedInto?.id === into.id)) return { file: cur, out: null };
+    const mergedInto = { id: into.id, title: into.title, at: new Date().toISOString(), by, task: into.task, taskTitle: into.taskTitle };
+    return { file: { ...cur, threads: cur.threads.map((x) => (x === t ? { ...t, movedTo: { ...t.movedTo!, merged: into.id }, mergedInto } : x)) }, out: null };
   });
 }
 

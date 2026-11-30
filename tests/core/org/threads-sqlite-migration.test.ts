@@ -52,7 +52,7 @@ const text = (node: string) => fs.readFileSync(fileOf(node), 'utf8')
 /** The three nodes as files an older build wrote (writeJsonFile's format). */
 function fixtures(): Record<string, unknown> {
   // Orchard: a thread with his message and the node's answer (Unicode), a second ask merged into it,
-  // one he closed two days ago, a summary from before replyAt (raw), a message with no `via`.
+  // the closed record that merge left, one he closed two days ago, a summary from before replyAt (raw), a message with no `via`.
   let a = fileMessage(emptyThreads(NODES[0]), { text: 'Order the \u79cd\u5b50 trays, caf\u00e9 size \u{1F331}', via: 'chat', at: ago(300), sid: 'sess-orchard' })
   const first = a.thread
   a = { ...a, file: setAnswers(a.file, new Map([[a.message.id, { text: 'Ordered **72-cell** trays \u2713', at: ago(290), sid: 'sess-orchard' }]])).file }
@@ -116,7 +116,8 @@ describe('the move into the database', () => {
     await writeFixtures()
     const before = Object.fromEntries(NODES.map((n) => [n, text(n)]))
     const want = await jsonReads()
-    expect(want[NODES[0]].threads.length).toBe(3)
+    // Its three threads and the closed record the merge left (thread-merged-record.ts).
+    expect(want[NODES[0]].threads.length).toBe(4)
 
     _resetThreadsBackendForTesting(true)
     expect(await useThreadsDb()).toBe(true)
@@ -139,7 +140,8 @@ describe('the move into the database', () => {
     const orchard = (await readThreads(NODES[0])).threads
     expect(orchard[0].messages.map((m) => m.text)).toEqual(['Order the \u79cd\u5b50 trays, caf\u00e9 size \u{1F331}', 'And the potting soil?'])
     expect(orchard[0].messages[0].answer?.text).toBe('Ordered **72-cell** trays \u2713')
-    expect(orchard[2].messages[0].via).toBe('chat')
+    expect(orchard[1].mergedInto?.id).toBe(orchard[0].id)
+    expect(orchard[3].messages[0].via).toBe('chat')
     expect((await readThreads(NODES[2])).threads[0]).toMatchObject({ futureField: { kept: true, note: '\u00fcber' }, movedTo: { task: NODES[1] } })
     expect((await readThreads(NODES[2])).threads).toHaveLength(1)
     expect((await readThreads(NODES[1])).threads.some((t) => t.movedFrom?.task === NODES[2])).toBe(true)
@@ -277,7 +279,7 @@ describe('what the database never gives up to a bad file, and what survives a sw
     await fsp.writeFile(fileOf(NODES[1]), JSON.stringify(raw, null, 2) + '\n')
     const read = await readThreads(NODES[1])
     expect(read.threads.filter((t) => t.id === raw.threads[0].id).map((t) => t.title)).toEqual(['The first copy'])
-    expect((await readThreads(NODES[0])).threads.length).toBe(3)
+    expect((await readThreads(NODES[0])).threads.length).toBe(4)
   })
 
   it('a write that began before the experiment went off lands in the file, never lost to the switch', async () => {
