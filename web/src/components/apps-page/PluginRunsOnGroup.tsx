@@ -30,14 +30,15 @@ export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
   jobsLine?: string | null;
 }) {
   const { view, status, stale, readAt } = usePluginRunsOnRead(pluginId);
-  const [busy, setBusy] = useState<'pick' | 'sign-in' | 'read' | null>(null);
+  const [busy, setBusy] = useState<'pick' | 'sign-in' | 'read' | 'retry' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [said, setSaid] = useState<{ kind: 'info' | 'success'; words: string; more: string | null } | null>(null);
   const [details, setDetails] = useState(false);
+  const [rowDetails, setRowDetails] = useState(false);
   const helpId = useId();
   const signInWhyId = useId();
   // The key of the hold says what it does the moment the pointer or the focus is on it (hover-tip.ts).
-  useEffect(() => { if (view?.hold?.action) installHoverTip(); }, [view?.hold?.action]);
+  useEffect(() => { if (view?.hold?.action || view?.retry) installHoverTip(); }, [view?.hold?.action, view?.retry]);
   // A receipt tells where the plugin stood when it was given: once the facts it read move (the machine
   // answers again, starts it, or goes away), it is old news and goes; the row says where it stands now.
   const factsNow = view?.facts ? JSON.stringify(view.facts) : '';
@@ -52,7 +53,7 @@ export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
   const receive = (kind: 'info' | 'success', answer: RunsOnReceipt) => {
     if (answer.backend) setSaid({ kind, words: answer.backend, more: answer.backendMore ?? null });
   };
-  const write = async (what: 'pick' | 'sign-in', run: () => Promise<RunsOnReceipt>, kind: 'info' | 'success') => {
+  const write = async (what: 'pick' | 'sign-in' | 'retry', run: () => Promise<RunsOnReceipt>, kind: 'info' | 'success') => {
     setBusy(what);
     setError(null);
     setSaid(null);
@@ -76,11 +77,26 @@ export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
   const staleLine = stale && readAt ? ` Could not check just now; as of ${clockTime(readAt)}.` : '';
   const help = failed ? `Walnut could not read where ${pluginName} runs. It tries again.`
     : `${view.help.text}${jobsLine ? ` ${jobsLine}` : ''}${staleLine}`;
+  const rowMore = !failed ? view.details : null;
   return (
     <SettingsGroup heading="Machine" className="apps-detail-group" data-testid={`plugin-machine-${pluginId}`}>
       <SettingsRow
         label="Runs on"
-        help={<span id={helpId} data-testid={`plugin-runs-on-help-${pluginId}`}>{help}</span>}
+        help={(
+          <>
+            <span id={helpId} data-testid={`plugin-runs-on-help-${pluginId}`}>{help}</span>
+            {rowMore && (
+              <>
+                {' '}
+                {/* The shared inline link key: 44 px to touch on a phone (styles/buttons.css), the row's own words stay short. */}
+                <SettingsButton variant="text" className="btn-link-inline" aria-expanded={rowDetails} data-testid={`plugin-runs-on-more-${pluginId}`} onClick={() => setRowDetails((d) => !d)}>
+                  {rowDetails ? 'Hide details' : 'Details'}
+                </SettingsButton>
+                {rowDetails && <span className="plugin-runs-on-said-more" data-testid={`plugin-runs-on-details-${pluginId}`}>{rowMore}</span>}
+              </>
+            )}
+          </>
+        )}
         state={failed || view.help.tone === 'warning' ? 'warning' : undefined}
         error={error ?? undefined}
         data-testid={`plugin-runs-on-${pluginId}`}
@@ -109,6 +125,19 @@ export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
               </SettingsButton>
             )}
             {view.hold?.action && <span id={signInWhyId} hidden>{view.hold.actionTitle}</span>}
+            {view.retry && (
+              <SettingsButton
+                data-testid={`plugin-runs-on-try-again-${pluginId}`}
+                data-hover-tip={view.retry.title}
+                data-hover-tip-side="below"
+                busy={busy === 'retry'}
+                busyLabel="Working..."
+                holdFocus
+                onClick={() => void write('retry', () => putRunsOn(pluginId, view.retry!.host), 'info')}
+              >
+                {view.retry.action}
+              </SettingsButton>
+            )}
             <MachinePicker
               label={view.button.label}
               heading="Runs on"
@@ -131,7 +160,7 @@ export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
           role="status"
           onClose={() => setSaid(null)}
           action={said.more ? (
-            <SettingsButton variant="text" aria-expanded={details} data-testid={`plugin-runs-on-said-more-${pluginId}`} onClick={() => setDetails((d) => !d)}>
+            <SettingsButton variant="text" className="btn-link-inline" aria-expanded={details} data-testid={`plugin-runs-on-said-more-${pluginId}`} onClick={() => setDetails((d) => !d)}>
               {details ? 'Hide details' : 'Details'}
             </SettingsButton>
           ) : undefined}

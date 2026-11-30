@@ -26,6 +26,17 @@ export interface HandoverStep {
   stopLeader: boolean
   /** In words a person reads: what it waits for (empty when `may`). */
   why: string
+  /** Where the handover stands for the row: stopping on this machine first, waiting for machines to confirm their stop, or free to go. */
+  stage: HandoverStage
+  /** (`confirming`) the machines it waits for, by name. */
+  waitingOn: string[]
+}
+
+export type HandoverStage = 'go' | 'stopping-here' | 'confirming'
+
+/** How a plugin whose sends nothing counts changes machines, and what is never sent there, for a row's or a receipt's Details. */
+export function handoverWords(pluginName: string, host: string, o: { own: boolean }): string {
+  return `${pluginName} stops where it runs now before it starts on ${host}, so it never runs on two machines at once.${o.own ? ` Set any password or key it needs on ${host}: none is sent there.` : ''}`
 }
 
 export interface HandoverInput {
@@ -41,12 +52,12 @@ export interface HandoverInput {
 
 export function handoverStep(o: HandoverInput): HandoverStep {
   if (o.target === null) {
-    if (o.unconfirmed.length === 0) return { may: true, stopLeader: false, why: '' }
-    return { may: false, stopLeader: false, why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there (at most ${LEASE_WORDS} if it does not answer): Walnut never runs it on two machines at once.` }
+    if (o.unconfirmed.length === 0) return { may: true, stopLeader: false, why: '', stage: 'go', waitingOn: [] }
+    return { may: false, stopLeader: false, stage: 'confirming', waitingOn: o.unconfirmed.map((u) => u.label), why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there (at most ${LEASE_WORDS} if it does not answer): Walnut never runs it on two machines at once.` }
   }
-  if (!o.leaderStopped) return { may: false, stopLeader: true, why: `It is stopping here first, then starts on ${o.targetLabel ?? o.target}: Walnut never runs it on two machines at once.` }
-  if (o.unconfirmed.length > 0) return { may: false, stopLeader: false, why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there, then starts on ${o.targetLabel ?? o.target} (at most ${LEASE_WORDS} if it does not answer).` }
-  return { may: true, stopLeader: false, why: '' }
+  if (!o.leaderStopped) return { may: false, stopLeader: true, stage: 'stopping-here', waitingOn: [], why: `It is stopping here first, then starts on ${o.targetLabel ?? o.target}: Walnut never runs it on two machines at once.` }
+  if (o.unconfirmed.length > 0) return { may: false, stopLeader: false, stage: 'confirming', waitingOn: o.unconfirmed.map((u) => u.label), why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there, then starts on ${o.targetLabel ?? o.target} (at most ${LEASE_WORDS} if it does not answer).` }
+  return { may: true, stopLeader: false, why: '', stage: 'go', waitingOn: [] }
 }
 
 function listOf(names: string[]): string {

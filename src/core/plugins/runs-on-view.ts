@@ -16,7 +16,9 @@
  * Every sentence the row, its menu and the plugin's own rows (Calendar's Accounts) show is here.
  */
 import { missingRequires } from './plugin-requires.js'
-import { signInOnWords, type PlacedNow } from './backend-placement.js'
+import type { PlacedNow } from './backend-placement.js'
+import { LEASE_WORDS, handoverWords } from './backend-handover.js'
+import { ownSignInStep, placedLimits } from './own-sign-in.js'
 
 export const RUNS_ON_LOCAL = '__local__'
 
@@ -50,8 +52,6 @@ export interface RunsOnInput {
   ownRefusal?: string | null
   /** Its backend is placed on a machine other than the one that led before: it signs in on that machine alone. */
   placedOwn?: boolean
-  /** (`placedOwn`) the machine's report says a sign-in was made there: nothing is left to sign in. */
-  ownSignedIn?: boolean
   /** The machines that kept a handed-over home when Walnut moved off them (every former leader): a plugin the person installed is refused on each. */
   homeKeepers?: readonly string[]
   /** Nothing counts what it sends (a plugin the person installed): its handover stops it on one machine before it starts on the other. */
@@ -59,7 +59,9 @@ export interface RunsOnInput {
   /** Machines whose replica said it does not hold this installed plugin's code (never a guess: a machine that did not say is not here). */
   codeMissing?: readonly string[]
   /** The plugin is picked on `host` but runs here: that machine cannot run it, or did not answer for the lease (backend-runner.ts). */
-  fellBack?: { host: string; why: string }
+  fellBack?: { host: string; why: string; kind?: 'code' | 'load' | 'silent'; detail?: string }
+  /** Where its handover waits while it is blocked: stopping on this machine first, or for machines to confirm their stop (a machine that has gone silent: `silent`). */
+  handover?: { stage: 'stopping-here' | 'confirming'; waitingOn: readonly string[]; silent: boolean }
   /** The host its backend is placed on now (backend-places.ts whereBackendRuns), or null: Walnut's own machine. */
   placedOn: string | null
   /** Where Automatic places its backend (backend-places.ts automaticBackendHosts): the machine that led before, or null: here. */
@@ -139,11 +141,15 @@ export interface RunsOnView {
    */
   hold: { host: string; label: string; words: string; action: string | null; actionTitle: string } | null
   /**
-   * It runs on a machine that never held its sign-in (nothing is copied there): the sign-in on that
-   * machine is its own and starts empty. `words` is what the plugin's own Accounts row says; `more`,
-   * the detail. Absent when it runs where it holds its sign-in, or nowhere else (a view with the experiment off has none).
+   * It runs on a machine that never held its sign-in (nothing is copied there) and its page has an Accounts area
+   * of its own (Calendar): `words` is the step that area says for that machine (own-sign-in.ts), `more` the detail.
+   * Absent where it runs with its handed-over sign-in, before it runs there, or where the Runs on row says the step (a view with the experiment off has none).
    */
   signIn?: { host: string; label: string; words: string; more: string }
+  /** The one key a fallback to this machine offers: try that machine once more (the pick's own write, again). Absent where trying again cannot work. */
+  retry?: { host: string; label: string; action: string; title: string }
+  /** What the row opens on request: the specific reason, how the handover goes, what sign-in there means, what stops meanwhile. */
+  details: string | null
   /** A line under the menu's rows: why Walnut's own machine has no row, when it lacks what it needs. */
   menuNote: string | null
   facts: RunsOnFacts
@@ -230,7 +236,12 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
 
   // Placed on a machine that never held its sign-in: it signs in there alone (nothing is copied).
   // "Sign in on H" is said only while H runs it and has no sign-in yet: before it runs there nothing can be signed in to, and after a sign-in nothing is missing.
-  const ownedHere = (host: string | null): string | null => (placesBackend && input.placedOwn && input.liveThere && !input.ownSignedIn && host && host !== RUNS_ON_LOCAL && host === input.placedOn ? host : null)
+  const ownedHere = (host: string | null): string | null => (placesBackend && input.placedOwn && input.liveThere && host && host !== RUNS_ON_LOCAL && host === input.placedOn ? host : null)
+  // What it says there, true whether or not a sign-in was made (own-sign-in.ts): the plugin's own step on the row, or only whose sign-in it uses.
+  const ownStepOf = (host: string) => { const h = byKey.get(host); return ownSignInStep(plugin.id, { label: labelOf(host), os: h ? osOf(h) : null }) }
+  const ownSentence = input.placedOn && input.placedOn !== RUNS_ON_LOCAL
+    ? ((): string => { const step = ownStepOf(input.placedOn!); return step?.where === 'row' ? step.words : `Uses ${labelOf(input.placedOn!)}'s own sign-in` })()
+    : ''
 
   let state: RunsOnState
   let help: string
@@ -239,7 +250,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   if (chosen) {
     if (runsOn === chosen && works) {
       state = 'chosen'
-      help = `Runs on ${labelOf(chosen)}, as you chose. It stays there if Walnut moves.${ownedHere(chosen) ? ` ${signInOnWords(labelOf(chosen))}.` : ''}${placesBackend && input.strict && chosen !== RUNS_ON_LOCAL ? ' It stops on one machine before it starts on the other.' : ''}`
+      help = `Runs on ${labelOf(chosen)}, as you chose, and stays there if Walnut moves.${ownedHere(chosen) ? ` ${ownSentence}.` : ''}`
     } else {
       state = 'misfit'
       tone = 'warning'
@@ -302,15 +313,32 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     settingsSave: !!input.runsHereNow,
   } : null
   if (away && (state === 'automatic' || state === 'chosen')) help = away.words
+  // Picked on a machine that cannot run it: said as what it does now, with the specific reason in Details. Where trying
+  // again can work (it did not load, did not answer) a key does it; its code missing is fixed on that machine, or another is chosen.
+  const kindOf = (f: NonNullable<typeof fellBack>): 'code' | 'load' | 'silent' => f.kind ?? (/code is not/.test(f.why) ? 'code' : /did not answer/.test(f.why) ? 'silent' : 'load')
+  const fellLabel = fellBack ? labelOf(fellBack.host) : ''
+  const retry = fellBack && kindOf(fellBack) !== 'code' && (state === 'chosen' || state === 'automatic')
+    ? { host: fellBack.host, label: fellLabel, action: `Try ${fellLabel} again`, title: `Tries ${fellLabel} once more: ${name} stops here first, then starts there.` }
+    : null
   if (fellBack && (state === 'chosen' || state === 'automatic')) {
     // A plugin whose sends nothing counts is not run here until that machine confirms it stopped there: say which.
-    const where = input.runsHereNow ? 'it runs here' : `it runs here once ${labelOf(fellBack.host)} confirms it stopped there`
-    help = `Set to run on ${labelOf(fellBack.host)}, but ${where}: ${fellBack.why.replace(/\.$/, '')}. Pick it again to try ${labelOf(fellBack.host)} once more.`
+    const runs = input.runsHereNow ? `Runs here on ${localLabel}` : `Will run here on ${localLabel} once ${fellLabel} confirms it stopped`
+    const kind = kindOf(fellBack)
+    const why = kind === 'code' ? `its code is not on ${fellLabel}. Install it there, or choose another machine.`
+      : kind === 'load' ? `${fellLabel} could not load it.`
+        : `${fellLabel} did not answer for ${LEASE_WORDS}.`
+    help = `${runs}: ${why}`
     tone = 'warning'
   }
-  // A plugin the person installed on a machine that never led: no password or key is sent there, the person sets it on that machine.
-  if (placesBackend && input.strict && input.placedOwn && placedElsewhere && !away && !fellBack && (state === 'chosen' || state === 'automatic')) {
-    help = `${help.replace(/\s*$/, '')} Set any password or key it needs on ${labelOf(placedElsewhere)}: none is sent there.`
+  // Waiting for the other machine: the stage it is at now, and that nothing is asked of the person.
+  if (input.strict && placedElsewhere && !input.liveThere && !fellBack && (state === 'chosen' || state === 'automatic')) {
+    const there = labelOf(placedElsewhere)
+    const names = input.handover?.waitingOn.join(', ') ?? ''
+    help = input.handover?.stage === 'stopping-here' ? `Stopping here first. It starts on ${there} next: nothing to do.`
+      : input.handover?.stage === 'confirming'
+        ? `Waiting for ${names} to confirm it stopped. It starts on ${there} next: nothing to do.${input.handover.silent ? ` If ${names} stays silent for about ${LEASE_WORDS}, it counts as stopped.` : ''}`
+        : input.reportStands ? `Starting on ${there}.` : `Starting on ${there}: it has not answered yet. If it stays silent for about ${LEASE_WORDS}, it runs here instead.`
+    tone = null
   }
 
   // Where Automatic puts it: for a backend, the runner's own rule; for jobs, placePlugin's (here, else the machine that led before).
@@ -326,11 +354,12 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   // plugin here with this machine's own, older sign-in; it starts no sign-in). Where the plugin stays
   // there anyway, the key would change nothing the person sees, so the line only says why it stays.
   const ownHost = ownedHere(placedElsewhere)
-  const signIn = ownHost ? {
+  const ownStep = ownHost ? ownStepOf(ownHost) : null
+  const signIn = ownHost && ownStep?.where === 'accounts' ? {
     host: ownHost,
     label: labelOf(ownHost),
-    words: signInOnWords(labelOf(ownHost)),
-    more: `${name} signs in on ${labelOf(ownHost)} with that machine's own sign-in, which starts empty: nothing is copied there. If it moves back here, it uses this machine's own sign-in.`,
+    words: ownStep.words,
+    more: `${name} uses ${labelOf(ownHost)}'s own sign-in: nothing is copied there. If it moves back here, it uses this machine's own sign-in.`,
   } : null
   const hold = held ? {
     host: held,
@@ -374,7 +403,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     else {
       enabled = true
       // Nothing counts what an installed plugin sends: it stops on one machine before it starts on the other.
-      const gap = placesBackend && input.strict ? '. Stops on its machine first' : ''
+      const gap = placesBackend && input.strict ? `. Stops where it runs now, then starts on ${h.label}` : ''
       detail = picked
         ? `${h.key !== placedElsewhere || input.liveThere ? 'In use: ' : ''}${os ? `${os}. ` : ''}Stays here if Walnut moves`
         : `${os ? `${os}. ` : ''}Keeps ${name} here if Walnut moves${gap}`
@@ -396,6 +425,25 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     runsNow,
     readable: runsNow === RUNS_ON_LOCAL ? fits(local) : runsNow !== null,
     there: placedElsewhere ? (input.liveThere ? 'running' : input.reportStands ? 'starting' : 'away') : null,
+  }
+
+  // What the row opens on request. Never needed to act: the main line says what to do.
+  function detailsOf(): string | null {
+    const parts: string[] = []
+    if (fellBack) {
+      const kind = kindOf(fellBack)
+      if (kind === 'load' && fellBack.detail) parts.push(`${fellLabel} said: ${fellBack.detail}.`)
+      if (kind === 'silent') parts.push(`Walnut waits ${LEASE_WORDS} for a machine that does not answer, then runs ${name} here. Try again once ${fellLabel} is back.`)
+      if (kind === 'code') parts.push(`${name} is installed here only. Install it on ${fellLabel}, or choose another machine.`)
+    }
+    if (placesBackend && placedElsewhere && !fellBack) {
+      const there = labelOf(placedElsewhere)
+      if (input.placedOwn) parts.push(`${name} uses ${there}'s own sign-in: nothing is copied there. If it moves back here, it uses this machine's own sign-in.`)
+      const limit = placedLimits(plugin.id, there)
+      if (limit) parts.push(`${limit}.`)
+      if (input.strict) parts.push(handoverWords(name, there, { own: !!input.placedOwn }))
+    }
+    return parts.length ? parts.join(' ') : null
   }
 
   const button = state === 'automatic' ? `${labelOf(runsOn)} (automatic)`
@@ -420,6 +468,8 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     away,
     hold,
     ...(signIn ? { signIn } : {}),
+    ...(retry ? { retry } : {}),
+    details: detailsOf(),
     menuNote,
     facts,
     needs: needsLine,

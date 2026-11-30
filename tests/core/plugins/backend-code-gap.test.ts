@@ -46,7 +46,7 @@ describe('after the pick: a machine that cannot run the plugin hands it back', (
   it('code missing there: it runs here again once that machine confirms it stopped, and says why', async () => {
     const w = world(['p'], [], { installed: { h: [] }, blocked: ['h:p'] })
     await pickAndSettle(w)
-    expect(w.runner.fellBack('p')).toEqual({ host: 'h', why: 'Its code is not on Home Mac' })
+    expect(w.runner.fellBack('p')).toEqual({ host: 'h', why: 'Its code is not on Home Mac', kind: 'code' })
     expect(w.leaderRuns.has('p')).toBe(true)
     expect(w.applied.get('h')!.has('p')).toBe(false)
     expect(w.runner.elsewhere('p')).toBeNull()
@@ -114,7 +114,7 @@ describe('a machine the leader cannot reach (the lease)', () => {
     expect(leaderStartedAt).toBeGreaterThanOrEqual(hostStoppedAt)
     expect(leaderStartedAt).toBeGreaterThanOrEqual(LEASE + MARGIN)
     expect(w.overlaps).toEqual([])
-    expect(w.runner.fellBack('p')).toEqual({ host: 'h', why: 'Home Mac did not answer for 2 minutes' })
+    expect(w.runner.fellBack('p')).toEqual({ host: 'h', why: 'Home Mac did not answer for 2 minutes', kind: 'silent' })
     expect(w.runner.elsewhere('p')).toBeNull()
   })
 

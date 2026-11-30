@@ -19,7 +19,9 @@ export interface PluginBackendAnswers {
   /** Whether `hostKey`'s spec may name `pluginId` now (absent: always); backend-handover.ts. */
   namesOn?(pluginId: string, hostKey: string): boolean
   /** The machine `pluginId` is picked on but runs here instead, with why (backend-handover-gate.ts), or null. */
-  fellBack?(pluginId: string): { host: string; why: string } | null
+  fellBack?(pluginId: string): { host: string; why: string; kind: 'code' | 'load' | 'silent'; detail?: string } | null
+  /** Where a blocked handover of `pluginId` stands (backend-handover-gate.ts stageOf), or null. */
+  handoverStage?(pluginId: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null
 }
 
 let answers: PluginBackendAnswers | null = null
@@ -68,8 +70,13 @@ export function pluginBackendNamedOn(pluginId: string, hostKey: string): boolean
 }
 
 /** The machine `pluginId` is picked on that cannot run it (its code is not there, it did not load, it did not answer for the lease), so it runs here; or null. */
-export function pluginBackendFellBack(pluginId: string): { host: string; why: string } | null {
+export function pluginBackendFellBack(pluginId: string): { host: string; why: string; kind: 'code' | 'load' | 'silent'; detail?: string } | null {
   return ask((a) => a.fellBack?.(pluginId) ?? null)
+}
+
+/** Where `pluginId`'s handover stands while it waits (stopping here first, or for machines to confirm their stop), or null. */
+export function pluginBackendHandoverStage(pluginId: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null {
+  return ask((a) => a.handoverStage?.(pluginId) ?? null)
 }
 
 /**

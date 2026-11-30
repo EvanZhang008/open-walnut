@@ -122,7 +122,8 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   }
   if (check.where === 'leader') return { ok: true, ...(group.length > 1 ? { group } : {}) }
   const together = group.length > 1 ? group.filter((id) => id !== pluginId).map((id) => getPluginLifecycleRecords(registry).find((r) => r.id === id)?.name ?? id) : []
-  return { ok: true, group, receipt: await receiptOf(name, pluginId, check.host, config, { runsHere, ...(mode === 'own' ? { own: true } : {}), ...(strict ? { strict: true as const } : {}), ...(together.length ? { together } : {}) }) }
+  const again = (config as { plugin_jobs?: Record<string, { run_on?: unknown } | undefined> }).plugin_jobs?.[pluginId]?.run_on === runOn
+  return { ok: true, group, receipt: await receiptOf(name, pluginId, check.host, config, { runsHere, ...(mode === 'own' ? { own: true } : {}), ...(strict ? { strict: true as const } : {}), ...(again ? { again: true as const } : {}), ...(together.length ? { together } : {}) }) }
 }
 
 /** Tests: how a receipt reads the facts (null: the row's own read, within 2 s). */
@@ -132,12 +133,17 @@ export function _setReceiptFactsReaderForTest(fn: typeof readReceiptFacts): void
 }
 
 /** The receipt of a placement on `host`, by where the plugin stands there now (backend-placement.ts placementReceipt). */
-async function receiptOf(name: string, pluginId: string, host: string, config: { hosts?: Record<string, { label?: string }> }, o: { runsHere: boolean | null; automatic?: 'none' | 'this-machine'; own?: true; strict?: true; together?: string[] }): Promise<BackendReceipt> {
+async function receiptOf(name: string, pluginId: string, host: string, config: { hosts?: Record<string, { label?: string }> }, o: { runsHere: boolean | null; automatic?: 'none' | 'this-machine'; own?: true; strict?: true; again?: true; together?: string[] }): Promise<BackendReceipt> {
   const [{ placementReceipt, placedNowOf }, { peekHostServerViews }] = await Promise.all([
     import('../../core/plugins/backend-placement.js'), import('../../core/host-server/index.js'),
   ])
   const view = peekHostServerViews().find((v) => v.hostKey === host)
-  return placementReceipt(name, config.hosts?.[host]?.label?.trim() || host, { now: placedNowOf(view, pluginId), ...o })
+  const label = config.hosts?.[host]?.label?.trim() || host
+  // What it says in Details: the plugin's own step on that machine (its system as the fleet read it) and what stops meanwhile.
+  const [{ ownSignInStep, placedLimits }, { runsOnHosts }] = await Promise.all([import('../../core/plugins/own-sign-in.js'), import('./plugin-runs-on-route.js')])
+  const os = o.own ? (await runsOnHosts().catch(() => [])).find((h) => h.key === host)?.os ?? null : null
+  const step = o.own ? ownSignInStep(pluginId, { label, os }) : null
+  return placementReceipt(name, label, { now: placedNowOf(view, pluginId), ...o, signIn: step?.words ?? null, limits: placedLimits(pluginId, label) })
 }
 
 export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean }): void {

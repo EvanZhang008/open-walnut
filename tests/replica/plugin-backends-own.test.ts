@@ -81,20 +81,6 @@ describe('a plugin that signs in on this machine alone', () => {
     await r.stop()
   })
 
-  // Review 2026-11-30, finding 12: the leader's row asks for "Sign in on H" only until a sign-in was made there.
-  it('reports signedIn once the plugin wrote a credential of its own here, never wroteSecret (no older copy exists)', async () => {
-    let wrote = false
-    settings = { calendar: { enabled: true } }
-    const r = runner({ wroteSecret: async () => wrote })
-    own = ['calendar']
-    await r.look()
-    expect(r.report()).toEqual({ calendar: { state: 'live', own: true, loadedAt: LOADED } })
-    wrote = true
-    await r.look()
-    expect(r.report()).toEqual({ calendar: { state: 'live', own: true, signedIn: true, loadedAt: LOADED } })
-    await r.stop()
-  })
-
   it('a plugin the person installed runs from this server\'s own plugins folder, or says its code is not here', async () => {
     const r = runner()
     own = ['acme-relay']

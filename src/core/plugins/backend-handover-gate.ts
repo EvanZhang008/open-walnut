@@ -33,6 +33,9 @@ export interface HandoverGateDeps {
 
 export type HandoverState = HandoverStep & { target: string | null }
 
+/** Why a pick fell back to this machine: its code is not there, it could not load it, or it did not answer for the lease. */
+export type FellBackKind = 'code' | 'load' | 'silent'
+
 export function createHandoverGate(d: HandoverGateDeps) {
   const handover = new Map<string, HandoverState>()
   /** The machines each plugin was named to that have not confirmed it stopped. */
@@ -53,7 +56,7 @@ export function createHandoverGate(d: HandoverGateDeps) {
    * after that machine confirms it stopped (or the lease says it did), until the plugin is picked again
    * (another machine, or `retry`), its code appears there, or this server restarts.
    */
-  const fellBack = new Map<string, { host: string; why: string; code: boolean }>()
+  const fellBack = new Map<string, { host: string; why: string; code: boolean; kind: FellBackKind; detail?: string }>()
   /** Since when a machine has had no standing report of its replica (the leader's clock). */
   const silentSince = new Map<string, number>()
   const leaseMs = INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS
@@ -112,11 +115,11 @@ export function createHandoverGate(d: HandoverGateDeps) {
           if (reported(view, d.now()) && named && entry?.state === 'not-loaded' && entry.blocked) {
             const code = codeHeldOn(view, id, d.now()) === false || /code is not installed/.test(entry.why ?? '')
             const why = code ? codeMissingWords(label) : `${label} could not load it${entry.why ? `: ${entry.why.replace(/\.$/, '')}` : ''}`
-            fellBack.set(id, { host: target, why, code })
+            fellBack.set(id, { host: target, why, code, kind: code ? 'code' : 'load', ...(!code && entry.why ? { detail: entry.why.replace(/\.$/, '') } : {}) })
             d.log?.('info', 'plugin backend: a machine cannot run the plugin, it runs here instead', { pluginId: id, host: target, why })
           } else if (leaseOver(target)) {
             const why = `${label} did not answer for ${LEASE_WORDS}`
-            fellBack.set(id, { host: target, why, code: false })
+            fellBack.set(id, { host: target, why, code: false, kind: 'silent' })
             d.log?.('info', 'plugin backend: a machine did not answer for the lease, the plugin runs here instead', { pluginId: id, host: target })
           }
           if (fellBack.has(id)) { target = null; out.delete(id) }
@@ -153,7 +156,14 @@ export function createHandoverGate(d: HandoverGateDeps) {
 
     /** Whether any handover waits for a machine (as of the last `gate`). */
     pending: (): boolean => [...handover.values()].some((step) => !step.may),
-    fellBack: (id: string): { host: string; why: string } | null => { const f = fellBack.get(id); return f ? { host: f.host, why: f.why } : null },
+    fellBack: (id: string): { host: string; why: string; kind: FellBackKind; detail?: string } | null => { const f = fellBack.get(id); return f ? { host: f.host, why: f.why, kind: f.kind, ...(f.detail ? { detail: f.detail } : {}) } : null },
+    /** Where a blocked handover stands for the row, with whether a machine it waits for has gone silent; null when nothing blocks it. */
+    stageOf: (id: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null => {
+      const step = handover.get(id)
+      if (!step || step.may || step.stage === 'go') return null
+      const silent = step.stage === 'confirming' && [...(told.get(id) ?? [])].some((host) => host !== step.target && silentSince.has(host))
+      return { stage: step.stage, waitingOn: step.waitingOn, silent }
+    },
     /** The plugin is picked again: it is tried on its machine once more. */
     retry: (id: string): void => { fellBack.delete(id) },
     stepOf: (id: string): HandoverState | undefined => handover.get(id),

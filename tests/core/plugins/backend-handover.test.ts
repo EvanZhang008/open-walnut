@@ -16,14 +16,14 @@ const fresh = () => true
 describe('the rule', () => {
   it('a plugin placed on a host starts there only once the leader stopped and every other machine confirmed', () => {
     expect(handoverStep({ target: 'h', leaderStopped: false, unconfirmed: [], targetLabel: 'Home Mac' }))
-      .toMatchObject({ may: false, stopLeader: true, why: expect.stringContaining('stopping here first, then starts on Home Mac') })
+      .toMatchObject({ may: false, stopLeader: true, stage: 'stopping-here', why: expect.stringContaining('stopping here first, then starts on Home Mac') })
     expect(handoverStep({ target: 'h', leaderStopped: true, unconfirmed: [{ host: 'a', label: 'Old Mac' }], targetLabel: 'Home Mac' }))
-      .toEqual({ may: false, stopLeader: false, why: 'It waits for Old Mac to confirm it stopped there, then starts on Home Mac (at most 2 minutes if it does not answer).' })
-    expect(handoverStep({ target: 'h', leaderStopped: true, unconfirmed: [] })).toEqual({ may: true, stopLeader: false, why: '' })
+      .toEqual({ may: false, stopLeader: false, stage: 'confirming', waitingOn: ['Old Mac'], why: 'It waits for Old Mac to confirm it stopped there, then starts on Home Mac (at most 2 minutes if it does not answer).' })
+    expect(handoverStep({ target: 'h', leaderStopped: true, unconfirmed: [] })).toEqual({ may: true, stopLeader: false, why: '', stage: 'go', waitingOn: [] })
     // Back here: only the machines that ran it have to confirm.
     expect(handoverStep({ target: null, leaderStopped: true, unconfirmed: [{ host: 'a', label: 'Old Mac' }, { host: 'h', label: 'Home Mac' }] }).why)
       .toBe('It waits for Old Mac and Home Mac to confirm it stopped there (at most 2 minutes if it does not answer): Walnut never runs it on two machines at once.')
-    expect(handoverStep({ target: null, leaderStopped: false, unconfirmed: [] })).toEqual({ may: true, stopLeader: false, why: '' })
+    expect(handoverStep({ target: null, leaderStopped: false, unconfirmed: [] })).toEqual({ may: true, stopLeader: false, why: '', stage: 'go', waitingOn: [] })
   })
 
   it('a stop is confirmed only by a fresh report, newer than the spec that dropped the plugin, whose applied list no longer holds it, or a replica that runs no plugin backend', () => {

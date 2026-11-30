@@ -117,24 +117,34 @@ describe('the Runs on row', () => {
     expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: 'Windows: needs macOS', dot: null })
   })
 
-  it('1f picked on a machine that never led: its sign-in there is its own, said once on the row and for the plugin\'s Accounts row', () => {
+  it('1f picked on a machine that never led: Calendar on a Mac names the System Settings step once, in its Accounts area; the row only says whose sign-in', () => {
     const v = runsOnView(input({ formerLeader: null, chosen: 'home-mac', placedOn: 'home-mac', placedOwn: true }))
     expect(v.state).toBe('chosen')
-    expect(v.help.text).toBe('Runs on Home Mac, as you chose. It stays there if Walnut moves. Sign in on Home Mac.')
-    expect(v.signIn).toMatchObject({ host: 'home-mac', label: 'Home Mac', words: 'Sign in on Home Mac' })
-    expect(v.signIn!.more).toBe('Calendar signs in on Home Mac with that machine\'s own sign-in, which starts empty: nothing is copied there. If it moves back here, it uses this machine\'s own sign-in.')
+    expect(v.help.text).toBe('Runs on Home Mac, as you chose, and stays there if Walnut moves. Uses Home Mac\'s own sign-in.')
+    expect(v.signIn).toMatchObject({ host: 'home-mac', label: 'Home Mac', words: 'Add the account in System Settings > Internet Accounts on Home Mac, and turn on Calendars' })
+    expect(v.signIn!.more).toBe('Calendar uses Home Mac\'s own sign-in: nothing is copied there. If it moves back here, it uses this machine\'s own sign-in.')
+    // The two areas never say the same sentence.
+    expect(v.help.text).not.toContain(v.signIn!.words)
     // On the machine that led before the sign-in is its handed-over one: no such line.
     expect(runsOnView(input({ chosen: 'home-mac' })).signIn).toBeUndefined()
     // With the experiment off no row says it, and the view has no such key at all.
     expect('signIn' in runsOnView(input({ experimentOn: false, chosen: 'home-mac', placedOwn: true }))).toBe(false)
   })
 
-  it('a plugin whose sends nothing counts says it stops on one machine before it starts on the other, in one clause', () => {
+  it('a plugin whose sends nothing counts: the menu line says where it stops and starts, and the row keeps the handover words for Details', () => {
     const acme = { ...imap, id: 'acme-relay', name: 'Acme Relay' }
     const v = runsOnView(input({ plugin: acme, strict: true, placedOn: null, automaticOn: null }))
-    expect(option(v, 'home-pc').detail).toBe('Windows. Keeps Acme Relay here if Walnut moves. Stops on its machine first')
-    expect(runsOnView(input({ plugin: acme, strict: true, chosen: 'home-pc', formerLeader: null, placedOn: 'home-pc', placedOwn: true, hosts: [cloudBox, homeMac, homePc] })).help.text)
-      .toBe('Runs on home-pc, as you chose. It stays there if Walnut moves. Sign in on home-pc. It stops on one machine before it starts on the other. Set any password or key it needs on home-pc: none is sent there.')
+    expect(option(v, 'home-pc').detail).toBe('Windows. Keeps Acme Relay here if Walnut moves. Stops where it runs now, then starts on home-pc')
+    const own = runsOnView(input({ plugin: acme, strict: true, chosen: 'home-pc', formerLeader: null, placedOn: 'home-pc', placedOwn: true, liveThere: true, hosts: [cloudBox, homeMac, homePc] }))
+    // An installed plugin's sign-in step is not known to Walnut: only whose it is, and no handover sentence on the row.
+    expect(own.help.text).toBe('Runs on home-pc, as you chose, and stays there if Walnut moves. Uses home-pc\'s own sign-in.')
+    expect(own.details).toContain('stops where it runs now before it starts on home-pc')
+  })
+
+  it('a built-in plugin never says it stops on one machine before it starts on the other', () => {
+    const v = runsOnView(input({ plugin: imap, strict: false, chosen: 'home-pc', formerLeader: null, placedOn: 'home-pc', placedOwn: true, liveThere: true, hosts: [cloudBox, homeMac, homePc] }))
+    expect(JSON.stringify(v)).not.toContain('before it starts')
+    expect(JSON.stringify(v)).not.toContain('none is sent there')
   })
 
   it('Walnut\'s own machine that has not said its system: the row and Automatic say the same', () => {
@@ -148,7 +158,7 @@ describe('the Runs on row', () => {
     const v = runsOnView(input({ chosen: 'home-mac' }))
     expect(v.state).toBe('chosen')
     expect(v.button.label).toBe('Home Mac')
-    expect(v.help).toEqual({ text: 'Runs on Home Mac, as you chose. It stays there if Walnut moves.', tone: null })
+    expect(v.help).toEqual({ text: 'Runs on Home Mac, as you chose, and stays there if Walnut moves.', tone: null })
     expect(option(v, 'home-mac')).toMatchObject({ picked: true, enabled: true, detail: 'In use: macOS. Stays here if Walnut moves' })
     expect(option(v, '')).toMatchObject({ picked: false, enabled: true, detail: 'Uses Home Mac, because cloud-box lacks macOS' })
   })
@@ -276,13 +286,44 @@ describe('the Runs on row', () => {
       expect(v.help.text).toBe('Set to run on Home Mac, but its code is not on Home Mac: choose another machine.')
     })
 
-    it('picked on a machine that cannot run it, it runs here: the row says why and how to try again, in one short line', () => {
-      for (const why of ['Its code is not on Home Mac', 'Home Mac did not answer for 2 minutes', 'Home Mac could not load it: syntax error']) {
-        const v = runsOnView(base({ chosen: 'home-mac', placedOn: 'home-mac', liveThere: false, reportStands: true, runsHereNow: true, fellBack: { host: 'home-mac', why } }))
-        expect(v.help.text).toBe(`Set to run on Home Mac, but it runs here: ${why}. Pick it again to try Home Mac once more.`)
-        expect(v.help.tone).toBe('warning')
-        expect(v.away).toBeNull()
+    // Sol round 2: a fallback says what it does now and the one thing to do; the specific reason is in Details; a retry is a real key.
+    const fell = (kind: 'code' | 'load' | 'silent', over: Partial<RunsOnInput> = {}) => runsOnView(base({
+      chosen: 'home-mac', placedOn: 'home-mac', liveThere: false, reportStands: true, runsHereNow: true,
+      fellBack: { host: 'home-mac', kind, why: kind === 'code' ? 'Its code is not on Home Mac' : kind === 'load' ? 'Home Mac could not load it: syntax error' : 'Home Mac did not answer for 2 minutes', ...(kind === 'load' ? { detail: 'syntax error' } : {}) }, ...over,
+    }))
+
+    it('code missing on the machine: runs here, installs there or picks another, and has no retry key', () => {
+      const v = fell('code')
+      expect(v.help).toEqual({ text: 'Runs here on cloud-box: its code is not on Home Mac. Install it there, or choose another machine.', tone: 'warning' })
+      expect(v.retry).toBeUndefined()
+      expect(v.details).toContain('Acme Relay is installed here only. Install it on Home Mac, or choose another machine.')
+      expect(v.away).toBeNull()
+    })
+
+    it('could not load: runs here, the key is "Try Home Mac again", the specific reason is in Details', () => {
+      const v = fell('load')
+      expect(v.help).toEqual({ text: 'Runs here on cloud-box: Home Mac could not load it.', tone: 'warning' })
+      expect(v.retry).toMatchObject({ host: 'home-mac', label: 'Home Mac', action: 'Try Home Mac again' })
+      expect(v.details).toContain('Home Mac said: syntax error.')
+    })
+
+    it('did not answer: runs here, the key is "Try Home Mac again", Details says how long Walnut waited', () => {
+      const v = fell('silent')
+      expect(v.help.text).toBe('Runs here on cloud-box: Home Mac did not answer for 2 minutes.')
+      expect(v.retry!.action).toBe('Try Home Mac again')
+      expect(v.details).toContain('Walnut waits 2 minutes for a machine that does not answer, then runs Acme Relay here. Try again once Home Mac is back.')
+    })
+
+    it('no fallback row ever says "Pick it again", and the old "Set to run on ... but it runs here" wording is gone', () => {
+      for (const kind of ['code', 'load', 'silent'] as const) {
+        const text = JSON.stringify(fell(kind))
+        expect(text).not.toMatch(/Pick it again/)
+        expect(text).not.toMatch(/but it runs here/)
       }
+    })
+
+    it('a fallback that waits for the other side to confirm its stop says it will run here once it does', () => {
+      expect(fell('load', { runsHereNow: false }).help.text).toBe('Will run here on cloud-box once Home Mac confirms it stopped: Home Mac could not load it.')
     })
   })
 
@@ -291,16 +332,31 @@ describe('the Runs on row', () => {
     const acme = { ...imap, id: 'acme-relay', name: 'Acme Relay' }
     const own = (over: Partial<RunsOnInput> = {}) => runsOnView(input({ formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, ...over }))
 
-    it('"Sign in on H" only while H runs it and has no sign-in', () => {
+    it('the sign-in step is named only while H runs it, and only what is known: Calendar on a Mac, IMAP Mail in the Mail app, anything else only whose sign-in', () => {
       expect(own({ liveThere: false }).signIn).toBeUndefined()
-      expect(own({ liveThere: true })).toMatchObject({ signIn: { host: 'home-pc', words: 'Sign in on home-pc' } })
-      expect(own({ liveThere: true, ownSignedIn: true }).signIn).toBeUndefined()
-      expect(own({ liveThere: false }).help.text).not.toContain('Sign in')
+      expect(own({ liveThere: false }).help.text).not.toContain('sign-in')
+      const mac = runsOnView(input({ formerLeader: null, chosen: 'home-mac', placedOn: 'home-mac', placedOwn: true }))
+      expect(mac.signIn!.words).toBe('Add the account in System Settings > Internet Accounts on Home Mac, and turn on Calendars')
+      // IMAP Mail: the Mail app, said once on the row (its page has no such area).
+      const mail = runsOnView(input({ plugin: imap, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true }))
+      expect(mail.signIn).toBeUndefined()
+      expect(mail.help.text).toBe('Runs on home-pc, as you chose, and stays there if Walnut moves. Add accounts in Mail > Add account: they are kept on home-pc only.')
+      // An installed plugin: unknown, so only whose sign-in.
+      const acme = runsOnView(input({ plugin: { ...imap, id: 'acme-relay', name: 'Acme Relay' }, strict: true, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true }))
+      expect(acme.help.text).toBe('Runs on home-pc, as you chose, and stays there if Walnut moves. Uses home-pc\'s own sign-in.')
     })
 
-    it('"starts empty" is said only with the sign-in line, that is before the first sign-in', () => {
-      expect(own({ liveThere: true }).signIn!.more).toContain('starts empty')
-      expect(JSON.stringify(own({ liveThere: true, ownSignedIn: true }))).not.toContain('starts empty')
+    it('the sentences never claim a sign-in state (no "starts empty", no "Sign in on")', () => {
+      for (const v of [own({ liveThere: true }), runsOnView(input({ formerLeader: null, chosen: 'home-mac', placedOn: 'home-mac', placedOwn: true }))]) {
+        expect(JSON.stringify(v)).not.toContain('starts empty')
+        expect(JSON.stringify(v)).not.toContain('Sign in on')
+      }
+    })
+
+    it('Mail on a machine says what the leader\'s pages stop reading in Details, not on the row', () => {
+      const v = runsOnView(input({ plugin: { ...imap, id: 'mail', name: 'Mail' }, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true }))
+      expect(v.details).toContain('While Mail runs on home-pc, Inbox Triage and topic mail do not read its mail.')
+      expect(v.help.text).not.toContain('Inbox Triage')
     })
 
     it('an installed plugin is refused on every machine that kept a handed-over home, not only the newest', () => {
@@ -319,18 +375,39 @@ describe('the Runs on row', () => {
       expect(option(v, 'home-mac').detail).not.toContain('cannot run there')
     })
 
-    it('a fallback is said to run here only when it does, else once the other machine confirms its stop', () => {
-      const fell = { host: 'home-mac', why: 'Home Mac did not answer for 2 minutes' }
-      const mid = { chosen: 'home-mac', placedOn: 'home-mac', liveThere: false, reportStands: true, fellBack: fell }
-      expect(runsOnView(input({ ...mid, runsHereNow: true })).help.text).toMatch(/but it runs here: /)
-      const waiting = runsOnView(input({ plugin: acme, strict: true, ...mid, runsHereNow: false })).help.text
-      expect(waiting).toContain('but it runs here once Home Mac confirms it stopped there: Home Mac did not answer for 2 minutes')
+    // Sol round 2: the waiting row names the stage; "about 2 minutes" is what happens when the other side stays silent.
+    describe('an installed plugin waiting for its handover', () => {
+      const wait = (handover: RunsOnInput['handover'], over: Partial<RunsOnInput> = {}) => runsOnView(input({ plugin: acme, strict: true, chosen: 'home-pc', formerLeader: null, placedOn: 'home-pc', placedOwn: true, liveThere: false, reportStands: true, handover, ...over })).help
+      it('stopping on this machine first', () => {
+        expect(wait({ stage: 'stopping-here', waitingOn: [], silent: false })).toEqual({ text: 'Stopping here first. It starts on home-pc next: nothing to do.', tone: null })
+      })
+      it('waiting for a machine to confirm its stop, which has not gone silent', () => {
+        expect(wait({ stage: 'confirming', waitingOn: ['Home Mac'], silent: false }).text).toBe('Waiting for Home Mac to confirm it stopped. It starts on home-pc next: nothing to do.')
+      })
+      it('waiting for a machine that stays silent: the timeout is what happens after it', () => {
+        expect(wait({ stage: 'confirming', waitingOn: ['Home Mac'], silent: true }).text)
+          .toBe('Waiting for Home Mac to confirm it stopped. It starts on home-pc next: nothing to do. If Home Mac stays silent for about 2 minutes, it counts as stopped.')
+      })
+      it('starting there now', () => {
+        expect(wait(undefined).text).toBe('Starting on home-pc.')
+      })
+      it('a target that has not answered yet says the timeout as what happens next', () => {
+        expect(wait(undefined, { reportStands: false }).text).toBe('Starting on home-pc: it has not answered yet. If it stays silent for about 2 minutes, it runs here instead.')
+      })
+      it('"about 2 minutes" appears only where the other side really does not answer', () => {
+        expect(wait({ stage: 'stopping-here', waitingOn: [], silent: false }).text).not.toContain('2 minutes')
+        expect(wait({ stage: 'confirming', waitingOn: ['Home Mac'], silent: false }).text).not.toContain('2 minutes')
+        expect(wait(undefined).text).not.toContain('2 minutes')
+      })
     })
 
-    it('an installed plugin on a machine that never led says its passwords are set there and none is sent', () => {
-      const v = runsOnView(input({ plugin: acme, strict: true, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true, ownSignedIn: true, hosts: [cloudBox, homeMac, homePc] }))
-      expect(v.help.text).toContain('Set any password or key it needs on home-pc: none is sent there.')
-      expect(own({ liveThere: true }).help.text).not.toContain('none is sent there')
+    it('an installed plugin\'s handover and passwords are explained in Details (only the handover for a built-in one without the passwords line where none applies)', () => {
+      const v = runsOnView(input({ plugin: acme, strict: true, formerLeader: null, chosen: 'home-pc', placedOn: 'home-pc', placedOwn: true, liveThere: true, hosts: [cloudBox, homeMac, homePc] }))
+      expect(v.details).toContain('Acme Relay stops where it runs now before it starts on home-pc, so it never runs on two machines at once. Set any password or key it needs on home-pc: none is sent there.')
+      expect(v.help.text).not.toContain('none is sent there')
+      // On the machine that led before the plugin is handed that home: no password line.
+      const home = runsOnView(input({ plugin: acme, strict: true, formerLeader: 'home-mac', chosen: 'home-mac', placedOn: 'home-mac', liveThere: true }))
+      expect(home.details ?? '').not.toContain('none is sent there')
     })
   })
 

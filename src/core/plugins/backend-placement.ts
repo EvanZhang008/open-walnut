@@ -39,6 +39,7 @@
  * "Runs on" meaning of today (where its background jobs run, plugin-jobs/).
  */
 import { validatePluginId } from './ids.js'
+import { handoverWords } from './backend-handover.js'
 import { HOST_SERVER_POLL_MS } from '../host-server/manager-types.js'
 
 export const LEADER_HOST = '__local__'
@@ -58,8 +59,6 @@ export interface PluginBackendReport {
   wroteSecret?: true
   /** It signs in on that machine alone (`own` mode): no handed-over copy exists anywhere. */
   own?: true
-  /** (`own` mode) something was written there as its own sign-in: no sign-in is missing there any more. */
-  signedIn?: true
   /** It does not run there for a reason that does not pass by itself (its code is not there, it did not load). */
   blocked?: true
   /** When it was loaded there (live only): the leader forwards its tools again after a new load. */
@@ -100,14 +99,9 @@ export function placementModeOn(host: string, formerLeader: string | null): 'hom
   return formerLeader && host === formerLeader ? 'home' : 'own'
 }
 
-/** What a plugin placed on another machine than the one that led before says: its sign-in is that machine's own. */
-export function signInOnWords(host: string): string {
-  return `Sign in on ${host}`
-}
-
-/** The sentence under it: nothing was copied there, so the plugin starts with no sign-in on that machine. */
+/** The sentence under a placement on a machine that never led: whose sign-in it uses, and that nothing is copied. */
 export function ownSignInWords(host: string, pluginName = 'it'): string {
-  return `${pluginName} runs on ${host} with ${host}'s own sign-in, which starts empty until you sign in there: nothing is copied. If it moves back here, it uses this machine's own sign-in.`
+  return `${pluginName} uses ${host}'s own sign-in: nothing is copied there. If it moves back here, it uses this machine's own sign-in.`
 }
 
 /*
@@ -171,7 +165,15 @@ export type PlacedNow = 'running' | 'starting' | 'away'
  * (design 1b; review of the Automatic commit, A2): the only way to keep it off that machine is to
  * turn it off. The detail is what a sign-in there does.
  */
-export function placementReceipt(pluginName: string, host: string, o: { now: PlacedNow; runsHere: boolean | null; automatic?: 'none' | 'this-machine'; own?: true; strict?: true; together?: readonly string[] }): BackendReceipt {
+export function placementReceipt(pluginName: string, host: string, o: {
+  now: PlacedNow; runsHere: boolean | null; automatic?: 'none' | 'this-machine'; own?: true; strict?: true; together?: readonly string[]
+  /** The pick is the one it already has (a retry after a fallback): "Trying H again." */
+  again?: true
+  /** (`own`) the plugin's own sign-in step on that machine (own-sign-in.ts), said in Details once it runs there. */
+  signIn?: string | null
+  /** What the leader's pages stop reading while it runs there (own-sign-in.ts placedLimits). */
+  limits?: string | null
+}): BackendReceipt {
   // Here meanwhile only where this machine does its work (runs-on-view.ts facts); else it waits. Not
   // known (the facts were not read in time: 2026-11-30 review, blocker 3): only that it is saved, and
   // the row under it says where it runs once read.
@@ -182,13 +184,14 @@ export function placementReceipt(pluginName: string, host: string, o: { now: Pla
     : o.runsHere
       ? o.now === 'starting' ? `Waiting for ${host} to start ${pluginName}; until then it runs here.` : `Waiting for ${host}, which is not answering; until then it runs here.`
       : o.now === 'starting' ? `${pluginName} waits for ${host} to start it.` : `${pluginName} waits for ${host}, which is not answering.`
-  const saved = o.automatic === 'this-machine' ? 'Saved as Automatic: this machine lacks what it needs.' : 'Saved.'
+  const saved = o.again ? `Trying ${host} again.` : o.automatic === 'this-machine' ? 'Saved as Automatic: this machine lacks what it needs.' : 'Saved.'
   const off = o.automatic === 'this-machine' ? ` To keep it off ${host}, turn ${pluginName} off.` : ''
-  // On a machine that never led: its sign-in is that machine's own and starts empty (the person signs in there).
   const together = o.together?.length ? ` It moves with ${listOf(o.together)}, which it needs.` : ''
-  // On a machine that never led, a sign-in there is asked for only once it runs the plugin there: until then there is nothing to sign in to.
-  if (o.own) return { words: `${where ? `${saved} ${where}` : saved}${o.now === 'running' ? ` ${signInOnWords(host)}.` : ''}`, more: `${ownSignInWords(host, pluginName)}${together}` }
-  return { words: where ? `${saved} ${where}` : saved, more: `${placedSignInWords(host, pluginName)}${off}${together}` }
+  const words = where ? `${saved} ${where}` : saved
+  // The short line says where it stands; whose sign-in, what to do there and how the handover goes are Details.
+  const handover = o.strict ? ` ${handoverWords(pluginName, host, { own: !!o.own })}` : ''
+  if (o.own) return { words, more: `${ownSignInWords(host, pluginName)}${o.now === 'running' && o.signIn ? ` ${o.signIn}.` : ''}${o.limits ? ` ${o.limits}.` : ''}${handover}${together}` }
+  return { words, more: `${placedSignInWords(host, pluginName)}${off}${o.limits ? ` ${o.limits}.` : ''}${handover}${together}` }
 }
 
 function listOf(names: readonly string[]): string {

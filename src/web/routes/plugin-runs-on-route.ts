@@ -22,7 +22,7 @@ import { thisMachineLabel } from '../../core/own-machine.js'
 const READ_DEADLINE_MS = 4_000
 
 /** Every machine a plugin may run on, as this server knows it now: never the cloud box, no host asked. */
-async function runsOnHosts(): Promise<RunsOnHost[]> {
+export async function runsOnHosts(): Promise<RunsOnHost[]> {
   const [fleet, { getConfig }, { readHostCapabilities }, { ownCapabilityWords }] = await Promise.all([
     import('../../core/hosts/fleet.js'), import('../../core/config-manager.js'), import('../../core/hosts/capability-reader.js'), import('../../core/plugins/backend-places.js'),
   ])
@@ -84,7 +84,6 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     ownRefusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'own'),
     ...(where.own ? { placedOwn: true } : {}),
     ...(strict ? { strict: true, homeKeepers: keepers } : {}),
-    ...(report?.signedIn ? { ownSignedIn: true } : {}),
     ...(strict ? await codeGapOf(pluginId, hostServer) : {}),
     placedOn,
     automaticOn: automatic.get(pluginId) ?? null,
@@ -102,13 +101,14 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
  * pick that fell back to this machine (backend-handover-gate.ts). Read from the host-server views and the
  * runner's own state: nothing is dialled, and a machine that did not say is never listed (unknown).
  */
-async function codeGapOf(pluginId: string, hostServer: typeof import('../../core/host-server/index.js')): Promise<Pick<RunsOnInput, 'codeMissing' | 'fellBack'>> {
-  const [{ codeHeldOn }, { pluginBackendFellBack }] = await Promise.all([
+async function codeGapOf(pluginId: string, hostServer: typeof import('../../core/host-server/index.js')): Promise<Pick<RunsOnInput, 'codeMissing' | 'fellBack' | 'handover'>> {
+  const [{ codeHeldOn }, { pluginBackendFellBack, pluginBackendHandoverStage }] = await Promise.all([
     import('../../core/plugins/backend-placement.js'), import('../../core/plugins/backend-elsewhere.js'),
   ])
   const missing = hostServer.peekHostServerViews().filter((v) => codeHeldOn(v, pluginId) === false).map((v) => v.hostKey)
   const fell = pluginBackendFellBack(pluginId)
-  return { ...(missing.length ? { codeMissing: missing } : {}), ...(fell ? { fellBack: fell } : {}) }
+  const stage = pluginBackendHandoverStage(pluginId)
+  return { ...(missing.length ? { codeMissing: missing } : {}), ...(fell ? { fellBack: fell } : {}), ...(stage ? { handover: stage } : {}) }
 }
 
 /** Whether `host`'s replica said it does not hold installed plugin `pluginId`'s code (never a guess). */

@@ -112,7 +112,7 @@ describe('what a host\'s spec names', () => {
     expect(backendsOwnPlacedOn('devbox', { experimentOn: true, formerLeader: 'oldmac', runOn, placeable, knownHost: () => false })).toEqual([])
     expect(placementReceipt('Mail', 'Dev box', { now: 'away', runsHere: true, own: true, together: ['IMAP Mail'] })).toEqual({
       words: 'Saved. Waiting for Dev box, which is not answering; until then it runs here.',
-      more: 'Mail runs on Dev box with Dev box\'s own sign-in, which starts empty until you sign in there: nothing is copied. If it moves back here, it uses this machine\'s own sign-in. It moves with IMAP Mail, which it needs.',
+      more: 'Mail uses Dev box\'s own sign-in: nothing is copied there. If it moves back here, it uses this machine\'s own sign-in. It moves with IMAP Mail, which it needs.',
     })
   })
 
@@ -410,8 +410,29 @@ describe('review 2026-11-30: what an installed plugin is sent, where it may go, 
     expect(own.why).toBe("Its backend runs on dev-box, with that machine's own sign-in.")
     const home = leaderRunsBackend('acme-relay', 'oldmac', { phase: 'running', program: 'replica', lastReportAt: Date.now(), server: { pluginBackends: { 'acme-relay': { state: 'live' } } } } as BackendHostView)
     expect(home.why).toContain('the machine that led before the switch')
-    // The row before it signs in on a machine of its own, and the words after, ask nothing while it does not run there.
-    expect(placementReceipt('Mail', 'Dev box', { now: 'away', runsHere: true, own: true }).words).not.toContain('Sign in')
-    expect(placementReceipt('Mail', 'Dev box', { now: 'running', runsHere: false, own: true }).words).toContain('Sign in on Dev box')
+    // The short line says where it stands only; the sign-in step is in Details, and only once it runs there.
+    expect(placementReceipt('Mail', 'Dev box', { now: 'away', runsHere: true, own: true, signIn: 'Add accounts in Mail > Add account: they are kept on Dev box only' }).more).not.toContain('Add accounts')
+    const running = placementReceipt('Mail', 'Dev box', { now: 'running', runsHere: false, own: true, signIn: 'Add accounts in Mail > Add account: they are kept on Dev box only' })
+    expect(running.words).toBe('Saved. Mail runs on Dev box.')
+    expect(running.more).toContain('Mail uses Dev box\'s own sign-in: nothing is copied there.')
+    expect(running.more).toContain('Add accounts in Mail > Add account: they are kept on Dev box only.')
+    expect(JSON.stringify(running)).not.toMatch(/Sign in on|starts empty/)
+  })
+
+  // Sol round 2: the receipt of a retry, the limits and the handover live in Details, not in the short line.
+  it('a retry from the fallback state says it is trying that machine again, never "Saved"', () => {
+    const r = placementReceipt('Acme Relay', 'Home Mac', { now: 'starting', runsHere: true, strict: true, again: true })
+    expect(r.words.startsWith('Trying Home Mac again.')).toBe(true)
+    expect(r.words).not.toContain('Saved')
+  })
+
+  it('what the leader stops reading is in Details for Mail, and the handover sentence only for a plugin whose sends nothing counts', () => {
+    const mail = placementReceipt('Mail', 'Dev box', { now: 'running', runsHere: false, own: true, limits: 'While Mail runs on Dev box, Inbox Triage and topic mail do not read its mail' })
+    expect(mail.more).toContain('While Mail runs on Dev box, Inbox Triage and topic mail do not read its mail.')
+    expect(mail.words).not.toContain('Inbox Triage')
+    expect(mail.more).not.toContain('before it starts on')
+    const acme = placementReceipt('Acme Relay', 'Dev box', { now: 'running', runsHere: false, own: true, strict: true })
+    expect(acme.more).toContain('Acme Relay stops where it runs now before it starts on Dev box, so it never runs on two machines at once. Set any password or key it needs on Dev box: none is sent there.')
+    expect(acme.words).not.toContain('never runs on two')
   })
 })

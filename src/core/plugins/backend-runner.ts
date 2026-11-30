@@ -66,7 +66,9 @@ export interface LeaderBackendRunner {
   /** Whether a plugin whose handover must not overlap still waits for a machine to confirm it stopped (as of the last look). */
   pending(): boolean
   /** The machine `pluginId` is picked on that cannot run it, so it runs here, with why; or null. */
-  fellBack(pluginId: string): { host: string; why: string } | null
+  fellBack(pluginId: string): { host: string; why: string; kind: 'code' | 'load' | 'silent'; detail?: string } | null
+  /** Where a blocked handover of `pluginId` stands, or null. */
+  handoverStage(pluginId: string): { stage: 'stopping-here' | 'confirming'; waitingOn: string[]; silent: boolean } | null
   /** The plugin is picked again: it is tried on its machine once more. */
   retry(pluginId: string): void
 }
@@ -215,6 +217,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     namesOn: gateState.namesOn,
     pending: gateState.pending,
     fellBack: gateState.fellBack,
+    handoverStage: gateState.stageOf,
     retry: (id) => { gateState.retry(id); void look() },
     look,
   }
