@@ -192,7 +192,7 @@ export async function rehearseRemoteTakeover(root: string, c: Checks, fault: Tak
     const watch = daemonWatch(c, w, label)
     const session = dataHomeSession(c, w, label, fault)
     const stage: TakeoverStage = {
-      a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l) => w.byHand(m, l),
+      a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l, t) => w.byHand(m, l, t),
       watchB: watch.watch,
       beforeFault: session.before,
       whileGone: async (f) => {
@@ -217,7 +217,7 @@ export async function rehearseRemoteStandDown(root: string, c: Checks, way: Stan
   const label = `stand-down (${way})`
   await inTakeoverWorld(root, c, label, opts, times, notes, async (w, pidA, validMs, walnutId) => {
     const stage: StandDownStage = {
-      a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l) => w.byHand(m, l),
+      a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l, t) => w.byHand(m, l, t),
       cutStandby: (cut) => { for (const l of [w.links.copy, w.links.bToA]) l.setMode(cut ? 'severed' : 'pass') },
       // host-off: w-b's service runs with the experiment off in its config copy; 'cut' also takes w-b's direct door and
       // w-k out of reach (for everyone: a door is one proxy), so A's stand-down needs w-b's answer over way c; 'mend'

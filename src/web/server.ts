@@ -1674,7 +1674,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   {
     const {
       acquireInstanceLock, assertNoForeignDbHolders, startForeignWriterWatchdog, releaseInstanceLock,
-      TASK_DB_WRITERS_RECOVERY_KEY, InstanceLockError, instanceLockFile,
+      TASK_DB_WRITERS_RECOVERY_KEY, InstanceLockError, instanceLockFile, waitOutDyingLockHolder,
     } = await import('../core/instance-lock.js')
     // A server the Mac app restarted while a deploy switches the server lets the deploy's take
     // the lock, and the app then attaches to it (core/deploy-switch.ts).
@@ -1684,6 +1684,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       onWait: (pid) => log.web.info('a deploy or the service launcher is starting the server: waiting for its server to take the lock', { pid }),
     })
     if (switchWait !== 'none') log.web.info('deploy switch wait over', { outcome: switchWait })
+    // A server killed a moment ago may still be ending in the kernel, its pid answering: wait it out (instance-lock.ts).
+    const dyingWait = await waitOutDyingLockHolder({
+      onWait: (pid, waitedMs) => log.web.warn('the previous server was killed and the kernel is still ending it: waiting for it to be gone before taking the lock', { pid, waitedMs }),
+    })
+    if (dyingWait !== 'none') log.web.info('wait for the killed previous server over', { outcome: dyingWait })
     try {
       acquireInstanceLock(port)
     } catch (err) {

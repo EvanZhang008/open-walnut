@@ -13,9 +13,11 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-instance-lock'));
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { linuxBootId, linuxPidNamespace, linuxProcStat, linuxStartMark } from '../../src/lib/proc-mark.js';
+import { linuxBootId, linuxDying, linuxPidNamespace, linuxProcStat, linuxStartMark } from '../../src/lib/proc-mark.js';
 import {
   instanceLockHolderGone,
+  instanceLockHolderState,
+  waitOutDyingLockHolder,
   acquireInstanceLock,
   releaseInstanceLock,
   updateInstanceLockPort,
@@ -121,6 +123,36 @@ describe('instance lock', () => {
       lockOf(zombie);
       expect(() => acquireInstanceLock(3456)).not.toThrow();
     });
+
+    // A killed process whose thread is inside a call that must finish (an fsync under heavy disk load) answers its pid
+    // with SIGKILL pending, then exiting, until the call ends: evidence/kill-restart-lock/dstate-4gb.out of the
+    // leader takeover task shows the real /proc lines these mirror.
+    it('a killed holder the kernel is still ending reads as dying: SIGKILL pending, or exiting', () => {
+      const stat = (flags: number) => `123 (bun) D 1 123 123 0 -1 ${flags} 0 0 0 0 1 1 0 0 20 0 1 0 999 0 0`;
+      const status = (sig: string, shd: string) => `Name:\tbun\nState:\tD (disk sleep)\nSigPnd:\t${sig}\nShdPnd:\t${shd}\n`;
+      const read = (st: string, stt: string) => (p: string) => (p.endsWith('/status') ? st : stt);
+      expect(linuxDying(123, read(status('0000000000000100', '0000000000000100'), stat(0x400000)))).toBe(true);
+      expect(linuxDying(123, read(status('0000000000000000', '0000000000000100'), stat(0x400000)))).toBe(true);
+      expect(linuxDying(123, read(status('0000000000000100', '0000000000000000'), stat(0x400000)))).toBe(true);
+      expect(linuxDying(123, read(status('0000000000000000', '0000000000000000'), stat(0x400004)))).toBe(true);
+      // Other signals pending (SIGTERM, SIGCHLD), not exiting: it runs on.
+      expect(linuxDying(123, read(status('0000000000014000', '0000000000004000'), stat(0x400000)))).toBe(false);
+      expect(linuxDying(123, () => null)).toBe(null);
+      expect(linuxDying(process.pid)).toBe(false);
+      expect(linuxDying(2 ** 30)).toBe(null);
+    });
+
+    it('the holder is gone, dying (read in its own pid namespace) or running', () => {
+      const live = process.ppid;
+      expect(instanceLockHolderState({ pid: 2 ** 30 }, () => true)).toBe('gone');
+      expect(instanceLockHolderState({ pid: live, mark: markOf(live) }, () => true)).toBe('dying');
+      expect(instanceLockHolderState({ pid: live }, () => true)).toBe('dying');
+      expect(instanceLockHolderState({ pid: live, mark: markOf(live) }, () => false)).toBe('running');
+      // A pid of another namespace names another process here: never read as dying.
+      expect(instanceLockHolderState({ pid: live, mark: `pid:[1]|${linuxBootId()}:1` }, () => true)).toBe('running');
+      // The real read: the test runner runs on.
+      expect(instanceLockHolderState({ pid: live, mark: markOf(live) })).toBe('running');
+    });
   });
 
   it('takes over a corrupt lock file', () => {
@@ -151,6 +183,72 @@ describe('instance lock', () => {
     );
     releaseInstanceLock();
     expect(fs.existsSync(LOCK_FILE)).toBe(true);
+  });
+});
+
+describe('a start waits out a dying holder (waitOutDyingLockHolder)', () => {
+  const lock = (pid: number) => fs.writeFileSync(LOCK_FILE, JSON.stringify({ pid, port: 3467, startedAt: 'earlier' }));
+  const clock = () => { let t = 0; return { now: () => t, sleep: async (ms: number) => { t += ms; } }; };
+
+  it('no lock, its own, or a holder that runs or is gone: no wait', async () => {
+    expect(await waitOutDyingLockHolder({ state: () => 'dying', ...clock() })).toBe('none');
+    lock(process.pid);
+    expect(await waitOutDyingLockHolder({ state: () => 'dying', ...clock() })).toBe('none');
+    lock(4242);
+    expect(await waitOutDyingLockHolder({ state: () => 'running', ...clock() })).toBe('none');
+    expect(await waitOutDyingLockHolder({ state: () => 'gone', ...clock() })).toBe('none');
+  });
+
+  it('a dying holder is waited for until it is gone, said once, and the lock is then taken over', async () => {
+    lock(2 ** 30);
+    const states = ['dying', 'dying', 'dying', 'gone'] as const;
+    let i = 0;
+    const said: Array<[number, number]> = [];
+    const c = clock();
+    expect(await waitOutDyingLockHolder({ state: () => states[Math.min(i++, 3)]!, onWait: (pid, ms) => said.push([pid, ms]), everyMs: 250, ...c })).toBe('gone');
+    expect(said).toEqual([[2 ** 30, 0]]);
+    expect(c.now()).toBe(750);
+    expect(() => acquireInstanceLock(3456)).not.toThrow();
+  });
+
+  it('one that never goes is told every 30 s and given up at maxMs: the lock then refuses as before', async () => {
+    lock(process.ppid);
+    const said: number[] = [];
+    const c = clock();
+    expect(await waitOutDyingLockHolder({ state: () => 'dying', onWait: (_pid, ms) => said.push(ms), maxMs: 95_000, everyMs: 5_000, ...c })).toBe('timeout');
+    expect(said).toEqual([0, 30_000, 60_000, 90_000]);
+    expect(c.now()).toBe(95_000);
+    expect(() => acquireInstanceLock(3456)).toThrow(InstanceLockError);
+  });
+
+  it('a lock another server took meanwhile ends the wait: the lock decides', async () => {
+    lock(4242);
+    const c = clock();
+    const sleep = async (ms: number) => { await c.sleep(ms); lock(5151); };
+    expect(await waitOutDyingLockHolder({ state: (h) => (h.pid === 4242 ? 'dying' : 'running'), now: c.now, sleep })).toBe('gone');
+  });
+
+  // The class: a start that takes the server's lock refuses while the holder's pid answers. A killed holder the kernel
+  // is still ending answers for as long as its last call takes (minutes under heavy disk load, 2026-11-29): every start
+  // that takes the lock waits that out first. A new caller of the lock without the wait fails here.
+  it('every start that takes the server lock waits out a dying holder first', () => {
+    const root = path.resolve(__dirname, '../../src');
+    const files: string[] = [];
+    const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.tsx?$/.test(e.name)) files.push(p); } };
+    walk(root);
+    const callers: string[] = [];
+    for (const f of files) {
+      const rel = path.relative(path.resolve(root, '..'), f).split(path.sep).join('/');
+      if (rel === 'src/core/instance-lock.ts' || rel.startsWith('src/core/leader/permit/')) continue;
+      const src = fs.readFileSync(f, 'utf8');
+      if (!/core\/instance-lock(\.js)?['"]|from '\.\/instance-lock(\.js)?'/.test(src)) continue;
+      const call = src.search(/\bacquireInstanceLock\(/);
+      if (call < 0) continue;
+      callers.push(rel);
+      const wait = src.search(/\bwaitOutDyingLockHolder\(/);
+      expect(wait >= 0 && wait < call, `${rel} takes the server lock without waiting out a dying holder first`).toBe(true);
+    }
+    expect(callers).toEqual(['src/web/server.ts']);
   });
 });
 

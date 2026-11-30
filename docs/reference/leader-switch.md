@@ -2792,7 +2792,12 @@ handed-over home holds, git and daemon starts included), stops the CLIs of the s
 its own session runtime as a switch stop does (reason `leader_switch`, their cron supervision off; 30 s at most, a
 CLI that does not end is named in its log and never killed: `boot.ts stopTakenOverSessions`, `home-sessions.ts
 stopHomeSessionsTakenOver`), since those sessions go on on the new leader from the carry, and ends with exit 75 for
-its launcher; one that boots to find another machine took over marks it the same way. Either then runs as that marker's standby,
+its launcher; one that boots to find another machine took over marks it the same way. A killed server's pid can
+answer a while after SIGKILL: a zombie its parent has not reaped yet (taken as gone), or a process the kernel is
+still ending because a thread is inside a call that must finish, an fsync under heavy disk load (Linux: SIGKILL
+pending or exiting in `/proc`). The start waits that out, up to 10 min, before it takes the instance lock, since the
+last call can still write (`instance-lock.ts waitOutDyingLockHolder`); before, it refused at once (a takeover
+rehearsal at load 80, 2026-11-29). Either then runs as that marker's standby,
 which stays one when the witnesses cannot be reached later. A CLI that outlived its server (killed, crashed, or the
 stop above did not reach it) is ended by the machine's daemon itself: the in-process one the standby keeps adopts it at
 its start, a daemon program of its own kept it, and either ends every session (a CLI or an ACP worker) whose working

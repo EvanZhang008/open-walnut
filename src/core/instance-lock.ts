@@ -21,7 +21,13 @@
  * provably not the writer is dead too: a zombie (it exited and only its parent
  * has not reaped it: it holds nothing), or a process of another boot or start
  * time (the pid was reused). A killed server's restart was refused for minutes
- * by a pid that still answered (2026-11-29 takeover rehearsal).
+ * by a pid that still answered (2026-11-29 takeover rehearsal). A pid that still
+ * answers after SIGKILL is either a zombie (above) or a process the kernel is
+ * still ending: SIGKILL is pending, but one of its threads is inside a call that
+ * must finish first (an fsync under heavy disk load: a 4 GB one kept a killed
+ * pid answering 6 s on a quiet dev host). It never runs its own code again, but
+ * that last call can still write, so the start waits it out
+ * (waitOutDyingLockHolder) instead of refusing or taking the lock under it.
  * The lock is removed on stopServer() and on normal process exit. Ephemeral
  * servers / tests use their own throwaway HOME, so they lock their own dir and
  * never conflict with production.
@@ -32,7 +38,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { WALNUT_HOME, TASKS_DIR } from '../constants.js'
-import { linuxPidNamespace, linuxProcStat, linuxStartMark } from '../lib/proc-mark.js'
+import { linuxDying, linuxPidNamespace, linuxProcStat, linuxStartMark } from '../lib/proc-mark.js'
 import { log, redactSensitiveText } from '../logging/index.js'
 
 const execFileAsync = promisify(execFile)
@@ -61,8 +67,9 @@ function ownMark(): string | undefined {
 }
 
 export class InstanceLockError extends Error {
-  constructor(holder: LockPayload) {
+  constructor(holder: LockPayload, dying = false) {
     super(
+      (dying ? `The Walnut server pid ${holder.pid} was killed and the kernel is still ending it (a call it is inside has not finished): start again once it is gone. ` : '') +
       `Another Walnut server (pid ${holder.pid}, port ${holder.port ?? '?'}, started ${holder.startedAt}) ` +
       `already owns ${WALNUT_HOME}. Two servers on one data directory silently corrupt each other's ` +
       `writes (stale-cache full-snapshot rewrites delete the other's new tasks). ` +
@@ -118,6 +125,57 @@ export function instanceLockHolderGone(holder: Pick<LockPayload, 'pid' | 'mark'>
   return false
 }
 
+/**
+ * How the server that wrote `holder` stands: gone (instanceLockHolderGone), dying (Linux, read in the writer's own
+ * namespace: killed or exiting, linuxDying), or running.
+ */
+export function instanceLockHolderState(holder: Pick<LockPayload, 'pid' | 'mark'>, dying: (pid: number) => boolean | null = linuxDying): 'gone' | 'dying' | 'running' {
+  if (instanceLockHolderGone(holder)) return 'gone'
+  const ns = holder.mark ? holder.mark.split('|')[0] : undefined
+  if (ns !== undefined && ns !== linuxPidNamespace()) return 'running'
+  return dying(holder.pid) === true ? 'dying' : 'running'
+}
+
+export interface DyingHolderWait {
+  /** The data dir whose lock is read (default WALNUT_HOME). */
+  home?: string
+  /** Default 10 min: past it the lock refuses as it would have. */
+  maxMs?: number
+  /** Default 250 ms. */
+  everyMs?: number
+  /** Called when the wait starts and every 30 s of it. */
+  onWait?: (pid: number, waitedMs: number) => void
+  /** Tests: the holder's state, the clock and the pause. */
+  state?: (holder: LockPayload) => 'gone' | 'dying' | 'running'
+  now?: () => number
+  sleep?: (ms: number) => Promise<void>
+}
+
+/**
+ * Before acquireInstanceLock: while the lock's holder is dying (a server killed a moment ago that the kernel is still
+ * ending), wait, without blocking the event loop, until it is gone. 'none': no dying holder; 'gone': it went;
+ * 'timeout': still dying after maxMs (acquireInstanceLock then refuses, naming it).
+ */
+export async function waitOutDyingLockHolder(o: DyingHolderWait = {}): Promise<'none' | 'gone' | 'timeout'> {
+  const home = o.home ?? WALNUT_HOME
+  const state = o.state ?? ((h: LockPayload) => instanceLockHolderState(h))
+  const now = o.now ?? Date.now
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const maxMs = o.maxMs ?? 600_000
+  const t0 = now()
+  let told = -Infinity
+  let waited = false
+  for (;;) {
+    const holder = readInstanceLockAt(home)
+    if (!holder || holder.pid === process.pid || state(holder) !== 'dying') return waited ? 'gone' : 'none'
+    const ms = now() - t0
+    if (ms >= maxMs) return 'timeout'
+    if (ms - told >= 30_000) { o.onWait?.(holder.pid, ms); told = ms }
+    waited = true
+    await sleep(o.everyMs ?? 250)
+  }
+}
+
 let held = false
 
 /**
@@ -140,7 +198,7 @@ export function acquireInstanceLock(port: number | null): void {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
       const holder = readLock()
       if (holder && holder.pid !== process.pid && !instanceLockHolderGone(holder)) {
-        throw new InstanceLockError(holder)
+        throw new InstanceLockError(holder, instanceLockHolderState(holder) === 'dying')
       }
       // Stale (dead holder / corrupt) — remove and retry the exclusive create.
       log.web.warn('stale instance lock — taking over', { staleHolder: holder ?? 'corrupt', lockFile: LOCK_FILE })

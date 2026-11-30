@@ -30,7 +30,7 @@ export async function macStandDownAfterSwitch(x: { c: Checks; w: RemoteWorld; ti
   const validMs = (await readPermitParams(w.b)).validMs
   if (!c.add(`${label}: the Mac-shaped B leads after the switch, the takeover on, its server's pid known`, !!pid, `pid ${pid}`)) return
   const stage: StandDownStage = {
-    a: w.b, b: w.a, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l) => w.byHand(m, l),
+    a: w.b, b: w.a, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l, t) => w.byHand(m, l, t),
     witnessRecords: async () => Promise.all(w.witnessIds.map(async (id) => {
       const h = await recordAt(w.witnessRoot[id]!, walnutId, id)
       return h ? { witness: id, number: h.number, kind: h.kind, holder: h.holder, ...(h.by ? { by: h.by } : {}), ...(h.progress?.by ? { stampedBy: h.progress.by } : {}) } : null

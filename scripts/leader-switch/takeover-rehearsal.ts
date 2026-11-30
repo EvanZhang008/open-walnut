@@ -120,7 +120,7 @@ export interface TakeoverStage {
   /** The permit's record the servers run on (ms): every wait for a permit's clock scales with it. */
   validMs: number
   /** A machine's server started by hand (world.ts ByHand, remote-world.ts ByHandRun). */
-  byHand(m: Machine, label: string): Promise<{ ok: boolean; logText(): string | Promise<string>; stop(): Promise<void> }>
+  byHand(m: Machine, label: string, timeoutMs?: number): Promise<{ ok: boolean; logText(): string | Promise<string>; stop(): Promise<void> }>
   /** B's watch: default the rehearsal's own (rehearsalWatch); the cross-machine world's is B's daemon's. */
   watchB?(): Promise<WatchOnB>
   /** The world's own setup while A leads, before the scenario's batch wait (a session in A's data home). */
@@ -239,12 +239,15 @@ export async function takeoverFault(c: Checks, s: TakeoverStage, fault: Takeover
     if (await ioA.op('alive', pidA)) await ioA.op('signal', pidA, 'SIGKILL').catch(() => {})
     const marker = await ioA.op('readMarker', A.home)
     if (fault !== 'kill') c.add(`${label}: A's home is marked as taken over before A ends`, !!marker?.takeover && marker.to === B.id, JSON.stringify(marker))
-    aAgain = await s.byHand(A, `after-takeover-${fault}`)
+    // A killed server the kernel is still ending (its pid answers) is waited out by the start, up to 10 min
+    // (instance-lock.ts waitOutDyingLockHolder): the start is given that long and a little more after a kill.
+    aAgain = await s.byHand(A, `after-takeover-${fault}`, fault === 'kill' ? 720_000 : undefined)
     const st = aAgain.ok ? await s.api(A, 'GET', '/api/leader/status').catch(() => null) : null
     const after = await ioA.op('readMarker', A.home)
+    const waitedOut = (await aAgain.logText()).split('\n').filter((l) => /killed and the kernel is still ending it|wait for the killed previous server over/.test(l)).map((l) => l.slice(0, 200))
     c.add(`${label}: A started again comes up as the standby of its home, naming B, marked as taken over`,
       aAgain.ok && st?.json?.standby === true && st.json.leader === B.id && st.json.permit?.mayAct !== true && !!after?.takeover,
-      aAgain.ok ? JSON.stringify({ standby: st?.json?.standby, leader: st?.json?.leader, marker: after ? { to: after.to, takeover: after.takeover, switchId: after.switchId } : null, watch: st?.json?.takeover?.state }) : `${lastLines(await aAgain.logText(), 4)} | 2 s after the fault: ${killedThen || '(no kill)'}${killTrail.length ? ` | then: ${killTrail.join(' | ')}` : ''} | now: ${await ioA.op('procInfo', pidA)}`)
+      aAgain.ok ? `${JSON.stringify({ standby: st?.json?.standby, leader: st?.json?.leader, marker: after ? { to: after.to, takeover: after.takeover, switchId: after.switchId } : null, watch: st?.json?.takeover?.state })}${waitedOut.length ? ` | its start waited for the killed server: ${waitedOut.join(' | ')}${killTrail.length ? ` | the killed pid: ${killTrail.join(' | ')}` : ''}` : ''}` : `${lastLines(await aAgain.logText(), 4)} | 2 s after the fault: ${killedThen || '(no kill)'}${killTrail.length ? ` | then: ${killTrail.join(' | ')}` : ''} | now: ${await ioA.op('procInfo', pidA)}`)
     const write = aAgain.ok ? await s.api(A, 'POST', '/api/tasks', { title: 'written on the old leader', project: 'Rehearsal' }).catch(() => null) : null
     c.add(`${label}: a write on A is refused (handed over)`, write?.status === 409, `${write?.status} ${JSON.stringify(write?.json)?.slice(0, 160)}`)
 
@@ -310,7 +313,7 @@ export async function rehearseTakeover(root: string, fault: TakeoverFault, print
     if (!c.add(`${label}: A starts as the leader with the write permission`, started.ok && !!(await status(w, w.a))?.mayAct, started.why ?? '')) return { checks: c, times }
     const s = await seed(w, w.a, 6)
     c.add(`${label}: seed on A: tasks, notes, a plugin file, a routine every 15 s`, s.tasks.length === 6 && !!s.cronId, `${s.tasks.length} tasks, routine ${s.cronId}`)
-    const stage: TakeoverStage = { a: w.a, b: w.b, api: (...a) => w.api(...a), io: () => LOCAL, validMs: VALID_MS, byHand: (m, l) => w.byHand(m, l) }
+    const stage: TakeoverStage = { a: w.a, b: w.b, api: (...a) => w.api(...a), io: () => LOCAL, validMs: VALID_MS, byHand: (m, l, t) => w.byHand(m, l, t) }
     await takeoverFault(c, stage, fault, started.pid ?? 0, times, log)
   } catch (err) {
     c.add(`${label}: ran to its end`, false, err instanceof Error ? err.message : String(err))
