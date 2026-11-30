@@ -168,6 +168,9 @@
   line-height: 1.4;
   white-space: normal;
   overflow-wrap: anywhere;
+  /* useMenuPlacement caps its height for the room beside its key: it scrolls inside (the hook's contract). */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* ---- Provenance: info trigger + portalled flyout ---- */

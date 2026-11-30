@@ -94,6 +94,9 @@
   padding: 12px 12px 10px;
   color: var(--fg);
   font-size: var(--font-size-md);
+  /* useMenuPlacement caps its height for the room beside its key: it scrolls inside (the hook's contract). */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .session-server-popover-title { font-weight: 600; }
 .session-server-popover-body { margin-top: 4px; font-size: var(--font-size-sm); color: var(--fg-secondary); line-height: 1.4; }

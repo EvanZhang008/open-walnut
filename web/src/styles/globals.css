@@ -6508,6 +6508,9 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 .chat-send-caret:hover { color: var(--accent); background: var(--accent-subtle); }
 .chat-send-menu {
   min-width: 180px;
+  /* useMenuPlacement caps its height for the room beside its key: it scrolls inside (the hook's contract). */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* ── Image attachment styles ── */

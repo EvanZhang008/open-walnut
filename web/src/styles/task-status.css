@@ -132,6 +132,9 @@ button.task-status-badge:hover { background: var(--bg-hover); }
   color: var(--fg-secondary);
   font-size: var(--font-size-sm);
   line-height: 1.45;
+  /* useMenuPlacement caps its height for the room beside its key: it scrolls inside (the hook's contract). */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .task-waiting-card-head { color: var(--fg); font-weight: 600; margin-bottom: 4px; }
 .task-waiting-card-line + .task-waiting-card-line { margin-top: 2px; }

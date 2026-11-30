@@ -485,6 +485,9 @@ html .tp-cols-head.wn-menu-heading {
   display: flex;
   flex-direction: column;
   min-width: 140px;
+  /* useMenuPlacement caps its height for the room beside its key: it scrolls inside (the hook's contract). */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .tp-pri-opt {
   display: flex;
