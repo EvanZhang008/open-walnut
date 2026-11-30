@@ -178,6 +178,8 @@ for (const [vw, target, oneLine] of [[1024, 560, true], [800, 300, false]] as co
   if (oneLine) expect(head.height, `one row (pane ${pane.width}, keys and time ${metaBox.width})`).toBeLessThanOrEqual(56)
   else expect(time.y, 'the keys and the time on a line under the path').toBeGreaterThan(crumb!.y + crumb!.height - 1)
   expect(await page.locator('.notes-editor-pane .notes-editor-breadcrumb').first().getAttribute('title'), 'the full path on hover').toContain('rather long note name')
+  // Hovering the cut words themselves (a part's own title wins over the row's) names the full path too.
+  expect(await page.locator('.notes-editor-pane .notes-breadcrumb-current').first().getAttribute('title')).toContain('rather long note name')
   for (const l of m.leaves) expect(l.r, `${l.what} inside the pane`).toBeLessThanOrEqual(pane.x + pane.width)
   const hits: string[] = []
   for (let i = 0; i < m.leaves.length; i++) for (let j = i + 1; j < m.leaves.length; j++) {
@@ -185,3 +187,35 @@ for (const [vw, target, oneLine] of [[1024, 560, true], [800, 300, false]] as co
   }
   expect(hits).toEqual([])
 })
+
+for (const [w, h] of [[1312, 822], [1512, 920]] as const) {
+  test(`at ${w}px with the Note Agent open nothing in the bar or the header row leaves the pane or overlaps`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h })
+    await openNotes(page)
+    await openNote(page, LONG)
+    await openNote(page, SHORT, true)
+    // The panel's open state is kept between visits: open it only when it is closed.
+    if ((await page.locator('.notes-ai-toggle').first().getAttribute('aria-pressed')) !== 'true') await page.locator('.notes-ai-toggle').first().click()
+    await expect(page.locator('.notes-ai-toggle').first()).toHaveAttribute('aria-pressed', 'true')
+    await page.waitForTimeout(500)
+    const pane = (await page.locator('.notes-editor-pane').first().boundingBox())!
+    const m = await measure(page)
+    // What the bar shows: a tab or "+" scrolled out of the list's view is clipped, the rest is in the pane.
+    const list = (await page.locator('.notes-editor-pane .notes-tab-list').first().boundingBox())!
+    const ai = m.keys.find((k) => k.what === 'notes-ai-toggle')!
+    expect(ai.r, 'AI inside the pane').toBeLessThanOrEqual(pane.x + pane.width + 0.5)
+    expect(list.x + list.width, 'the tab list ends before AI').toBeLessThanOrEqual(ai.x + 0.5)
+    for (const l of m.leaves) expect(l.r, `${l.what} inside the pane`).toBeLessThanOrEqual(pane.x + pane.width + 0.5)
+    await expect(page.locator('.notes-editor-pane [aria-label="Open note in a new window"]')).toBeInViewport()
+    await expect(page.locator('.notes-editor-pane .notes-editor-updated')).toBeInViewport({ ratio: 1 })
+    const hits: string[] = []
+    for (let i = 0; i < m.leaves.length; i++) for (let j = i + 1; j < m.leaves.length; j++) {
+      if (overlap(m.leaves[i], m.leaves[j])) hits.push(`${m.leaves[i].what} / ${m.leaves[j].what}`)
+    }
+    expect(hits).toEqual([])
+    mkdirSync(SHOTS, { recursive: true })
+    const engine = page.context().browser()?.browserType().name() ?? 'browser'
+    const hb = (await page.locator('.notes-editor-pane .notes-editor-header').first().boundingBox())!
+    await page.screenshot({ path: `${SHOTS}/${engine}-w${w}-agent-open.png`, clip: { x: pane.x, y: pane.y, width: pane.width, height: hb.y + hb.height - pane.y + 4 } })
+  })
+}

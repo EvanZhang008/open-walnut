@@ -595,56 +595,51 @@ mark.notes-search-mark {
   min-height: 0;
 }
 
-/* The open notes' tab strip (the shared TabList) and the same bar with no tabs open. */
+/* The open notes' bar: the tab list (the shared TabList, `.notes-tab-list`) and the same bar with no
+   tabs open. The bar draws the line under it; the list scrolls sideways inside it. */
 .notes-tab-strip {
   flex: 0 0 auto;
+  box-sizing: border-box;
   display: flex;
-  /* Every key of the strip (the tabs, "+", AI) on its middle line, at any height of the strip (42 px
-     on the Notes page): stretched, the 26 px tab sat at the strip's top edge, 8 px above "+" and AI
-     (2026-11-29, the user's screenshot). The trailing slot alone stretches, to draw the line. */
+  /* Every key of the bar (the tabs, "+", AI) on its middle line, at any height of the bar (42 px
+     on the Notes page): stretched, the 26 px tab sat at the bar's top edge, 8 px above "+" and AI
+     (2026-11-29, the user's screenshot). */
   align-items: center;
   min-height: 32px;
   /* 14 + the tab's own 10 puts a tab's name over the header row's breadcrumb (.notes-editor-header,
      24 px in): one left edge for the two rows. The right edge is the trailing slot's own padding. */
   padding: 0 0 0 14px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  /* The strip's line is the shared tab strip's (an inset shadow, choice-controls.css), so the tabs
-     version draws it once and the empty bar the same. */
+  overflow: hidden;
   box-shadow: inset 0 -1px 0 var(--border);
   background: var(--bg-secondary);
 }
+/* The tabs and "+": as wide as the bar leaves beside the trailing keys, scrolling past that. */
+.notes-tab-list {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+}
 /* Firefox only: elsewhere the ::-webkit-scrollbar rules below draw it. */
 @supports not selector(::-webkit-scrollbar) {
-  .notes-tab-strip { scrollbar-width: thin; }
+  .notes-tab-list { scrollbar-width: thin; }
 }
 /* Keep the strip slim — hide the horizontal scrollbar track visually. */
-.notes-tab-strip::-webkit-scrollbar { height: 4px; }
-.notes-tab-strip::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
+.notes-tab-list::-webkit-scrollbar { height: 4px; }
+.notes-tab-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 999px; }
 
 /* No tabs open → still show a strip so the trailing AI button has a home (and the
    editor pane's top edge stays consistent between the two states). */
 .notes-tab-strip-empty { justify-content: flex-end; }
 
-/* Right-aligned trailing controls. `margin-left:auto` pins them right when the
-   tabs fit; `position:sticky; right:0` keeps them visible once the strip scrolls
-   (the strip is overflow-x:auto, so a plain flex-end child would scroll away).
-   The background prevents tab labels showing through underneath. */
+/* The trailing keys (AI), right of the tab list and out of its scroll, 24 px from the bar's right
+   edge as the header row under it: AI ends where Open in new window does. */
 .notes-tab-trailing {
-  align-self: stretch;
+  flex: 0 0 auto;
   margin-left: auto;
-  position: sticky;
-  right: 0;
   display: flex;
   align-items: center;
   gap: 4px;
-  /* 24 px at the right, as the header row under it: AI ends where Open in new window does. Here and
-     not on the strip, so a strip whose tabs scroll keeps it (sticky right: 0 is the strip's edge). */
   padding: 0 24px 0 8px;
-  background: var(--bg-secondary);
-  /* Its fill covers the strip's line: it draws the line again, at the strip's own bottom (it
-     stretches to the strip's height, so the two are one line). */
-  box-shadow: inset 0 -1px 0 var(--border);
 }
 
 /* The way back from a note to the tree. Only a phone, which shows one of the two,

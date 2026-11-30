@@ -19304,11 +19304,10 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
   flex: 0 1 auto;
   flex-wrap: wrap;
   justify-content: flex-end;
-  row-gap: 4px;
   min-width: 0;
   margin-left: auto;
   padding-left: 12px;
-  gap: 12px;
+  gap: 4px 12px;
   font-size: var(--font-size-sm);
   color: var(--fg-muted);
 }

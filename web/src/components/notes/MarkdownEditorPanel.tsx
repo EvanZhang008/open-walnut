@@ -533,7 +533,8 @@ export function MarkdownEditorPanel({
                         type="button"
                         className={`${cls} notes-breadcrumb-link`}
                         onClick={() => (isLast ? onLocate?.() : onBreadcrumbNavigate?.(segPath))}
-                        title={isLast ? 'Locate in sidebar' : `Reveal “${part}” in sidebar`}
+                        // The path up to this part: a cut breadcrumb shows its full text here too.
+                        title={isLast ? `Locate “${breadcrumb.join(' / ')}” in sidebar` : `Reveal “${breadcrumb.slice(0, i + 1).join(' / ')}” in sidebar`}
                       >
                         {part}
                       </button>

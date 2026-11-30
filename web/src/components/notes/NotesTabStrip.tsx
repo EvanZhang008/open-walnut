@@ -117,8 +117,12 @@ export function NotesTabStrip({
   };
 
   return (
-    <TabList className="notes-tab-strip" aria-label="Open notes">
+    // The bar holds the tabs (a TabList that scrolls sideways when they do not fit) and, beside it
+    // and out of its scroll, the trailing keys: the AI key never covers a tab or "+" (2026-11-29:
+    // with the Note Agent open the 315 px pane drew the AI key over the last tab and "+").
+    <div className="notes-tab-strip">
       {leading && <div className="notes-tab-leading">{leading}</div>}
+      <TabList className="notes-tab-list" flush aria-label="Open notes">
       {tabs.map((tab) => {
         const isActive = tab.path === activePath;
         const label = tabLabel(tab.path);
@@ -160,6 +164,7 @@ export function NotesTabStrip({
           <line x1="3" y1="8" x2="13" y2="8" />
         </svg>
       </button>
+      </TabList>
       {trailing && <div className="notes-tab-trailing">{trailing}</div>}
       {menu.state && (
         <ContextMenu
@@ -170,6 +175,6 @@ export function NotesTabStrip({
           testId="notes-tab-ctx-menu"
         />
       )}
-    </TabList>
+    </div>
   );
 }

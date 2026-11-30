@@ -29,8 +29,11 @@ const rel = (f: string) => path.relative(WEB_SRC, f);
 
 /** Every class a horizontal `<TabList className="...">` gives its strip, from the source. A vertical
  *  rail (`aria-orientation="vertical"`), `tiles` and `wrap` lay their tabs out on purpose. */
+/** Bars that hold a TabList with keys beside it, drawn by hand around it: the same rule holds. */
+const STRIP_BARS = ['notes-tab-strip'];
+
 function tabListClasses(): Set<string> {
-  const out = new Set<string>(['wn-tabs']);
+  const out = new Set<string>(['wn-tabs', ...STRIP_BARS]);
   for (const f of keyFiles()) {
     const src = fs.readFileSync(f, 'utf8');
     for (const m of src.matchAll(/<TabList\b([^>]*)>/g)) {
@@ -49,8 +52,8 @@ const ON_PURPOSE = /wn-tabs-(wrap|tiles)|aria-orientation/;
 describe('the keys of a tab strip sit on its middle line', () => {
   it('finds the strips (the scan reads something)', () => {
     const classes = tabListClasses();
-    // The Notes page's strip is one of them; a rename here would make the scan read nothing.
-    expect(classes.has('notes-tab-strip')).toBe(true);
+    // The Notes page's tab list is one of them; a rename here would make the scan read nothing.
+    expect(classes.has('notes-tab-list')).toBe(true);
     expect(classes.size).toBeGreaterThan(5);
   });
 

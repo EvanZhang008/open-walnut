@@ -56,7 +56,7 @@ export function AttachmentPreview({ notePath, findQuery }: { notePath: string; f
   return (
     <div className="notes-editor-panel">
       <div className="notes-editor-header">
-        <div className="notes-editor-breadcrumb">
+        <div className="notes-editor-breadcrumb" title={breadcrumb.join(' / ')}>
           {breadcrumb.map((part, i) => (
             <span key={i}>
               {i > 0 && <span className="notes-breadcrumb-sep">/</span>}
