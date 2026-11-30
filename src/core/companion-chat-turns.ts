@@ -104,13 +104,13 @@ function awaitedTurns(): CloudChatOutboxEntry[] {
  * the Mac's answer, its copy or git's chat history names (api-v1.ts).
  */
 export async function companionBankedTurns(filter: { agentId?: string; conversationId?: string } = {}): Promise<CloudChatOutboxEntry[]> {
-  const { listCloudTurns } = await import('./cloud-chat-outbox.js')
+  const { listCloudTurns, compareTurnsOldestFirst } = await import('./cloud-chat-outbox.js')
   const byTurn = new Map<string, CloudChatOutboxEntry>()
   for (const e of [...awaitedTurns(), ...journaledTurns()]) byTurn.set(e.turnId, e)
   for (const e of await listCloudTurns(filter)) if (!byTurn.has(e.turnId)) byTurn.set(e.turnId, e)
   return [...byTurn.values()]
     .filter((e) => (!filter.agentId || e.agentId === filter.agentId) && (!filter.conversationId || e.conversationId === filter.conversationId))
-    .sort((a, b) => (a.userAt < b.userAt ? -1 : a.userAt > b.userAt ? 1 : 0))
+    .sort(compareTurnsOldestFirst)
 }
 
 /**

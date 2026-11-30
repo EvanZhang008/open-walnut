@@ -162,6 +162,16 @@ export async function finishCloudTurn(
   }
 }
 
+/**
+ * Oldest first by the user's send time. Two turns sent in the same millisecond keep
+ * one order on every listing (their turnId), never the directory's, which differs
+ * between file systems and between reads.
+ */
+export function compareTurnsOldestFirst(a: { userAt: string; turnId: string }, b: { userAt: string; turnId: string }): number {
+  if (a.userAt !== b.userAt) return a.userAt < b.userAt ? -1 : 1;
+  return a.turnId < b.turnId ? -1 : a.turnId > b.turnId ? 1 : 0;
+}
+
 /** Every banked turn, oldest first (optionally one conversation's). */
 export async function listCloudTurns(filter?: {
   agentId?: string; conversationId?: string;
@@ -182,7 +192,7 @@ export async function listCloudTurns(filter?: {
       out.push(raw);
     } catch { /* a half-written or foreign file: the flush reaps it */ }
   }
-  return out.sort((a, b) => (a.userAt < b.userAt ? -1 : a.userAt > b.userAt ? 1 : 0));
+  return out.sort(compareTurnsOldestFirst);
 }
 
 /** True when a `running` entry's runner is gone (written by another process). */

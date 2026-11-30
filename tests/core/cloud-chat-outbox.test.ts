@@ -32,6 +32,7 @@ import {
   CLOUD_CHAT_OUTBOX_DIR, bankCloudTurnStart, finishCloudTurn, listCloudTurns, flushCloudChatOutbox,
   cloudChatOutboxIdle,
 } from '../../src/core/cloud-chat-outbox.js'
+import { readFileSync, readdirSync } from 'node:fs'
 
 async function bankAnswered(turnId: string, userText = 'q', answerText = 'a') {
   const entry = await bankCloudTurnStart({ turnId, agentId: 'general', conversationId: 'conv-outbox-1', userText })
@@ -60,6 +61,53 @@ describe('banking', () => {
     expect(all.map((e) => e.turnId)).toEqual(['turn-outbox-0001', 'turn-outbox-0002'])
     expect(all[0]).toMatchObject({ state: 'answered', answerText: 'a', engine: 'cloud:lane-1' })
     expect(await listCloudTurns({ conversationId: 'conv-other-1' })).toEqual([])
+  })
+
+  it('turns sent in the same millisecond list in one order, whatever order they were written in', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date('2026-11-29T21:00:00.000Z'))
+      await bankAnswered('turn-outbox-0002')
+      await bankAnswered('turn-outbox-0003')
+      await bankAnswered('turn-outbox-0001')
+    } finally {
+      vi.useRealTimers()
+    }
+    // The directory's own order differs between file systems: read it both ways.
+    const realReaddir = fs.readdir.bind(fs) as (dir: string) => Promise<string[]>
+    const orders: string[][] = []
+    for (const flip of [false, true]) {
+      const spy = vi.spyOn(fs, 'readdir').mockImplementation((async (dir: string) => {
+        const names = await realReaddir(dir)
+        return flip ? names.sort().reverse() : names.sort()
+      }) as never)
+      try {
+        const all = await listCloudTurns()
+        expect(new Set(all.map((e) => e.userAt)).size).toBe(1)
+        orders.push(all.map((e) => e.turnId))
+      } finally {
+        spy.mockRestore()
+      }
+    }
+    expect(orders).toEqual([
+      ['turn-outbox-0001', 'turn-outbox-0002', 'turn-outbox-0003'],
+      ['turn-outbox-0001', 'turn-outbox-0002', 'turn-outbox-0003'],
+    ])
+  })
+
+  it('every list of banked turns sorts with the one tie-breaking order', () => {
+    // A sort on userAt alone leaves same-millisecond turns in the directory's order.
+    const dir = path.join(process.cwd(), 'src')
+    const offenders: string[] = []
+    const walk = (d: string) => {
+      for (const ent of readdirSync(d, { withFileTypes: true })) {
+        const p = path.join(d, ent.name)
+        if (ent.isDirectory()) walk(p)
+        else if (/\.tsx?$/.test(ent.name) && /\.userAt\s*[<>]\s*\w+\.userAt/.test(readFileSync(p, 'utf-8'))) offenders.push(path.relative(dir, p))
+      }
+    }
+    walk(dir)
+    expect(offenders).toEqual(['core/cloud-chat-outbox.ts'])
   })
 
   it('refuses a turnId that could not be a filename', async () => {
