@@ -131,7 +131,8 @@ export async function rehearseSignalInFinalBatch(root: string, print: (c: Check)
     const took = Date.now() - t0
     c.add('signal in the final batch: the old leader\'s server ends within 60 s', !!pid && !alive(pid) && took < 60_000, `${(took / 1000).toFixed(1)} s`)
     const res = readFinalStopResult(w.a.home, id)
-    c.add('signal in the final batch: its result says the batch stopped, no mark written', !!res && !res.ok && /signal|SIGTERM/i.test(res.why ?? ''), JSON.stringify(res))
+    // ok false alone is not enough: a stop given up before it stopped anything (abandoned) is ok false too.
+    c.add('signal in the final batch: its result says the batch stopped, no mark written', !!res && !res.ok && !res.abandoned && /signal|SIGTERM/i.test(res.why ?? ''), JSON.stringify(res))
     const r = await run
     const st = readSwitchState(w.a.home)
     c.add('signal in the final batch: the switch rolls back', r.code === 3 && st?.step === 'rolled-back', `exit ${r.code}; ${st?.rollbackWhy}`)
