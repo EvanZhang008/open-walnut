@@ -253,7 +253,8 @@ export function CalendarPage() {
 
   const openContextMenu = useCallback(
     (point: { x: number; y: number }, target: { item?: CalendarItem; seed?: CreateSeed }) =>
-      setCtxTarget({ point, ...target }),
+      // The element under the cursor is the row the menu opened on (ContextMenu returnFocus).
+      setCtxTarget({ point, ...target, origin: document.elementFromPoint(point.x, point.y) as HTMLElement | null }),
     []
   );
 

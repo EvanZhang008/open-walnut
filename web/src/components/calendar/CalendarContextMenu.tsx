@@ -28,6 +28,8 @@ export interface CalendarContextTarget {
   item?: CalendarItem;
   /** Empty-space click: the slot seed (absent for chip clicks). */
   seed?: CreateSeed;
+  /** The element the menu was opened on (the chip or the slot under the cursor): only a scroll that moves it closes the menu. */
+  origin?: HTMLElement | null;
 }
 
 export interface CalendarContextMenuProps {
@@ -119,5 +121,5 @@ function SharedCalendarContextMenu({
     );
   }
 
-  return <ContextMenu point={target.point} items={items} onClose={onClose} testId="cal-ctx-menu" ariaLabel="Calendar" />;
+  return <ContextMenu point={target.point} items={items} onClose={onClose} returnFocus={target.origin} testId="cal-ctx-menu" ariaLabel="Calendar" />;
 }
