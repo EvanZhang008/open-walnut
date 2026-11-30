@@ -38,6 +38,7 @@ const REAL = 'The 7:10 from the central station reaches the coast at 8:42: it is
 const ANSWERS: Array<[reply: string, question: string]> = [
   ['reaches the coast at 8:42', 'Which train reaches the coast'],
   ['closes at five on Sunday', 'When does the hardware shop'],
+  ['harbour freezes over', 'Why does the ferry'],
 ]
 /** Replies about another matter that the list call's stand-in still names a question for; `second` is what its second read then says. */
 const MISNAMED: Array<[reply: string, question: string, second: string]> = [
@@ -109,10 +110,10 @@ describe('a reply that answers his question marks its thread answered', () => {
   it('flag on: the interim reply leaves it working; the real answer in a later turn he did not start marks it answered, with the answer on it', async () => {
     await switches(true)
     const id = await askAndPromise('Which train reaches the coast before nine on Saturday?')
-    // The interim reply was judged once, and not an answer: the thread stays as the line wrote it.
-    await vi.waitFor(() => { expect(judged).toHaveLength(1) }, { timeout: 10_000 })
-    expect(judged[0].said).toBe('NONE')
-    expect(judged[0].input).toContain('Which train reaches the coast before nine on Saturday?')
+    // The interim reply came with the node's own working line for the thread: the line is the node's
+    // word on that reply, so no model reads it (2026-11-29), and the thread stays as the line wrote it.
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(judgedOn(INTERIM)).toHaveLength(0)
     let t = await thread(id)
     expect(t).toMatchObject({ state: 'working', reply: 'Checking the Saturday timetable for him.' })
     expect(t.messages[0].answer?.text).toBe(INTERIM)
@@ -121,8 +122,9 @@ describe('a reply that answers his question marks its thread answered', () => {
     flow.statusAnswer = WORKING
     await questionAfter(await noticeTurnEnds(NOTICE, REAL))
     await vi.waitFor(async () => { expect((await thread(id)).state).toBe('answered') }, { timeout: 10_000 })
-    expect(judged).toHaveLength(2)
-    expect(judged[1].said).toBe('ANSWERED: 1')
+    expect(judged).toHaveLength(1)
+    expect(judged[0].said).toBe('ANSWERED: 1')
+    expect(judged[0].input).toContain('Which train reaches the coast before nine on Saturday?')
     // The question the list call named was read once more, alone beside the reply, and confirmed.
     expect(confirmedOn(REAL).map((j) => j.said)).toEqual(['"reaches the coast at 8:42" => YES'])
     expect(confirmedOn(REAL)[0].input).toContain('Which train reaches the coast before nine on Saturday?')
@@ -138,7 +140,7 @@ describe('a reply that answers his question marks its thread answered', () => {
     flow.statusAnswer = WORKING
     await questionAfter(await noticeTurnEnds(NOTICE, `Again: ${REAL}`))
     await vi.waitFor(async () => { expect((await thread(id)).messages[0].answer?.text).toBe(`Again: ${REAL}`) }, { timeout: 10_000 })
-    expect(judged).toHaveLength(3)
+    expect(judged).toHaveLength(2)
     expect((await thread(id)).messages[0].answer).toMatchObject({ judged: true })
 
     // He marks it read on his card: the answer is his, and the next turn asks the model nothing.
@@ -146,7 +148,7 @@ describe('a reply that answers his question marks its thread answered', () => {
     expect(read.status, await read.clone().text()).toBe(200)
     await questionAfter(await noticeTurnEnds(NOTICE, `Once more: ${REAL}`))
     await new Promise((r) => setTimeout(r, 1500))
-    expect(judged).toHaveLength(3)
+    expect(judged).toHaveLength(2)
     expect((await thread(id)).messages[0].answer?.text).toBe(`Again: ${REAL}`)
   }, 120_000)
 
@@ -187,6 +189,30 @@ describe('a reply that answers his question marks its thread answered', () => {
     await new Promise((r) => setTimeout(r, 1000))
     await asIs()
   }, 120_000)
+
+  // 2026-11-29, real use: the node's line said waiting for a thread it had handed to a team; seconds
+  // later this check read the same reply, found it explained what he asked, and marked it answered.
+  it('the node\'s own line wins: a waiting line for his question, and the same reply explaining it, leaves the thread waiting', async () => {
+    await switches(true)
+    const question = 'Why does the ferry to the island stop running in winter?'
+    await say(question)
+    const rows = await cliTakes()
+    const id = filedUnder(rows[0])
+    const why = 'The ferry stops in winter because the island harbour freezes over; the ferry team is checking the first spring sailing now.'
+    flow.statusAnswer = (prompt) => `${WORKING}\nFOR_USER_THREAD: ${refOf(prompt, question)} | waiting | The ferry team checks the first spring sailing.`
+    await questionAfter(await turnEnds(rows, why))
+    await vi.waitFor(async () => { expect((await thread(id)).state).toBe('pending') }, { timeout: 10_000 })
+    await new Promise((r) => setTimeout(r, 2000))
+    // The model never reads his question beside this reply (other questions still waiting may be): the thread is the node's, by its line of this turn.
+    expect(judgedOn(why).filter((j) => j.input.includes(question))).toHaveLength(0)
+    expect(await thread(id)).toMatchObject({ state: 'pending', reply: 'The ferry team checks the first spring sailing.' })
+    // A later reply with no line for it is judged again as before.
+    flow.statusAnswer = WORKING
+    const later = `Again: ${why}`
+    await questionAfter(await noticeTurnEnds(NOTICE, later))
+    await vi.waitFor(async () => { expect((await thread(id)).state).toBe('answered') }, { timeout: 10_000 })
+    expect(judgedOn(later).map((j) => j.said)).toEqual(['ANSWERED: 1'])
+  }, 60_000)
 
   it('flag off: the same flow changes nothing and asks no model', async () => {
     await switches(false)

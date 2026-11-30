@@ -78,6 +78,45 @@ describe('every stored turn-end status answer reaches the answered check', () =>
 })
 
 /**
+ * The class of the 2026-11-29 report: a node's own line for a thread (a card line's waiting) and
+ * Walnut's answered check both moved that thread's state on one reply, and the check won. Every
+ * writer of a node's own lines notes what it spoke for (org/lines-spoken.ts), and the check reads
+ * that record at its list and at its write, so the node's line always wins for that reply.
+ */
+describe('the node\'s own line wins over the answered check for its reply', () => {
+  /** Every writer of a node's own thread lines, and the function that must note them. */
+  const LINE_WRITERS: Record<string, string> = {
+    'src/core/sessions/status-threads.ts': 'export async function applyThreadLines(',
+    'src/core/org/reply-card.ts': 'export async function applyReplyCards(',
+  }
+
+  it('each writer of a node\'s lines notes the threads they spoke for', () => {
+    for (const [f, head] of Object.entries(LINE_WRITERS)) {
+      const src = read(f)
+      const start = src.indexOf(head)
+      expect(start, f).toBeGreaterThan(0)
+      const body = src.slice(start, src.indexOf('\n}\n', start))
+      expect(body, f).toMatch(/noteLinesSpoken\(/)
+    }
+  })
+
+  it('every function that writes a line of the status answer\'s kind goes through applyThreadLines or applyReplyCards', () => {
+    // writeOwnThreads is the store's write for a node's own lines: only these two call it for lines.
+    const found = srcFiles('src').filter((f) => /\bwriteOwnThreads\(/.test(read(f)) && f !== 'src/core/org/threads-store.ts').sort()
+    expect(found, 'a new writer of a node\'s own lines: note them with noteLinesSpoken and list it in LINE_WRITERS').toEqual(['src/core/sessions/status-threads.ts'])
+  })
+
+  it('the check reads the record at its list and at its write', () => {
+    const src = read('src/core/org/thread-answered-check.ts')
+    const body = src.slice(src.indexOf('async function checkOnce('), src.indexOf('export function checkTurnAnswers('))
+    expect(body).toMatch(/readByNode\(answerCandidates\([^;]*linesSpokenSince\(taskId, replyMs\)\)/)
+    expect(body).toMatch(/markAnsweredGroup\(cur, ids, [^;]*linesSpokenSince\(taskId, replyMs\)\)/)
+    const group = src.slice(src.indexOf('export function markAnsweredGroup('), src.indexOf('export function markAnswered('))
+    expect(group).toMatch(/answerCandidates\(file, answer\.at, Date\.parse\(at\), spoken\)/)
+  })
+})
+
+/**
  * The class of the 2026-11-26 wrong mark: a small model's word alone changing what a card of his
  * shows. Every module that calls the fast model is listed with what its word can do. One whose YES
  * writes a card's state reads the model's quote against the text it judged (judge-line.ts

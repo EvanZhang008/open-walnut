@@ -15,6 +15,7 @@ import {
 } from '../../../src/core/org/thread-answered-check.js'
 import { cardView, listedForHim, sharedAnswers } from '../../../src/core/org/thread-view.js'
 import type { AnswerRow } from '../../../src/core/org/thread-answers.js'
+import { linesSpokenSince, noteLinesSpoken, resetLinesSpoken } from '../../../src/core/org/lines-spoken.js'
 
 const NODE = 'orchard-answered-node'
 const T0 = Date.now() - 60 * 60_000
@@ -69,6 +70,34 @@ describe('which threads a reply may answer', () => {
     const t = markAnswered(waiting, w.thread, reply(REAL, 20), at(21), at(19)).file.threads[0]
     expect(t).toMatchObject({ state: 'answered' })
     expect(t.messages[0].answer?.text).toBe(REAL)
+  })
+
+  // 2026-11-29, real use: a card line said waiting, and this check marked the thread answered from the same reply.
+  it('never one a line of the node spoke for since the reply, whatever the line said: at the list and at the write', () => {
+    const w = working()
+    const waiting = updateThread(w.f, w.thread, { state: 'pending' }, `task:${NODE}`, at(21), undefined, { line: true }).file
+    const spoken = new Set([w.thread])
+    expect(answerCandidates(waiting, at(20), Date.now(), spoken)).toEqual([])
+    const out = markAnsweredGroup(waiting, [w.thread], reply(REAL, 20), at(22), at(19), spoken)
+    expect(out.out.marked).toBeNull()
+    expect(out.file).toBe(waiting)
+    expect(out.file.threads[0].state).toBe('pending')
+    // Another thread's line does not shield it.
+    expect(answerCandidates(waiting, at(20), Date.now(), new Set(['th-0000aaaa'])).map((c) => c.thread.id)).toEqual([w.thread])
+  })
+
+  it('the record of what a node\'s lines spoke for: by node, from a time on, bounded', () => {
+    resetLinesSpoken()
+    noteLinesSpoken('node-a', ['th-1111aaaa', 'th-2222bbbb'], 1_000)
+    noteLinesSpoken('node-a', ['th-2222bbbb'], 5_000)
+    noteLinesSpoken('node-b', ['th-3333cccc'], 5_000)
+    expect([...linesSpokenSince('node-a', 0)].sort()).toEqual(['th-1111aaaa', 'th-2222bbbb'])
+    expect([...linesSpokenSince('node-a', 2_000)]).toEqual(['th-2222bbbb'])
+    expect([...linesSpokenSince('node-c', 0)]).toEqual([])
+    for (let i = 0; i < 100; i++) noteLinesSpoken('node-a', [`th-${String(i).padStart(8, '0')}`], 10_000 + i)
+    expect(linesSpokenSince('node-a', 0).size).toBeLessThanOrEqual(64)
+    expect(linesSpokenSince('node-a', 0).has('th-00000099')).toBe(true)
+    resetLinesSpoken()
   })
 
   it('never a reply written before his question, nor one he wrote on the thread after', () => {

@@ -37,6 +37,7 @@ import {
 import { linesThatAsked, noteLineAsks } from '../sessions/status-thread-asked.js';
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { replyTagNow } from './reply-card-switch.js';
+import { noteLinesSpoken } from './lines-spoken.js';
 import { openNotWaiting } from './thread-view.js';
 import { THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 
@@ -255,6 +256,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
       else if (read.unnamed.length) log.task.info('reply card lines: no thread named', { taskId: task.id, sessionId, unnamed: read.unnamed });
       return none;
     }
+    // The node spoke for these threads now, whatever each line comes to: Walnut's own judges leave them alone for this reply (lines-spoken.ts).
+    noteLinesSpoken(task.id, cards.flatMap((c) => (c.merge ? [c.thread, c.merge] : [c.thread])));
     const by = `task:${task.id}` as const;
     const applied: string[] = [];
     // Two lines of the reply named one thread, one of them by an id merged into it: one was written.

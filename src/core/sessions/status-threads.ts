@@ -486,6 +486,8 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
   const { reportAskOf, placeAsk } = await import('../org/thread-report-ask.js');
   // `asks` given: the task places its ask (or, asking nothing now, takes its places off).
   const ask = asks ? reportAskOf(asks) : undefined;
+  // The node spoke for these threads now: Walnut's own judges leave them alone for a reply no newer (org/lines-spoken.ts).
+  if (lines.length) (await import('../org/lines-spoken.js')).noteLinesSpoken(taskId, lines.map((l) => l.id));
   if (!lines.length && !opened.length && !marked && !joins && !checks && ask === undefined) return [];
   try {
     const { writeOwnThreads, readThreads } = await import('../org/threads-store.js');

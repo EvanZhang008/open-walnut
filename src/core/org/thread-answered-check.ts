@@ -148,16 +148,19 @@ function judgedUnseen(t: OrgThread, q: ThreadMessage, replyAt: string, hisLastAt
  * open and here (not moved, not snoozed), it reads new, working or waiting (a node's line that moved
  * it to answered or needs wins), or this check answered it lately and he has not reacted
  * (judgedUnseen, `rejudge`); he has not acknowledged its result, his question came before the reply,
- * no newer answer is on it, and he wrote nothing there since. The questions still waiting first, then
- * the rejudge ones, each newest first, so the list's cap never leaves a waiting question out for an
+ * no newer answer is on it, and he wrote nothing there since. Never one a line of the node spoke for
+ * since the reply (`spoken`, lines-spoken.ts: whatever the line said, working, waiting, answered,
+ * done, needs or a merge, the node's word wins; 2026-11-29, real use: a waiting line, then this check
+ * marked the thread answered from the same reply). The questions still waiting first, then the
+ * rejudge ones, each newest first, so the list's cap never leaves a waiting question out for an
  * answer already given. Pure.
  */
-export function answerCandidates(file: ThreadsFile, replyAt: string, nowMs: number = Date.now()): AnswerCandidate[] {
+export function answerCandidates(file: ThreadsFile, replyAt: string, nowMs: number = Date.now(), spoken: ReadonlySet<string> = new Set()): AnswerCandidate[] {
   const out: AnswerCandidate[] = [];
   let hisLastAt = '';
   for (const t of file.threads) for (const m of t.messages) if (m.at > hisLastAt) hisLastAt = m.at;
   for (const t of file.threads) {
-    if (t.closed || movedAway(t) || snoozedNow(t, nowMs) || ackHoldsResult(t)) continue;
+    if (t.closed || movedAway(t) || snoozedNow(t, nowMs) || ackHoldsResult(t) || spoken.has(t.id)) continue;
     const question = ownQuestionOf(t);
     if (!question || question.at >= replyAt) continue;
     const rejudge = !OUT_OF_SIGHT.has(t.state);
@@ -282,9 +285,9 @@ export interface AnsweredWrite { marked: string | null; merged: string[]; left: 
  * two threads. The kept thread is then titled by every question it holds (titledForAll). Nothing
  * changes when no thread is left to write. Pure.
  */
-export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[], answer: ThreadAnswer, at: string, since: string): { file: ThreadsFile; out: AnsweredWrite } {
+export function markAnsweredGroup(file: ThreadsFile, threadIds: readonly string[], answer: ThreadAnswer, at: string, since: string, spoken: ReadonlySet<string> = new Set()): { file: ThreadsFile; out: AnsweredWrite } {
   const none: AnsweredWrite = { marked: null, merged: [], left: [] };
-  const named = answerCandidates(file, answer.at, Date.parse(at))
+  const named = answerCandidates(file, answer.at, Date.parse(at), spoken)
     .filter((c) => threadIds.includes(c.thread.id) && !(c.thread.replyAt && c.thread.replyAt > since))
     .sort((a, b) => a.question.at.localeCompare(b.question.at));
   if (!named.length) return { file, out: none };
@@ -430,7 +433,11 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   const row = at >= 0 ? rows[at] : null;
   const prose = row ? replyProse(row.text) : null;
   if (!row || !prose) return 0;
-  const all = readByNode(answerCandidates(await store.readThreads(taskId), row.timestamp), rows, at);
+  // The threads a line of the node spoke for since this reply are the node's (lines-spoken.ts), read again at the write.
+  const { linesSpokenSince } = await import('./lines-spoken.js');
+  // A line written at or after the reply is the node's word on it (its own turn's lines come after its reply).
+  const replyMs = Date.parse(row.timestamp);
+  const all = readByNode(answerCandidates(await store.readThreads(taskId), row.timestamp, Date.now(), linesSpokenSince(taskId, replyMs)), rows, at);
   if (!all.length || judgedBefore(taskId, replyKey(row))) return 0;
   const listed = all.slice(0, LIST_MAX);
   if (all.length > listed.length) log.task.debug('thread answered check: more questions wait than one list holds', { taskId, listed: listed.length, waiting: all.length - listed.length });
@@ -446,7 +453,7 @@ async function checkOnce(taskId: string, sessionId: string, turnEndedMs: number,
   const now = new Date().toISOString();
   // A summary the node wrote after its status answer was stored (its next turn's thread_update) stays.
   const done = ids.length && Date.now() <= deadline ? await store.writeThreadsFor(taskId, (cur) => {
-    const r = markAnsweredGroup(cur, ids, answer, now, new Date(storedAtMs).toISOString());
+    const r = markAnsweredGroup(cur, ids, answer, now, new Date(storedAtMs).toISOString(), linesSpokenSince(taskId, replyMs));
     const kind = r.out.merged.length ? 'merged' as const : 'updated' as const;
     return { file: r.file, out: r.out, ...(r.out.marked ? { changed: { kind, threadId: r.out.marked } } : {}) };
   }) : null;
