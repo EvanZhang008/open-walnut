@@ -56,9 +56,13 @@ export interface StandDownStage extends TakeoverStage {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const iso = (t: number) => (Number.isFinite(t) ? new Date(t).toISOString() : String(t))
 const lastLines = (t: string, n: number) => t.trim().split('\n').slice(-n).join(' | ')
-/** A watch's line once it read A's stand-down (takeover.ts judgeTakeover), or once its copy says the experiment is off. */
+/**
+ * A watch's line once it read A's stand-down (takeover.ts judgeTakeover), or once its copy says the experiment is off:
+ * a running watch's state `off`, or a watch started after that copy came, which ends at once saying the copy has no
+ * section (commands/leader.ts takeoverPlace).
+ */
 const STOOD_DOWN = /stood down/
-const COPY_OFF = /leader_switch\.takeover is off in the leader's config/
+const COPY_OFF = /leader_switch\.takeover is off in the leader's config|has no leader_switch section the new leader would read/
 
 /**
  * B's watch pointer (standby-watch-files.ts), the file the batches' receive keeps beside the machine id of the env it
@@ -116,10 +120,11 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
   // The watch's log is appended to by every watch started there: its text is the running watch's lines only.
   let watchFrom = 0
   const watchText = async () => (watch ? ((await ioB.op('text', watch.log)) ?? '').slice(watchFrom) : '')
-  const startWatch = async () => {
+  // `offToo`: started after A's last batch with the experiment off reached B, its first read may be the copy's off.
+  const startWatch = async (offToo = false) => {
     watchFrom = ((await ioB.op('text', path.join(B.dir, 'leader-watch.log'))) ?? '').length
     watch = await ioB.op('startWatch', { dir: B.dir, standbyDir: B.standbyDir, env: B.env ?? {} })
-    await waitFor('the watch on B to watch', async () => /watching/.test(await watchText()), 60_000)
+    await waitFor('the watch on B to watch', async () => { const t = await watchText(); return /watching for/.test(t) || (offToo && COPY_OFF.test(t)) }, 60_000)
   }
   const stopWatch = async () => { if (watch) await ioB.op('stopKept', watch.handle).catch(() => {}); watch = null }
   const statusOf = async (): Promise<LeaderStatusJson | null> => ((await s.api(A, 'GET', '/api/leader/status').catch(() => null))?.json as LeaderStatusJson | null) ?? null
@@ -214,7 +219,7 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
         : `${label}: cut from A's links, B keeps its watch pointer (no batch reaches it), its watch reading the stand-down`, reaches ? gone : !gone,
         `${pointer} ${(await ioB.op('exists', pointer)) ? 'still there' : 'gone'}; B's copy at batch ${(await ioB.op('standbyStatus', B.standbyDir).catch(() => null))?.batch ?? '?'}`)
     }
-    if (way === 'leader-cut') await startWatch()
+    if (way === 'leader-cut') await startWatch(true)
     // The record read as a stand-down, or (A's last batch there first) the copy read with the experiment off: either way it begins nothing.
     const read = await waitFor('B\'s watch to read the stand-down', async () => { const l = lastLines(await watchText(), 1); return STOOD_DOWN.test(l) || COPY_OFF.test(l) }, 30_000, 1_000).then(() => true, () => false)
     c.add(`${label}: B's watch reads A's record as a stand-down (or its copy, from A's last batch, with the experiment off)`, read, lastLines(await watchText(), 2))
