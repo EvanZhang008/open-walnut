@@ -52,7 +52,6 @@ import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
 import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded } from './done-read.js';
-import { cardCheckNow } from './thread-one-matter.js';
 
 export const MAX_CARD_NUDGES = 2;
 /** A message of his older than this is not this turn's: its thread is the status question's to ask. */
@@ -93,13 +92,10 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 const period = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 
 /** The attributes a returned decision lacks, as the session writes them. */
-const RETURN_ATTRIBUTES = (): Record<CardLack, string> => ({
+const RETURN_ATTRIBUTES: Record<CardLack, string> = {
   since: 'since="what you did about his message"',
-  // threads_card_check: another decision about this matter is asked on this card (thread-return.ts returnLack).
-  decision: cardCheckNow()
-    ? 'decision="same" (this decision again) or "new" (another: asked on this card, its earlier result kept under it)'
-    : 'decision="same" (this decision again) or "new" (another: Walnut answers this thread and opens it as its own card)',
-});
+  decision: 'decision="same" (this decision again) or "new" (another: Walnut answers this thread and opens it as its own card)',
+};
 
 /**
  * Every text this check sends back, by what it names. `needs` passes the store's own refusal on
@@ -118,7 +114,7 @@ export const CARD_STOP_LINES = {
   close: (thread: string, why: string) => `${thread} was not closed. ${period(why)}${/\buser_words\b/.test(why) ? ' In a card line user_words is words="...".' : ''} Give it a line with its own state, or its line again with words="..." quoting him exactly.`,
   needs: (thread: string, why: string) => `the decision on ${thread} was not put to him. ${period(why)}${/\buser_kind\b/.test(why) ? ' In a card line user_kind is kind="..." and user_kind_why is why="...".' : ''}${/\boptions \[/.test(why) ? ' In a card line they are options="first; second", 2 to 5, the one you recommend first.' : ''} Its card line again, with that fixed.`,
   /** A decision the store would refuse because he wrote on the thread since it last waited, or it asked before (reply-card-decision.ts CardLineLacks): every attribute it lacks. */
-  returned: (thread: string, lacks: readonly CardLack[]) => `the decision on ${thread} was not put to him: ${lacks.includes('since') ? 'he wrote on it since it last waited on him' : 'it asked him a decision before'}. Its line again with ${lacks.map((l) => RETURN_ATTRIBUTES()[l]).join(' and ')}.`,
+  returned: (thread: string, lacks: readonly CardLack[]) => `the decision on ${thread} was not put to him: ${lacks.includes('since') ? 'he wrote on it since it last waited on him' : 'it asked him a decision before'}. Its line again with ${lacks.map((l) => RETURN_ATTRIBUTES[l]).join(' and ')}.`,
   /** A state line for a thread that waits on his decision: a line never ends one (reply-card.ts cardLines leaves it out). */
   waits: (thread: string) => `${thread} waits on his decision, and a state line does not end that: it was not written. If he has decided it or it needs him no more, settle it with thread_update {"id":"${thread}","state":"answered","reply":"<what he decided, or why it needs him no more, and what came of it>"}; if it still waits on him, give it no line.`,
   /** His message went to a thread the reply gave no line. */
