@@ -168,6 +168,7 @@ import { planSkipsForReveal, resolveSkips, turnStart, type RenderSkip, type Reso
 import { foldKey, openMessageFolds } from './message-fold';
 import { RenderSkipDivider } from './RenderSkipDivider';
 import { useReleaseOffscreenLayers } from './release-offscreen-layers';
+import { keepTiledProps } from '@/utils/webkit-layer-tiling';
 import { selectionInside } from './timeline-rows';
 import { publishRecallRows } from '@/components/chat/prompt-recall';
 import { Tab, TabList } from '@/components/controls';
@@ -6829,6 +6830,9 @@ export const SessionChatHistory = memo(function SessionChatHistory({ sessionId, 
         className="session-history"
         ref={containerRef}
         onClick={handleContainerClick}
+        // Mac WebKit: the content layer stays tiled from the first frame, so it never swaps and
+        // leaves its old surfaces in the app (utils/webkit-layer-tiling.ts).
+        {...keepTiledProps()}
         data-view-mode={stackMode ? 'stack' : 'linear'}
         {...(threadMap.shape ? { 'data-thread-map': threadMap.shape } : {})}
         {...(review.gutter ? { 'data-review-sidebar': review.gutter } : {})}

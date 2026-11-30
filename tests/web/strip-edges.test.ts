@@ -27,6 +27,7 @@ const OWN_SIDEWAYS_SCROLL: Record<string, string> = {
   'utils/page-find-geometry.ts': 'brings a find match into view in any scroller',
   'utils/overlay-exit.ts': 'puts back the scroll an overlay saved',
   'utils/code-block-actions.ts': 'keeps a code block and its line rail scrolled together',
+  'utils/webkit-layer-tiling.ts': 'keeps a session history at its left edge, away from its hidden wide line',
   'pages/hold-strip-animation.ts': 'puts back scroll positions after an animation',
   'pages/useHomeKeyboard.ts': 'brings a board column into view',
   'components/sessions/SessionChatHistory.tsx': 'brings a thread card into view',

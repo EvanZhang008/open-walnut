@@ -147,6 +147,8 @@ const SLOT = 'an empty slot or measuring box: it holds no painted words';
 const HEADER = 'a header or bar: no painter marks its words';
 /** Hides nothing a painter marks (thread marks, pins, comments, find), with why. */
 const NO_PAINTED_WORDS: Record<string, string> = {
+  // The session history's hidden 2049 px line that keeps its WebKit layer tiled (utils/webkit-layer-tiling.ts): empty content, no words.
+  'web/src/styles/globals.css :: .session-history[data-keep-tiled]::after': 'an empty 1 px line that only widens the layer: no words a painter marks',
   // A search result's "·" before the word that starts a wrapped line: a separator, never words.
   'web/src/styles/badge.css :: .todo-search-results .todo-item-content[data-search-meta] > .todo-item-title-row > [data-line-start][data-line-start]::before': 'the "·" separator of a wrapped search line: no words a painter marks',
   // A status card's "·" before the word that starts its wrapped meta line (meta-line-fit.ts).

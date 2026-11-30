@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { rowsToRelease } from '../../web/src/components/sessions/release-offscreen-layers';
 import { isMacDesktopWebKit, isWebKitEngine } from '../../web/src/utils/webkit-engine';
+import { KEEP_TILED_ATTR, backToLeftEdge, keepTiledProps } from '../../web/src/utils/webkit-layer-tiling';
 
 // The view: top edge at 100 (a 1200x800 window's session column).
 const VIEW_TOP = 100;
@@ -93,5 +94,68 @@ describe('every streaming session history drops its old layer surfaces', () => {
   it('lists no history that is gone', () => {
     const seen = new Set(rendering.map((r) => r.rel));
     expect([...NO_STREAM.keys()].filter((k) => !seen.has(k))).toEqual([]);
+  });
+});
+
+/**
+ * WebKit keeps the old layer, with its surface or its tiles, each time a composited layer crosses
+ * 2048 CSS px and swaps between one surface and tiles (graphics-leak round 5, 2026-11-30: a session
+ * column about 2000 px tall left 13 surfaces, 71 MB, after eight window resizes; none with the
+ * history kept tiled). webkit-layer-tiling.ts keeps every session history's content layer tiled
+ * from its first frame on Mac desktop WebKit: the mark in its render, a hidden line wider than
+ * 2048 px in globals.css, and a guard against sideways scroll.
+ */
+describe('every session history keeps its content layer tiled in Mac WebKit', () => {
+  const css = fs.readFileSync(path.join(WEB_SRC, 'styles/globals.css'), 'utf8');
+  const rule = (sel: string) => {
+    const at = css.indexOf(`${sel} {`);
+    return at < 0 ? '' : css.slice(at, css.indexOf('}', at));
+  };
+
+  it('marks the history on Mac desktop WebKit only, with the sideways guard', () => {
+    const mac = keepTiledProps(SAFARI_MAC, 0);
+    expect(mac[KEEP_TILED_ATTR]).toBe('');
+    expect(mac.onScroll).toBe(backToLeftEdge);
+    expect(keepTiledProps(CHROME_MAC, 0)).toEqual({});
+    expect(keepTiledProps(SAFARI_MAC, 5)).toEqual({});
+    expect(keepTiledProps(IPHONE, 5)).toEqual({});
+  });
+
+  it('puts a sideways scroll back to the left edge, and leaves an unscrolled box alone', () => {
+    const box = { scrollLeft: 1600 };
+    backToLeftEdge({ currentTarget: box as unknown as HTMLElement });
+    expect(box.scrollLeft).toBe(0);
+    let writes = 0;
+    const still = { get scrollLeft() { return 0; }, set scrollLeft(_v: number) { writes++; } };
+    backToLeftEdge({ currentTarget: still as unknown as HTMLElement });
+    expect(writes).toBe(0);
+  });
+
+  it('renders the mark with the history scroller itself, from its first render', () => {
+    const text = fs.readFileSync(path.join(WEB_SRC, 'components/sessions/SessionChatHistory.tsx'), 'utf8');
+    const at = text.indexOf('className="session-history"\n');
+    expect(at).toBeGreaterThan(0);
+    // The scroller's own opening tag: from its class to the first line that closes the tag.
+    const tag = text.slice(at, text.indexOf('\n      >\n', at));
+    expect(tag).toContain('ref={containerRef}');
+    expect(tag).toContain('{...keepTiledProps()}');
+    // The scroller takes no onScroll of its own that the guard's would replace, or the reverse.
+    expect(tag).not.toMatch(/\bonScroll=/);
+  });
+
+  it('gives the marked history a hidden line wider than 2048 px that adds nothing to its height', () => {
+    const line = rule(`.session-history[${KEEP_TILED_ATTR}]::after`);
+    expect(line).not.toBe('');
+    const width = Number(/\bwidth:\s*(\d+)px/.exec(line)?.[1]);
+    expect(width).toBeGreaterThan(2048);
+    expect(line).toMatch(/\bheight:\s*1px/);
+    expect(line).toMatch(/margin-top:\s*calc\(-1px - var\(--timeline-gap\)\)/);
+    expect(line).toMatch(/visibility:\s*hidden/);
+    expect(line).toMatch(/flex:\s*none/);
+    // The line is out of reach only while the history cannot be scrolled sideways.
+    const box = rule('.session-history');
+    expect(box).toMatch(/overflow-x:\s*hidden/);
+    expect(box).toMatch(/display:\s*flex/);
+    expect(box).toMatch(/--timeline-gap:/);
   });
 });
