@@ -129,7 +129,7 @@ export function createHandoverGate(d: HandoverGateDeps) {
           if (host === target) continue
           const key = `${host}\0${id}`
           watch(host)
-          if (stopConfirmed(d.view(host), id, droppedAt.get(key), (v) => reported(v, d.now()))) { told.get(id)!.delete(host); noteBackendStopConfirmed(id, host, d.home); continue }
+          if (stopConfirmed(d.view(host), id, droppedAt.get(key), (v) => reported(v, d.now()))) { told.get(id)!.delete(host); noteBackendStopConfirmed(id, host, d.home, { forget: true }); continue }
           // Out of reach for the lease and the margin: it stopped the plugin by itself (replica/plugin-backends.ts), and a
           // machine that comes back finds its spec no longer names it.
           if (leaseOver(host)) { told.get(id)!.delete(host); noteBackendStopConfirmed(id, host, d.home); d.log?.('info', 'plugin backend: a machine did not answer for the lease, its plugin counts as stopped', { pluginId: id, host }); continue }

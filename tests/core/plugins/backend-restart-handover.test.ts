@@ -7,7 +7,7 @@
  * while the first may still run it. Fake machines, a fake clock; the record is the real file.
  */
 import { describe, expect, it } from 'vitest'
-import { backendNamedUnconfirmed } from '../../../src/core/plugins/backend-record.js'
+import { backendNamedUnconfirmed, backendPlacedEver, backendRecordNamesAny, backendRecordOf, noteBackendHeld, noteBackendNamed, noteBackendStopConfirmed, noteBackendWroteSecret } from '../../../src/core/plugins/backend-record.js'
 import { world } from './backend-handover-world.js'
 
 describe('a handover mid-flight and the leader\'s memory', () => {
@@ -102,5 +102,44 @@ describe('a handover mid-flight and the leader\'s memory', () => {
     expect(w.leaderRuns.has('p')).toBe(true)
     await w.runner.look()
     expect(w.leaderRuns.has('p')).toBe(true)
+  })
+
+  // Review round 3, N8: the record entry a handover made does not outlive the handover.
+  it('a full round trip leaves no record entry, so with the experiment off the settle-only routes are not kept', async () => {
+    const w = world(['p'])
+    w.placed.set('p', 'h')
+    await w.runner.look(); await w.runner.look()
+    // While it runs there, the record says so.
+    expect(backendPlacedEver('p', w.home)).toBe(true)
+    w.placed.delete('p')
+    await w.runner.look(); w.tick(); await w.runner.look()
+    expect(w.leaderRuns.has('p')).toBe(true)
+    expect(backendRecordOf('p', w.home)).toBeNull()
+    expect(backendPlacedEver('p', w.home)).toBe(false)
+    // The runner turns the settle-only routes on only while the record names any plugin (backend-runner.ts keepSettles).
+    expect(backendRecordNamesAny(w.home)).toBe(false)
+  })
+
+  it('a hold (a credential written on the machine) is never forgotten by a confirmed stop', () => {
+    const w = world(['p'])
+    noteBackendHeld('p', 'h', w.home)
+    noteBackendNamed('p', 'h', w.home)
+    noteBackendWroteSecret('p', 'h', w.home)
+    noteBackendStopConfirmed('p', 'h', w.home, { forget: true })
+    expect(backendRecordOf('p', w.home)).toMatchObject({ host: 'h', wroteSecretAt: expect.any(String) })
+  })
+
+  it('a machine that did not answer for the lease is counted stopped, but the record keeps its host so its late reports can still settle', () => {
+    const w = world(['p'])
+    noteBackendNamed('p', 'h', w.home)
+    noteBackendStopConfirmed('p', 'h', w.home)
+    expect(backendRecordOf('p', w.home)).toMatchObject({ host: 'h' })
+  })
+
+  it('placed on another machine while the first still owes its confirmation: the record keeps naming the first', () => {
+    const w = world(['p'])
+    noteBackendNamed('p', 'a', w.home)
+    noteBackendHeld('p', 'h', w.home)
+    expect(backendNamedUnconfirmed(w.home).get('p')).toEqual(['a'])
   })
 })

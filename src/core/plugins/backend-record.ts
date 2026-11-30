@@ -109,7 +109,8 @@ export function noteBackendHeld(pluginId: string, host: string, home: string = W
   if (e && e.host === host) return
   // Held for another machine now: a credential written on the first one still stands.
   if (e?.wroteSecretAt) return
-  entries[pluginId] = { host, heldAt: new Date().toISOString() }
+  // A machine named the plugin before that has not confirmed a stop yet is still owed: it stays named.
+  entries[pluginId] = { host, heldAt: new Date().toISOString(), ...(e?.named?.length ? { named: e.named } : {}) }
   save(home, entries)
 }
 
@@ -144,13 +145,21 @@ export function noteBackendNamed(pluginId: string, host: string, home: string = 
   save(home, entries)
 }
 
-/** `host` confirmed it stopped `pluginId` (or its lease ran out): it is no longer owed. */
-export function noteBackendStopConfirmed(pluginId: string, host: string, home: string = WALNUT_HOME): void {
+/**
+ * `host` confirmed it stopped `pluginId` (or its lease ran out): it is no longer owed. `forget`: it confirmed in its own
+ * report (the clean end of a handover), so when nothing else is owed and no hold stands (a credential it wrote, a sign-in
+ * lifted), the handover leaves nothing in the record: no entry, so the leader keeps no settle-only routes for it with the
+ * experiment off (review round 3, N8). A machine that only ran out its lease keeps its entry: its late reports still settle.
+ */
+export function noteBackendStopConfirmed(pluginId: string, host: string, home: string = WALNUT_HOME, o: { forget?: boolean } = {}): void {
   const e = entriesOf(home)[pluginId]
   if (!e?.named?.includes(host)) return
   const { named: _was, ...rest } = e
   const left = e.named.filter((h) => h !== host)
-  save(home, { ...entriesOf(home), [pluginId]: left.length ? { ...rest, named: left } : rest })
+  const entries = { ...entriesOf(home) }
+  if (!left.length && o.forget && !e.wroteSecretAt && !e.signedInHereAt) delete entries[pluginId]
+  else entries[pluginId] = left.length ? { ...rest, named: left } : rest
+  save(home, entries)
 }
 
 /** The machines each plugin was named to that have not confirmed a stop (read back after a restart). */
