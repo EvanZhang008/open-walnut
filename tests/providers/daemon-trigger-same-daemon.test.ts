@@ -32,6 +32,7 @@ import { updateConfig, getConfig } from '../../src/core/config-manager.js'
 import { linkTarget } from '../../src/core/hosts/link.js'
 import { HOST_PROFILES_DIR, readHostProfile } from '../../src/core/hosts/host-profile.js'
 import { __setSshResolverForTest, _resetSameDaemonRecordForTest } from '../../src/core/hosts/same-daemon-record.js'
+import { MISMATCH_GRACE_MS, _resetSameDaemonMismatchForTesting } from '../../src/providers/same-daemon-mismatch.js'
 
 const NET_KEY = 'b'.repeat(64)
 /** What `ssh -G <name>` answers, by name (no real ~/.ssh): each name resolves to itself unless set here. */
@@ -389,7 +390,11 @@ describe('two aliases of one daemon push one trigger set', () => {
     expect(await recorded('studio')).toEqual([])
   })
 
-  it('a recorded pair up on two different processes is refused and dropped', async () => {
+  // 2026-11-30: a daemon update left one alias's link on the exited instance for a second; split at
+  // once, the pair pushed two names and the host's service restarted mid-probation. A mismatch splits
+  // a recorded pair once it lasts (same-daemon-mismatch.ts).
+  it('a recorded pair up on two different processes is kept as one while that is new, then refused and dropped', async () => {
+    _resetSameDaemonMismatchForTesting()
     const ssh = await connect('studio')
     const net = await connect('studio-net')
     expect(await recorded('studio')).toEqual(['studio-net'])
@@ -400,8 +405,18 @@ describe('two aliases of one daemon push one trigger set', () => {
     await net.connectDirect(`ws://127.0.0.1:${other.port}`)
     await net.pushTriggersNow()
     expect(ssh.connected && net.connected).toBe(true)
-    expect(await sameDaemonHosts('studio-net')).toEqual(['studio-net'])
-    expect(await sameDaemonHosts('studio')).toEqual(['studio'])
+    const t0 = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => t0)
+    try {
+      expect(await sameDaemonHosts('studio-net')).toEqual(['studio', 'studio-net'])
+      expect(await recorded('studio')).toEqual(['studio-net'])
+      // It lasts: two daemons after all.
+      clock.mockImplementation(() => t0 + MISMATCH_GRACE_MS)
+      expect(await sameDaemonHosts('studio-net')).toEqual(['studio-net'])
+      expect(await sameDaemonHosts('studio')).toEqual(['studio'])
+    } finally {
+      clock.mockRestore()
+    }
     await waitFor(async () => (await recorded('studio')).length === 0 && (await recorded('studio-net')).length === 0)
   })
 

@@ -204,9 +204,43 @@ const roundClock = new Map<string, number>()
 /** The row-set kinds' own state loads, for priming the clock at a boot (primeCopyRoundClock). */
 const roundClockLoads = new Map<string, () => Promise<RowSetState>>()
 
-function noteRoundComplete(kind: string, asOf: number): void {
+function noteRoundComplete(kind: string, asOf: number, heard = true): void {
   if (!Number.isFinite(asOf) || asOf <= 0) return
   if (asOf > (roundClock.get(kind) ?? 0)) roundClock.set(kind, asOf)
+  if (heard) {
+    roundHeardAt.set(kind, Date.now())
+    for (const fn of [...roundWaiters]) fn(kind)
+  }
+}
+
+/**
+ * When this process last heard a round of each kind proven whole (this machine's clock; never from
+ * a boot's priming): after it, every row here holds the leader's version as of that round. A host's
+ * session side reads it before it attaches its own sessions again (host-judged-lines.ts), so the
+ * leader's latest word on each (a session it took back) is here first.
+ */
+const roundHeardAt = new Map<string, number>()
+const roundWaiters = new Set<(kind: string) => void>()
+
+/** Has this side ever held a whole round of `kind` (heard here, or primed from its saved state at boot)? */
+export function copyRoundKnown(kind: string): boolean {
+  return roundClock.has(kind)
+}
+
+export function copyRoundHeardAt(kind: string): number | null {
+  return roundHeardAt.get(kind) ?? null
+}
+
+/** Settles true once a round of `kind` is proven whole after `since` (this clock), false after `withinMs`. */
+export function copyRoundHeardSince(kind: string, since: number, withinMs: number): Promise<boolean> {
+  if ((roundHeardAt.get(kind) ?? 0) > since) return Promise.resolve(true)
+  return new Promise<boolean>((resolve) => {
+    const done = (ok: boolean) => { clearTimeout(timer); roundWaiters.delete(fn); resolve(ok) }
+    const fn = (k: string) => { if (k === kind) done(true) }
+    const timer = setTimeout(() => done(false), Math.max(0, withinMs))
+    timer.unref?.()
+    roundWaiters.add(fn)
+  })
 }
 
 /** The copies' age (the oldest completed round of every kind that has one), or null when none completed. */
@@ -226,7 +260,7 @@ export async function primeCopyRoundClock(): Promise<void> {
   await Promise.all([...roundClockLoads.entries()].map(async ([kind, load]) => {
     try {
       const s = await load()
-      if (!roundClock.has(kind)) noteRoundComplete(kind, s.asOf)
+      if (!roundClock.has(kind)) noteRoundComplete(kind, s.asOf, false)
     } catch { /* no state yet */ }
   }))
 }
@@ -481,4 +515,5 @@ export function _resetFollowerKindsForTesting(): void {
 /** Tests only. */
 export function _resetCopyRoundClockForTesting(): void {
   roundClock.clear()
+  roundHeardAt.clear()
 }

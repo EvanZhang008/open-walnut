@@ -14,7 +14,13 @@
  * noteLeaderDisown, on disk), so this one sweep sees every member: at a failed start's release, at
  * boot, after a copy that kept one, and on a clock. A row whose session is alive here stays this
  * host's whatever the leader says: a start claims it, the runner holds it, or the runtime still owns
- * its CLI.
+ * its CLI. The one exception to the last: a leader's word that a copy round proven whole after it
+ * was noted still holds (check.wholeRoundSince; the round that brought it counts once it ends). The
+ * leader took such a session back for good (a host that ran no session side:
+ * session-channel/host-sessions-off.ts) and runs its CLI itself; kept here, the host's session side
+ * would judge that CLI beside the leader (round 2 review of 2026-11-30's fix). What keeps a row this
+ * host's own session in a start's race (a copy from before the leader's newer version) is the start's
+ * claim and the runner's hold, which come first, not the round.
  */
 import type { SessionRecord } from '../types.js'
 
@@ -23,21 +29,29 @@ export interface HoldCheck {
   runnerHolds(sid: string): boolean
   /** The runtime's word on `sid`'s CLI: alive, dead, or null when it could not be asked. */
   runtimeAlive(sid: string): Promise<boolean | null>
+  /** Was a copy round proven whole after `at` (this machine's clock)? Absent: never. */
+  wholeRoundSince?(at: number): boolean
 }
 
-/** Is `row`'s session alive on this host (so the row stays this host's)? Unknown reads as yes. */
-export async function heldOnThisHost(row: SessionRecord, check: HoldCheck): Promise<boolean> {
+/**
+ * Is `row`'s session alive on this host (so the row stays this host's)? Unknown reads as yes.
+ * `disownAt`: when this host noted the leader's version that disowns it (session-db.ts).
+ */
+export async function heldOnThisHost(row: SessionRecord, check: HoldCheck, disownAt?: number): Promise<boolean> {
   const sid = row.claudeSessionId
   const { isClaimed } = await import('./starting-claims.js')
   if (isClaimed(sid)) return true
   try { if (check.runnerHolds(sid)) return true } catch { return true }
+  // The leader's word, unchanged over a whole round since: its session, whatever runs here.
+  try { if (disownAt !== undefined && check.wholeRoundSince?.(disownAt)) return false } catch { /* read as before */ }
   // An ACP worker lives in the runtime by its runtime id, and a reaped one still resumes there.
   if (row.acpRuntimeId) return true
   try { return (await check.runtimeAlive(sid)) !== false } catch { return true }
 }
 
 export interface StrandedSweepOptions {
-  held(row: SessionRecord): Promise<boolean>
+  /** `disownAt`: when the leader's disowning version was noted here. */
+  held(row: SessionRecord, disownAt?: number): Promise<boolean>
   /** The rows given back (the emitter forgets them as own). */
   onHandedBack?(sids: string[]): void
   log?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
@@ -50,7 +64,7 @@ export async function handBackStrandedRows(o: StrandedSweepOptions, only?: strin
   for (const c of db.ownRowsTheLeaderDisowns()) {
     const sid = c.row.claudeSessionId
     if (only !== undefined && sid !== only) continue
-    if (await o.held(c.row)) continue
+    if (await o.held(c.row, c.at)) continue
     if (db.handOwnRowBack(sid, c.key)) back.push(sid)
   }
   if (back.length > 0) {

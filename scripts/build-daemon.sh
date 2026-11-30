@@ -259,6 +259,7 @@ SOURCES=(
   src/providers/daemon-command-drain.ts
   src/providers/demo-daemon-quiesce-core.ts
   src/providers/daemon-restart-mark.ts
+  src/providers/daemon-self-restart.ts
   src/providers/daemon-cron-supervision.ts
   src/providers/daemon-cron-store.ts
   src/providers/daemon-cron-controller.ts

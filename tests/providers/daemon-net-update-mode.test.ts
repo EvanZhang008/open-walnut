@@ -83,6 +83,12 @@ describe('decideNetUpdate with a switch of the mode due', () => {
     expect(decideNetUpdate(facts({ modeDue: true, ...young }))).toMatchObject({ go: true })
     expect(decideNetUpdate(facts({ running: OLD, ...young }))).toMatchObject({ go: false, skip: 'recent' })
   })
+  // 2026-11-30: a rollback put the old build back as a plain daemon on a one-service host (no
+  // session side); the switch back waited 2 h for the gap while every session there was refused.
+  it('a switch of the mode due with another build running (a rollback) does not wait for the gap either', () => {
+    const young = { daemonAgeMs: 60_000, minGapMs: 7_200_000 }
+    expect(decideNetUpdate(facts({ running: OLD, modeDue: true, ...young }))).toMatchObject({ go: true })
+  })
 })
 
 describe('NetDaemonUpdater carries the mode', () => {

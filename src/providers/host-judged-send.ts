@@ -17,7 +17,8 @@
  *   refused    the host answered no three times in a row: the rows that would run park here with the
  *              host's reason (a person retries them); a link that fails is never a refusal
  *   disowned   the host answers that it does not own the session, outside any hand-over (its store lost
- *              the row, it gave the row back): no refusal either. Asked once more (confirmHostDisowns),
+ *              the row, it gave the row back), or that its session routes are not up (host-api.ts
+ *              hostHoldsNone): no refusal either. Asked once more (confirmHostDisowns),
  *              a second no takes the session back as the leader's, at rest, and its lines go by the
  *              leader's next delivery, which hands it over again with the claim (host-resume.ts)
  *   folder     a send that wakes the CLI at rest on its host makes its folder ready here first
@@ -37,7 +38,7 @@ import { judgingHostOf } from '../core/sessions/judge-of.js'
 import { heldOf } from '../core/sessions/handed-holds.js'
 import type { QueuedLine } from '../core/session-channel/host-api.js'
 import type { QueuedMessage } from '../core/session-queue-store.js'
-import { NOT_OWN_SESSION } from '../core/session-channel/host-api.js'
+import { hostHoldsNone } from '../core/session-channel/host-api.js'
 import { hostTryLevel } from '../core/session-channel/leader-links.js'
 import { askHostOwns, handOverPending, takeSessionBack } from './host-handover.js'
 import { prepareHostSessionFolder } from './session-folder-prep.js'
@@ -266,9 +267,10 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
     await taken.putBack()
     // A hand-over of it began while this send was out: the host does not own it yet, which is no
     // refusal; the lines wait for the hand-over's end.
-    if (a.error === NOT_OWN_SESSION && handOverPending(sid)) { waitForHandOver(sid, o); return }
-    // The host does not hold it: never a refusal. Asked again; a second no takes it back here.
-    if (a.error === NOT_OWN_SESSION) {
+    if (hostHoldsNone(a.error) && handOverPending(sid)) { waitForHandOver(sid, o); return }
+    // The host does not hold it (or runs no session side): never a refusal. Asked again; a second
+    // no takes it back here.
+    if (hostHoldsNone(a.error)) {
       if (o.kick) keepKick(sid, o)
       void confirmHostDisowns(sid, host).then((back) => { if (!back && judgingHostOf(sid) === host) scheduleRedeliver(sid) })
       return
@@ -343,7 +345,8 @@ function waitForHandOver(sid: string, o: DeliverOpts): void {
   log.session.info('host-run session: its lines wait here until its host answers the hand-over', { sessionId: sid })
 }
 
-const confirming = new Set<string>()
+/** The confirmation running for a session: every caller of that session waits on the same one. */
+const confirming = new Map<string, Promise<boolean>>()
 
 /** How long before the host is asked again whether it owns a session it said it does not (tests shorten it). */
 function disownConfirmMs(): number {
@@ -352,15 +355,22 @@ function disownConfirmMs(): number {
 }
 
 /**
- * `host` answered that it does not own `sid` (a send, an interrupt, a runner call), outside any
- * hand-over. Asked once more a moment later (askHostOwns); a second no takes the session back as
- * the leader's, at rest (host-handover.ts takeSessionBack). Every answer of that class comes here.
+ * `host` answered that it may not hold `sid` (a send, an interrupt, a runner call; host-api.ts
+ * hostHoldsNone: it says so, or its session routes are not up), outside any hand-over. Asked once
+ * more a moment later (askHostOwns); a second no takes the session back as the leader's, at rest
+ * (host-handover.ts takeSessionBack), so its lines go by the leader's own delivery instead of
+ * parking (2026-11-30: a host rolled back to a plain daemon refused every line of its sessions for
+ * good). Routes not up are a no only from a host with no session side, or once that lasts with no
+ * CLI of it there (host-sessions-off.ts): a one-service host's start or stop window is no answer,
+ * and the lines are offered again later. Every answer of that class comes here; a caller while one
+ * runs waits on that one.
  * True: taken back.
  */
-export async function confirmHostDisowns(sid: string, host: string): Promise<boolean> {
-  if (!sid || confirming.has(sid) || handOverPending(sid) || judgingHostOf(sid) !== host) return false
-  confirming.add(sid)
-  try {
+export function confirmHostDisowns(sid: string, host: string): Promise<boolean> {
+  if (!sid || handOverPending(sid) || judgingHostOf(sid) !== host) return Promise.resolve(false)
+  const running = confirming.get(sid)
+  if (running) return running
+  const p = (async () => {
     await new Promise((r) => setTimeout(r, disownConfirmMs()))
     if (handOverPending(sid) || judgingHostOf(sid) !== host) return false
     if ((await askHostOwns(sid, host)) !== false) return false
@@ -368,9 +378,9 @@ export async function confirmHostDisowns(sid: string, host: string): Promise<boo
     log.session.warn('host-run session: its host does not hold it any more; it is the leader\'s again, and its next delivery hands it over again', { sessionId: sid, host })
     await takeSessionBack(sid, host)
     return true
-  } finally {
-    confirming.delete(sid)
-  }
+  })().finally(() => { confirming.delete(sid) })
+  confirming.set(sid, p)
+  return p
 }
 
 /** The hand-over of `sid` ended with the host having it: what waited for it goes now. */

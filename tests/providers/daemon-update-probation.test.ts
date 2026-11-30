@@ -21,7 +21,7 @@ import { answerOfRecord, LAUNCHED, launcherScript, PROBATION_BUSY, readNetUpdate
 import { parseProbing, PROBATION_GRACE_SECONDS, PROBATION_SECONDS, PROBATION_STARTING_NAME, PROBATION_STARTING_SECONDS, probationRecordLines, probingCheckScript } from '../../src/providers/daemon-update-probation.js'
 import { servicePreamble } from '../../src/providers/daemon-update-shell.js'
 import { judgeUpdateRecord } from '../../src/providers/daemon-update-readback.js'
-import { createServiceStubs, type ServiceStubs } from '../helpers/service-stubs.js'
+import { createServiceStubs, psLooks, swapDaemon, type ServiceStubs } from '../helpers/service-stubs.js'
 import { endRecordedProbations } from '../helpers/probation-cleanup.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-update-probation-')))
@@ -102,28 +102,12 @@ async function probationRuns(o: Partial<UpdateTailOptions> = {}): Promise<void> 
  * Another daemon of the new build in its place, as systemd's Restart= brings one back: the new
  * one first, so no look of the probation (a loaded machine stretches every step) falls between.
  */
-function restart(): void {
-  const next = spawn('sleep', ['300'], { detached: true, stdio: 'ignore' })
-  next.unref()
-  extraPids.push(next.pid!)
-  const old = daemonPid()
-  fs.writeFileSync(path.join(stubs.state, 'jobpid'), `${next.pid}\n`)
-  fs.writeFileSync(path.join(stubs.runtime, 'daemon.pid'), `${next.pid}\n`)
-  process.kill(old, 'SIGKILL')
+function restart(o: Parameters<typeof swapDaemon>[1] = {}): void {
+  extraPids.push(swapDaemon(stubs, o))
 }
 
-/**
- * The probation's looks at a daemon, as they happen: each look that finds one serving asks `ps` for
- * the age of the pid it read (t_up's t_pstart), so a `ps` first on PATH writes down which pid each
- * look saw and hands on to the real one. Put in place before the probation starts (a shell keeps
- * the path of a command it ran).
- */
-function looksAt(): (pid: number) => number {
-  const said = path.join(work, 'ps-calls')
-  const rest = stubs.env.PATH.split(':').filter((dir) => dir !== stubs.bin).join(':')
-  fs.writeFileSync(path.join(stubs.bin, 'ps'), `#!/bin/sh\necho "$*" >> '${said}'\nPATH='${rest}' exec ps "$@"\n`, { mode: 0o755 })
-  return (pid) => (fs.existsSync(said) ? fs.readFileSync(said, 'utf8').split('\n').filter((l) => l === `-o etime= -p ${pid}`).length : 0)
-}
+/** The probation's looks at a daemon, as they happen (service-stubs.ts psLooks). */
+const looksAt = (): ((pid: number) => number) => psLooks(stubs, work)
 
 describe('the probation of a service update that came to serve', () => {
   it('a new daemon that dies inside its probation is followed by the config from before, and its build is written down', async () => {
@@ -163,6 +147,34 @@ describe('the probation of a service update that came to serve', () => {
     }, { timeout: 45_000, interval: 250 })
     expect(fs.readFileSync(failedFile(), 'utf8').split('\n')[2]).toMatch(/^the new daemon stopped and was started again 2 times within \d+ s of its probation/)
   }, 180_000)
+
+  // 2026-11-30: a service that restarted itself on purpose 23 s into its probation (the leader
+  // changed its own follower spec) was read as a crash and rolled the host back to a plain daemon.
+  it('a daemon that restarts itself on purpose (its note names the instance that left) is followed; restarts with no note still put it back', async () => {
+    const { previousUnit, newUnit } = updated()
+    fs.writeFileSync(path.join(stubs.runtime, 'daemon.instance'), 'inst-0\n')
+    const looks = looksAt()
+    await probationRuns()
+    restart({ instance: 'inst-1', selfRestartOf: 'inst-0' })
+    const first = daemonPid()
+    await vi.waitFor(() => expect(looks(first)).toBeGreaterThanOrEqual(2), { timeout: 45_000, interval: 100 })
+    restart({ instance: 'inst-2', selfRestartOf: 'inst-1' })
+    const second = daemonPid()
+    await vi.waitFor(() => expect(looks(second)).toBeGreaterThanOrEqual(2), { timeout: 45_000, interval: 100 })
+    expect(fs.readFileSync(unit(), 'utf8')).toBe(newUnit)
+    expect(fs.existsSync(failedFile())).toBe(false)
+    // Two more with no note of their own (the last note names inst-1, not the daemon that left): a crash loop.
+    restart({ instance: 'inst-3' })
+    const third = daemonPid()
+    await vi.waitFor(() => expect(looks(third)).toBeGreaterThanOrEqual(2), { timeout: 45_000, interval: 100 })
+    expect(fs.existsSync(failedFile())).toBe(false)
+    restart({ instance: 'inst-4' })
+    await vi.waitFor(() => {
+      expect(fs.readFileSync(unit(), 'utf8')).toBe(previousUnit)
+      expect(fs.existsSync(failedFile())).toBe(true)
+    }, { timeout: 45_000, interval: 250 })
+    expect(fs.readFileSync(failedFile(), 'utf8').split('\n')[2]).toMatch(/^the new daemon stopped and was started again 2 times within \d+ s of its probation/)
+  }, 240_000)
 
   // 2026-11-11: the tail writes the probation's pid at the detach, before its sh ran a line, and on a
   // loaded runner the case's first restart came before the probation's first look. That look took

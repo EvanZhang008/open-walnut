@@ -25,6 +25,40 @@ export const HOST_SESSIONS_OFF = 'host_runs_sessions_off'
 export const NOT_OWN_SESSION = 'not_own_session'
 
 /**
+ * May a host's answer to a command for one session (send, interrupt, call; never a start) mean the
+ * host holds none of that session? It says so (NOT_OWN_SESSION), or its session routes are not up
+ * (HOST_SESSIONS_OFF). Never a refusal: the caller asks again (host-judged-send.ts
+ * confirmHostDisowns), and that ask decides. NOT_OWN_SESSION is a no; HOST_SESSIONS_OFF is a no only
+ * from a host with no session side at all (a daemon rolled back to a plain one, 2026-11-30): a
+ * one-service host answers it for a few seconds of every start and stop while its runtime still runs
+ * the CLIs it judges (host-sessions-off.ts). Every leader-side check of such an answer asks this or
+ * hostSessionsOff (tests/core/session-channel/host-holds-none-ratchet.test.ts).
+ */
+export function hostHoldsNone(error: unknown): boolean {
+  return error === NOT_OWN_SESSION || error === HOST_SESSIONS_OFF
+}
+
+/** Is it the "session routes not up" answer (hostHoldsNone's second code), which only a second look reads as none? */
+export function hostSessionsOff(error: unknown): boolean {
+  return error === HOST_SESSIONS_OFF
+}
+
+/** A call on a session the host refused (leader-side.ts callHost): its words stay `<member> on <host>: <error>`. */
+export class HostCallError extends Error {
+  constructor(readonly member: string, readonly host: string, readonly error: string) {
+    super(`${member} on ${host}: ${error}`)
+    this.name = 'HostCallError'
+  }
+}
+
+/** hostHoldsNone, read from a call's throw (a HostCallError, or its words passed on as a plain Error). */
+export function hostHoldsNoneErr(err: unknown): boolean {
+  if (err instanceof HostCallError) return hostHoldsNone(err.error)
+  const m = err instanceof Error ? err.message : ''
+  return m.endsWith(`: ${NOT_OWN_SESSION}`) || m.endsWith(`: ${HOST_SESSIONS_OFF}`)
+}
+
+/**
  * Leader data a host needs to assemble one start, computed on the leader by today's code (its
  * session port). The host's port answers from it first for the start it came with
  * (host-port.ts), then from its own copies.

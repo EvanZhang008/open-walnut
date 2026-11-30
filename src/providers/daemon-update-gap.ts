@@ -17,7 +17,11 @@
  *   - an update past the 3 h bound (daemon-update-behind.ts), which every hold gives way to;
  *   - a capability a feature here needs and refuses or degrades without (needCapability,
  *     daemon-capability-need.ts; a missing required one at the handshake), which this build's
- *     daemon has and the running one lacks: the held update is decided again at once.
+ *     daemon has and the running one lacks: the held update is decided again at once;
+ *   - a host that runs in another mode than this Walnut asks of it (one-service-mode.ts
+ *     serviceModeDue): a rollback that put back the old build as a plain daemon leaves a
+ *     one-service host with no session side, so every session there is refused until the switch
+ *     back goes (2026-11-30: held 2 h by the gap, its sessions parked).
  * One build is held one gap at most in all: a daemon that keeps restarting (a crash loop)
  * always looks young, and the build that would fix it must still go out.
  * WALNUT_DAEMON_UPDATE_MIN_GAP_MS sets the gap; 0 turns the hold off.
@@ -105,12 +109,14 @@ export interface GapFacts {
   needs?: string | null
   /** Someone asked for this build (host_daemon_update): the gap no longer holds it. */
   asked?: boolean
+  /** The host runs another mode than this Walnut asks (serviceModeDue): the switch does not wait for the gap. */
+  modeDue?: boolean
   now?: number
 }
 
 /** Whether the gap holds this update now: how long, until when, and its words; null = it goes. Pure. */
 export function daemonUpdateGapHold(f: GapFacts): { waitMs: number; until: number; why: string } | null {
-  if (f.overdue || f.needs || f.asked) return null
+  if (f.overdue || f.needs || f.asked || f.modeDue) return null
   const waitMs = daemonUpdateWaitMs(f.ageMs, f.gapMs, f.heldForMs ?? 0)
   if (waitMs <= 0) return null
   const now = f.now ?? Date.now()
@@ -141,6 +147,15 @@ export interface UpdateAsk {
  */
 export const MAX_FORCED_TRIES = 3
 
+/** Automatic tries of one build that may fail before only a request tries it again (the net path's gave-up, and the mode switch past the gap here). */
+export const MAX_AUTO_FAILURES = 4
+/**
+ * Two mode switches of one build past the gap closer than this are one try: an update and its
+ * 15-minute probation take longer, so a decision again sooner (a busy host, another hold after this
+ * one) is the same try.
+ */
+export const MODE_SWITCH_TRY_MS = 10 * 60_000
+
 /** The grants file could not be read just now (host-exec-grant.ts): no answer on the grant, never a revoke. */
 const GRANTS_UNREADABLE = 'exec_grants_unreadable'
 
@@ -150,6 +165,7 @@ export class UpdateGapHold {
   private needed: { running: string; cap: string } | null = null
   private askedFor: { expected: string; overBusy: boolean; gate?: () => void } | null = null
   private forcedTries: { expected: string; n: number } | null = null
+  private modeTries: { expected: string; n: number; last: number } | null = null
 
   /**
    * Decide the gap for `expected`, with this build's held time, its ask, and the running build's need.
@@ -158,10 +174,37 @@ export class UpdateGapHold {
    */
   decide(expected: string, f: Omit<GapFacts, 'heldForMs' | 'needs'> & { running: string | null }): { waitMs: number; until: number; why: string } | null {
     const now = f.now ?? Date.now()
-    const hold = daemonUpdateGapHold({ ...f, now, heldForMs: this.heldForMs(expected, now), needs: this.needs(f.running), asked: f.asked || this.asked(expected) })
+    const facts: GapFacts = { ...f, now, heldForMs: this.heldForMs(expected, now), needs: this.needs(f.running), asked: f.asked || this.asked(expected) }
+    const hold = daemonUpdateGapHold({ ...facts, modeDue: f.modeDue === true && this.modeTry(expected, facts, now) })
     if (hold) this.held(expected, hold.until, now)
     else this.release()
     return hold
+  }
+
+  /**
+   * A mode switch of `expected` past the gap (f.modeDue) counts as a try, and only MAX_AUTO_FAILURES
+   * of them go past it: a build whose probation keeps failing puts the old mode back every time, and
+   * past the gap it would be tried again every 10 minutes for good (round 2 review of 2026-11-30's
+   * fix). Once spent, the switch waits for the gap as any update does; a new build starts over.
+   */
+  private modeTry(expected: string, f: GapFacts, now: number): boolean {
+    // Only a decision the gap would hold counts: past its end the switch goes anyway.
+    if (!daemonUpdateGapHold({ ...f, modeDue: false })) return true
+    if (this.modeTries?.expected !== expected) this.modeTries = { expected, n: 0, last: 0 }
+    const t = this.modeTries
+    if (t.n > 0 && now - t.last < MODE_SWITCH_TRY_MS) return true
+    if (t.n >= MAX_AUTO_FAILURES) {
+      if (t.n === MAX_AUTO_FAILURES) {
+        t.n++
+        log.session.warn('DaemonConnection: a host left in another mode was switched back past the update gap several times and is in it again; it waits for the gap now', {
+          host: f.host, expected, tries: MAX_AUTO_FAILURES,
+        })
+      }
+      return false
+    }
+    t.n++
+    t.last = now
+    return true
   }
 
   /** How long the gap has held `expected` in all (0 for a build it never held). */

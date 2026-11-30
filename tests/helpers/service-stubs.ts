@@ -27,8 +27,9 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { guardedPath } from '../setup/exec-guard.js'
+import { SELF_RESTART_NOTE, selfRestartNoteText } from '../../src/providers/daemon-self-restart.js'
 
 export interface ServiceStubs {
   bin: string
@@ -224,3 +225,35 @@ export function createServiceStubs(dir: string, os: 'Darwin' | 'Linux'): Service
     },
   }
 }
+
+/**
+ * Another daemon in the stub daemon's place, as a service manager brings one back: the new one
+ * first (its pid, and its instance when `instance` is given), so no look of a script falls between,
+ * then the old one killed. `selfRestartOf`: the old one restarted itself on purpose and left its
+ * note naming that instance (daemon-self-restart.ts). The caller ends the pid it returns.
+ */
+export function swapDaemon(stubs: Pick<ServiceStubs, 'state' | 'runtime'>, o: { instance?: string; selfRestartOf?: string } = {}): number {
+  const next = spawn('sleep', ['300'], { detached: true, stdio: 'ignore' })
+  next.unref()
+  const old = Number(fs.readFileSync(path.join(stubs.runtime, 'daemon.pid'), 'utf8').trim())
+  if (o.selfRestartOf) fs.writeFileSync(path.join(stubs.runtime, SELF_RESTART_NOTE), selfRestartNoteText(o.selfRestartOf, Date.now()))
+  fs.writeFileSync(path.join(stubs.state, 'jobpid'), `${next.pid}\n`)
+  fs.writeFileSync(path.join(stubs.runtime, 'daemon.pid'), `${next.pid}\n`)
+  if (o.instance) fs.writeFileSync(path.join(stubs.runtime, 'daemon.instance'), `${o.instance}\n`)
+  if (old > 1) process.kill(old, 'SIGKILL')
+  return next.pid!
+}
+
+/**
+ * A script's looks at a daemon, as they happen: each look that finds one serving asks `ps` for the
+ * age of the pid it read (t_up's t_pstart), so a `ps` first on PATH writes down which pid each look
+ * saw and hands on to the real one. Put in place before the script starts (a shell keeps the path
+ * of a command it ran). `dir`: where the calls are written.
+ */
+export function psLooks(stubs: Pick<ServiceStubs, 'bin' | 'env'>, dir: string): (pid: number) => number {
+  const said = path.join(dir, 'ps-calls')
+  const rest = stubs.env.PATH.split(':').filter((d) => d !== stubs.bin).join(':')
+  fs.writeFileSync(path.join(stubs.bin, 'ps'), `#!/bin/sh\necho "$*" >> '${said}'\nPATH='${rest}' exec ps "$@"\n`, { mode: 0o755 })
+  return (pid) => (fs.existsSync(said) ? fs.readFileSync(said, 'utf8').split('\n').filter((l) => l === `-o etime= -p ${pid}`).length : 0)
+}
+

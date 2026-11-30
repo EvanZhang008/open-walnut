@@ -207,6 +207,7 @@ import { busyOpenWords } from './daemon-busy-words.js'
 import { createDemoDaemonQuiesce } from './demo-daemon-quiesce-core.js'
 import { prepareDaemonServiceHandover, consumeDaemonServiceHandover } from './daemon-service-handover.js'
 import { RESTART_MARK_NAME, restartMarkText } from './daemon-restart-mark.js'
+import { SELF_RESTART_NOTE, selfRestartNoteText } from './daemon-self-restart.js'
 
 // ── Version ──
 // Baked in at compile time via `bun build --define` (see scripts/build-daemon.sh).
@@ -2932,6 +2933,8 @@ const hostServers = createHostServerSupervisor({
   // dataHome: the data dir this service's own server runs on, the home its session starts name (walnutOf).
   ...(options.selfHome ? { self: { home: options.selfHome, pid: process.pid, dataHome: daemonEnv.OPEN_WALNUT_HOME || undefined, changed: (why: string) => {
     logMsg('info', 'host server: the service\'s own follower spec changed; restarting the service', { home: options.selfHome, why })
+    // On purpose, for a successor of this build: an update's stay check follows it (daemon-self-restart.ts).
+    try { fs.writeFileSync(path.join(DAEMON_DIR, SELF_RESTART_NOTE), selfRestartNoteText(DAEMON_INSTANCE_ID, Date.now()), { mode: 0o600 }) } catch { /* the stay check then reads it as before */ }
     setTimeout(() => requestDaemonShutdown?.(), 0)
   } } } : {}),
   // A leading service: no follower of the Walnut it leads runs here.

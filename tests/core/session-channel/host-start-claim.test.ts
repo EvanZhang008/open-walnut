@@ -73,6 +73,7 @@ beforeEach(async () => {
   _resetStartingClaimsForTesting()
   runnerHas.clear()
   runtimeSays.clear()
+  roundHeard = 0
   dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'host-start-claim-'))
   log = await FactLog.open({ dir, walnutId: 'w1', flushMs: 1, durable: false })
   bus = new EventBus()
@@ -104,14 +105,17 @@ async function logged(sid: string): Promise<string[]> {
 /** What the runner and the runtime hold in each test (stranded-own-rows.ts heldOnThisHost). */
 const runnerHas = new Set<string>()
 const runtimeSays = new Map<string, boolean | null>()
+/** When this host last heard a whole sessions round (kind-follower.ts copyRoundHeardAt); 0: none. */
+let roundHeard = 0
 
 /** One pass of the sweep that gives rows no session here holds back to the leader's version. */
 function sweep(only?: string): Promise<string[]> {
   return handBackStrandedRows({
-    held: (row) => heldOnThisHost(row, {
+    held: (row, disownAt) => heldOnThisHost(row, {
       runnerHolds: (sid) => runnerHas.has(sid),
       runtimeAlive: async (sid) => (runtimeSays.has(sid) ? runtimeSays.get(sid)! : false),
-    }),
+      wholeRoundSince: (at) => roundHeard > at,
+    }, disownAt),
   }, only)
 }
 
@@ -316,6 +320,37 @@ describe('a row this host holds as its own that no session here runs goes back t
     runtimeSays.set(sid, false)
     expect(await sweep(sid)).toEqual([sid])
     expect((await tracker.getSessionByClaudeId(sid))?.judge).toBeUndefined()
+  })
+
+  // Round 2 review of 2026-11-30's fix: the leader took a session back while this host ran no session
+  // side (a plain daemon) and ran its CLI itself; the host came back as its one service, its row on
+  // disk still its own, and kept it for the CLI that ran here: two judges of one CLI.
+  it('a row the leader took back stays given back once a whole round still says so, its CLI running here or not', async () => {
+    const sid = sidN(17)
+    sessionDb.claimStartingRow(sid)
+    await runnerWrites(sid)
+    sessionDb.releaseStartingRow(sid)
+    // This service restarted: no runner holds it yet, the runtime runs its CLI (the leader's now).
+    runtimeSays.set(sid, true)
+    sessionDb.applySessionCopy({ ownHost: KEY, rows: [takenBack(sid)] })
+    // Its copy alone may be a race with a newer version: kept while no whole round since says so.
+    expect(await sweep(sid)).toEqual([])
+    roundHeard = Date.now() + 1
+    expect(await sweep(sid)).toEqual([sid])
+    expect((await tracker.getSessionByClaudeId(sid))?.judge).toBeUndefined()
+  })
+
+  it('a start or the runner holding it keeps a row the leader disowns, whole round or not', async () => {
+    const sid = sidN(18)
+    sessionDb.claimStartingRow(sid)
+    await runnerWrites(sid)
+    sessionDb.applySessionCopy({ ownHost: KEY, rows: [preJudgeSeed(sid)] })
+    roundHeard = Date.now() + 1
+    expect(await sweep(sid)).toEqual([])
+    sessionDb.releaseStartingRow(sid)
+    runnerHas.add(sid)
+    expect(await sweep(sid)).toEqual([])
+    expect((await tracker.getSessionByClaudeId(sid))?.judge).toBe('host')
   })
 
   it('a row the leader names this host\'s again is never given back', async () => {

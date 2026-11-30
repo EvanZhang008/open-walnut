@@ -42,6 +42,7 @@
  */
 import { inTranscriptReadOf } from '../../providers/line-parse-count.js'
 import type { HostHistoryRead } from '../session-channel/host-calls.js'
+import { hostHoldsNoneErr } from '../session-channel/host-api.js'
 import type { HistoryReadFailedError, SessionHistoryMessage } from '../session-history.js'
 import type { HistoryAnswer, HistoryReadTag, HistoryWire } from './host-history-answer.js'
 import { thisHostKey } from './session-row-owner.js'
@@ -171,8 +172,11 @@ async function wayOf(sid: string, host: string, extra: unknown[]): Promise<'host
   return caller && answering.has(host) ? 'host' : 'stale'
 }
 
-/** A host's refusal that means "read it where you are" (not a failure of the read). */
-const READ_HERE = /: (not_own_session|not_allowed|no_such_member|no_row)$/
+/**
+ * A host's refusal that means "read it where you are" (not a failure of the read): it does not hold
+ * the session, or its session routes are not up (host-api.ts hostHoldsNone), or the read is not one it takes.
+ */
+const readHere = (err: unknown): boolean => hostHoldsNoneErr(err) || /: (not_allowed|no_such_member|no_row)$/.test(err instanceof Error ? err.message : String(err))
 
 /**
  * One transcript read of `sid` on `host`: answered by the host that judges it, or `here()` (the
@@ -216,7 +220,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
     if (answer.k === 'paged') answer = await takePages(answer, call)
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
-    if (READ_HERE.test(msg)) return READ_HERE_MARK
+    if (readHere(err)) return READ_HERE_MARK
     // Gave up: the host drops what it still makes or holds of this read, and nothing late is parsed here.
     void caller?.(host, { sid, target: 'history', member: 'cancelRead', args: [id] }, 10_000).catch(() => {})
     return unavailable(host, key, member, `the host ${host} did not answer the read of ${sid}: ${msg}`, linkFailureKind(err) !== null)

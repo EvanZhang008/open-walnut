@@ -6,7 +6,7 @@ import type { HostFileTarget } from '../core/host-server/host-target.js'
 import { thisMachine } from '../core/own-machine.js'
 import type { NetUpdateSource } from './daemon-net-update-source.js'
 import type { DaemonLinkKind } from './daemon-update-paths.js'
-import { daemonUpdateGapHold } from './daemon-update-gap.js'
+import { daemonUpdateGapHold, MAX_AUTO_FAILURES } from './daemon-update-gap.js'
 
 export type NetUpdateSkip =
   | 'not-net' | 'local' | 'test-server' | 'follower' | 'no-build-version' | 'current' | 'unmanaged'
@@ -18,8 +18,8 @@ export type NetUpdateSkip =
 
 /** Daemon commands the update runs on the host. */
 export const NET_UPDATE_CAPABILITIES = ['host-exec-v1', 'fs-write-part-v1', 'service-update-v1'] as const
-/** Automatic tries of one build that may fail before only a request tries it again. */
-export const MAX_AUTO_FAILURES = 4
+// Automatic tries of one build that may fail before only a request tries it again (one cap for both paths).
+export { MAX_AUTO_FAILURES } from './daemon-update-gap.js'
 
 export interface NetUpdateFacts {
   kind: DaemonLinkKind
@@ -110,9 +110,10 @@ export function decideNetUpdate(f: NetUpdateFacts): NetUpdateDecision {
     return no('cooldown', `an update to ${f.expected} was tried ${Math.round((f.now - f.lastAttempt.at) / 1000)} s ago`,
       f.cooldownMs - (f.now - f.lastAttempt.at))
   }
-  // The gap is between builds (as on the SSH path): a switch of the mode alone does not wait for it.
+  // The gap is between builds (as on the SSH path): a switch of the mode does not wait for it, with
+  // another build too (a rollback put the old one back in the old mode: daemon-update-gap.ts).
   const gap = f.requested || f.running === f.expected ? null : daemonUpdateGapHold({
-    host: f.host, ageMs: f.daemonAgeMs, gapMs: f.minGapMs ?? 0, heldForMs: f.gapHeldForMs ?? 0, overdue: f.overdue, needs: f.capNeeded, asked: f.gapAsked, now: f.now,
+    host: f.host, ageMs: f.daemonAgeMs, gapMs: f.minGapMs ?? 0, heldForMs: f.gapHeldForMs ?? 0, overdue: f.overdue, needs: f.capNeeded, asked: f.gapAsked, modeDue: f.modeDue, now: f.now,
   })
   if (gap) return { go: false, skip: 'recent', why: gap.why, retryInMs: gap.waitMs, until: gap.until }
   if (f.target === undefined || f.source === undefined) return { go: 'lookup' }

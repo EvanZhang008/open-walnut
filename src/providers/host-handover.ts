@@ -25,7 +25,9 @@
  *             channel link after the boot.
  *   disowned  a host that says twice it does not own a session it judges, outside any window
  *             (host-judged-send.ts confirmHostDisowns): takeSessionBack, and the next delivery hands
- *             it over again with the claim.
+ *             it over again with the claim. A host whose session routes are not up says so only
+ *             with no session side at all, or once that lasts and no CLI of it runs there
+ *             (host-sessions-off.ts): a one-service host's start or stop is never a disowning.
  */
 import { log } from '../logging/index.js'
 import { sessionJudgeInStore, sessionTaskAndEngineInStore } from '../core/session-db.js'
@@ -34,7 +36,8 @@ import { forgetHostJudged, noteHostJudged } from '../core/sessions/judge-of.js'
 import {
   clearHandOverMark, handOverMarkStands, handOverMarks, writeHandOverMark, type HandOverKind, type HandOverMark,
 } from '../core/session-channel/handover-marks.js'
-import { NOT_OWN_SESSION } from '../core/session-channel/host-api.js'
+import { hostHoldsNone, hostSessionsOff } from '../core/session-channel/host-api.js'
+import { _resetHostSessionsOffForTesting, hostSessionsAnswered, offHoldsNone } from '../core/session-channel/host-sessions-off.js'
 import { healthConditions, hostLabel } from '../core/notifications/health-items.js'
 import { forgetWaitingLines, releaseLinesAfterHandOver } from './host-judged-send.js'
 
@@ -246,17 +249,21 @@ async function sideNow() {
 /**
  * Does `host` own `sid` (or start it now)? A send with no line and nothing to run (holdOnly) is
  * answered by the host's own check (host-routes.ts): yes, no (not_own_session), or null (no answer,
- * another refusal).
+ * another refusal). Its session routes not up is a no only from a host with no session side at
+ * all; a one-service host between its door and its session side is no answer (host-sessions-off.ts).
  */
 export async function askHostOwns(sid: string, host: string): Promise<boolean | null> {
   const side = await sideNow().catch(() => null)
   if (!side) return null
+  let a: import('../core/session-channel/leader-side.js').HostCallAnswer
   try {
-    const a = await side.sendToHost(host, { sessionId: sid, message: '', queued: [], holdOnly: true })
-    return a.ok === true ? true : a.error === NOT_OWN_SESSION ? false : null
+    a = await side.sendToHost(host, { sessionId: sid, message: '', queued: [], holdOnly: true })
   } catch {
     return null
   }
+  if (a.ok !== true && hostSessionsOff(a.error)) return (await offHoldsNone(host, sid, () => cliOnHost(host, sid))) ? false : null
+  hostSessionsAnswered(host)
+  return a.ok === true ? true : hostHoldsNone(a.error) ? false : null
 }
 
 /**
@@ -408,6 +415,7 @@ export function _resetHostHandOverForTesting(opts: { keepDisk?: boolean } = {}):
   waitingLink.clear()
   if (backstop) { clearTimeout(backstop); backstop = null }
   unanswered.reset()
+  _resetHostSessionsOffForTesting()
   inFlight.clear()
   movedFrom.clear()
   if (!opts.keepDisk) for (const sid of marks.keys()) { try { clearHandOverMark(sid) } catch { /* no database */ } }

@@ -68,7 +68,7 @@ import { diagnoseDaemonStartLog } from './daemon-start-diagnose.js'
 import { bootLines } from './daemon-update-shell.js'
 import { parseProbing, probingCheckScript } from './daemon-update-probation.js'
 import { updateRemoteDaemonService, type ServiceDaemonSource } from './daemon-service-update.js'
-import { platformOf, serviceModeAsk, serviceModeDue, serviceModeWantNow, servesAsHere, servesFromHello, type ServesAs, type ServiceModeAsk, type ServiceModeWant } from './one-service-mode.js'
+import { platformOf, serviceModeAsk, serviceModeDue, serviceModeWantNow, servesAsHere, servesFromHello, servesThisWalnut, type ServesAs, type ServiceModeAsk, type ServiceModeWant } from './one-service-mode.js'
 import { hostServiceOfferWanted, serviceLauncherWanted } from './service-launcher-flag.js'
 import { readBackUpdate, sshUpdateHost, unreadUpdates, type ReadBack, type UnreadUpdate } from './daemon-update-readback.js'
 import { reviveServes, reviveServiceOn } from './local-daemon-service.js'
@@ -77,6 +77,7 @@ import { NetDaemonUpdater, type NetUpdateState } from './daemon-net-update.js'
 import { RequestedUpdate } from './daemon-update-request.js'
 import { needCapability } from './daemon-capability-need.js'
 import { claimDaemonUpdate, daemonUpdateHeldBy, peerUpdatingWhy, type NothingChanged, type UpdateClaim } from './daemon-update-claim.js'
+import { mismatchEnded, mismatchLasted } from './same-daemon-mismatch.js'
 import { helloServiceSet, movedAwayFrom, setServiceConfigPaths, type SetAsk } from './service-set-leader.js'
 import { LEAVING_COMMANDS, offParamsFor } from './daemon-leave.js'
 import { ServiceSetLink } from './service-set-move-link.js'
@@ -1827,6 +1828,8 @@ export class DaemonConnection {
   get serviceRoles(): ServiceRole[] { return this._serviceRoles }
   /** The hello's `serves` (a host's one Walnut service, or the daemon) and whose service it is. */
   get servesAs(): { serves: ServesAs; serviceHome: string | null } { return servesAsHere(this._servesAs, WALNUT_HOME, this._homeHere) }
+  /** What the hello itself said it serves as, before this Walnut's terms (servesAs). */
+  get helloServes(): ServesAs { return this._servesAs.serves }
   /** Whether the host's daemon starts after a reboot, as the host last said (remote-boot-start.ts); null before it was asked. */
   get bootStart(): BootStartView | null { return this._bootStart?.state ?? null }
   /** Probe the host's boot start now, and set it up when due (the Overview's Set up button). */
@@ -5890,8 +5893,11 @@ export class DaemonConnection {
       // One replacement per host per gap: the update is decided again when it ends,
       // with the build of then (daemon-update-gap.ts). A host with no daemon is a start.
       // An asked build goes past it on every decision until it runs there (UpdateGapHold.ask).
+      // A host in another mode than this Walnut asks (a rollback put the old build back as a plain
+      // daemon) is switched back past the gap (daemon-update-gap.ts): read on a live link only.
+      const modeDueNow = takeover.managed && remoteVersion && remoteVersion !== expected ? (await this.serviceModeNow()).due : false
       const gap = remoteVersion && remoteVersion !== expected
-        ? this._gap.decide(expected, { host: this.hostKey, ageMs: daemonAgeMs, gapMs: daemonUpdateMinGapMs(), overdue: this._overdueMs > 0, running: remoteVersion, asked: isAsked })
+        ? this._gap.decide(expected, { host: this.hostKey, ageMs: daemonAgeMs, gapMs: daemonUpdateMinGapMs(), overdue: this._overdueMs > 0, running: remoteVersion, asked: isAsked, modeDue: modeDueNow })
         : (this._gap.release(), null)
       if (gap) {
         this.postponeUpgrade(gap.why, expected, remoteVersion, { delayMs: Math.min(gap.waitMs + 5_000, DAEMON_UPDATE_GAP_RECHECK_MS), until: gap.until })
@@ -12083,6 +12089,20 @@ function pooledFor(host: string): DaemonConnection | null {
 }
 
 /**
+ * Is `host`'s daemon THIS Walnut's one service, as its hello says on a live link? false only when
+ * the hello says a plain daemon; true when it is this Walnut's service (one-service-mode.ts
+ * servesThisWalnut); null when nobody can say now: no live link, or a Walnut service this Walnut
+ * cannot place (another Walnut's, or its own under a first home leader.configure has not said yet:
+ * the hello clears it). host-sessions-off.ts reads null as a one-service host. Never dials.
+ */
+export function servesThisWalnutNow(host: string): boolean | null {
+  const conn = pooledFor(host)
+  if (!conn?.liveInstanceId) return null
+  if (conn.helloServes !== 'walnut-serve') return false
+  return servesThisWalnut(conn.servesAs, WALNUT_HOME) ? true : null
+}
+
+/**
  * `live`: the process this link's current hello confirmed. Only live hellos establish a pair;
  * a down link uses its target-bound profile record, never its cached process id.
  */
@@ -12110,12 +12130,17 @@ export async function sameDaemonHostsOf(hostKey: string, live: string | null): P
         const conn = pooledFor(other)
         const theirs = conn?.liveInstanceId ?? null
         if (live && pooledFor(hostKey)?.liveInstanceId === live && theirs && theirs !== live) {
-          log.session.warn('DaemonConnection: two aliases recorded as one daemon are up on different daemons; no longer one trigger set', {
-            host: from, other, instanceId: live, otherInstanceId: theirs,
-          })
-          await record.forgetSameDaemon(from, other)
-          continue
-        }
+          // A replacement leaves one link on the exited instance for a moment: split only once
+          // it lasts (same-daemon-mismatch.ts; timed against this alias's instance), and meanwhile
+          // the record holds them as one.
+          if (mismatchLasted(hostKey, other)) {
+            log.session.warn('DaemonConnection: two aliases recorded as one daemon are up on different daemons; no longer one trigger set', {
+              host: from, other, instanceId: live, otherInstanceId: theirs,
+            })
+            await record.forgetSameDaemon(from, other)
+            continue
+          }
+        } else mismatchEnded(hostKey, other) // they agree, or a link is down: not a mismatch now
         if (!hosts.has(other)) { hosts.add(other); pending.push(other) }
       }
     }

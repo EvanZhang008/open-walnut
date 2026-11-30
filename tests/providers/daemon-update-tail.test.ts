@@ -19,7 +19,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { daemonInstallRoot, readDaemonServiceDir, renderDaemonLaunchAgent, renderDaemonSystemdUnit } from '../../src/providers/daemon-service-config.js'
 import { renderDaemonBootScript } from '../../src/providers/daemon-service-boot-script.js'
 import { dirLines, parseUpdateTail, updateSnapshotScript, updateTailScript, type UpdateTailOptions } from '../../src/providers/daemon-update-tail.js'
-import { createServiceStubs, type ServiceStubs } from '../helpers/service-stubs.js'
+import { createServiceStubs, psLooks, swapDaemon, type ServiceStubs } from '../helpers/service-stubs.js'
 import { fakeUpdateRunner } from '../helpers/fake-update-runner.js'
 import { guardedPath } from '../setup/exec-guard.js'
 
@@ -341,6 +341,33 @@ describe('the tail of a systemd user unit update', () => {
     expect(stubs!.calls()).toEqual(expect.arrayContaining(['systemctl --user daemon-reload', 'systemctl --user restart open-walnut-daemon.service']))
     expect(stubs!.daemonUp()).toBe(true)
   })
+
+  // 2026-11-30: a service that restarts itself on purpose for a successor (the leader changed its
+  // own follower spec) inside the stay was read as a build that did not stay. Its note
+  // (daemon-self-restart.ts) names the instance that left; a replacement with no note still fails.
+  it.each<[string, boolean, string]>([['with its note, the successor is followed', true, 'serving'], ['with none, it did not stay', false, 'restored']])('a daemon replaced inside the stay: %s', async (_, noted, outcome) => {
+    const before = install('linux', GOOD_PREVIOUS)
+    stubs!.setLoaded(true, before.config)
+    stubs!.startDaemon(GOOD_PREVIOUS)
+    sh(updateSnapshotScript(record, { scope: 'user' }))
+    install('linux', GOOD_NEW)
+    sh('systemctl --user restart open-walnut-daemon.service')
+    fs.writeFileSync(path.join(stubs!.runtime, 'daemon.instance'), 'inst-0\n')
+    const looks = psLooks(stubs!, work)
+    const first = Number(fs.readFileSync(path.join(stubs!.runtime, 'daemon.pid'), 'utf8').trim())
+    const out = new Promise<string>((resolve) => {
+      execFile('/bin/sh', ['-c', updateTailScript(record, { scope: 'user', ...FAST, staySeconds: 4 })], { env: { HOME: home, ...stubs!.env }, timeout: 60_000 }, (_e, stdout) => resolve(String(stdout)))
+    })
+    // t_serve's look, then the stay's first: the stay holds the daemon judged.
+    await vi.waitFor(() => expect(looks(first)).toBeGreaterThanOrEqual(2), { timeout: 20_000, interval: 50 })
+    const next = swapDaemon(stubs!, { instance: 'inst-1', ...(noted ? { selfRestartOf: 'inst-0' } : {}) })
+    try {
+      expect(parseUpdateTail(await out)?.outcome).toBe(outcome)
+      expect(stubs!.daemonUp()).toBe(true)
+    } finally {
+      if (next > 1) try { process.kill(next, 'SIGKILL') } catch { /* gone */ }
+    }
+  }, 60_000)
 })
 
 describe('the tail of a cron-supervised update', () => {

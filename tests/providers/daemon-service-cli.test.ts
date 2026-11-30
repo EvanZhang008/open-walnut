@@ -12,6 +12,7 @@ vi.mock('node:child_process', async (importOriginal) => ({ ...await importOrigin
 import { spawn } from 'node:child_process'
 import { daemonReady, daemonStays, forgetRestartMark, runDaemonServiceArgs, runDaemonServiceCli, runDaemonServiceCommand } from '../../src/providers/daemon-service-cli.js'
 import { RESTART_MARK_NAME } from '../../src/providers/daemon-restart-mark.js'
+import { MAX_SELF_RESTARTS_IN_STAY, SELF_RESTART_NOTE, selfRestartNoteText } from '../../src/providers/daemon-self-restart.js'
 import { EventEmitter } from 'node:events'
 
 describe('daemon service CLI mutation boundary', () => {
@@ -187,6 +188,44 @@ describe('daemon service readiness over loopback', () => {
     const swapped = daemonStays(runtime, 1500)
     await fs.writeFile(path.join(runtime, 'daemon.instance'), 'restarted-instance')
     expect(await swapped).toMatch(/another instance took the runtime dir/)
+  })
+
+  // 2026-11-30: the service restarted itself 23 s into an update's probation (the leader changed its
+  // follower spec); read as another instance, the update rolled the host back to a daemon with no
+  // session side. A restart on purpose leaves its note (daemon-self-restart.ts): its successor is watched.
+  it('an instance that restarted itself on purpose is followed to its successor; one without the note still fails', async () => {
+    let answering = 'new-instance'
+    const runtime = await setup(() => ({ ...good(), instanceId: answering }))
+    await fs.writeFile(path.join(runtime, 'daemon.pid'), String(process.pid))
+    // Each swap comes once the check holds the instance before it (its `watching` word).
+    const watched: string[] = []
+    const holds = (instance: string) => vi.waitFor(() => expect(watched).toContain(instance), { timeout: 5_000 })
+    const followed = daemonStays(runtime, 1500, (i) => watched.push(i))
+    await holds('new-instance')
+    await fs.writeFile(path.join(runtime, SELF_RESTART_NOTE), selfRestartNoteText('new-instance', Date.now()))
+    await fs.writeFile(path.join(runtime, 'daemon.instance'), 'successor')
+    answering = 'successor'
+    expect(await followed).toBeNull()
+    // The successor's note names the instance that left, never itself: a swap after it is another instance.
+    watched.length = 0
+    const swapped = daemonStays(runtime, 1500, (i) => watched.push(i))
+    await holds('successor')
+    await fs.writeFile(path.join(runtime, 'daemon.instance'), 'third')
+    expect(await swapped).toMatch(/another instance took the runtime dir/)
+  })
+
+  it('an instance that keeps restarting itself fails its stay', async () => {
+    const runtime = await setup(good)
+    await fs.writeFile(path.join(runtime, 'daemon.pid'), String(process.pid))
+    const watched: string[] = []
+    const looping = daemonStays(runtime, 1200, (i) => watched.push(i))
+    // Each once the check holds the one before (its window starts over then).
+    for (const [left, next] of [['new-instance', 's1'], ['s1', 's2'], ['s2', 's3']]) {
+      await vi.waitFor(() => expect(watched).toContain(left), { timeout: 5_000 })
+      await fs.writeFile(path.join(runtime, SELF_RESTART_NOTE), selfRestartNoteText(left, Date.now()))
+      await fs.writeFile(path.join(runtime, 'daemon.instance'), next)
+    }
+    expect(await looping).toMatch(new RegExp(`restarted itself ${MAX_SELF_RESTARTS_IN_STAY + 1} times`))
   })
 
   it('a daemon that no longer answers at the end of the window did not stay', async () => {

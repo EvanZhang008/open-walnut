@@ -17,7 +17,11 @@
  *                    then would have no place to read on from): the boot passes take the session.
  *   at boot          the own rows whose CLI this host's runtime holds now (its registry, not the row:
  *                    the daemon may have resumed one itself while the service was down) are attached
- *                    again, once the runner is up and this host reads its own streams
+ *                    again, once the runner is up and this host reads its own streams, after the
+ *                    leader's word on them is here (a whole copy round since, bounded) and the rows it
+ *                    took back went back (stranded-own-rows.ts). A row the leader disowns is never
+ *                    attached, at boot or before a write: the leader took it back while this host ran
+ *                    no session side, and runs its CLI itself (round 2 review of 2026-11-30's fix)
  *   the gap          an attach of an own row reads the stream on from the furthest line the leader
  *                    was told of (fact-log.ts toldLine; attach-evidence.ts judgedReplayFloor), so what
  *                    the CLI wrote while no runner read it (the restart itself, a writer the daemon runs
@@ -125,6 +129,36 @@ export const ATTACH_FIRST_MS = 8_000
 /** The boot passes over the own rows: at once, then for rows the runtime had not adopted yet. */
 export const OWN_ATTACH_PASSES_MS: readonly number[] = [0, 10_000, 60_000]
 /** How often the boot passes look again whether this host reads its own streams yet (doubling, to the cap). */
+/**
+ * Wait for the leader's word on this host's own rows: a whole copy round of its sessions heard since
+ * this side began (`heard`, `waitRound`: kind-follower.ts). While the leader answers it waits on for
+ * as long as that takes: a leader that is there has the word, and an attach before it could judge a
+ * CLI the leader took back. Only the time the leader is away counts toward `awayMs`: a leader away
+ * holds nothing up for long. True: heard; false: the leader was away that long, or `stopped`.
+ */
+export async function waitForLeaderWord(o: {
+  heard(): boolean
+  waitRound(ms: number): Promise<boolean>
+  leaderAnswers(): boolean
+  awayMs: number
+  stopped?(): boolean
+  /** How often presence is read again while waiting. */
+  everyMs?: number
+}): Promise<boolean> {
+  const every = Math.max(1, o.everyMs ?? 5_000)
+  let away = 0
+  while (!o.stopped?.()) {
+    if (o.heard()) return true
+    const present = o.leaderAnswers()
+    if (!present && away >= o.awayMs) return false
+    const ms = present ? every : Math.min(every, o.awayMs - away)
+    const started = Date.now()
+    if (await o.waitRound(ms)) return true
+    if (!present) away += Math.max(ms, Date.now() - started)
+  }
+  return false
+}
+
 const READS_POLL_MS = 250
 const READS_POLL_MAX_MS = 15_000
 
@@ -153,6 +187,8 @@ export interface OwnAttachDeps {
   isAcp(engine: string | undefined): boolean
   /** The host stands down for an older leader (judge-of.ts): it judges none of its rows, so it attaches none. */
   standsDown?(): boolean
+  /** Own rows whose leader version says they are not this host's (session-db.ts ownRowsTheLeaderDisowns): never attached. */
+  disowned?(): ReadonlySet<string>
   passesMs?: readonly number[]
   log?: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 }
@@ -188,7 +224,10 @@ export function startOwnAttach(d: OwnAttachDeps): { pass(): Promise<string[]>; d
     const attached: string[] = []
     if (d.standsDown?.()) return attached
     let rows: OwnRowLike[] = []
-    try { rows = (await d.ownRows()).filter((r) => mayStillRun(r, d.isAcp) && !d.holds(r.claudeSessionId)) } catch (err) {
+    try {
+      const disowned = d.disowned?.() ?? new Set<string>()
+      rows = (await d.ownRows()).filter((r) => mayStillRun(r, d.isAcp) && !d.holds(r.claudeSessionId) && !disowned.has(r.claudeSessionId))
+    } catch (err) {
       d.log?.('warn', 'host sessions: the own rows could not be read for the boot attach', { error: err instanceof Error ? err.message : String(err) })
       return attached
     }
@@ -246,6 +285,15 @@ export interface OwnAttachWiring {
   readsReady(): boolean
   /** Before the boot passes, after the runner and the reads are ready (WALNUT_HOST_OWN_ATTACH_DELAY_MS: a test seam). */
   delayMs?: number
+  /** Before the boot passes, after the reads are ready: the leader's word on the own rows comes, and the rows it took back go back. */
+  beforePasses?(): Promise<unknown>
+  /**
+   * The leader's word on the own rows is not here yet while the leader answers (waitForLeaderWord):
+   * the attach before a write leaves the line to its normal path, and the boot passes take the
+   * session once the word is here.
+   */
+  leaderWordPending?(): boolean
+  disowned?: OwnAttachDeps['disowned']
   passesMs?: readonly number[]
   log?: OwnAttachDeps['log']
 }
@@ -262,7 +310,11 @@ export async function installOwnAttach(w: OwnAttachWiring): Promise<() => void> 
   setToldLines(w.toldLine)
   setSaidLines(w.saidLine ?? null)
   setJudgeAttach(async (sid, path) => {
-    if (w.holds(sid) || !judgedHere(sid) || isAcpEngine(await w.engineOf(sid))) return
+    if (w.holds(sid) || !judgedHere(sid) || w.disowned?.().has(sid) || isAcpEngine(await w.engineOf(sid))) return
+    if (w.leaderWordPending?.()) {
+      w.log?.('info', 'host sessions: a line into an own session goes before the leader\'s word on it is here; the boot attach takes it after', { sessionId: sid, path })
+      return
+    }
     // Not readable yet: the boot passes attach it once it is, reading on from the told line.
     if (!w.readsReady()) {
       w.log?.('info', 'host sessions: a line into an own session goes before its runner can read its stream; the boot attach takes it', { sessionId: sid, path })
@@ -286,9 +338,11 @@ export async function installOwnAttach(w: OwnAttachWiring): Promise<() => void> 
       wait = Math.min(wait * 2, READS_POLL_MAX_MS)
     }
     if (!stopped && w.delayMs && w.delayMs > 0) await sleeper.nap(w.delayMs)
+    if (!stopped && w.beforePasses) await w.beforePasses().catch(() => {})
     if (stopped) return
     boot = startOwnAttach({
       ownRows: w.ownRows, holds: w.holds, isAcp: isAcpEngine, liveCli: w.liveCli, standsDown: hostStandsDown,
+      ...(w.disowned ? { disowned: w.disowned } : {}),
       ...(w.liveSids ? { liveSids: w.liveSids } : {}),
       attach: async (sid, pid) => (await w.runner.attachOwnLive(sid, pid)) != null,
       ...(w.passesMs ? { passesMs: w.passesMs } : {}),

@@ -113,7 +113,7 @@ processes). The subsystem map is in [repo rules](./docs/reference/repo-rules.md)
 - **Text Walnut adds to every message or prompt costs every session on every turn**: a hint is defined in the one registry (`src/core/hints/`), an always-loaded block in `src/core/sessions/prompt-blocks.ts` with a cap; measure it in bytes before landing.
 - **Host-local work belongs to the daemon, not the server**: what touches one host's files or processes runs in that host's daemon; only the small result crosses the tunnel. Capability-gate new daemon commands.
 - **The companion is a replica with capabilities**: ask `isFollower()`, `leaderAnswers()` or `hasCapability(<name>)`, never "am I the companion". Ratchet: `tests/core/companion-is-a-replica-ratchet.test.ts`.
-- **The daemon twins stay in sync** (`daemon-standalone.ts` and `daemon-source.ts`; build with `bash scripts/build-daemon.sh`); the daemon deploys itself, **never scp it**. `claude -p --input-format stream-json` is long-running, not per-turn; the server never signals a CLI pid.
+- **A new daemon module joins both version hash lists** (`scripts/build-daemon.sh` SOURCES and `daemon-version-check.ts` DAEMON_SOURCE_FILES, same order; `tests/providers/daemon-version-hash-parity.test.ts`); the daemon deploys itself, **never scp it**. `claude -p --input-format stream-json` is long-running, not per-turn; the server never signals a CLI pid.
 - **NEVER force-kill Claude Code processes; nobody kills by pattern** (`pkill`, `killall` are refused).
 - **Type checks never pile up**: no new `tsc`-style check while your own still runs.
 - **No agent makes sound or takes foreground input on the machine it works on** (no `say`/`afplay`, no volume change, no `cliclick`).

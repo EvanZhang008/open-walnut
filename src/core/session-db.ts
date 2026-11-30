@@ -560,14 +560,14 @@ function forgetLeaderDisown(handle: DatabaseType, sid: string): void {
  * version (`leader`, and `key` to hand it back with). A kept version whose row is no longer this
  * host's own goes.
  */
-export function ownRowsTheLeaderDisowns(): Array<{ row: SessionRecord; leader: SessionRecord; key: string }> {
+export function ownRowsTheLeaderDisowns(): Array<{ row: SessionRecord; leader: SessionRecord; key: string; at: number }> {
   const hostKey = ownRowHostKey();
   if (!hostKey) return [];
   const handle = applyHandle ??= openCopyApplyConnection();
-  const kept = handle.prepare('SELECT claude_session_id AS sid, row FROM session_leader_disowns').all() as Array<{ sid: string; row: string }>;
+  const kept = handle.prepare('SELECT claude_session_id AS sid, row, at FROM session_leader_disowns').all() as Array<{ sid: string; row: string; at: number }>;
   if (kept.length === 0) return [];
   const get = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?');
-  const out: Array<{ row: SessionRecord; leader: SessionRecord; key: string }> = [];
+  const out: Array<{ row: SessionRecord; leader: SessionRecord; key: string; at: number }> = [];
   const stale: string[] = [];
   for (const k of kept) {
     const raw = get.get(k.sid) as Record<string, any> | undefined;
@@ -575,7 +575,7 @@ export function ownRowsTheLeaderDisowns(): Array<{ row: SessionRecord; leader: S
     let leader: SessionRecord | null = null;
     try { leader = JSON.parse(k.row) as SessionRecord; } catch { /* unreadable: dropped below */ }
     if (!row || !leader || !rowOwnedHere(row, hostKey) || rowOwnedHere(leader, hostKey)) { stale.push(k.sid); continue; }
-    out.push({ row, leader, key: k.row });
+    out.push({ row, leader, key: k.row, at: Number(k.at) || 0 });
   }
   if (stale.length > 0) handle.transaction(() => { for (const sid of stale) forgetLeaderDisown(handle, sid); }).immediate();
   return out;

@@ -21,7 +21,7 @@ import { forgetHostJudged, judgingHostOf, noteHostJudged, seedHostJudgedRuntimes
 import { noteHostTakesChecks } from '../sessions/session-command-gate.js'
 import { leaderDropHosts, leaderDropsOf } from './leader-drops.js'
 import { forgetHostResumes, noteHostResumes, noteSwitchAnyHost, setHostSwitchProbe } from './resume-hosts.js'
-import { NOT_OWN_SESSION } from './host-api.js'
+import { hostHoldsNoneErr } from './host-api.js'
 import type { PermitPair } from './channel.js'
 import { leaderPermitNumberForHosts, runningLeaderPermit } from './leader-permit.js'
 import { HELD_SAY_AGAIN_MS } from './stand-down-held.js'
@@ -281,9 +281,10 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
   setHostSwitchProbe((host) => side.switchOn(host))
   // The per-host switch is read now, not only at a host's first view or a config write.
   await side.refreshFlag()
-  // A runner call or a read the host refuses because it does not own the session: the same recovery as a send's.
+  // A runner call or a read the host refuses because it does not hold the session (or runs no
+  // session side): the same recovery as a send's.
   const disowned = (host: string, sid: string) => (err: unknown): never => {
-    if (err instanceof Error && err.message.endsWith(`: ${NOT_OWN_SESSION}`)) void import('../../providers/host-judged-send.js').then((m) => m.confirmHostDisowns(sid, host)).catch(() => {})
+    if (hostHoldsNoneErr(err)) void import('../../providers/host-judged-send.js').then((m) => m.confirmHostDisowns(sid, host)).catch(() => {})
     throw err
   }
   remote.setRemoteJudgedCaller((host, body, timeoutMs) => side.callHost(host, body, timeoutMs).catch(disowned(host, body.sid)))

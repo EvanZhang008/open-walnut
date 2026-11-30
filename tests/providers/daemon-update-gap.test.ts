@@ -21,7 +21,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {
   capabilityByBuild, DAEMON_UPDATE_GAP_RECHECK_MS, DAEMON_UPDATE_MIN_GAP_MS, daemonUpdateGapHold, daemonUpdateMinGapMs, daemonUpdateWaitMs,
-  DOOR_CAPABILITIES, parseEtimeMs, spanWords, UpdateGapHold,
+  DOOR_CAPABILITIES, MAX_AUTO_FAILURES, MODE_SWITCH_TRY_MS, parseEtimeMs, spanWords, UpdateGapHold,
 } from '../../src/providers/daemon-update-gap.js'
 import { HOST_DEPENDENT_CAPABILITIES } from '../../src/providers/daemon-shared.js'
 import { DAEMON_UPDATE_BEHIND_MAX_MS, DAEMON_UPDATE_BEHIND_STALE_MS } from '../../src/providers/daemon-update-behind.js'
@@ -72,6 +72,8 @@ describe('the gap rule', () => {
     expect(daemonUpdateGapHold(base)).toMatchObject({ waitMs: GAP - 60_000, until: GAP - 60_000 })
     expect(daemonUpdateGapHold({ ...base, overdue: true })).toBeNull()
     expect(daemonUpdateGapHold({ ...base, needs: 'snapshot-v1' })).toBeNull()
+    // A host in another mode than asked (a rollback left a one-service host as a plain daemon).
+    expect(daemonUpdateGapHold({ ...base, modeDue: true })).toBeNull()
     // The bound is longer than the gap, so the gap is never what keeps a host past it.
     expect(DAEMON_UPDATE_BEHIND_MAX_MS).toBeGreaterThan(GAP)
   })
@@ -104,6 +106,25 @@ describe('the gap rule', () => {
     expect(g.holds).toBe(false)
     // Another build running there: the need was the old one's.
     expect(g.needs('walnut-daemon-other0')).toBeNull()
+  })
+
+  // Round 2 review of 2026-11-30's fix: past the gap, a build whose probation kept failing (each
+  // failure puts the old mode back) was tried again every 10 minutes for good.
+  it('switches a host back to its mode past the gap a few tries per build, then waits for the gap; a new build starts over', () => {
+    const g = new UpdateGapHold()
+    const young = { host: 'devbox', ageMs: 60_000, gapMs: GAP, running: OLD, modeDue: true }
+    let now = 0
+    for (let i = 0; i < MAX_AUTO_FAILURES; i++) {
+      expect(g.decide(EXPECTED, { ...young, now }), `try ${i + 1}`).toBeNull()
+      // Decided again soon (a busy host): the same try.
+      expect(g.decide(EXPECTED, { ...young, now: now + 60_000 })).toBeNull()
+      now += MODE_SWITCH_TRY_MS
+    }
+    expect(g.decide(EXPECTED, { ...young, now })).not.toBeNull()
+    expect(g.decide(EXPECTED, { ...young, now: now + MODE_SWITCH_TRY_MS })).not.toBeNull()
+    // Past the gap's end the update goes as any does.
+    expect(g.decide(EXPECTED, { ...young, ageMs: GAP + 1, now: now + 2 * MODE_SWITCH_TRY_MS })).toBeNull()
+    expect(g.decide('walnut-daemon-newer0', { ...young, now })).toBeNull()
   })
 
   it('keeps an ask with its build: every decision of it goes past the gap, another build waits again', () => {

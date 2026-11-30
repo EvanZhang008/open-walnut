@@ -27,7 +27,8 @@
 import type { Duplex } from 'node:stream'
 import { callArgsOut } from './host-calls.js'
 import { attachLeaderChannel, isChannelFrame, type ChannelCursor, type ChannelFrame, type ChannelLink, type PermitPair } from './channel.js'
-import { HOST_SESSIONS_PATH, type LiveState } from './host-api.js'
+import { HOST_SESSIONS_PATH, HostCallError, hostSessionsOff, type LiveState } from './host-api.js'
+import { hostSessionsAnswered } from './host-sessions-off.js'
 import { createLeaderApply, HostRevoked } from './leader-apply.js'
 import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP, SESSION_JUDGE_CAP, SESSION_RESUME_ACP_CAP, SESSION_RESUME_CAP, SESSION_TASK_ROWS_CAP } from './switch.js'
 import { answerOf, dialOverStream, requestOverStream, type ChannelSocket, type HostCallAnswer } from './leader-links.js'
@@ -296,8 +297,13 @@ export function createLeaderSide(deps: LeaderSideDeps) {
     return requestOverStream(deps.openStream, hostKey, route, body, timeoutMs)
   }
 
-  const request = (hostKey: string, op: string, body: unknown, timeoutMs: number): Promise<HostCallAnswer> =>
-    (deps.request ?? defaultRequest)(hostKey, `${HOST_SESSIONS_PATH}/${op}`, body, timeoutMs)
+  // Any answer of the host's session routes but "not up" ends its off windows (host-sessions-off.ts):
+  // a later restart's off is a window of its own, never the end of one that began long before.
+  const request = async (hostKey: string, op: string, body: unknown, timeoutMs: number): Promise<HostCallAnswer> => {
+    const a = await (deps.request ?? defaultRequest)(hostKey, `${HOST_SESSIONS_PATH}/${op}`, body, timeoutMs)
+    if (a.ok === true || !hostSessionsOff(a.error)) hostSessionsAnswered(hostKey)
+    return a
+  }
 
   /** Every delete `hostKey` has not answered yet, sent again (its `drop` records clear them). */
   async function flushDrops(hostKey: string): Promise<void> {
@@ -436,7 +442,7 @@ export function createLeaderSide(deps: LeaderSideDeps) {
         const { SessionControlError } = await import('../sessions/session-controls.js')
         throw new SessionControlError(a.error ?? `${body.member} was refused on ${hostKey}`, a.refusedWith, typeof a.code === 'string' ? { code: a.code } : undefined)
       }
-      throw new Error(`${body.member} on ${hostKey}: ${a.error ?? 'refused'}`)
+      throw new HostCallError(body.member, hostKey, a.error ?? 'refused')
     },
     async startOnHost(hostKey: string, payload: unknown): Promise<HostCallAnswer> {
       return request(hostKey, 'start', payload, deps.startTimeoutMs ?? 120_000)

@@ -26,6 +26,7 @@ import { isChannelFrame, type HostChannel } from './channel.js'
 import { dialerBackoff } from './host-dialer.js'
 import { isListenerFrame, listenerCallRefusal, listenerUrlOf, type ListenerFrame } from './listener-wire.js'
 import type { HostSessionRoutes } from './host-routes.js'
+import { HOST_SESSIONS_OFF } from './host-api.js'
 
 /** The companion link the runtime keeps for this Walnut: where to dial and with what. */
 export interface CompanionLink { url: string; token: string; hostAlias: string }
@@ -197,7 +198,7 @@ export function startCompanionDialer(o: CompanionDialerOptions): CompanionDialer
     const refused = listenerCallRefusal(f.method, f.path, f.body)
     const routes = o.routes()
     const r = refused ? { status: 403, body: { ok: false, error: refused } }
-      : !routes ? { status: 503, body: { ok: false, error: 'host_runs_sessions_off' } }
+      : !routes ? { status: 503, body: { ok: false, error: HOST_SESSIONS_OFF } }
         : await routes.call(String(f.method), String(f.path), f.body).catch((err: unknown) => ({ status: 500, body: { ok: false, error: err instanceof Error ? err.message : String(err) } }))
     const reply: ListenerFrame = { ch: 'door', op: 'reply', id: String(f.id), status: r.status, body: r.body }
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(reply))

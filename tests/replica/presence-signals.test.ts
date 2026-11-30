@@ -36,7 +36,7 @@ import type { DeviceCopy } from '../../src/host-server/device-copy.js'
 import { createLinkEvents } from '../../src/core/link/link.js'
 import type { FollowerLink } from '../../src/core/link/follower-link.js'
 import { _resetReplicaAuthForTesting, replicaDeviceCopy } from '../../src/replica/auth.js'
-import { _resetCopyRoundClockForTesting, copiesAsOf } from '../../src/core/replication/kind-follower.js'
+import { _resetCopyRoundClockForTesting, copiesAsOf, copyRoundHeardAt, copyRoundHeardSince, copyRoundKnown } from '../../src/core/replication/kind-follower.js'
 import { sha12 } from '../../src/core/replication/kind.js'
 import { alonePage } from '../../src/host-server/alone-page.js'
 import { memFollower } from '../helpers/replica-kind-harness.js'
@@ -342,9 +342,17 @@ describe('what an answer from the copies says', { timeout: 20_000 }, () => {
     const row = { id: 'r1', title: 'acme' }
     expect(await rows.handler.sync({ entries: [{ k: 'r1', h: sha12(JSON.stringify(row)) }], asOf: AS_OF })).toMatchObject({ ok: true, need: ['r1'] })
     expect(copiesAsOf()).toBeNull()
+    expect(copyRoundKnown('acme-presence-rows')).toBe(false)
+    const before = Date.now() - 1
+    // A host's own attach waits for a round heard after it (host-boot.ts); one heard settles it.
+    const waits = copyRoundHeardSince('acme-presence-rows', before, 5_000)
+    expect(await copyRoundHeardSince('acme-presence-rows', before, 0)).toBe(false)
     // Its last batch, stored: whole as of the leader's clock of that manifest.
     expect(await rows.handler.put({ rows: [row], last: true })).toMatchObject({ ok: true, stored: 1 })
     expect(copiesAsOf()).toBe(AS_OF)
+    expect(await waits).toBe(true)
+    expect(copyRoundKnown('acme-presence-rows')).toBe(true)
+    expect(copyRoundHeardAt('acme-presence-rows')).toBeGreaterThan(before)
     const r = await call('GET', '/api/v1/tasks', AUTH)
     expect(r.headers['x-walnut-offline']).toBe(String(AS_OF))
     const ev = front.presenceEvent()

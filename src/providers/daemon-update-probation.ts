@@ -34,6 +34,7 @@
  */
 import { DETACH_LINE, servicePreamble } from './daemon-update-shell.js'
 import { W_ARGS_SH } from './daemon-live-sh.js'
+import { MAX_SELF_RESTARTS_IN_STAY } from './daemon-self-restart.js'
 
 /** How long a new service daemon is watched after its update's tail found it serving. */
 export const PROBATION_SECONDS = 15 * 60
@@ -122,12 +123,16 @@ export function probationScript(fns: string[], o: { waitSeconds: number; staySec
     // anything else, during the detach included, is not this update's service any more. Read before
     // its pid says it is at work, so nothing written after that goes unseen.
     `tv_c=$(sed -n 2p "$tsb/${PROBATION_STARTING_NAME}" 2>/dev/null); [ -n "$tv_c" ] || tv_c=$(cksum < "$tc" 2>/dev/null)`,
-    'tl=0; tx=0; tn=0; ty=0; tt=; tw=; tg_on=; tsx0=; tp0=; tm=0; tvr=0; tvf=',
+    'tl=0; tx=0; tn=0; ty=0; tt=; tw=; tg_on=; tsx0=; tp0=; tm=0; tvr=0; tvsr=0; tvf=',
     // The daemon it counts restarts from: the one the tail judged, not the first one it finds itself.
     // The detach takes seconds under load (the tail writes this pid before its sh ran a line), and a
     // restart inside it was taken for the daemon judged: 2026-11-11, a crash loop's first restart went
     // uncounted, and its second never put the build back. With none (an older tail), it looks itself.
     'case "$tv_p0" in ""|*[!0-9]*) t_up && tp0=$p;; *) tp0=$tv_p0;; esac',
+    // Its instance, for the note of a restart on purpose (daemon-self-restart.ts): known only while
+    // that daemon is the one serving.
+    "t_inst() { tv_i0=; t_up && [ \"$p\" = \"$tp0\" ] && tv_i0=$(cat \"$tr/daemon.instance\" 2>/dev/null); :; }",
+    't_inst',
     `echo $$ > "$tsb/probation.pid" && rm -f "$tsb/${PROBATION_STARTING_NAME}"`,
     // On the wall clock (a Mac that slept through it still looks once after the wake), to the end
     // the tail wrote down; a miss at the end gets its second look.
@@ -147,10 +152,14 @@ export function probationScript(fns: string[], o: { waitSeconds: number; staySec
     '  if t_held && [ "$tk_h" != "$tv_pp" ]; then t_drop; exit 0; fi',
     // Another config than the one it watched (written by something that held no lock): the same.
     '  [ "$(cksum < "$tc" 2>/dev/null)" = "$tv_c" ] || { t_drop; exit 0; }',
+    // A daemon that restarted itself on purpose for a successor (its note names the instance that
+    // left) is no failure: the successor is the one watched, MAX_SELF_RESTARTS_IN_STAY times at
+    // most (2026-11-30: one such restart 23 s in was read as a crash and rolled the host back).
+    `  if { ! t_up || [ "$p" != "$tp0" ]; } && [ "$tvsr" -lt ${MAX_SELF_RESTARTS_IN_STAY} ] && t_selfr "$tv_i0" && t_succ "$tv_i0"; then tvsr=$((tvsr + 1)); tp0=$p; tv_i0=$tsu_i; tm=0; continue; fi`,
     '  if t_up; then',
-    '    [ -n "$tp0" ] || tp0=$p',
+    '    [ -n "$tp0" ] || { tp0=$p; t_inst; }',
     '    tm=0; [ "$p" = "$tp0" ] && continue',
-    '    tp0=$p; tvr=$((tvr + 1)); [ "$tvr" -lt 2 ] && continue',
+    '    tp0=$p; t_inst; tvr=$((tvr + 1)); [ "$tvr" -lt 2 ] && continue',
     '    tvf="the new daemon stopped and was started again $tvr times within $i s of its probation"; break',
     '  fi',
     '  tm=$((tm + 1)); [ "$tm" -lt 2 ] && continue',

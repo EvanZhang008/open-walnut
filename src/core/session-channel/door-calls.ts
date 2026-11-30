@@ -6,7 +6,7 @@
  * they configure the link itself and come only over the leader's own daemon link.
  */
 import { HOST_CREDENTIAL_PATH, HOST_DOORS_PATH } from './door-wire.js'
-import { HOST_SESSIONS_PATH } from './host-api.js'
+import { HOST_SESSIONS_OFF, HOST_SESSIONS_PATH } from './host-api.js'
 import type { HostSessionRoutes } from './host-routes.js'
 import type { PermitPair } from './channel.js'
 
@@ -51,7 +51,7 @@ export async function answerDoorCall(method: string, path: string, body: unknown
   if (best === null) return { status: 403, body: { ok: false, error: 'not_callable' } }
   const answer = prefixes.get(best)
   if (answer) return answer(method, path, body, from)
-  if (!sessions) return { status: 503, body: { ok: false, error: 'host_runs_sessions_off' } }
+  if (!sessions) return { status: 503, body: { ok: false, error: HOST_SESSIONS_OFF } }
   return sessions.call(method, path, body)
 }
 

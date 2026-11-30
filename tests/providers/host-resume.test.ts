@@ -24,7 +24,9 @@ vi.mock('../../src/providers/cloud-session-link.js', () => ({ CloudSessionLink: 
 
 import { SID, harness, probeSetup, probeTeardown, settle, type Harness } from '../helpers/runner-probe-harness.js'
 import { notAtRestReason, resumeHostOf, _resetHostResumeForTesting, type RestFacts } from '../../src/providers/host-resume.js'
-import { _resetHostJudgedRunnerForTesting, noteHostStartBorn } from '../../src/providers/host-judged-runner.js'
+import { _resetHostJudgedRunnerForTesting, noteHostStartBorn, respawnRefused } from '../../src/providers/host-judged-runner.js'
+import { HOST_SESSIONS_OFF, HostCallError } from '../../src/core/session-channel/host-api.js'
+import { _resetHostSessionsOffForTesting, _setHostServesProbeForTesting } from '../../src/core/session-channel/host-sessions-off.js'
 import { HOST_START_LOST_REASON, _resetHostHandOverForTesting, handOverPending, handStartToHost, noteHostLinked, takeSessionBack } from '../../src/providers/host-handover.js'
 import { handsNow } from '../../src/core/session-channel/handed-sessions.js'
 import { applyHostChannelBatch } from '../../src/core/session-tracker.js'
@@ -115,6 +117,17 @@ async function legacyAtRest(o: { running?: boolean } = {}): Promise<Harness> {
 }
 
 const kick = () => bus.emit(EventNames.SESSION_SEND, { sessionId: SID, message: 'hello again' }, ['*'], { source: 'ui' })
+
+/** A session the host resumed: host-judged, its hand-over answered (15 s: a loaded runner took over 5 s to hand it over). */
+async function hostJudged(): Promise<Harness> {
+  const h = await legacyAtRest()
+  fakeSide()
+  kick()
+  await vi.waitFor(async () => expect((await getSessionByClaudeId(SID))?.judge).toBe('host'), { timeout: 15_000 })
+  await vi.waitFor(async () => expect(await getQueue(SID)).toEqual([]), { timeout: 15_000 })
+  await vi.waitFor(() => expect(handOverPending(SID)).toBe(false), { timeout: 15_000 })
+  return h
+}
 const found = (h: Harness) => (h.internals.sessions as Map<string, unknown>).size
 
 beforeEach(async () => {
@@ -124,6 +137,7 @@ beforeEach(async () => {
   _resetHostJudgedRunnerForTesting()
   _resetHostSessionTasksForTesting()
   _resetHostResumeForTesting()
+  _resetHostSessionsOffForTesting()
   probe.answer = { alive: false }
   probe.calls = 0
   probe.gate = null
@@ -435,16 +449,6 @@ describe('S-A: a host-judged session whose host no longer holds it is never stuc
   afterEach(() => { delete process.env.WALNUT_HOST_DISOWN_CONFIRM_MS })
   const NOT_OWN = { ok: false, error: 'not_own_session' }
 
-  /** A session the host resumed: host-judged, its hand-over answered. */
-  async function hostJudged() {
-    const h = await legacyAtRest()
-    fakeSide()
-    kick()
-    await vi.waitFor(async () => expect((await getSessionByClaudeId(SID))?.judge).toBe('host'), { timeout: 5_000 })
-    await vi.waitFor(async () => expect(await getQueue(SID)).toEqual([]), { timeout: 5_000 })
-    await vi.waitFor(() => expect(handOverPending(SID)).toBe(false), { timeout: 5_000 })
-    return h
-  }
 
   it('a send its host refuses as not its own, confirmed once, takes it back; the next delivery hands it over again with the line, once, never parked', async () => {
     const h = await hostJudged()
@@ -485,6 +489,92 @@ describe('S-A: a host-judged session whose host no longer holds it is never stuc
     bus.emit(EventNames.SESSION_INTERRUPT, { sessionId: SID }, ['*'], { source: 'ui' })
     await vi.waitFor(async () => expect((await getSessionByClaudeId(SID))?.judge).toBeUndefined(), { timeout: 5_000 })
     expect(judgingHostOf(SID)).toBeNull()
+  })
+})
+
+// 2026-11-30: a daemon update rolled a host back to a plain daemon with no session side; it
+// answered every send, call and Restart of its sessions host_runs_sessions_off, and the leader
+// parked them for good and answered the Restart 500. Such a host (its hello: not this Walnut's one
+// service) holds none of its sessions (host-sessions-off.ts): the same recovery as a host that
+// disowns one.
+describe('a host-judged session whose host runs no session side at all is taken back, never parked', () => {
+  beforeEach(() => { process.env.WALNUT_HOST_DISOWN_CONFIRM_MS = '20'; _setHostServesProbeForTesting(async () => false) })
+  afterEach(() => { delete process.env.WALNUT_HOST_DISOWN_CONFIRM_MS })
+  const OFF = { ok: false, error: HOST_SESSIONS_OFF }
+
+
+  it('a send it refuses so is confirmed once and taken back; its line goes by the next delivery, never counted as a refusal', async () => {
+    await hostJudged()
+    const { sent } = fakeSide({ sendAnswer: OFF })
+    await enqueueMessage(SID, 'after the rollback', { id: 'qm-off-1', sentBy: 'person' })
+    bus.emit(EventNames.SESSION_SEND, { sessionId: SID, message: 'after the rollback' }, ['*'], { source: 'ui' })
+    await vi.waitFor(() => expect(sent.filter((x) => x.op === 'start')).toHaveLength(1), { timeout: 5_000 })
+    expect((sent.find((x) => x.op === 'start')!.body.queued as Array<{ id: string }>).map((l) => l.id)).toEqual(['qm-off-1'])
+    expect(sent.filter((x) => x.op === 'send')).toHaveLength(2)
+    expect(_waitingForTesting(SID).refusals).toBe(0)
+    expect((await getQueue(SID)).some((m) => m.status === 'parked')).toBe(false)
+  })
+
+  it('a Restart it refuses so runs here once the host confirms it holds none', async () => {
+    await hostJudged()
+    fakeSide({ sendAnswer: OFF })
+    const here = vi.fn(async () => 'respawned here')
+    const off = new HostCallError('reinitialize', 'devbox', HOST_SESSIONS_OFF)
+    expect(await respawnRefused(SID, 'devbox', 'reinitialize', off, here)).toBe('respawned here')
+    expect(here).toHaveBeenCalledTimes(1)
+    expect(judgingHostOf(SID)).toBeNull()
+  })
+
+  it('a Restart refused while the host still holds the session answers a 409 with why, never a 500', async () => {
+    await hostJudged()
+    fakeSide()
+    const off = new HostCallError('reinitialize', 'devbox', HOST_SESSIONS_OFF)
+    const notHere = vi.fn(async () => 'never')
+    await expect(respawnRefused(SID, 'devbox', 'reinitialize', off, notHere)).rejects.toMatchObject({ name: 'SessionControlError', statusCode: 409, extra: { code: 'host_sessions_off' } })
+    await expect(respawnRefused(SID, 'devbox', 'reinitialize', new HostCallError('reinitialize', 'devbox', 'busy'), notHere)).rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_refused' } })
+    expect(notHere).not.toHaveBeenCalled()
+    expect(judgingHostOf(SID)).toBe('devbox')
+  })
+})
+
+// A healthy one-service host answers host_runs_sessions_off for a few seconds of every start and
+// stop (its door is up before its session side: server.ts) while its runtime still runs the CLIs it
+// judges. Taken back then, the host comes back judging the CLI the leader adopted: two judges of one
+// CLI (review of 2026-11-30's fix). Off from such a host is no answer until it lasts (host-sessions-off.ts).
+describe('a one-service host between its door and its session side keeps its sessions', () => {
+  beforeEach(() => { process.env.WALNUT_HOST_DISOWN_CONFIRM_MS = '20'; _setHostServesProbeForTesting(async () => true) })
+  afterEach(() => { delete process.env.WALNUT_HOST_DISOWN_CONFIRM_MS })
+  const OFF = { ok: false, error: HOST_SESSIONS_OFF }
+
+  it('off for a moment, then its sessions are back: never taken back, and the line goes to the host', async () => {
+    const h = await hostJudged()
+    const off = fakeSide({ sendAnswer: OFF })
+    await enqueueMessage(SID, 'during the restart', { id: 'qm-win-1', sentBy: 'person' })
+    bus.emit(EventNames.SESSION_SEND, { sessionId: SID, message: 'during the restart' }, ['*'], { source: 'ui' })
+    // The send, then its one confirmation: both off, and neither a hold-none.
+    await vi.waitFor(() => expect(off.sent.filter((x) => x.op === 'send')).toHaveLength(2), { timeout: 5_000 })
+    await settle(80)
+    expect(judgingHostOf(SID)).toBe('devbox')
+    expect(off.sent.filter((x) => x.op === 'start')).toEqual([])
+    // Its session side is up again: the line that waited goes to it.
+    const back = fakeSide()
+    await redeliverWaitingFor('devbox')
+    await vi.waitFor(async () => expect(await getQueue(SID)).toEqual([]), { timeout: 5_000 })
+    expect(back.sent.some((x) => x.op === 'send' && (x.body.queued as Array<{ id: string }>).some((l) => l.id === 'qm-win-1'))).toBe(true)
+    expect(back.sent.filter((x) => x.op === 'start')).toEqual([])
+    expect((await getSessionByClaudeId(SID))?.judge).toBe('host')
+    expect(_waitingForTesting(SID).refusals).toBe(0)
+    expect(h.resumes).toEqual([])
+  })
+
+  it('a Restart then is a 409 to try again, never run here beside the host', async () => {
+    await hostJudged()
+    fakeSide({ sendAnswer: OFF })
+    const here = vi.fn(async () => 'never')
+    await expect(respawnRefused(SID, 'devbox', 'reinitialize', new HostCallError('reinitialize', 'devbox', HOST_SESSIONS_OFF), here))
+      .rejects.toMatchObject({ statusCode: 409, extra: { code: 'host_sessions_off' } })
+    expect(here).not.toHaveBeenCalled()
+    expect(judgingHostOf(SID)).toBe('devbox')
   })
 })
 

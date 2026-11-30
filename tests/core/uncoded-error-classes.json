@@ -107,6 +107,7 @@
   "HistoryReadFailedError",
   "HomeMoveHeld",
   "HostBannedAs",
+  "HostCallError",
   "HostDoorRevoked",
   "HostFixError",
   "HostJudgedCommandError",

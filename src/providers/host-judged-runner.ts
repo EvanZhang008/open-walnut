@@ -26,7 +26,7 @@ import type { HostCallTarget } from '../core/session-channel/host-calls.js'
 import type { StartBody, StartBundle } from '../core/session-channel/host-api.js'
 import { claimHostStarted, hostStartedSaid, noteHostSessionStarted } from '../core/session-channel/leader-tasks.js'
 import { _resetHostJudgedSendForTesting, confirmHostDisowns, forwardSend, inOrder } from './host-judged-send.js'
-import { NOT_OWN_SESSION } from '../core/session-channel/host-api.js'
+import { HostCallError, hostHoldsNone, hostHoldsNoneErr } from '../core/session-channel/host-api.js'
 import { startOnHostCatchingUp } from '../core/session-channel/switch-catch-up.js'
 import { CwdMissingError } from './cwd-check.js'
 import { prepareFolderForHost, prepareHostSessionFolder } from './session-folder-prep.js'
@@ -111,7 +111,7 @@ export function routeHostJudgedEvent(event: BusEvent): Promise<void> | null {
       if (event.name === EventNames.SESSION_INTERRUPT) {
         return inOrder(sid, async () => {
           const a = await (await leaderSide()).interruptOnHost(host, body)
-          if (a.ok !== true && a.error === NOT_OWN_SESSION) void confirmHostDisowns(sid, host)
+          if (a.ok !== true && hostHoldsNone(a.error)) void confirmHostDisowns(sid, host)
           if (a.ok !== true) throw new Error(`the host ${host} refused the interrupt: ${a.error ?? 'no reason given'}`)
         })
       }
@@ -390,6 +390,27 @@ async function respawnOnHost(sid: string, host: string, member: string, args: un
   return callRunner(sid, member, args)
 }
 
+/**
+ * A respawn (a Restart) the host refused. One whose host does not hold the session, or runs no
+ * session side at all (host-api.ts hostHoldsNoneErr: 2026-11-30, a host rolled back to a plain host
+ * server answered every Restart 500), is the leader's again once confirmed (confirmHostDisowns), and
+ * `here()` respawns it the leader's way; still the host's, or any other refusal of the host, is a
+ * SessionControlError with the host's reason (409), never a 500.
+ */
+export async function respawnRefused(sid: string, host: string, member: string, err: unknown, here: () => Promise<unknown>): Promise<unknown> {
+  if (!(err instanceof HostCallError) && !hostHoldsNoneErr(err)) throw err
+  if (hostHoldsNoneErr(err) && ((await confirmHostDisowns(sid, host)) || judgingHostOf(sid) !== host)) {
+    log.session.info('host-run session: its host holds no session of it; the restart runs here', { sessionId: sid, host, member })
+    return here()
+  }
+  const { SessionControlError } = await import('../core/sessions/session-controls.js')
+  const why = err instanceof HostCallError ? err.error : err instanceof Error ? err.message : String(err)
+  const off = hostHoldsNoneErr(err)
+  throw new SessionControlError(off
+    ? `The host ${host} that runs this session has no Walnut session service now (${why}), and it did not confirm it holds none of this session, so the restart did not run; try it again in a moment.`
+    : `The host ${host} that runs this session refused the restart: ${why}`, 409, { code: off ? 'host_sessions_off' : 'host_refused' })
+}
+
 /** Forwarded to the host's runner, not awaited (sync methods). */
 const FORWARD_SYNC = ['settleInFlightTurn', 'syncTask', 'syncLane', 'adoptNewCwd'] as const
 /**
@@ -451,7 +472,8 @@ export function installHostJudgedRouting(proto: object): void {
     wrap(name, (orig) => function (this: unknown, sid: string, ...rest: unknown[]) {
       const host = judgingHostOf(sid)
       if (!host) return orig.call(this, sid, ...rest)
-      return HOST_RESPAWNS.has(name) ? respawnOnHost(sid, host, name, rest) : callRunner(sid, name, rest)
+      if (!HOST_RESPAWNS.has(name)) return callRunner(sid, name, rest)
+      return respawnOnHost(sid, host, name, rest).catch((err: unknown) => respawnRefused(sid, host, name, err, () => orig.call(this, sid, ...rest) as Promise<unknown>))
     })
   }
   for (const name of FORWARD_SYNC) {

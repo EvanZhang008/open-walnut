@@ -22,7 +22,7 @@
  * host, which refused the new one as the task's second session).
  */
 import { log } from '../../logging/index.js'
-import { HOST_SESSIONS_OFF } from './host-api.js'
+import { hostSessionsOff } from './host-api.js'
 import type { HostCallAnswer } from './leader-links.js'
 import { withTaskRows, type TaskRowsReader } from './start-task-rows.js'
 
@@ -49,7 +49,7 @@ export interface SwitchCatchUpOptions {
 
 /** Was this answer the host's "the switch is off here"? */
 export function refusedAsOff(a: HostCallAnswer | null | undefined): boolean {
-  return !!a && a.ok !== true && a.error === HOST_SESSIONS_OFF
+  return !!a && a.ok !== true && hostSessionsOff(a.error)
 }
 
 /** `p`, or `fallback` once `ms` passed (the timer is a deadline: it is cleared when `p` settles first). */

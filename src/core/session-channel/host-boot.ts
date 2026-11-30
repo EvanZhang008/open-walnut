@@ -46,11 +46,15 @@ import { startStandDownSide, type StandDownSide } from './stand-down-held.js'
 import { installSessionPort } from '../sessions/session-port.js'
 import { heldOnThisHost, startStrandedSweep, type StrandedSweep } from '../sessions/stranded-own-rows.js'
 import { rowOwnedHere } from '../sessions/session-row-owner.js'
-import { lineBeingRead, type LiveCli } from './host-judged-lines.js'
+import { copyRoundHeardAt, copyRoundHeardSince, copyRoundKnown } from '../replication/kind-follower.js'
+import { lineBeingRead, waitForLeaderWord, type LiveCli } from './host-judged-lines.js'
 import { noteSessionRowWritten } from './row-hook.js'
 import { hasLocalDaemon, isHostReplica } from '../server-role.js'
 import { WALNUT_HOME } from '../../constants.js'
 import type { SessionRecord } from '../types.js'
+
+/** The longest the own attach at boot waits for a copy round of the leader's sessions (host-judged-lines.ts). */
+export const OWN_ATTACH_ROUND_WAIT_MS = 30_000
 
 export interface HostSessions {
   log: FactLog
@@ -139,7 +143,12 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   // The own rows this host removed, kept on disk next to the log (gone-rows.ts).
   const gone = await GoneRows.open(dir, o.walnutId)
   // The copy's store is read only here: rows of this host's own sessions go through the own-row writer.
-  const { allowOwnRowWrites, noteOwnRowGone, setOwnRowsGoneStore, claimStartingRow, releaseStartingRow, setLeaderDisownNotice } = await import('../session-db.js')
+  const { allowOwnRowWrites, noteOwnRowGone, setOwnRowsGoneStore, claimStartingRow, releaseStartingRow, setLeaderDisownNotice, ownRowsTheLeaderDisowns } = await import('../session-db.js')
+  // Since when this side runs: the own attach waits for a copy round heard after it.
+  const sideSince = Date.now()
+  // A host that never held the leader's sessions (a first boot, no copy) has no word to wait for.
+  const wordAwaited = (): boolean => copyRoundKnown('sessions')
+  const roundHeard = (): boolean => (copyRoundHeardAt('sessions') ?? 0) > sideSince
   allowOwnRowWrites(o.hostKey)
   setOwnRowsGoneStore(gone)
   // The emitter is made just below; the leader's resync asks reach it once it is.
@@ -197,7 +206,10 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   // Does a session of `sid` live in this host's runner (a stranded row is held, a resume is refused)?
   const runnerHolds = (sid: string): boolean => !!(runner.findSessionByClaudeId?.(sid) || runner.findAcpSession?.(sid))
   const stranded = startStrandedSweep({
-    held: (row) => heldOnThisHost(row, { runnerHolds, runtimeAlive: (sid) => runtimeHoldsCli(sid) }),
+    held: (row, disownAt) => heldOnThisHost(row, {
+      runnerHolds, runtimeAlive: (sid) => runtimeHoldsCli(sid),
+      wholeRoundSince: (at) => (copyRoundHeardAt('sessions') ?? 0) > at,
+    }, disownAt),
     // Given back: the runner's objects of them that hold nothing go too (a later resume builds anew).
     onHandedBack: (sids) => { emitter.disown(sids); for (const sid of sids) dropIdle(sid) },
     log: say,
@@ -321,6 +333,20 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
     engineOf: async (sid) => (await getSessionByClaudeId(sid).catch(() => null))?.engine ?? undefined,
     liveCli: (sid) => runtimeLiveCli(sid), liveSids: () => runtimeLiveSids(), toldLine: (sid) => log.toldLine(sid), saidLine: (sid) => log.saidLine(sid),
     readsReady: () => selfHostConnection(o.hostKey)?.connected === true,
+    // The leader's latest word on every own row first (a whole sessions round heard since this side
+    // began: while the leader answers, however long; while it is away, OWN_ATTACH_ROUND_WAIT_MS of
+    // that at most), then the rows it took back go back; neither is attached (a host that ran no
+    // session side: host-sessions-off.ts). Starts and new sessions never wait for it.
+    beforePasses: async () => {
+      const heard = !wordAwaited() || await waitForLeaderWord({
+        heard: roundHeard, waitRound: (ms) => copyRoundHeardSince('sessions', sideSince, ms),
+        leaderAnswers: () => leaderPresence().answers, awayMs: OWN_ATTACH_ROUND_WAIT_MS, stopped: () => current !== up,
+      })
+      if (!heard) say('info', 'host sessions: no copy round of the leader\'s sessions while it was away; the own sessions are attached again without it', {})
+      await stranded.run().catch(() => {})
+    },
+    leaderWordPending: () => wordAwaited() && !roundHeard() && leaderPresence().answers,
+    disowned: () => new Set(ownRowsTheLeaderDisowns().map((c) => c.row.claudeSessionId)),
     // Tests: the boot passes wait this much longer, so only the attach before a write can take a session.
     ...(delayMs > 0 ? { delayMs } : {}), log: say,
   })

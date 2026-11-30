@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { attachJudgeFirst, installOwnAttach, mayStillRun, setJudgeAttach, startOwnAttach, toldLineOf, type OwnRowLike, type LiveCli } from '../../../src/core/session-channel/host-judged-lines.js'
+import { attachJudgeFirst, installOwnAttach, mayStillRun, setJudgeAttach, startOwnAttach, toldLineOf, waitForLeaderWord, type OwnRowLike, type LiveCli } from '../../../src/core/session-channel/host-judged-lines.js'
 import { FactLog, foldTold } from '../../../src/core/session-channel/fact-log.js'
 import { judgedReplayFloor, type StreamEvidence } from '../../../src/providers/attach-evidence.js'
 
@@ -40,7 +40,7 @@ describe('attachJudgeFirst', () => {
 })
 
 describe('installOwnAttach: the attach before a write', () => {
-  function wire(o: { reads?: () => boolean; engines?: Record<string, string>; live?: Record<string, LiveCli> } = {}) {
+  function wire(o: { reads?: () => boolean; engines?: Record<string, string>; live?: Record<string, LiveCli>; disowned?: Set<string>; wordPending?: () => boolean } = {}) {
     const attached: Array<{ sid: string; pid?: number }> = []
     const held = new Set<string>()
     const stop = installOwnAttach({
@@ -51,11 +51,37 @@ describe('installOwnAttach: the attach before a write', () => {
       liveCli: async (sid) => o.live?.[sid] ?? null,
       toldLine: (sid) => (sid === 'told' ? { v: 99 } : undefined),
       readsReady: o.reads ?? (() => true),
+      ...(o.disowned ? { disowned: () => o.disowned! } : {}),
+      ...(o.wordPending ? { leaderWordPending: o.wordPending } : {}),
       // The boot passes stay out of these cases.
       delayMs: 3_600_000,
     })
     return { attached, stop }
   }
+
+  // Final review of 2026-11-30's fix: before this process heard the leader's word on its own rows, an
+  // attach before a write could take a CLI the leader took back, while the leader was right there.
+  it('leaves the line to its normal path while the leader\'s word is not here and the leader answers; attaches once it is', async () => {
+    judge.here.add('own')
+    let pending = true
+    const w = wire({ live: { own: { pid: 8 } }, wordPending: () => pending })
+    const stop = await w.stop
+    await attachJudgeFirst('own', 'away-trigger')
+    expect(w.attached).toEqual([])
+    pending = false
+    await attachJudgeFirst('own', 'away-trigger')
+    expect(w.attached).toEqual([{ sid: 'own', pid: 8 }])
+    stop()
+  })
+
+  it('never attaches a row the leader disowns (it took the session back and runs its CLI itself)', async () => {
+    judge.here.add('taken')
+    const w = wire({ live: { taken: { pid: 7 } }, disowned: new Set(['taken']) })
+    const stop = await w.stop
+    await attachJudgeFirst('taken', 'away-sends')
+    expect(w.attached).toEqual([])
+    stop()
+  })
 
   it('attaches an own session with the runtime\'s pid, once; the told lines are installed', async () => {
     judge.here.add('own')
@@ -93,6 +119,86 @@ describe('installOwnAttach: the attach before a write', () => {
     await attachJudgeFirst('own', 'away-sends')
     expect(w.attached).toEqual([{ sid: 'own', pid: 2 }])
     stop()
+  })
+})
+
+// Round 2 review of 2026-11-30's fix: the leader took a session back while this host ran no session
+// side and runs its CLI itself; the host's row on disk still read its own, and its attach judged the
+// CLI beside the leader. A row the leader disowns is attached by no path here.
+describe('a row the leader disowns is never attached', () => {
+  it('by the boot passes, which wait for the leader\'s word (beforePasses) first', async () => {
+    const attached: string[] = []
+    const disowned = new Set<string>()
+    let release!: () => void
+    let waiting = false
+    const word = new Promise<void>((r) => { release = r })
+    const stop = await installOwnAttach({
+      runner: { attachOwnLive: async (sid) => { attached.push(sid); return {} } },
+      holds: () => false,
+      ownRows: async () => [row('taken'), row('mine')],
+      engineOf: async () => undefined,
+      liveCli: async () => ({ pid: 5 }),
+      toldLine: () => undefined,
+      readsReady: () => true,
+      disowned: () => disowned,
+      // The leader's copy round comes, and says it took `taken` back.
+      beforePasses: async () => { waiting = true; await word; disowned.add('taken') },
+      passesMs: [0],
+    })
+    // The boot passes reached the wait: they start only once it ends.
+    await vi.waitFor(() => expect(waiting).toBe(true))
+    expect(attached).toEqual([])
+    release()
+    await vi.waitFor(() => expect(attached).toEqual(['mine']))
+    stop()
+  })
+
+  it('startOwnAttach skips it at every pass', async () => {
+    const attached: string[] = []
+    await startOwnAttach({
+      ownRows: async () => [row('taken'), row('mine')], holds: (sid) => attached.includes(sid), liveCli: async () => ({ pid: 3 }),
+      attach: async (sid) => { attached.push(sid); return true }, isAcp, passesMs: [0, 1], disowned: () => new Set(['taken']),
+    }).done
+    expect(attached).toEqual(['mine'])
+  })
+})
+
+describe('waitForLeaderWord: the boot passes wait for the leader\'s word on the own rows', () => {
+  /** A round heard at `at` ms after the start (never: Infinity), as kind-follower.ts copyRoundHeardSince waits. */
+  function rounds(at: number) {
+    const t0 = Date.now()
+    const heard = () => Date.now() - t0 >= at
+    const waitRound = (ms: number) => new Promise<boolean>((r) => {
+      const left = at - (Date.now() - t0)
+      if (left <= 0) return r(true)
+      setTimeout(() => r(left <= ms), Math.min(ms, left))
+    })
+    return { heard, waitRound }
+  }
+
+  it('while the leader answers it waits on past the away bound, for as long as the round takes', async () => {
+    const r = rounds(120)
+    expect(await waitForLeaderWord({ ...r, leaderAnswers: () => true, awayMs: 20, everyMs: 10 })).toBe(true)
+  })
+
+  it('while the leader is away it gives up after the away bound', async () => {
+    const r = rounds(Infinity)
+    const t0 = Date.now()
+    expect(await waitForLeaderWord({ ...r, leaderAnswers: () => false, awayMs: 40, everyMs: 10 })).toBe(false)
+    expect(Date.now() - t0).toBeLessThan(2_000)
+  })
+
+  it('only the time the leader is away counts toward the bound', async () => {
+    const r = rounds(Infinity)
+    const t0 = Date.now()
+    // Present for the first 100 ms, then away: the 40 ms bound runs from there.
+    expect(await waitForLeaderWord({ ...r, leaderAnswers: () => Date.now() - t0 < 100, awayMs: 40, everyMs: 10 })).toBe(false)
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(100)
+  })
+
+  it('a round already heard, or a stop, ends it at once', async () => {
+    expect(await waitForLeaderWord({ heard: () => true, waitRound: async () => false, leaderAnswers: () => true, awayMs: 0 })).toBe(true)
+    expect(await waitForLeaderWord({ heard: () => false, waitRound: async () => false, leaderAnswers: () => true, awayMs: 0, stopped: () => true })).toBe(false)
   })
 })
 

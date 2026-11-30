@@ -28,7 +28,7 @@
 import { listenerLinked, callListenedHost, ListenerNotLinked, standingRow, standingRows, anyListenedRows as anyRows } from './companion-listener.js'
 import { hostJudgedAlias, hostUnreachableSentence } from './host-judged-direct.js'
 import { callArgsOut } from './host-calls.js'
-import type { LiveState } from './host-api.js'
+import { NOT_OWN_SESSION, hostSessionsOff, type LiveState } from './host-api.js'
 import type { SessionRecord } from '../types.js'
 import type { SessionImage } from '../sessions/cloud-images.js'
 
@@ -192,7 +192,9 @@ async function call(t: OperatedSession, path: string, body: unknown, timeoutMs: 
     const b = (r.body && typeof r.body === 'object' ? r.body : {}) as Record<string, unknown>
     if (r.status === 200 && b.ok === true) return { ok: true, body: b }
     const why = typeof b.error === 'string' ? b.error : `the host answered ${r.status}`
-    if (why === 'not_own_session') return { ok: false, answer: v1Error(404, 'not_found', 'The session\'s host does not run this session') }
+    if (why === NOT_OWN_SESSION) return { ok: false, answer: v1Error(404, 'not_found', 'The session\'s host does not run this session') }
+    // A host whose session side is not up (host-api.ts hostSessionsOff): said as that.
+    if (hostSessionsOff(why)) return { ok: false, answer: v1Error(503, 'host_sessions_off', `${t.alias} runs no Walnut session service right now, so it cannot do this; it comes back with the host's next daemon update.`) }
     // A host on an older Walnut whose listener does not take this call yet (listener-wire.ts
     // LISTENER_CALLS grew: a stop and a mode change, 2026-11-24): nothing was done there.
     if (why === 'not_callable') return { ok: false, answer: v1Error(503, NEEDS_UPDATE, `The Walnut on ${t.alias} needs an update before the phone can do this while the Mac is away; it updates with its next deploy.`) }

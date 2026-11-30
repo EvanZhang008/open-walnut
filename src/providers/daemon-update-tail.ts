@@ -38,6 +38,7 @@ import { disabledLines, LAUNCHD_DISABLED_WORDS, laterLines, latestMarkerWord, lo
 import { plistWordLines, standInStartLines, UNXML_SED } from './daemon-update-standin.js'
 import { PROBATION_EVERY_SECONDS, PROBATION_SECONDS, probationRecordLines, probationStartLines, SNAPSHOT_DIR } from './daemon-update-probation.js'
 import { RUNTIME_KEEP_MS } from './daemon-core.js'
+import { MAX_SELF_RESTARTS_IN_STAY, SELF_RESTART_SH } from './daemon-self-restart.js'
 
 export type UpdateTailOutcome = 'serving' | 'loaded' | 'restored' | 'standin' | 'down' | 'no-service' | 'stopped' | 'superseded'
 export interface UpdateTail { outcome: UpdateTailOutcome; words: string }
@@ -206,9 +207,15 @@ export function tailFunctionLines(o: UpdateTailOptions): string[] {
     '  sleep 1; i=$((i + 1)); done',
     '  if [ "$tk" = launchd ] && t_loaded && t_idle && t_nospawn; then tn=1; fi; return 1; }',
     't_upwait() { i=0; while ! t_up; do [ "$i" -ge "$1" ] && return 1; sleep 1; i=$((i + 1)); done; }',
+    SELF_RESTART_SH,
     // The daemon t_up found keeps its pid $1 s (ty=1: it did not), or a later update took over (tx=1).
-    't_stay() { ty_p=$p; i=0; while [ "$i" -lt "$1" ]; do sleep 1; i=$((i + 1)); t_later && { tx=1; return 1; }',
-    '  if ! t_up || [ "$p" != "$ty_p" ]; then ty=1; return 1; fi; done; return 0; }',
+    // One that restarted itself on purpose (its note, daemon-self-restart.ts, naming the instance
+    // that left) is no failure: its successor keeps its own pid $1 s, MAX_SELF_RESTARTS_IN_STAY
+    // times at most (2026-11-30: such a restart read as a failure rolled the host back).
+    't_stay() { ty_p=$p; ty_i=$(cat "$tr/daemon.instance" 2>/dev/null); ty_r=0; i=0; while [ "$i" -lt "$1" ]; do sleep 1; i=$((i + 1)); t_later && { tx=1; return 1; }',
+    '  t_up && [ "$p" = "$ty_p" ] && continue',
+    `  if [ "$ty_r" -lt ${MAX_SELF_RESTARTS_IN_STAY} ] && t_selfr "$ty_i" && t_succ "$ty_i"; then ty_r=$((ty_r + 1)); ty_p=$p; ty_i=$tsu_i; i=0; continue; fi`,
+    '  ty=1; return 1; done; return 0; }',
     // The parent of pid $1 is $2 (ps, else /proc's stat, whose second field after the name is the parent).
     't_childof() { tc_w=$2; case "$tc_w" in ""|*[!0-9]*) return 1;; esac; tc_pp=$(ps -o ppid= -p "$1" 2>/dev/null | tr -d \' \')',
     '  if [ -z "$tc_pp" ] && [ -r "/proc/$1/stat" ]; then tc_s=$(cat "/proc/$1/stat" 2>/dev/null); tc_s=${tc_s##*) }; set -- $tc_s; tc_pp=${2:-}; fi',

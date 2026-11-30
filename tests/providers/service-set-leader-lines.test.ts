@@ -90,25 +90,29 @@ async function render(): Promise<Record<string, string>> {
   return out
 }
 
-/** The merge-base's renderings (flag off). */
+/**
+ * The merge-base's renderings (flag off), with the one change made on purpose since for every host:
+ * the tail's stay and the probation follow a restart on purpose (daemon-self-restart.ts
+ * SELF_RESTART_SH, 2026-11-30), which every script built from tailFunctionLines carries.
+ */
 const HEAD_SHA: Record<string, string> = {
   lines: '7f611c3b8d8e05a560b0f5ba9291ac0c250579001da6ab71af7991e5190688cf',
-  'tail-user': 'e49df00453b900064c74a2890899466e12b922f9e670f832efd1f47ebdde3506',
+  'tail-user': 'e4f9992e0e1226d705ee7dfcf1ecc13cf87997ed89aa78377706d0fea40b5e52',
   'snap-user': '7ccf82425909a13681c8722b5c663e2b3e1a2ebb30cc49273de030d9b0ed18ae',
-  'fns-user': 'b23cc385a2b7cdba2b32b3b198f059d66989998f24e84cd2498f9ef098a71a2d',
-  'revive-user': 'bdd9fc05aa811998e28dad857b9e04038a1454c61e3fa26131ba1a203bcb3d51',
+  'fns-user': '509c437b6aa9750bbe426cf98baad33347d7243ef05cc47489901d6b75c7241a',
+  'revive-user': '1c3679ef6e4fbc050adccafd384fa5201a9b5a59dd2df20d365cbe92ffaac346',
   'probing-user': '47800463b34995f056e43945e7a9409a25c5669e2fa91610487da43f7503ae52',
-  'tail-cron': 'f9fce507e603945f8a47c024297bc0ba2975cf022a13491454248495aa26ab59',
+  'tail-cron': '5f45c64ec578f64e25478139f59f6047e22a86e704189641d261e02c9fefa6c6',
   'snap-cron': '6a38626ae2e46b176808ca0fa1371112157dd3ab6e5a16946463bab77200964b',
-  'fns-cron': 'f2a3983a757d7f2444e71e29a4879e11a4294636fad6df05b451dacecc1d34a0',
-  'revive-cron': '85425d74b917382774ba685cddc7a9e0b1d183c28155a0647c1a0c7c40457da6',
+  'fns-cron': '7ada296e4a9281d85314d74233f30601b7a33be5bf057809627356892c6b7611',
+  'revive-cron': '57df3c01b963bf59140b9a76fafc2803332368c699ed3e71db72aef753210018',
   'probing-cron': 'e9f2899b5a121b1d5bba48fc920eb8ffdb2958460dd2f82da1edb69b6e793a40',
   standin: '435562ece5523eb8d4c9dece6445e3925ad5345e0b2f30f79d739d3c6b5e4c2b',
   standinStart: 'c5224daa061f0897637c1688fe2d393263a08588ef5cd41524a8503d0eb082e9',
   probe: '488c8b569cfc1dd66ecf0d61dad08804e628371323350726400b0a4fd37ae6f7',
   scopes: '105fbc2db8ecd7837242bbf0118c89255c2ddc8ac47d11e73e55c2474259df84',
-  runner: '75bf9e8f9bd6f1fa05a8c36a35cc10ebb8c850b1f396468b5d3ba17a67a16eab',
-  'runner-cron': 'b042956ce8370d6ab68cbdad8c5703cf435a23cc7cb00ef28371beb414da8e04',
+  runner: 'ff0fe5e32115d88464331580b4c6f7b4e893886adc5d5d699133024ff042ff09',
+  'runner-cron': 'e1ad361de3f9e52a0b630378bc189893e24dde3fd925aacbd5d881757db75ae3',
   launcher: '21cdbfcbcb5e42c6b51fd58afdabb14f2c3679c1d77c93b1c9c4651ccedd7ae5',
 }
 
