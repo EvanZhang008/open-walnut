@@ -16,13 +16,13 @@
  *     thread's card in view and focused, a merged id opens the thread it is under, and the keys
  *     reach the ids. His message he only typed says where Walnut filed it ("New thread", its title
  *     and id), and that line opens it too.
- *  3. Each card in the Threads list shows its id; a click on it copies it and opens or folds nothing.
+ *  3. Each card in the Threads list shows its id; a click on it, or on the one on the filed line,
+ *     jumps to that thread (copies nothing, folds nothing), from the keys too.
  *  4. At a 320 px Threads pane and at a phone's width the lines wrap, the ids stay whole and tappable.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
-import { withCssColor } from './css-color'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -321,68 +321,60 @@ test('on: the fold shows the lines as written with only the thread ids linked, h
   await filed(page).getByTestId('msg-filed-thread-open').click()
   await expect(card(page, ids.shelf)).toHaveAttribute('data-focused', 'true')
 
-  // 3. Each card in the Threads list shows its id; a click copies it and opens or folds nothing.
+  // 3. Each card in the Threads list shows its id; a click jumps to that thread, never copies it, and folds nothing.
   const cards = listCards(page)
   expect(await cards.count()).toBeGreaterThan(0)
   for (const c of await cards.all()) {
     const id = await c.getAttribute('data-thread-id')
     await expect(c.getByTestId('org-thread-id')).toHaveText(id!)
   }
+  await page.evaluate(() => navigator.clipboard.writeText('-'))
+  // From the chat: the id on the filed line, with the side bar on Tasks, brings Threads back at that thread.
+  await showTasks(page.getByTestId('org-detail'))
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'task')
+  const filedId = filed(page).getByTestId('org-thread-id').locator('.copyable-id-value')
+  await expect(filedId).toHaveAttribute('role', 'link')
+  await expect(filedId).toHaveCSS('cursor', 'pointer')
+  await filedId.click()
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
+  await expect(card(page, ids.shelf)).toHaveAttribute('data-focused', 'true')
+  await expect(card(page, ids.shelf)).toBeInViewport()
+  await shot(page, '3a-filed-id-opened-thread')
+  // On a card: its own id jumps to its thread (marked a moment), copies nothing, folds nothing.
   const beds = card(page, ids.beds)
   const head = beds.getByTestId('org-thread-head')
   const expanded = await head.getAttribute('aria-expanded')
   const idValue = beds.getByTestId('org-thread-id').locator('.copyable-id-value')
-  const status = beds.getByTestId('org-thread-id').locator('.copyable-id-status')
-  // Copy and open are two controls side by side: the id is never inside the head's button.
+  // The jump and the open are two controls side by side: the id is never inside the head's button.
   await expect(beds.locator('[data-testid="org-thread-head"] [data-testid="org-thread-id"]')).toHaveCount(0)
-  const before = (await idValue.boundingBox())!
+  await expect(idValue).toHaveAttribute('role', 'link')
+  await expect(beds.locator('.copyable-id-status')).toHaveCount(0)
   await idValue.click()
-  await expect(status).toHaveText('Copied')
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ids.beds)
-  // The id stays where it was while it says Copied.
-  const during = (await idValue.boundingBox())!
-  expect(Math.abs(during.x - before.x), 'the id\'s left edge while it says Copied').toBeLessThan(0.5)
+  await expect(beds).toHaveAttribute('data-focused', 'true')
+  await expect(card(page, ids.shelf)).not.toHaveAttribute('data-focused', 'true')
   await expect(head).toHaveAttribute('aria-expanded', expanded!)
   await expect(beds.getByTestId('org-thread-messages')).toHaveCount(0)
+  expect(await page.evaluate(() => navigator.clipboard.readText()), 'a click copies nothing').toBe('-')
   await shot(page, '3-threads-ids-1280x800')
-  await shot(page, '3-threads-ids-copied', beds)
-  // The click selected the whole id (the shared copy control's feedback): its words read at 4.5:1
-  // over the selection wash, in both themes.
-  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(ids.beds)
-  for (const theme of ['light', 'dark'] as const) {
-    const was = await page.evaluate((t) => {
-      const root = document.documentElement
-      const before = root.getAttribute('data-theme')
-      root.setAttribute('data-theme', t)
-      return before
-    }, theme)
-    const selected = await selectedContrast(idValue)
-    if (theme === 'dark') await shot(page, '3-threads-id-selected-dark', beds)
-    await page.evaluate((w) => { if (w === null) document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', w) }, was)
-    expect(selected.styled, `${theme}: the selected id has a colour of its own`).toBe(true)
-    expect(selected.ratio, `${theme}: the selected id's contrast`).toBeGreaterThanOrEqual(4.5)
-  }
+  await shot(page, '3-threads-id-jumped', beds)
   await expectNoTextOverlap(page.getByTestId('org-rail'), 'Threads at 1280 x 800')
-  // From the keys: Tab from the head reaches the id, Enter copies it and folds or opens nothing.
-  await expect(status).toHaveText('', { timeout: 5_000 })
-  await page.evaluate(() => navigator.clipboard.writeText('-'))
+  // From the keys: Tab from a card's head reaches its id, Enter jumps to it.
+  await card(page, ids.shelf).getByTestId('org-thread-id').locator('.copyable-id-value').click()
+  await expect(card(page, ids.shelf)).toHaveAttribute('data-focused', 'true')
   await head.focus()
   await page.keyboard.press('Tab')
   await expect(idValue).toBeFocused()
-  // The keys see where they are: the shared 2 px accent ring of a button.
-  const ring = await idValue.evaluate((el) => {
+  // The keys see where they are: the shared 2 px accent ring of a button (its colour change is a 0.15 s transition).
+  await expect.poll(async () => idValue.evaluate((el) => {
     const st = getComputedStyle(el)
-    return { style: st.outlineStyle, width: st.outlineWidth, color: st.outlineColor, accent: st.color }
-  })
-  expect(ring.style).toBe('solid')
-  expect(ring.width).toBe('2px')
-  expect(ring.color).toBe(ring.accent)
+    return `${st.outlineStyle} ${st.outlineWidth} ${st.outlineColor === st.color ? 'accent' : `${st.outlineColor} vs ${st.color}`}`
+  })).toBe('solid 2px accent')
   await shot(page, '3-threads-id-focus', beds)
   await page.keyboard.press('Enter')
-  await expect(status).toHaveText('Copied')
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ids.beds)
+  await expect(beds).toHaveAttribute('data-focused', 'true')
   await expect(head).toHaveAttribute('aria-expanded', expanded!)
   await expect(beds.getByTestId('org-thread-messages')).toHaveCount(0)
+  expect(await page.evaluate(() => navigator.clipboard.readText()), 'Enter copies nothing').toBe('-')
 
   // 4. A 320 px Threads pane: the card lines and the cards, nothing over anything, nothing cut off.
   await page.getByTestId('org-rail').evaluate((e) => { (e as HTMLElement).style.width = '320px' })
@@ -485,32 +477,4 @@ async function expectFingerTargets(places: Array<Array<ReturnType<Page['locator'
   }
   // The fold's 4 ids, the filed line's link and id, and the cards' ids.
   expect(measured, 'controls measured').toBeGreaterThanOrEqual(8)
-}
-
-/**
- * The contrast of an element's selected words over the selection wash (composited over the
- * backgrounds under it), and whether its `::selection` gives the words a colour of their own.
- */
-async function selectedContrast(el: Locator): Promise<{ ratio: number; styled: boolean }> {
-  return el.evaluate(withCssColor((toRgba) => (node: Element) => {
-    const parse = (c: string) => { const [r, g, b, a] = toRgba(c); return { r, g, b, a } }
-    const sel = getComputedStyle(node, '::selection')
-    const layers: Array<{ r: number; g: number; b: number; a: number }> = []
-    const wash = parse(sel.backgroundColor)
-    if (wash.a > 0) layers.push(wash)
-    for (let n: Element | null = node; n && !(layers.length && layers[layers.length - 1].a >= 1); n = n.parentElement) {
-      const bg = parse(getComputedStyle(n).backgroundColor)
-      if (bg.a > 0) layers.push(bg)
-    }
-    let base = { r: 255, g: 255, b: 255 }
-    if (layers.length && layers[layers.length - 1].a >= 1) { const l = layers.pop()!; base = { r: l.r, g: l.g, b: l.b } }
-    for (const l of layers.reverse()) base = { r: base.r * (1 - l.a) + l.r * l.a, g: base.g * (1 - l.a) + l.g * l.a, b: base.b * (1 - l.a) + l.b * l.a }
-    const fg = parse(sel.color)
-    const lum = (c: { r: number; g: number; b: number }) => {
-      const f = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
-      return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
-    }
-    const a = lum(fg), b = lum(base)
-    return { ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), styled: sel.color !== getComputedStyle(node).color }
-  }))
 }

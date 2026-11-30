@@ -260,7 +260,7 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   as the session wrote it (`web/src/components/sessions/hidden-card-lines.tsx`), character for
   character; only the thread id of a line the parser reads (the value of `thread="..."` and
   `merge="..."`) is a link, which opens that thread (a merged id opens the thread that holds it now). With the same switch each
-  thread card shows its id, a click copying it (`web/src/components/org/ThreadIdMark.tsx`), and a
+  thread card shows its id, a click jumping to that thread, the text still selectable to copy (`web/src/components/org/ThreadIdMark.tsx`), and a
   message he only typed says under it where Walnut filed it ("New thread" or "Filed under", read from
   its `threads` hint). A message of nothing but card lines stays no row; its lines join the `hidden`
   lines of the turn's reply before it (`src/core/history-parse.ts`), so the fold shows them too.

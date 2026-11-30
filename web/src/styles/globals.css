@@ -10570,6 +10570,13 @@ body.walnut-dragging {
 .copyable-id-value::selection {
   color: var(--fg);
 }
+/* An id that is a link (a thread's: CopyableId `onOpen`): the click goes there, so it selects the
+   words like any text, and it underlines on hover as the chat's other links do. */
+.copyable-id-value[data-link] { user-select: text; -webkit-user-select: text; }
+.copyable-id-value[data-link="on"]:hover,
+.copyable-id-value[data-link="on"]:focus-visible { text-decoration: underline; text-underline-offset: 2px; }
+.copyable-id-value[data-link="off"] { cursor: default; }
+.copyable-id-value[data-link="off"]:hover { color: var(--fg-muted); }
 
 .copyable-id-status {
   font-size: var(--font-size-xs);

@@ -110,7 +110,7 @@ export function PoppedThreadCard({ node, name, t, state, now, snoozed, listed, f
           <span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>
             {FROM_BELOW}{' '}<button type="button" className="org-thread-link" data-testid="org-thread-owner" onClick={() => openTask(owner.task_id)}>{owner.title}</button>
           </span>
-          <ThreadIdMark id={t.id} />
+          <ThreadIdMark id={t.id} node={node} />
         </>)}
         question={<AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" />}
         detail={detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}

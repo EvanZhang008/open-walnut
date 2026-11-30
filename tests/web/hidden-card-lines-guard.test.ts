@@ -81,6 +81,20 @@ describe('every kind of thread card shows its id with the switch on', () => {
     expect(head.slice(0, head.indexOf('</button>'))).not.toMatch(/ThreadIdMark/)
   })
 
+  it('every use of the mark jumps to its thread: it names the node that keeps it, or its own way to open it', () => {
+    const uses = files.flatMap((f) => [...f.text.matchAll(/<ThreadIdMark\b[^>]*>/g)].map((m) => ({ file: f.file, tag: m[0] })))
+    expect(uses.map((u) => u.file).sort()).toEqual([
+      'web/src/components/org/OrgThreads.tsx',
+      'web/src/components/org/PoppedThreadCard.tsx',
+      'web/src/components/sessions/hidden-card-lines.tsx',
+    ])
+    for (const u of uses) expect(u.tag, `${u.file} mounts a mark that only copies`).toMatch(/\b(node|open)=/)
+    // The one chip an id's copy lives in: a thread's id there is a link (`onOpen`), a task's keeps its copy.
+    const mark = files.find((f) => f.file === 'web/src/components/org/ThreadIdMark.tsx')!.text
+    expect(mark).toMatch(/onOpen=\{jump\}/)
+    expect(mark).not.toMatch(/copyTextRobust/)
+  })
+
   it('the mark renders nothing unless the switch is on, or its place shows only with it', () => {
     const mark = files.find((f) => f.file === 'web/src/components/org/ThreadIdMark.tsx')!.text
     expect(mark).toMatch(/useShowHiddenLines\(\)/)

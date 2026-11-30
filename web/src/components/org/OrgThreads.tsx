@@ -307,8 +307,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </span>
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
       </button>
-      {/* Its id (developer switch), beside the head, never inside it: the copy is its own control. */}
-      <ThreadIdMark id={t.id} />
+      {/* Its id (developer switch), beside the head, never inside it: the jump is its own control. */}
+      <ThreadIdMark id={t.id} node={owner?.id} />
       {/* In Watching a card is one line (its state, title and time) until a click opens it in place. */}
       {!folded && (<>
       <TopicThreadBadge threadId={t.id} />

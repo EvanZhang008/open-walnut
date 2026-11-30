@@ -8,6 +8,10 @@
  * confirmation that something happened), and the text stays real selectable
  * text so Cmd+C and drag-select still work for pasting into a terminal.
  *
+ * With `onOpen` the id is a link instead (a thread's id: the click jumps to that thread, 2026-11-30,
+ * the user: the click should jump, not copy): the same chip, the text still real selectable text so
+ * Cmd+C copies it, and nothing says "Copied". `openOff` is a link with nowhere to go (its title says why).
+ *
  * Colors come from theme vars only — no pinned background/foreground pair.
  */
 
@@ -18,13 +22,17 @@ import { log } from '@/utils/log';
 const CONFIRM_MS = 1400;
 
 export function CopyableId({
-  id, label = 'ID', title,
+  id, label = 'ID', title, onOpen, openOff = false,
 }: {
   id: string;
   /** Short prefix shown before the id, e.g. "ID". */
   label?: string;
   /** Tooltip; defaults to a copy hint carrying the full id. */
   title?: string;
+  /** Makes the id a link: a click or Enter calls this in place of copying. */
+  onOpen?: () => void;
+  /** A link that goes nowhere now (the thread is no longer kept): inert, its title says why. */
+  openOff?: boolean;
 }) {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -45,24 +53,33 @@ export function CopyableId({
     });
   };
 
+  const activate = () => {
+    if (!onOpen) copy();
+    else if (!openOff) onOpen();
+  };
+
   return (
     <span className="copyable-id" data-testid="copyable-id">
       {label && <span className="copyable-id-label">{label}</span>}
       <span
         className="copyable-id-value"
-        role="button"
+        role={onOpen ? 'link' : 'button'}
         tabIndex={0}
+        aria-disabled={onOpen && openOff ? true : undefined}
+        data-link={onOpen ? (openOff ? 'off' : 'on') : undefined}
         title={title ?? `Click to copy ${id}`}
-        onClick={copy}
+        onClick={activate}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); copy(); }
+          if (e.key === 'Enter' || (e.key === ' ' && !onOpen)) { e.preventDefault(); activate(); }
         }}
       >
         {id}
       </span>
-      <span className="copyable-id-status" aria-live="polite">
-        {state === 'copied' ? 'Copied' : state === 'failed' ? 'Select to copy' : ''}
-      </span>
+      {!onOpen && (
+        <span className="copyable-id-status" aria-live="polite">
+          {state === 'copied' ? 'Copied' : state === 'failed' ? 'Select to copy' : ''}
+        </span>
+      )}
     </span>
   );
 }

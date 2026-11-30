@@ -42,7 +42,7 @@ export function useReplyThreadLineOn(): boolean {
 }
 
 /** Open a thread where it is kept: this chat's own Threads, or the node or task that holds it now. */
-function useOpenReplyThread(): (t: ReplyThread) => void {
+export function useOpenReplyThread(): (t: ReplyThread) => void {
   const host = useContext(ReplyThreadContext);
   const openThread = useOpenThread();
   return useLeanCallback((t: ReplyThread) => {
