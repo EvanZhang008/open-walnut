@@ -46,7 +46,8 @@ import type { HandedOverCredentials } from '../core/plugins/credential-overlay.j
 import { onlyConfigKeys, withoutConfigKeys } from '../core/plugins/credential-places.js'
 import { deepMerge } from '../core/hooks/settings.js'
 import { WALNUT_HOME } from '../constants.js'
-import { INSTALLED_PLUGIN_LEASE_MS } from '../lib/plugin-backend-names.js'
+import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, RELINK_SETTLE_MS } from '../lib/plugin-backend-names.js'
+import { withDeadline } from '../lib/with-deadline.js'
 
 export interface PluginLoadRequest {
   configs: Record<string, Record<string, unknown>>
@@ -89,17 +90,18 @@ export interface HostPluginBackendsDeps {
   /** This server's own data dir (tests name another). */
   ownHome?(): string
   /**
-   * Whether the link to the leader is up now. A plugin the person installed is stopped here by itself
-   * once the link has been down for the lease (plugin-backend-names.ts INSTALLED_PLUGIN_LEASE_MS): the
-   * leader runs it elsewhere after that, and a machine that comes back finds its spec no longer names it.
-   * Absent: always up.
+   * Whether the LEADER was heard lately (replica/leader-lease.ts: the daemon's view of its tunnel to the
+   * leader, never this server's link to its own daemon). A plugin the person installed is stopped here by
+   * itself once the leader has not been heard for the lease (plugin-backend-names.ts INSTALLED_PLUGIN_LEASE_MS):
+   * the leader runs it elsewhere after that, and a machine that comes back finds its spec no longer names it.
+   * Absent: always heard.
    */
   linked?(): boolean
   /**
-   * How many views of the leader's state this machine has taken, ever. A plugin the lease stopped is
-   * not started again by the spec this machine still holds from before the link broke (the leader may
-   * have taken the plugin since): only by one that arrived after the link was back. Absent: any look
-   * with the link up counts.
+   * How many views of the leader's state this machine took while the leader was heard, ever. A plugin the
+   * lease stopped is not started again by the spec the daemon cached before the link broke (the leader may
+   * have taken the plugin since): only by one that arrived after the leader was heard again, and RELINK_SETTLE_MS
+   * after the first. Absent: any look with the leader heard counts.
    */
   viewSeq?(): number
   /** Monotonic and wall clocks in ms (tests name their own). */
@@ -165,6 +167,8 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
   const stoppedByLease = new Set<string>()
   /** The view count when the lease stopped them: a spec taken after that is the leader's current word. */
   let leasedAtView = 0
+  /** When the leader was first heard again after a lease stopped plugins (the settle runs from it). */
+  let relinkedAt: number | null = null
   const clock = deps.clock ?? (() => performance.now())
   const wall = deps.wall ?? (() => Date.now())
   let heardAt = { mono: clock(), wall: wall() }
@@ -175,10 +179,20 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     return Math.max(clock() - heardAt.mono, wall() - heardAt.wall) > INSTALLED_PLUGIN_LEASE_MS
   }
 
-  async function unloadAll(): Promise<void> {
+  /**
+   * Unload every plugin this module loaded; false when that failed or took too long (BACKEND_STEP_MS): then
+   * they may still run, so nothing here says they stopped (the applied list keeps naming them) and the next
+   * look tries again.
+   */
+  async function unloadAll(): Promise<boolean> {
     if (loaded) {
-      loaded = false
-      try { await deps.unload() } catch (err) { deps.log('warn', 'plugin backends: unloading failed', { error: String(err) }) }
+      try {
+        await withDeadline(deps.unload(), BACKEND_STEP_MS, () => { throw new Error(`it did not finish in ${BACKEND_STEP_MS / 1000} s`) })
+        loaded = false
+      } catch (err) {
+        deps.log('warn', 'plugin backends: unloading failed; they may still run, so it is tried again', { error: String(err) })
+        return false
+      }
     }
     for (const id of seeded) deps.seed(id, null)
     seeded.clear()
@@ -187,6 +201,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     runsWith.clear()
     loadedAt = null
     ownWanted = new Set()
+    return true
   }
 
   /** The leader's settings of each plugin now, by id (null: an older leader that sends none). */
@@ -207,7 +222,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
   }
 
   async function apply(ids: string[], own: string[], found: HandedOverHome): Promise<void> {
-    await unloadAll()
+    if (!await unloadAll()) { lastKey = null; return }
     wanted = [...ids, ...own]
     ownWanted = new Set(own)
     refused = {}
@@ -261,7 +276,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     if (ok.length > 0) {
       loaded = true
       try {
-        await deps.load({ configs, only: new Set(ok), ...(dirs.size ? { dirs } : {}) })
+        await withDeadline(deps.load({ configs, only: new Set(ok), ...(dirs.size ? { dirs } : {}) }), BACKEND_STEP_MS, () => { throw new Error(`it did not finish in ${BACKEND_STEP_MS / 1000} s`) })
         loadedAt = new Date().toISOString()
       } catch (err) {
         for (const id of ok) refused[id] = `${LOAD_FAILED} (${err instanceof Error ? err.message : String(err)})`
@@ -290,12 +305,20 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     // Out of the leader's reach for the lease: what the person installed stops here (the leader runs it elsewhere).
     const leased = leaseOut()
     if (leased) {
+      relinkedAt = null
       if (stoppedByLease.size === 0) leasedAtView = deps.viewSeq?.() ?? 0
       for (const id of installedIds) stoppedByLease.add(id)
-    } else if (!deps.viewSeq || deps.viewSeq() > leasedAtView) stoppedByLease.clear()
+    } else if (stoppedByLease.size > 0) {
+      if (!deps.viewSeq) stoppedByLease.clear()
+      else if (deps.viewSeq() > leasedAtView) {
+        relinkedAt ??= clock()
+        if (clock() - relinkedAt >= RELINK_SETTLE_MS) { stoppedByLease.clear(); relinkedAt = null }
+      }
+    }
     const keep = (id: string) => !stoppedByLease.has(id)
-    const ids = backendIdList(Array.isArray(named) ? named : []).filter(keep)
-    const own = backendIdList(Array.isArray(ownNamed) ? ownNamed : []).filter((id) => !ids.includes(id)).filter(keep)
+    // A plugin named in both lists signs in here on its own: the home is never read for it (the safer one).
+    const own = backendIdList(Array.isArray(ownNamed) ? ownNamed : []).filter(keep)
+    const ids = backendIdList(Array.isArray(named) ? named : []).filter((id) => !own.includes(id)).filter(keep)
     const found: HandedOverHome = ids.length ? await findHome(deps.walnutId) : { why: 'none is named' }
     const key = JSON.stringify({ ids, own, home: 'home' in found ? found.home : null })
     if (key !== lastKey) {
@@ -341,7 +364,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     return busy
   }
 
-  const timer = setInterval(() => { void look() }, deps.tickMs ?? 30_000)
+  const timer = setInterval(() => { void look() }, deps.tickMs ?? 10_000)
   timer.unref?.()
 
   function report(): Record<string, PluginBackendReport> | null {

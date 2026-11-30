@@ -115,16 +115,16 @@ describe('a plugin that signs in on this machine alone', () => {
     await r.stop()
   })
 
-  it('a plugin named in both lists is run from the home only (the machine that led before keeps its own copy)', async () => {
+  it('a plugin named in both lists signs in on this machine alone: its home is never read for it', async () => {
     const findHome = vi.fn(async () => ({ why: 'this machine keeps no handed-over home of this Walnut' }))
     const r = runner({ findHome })
     named = ['calendar']
     own = ['calendar', 'mail']
     await r.look()
-    expect(findHome).toHaveBeenCalledTimes(1)
-    // The home is not there: the home one is refused with why, and the other still runs.
+    // Neither is a home plugin now: the home is not looked for at all, and both run with their own sign-in.
+    expect(findHome).not.toHaveBeenCalled()
     expect(r.report()).toEqual({
-      calendar: { state: 'not-loaded', why: 'this machine keeps no handed-over home of this Walnut' },
+      calendar: { state: 'live', own: true, loadedAt: LOADED },
       mail: { state: 'live', own: true, loadedAt: LOADED },
     })
     expect(r.applied()).toEqual(['calendar', 'mail'])

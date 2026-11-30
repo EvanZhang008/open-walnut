@@ -7,7 +7,7 @@
  */
 import { BACKEND_REPORT_FRESH_MS, backendReportStands, codeHeldOn, codeMissingWords, type BackendHostView, type PluginBackendReport } from './backend-placement.js'
 import { INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS } from '../../lib/plugin-backend-names.js'
-import { backendRecordOf } from './backend-record.js'
+import { backendNamedUnconfirmed, noteBackendNamed, noteBackendStopConfirmed } from './backend-record.js'
 import { LEASE_WORDS, handoverStep, stopConfirmed, type HandoverStep } from './backend-handover.js'
 
 /** A host's view that is a fresh report of its replica (whatever it says of each plugin). */
@@ -37,7 +37,9 @@ export function createHandoverGate(d: HandoverGateDeps) {
   const handover = new Map<string, HandoverState>()
   /** The machines each plugin was named to that have not confirmed it stopped. */
   const told = new Map<string, Set<string>>()
-  const toldSeeded = new Set<string>()
+  // Read back from the durable record: a restart (or a runner started again) mid-handover still waits for
+  // the machines that were named the plugin and never confirmed a stop; none of them is told twice by it.
+  for (const [id, hosts] of backendNamedUnconfirmed(d.home)) told.set(id, new Set(hosts))
   /** When the spec that dropped `host\0plugin` was delivered (the leader's clock). */
   const droppedAt = new Map<string, number>()
   /** When `host\0plugin` was named to that machine. */
@@ -68,6 +70,7 @@ export function createHandoverGate(d: HandoverGateDeps) {
       for (const id of named) {
         if (!d.strict?.(id)) continue
         told.set(id, (told.get(id) ?? new Set()).add(host))
+        noteBackendNamed(id, host, d.home)
         droppedAt.delete(`${host}\0${id}`)
         if (!namedAt.has(`${host}\0${id}`)) namedAt.set(`${host}\0${id}`, d.now())
       }
@@ -123,10 +126,10 @@ export function createHandoverGate(d: HandoverGateDeps) {
           if (host === target) continue
           const key = `${host}\0${id}`
           watch(host)
-          if (stopConfirmed(d.view(host), id, droppedAt.get(key), (v) => reported(v, d.now()))) { told.get(id)!.delete(host); continue }
+          if (stopConfirmed(d.view(host), id, droppedAt.get(key), (v) => reported(v, d.now()))) { told.get(id)!.delete(host); noteBackendStopConfirmed(id, host, d.home); continue }
           // Out of reach for the lease and the margin: it stopped the plugin by itself (replica/plugin-backends.ts), and a
           // machine that comes back finds its spec no longer names it.
-          if (leaseOver(host)) { told.get(id)!.delete(host); d.log?.('info', 'plugin backend: a machine did not answer for the lease, its plugin counts as stopped', { pluginId: id, host }); continue }
+          if (leaseOver(host)) { told.get(id)!.delete(host); noteBackendStopConfirmed(id, host, d.home); d.log?.('info', 'plugin backend: a machine did not answer for the lease, its plugin counts as stopped', { pluginId: id, host }); continue }
           // Told once (before a restart), and its spec was never dropped by this runner: send it again
           // (it no longer names the plugin), and a report after that confirms.
           if (!droppedAt.has(key) && !asking.has(key) && d.respec && !d.specNamed(host).split(',').includes(id)) {

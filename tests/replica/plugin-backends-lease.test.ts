@@ -6,18 +6,18 @@
  * (its sends are counted through the leader). A machine that comes back starts a plugin again only
  * from a spec taken after the link was back, never from the one it held before. Fake plugins only.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { startHostPluginBackends, type PluginLoadRequest } from '../../src/replica/plugin-backends.js'
-import { INSTALLED_PLUGIN_LEASE_MS } from '../../src/lib/plugin-backend-names.js'
+import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, RELINK_SETTLE_MS } from '../../src/lib/plugin-backend-names.js'
 
 let root = ''
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-backends-lease-')) })
 afterEach(() => { fs.rmSync(root, { recursive: true, force: true }) })
 
-function machine(o: { code?: string[] } = {}) {
+function machine(o: { code?: string[]; unload?: (run: () => void) => Promise<void> } = {}) {
   const t = { mono: 1_000, wall: 1_700_000_000_000 }
   const s = { linked: true, views: 0, own: ['calendar', 'acme-relay'] as unknown, active: [] as string[], loads: [] as PluginLoadRequest[] }
   const heldCode = new Set(o.code ?? ['acme-relay'])
@@ -28,7 +28,7 @@ function machine(o: { code?: string[] } = {}) {
     settings: () => undefined,
     credentialKeys: () => [],
     load: async (req) => { s.loads.push(req); s.active = [...req.only] },
-    unload: async () => { s.active = [] },
+    unload: async () => { if (o.unload) return o.unload(() => { s.active = [] }); s.active = [] },
     records: () => s.active.map((id) => ({ id, state: 'active' })),
     seed: () => {},
     wroteSecret: async () => false,
@@ -105,6 +105,8 @@ describe('an installed plugin on a machine the leader cannot reach', () => {
     m.s.own = ['calendar']
     m.s.views += 1
     await m.r.look()
+    m.pass(RELINK_SETTLE_MS)
+    await m.r.look()
     expect(m.s.active).toEqual(['calendar'])
     // The leader's spec names it again (picked here once more): it starts.
     m.s.own = ['calendar', 'acme-relay']
@@ -122,6 +124,10 @@ describe('an installed plugin on a machine the leader cannot reach', () => {
     m.s.linked = true
     m.s.views += 1
     await m.r.look()
+    // The first view after the leader is heard again is not trusted at once (the leader's spec may still be on its way).
+    expect(m.s.active).toEqual(['calendar'])
+    m.pass(RELINK_SETTLE_MS)
+    await m.r.look()
     expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
   })
 })
@@ -134,5 +140,38 @@ describe('what the report says of code that is not on this machine', () => {
     expect(m.r.report()['acme-relay']).toMatchObject({ state: 'not-loaded', blocked: true, own: true })
     expect(m.r.report()['calendar']).toMatchObject({ state: 'live' })
     expect(m.r.report()['calendar']).not.toHaveProperty('blocked')
+  })
+})
+
+describe('an unload that fails or hangs', () => {
+  it('a failed unload is not reported as a stop: the applied list keeps naming it, and the next look tries again', async () => {
+    let fail = true
+    const m = machine({ unload: async (run) => { if (fail) throw new Error('the plugin would not stop'); run() } })
+    await m.r.look()
+    expect(m.r.applied()).toEqual(['acme-relay', 'calendar'])
+    m.s.linked = false
+    m.pass(INSTALLED_PLUGIN_LEASE_MS + 1_000)
+    await m.r.look()
+    // The lease says stop, the unload failed: it may still run, so the leader must not be told it stopped.
+    expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+    expect(m.r.applied()).toEqual(['acme-relay', 'calendar'])
+    fail = false
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+    expect(m.r.applied()).toEqual(['calendar'])
+  })
+
+  it('an unload that never answers is given up after BACKEND_STEP_MS, so the lease check is never held by it', async () => {
+    vi.useFakeTimers()
+    try {
+      const m = machine({ unload: () => new Promise<void>(() => {}) })
+      await m.r.look()
+      m.s.linked = false
+      m.pass(INSTALLED_PLUGIN_LEASE_MS + 1_000)
+      const look = m.r.look()
+      await vi.advanceTimersByTimeAsync(BACKEND_STEP_MS + 1_000)
+      await look
+      expect(m.r.applied()).toEqual(['acme-relay', 'calendar'])
+    } finally { vi.useRealTimers() }
   })
 })

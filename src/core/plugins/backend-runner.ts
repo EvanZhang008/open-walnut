@@ -14,7 +14,7 @@
  * there also with no config change (Automatic, once that machine's facts arrive).
  */
 import { BACKEND_BOOT_GRACE_MS, backendReportStands, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
-import { backendRecordNamesAny, backendRecordOf, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
+import { backendNamedUnconfirmed, backendRecordNamesAny, backendRecordOf, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
 import { backendExperimentOn, loaderPlaceability, placesOf, readPlacedBackends, type BackendPlacementConfig } from './backend-places.js'
 import { createHandoverGate, reported } from './backend-handover-gate.js'
 
@@ -221,12 +221,18 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
 }
 
 function bootHoldWords(host: string): string {
-  return `Placed on ${host}, the machine that led before the switch: it waits for that machine to say whether it runs it there.`
+  return `Placed on ${host}: it waits for that machine to say whether it runs it there.`
 }
 
 
 /** The plugins the loader holds from the start of this server (holdPlacedBackendsAtBoot), by host. */
 let bootHeld = new Map<string, string>()
+
+/** The plugins the durable record says a machine still owes the confirmation of a stop for: held at boot, whatever the config says. */
+export function addRecordBootHolds(held: Map<string, string>, home?: string): Map<string, string> {
+  for (const [id, hosts] of backendNamedUnconfirmed(home)) if (!held.has(id)) held.set(id, hosts[0]!)
+  return held
+}
 
 /**
  * Before the plugins load on a leader (web/server.ts): every plugin the config places on the machine
@@ -239,6 +245,9 @@ export async function holdPlacedBackendsAtBoot(): Promise<void> {
   const [{ getConfig }, { setPluginBackendAnswers }] = await Promise.all([import('../config-manager.js'), import('./backend-elsewhere.js')])
   const config = await getConfig()
   bootHeld = await readPlacedBackends(config, { placeable: () => true })
+  // An installed plugin a machine was named and has not confirmed stopping (a restart mid-handover) never runs
+  // here before that machine confirms: the runner's gate reads the same record (backend-handover-gate.ts).
+  addRecordBootHolds(bootHeld)
   if (bootHeld.size === 0) return
   const held = new Map(bootHeld)
   setPluginBackendAnswers({ elsewhere: (id) => (held.has(id) ? bootHoldWords(held.get(id)!) : null), heldOn: () => null })
@@ -303,6 +312,8 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
       const on = backendExperimentOn(await getConfig())
       if (on && !live) { lingering?.stop(); lingering = null; live = await startRunning(o) }
       else if (!on && live) { const was = live; live = null; lingering = was; await was.giveBack() }
+      // Off at boot with a machine still owing the confirmation of a stop (a restart mid-handover): a runner waits for it.
+      else if (!on && !lingering && backendNamedUnconfirmed().size > 0) { lingering = await startRunning(o); await lingering.giveBack() }
       // Off at boot: what the loader held at boot runs here (the record's holds stay).
       else if (!on && bootHeld.size) { const ids = [...bootHeld.keys()]; bootHeld = new Map(); setPluginBackendAnswers(null); for (const id of ids) await o.settle(id).catch(() => {}) }
       await keepSettles(on)

@@ -90,9 +90,10 @@ import os from 'node:os'
 import { CRON_FILE, IS_DEMO, IS_EPHEMERAL, LOG_DIR, PLUGIN_STORES_DIR, WALNUT_HOME } from '../constants.js'
 import { ownPlatform, SERVER_PLATFORM_HEADER, setFollowerLeaderPlatform } from '../core/own-machine.js'
 import { exitTraceFileFor, localDaemonDirChoice, localLogDirChoice, localProductionLogDir } from '../lib/daemon-dir.js'
-import { isCompanion, isFollower, isHostReplica, placement, role, serviceRuntime } from '../core/server-role.js'
+import { isCompanion, isFollower, isHostReplica, leaderPresence, onLeaderPresence, placement, role, serviceRuntime } from '../core/server-role.js'
 import { capabilityFacts, capabilityList, hasCapability } from '../core/capabilities.js'
 import { createInstalledCodeReader } from '../replica/installed-code.js'
+import { createLeaderLease } from '../replica/leader-lease.js'
 import { bootMode, bootPolicy, setBootMode, trialPurpose } from '../core/boot-policy.js'
 import { sessionRunner } from '../providers/claude-code-session.js'
 import { SessionHealthMonitor } from '../core/session-health-monitor.js'
@@ -7254,8 +7255,13 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       }))
       // The only way the hold above lifts: each send asks the leader's write permission first, under
       // the plugin's own send id (replica/leader-sends.ts). Before any plugin loads: the loader asks.
-      ;(await import('../replica/leader-sends.js')).installReplicaLeaderSends(() => backendLeaderClient())
-      let leaderViews = 0
+      // The leader answering again opens the doors a closed one held work behind (mail's moves, unsubscribes, sends).
+      ;(await import('../replica/leader-sends.js')).installReplicaLeaderSends(() => backendLeaderClient(), {
+        leaderAnswers: () => leaderPresence().answers,
+        onLeaderBack: (back) => onLeaderPresence((answers) => { if (answers) back() }),
+      })
+      // What the installed plugins' lease counts from: the leader's reach as the daemon reports it (replica/leader-lease.ts).
+      const lease = createLeaderLease(front.link)
       const backends = startHostPluginBackends({
         walnutId: (process.env.WALNUT_WALNUT_ID ?? '').trim(),
         named: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackends,
@@ -7273,8 +7279,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         load: async (request) => { await loadPluginsFrom(registry, request); startPluginSyncPolling() },
         unload: async () => { await stopPluginSyncPolling(); await disposeLoadedPlugins(registry) },
         dataDir: (id) => path.join(WALNUT_HOME, 'plugin-data', id),
-        linked: () => front.link.linkState() === 'following',
-        viewSeq: () => leaderViews,
+        linked: lease.heard,
+        viewSeq: lease.viewSeq,
         builtin: isBuiltinPluginId,
         records: () => getPluginLifecycleRecords(registry),
         seed: (id, credentials) => storage.seedPluginCredentials(id, credentials),
@@ -7282,7 +7288,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         log: (level, msg, data) => log.web[level](msg, data),
       })
       hostPluginBackends = backends
-      front.link.on('view', () => { leaderViews++; void backends.look() })
+      front.link.on('view', () => { void backends.look() })
       void backends.look()
     } catch (err) {
       log.web.warn('plugin backends: did not start on this host', { error: err instanceof Error ? err.message : String(err) })

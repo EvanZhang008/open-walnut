@@ -65,7 +65,12 @@ export function parsePluginSendOpId(opId: string): { pluginId: string; sendId: s
  * never runs on two machines at once). The machine that runs it stops it by itself once it has not
  * heard from the leader for this long (its own monotonic and wall clocks, whichever shows more). The
  * leader, once that machine's report is gone, waits this long plus the slack (the machine's check
- * runs every 30 s, and a margin) on its own clock, then runs the plugin here. One constant for both sides.
+ * runs every 10 s, a load or an unload gets at most BACKEND_STEP_MS, and a margin) on its own clock, then runs the plugin here. One constant for both sides.
  */
 export const INSTALLED_PLUGIN_LEASE_MS = 60_000
 export const INSTALLED_PLUGIN_LEASE_SLACK_MS = 45_000
+
+/** A load or an unload of a machine's plugins that takes longer is given up (the lease check is never held by one). */
+export const BACKEND_STEP_MS = 20_000
+/** A plugin the lease stopped waits this long after the leader is heard again, for the leader's current spec to arrive. */
+export const RELINK_SETTLE_MS = 15_000

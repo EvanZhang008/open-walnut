@@ -16,6 +16,11 @@
  *   - `signedInHereAt` / `signedInHereBy`: the last time that hold was lifted, and who lifted it (the
  *     route's `by`: a person, a task's session, an agent; web/routes/changed-by.ts).
  *
+ *   - `named`: the machines an installed plugin (one whose sends nothing counts) was named to and that
+ *     have not yet confirmed they stopped it. A restart reads it back, so a handover waiting for a
+ *     machine's confirmation is still waiting after it: the plugin is never run here (or elsewhere)
+ *     while that machine may still run it (backend-handover-gate.ts).
+ *
  * Read once into memory (a small file) and written through on every change; nothing in it is a
  * credential, only plugin ids, host keys and times. With the experiment never turned on the file
  * never exists and every answer is null, as before.
@@ -35,6 +40,8 @@ export interface BackendRecordEntry {
   /** The last time that hold was lifted here (noteBackendSignedInHere), and who lifted it. */
   signedInHereAt?: string
   signedInHereBy?: string
+  /** The machines it was named to that have not confirmed a stop yet (installed plugins only). */
+  named?: string[]
 }
 
 type Record_ = Record<string, BackendRecordEntry>
@@ -59,6 +66,7 @@ function entriesOf(home: string): Record_ {
             ...(typeof v.wroteSecretAt === 'string' ? { wroteSecretAt: v.wroteSecretAt } : {}),
             ...(typeof v.signedInHereAt === 'string' ? { signedInHereAt: v.signedInHereAt } : {}),
             ...(typeof v.signedInHereBy === 'string' ? { signedInHereBy: v.signedInHereBy } : {}),
+            ...(Array.isArray(v.named) && v.named.length ? { named: v.named.filter((h): h is string => typeof h === 'string') } : {}),
           }
         }
       }
@@ -125,6 +133,29 @@ export function noteBackendSignedInHere(pluginId: string, by: string, home: stri
   if (!e?.wroteSecretAt) return
   const { wroteSecretAt: _gone, ...rest } = e
   save(home, { ...entriesOf(home), [pluginId]: { ...rest, signedInHereAt: new Date().toISOString(), signedInHereBy: by.slice(0, 200) } })
+}
+
+/** `host` was named `pluginId` (an installed plugin): until it confirms a stop, the leader never runs it. */
+export function noteBackendNamed(pluginId: string, host: string, home: string = WALNUT_HOME): void {
+  const entries = { ...entriesOf(home) }
+  const e = entries[pluginId]
+  if (e?.named?.includes(host)) return
+  entries[pluginId] = { ...(e ?? { host, heldAt: new Date().toISOString() }), named: [...(e?.named ?? []), host] }
+  save(home, entries)
+}
+
+/** `host` confirmed it stopped `pluginId` (or its lease ran out): it is no longer owed. */
+export function noteBackendStopConfirmed(pluginId: string, host: string, home: string = WALNUT_HOME): void {
+  const e = entriesOf(home)[pluginId]
+  if (!e?.named?.includes(host)) return
+  const { named: _was, ...rest } = e
+  const left = e.named.filter((h) => h !== host)
+  save(home, { ...entriesOf(home), [pluginId]: left.length ? { ...rest, named: left } : rest })
+}
+
+/** The machines each plugin was named to that have not confirmed a stop (read back after a restart). */
+export function backendNamedUnconfirmed(home: string = WALNUT_HOME): Map<string, string[]> {
+  return new Map(Object.entries(entriesOf(home)).filter(([, e]) => e.named?.length).map(([id, e]) => [id, [...e.named!]]))
 }
 
 /** The hold the record keeps even with no runner (the experiment off): null when there is none. */

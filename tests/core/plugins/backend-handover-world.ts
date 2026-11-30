@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll } from 'vitest'
-import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
+import { addRecordBootHolds, createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
 import type { BackendHostView } from '../../../src/core/plugins/backend-placement.js'
 import { INSTALLED_PLUGIN_LEASE_MS } from '../../../src/lib/plugin-backend-names.js'
 import { _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
@@ -70,8 +70,9 @@ export function world(strictIds: string[], oldHosts: string[] = [], extra: World
     named.set(host, now)
     return now
   }
-  runner = createLeaderBackendRunner({
+  const build = (bootHeld?: ReadonlyMap<string, string>) => createLeaderBackendRunner({
     home,
+    ...(bootHeld ? { bootHeld } : {}),
     placed: async () => new Map(placed),
     view: (h) => views().get(h),
     settle: async (id) => { const was = leaderRuns.has(id); leaderRuns[runner.elsewhere(id) ? 'delete' : 'add'](id); if (was !== leaderRuns.has(id)) order.push(`leader ${leaderRuns.has(id) ? 'starts' : 'stops'} ${id}`); check() },
@@ -86,8 +87,25 @@ export function world(strictIds: string[], oldHosts: string[] = [], extra: World
       apply(host, now)
     },
   })
+  runner = build()
   return {
-    runner, placed, applied, leaderRuns, overlaps, order, home,
+    get runner() { return runner },
+    /**
+     * The leader's server restarts: its memory is gone, only its record on disk stays. What the loader holds
+     * at boot is what holdPlacedBackendsAtBoot says (the record's unconfirmed machines), the runner is a new one,
+     * and the machines go on running what they run.
+     */
+    restart: () => {
+      _forgetBackendRecordForTesting()
+      const held = addRecordBootHolds(new Map<string, string>(), home)
+      leaderRuns.clear()
+      for (const id of strictIds) if (!held.has(id)) leaderRuns.add(id)
+      runner = build(held)
+      check()
+    },
+    /** The runner is stopped and a new one started (the experiment turned off, then on): no boot hold, no memory, the record only. */
+    replaceRunner: () => { _forgetBackendRecordForTesting(); runner = build(); check() },
+    placed, applied, leaderRuns, overlaps, order, home,
     tick: (ms = 5_000) => {
       clock += ms
       for (const h of reportedAt.keys()) if (!silent.has(h)) reportedAt.set(h, clock)

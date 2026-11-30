@@ -61,6 +61,18 @@ export function quietWindow(input: PresenceInput): number {
   return typeof fromDaemon === 'number' && fromDaemon > 0 ? fromDaemon : (input.quietMs ?? LEADER_QUIET_MS)
 }
 
+/**
+ * Whether the LEADER was heard lately, as the daemon's view says it: the daemon holds the primary's tunnel, so
+ * this is the leader's reach, not this server's link to its own daemon (a view that is itself stale says
+ * nothing). One rule for what a leader-side deadline here counts from (the installed plugins' lease).
+ */
+export function leaderHeard(input: Pick<PresenceInput, 'view' | 'now' | 'quietMs'>): boolean {
+  const full = { suspect: {}, ...input }
+  const v = freshView(full)
+  if (!v || v.holder !== 'primary' || !v.primaryConnected) return false
+  return v.primaryHeardAgoMs + (input.now - input.view!.at) < quietWindow(full)
+}
+
 export function presenceOf(input: PresenceInput): Presence {
   const v = freshView(input)
   if (!v) return { answers: false, why: 'no-daemon', asOf: 0 }
