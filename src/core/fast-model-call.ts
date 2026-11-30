@@ -29,7 +29,8 @@ export interface FastModelCall {
   taskId?: string;
   /** The budget of a direct API call; a CLI or a local model gets more (fastCallBudgetMs). */
   directMs: number;
-  /** Room for the model's own thinking before its answer (a 5-token cap answered nothing). */
+  /** Room for the model's own thinking before its answer (a 5-token cap answered nothing): the call
+   *  keeps thinking on however small this is (keepThinking), since each read was measured with it. */
   maxTokens?: number;
   /** A hard cap on every channel, a CLI or a local model included: a check a write waits on
    *  (same-ask-meaning.ts) gives up rather than hold the write for a minute. It also marks the read
@@ -81,7 +82,9 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
       const result = await sendMessage({
         system: c.system,
         messages: [{ role: 'user', content: c.input }],
-        config: { maxTokens: c.maxTokens ?? 1024, ...pick },
+        // A read judges: the model keeps its own thinking on every route (model.ts keepThinking). Without it
+        // the direct route turned thinking off for every read of 1024 tokens or fewer, and the judges read wrong.
+        config: { maxTokens: c.maxTokens ?? 1024, keepThinking: true, ...pick },
         signal: controller.signal,
         purpose: 'background',
         usage: { source: c.source, agentId: c.source, ...(c.taskId ? { taskId: c.taskId } : {}) },

@@ -38,6 +38,14 @@ export interface ModelConfig {
   maxTokens?: number;
   /** Provider name — maps to config.providers[name]. Falls back to 'bedrock'. */
   provider?: string;
+  /**
+   * The answer is a judgement the model must reason about (a fast background read: fast-model-call.ts):
+   * a short call leaves the model's own thinking on. Without it a short call to a model that thinks
+   * by default turns thinking off, which is right for a title or a summary and wrong for a judge
+   * (2026-11-30: the same cards, the same prompt and model, read wrong 2 times in 130 with thinking
+   * and 86 times in 130 without).
+   */
+  keepThinking?: boolean;
 }
 
 export { DEFAULT_MODEL };
@@ -151,11 +159,12 @@ async function resolveForCall(config?: ModelConfig) {
 
   // Thinking config — from catalog compat.
   let thinking: ThinkingConfig | undefined;
-  if (catalogEntry?.compat?.thinks_by_default && maxTokens <= MIN_THINKING_BUDGET) {
+  if (catalogEntry?.compat?.thinks_by_default && maxTokens <= MIN_THINKING_BUDGET && !config?.keepThinking) {
     // A short call has no room to think, and this model thinks unless told not
     // to: it spent a background summary's whole budget thinking and returned no
     // text (2026-10-21, project summaries failed 2 of 3 times on Haiku 5.5).
     // Only for models known to accept `disabled`: Opus 5.5 and Sonnet 5.5 answer 400.
+    // A call that says keepThinking sends no thinking field: the model thinks as it does by default.
     thinking = { type: 'disabled' };
   } else if (catalogEntry?.compat?.thinking_format === 'anthropic') {
     if (catalogEntry.compat.supports_adaptive) {

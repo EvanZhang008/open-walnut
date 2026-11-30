@@ -150,6 +150,45 @@ describe('a thread handed to him', () => {
     await drop(lead.id, tid)
   })
 
+  // 2026-11-30, real use: a lead's right card was refused seven times in a row. It reworded the card
+  // after each refusal, as the refusal told it to, so a count kept per wording never reached two,
+  // and the decision did not reach the user. A card is refused at most twice in a row, reworded or not.
+  it('a model that refuses a right card every time: reworded after each refusal, its third hand-in is written; a thread being opened too', async () => {
+    setAuditReadOverride('whole', async (input) => { reads.push(cardOf(input)); return `MISSING: the page it names, try ${reads.length}` })
+    const message = (r: { json: any }) => String(r.json.error?.message ?? r.json.error ?? r.json.message ?? '')
+    const words = (what: string, i: number) => `${BACKGROUND} ${what} I recommend yes: the bulbs are ready. Wording ${i}.`
+    const card = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'North bed tulips', text: 'A note on the north bed arrived.', from: 'task', state: 'answered' }, lead.sid)
+    expect(card.status, card.text).toBe(201)
+    const tid = card.json.thread.id as string
+    const hand = (i: number) => call('PATCH', `/api/v1/tasks/${lead.id}/threads/${tid}`, { state: 'needs', reply: words('Should the tulips go in the north bed this week?', i), ...KIND, ...SEPARATE }, lead.sid)
+    const first = await hand(1)
+    expect(first.status, first.text).toBe(409)
+    expect(message(first)).toContain('This is refusal 1 of 2 for this card: after refusal 2 its next hand-in goes as written, reworded or not.')
+    const second = await hand(2)
+    expect(second.status, second.text).toBe(409)
+    expect(message(second)).toContain('This is refusal 2 of 2 for this card: its next hand-in goes as written, reworded or not.')
+    expect((await readThreads(lead.id)).threads.find((t) => t.id === tid)?.state).toBe('answered')
+    const third = await hand(3)
+    expect(third.status, third.text).toBe(200)
+    const written = (await readThreads(lead.id)).threads.find((t) => t.id === tid)
+    expect(written?.state).toBe('needs')
+    expect(written?.reply).toContain('Wording 3.')
+    // Two reads, none for the hand-in that went as written.
+    expect(reads).toHaveLength(2)
+    await drop(lead.id, tid)
+    // A thread being opened has a new id at every try: its refusals count in a row all the same.
+    clearWholeVerdicts()
+    reads.length = 0
+    const open = (i: number) => call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Old compost bin', text: 'A note on the compost bin arrived.', from: 'task', reply: words('Should the old compost bin be replaced this spring?', i), ...KIND, ...SEPARATE }, lead.sid)
+    expect((await open(1)).status).toBe(409)
+    expect((await open(2)).status).toBe(409)
+    expect((await readThreads(lead.id)).threads.filter((t) => !t.closed)).toHaveLength(0)
+    const opened = await open(3)
+    expect(opened.status, opened.text).toBe(201)
+    expect(reads).toHaveLength(2)
+    await drop(lead.id, opened.json.thread.id)
+  })
+
   // 2026-11-30, real use: a summary a word rule refuses in no time was refused only after the model
   // reads, which took the call past its caller's wait; the words that tripped it were a quoted draft's.
   it('a summary the word rules refuse is refused before any model is asked; a draft it quotes is not the card\'s own words', async () => {

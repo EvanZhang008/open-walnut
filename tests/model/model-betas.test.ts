@@ -120,6 +120,17 @@ describe('a short call on a model that thinks by default', () => {
     expect(lastOpts?.thinking).toBeUndefined();
   });
 
+  // 2026-11-30: the fast reads that judge a card (1024 tokens) went to the direct API, which turned
+  // their thinking off; the same prompt on the same cards then read wrong 86 times in 130, against 2.
+  it('a short call that judges keeps the model thinking: no thinking field is sent (keepThinking)', async () => {
+    const config = { provider: 'bedrock', model: 'global.anthropic.claude-haiku-5-5', maxTokens: 1024 };
+    await sendMessage({ system: 'sys', messages: [{ role: 'user', content: 'hi' }], config: { ...config, keepThinking: true } });
+    expect(lastOpts?.thinking).toBeUndefined();
+    // The same call without it is told not to think, as a title or a summary wants.
+    await sendMessage({ system: 'sys', messages: [{ role: 'user', content: 'hi' }], config });
+    expect(lastOpts?.thinking).toEqual({ type: 'disabled' });
+  });
+
   it('never sends disabled to a model that rejects it (Opus 5.5 keeps adaptive)', async () => {
     await sendMessage({
       system: 'sys', messages: [{ role: 'user', content: 'hi' }],

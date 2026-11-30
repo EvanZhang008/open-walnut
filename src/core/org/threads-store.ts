@@ -310,12 +310,14 @@ export interface ThreadDoor { author?: boolean }
 /**
  * A card its author hands him, or rewords while it waits, that refers to content not on it: 409
  * `not_on_card`. Answers the signature of the card read, for the write under the lock to compare
- * (none when nothing was read: not the author, or the experiment off).
+ * (none when nothing was read: not the author, or the experiment off). `made`: the thread is being
+ * opened by this call.
  */
-async function refuseNotWhole(taskId: string, t: OrgThread, door: ThreadDoor): Promise<string | undefined> {
+async function refuseNotWhole(taskId: string, t: OrgThread, door: ThreadDoor, made = false): Promise<string | undefined> {
   if (!door.author || !(await cardWholeOn())) return undefined;
   const face = threadFace(t);
-  const why = await cardNotWholeRefusal(face, 'thread', taskId, t.id);
+  // A thread being made gets a new id at every try: its card is "the thread this node is making" (card-whole.ts cardKey).
+  const why = await cardNotWholeRefusal(face, 'thread', taskId, made ? `new:${taskId}` : t.id);
   if (why) throw new ThreadError('not_on_card', 409, why);
   return wholeSig(face);
 }
@@ -407,7 +409,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   const { refuseOtherOpenAsks, namedElsewhere, namedRefusal } = await import('./thread-supersede.js');
   // The card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
   let judged: string | undefined;
-  if (dry) judged = await refuseNotWhole(taskId, dry, opts);
+  if (dry) judged = await refuseNotWhole(taskId, dry, opts, true);
   const replaced = needs ? await refuseOtherOpenAsks(taskId, by, input) : [];
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
   if (!needs && by !== 'human' && input.supersedes?.length) throw new ThreadError('bad_input', 409, namedRefusal(input.supersedes[0]!, 'no_ask'));

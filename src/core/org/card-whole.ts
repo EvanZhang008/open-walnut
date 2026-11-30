@@ -22,8 +22,12 @@
  * each), since a word list that skips is the word judge again, missing the cards this is for. A
  * card read WHOLE is not read again, and a read under way is shared by every caller of the same card
  * (one call, never two: the Stop check and the turn's end read one line once). A MISSING is never
- * kept: the model can be wrong, so the same card handed in again is read again, and one refused
- * LET_THROUGH_AFTER times goes as written. A door that runs inside a store lock asks no model
+ * kept: the model can be wrong, so a card handed in again is read again, and a card refused
+ * LET_THROUGH_AFTER times in a row goes as written, WHATEVER its words then are (2026-11-30: a lead
+ * reworded its card after each refusal, as the refusal told it to, so a count kept per wording never
+ * reached two; seven refusals, all wrong, and the decision did not reach the user). A card is the
+ * thing it is on (cardKey: the door and its thread, task, sender or choice), not its text. A door
+ * that runs inside a store lock asks no model
  * (wholeUnderLock). The thread check finds the cards already up (thread-audit-whole.ts) with the
  * same function. Guard: tests/core/org/ask-clarity-doors.test.ts.
  */
@@ -52,8 +56,8 @@ export const WHOLE_DIRECT_MS = 7_000;
 export const WHOLE_CAP_MS = 8_000;
 /** Room for the model's own thinking before its one line (as same-ask-meaning.ts measured). */
 const WHOLE_MAX_TOKENS = 1024;
-/** How much of the model's words for what is missing a refusal quotes. */
-const MISSING_MAX = 120;
+/** How much of the model's words for what is missing a refusal quotes (a path in them is long). */
+const MISSING_MAX = 200;
 
 /** The card as the model reads it, one labelled part a line (a summary keeps its own lines). Pure. */
 export function cardFaceText(face: CardFace): string {
@@ -141,27 +145,40 @@ export function wholeSig(face: CardFace): string {
  * What is kept per card signature, all bounded and forgotten after WHOLE_CACHE_MS:
  *   whole     the cards read WHOLE: no second call for the same card;
  *   inflight  a read under way: every caller of the same card awaits it (one call, never two);
- *   refused   how often a hand-in of the same card was read MISSING, and why. A MISSING is never
- *             kept as a verdict (the model can be wrong): the same card handed in again is read
- *             again, and once it was refused LET_THROUGH_AFTER times it goes as written, logged, so
- *             no writer is ever stuck; the thread check's `offcard` finding still tells its node.
+ *   refused   per CARD (cardKey), how often its hand-ins were read MISSING in a row, and why. A
+ *             MISSING is never kept as a verdict (the model can be wrong): the card handed in again,
+ *             reworded or not, is read again, and once it was refused LET_THROUGH_AFTER times in a
+ *             row its hand-ins go as written, logged, until REFUSED_ROW_MS after the last refusal,
+ *             so no writer is ever stuck; the thread check's `offcard` finding still tells its node.
+ *             A hand-in read WHOLE ends the row.
  */
 const whole = new Map<string, number>();
 const inflight = new Map<string, Promise<WholeJudgement>>();
 const refused = new Map<string, { count: number; at: number; reasons: string[] }>();
 const CACHE_MAX = 300;
 export const WHOLE_CACHE_MS = 24 * 3_600_000;
-/** Refusals of one unchanged card after which its next hand-in goes as written. */
+/** Refusals of one card in a row after which its next hand-ins go as written. */
 export const LET_THROUGH_AFTER = 2;
+/** How long refusals of one card count as one row, and how long it then goes as written. */
+export const REFUSED_ROW_MS = 30 * 60_000;
 const REASONS_KEPT = 3;
-// Each map at most CACHE_MAX rows of a 32-character key; refused rows keep a few reasons (memory-ledger.test.ts).
+/** A card key's longest form: a door, a colon and the id of what the card is on. */
+const KEY_MAX = 160;
+/** The card a hand-in is for: the door and what the card is on, never its words. Pure. */
+export function cardKey(door: WholeDoor, on: string): string { return `${door}:${on}`.slice(0, KEY_MAX); }
+// Each map at most CACHE_MAX rows: a 32-character signature, or a card key with a few reasons (memory-ledger.test.ts).
 registerMemoryHolder({
   name: 'card-whole.verdicts',
-  budgetBytes: CACHE_MAX * (32 * 3 + REASONS_KEPT * MISSING_MAX + 64) * 2,
-  read: () => ({ entries: whole.size + inflight.size + refused.size, chars: (whole.size + inflight.size) * 32 + [...refused.values()].reduce((n, r) => n + 32 + r.reasons.join('').length, 0) }),
+  budgetBytes: CACHE_MAX * (32 * 2 + KEY_MAX + REASONS_KEPT * MISSING_MAX + 64) * 2,
+  read: () => ({ entries: whole.size + inflight.size + refused.size, chars: (whole.size + inflight.size) * 32 + [...refused.entries()].reduce((n, [k, r]) => n + k.length + r.reasons.join('').length, 0) }),
 });
 
 const fresh = (at: number | undefined, now: number): boolean => at !== undefined && now - at <= WHOLE_CACHE_MS;
+/** The card's refusals in a row as they count now: none once REFUSED_ROW_MS passed since the last. */
+function rowOf(key: string, now: number): { count: number; reasons: string[] } {
+  const had = refused.get(key);
+  return had && now - had.at <= REFUSED_ROW_MS ? had : { count: 0, reasons: [] };
+}
 function bounded<V>(m: Map<string, V>, key: string, value: V): void {
   m.delete(key);
   if (m.size >= CACHE_MAX) m.delete(m.keys().next().value!);
@@ -181,17 +198,20 @@ export interface WholeJudgement {
   /** This caller's own model call was made (a kept verdict, a read it shared or no model makes none), and how long it took. */
   called: boolean;
   ms: number;
+  /** With MISSING at a door: how many refusals in a row this card has now. */
+  refusals?: number;
 }
 
 /**
  * The verdict on one card: WHOLE kept for its signature, a read under way shared, else one call.
  * `unknown` when the model gave no answer it could read (none set up, a timeout, a test run,
- * background AI off). `handIn`: a door's read, whose MISSING counts toward LET_THROUGH_AFTER (once
- * per read, however many callers share it). Never throws.
+ * background AI off). `handIn`: a door's read, named by its card (cardKey), whose MISSING counts
+ * toward LET_THROUGH_AFTER (once per read, however many callers share it) and whose WHOLE ends the
+ * card's row of refusals. Never throws.
  */
-export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: boolean } = {}): Promise<WholeJudgement> {
+export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: string } = {}): Promise<WholeJudgement> {
   const sig = wholeSig(face);
-  if (fresh(whole.get(sig), now)) return { verdict: 'whole', sig, called: false, ms: 0 };
+  if (fresh(whole.get(sig), now)) { if (opts.handIn) refused.delete(opts.handIn); return { verdict: 'whole', sig, called: false, ms: 0 }; }
   const pending = inflight.get(sig);
   if (pending) return { ...(await pending), called: false, ms: 0 };
   const text = cardFaceText(face);
@@ -200,13 +220,14 @@ export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.
     const r = await auditRead('whole', { system: WHOLE_SYSTEM, input: wholeInput(text, newMarker()), taskId, directMs: WHOLE_DIRECT_MS, capMs: WHOLE_CAP_MS, maxTokens: WHOLE_MAX_TOKENS });
     const answer = readWholeAnswer(r.text);
     if (!answer) return { verdict: 'unknown', sig, called: r.called, ms: r.ms };
-    if (answer.whole) { bounded(whole, sig, now); refused.delete(sig); return { verdict: 'whole', sig, called: r.called, ms: r.ms }; }
-    if (opts.handIn) {
-      const had = refused.get(sig);
-      const prior = had && fresh(had.at, now) ? had : { count: 0, reasons: [] };
-      bounded(refused, sig, { count: prior.count + 1, at: now, reasons: [...prior.reasons, answer.missing].slice(-REASONS_KEPT) });
-    }
-    return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms };
+    if (answer.whole) { bounded(whole, sig, now); if (opts.handIn) refused.delete(opts.handIn); return { verdict: 'whole', sig, called: r.called, ms: r.ms }; }
+    if (!opts.handIn) return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms };
+    const prior = rowOf(opts.handIn, now);
+    // Two hand-ins of one card read at once (other words, so no shared read): the one that ends second finds
+    // the row full already and goes as written, never a third refusal in a row.
+    if (prior.count >= LET_THROUGH_AFTER) return { verdict: 'unknown', sig, called: r.called, ms: r.ms };
+    bounded(refused, opts.handIn, { count: prior.count + 1, at: now, reasons: [...prior.reasons, answer.missing].slice(-REASONS_KEPT) });
+    return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms, refusals: prior.count + 1 };
   })().catch((): WholeJudgement => ({ verdict: 'unknown', sig, called: false, ms: 0 }));
   inflight.set(sig, read);
   try { return await read; } finally { if (inflight.get(sig) === read) inflight.delete(sig); }
@@ -221,31 +242,43 @@ const DOOR: Record<WholeDoor, { lead: string; into: string; shows: string }> = {
   choice: { lead: 'Not added', into: 'the choice\'s title or its options', shows: 'its title and options' },
 };
 
-/** The refusal for a card that refers to `missing`, which is not on it. Pure. */
-export function notWholeRefusal(door: WholeDoor, missing: string): string {
+/**
+ * The refusal for a card that refers to `missing`, which is not on it. It says which refusal in a
+ * row this is and when the card goes as written, so a writer whose card is right is never left
+ * guessing how often to send it. Pure.
+ */
+export function notWholeRefusal(door: WholeDoor, missing: string, refusals = 1): string {
   const d = DOOR[door];
+  const left = Math.max(0, LET_THROUGH_AFTER - refusals);
+  const next = left
+    ? `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: after refusal ${LET_THROUGH_AFTER} its next hand-in goes as written, reworded or not.`
+    : `This is refusal ${refusals} of ${LET_THROUGH_AFTER} for this card: its next hand-in goes as written, reworded or not.`;
   return `${d.lead}: the card refers to ${missing.replace(/[.\s]+$/, '')}, which is not written on it. He sees only this card (${d.shows}); `
-    + `the opener, your chat and other cards are not on it. Write that content into ${d.into}, each item on its own line, and send it again `
-    + '(if you checked that everything it names is on it, hand the same card in again: refused twice, it goes as written).';
+    + `the opener, your chat and other cards are not on it. Write that content into ${d.into}, each item on its own line, and send it again. `
+    + `A file or page named by its absolute path or link is on the card. If everything it names is on it, hand it in again as it is. ${next}`;
 }
 
 /**
  * The refusal for a card its author hands him whose content it refers to is not on it, or null
- * (the experiment off, whole, no answer, or the same card refused LET_THROUGH_AFTER times already:
- * the write goes as before). `ref`: the thread or task the card is on, for the log. Never throws.
+ * (the experiment off, whole, no answer, or the card refused LET_THROUGH_AFTER times in a row
+ * already: the write goes as before). `ref`: what the card is on (its thread, its task, its
+ * sender, its choice), which with the door is the card (cardKey): its refusals count in a row
+ * whatever its words. Never throws.
  */
-export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskId: string, ref?: string): Promise<string | null> {
+export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskId: string, ref: string): Promise<string | null> {
   if (!(await cardWholeOn())) return null;
   const now = Date.now();
-  const sig = wholeSig(face);
-  const before = refused.get(sig);
-  if (before && fresh(before.at, now) && before.count >= LET_THROUGH_AFTER) {
-    log.task.info('card whole: let through after refusals', { taskId, ...(ref ? { ref } : {}), door, refusals: before.count, reasons: before.reasons });
+  const key = cardKey(door, ref);
+  const before = rowOf(key, now);
+  if (before.count >= LET_THROUGH_AFTER) {
+    log.task.info('card whole: let through after refusals', { taskId, ref, door, refusals: before.count, reasons: before.reasons });
     return null;
   }
-  const j = await judgeCardWhole(face, taskId, now, { handIn: true });
-  if (j.called || j.verdict === 'missing') log.task.info('card whole: judged', { taskId, ...(ref ? { ref } : {}), door, verdict: j.verdict, called: j.called, ms: j.ms });
-  return j.verdict === 'missing' ? notWholeRefusal(door, j.missing!) : null;
+  const j = await judgeCardWhole(face, taskId, now, { handIn: key });
+  if (j.called || j.verdict === 'missing') {
+    log.task.info('card whole: judged', { taskId, ref, door, verdict: j.verdict, called: j.called, ms: j.ms, ...(j.verdict === 'missing' ? { missing: j.missing, refusals: j.refusals ?? rowOf(key, now).count } : {}) });
+  }
+  return j.verdict === 'missing' ? notWholeRefusal(door, j.missing!, j.refusals ?? rowOf(key, now).count) : null;
 }
 
 /**

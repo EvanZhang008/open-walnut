@@ -54,6 +54,29 @@ beforeEach(() => {
 });
 
 describe('callFastModel takes the direct route when the CLI is the main provider', () => {
+  // 2026-11-30: on the direct route a read of 1024 tokens or fewer had its thinking turned off
+  // (model.ts), and every judge that reads a card then read wrong most of the time.
+  it('every read keeps the model thinking, on the direct route and through the CLI', async () => {
+    const keeps = (n: number) => (sendMessageMock.mock.calls[n]![0] as { config: { keepThinking?: boolean; maxTokens?: number } }).config;
+    sendMessageMock.mockResolvedValue(text('SAME: 1'));
+    await call();
+    expect(providerOf(0)).toBe('bedrock');
+    expect(keeps(0)).toMatchObject({ keepThinking: true, maxTokens: 1024 });
+    // The direct call fails: the same read through the CLI keeps it too.
+    sendMessageMock.mockReset();
+    sendMessageMock.mockRejectedValueOnce(Object.assign(new Error('throttled'), { status: 429 })).mockResolvedValue(text('SAME: 1'));
+    await uncapped();
+    expect(sendMessageMock).toHaveBeenCalledTimes(2);
+    expect(providerOf(1)).toBeUndefined();
+    expect(keeps(1)).toMatchObject({ keepThinking: true });
+    // A setup with no direct route.
+    sendMessageMock.mockReset();
+    sendMessageMock.mockResolvedValue(text('SAME: 1'));
+    config.providers = { claude_cli: {} };
+    await call();
+    expect(keeps(0)).toMatchObject({ keepThinking: true });
+  });
+
   it('rides the direct route first, with its model', async () => {
     sendMessageMock.mockResolvedValue(text('SAME: 1'));
     const route = directFastRoute(config as unknown as Config)!;
@@ -143,7 +166,8 @@ describe('callFastModel takes the direct route when the CLI is the main provider
     });
     for (let i = 0; i < DIRECT_TIMEOUTS_TO_SKIP; i += 1) await uncapped();
     const now = Date.now();
-    expect(fastCallRoute(config as unknown as Config, now + DIRECT_TIMEOUT_SKIP_MS - 1)).toBeUndefined();
+    // A second of slack: the skip is counted from the timeout itself, a moment before `now` was read.
+    expect(fastCallRoute(config as unknown as Config, now + DIRECT_TIMEOUT_SKIP_MS - 1_000)).toBeUndefined();
     expect(fastCallRoute(config as unknown as Config, now + DIRECT_TIMEOUT_SKIP_MS)?.provider).toBe('bedrock');
   });
 
