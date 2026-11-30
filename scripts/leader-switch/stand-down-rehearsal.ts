@@ -24,6 +24,7 @@
 import path from 'node:path'
 import { Checks, status, waitFor, waitForBatch } from './rehearsal.js'
 import { AFTER_S, cutFile, type TakeoverStage } from './takeover-rehearsal.js'
+import { clockGap, clockOf } from './clocks.js'
 import type { MayActLine } from '../../src/core/leader/switch/records.js'
 
 export const STAND_DOWN_WAYS = ['reachable', 'standby-cut', 'leader-cut', 'host-off'] as const
@@ -52,9 +53,11 @@ const lastLines = (t: string, n: number) => t.trim().split('\n').slice(-n).join(
 
 /**
  * Each span [from, to] a machine may act in, from its lines: a lease to its `until` (or to the line after it that says
- * it may not act, a planned stop's release), a door it passed at its moment; and its time with no permit.
+ * it may not act, a planned stop's release), a door it passed at its moment; and its time with no permit. Not
+ * one-leader.ts actingSpans, which runs a span to the next line that may not act: a killed or asleep leader writes none
+ * after its last lease, which ends at its `until`.
  */
-export function actingSpans(lines: MayActLine[], openFrom?: number, openTo?: number): Array<[number, number]> {
+export function leaseSpans(lines: MayActLine[], openFrom?: number, openTo?: number): Array<[number, number]> {
   const spans: Array<[number, number]> = []
   lines.forEach((l, i) => {
     if (!l.mayAct) return
@@ -111,7 +114,9 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
   const bNeverLed = async () => {
     const lines = (await ioB.op('readMayAct', B.home)) as MayActLine[]
     const took = await ioB.op('readTakeovers', B.home).catch(() => [])
-    return { led: lines.some((l) => l.mayAct && l.t >= since), took: took.length, lines }
+    // B's times against this computer's `since`, at their latest (clocks.ts: the direction that fails).
+    const cb = await clockOf(ioB)
+    return { led: lines.some((l) => l.mayAct && l.t - cb.offsetMs + cb.boundMs >= since), took: took.length, lines }
   }
   try {
     await sleep(17_000)
@@ -199,9 +204,11 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
 
     // Never two leaders: A's leases and its time with no permit against B's.
     const la = (await ioA.op('readMayAct', A.home)) as MayActLine[]
-    const o = firstOverlap(actingSpans(la, openSince), actingSpans(b2.lines))
+    // B's spans on A's clock, widened by the measured bound on both ends (clocks.ts; 0 on one computer).
+    const gap = await clockGap(A.home, B.home)
+    const o = firstOverlap(leaseSpans(la, openSince), leaseSpans(b2.lines).map(([y1, y2]) => [y1 - gap.offsetMs - gap.boundMs, y2 - gap.offsetMs + gap.boundMs] as [number, number]))
     c.add(`${label}: A and B never both may act (A's time with no permit counted as acting)`, !o,
-      o ? `A ${iso(o.a[0])}..${iso(o.a[1])} meets B ${iso(o.b[0])}..${iso(o.b[1])}` : `A with no permit from ${iso(openSince ?? NaN)} (its stand-down, or its start again); B's lines that may act since the scenario began: ${b2.lines.filter((l) => l.mayAct && l.t >= since).length}`)
+      `${o ? `A ${iso(o.a[0])}..${iso(o.a[1])} meets B ${iso(o.b[0])}..${iso(o.b[1])}` : `A with no permit from ${iso(openSince ?? NaN)} (its stand-down, or its start again); B's lines that may act since the scenario began: ${b2.lines.filter((l) => l.mayAct && l.t >= since).length}`}; ${gap.said}`)
   } finally {
     polling = false
     await poll.catch(() => {})

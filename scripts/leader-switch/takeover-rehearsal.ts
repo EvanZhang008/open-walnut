@@ -33,6 +33,8 @@ import { makeWorld, stopLeftovers, switchConfig, type Machine, type World } from
 import { Checks, seed, status, waitFor, waitForBatch, type Api, type Check } from './rehearsal.js'
 import { LOCAL, type MachineIO } from './machine-io.js'
 import type { MayActLine } from '../../src/core/leader/switch/records.js'
+import { clockGap } from './clocks.js'
+import { ONE_CLOCK, clockSaid, type ClockGap } from './one-leader.js'
 import type { StartResult } from '../../src/core/leader/switch/side.js'
 import { switchFolder } from '../../src/core/leader/switch/ticket.js'
 import { targetJobLog } from '../../src/core/leader/switch/peer.js'
@@ -112,16 +114,18 @@ export interface TakeoverStage {
 
 /**
  * A and B never both may act: the end of A's last lease (its own estimate, `until`) and A's last door it passed come
- * before B's first lease line. A line of A's after B leads that may act is the failure. The two machines' times are
- * compared as they wrote them: on one computer one clock; between machines their skew counts in the gap.
- * Returns the gap from A's last lease to B's first (ms).
+ * before B's first lease line. A line of A's after B leads that may act is the failure. B's times are taken onto A's
+ * clock with the measured offset between the two machines and moved earlier by its bound (clocks.ts, one-leader.ts
+ * ClockGap: the direction that fails); on one computer the bound is 0. Returns the gap from A's last lease to B's
+ * first (ms, on A's clock, widened).
  */
-export function checkNeverTwo(c: Checks, label: string, la: MayActLine[], lb: MayActLine[]): number {
+export function checkNeverTwo(c: Checks, label: string, la: MayActLine[], lb: MayActLine[], clock: ClockGap = ONE_CLOCK): number {
   const actA = la.filter((l) => l.mayAct)
   const lastA = Math.max(0, ...actA.map((l) => (l.event === 'lease' && l.until ? l.until : l.t)))
-  const firstB = Math.min(Infinity, ...lb.filter((l) => l.mayAct).map((l) => l.t))
+  const firstOwnB = Math.min(Infinity, ...lb.filter((l) => l.mayAct).map((l) => l.t))
+  const firstB = firstOwnB - clock.offsetMs - clock.boundMs
   c.add(`${label}: A's last lease ended before B's first (never two leaders)`, lastA < firstB,
-    `A's lease to ${iso(lastA)}, B's first at ${iso(firstB)}: ${((firstB - lastA) / 1000).toFixed(1)} s apart; ${actA.length} line(s) of A that may act, none after B's first: ${actA.every((l) => l.t < firstB)}`)
+    `A's lease to ${iso(lastA)}, B's first at ${iso(firstOwnB)}${clock.clocks === 2 ? ` (on A's clock at the earliest ${iso(firstB)})` : ''}: ${((firstB - lastA) / 1000).toFixed(1)} s apart; ${clockSaid(clock)}; ${actA.length} line(s) of A that may act, none after B's first: ${actA.every((l) => l.t < firstB)}`)
   const pa = passedOps(la)
   const pb = passedOps(lb)
   const both = [...pa.passed].filter((k) => pb.passed.has(k))
@@ -226,7 +230,7 @@ export async function takeoverFault(c: Checks, s: TakeoverStage, fault: Takeover
 
     // B's routine runs on B alone from here: one more period, then the logs of both homes.
     await sleep(16_000)
-    const gap = checkNeverTwo(c, label, await ioA.op('readMayAct', A.home), await ioB.op('readMayAct', B.home))
+    const gap = checkNeverTwo(c, label, await ioA.op('readMayAct', A.home), await ioB.op('readMayAct', B.home), await clockGap(A.home, B.home))
     times[`${fault}: A's last lease ended -> B's first lease`] = Number.isFinite(gap) ? `${(gap / 1000).toFixed(1)} s` : 'B never led'
     const bLead = await status(s, B)
     const aEnd = (await s.api(A, 'GET', '/api/leader/status').catch(() => null))?.json
