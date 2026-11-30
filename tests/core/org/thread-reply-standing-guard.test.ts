@@ -46,6 +46,7 @@ const OWN_ANSWER_READERS: Record<string, string> = {
   'src/core/org/thread-question.ts': 'mergedState: every word that joined has its own filed answer, or came in the merging reply\'s turn',
   'src/core/org/threads-model.ts': 'ackReaction: a split source closes as acknowledged only when every message has its own filed answer',
   'src/core/org/thread-answers.ts': 'which messages still wait for their answer to be read from the node\'s chat (filing, not the verdict)',
+  'src/core/org/thread-settle.ts': 'answerUnseen: whether an answer he has not reacted to is also filed under a message of another thread (shared_answer), and whether a proof the summary names shows in any filed answer (proof_unseen); not whether his last message has a reply',
 }
 
 /** The readers of the verdict, each with the call that takes it from the rule. */
