@@ -87,8 +87,8 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const releasedAt = new Map<string, number>();
 /** Sessions on this host whose held rows no server here releases: laps seen so far, -1 once said. */
 const stranded = new Map<string, number>();
-/** Laps in a row a host sees such rows before it says so (a hand-over or a session id move settles within one). */
-const STRANDED_LAPS = 3;
+/** Laps in a row (about 10 min) a host sees such rows before it says so: its leader takes them back at a take-back and at each link. */
+const STRANDED_LAPS = 20;
 let sweep: ReturnType<typeof setInterval> | null = null;
 let lap: Promise<void> | null = null;
 let subscribed = false;
@@ -149,9 +149,10 @@ export async function sweepAfterTurnHolds(delayMs = 0): Promise<void> {
 }
 
 /**
- * On a host, a held row of a session this host does not judge (and is not standing down for) is
- * released by nobody: its leader took the session back while the row was here. Said once, loudly,
- * so the row is found; a leader's own copy of a host's rows waits for its hand (host-judged-send.ts).
+ * On a host, a held row of a session this host does not judge (and is not standing down for) is not
+ * released here: its leader took the session back while the row was here, and takes the row back
+ * itself (handed-holds-back.ts). One still here after STRANDED_LAPS is said once, loudly; a leader's
+ * own copy of a host's rows waits for its hand (host-judged-send.ts).
  */
 function noteStranded(sid: string): void {
   if (!thisHostKey() || hostStandsDown()) return;
@@ -159,7 +160,7 @@ function noteStranded(sid: string): void {
   if (laps < 0) return;
   if (laps + 1 < STRANDED_LAPS) { stranded.set(sid, laps + 1); return; }
   stranded.set(sid, -1);
-  log.session.warn('queue after turn: rows held for the turn end of a session this host does not judge wait here, and nothing here releases them', { sessionId: sid });
+  log.session.warn('queue after turn: rows held for the turn end of a session this host does not judge are still here; its leader has not taken them back', { sessionId: sid });
 }
 
 /** A turn-end event can arrive a tick before the runner lets go of the turn: look again a few times. */

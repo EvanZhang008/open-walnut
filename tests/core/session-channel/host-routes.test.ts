@@ -86,8 +86,9 @@ async function startDoor(withRoutes: boolean): Promise<void> {
         if (sid === 'sid-crons') throw Object.assign(new Error('Session has armed crons'), { statusCode: 409, extra: { code: 'crons_armed' } })
         terminated.push({ sid, opts }); return { status: 'terminated', sessionId: sid }
       },
+      heldLinesForLeader: async (sid) => [{ sid: 'sid-leaders', lines: [{ id: 'qm-back-1', message: 'later', asked: sid }] }],
     },
-    owns: async (sid) => sid !== 'sid-leaders',
+    owns: async (sid) => sid !== 'sid-leaders' && sid !== '',
     claim: { take: (sid, row) => { claims.push(`take:${sid}:${runnerCalls.includes('started') ? 'after' : 'before'}`); if (row) claimRows.push(row) }, release: (sid) => { claims.push(`release:${sid}`) } },
     leaderRows: async (rows, at) => {
       if (leaderRowsHang) return new Promise<void>(() => {})
@@ -198,6 +199,14 @@ describe('/call', () => {
     expect((await post('/host-api/sessions/interrupt', { sessionId: 'sid-leaders' })).status).toBe(403)
     expect(terminated).toEqual([])
     expect(emitted.filter((e) => e.name === 'session:interrupt')).toEqual([])
+  })
+
+  it('the held lines kept for sessions the leader took back are answered for no session of the host\'s own', async () => {
+    // The call names no session: the own-session check is not asked of it (host-calls.ts HOST_CALL_ANY_SESSION).
+    expect((await post('/host-api/sessions/call', { sid: '', target: 'lifecycle', member: 'heldLinesForLeader', args: [] })).body)
+      .toEqual({ ok: true, value: [{ sid: 'sid-leaders', lines: [{ id: 'qm-back-1', message: 'later', asked: '' }] }] })
+    // Every other lifecycle member still asks it.
+    expect((await post('/host-api/sessions/call', { sid: '', target: 'lifecycle', member: 'terminateSession', args: [{}] })).status).toBe(403)
   })
 
   it('MF2: a send to a session this host does not have is refused and queues nothing; one starting here is taken', async () => {

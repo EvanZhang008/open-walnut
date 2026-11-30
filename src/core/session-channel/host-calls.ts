@@ -45,6 +45,8 @@ export const HOST_CALL_ALLOWLIST = {
     'readParkedRows', 'sendQueuedRowNow', 'discardQueuedRow',
     // Where one row is on the host, asked by the leader's thread reply sweep (org/thread-reply-rows.ts).
     'queuedRowOf',
+    // The held lines the host keeps for sessions its leader took back (sessions/handed-holds-back.ts).
+    'heldLinesForLeader', 'dropLinesHandedBack',
   ],
   history: [
     'readSessionHistory', 'readSessionHistoryTail', 'readSessionHistoryTailWindow', 'readSessionHistoryRange',
@@ -56,6 +58,18 @@ export const HOST_CALL_ALLOWLIST = {
 } as const satisfies Record<'session' | 'acp' | 'runner' | 'lifecycle' | 'history', readonly string[]>
 
 export type HostCallTarget = keyof typeof HOST_CALL_ALLOWLIST
+
+/**
+ * `lifecycle` members that answer for rows of sessions the host no longer owns (a session its leader
+ * took back): the call names no session, so the host's own-session check is not asked
+ * (sessions/handed-holds-back.ts). Each answers only for sessions the host does not judge.
+ */
+export const HOST_CALL_ANY_SESSION: ReadonlySet<string> = new Set(['heldLinesForLeader', 'dropLinesHandedBack'])
+
+/** A call that names no session of the host's own (HOST_CALL_ANY_SESSION). */
+export function callNamesNoOwnSession(target: string, member: string): boolean {
+  return target === 'lifecycle' && HOST_CALL_ANY_SESSION.has(member)
+}
 
 /** The `history` members that are no reader: the paging and cancel of sessions/host-history-answer.ts. */
 export const HOST_HISTORY_WIRE = ['readNextPage', 'cancelRead'] as const

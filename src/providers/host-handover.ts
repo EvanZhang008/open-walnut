@@ -359,6 +359,8 @@ export async function takeSessionBack(sid: string, host: string): Promise<void> 
   const { forgetRemoteJudgedSession } = await import('./remote-judged-session.js')
   forgetRemoteJudgedSession(sid)
   leaderDelivery?.(sid)
+  // Lines held for its turn's end that the host still keeps come back (sessions/handed-holds-back.ts).
+  void import('../core/sessions/handed-holds-back.js').then((m) => m.askHeldLinesBack(host)).catch(() => {})
 }
 
 /**

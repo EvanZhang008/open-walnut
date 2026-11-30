@@ -59,6 +59,17 @@ export async function sendQueuedRowNow(sid: string, messageId: string, source?: 
   return sendQueuedNow({ sessionId: sid, messageId: String(messageId), source: asked || 'leader-retry', unpark: unpark === true })
 }
 
+/** The held lines this host keeps for sessions its leader took back (handed-holds-back.ts); names no session. */
+export async function heldLinesForLeader(_sid: string): Promise<unknown[]> {
+  return (await import('./handed-holds-back.js')).heldLinesForLeader()
+}
+
+/** The leader holds these lines now (sid -> row ids): they leave this queue (handed-holds-back.ts); names no session. */
+export async function dropLinesHandedBack(_sid: string, taken: unknown): Promise<number> {
+  const t = taken && typeof taken === 'object' && !Array.isArray(taken) ? taken as Record<string, readonly string[]> : {}
+  return (await import('./handed-holds-back.js')).dropLinesHandedBack(t)
+}
+
 /** A person's Discard of a row this host keeps for `sid` (session-message-queue.ts deleteMessage). */
 export async function discardQueuedRow(sid: string, messageId: string): Promise<boolean> {
   const { deleteMessage } = await import('../session-message-queue.js')

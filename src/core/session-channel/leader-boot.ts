@@ -185,6 +185,8 @@ export async function startLeaderSessionChannels(): Promise<() => void> {
       })
       // The stops of completed tasks that did not reach this host (sessions/host-judged-complete.ts).
       void import('../sessions/host-judged-complete.js').then((m) => m.retryCompletionStopsFor(host)).catch(() => {})
+      // Lines held for a turn's end it keeps for sessions this leader took back (sessions/handed-holds-back.ts).
+      void import('../sessions/handed-holds-back.js').then((m) => m.askHeldLinesBack(host)).catch(() => {})
     },
     onCaughtUp: reconcileTurnEnds,
     refused: (hostId, sids) => { void import('./refused-sessions.js').then((m) => m.noteRefusedSessions(hostId, sids, 'record')) },

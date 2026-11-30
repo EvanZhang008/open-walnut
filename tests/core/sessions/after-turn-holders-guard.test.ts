@@ -239,6 +239,7 @@ const HOLD_FILES: Record<string, string> = {
   'src/core/relay-fates.ts': 'defines the reason',
   'src/core/sessions/queue-after-turn.ts': 'releases: its sweep reads the durable queue every lap',
   'src/core/sessions/handed-holds.ts': 'host: queues handed lines as rows of its durable queue (queueLinesOnHost)',
+  'src/core/sessions/handed-holds-back.ts': 'a session taken back from its host: the leader queues the lines the host still holds, by id, then the host removes them',
   'src/core/session-channel/host-boot.ts': 'host: its routes enqueue handed lines through handed-holds.ts',
   'src/core/session-channel/host-resend.ts': 'host: starts queue-after-turn with the resend family',
   'src/web/server.ts': 'leader: starts queue-after-turn',
