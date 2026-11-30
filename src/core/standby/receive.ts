@@ -126,7 +126,7 @@ export const sameManifestRef = (a: ManifestRef | null | undefined, b: ManifestRe
  * the switchable_leader experiment on: written when it named another folder, did not read, or is an hour old; otherwise
  * left as it is. With the experiment off there, nothing of the watch is written on this machine, and a pointer to this
  * folder is removed (the daemon then ends the watch it ran): the takeover's watch runs only where the leader turned it on.
- * Durable, owner-only.
+ * Looked at by `init` (the copy as it is) and after each `apply` (the copy that batch made current). Durable, owner-only.
  */
 async function keepStandbyPointer(dir: string, env: NodeJS.ProcessEnv, now: number): Promise<void> {
   const standbyDir = path.resolve(dir)
@@ -199,13 +199,14 @@ export async function composeManifest(t: TargetPaths, upload: BatchUpload): Prom
   return manifest
 }
 
-export async function receiveApply(dir: string, uploadFile: string, opts: { verify?: boolean; hooks?: CommitHooks; status?: string } = {}): Promise<ApplyAnswer> {
+/** `env`: where this machine's standby pointer goes, as for receiveInit (default this process's). */
+export async function receiveApply(dir: string, uploadFile: string, opts: { verify?: boolean; hooks?: CommitHooks; status?: string; env?: NodeJS.ProcessEnv } = {}): Promise<ApplyAnswer> {
   const t = new StandbyTarget(dir).t
   if (!opts.status) return applyNow(dir, incomingFile(t, uploadFile), opts, () => {})
   return withStatus(incomingFile(t, opts.status), (setBatch) => applyNow(dir, incomingFile(t, uploadFile), opts, setBatch))
 }
 
-async function applyNow(dir: string, file: string, opts: { verify?: boolean; hooks?: CommitHooks }, setBatch: (n: number) => void): Promise<ApplyAnswer> {
+async function applyNow(dir: string, file: string, opts: { verify?: boolean; hooks?: CommitHooks; env?: NodeJS.ProcessEnv }, setBatch: (n: number) => void): Promise<ApplyAnswer> {
   const target = new StandbyTarget(dir)
   const t = target.t
   try {
@@ -215,6 +216,11 @@ async function applyNow(dir: string, file: string, opts: { verify?: boolean; hoo
     setBatch(upload.head.batch)
     const manifest = await composeManifest(t, upload)
     const commit = await target.commit(manifest, opts.hooks)
+    // The pointer follows the copy this batch made current (init read the one before it): the leader's last batch
+    // with the experiment off removes it at once, so the daemon ends its watch, never a batch later.
+    await keepStandbyPointer(t.root, opts.env ?? process.env, Date.now()).catch((err: unknown) => {
+      log.session.warn('standby receive: the takeover watch\'s pointer was not kept', { dir: t.root, error: err instanceof Error ? err.message : String(err) })
+    })
     const answer: ApplyAnswer = { commit, manifest: await manifestRef(t, await readState(t)) }
     if (opts.verify) {
       answer.verify = answerVerify(await verifyStandby(dir))

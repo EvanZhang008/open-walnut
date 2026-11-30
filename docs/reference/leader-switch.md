@@ -2662,6 +2662,13 @@ first, whether its standby can reach it or not:
   stand-down at once. `walnut leader status` (`GET /api/leader/status`) shows `standDown` (`standing-down`, then
   `stood-down`); a home that cannot stand down at all (`blocked`, below) wires no permit, so it shows in Walnut Health
   and the log only;
+- the standby: once it stood, one last standby batch goes (`standby/runner.ts` `lastBatch`, also where no batches
+  run, as at a boot with the experiment off: the boot's runner, which starts after the permit, is waited for 30 s at
+  most), and the runner's batches themselves end with one when the experiment goes off while they run. Its copy then
+  says the experiment is off and holds the home as it runs from then on (no note, no stamp), and the standby's
+  receiver looks at its watch pointer after each apply as well as at each init (`receive.ts`), so the pointer goes with
+  that batch and the standby's daemon ends its watch. Best effort: a standby out of reach keeps its watch, which reads
+  the stand-down and never takes over, until a batch with the experiment off arrives;
 - another machine took over first: the leader learns it from the witnesses as with the takeover on (its home is
   marked, it runs as the standby).
 
@@ -2691,8 +2698,8 @@ a reboot): each `walnut standby receive init` keeps a pointer beside the machine
 the leader's config in the copy has the `switchable_leader` experiment on (with it off in the copy nothing of the
 watch is written, and a pointer to that folder is removed, so the daemon ends its watch; without a pointer the
 daemon's clock only reads that one small file every 15 s; a leader sends no batch while its experiment is off, so a
-machine whose leader never turned it on has none, and one whose leader turned it off keeps its pointer until a batch
-with it off arrives; its watch meanwhile reads the leader's stand-down ("Turning it off", above) and never takes over), and while that folder holds a copy and no takeover of it is `done` (one older than the copy's current batch no longer
+machine whose leader never turned it on has none, and one whose leader turned it off loses its pointer with the
+leader's last batch with it off (looked at after each apply, not only at the next init); its watch meanwhile reads the leader's stand-down ("Turning it off", above) and never takes over), and while that folder holds a copy and no takeover of it is `done` (one older than the copy's current batch no longer
 counts: the lead was switched back and a leader sends here again; while the server that takeover started still
 runs on its home it counts whatever the copy says, since a newer copy then is a late batch of the old leader), the daemon runs the `walnut` on its PATH (the one
 `walnut standby receive` runs as) as `walnut leader watch --standby-dir <dir>`, with its pid, start time and log

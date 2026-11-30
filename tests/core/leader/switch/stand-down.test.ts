@@ -23,6 +23,10 @@ import type { LeaderSwitchSettings, LocalWitnessPlace } from '../../../../src/co
 import { DEFAULT_PERMIT_PARAMS, type PermitRecord } from '../../../../src/core/leader/permit/types.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
 import { bus, EventNames } from '../../../../src/core/event-bus.js'
+import { batchRefusal } from '../../../../src/core/leader/switch/boot.js'
+import { expectStandbyRunner, startStandbyRunner } from '../../../../src/core/standby/runner.js'
+import { standbyStatus } from '../../../../src/core/standby/index.js'
+import { writeGateEnabled } from '../../../../src/utils/write-gate.js'
 
 // Walnut Health is seen, never written: the stand-down's items are asserted on these.
 vi.mock('../../../../src/core/notifications/health-items.js', async (orig) => ({
@@ -274,6 +278,33 @@ describe('a boot with the experiment off', () => {
     // The next boot with the experiment off: no stamp of its own in the home, nothing of the permit.
     resetStandDownForTest()
     expect(await leaderPermitAtBoot({ home: home('machine-a'), flagOn: false, isLeaderRole: true, ephemeral: false, env })).toBeNull()
+  }, 30_000)
+
+  it('once it stood, one last standby batch carries the experiment off and the home as it runs from then, from the runner the boot starts after it', async () => {
+    await ranWithTakeover()
+    writeConfig(false)
+    const dir = path.join(root, 'machine-a', 'standby-target')
+    expectStandbyRunner()
+    await leaderPermitAtBoot({ home: home('machine-a'), flagOn: false, isLeaderRole: true, ephemeral: false, env: { WALNUT_MACHINE_ID_FILE: idFile('machine-a') } })
+    // The server starts its batches' runner further down its boot (server.ts): the stand-down's end waits for it.
+    await sleep(300)
+    const runner = startStandbyRunner({
+      settings: async () => ({ on: false, offByExperiment: true, home: home('machine-a'), dir, intervalSeconds: 3600 }),
+      notify: async () => true,
+      mayBatch: batchRefusal,
+    })
+    try {
+      await until('the stand-down', () => standDownState()?.state === 'stood-down', 20_000)
+      await until('the last batch', async () => (await standbyStatus(dir).catch(() => null))?.batch === 1, 15_000)
+      expect(fs.readFileSync(path.join(dir, 'copy', 'config.yaml'), 'utf8')).toContain('switchable_leader: false')
+      // Taken after the note and the stamp went: the copy never says this home still runs the takeover.
+      expect(fs.existsSync(path.join(dir, 'copy', 'local', 'leader-switch', 'takeover-ran.json'))).toBe(false)
+      expect(fs.existsSync(path.join(dir, 'copy', 'cache', 'leader-progress.json'))).toBe(false)
+      await until('the one batch to end', () => !writeGateEnabled())
+      expect(runner.running()).toBe(false)
+    } finally {
+      runner.stop()
+    }
   }, 30_000)
 
   it('with cache/ cleared: the note in local/leader-switch still makes it stand down (review S4)', async () => {

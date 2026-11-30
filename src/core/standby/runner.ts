@@ -29,6 +29,11 @@ const RETRIES = 3
 
 export interface StandbySettings {
   on: boolean
+  /**
+   * The batches are off because the experiment is: this server is the leader (not a trial, not a standby) with
+   * switchable_leader off. Batches that ran here then take one last one (StandbyRunner.lastBatch).
+   */
+  offByExperiment?: boolean
   home: string
   dir?: string
   /** The host the target folder is on (a host Walnut knows); none: this machine. */
@@ -148,9 +153,12 @@ export async function defaultStandbyDeps(): Promise<StandbyRunnerDeps> {
       const config = await getConfig()
       const raw = Number(config.standby?.interval_seconds)
       const walnut = config.standby?.walnut
+      const leads = bootPolicy('standby-copy')
+      const flag = experimentalEnabled(config.experimental, 'switchable_leader')
       return {
         // The leader only, and never a leader switch's trial start: that home has not led yet (its trial column).
-        on: bootPolicy('standby-copy') && experimentalEnabled(config.experimental, 'switchable_leader'),
+        on: leads && flag,
+        offByExperiment: leads && !flag,
         home: WALNUT_HOME,
         dir: config.standby?.dir,
         ...(config.standby?.host ? { host: config.standby.host } : {}),
@@ -224,6 +232,13 @@ export interface StandbyRunner {
   carryState(): CarryState
   /** The org nodes' carry's state (`<dir>/carry-org`): only said, never a switch's refusal. */
   orgCarryState(): CarryState
+  /**
+   * The last batch of a leader whose experiment went off (`offByExperiment`), as the batches running here would take
+   * it, or one taken by itself where none run (a boot with the experiment off): its copy then says the experiment is
+   * off, so the standby's receiver removes its watch pointer and its daemon ends the takeover watch (receive.ts).
+   * Null when there is nothing to send (not off by the experiment, no standby.dir, refused: boot.ts batchRefusal).
+   */
+  lastBatch(): Promise<RunnerOutcome | null>
 }
 
 let running: StandbyRunner | null = null
@@ -237,14 +252,40 @@ export function standbyRunner(): StandbyRunner | null {
   return running
 }
 
+/** A boot that will start the runner (server.ts, before its leader boot): a reader that needs it waits for it. */
+let expected: { promise: Promise<void>; settle: () => void } | null = null
+
+/** The server will start the runner, or say it will not (standbyRunnerSettled): whenStandbyRunner waits until then. */
+export function expectStandbyRunner(): void {
+  if (expected) return
+  let settle = () => {}
+  const promise = new Promise<void>((r) => { settle = r })
+  expected = { promise, settle }
+}
+
+/** The boot started the runner, or will not start one. */
+export function standbyRunnerSettled(): void {
+  expected?.settle()
+}
+
+/** The runner once a boot that expects one started it (at most `maxMs`), or the one running now: null when none runs. */
+export async function whenStandbyRunner(maxMs: number): Promise<StandbyRunner | null> {
+  if (expected && !running) await Promise.race([expected.promise, new Promise<void>((r) => { setTimeout(r, maxMs).unref?.() })])
+  return running
+}
+
 export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
   let stopped = false
-  let live: { stop: () => void; runOnce: () => Promise<RunnerOutcome | null>; carryState: () => CarryState; orgCarryState: () => CarryState } | null = null
+  type Live = { stop: () => void; runOnce: () => Promise<RunnerOutcome | null>; last: () => Promise<RunnerOutcome | null>; carryState: () => CarryState; orgCarryState: () => CarryState }
+  let live: Live | null = null
+  /** A last batch taken where no batches run (lastBatch), ended with the runner. */
+  let lastOne: Live | null = null
   let liveKey = ''
   let chain: Promise<void> = Promise.resolve()
   const depsReady = deps ? Promise.resolve(deps) : defaultStandbyDeps()
 
-  const start = (d: StandbyRunnerDeps, s: StandbySettings & { dir: string }) => {
+  /** `single`: one batch, no loop after it (a last batch where none run). */
+  const start = (d: StandbyRunnerDeps, s: StandbySettings & { dir: string }, single = false): Live => {
     setWriteGateEnabled(true)
     let timer: ReturnType<typeof setTimeout> | null = null
     let running: Promise<BatchOutcome | null> | null = null
@@ -380,9 +421,11 @@ export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
       timer = setTimeout(() => { void runOnce().finally(() => { if (!ended) loop() }) }, s.intervalSeconds * 1000)
       timer.unref?.()
     }
-    void runOnce().finally(() => { if (!ended) loop() })
+    if (!single) void runOnce().finally(() => { if (!ended) loop() })
     return {
       runOnce,
+      // A batch begun before the experiment went off read the home before: the last one is a new batch after it.
+      last: async () => { await running?.catch(() => null); return runOnce() },
       carryState: () => ({ ...carry, ...(carry.last ? { last: { ...carry.last } } : {}) }),
       orgCarryState: () => ({ ...orgCarry, ...(orgCarry.last ? { last: { ...orgCarry.last } } : {}) }),
       stop: () => {
@@ -394,6 +437,14 @@ export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
     }
   }
 
+  /** One last batch on `l`, logged; its failure never stops what comes after it. */
+  const sendLast = async (l: Live): Promise<RunnerOutcome | null> => {
+    const out = await l.last().catch((err: unknown) => ({ ok: false as const, reason: String(err), stats: {} as BatchStats }))
+    if (out?.ok) log.session.info('standby: the last batch with the experiment off went', { batch: out.manifest.batch })
+    else log.session.warn('standby: the last batch with the experiment off did not go (the standby keeps its watch until a batch with it off arrives)', { reason: out ? out.reason : 'refused: this server may not send one now' })
+    return out
+  }
+
   const reconcile = (): Promise<void> => {
     chain = chain.then(async () => {
       const d = await depsReady
@@ -401,6 +452,8 @@ export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
       const s = await d.settings().catch(() => null)
       const want = s?.on && s.dir ? `${s.host ?? ''}|${path.resolve(s.dir)}|${JSON.stringify(s.walnut ?? null)}|${s.home}|${s.intervalSeconds}` : ''
       if (want === liveKey) return
+      // The experiment went off while batches ran here: one last batch first, so the standby's copy says so.
+      if (live && s?.offByExperiment) await sendLast(live)
       live?.stop()
       live = null
       liveKey = ''
@@ -427,14 +480,33 @@ export function startStandbyRunner(deps?: StandbyRunnerDeps): StandbyRunner {
     runOnce: () => live ? live.runOnce() : Promise.resolve(null),
     carryState: () => live ? live.carryState() : {},
     orgCarryState: () => live ? live.orgCarryState() : {},
+    lastBatch() {
+      let out: RunnerOutcome | null = null
+      // In the reconcile chain: never beside a start or a stop of the batches.
+      const done = chain.then(async () => {
+        const d = await depsReady
+        if (stopped) return
+        const s = await d.settings().catch(() => null)
+        if (!s?.offByExperiment || !s.dir) return
+        if (live) { out = await sendLast(live); return }
+        const one = start(d, { ...s, dir: path.resolve(s.dir) }, true)
+        lastOne = one
+        try { out = await sendLast(one) } finally { one.stop(); lastOne = null }
+      }).catch((err) => log.session.warn('standby: the last batch failed', { error: err instanceof Error ? err.message : String(err) }))
+      chain = done
+      return done.then(() => out)
+    },
     stop() {
       stopped = true
       live?.stop()
       live = null
+      lastOne?.stop()
+      lastOne = null
       if (running === runner) running = null
       void import('../event-bus.js').then(({ bus }) => bus.unsubscribe(SUBSCRIBER)).catch(() => {})
     },
   }
   running = runner
+  standbyRunnerSettled()
   return runner
 }

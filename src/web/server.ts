@@ -1743,6 +1743,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // PROGRESS_REL, spelled out) stands down through the witnesses when the experiment is off (stand-down.ts).
       const ranTakeover = !flagOn && (fs.existsSync(path.join(WALNUT_HOME, 'local', 'leader-switch', 'takeover-ran.json'))
         || fs.existsSync(path.join(WALNUT_HOME, 'cache', 'leader-progress.json')))
+      // Its stand-down ends with a last standby batch, from the runner this boot starts further down: it waits for it.
+      if (ranTakeover && (!IS_EPHEMERAL || process.env.WALNUT_EPHEMERAL_STANDBY === '1')) (await import('../core/standby/runner.js')).expectStandbyRunner()
       if ((flagOn && witnessesSet) || switchMarked || switchStart || ranTakeover) {
         const { leaderPermitAtBoot, LeaderBootRefused, currentLeaderPermit } = await import('../core/leader/switch/boot.js')
         try {

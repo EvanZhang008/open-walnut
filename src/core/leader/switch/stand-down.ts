@@ -135,7 +135,22 @@ function stopWithRuntime(rt: PermitRuntime, w: { stop(): void }): void {
   rt.stop = () => { w.stop(); return stop() }
 }
 
-/** The stand-down stood: the permission goes back, the doors open with no permit, the note and the stamp go. */
+/** How long the stand-down's last standby batch waits for the batches' runner (a boot starts it a moment after the permit). */
+export const LAST_BATCH_RUNNER_WAIT_MS = 30_000
+
+/**
+ * The leader's last batch with the experiment off (standby/runner.ts lastBatch), once it stood down: its copy then says
+ * the experiment is off (and holds the home as it runs from now on), so the standby's receiver removes its watch
+ * pointer and its daemon ends the takeover watch. Best effort, after the doors opened: the stand-down stood at the
+ * witnesses whatever this does, and a standby out of reach keeps its watch, which reads the stand-down and never takes
+ * over, until a batch with the experiment off arrives.
+ */
+async function lastBatchAfterStandDown(): Promise<void> {
+  const runner = await (await import('../../standby/runner.js')).whenStandbyRunner(LAST_BATCH_RUNNER_WAIT_MS)
+  await runner?.lastBatch()
+}
+
+/** The stand-down stood: the permission goes back, the doors open with no permit, the note and the stamp go, and a last standby batch. */
 async function endStandDown(o: { runtime: PermitRuntime; home: string; me: string; log?: Log }, since: string, record: number): Promise<void> {
   const log = o.log ?? (() => {})
   // Stopping, or another machine leads (a switch, a takeover from before the stand-down): the doors stay as they are.
@@ -151,6 +166,7 @@ async function endStandDown(o: { runtime: PermitRuntime; home: string; me: strin
   appendMayAct(o.home, { machine: o.me, event: 'lost', mayAct: false, record, why: 'stood down (the experiment is off): this server runs with no permit from here' })
   state = { state: 'stood-down', since, at: new Date().toISOString(), record }
   log('info', 'leader switch: stood down; this server runs with no permit, as with the experiment off', { record })
+  void lastBatchAfterStandDown().catch((err: unknown) => log('warn', 'leader switch: the last standby batch after the stand-down failed', { error: err instanceof Error ? err.message : String(err) }))
 }
 
 /**

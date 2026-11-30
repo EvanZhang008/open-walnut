@@ -12,6 +12,7 @@ import { standbyStatus } from '../../../src/core/standby/index.js'
 import { writeGateEnabled } from '../../../src/utils/write-gate.js'
 import { sandbox, seedHome, walk, type Sandbox } from './helpers.js'
 import { fakeStandbyHost } from './fake-standby-host.js'
+import { standbyWatchFiles } from '../../../src/providers/standby-watch-files.js'
 
 let sb: Sandbox
 let runner: StandbyRunner | null = null
@@ -193,6 +194,52 @@ describe('standby runner', () => {
     expect((await runner.runOnce())?.carryOrg?.ok).toBe(true)
     expect((await standbyStatus(path.join(target, 'carry-org'))).batch).toBeGreaterThanOrEqual(1)
     expect((await standbyStatus(path.join(target, 'carry'))).batch).toBeGreaterThanOrEqual(1)
+  }, 60_000)
+
+  it('the experiment going off sends one last batch, whose apply removes the standby\'s watch pointer at once; lastBatch where none run sends one by itself', async () => {
+    sb = await sandbox('last-batch')
+    dbs.push(...seedHome(sb.home).dbs)
+    const machineIdFile = path.join(sb.root, 'standby-machine', 'machine-id')
+    vi.stubEnv('WALNUT_MACHINE_ID_FILE', machineIdFile)
+    const pointerFile = standbyWatchFiles({ WALNUT_MACHINE_ID_FILE: machineIdFile }).pointer
+    const config = (on: boolean) => fs.writeFileSync(path.join(sb.home, 'config.yaml'), `experimental:\n  switchable_leader: ${on}\n`)
+    const copyConfig = () => fs.readFileSync(path.join(sb.target, 'copy', 'config.yaml'), 'utf8')
+    const host = fakeStandbyHost(sb.root)
+    let s: StandbySettings = { on: true, home: sb.home, dir: sb.target, host: 'standby-box', intervalSeconds: 3600 }
+    try {
+      config(true)
+      runner = startStandbyRunner({ settings: async () => s, notify: async () => true, connect: async () => host.link })
+      await runner.reconcile()
+      const first = await runner.runOnce()
+      expect(first?.ok, first && !first.ok ? first.reason : '').toBe(true)
+      // The first batch's init found no copy yet: the pointer comes with the apply that made one with the experiment on.
+      expect(fs.existsSync(pointerFile)).toBe(true)
+      expect(await runner.lastBatch()).toBeNull() // still on: nothing to send as a last batch
+
+      config(false)
+      s = { ...s, on: false, offByExperiment: true }
+      const applies = host.log.filter((e) => e.cmd === 'receive apply').length
+      await runner.reconcile()
+      expect(runner.running()).toBe(false)
+      expect(writeGateEnabled()).toBe(false)
+      expect(host.log.filter((e) => e.cmd === 'receive apply').length).toBe(applies + 1)
+      expect(copyConfig()).toContain('switchable_leader: false')
+      expect(fs.existsSync(pointerFile)).toBe(false)
+
+      // A boot with the experiment off (a stand-down's end, stand-down.ts): no batches run, the last one goes by itself.
+      fs.writeFileSync(path.join(sb.home, 'memory', 'MEMORY.md'), '# Memory after the switch-off\n')
+      const last = await runner.lastBatch()
+      expect(last?.ok, last && !last.ok ? last.reason : '').toBe(true)
+      expect(fs.readFileSync(path.join(sb.target, 'copy', 'memory', 'MEMORY.md'), 'utf8')).toBe('# Memory after the switch-off\n')
+      expect(runner.running()).toBe(false)
+      expect(writeGateEnabled()).toBe(false)
+
+      // Not off by the experiment (a trial, a standby: the leader role is off): no last batch.
+      s = { ...s, offByExperiment: false }
+      expect(await runner.lastBatch()).toBeNull()
+    } finally {
+      vi.unstubAllEnvs()
+    }
   }, 60_000)
 
   it('stopped with chunks still waiting to go to a standby host, it sends nothing more there', async () => {
