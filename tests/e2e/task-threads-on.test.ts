@@ -193,7 +193,10 @@ describe('Threads on a leader task', () => {
     const s = await statusNow()
     expect(s.state).toBe('needs')
     expect(s.source).toBe('thread')
-    expect(s.ask).toContain('Greenhouse humidity')
+    // It says what the thread asks in the thread's own words (its summary's first sentence), and
+    // names the thread itself by id and title (user-status.ts taskThreadNeeds, 2026-11-30).
+    expect(s.ask).toContain('The greenhouse sits at 85% humidity')
+    expect(s.threads).toMatchObject({ id: filed.id, title: 'Greenhouse humidity' })
     const leader = await getTask(leaderId)
     expect(await userAwayFrom(leader)).not.toBeNull()
     const push = threadPushContent({ id: filed.id, title: 'Greenhouse humidity' }, leader)
