@@ -33,7 +33,8 @@ const QUESTION = {
   request: {
     subtype: 'can_use_tool',
     tool_name: 'AskUserQuestion',
-    input: { questions: [{ question: 'Which one?', options: [{ label: 'A' }, { label: 'B' }] }] },
+    // Each option says what it is (core/org/ask-clarity.ts refuses a bare "A" since 7079b2988b).
+    input: { questions: [{ question: 'Which one?', options: [{ label: 'A', description: 'Keep the list view' }, { label: 'B', description: 'Switch to a grid view' }] }] },
   },
 }
 

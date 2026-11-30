@@ -193,7 +193,7 @@ const SITES: Record<string, { closes: number; gates: number; why?: string }> = {
   'src/core/org/org-store.ts': { closes: 1, gates: 0, why: 'retiring an org lead that never talked: an org node, never held' },
   'src/core/routines/run-close.ts': { closes: 1, gates: 0, why: 'a routine run closing itself after its result; its asks are its letters, sent before' },
   'src/core/triage/runs.ts': { closes: 2, gates: 0, why: 'an inbox triage run closing itself; its asks are its own letters' },
-  'src/core/plugins/server-api.ts': { closes: 1, gates: 0, why: 'a plugin\'s own task close through its API, no session caller' },
+  'src/core/plugins/plugin-walnut-writes.ts': { closes: 1, gates: 0, why: 'a plugin\'s own task close through its API (moved from server-api.ts with the plugin task writes), no session caller' },
   'src/integrations/microsoft-todo.ts': { closes: 1, gates: 0, why: 'a sync pull: the list was deleted on the remote service' },
 }
 

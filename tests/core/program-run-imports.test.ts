@@ -725,7 +725,7 @@ describe('class guard 7c: every reader of "a program run" asks the one helper', 
     expect(src.filesWith(/\.includes\((?:PROGRAM_RUN_TAG|PLUGIN_RUN_TAG)\)|'walnut:(?:program|plugin)-run'/)).toEqual(['src/core/types.ts']);
     // The files that name a marker: its writers (mint, stamp, adopt, keep), each one on purpose.
     expect(src.filesWith(/\b(?:PROGRAM_RUN_TAG|PLUGIN_RUN_TAG)\b/)).toEqual([
-      'src/core/plugins/server-api.ts', 'src/core/sessions/external-session-import.ts', 'src/core/sessions/plugin-run.ts',
+      'src/core/plugins/plugin-walnut-writes.ts', 'src/core/sessions/external-session-import.ts', 'src/core/sessions/plugin-run.ts',
       'src/core/task-manager.ts', 'src/core/types.ts', 'src/web/routes/api-v1.ts',
     ]);
     // Who reads "a program's run": the status, the read marker, org follow, status push, team notes, the importer,

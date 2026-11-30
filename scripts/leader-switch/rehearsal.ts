@@ -796,7 +796,9 @@ export async function rehearseNoWitnesses(root: string, print: (c: Check) => voi
     const written = ['may-act.jsonl', 'switch-state.json', 'handed-over.json', 'history.json', 'promoted.json'].filter((f) => fs.existsSync(path.join(w.a.home, 'local', 'leader-switch', f)))
     c.add('no witnesses: the server wrote nothing of the permit or the switch in its home', written.length === 0, written.join(', '))
     const loaded = [...new Set(fs.readFileSync(trap, 'utf8').split('\n').filter(Boolean).map((p) => path.relative(REPO, p)))].sort()
-    c.add('no witnesses: no module of the permit or the switch was loaded but doors.ts', loaded.every((p) => p === path.join('src', 'core', 'leader', 'switch', 'doors.ts')), loaded.join(', ') || 'none')
+    // doors.ts and its replica half (replica-doors.ts, which imports nothing: flag-off-imports.test.ts) are every server's.
+    const doorsOnly = new Set(['doors.ts', 'replica-doors.ts'].map((f) => path.join('src', 'core', 'leader', 'switch', f)))
+    c.add('no witnesses: no module of the permit or the switch was loaded but doors.ts and its replica half', loaded.every((p) => doorsOnly.has(p)), loaded.join(', ') || 'none')
     const witnessFiles = w.witnesses.map((x) => fs.readFileSync(path.join(x.dir, 'permit-record.json'), 'utf8'))
     c.add('no witnesses: the witnesses were never asked', witnessFiles.every((t) => JSON.parse(t).held === null))
     const sw = await w.cli(w.a.home, ['leader', 'switch', '--to', w.b.id])
