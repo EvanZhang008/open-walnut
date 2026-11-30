@@ -23,6 +23,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { test, expect, type Locator, type Page, type Route, type WebSocketRoute } from '@playwright/test'
 import { openPluginDetail } from './apps-store-helpers'
+import { experiment, json, openApps } from './plugin-runs-on-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { runsOnView, type RunsOnHost, type RunsOnInput, type RunsOnView } from '../../../src/core/plugins/runs-on-view'
 
@@ -89,19 +90,6 @@ const SIGNED_IN = { backend: 'Calendar runs here again with this machine\'s own 
 /** A pick's receipt (backend-placement.ts placementReceipt), Home Mac away and this machine lacking macOS. */
 const PICKED = { backend: 'Saved. Calendar waits for Home Mac, which is not answering.', backendMore: 'Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on Home Mac, and Calendar then runs only there until you sign it in here again.' }
 
-const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
-
-/** Only this window reads the experiment as given; the server's own switch is never written. */
-async function experiment(page: Page, on: boolean): Promise<void> {
-  await page.route((url) => url.pathname === '/api/config', async (route) => {
-    if (route.request().method() !== 'GET') return route.continue()
-    const response = await route.fetch()
-    const body = await response.json() as { config?: { experimental?: Record<string, boolean> } }
-    body.config = { ...body.config, experimental: { ...(body.config?.experimental ?? {}), plugin_backend_on_host: on } }
-    await route.fulfill({ response, json: body })
-  })
-}
-
 /** The row's answers for one plugin: `state.view` is what the next read gets; picks are recorded. */
 async function fakeRunsOn(page: Page, pluginId: string, first: RunsOnView) {
   const state = {
@@ -152,17 +140,6 @@ function calendarWrites(page: Page): string[] {
   const writes: string[] = []
   page.on('request', (r) => { if (r.method() !== 'GET' && /\/api\/calendar\/events/.test(r.url())) writes.push(`${r.method()} ${r.url()}`) })
   return writes
-}
-
-async function openApps(page: Page): Promise<void> {
-  await page.goto('/')
-  await expect(page.getByTestId('sidebar-core-app-apps')).toBeVisible({ timeout: 60_000 })
-  await page.waitForLoadState('networkidle')
-  // A click while the app still mounts can be lost: click again until the page is there.
-  await expect(async () => {
-    await page.getByTestId('sidebar-core-app-apps').click()
-    await expect(page.getByTestId('apps-page')).toBeVisible({ timeout: 10_000 })
-  }).toPass({ timeout: 60_000 })
 }
 
 /** Back to Apps and into the plugin's page again: a fresh read of its row. */
