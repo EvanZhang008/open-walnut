@@ -158,6 +158,12 @@ function servedLine(found: ConsoleOnPort): string {
   return `Walnut console listening on http://localhost:${found.console.port}: served by this machine's replica of ${found.console.to} (pid ${found.holder.pid}); this home handed the leader over (switch ${found.console.switchId})`
 }
 
+/**
+ * A standby's output says it found this machine's console on its port (servedLine): it gave the port up, or never
+ * took it, and stays the standby, with no pid file (side.ts startStandby reads it so).
+ */
+export const SERVED_LINE = /^Walnut console listening on http:\/\/localhost:\d+: served by this machine's replica of \S+ \(pid \d+\); this home handed the leader over/m
+
 const holderKey = (f: ConsoleOnPort) => `${f.holder.pid}:${f.holder.since}`
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

@@ -52,6 +52,10 @@ and `console-credential.ts` (made at the handover), `src/replica/console-door.ts
      again). Any page a browser opens on the standby is that page.
    - While it holds no port it writes no pid file: it ends by its own marker check, never by
      `LocalSide.stopStandby`'s signal.
+   - A standby the switch starts there (the old home after the stop, or the handed-over home again after a
+     rollback on this machine) counts as started once it says the console holds its port (`side.ts
+     startStandby`, `handed-over.ts SERVED_LINE`), not only by its pid file: 2026-11-30 a rollback's start waited
+     60 s for one, then killed the standby, and the machine's session daemon went with it.
    - When the console ends (the holder goes, or does not answer as this Walnut for a minute: a
      pid used again, another program on the port), it takes the port back as the standby and
      says `Walnut standby listening on http://localhost:<port>: ...`.

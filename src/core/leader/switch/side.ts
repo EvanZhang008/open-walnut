@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { MachinePlace } from './settings.js'
 import { switchDir } from './records.js'
-import { confirmStandby, readStandbyServer, type StandbyServer } from './handed-over.js'
+import { confirmStandby, readStandbyServer, SERVED_LINE, type StandbyServer } from './handed-over.js'
 import { standbyServerFile } from './machine-id.js'
 import { alive, serverCommand, stopPid, tail } from '../../trial-start/process.js'
 import { waitForConsolePort } from './console-port.js'
@@ -169,12 +169,18 @@ export class LocalSide implements SwitchSide {
     if (running && await confirmStandby(running)) return { ok: true, pid: running.pid }
     // Its output goes beside its pid file, outside the home: a handed-over home stays as its final batch left it.
     const env = { ...process.env, ...this.machine.env }
-    const { exited, logFile, child } = this.spawnServer('leader', undefined, standbyServerFile(this.machine.home, env).replace(/\.json$/, '.log'))
+    const out = standbyServerFile(this.machine.home, env).replace(/\.json$/, '.log')
+    const from = await sizeOf(out)
+    const { exited, logFile, child } = this.spawnServer('leader', undefined, out)
     const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
       if (exited() !== null) return { ok: false, why: `it exited during its start (code ${exited()})`, logTail: tail(logFile) }
       const standby = this.standbyServer()
       if (standby && await confirmStandby(standby)) return { ok: true, pid: standby.pid }
+      // It found this machine's console on its port (handed-over.ts): it stays the standby, holding the machine's
+      // session runtime, with the port and no pid file left to the console. 2026-11-30: a rollback's start waited for a
+      // pid file, then killed it, and the machine's daemon went with it.
+      if (child.pid && SERVED_LINE.test(await readFrom(logFile, from))) return { ok: true, pid: child.pid }
       // A server that would lead here is no standby: this home is not handed over.
       if (this.runningServer()) {
         await stopPid(this.runningServer()!.pid, 10_000)
@@ -243,4 +249,20 @@ export class LocalSide implements SwitchSide {
     })
     return { status: res.status, json: await res.json().catch(() => null) }
   }
+}
+
+/** A file's size now (0: none). */
+async function sizeOf(file: string): Promise<number> {
+  return (await fs.promises.stat(file).catch(() => null))?.size ?? 0
+}
+
+/** What `file` holds from byte `from` on, at most 64 KB of it ('' when it cannot be read). */
+async function readFrom(file: string, from: number): Promise<string> {
+  const fh = await fs.promises.open(file, 'r').catch(() => null)
+  if (!fh) return ''
+  try {
+    const buf = Buffer.alloc(Math.max(0, Math.min(64 * 1024, (await fh.stat()).size - from)))
+    await fh.read(buf, 0, buf.length, from)
+    return buf.toString('utf8')
+  } catch { return '' } finally { await fh.close().catch(() => {}) }
 }
