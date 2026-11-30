@@ -37,6 +37,7 @@ import { runThreadAuditPass, setAuditJudgeOverride, startThreadAudit, threadAudi
 import { clearRiding, dropRidingStoreForTest, pendingRiding, ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js'
 import { readAudit, updateAudit } from '../../src/core/org/thread-audit-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { log } from '../../src/logging/index.js'
 
 let server: Server
 let root = ''
@@ -155,6 +156,9 @@ describe('the thread check', () => {
     const r = await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
     expect(r.json).toMatchObject({ ran: true, told: [] })
     expect(r.json.fixed).toMatchObject({ repeat: 1, unasked: 1 })
+    // The note named the pair merged since; idle, its session took it at once (in its CLI's hands, it cannot be taken back): its review ends.
+    expect((await notes(lead)).map((m) => m.status)).toEqual(['processing'])
+    expect((await readAudit()).nodes[lead.id]?.sent).toBeUndefined()
     const c = await api('GET', `/api/v1/thread-audit?task=${lead.id}`)
     expect(c.json.totals.fixed).toMatchObject({ repeat: 1, unasked: 1, stale: 0, thin: 0 })
     expect(c.json.totals.passes).toBe(3)
@@ -256,6 +260,70 @@ describe('the thread check', () => {
     pendingRiding(node.sid)!.markTold()
     const read = await api('POST', '/api/v1/thread-audit/run', { task: node.id })
     expect(read.json).toMatchObject({ ran: true, delivery: 'none', told: [] })
+    expect((await readAudit()).nodes[node.id]?.ride).toBeUndefined()
+  })
+
+  // 2026-11-30, real use: a note held for the end of a running turn reached the node hours after it had
+  // merged the pair the other way round, and told it to merge a thread into its own merged-away id.
+  it('a held note whose pair the node merged since is taken back before it is read, and never told again', async () => {
+    const busy = await newLead('running')
+    // Its turn runs the whole time (no CLI here: the runner is asked), so only a take-back empties its queue.
+    const { sessionRunner } = await import('../../src/providers/claude-code-session.js')
+    const running = vi.spyOn(sessionRunner, 'isTurnRunning').mockImplementation((sid) => sid === busy.sid)
+    const taken = vi.spyOn(log.task, 'info')
+    try {
+      const a = (await fileThreadMessage(busy.id, { text: 'the quince hedge needs trimming before frost', via: 'chat', at: ago(90) })).thread.id
+      const b = (await fileThreadMessage(busy.id, { text: 'trim the quince hedge before the frost comes', via: 'chat', at: ago(80) })).thread.id
+      await setThread(busy.id, a, { title: 'Quince hedge trimming before frost', titled: true, state: 'answered', reply: 'The quince hedge is booked for trimming on Thursday morning.' })
+      await setThread(busy.id, b, { title: 'Trim the quince hedge before frost', titled: true, state: 'working', reply: 'Checking the quince hedge shears and the ladder.' })
+      const first = await api('POST', '/api/v1/thread-audit/run', { task: busy.id })
+      expect(first.json).toMatchObject({ ran: true, delivery: 'woke' })
+      const held = await notes(busy)
+      expect(held).toHaveLength(1)
+      expect(isAfterTurnHold(held[0])).toBe(true)
+      const told = first.json.told[0] as { thread: { id: string }; other: { id: string } }
+      expect((await readAudit()).nodes[busy.id]?.sent?.map((n) => n.qm)).toEqual([held[0].id])
+
+      // The node merges the pair the other way round, as the store's rules made it do.
+      const merged = await executeOp('thread_update', { id: told.other.id, merge_into: told.thread.id }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: busy.sid })
+      expect(merged.ok, JSON.stringify(merged)).toBe(true)
+      // The note is taken back by the review the change arms, before any turn end reads it.
+      await vi.waitFor(async () => expect(await notes(busy)).toHaveLength(0), { timeout: 15_000, interval: 250 })
+      expect((await readAudit()).nodes[busy.id]?.sent).toBeUndefined()
+
+      // The next pass tells nothing about it, and its stored records are settled.
+      const next = await api('POST', '/api/v1/thread-audit/run', { task: busy.id })
+      expect(next.json).toMatchObject({ ran: true, told: [], delivery: 'none' })
+      expect(next.json.fixed.repeat).toBe(1)
+      const state = (await readAudit()).nodes[busy.id]!
+      expect(Object.keys(state.told)).toEqual([])
+      expect(Object.values(state.judged).map((j) => j.outcome?.how)).toEqual(['merged'])
+      expect(await notes(busy)).toHaveLength(0)
+      expect(taken.mock.calls.some(([m, d]) => m === 'thread audit: a note on its way names a card no longer open as itself' && (d as { back?: string })?.back === 'taken' && (d as { taskId?: string })?.taskId === busy.id)).toBe(true)
+    } finally {
+      running.mockRestore()
+      taken.mockRestore()
+    }
+  })
+
+  it('a riding note lost to a restart whose pair was merged since is not told again', async () => {
+    const node = await newLead()
+    const a = (await fileThreadMessage(node.id, { text: 'the walnut tree needs a brace on its north limb', via: 'chat', at: ago(90) })).thread.id
+    const b = (await fileThreadMessage(node.id, { text: 'brace the north limb of the walnut tree', via: 'chat', at: ago(80) })).thread.id
+    await setThread(node.id, a, { title: 'Walnut tree north limb brace', titled: true, state: 'answered', reply: 'A cable brace for the north limb is ordered for next week.' })
+    await setThread(node.id, b, { title: 'Brace the walnut tree north limb', titled: true, state: 'working', reply: 'Measuring the north limb of the walnut tree for its brace.' })
+    await updateAudit((cur) => ({ ...cur, nodes: { ...cur.nodes, [node.id]: { told: {}, judged: {}, wokeAt: ago(5) } } }))
+    const first = await api('POST', '/api/v1/thread-audit/run', { task: node.id })
+    expect(first.json).toMatchObject({ ran: true, delivery: 'rode' })
+    expect((await readAudit()).nodes[node.id]?.ride?.findings?.map((f) => f.kind)).toEqual(['repeat'])
+    // A restart before any message carried it, and the node merges the two meanwhile.
+    clearRiding()
+    await dropRidingStoreForTest()
+    const merged = await executeOp('thread_update', { id: b, merge_into: a }, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: node.sid })
+    expect(merged.ok, JSON.stringify(merged)).toBe(true)
+    const again = await api('POST', '/api/v1/thread-audit/run', { task: node.id })
+    expect(again.json).toMatchObject({ ran: true, told: [], delivery: 'none' })
+    expect(ridingLine(node.sid, 'thread-audit')).toBeUndefined()
     expect((await readAudit()).nodes[node.id]?.ride).toBeUndefined()
   })
 

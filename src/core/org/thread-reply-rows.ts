@@ -156,34 +156,37 @@ export async function trailFact(t: DeliveryTrail | undefined, ownerSid?: string)
 
 /**
  * Take back row `qm` from the queue of the host that runs session `sid` (sessions/host-queue-rows.ts
- * discardOnHost). True when that is settled: taken back, not there (already gone, or in its CLI's
- * hands), or no host holds the session's queue; false when the host could not be asked (try again).
+ * discardOnHost). Settled (truthy) when taken back (`taken`), or not there (`none`: already gone, or
+ * in its CLI's hands, or no host holds the session's queue); false when the host could not be asked
+ * (try again). `of`: whose row it is, for the log (a reply's, or the thread check's note).
  */
-export async function withdrawOnHost(sid: string, qm: string): Promise<boolean> {
+export async function withdrawOnHost(sid: string, qm: string, of = 'org thread reply'): Promise<'taken' | 'none' | false> {
   try {
     const { discardOnHost } = await import('../sessions/host-queue-rows.js');
     const out = await discardOnHost(sid, qm);
-    if (out === true) log.task.info('org thread reply: its row was taken back from the host that runs the session', { sessionId: sid, messageId: qm });
-    return true;
+    if (out === true) log.task.info(`${of}: its row was taken back from the host that runs the session`, { sessionId: sid, messageId: qm });
+    return out === true ? 'taken' : 'none';
   } catch (err) {
-    log.task.warn('org thread reply: the host could not take back a row of a reply; asked again at the sweep', { sessionId: sid, messageId: qm, error: err instanceof Error ? err.message : String(err) });
+    log.task.warn(`${of}: the host could not take back its row; asked again later`, { sessionId: sid, messageId: qm, error: err instanceof Error ? err.message : String(err) });
     return false;
   }
 }
 
 /**
  * Take back row `qm` wherever it waits: this server's queue (unless its CLI has it: `processing`), else
- * the host that runs `sid`. `asked`: false when that host could not be asked.
+ * the host that runs `sid`. `asked`: false when that host could not be asked; `taken`: the row was
+ * removed before anything read it (here, or on the host).
  */
-export async function takeBackRow(qm: string, sid: string | undefined): Promise<{ row: QueuedMessage | null; asked: boolean }> {
+export async function takeBackRow(qm: string, sid: string | undefined, of?: string): Promise<{ row: QueuedMessage | null; asked: boolean; taken: boolean }> {
   const { deleteMessage, findQueuedMessage } = await import('../session-message-queue.js');
   const row = await findQueuedMessage(qm);
   if (row) {
-    if (row.status !== 'processing') await deleteMessage(row.sessionId, qm).catch(() => false);
-    return { row, asked: true };
+    const taken = row.status !== 'processing' && await deleteMessage(row.sessionId, qm).catch(() => false);
+    return { row, asked: true, taken };
   }
   // Not here: the host that runs the session may hold it (a row handed with its hold).
-  return { row: null, asked: !sid || await withdrawOnHost(sid, qm) };
+  const host = sid ? await withdrawOnHost(sid, qm, of) : 'none';
+  return { row: null, asked: host !== false, taken: host === 'taken' };
 }
 
 /**

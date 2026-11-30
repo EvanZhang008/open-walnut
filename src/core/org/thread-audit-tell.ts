@@ -20,6 +20,7 @@ import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { auditNote, type AuditFinding } from './thread-audit-rules.js';
 import type { NodeAudit } from './thread-audit-store.js';
 import { THREAD_AUDIT_SOURCE } from './thread-audit-call.js';
+import type { Standing } from './thread-audit-stands.js';
 
 /** The riding slot of the check's note on a session. */
 export const RIDE_KEY = 'thread-audit';
@@ -67,8 +68,12 @@ export async function tellMode(task: Task, findings: readonly AuditFinding[], st
   }
 }
 
-/** Tells the node: a note into its session, or a line on its next message (`sid` and `token`: the session it rides and its own token). */
-export async function tell(task: Task, findings: readonly AuditFinding[], mode: TellMode): Promise<{ delivery: Delivery; sid?: string; token?: string }> {
+/**
+ * Tells the node: a note into its session (`sid` and `qm`: the session and the queue row it waits in),
+ * or a line on its next message (`sid` and `token`: the session it rides and its own token). Only
+ * findings that stand now (thread-audit-stands.ts standing) are told.
+ */
+export async function tell(task: Task, findings: Standing, mode: TellMode): Promise<{ delivery: Delivery; sid?: string; token?: string; qm?: string }> {
   const { threadsKeptNow } = await import('./threads-kept.js');
   const note = auditNote(findings, threadsKeptNow(), mode === 'ride');
   try {
@@ -84,8 +89,8 @@ export async function tell(task: Task, findings: readonly AuditFinding[], mode: 
       const target = await sessionOf(task.id);
       if (!target) return { delivery: 'none' };
       const { sendMessageToSession } = await import('../session-message-queue.js');
-      await sendMessageToSession(target.claudeSessionId, auditMessage(note, findings.length), { source: THREAD_AUDIT_SOURCE, taskId: task.id, afterTurn: true });
-      return { delivery: 'woke' };
+      const row = await sendMessageToSession(target.claudeSessionId, auditMessage(note, findings.length), { source: THREAD_AUDIT_SOURCE, taskId: task.id, afterTurn: true });
+      return { delivery: 'woke', sid: target.claudeSessionId, ...(row?.id ? { qm: row.id } : {}) };
     }
     const { leadSession } = await import('./org-store.js');
     const s = await leadSession(task.id);

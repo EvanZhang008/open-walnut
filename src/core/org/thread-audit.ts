@@ -53,6 +53,8 @@ import { reasonWords } from './thread-dup-words.js';
 import { auditMessage, rideStatus, tell, tellMode, type Delivery } from './thread-audit-tell.js';
 import { bufferPassed, clearBuffers, gatherOpened } from './thread-audit-buffer.js';
 import { wholeFindings } from './thread-audit-whole.js';
+import { standing } from './thread-audit-stands.js';
+import { clearNotes, loadNotes, lockNode, noteState, reviewNotes, rowsDelivered, threadsChangedOn, unlockNode, withSent } from './thread-audit-outstanding.js';
 
 export { THREAD_AUDIT_SOURCE, auditMessage };
 const HOUR = 3_600_000;
@@ -136,8 +138,6 @@ export function standingRepeats(told: NodeAudit['told'], unjudged: ReadonlySet<s
   return out;
 }
 
-const inFlight = new Set<string>();
-
 /**
  * One pass for one node: its findings, what is new told in one note, its counts recorded. With the
  * switch off, on a follower, or while a pass of the same node runs, it does nothing. Never throws.
@@ -148,8 +148,8 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
   if (!(await threadAuditOn())) return idle(taskId, 'off');
   // With the org off no node is told anything (its sends are blocked): no pass, no count.
   if (!(await (await import('./org-enabled.js')).isOrgEnabled())) return idle(taskId, 'org_off');
-  if (inFlight.has(taskId)) return idle(taskId, 'busy');
-  inFlight.add(taskId);
+  // One writer of the node's audit state at a time (a review of its notes on their way: thread-audit-outstanding.ts).
+  if (!lockNode(taskId)) return idle(taskId, 'busy');
   try {
     const now = opts.now ?? Date.now();
     const all = opts.tasks ?? await (await import('../task-manager.js')).listTasks();
@@ -215,39 +215,51 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
       return h ? { ...f, held: reasonWords(h.code, h.detail, true) } : f;
     });
     const treeOpen = tree ? new Set(tree.flatMap((b) => b.threads.filter((t) => !t.closed && !t.movedTo).map((t) => t.id))) : null;
-    const standing = standingRepeats(state.told, unjudged, new Set(mine.map((t) => t.id)), new Set(own.map((t) => t.id)), treeOpen);
-    for (const key of whole.unjudged) standing.add(key);
-    const found = [...repeats, ...whole.findings, ...rules];
+    const unsettled = standingRepeats(state.told, unjudged, new Set(mine.map((t) => t.id)), new Set(own.map((t) => t.id)), treeOpen);
+    for (const key of whole.unjudged) unsettled.add(key);
+    const files = new Map<string, { threads: OrgThread[] }>((tree ?? []).map((b) => [b.task.id, { threads: [...b.threads] }])).set(taskId, { threads: [...mine] });
+    // Only what stands now is found: a finding naming a card closed, merged or moved is never told (thread-audit-stands.ts).
+    const found: AuditFinding[] = [...standing([...repeats, ...whole.findings, ...rules], files).stand];
+    // Its notes on their way: one naming a card that no longer stands is taken back, and what of it stands is told again here.
+    const reviewed = await reviewNotes(taskId, state, files);
+    const prior = reviewed.node;
     // The last riding note: still in its slot (pending), or gone with no message that carried it (lost, a restart).
-    const ride = await rideStatus(state.ride);
+    const ride = await rideStatus(prior.ride);
     const still = new Set(found.map((f) => f.key));
-    const without = (keys: ReadonlySet<string>) => Object.fromEntries(Object.entries(state.told).filter(([k]) => !(keys.has(k) && still.has(k))));
-    // A lost note's findings still found are told again, whatever way this note goes.
-    let toldBefore = ride.lost.size ? without(ride.lost) : state.told;
+    const without = (keys: ReadonlySet<string>) => Object.fromEntries(Object.entries(prior.told).filter(([k]) => !(keys.has(k) && still.has(k))));
+    // A lost note's findings, and a taken-back note's, still found are told again, whatever way this note goes.
+    const again = new Set([...ride.lost, ...reviewed.retell.map((f) => f.key), ...(prior.again ?? [])]);
+    let toldBefore = again.size ? without(again) : prior.told;
     let toTell = pickToTell(found, toldBefore, now);
     // An unasked decision always goes into the session; a repeat does at most once in WAKE_GAP_MS; any other note rides (thread-audit-tell.ts).
-    const mode = toTell.length ? await tellMode(task, toTell, state, now) : 'ride';
+    const mode = toTell.length ? await tellMode(task, toTell, prior, now) : 'ride';
     // A riding note replaces the last one in its slot: what of that one is pending and still found goes in it again.
     if (toTell.length && mode === 'ride' && ride.pending.size) {
-      toldBefore = without(new Set([...ride.pending, ...ride.lost]));
+      for (const k of ride.pending) again.add(k);
+      toldBefore = without(again);
       toTell = pickToTell(found, toldBefore, now);
     }
-    const sent = toTell.length ? await tell(task, toTell, mode) : { delivery: 'none' as const };
+    const sent = toTell.length ? await tell(task, standing(toTell, files).stand, mode) : { delivery: 'none' as const };
     const delivery = sent.delivery;
     const told = delivery === 'woke' || delivery === 'rode' ? toTell : [];
-    const settled = settleTold({ ...state, told: toldBefore, judged }, found, standing, told, now);
-    if (delivery === 'woke') settled.node.wokeAt = at;
-    if (delivery === 'rode' && 'sid' in sent && sent.sid) settled.node.ride = { sid: sent.sid, keys: told.map((f) => f.key), ...(sent.token ? { token: sent.token } : {}) };
+    const settled = settleTold({ ...prior, told: toldBefore, judged }, found, unsettled, told, now);
+    if (delivery === 'woke') {
+      settled.node.wokeAt = at;
+      if ('qm' in sent && sent.qm && sent.sid) settled.node.sent = withSent(prior.sent, { sid: sent.sid, qm: sent.qm, at, findings: told });
+    }
+    if (delivery === 'rode' && 'sid' in sent && sent.sid) settled.node.ride = { sid: sent.sid, keys: told.map((f) => f.key), ...(sent.token ? { token: sent.token } : {}), findings: told };
     // The last ride ends once nothing of it waits in its slot and what it lost was told again (or is fixed).
-    else if (state.ride && !ride.pending.size && (told.length || ![...ride.lost].some((k) => still.has(k)))) delete settled.node.ride;
+    else if (prior.ride && !ride.pending.size && (told.length || ![...ride.lost].some((k) => still.has(k)))) delete settled.node.ride;
+    // What was to be told again is told now, or no longer found.
+    delete settled.node.again;
     if (meaning?.proposal) settled.node.proposal = meaning.proposal;
     if (Object.keys(whole.marks).length) settled.node.whole = whole.marks; else delete settled.node.whole;
     // His record: what came of each judged pair (one card, told, or left with why).
-    const files = new Map<string, { threads: OrgThread[] }>((tree ?? []).map((b) => [b.task.id, { threads: [...b.threads] }])).set(taskId, { threads: [...mine] });
     settled.node.judged = settleOutcomes(settled.node.judged, { now, node: taskId, current: new Set(same.map(({ c }) => c.key)), told: settled.node.told, merged: step.merged, held: step.held, files });
     // Told again only because its note was unread or lost: one finding, counted told once.
-    const reported = told.filter((f) => !ride.pending.has(f.key) && !ride.lost.has(f.key));
+    const reported = told.filter((f) => !again.has(f.key));
     await updateAudit((cur) => recordPass(cur, taskId, settled.node, { found, reported, fixed: settled.fixed, calls, callMs }, now));
+    noteState(taskId, settled.node);
     const result: AuditResult = { taskId, ran: true, found: countKinds(found), told, fixed: settled.fixed, delivery, pairs: candidates.length, merged: step.merged.size, calls, callMs };
     log.task.info('thread audit: pass', { taskId, found: result.found, told: told.length, fixed: settled.fixed, pairs: candidates.length, byMeaning: meaning?.pairs.length ?? 0, judged: read, merged: step.merged.size, calls, callMs, delivery });
     return result;
@@ -255,7 +267,7 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     log.task.warn('thread audit: pass failed for a node', { taskId, error: err instanceof Error ? err.message : String(err) });
     return idle(taskId, 'failed');
   } finally {
-    inFlight.delete(taskId);
+    unlockNode(taskId);
   }
 }
 
@@ -415,6 +427,7 @@ function stopClock(): void {
   for (const t of soon.values()) clearTimeout(t);
   soon.clear();
   clearBuffers();
+  clearNotes();
 }
 
 /**
@@ -431,12 +444,16 @@ export function startThreadAudit(opts: { ephemeral?: boolean } = {}): { stop: ()
   mine.first.unref?.();
   mine.every.unref?.();
   clock = mine;
+  // The notes on their way to nodes, reviewed when a thread they name changes (thread-audit-outstanding.ts).
+  void loadNotes();
   // A node whose threads changed is read soon, not at its next six hours; new threads gather first.
   bus.subscribe(BUS_NAME, (event) => {
-    const d = event.data as { taskId?: string; kind?: string; threadId?: string; opened?: number } | undefined;
+    const d = event.data as { taskId?: string; kind?: string; threadId?: string; opened?: number; messageIds?: string[] } | undefined;
+    if (event.name === EventNames.SESSION_MESSAGES_DELIVERED) { rowsDelivered(d?.messageIds); return; }
+    if (d?.taskId) threadsChangedOn(d.taskId);
     if (d?.taskId && d.kind && SOON_KINDS.has(d.kind)) auditSoon(d.taskId);
     if (d?.taskId && typeof d.opened === 'number' && d.opened > 0) void gatherOpened(d.taskId, d.threadId, d.opened);
-  }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED] });
+  }, { global: true, interest: [EventNames.ORG_THREADS_CHANGED, EventNames.SESSION_MESSAGES_DELIVERED] });
   return { stop: () => { if (clock === mine) stopClock(); } };
 }
 
@@ -448,6 +465,7 @@ export function resetThreadAuditSoonForTests(): void {
   for (const t of soon.values()) clearTimeout(t);
   soon.clear();
   clearBuffers();
+  clearNotes();
   readAt.clear();
   heldSince.clear();
 }

@@ -45,7 +45,15 @@ export interface NodeAudit {
    * token (thread-audit-tell.ts rideStatus: a note gone from the slot whose token no message carried
    * was lost, and is told again).
    */
-  ride?: { sid: string; keys: string[]; token?: string };
+  ride?: { sid: string; keys: string[]; token?: string; findings?: AuditFinding[] };
+  /**
+   * The notes sent into the node's session that may still wait in a queue (afterTurn, or the queue
+   * of the host that runs the session), newest last: each one's row and findings, so a note whose
+   * findings stopped standing is taken back before it is read (thread-audit-outstanding.ts).
+   */
+  sent?: SentNote[];
+  /** Keys of findings whose note was taken back by a review between passes (thread-audit-outstanding.ts): told again by the next pass that still finds them, counted told once. */
+  again?: string[];
   /** Its last proposal by meaning (thread-audit-meaning.ts): no new call while its cards read the same. */
   proposal?: MeaningProposal;
   /** Per card waiting on him: whether it carries what it refers to, kept by its signature (thread-audit-whole.ts). */
@@ -84,6 +92,9 @@ export interface JudgedPair {
   apart?: { sig: string; at: string; by: string; reason: string };
 }
 
+/** A note of the check on its way into a session: its session, its queue row and what it tells. */
+export interface SentNote { sid: string; qm: string; at: string; findings: AuditFinding[] }
+
 /** What came of a judged pair, and when: one card now (by Walnut or by the node, `into`), told to the node, or left, with why. */
 export interface DupOutcome { how: DupHow; at: string; by?: 'walnut' | 'node'; into?: string; code?: DupReason; detail?: string }
 
@@ -108,6 +119,32 @@ function normalizeProposal(raw: unknown): MeaningProposal | undefined {
   const p = raw as MeaningProposal | undefined;
   if (!p || !isStr(p.sig) || !isStr(p.at) || !Array.isArray(p.pairs)) return undefined;
   return { sig: p.sig, at: p.at, pairs: p.pairs.filter((x): x is [string, string] => Array.isArray(x) && x.length === 2 && isStr(x[0]) && isStr(x[1])) };
+}
+
+/** A finding as kept with a note: its kind, key and card(s) well formed, or null. Pure. */
+function normalizeFinding(raw: unknown): AuditFinding | null {
+  const f = raw as AuditFinding | null;
+  if (!f || typeof f !== 'object' || !(AUDIT_KINDS as readonly string[]).includes(f.kind) || !isStr(f.key) || !isCard(f.thread) || !isStr(f.why)) return null;
+  if (f.other !== undefined && !isCard(f.other)) return null;
+  return f;
+}
+const findingsOf = (raw: unknown): AuditFinding[] => (Array.isArray(raw) ? raw.map(normalizeFinding).filter((f): f is AuditFinding => !!f) : []);
+
+/** The notes sent into the session as read (a malformed one left out), or none. Pure. */
+function normalizeSent(raw: unknown): SentNote[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out = raw.filter((s: SentNote | null) => !!s && isStr(s.sid) && isStr(s.qm) && isStr(s.at))
+    .map((s: SentNote) => ({ sid: s.sid, qm: s.qm, at: s.at, findings: findingsOf(s.findings) }));
+  return out.length ? out : undefined;
+}
+
+/** The riding note as read: its findings kept only when well formed (an older file has none). Pure. */
+function normalizeRide(raw: unknown): NodeAudit['ride'] {
+  const r = raw as NodeAudit['ride'];
+  if (!r || !isStr(r.sid) || !Array.isArray(r.keys)) return undefined;
+  const { findings, ...rest } = r;
+  const kept = findingsOf(findings);
+  return { ...rest, keys: r.keys.filter(isStr), ...(kept.length ? { findings: kept } : {}) };
 }
 
 /** The verdict on record still stands for a pair whose cards read as `sig` now: no second call. Pure. */
@@ -135,12 +172,15 @@ export function normalizeAudit(raw: unknown): AuditFile {
   for (const [id, n] of Object.entries(obj<Partial<NodeAudit>>(r.nodes))) {
     const judged: Record<string, JudgedPair> = {};
     for (const [key, j] of Object.entries(obj<unknown>(n?.judged))) { const v = normalizeJudged(j); if (v) judged[key] = v; }
-    const { proposal: rawProposal, judgedDroppedAt: rawDropped, whole: rawWhole, ...rest } = n ?? {};
+    const { proposal: rawProposal, judgedDroppedAt: rawDropped, whole: rawWhole, sent: rawSent, ride: rawRide, again: rawAgain, ...rest } = n ?? {};
+    const again = Array.isArray(rawAgain) ? rawAgain.filter(isStr) : [];
+    const sent = normalizeSent(rawSent);
+    const ride = normalizeRide(rawRide);
     const proposal = normalizeProposal(rawProposal);
     const dropped = isStr(rawDropped) && !Number.isNaN(Date.parse(rawDropped)) ? rawDropped : undefined;
     const whole: Record<string, WholeMark> = {};
     for (const [key, m] of Object.entries(obj<unknown>(rawWhole))) { const v = normalizeWholeMark(m); if (v) whole[key] = v; }
-    nodes[id] = { ...rest, told: obj(n?.told), judged, ...(proposal ? { proposal } : {}), ...(dropped ? { judgedDroppedAt: dropped } : {}), ...(Object.keys(whole).length ? { whole } : {}) };
+    nodes[id] = { ...rest, told: obj(n?.told), judged, ...(sent ? { sent } : {}), ...(ride ? { ride } : {}), ...(again.length ? { again } : {}), ...(proposal ? { proposal } : {}), ...(dropped ? { judgedDroppedAt: dropped } : {}), ...(Object.keys(whole).length ? { whole } : {}) };
   }
   return { version: 1, nodes, days: obj(r.days) };
 }

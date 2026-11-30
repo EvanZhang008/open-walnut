@@ -735,6 +735,12 @@ still found, and a newer note never drops an older one. A riding note carries a 
 which the slot records told only when a message carries it (kept on disk with its told decisions); a
 note gone from the slot with its token not told (a restart before the slot was saved, the slot's
 cap) is told again at the next pass (`rideStatus`, review 2026-11-29), counted told once. A full note is 0.8 KB typically, at most about 3.8 KB (8 findings, longest titles).
+A finding is told only while every card it names is open as itself (`thread-audit-stands.ts`
+`standing`, one decision every way a note is made goes through: `tests/core/org/thread-audit-standing-guard.test.ts`),
+and a note on its way (held in a queue here or on the session's host, or riding) keeps its findings:
+when one stops standing (a merge, a close, a move), the note is taken back and what still stands is
+told by the next pass (`thread-audit-outstanding.ts`; 2026-11-30: a held note reached a node eleven
+hours late and told it to merge a thread into its own merged-away id).
 Nothing is closed or rewritten by the check. With `threads_auto_merge` on (off by default; "Every
 experiment on" leaves it off), a pair judged SAME that is mergeable now is read a second time with
 another prompt (would he lose anything as one card: MERGE or KEEP with a reason, kept by the cards'
