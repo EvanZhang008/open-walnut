@@ -134,7 +134,7 @@ function run(args: string[], bin: string, script = SCRIPT, env: Record<string, s
   const r = spawnSync('bash', [script, ...args], {
     cwd: repo, encoding: 'utf8',
     // No wait for a free Mac unless a test asks for one (the script's own default is 30 min).
-    env: { HOME: dir, PATH: guardedPath([bin], process.env.PATH ?? '/usr/bin:/bin'), WALNUT_TASK_DIR: taskDir, IOS_FLEET_RETRY_SECS: '0', IOS_FLEET_LOG_POLL_SECS: '0', IOS_FLEET_WAIT_SECS: '0', IOS_FLEET_WAIT_POLL_SECS: '0', ...env },
+    env: { HOME: dir, PATH: guardedPath([bin], process.env.PATH ?? '/usr/bin:/bin'), WALNUT_TASK_DIR: taskDir, IOS_FLEET_RETRY_SECS: '0', IOS_FLEET_AGAIN_TRIES: '9', IOS_FLEET_LOG_POLL_SECS: '0', IOS_FLEET_WAIT_SECS: '0', IOS_FLEET_WAIT_POLL_SECS: '0', ...env },
   })
   const calls = fs.existsSync(path.join(dir, 'calls.jsonl'))
     ? fs.readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { op: string; args: Record<string, unknown> })
@@ -306,6 +306,17 @@ describe('ios-fleet-test.sh', () => {
     expect(lost.status).not.toBe(0)
     expect(lost.calls.filter((c) => c.op === 'host_exec' && c.args.background)).toHaveLength(1)
     expect(lost.stderr).toContain('could not start the run on mac-mini')
+  })
+
+  it('a start the replica refused while the Mac was away (needs_leader) is asked again', () => {
+    // 2026-11-29: three runs that had waited for a calm Mac gave up on one needs_leader while
+    // the Mac's Walnut restarted for a deploy; the replica refuses it before anything reaches the Mac.
+    const away = 'walnut: needs_leader: Walnut API error (needs_leader): This needs your Mac, which is not answering right now.'
+    const r = run(['unit'], fakeWalnut([{ host: 'mac-mini', loadPerCpu: 0.2, startFails: 3, startError: away }], outTgz()))
+    expect(r.status, r.stderr).toBe(0)
+    expect(r.calls.filter((c) => c.op === 'host_exec' && c.args.background)).toHaveLength(4)
+    expect(r.stderr).toContain('(needs_leader, nothing ran); asking again')
+    expect(r.stderr).toContain('Passed: 41 passed')
   })
 
   // 2026-11-08: run from a Linux devbox, the shortcut "copied" the sources onto themselves

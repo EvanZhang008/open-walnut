@@ -146,16 +146,20 @@ if [ -z "$AUDIO_WHY" ]; then
 fi
 [ -z "$AUDIO_WHY" ] || die "this run touches voice, the microphone or audio ($AUDIO_WHY): no Mac of the fleet runs one, since none may make a sound; GitHub Actions' iOS UI job runs these tests" 64
 # A call Walnut may drop while the Mac it runs on is loaded (hub_timeout, hub_unreachable,
-# throttled), or that found no Walnut to take it (the server or this host's daemon
-# restarting: a deploy), is asked again, nine times 10 s apart; any other refusal is final.
-# (2026-11-03: a deploy restarted the server just as a passed run's results were fetched.)
-OP_AGAIN_WHY='hub_timeout|hub_unreachable|throttled|server not running|not reachable|socket unreachable|is restarting'
+# throttled), that found no Walnut to take it (the server or this host's daemon restarting: a
+# deploy), or that this host's replica refused before passing it on because the Mac's Walnut
+# was away (needs_leader: nothing reached the Mac) is asked again, 10 s apart for up to five
+# minutes (IOS_FLEET_AGAIN_TRIES); any other refusal is final. (2026-11-03: a deploy restarted
+# the server just as a passed run's results were fetched; 2026-11-29: three runs that had
+# waited for a calm Mac gave up on one needs_leader while its Walnut restarted for a deploy.)
+OP_AGAIN_WHY='hub_timeout|hub_unreachable|needs_leader|throttled|server not running|not reachable|socket unreachable|is restarting'
+AGAIN_TRIES=${IOS_FLEET_AGAIN_TRIES:-30}
 op_again() { # $1 = op, $2 = JSON args
   local out i why
-  for i in 1 2 3 4 5 6 7 8 9; do
+  for ((i = 1; i <= AGAIN_TRIES; i++)); do
     out=$(op "$1" "$2" 2>&1) && { printf '%s' "$out"; return 0; }
     why=$(printf '%s' "$out" | grep -oE "$OP_AGAIN_WHY" | head -1)
-    [ -n "$why" ] && [ "$i" -lt 9 ] || { printf '%s\n' "$out" >&2; return 1; }
+    [ -n "$why" ] && [ "$i" -lt "$AGAIN_TRIES" ] || { printf '%s\n' "$out" >&2; return 1; }
     say "$1: Walnut did not answer ($why); asking again in ${IOS_FLEET_RETRY_SECS:-10} s"
     sleep "${IOS_FLEET_RETRY_SECS:-10}"
   done
@@ -394,14 +398,16 @@ while IFS=$'\t' read -r H NOTE; do
   esac
   SCRIPT="${HERE_BECAUSE:+export SIM_LANE_B_HERE=$(q "$HERE_BECAUSE"); }D=\"\$HOME/$REMOTE_REL\"; mkdir -p \"\$D/src\" && tar -xzf \"\$D/src.tgz\" -C \"\$D/src\" && exec /bin/bash \"\$D/src/ios-native/tests/fleet/remote-run.sh\" \"\$D\" $(q "$MODE" ${FLAGS[@]+"${FLAGS[@]}"} --min-idle "$MIN_IDLE" --max-load "$MAX_LOAD" -- ${ARGS[@]+"${ARGS[@]}"})"
   START_ARGS=$(python3 -c 'import json,sys; print(json.dumps({"host": sys.argv[1], "argv": ["/bin/bash", "-c", sys.argv[2]], "background": True, "timeout_ms": 7200000}))' "$H" "$SCRIPT")
-  # A start Walnut never received (hub_unreachable: "nothing ran") is asked again, nine times
-  # 10 s apart; one that may have reached the Mac (a timeout, a lost answer) is not, so a run
-  # never starts twice (2026-11-08: the server was away for a moment on a loaded Mac, and a
-  # run that had waited hours for a calm Mac gave up).
-  for i in 1 2 3 4 5 6 7 8 9; do
+  # A start Walnut never received (hub_unreachable: "nothing ran"; needs_leader: this host's
+  # replica refused it while the Mac's Walnut was away, so nothing reached the Mac) is asked
+  # again, 10 s apart for up to AGAIN_TRIES times; one that may have reached the Mac (a timeout,
+  # a lost answer) is not, so a run never starts twice (2026-11-08: the server was away for a
+  # moment on a loaded Mac, and a run that had waited hours for a calm Mac gave up).
+  for ((i = 1; i <= AGAIN_TRIES; i++)); do
     started=$(op host_exec "$START_ARGS" 2>"$LOCAL/.start-err") && break
-    if [ "$i" -lt 9 ] && grep -q 'hub_unreachable' "$LOCAL/.start-err" && grep -q 'nothing ran' "$LOCAL/.start-err"; then
-      say "host_exec: Walnut did not take the start (hub_unreachable, nothing ran); asking again in ${IOS_FLEET_RETRY_SECS:-10} s"
+    if [ "$i" -lt "$AGAIN_TRIES" ] && { { grep -q 'hub_unreachable' "$LOCAL/.start-err" && grep -q 'nothing ran' "$LOCAL/.start-err"; } || grep -q 'needs_leader' "$LOCAL/.start-err"; }; then
+      why=$(grep -oE 'hub_unreachable|needs_leader' "$LOCAL/.start-err" | head -1)
+      say "host_exec: Walnut did not take the start ($why, nothing ran); asking again in ${IOS_FLEET_RETRY_SECS:-10} s"
       sleep "${IOS_FLEET_RETRY_SECS:-10}"; continue
     fi
     cat "$LOCAL/.start-err" >&2
