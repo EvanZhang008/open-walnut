@@ -59,3 +59,13 @@ export function parsePluginSendOpId(opId: string): { pluginId: string; sendId: s
   if (at <= 0 || at === rest.length - 1) return null
   return { pluginId: rest.slice(0, at), sendId: rest.slice(at + 1) }
 }
+
+/**
+ * The lease of an installed plugin that runs on another machine (nothing counts what it sends, so it
+ * never runs on two machines at once). The machine that runs it stops it by itself once it has not
+ * heard from the leader for this long (its own monotonic and wall clocks, whichever shows more). The
+ * leader, once that machine's report is gone, waits this long plus the slack (the machine's check
+ * runs every 30 s, and a margin) on its own clock, then runs the plugin here. One constant for both sides.
+ */
+export const INSTALLED_PLUGIN_LEASE_MS = 60_000
+export const INSTALLED_PLUGIN_LEASE_SLACK_MS = 45_000

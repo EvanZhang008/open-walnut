@@ -36,7 +36,7 @@ function fakeLink(): FollowerLink {
   } as unknown as FollowerLink
 }
 
-function front(pluginBackends?: () => Record<string, unknown> | null): ReplicaFront {
+function front(pluginBackends?: () => Record<string, unknown> | null, installedPlugins?: () => string[] | null): ReplicaFront {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'front-pb-'))
   dirs.push(dir)
   const f = startReplicaFront({
@@ -45,6 +45,7 @@ function front(pluginBackends?: () => Record<string, unknown> | null): ReplicaFr
     acceptFromLeader: (stream) => { stream.destroy() },
     link: fakeLink(),
     ...(pluginBackends ? { pluginBackends } : {}),
+    ...(installedPlugins ? { installedPlugins } : {}),
   })
   fronts.push(f)
   return f
@@ -64,5 +65,14 @@ describe('the replica report and plugin backends', () => {
   it('says per named plugin whether it runs here', () => {
     const report = { jira: { state: 'live' }, calendar: { state: 'not-loaded', why: 'no settings for it in the handed-over home' } }
     expect(front(() => report).status().pluginBackends).toEqual(report)
+  })
+
+  // Which installed plugins' code is here: sent only while the leader asks, so an older leader's report and a
+  // replica nobody asked are byte for byte what they were; an empty list is an answer (none held), null is not.
+  it('says which installed plugins\' code it holds only when it has the list, and an empty list is an answer', () => {
+    expect('installedPlugins' in front().status()).toBe(false)
+    expect('installedPlugins' in front(undefined, () => null).status()).toBe(false)
+    expect(front(undefined, () => ['acme-relay']).status().installedPlugins).toEqual(['acme-relay'])
+    expect(front(undefined, () => []).status().installedPlugins).toEqual([])
   })
 })

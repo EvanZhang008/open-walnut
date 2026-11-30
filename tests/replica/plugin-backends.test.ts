@@ -292,11 +292,11 @@ describe('the runner', () => {
     named = ['jira']
     const r = runner({ load: async () => { throw new Error('boom') } })
     await expect(r.look()).resolves.toBeUndefined()
-    expect(r.report()).toEqual({ jira: { state: 'not-loaded', why: 'its backend did not load (boom)' } })
+    expect(r.report()).toEqual({ jira: { state: 'not-loaded', why: 'its backend did not load (boom)', blocked: true } })
     await r.stop()
     const failed = runner({ records: () => [{ id: 'jira', state: 'failed', error: 'Activation failed: no route' }] })
     await failed.look()
-    expect(failed.report()).toEqual({ jira: { state: 'not-loaded', why: 'Activation failed: no route' } })
+    expect(failed.report()).toEqual({ jira: { state: 'not-loaded', why: 'Activation failed: no route', blocked: true } })
     await failed.stop()
   })
 })

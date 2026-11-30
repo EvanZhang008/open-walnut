@@ -46,6 +46,7 @@ import type { HandedOverCredentials } from '../core/plugins/credential-overlay.j
 import { onlyConfigKeys, withoutConfigKeys } from '../core/plugins/credential-places.js'
 import { deepMerge } from '../core/hooks/settings.js'
 import { WALNUT_HOME } from '../constants.js'
+import { INSTALLED_PLUGIN_LEASE_MS } from '../lib/plugin-backend-names.js'
 
 export interface PluginLoadRequest {
   configs: Record<string, Record<string, unknown>>
@@ -87,6 +88,23 @@ export interface HostPluginBackendsDeps {
   ownCodeDir?(pluginId: string): Promise<string | null>
   /** This server's own data dir (tests name another). */
   ownHome?(): string
+  /**
+   * Whether the link to the leader is up now. A plugin the person installed is stopped here by itself
+   * once the link has been down for the lease (plugin-backend-names.ts INSTALLED_PLUGIN_LEASE_MS): the
+   * leader runs it elsewhere after that, and a machine that comes back finds its spec no longer names it.
+   * Absent: always up.
+   */
+  linked?(): boolean
+  /**
+   * How many views of the leader's state this machine has taken, ever. A plugin the lease stopped is
+   * not started again by the spec this machine still holds from before the link broke (the leader may
+   * have taken the plugin since): only by one that arrived after the link was back. Absent: any look
+   * with the link up counts.
+   */
+  viewSeq?(): number
+  /** Monotonic and wall clocks in ms (tests name their own). */
+  clock?(): number
+  wall?(): number
   /** Tests: where the home is found and read. */
   findHome?(walnutId: string): Promise<HandedOverHome>
   readPlugin?(home: string, pluginId: string): Promise<HandedOverPlugin>
@@ -106,6 +124,8 @@ export interface HostPluginBackends {
   stop(): Promise<void>
 }
 
+/** The start of the reason a load that threw reports (it is blocked: it will not load by itself). */
+const LOAD_FAILED = 'its backend did not load'
 const OWN_CODE_MISSING = 'its code is not installed on this machine'
 const NOT_FOUND = 'its code is neither a built-in plugin of this build nor in the handed-over home\'s plugins folder'
 
@@ -139,6 +159,21 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
   let busy: Promise<void> | null = null
   let again = false
   let stopped = false
+  /** The plugins the person installed that the last apply loaded (their code was in a folder): the lease stops these. */
+  let installedIds = new Set<string>()
+  /** The ones the lease stopped, kept while the link stays down (a look must not load them again). */
+  const stoppedByLease = new Set<string>()
+  /** The view count when the lease stopped them: a spec taken after that is the leader's current word. */
+  let leasedAtView = 0
+  const clock = deps.clock ?? (() => performance.now())
+  const wall = deps.wall ?? (() => Date.now())
+  let heardAt = { mono: clock(), wall: wall() }
+
+  /** Whether the link to the leader has been down for the lease, on whichever clock shows more. */
+  function leaseOut(): boolean {
+    if (deps.linked?.() ?? true) { heardAt = { mono: clock(), wall: wall() }; return false }
+    return Math.max(clock() - heardAt.mono, wall() - heardAt.wall) > INSTALLED_PLUGIN_LEASE_MS
+  }
 
   async function unloadAll(): Promise<void> {
     if (loaded) {
@@ -178,6 +213,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     refused = {}
     const configs: Record<string, Record<string, unknown>> = {}
     const dirs = new Map<string, string>()
+    installedIds = new Set()
     const ok: string[] = []
     if (ids.length > 0 && 'why' in found) {
       for (const id of ids) refused[id] = found.why
@@ -221,13 +257,14 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
       runsWith.set(id, JSON.stringify(configs[id]))
       ok.push(id)
     }
+    installedIds = new Set(dirs.keys())
     if (ok.length > 0) {
       loaded = true
       try {
         await deps.load({ configs, only: new Set(ok), ...(dirs.size ? { dirs } : {}) })
         loadedAt = new Date().toISOString()
       } catch (err) {
-        for (const id of ok) refused[id] = `its backend did not load (${err instanceof Error ? err.message : String(err)})`
+        for (const id of ok) refused[id] = `${LOAD_FAILED} (${err instanceof Error ? err.message : String(err)})`
       }
       const known = new Set(deps.records().map((r) => r.id))
       for (const id of ok) if (!known.has(id) && !refused[id]) refused[id] = NOT_FOUND
@@ -250,8 +287,15 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
   async function lookOnce(): Promise<void> {
     const named = deps.named()
     const ownNamed = deps.ownNamed?.()
-    const ids = backendIdList(Array.isArray(named) ? named : [])
-    const own = backendIdList(Array.isArray(ownNamed) ? ownNamed : []).filter((id) => !ids.includes(id))
+    // Out of the leader's reach for the lease: what the person installed stops here (the leader runs it elsewhere).
+    const leased = leaseOut()
+    if (leased) {
+      if (stoppedByLease.size === 0) leasedAtView = deps.viewSeq?.() ?? 0
+      for (const id of installedIds) stoppedByLease.add(id)
+    } else if (!deps.viewSeq || deps.viewSeq() > leasedAtView) stoppedByLease.clear()
+    const keep = (id: string) => !stoppedByLease.has(id)
+    const ids = backendIdList(Array.isArray(named) ? named : []).filter(keep)
+    const own = backendIdList(Array.isArray(ownNamed) ? ownNamed : []).filter((id) => !ids.includes(id)).filter(keep)
     const found: HandedOverHome = ids.length ? await findHome(deps.walnutId) : { why: 'none is named' }
     const key = JSON.stringify({ ids, own, home: 'home' in found ? found.home : null })
     if (key !== lastKey) {
@@ -310,7 +354,11 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
         const secret = wrote.has(id) ? { wroteSecret: true as const } : {}
         const mode = ownWanted.has(id) ? { own: true as const } : {}
         if (!why && r?.state === 'active') out[id] = { state: 'live', ...mode, ...secret, ...(loadedAt ? { loadedAt } : {}) }
-        else out[id] = { state: 'not-loaded', why: why ?? r?.error ?? r?.reason ?? `its backend is ${r?.state ?? 'loading'}`, ...mode, ...secret }
+        else {
+          // Blocked: it will not load by itself (its code is not here, it did not load, it failed); a handed-over home that has not arrived yet passes by itself, so it is not.
+          const blocked = why === OWN_CODE_MISSING || !!why?.startsWith(LOAD_FAILED) || !!r?.error || r?.state === 'failed' || r?.state === 'quarantined'
+          out[id] = { state: 'not-loaded', why: why ?? r?.error ?? r?.reason ?? `its backend is ${r?.state ?? 'loading'}`, ...(blocked ? { blocked: true as const } : {}), ...mode, ...secret }
+        }
       }
       return out
   }

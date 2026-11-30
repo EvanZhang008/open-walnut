@@ -1,0 +1,138 @@
+/**
+ * The lease of an installed plugin on a machine (src/replica/plugin-backends.ts, the rule in
+ * plugin-backend-names.ts): a plugin the person installed stops on this machine by itself once the
+ * link to the leader has been down for INSTALLED_PLUGIN_LEASE_MS (own monotonic clock, the larger of
+ * monotonic and wall delta), because the leader runs it elsewhere after that. A built-in keeps running
+ * (its sends are counted through the leader). A machine that comes back starts a plugin again only
+ * from a spec taken after the link was back, never from the one it held before. Fake plugins only.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { startHostPluginBackends, type PluginLoadRequest } from '../../src/replica/plugin-backends.js'
+import { INSTALLED_PLUGIN_LEASE_MS } from '../../src/lib/plugin-backend-names.js'
+
+let root = ''
+beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'plugin-backends-lease-')) })
+afterEach(() => { fs.rmSync(root, { recursive: true, force: true }) })
+
+function machine(o: { code?: string[] } = {}) {
+  const t = { mono: 1_000, wall: 1_700_000_000_000 }
+  const s = { linked: true, views: 0, own: ['calendar', 'acme-relay'] as unknown, active: [] as string[], loads: [] as PluginLoadRequest[] }
+  const heldCode = new Set(o.code ?? ['acme-relay'])
+  const r = startHostPluginBackends({
+    walnutId: 'wmac01',
+    named: () => undefined,
+    ownNamed: () => s.own,
+    settings: () => undefined,
+    credentialKeys: () => [],
+    load: async (req) => { s.loads.push(req); s.active = [...req.only] },
+    unload: async () => { s.active = [] },
+    records: () => s.active.map((id) => ({ id, state: 'active' })),
+    seed: () => {},
+    wroteSecret: async () => false,
+    findHome: async () => { throw new Error('no home is read') },
+    builtin: async (id) => id !== 'acme-relay',
+    ownCodeDir: async (id) => (heldCode.has(id) ? path.join(root, id) : null),
+    ownHome: () => root,
+    log: () => {},
+    tickMs: 3_600_000,
+    linked: () => s.linked,
+    viewSeq: () => s.views,
+    clock: () => t.mono,
+    wall: () => t.wall,
+  })
+  return { r, s, t, pass: (ms: number) => { t.mono += ms; t.wall += ms } }
+}
+
+describe('an installed plugin on a machine the leader cannot reach', () => {
+  it('runs through the lease, stops by itself after it, and a built-in plugin keeps running', async () => {
+    const m = machine()
+    await m.r.look()
+    expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+    m.s.linked = false
+    m.pass(INSTALLED_PLUGIN_LEASE_MS - 1_000)
+    await m.r.look()
+    expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+    m.pass(2_000)
+    await m.r.look()
+    // The installed one stopped; the built-in did not; the applied list says so for the leader.
+    expect(m.s.active).toEqual(['calendar'])
+    expect(m.r.applied()).toEqual(['calendar'])
+    expect(m.r.runs('acme-relay')).toBe(false)
+    // Still down: a later look does not start it again.
+    m.pass(600_000)
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+  })
+
+  it('a wall clock that jumped forward counts too (the larger of the two clocks)', async () => {
+    const m = machine()
+    await m.r.look()
+    m.s.linked = false
+    m.t.wall += INSTALLED_PLUGIN_LEASE_MS + 5_000
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+  })
+
+  it('a short break in the link does not stop it', async () => {
+    const m = machine()
+    await m.r.look()
+    m.s.linked = false
+    m.pass(30_000)
+    await m.r.look()
+    m.s.linked = true
+    await m.r.look()
+    m.pass(INSTALLED_PLUGIN_LEASE_MS - 1_000)
+    m.s.linked = false
+    await m.r.look()
+    expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+  })
+
+  it('back after the lease: the spec held from before does not start it, a spec taken after the link was back does', async () => {
+    const m = machine()
+    await m.r.look()
+    m.s.linked = false
+    m.pass(INSTALLED_PLUGIN_LEASE_MS + 1_000)
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+    // The link is back but no view of the leader's state was taken yet: the old spec still names it.
+    m.s.linked = true
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+    // The leader took the plugin meanwhile: its current spec no longer names it, and it stays stopped.
+    m.s.own = ['calendar']
+    m.s.views += 1
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+    // The leader's spec names it again (picked here once more): it starts.
+    m.s.own = ['calendar', 'acme-relay']
+    m.s.views += 1
+    await m.r.look()
+    expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+  })
+
+  it('back before the leader took it: the first spec taken after the link was back still names it, so it starts again', async () => {
+    const m = machine()
+    await m.r.look()
+    m.s.linked = false
+    m.pass(INSTALLED_PLUGIN_LEASE_MS + 1_000)
+    await m.r.look()
+    m.s.linked = true
+    m.s.views += 1
+    await m.r.look()
+    expect(m.s.active.sort()).toEqual(['acme-relay', 'calendar'])
+  })
+})
+
+describe('what the report says of code that is not on this machine', () => {
+  it('a plugin whose code is not here is reported blocked, with the reason', async () => {
+    const m = machine({ code: [] })
+    await m.r.look()
+    expect(m.s.active).toEqual(['calendar'])
+    expect(m.r.report()['acme-relay']).toMatchObject({ state: 'not-loaded', blocked: true, own: true })
+    expect(m.r.report()['calendar']).toMatchObject({ state: 'live' })
+    expect(m.r.report()['calendar']).not.toHaveProperty('blocked')
+  })
+})

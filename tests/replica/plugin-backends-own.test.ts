@@ -86,7 +86,8 @@ describe('a plugin that signs in on this machine alone', () => {
     own = ['acme-relay']
     await r.look()
     expect(loads).toEqual([])
-    expect(r.report()).toEqual({ 'acme-relay': { state: 'not-loaded', why: 'its code is not installed on this machine', own: true } })
+    // Blocked: it will not load by itself, so the leader runs it itself after that machine confirms it stopped.
+    expect(r.report()).toEqual({ 'acme-relay': { state: 'not-loaded', why: 'its code is not installed on this machine', blocked: true, own: true } })
     fs.mkdirSync(path.join(root, 'plugins', 'acme-relay'), { recursive: true })
     fs.writeFileSync(path.join(root, 'plugins', 'acme-relay', 'manifest.json'), '{}')
     // A change of the list loads again: the same one with the code there does not, so name it differently first.

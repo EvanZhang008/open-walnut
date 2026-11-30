@@ -92,6 +92,7 @@ import { ownPlatform, SERVER_PLATFORM_HEADER, setFollowerLeaderPlatform } from '
 import { exitTraceFileFor, localDaemonDirChoice, localLogDirChoice, localProductionLogDir } from '../lib/daemon-dir.js'
 import { isCompanion, isFollower, isHostReplica, placement, role, serviceRuntime } from '../core/server-role.js'
 import { capabilityFacts, capabilityList, hasCapability } from '../core/capabilities.js'
+import { createInstalledCodeReader } from '../replica/installed-code.js'
 import { bootMode, bootPolicy, setBootMode, trialPurpose } from '../core/boot-policy.js'
 import { sessionRunner } from '../providers/claude-code-session.js'
 import { SessionHealthMonitor } from '../core/session-health-monitor.js'
@@ -724,6 +725,8 @@ let hostReplicaAway: { stop(): void } | null = null
 let hostConsoleDoor: import('../replica/console-door.js').ConsoleDoor | null = null
 /** A host replica's plugin backends (capability plugin-backends, replica/plugin-backends.ts). Null elsewhere. */
 let hostPluginBackends: import('../replica/plugin-backends.js').HostPluginBackends | null = null
+/** Which installed plugins' code this replica's data dir holds (replica/installed-code.ts). */
+const readInstalledCode = createInstalledCodeReader(() => WALNUT_HOME)
 /** The leader's runner of plugin backends placed on another machine (plugins/backend-runner.ts): its stop. */
 let stopLeaderBackendRunner: (() => void) | null = null
 /** Walnut Connect's door (connect-door.ts): open while the experiment is on, on the leader only. */
@@ -1592,6 +1595,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       consoleServed: () => hostConsoleDoor?.status().state === 'serving',
       // The plugin backends its leader placed here (capabilities/plugin-backends.ts): in each report.
       ...(hasCapability('plugin-backends') ? { pluginBackends: () => hostPluginBackends?.report() ?? null, pluginBackendsApplied: () => hostPluginBackends?.applied() ?? null } : {}),
+      // Which installed plugins' code is here, while the leader asks for it (the experiment is on there).
+      installedPlugins: () => ((hostReplicaFront?.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.reportInstalledPlugins === true ? readInstalledCode() : null),
     })
     const front = hostReplicaFront
     if (hasCapability('host-local-calls')) {
@@ -7250,6 +7255,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // The only way the hold above lifts: each send asks the leader's write permission first, under
       // the plugin's own send id (replica/leader-sends.ts). Before any plugin loads: the loader asks.
       ;(await import('../replica/leader-sends.js')).installReplicaLeaderSends(() => backendLeaderClient())
+      let leaderViews = 0
       const backends = startHostPluginBackends({
         walnutId: (process.env.WALNUT_WALNUT_ID ?? '').trim(),
         named: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackends,
@@ -7267,6 +7273,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         load: async (request) => { await loadPluginsFrom(registry, request); startPluginSyncPolling() },
         unload: async () => { await stopPluginSyncPolling(); await disposeLoadedPlugins(registry) },
         dataDir: (id) => path.join(WALNUT_HOME, 'plugin-data', id),
+        linked: () => front.link.linkState() === 'following',
+        viewSeq: () => leaderViews,
         builtin: isBuiltinPluginId,
         records: () => getPluginLifecycleRecords(registry),
         seed: (id, credentials) => storage.seedPluginCredentials(id, credentials),
@@ -7274,7 +7282,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         log: (level, msg, data) => log.web[level](msg, data),
       })
       hostPluginBackends = backends
-      front.link.on('view', () => { void backends.look() })
+      front.link.on('view', () => { leaderViews++; void backends.look() })
       void backends.look()
     } catch (err) {
       log.web.warn('plugin backends: did not start on this host', { error: err instanceof Error ? err.message : String(err) })

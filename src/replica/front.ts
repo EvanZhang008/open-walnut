@@ -160,6 +160,11 @@ export interface ReplicaFrontOptions {
   pluginBackends?: () => Record<string, unknown> | null
   /** The plugins its last apply named, once it finished (replica/plugin-backends.ts applied): the leader confirms a stop by it. */
   pluginBackendsApplied?: () => string[] | null
+  /**
+   * The installed plugins whose code this machine holds (replica/installed-code.ts), only while its leader asks
+   * (spec setting `reportInstalledPlugins`, set with the experiment on). Null or absent: the report has no such field.
+   */
+  installedPlugins?: () => string[] | null
 }
 
 export interface ReplicaFront {
@@ -426,6 +431,7 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
       ...capabilitiesField(),
       ...sessionSideField(),
       ...pluginBackendsField(),
+      ...installedPluginsField(),
     }
   }
 
@@ -433,6 +439,11 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
     const backends = opts.pluginBackends?.() ?? null
     const applied = opts.pluginBackendsApplied?.() ?? null
     return { ...(backends ? { pluginBackends: backends } : {}), ...(applied ? { pluginBackendsApplied: applied } : {}) }
+  }
+
+  function installedPluginsField(): { installedPlugins?: string[] } {
+    const ids = opts.installedPlugins?.() ?? null
+    return ids ? { installedPlugins: [...ids] } : {}
   }
 
   function sessionSideField(): { sessionSide?: Record<string, unknown> } {
