@@ -15,6 +15,7 @@
  */
 import { threadCardShown, type OrgThread } from './threads-model.js';
 import { isQuestionThread } from './thread-question.js';
+import { keptApartPair } from './thread-one-matter.js';
 import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subject.js';
 import { asksHimNow, summaryPointsElsewhere } from './thread-summary-content.js';
 import { snoozedNow } from './thread-view.js';
@@ -173,6 +174,8 @@ export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], n
   const add = (a: RepeatSide, b: RepeatSide, why: RepeatCandidate['why'], score: number) => {
     // threads_each_question: his own question never merges, so a pair whose other card cannot go into it is no repeat.
     if (stuck(a, b) || stuck(b, a)) return;
+    // A pair the node placed apart, saying why (a card line's apart, thread-for-now.ts), is no repeat.
+    if (keptApartPair(a.thread, b.thread)) return;
     const key = pairKey(a.thread.id, b.thread.id);
     const had = byPair.get(key);
     if (!had || better({ why, score }, had) < 0) byPair.set(key, { key, a, b, why, score });

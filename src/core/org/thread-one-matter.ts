@@ -13,6 +13,7 @@
  * No store import here: the model and the stores import this.
  */
 import { experimentCache } from '../experimental-cache.js';
+import { replyTagNow } from './reply-card-switch.js';
 import type { OrgThread, ThreadWriter } from './threads-model.js';
 
 const flag = experimentCache('threads_one_matter');
@@ -49,4 +50,15 @@ export function joinRefusal(from: Pick<OrgThread, 'id' | 'messages'>, into: Pick
 export function fileRefusal(into: Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'>, by: ThreadWriter): string | null {
   if (!oneMatterNow() || by === 'human' || by === 'agent' || !waitsOnHisDecision(into)) return null;
   return `Thread ${into.id} waits on his decision, so his chat words are not filed onto it: file them without thread (their own thread), and if they answer that decision, say so on ${into.id}.`;
+}
+
+/** The mark a new thread of his chat words gets at filing, with the switch on (thread-for-now.ts A): it is his message's for now. Pure but for the switch. */
+export function forNowMark(input: { via: string; threadId?: string }, at: string): { forNow?: string } {
+  // Only where a reply's card lines place it (threads_reply_tag): with none, nothing would.
+  return oneMatterNow() && replyTagNow() && input.via === 'chat' && !input.threadId ? { forNow: at } : {};
+}
+
+/** A pair the node placed apart (either side's `apart.from` names the other, thread-for-now.ts): no duplicate check flags it. Pure. */
+export function keptApartPair(a: Pick<OrgThread, 'id' | 'apart'>, b: Pick<OrgThread, 'id' | 'apart'>): boolean {
+  return !!a.apart?.from.includes(b.id) || !!b.apart?.from.includes(a.id);
 }

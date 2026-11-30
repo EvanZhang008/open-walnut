@@ -97,18 +97,19 @@ export const THREADS_TAG_RULE_ONE = 'Walnut keeps your Threads from your chat re
  * several questions on it, and an objection to the answer just given. `join`: how the reply joins
  * (its merge line, or the op).
  */
-export const oneMatterRule = (join: string): string =>
+export const oneMatterRule = (join: string, apart = ''): string =>
   'In the reply that answers a message, judge if he is still on the work of an open thread: an ask that serves it (how a part '
-  + `works, a why, a number or method for it, an objection to or correction of your answer) joins it there in that reply (${join}). `
-  + 'A tangent he is only curious about (what some other thing is, a person, a story), even one your answer brought to mind, is '
-  + 'its own thread, and his next asks on it go there; time decides nothing; never join a thread waiting on his decision. E.g. '
-  + 'pruning practice: asks on the saw\'s angle and when sap rises stay in it; "who invented grafting": its own, with asks on '
+  + `works, a why, a number or method for it, an objection to or correction of your answer) joins it in that reply (${join}). `
+  + 'A tangent he is only curious about (another thing, a person, a story), even one your answer brought to mind, is '
+  + `its own thread${apart}, with his next asks on it; time decides nothing; never join a thread waiting on his decision. E.g. `
+  + 'pruning practice: the saw\'s angle and when sap rises stay in it; "who invented grafting": its own, with asks on '
   + 'the inventor\'s life; "no, I meant the roots" joins the pruning one';
 /** How his messages are filed, said once at the head of the rules with threads_one_matter on (`where` he reads them). */
 export const oneMatterHead = (where: string): string =>
   `Your Threads (${where}) are the user's own requests to you, one thread per subject: Walnut files each message of his, says `
   + 'in it which thread it went to, and puts your chat reply under it. ';
-export const ONE_MATTER_TAG_RULE = oneMatterRule('its merge line');
+/** With card lines: a thread his message opened that stays its own says why on its line (thread-for-now.ts: the turn's end holds a reply that does neither). */
+export const ONE_MATTER_TAG_RULE = oneMatterRule('its merge line', ' (its line says why, apart="...")');
 export const ONE_MATTER_OP_RULE = oneMatterRule('thread_update merge_into');
 
 export const THREADS_KNOWN_RULE =

@@ -14,21 +14,17 @@
  *     new reader reads a file the release wrote as before.
  */
 import { describe, expect, it } from 'vitest'
-import { execFileSync } from 'node:child_process'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import {
   CLOSED_KEEP_MS, emptyThreads, fileMessage, mergeThreads, normalizeThreads, splitMessageInto, sweepClosed, threadIdNow, THREAD_CLOSE_HOWS,
   type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
+import { releaseThreadsReader } from '../../helpers/release-threads-reader.js'
 import { mergedAway, mergedRecord, mergedWords, normalizeMergedRecord, validMerged } from '../../../src/core/org/thread-merged-record.js'
 
 const TASK = 'orchard-merged-record'
 const NODE = `task:${TASK}` as const
 const T0 = Date.parse('2026-11-29T09:00:00.000Z')
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
-const ROOT = path.resolve(__dirname, '../../..')
 
 /** Two of his remarks on one subject, hours apart: two threads. */
 function two(): { f: ThreadsFile; a: string; b: string } {
@@ -111,28 +107,9 @@ describe('a merge leaves a closed record', () => {
   })
 })
 
-/** The newest release tag's reader of a threads file, run against today's helpers. Null when this clone has no such tag. */
-function releaseReader(): ((raw: unknown, taskId: string) => ThreadsFile) | null {
-  // The newest release by its version (a release's commit need not be an ancestor of this branch).
-  let tags: string[] = []
-  try { tags = execFileSync('git', ['tag', '--list', 'v*', '--sort=-v:refname'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean) } catch { return null }
-  let src = ''
-  for (const tag of tags.slice(0, 1)) {
-    try { src = execFileSync('git', ['show', `${tag}:src/core/org/threads-model.ts`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch { return null }
-  }
-  if (!src) return null
-  // Today's merge record is not in that release (that is the point): its reader must not know it.
-  if (src.includes('mergedInto')) return null
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-release-reader-'))
-  const org = path.join(ROOT, 'src/core/org/')
-  const core = path.join(ROOT, 'src/core/')
-  const file = path.join(dir, 'threads-model.ts')
-  fs.writeFileSync(file, src.replace(/from '\.\/([^']+)'/g, (_m, p: string) => `from '${org}${p}'`).replace(/from '\.\.\/([^']+)'/g, (_m, p: string) => `from '${core}${p}'`))
-  return file as never
-}
-
 describe('back and forth with the last release', () => {
-  const reader = releaseReader() as unknown as string | null
+  // Today's merge record is not in that release (that is the point): its reader must not know it.
+  const reader = releaseThreadsReader('mergedInto')
 
   it.skipIf(!reader)('the release reads the new file: the merged thread is gone as it was then, nothing closed reads open, the rest unchanged', async () => {
     const old = await import(reader!) as { normalizeThreads: (raw: unknown, taskId: string) => ThreadsFile }

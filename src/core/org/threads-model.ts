@@ -55,7 +55,7 @@
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
-import { joinRefusal } from './thread-one-matter.js';
+import { forNowMark, joinRefusal } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
 import { oneCardNow } from './one-card.js';
@@ -304,6 +304,9 @@ export interface ThreadWatched {
   by: ThreadWriter;
 }
 
+/** Why a thread his message opened is another subject than the threads it could have joined. */
+export interface ThreadApart { reason: string; at: string; by: ThreadWriter; from: string[] }
+
 export interface OrgThread {
   id: string;
   /** A few words. Walnut's first line of the first message until the node writes one. */
@@ -359,6 +362,14 @@ export interface OrgThread {
    * another (thread-one-reply.ts).
    */
   splitOut?: string;
+  /**
+   * When his chat message opened it "for now" (experiment threads_one_matter, thread-for-now.ts):
+   * the reply that answers it places it (joins it to the thread of its subject, or keeps it apart
+   * saying why). Gone once placed. An older version reads and keeps it.
+   */
+  forNow?: string;
+  /** The node kept it apart from these threads, saying why (a card line's apart, thread-for-now.ts): no check flags those pairs. */
+  apart?: ThreadApart;
   messages: ThreadMessage[];
   /** The closed thread this one asks again about. */
   follows?: string;
@@ -589,6 +600,8 @@ function normalizeThread(t: unknown): OrgThread | null {
   }
   if (opener) next.opener = opener; else delete next.opener;
   if (next.splitOut !== undefined && !isStr(next.splitOut)) delete next.splitOut;
+  if (next.forNow !== undefined && !isStr(next.forNow)) delete next.forNow;
+  if (next.apart !== undefined && !(next.apart && typeof next.apart === 'object' && isStr(next.apart.reason) && Array.isArray(next.apart.from))) delete next.apart;
   normalizeReplySource(next);
   if (next.snoozed && !(typeof next.snoozed === 'object' && isStr(next.snoozed.until) && isStr(next.snoozed.at) && Number.isFinite(Date.parse(next.snoozed.until)))) delete next.snoozed;
   if (next.replyAt !== undefined && !(isStr(next.replyAt) && next.reply)) delete next.replyAt;
@@ -977,6 +990,8 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     title: fallbackTitle(text, input.lang),
     state: 'new', messages: [message], createdAt: input.at, updatedAt: input.at, by: 'human',
     ...(named ? { follows: named.id } : {}),
+    // threads_one_matter: his message's for now, until the reply that answers it places it (thread-for-now.ts).
+    ...forNowMark(input, input.at),
   };
   return { file: { ...file, threads: prune([...file.threads, thread], input.at) }, thread, message, created: true, duplicate: false };
 }

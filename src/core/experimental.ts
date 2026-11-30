@@ -308,7 +308,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_one_matter',
     name: 'One matter, one card',
-    description: 'Each message of yours that names no thread still opens a thread of its own for now, and the agent you talk to judges, in the reply that answers it, whether you are still on the subject of one of its open threads (a follow-up, an objection to its answer, a branch of the same question): then that reply joins it there, so one subject stays one card. A new subject keeps its own thread, and a decision waiting on you is never joined. Off: each question you ask stays its own thread until answered, as before. "Every experiment on" does not turn this on: it changes how your messages are filed, so it keeps its own switch.',
+    description: 'Each message of yours that names no thread still opens a thread of its own for now, and the agent you talk to judges, in the reply that answers it, whether you are still on the subject of one of its open threads (a follow-up, an objection to its answer, a branch of the same question): then that reply joins it there, so one subject stays one card. A reply that neither joins it nor says why it is another subject is asked once; if it still does not, the thread check decides. A new subject keeps its own thread, and a decision waiting on you is never joined. Off: each question you ask stays its own thread until answered, as before. "Every experiment on" does not turn this on: it changes how your messages are filed, so it keeps its own switch.',
     summary: 'The agent you talk to joins your follow-up to its thread in the reply that answers it; a new subject keeps its own card.',
     default: false,
     ownSwitchOnly: true,

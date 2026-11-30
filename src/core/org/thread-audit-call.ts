@@ -3,7 +3,9 @@
  *   judge    which candidate pairs are one subject (thread-audit-rules.ts judgeInput);
  *   propose  which of a node's cards may be one matter told in other words (thread-audit-meaning.ts);
  *   merge    the second read of a pair judged one subject: would he lose anything as one card
- *            (thread-audit-merge.ts, experiment threads_auto_merge).
+ *            (thread-audit-merge.ts, experiment threads_auto_merge);
+ *   join     at a turn end no Stop check read, whether a thread his message opened for now is the
+ *            subject of an open one (thread-for-now.ts, experiment threads_one_matter).
  * Each read has its own test seam; a read with none makes no call under a test run or while
  * background AI is off (callFastModel refuses there too). A call that fails or times out answers
  * null: the check goes on without it.
@@ -16,7 +18,7 @@ export const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'judge' | 'propose' | 'merge';
+export type AuditRead = 'judge' | 'propose' | 'merge' | 'join';
 type Seam = (input: string) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};
 

@@ -32,6 +32,8 @@
  *            reads them against what he wrote, as thread_update's user_words (2026-11-29, the user, on a
  *            turn that called thread_update to close one thread and wrote a line for another: why two
  *            ways when the line can update). A line carries them, so no call is needed for either.
+ *   apart    why this thread his message opened is another subject than the open ones (threads_one_matter,
+ *            org/thread-for-now.ts): it stays its own, and no duplicate check flags it with them
  * The store's own field names are the same attributes (CARD_ALIASES: its refusals name them).
  *
  * Pure and shared with the web client. The patterns the phone mirrors (ios-native InternalLines.swift)
@@ -58,7 +60,7 @@ const OWN_START = '<walnut-c';
 const CARD_LEAD = /^ {0,3}\S/u;
 const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
-const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words'] as const;
+const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart'] as const;
 type Attribute = (typeof ATTRIBUTES)[number];
 /**
  * The thread_update fields a decision line stands for, by the op's own name: the store's refusals
@@ -91,6 +93,8 @@ export interface CardTag {
   decision?: (typeof CARD_DECISIONS)[number];
   /** His own words, quoted: with done, his ask to close the thread; with merge, his ask to combine. */
   words?: string;
+  /** Why the thread his message opened is another subject than the open ones (org/thread-for-now.ts). */
+  apart?: string;
 }
 
 /** A line that was not read, by the thread it names (when that much can be read) and whether it asked him to decide. */
@@ -194,7 +198,7 @@ function parseCardLine(raw: string): { card: CardTag } | { error: string; unname
   const best = choices.findIndex((o) => o.best);
   const options = (best > 0 ? [choices[best], ...choices.slice(0, best), ...choices.slice(best + 1)] : choices).map((o) => o.label);
   const card: CardTag = { thread, state: state as CardState };
-  for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words'] as const) {
+  for (const name of ['title', 'summary', 'ask', 'kind', 'why', 'since', 'words', 'apart'] as const) {
     const v = got.get(name);
     if (v) card[name] = v;
   }
