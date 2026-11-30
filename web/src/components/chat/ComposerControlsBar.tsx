@@ -6,6 +6,7 @@ import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useSameByKey } from '@/hooks/useSameSet';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { detailFits, foldDirectButtons, pickVisibleControls, rowExcess, type ControlFitInput, type RowShape } from './composer-controls-fit';
 import { log } from '@/utils/log';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
@@ -138,6 +139,16 @@ function readWhole(el: HTMLElement, condensed: boolean): { w: number; detailW: n
  * on the bar's own line count. Infinity when the bar does not sit in a flex row,
  * so the caller's own measure stands.
  */
+/** The bar and the other items of its row as a measure read them (rowRoom and directRoom read the row). */
+function barAsDrawn(bar: HTMLElement | null): string | null {
+  if (!bar) return null;
+  let key = bar.innerHTML;
+  for (const el of Array.from(bar.parentElement?.children ?? [])) {
+    if (el !== bar) key += `\u0000${el.className}\u0001${el.textContent ?? ''}`;
+  }
+  return key;
+}
+
 function rowRoom(bar: HTMLElement, spacer: HTMLElement | null, hint: HTMLElement | null, gap: number): number {
   const row = bar.parentElement;
   if (!row) return Infinity;
@@ -374,20 +385,11 @@ function ComposerControlsBarBody({ controls, className, handleRef }: ComposerCon
   // The row's other items count too (the recall hint, the direct Note and btw buttons, the send keys:
   // rowRoom and directRoom read them), so one that appears or changes its words is measured at once.
   const measuredAs = useRef<string | null>(null);
-  const barAsDrawn = useCallback((): string | null => {
-    const bar = barRef.current;
-    if (!bar) return null;
-    let key = bar.innerHTML;
-    for (const el of Array.from(bar.parentElement?.children ?? [])) {
-      if (el !== bar) key += `\u0000${el.className}\u0001${el.textContent ?? ''}`;
-    }
-    return key;
-  }, []);
-  const measureNow = useCallback(() => {
+  const measureNow = useLeanCallback(() => {
     measure();
     // After the measure: its reads put back every inline style they set.
-    measuredAs.current = barAsDrawn();
-  }, [measure, barAsDrawn]);
+    measuredAs.current = barAsDrawn(barRef.current);
+  }, [measure]);
   useLayoutEffect(() => {
     if (!routeShown) return;
     measureNow();
@@ -422,7 +424,7 @@ function ComposerControlsBarBody({ controls, className, handleRef }: ComposerCon
   // Every commit: a bar whose content changed (a pill's label, a control's state) is measured before
   // the paint, as every draw was before; an unchanged one is not.
   useLayoutEffect(() => {
-    if (routeShown && barRef.current && barAsDrawn() !== measuredAs.current) measureNow();
+    if (routeShown && barRef.current && barAsDrawn(barRef.current) !== measuredAs.current) measureNow();
   });
 
   useOverlayLayer({
