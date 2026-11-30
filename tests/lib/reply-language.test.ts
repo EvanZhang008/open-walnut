@@ -125,6 +125,10 @@ describe('the send gate', () => {
     expect(await replyLanguageRefusal('task_note_write', { id: 't', content: note('- [WAIT] Ops: renew the certificate before it runs out next week') }, han)).toBeNull()
     expect(await replyLanguageRefusal('task_note_write', { id: 't', content: note(`- [WAIT] You: ${CN_PLAIN}`) }, han)).toBeNull()
     expect(await replyLanguageRefusal('task_note_write', { id: 't', content: note(`- [DONE] You: ${LEFT}`) }, han)).toBeNull()
+    // An appended line joins the note's last section, which may be Progress.
+    expect(await replyLanguageRefusal('task_note_write', { id: 't', mode: 'append', content: `- [WAIT] You: ${LEFT}` }, han)).toMatch(/its Progress line/)
+    expect(await replyLanguageRefusal('task_note_write', { id: 't', mode: 'append', content: `- [WAIT] You: ${CN_PLAIN}` }, han)).toBeNull()
+    expect(await replyLanguageRefusal('task_note_write', { id: 't', mode: 'append', content: EN }, han)).toBeNull()
     expect(await replyLanguageRefusal('api', { method: 'PUT', path: '/api/tasks/t-1/note', body: { content: note(`- [BLOCKED] waiting on the user: ${LEFT}`) } }, han))
       .toMatch(/task_note_write/)
   })

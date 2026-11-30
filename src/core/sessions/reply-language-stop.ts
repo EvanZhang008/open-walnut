@@ -50,7 +50,7 @@ export function replyLanguageStopReason(rule: string): string {
   return `${HIDDEN_FROM_CHAT_MARK} The reply you just wrote has no word in the language the user's Reply language setting asks for `
     + `("${rule}"), and the user reads every line of it. Write the same reply again now, whole, in that language: code, commands, paths and `
     + 'identifiers stay as they are. Words asked for in another language (a draft for other people, an answer the user wants in English) '
-    + 'stay as they are, with your own words around them in his language. Write no word about this note or the setting.'
+    + 'stay as they are, with your own words around them in the user\'s language. Write no word about this note or the setting.'
 }
 
 /** The Stop hook's reason for `callerSid`'s reply with these counts, or null to let the turn end. */

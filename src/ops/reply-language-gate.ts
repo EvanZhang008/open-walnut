@@ -89,11 +89,14 @@ type OpText = NonNullable<ReturnType<typeof opUserText>>
  * note's open Progress lines that name the user, read by the very rule a close lists them with
  * (core/sessions/owed-to-user.ts userProgressItems), each line a field of its own.
  */
-async function userLinesOf(t: OpText | null): Promise<OpText | null> {
+async function userLinesOf(t: OpText | null, args: unknown): Promise<OpText | null> {
   if (!t?.spec.userLines) return t
   const { userProgressItems } = await import('../core/sessions/owed-to-user.js')
   const { extractProgressLines } = await import('../core/task-progress.js')
-  const lines = t.byField.flatMap((f) => userProgressItems(f.text, undefined, extractProgressLines))
+  // An appended entry joins the note's last section (task-manager.ts addNote): its lines before a
+  // heading of their own are read as Progress lines, since that section may be Progress.
+  const append = (args as { mode?: unknown } | null)?.mode === 'append'
+  const lines = t.byField.flatMap((f) => userProgressItems(append ? `## Progress\n${f.text}` : f.text, undefined, extractProgressLines))
   return { text: lines.join('\n\n'), byField: lines.map((text) => ({ field: 'Progress line', text })), spec: t.spec }
 }
 
@@ -111,7 +114,7 @@ export async function replyLanguageRefusal(name: string, args: Record<string, un
     op = call.op
     opArgs = call.args
   }
-  const t = await userLinesOf(opUserText(op, opArgs))
+  const t = await userLinesOf(opUserText(op, opArgs), opArgs)
   if (!t || measureScript(t.text, 'latin').words < GATE_MIN_WORDS) return null
   const setting = await read().catch(() => null)
   if (!setting) return null
