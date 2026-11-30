@@ -118,7 +118,8 @@ describe('ratchets: every Org node count reads the one derivation', () => {
     expect(found, 'a new keeps-Threads decision: use nodeKeepsThreads (what the node is)').toEqual([
       'web/src/components/org/OrgNodeDetail.tsx: const keepsBrief = nodeKeepsThreads(row, contact)',
       // A list row's own badge (projectRow): the VP's own project's row, not one it leads beside it.
-      'web/src/components/org/org-channels-model.ts: const keepsThreads = !!p.lead && !p.vp',
+      // threads_modes: a lead the user turned Threads off for keeps none of its own (by its switch, not by whether it exists).
+      'web/src/components/org/org-channels-model.ts: const keepsThreads = !!p.lead && !p.vp && lead?.threads_on !== false',
     ].sort())
     for (const line of found) expect(line, 'keyed on the task existing flips on start').not.toMatch(/contactId/)
     const body = fs.readFileSync(path.join(process.cwd(), ORG_DIR, 'org-task-tabs.ts'), 'utf8')

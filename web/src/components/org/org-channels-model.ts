@@ -283,7 +283,9 @@ function projectRow(p: OrgProjectNode, byId: ReadonlyMap<string, Task>, probe: A
   const contact = p.contactId ? byId.get(p.contactId) : undefined;
   const name = p.project || 'Inbox';
   // A VP's own Threads, on its own project's row (one leading several waits on him once).
-  const keepsThreads = !!p.lead && !p.vp;
+  // One the user turned Threads off for (threads_modes: only that sets a lead's threads_on false) reads
+  // like any row: its teams' asks give its dot, as no threads of its own are kept.
+  const keepsThreads = !!p.lead && !p.vp && lead?.threads_on !== false;
   const threads = lead && keepsThreads ? threadsOf(lead) : undefined;
   const latest = latestOf(nodes, byId, alerts, threads, lead);
   return {
