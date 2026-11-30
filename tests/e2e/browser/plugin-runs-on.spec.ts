@@ -57,8 +57,11 @@ const STATES = {
   choose: () => viewOf({ placedOn: null, automaticOn: null }),
   /** 1g: no machine has macOS. */
   none: () => viewOf({ hosts: [cloudBox, homePc], formerLeader: null, placedOn: null, automaticOn: null }),
-  /** 2d: chosen, and Home Mac does not answer. */
+  /** 2d: chosen, Home Mac does not answer, and nothing runs Calendar (held here from boot). */
   away: () => viewOf({ chosen: 'home-mac', liveThere: false, reportStands: false }),
+  /** 2d as it is on a real Linux leader: it keeps Calendar running meanwhile, but reads no macOS
+      calendar, so it is away all the same; Walnut's own settings (hiding) still save. */
+  awayHere: () => viewOf({ chosen: 'home-mac', liveThere: false, reportStands: false, runsHereNow: true }),
   /** The hold of a plugin that needs macOS: it stays on Home Mac either way (no key, only why). */
   hold: () => viewOf({ chosen: 'home-mac', heldBy: 'home-mac' }),
   /** The hold of a plugin this machine can run: the key that uses this machine's own sign-in. */
@@ -76,7 +79,7 @@ const STATES = {
 /** The route's answer to that key (backend-placement.ts signedInHereWords). */
 const SIGNED_IN = { backend: 'Calendar runs here again with this machine\'s own sign-in.', backendMore: 'That sign-in is older than the one on Home Mac; if it no longer works, Calendar asks you to sign in here. Nothing was copied.' }
 /** A pick's receipt (backend-placement.ts placementReceipt), Home Mac away and this machine lacking macOS. */
-const PICKED = { backend: 'Saved. Waiting for Home Mac, which is not answering; until then nothing runs Calendar.', backendMore: 'Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on Home Mac, and Calendar then runs only there until you sign it in here again.' }
+const PICKED = { backend: 'Saved. Calendar waits for Home Mac, which is not answering.', backendMore: 'Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on Home Mac, and Calendar then runs only there until you sign it in here again.' }
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -184,7 +187,8 @@ async function tabToKey(page: Page, key: Locator): Promise<void> {
 test('the Runs on row: Automatic, the menu by keyboard, a pick, and every state it can be in', async ({ page }) => {
   await experiment(page, true)
   const fake = await fakeRunsOn(page, 'calendar', STATES.automatic())
-  fake.onPut = (runOn) => runOn === 'home-mac' ? { view: STATES.chosen(), ...PICKED } : { view: STATES.automatic() }
+  // The pick lands while Home Mac does not answer: the row and the receipt say the same.
+  fake.onPut = (runOn) => runOn === 'home-mac' ? { view: STATES.awayHere(), ...PICKED } : { view: STATES.automatic() }
   await openApps(page)
   await openPluginDetail(page, 'calendar')
 
@@ -226,8 +230,8 @@ test('the Runs on row: Automatic, the menu by keyboard, a pick, and every state 
   // No check marks: the picked row is told by its name's colour and weight alone.
   await expect(menu.locator('svg.check, [data-check], .wn-check')).toHaveCount(0)
   await expect(pc.locator('.host-status-dot, [class*="status-dot"]')).toHaveCount(0)
-  // A pick of this machine counts as Automatic: the menu says so, and how to keep it off Home Mac.
-  await expect(menu.locator('.machine-menu-note')).toHaveText('Choosing cloud-box counts as Automatic: it lacks macOS. To keep it off Home Mac, turn Calendar off.')
+  // Walnut's own machine has no row: the menu says why, and how to keep Calendar off Home Mac.
+  await expect(menu.locator('.machine-menu-note')).toHaveText('cloud-box is not listed: it lacks macOS. To keep Calendar off Home Mac, turn it off.')
   await shot(page, page.locator('body'), '1c-menu-page')
   await menu.screenshot({ path: path.join(SHOTS, '1c-menu-1512.png') })
 
@@ -259,7 +263,9 @@ test('the Runs on row: Automatic, the menu by keyboard, a pick, and every state 
   await expect(menu).toHaveCount(0)
   await expect.poll(() => fake.puts).toEqual(['home-mac'])
   await expect(key).toHaveText('Home Mac')
-  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Runs on Home Mac, as you chose. It stays there if Walnut moves.')
+  // The row and the receipt read the same facts: picked Home Mac, which does not answer, and this
+  // machine reads no calendar meanwhile (review round 2, blocker 1).
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Home Mac is not answering.')
   // The receipt: one short line by where it stands now, read out, its detail on request (review, 2).
   const said = page.getByTestId('plugin-runs-on-said-calendar')
   await expect(said).toHaveText(PICKED.backend)
@@ -270,6 +276,11 @@ test('the Runs on row: Automatic, the menu by keyboard, a pick, and every state 
   await expect(page.getByTestId('plugin-runs-on-said-detail-calendar')).toHaveText(PICKED.backendMore)
   await page.getByTestId('plugin-runs-on-said-more-calendar').click()
   await expect(page.getByTestId('plugin-runs-on-said-detail-calendar')).toHaveCount(0)
+  await shot(page, group, '1f-chosen-away')
+  // Home Mac answers and runs it: the next read says so, and the receipt, now old news, goes.
+  fake.view = STATES.chosen()
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Runs on Home Mac, as you chose. It stays there if Walnut moves.', { timeout: 20_000 })
+  await expect(said).toHaveCount(0)
   await shot(page, group, '1f-chosen')
 
   // The mouse: open, back to Automatic.
@@ -306,8 +317,17 @@ test('the Runs on row: Automatic, the menu by keyboard, a pick, and every state 
 
 test('Home Mac away: the row says so once, and the Calendar page rests what needs it and says why', async ({ page }) => {
   await experiment(page, true)
-  await fakeRunsOn(page, 'calendar', STATES.away())
+  // As on a real Linux leader: Calendar runs here meanwhile but reads nothing (review round 2, blocker 1).
+  const fake = await fakeRunsOn(page, 'calendar', STATES.awayHere())
   const writes = calendarWrites(page)
+  // Hiding is Walnut's own setting: it is sent, and answered here so the fixture's config stays as it is.
+  const hides: string[] = []
+  await page.route(/\/api\/calendar\/events\/[^/]+\/visibility$/, async (route) => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-2)!)
+    const { hidden } = route.request().postDataJSON() as { hidden: boolean }
+    hides.push(`${id}:${hidden}`)
+    await json(route, { id, hidden, changed: true })
+  })
   await openApps(page)
   await openPluginDetail(page, 'calendar')
 
@@ -343,6 +363,9 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   // Every key of the mail calendars rests too: adding or removing one, a sign-in (review, M4 a).
   const mailKeys = page.getByTestId('calendar-mail-accounts').locator('button.btn')
   for (const k of await mailKeys.all()) await expect(k).toHaveAttribute('aria-disabled', 'true')
+  // The accounts row says the same fact as the Runs on row: the machine that reads them is away.
+  await expect(page.getByTestId('calendar-enabled-row')).toContainText('Home Mac is not answering.')
+  await expect(page.getByTestId('calendar-enabled-row')).not.toContainText('this machine')
   await shot(page, page.getByTestId('plugin-core-sections-calendar'), '2d-away-accounts')
 
   // 2b: the Calendar page: the status on the toolbar, one sentence with a dot.
@@ -383,7 +406,7 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   await page.setViewportSize({ width: 1512, height: 920 })
   await expect(line).toHaveCount(0)
   await status.hover()
-  await expect(page.getByTestId('hover-tip')).toContainText('Adding, moving, hiding and deleting events wait until it answers.')
+  await expect(page.getByTestId('hover-tip')).toContainText('Adding, moving and deleting events wait until it answers.')
 
   // The event popover: what was read shows, Save and Delete rest and say why on hover and focus.
   const chip = page.locator('.cal-day-col .cal-chip[data-item-id="event:ev-e2e-brief"]').first()
@@ -394,11 +417,9 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   await expect(popover.getByTestId('cal-item-away')).toHaveText('Home Mac is not answering.')
   const del = popover.getByTestId('cal-item-delete')
   await expect(del).toHaveAttribute('aria-disabled', 'true')
-  // Hiding is the plugin's write too: it rests with the rest (review, M4 b).
+  // Hiding is Walnut's own setting, never the source's: it stays (review round 2, blocker 3).
   const hide = popover.getByTestId('cal-item-hide')
-  await expect(hide).toHaveAttribute('aria-disabled', 'true')
-  await hide.click({ force: true })
-  await expect(popover).toBeVisible()
+  await expect(hide).not.toHaveAttribute('aria-disabled', 'true')
   await del.hover()
   await expect(page.getByTestId('hover-tip')).toHaveText('Needs Home Mac, which is not answering')
   await del.click({ force: true })
@@ -407,22 +428,63 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   await page.keyboard.press('Escape')
   await expect(popover).toHaveCount(0)
 
-  // The right-click menu is the shared one (review, 14): Hide event, Hide calendar and Delete event
-  // are its unavailable rows, the arrows reach them, and the reason is its own row under them.
+  // The right-click menu is the shared one (review, 14), with its icons: Hide event and Hide calendar
+  // work, Delete event is its unavailable row, grey (off wins over danger), with the one reason under it.
   await chip.click({ button: 'right' })
   const ctx = page.getByTestId('cal-ctx-menu')
   await expect(ctx).toBeVisible()
-  for (const k of ['hide-event', 'hide-calendar', 'delete-event']) await expect(ctx.locator(`[data-menu-key="${k}"]`)).toBeDisabled()
-  await expect(ctx.getByTestId('wn-context-menu-reason').first()).toHaveText('Needs Home Mac, which is not answering')
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('Enter')
-  await expect(ctx).toBeVisible()
+  for (const k of ['hide-event', 'hide-calendar']) await expect(ctx.locator(`[data-menu-key="${k}"]`)).toBeEnabled()
+  const delRow = ctx.locator('[data-menu-key="delete-event"]')
+  await expect(delRow).toBeDisabled()
+  await expect(ctx.getByTestId('wn-context-menu-reason')).toHaveCount(1)
+  await expect(ctx.getByTestId('wn-context-menu-reason')).toHaveText('Needs Home Mac, which is not answering')
+  await expect(ctx.locator('.wn-context-menu-icon svg')).toHaveCount(3)
+  const grey = await delRow.evaluate((el) => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--fg-muted)'
+    document.body.append(probe)
+    const muted = getComputedStyle(probe).color
+    probe.remove()
+    return getComputedStyle(el).color === muted
+  })
+  expect(grey, 'an unavailable Delete reads grey, never red').toBe(true)
   await ctx.screenshot({ path: path.join(SHOTS, '2b-context-menu-1512.png') })
+  // A resize closes a menu opened at the pointer: open it again at 1280 for its picture, and back.
   await page.keyboard.press('Escape')
-  await expect(ctx).toHaveCount(0)
+  for (const [width, height] of [[1280, 800], [1512, 920]] as const) {
+    await page.setViewportSize({ width, height })
+    await chip.scrollIntoViewIfNeeded()
+    await chip.click({ button: 'right' })
+    await expect(ctx).toBeVisible()
+    if (width === 1280) { await ctx.screenshot({ path: path.join(SHOTS, '2b-context-menu-1280.png') }); await page.keyboard.press('Escape') }
+  }
+  // Hide event: sent, and the event leaves the grid.
+  await ctx.locator('[data-menu-key="hide-event"]').click()
+  await expect.poll(() => hides).toEqual(['ev-e2e-brief:true'])
+  await expect(chip).toHaveCount(0)
 
-  // No write reached the calendar.
-  expect(writes).toEqual([])
+  // The calendars list: showing or hiding a calendar works too.
+  await page.getByTestId('cal-cals-btn').click()
+  const calRow = page.locator('.cal-cals-row').first()
+  await expect(calRow).toBeVisible()
+  await expect(calRow).not.toHaveAttribute('aria-disabled', 'true')
+  await page.keyboard.press('Escape')
+
+  // Nothing runs Calendar (held here from boot, Home Mac away): hiding has nothing to save it, so it
+  // rests with the rest and says why.
+  fake.view = STATES.away()
+  await page.getByTestId('cal-cals-btn').click()
+  await expect(calRow).toHaveAttribute('aria-disabled', 'true', { timeout: 20_000 })
+  await calRow.hover()
+  await expect(page.getByTestId('hover-tip')).toHaveText('Needs Home Mac, which is not answering')
+  // A press on the resting row (the pointer's, so no wait for it to be enabled) sends nothing.
+  await calRow.click({ force: true })
+  await expect(calRow).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('Escape')
+
+  // No other write reached the calendar: only the one hide, answered here.
+  expect(writes.filter((w) => !/\/visibility$/.test(w))).toEqual([])
+  expect(hides).toEqual(['ev-e2e-brief:true'])
 })
 
 test('the hold: the line says where it stays and until when, and the key is named by what it does', async ({ page }) => {
@@ -507,6 +569,18 @@ test('with the experiment off the page is as today: the jobs keep their own row,
   await expect(page.getByTestId('plugin-machine-calendar')).toHaveCount(0)
   await expect(runsOnRows(page)).toHaveCount(1)
   await shot(page, page.getByTestId('plugin-jobs-calendar'), 'off-jobs-row')
+  // The calendar's right-click menu is the one of before, unchanged (review round 2, blocker 4).
+  await page.click('a[href="/calendar"]')
+  const chip = page.locator('.cal-day-col .cal-chip[data-item-id="event:ev-e2e-brief"]').first()
+  await chip.scrollIntoViewIfNeeded()
+  await chip.click({ button: 'right' })
+  const ctx = page.getByTestId('cal-ctx-menu')
+  await expect(ctx).toHaveClass(/\bcal-ctx-menu\b/)
+  await expect(ctx.locator('button[role="menuitem"]', { hasText: 'Hide event' })).toBeVisible()
+  await expect(ctx.locator('[data-menu-key], .wn-context-menu-icon')).toHaveCount(0)
+  await ctx.screenshot({ path: path.join(SHOTS, 'off-context-menu-1512.png') })
+  await page.keyboard.press('Escape')
+  await expect(ctx).toHaveCount(0)
 
   // On: the Machine group's row is the one, and the jobs' row steps aside (its line joins it).
   await page.unroute((url) => url.pathname === '/api/config')
@@ -725,6 +799,8 @@ test('a long list scrolls with the keyboard, fades while more is below, and a lo
   // Capped by the window: it scrolls, and its foot fades while rows are below.
   expect(await menu.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
   await expect(menu).toHaveAttribute('data-more', 'true')
+  await settled(page)
+  await page.screenshot({ path: path.join(SHOTS, 'many-menu-top-1280.png') })
   const inView = (row: Locator) => row.evaluate((el) => {
     const box = el.closest('.machine-picker-menu')!.getBoundingClientRect()
     const r = el.getBoundingClientRect()
@@ -735,6 +811,9 @@ test('a long list scrolls with the keyboard, fades while more is below, and a lo
   await expect(last).toBeFocused()
   expect(await inView(last)).toBe(true)
   await expect(menu).not.toHaveAttribute('data-more', 'true')
+  // At the bottom: the last row and the note under it in view, no fade left.
+  await expect(menu.locator('.machine-menu-note')).toBeInViewport()
+  await page.screenshot({ path: path.join(SHOTS, 'many-menu-bottom-1280.png') })
   await page.keyboard.press('Home')
   const first = page.getByTestId('plugin-runs-on-key-calendar-option-automatic')
   await expect(first).toBeFocused()
@@ -761,7 +840,6 @@ test('a long list scrolls with the keyboard, fades while more is below, and a lo
   } else {
     await page.keyboard.press('Escape')
   }
-  await page.screenshot({ path: path.join(SHOTS, 'many-menu-1280.png') })
 
   // A long machine name: the caret stays in the key, after the words, at 1280 and at 390.
   fake.view = STATES.longName()
@@ -780,6 +858,15 @@ test('a long list scrolls with the keyboard, fades while more is below, and a lo
     expect(fit.inside, `${width}: the caret is inside the key`).toBe(true)
     expect(fit.after, `${width}: the caret is after the words`).toBeGreaterThanOrEqual(3.5)
     expect(fit.onScreen, `${width}: the key is on the screen`).toBe(true)
-    await page.getByTestId('plugin-machine-calendar').screenshot({ path: path.join(SHOTS, `long-name-${width}.png`) })
+    // The whole window once it settled (the phone's drawer slides): the group starts on the screen,
+    // and nothing runs off it sideways (review round 2: the picture was cut on the left).
+    await settled(page)
+    const edges = await page.getByTestId('plugin-machine-calendar').evaluate((el) => ({
+      left: el.getBoundingClientRect().left, right: el.getBoundingClientRect().right, page: document.documentElement.scrollWidth, width: window.innerWidth,
+    }))
+    expect(edges.left, `${width}: the group's left edge`).toBeGreaterThanOrEqual(0)
+    expect(edges.right, `${width}: the group's right edge`).toBeLessThanOrEqual(edges.width + 0.5)
+    expect(edges.page, `${width}: no sideways scroll`).toBeLessThanOrEqual(edges.width)
+    await page.screenshot({ path: path.join(SHOTS, `long-name-${width}.png`) })
   }
 })
