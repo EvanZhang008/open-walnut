@@ -47,7 +47,7 @@ import { keptHostHistoryOf, keptHostHistoryState, shareHistoryBudget, shedKeptHo
 // the session daemon can bundle it; this module re-exports all of it and gives it the logger.
 export * from './history-parse.js';
 import {
-  aboutChildRows, chainFilterMarks, getChainFilterMark, logSkippedRewindCuts, markMessageAbout,
+  aboutChildRows, chainFilterMarks, getChainFilterMark, joinParsedRows, logSkippedRewindCuts, markMessageAbout,
   getOrphanFinishedAgentIds, markOrphanFinishedAgentIds, NO_QUEUE_DEAD_KEYS, parseSessionMessages, parseSessionMessagesYielding, rewindCutsKey, setHistoryParseHooks,
   type PaginationMeta, type ParseSessionMessagesOptions, type RawJsonlLine, type SessionHistoryMessage,
 } from './history-parse.js';
@@ -804,7 +804,8 @@ async function tryIncrementalHistoryRead(
     const tailMessages = parseSessionMessages(merged, {
       chainFilter: { deadUuids: inc.deadUuids, queueDeadKeys: inc.queueDeadKeys },
     });
-    const messages = [...inc.prefixMessages, ...tailMessages];
+    // One join for the two parts: the tail's card lines reach a reply in the prefix, one turn-reply mark.
+    const messages = joinParsedRows(inc.prefixMessages, tailMessages);
     // A turn begun in the prefix gives its asker to the tail's replies (grouped rows: all top level).
     markMessageAbout(messages);
 
@@ -919,7 +920,8 @@ async function rollIncrementalTail(
   return {
     inc: {
       ...st,
-      prefixMessages: [...inc.prefixMessages, ...st.prefixMessages],
+      // Frozen as joined: lines the rolled part gives a prefix reply sit in its frozen copy once.
+      prefixMessages: joinParsedRows(inc.prefixMessages, st.prefixMessages),
       pendingToolIds: [...inc.pendingToolIds, ...st.pendingToolIds],
       deadUuids: inc.deadUuids,
       queueDeadKeys: inc.queueDeadKeys,

@@ -84,7 +84,9 @@ describe('a message the CLI still holds in its queue', () => {
     const served = parse(7)
     const full = parse(LINES.length)
     const revise = collectUnsettledIds(served)
-    expect(revise).toEqual([typedRows(served)[0].msgId])
+    // Its user row; the turn's reply is re-asked too, since a send still queued has not ended
+    // the turn (history-parse.ts markTurnReply).
+    expect(revise.filter((id) => served.find((m) => m.msgId === id)?.role === 'user')).toEqual([typedRows(served)[0].msgId])
     // The waiting row sat at the end of the racy read (it has no place until the
     // CLI takes it), so the anchor names it and no longer resolves: a rebuild.
     expect(served[served.length - 1].queued).toBe(true)
@@ -95,7 +97,7 @@ describe('a message the CLI still holds in its queue', () => {
 
   it('a written or removed enqueue is settled', () => {
     // The user rows: the newest turn's reply is served unsettled for another reason (it can still
-    // gain the lines of a later message of only card lines, history-parse.ts markTurnReplyUnsettled).
+    // gain the lines of a later message of only card lines, history-parse.ts markTurnReply).
     const users = (rows: Array<{ role: string; unsettled?: boolean }>) => rows.filter((m) => m.role === 'user')
     expect(users(parse(LINES.length)).every((m) => !m.unsettled)).toBe(true)
     const dropped = parseSessionMessages([

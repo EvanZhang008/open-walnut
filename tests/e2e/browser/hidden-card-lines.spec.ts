@@ -19,7 +19,8 @@
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { withCssColor } from './css-color'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -105,7 +106,7 @@ async function withReply(page: Page): Promise<void> {
   // hidden lines, after a blank line (history-parse.ts, tests/lib/hidden-lines.test.ts).
   const later = `${hidden}\n\n<walnut-card thread="${ids.shelf}" state="done"/>`
   const at = new Date().toISOString()
-  // The newest turn's reply is served unsettled, as the parse serves it (markTurnReplyUnsettled).
+  // The newest turn's reply is served unsettled, as the parse serves it (history-parse.ts markTurnReply).
   const row = (h: string) => ({ role: 'assistant', text: ANSWER, hidden: h, timestamp: at, msgId: REPLY_ID, unsettled: true })
   reads.full = 0
   reads.later = false
@@ -138,7 +139,8 @@ async function withReply(page: Page): Promise<void> {
     const body = await res.json() as { messages: Array<Record<string, unknown>> }
     body.messages = [...body.messages,
       // Words he only typed: Walnut filed them as a new thread (the row's `threads` hint).
-      { role: 'user', text: ASK, timestamp: at, hints: [{ kind: 'threads', text: `filed as new thread ${ids.shelf}.` }] },
+      // Its thread as the row carries it, for the older line under a message (experiment reply_thread_line).
+      { role: 'user', text: ASK, timestamp: at, hints: [{ kind: 'threads', text: `filed as new thread ${ids.shelf}.` }], thread: { id: ids.shelf, title: SHELF } },
       row(reads.later ? later : hidden),
     ]
     await route.fulfill({ response: res, json: body })
@@ -189,6 +191,43 @@ test('off: no fold under the reply and no id on any card', async ({ page }) => {
   await expect(chat(page).getByTestId('msg-filed-thread')).toHaveCount(0)
   await shot(page, '0-off')
   expect(errors).toEqual([])
+})
+
+test('off, at a phone\'s width: the older thread line under a message keeps the size it had', async ({ page, request }) => {
+  const cfg = await (await request.get('/api/config')).json() as { config?: { experimental?: Record<string, boolean> } }
+  const lineBefore = !!cfg.config?.experimental?.reply_thread_line
+  const lineFlag = async (on: boolean) => {
+    const res = await request.put('/api/config', { data: { experimental: { reply_thread_line: on } } })
+    expect(res.ok(), await res.text()).toBe(true)
+  }
+  await lineFlag(true)
+  try {
+    const errors = await openPage(page, false)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.waitForTimeout(500)
+    const line = chat(page).locator('[data-testid="msg-reply-thread"][data-side="user"]').last()
+    await line.scrollIntoViewIfNeeded()
+    await expect(line).toContainText(SHELF)
+    const link = line.locator('.msg-reply-thread-link')
+    // Its rule as it was before the fold's rows and the filed line took 44 px targets (a button set
+    // `display: inline`, which Chromium computes as inline-block, in the line's own type): none of
+    // the 44 px rule (inline-flex, a 44 px floor) reaches it.
+    const box = await link.evaluate((el) => {
+      const st = getComputedStyle(el)
+      const r = el.getBoundingClientRect()
+      return { display: st.display, minHeight: st.minHeight, minWidth: st.minWidth, height: r.height }
+    })
+    expect(box.display).not.toBe('inline-flex')
+    expect(box.minHeight).toMatch(/^(0px|auto)$/)
+    expect(box.minWidth).toMatch(/^(0px|auto)$/)
+    expect(box.height).toBeLessThan(30)
+    await expect(chat(page).getByTestId('msg-filed-thread')).toHaveCount(0)
+    await expect(reply(page).getByTestId('hidden-lines-fold')).toHaveCount(0)
+    await page.screenshot({ path: `${PROOF}/0b-off-older-line-390${SUFFIX}.png` })
+    expect(errors).toEqual([])
+  } finally {
+    await lineFlag(lineBefore)
+  }
 })
 
 test('on: the fold opens to its thread rows and the raw line, his message says where it was filed, and a click brings a thread into view', async ({ page, context }) => {
@@ -278,6 +317,22 @@ test('on: the fold opens to its thread rows and the raw line, his message says w
   await expect(beds.getByTestId('org-thread-messages')).toHaveCount(0)
   await shot(page, '3-threads-ids-1280x800')
   await shot(page, '3-threads-ids-copied', beds)
+  // The click selected the whole id (the shared copy control's feedback): its words read at 4.5:1
+  // over the selection wash, in both themes.
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(ids.beds)
+  for (const theme of ['light', 'dark'] as const) {
+    const was = await page.evaluate((t) => {
+      const root = document.documentElement
+      const before = root.getAttribute('data-theme')
+      root.setAttribute('data-theme', t)
+      return before
+    }, theme)
+    const selected = await selectedContrast(idValue)
+    if (theme === 'dark') await shot(page, '3-threads-id-selected-dark', beds)
+    await page.evaluate((w) => { if (w === null) document.documentElement.removeAttribute('data-theme'); else document.documentElement.setAttribute('data-theme', w) }, was)
+    expect(selected.styled, `${theme}: the selected id has a colour of its own`).toBe(true)
+    expect(selected.ratio, `${theme}: the selected id's contrast`).toBeGreaterThanOrEqual(4.5)
+  }
   await expectNoTextOverlap(page.getByTestId('org-rail'), 'Threads at 1280 x 800')
   // From the keys: Tab from the head reaches the id, Enter copies it and folds or opens nothing.
   await expect(status).toHaveText('', { timeout: 5_000 })
@@ -285,6 +340,15 @@ test('on: the fold opens to its thread rows and the raw line, his message says w
   await head.focus()
   await page.keyboard.press('Tab')
   await expect(idValue).toBeFocused()
+  // The keys see where they are: the shared 2 px accent ring of a button.
+  const ring = await idValue.evaluate((el) => {
+    const st = getComputedStyle(el)
+    return { style: st.outlineStyle, width: st.outlineWidth, color: st.outlineColor, accent: st.color }
+  })
+  expect(ring.style).toBe('solid')
+  expect(ring.width).toBe('2px')
+  expect(ring.color).toBe(ring.accent)
+  await shot(page, '3-threads-id-focus', beds)
   await page.keyboard.press('Enter')
   await expect(status).toHaveText('Copied')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ids.beds)
@@ -300,7 +364,8 @@ test('on: the fold opens to its thread rows and the raw line, his message says w
   await shot(page, '4-narrow-pane-320', page.getByTestId('org-rail'))
   await page.getByTestId('org-rail').evaluate((e) => { (e as HTMLElement).style.width = '' })
 
-  // A phone's width: the fold under the reply and the Threads cards.
+  // A phone's width: the fold under the reply and the Threads cards, as they look with no key focus.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(500)
   await reply(page).scrollIntoViewIfNeeded().catch(() => {})
@@ -380,4 +445,32 @@ async function expectFingerTargets(places: Array<Array<ReturnType<Page['locator'
   }
   // The fold's 3 links and 4 ids, the filed line's link and id, and the cards' ids.
   expect(measured, 'controls measured').toBeGreaterThanOrEqual(10)
+}
+
+/**
+ * The contrast of an element's selected words over the selection wash (composited over the
+ * backgrounds under it), and whether its `::selection` gives the words a colour of their own.
+ */
+async function selectedContrast(el: Locator): Promise<{ ratio: number; styled: boolean }> {
+  return el.evaluate(withCssColor((toRgba) => (node: Element) => {
+    const parse = (c: string) => { const [r, g, b, a] = toRgba(c); return { r, g, b, a } }
+    const sel = getComputedStyle(node, '::selection')
+    const layers: Array<{ r: number; g: number; b: number; a: number }> = []
+    const wash = parse(sel.backgroundColor)
+    if (wash.a > 0) layers.push(wash)
+    for (let n: Element | null = node; n && !(layers.length && layers[layers.length - 1].a >= 1); n = n.parentElement) {
+      const bg = parse(getComputedStyle(n).backgroundColor)
+      if (bg.a > 0) layers.push(bg)
+    }
+    let base = { r: 255, g: 255, b: 255 }
+    if (layers.length && layers[layers.length - 1].a >= 1) { const l = layers.pop()!; base = { r: l.r, g: l.g, b: l.b } }
+    for (const l of layers.reverse()) base = { r: base.r * (1 - l.a) + l.r * l.a, g: base.g * (1 - l.a) + l.g * l.a, b: base.b * (1 - l.a) + l.b * l.a }
+    const fg = parse(sel.color)
+    const lum = (c: { r: number; g: number; b: number }) => {
+      const f = (v: number) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
+      return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+    }
+    const a = lum(fg), b = lum(base)
+    return { ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), styled: sel.color !== getComputedStyle(node).color }
+  }))
 }

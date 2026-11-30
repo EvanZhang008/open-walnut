@@ -246,7 +246,9 @@ export interface SessionHistoryMessage {
    *  segment; the /history route also marks an Agent/Task row awaiting its late
    *  `bgTaskFinished`, or a tool row awaiting its result. The client re-asks for these ids on its next delta, which
    *  is the only way a prefix synced mid-flight ever gets corrected
-   *  (inc-1785965937858). See src/core/history-delta.ts. */
+   *  (inc-1785965937858). See src/core/history-delta.ts. In a Claude Code transcript parse it
+   *  marks a user row still queued and, on an assistant row, only the newest turn's reply
+   *  (markTurnReply; joinParsedRows keeps it on one row of a joined array). */
   unsettled?: boolean;
   /** A user row still in Claude Code's queue: sent, not yet handed to the model.
    *  It has no place in the conversation yet (the CLI puts it where it takes it),
@@ -519,37 +521,88 @@ export interface ParseSessionMessagesOptions {
 
 /**
  * The row a later message of the turn that is only card lines hands its lines to: the turn's latest
- * assistant row (injected rows, a Stop hook's feedback among them, belong to the turn; his next
- * message starts another). -1 when the turn has none.
+ * top-level assistant row (injected rows, a Stop hook's feedback among them, belong to the turn; his
+ * next message starts another, but not while it still waits in Claude Code's queue; a subagent's
+ * rows are skipped). `at` is -1 when the turn has none; `open` says the turn began before the
+ * first row, so an earlier part of the history may hold it.
  */
-function turnReplyIndex(result: readonly SessionHistoryMessage[]): number {
-  for (let i = result.length - 1; i >= 0; i--) {
-    const row = result[i]!;
-    if (row.role === 'user' && !row.injected) return -1;
-    if (row.role === 'assistant') return i;
+function turnReplyOf(rows: readonly SessionHistoryMessage[], isChild: (i: number) => boolean): { at: number; open: boolean } {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (isChild(i)) continue;
+    const row = rows[i]!;
+    if (row.role === 'user' && !row.injected && !row.queued && !row.unsettled) return { at: -1, open: false };
+    if (row.role === 'assistant') return { at: i, open: false };
   }
-  return -1;
+  return { at: -1, open: true };
+}
+
+const joinLines = (a: string | undefined, b: string): string => (a ? `${a}\n\n${b}` : b);
+
+/**
+ * The row with a dropped message's hidden lines added after its own (a blank line between, the
+ * earlier lines first), as a new object. A row that already ends with them is returned as it is:
+ * the disk cache keeps a joined read's rows, and a prefix resumed from it already holds them.
+ */
+function withHiddenLines(row: SessionHistoryMessage, lines: string): SessionHistoryMessage {
+  const had = row.hidden;
+  if (had === lines || had?.endsWith(`\n\n${lines}`)) return row;
+  return { ...row, hidden: joinLines(had, lines) };
 }
 
 /**
- * Lines a dropped message of the turn hid, added to the `hidden` of the turn's reply (after a blank
- * line, the earlier lines first). No reply in the turn: nothing to carry them, so nothing changes.
+ * Card lines a parse had no row for: a message of only card lines whose turn began before the
+ * parse's first row (the incremental read's tail, its reply in the frozen prefix). Kept beside the
+ * array, as the orphan ids above are; joinParsedRows gives them to the reply in the earlier part.
  */
-function appendHiddenToTurnReply(result: SessionHistoryMessage[], hidden: string): void {
-  const i = turnReplyIndex(result);
-  if (i < 0) return;
-  const row = result[i]!;
-  row.hidden = row.hidden ? `${row.hidden}\n\n${hidden}` : hidden;
+const headHiddenParses = new WeakMap<object, string>();
+/** The card lines `rows` could not hand to a reply of its own (see headHiddenParses). */
+export function getHeadHiddenLines(rows: object): string | undefined {
+  return headHiddenParses.get(rows);
 }
 
 /**
  * The newest turn's reply can still gain lines that way, after a client holds it: it is served
  * `unsettled`, so the client asks for it again by id on its next delta (history-delta.ts) and the
  * fold under it shows them without a reload. Once his next message starts a turn it is settled.
+ * Exactly one assistant row carries the mark: an earlier one that carries it loses it (as a copy
+ * when `copy`, since a joined array shares its rows with arrays that are reused).
  */
-function markTurnReplyUnsettled(result: SessionHistoryMessage[]): void {
-  const i = turnReplyIndex(result);
-  if (i >= 0 && result[i]!.msgId) result[i]!.unsettled = true;
+function markTurnReply(rows: SessionHistoryMessage[], isChild: (i: number) => boolean, copy: boolean): void {
+  const { at } = turnReplyOf(rows, isChild);
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i]!;
+    if (i === at || row.role !== 'assistant' || !row.unsettled) continue;
+    if (copy) { const { unsettled: _settled, ...rest } = row; rows[i] = rest; } else delete row.unsettled;
+  }
+  const reply = at >= 0 ? rows[at]! : undefined;
+  if (reply?.msgId && !reply.unsettled) {
+    if (copy) rows[at] = { ...reply, unsettled: true }; else reply.unsettled = true;
+  }
+}
+
+/**
+ * Two separately parsed runs of one history as one array, `earlier` first: the incremental read's
+ * frozen prefix and its fresh tail, a roll's frozen parts, a fork's ancestors and its own rows.
+ * Every place that puts parses side by side calls this, so the joined rows read as one parse of
+ * the whole would: the card lines `later` could not place (getHeadHiddenLines) go to the turn's
+ * reply in `earlier`, and only the whole array's newest turn reply keeps the turn-reply mark.
+ * Neither input is changed: a row that changes is a copy (the frozen prefix is joined again on
+ * every read, and a roll freezes the copy, so its lines land in the frozen row exactly once).
+ */
+export function joinParsedRows(earlier: readonly SessionHistoryMessage[], later: readonly SessionHistoryMessage[]): SessionHistoryMessage[] {
+  const rows = [...earlier, ...later];
+  const isChild = (i: number): boolean => aboutChildRows.has(rows[i]!);
+  let head = headHiddenParses.get(earlier);
+  const laterHead = headHiddenParses.get(later);
+  if (laterHead) {
+    const turn = turnReplyOf(earlier, isChild);
+    if (turn.at >= 0) rows[turn.at] = withHiddenLines(rows[turn.at]!, laterHead);
+    else if (turn.open) head = joinLines(head, laterHead);
+    // A turn of `earlier` with no reply: nothing carries them, as in one parse.
+  }
+  if (head) headHiddenParses.set(rows, head);
+  markTurnReply(rows, isChild, true);
+  return rows;
 }
 
 /** `result` (cut to `max`) plus `resultChars` when there WAS more — see
@@ -1546,6 +1599,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   // A background agent's notification the CLI began a turn on: hidden, so the next main-lane
   // row says the turn opens there (`opensTurn`, lib/turn-end-marker.ts turnStartsOf).
   let hiddenTurnStart = false;
+  // Card lines of a turn begun before this parse's first row (headHiddenParses).
+  let headHidden: string | undefined;
 
   // Parallel array tracking which parentToolUseId each result entry belongs to
   const resultParentIds: (string | undefined)[] = [];
@@ -1729,8 +1784,14 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // Walnut sent a missing line back) is no row: the reply before it stays the turn's last words.
     // Its lines go to that reply's `hidden`, after the reply's own, so a developer's fold under it
     // shows the session wrote them (2026-11-29); with no earlier reply in the turn they stay dropped.
+    // A turn begun before this parse's first row keeps them beside the array (headHiddenParses).
     if (reply && !reply.text && tools.length === 0 && !thinking && hasCardLine(text)) {
-      if (reply.hidden) appendHiddenToTurnReply(result, reply.hidden);
+      if (reply.hidden) {
+        const turn = turnReplyOf(result, (i) => !!resultParentIds[i]);
+        const row = turn.at >= 0 ? result[turn.at]! : undefined;
+        if (row) row.hidden = withHiddenLines(row, reply.hidden).hidden;
+        else if (turn.open) headHidden = joinLines(headHidden, reply.hidden);
+      }
       continue;
     }
     const opensTurn = hiddenTurnStart && !msg.parentToolUseId;
@@ -1768,7 +1829,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   floatCompactCommands(result, resultParentIds);
   floatQueuedRows(result, resultParentIds);
   markMessageAbout(result, resultParentIds);
-  markTurnReplyUnsettled(result);
+  markTurnReply(result, (i) => !!resultParentIds[i], false);
 
   // Group inline subagent children (e.g. Agent tool calls from Claude Code).
   // Unlike Task tools (which have separate JSONL files), Agent children are inline
@@ -1800,6 +1861,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   // 'auto' chain walks mark their result so the full-read path can log/degrade
   // and seedIncrementalState can reuse the exact set for its segment parses.
   if (chainMark) chainFilterMarks.set(grouped, chainMark);
+  if (headHidden) headHiddenParses.set(grouped, headHidden);
   return grouped;
 }
 

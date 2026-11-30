@@ -261,6 +261,10 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   message he only typed says under it where Walnut filed it ("New thread" or "Filed under", read from
   its `threads` hint). A message of nothing but card lines stays no row; its lines join the `hidden`
   lines of the turn's reply before it (`src/core/history-parse.ts`), so the fold shows them too.
+  The newest turn's reply is served unsettled, so an open chat asks for it again and gets them
+  without a reload. Where a history is joined from parses (the incremental read's frozen prefix
+  and its tail, a tail roll, a fork's ancestors), `joinParsedRows` gives the later part's lines to
+  the reply in the earlier part on a copy, once, and leaves the mark on the newest reply only.
 - **What sessions are told.** Only with the switch on: the kept rule in the always-loaded prompt is
   `THREADS_TAG_RULE` (724 bytes more than `THREADS_KEPT_RULE`), which a running session hears through
   the instruction notice, and the `threads` hint on each filed message of his ends with the line for

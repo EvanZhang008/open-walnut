@@ -12,6 +12,7 @@ import { log } from '../../logging/index.js'
 import { getSessionByClaudeId } from '../session-tracker.js'
 import { rewriteHistoryRemoteImages, type SessionHistoryMessage } from '../session-history.js'
 import type { SessionRecord } from '../types.js'
+import { joinParsedRows } from '../history-parse.js'
 
 export interface ForkPrefix {
   messages: SessionHistoryMessage[]
@@ -55,7 +56,8 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string): 
       : src.messages
     return { messages, windowed: !!src.windowed, finishedAgentIds: src.finishedAgentIds ?? [] }
   }))
-  let messages = fetched.flatMap((f) => f.messages)
+  // Each ancestor is its own parse: joined as one, so only the newest turn reply keeps its mark.
+  let messages = fetched.reduce<SessionHistoryMessage[]>((rows, f) => joinParsedRows(rows, f.messages), [])
   // A rewound session IS a fork, so its parent's FULL transcript came in above, including the
   // turns the human rewound away (the parent's JSONL is never edited). Cut them here.
   if (record.rewoundAtMessageUuid) {
@@ -110,5 +112,5 @@ export function joinForkPrefix(prefix: readonly SessionHistoryMessage[], own: Se
   const headIds = new Set(prefix.slice(0, 3).map((m) => m.msgId).filter(Boolean))
   if (own.slice(0, 3).some((m) => m.msgId && headIds.has(m.msgId))) return { messages: own }
   if (prefix.length === 0) return { messages: own }
-  return { messages: [...prefix, ...own], forkBoundaryIndex: prefix.length }
+  return { messages: joinParsedRows(prefix, own), forkBoundaryIndex: prefix.length }
 }

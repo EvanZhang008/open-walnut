@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { hiddenLinesOf, splitInternalLines } from '../../src/lib/internal-lines.js'
 import { stripTurnMarker, NO_ACTION_TAG } from '../../src/lib/turn-end-marker.js'
-import { parseSessionMessages } from '../../src/core/history-parse.js'
+import { getHeadHiddenLines, joinParsedRows, parseSessionMessages, type SessionHistoryMessage } from '../../src/core/history-parse.js'
 import { shownAcpMessages } from '../../src/providers/acp-journal-projector.js'
 import { collectRequestedRevisions } from '../../src/core/history-delta.js'
 import { applyRevisedMessages, collectUnsettledIds } from '../../web/src/hooks/history-anchor'
@@ -185,5 +185,59 @@ describe('a later message of only card lines reaches a reply the client already 
     const next = { type: 'user', uuid: 'u-3', parentUuid: 'a-2', timestamp: '2026-11-29T02:00:04.000Z', ...base, message: { role: 'user', content: 'thanks' } }
     const rows = parse([...head, ...later, next])
     expect(rows.find((m) => m.msgId === 'msg_1')!.unsettled).toBeUndefined()
+  })
+})
+
+// Every place that puts two parses side by side (the incremental read's prefix and tail, a roll,
+// a fork's ancestors and its own rows) joins them with joinParsedRows, so they read as one parse.
+describe('joinParsedRows', () => {
+  const base = { sessionId: 's-4', cwd: '/w', version: '2.1.0' }
+  const CARD = '<walnut-card thread="th-a1b2c3d4e5f6" state="answered"/>'
+  const line = (uuid: string, at: number, parent: string | null, role: 'user' | 'assistant', body: string, id?: string, extra: object = {}) => ({
+    type: role, uuid, parentUuid: parent, timestamp: `2026-11-29T03:00:0${at}.000Z`, ...base, ...extra,
+    message: role === 'user' ? { role, content: body } : { id, role, content: [{ type: 'text', text: body }] },
+  })
+  const parse = (lines: object[]) => parseSessionMessages(lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  const earlierLines = [line('u-1', 0, null, 'user', 'lay out the beds'), line('a-1', 1, 'u-1', 'assistant', 'Rows along the fence.', 'msg_1')]
+
+  it('gives the later part\'s card lines to the reply in the earlier part, as a copy, once', () => {
+    const earlier = parse(earlierLines)
+    const later = parse([line('a-2', 2, 'a-1', 'assistant', CARD, 'msg_2')])
+    expect(later).toHaveLength(0)
+    expect(getHeadHiddenLines(later)).toBe(CARD)
+    const joined = joinParsedRows(earlier, later)
+    expect(joined.find((m) => m.msgId === 'msg_1')!.hidden).toBe(CARD)
+    expect(earlier.find((m) => m.msgId === 'msg_1')!.hidden).toBeUndefined()
+    // Joined again from a prefix that already holds them (the disk cache kept a joined read): once.
+    expect(joinParsedRows(joined, later).find((m) => m.msgId === 'msg_1')!.hidden).toBe(CARD)
+    // The same as one parse of both runs.
+    expect(joined.find((m) => m.msgId === 'msg_1')!.hidden).toBe(parse([...earlierLines, line('a-2', 2, 'a-1', 'assistant', CARD, 'msg_2')]).find((m) => m.msgId === 'msg_1')!.hidden)
+  })
+
+  it('a turn the earlier part closed without a reply drops them, as one parse does', () => {
+    const earlier = parse([...earlierLines, line('u-2', 2, 'a-1', 'user', 'and the shelf?')])
+    const joined = joinParsedRows(earlier, parse([line('a-2', 3, 'u-2', 'assistant', CARD, 'msg_2')]))
+    expect(joined.some((m) => m.hidden)).toBe(false)
+  })
+
+  it('hands them on when neither part holds the turn\'s reply yet', () => {
+    const lines = parse([line('a-2', 2, 'a-1', 'assistant', CARD, 'msg_2')])
+    expect(getHeadHiddenLines(joinParsedRows([], lines))).toBe(CARD)
+  })
+
+  it('leaves one turn-reply mark, on the newest reply, without changing either part', () => {
+    const earlier = parse(earlierLines)
+    const later = parse([line('u-2', 2, 'a-1', 'user', 'and the shelf?'), line('a-2', 3, 'u-2', 'assistant', 'Painted.', 'msg_2')])
+    expect(earlier.find((m) => m.msgId === 'msg_1')!.unsettled).toBe(true)
+    const joined = joinParsedRows(earlier, later)
+    expect(joined.filter((m) => m.unsettled).map((m) => m.msgId)).toEqual(['msg_2'])
+    expect(earlier.find((m) => m.msgId === 'msg_1')!.unsettled, 'the earlier part is shared, never changed').toBe(true)
+  })
+
+  it('keeps a queued user row\'s own unsettled mark; a send still queued has not ended the turn', () => {
+    const queued: SessionHistoryMessage = { role: 'user', text: 'one more', msgId: 'queue-1', unsettled: true, queued: true }
+    const joined = joinParsedRows(parse(earlierLines), [queued])
+    expect(joined.find((m) => m.msgId === 'queue-1')!.unsettled).toBe(true)
+    expect(joined.find((m) => m.msgId === 'msg_1')!.unsettled).toBe(true)
   })
 })

@@ -54,7 +54,7 @@ export function FiledThreadLine({ hints }: { hints: Parameters<typeof filedRow>[
   const row = useMemo(() => (on ? filedRow(hints, host?.threads ?? null) : null), [on, hints, host?.threads]);
   if (!row) return null;
   return (
-    <div className="msg-reply-thread is-user" data-testid="msg-filed-thread" data-card-thread={row.thread.id} data-how={row.how} data-gone={row.thread.gone ? 'true' : undefined}>
+    <div className="msg-reply-thread is-user msg-filed-thread" data-testid="msg-filed-thread" data-card-thread={row.thread.id} data-how={row.how} data-gone={row.thread.gone ? 'true' : undefined}>
       <span className="msg-filed-how">{`${FILED_WORDS[row.how]} `}</span>
       <ThreadOpenLink thread={row.thread} title={row.title} testId="msg-filed-thread-open" />
       {row.titled && <ThreadIdMark id={row.thread.id} lead always />}
