@@ -79,8 +79,32 @@ async function call(fetchImpl, token, method, url, body) {
   const text = await res.text()
   let json = null
   try { json = JSON.parse(text) } catch { /* not JSON */ }
-  if (!res.ok) throw new Error(`${method} ${url.replace(API, '')}: ${res.status} ${json?.error?.message ?? text.slice(0, 300)}`)
+  if (!res.ok) {
+    // The details say which requirement, when the store names one: kept in the log.
+    const details = json?.error?.details ? ` ${JSON.stringify(json.error.details).slice(0, 600)}` : ''
+    const err = new Error(`${method} ${url.replace(API, '')}: ${res.status} ${json?.error?.message ?? text.slice(0, 300)}${details}`)
+    err.status = res.status
+    throw err
+  }
   return json ?? {}
+}
+
+/**
+ * Submit the uploaded draft. Right after an upload the store can refuse it with a 400 "does not
+ * meet the requirements" while it still checks the new package: 2026-11-30, 0.6.39 was refused
+ * at once, and the same draft submitted fine later the same day. A 400 is tried again after each
+ * wait in `waits`; anything else, or the last 400, is the error.
+ */
+export async function publishDraft(publishOnce, waits = [30_000, 120_000, 300_000], sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
+  for (let i = 0; ; i++) {
+    try {
+      return await publishOnce()
+    } catch (err) {
+      if (err?.status !== 400 || i >= waits.length) throw err
+      console.log(`extension-store-publish: the store refused the submit (${err.message}); again in ${Math.round(waits[i] / 1000)} s`)
+      await sleep(waits[i])
+    }
+  }
 }
 
 async function main() {
@@ -122,7 +146,7 @@ async function main() {
       state = (await call(fetch, token, 'GET', `${base}:fetchStatus`)).lastAsyncUploadState
     }
     if (state !== 'SUCCEEDED') throw new Error(`upload ended ${state}: ${JSON.stringify(up).slice(0, 400)}`)
-    const pub = await call(fetch, token, 'POST', `${base}:publish`)
+    const pub = await publishDraft(() => call(fetch, token, 'POST', `${base}:publish`))
     console.log(`extension-store-publish: ${version} submitted for review (${pub.state ?? JSON.stringify(pub).slice(0, 200)})`)
     return 0
   } finally {

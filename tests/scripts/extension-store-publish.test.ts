@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { generateKeyPairSync, createVerify } from 'node:crypto'
 // @ts-expect-error a plain .mjs script
-import { accessToken, compareVersions, decide, publishedVersion } from '../../scripts/extension-store-publish.mjs'
+import { accessToken, compareVersions, decide, publishDraft, publishedVersion } from '../../scripts/extension-store-publish.mjs'
 
 const published = (v: string) => ({ publishedItemRevisionStatus: { state: 'PUBLISHED', distributionChannels: [{ deployPercentage: 100, crxVersion: v }] } })
 
 describe('extension-store-publish', () => {
+  it('a submit the store refuses right after the upload (400) is tried again; other errors and the last 400 fail', async () => {
+    const refused = Object.assign(new Error('POST :publish: 400 Your submission does not meet the requirements'), { status: 400 })
+    const slept: number[] = []
+    let n = 0
+    const ok = await publishDraft(async () => { if (n++ < 2) throw refused; return { state: 'PENDING_REVIEW' } }, [1, 2, 3], async (ms: number) => { slept.push(ms) })
+    expect(ok).toEqual({ state: 'PENDING_REVIEW' })
+    expect(slept).toEqual([1, 2])
+    await expect(publishDraft(async () => { throw refused }, [1], async () => {})).rejects.toThrow(/400/)
+    const denied = Object.assign(new Error('403'), { status: 403 })
+    let tries = 0
+    await expect(publishDraft(async () => { tries++; throw denied }, [1, 2], async () => {})).rejects.toThrow('403')
+    expect(tries).toBe(1)
+  })
+
   it('compares versions the way Chrome does', () => {
     expect(compareVersions('0.6.36', '0.6.33')).toBe(1)
     expect(compareVersions('0.6.33', '0.6.33.0')).toBe(0)
