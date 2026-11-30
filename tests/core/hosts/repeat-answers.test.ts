@@ -66,27 +66,30 @@ describe('request log: a repeated final answer', () => {
   })
 })
 
+/** One host call through the request logger and the refusal mark: its warn and info lines, and the `repeats` its answer carries. */
+function fire(status: number, opId: string | undefined, url = '/api/v1/hosts/clouddev/exec', code = status === 429 ? 'busy' : 'exec_grant_required', body: unknown = { command: `echo ${opId ?? 'none'}` }, sid = ''): { warn: number; info: number; repeats?: unknown } {
+  const warn = vi.spyOn(log.web, 'warn')
+  const info = vi.spyOn(log.web, 'info')
+  const res = new EventEmitter() as unknown as Response & EventEmitter
+  ;(res as unknown as { statusCode: number }).statusCode = status
+  const sent: Record<string, string> = {}
+  ;(res as unknown as Record<string, unknown>).setHeader = (name: string, value: string) => { sent[name.toLowerCase()] = value; return res }
+  ;(res as unknown as Record<string, unknown>).getHeader = (name: string) => sent[name.toLowerCase()]
+  const headers: Record<string, string> = { ...(opId ? { 'x-walnut-op-id': opId } : {}), ...(sid ? { 'x-walnut-caller-sid': sid } : {}) }
+  const req = { method: 'POST', originalUrl: url, path: url, query: {}, headers, body } as unknown as Request
+  requestLogger(req, res, () => {})
+  const data: Record<string, unknown> = {}
+  markHostRefusalRepeat(req, res, { status, code, data })
+  res.emit('finish')
+  const mine = (calls: unknown[][]) => calls.filter(([m]) => String(m).startsWith(`POST ${url} `)).length
+  const out = { warn: mine(warn.mock.calls), info: mine(info.mock.calls), ...('repeats' in data ? { repeats: data.repeats } : {}) }
+  vi.restoreAllMocks()   // each call counts only its own lines
+  return out
+}
+
 describe('request log: a busy call asked again under its op id', () => {
   // 2026-11-23: eight host_exec calls the land link relay sent to clouddev waited for a slot, each
   // asked again by the gateway under its own op id about every 5 s: 92 warn lines in ten minutes.
-  function fire(status: number, opId: string | undefined, url = '/api/v1/hosts/clouddev/exec', code = status === 429 ? 'busy' : 'exec_grant_required'): { warn: number; info: number } {
-    const warn = vi.spyOn(log.web, 'warn')
-    const info = vi.spyOn(log.web, 'info')
-    const res = new EventEmitter() as unknown as Response & EventEmitter
-    ;(res as unknown as { statusCode: number }).statusCode = status
-    const sent: Record<string, string> = {}
-    ;(res as unknown as Record<string, unknown>).setHeader = (name: string, value: string) => { sent[name.toLowerCase()] = value; return res }
-    ;(res as unknown as Record<string, unknown>).getHeader = (name: string) => sent[name.toLowerCase()]
-    const headers: Record<string, string> = opId ? { 'x-walnut-op-id': opId } : {}
-    const req = { method: 'POST', originalUrl: url, path: url, query: {}, headers } as unknown as Request
-    requestLogger(req, res, () => {})
-    markHostRefusalRepeat(req, res, { code, data: {} })
-    res.emit('finish')
-    const mine = (calls: unknown[][]) => calls.filter(([m]) => String(m).startsWith(`POST ${url} `)).length
-    const out = { warn: mine(warn.mock.calls), info: mine(info.mock.calls) }
-    vi.restoreAllMocks()   // each call counts only its own lines
-    return out
-  }
 
   it('the first refusal of a call is a warn line, each resend of it is info', () => {
     expect(fire(429, 'oc-a-0')).toEqual({ warn: 1, info: 0 })
@@ -96,11 +99,9 @@ describe('request log: a busy call asked again under its op id', () => {
     expect(fire(429, 'oc-a-0', '/api/v1/hosts/clouddev/http')).toEqual({ warn: 1, info: 0 })
   })
 
-  it('a call with no op id, and a refusal that is not busy, stay a warn each', () => {
+  it('a busy call with no op id, and any other 429, stay a warn each: a slot may be free next time', () => {
     expect(fire(429, undefined)).toEqual({ warn: 1, info: 0 })
     expect(fire(429, undefined)).toEqual({ warn: 1, info: 0 })
-    expect(fire(403, 'oc-c-0')).toEqual({ warn: 1, info: 0 })
-    expect(fire(403, 'oc-c-0')).toEqual({ warn: 1, info: 0 })
     // A 429 of another kind is no busy resend: a warn each.
     expect(fire(429, 'oc-d-0', undefined, 'throttled')).toEqual({ warn: 1, info: 0 })
     expect(fire(429, 'oc-d-0', undefined, 'throttled')).toEqual({ warn: 1, info: 0 })
@@ -116,6 +117,49 @@ describe('request log: a busy call asked again under its op id', () => {
       for (const m of text.matchAll(/(\w+):\s*429\b/g)) expect(m[1], f).toBe('busy')
     }
     expect(new Set(sites)).toEqual(new Set(['host-copy.ts', 'host-exec.ts', 'host-http.ts', 'host-mcp.ts']))
+  })
+})
+
+describe('request log: the same request refused the same way again', () => {
+  // 2026-11-30: a session's wait loop on another Mac asked host_exec on this Mac every minute to look
+  // at a file in ~/Downloads; each call (its own op id and run id) was refused 409 may_prompt, a warn
+  // line each, until the log-spike alarm rang.
+  const url = '/api/v1/hosts/__local__/exec'
+  const poll = (jobId: string, command = 'ls -l ~/Downloads/Xcode.xip', sid = 'sid-a') =>
+    fire(409, `oc-${jobId}-0`, url, 'may_prompt', { command, job_id: `hx-${jobId}`, wait_ms: 15000 }, sid)
+
+  it('the first refusal is a warn line; each repeat of it is info and says how many came before', () => {
+    expect(poll('1')).toEqual({ warn: 1, info: 0 })
+    expect(poll('2')).toEqual({ warn: 0, info: 1, repeats: 1 })
+    expect(poll('3')).toEqual({ warn: 0, info: 1, repeats: 2 })
+  })
+
+  it('another command, another caller, another route or another refusal is its own signal', () => {
+    expect(poll('1')).toEqual({ warn: 1, info: 0 })
+    expect(poll('2', 'ls -l ~/Documents')).toEqual({ warn: 1, info: 0 })
+    expect(poll('3', undefined, 'sid-b')).toEqual({ warn: 1, info: 0 })
+    const same = { command: 'ls -l ~/Downloads/Xcode.xip', wait_ms: 15000 }
+    expect(fire(409, 'oc-4-0', '/api/v1/hosts/clouddev/exec', 'may_prompt', { ...same, job_id: 'hx-4' }, 'sid-a')).toEqual({ warn: 1, info: 0 })
+    expect(fire(409, 'oc-5-0', url, 'makes_sound', { ...same, job_id: 'hx-5' }, 'sid-a')).toEqual({ warn: 1, info: 0 })
+  })
+
+  it('every refusal code a host call answers, other than a 429, is quieted on repeat (the class)', () => {
+    // Every 4xx code thrown in src/core/hosts and every daemon code mapped to one: a new code joins by itself.
+    const codes = new Set<string>()
+    const dir = path.join(ROOT, 'src/core/hosts')
+    for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.ts'))) {
+      const text = fs.readFileSync(path.join(dir, f), 'utf8')
+      for (const m of text.matchAll(/new HostExecError\([^\n]*?,\s*(4\d\d)\s*,\s*'([a-z_]+)'/g)) if (m[1] !== '429') codes.add(m[2]!)
+    }
+    const table = read('src/core/hosts/host-exec.ts').match(/const DAEMON_STATUS[^{]*\{([^}]*)\}/)?.[1] ?? ''
+    for (const m of table.matchAll(/(\w+):\s*(4\d\d)\b/g)) if (m[2] !== '429') codes.add(m[1]!)
+    expect(codes).toContain('may_prompt')
+    expect(codes).toContain('cwd_missing')
+    for (const code of codes) {
+      const body = { command: `true # ${code}` }
+      expect(fire(409, 'oc-x-0', url, code, { ...body, job_id: 'hx-x' }, 'sid-class'), code).toEqual({ warn: 1, info: 0 })
+      expect(fire(409, 'oc-y-0', url, code, { ...body, job_id: 'hx-y' }, 'sid-class'), code).toEqual({ warn: 0, info: 1, repeats: 1 })
+    }
   })
 })
 
@@ -167,7 +211,8 @@ describe('the class: answers about an id with no run', () => {
     const dir = path.join(ROOT, 'src/web/routes')
     const routes = fs.readdirSync(dir).filter((n) => n.endsWith('.ts') && /instanceof HostExecError/.test(fs.readFileSync(path.join(dir, n), 'utf8')))
     expect(routes.length).toBeGreaterThan(0)
-    for (const r of routes) expect(fs.readFileSync(path.join(dir, r), 'utf8'), r).toMatch(/markHostRefusalRepeat\(req, res, err\)/)
+    // Marked before the answer goes out, and the answer carries err.data, so a repeat's `repeats` reaches the caller.
+    for (const r of routes) expect(fs.readFileSync(path.join(dir, r), 'utf8'), r).toMatch(/markHostRefusalRepeat\(req, res, err\)\s*\n\s*res\.status\(err\.status\)\.json\(\{[^}]*\.\.\.err\.data/)
   })
 
   it('a lost answer\'s hint says unknown_job is final and names the call that converges', () => {

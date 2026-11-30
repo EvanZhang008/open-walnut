@@ -16,8 +16,8 @@
  */
 import type { Request, Response } from 'express'
 import { noteFinalAnswer } from '../../core/hosts/repeat-answers.js'
-import { markRepeatAnswer } from '../middleware/handled-failure.js'
-import { callerOf, routeOf, sendVaultRefusal } from './vault-answer.js'
+import { callerOf, markRepeatAnswer, routeOf } from '../middleware/handled-failure.js'
+import { sendVaultRefusal } from './vault-answer.js'
 
 interface Refusal { status: number; message: string; code: string; extra: Record<string, unknown> }
 

@@ -14,9 +14,7 @@
  */
 import type { Request, Response } from 'express'
 import { noteFinalAnswer } from '../../core/hosts/repeat-answers.js'
-import { markRepeatAnswer } from '../middleware/handled-failure.js'
-import { requestOrigin } from '../middleware/request-origin.js'
-import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
+import { callerOf, markRepeatAnswer, routeOf } from '../middleware/handled-failure.js'
 import { UNLOCK_WAIT_NEXT } from '../../core/vault/open-trigger.js'
 
 /**
@@ -35,22 +33,6 @@ export const VAULT_STATE_CODES: ReadonlySet<string> = new Set([
   'agent_rate', // releases to this task are rate limited for a window
   'too_many_asks', // this task's asks already wait for the person
 ])
-
-function header(req: Request, name: string): string {
-  const raw = req.headers[name]
-  const v = Array.isArray(raw) ? raw[0] : raw
-  return typeof v === 'string' ? v.trim().slice(0, 120) : ''
-}
-
-/** Who asked, as far as a repeat count tells callers apart: the calling session, else its kind, else where from. */
-export function callerOf(req: Request): string {
-  return header(req, 'x-walnut-caller-sid') || header(req, CALLER_KIND_HEADER) || requestOrigin(req)
-}
-
-/** The route's path, without its query. */
-export function routeOf(req: Request): string {
-  return String(req.originalUrl ?? req.url ?? '').split('?')[0]!
-}
 
 /** Mark `res` a repeat answer when `code` is a state answer this caller already got from this route. */
 export function markVaultStateRepeat(res: Response, code: unknown): void {

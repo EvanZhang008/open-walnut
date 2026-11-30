@@ -13,7 +13,10 @@
  * relay, and so a test can read it off the response.
  */
 import type { Request, Response } from 'express'
+import { createHash } from 'node:crypto'
 import { noteFinalAnswer } from '../../core/hosts/repeat-answers.js'
+import { requestOrigin } from './request-origin.js'
+import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 
 export const HANDLED_FAILURE_HEADER = 'x-walnut-handled-failure'
 
@@ -50,20 +53,61 @@ export function markRepeatAnswerIf(res: Response, data: Record<string, unknown>)
   if (typeof data.repeats === 'number' && data.repeats > 0) markRepeatAnswer(res)
 }
 
+/** Who asked, as far as a repeat count tells callers apart: the calling session, else its kind, else where from. */
+export function callerOf(req: Pick<Request, 'headers'> & { socket?: { remoteAddress?: string; localPort?: number } }): string {
+  return header(req, 'x-walnut-caller-sid') || header(req, CALLER_KIND_HEADER) || requestOrigin(req)
+}
+
+/** The route's path, without its query. */
+export function routeOf(req: Pick<Request, 'originalUrl' | 'url'>): string {
+  return String(req.originalUrl ?? req.url ?? '').split('?')[0]!
+}
+
+function header(req: Pick<Request, 'headers'>, name: string): string {
+  const raw = req.headers[name]
+  const v = Array.isArray(raw) ? raw[0] : raw
+  return typeof v === 'string' ? v.trim().slice(0, 120) : ''
+}
+
 /**
- * The mark for a host route's refusal (host_exec, host_mcp_call, host_http, host_copy): a repeat
- * the answer's data counts (above), or a 429 "no slot free, nothing ran" for an op call that was
- * already refused that way. A busy call is asked again under its own op id (`x-walnut-op-id`):
- * the host's gateway resends it every few seconds until its time runs out (gateway-core.ts
- * busyRelayAgainMs), and each resend waits about 4 s for a slot first. 2026-11-23: the land link
- * relay's runs on clouddev filled its task's four places for ten minutes, and eight waiting calls
- * logged 92 warn lines, about twelve each, until the log-spike alarm rang. The first refusal of a
- * call is the signal (warn); its resends log at info, so a call that stays stuck reads as one warn
- * until an hour passes with no resend. A call with no op id stays a warn each.
+ * Body fields that differ on every call of the same request: the run id the walnut CLI picks for
+ * each host_exec call (a poll loop sends a new one each time, for the same command).
  */
-export function markHostRefusalRepeat(req: Pick<Request, 'method' | 'path' | 'headers'>, res: Response, err: { code: string; data: Record<string, unknown> }): void {
-  markRepeatAnswerIf(res, err.data)
-  const opId = req.headers['x-walnut-op-id']
-  if (err.code !== 'busy' || typeof opId !== 'string' || !opId) return
-  if (noteFinalAnswer(`busy\u0000${req.method} ${req.path}\u0000${opId.slice(0, 80)}`) > 0) markRepeatAnswer(res)
+const PER_CALL_FIELDS = new Set(['job_id'])
+
+/** The request as a repeat count compares it: its body without the per-call fields, hashed. */
+function requestPrint(body: unknown): string {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return ''
+  const kept = Object.entries(body as Record<string, unknown>).filter(([k]) => !PER_CALL_FIELDS.has(k)).sort(([a], [b]) => a.localeCompare(b))
+  return createHash('sha1').update(JSON.stringify(kept)).digest('hex').slice(0, 16)
+}
+
+/**
+ * The mark for a host route's refusal (host_exec, host_mcp_call, host_http, host_copy). Three kinds:
+ *  - an answer whose own place counts its repeats (an unknown job or copy: `data.repeats`, above);
+ *  - a 429 "no slot free, nothing ran" for an op call that was already refused that way. A busy
+ *    call is asked again under its own op id (`x-walnut-op-id`): the host's gateway resends it
+ *    every few seconds until its time runs out (gateway-core.ts busyRelayAgainMs). 2026-11-23: the
+ *    land link relay's runs on clouddev filled its task's four places for ten minutes, and eight
+ *    waiting calls logged 92 warn lines until the log-spike alarm rang. A busy call with no op id,
+ *    and any other 429, stays a warn each: a slot may be free next time, so a new call is not the
+ *    same answer;
+ *  - any other refusal (may_prompt, makes_sound, cwd_missing, a grant refusal...): Walnut decided it
+ *    from the request alone, so the same caller sending the same request (its body, less the run id
+ *    each call picks) gets the same answer. 2026-11-30: a session's wait loop on another Mac asked
+ *    host_exec every minute to look at a file in ~/Downloads, a folder macOS guards; each call was
+ *    refused may_prompt, a warn line each, until the log-spike alarm rang.
+ * The first answer is the signal (warn); its repeats within the hour log at info and carry
+ * `repeats` (the refusals of it before this one), so a loop reading its answer can tell it is stuck.
+ */
+export function markHostRefusalRepeat(req: Pick<Request, 'method' | 'path' | 'headers'> & { body?: unknown }, res: Response, err: { status?: number; code: string; data: Record<string, unknown> }): void {
+  if (typeof err.data.repeats === 'number') { markRepeatAnswerIf(res, err.data); return }
+  if (err.code === 'busy' || err.status === 429) {
+    const opId = req.headers['x-walnut-op-id']
+    if (err.code !== 'busy' || typeof opId !== 'string' || !opId) return
+    if (noteFinalAnswer(`busy\u0000${req.method} ${req.path}\u0000${opId.slice(0, 80)}`) > 0) markRepeatAnswer(res)
+    return
+  }
+  const repeats = noteFinalAnswer(`refusal\u0000${req.method} ${req.path}\u0000${callerOf(req)}\u0000${err.code}\u0000${requestPrint(req.body)}`)
+  if (repeats > 0) { err.data.repeats = repeats; markRepeatAnswer(res) }
 }
