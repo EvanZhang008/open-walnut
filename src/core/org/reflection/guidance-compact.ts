@@ -2,77 +2,89 @@
  * A full team guidance is made room in by the reflection itself (2026-11-26, Walnut VP: with the hint's
  * room spent, lessons waited and the VPs compacted the file by hand every day, one for the third time).
  * One model call proposes edits to the lines the reflection wrote (never a line the user wrote himself):
- * two lines close in subject said as ONE, or one long line said in fewer words, each keeping every point,
- * condition and example. Each edit is checked on its own: by rule (it frees room, keeps most of each old
- * line's words, same language, the injection screen) and by a second call that names the edits that lost
- * a point (a model rewriting many lines at once changed their meaning, guidance-align.ts). A refused edit
- * is named with its reason in the next call. The old lines are kept in the day record, the undo; the
- * waiting lessons then go in by the backfill. At most COMPACT_CALLS_PER_DAY_MAX edit calls a day, each with one
- * check call. A new line passes the step check as any line the reflection writes.
+ * lines on one subject (two or more) said as ONE general rule, or one long line said as the rule it
+ * states. Since 2026-11-30 an edit generalizes instead of keeping everything (the user: "You must
+ * generalize it"; one node's list had grown to 41 lines and 15.6 KB, of which sessions read the first
+ * 3,600 characters, because each edit had to keep every point, example, name and number): the
+ * incident's detail goes, the rule stays. It also runs with no lesson waiting whenever the list is over
+ * what the sessions read, so a long file comes down within a few days without a person.
+ * Each edit is checked on its own: by rule (it frees room, shares words with each old line above a low
+ * floor, same language, the injection screen) and by a second call that names an edit a reader would
+ * follow against an old rule, one that drops a distinct rule, or one that joins rules of no common
+ * subject (a model rewriting many lines at once changed their meaning, guidance-align.ts); dropped
+ * examples and detail are no loss. A refused edit is named with its reason in the next call. The old
+ * lines are kept in the day record, the undo; waiting lessons then go in by the backfill. At most
+ * COMPACT_CALLS_PER_DAY_MAX edit calls a day, each with one check call. A new line passes the step check
+ * as any line the reflection writes.
  */
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote } from './judge.js';
 import { screenSkillWrite } from '../../memory-safety.js';
-import { appendDayNote, mergeTwoGuidanceLines, readGuidance, replaceGuidanceLine, type GuidanceLine } from './records.js';
+import { appendDayNote, readGuidance, replaceGuidanceLines, type GuidanceLine } from './records.js';
 import { localDate, readReflectionState, updateReflectionState } from './state.js';
 import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
-import { MERGED_LINE_MAX, kept, reflectionsOwn, type MergeDeps } from './guidance-merge.js';
+import { kept, mostlyCjk, reflectionsOwn, type MergeDeps } from './guidance-merge.js';
+import { GUIDANCE_LINE_MAX } from './guidance-budget.js';
 
-export const COMPACT_CALLS_PER_DAY_MAX = 4;
-/** Room below this, with lessons waiting, is made (the tidy's own threshold, guidance-tidy.ts TIDY_ROOM_MIN). */
+/**
+ * Edit calls a day. 12 since 2026-11-30 (4 before): with each edit call making up to COMPACT_EDITS_MAX
+ * edits, a 41-line file comes inside the hint in about three days even when most edits are refused.
+ */
+export const COMPACT_CALLS_PER_DAY_MAX = 12;
+/** Room below this, with lessons waiting or the list over the room, is made (the tidy's own threshold, guidance-tidy.ts TIDY_ROOM_MIN). */
 export const COMPACT_ROOM_MIN = 200;
 /** Edits one call may propose (2026-11-26 replay on the real files: the fullest was 450 over, and a pair freed 7 to 35 characters). */
 export const COMPACT_EDITS_MAX = 8;
+/** Lines one edit may say as one general rule. */
+export const COMPACT_EDIT_LINES_MAX = 6;
 /**
- * The edit call's answer room: up to COMPACT_EDITS_MAX lines of up to MERGED_LINE_MAX characters (2026-11-26 on
+ * The edit call's answer room: up to COMPACT_EDITS_MAX lines of up to GUIDANCE_LINE_MAX characters (2026-11-26 on
  * production: at the default 3000 tokens, eight Chinese edits were cut off and the answer read as no JSON).
  */
 export const COMPACT_MAX_TOKENS = 8000;
 /** An edit frees at least this many characters, or it is no room made. */
 const FREES_MIN = 12;
 /**
- * Each old line keeps this share of its content words in the new line. Lower than a lesson merge's
- * (guidance-merge.ts KEEP_OLD_MIN): saying a line in fewer words cuts words, and in Chinese every
- * rewording moves character pairs. The meaning is held by the check call (COMPACT_CHECK_SYSTEM).
+ * The share of the new line's content words found in the old lines together (guidance-merge.ts `kept`).
+ * A general rule keeps few of each case's words, so this only refuses a line drawn from somewhere else;
+ * the meaning is held by the check call (COMPACT_CHECK_SYSTEM).
  */
-export const KEEP_COMPACT_MIN = 0.55;
+export const KEEP_COMPACT_MIN = 0.4;
 
 export const COMPACT_SYSTEM = [
-  'You keep a team\'s guidance: short rules, one a line, that every session of the team reads. The list is full and new lessons wait, so it must be said in fewer characters, losing nothing.',
+  'You keep a team\'s guidance: a short list of general rules, one a line, that every session of the team reads. It is longer than what the sessions read, so the same rules must be said in fewer characters.',
   `Propose up to ${COMPACT_EDITS_MAX} edits, each line in at most one edit, never a line marked (the user's own):`,
-  '- two numbered lines close in subject said as ONE line, or',
-  '- one long line said in fewer words.',
-  `Every point, condition, example, name and number of the old line(s) stays; cut only repeated words, filler and roundabout phrasing. One or two sentences, no line breaks, at most ${MERGED_LINE_MAX} characters, clearly shorter than the old line(s), in the language the lines are written in. Edits listed under REFUSED BEFORE failed for the reason given: fix that or pick other lines.`,
-  'Answer only JSON: {"edits": [{"lines": [<number>] or [<number>, <number>], "text": "<the new line>"}]}',
+  `- lines on one subject (two or more, up to ${COMPACT_EDIT_LINES_MAX}) said as ONE general rule, or`,
+  '- one long line said as the general rule it states.',
+  `A line states the general rule its cases share, in one sentence: drop the incident's detail, examples, dates, names and numbers unless the rule cannot be followed without them. Keep the rules that prevent the costliest or most repeated mistakes and let lesser ones go; never reverse what an old line tells a reader to do, and never join rules that share no subject. At most ${GUIDANCE_LINE_MAX} characters, no line breaks, clearly shorter than the old line(s), in the language the lines are written in. Edits listed under REFUSED BEFORE failed for the reason given: fix that or pick other lines.`,
+  'Answer only JSON: {"edits": [{"lines": [<number>, ...], "text": "<the new line>"}]}',
 ].join('\n');
 
 export const COMPACT_CHECK_SYSTEM = [
-  'Each numbered edit below replaces one or two rules of a team\'s guidance with a shorter line. An edit LOSES when its new line drops or weakens any point, condition, exception, example, name or number of an old line, changes what a rule tells a reader to do, or puts two rules with no subject in common in one line (a reader looking for one would not find the other). Shorter wording of the same rule does not lose.',
-  'Answer only JSON: {"lost": [<edit numbers>], "why": {"<edit number>": "<what was lost>"}}',
+  'Each numbered edit below replaces one or more rules of a team\'s guidance with one shorter, more general line. The list is kept short on purpose: every session reads it, so it holds the few rules that matter most, and the old lines stay in the day\'s record.',
+  'An edit LOSES only when a reader following the new line would act AGAINST what an old line tells them to do, or when it joins rules that share no subject (a reader looking for one would not find the other). A dropped example, detail, name, date or number is no loss; nor is a lesser rule of an old line that the general line no longer states, nor a rule said in more general words.',
+  'Answer only JSON: {"lost": [<edit numbers>], "why": {"<edit number>": "<what the new line contradicts or wrongly joins>"}}',
 ].join('\n');
 
-const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
-const mostlyCjk = (t: string): boolean => (t.match(CJK_RE)?.length ?? 0) * 2 >= (t.match(/\p{L}/gu)?.length ?? 0);
-
-/** One edit: the line numbers it replaces (one or two) and the new line. */
+/** One edit: the line numbers it replaces (one or more) and the new line. */
 export type CompactEdit = { lines: number[]; text: string };
 export type CompactRefusal = { lines: number[]; why: string };
 export type CompactResult = { kind: 'read'; edits: CompactEdit[]; refused: CompactRefusal[] } | { kind: 'failed'; why: string };
 
 /** One edit checked against the lines by rule: why it is refused, or '' when it holds. Pure. */
 function editRefusal(nums: readonly number[], text: string, lines: readonly GuidanceLine[], targets: ReadonlySet<number>): string {
-  if ((nums.length !== 1 && nums.length !== 2) || new Set(nums).size !== nums.length || nums.some((n) => !lines[n - 1])) return 'not one or two lines of the list';
+  if (!nums.length || nums.length > COMPACT_EDIT_LINES_MAX || new Set(nums).size !== nums.length || nums.some((n) => !lines[n - 1])) return `not 1 to ${COMPACT_EDIT_LINES_MAX} different lines of the list`;
   if (nums.some((n) => !targets.has(n))) return 'a line the user wrote himself';
   const old = nums.map((n) => lines[n - 1]!.text);
-  if (!text || text.length > MERGED_LINE_MAX) return `no line, or one over ${MERGED_LINE_MAX} characters`;
+  if (!text || text.length > GUIDANCE_LINE_MAX) return `no line, or one over ${GUIDANCE_LINE_MAX} characters`;
   if (text.length > old.reduce((s, l) => s + l.length, 0) - FREES_MIN) return 'the line frees no room';
-  // Each line's words are kept (a line in another script than the rewrite cannot be matched word for word: none is taken).
-  for (const [i, l] of old.entries()) {
-    if (mostlyCjk(l) !== mostlyCjk(text)) return 'the lines are in another language than the rewrite';
-    if (kept(l, text) < KEEP_COMPACT_MIN) return `the rewrite drops what line ${nums[i]} said (keep more of its own words)`;
-  }
+  for (const l of old) if (mostlyCjk(l) !== mostlyCjk(text)) return 'the lines are in another language than the rewrite';
+  // The rewrite is drawn from the old lines: most of its words are theirs. Measured against them together, since
+  // one general line said for six shares few words with each (2026-11-30 replay on a real 37-line list: a
+  // per-line floor refused 6 of 8 edits a round and the list never shrank). Whether they share a subject is the check call's.
+  if (kept(text, old.join(' ')) < KEEP_COMPACT_MIN) return 'the rewrite is not drawn from the old lines';
   if (screenSkillWrite(text, 'reflection guidance compact')) return 'the rewrite was refused by the injection screen';
   return '';
 }
@@ -128,24 +140,29 @@ function checkPrompt(edits: readonly CompactEdit[], lines: readonly GuidanceLine
 }
 
 /**
- * Make room while lessons wait and little is left, up to today's calls. `waiting` says how many lessons
- * wait (guidance-merge.ts backfillDropped counts them). Answers the edits made.
+ * Make room when little is left and lessons wait, or when the list is over what the sessions read with
+ * none waiting (2026-11-30: a 41-line file never came down while no lesson waited), up to today's calls.
+ * `waiting` says how many lessons wait (guidance-merge.ts backfillDropped counts them). Answers the edits made.
  */
 export async function compactGuidance(node: Task, nodeName: string, waiting: number, deps: Pick<MergeDeps, 'callModel' | 'checkStep'>, nowMs: number): Promise<number> {
-  if (!waiting) return 0;
   const check = checkStepOf(deps);
   const date = localDate(nowMs);
   let made = 0;
   let refusedBefore: string[] = [];
+  let over = false;
   for (;;) {
     const lines = await readGuidance(node.id);
     const room = guidanceRoomLeft(nodeName, lines.map((l) => l.text));
-    if (room >= COMPACT_ROOM_MIN) break;
+    // Over the room, the pass makes the same headroom a waiting lesson would: the next lesson then fits.
+    over ||= room < 0;
+    if (room >= COMPACT_ROOM_MIN || (!waiting && !over)) break;
     const state = await readReflectionState(node.id, nowMs);
     // A line with its source note, or one the reflection remembers writing, is the reflection's; the rest are the user's.
     const written = new Set(state.written);
     const targets = new Set(lines.flatMap((l, i) => (reflectionsOwn(l, written) ? [i + 1] : [])));
     if (!targets.size) break;
+    // The user's own lines alone fill the room: no edit of the reflection's can make it (no call spent on it).
+    if (guidanceRoomLeft(nodeName, lines.filter((_, i) => !targets.has(i + 1)).map((l) => l.text)) < COMPACT_ROOM_MIN) break;
     const took = await updateReflectionState(node.id, (s) => {
       const c = s.compacts?.date === date ? s.compacts : { date, count: 0, freed: 0 };
       if (c.count >= COMPACT_CALLS_PER_DAY_MAX) return false;
@@ -154,7 +171,7 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     }, nowMs);
     if (!took) break;
     const prompt = [
-      `NEEDED: at least ${COMPACT_ROOM_MIN - room} characters fewer in all.`, '',
+      `NEEDED: at least ${COMPACT_ROOM_MIN - room} characters fewer in all (at most ${GUIDANCE_LINE_MAX} characters a line).`, '',
       'THE LINES:', ...lines.map((l, i) => `${i + 1}. ${l.text}${targets.has(i + 1) ? '' : ' (the user\'s own)'}`),
       ...(refusedBefore.length ? ['', 'REFUSED BEFORE:', ...refusedBefore] : []),
     ].join('\n');
@@ -206,9 +223,7 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       // The new line is the reflection's before it is in the file: cut off between the two, the old lines
       // are still in `written` and the file, never read as deleted by the user (review of 57063edbcd).
       await updateReflectionState(node.id, (s) => { if (!s.written.includes(into)) s.written.push(into); }, nowMs);
-      const done = old.length === 2
-        ? await mergeTwoGuidanceLines(node.id, nodeName, old[0]!.text, old[1]!.text, next)
-        : await replaceGuidanceLine(node.id, nodeName, old[0]!.text, next);
+      const done = await replaceGuidanceLines(node.id, nodeName, old.map((l) => l.text), next);
       if (done === 'gone') continue;
       await updateReflectionState(node.id, (s) => {
         // The old lines leave `written`, and say they live on in the new one: a user who deletes it later
@@ -219,11 +234,12 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
         if (s.compacts?.date === date) s.compacts = { ...s.compacts, freed: s.compacts.freed + 1 };
       }, nowMs);
       const was = old.map((l) => `"${l.text}"`).join(' and ');
-      await appendDayNote(node.id, nodeName, date, `Guidance made room for waiting lessons: ${old.length === 2 ? 'two lines merged' : 'a line said shorter'} into "${e.text}" (was ${was}).`, nowMs).catch(() => {});
+      const why = waiting ? 'for waiting lessons' : 'to fit what the sessions read';
+      await appendDayNote(node.id, nodeName, date, `Guidance made room ${why}: ${old.length > 1 ? `${old.length} lines said as one rule` : 'a line said as its general rule'}, "${e.text}" (was ${was}).`, nowMs).catch(() => {});
       made++;
     }
     if (refused.length) log.task.warn('reflection: guidance edits refused', { nodeId: node.id, refused: refused.map((x) => x.why) });
   }
-  if (made) log.task.info('reflection: guidance said shorter to make room', { nodeId: node.id, made, waiting });
+  if (made) log.task.info('reflection: guidance said shorter to make room', { nodeId: node.id, made, waiting, over });
   return made;
 }

@@ -9,10 +9,16 @@
  * registry reached only Main and the VPs, which read its index in their own read-back; a worker had
  * no way to know a skill the reflection wrote for it): one line a skill, read whole with
  * agent_skill_read.
+ *
+ * The hint's room is 1,800 characters (2026-11-30): at 3,600 a node's guidance had grown to 41 lines and
+ * 15.6 KB, of which the sessions read the first 3,600 characters, and every start and compaction carried it.
+ * The budget and why is guidance-budget.ts; a list that does not fit is cut with a pointer to the file,
+ * and the text never runs past the room, the pointer included.
  */
 import type { Task } from '../../types.js';
 import { screenDocumentForPrompt } from '../../memory-safety.js';
 import { guidanceFileOf, readGuidance } from './records.js';
+import { GUIDANCE_SKILLS_ROOM_MIN as SKILLS_ROOM_MIN, GUIDANCE_TEXT_ROOM as TEXT_ROOM } from './guidance-budget.js';
 
 export interface TeamGuidanceState {
   /** The managing node's lines; none when it has no manager or the manager wrote none. */
@@ -23,15 +29,6 @@ export interface TeamGuidanceState {
   skills?: Array<{ name: string; description: string }>;
 }
 
-/**
- * Room the hint text keeps: the head lines, then where the rest is. The hint rides a session's start,
- * its compactions and a change of the lines, never every turn, so it may hold a full guidance
- * (2026-11-23 audit: at 1,800 characters a node's 12 lines filled it, and every lesson after them
- * was dropped as "not added").
- */
-const TEXT_ROOM = 3600;
-/** With skills to name, the guidance leaves them at least this much of the room: lessons come first. */
-const SKILLS_ROOM_MIN = 300;
 /** The org's skills are read again at most this often: the hint's identity is checked at every send. */
 const ORG_SKILLS_TTL_MS = 60_000;
 let orgSkillsCache: { at: number; skills: Array<{ name: string; description: string }> } | null = null;
@@ -68,14 +65,14 @@ export function teamGuidanceIdentity(s: TeamGuidanceState): string {
   return [...s.lines, ...(s.skills ?? []).map(skillRow)].join('\n');
 }
 
+/** The rows that fit in `room` (each with its line break); when not all do, the pointer to the rest fits too. */
 function fit(rows: string[], room: number, more: (left: number) => string): string[] {
+  if (rows.reduce((n, r) => n + r.length + 1, 0) <= room) return rows;
   const out: string[] = [];
   let used = 0;
   for (const [i, row] of rows.entries()) {
-    if (used + row.length + 1 > room) {
-      out.push(more(rows.length - i));
-      break;
-    }
+    // Room kept for the pointer that follows this row when the next one no longer fits.
+    if (used + row.length + 1 + more(rows.length - i - 1).length + 1 > room) return [...out, more(rows.length - i)];
     out.push(row);
     used += row.length + 1;
   }

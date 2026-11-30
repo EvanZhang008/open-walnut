@@ -2,12 +2,17 @@
  * A lesson that finds the team guidance full (the day's new lines spent, or the file at its cap) is
  * merged into the existing line closest to it instead of being dropped (2026-11-21, the Walnut VP: on
  * 11-20 another VP's reflection dropped 14 lessons as "not added (day_full)", and the same mistakes
- * came back that day). One model call rewrites that line so it says both. The rewrite is checked
- * before it is written: it keeps most of the old line's words and most of the lesson's, it is not the
- * old line again, and it stays short enough for the hint the sessions read. Only a line the
- * reflection wrote is rewritten, never one the user wrote himself; the old text is kept in the day
- * record (`was`), the undo. A lesson an existing line already says is only pointed at, and a lesson
- * merged once is known after that without another call.
+ * came back that day). One model call rewrites that line as the general rule the line and the lesson
+ * share, in one sentence (2026-11-30, the user: the guidance "keeps adding and adding, so it gets
+ * longer and longer. You must generalize it"; it had grown to 41 lines and 15.6 KB, of which sessions
+ * read the first 3,600 characters, because every merge had to keep every point, example and number of
+ * the old line). The incident's detail, examples, names and numbers go; a lesson a line already covers
+ * in general changes nothing. The rewrite is checked before it is written by a low floor only: it
+ * shares words with the old line and the lesson (an unrelated line is refused, a more general one
+ * passes), it is not the old line again, it is in the line's language and at most GUIDANCE_LINE_MAX
+ * characters, and it stays inside the hint the sessions read. Only a line the reflection wrote is
+ * rewritten, never one the user wrote himself; the old text is kept in the day record (`was`), the
+ * undo. A lesson merged once is known after that without another call.
  *
  * When a merge cannot be made, the day record says why. The lessons a full day dropped (before this
  * existed, or when a merge failed) are taken up again from the day records (backfillDropped), a few
@@ -20,7 +25,8 @@ import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
 import { screenSkillWrite } from '../../memory-safety.js';
-import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLine, type GuidanceLine } from './records.js';
+import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, type GuidanceLine } from './records.js';
+import { GUIDANCE_LINE_MAX } from './guidance-budget.js';
 import { localDate, readReflectionState, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
 import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, stepCheckKey, verdictOf, type StepCheck } from './step-gate.js';
@@ -28,8 +34,6 @@ import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, stepChec
 /** Merge calls a node may spend a day (apart from the judge's budget), and the backfill's share of them. */
 export const MERGE_CALLS_PER_DAY_MAX = 12;
 export const BACKFILL_CALLS_PER_DAY_MAX = 6;
-/** A merged line is at most this long: the hint the sessions read has room for about 1,400 characters of lines. */
-export const MERGED_LINE_MAX = 300;
 /** Days of records the backfill reads, lessons it takes up a pass, and tries one lesson gets. */
 export const BACKFILL_DAYS = 7;
 /**
@@ -40,9 +44,14 @@ export const BACKFILL_DAYS = 7;
 export const BACKFILL_OWN_WORDS_DAYS = 30;
 export const BACKFILL_PER_PASS = 4;
 export const BACKFILL_TRIES_MAX = 2;
-/** Shares of the old line's and the lesson's words the rewrite keeps, at least (2026-11-21, a real model's 16 good merges of a VP's lessons kept 0.79 to 1 of the old line and 0.38 to 0.89 of the lesson; one that lost one of the old line's two conditions kept 0.64). */
-export const KEEP_OLD_MIN = 0.75;
-export const KEEP_LESSON_MIN = 0.35;
+/**
+ * Floors of the words the rewrite shares with the old line and with the lesson (`shared`: of the shorter
+ * text's words). Low on purpose since 2026-11-30: a general rule drops most of a case's words, so only
+ * an unrelated rewrite is refused by rule (before, 0.75 and 0.35 of the old line's and the lesson's own
+ * words made every merge keep every example, and the lines grew to 900 characters).
+ */
+export const KEEP_OLD_MIN = 0.3;
+export const KEEP_LESSON_MIN = 0.2;
 
 export const MERGES_SPENT = 'today\'s merges are spent';
 export const ROOM_SPENT = 'the guidance fills what the sessions read: a line would fall out of their hint';
@@ -53,15 +62,16 @@ export type MergeResult =
   | { kind: 'failed'; why: string };
 
 export const MERGE_SYSTEM = [
-  'You keep a team\'s guidance: short rules, one a line, that every session of the team reads. The list is full, and a new lesson must go in without losing any rule.',
-  'Pick the ONE numbered line closest in subject to the new lesson and rewrite it so it says everything it said before AND the new lesson: keep the old line\'s own words and every point, condition and example of it, add what the lesson adds, and cut only words the two repeat. One or two sentences, no line breaks, at most ' + MERGED_LINE_MAX + ' characters, in the language the reply-language line names. Never rewrite a line marked (the user\'s own).',
-  'When a line already says all of the new lesson, answer {"same": <its number>}. Otherwise answer {"line": <number>, "text": "<the rewritten line>"}. One JSON object, nothing else.',
+  'You keep a team\'s guidance: a short list of general rules, one a line, that every session of the team reads. The list is full, and a new lesson arrived.',
+  'When a numbered line already covers the lesson in general (the lesson is one more case of the rule it states), answer {"same": <its number>}: nothing changes.',
+  `Otherwise pick the ONE line closest in subject to the lesson and rewrite it as the general rule the line and the lesson share: one sentence, no line breaks, at most ${GUIDANCE_LINE_MAX} characters, in the language the reply-language line names. State the rule, not the incident: drop examples, dates, names and numbers unless the rule cannot be followed without them. Keep what the old line tells a reader to do, and never reverse it. Never rewrite a line marked (the user's own).`,
+  'Answer {"line": <number>, "text": "<the rewritten line>"}, or {"same": <number>}. One JSON object, nothing else.',
 ].join('\n');
 
 export function mergePrompt(lines: readonly GuidanceLine[], lesson: string, replyLanguage: string | null, ownLines: ReadonlySet<number> = new Set(), roomLeft?: number): string {
   return [
     `REPLY LANGUAGE: ${replyLanguage ?? 'the language the lines are written in'}`,
-    ...(roomLeft !== undefined ? [`ROOM: the rewritten line may be at most ${roomLeft} characters longer than the line it replaces; when the lesson needs more, say the old line in fewer words (every point kept).`] : []),
+    ...(roomLeft !== undefined ? [`ROOM: the rewritten line may be at most ${roomLeft} characters longer than the line it replaces; when the lesson needs more, state the rule more generally.`] : []),
     '', 'THE LINES:', ...lines.map((l, i) => `${i + 1}. ${l.text}${ownLines.has(i + 1) ? ' (the user\'s own)' : ''}`),
     '', 'THE NEW LESSON:', lesson,
   ].join('\n');
@@ -92,10 +102,23 @@ export function kept(of: string, inText: string): number {
   return n / a.size;
 }
 
-/** The model's answer read and checked against the lines; `targets` are the lines it may rewrite. Pure. */
+/**
+ * The share of the shorter text's content words that the other has too (0 when either has none). Pure.
+ * A short general line drawn from a long one is measured by its own words, so stating a rule in general
+ * is no loss; a line about something else shares few.
+ */
+export function shared(a: string, b: string): number {
+  const [p, q] = [contentTokens(a), contentTokens(b)];
+  const [small, big] = p.size <= q.size ? [p, q] : [q, p];
+  if (!small.size) return 0;
+  let n = 0;
+  for (const x of small) if (big.has(x)) n++;
+  return n / small.size;
+}
+
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
 /** Whether a text is written mostly in CJK characters (a lesson and its line can be in two languages). */
-const mostlyCjk = (t: string): boolean => (t.match(CJK_RE)?.length ?? 0) * 2 >= (t.match(/\p{L}/gu)?.length ?? 0);
+export const mostlyCjk = (t: string): boolean => (t.match(CJK_RE)?.length ?? 0) * 2 >= (t.match(/\p{L}/gu)?.length ?? 0);
 
 /**
  * The answer's JSON. A model that quotes a line holding straight double quotes often leaves them
@@ -112,6 +135,7 @@ function parseAnswer(raw: string): { line?: unknown; text?: unknown; same?: unkn
   return line && text ? { line: Number(line[1]), text: text[1].replace(/\\"/g, '"') } : null;
 }
 
+/** The model's answer read and checked against the lines; `targets` are the lines it may rewrite. Pure. */
 export function readMerge(raw: string, lines: readonly GuidanceLine[], lesson: string, targets?: ReadonlySet<number>): MergeResult {
   const a = parseAnswer(raw);
   if (!a) return { kind: 'failed', why: 'the answer is not JSON' };
@@ -121,12 +145,17 @@ export function readMerge(raw: string, lines: readonly GuidanceLine[], lesson: s
   if (Number.isInteger(a.same)) return { kind: 'same', line: n, text: old.text };
   if (targets && !targets.has(n)) return { kind: 'failed', why: `line ${n} is the user's own` };
   const text = typeof a.text === 'string' ? a.text.replace(/\s+/g, ' ').trim() : '';
-  if (!text || text.length > MERGED_LINE_MAX) return { kind: 'failed', why: `no rewritten line, or one over ${MERGED_LINE_MAX} characters` };
+  if (!text || text.length > GUIDANCE_LINE_MAX) return { kind: 'failed', why: `no rewritten line, or one over ${GUIDANCE_LINE_MAX} characters` };
   if (normalizeForQuote(text) === normalizeForQuote(old.text)) return { kind: 'failed', why: 'the rewrite adds nothing to the line' };
-  if (kept(old.text, text) < KEEP_OLD_MIN) return { kind: 'failed', why: 'the rewrite drops what the line said' };
-  // A lesson in another language than the line is translated into it: its words cannot be matched, so
-  // the rewrite must at least have grown by a part of it (Chinese takes about a third of English's characters).
-  const addsLesson = mostlyCjk(lesson) === mostlyCjk(text) ? kept(lesson, text) >= KEEP_LESSON_MIN : text.length - old.text.length >= lesson.length * 0.15;
+  if (mostlyCjk(old.text) !== mostlyCjk(text)) return { kind: 'failed', why: 'the rewrite is in another language than the line' };
+  // A floor, not a word count: the rewrite is still about the old line's subject.
+  if (shared(old.text, text) < KEEP_OLD_MIN) return { kind: 'failed', why: 'the rewrite drops what the line said' };
+  // The lesson is in it: some of its words the old line lacked are. A lesson in another language than the
+  // line is translated into it: its words cannot be matched, so the rewrite must at least have grown by a
+  // part of it (Chinese takes about a third of English's characters).
+  const [oldWords, lessonWords] = [contentTokens(old.text), contentTokens(lesson)];
+  const fresh = [...contentTokens(text)].some((t) => !oldWords.has(t) && lessonWords.has(t));
+  const addsLesson = mostlyCjk(lesson) === mostlyCjk(text) ? fresh && shared(lesson, text) >= KEEP_LESSON_MIN : text.length - old.text.length >= lesson.length * 0.15;
   if (!addsLesson) return { kind: 'failed', why: 'the rewrite leaves out the lesson' };
   if (screenSkillWrite(text, 'reflection guidance merge')) return { kind: 'failed', why: 'the rewrite was refused by the injection screen' };
   return { kind: 'merged', line: n, text, was: old.text };
@@ -136,7 +165,7 @@ export interface MergeDeps {
   callModel: CallModel; replyLanguage: () => Promise<string | null>;
   /** The step check (step-gate.ts): a lesson kept before it existed passes it before the backfill writes it. */
   checkStep?: StepCheck;
-  /** Make room in a full guidance while lessons wait (guidance-compact.ts compactGuidance); answers the lines freed. */
+  /** Make room in a full guidance, or one over what the sessions read (guidance-compact.ts compactGuidance); answers the edits made. */
   makeRoom?: (waiting: number) => Promise<number>;
 }
 
@@ -183,7 +212,7 @@ export async function mergeGuidance(
     const old = lines[r.line - 1];
     if (r.text.length - old.text.length > roomLeft) return { kind: 'failed', why: 'the rewrite would push a line out of the sessions\' hint' };
     // The old line's source and date stay: a merge is no new line of today (records.ts day cap counts dates).
-    const done = await replaceGuidanceLine(node.id, nodeName, old.text, { text: r.text, from: old.from, date: old.date });
+    const done = await replaceGuidanceLines(node.id, nodeName, [old.text], { text: r.text, from: old.from, date: old.date });
     if (done === 'gone') return { kind: 'failed', why: 'the line changed meanwhile' };
   }
   const into = normalizeForQuote(r.text);
@@ -280,7 +309,8 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
   const date = localDate(nowMs);
   await noteLeaving(node, nodeName, todo, nowMs);
   // A full guidance makes its own room first: the lessons below go in after it (2026-11-26: the VPs compacted by hand).
-  if (todo.length) await deps.makeRoom?.(todo.length).catch(() => 0);
+  // Asked every pass, lessons waiting or not: a guidance over what the sessions read comes down by itself (2026-11-30).
+  await deps.makeRoom?.(todo.length).catch(() => 0);
   const check = checkStepOf(deps);
   let taken = 0;
   // Lessons the check already held go first: they need no room and no merge, so they are settled (held, or

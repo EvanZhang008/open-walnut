@@ -12,7 +12,8 @@
  *   reflections/<date>.json   the same entries as JSON (DayFile, schemaVersion 1), for scripts
  *                             and the nightly note; a day before it has only the Markdown
  * A guidance line the user deletes stays deleted: its text is kept in the node's reflection
- * state (state.ts `removed`) and never written again.
+ * state (state.ts `removed`) and never written again. The file holds at most GUIDANCE_LINES_MAX lines
+ * (15 since 2026-11-30, 40 before; guidance-budget.ts says why).
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -20,8 +21,8 @@ import { nodeArtifactsDir } from '../../artifacts/paths.js';
 import { withFileLock } from '../../../utils/file-lock.js';
 import { normalizeForQuote, type Finding } from './judge.js';
 import type { ReflectionSignal } from './signals.js';
+import { GUIDANCE_LINES_MAX } from './guidance-budget.js';
 
-export const GUIDANCE_LINES_MAX = 40;
 /** New lines a day (a merge is none): more than a few a day churns what every session reads. */
 export const GUIDANCE_NEW_PER_DAY_MAX = 6;
 /** Places of the org skill registry the reflection leaves to the nodes themselves. */
@@ -119,44 +120,27 @@ export function nearlySame(a: string, b: string): boolean {
 }
 
 /**
- * Put `next` in the place of the line whose text is `oldText` (guidance-merge.ts: a lesson merged into
- * it). 'gone' when that line is no longer in the file (the user edited or deleted it meanwhile):
- * nothing is written then. Everything else in the file stays as it is.
+ * Replace the lines whose texts are `oldTexts` with the one line `next`, put where the first of them is
+ * (guidance-merge.ts: a lesson merged into one line; guidance-compact.ts: lines on one subject said as one
+ * general rule). 'gone' when any of them is no longer in the file (the user edited or deleted it
+ * meanwhile): nothing is written then. Everything else in the file stays as it is.
  */
-export async function replaceGuidanceLine(nodeId: string, nodeName: string, oldText: string, next: GuidanceLine): Promise<'replaced' | 'gone'> {
+export async function replaceGuidanceLines(nodeId: string, nodeName: string, oldTexts: readonly string[], next: GuidanceLine): Promise<'replaced' | 'gone'> {
   const file = guidanceFileOf(nodeId);
-  const key = normalizeForQuote(oldText);
+  const keys = oldTexts.map(normalizeForQuote);
   return withFileLock(file, async () => {
     const had = await fsp.readFile(file, 'utf-8').catch(() => null);
-    if (had === null) return 'gone';
+    if (had === null || !keys.length) return 'gone';
     const rows = had.split('\n');
-    const at = rows.findIndex((raw) => { const m = LINE_RE.exec(raw.trimEnd()); return !!m && normalizeForQuote(m[1]) === key; });
-    if (at < 0) return 'gone';
-    rows[at] = renderGuidance(nodeName, [next]).split('\n').find((l) => l.startsWith('- '))!;
+    const at = keys.map((k) => rows.findIndex((raw) => { const m = LINE_RE.exec(raw.trimEnd()); return !!m && normalizeForQuote(m[1]) === k; }));
+    if (at.some((i) => i < 0) || new Set(at).size !== at.length) return 'gone';
+    rows[at[0]!] = renderGuidance(nodeName, [next]).split('\n').find((l) => l.startsWith('- '))!;
+    // The others leave from the bottom up, so each index still points at its row.
+    for (const i of at.slice(1).sort((a, b) => b - a)) rows.splice(i, 1);
     const tmp = `${file}.${process.pid}.tmp`;
     await fsp.writeFile(tmp, rows.join('\n'), 'utf-8');
     await fsp.rename(tmp, file);
     return 'replaced';
-  });
-}
-
-/** Two lines become one (guidance-compact.ts): the first is replaced by `next`, the second removed; 'gone' when either changed meanwhile. */
-export async function mergeTwoGuidanceLines(nodeId: string, nodeName: string, firstText: string, secondText: string, next: GuidanceLine): Promise<'merged' | 'gone'> {
-  const file = guidanceFileOf(nodeId);
-  const [ka, kb] = [normalizeForQuote(firstText), normalizeForQuote(secondText)];
-  return withFileLock(file, async () => {
-    const had = await fsp.readFile(file, 'utf-8').catch(() => null);
-    if (had === null) return 'gone';
-    const rows = had.split('\n');
-    const find = (k: string) => rows.findIndex((raw) => { const m = LINE_RE.exec(raw.trimEnd()); return !!m && normalizeForQuote(m[1]) === k; });
-    const [a, b] = [find(ka), find(kb)];
-    if (a < 0 || b < 0 || a === b) return 'gone';
-    rows[a] = renderGuidance(nodeName, [next]).split('\n').find((l) => l.startsWith('- '))!;
-    rows.splice(b, 1);
-    const tmp = `${file}.${process.pid}.tmp`;
-    await fsp.writeFile(tmp, rows.join('\n'), 'utf-8');
-    await fsp.rename(tmp, file);
-    return 'merged';
   });
 }
 

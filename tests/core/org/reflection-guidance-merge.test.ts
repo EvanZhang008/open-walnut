@@ -1,10 +1,12 @@
 /**
  * A lesson that finds the team guidance full is merged into the closest line instead of dropped
  * (src/core/org/reflection/guidance-merge.ts; 2026-11-21: on 11-20 a VP's reflection dropped 14
- * lessons as "not added (day_full)" and the same mistakes came back that day). The rewrite keeps the
- * old line's words and the lesson's, never touches the user's own line, keeps the old text as the
- * undo, the same lesson twice costs one call, and lessons dropped before are taken up again without
- * one bad lesson holding up the rest.
+ * lessons as "not added (day_full)" and the same mistakes came back that day). Since 2026-11-30 the
+ * rewrite is the general rule the line and the lesson share (the list had grown to 41 lines and
+ * 15.6 KB when every merge had to keep every example): only an unrelated rewrite or one in another
+ * language is refused by rule. It never touches the user's own line, keeps the old text as the undo,
+ * the same lesson twice costs one call, and lessons dropped before are taken up again without one bad
+ * lesson holding up the rest.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -15,8 +17,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reflectio
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
-import { addGuidance, appendDayEntry, guidanceFileOf, readDayEntries, readGuidance, reflectionDayFileOf, renderGuidance, GUIDANCE_LINES_MAX, GUIDANCE_NEW_PER_DAY_MAX, type DayEntry } from '../../../src/core/org/reflection/records.js'
-import { backfillDropped, mergeGuidance, readMerge, BACKFILL_CALLS_PER_DAY_MAX, MERGE_CALLS_PER_DAY_MAX, MERGES_SPENT, ROOM_SPENT, type MergeDeps } from '../../../src/core/org/reflection/guidance-merge.js'
+import { addGuidance, appendDayEntry, guidanceFileOf, readDayEntries, readGuidance, reflectionDayFileOf, renderGuidance, GUIDANCE_NEW_PER_DAY_MAX, type DayEntry } from '../../../src/core/org/reflection/records.js'
+import { GUIDANCE_LINES_MAX } from '../../../src/core/org/reflection/guidance-budget.js'
+import { backfillDropped, mergeGuidance, readMerge, shared, BACKFILL_CALLS_PER_DAY_MAX, KEEP_OLD_MIN, MERGE_CALLS_PER_DAY_MAX, MERGE_SYSTEM, MERGES_SPENT, ROOM_SPENT, type MergeDeps } from '../../../src/core/org/reflection/guidance-merge.js'
 import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { guidanceRoomLeft, teamGuidanceText } from '../../../src/core/org/reflection/team-guidance-hint.js'
@@ -345,10 +348,35 @@ describe('what the sessions read', () => {
     await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', lines))
   }
 
-  it('a rewrite that drops one of the old line\'s two conditions is refused', () => {
-    const two = [{ text: 'Before handing him a choice, check his calendar and conflicts first, and put your pick first.', from: 'x', date: DAY }]
-    const lost = 'Before handing him a choice, put your pick first and explain each term in one clause.'
-    expect(readMerge(JSON.stringify({ line: 1, text: lost }), two, 'Explain each term in one clause.')).toEqual({ kind: 'failed', why: 'the rewrite drops what the line said' })
+  // 2026-11-30: one node's guidance had grown to 41 lines and 15.6 KB because a merge had to keep every
+  // point, example and number of the old line. A rewrite that states the general rule passes now.
+  describe('a merge generalizes', () => {
+    const OLD = 'Before you list what waits on the user, check its live state and say when you checked it: on 11-24 the Brief listed a change as waiting two days after it merged.'
+    const CASE = 'When a status card says a deploy waits on him, look up the pipeline first: on 11-28 it said waiting while it was already in prod.'
+    const GENERAL = 'Before you tell the user a status or item waits on him, check its live state first and say when you checked.'
+    const old = [{ text: OLD, from: 'x', date: DAY }]
+
+    it('a rewrite that drops the example, the date and most of the old words passes', () => {
+      expect(readMerge(JSON.stringify({ line: 1, text: GENERAL }), old, CASE)).toMatchObject({ kind: 'merged', line: 1, text: GENERAL, was: OLD })
+      // Measured on the shorter text's words: the general line's own words come from the old line.
+      expect(shared(OLD, GENERAL)).toBeGreaterThanOrEqual(KEEP_OLD_MIN)
+    })
+
+    it('a line about something else, or one in another language, is refused', () => {
+      expect(readMerge(JSON.stringify({ line: 1, text: 'Run the phone layout tests before a release ships.' }), old, CASE)).toEqual({ kind: 'failed', why: 'the rewrite drops what the line said' })
+      // Test data: the general rule in Chinese, escaped.
+      const zh = '\u544a\u8bc9\u7528\u6237\u67d0\u4e8b\u5728\u7b49\u4ed6\u4e4b\u524d\uff0c\u5148\u67e5\u5b9e\u65f6\u72b6\u6001\uff0c\u5e76\u8bf4\u660e\u67e5\u7684\u65f6\u95f4\u3002'
+      expect(readMerge(JSON.stringify({ line: 1, text: zh }), old, CASE)).toEqual({ kind: 'failed', why: 'the rewrite is in another language than the line' })
+      // Over the line max: a general rule is one sentence.
+      expect(readMerge(JSON.stringify({ line: 1, text: `${GENERAL} ${GENERAL}` }), old, CASE).kind).toBe('failed')
+    })
+
+    it('the prompt asks for the general rule, and for nothing when a line already covers the lesson', () => {
+      expect(MERGE_SYSTEM).toContain('already covers the lesson in general')
+      expect(MERGE_SYSTEM).toContain('drop examples, dates, names and numbers')
+      expect(MERGE_SYSTEM).toContain('at most 160 characters')
+      expect(MERGE_SYSTEM).not.toMatch(/every point|losing/)
+    })
   })
 
   it('a merge never pushes a line out of the hint: every line still shows with the org skills named', async () => {

@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest'
 import type { SessionHintState, Task } from '../../../src/core/types.js'
 import { effectiveHints, findHint } from '../../../src/core/hints/hint-registry.js'
 import { advanceHintState, hintTargetOf, planHints } from '../../../src/core/hints/hint-send.js'
-import { teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../../../src/core/org/reflection/team-guidance-hint.js'
+import { guidanceRoomLeft, teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../../../src/core/org/reflection/team-guidance-hint.js'
+import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX, GUIDANCE_TEXT_ROOM } from '../../../src/core/org/reflection/guidance-budget.js'
 import { managerOf } from '../../../src/core/org/reflection/team.js'
 
 type Rec = { claudeSessionId: string; output_mode: 'markdown'; hintState?: SessionHintState; lastCompactUuid?: string }
@@ -83,11 +84,38 @@ describe('the team-guidance hint', () => {
     expect(Array.from({ length: 4 }, () => send(rec, null)).flat()).toEqual([])
   })
 
+  // 2026-11-30: 1,800 characters (3,600 before, when one node's 41 lines and 15.6 KB rode every start and
+  // compaction): the text never runs past the room, the pointer to the rest included.
   it('keeps within the hint\'s room, pointing at the file for the rest', () => {
     const lines = Array.from({ length: 60 }, (_, i) => `Rule ${i}: ${'a careful sentence about the work '.repeat(3)}`)
     const text = teamGuidanceText(guidance(lines))
-    expect(text.length).toBeLessThanOrEqual(3700)
+    expect(text.length).toBeLessThanOrEqual(GUIDANCE_TEXT_ROOM)
     expect(text).toMatch(/- \.\.\. \d+ more in \/tmp\/artifacts\/nodes\/vp\/guidance\.md$/)
+    // A long file path and lines of every length, with and without skills: never past the room.
+    const file = '/home/someone/.open-walnut/artifacts/nodes/a-long-node-task-id-0123456789/guidance.md'
+    const skills = [{ name: 'one-skill', description: 'what it covers '.repeat(4) }]
+    for (const len of [20, 81, GUIDANCE_LINE_MAX, 900]) {
+      for (const n of [1, GUIDANCE_LINES_MAX, 41]) {
+        const rows = Array.from({ length: n }, (_, i) => `Rule ${i} `.padEnd(len, 'x'))
+        for (const sk of [undefined, skills]) expect(teamGuidanceText({ node: 'Marina VP', lines: rows, file, ...(sk ? { skills: sk } : {}) }).length).toBeLessThanOrEqual(GUIDANCE_TEXT_ROOM)
+      }
+    }
+  })
+
+  // The class guard of 2026-11-30: the room, a line's length and the file's line count drifted apart (40 lines
+  // of up to 300 characters against a room that showed 6 of them). Tied: a full file of lines half the line max
+  // all show in the tightest hint (one that also names org skills), and the room is no larger than a full file
+  // of lines at the max could fill.
+  it('the room, the line max and the lines max hold together', () => {
+    const node = 'A node with a long display name'
+    const room = guidanceRoomLeft(node, [])
+    expect(GUIDANCE_LINES_MAX * (GUIDANCE_LINE_MAX / 2 + 3)).toBeLessThanOrEqual(room)
+    expect(room).toBeLessThanOrEqual(GUIDANCE_LINES_MAX * (GUIDANCE_LINE_MAX + 3))
+    const rows = Array.from({ length: GUIDANCE_LINES_MAX }, (_, i) => `Rule ${i} `.padEnd(GUIDANCE_LINE_MAX / 2, 'x'))
+    expect(guidanceRoomLeft(node, rows)).toBeGreaterThanOrEqual(0)
+    const text = teamGuidanceText({ node, lines: rows, file: '/g.md', skills: [{ name: 'a-skill', description: 'what it covers' }] })
+    for (const r of rows) expect(text).toContain(`- ${r}`)
+    expect(text).not.toContain('more in /g.md')
   })
 
   it('names the org\'s skills to a worker, beside the guidance or alone, and is told again when one is added', () => {
@@ -101,7 +129,7 @@ describe('the team-guidance hint', () => {
     expect(alone.startsWith('Org skills:')).toBe(true)
     const many = Array.from({ length: 40 }, (_, i) => ({ name: `skill-${i}`, description: 'a way of working the org wrote down '.repeat(2) }))
     const full = teamGuidanceText({ ...guidance(Array.from({ length: 60 }, (_, i) => `Rule ${i}: ${'a careful sentence '.repeat(4)}`)), skills: many })
-    expect(full.length).toBeLessThanOrEqual(3700)
+    expect(full.length).toBeLessThanOrEqual(GUIDANCE_TEXT_ROOM)
     expect(full).toMatch(/more in \/tmp\/artifacts\/nodes\/vp\/guidance\.md/)
     expect(full).toMatch(/- \.\.\. \d+ more: agent_skill_read with no name lists them\.$/)
     expect(teamGuidanceIdentity({ lines: [], skills })).not.toBe(teamGuidanceIdentity({ lines: [], skills: [...skills, { name: 'b', description: 'c' }] }))

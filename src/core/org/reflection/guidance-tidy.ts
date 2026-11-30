@@ -5,6 +5,11 @@
  * deletes lines with the work's context, and the waiting lessons go in on the next passes
  * (guidance-merge.ts backfillDropped). The reflection never rewrites the file wholesale itself: a
  * model rewriting many lines at once changed their meaning (guidance-align.ts).
+ *
+ * Since 2026-11-30 the guidance is a short list of general rules (guidance-budget.ts: one node's had grown
+ * to 41 lines and 15.6 KB, of which sessions read the first 3,600 characters): the node is asked to say
+ * lines as the general rule they state, not to keep every example, and a waiting lesson that is one more
+ * case of a rule already stated needs no room.
  */
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
@@ -17,7 +22,7 @@ import { localDate, readReflectionState, updateReflectionState } from './state.j
 import { guidanceRoomLeft, orgSkills } from './team-guidance-hint.js';
 import type { CallModel } from './judge.js';
 
-/** Below this much free room a waiting lesson cannot go in (a line is about 150 characters). */
+/** Below this much free room a waiting lesson cannot go in (a line is at most GUIDANCE_LINE_MAX, 160 characters). */
 export const TIDY_ROOM_MIN = 200;
 /** Waiting lessons named in one note. */
 const TIDY_LISTED_MAX = 8;
@@ -39,7 +44,7 @@ export const COVERED_BATCH = 40;
 
 export const COVERED_SYSTEM = [
   'A team\'s guidance is full and lessons wait for room. Find the waiting lessons that need no room:',
-  '- covered: a GUIDANCE line, one of the USER RULES, or an ORG SKILL already says all of it (the same rule in other words counts; a lesson that adds a condition, a case or a step the others lack is not covered);',
+  '- covered: a GUIDANCE line, one of the USER RULES, or an ORG SKILL already states its rule (in other words or more generally counts: a lesson that is one more case of a stated rule is covered; one that asks sessions to do something none of them asks for is not);',
   '- same: a waiting lesson that says the same as an EARLIER waiting lesson (name the later one; the earlier one stays).',
   'Answer only JSON: {"covered": [lesson numbers], "same": [lesson numbers]}',
 ].join('\n');
@@ -104,7 +109,7 @@ export function tidyNote(file: string, roomLeft: number, waiting: readonly strin
     ...(waiting.length > TIDY_LISTED_MAX ? [`- ... and ${waiting.length - TIDY_LISTED_MAX} more`] : []),
     ...(twins.length ? [`Lines that say nearly the same, to merge first: ${twins.slice(0, 6).map(([a, b]) => `${a} and ${b}`).join('; ')}.`] : []),
     'This is your team\'s routine upkeep: do it yourself, and do not report it to the user (no message, letter or thread about it).',
-    `Make room in ${file}: merge lines that say the same, shorten long ones (keep every point and condition), delete what no longer holds. A lesson already said by a line needs no room. The file is on the machine Walnut's server runs on: from a session on another host, edit it there (host_exec on __local__). The waiting lessons go in by themselves once there is room. No reply is needed.`,
+    `Make room in ${file}: say lines on one subject as one general rule, say a long line as the rule it states (one sentence; drop examples, dates, names and incident detail, keep what it tells a session to do), delete what no longer holds. A lesson that is one more case of a rule a line states needs no room. The file is on the machine Walnut's server runs on: from a session on another host, edit it there (host_exec on __local__). The waiting lessons go in by themselves once there is room. No reply is needed.`,
   ].join('\n');
 }
 

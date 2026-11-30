@@ -22,6 +22,7 @@ import { askTidy } from '../../../src/core/org/reflection/guidance-tidy.js'
 import { nightlyText } from '../../../src/core/org/reflection/nightly.js'
 import { confirmSendCheck } from '../../../src/core/org/reflection/pipeline.js'
 import { guidanceRoomLeft } from '../../../src/core/org/reflection/team-guidance-hint.js'
+import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX } from '../../../src/core/org/reflection/guidance-budget.js'
 
 const NOW = Date.parse('2026-11-23T20:00:00Z')
 const DAY = 24 * 3600_000
@@ -167,8 +168,9 @@ describe('his words', () => {
 describe('a full guidance', () => {
   const long = (i: number) => `Rule number ${i}: ${'keep every point of the old line and its condition '.repeat(4)}`.slice(0, 240)
 
-  it('has room in the hint for a dozen lines of a usual length', () => {
-    expect(guidanceRoomLeft('Marina VP', Array.from({ length: 12 }, (_, i) => long(i).slice(0, 150)))).toBeGreaterThan(0)
+  // 2026-11-30: the room is 1,800 characters of short general rules (guidance-budget.ts), no longer 3,600.
+  it('has room in the hint for a full file of general rules of a usual length', () => {
+    expect(guidanceRoomLeft('Marina VP', Array.from({ length: GUIDANCE_LINES_MAX }, (_, i) => long(i).slice(0, GUIDANCE_LINE_MAX / 2)))).toBeGreaterThan(0)
   })
 
   it('is the node\'s to tidy: told once a day which lessons wait, never when there is room or nothing waits', async () => {

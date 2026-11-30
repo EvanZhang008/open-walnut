@@ -1,8 +1,10 @@
 /**
  * A full team guidance makes its own room (src/core/org/reflection/guidance-compact.ts). 2026-11-26, Walnut
  * VP: with the hint's room spent, 58 and 42 lessons waited and two VPs compacted their files by hand, one for
- * the third time. The reflection merges two of its own lines into one shorter line that keeps both, a few a
- * day, never a line the user wrote, and only then asks the node (and not on a day it made room itself).
+ * the third time. The reflection says lines on one subject (two or more) as one shorter general rule, a few
+ * a day, never a line the user wrote, and only then asks the node (and not on a day it made room itself).
+ * Since 2026-11-30 it also runs with no lesson waiting when the list is over what the sessions read (one
+ * node's list had grown to 41 lines and 15.6 KB), and an edit may drop examples and detail.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -13,7 +15,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reflectio
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
-import { COMPACT_CALLS_PER_DAY_MAX, COMPACT_CHECK_SYSTEM, COMPACT_MAX_TOKENS, COMPACT_SYSTEM, compactGuidance, readCompact, readCompactCheck } from '../../../src/core/org/reflection/guidance-compact.js'
+import { COMPACT_CALLS_PER_DAY_MAX, COMPACT_CHECK_SYSTEM, COMPACT_EDIT_LINES_MAX, COMPACT_MAX_TOKENS, COMPACT_ROOM_MIN, COMPACT_SYSTEM, compactGuidance, readCompact, readCompactCheck } from '../../../src/core/org/reflection/guidance-compact.js'
 import { guidanceFileOf, readGuidance, renderGuidance, reflectionDayFileOf, reflectionDayJsonOf } from '../../../src/core/org/reflection/records.js'
 import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { guidanceRoomLeft } from '../../../src/core/org/reflection/team-guidance-hint.js'
@@ -26,6 +28,12 @@ const A = 'Before you list what waits on the user, check its live state and say 
 const B = 'Before you list open items for the user, check each one live and drop what is already done.'
 const MERGED = 'Before you list what waits on the user, check each item live, drop what is done, and say when you checked.'
 const OWN = 'My own rule: never ping my manager.'
+const UNRELATED = 'Run the phone layout tests before a release ships.'
+// Three lines of one subject, each with its incident, and the general rule they share (2026-11-30).
+const L1 = 'Before you list what waits on the user, check its live state and say when you checked it: on 11-24 the Brief listed a change as waiting two days after it merged.'
+const L2 = 'When a status card says a deploy waits on him, look up the pipeline first, because on 11-28 a card said waiting while the deploy was already live.'
+const L3 = 'Before you put open items in a letter to the user, check each one live and drop what is already done, as the 11-26 letter listed three closed items.'
+const GENERAL = 'Before you tell the user anything waits on him, check its live state, drop what is done, and say when you checked.'
 // Lines long enough that the hint has no room left: the shape of the 11-26 files.
 const filler = (i: number) => `Rule ${i}: keep every card short, put the recommendation first, link the plan page, and give buttons that say what a click does, so he answers in one click.`
 
@@ -46,13 +54,13 @@ describe('the answer is checked before two lines become one', () => {
     expect(readCompact(one([1, 2], MERGED), lines, both)).toEqual({ kind: 'read', edits: [{ lines: [1, 2], text: MERGED }], refused: [] })
     expect(readCompact(JSON.stringify({ lines: [1, 2], text: MERGED }), lines, both)).toEqual({ kind: 'read', edits: [{ lines: [1, 2], text: MERGED }], refused: [] })
   })
-  it('one that names a line of the user, frees no room, drops a line\'s words, or is no JSON is refused with its reason', () => {
+  it('one that names a line of the user, frees no room, is too long, is about something else, or is no JSON is refused with its reason', () => {
     const why = (raw: string) => { const r = readCompact(raw, lines, both); return r.kind === 'read' ? (r.edits.length ? '' : r.refused[0]?.why) : r.why }
     expect(why(one([1, 3], MERGED))).toContain('the user wrote')
-    expect(why(one([1, 2], `${A} ${B}`))).toContain('frees no room')
-    expect(why(one([1, 2], 'Check things before listing them.'))).toContain('drops what line')
+    expect(why(one([1, 2], `${A} ${B}`))).toContain('over 160 characters')
+    expect(why(one([1, 2], UNRELATED))).toContain('is not drawn from the old lines')
     expect(why('no json')).toContain('not JSON')
-    expect(why(one([2, 2], MERGED))).toContain('not one or two lines')
+    expect(why(one([2, 2], MERGED))).toContain(`not 1 to ${COMPACT_EDIT_LINES_MAX} different lines`)
     // One long line said in fewer words is an edit too; one that frees nothing is not.
     const long = `${A} Do it every time, without exception, each and every time.`
     expect(why(one([1], A))).toContain('frees no room')
@@ -63,6 +71,25 @@ describe('the answer is checked before two lines become one', () => {
     const cut = `{"edits": [${JSON.stringify({ lines: [1, 2], text: MERGED })}, {"lines": [3], "text": "My own rule: never pi`
     expect(readCompact(cut, lines, both)).toEqual({ kind: 'read', edits: [{ lines: [1, 2], text: MERGED }], refused: [] })
   })
+  it('three lines on one subject become one general rule that drops their examples; a line in another language is refused', () => {
+    const three = [{ text: L1, from: 'x' }, { text: L2, from: 'x' }, { text: L3, from: 'x' }]
+    expect(readCompact(one([1, 2, 3], GENERAL), three, new Set([1, 2, 3]))).toEqual({ kind: 'read', edits: [{ lines: [1, 2, 3], text: GENERAL }], refused: [] })
+    // Test data: the general rule in Chinese, escaped.
+    const zh = '\u544a\u8bc9\u7528\u6237\u67d0\u4e8b\u5728\u7b49\u4ed6\u4e4b\u524d\uff0c\u5148\u67e5\u5b9e\u65f6\u72b6\u6001\uff0c\u5e76\u8bf4\u660e\u67e5\u7684\u65f6\u95f4\u3002'
+    expect(readCompact(one([1, 2, 3], zh), three, new Set([1, 2, 3]))).toMatchObject({ refused: [{ why: 'the lines are in another language than the rewrite' }] })
+    // More lines than one edit may join.
+    const many = Array.from({ length: COMPACT_EDIT_LINES_MAX + 1 }, (_, i) => ({ text: `${L1} (${i})`, from: 'x' }))
+    expect(readCompact(one(many.map((_, i) => i + 1), GENERAL), many, new Set(many.map((_, i) => i + 1)))).toMatchObject({ edits: [] })
+  })
+
+  it('the prompts ask for general rules, and the check refuses only a rule acted against or joined to another subject', () => {
+    expect(COMPACT_SYSTEM).toContain('ONE general rule')
+    expect(COMPACT_SYSTEM).toContain('drop the incident\'s detail, examples, dates, names and numbers')
+    expect(COMPACT_SYSTEM).not.toMatch(/losing nothing|Every point/)
+    expect(COMPACT_CHECK_SYSTEM).toContain('would act AGAINST what an old line tells them to do')
+    expect(COMPACT_CHECK_SYSTEM).toContain('nor is a lesser rule of an old line that the general line no longer states')
+  })
+
   it('several edits of one answer are each checked, and a line is in one edit only', () => {
     const four = [...lines.slice(0, 2), { text: A.replace('the user', 'him'), from: 'x' }, { text: B.replace('the user', 'him'), from: 'x' }]
     const r = readCompact(JSON.stringify({ edits: [{ lines: [1, 2], text: MERGED }, { lines: [2, 3], text: MERGED }, { lines: [3, 4], text: MERGED.replace('the user', 'him') }] }), four, new Set([1, 2, 3, 4]))
@@ -106,20 +133,60 @@ describe('a full guidance with lessons waiting', () => {
     expect(s.written).toContain(normalizeForQuote(MERGED))
     expect(s.written).not.toContain(normalizeForQuote(A))
     const md = await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')
-    expect(md).toContain('two lines merged')
+    expect(md).toContain('2 lines said as one rule')
     expect(md).toContain(A)
   })
 
-  it(`spends at most ${COMPACT_CALLS_PER_DAY_MAX} calls a day, and none with no lesson waiting or room left`, async () => {
-    const all = Array.from({ length: 24 }, (_, i) => ({ text: filler(i), from: 'x' }))
-    await writeLines(all)
+  it(`spends at most ${COMPACT_CALLS_PER_DAY_MAX} calls a day, and none with room left, or with the list inside the room and no lesson waiting`, async () => {
     let calls = 0
     const bad = async () => { calls++; return 'no json' }
+    // Inside the room but under the headroom: only a waiting lesson asks for room.
+    const fits: string[] = []
+    while (guidanceRoomLeft('Marina VP', [...fits, filler(fits.length)]) >= 0) fits.push(filler(fits.length))
+    expect(guidanceRoomLeft('Marina VP', fits)).toBeLessThan(COMPACT_ROOM_MIN)
+    await writeLines(fits.map((text) => ({ text, from: 'x' })))
     expect(await compactGuidance(vp, 'Marina VP', 0, { callModel: bad }, NOW)).toBe(0)
     expect(calls).toBe(0)
+    await writeLines([{ text: A, from: 'x' }])
+    expect(await compactGuidance(vp, 'Marina VP', 3, { callModel: bad }, NOW)).toBe(0)
+    expect(calls).toBe(0)
+    await writeLines(Array.from({ length: 24 }, (_, i) => ({ text: filler(i), from: 'x' })))
     await compactGuidance(vp, 'Marina VP', 3, { callModel: bad }, NOW)
     await compactGuidance(vp, 'Marina VP', 3, { callModel: bad }, NOW)
     expect(calls).toBe(COMPACT_CALLS_PER_DAY_MAX)
+  })
+
+  it('a list over the room comes down with no lesson waiting: three lines become one general rule in place of the first', async () => {
+    const all = [{ text: L1, from: 'x' }, ...Array.from({ length: 12 }, (_, i) => ({ text: filler(i), from: 'x' })), { text: L2, from: 'x' }, { text: L3, from: 'x' }, { text: OWN }]
+    await writeLines(all)
+    expect(guidanceRoomLeft('Marina VP', all.map((l) => l.text))).toBeLessThan(0)
+    const asked: string[] = []
+    const callModel = async (system: string, user: string) => {
+      if (system === COMPACT_CHECK_SYSTEM) return '{"lost":[]}'
+      asked.push(user)
+      const n = (t: string) => user.split('\n').findIndex((l) => l.endsWith(t)) - 2
+      return JSON.stringify({ edits: [{ lines: [n(L1), n(L2), n(L3)], text: GENERAL }] })
+    }
+    expect(await compactGuidance(vp, 'Marina VP', 0, { callModel }, NOW)).toBe(1)
+    expect(asked.length).toBeGreaterThanOrEqual(1)
+    const texts = (await readGuidance(vp.id)).map((l) => l.text)
+    expect(texts[0]).toBe(GENERAL)
+    expect(texts).not.toContain(L2)
+    expect(texts).not.toContain(L3)
+    expect(texts).toHaveLength(all.length - 2)
+    expect(texts.at(-1)).toBe(OWN)
+    const s = await readReflectionState(vp.id, NOW)
+    for (const t of [L1, L2, L3]) expect(s.mergedLessons?.find((m) => m.lesson === normalizeForQuote(t))?.line).toBe(normalizeForQuote(GENERAL))
+    const md = await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')
+    expect(md).toContain('Guidance made room to fit what the sessions read: 3 lines said as one rule')
+    expect(md).toContain(L2)
+  })
+
+  it('a list the user\'s own lines fill spends no call', async () => {
+    await writeLines([...Array.from({ length: 12 }, (_, i) => ({ text: filler(i) })), { text: A, from: 'x' }])
+    let calls = 0
+    expect(await compactGuidance(vp, 'Marina VP', 3, { callModel: async () => { calls++; return 'no json' } }, NOW)).toBe(0)
+    expect(calls).toBe(0)
   })
 
   it('a call that fails gives the day\'s call back and ends the pass (2026-11-28: four failed calls on a loaded Mac spent the day)', async () => {
@@ -141,14 +208,14 @@ describe('a full guidance with lessons waiting', () => {
     const callModel = async (_s: string, user: string) => {
       asked.push(user)
       const n = (t: string) => user.split('\n').findIndex((l) => l.endsWith(t)) - 2
-      return JSON.stringify({ edits: [{ lines: [n(A), n(B)], text: 'Check things.' }] })
+      return JSON.stringify({ edits: [{ lines: [n(A), n(B)], text: UNRELATED }] })
     }
     await compactGuidance(vp, 'Marina VP', 2, { callModel }, NOW)
     expect(asked).toHaveLength(COMPACT_CALLS_PER_DAY_MAX)
     expect(asked[0]).not.toContain('REFUSED BEFORE')
     expect(asked[1]).toContain('REFUSED BEFORE:')
     expect(asked[1]).toContain(A.slice(0, 40))
-    expect(asked[1]).toContain('drops what line')
+    expect(asked[1]).toContain('is not drawn from the old lines')
   })
 
   it('an edit the check call says loses a point is not made, and is named next time; an unreadable check makes none', async () => {
