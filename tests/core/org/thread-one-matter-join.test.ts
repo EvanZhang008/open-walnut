@@ -11,7 +11,7 @@ import { fileRefusal, joinRefusal, setOneMatter, waitsOnHisDecision } from '../.
 import { setEachQuestion, mergedState } from '../../../src/core/org/thread-question.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { ONE_MATTER_TAG_RULE, THREADS_TAG_RULE, THREADS_TAG_RULE_ONE } from '../../../src/core/org/thread-rules.js'
+import { ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
 import { orgRoleLine, THREADS_RULE_VARIANTS } from '../../../src/core/sessions/session-context.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -41,9 +41,8 @@ describe('the rule the session reads', () => {
     expect(ONE_MATTER_TAG_RULE).toMatch(/time decides nothing/)
     expect(ONE_MATTER_TAG_RULE).toMatch(/never join a thread waiting on his decision/)
     expect(ONE_MATTER_TAG_RULE).toMatch(/"no, I meant the roots" joins the pruning one/)
-    // The cut takes out only the words about rules no longer in force.
-    expect(THREADS_TAG_RULE_ONE.length).toBeLessThan(THREADS_TAG_RULE.length)
-    expect(THREADS_TAG_RULE_ONE).not.toMatch(/no longer apply/)
+    // No words about rules no longer in force (its size: thread-one-tag-size.test.ts).
+    for (const who of ['task', 'org'] as const) for (const [k, text] of Object.entries(THREADS_RULE_VARIANTS[who].one)) if (k.startsWith('tag')) expect(text, `${who}.${k}`).not.toMatch(/no longer apply/)
   })
   it('the prompt carries it only with the switch on', () => {
     setEachQuestion(true); setThreadsKept(true); setReplyTag(true)

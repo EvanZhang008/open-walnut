@@ -172,7 +172,9 @@ the note answering one of its letters): Walnut files the message as one of the n
 own requests, one thread per subject; `src/core/org/thread-capture.ts`), whether or not the hint is
 on, and the hint says in a line which thread it went to; for a new thread, the open ones it might
 belong to (`thread_update` `merge_into`) and to give it a title, and the threads closed since the
-node was last told. The rules for keeping threads are in the prompt (`THREADS_LINE`), not here.
+node was last told. The rules for keeping threads are in the prompt (`THREADS_LINE`), not here,
+and what the server enforces with a refusal that names the fix lives in that refusal, not in the
+prompt either (`thread-rules.ts` `threadsOneTagRules`, `docs/reference/threads.md`).
 With the experiment `threads_reply_tag` on, for a session the status question asks about its
 threads, it ends with the card line for that thread, its id filled in (121 bytes;
 `docs/reference/threads.md`).

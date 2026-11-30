@@ -97,7 +97,7 @@
 
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { keepsThreads } from '../org/keeps-threads.js'
-import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, THREADS_TAG_RULE_ONE, ONE_MATTER_OP_RULE, ONE_MATTER_TAG_RULE, oneMatterHead } from '../org/thread-rules.js'
+import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST } from '../org/thread-rules.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
 import { threadsKeptNow } from '../org/threads-kept.js'
 import { replyTagNow } from '../org/reply-card-switch.js'
@@ -277,21 +277,24 @@ const threadsLine = (where: string, last: string, mode: AsksMode = 'same'): stri
 
 /** The Threads rules with threads_kept_by_walnut on (org/threads-kept.ts): the status answer keeps them, not a call each turn. */
 const threadsKeptLine = (where: string, last: string, tag = false, mode: AsksMode = 'same'): string =>
+  // threads_one_matter with card lines: its own short rules (thread-rules.ts threadsOneTagRules), `last` included.
+  mode === 'one' && tag ? `${threadsOneTagRules(where, last)}\n\n`
   // threads_one_matter: a closed thread takes no join (mergeThreads refuses it, in words), so the line about it goes.
-  (mode === 'one' ? `${oneMatterHead(where)}${tag ? ONE_MATTER_TAG_RULE : ONE_MATTER_OP_RULE}. `
+  : (mode === 'one' ? `${oneMatterHead(where)}${ONE_MATTER_OP_RULE}. `
     : `Your Threads (${where}) are the user's own requests to you, one thread per subject: Walnut files every message he sends `
     + 'you, says in it which thread it went to, and puts your chat reply under it. ' + (mode === 'each' ? (tag ? EACH_QUESTION_TAG : EACH_QUESTION_KEPT) : SAME_THING_KEPT)
     + 'a new ask about a closed subject is a new thread. ')
-  + (mode === 'one' ? (tag ? THREADS_TAG_RULE_ONE : THREADS_KEPT_RULE_ONE) : tag ? THREADS_TAG_RULE : THREADS_KEPT_RULE) + ' ' + PROOF_IN_PLACE_RULE + ' ' + THREADS_OPEN_RULE + ' ' + last + '\n\n'
+  + (mode === 'one' ? THREADS_KEPT_RULE_ONE : tag ? THREADS_TAG_RULE : THREADS_KEPT_RULE) + ' ' + PROOF_IN_PLACE_RULE + ' ' + THREADS_OPEN_RULE + ' ' + last + '\n\n'
 
 const ORG_WHERE = 'the Threads view beside your Brief on the Org page'
 const ORG_OFF_WHERE = 'on the Org page, grouped by state'
 /** Main's and every lead's Threads (`on`), the same with the Brief off (`off`, what the user reads grouped by state), each with threads_kept_by_walnut (`kept`) and threads_reply_tag (`tag`, org/reply-card-switch.ts: a thread's line is its card line at the end of the reply). */
+const orgTagLast = (mode: AsksMode): string => (mode === 'one' ? ONE_TAG_ORG_LAST : THREADS_MOVE_RULE)
 function orgThreadLines(mode: AsksMode) {
   return {
     on: threadsLine(ORG_WHERE, THREADS_MOVE_RULE, mode), off: threadsLine(ORG_OFF_WHERE, THREADS_MOVE_RULE, mode),
     keptOn: threadsKeptLine(ORG_WHERE, THREADS_MOVE_RULE, false, mode), keptOff: threadsKeptLine(ORG_OFF_WHERE, THREADS_MOVE_RULE, false, mode),
-    tagOn: threadsKeptLine(ORG_WHERE, THREADS_MOVE_RULE, true, mode), tagOff: threadsKeptLine(ORG_OFF_WHERE, THREADS_MOVE_RULE, true, mode),
+    tagOn: threadsKeptLine(ORG_WHERE, orgTagLast(mode), true, mode), tagOff: threadsKeptLine(ORG_OFF_WHERE, orgTagLast(mode), true, mode),
   }
 }
 const ORG_LINES = { same: orgThreadLines('same'), each: orgThreadLines('each'), one: orgThreadLines('one') } as const
@@ -315,6 +318,8 @@ const AWAY_LETTERS_RULE =
  * there, so no other task pays for them. Its threads stay with it: no node above takes them.
  */
 const TASK_THREADS_WHERE = 'the Threads view beside your chat, opened from its ⋮ menu or its Threads chip'
+/** The same where card lines keep them with threads_one_matter on: how he opens the view is no rule of the session's. */
+const TASK_THREADS_WHERE_SHORT = 'shown beside your chat'
 const taskThreadsLast = (onePlace: string, one = false): string => 'When you hand one of his asks to a task, name the thread (task_create, task_send or task_start with thread): the thread '
   // threads_one_matter: the buzz and where progress goes are said once, by the one-place rule below (the block may not grow).
   + `lists it and stays yours. A thread in needs makes your task read Needs you${one ? '. ' : ', and his phone buzzes when he is away. '}`
@@ -331,7 +336,8 @@ function taskThreadLines(mode: AsksMode) {
   return {
     plain: taskThreadsBlock(threadsLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_RULE, one), mode).trim()),
     kept: taskThreadsBlock(threadsKeptLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_KEPT_RULE, one), false, mode).trim()),
-    tag: taskThreadsBlock(threadsKeptLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_KEPT_RULE, one), true, mode).trim()),
+    tag: taskThreadsBlock((one ? threadsKeptLine(TASK_THREADS_WHERE_SHORT, ONE_TAG_TASK_LAST, true, mode)
+      : threadsKeptLine(TASK_THREADS_WHERE, taskThreadsLast(THREAD_ONE_PLACE_KEPT_RULE, one), true, mode)).trim()),
   }
 }
 const TASK_LINES = { same: taskThreadLines('same'), each: taskThreadLines('each'), one: taskThreadLines('one') } as const

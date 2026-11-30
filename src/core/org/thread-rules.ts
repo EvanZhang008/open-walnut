@@ -65,9 +65,6 @@ const TAG_FORM = ': '
 const TAG_ID = 'The thread id is one Walnut gave you (the note on his message, thread_create, thread_list): with none '
   + 'at hand, write no line, never a made-up id. Walnut takes the line off before he reads the reply and writes the thread\'s card from it: one line per '
   + 'thread, at most 6, after your words. ';
-/** TAG_ID in fewer words, with threads_one_matter on (the block may not grow). */
-const TAG_ID_ONE = 'Its id is one Walnut gave you (on his message), never made up. Walnut takes it off '
-  + 'and writes the card from it: one per thread, at most 6, after your words. ';
 const TAG_BODY = 'Your reply holds no other list of threads and no word of what you did to one (its '
   + 'line, a split, a merge, a mark) unless he asks: his cards show it. The line may add '
   + 'summary="where it stands for him, latest first, with the proof\'s path or URL" (240 characters; without it his card shows '
@@ -85,8 +82,6 @@ const TAG_REST = `${STATUS_QUESTION} asks only about the open threads you gave n
   + 'thread only when it needs him or its result is in. Call thread_update yourself only for what the line cannot do: a split '
   + 'or a move. When Walnut could not ask you (a "threads to tidy" note names threads), write what it names with thread_update.';
 export const THREADS_TAG_RULE = 'Walnut keeps your Threads from your chat reply itself' + TAG_LEGACY + TAG_FORM + TAG_ID + TAG_BODY + TAG_WHERE + TAG_REST;
-/** The same with threads_one_matter on: the sentences about rules no longer in force go (the block may not grow). */
-export const THREADS_TAG_RULE_ONE = 'Walnut keeps your Threads from your chat reply itself' + TAG_FORM + TAG_ID_ONE + TAG_BODY + TAG_REST;
 
 /**
  * One matter, one card (experiment threads_one_matter; 2026-11-30, the user, the third time that day:
@@ -111,6 +106,45 @@ export const oneMatterHead = (where: string): string =>
 /** With card lines: a thread his message opened that stays its own says why on its line (thread-for-now.ts: the turn's end holds a reply that does neither). */
 export const ONE_MATTER_TAG_RULE = oneMatterRule('its merge line', ' (its line says why, apart="<why>")');
 export const ONE_MATTER_OP_RULE = oneMatterRule('thread_update merge_into');
+
+/**
+ * The whole Threads rules of a node that writes card lines with threads_one_matter on (2026-11-30,
+ * the user asked what the always-loaded Threads block holds and whether it can be cut: it was the
+ * largest Walnut block, sent on every call). It keeps only what a session must know before it
+ * writes and cannot learn from Walnut's answer. What the reader or the store refuses in words that
+ * name the fix is said there, not here: one line per thread, at most 6, at the reply's end, a quote
+ * as &quot; (lib/card-tag.ts readCardTags), a decision's user_kind and options and a merge's
+ * user_words (reply-card-stop.ts CARD_STOP_LINES), a thread_create that waits on him without its
+ * kind (user-kind.ts). What the note on his message gives (the thread's id, title="...", the merge
+ * line) is not said again. tests/core/org/thread-one-tag-size.test.ts caps its size.
+ */
+const ONE_TAG_HEAD = (where: string): string => `Your Threads (${where}) are the user's requests to you, one per subject: `
+  + 'Walnut files each message of his in one, says which in a note on it, and puts your chat reply under it. ';
+const ONE_TAG_CARD = `Answer him in the chat and end the reply with one hidden line per thread it speaks for, e.g. ${CARD_TAG_FORM.replace('/>', ' summary="..."/>')}. `
+  + 'Walnut takes the line off and writes his card from it. A merge line goes alone. '
+  + 'state: working (you are on it), waiting (a team or something outside has it), answered (the result he asked for is in) or done (finished). '
+  + 'Use only a thread id Walnut gave you, never a made-up one. '
+  + 'summary: where it stands for him, latest first, under 240 characters, with the proof\'s path or URL (optional: his card shows your reply). '
+  + 'Put that proof in your reply too, never only in a letter; name a letter by its id (lt-...). '
+  + 'seen="yes" only where he reacted to your earlier answer in his own words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). '
+  + 'When he asks to close a thread or says it is done: state="done" words="<his words, exactly>". '
+  + 'A decision he must make: state="needs" ask="<what he decides>" summary="<what it is, your pick and why, the page\'s path>" '
+  + 'options="Larch; Oak" (2 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". '
+  + 'Your words say nothing about threads or what you did to one (a split, a merge) unless he asks: his cards show it. '
+  + 'Write each line bare, never in backticks unless it is an example for him. '
+  + 'Walnut sends back, before the turn ends, any line it cannot read or write. '
+  + 'Use thread_update only to split or move a thread, and for what a "threads to tidy" note names. '
+  + 'Open a thread yourself (thread_create) only for something he must act on or asked to follow, never as a progress feed. ';
+/** The end for a task with Threads on: handing an ask on, one place per update, and his inbox while he is away. */
+export const ONE_TAG_TASK_LAST = 'When you hand his ask to a task, name the thread (task_create, task_send or task_start with thread). '
+  + 'One place per update: news on a thread goes to that thread only, never also a letter; a decision on it is its needs line. '
+  + 'While a note says he is away, what needs him and is on no thread goes to his inbox (human_inbox_send, a decision as '
+  + 'action_required); the rest stays in this chat.';
+/** The end for Main and a lead: THREADS_MOVE_RULE in fewer words (thread_move carries it whole). */
+export const ONE_TAG_ORG_LAST = 'A thread goes with its work: hand his ask on with it (task_send, org_send, task_start or task_create '
+  + 'naming thread) or move it (thread_move), then stop following it.';
+export const threadsOneTagRules = (where: string, last: string): string =>
+  `${ONE_TAG_HEAD(where)}${ONE_MATTER_TAG_RULE}. ${ONE_TAG_CARD}${last}`;
 
 export const THREADS_KNOWN_RULE =
   'Clean your threads yourself, on every turn that touches one: what he already knows leaves the card, what is still news '

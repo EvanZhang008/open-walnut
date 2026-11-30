@@ -5,7 +5,7 @@
  * only once answered. The rule here: Walnut still files each message of his that names no thread
  * under a thread of its own for now, and the session he talks to judges, in the reply that answers
  * it, whether he is still on the subject of one of its open threads; then that reply joins it there
- * (its card line's merge). The rule is the prompt's (thread-rules.ts ONE_MATTER_JOIN_RULE), the note
+ * (its card line's merge). The rule is the prompt's (thread-rules.ts ONE_MATTER_TAG_RULE), the note
  * on his message names the join (thread-capture.ts), and the join itself goes through in that one
  * reply (thread-question.ts mergedState) and never onto a decision waiting on him (joinRefusal).
  *
