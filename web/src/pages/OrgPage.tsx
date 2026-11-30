@@ -69,7 +69,7 @@ import {
   MAIN_KEY, buildChannels, filterChannels, flattenNodes, movedProjects, pickChannel, projectRowKey, rowOf, settleDefaultNode, vpCount, type AlertProbe, type ChannelRow,
 } from '@/components/org/org-channels-model';
 import {
-  ANSWERED_HOLD_MS, answerPending, answeredStatus, phaseMark, promptAnswered, promptKey, settleHolds, without, type AnsweredHolds,
+  answeredHoldOf, predictAnswered, promptAnswered, promptKey, settleHolds, without, type AnsweredHolds,
 } from '@/components/org/org-answered';
 import { OrgPaneHandle } from '@/components/org/OrgPaneHandle';
 import { OrgRouterSetup } from '@/components/org/OrgRouterSetup';
@@ -148,17 +148,14 @@ export function OrgPage() {
     // The row goes on the click, before the server answers: the hold keeps what the task showed now.
     start: (taskId) => {
       const task = tasksNow.current.find((t) => t.id === taskId);
-      const hold = {
-        phase: phaseMark(task), source: task?.user_status?.source ?? '', ask: task?.user_status?.ask ?? '',
-        probe: task ? promptKey(probe(task)) : '', until: Date.now() + ANSWERED_HOLD_MS,
-      };
+      const hold = answeredHoldOf(task, task ? promptKey(probe(task)) : '');
       setAnswered((prev) => new Map(prev).set(taskId, hold));
       setFailedAnswers((prev) => without(prev, taskId));
       // Working on every surface (this page, Home's Needs you, the board, a count), held while
       // the answer is on its way: a server row that still reads Needs you without asking again
       // has not taken it yet (answerPending). The server's first other status replaces it; a
       // refused answer undoes it (org-answered.ts).
-      const unpredict = predictStatus(taskId, answeredStatus, { keepMs: ANSWERED_HOLD_MS, holds: (row) => answerPending(hold, row) });
+      const unpredict = predictAnswered(predictStatus, taskId, hold);
       return (failure) => {
         if (!failure) return;
         unpredict();

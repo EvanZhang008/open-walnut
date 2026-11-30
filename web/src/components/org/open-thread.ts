@@ -12,12 +12,13 @@ import { orgNodePath } from '@/apps/mail/mail-route-model';
 import { askThreadsView } from '@/components/sessions/session-threads-model';
 import { askThreadFocus } from './thread-focus';
 
-export function useOpenThread(): (node: string, thread: string) => void {
+export function useOpenThread(): (node: string, thread?: string) => void {
   const store = useTaskStoreActions();
   const navigate = useNavigate();
   const openTask = useOpenTask();
-  return useLeanCallback((node: string, thread: string) => {
-    askThreadFocus(node, thread);
+  // No thread: the node's Threads list itself, none of its cards marked.
+  return useLeanCallback((node: string, thread?: string) => {
+    if (thread) askThreadFocus(node, thread);
     const task = store?.get(node) ?? null;
     if (task?.org_role && keepsThreads(task)) { navigate(orgNodePath(task)); return; }
     askThreadsView(node);

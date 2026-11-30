@@ -130,9 +130,12 @@
 }
 .ask-card-answer .org-answer-options .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 4%, var(--bg)); }
 .ask-card-answer .org-answer-options .btn.btn-primary { box-shadow: none; }
+/* The why wraps under the label when the row has no room beside it, read whole, never cut to a
+   hover (2026-11-30: a recommended option's why read "Two days ..." in a narrow rail). */
+.ask-card-answer .org-answer-options .btn[data-detail] { flex-wrap: wrap; row-gap: 0; }
 .ask-card-answer .org-answer-options .btn[data-detail]::before {
-  content: attr(data-detail); order: 1; flex: 1 1 0; min-width: 0;
-  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  content: attr(data-detail); order: 1; flex: 1 1 8em; min-width: 0;
+  white-space: normal; overflow-wrap: anywhere;
   font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-muted);
 }
 .ask-card-answer .org-answer-options .btn.btn-primary[data-detail]::before { color: inherit; opacity: 0.82; }

@@ -4,79 +4,116 @@
  * you list where such a row read 'Answer the thread "<title>"' with a box and nothing else: are
  * those threads at all, and the description is incomplete). An ask and its thread are one object,
  * drawn once: the same card the task's own Threads view draws (OrgThreads ThreadItem: its title,
- * summary, choices as buttons, the box that files a reply in the thread, its × and Snooze), with
- * the task named above it as the list names every other row's, and how many more of its threads
- * wait on him. The thread is read through the task's shared Threads store (useOrgThreads), so an
- * answer here and in its Threads view is one write, and the card goes the moment his reply makes
- * the thread the task's move again; the row follows when the task's status does.
+ * summary, choices as buttons, the box that files a reply in the thread, Snooze), with the task
+ * named above it as the list names every other row's, and how many more of its threads wait on
+ * him, which opens the task's Threads list. The thread is read through the task's shared Threads
+ * store (useOrgThreads), so an answer here and in its Threads view is one write.
  *
- * Until the thread is read (or when it cannot be) the card says what the thread asks in its own
- * words, the status's line: never a blank row. A surface with room for only one line says that
- * line (the status's ask, needsLineOf; guard: tests/web/thread-ask-surfaces-guard.test.ts).
+ *   which      the first of the task's own threads still waiting on him: the one the status names
+ *              while it waits, else another that does (the named one merged, closed or answered
+ *              in Threads meanwhile); none, or not read yet: one line of the status's words
+ *   an answer  counts as given on the click: `onAnswer` (the Org page's answers.start, else the
+ *              store's own prediction) makes the task read Working on every surface at once (the
+ *              row, its section's count, a node's badge), undone when the send fails. Hiding is
+ *              that prediction's, never this card's: it never draws a blank row.
+ *   its ×      folds the row to one line, as every other row of the list folds (AskFold, kept
+ *              per task until it asks something new); the thread's own × is off here, so the one
+ *              control means one thing in the list.
+ *
+ * A surface with room for only one line says the status's ask (needsLineOf; guard:
+ * tests/web/thread-ask-surfaces-guard.test.ts).
  */
 import { useMemo, type ReactNode } from 'react';
 import type { Task } from '@open-walnut/core';
-import { askThreadOf, type AskThread } from '@open-walnut/user-status';
+import { askThreadOf } from '@open-walnut/user-status';
 import { sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import type { ImageAttachment } from '@/api/chat';
-import type { OrgThread } from '@/api/org-threads';
+import { AskFoldLine, FOLD_WORDS, useAskFold } from '@/components/actions/AskFold';
 import { AgentText } from '@/components/common/AgentText';
+import { NoticeClose } from '@/components/common/NoticeClose';
+import { useTaskStoreActions } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { taskTextSource } from '@/utils/agent-text-source';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { resolveTaskSessionId } from '@/utils/session-status';
+import type { AnswerSettle } from './OrgInlineAnswer';
 import { ThreadItem } from './OrgThreads';
+import { answeredHoldOf, predictAnswered } from './org-answered';
 import { useNamedTasks } from './useNamedTasks';
 import { useOrgThreads } from './useOrgThreads';
 import { useOpenThread } from './open-thread';
+import { threadShown, waitingThreads } from './thread-ask-model';
 
-/** The thread the card shows: the one the status names, else the first of the task's that waits on him. */
-function threadShown(list: readonly OrgThread[] | null, ref: AskThread): OrgThread | undefined {
-  if (!list) return undefined;
-  return list.find((t) => t.id === ref.id) ?? list.find((t) => !t.closed && !t.owner && t.state === 'needs');
-}
+/** The fold line's and the ×'s words, as the list's other rows say them. */
+const FOLD_LABEL = 'Fold it to one line: it still waits on you';
 
-export function ThreadAskCard({ task, head }: {
+export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-ask' }: {
   task: Task;
   /** The task, named as the list names its other rows (a link that opens it); none under its own row. */
   head?: ReactNode;
+  /** The list's own "answered" (the Org page's answers.start); else the store's prediction alone. */
+  onAnswer?: (taskId: string) => AnswerSettle;
+  /** Where its fold is kept: the list's own place, so the row folds as its neighbours do. */
+  foldPlace?: string;
 }) {
   const ref = askThreadOf(task.user_status);
   const threads = useOrgThreads(ref ? task.id : undefined, !!ref);
   const now = useMinuteNow(!!ref);
   const sessionId = ref ? resolveTaskSessionId(task) : null;
   const { send } = useSessionSend(sessionId);
+  const store = useTaskStoreActions();
   const openThread = useOpenThread();
   const all = threads.threads;
-  const t = ref ? threadShown(all, ref) : undefined;
+  const t = ref ? threadShown(all, ref, now) : undefined;
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   const tasks = useNamedTasks(t?.tasks);
+  const fold = useAskFold(foldPlace, ref ? task.id : '', ref ? `${ref.id}|${ref.ask}` : '');
   if (!ref) return null;
-  // His reply made it the task's move (or it closed): nothing here waits on him any more.
-  if (all && t && (t.closed || t.state !== 'needs')) return null;
   const data = { 'data-task-id': task.id, 'data-thread-id': t?.id ?? ref.id } as const;
-  // Not read yet (or unreadable): one line, the thread's words, under the task's name; no card to close yet.
+  const words = t ? t.ask?.trim() || t.title : ref.ask;
+  if (fold.folded) {
+    return (
+      <AskFoldLine testId="thread-ask-folded" showTestId="thread-ask-show" onShow={fold.show} lead="Waits on you" className="org-alert-folded"
+        words={<span className={FOLD_WORDS}>{orgDisplayTitle(task)}<span aria-hidden="true">{' · '}</span><AgentText compact inline {...taskTextSource(task, 'needs')} text={words} shortLinks /></span>} />
+    );
+  }
+  const close = <NoticeClose onClose={fold.fold} label={FOLD_LABEL} testId="thread-ask-close" className="thread-ask-card-close" />;
+  // Not read yet, unreadable, or none of its threads waits now: one line of the thread's words.
   if (!t) {
     return (
-      <div className="thread-ask-card is-line" data-testid="thread-ask-card" {...data} data-loading={all ? undefined : 'true'}>
+      <div className="thread-ask-card is-line has-close" data-testid="thread-ask-card" {...data} data-loading={all ? undefined : 'true'}>
+        {close}
         {head ? <div className="ask-card-title thread-ask-card-head">{head}</div> : null}
         <AgentText compact inline {...taskTextSource(task, 'needs')} text={ref.ask} shortLinks testId="thread-ask-line" />
       </div>
     );
   }
-  const followUp = sessionId ? (threadId: string, text: string, images?: ImageAttachment[]) => send(sessionId, text, images, { threadId }) : null;
+  // His answer counts as given on the click; a send that did not go brings the row back.
+  const answered = onAnswer ?? ((id: string): AnswerSettle => {
+    const undo = store ? predictAnswered(store.predictStatus, id, answeredHoldOf(task)) : () => {};
+    return (failure) => { if (failure) undo(); };
+  });
+  const followUp = sessionId ? async (threadId: string, text: string, images?: ImageAttachment[]): Promise<boolean> => {
+    const settle = answered(task.id);
+    const ok = await send(sessionId, text, images, { threadId }).catch(() => false);
+    settle(ok ? undefined : { message: 'Not sent. Try again.' });
+    return ok;
+  } : null;
+  // Others of its threads waiting: the list of them, the task's Threads (not this card again).
+  const more = all ? waitingThreads(all, now).length - 1 : ref.more;
   return (
-    <div className="thread-ask-card" data-testid="thread-ask-card" {...data}>
+    <div className="thread-ask-card has-close" data-testid="thread-ask-card" {...data}>
+      {close}
       {head ? <div className="ask-card-title thread-ask-card-head">{head}</div> : null}
       <ul className="org-thread-list">
         <ThreadItem t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
-          name={orgDisplayTitle(task)} now={now} snoozed={snoozedNow(t, now)} owner={task} />
+          name={orgDisplayTitle(task)} now={now} snoozed={snoozedNow(t, now)} owner={task} foldable={false} />
       </ul>
-      {ref.more > 0 && (
+      {more > 0 && (
         <button type="button" className="btn btn-link btn-sm thread-ask-card-more" data-testid="thread-ask-card-more"
-          onClick={() => openThread(task.id, t.id)}>
-          {ref.more} more {ref.more === 1 ? 'thread waits' : 'threads wait'} on you here
+          onClick={() => openThread(task.id)}>
+          {more} more {more === 1 ? 'thread waits' : 'threads wait'} on you here
         </button>
       )}
     </div>

@@ -239,6 +239,9 @@
 
 /* A task's Needs you that is its thread's (ThreadAskCard): the thread's card, its task named above
    it in the card list's own muted title line, or one line of its words while the thread is read. */
-.thread-ask-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.thread-ask-card-head { padding: 0 2px; }
+.thread-ask-card { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.thread-ask-card-head { padding: 0 26px 0 2px; }
 .thread-ask-card-more { align-self: flex-start; }
+/* Its x folds the row, at the top right as on every row of the list (the thread's own x is off here). */
+.thread-ask-card > .thread-ask-card-close { position: absolute; top: -4px; right: -6px; z-index: 1; }
+.thread-ask-card.is-line { padding-right: 26px; }

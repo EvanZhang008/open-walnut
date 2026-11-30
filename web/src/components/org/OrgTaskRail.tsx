@@ -228,7 +228,7 @@ function AskRow({ a, task, vp, own, onOpen, onQuote, canQuote, answers }: {
   // it never answers or snoozes it.
   const fold = useAskFold('org-alert', a.taskId, askKey);
   // Its own thread's ask is that thread: its card (ThreadAskCard), whose state line has the dot.
-  if (task && askThreadOf(task.user_status)) return <ThreadAskCard task={task} head={named} />;
+  if (task && askThreadOf(task.user_status)) return <ThreadAskCard task={task} head={named} onAnswer={answers.start} foldPlace="org-alert" />;
   if (fold.folded) {
     return (
       <AskFoldLine testId="org-alert-folded" showTestId="org-alert-show" onShow={fold.show} lead={isAsk(a) ? 'Waits on you' : 'To look at'} className="org-alert-folded"

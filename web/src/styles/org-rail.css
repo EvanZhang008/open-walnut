@@ -94,6 +94,9 @@ html .org-rail.open-walnut-fullscreen .org-brief-body { max-height: none; overfl
 .org-ask { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 /* A row that is its task's thread (ThreadAskCard) sits in the same row frame, the card inside it. */
 .org-alerts > .thread-ask-card { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.org-alerts > .thread-ask-card > .thread-ask-card-close { top: 6px; right: 6px; }
+/* The thread's card is the row's body here: no box of its own, the row's inset, as the rows around it. */
+.org-alerts > .thread-ask-card .org-thread-list > .org-thread { border: 0; padding: 0; background: none; }
 /* Needs you: a red dot before the task it is from, never a bar down the row's edge (2026-11-20). */
 .org-ask-mark { display: inline-flex; vertical-align: 1px; margin-right: 6px; }
 /* The node's own ask, first: named for the node. */

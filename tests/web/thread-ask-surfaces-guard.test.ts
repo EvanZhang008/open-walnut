@@ -36,17 +36,27 @@ const web = sources(path.join(ROOT, 'web/src')).map((f) => ({ file: rel(f), text
 const server = sources(path.join(ROOT, 'src')).map((f) => ({ file: rel(f), text: fs.readFileSync(f, 'utf8') }))
 const text = (file: string) => web.find((f) => f.file === file)!.text
 
-/** A file that draws a task's Needs you: its words, its needs line, the ask card, the items block. */
-const DRAWS_NEEDS = /\bneedsLineOf\(|\bneedsLineText\(|\buser_status\??\.ask\b|<ActionNeeded\b|<AskCardFrame\b|source === ['"]thread['"]/
+/**
+ * A file that draws a task's Needs you: it handles a status or an alert of one (`user_status`,
+ * UserStatus, the rail's OrgAlertView, its askSummary, the needs line) and reads its words, through
+ * any alias (`s.ask` after `const s = task.user_status`, `{ ask } = ...`, `a.ask`, askSummary(a)),
+ * or mounts the ask card or the Action needed block.
+ */
+const HANDLES_STATUS = /\buser_status\b|\bUserStatus\b|\bOrgAlertView\b|\baskSummary\b|\bneedsLineOf\b|\bneedsLineText\b/
+const READS_WORDS = /\.ask\b|\baskSummary\(|\{[^}]*\bask\b[^}]*\}\s*=|\bneedsLineOf\(|\bneedsLineText\(|<ActionNeeded\b|<AskCardFrame\b/
+const drawsNeeds = (t: string): boolean => HANDLES_STATUS.test(t) && READS_WORDS.test(t)
 
-type Kind = 'card' | 'line' | 'none'
+type Kind = 'card' | 'top' | 'line' | 'none'
 const SURFACES: Record<string, { kind: Kind; why: string }> = {
   'web/src/components/org/OrgTaskRail.tsx': { kind: 'card', why: 'a node\'s Needs you list: AskRow draws ThreadAskCard' },
   'web/src/components/actions/RowAsks.tsx': { kind: 'card', why: 'under every task row (Home\'s sections, the other tabs): ThreadAskCard' },
-  'web/src/components/actions/SessionActionStrip.tsx': { kind: 'card', why: 'the chat\'s top: its task\'s threads through TopThread (experiment top_thread); the strip lists only items' },
+  'web/src/components/org/ThreadAskCard.tsx': { kind: 'card', why: 'the thread card for a task\'s Needs you: ThreadItem' },
+  'web/src/components/actions/SessionActionStrip.tsx': { kind: 'top', why: 'the chat\'s top: a task that keeps threads draws them through TopThread (experiment top_thread); the strip lists only items' },
   'web/src/components/tasks/status-sections.ts': { kind: 'line', why: 'a row\'s own line' },
   'web/src/components/tasks/WaitingChip.tsx': { kind: 'line', why: 'a chip and its tooltip' },
   'web/src/components/tasks/limit-row.tsx': { kind: 'line', why: 'a usage-limit row line' },
+  'web/src/components/tasks/quick-sort-model.ts': { kind: 'line', why: 'a quick-sort row\'s line' },
+  'web/src/components/tasks/AnsweredForLine.tsx': { kind: 'line', why: 'the line of an answer given in his place' },
   'web/src/components/tasks/SearchAskLine.tsx': { kind: 'line', why: 'a search hit folds its items to one line; a thread\'s ask is the row\'s own line' },
   'web/src/components/board/board-overview-model.ts': { kind: 'line', why: 'a Board overview line' },
   'web/src/components/board/board-status-model.ts': { kind: 'line', why: 'a Board status line' },
@@ -55,18 +65,33 @@ const SURFACES: Record<string, { kind: Kind; why: string }> = {
   'web/src/components/sessions/TaskQuickActions.tsx': { kind: 'line', why: 'a menu label' },
   'web/src/popout/ext-tasks-model.ts': { kind: 'line', why: 'the pop-out list\'s row line' },
   'web/src/components/org/org-channels-model.ts': { kind: 'line', why: 'the Org list\'s team line and the Needs you rows\' model (drawn by OrgTaskRail)' },
+  'web/src/components/org/org-ask-form.ts': { kind: 'line', why: 'askSummary: the words of a rail row, drawn by OrgTaskRail, which turns a thread\'s Needs you to its card first' },
   'web/src/components/actions/ActionNeeded.tsx': { kind: 'none', why: 'the Action needed items: a thread is no item (action-needed.ts ACTION_KIND_OF_SOURCE)' },
-  'web/src/components/actions/AskCard.tsx': { kind: 'none', why: 'the ask card\'s frame' },
   'web/src/components/org/OrgThreads.tsx': { kind: 'none', why: 'the thread card itself' },
-  'web/src/components/org/PoppedThreadCard.tsx': { kind: 'none', why: 'a thread card of a task below' },
-  'web/src/components/org/thread-card-answer.tsx': { kind: 'none', why: 'a thread card\'s answer row' },
+  'web/src/components/org/ThreadChoiceAnswer.tsx': { kind: 'none', why: 'a thread\'s Board choice, answered on the thread card' },
+  'web/src/components/org/ThreadLetterAnswer.tsx': { kind: 'none', why: 'a thread\'s decision letter, answered on the thread card' },
   'web/src/components/org/org-answered.ts': { kind: 'none', why: 'tells an answered ask from a new one' },
   'web/src/components/org/OrgBrief.tsx': { kind: 'none', why: 'the Brief\'s freshness key' },
-  'web/src/pages/OrgPage.tsx': { kind: 'none', why: 'a row\'s change key' },
+  'web/src/hooks/status-prediction.ts': { kind: 'none', why: 'the store\'s predicted status, drawn by the surfaces above' },
+}
+
+/** The mount of the thread's card in a card surface, guarded by askThreadOf on the same statement. */
+const GUARDED_MOUNT: Record<string, RegExp> = {
+  'web/src/components/org/OrgTaskRail.tsx': /if \(task && askThreadOf\(task\.user_status\)\) return <ThreadAskCard\b/,
+  'web/src/components/actions/RowAsks.tsx': /\{askThreadOf\(task\.user_status\) \? <ThreadAskCard\b/,
+  'web/src/components/org/ThreadAskCard.tsx': /const ref = askThreadOf\(task\.user_status\);[\s\S]*if \(!ref\) return null;[\s\S]*<ThreadItem\b/,
 }
 
 describe('every surface that draws a task\'s Needs you draws its thread\'s as the thread', () => {
-  const found = web.filter((f) => DRAWS_NEEDS.test(f.text)).map((f) => f.file).sort()
+  const found = web.filter((f) => drawsNeeds(f.text)).map((f) => f.file).sort()
+
+  it('the matcher sees an aliased read', () => {
+    expect(drawsNeeds('const s = task.user_status; return s?.ask')).toBe(true)
+    expect(drawsNeeds('const { ask } = task.user_status ?? {}')).toBe(true)
+    expect(drawsNeeds('function Row({ a }: { a: OrgAlertView }) { return a.ask }')).toBe(true)
+    expect(drawsNeeds('const { summary } = askSummary(a)')).toBe(true)
+    expect(drawsNeeds('const t = thread.ask')).toBe(false)
+  })
 
   it('every such surface is classified', () => {
     expect(found.length).toBeGreaterThan(10)
@@ -75,8 +100,15 @@ describe('every surface that draws a task\'s Needs you draws its thread\'s as th
     expect(Object.keys(SURFACES).filter((f) => !found.includes(f)), 'drop the stale entry').toEqual([])
   })
 
-  it.each(Object.entries(SURFACES).filter(([, s]) => s.kind === 'card').map(([f]) => f))('%s draws the thread card', (file) => {
-    expect(text(file)).toMatch(/<ThreadAskCard\b|<RowAsks\b|<TopThread\b|<ThreadItem\b/)
+  it.each(Object.entries(SURFACES).filter(([, s]) => s.kind === 'card').map(([f]) => f))('%s mounts the thread\'s card only behind askThreadOf', (file) => {
+    expect(GUARDED_MOUNT[file], `${file}: name its guarded mount in GUARDED_MOUNT`).toBeDefined()
+    expect(text(file)).toMatch(GUARDED_MOUNT[file]!)
+  })
+
+  it('the chat\'s top draws a task\'s threads through TopThread', () => {
+    const strip = text('web/src/components/actions/SessionActionStrip.tsx')
+    expect(strip).toMatch(/keepsThreads\(task, everyTask\)\) return <SessionTop\b/)
+    expect(strip).toMatch(/<TopThread\b/)
   })
 
   it.each(Object.entries(SURFACES).filter(([, s]) => s.kind === 'line').map(([f]) => f))('%s says the status\'s own words', (file) => {
@@ -91,7 +123,15 @@ describe('every surface that draws a task\'s Needs you draws its thread\'s as th
     const row = rail.slice(rail.indexOf('function AskRow('))
     expect(row.indexOf('askThreadOf(task.user_status)')).toBeGreaterThan(0)
     expect(row.indexOf('askThreadOf(task.user_status)')).toBeLessThan(row.indexOf('<AskCardFrame'))
-    expect(text('web/src/components/actions/RowAsks.tsx')).toMatch(/askThreadOf\(task\.user_status\)/)
+  })
+
+  it('an answer on the card counts on the click: the rail passes its answers, the card predicts otherwise', () => {
+    expect(text('web/src/components/org/OrgTaskRail.tsx')).toMatch(/<ThreadAskCard [^>]*onAnswer=\{answers\.start\}/)
+    const card = text('web/src/components/org/ThreadAskCard.tsx')
+    expect(card).toMatch(/predictAnswered\(/)
+    expect(card).toMatch(/const settle = answered\(task\.id\);[\s\S]*await send\(/)
+    // Its own x is the list's fold; the thread's x is off in this mount.
+    expect(card).toMatch(/foldable=\{false\}/)
   })
 })
 
