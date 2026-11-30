@@ -141,7 +141,11 @@ test('(N3-2)(N3-18) a row the server is still checking spins, never reads Not ch
   await page.addInitScript(CHIP_KIND_RECORDER)
   await page.goto(`http://127.0.0.1:${fixture.port}/`)
   await openPlugins(page)
-  await expect(page.getByTestId('plugin-updates-checked-at')).toHaveText('Checking for updates...')
+  // While the server checks, the key that started it says so (Checking..., busy) and the line beside it
+  // repeats nothing (b2028001b44, plugin-update-layout.spec.ts N2-11).
+  await expect(page.getByTestId('plugin-updates-check-now')).toHaveText('Checking…')
+  await expect(page.getByTestId('plugin-updates-check-now')).toHaveAttribute('aria-busy', 'true')
+  await expect(page.getByTestId('plugin-updates-checked-at')).toHaveText('')
   // Each linked plugin's chip, on its own page, spins while the server checks.
   for (const id of ['acme-tracker', 'acme-notes']) {
     await openVersion(page, id)

@@ -21,6 +21,7 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import { startProofVideo, type ProofVideo } from './proof-video'
 import { notSignedInSentence } from '../../../src/core/agents/engine-sign-in-words'
+import { thisMachine, thisMachineLabel } from '../../../src/core/own-machine'
 import fs from 'node:fs'
 import { fakeAgyPath, reinstallFakeAgy, uninstallFakeAgy } from './fake-agy-fixture'
 import { draftEngineButton, openDraft } from './draft-helpers'
@@ -30,6 +31,11 @@ test.describe.configure({ mode: 'serial' })
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: process.env.PROOF_VIDEO_DIR ? 2 : 1 })
 
 const LOCAL = '__local__'
+/** The fixture server's own machine, in its words: it stands for a Mac unless a run names another
+ *  platform (test-server.ts WALNUT_LEADER_PLATFORM), so its row reads "This Mac" there. */
+const FIXTURE_PLATFORM = process.env.WALNUT_LEADER_PLATFORM?.trim() || 'darwin'
+const HERE = thisMachine(FIXTURE_PLATFORM)
+const HERE_LABEL = thisMachineLabel(FIXTURE_PLATFORM)
 const BAD_CODE = "That code didn't work. Open Google sign-in to get a new one."
 const SESSION_ID = 'pw-engine-sign-in-session'
 const TASK_ID = 'pw-engine-sign-in-task'
@@ -74,7 +80,7 @@ test('signs this computer in with Google, through a wrong code and the key row, 
   await openSessionsSettings(page)
 
   const row = localRow(page)
-  await expect(row.getByTestId('engine-sign-in-row')).toContainText('This computer')
+  await expect(row.getByTestId('engine-sign-in-row')).toContainText(HERE_LABEL)
   await expect(row.locator('.wn-notice-status')).toHaveText('Not signed in', { timeout: 30_000 })
   // 2026-11-29: Google suspends accounts used through an outside agent harness; the group says so
   // before any sign-in, with Google's own answer.
@@ -167,13 +173,13 @@ test('a host without the CLI: Not installed with the installer line, and Install
   await expect(row.getByTestId('engine-sign-in-install-command')).toContainText('curl -fsSL https://antigravity.google/cli/install.sh | bash')
   await expect(row.getByTestId('engine-sign-in-install-command').getByRole('button', { name: /^Copy/ })).toBeVisible()
   const install = row.getByTestId('engine-sign-in-action')
-  await expect(install).toHaveText('Install on this computer')
+  await expect(install).toHaveText(`Install on ${HERE}`)
   await row.screenshot({ path: shot('not-installed') })
   await video.hold(HOLD)
   await install.click()
   await expect(row.locator('.wn-notice-status')).toHaveText('Installing', { timeout: 20_000 })
   await expect(row.locator('.wn-notice-status')).toHaveAttribute('data-tone', 'live')
-  await expect(install).toHaveText('Installing on this computer...')
+  await expect(install).toHaveText(`Installing on ${HERE}...`)
   await row.screenshot({ path: shot('installing') })
   await video.caption('Installing: the row follows the install, then reads the host again')
   await video.hold(HOLD)
@@ -275,7 +281,7 @@ function hostStatus(host: string, hostName: string, over: Record<string, unknown
 
 test('every state of a host row, wide and at 900 px', async ({ page }) => {
   await page.route('**/api/engines/antigravity/sign-in/hosts', (route) => route.fulfill({ json: { engine: 'antigravity', hosts: [
-    hostStatus(LOCAL, 'this computer', { state: 'signed_in', method: 'google', google: true }),
+    hostStatus(LOCAL, HERE, { state: 'signed_in', method: 'google', google: true }),
     hostStatus('clouddev', 'clouddev', {}),
     hostStatus('devbox-2', 'devbox-2', { state: 'not_installed', installed: false, version: null, reason: 'agy is not installed',
       install: { state: 'idle', command: 'curl -fsSL https://antigravity.google/cli/install.sh | bash', canInstall: true } }),
@@ -315,7 +321,7 @@ test('every state of a host row, wide and at 900 px', async ({ page }) => {
 test('the chat says the host is not signed in, and its link lands on that host with its sign-in open', async ({ page }) => {
   video = await startProofVideo(page)
   await openRefusingSession(page)
-  const words = notSignedInSentence('antigravity', 'this computer')
+  const words = notSignedInSentence('antigravity', HERE)
   await video.caption('A message to an Antigravity session on this computer')
   await sendViaUi(page, 'Fix the flaky upload test')
   await expect.poll(() => sentIds(page)).toHaveLength(1)
@@ -325,7 +331,7 @@ test('the chat says the host is not signed in, and its link lands on that host w
   const note = page.locator('[data-engine-sign-in="antigravity"].session-msg-agent-wait')
   await expect(note).toBeVisible({ timeout: 20_000 })
   await video.caption('Antigravity is not signed in there: it says so, and the message waits for the sign-in')
-  await expect(note).toContainText('Antigravity is not signed in on this computer. Sign in and this message goes out by itself.')
+  await expect(note).toContainText(`Antigravity is not signed in on ${HERE}. Sign in and this message goes out by itself.`)
   await expect(note).not.toContainText('Open Settings to sign in.')
   await expect(note.locator('.session-msg-queued-actions').getByRole('button')).toHaveText(['Open Settings to sign in', 'Retry', 'Discard'])
   await expect(note.getByTestId('engine-sign-in-close')).toBeVisible()
@@ -338,7 +344,7 @@ test('the chat says the host is not signed in, and its link lands on that host w
   // Its × folds the words only: the message still waits, and its buttons stay (the only ones it has).
   await note.getByTestId('engine-sign-in-close').click()
   await expect(note.getByTestId('engine-sign-in-folded')).toHaveText('Waiting for a sign-in')
-  await expect(note).not.toContainText('Antigravity is not signed in on this computer.')
+  await expect(note).not.toContainText(`Antigravity is not signed in on ${HERE}.`)
   await expect(note.locator('.session-msg-queued-actions').getByRole('button')).toHaveText(['Open Settings to sign in', 'Retry', 'Discard'])
   await video.caption('Open Settings to sign in lands on that host, its sign-in open')
   await note.getByTestId('engine-sign-in-open-settings').click()
@@ -362,9 +368,9 @@ test('the chat says the host is not signed in, and its link lands on that host w
 
 test('a turn that failed for want of a sign-in is one line whose link opens that host by its name', async ({ page }) => {
   await openRefusingSession(page)
-  await injectEvent(page, 'session:error', { sessionId: SESSION_ID, error: notSignedInSentence('antigravity', 'this computer') })
+  await injectEvent(page, 'session:error', { sessionId: SESSION_ID, error: notSignedInSentence('antigravity', HERE) })
   const line = page.locator('.session-system-line[data-engine-sign-in="antigravity"]')
-  await expect(line).toContainText('Antigravity is not signed in on this computer.', { timeout: 20_000 })
+  await expect(line).toContainText(`Antigravity is not signed in on ${HERE}.`, { timeout: 20_000 })
   await line.getByTestId('engine-sign-in-open-settings').click()
   await expect(page).toHaveURL(/\/settings#engine-sign-in-antigravity$/)
   const row = localRow(page)
