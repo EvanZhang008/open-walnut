@@ -18,6 +18,7 @@ import type { SessionRecord } from '../../../../src/core/types.js'
 import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
 import { carryTargetDir, removeTree } from '../../../../src/core/standby/target-files.js'
+import { StandbyTarget } from '../../../../src/core/standby/target.js'
 import { dropFence, readFence, writeFence } from '../../../../src/core/standby/fence.js'
 import { carryFenceHeld, CARRY_FENCE_HOLD_MS } from '../../../../src/core/leader/switch/takeover-settle.js'
 import { CARRY_MAX_BEHIND_MS } from '../../../../src/core/leader/switch/takeover-carry.js'
@@ -28,6 +29,13 @@ const SUB_SID = '66666666-7777-4888-8999-aaaaaaaaaaaa'
 // folders by the real path.
 const OLD_HOME = '/home/u/.open-walnut'
 const HOME_FOLDER = '-local-home-u--open-walnut'
+const until = async (what: string, fn: () => boolean, ms: number) => {
+  const end = Date.now() + ms
+  while (!fn()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
+    await new Promise((r) => setTimeout(r, 20))
+  }
+}
 const SUB_FOLDER = `${HOME_FOLDER}-projects-a`
 
 describe('homeFolderOfCarry', () => {
@@ -173,6 +181,44 @@ describe('takeoverCarry', () => {
     expect(saved.get(SID)?.leaderSwitch?.moved?.records).toBe('missing')
     expect(fs.existsSync(path.join(engineB, 'projects', engineFolderName(home)!, `${SID}.jsonl`))).toBe(false)
     expect(fs.existsSync(carryTargetDir(standby()))).toBe(true)
+  }, 30_000)
+
+  it('the batch check and the moves hold the carry\'s lock: a batch committed while the placement waits for it is seen, nothing placed', async () => {
+    expect((await carryBatch()).ok).toBe(true)
+    const st = { id: 'takeover-l', from: 'machine-a', sourceHome: OLD_HOME, finalBatch: 1, takeover: { record: 1, batch: 1, takenAt: null } } as unknown as TargetState
+    const carry = (await takeoverCarry(standby(), st))!
+    const home = path.join(root, 'b', 'home')
+    fs.mkdirSync(home, { recursive: true })
+    const row = { claudeSessionId: SID, cwd: home, archived: false, leaderSwitch: { switchId: st.id, plan: 'move', rel: '', from: { machine: 'machine-a', home: OLD_HOME, cwd: OLD_HOME }, stopped: 'idle', at: new Date().toISOString(), engineFolder: HOME_FOLDER, moved: { machine: 'machine-b', records: 'pending', carry: { standbyDir: standby(), homeFolder: carry.homeFolder, batch: 1 } } } } as unknown as SessionRecord
+    const ended = new Map<string, string>()
+    const engineB = path.join(root, 'b', 'claude')
+    // A batch of the old leader holds the carry's lock (a receive commits under it).
+    const target = new StandbyTarget(carryTargetDir(standby()))
+    let release!: () => void
+    let holding!: () => void
+    const held = new Promise<void>((r) => { holding = r })
+    const commit = target.locked(async () => { holding(); await new Promise<void>((r) => { release = r }) })
+    await held
+    let settled = false
+    const placing = placeCarriedRecords({
+      switchId: st.id, home, standbyDir: standby(), homeFolderFrom: carry.homeFolder, engineDir: engineB, batch: 1,
+      deps: { list: async () => [row], save: async () => {}, end: async (sid, why) => { ended.set(sid, why) }, release: async () => {}, startIdle: async () => {}, log: () => {} },
+    }).finally(() => { settled = true })
+    // It waits for the lock: nothing is placed while the batch holds it.
+    await until('the placement to wait', () => settled, 1_000).catch(() => {})
+    expect(settled).toBe(false)
+    // That batch commits batch 2 (its state, as a commit writes it), then lets go.
+    const stateFile = path.join(carryTargetDir(standby()), 'standby.json')
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+    state.current.batch = 2
+    fs.chmodSync(stateFile, 0o600)
+    fs.writeFileSync(stateFile, JSON.stringify(state))
+    release()
+    await commit
+    const out = await placing
+    expect(out).toMatchObject({ sessions: 0, missing: [SID] })
+    expect(ended.get(SID)).toMatch(/the carry holds batch 2 now/)
+    expect(fs.existsSync(path.join(engineB, 'projects', engineFolderName(home)!, `${SID}.jsonl`))).toBe(false)
   }, 30_000)
 
   it('a carry made after the fence (its first batch in flight) is held by the standby folder\'s fence', async () => {

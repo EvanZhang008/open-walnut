@@ -79,15 +79,35 @@ export interface LeaderBootInput {
   onSuperseded?: (o: { leader: string; why: string }) => void
   /** Tests: what stops the data home's sessions once another machine took over (default this server's runtime, home-session-runtime.ts homeStopDeps). */
   takenOverStopDeps?: () => Promise<Pick<import('./home-sessions.js').HomeStopDeps, 'list' | 'stop' | 'now'>>
+  /** Tests: the whole taken-over stop's cap (default TAKEN_OVER_STOP_CAP_MS). */
+  takenOverStopCapMs?: number
 }
+
+/** How long the whole taken-over stop may take (its store read and runtime link included) before the restart goes on. */
+export const TAKEN_OVER_STOP_CAP_MS = 40_000
 
 /**
  * Another machine leads now, learned while this server runs: the CLIs of its data home end through this machine's
- * runtime before it restarts as the standby (home-sessions.ts stopHomeSessionsTakenOver). After the marker, so no
- * session starts in the home meanwhile; whatever it finds, the restart follows.
+ * runtime before it restarts as the standby (home-sessions.ts stopHomeSessionsTakenOver). Only once the home's marker
+ * names that machine (written now or before), so the spawn guard refuses a start in the home meanwhile: an unmarked
+ * home (the write failed, or the config does not name it as this machine's) stops nothing and restarts, and its boot
+ * marks it. Capped as a whole (TAKEN_OVER_STOP_CAP_MS): whatever it finds or however it hangs, the restart follows.
  */
-async function stopTakenOverSessions(input: LeaderBootInput, leader: string, record: number | undefined): Promise<void> {
+async function stopTakenOverSessions(input: LeaderBootInput, leader: string, record: number | undefined, capMs = TAKEN_OVER_STOP_CAP_MS): Promise<void> {
   const log = input.log ?? (() => {})
+  const { readMarker } = await import('./records.js')
+  if (readMarker(input.home)?.to !== leader) {
+    log('warn', 'leader switch: taken over, but this home is not marked for the machine that leads: its sessions are not stopped here (the next boot marks it)', { leader })
+    return
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const capped = new Promise<'cap'>((resolve) => { timer = setTimeout(() => resolve('cap'), capMs); timer.unref?.() })
+  const done = await Promise.race([stopTakenOverSessionsNow(input, leader, record, log).then(() => 'done' as const), capped])
+  clearTimeout(timer)
+  if (done === 'cap') log('warn', 'leader switch: taken over, but stopping the sessions in the data home did not end in time: the server restarts as the standby anyway', { leader, capMs })
+}
+
+async function stopTakenOverSessionsNow(input: LeaderBootInput, leader: string, record: number | undefined, log: NonNullable<LeaderBootInput['log']>): Promise<void> {
   try {
     const [{ stopHomeSessionsTakenOver, TAKEN_OVER_STOP_MS }, deps] = await Promise.all([
       import('./home-sessions.js'),
@@ -207,7 +227,7 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
         // The standing record that named the other machine (as the boot path marks), never this machine's own last one.
         void markSuperseded(input.home, cfg.settings!, id, leader, record, input.log)
           .catch((err: unknown) => input.log?.('warn', 'leader switch: the home another machine took over could not be marked', { error: err instanceof Error ? err.message : String(err) }))
-          .then(() => stopTakenOverSessions(input, leader, record))
+          .then(() => stopTakenOverSessions(input, leader, record, input.takenOverStopCapMs))
           .finally(() => input.onSuperseded?.({ leader, why }))
       },
     } : {}),

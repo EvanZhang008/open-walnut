@@ -25,6 +25,7 @@ import {
 } from '../../src/providers/credential-files-core.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 
+const { CONFIG_HISTORY_DIR_NAME } = await import('../../src/core/config-history-name.js')
 const { isSecretPath } = await import('../../src/web/routes/file-content.js')
 const { isRevealSecretPath } = await import('../../src/web/routes/files.js')
 const { deniedName: replicaCopyDeniedName } = await import('../../src/web/routes/file-content-replica-copy.js')
@@ -142,6 +143,16 @@ describe('every deny list refuses a credential name, its copies and a write temp
     expect(isSecretPath(path.join(WALNUT_HOME, 'sync', 'bridge-tokens.json.corrupt-123'))).toBe(true)
     expect(isSecretPath(path.join(WALNUT_HOME, 'config.yaml.bak'))).toBe(true)
     expect(isRevealSecretPath(path.join(WALNUT_HOME, 'auth.json.bak'))).toBe(true)
+  })
+
+  it('the dated full copies of config.yaml Walnut keeps (config.yaml.history/) are refused like config.yaml, by every route list', () => {
+    const dated = path.join(WALNUT_HOME, CONFIG_HISTORY_DIR_NAME, 'config-20261114T101112.123Z-abcdef012345.yaml')
+    expect(isSecretPath(dated)).toBe(true)
+    expect(isRevealSecretPath(dated)).toBe(true)
+    expect(isSecretForMutation(dated)).toBe(true)
+    expect(isSecretForMutation(path.join(WALNUT_HOME, CONFIG_HISTORY_DIR_NAME))).toBe(true)
+    // A folder whose name only starts the same is not it.
+    expect(isSecretPath(path.join(WALNUT_HOME, `${CONFIG_HISTORY_DIR_NAME}-notes`, 'a.md'))).toBe(false)
   })
 })
 

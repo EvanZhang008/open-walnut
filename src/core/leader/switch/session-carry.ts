@@ -454,39 +454,48 @@ export async function placeCarriedRecords(o: { switchId: string; home: string; s
   const out: PlaceResult & { sessions: number; missing: string[] } = { folders: [], conflicts: [], setAside: [], bytes: 0, sessions: 0, missing: [] }
   const rows = (await o.deps.list()).filter((r) => r.leaderSwitch?.switchId === o.switchId && r.leaderSwitch.moved?.records === 'pending')
   if (!rows.length) return out
-  if (o.batch !== undefined) {
-    const at = await new StandbyTarget(carryTargetDir(o.standbyDir)).current().then((c) => c.state.current?.batch ?? null, () => null)
-    if (at !== null && at !== o.batch) {
-      const why = `its records were carried in batch ${o.batch} of the sessions' records, but the carry holds batch ${at} now, written after the switch took it: not placed, the carry is kept`
-      for (const r of rows) {
-        const st = r.leaderSwitch!
-        if (!r.archived) await o.deps.end(r.claudeSessionId, `Ended by the leader switch ${o.switchId}: its history could not be put in place on this machine (${why}).`)
-        await o.deps.save(r.claudeSessionId, { leaderSwitch: { ...st, ...(r.archived ? {} : { plan: 'end' as const }), why, moved: { ...st.moved!, records: 'missing' } } })
-        out.missing.push(r.claudeSessionId)
-      }
-      o.deps.log('warn', 'leader switch: the sessions\' records were not placed: the carry moved on since the switch took it', { switchId: o.switchId, batch: o.batch, carryBatch: at, sessions: rows.length })
-      return out
-    }
-  }
-  const carryCopy = path.join(carryTargetDir(o.standbyDir), 'copy')
-  // The copy is read-only on disk (dirs 0500, files 0400): its records leave it, so it opens first.
-  if (fs.existsSync(carryCopy)) ownerWritable(carryCopy)
-  const toFolderOfHome = engineFolderName(o.home)
-  if (!toFolderOfHome) throw new Error(`the new home's path ${o.home} is longer than Claude Code names a folder of records by`)
-  // Folder pairs, each with the sessions it moves (the home's own folder moves its memory even with none).
-  const pairs = new Map<string, { to: string; sids: Set<string> }>([[o.homeFolderFrom, { to: toFolderOfHome, sids: new Set() }]])
+  // The check of the carry's batch and the moves out of its copy run under the carry target's lock, so no batch of the
+  // old leader commits in between (a receive takes the same lock: standby/target.ts).
+  const carryDir = carryTargetDir(o.standbyDir)
+  const target = fs.existsSync(carryDir) ? new StandbyTarget(carryDir) : null
+  const underLock = <T>(fn: () => Promise<T>): Promise<T> => (target ? target.locked(fn) : fn())
   const toOf = new Map<string, string>()
-  for (const r of rows) {
-    const st = r.leaderSwitch!
-    const from = st.engineFolder ?? engineFolderUnder(o.homeFolderFrom, st.rel)
-    const to = engineFolderName(path.join(realPath(o.home), ...st.rel.split('/').filter(Boolean))) ?? engineFolderUnder(toFolderOfHome, st.rel)
-    const pair = pairs.get(from) ?? { to, sids: new Set<string>() }
-    pair.sids.add(r.claudeSessionId)
-    pairs.set(from, pair)
-    toOf.set(r.claudeSessionId, pair.to)
+  const placed = await underLock(async (): Promise<{ at: number } | null> => {
+    if (o.batch !== undefined && target) {
+      const at = await target.current().then((c) => c.state.current?.batch ?? null, () => null)
+      if (at !== null && at !== o.batch) return { at }
+    }
+    const carryCopy = path.join(carryDir, 'copy')
+    // The copy is read-only on disk (dirs 0500, files 0400): its records leave it, so it opens first.
+    if (fs.existsSync(carryCopy)) ownerWritable(carryCopy)
+    const toFolderOfHome = engineFolderName(o.home)
+    if (!toFolderOfHome) throw new Error(`the new home's path ${o.home} is longer than Claude Code names a folder of records by`)
+    // Folder pairs, each with the sessions it moves (the home's own folder moves its memory even with none).
+    const pairs = new Map<string, { to: string; sids: Set<string> }>([[o.homeFolderFrom, { to: toFolderOfHome, sids: new Set() }]])
+    for (const r of rows) {
+      const st = r.leaderSwitch!
+      const from = st.engineFolder ?? engineFolderUnder(o.homeFolderFrom, st.rel)
+      const to = engineFolderName(path.join(realPath(o.home), ...st.rel.split('/').filter(Boolean))) ?? engineFolderUnder(toFolderOfHome, st.rel)
+      const pair = pairs.get(from) ?? { to, sids: new Set<string>() }
+      pair.sids.add(r.claudeSessionId)
+      pairs.set(from, pair)
+      toOf.set(r.claudeSessionId, pair.to)
+    }
+    for (const [from, p] of pairs) placeFolder({ carryCopy, engineDir: o.engineDir, from, to: p.to, switchId: o.switchId, sids: p.sids }, out)
+    for (const r of rows) placeTasks({ carryCopy, engineDir: o.engineDir, sid: r.claudeSessionId, switchId: o.switchId }, out)
+    return null
+  })
+  if (placed) {
+    const why = `its records were carried in batch ${o.batch} of the sessions' records, but the carry holds batch ${placed.at} now, written after the switch took it: not placed, the carry is kept`
+    for (const r of rows) {
+      const st = r.leaderSwitch!
+      if (!r.archived) await o.deps.end(r.claudeSessionId, `Ended by the leader switch ${o.switchId}: its history could not be put in place on this machine (${why}).`)
+      await o.deps.save(r.claudeSessionId, { leaderSwitch: { ...st, ...(r.archived ? {} : { plan: 'end' as const }), why, moved: { ...st.moved!, records: 'missing' } } })
+      out.missing.push(r.claudeSessionId)
+    }
+    o.deps.log('warn', 'leader switch: the sessions\' records were not placed: the carry moved on since the switch took it', { switchId: o.switchId, batch: o.batch, carryBatch: placed.at, sessions: rows.length })
+    return out
   }
-  for (const [from, p] of pairs) placeFolder({ carryCopy, engineDir: o.engineDir, from, to: p.to, switchId: o.switchId, sids: p.sids }, out)
-  for (const r of rows) placeTasks({ carryCopy, engineDir: o.engineDir, sid: r.claudeSessionId, switchId: o.switchId }, out)
   const conflicted = new Map(out.conflicts.map((c) => [c.sid, c.why]))
   let keepCarry = out.conflicts.length > 0
   for (const r of rows) {

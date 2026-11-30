@@ -64,6 +64,7 @@ import { assertLockedNoteDelete, assertLockedNoteMove, assertNoLockedNoteCopy } 
 import { log } from '../../logging/index.js'
 import { isPersonInOwnWindow } from './person-caller.js'
 import { isCredentialFileName, refusedWithCopies } from '../../providers/credential-files-core.js'
+import { CONFIG_HISTORY_DIR_NAME } from '../../core/config-history-name.js'
 
 export type FileOpName = 'mkdir' | 'create' | 'rename' | 'duplicate' | 'delete'
 
@@ -228,7 +229,8 @@ export function isSecretForMutation(p: string): boolean {
   // Walnut's OWN config only. Both spellings, and both the configured data dir
   // and the default one (a WALNUT_HOME override must not expose the default).
   for (const dir of new Set([walnutDataDir(), path.join(os.homedir(), '.open-walnut')])) {
-    const own = (p: string): boolean => p === path.join(dir, 'config.yaml') || p === path.join(dir, 'config.yml')
+    const history = path.join(dir, CONFIG_HISTORY_DIR_NAME)
+    const own = (p: string): boolean => p === path.join(dir, 'config.yaml') || p === path.join(dir, 'config.yml') || p === history || p.startsWith(history + path.sep)
     if (refusedWithCopies(resolved, own)) return true
   }
   return false

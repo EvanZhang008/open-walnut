@@ -145,9 +145,10 @@ export const LAST_BATCH_RUNNER_WAIT_MS = 30_000
  * witnesses whatever this does, and a standby out of reach keeps its watch, which reads the stand-down and never takes
  * over, until a batch with the experiment off arrives.
  */
-async function lastBatchAfterStandDown(): Promise<void> {
+async function lastBatchAfterStandDown(log: Log): Promise<void> {
   const runner = await (await import('../../standby/runner.js')).whenStandbyRunner(LAST_BATCH_RUNNER_WAIT_MS)
-  await runner?.lastBatch()
+  if (!runner) { log('info', 'leader switch: no standby runner in this server, so no last standby batch after the stand-down (a standby keeps its watch, which reads the stand-down)'); return }
+  await runner.lastBatch()
 }
 
 /** The stand-down stood: the permission goes back, the doors open with no permit, the note and the stamp go, and a last standby batch. */
@@ -166,7 +167,7 @@ async function endStandDown(o: { runtime: PermitRuntime; home: string; me: strin
   appendMayAct(o.home, { machine: o.me, event: 'lost', mayAct: false, record, why: 'stood down (the experiment is off): this server runs with no permit from here' })
   state = { state: 'stood-down', since, at: new Date().toISOString(), record }
   log('info', 'leader switch: stood down; this server runs with no permit, as with the experiment off', { record })
-  void lastBatchAfterStandDown().catch((err: unknown) => log('warn', 'leader switch: the last standby batch after the stand-down failed', { error: err instanceof Error ? err.message : String(err) }))
+  void lastBatchAfterStandDown(log).catch((err: unknown) => log('warn', 'leader switch: the last standby batch after the stand-down failed', { error: err instanceof Error ? err.message : String(err) }))
 }
 
 /**

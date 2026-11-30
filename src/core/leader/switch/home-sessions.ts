@@ -324,7 +324,7 @@ export const TAKEN_OVER_STOP_MS = 30_000
 export async function stopHomeSessionsTakenOver(o: { home: string; leader: string; record?: number; budgetMs: number; deps: Pick<HomeStopDeps, 'list' | 'stop' | 'now'> }): Promise<{ rows: number; stopped: number; failed: string[]; ms: number }> {
   const t0 = o.deps.now()
   const targets = homeSessionRows(await o.deps.list(), o.home).filter(({ rec }) => !rec.archived)
-  // One id per takeover record (the daemon names a stop by it: the same on a retry).
+  // One id per takeover record and session, never a switch's (the daemon's leader_switch stop needs one; it keeps none).
   const id = `taken-over\0${o.leader}\0${o.record ?? 'unknown'}`
   const deadline = t0 + o.budgetMs
   const failed: string[] = []

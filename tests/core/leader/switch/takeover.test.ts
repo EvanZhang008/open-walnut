@@ -14,7 +14,7 @@ import { startPermitRuntime, wantFor, type PermitRuntime } from '../../../../src
 import { currentLeaderPermit, leaderPermitAtBoot, LeaderBootRefused } from '../../../../src/core/leader/switch/boot.js'
 import { setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
 import { openPermitClient, proposeAndWait } from '../../../../src/core/leader/switch/permit-ops.js'
-import { readMarker, readMayAct } from '../../../../src/core/leader/switch/records.js'
+import { readMarker, readMayAct, supersededMarker, writeMarker } from '../../../../src/core/leader/switch/records.js'
 import { MAX_TAKEOVER_AFTER_S, MAX_TAKEOVER_MAX_BEHIND_S, parseSwitchSettings, type LeaderSwitchSettings, type LocalWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 import { readProgress, progressFile } from '../../../../src/core/leader/switch/progress.js'
 import { copyWalnutId, judgeTakeover, judgeTakeoverWaiting, readForTakeover } from '../../../../src/core/leader/switch/takeover.js'
@@ -329,7 +329,12 @@ describe('the old leader learns it was taken over', () => {
     h.client.stop('done')
   }, 40_000)
 
-  it('a booted leader taken over while it runs: its home is marked, then the CLIs of its data home stop through its runtime, then it restarts', async () => {
+  /**
+   * machine-a booted as the leader (its config's witnesses are links, so it alone can be cut off), then cut off while
+   * machine-b takes over, then back: what its taken-over stop was asked, and when it restarted. `during` runs while it
+   * still leads.
+   */
+  async function bootThenTakenOver(o: { list: () => Promise<unknown[]>; capMs?: number; during?: () => void }): Promise<{ events: string[]; stopped: string[] }> {
     vi.stubEnv('WALNUT_LEADER_PERMIT_VALID_MS', String(params.validMs))
     const links = settings.witnesses.map((w) => ({ id: w.id, dir: path.join(root, 'links', w.id) }))
     fs.mkdirSync(path.join(root, 'links'))
@@ -339,15 +344,14 @@ describe('the old leader learns it was taken over', () => {
     fs.writeFileSync(path.join(home('machine-a'), 'config.yaml'), `experimental:\n  switchable_leader: true\nleader_switch:\n  witnesses:\n${w}\n  machines:\n${m}\n  takeover:\n    enabled: true\n`)
     const idf = path.join(root, 'a.id')
     fs.writeFileSync(idf, 'machine-a\n')
-    const sid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-    const row = (n: number, cwd: string, more: Record<string, unknown> = {}) => ({ claudeSessionId: sid(n), cwd, process_status: 'running', title: `s${n}`, ...more }) as never
     const events: string[] = []
     const stopped: string[] = []
     const rt = await leaderPermitAtBoot({
       home: home('machine-a'), flagOn: true, isLeaderRole: true, ephemeral: false, env: { WALNUT_MACHINE_ID_FILE: idf },
       onSuperseded: ({ leader }) => events.push(`restart for ${leader}`),
+      ...(o.capMs !== undefined ? { takenOverStopCapMs: o.capMs } : {}),
       takenOverStopDeps: async () => ({
-        list: async () => [row(1, home('machine-a')), row(2, path.join(home('machine-a'), 'notes')), row(3, home('machine-a'), { archived: true }), row(4, '/elsewhere'), row(5, home('machine-a'), { host: 'machine-h' })],
+        list: o.list as never,
         stop: async (r) => {
           events.push(`stop ${r.claudeSessionId} marked ${readMarker(home('machine-a'))?.takeover === true}`)
           stopped.push(r.claudeSessionId)
@@ -357,6 +361,7 @@ describe('the old leader learns it was taken over', () => {
       }),
     })
     expect(rt?.decision.kind).toBe('lead')
+    o.during?.()
     for (const l of links) fs.renameSync(l.dir, `${l.dir}.off`)
     await until('the lease to run out', () => !rt!.mayAct(), 10_000)
     const h = openPermitClient('machine-b', settings.witnesses, params)
@@ -364,11 +369,37 @@ describe('the old leader learns it was taken over', () => {
     h.client.stop('done')
     for (const l of links) fs.renameSync(`${l.dir}.off`, l.dir)
     await until('the restart', () => events.some((e) => e.startsWith('restart')), 20_000, () => events)
+    return { events, stopped }
+  }
+  const sid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+  const row = (n: number, cwd: string, more: Record<string, unknown> = {}) => ({ claudeSessionId: sid(n), cwd, process_status: 'running', title: `s${n}`, ...more })
+
+  it('a booted leader taken over while it runs: its home is marked, then the CLIs of its data home stop through its runtime, then it restarts', async () => {
+    const { events, stopped } = await bootThenTakenOver({
+      list: async () => [row(1, home('machine-a')), row(2, path.join(home('machine-a'), 'notes')), row(3, home('machine-a'), { archived: true }), row(4, '/elsewhere'), row(5, home('machine-a'), { host: 'machine-h' })],
+    })
     // Only the class (the home and folders under it, this machine's own daemon, not archived), each after the marker, all before the restart.
     expect(stopped.sort()).toEqual([sid(1), sid(2)])
     expect(events.at(-1)).toBe('restart for machine-b')
     expect(events.slice(0, -1).sort()).toEqual([`stop ${sid(1)} marked true`, `stop ${sid(2)} marked true`])
     expect(readMarker(home('machine-a'))).toMatchObject({ to: 'machine-b', takeover: true })
+  }, 60_000)
+
+  it('a store read that hangs does not hold the restart: the whole stop is capped', async () => {
+    const t0 = Date.now()
+    const { events, stopped } = await bootThenTakenOver({ list: () => new Promise(() => {}), capMs: 300 })
+    expect(stopped).toEqual([])
+    expect(events).toEqual(['restart for machine-b'])
+    expect(Date.now() - t0).toBeLessThan(45_000)
+  }, 60_000)
+
+  it('a home not marked for the machine that leads (a marker of another one there) stops nothing and restarts', async () => {
+    const { events, stopped } = await bootThenTakenOver({
+      list: async () => [row(1, home('machine-a'))],
+      during: () => writeMarker(home('machine-a'), supersededMarker({ to: 'machine-c' })),
+    })
+    expect(stopped).toEqual([])
+    expect(events).toEqual(['restart for machine-b'])
   }, 60_000)
 
   it('at boot, with the takeover on: the home is marked (takeover) and runs as that marker\'s standby; off: no marker, as before', async () => {
