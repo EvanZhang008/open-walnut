@@ -1,0 +1,65 @@
+name: CI start
+
+# Starts CI on main, one run at a time, never replacing one (scripts/ci-start.mjs).
+# CI has no push trigger: on 2026-11-26, 24 of main's last 25 CI runs were cancelled
+# before any job started, each replaced as pending by the next push (GitHub keeps one
+# pending run per concurrency group; main took a push every 10 minutes, a run took
+# hours). Now this asks, whenever something may have changed, whether main's head has
+# a CI run and whether one is going, and starts one (workflow_dispatch on main) only
+# when the head has none and none is going. A run judges main's head when it started
+# and covers every commit since the run before it.
+#
+# When it asks: on every push to main (a new head, CI idle: start at once), when a CI
+# run of main ends (the next run starts right away on what landed meanwhile), and on a
+# schedule in case GitHub drops one of those events (it runs few of this repo's
+# scheduled runs, release.yml). tests/scripts/ci-start.test.ts keeps this shape.
+
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  schedule:
+    # Off the hour, which GitHub drops most.
+    - cron: '4,14,24,34,44,54 * * * *'
+  workflow_dispatch:
+
+# One question at a time, so two never both see main idle and start two runs. A newer
+# pending ask replacing an older one loses nothing: it asks the same question later.
+concurrency:
+  group: ci-start
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  # workflow_dispatch of ci.yml
+  actions: write
+
+jobs:
+  start:
+    name: Start CI on main when it has a new head and nothing runs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/ci-start.mjs
+            scripts/lib/gh-transient.mjs
+            scripts/lib/main-runs.mjs
+          sparse-checkout-cone-mode: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      # A run of main that failed may be run again by ci-runner-retry.yml (a leg that got no
+      # runner), on the same event: give it time to start, so its rerun reads as going here
+      # and a new run does not start beside it.
+      - name: Let a rerun of the failed run start first
+        if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
+        run: sleep 90
+      - run: bun scripts/ci-start.mjs

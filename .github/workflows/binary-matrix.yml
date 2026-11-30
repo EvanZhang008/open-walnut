@@ -6,7 +6,7 @@ name: Binary matrix
 # binary.mjs) with nothing installed but the file: no Node, no bun.
 #
 # CI calls this from its own run (ci.yml, job `binary-matrix`, which CI OK needs), on a
-# push to main and on a pull request alike, so the matrix runs for exactly the commits CI
+# run of main (ci-start.yml starts those) and on a pull request alike, so the matrix runs for exactly the commits CI
 # runs and its rows are jobs of that very run ("Binary matrix / <row>"). The release
 # publishes only a commit whose CI run passed, these rows included (scripts/ci-gate.mjs).
 # It has no push trigger of its own: until 2026-11-24 it ran on every push to main (100 runs
@@ -126,10 +126,10 @@ jobs:
       FILE: ${{ matrix.file }}
     strategy:
       fail-fast: false
-      # Called from CI's run on a push to main, at most 2 rows at a time (CI_RUNNER_SHARE in ci.yml:
+      # Called from CI's run on main, at most 2 rows at a time (CI_RUNNER_SHARE in ci.yml:
       # the push gate needs the runners; each row takes about a minute). A pull request's run and a
       # release's call (with its files) run every row at once.
-      max-parallel: ${{ inputs.files == '' && github.event_name == 'push' && 2 || 32 }}
+      max-parallel: ${{ inputs.files == '' && github.event_name != 'pull_request' && 2 || 32 }}
       matrix:
         include:
           - { runner: ubuntu-24.04, file: walnut-linux-x64, image: 'centos:7' }              # glibc 2.17
@@ -234,10 +234,10 @@ jobs:
       FILE: ${{ matrix.file }}
     strategy:
       fail-fast: false
-      # Called from CI's run on a push to main, at most 2 Macs at a time: macOS runners are the
+      # Called from CI's run on main, at most 2 Macs at a time: macOS runners are the
       # scarcest (CI_RUNNER_SHARE in ci.yml; CI's iOS and rehearsal legs want them too). A pull
       # request's run and a release's call run all three at once.
-      max-parallel: ${{ inputs.files == '' && github.event_name == 'push' && 2 || 32 }}
+      max-parallel: ${{ inputs.files == '' && github.event_name != 'pull_request' && 2 || 32 }}
       matrix:
         include:
           # The oldest macOS a hosted runner still has (macos-14 was retired 2026-11-02).

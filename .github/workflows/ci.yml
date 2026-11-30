@@ -1,27 +1,28 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
+  # Main's runs: started by workflow ci-start.yml (scripts/ci-start.mjs), never by a push.
+  workflow_dispatch:
 
-# A newer push to a pull request makes its older run obsolete: cancelling keeps
-# feedback fast. A run on main is never cancelled. A run takes about an hour and
-# main took a push every 13 minutes or so, so cancelling there left main with no
-# finished run at all (2026-10-31: 40 of 40 cancelled, none finished in 10 hours),
-# and a release publishes only a commit CI passed (scripts/ci-gate.mjs), the binary
-# matrix this run calls included (job binary-matrix). GitHub
-# keeps one pending run per group, the newest, so main gets a verdict about every
-# hour, on the newest commit when the run before it ends. Runners cost nothing
-# here: the repo is public.
+# A run on main is never cancelled and never replaced. Until 2026-11-26 CI ran on every
+# push to main in one group, ci-<ref>: GitHub keeps one pending run per group, so each push
+# replaced the pending run before it, and 24 of main's last 25 runs were cancelled before any
+# job started (a push about every 10 minutes, a run of one to three hours). Now ci-start.yml
+# starts a run of main only when none is queued or running and main's head has none yet, and
+# each such run has a group of its own (its run id), so nothing can replace it. A run judges
+# the commit it started on and covers every commit since the run before it; a release
+# publishes only a commit CI passed (scripts/ci-gate.mjs), the binary matrix this run calls
+# included (job binary-matrix). A newer push to a pull request makes its older run obsolete:
+# cancelling there keeps feedback fast. tests/scripts/ci-start.test.ts keeps this shape.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # CI_RUNNER_SHARE: the repository runs 20 jobs at a time, and the push gate (push-gate.yml) runs
 # on the same runners before every land writes main, so its wait is how long a ready land takes to
-# go live. A push's run here is after the fact (the gate already ran its quick and frontend tiers
+# go live. A run of main here is after the fact (the gate already ran its quick and frontend tiers
 # and touched browser specs on that commit), so its long matrices take a few runners each, not all
 # (2026-11-09: two runs held 12 to 17 of the 20 for 80 to 90 minutes, gate jobs fell to 3 to 8
 # with 20 to 45 queued, and lands went live at 3 an hour). A pull request runs at full width.
@@ -89,8 +90,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
-      # On a push to main, at most 2 legs at a time (CI_RUNNER_SHARE above).
-      max-parallel: ${{ github.event_name == 'push' && 2 || 32 }}
+      # On main, at most 2 legs at a time (CI_RUNNER_SHARE above).
+      max-parallel: ${{ github.event_name != 'pull_request' && 2 || 32 }}
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
@@ -113,7 +114,13 @@ jobs:
           BUN_INSTALL_CACHE_DIR: ${{ runner.temp }}/bun-store
       - name: browser specs load
         if: matrix.shard == 1
-        run: bun x playwright test --list --project=chromium --project=chromium-host-fixture > /dev/null
+        run: bun x playwright test --list --project=chromium --project=chromium-host-fixture --reporter=json > "$RUNNER_TEMP/browser-list.json"
+      # The browser legs' split (scripts/browser-legs.mjs): every leg asks it for its files, so a
+      # split that cannot be made would leave every leg with no report, and a spec the split does
+      # not know (or one Playwright does not run) would never run or run nowhere; here both block.
+      - name: browser legs split
+        if: matrix.shard == 1
+        run: bun scripts/browser-legs.mjs check "$RUNNER_TEMP/browser-list.json" 24
       - if: matrix.shard == 1
         run: bun run test:plugin-packages
       - if: matrix.shard == 1
@@ -147,8 +154,8 @@ jobs:
     runs-on: ubuntu-24.04
     needs: build
     strategy:
-      # On a push to main, at most 3 legs at a time (CI_RUNNER_SHARE above).
-      max-parallel: ${{ github.event_name == 'push' && 3 || 32 }}
+      # On main, at most 3 legs at a time (CI_RUNNER_SHARE above).
+      max-parallel: ${{ github.event_name != 'pull_request' && 3 || 32 }}
       fail-fast: false
       matrix:
         include:
@@ -251,8 +258,8 @@ jobs:
     needs: build
     timeout-minutes: 40
     strategy:
-      # On a push to main, at most 2 legs at a time (CI_RUNNER_SHARE above).
-      max-parallel: ${{ github.event_name == 'push' && 2 || 32 }}
+      # On main, at most 2 legs at a time (CI_RUNNER_SHARE above).
+      max-parallel: ${{ github.event_name != 'pull_request' && 2 || 32 }}
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
@@ -588,9 +595,9 @@ jobs:
     needs: build
     timeout-minutes: 90
     strategy:
-      # On a push to main, at most 2 legs at a time (CI_RUNNER_SHARE above), the two it held
+      # On main, at most 2 legs at a time (CI_RUNNER_SHARE above), the two it held
       # before its Linux leg split; a pull request runs all four.
-      max-parallel: ${{ github.event_name == 'push' && 2 || 4 }}
+      max-parallel: ${{ github.event_name != 'pull_request' && 2 || 4 }}
       fail-fast: false
       # Linux splits the start points into legs (run.mjs --field-share): three of them in one job
       # ran 87 of its 90 minutes on 2026-11-15. macOS ran them all in 32.
@@ -786,22 +793,29 @@ jobs:
 
   # ── The browser suite ───────────────────────────────────────────────────────
   # The Playwright specs drive the real SPA against a fixture server with a mock
-  # CLI (tests/e2e/browser/). Sixteen shards, retries on (playwright.config.ts under
-  # CI). Each shard only reports; job `browser-baseline` judges the reports
-  # against tests/setup/known-failures-browser.json.
+  # CLI (tests/e2e/browser/). Twenty-four legs, one retry. Each leg runs the spec files
+  # scripts/browser-legs.mjs deals it by the time each took on CI
+  # (tests/e2e/browser/ci-spec-times.json), about 27 minutes a leg (twenty legs of about 32
+  # ran leg 1 out of its 45 on 2026-11-30, run 46327693909: 48 tests never ran): Playwright's
+  # own --shard split by test count, and put every host fixture spec (one at a time, about
+  # 70 minutes) in the last shard, which ran out of time on every run (2026-11-25, run
+  # 45707758565: 112 tests never finished there, six other shards over too; 2026-11-27, run
+  # 45945821701: legs 1, 6 and 16 over, 270 tests never run). Each leg only
+  # reports; job `browser-baseline` judges the reports against
+  # tests/setup/known-failures-browser.json.
   # The runner is the one part of the pipeline on Node; every server it starts
   # runs on bun (tests/helpers/bun-runtime.ts).
   browser:
-    name: Report (browser ${{ matrix.shard }}/16)
+    name: Report (browser ${{ matrix.shard }}/${{ strategy.job-total }})
     runs-on: ubuntu-24.04
     needs: build
     timeout-minutes: 60
     strategy:
-      # On a push to main, at most 4 legs at a time (CI_RUNNER_SHARE above).
-      max-parallel: ${{ github.event_name == 'push' && 4 || 32 }}
+      # On main, at most 4 legs at a time (CI_RUNNER_SHARE above).
+      max-parallel: ${{ github.event_name != 'pull_request' && 4 || 32 }}
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24]
     steps:
       # The test run's budget is counted from here, not from its own start: on
       # 2026-10-23 installing the browsers took 14 min instead of 20 s, a run
@@ -837,20 +851,21 @@ jobs:
           PW_IGNORE_LOAD: '1'
           WALNUT_DAEMON_DIR: ${{ runner.temp }}/open-walnut-browser
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/browser-${{ matrix.shard }}.json
-        # Eight shards of ~430 tests did not fit: on 2026-10-30/31 six of eight hit the
-        # 45 min --global-timeout, and about 760 tests never ran in two runs in a row,
-        # so the baseline could not judge them; sixteen of ~215 each should fit. (Before that, four
-        # shards took 58+ min and two hit the job timeout with no report.)
+        # A leg's files come first: an empty list would make Playwright run every spec.
         # One retry still tells flaky from failing, and
         # --global-timeout ends the run itself, so the JSON report is always written:
         # 45 min at most, and never past 55 min into the job, which leaves the
         # teardown, the summary and the upload 5 min before the job timeout.
         run: |
+          bun scripts/browser-legs.mjs files ${{ matrix.shard }} ${{ strategy.job-total }} > "$RUNNER_TEMP/leg-files.txt"
+          mapfile -t files < "$RUNNER_TEMP/leg-files.txt"
+          [ "${#files[@]}" -gt 0 ] || { echo "::error::browser leg ${{ matrix.shard }} has no spec file"; exit 1; }
+          echo "spec files: ${#files[@]}"
           left=$(( JOB_STARTED_AT + 55 * 60 - $(date +%s) ))
           budget=$(( left < 2700 ? left : 2700 ))
           [ "$budget" -ge 60 ] || budget=60
           echo "test budget: ${budget}s"
-          bun x playwright test --project=chromium --project=chromium-host-fixture --shard=${{ matrix.shard }}/16 --retries=1 --global-timeout=$(( budget * 1000 )) --reporter=line,json
+          bun x playwright test --project=chromium --project=chromium-host-fixture --retries=1 --global-timeout=$(( budget * 1000 )) --reporter=line,json "${files[@]}"
       - name: Summarize
         if: always()
         run: |
@@ -909,6 +924,20 @@ jobs:
           pattern: browser-report-*
           path: ${{ runner.temp }}/browser-reports
           merge-multiple: true
+      # The time each spec file took in these legs, beside the committed times: the next leg split
+      # (scripts/browser-legs.mjs) is only as good as them. Before the rerun, whose report would
+      # count a rechecked file twice. Commit it with `bun scripts/browser-legs.mjs record <reports>`
+      # or by copying this artifact over tests/e2e/browser/ci-spec-times.json.
+      - name: Record the spec times
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/browser-reports"
+          bun scripts/browser-legs.mjs record --out "$RUNNER_TEMP/ci-spec-times.json" "$RUNNER_TEMP/browser-reports"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-spec-times
+          path: ${{ runner.temp }}/ci-spec-times.json
+          if-no-files-found: ignore
       # shell: bash is `bash -eo pipefail`; the default (`bash -e`) took tee's exit
       # code, so a new failure left the job green.
       - name: Judge the browser reports
@@ -919,12 +948,12 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/browser-reports"
           n=$(find "$RUNNER_TEMP/browser-reports" -name '*.json' | wc -l)
-          echo "browser reports: $n of 16"
+          echo "browser reports: $n of 24"
           [ "$n" -gt 0 ] || { echo "::warning::no browser shard wrote a report: nothing to judge" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
-          # Name the shards: "15 of 16" alone sent a reader through 16 job logs (2026-11-01: shard 5,
+          # Name the legs: "15 of 16" alone sent a reader through 16 job logs (2026-11-01: shard 5,
           # whose report outgrew the longest string the JSON reporter can write).
-          missing=$(for i in $(seq 1 16); do [ -f "$RUNNER_TEMP/browser-reports/browser-$i.json" ] || printf ' %s' "$i"; done)
-          [ -z "$missing" ] || echo "::warning::only $n of 16 browser shards wrote a report (no report from shard$missing); the tests of those shards are not judged" | tee -a "$GITHUB_STEP_SUMMARY"
+          missing=$(for i in $(seq 1 24); do [ -f "$RUNNER_TEMP/browser-reports/browser-$i.json" ] || printf ' %s' "$i"; done)
+          [ -z "$missing" ] || echo "::warning::only $n of 24 browser shards wrote a report (no report from shard$missing); the tests of those shards are not judged" | tee -a "$GITHUB_STEP_SUMMARY"
           bun scripts/browser-baseline.mjs check "$RUNNER_TEMP/browser-reports" | tee -a "$GITHUB_STEP_SUMMARY"
       # The new failures' locations; none when the suite did not run cleanly or when
       # more than RECHECK_MAX (scripts/browser-baseline.mjs) are new, a real break.
@@ -991,7 +1020,7 @@ jobs:
   # step (run 42831643140: 12 to 15 minutes of build and boot before the first test, then
   # 30 minutes of tests), and the Routines UI tests put four at 23 minutes each, past what
   # that step holds. macOS runners are scarce (five at a time, shared with the rehearsals),
-  # so on a push the job holds two, as it did with one UI leg; a pull request asks for every
+  # so on main the job holds two, as it did with one UI leg; a pull request asks for every
   # leg at once and the sixth waits for a runner.
   ios:
     name: iOS app (${{ matrix.layer }}${{ matrix.shard && format(' {0}/{1}', matrix.shard, matrix.shards) || '' }})
@@ -1000,7 +1029,7 @@ jobs:
     continue-on-error: ${{ matrix.layer == 'ui' }}
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.event_name == 'push' && 2 || 9 }}
+      max-parallel: ${{ github.event_name != 'pull_request' && 2 || 9 }}
       matrix:
         include:
           - layer: unit
