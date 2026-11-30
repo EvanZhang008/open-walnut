@@ -9,8 +9,8 @@
 
 /* The recommended row stands out in the main colour, as the family's primary key and the phone's
    recommended option do (the user's rule, 2026-11-26); picked, it keeps the fill and takes a ring.
-   Off, it is the off key (no fill), unless it is the answer picked, which still reads on. */
-:is(.qp-option, .nfc-answer-opt)[data-recommended]:is(:not(:disabled), .qp-option-selected, .nfc-picked) {
+   Locked, it is a locked choice like the others (below). */
+:is(.qp-option, .nfc-answer-opt)[data-recommended]:not(:disabled) {
   border-color: transparent;
   background: color-mix(in srgb, var(--accent) 86%, var(--btn-shade));
   color: var(--on-accent);
@@ -20,7 +20,7 @@
   background: color-mix(in srgb, var(--accent) 74%, var(--btn-shade));
   color: var(--on-accent);
 }
-:is(.qp-option, .nfc-answer-opt)[data-recommended]:is(:not(:disabled), .qp-option-selected, .nfc-picked) :is(.qp-option-desc, .nfc-answer-opt-desc) { color: inherit; opacity: 0.82; }
+:is(.qp-option, .nfc-answer-opt)[data-recommended]:not(:disabled) :is(.qp-option-desc, .nfc-answer-opt-desc) { color: inherit; opacity: 0.82; }
 .qp-options .qp-option.qp-option-selected[data-recommended],
 .nfc-answer-opts .nfc-answer-opt.nfc-picked[data-recommended] {
   color: var(--on-accent);
@@ -35,4 +35,32 @@
   border-color: var(--border);
   background: var(--bg);
   color: var(--fg);
+}
+
+/* Locked (a question card while its answer is on the way or before it can take a tap, a Threads card
+   once answered): no choice looks pressable. Its words and its "Recommended" are the off key's, at
+   full strength, it lights under no pointer, and the one picked keeps which-it-was as a neutral ring
+   on the off grey, never the main colour (2026-11-29 review: a locked recommended pick stayed solid
+   blue, and the other choices still tinted under the pointer). Busy is the Submit key's to say. */
+:is(.qp-options .qp-option, .nfc-answer-opts .nfc-answer-opt):disabled {
+  cursor: default;
+  color: var(--btn-off-text);
+}
+:is(.qp-options .qp-option, .nfc-answer-opts .nfc-answer-opt):disabled :is(.qp-option-desc, .nfc-answer-opt-desc),
+/* Its "Recommended" (only a recommended label draws one). */
+:is(.qp-options .qp-option, .nfc-answer-opts .nfc-answer-opt):disabled .option-label::after {
+  color: var(--btn-off-text);
+  opacity: 1;
+}
+:is(.qp-options .qp-option.qp-option-selected, .nfc-answer-opts .nfc-answer-opt.nfc-picked):disabled {
+  border-color: var(--btn-off-text);
+  background: var(--btn-off-fill);
+  box-shadow: inset 0 0 0 1px var(--btn-off-text);
+  color: var(--btn-off-text);
+}
+.qp-options .qp-option:disabled .qp-option-mark { border-color: var(--btn-off-text); }
+.qp-options .qp-option.qp-option-selected:disabled .qp-option-mark {
+  border-color: var(--btn-off-text);
+  background: var(--btn-off-text);
+  box-shadow: inset 0 0 0 3px var(--bg);
 }

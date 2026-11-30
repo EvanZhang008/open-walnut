@@ -320,6 +320,7 @@ function beats(o: Placed, v: Placed): boolean {
 export function offOverrides(sheets: Decl[][], keys: Set<string>, canBeOff: Set<string>, together: Map<string, Set<string>> = new Map()): { kind: OffKeyKind; hit: OffOverride }[] {
   const offBy = new Map<string, Placed[]>();
   const live: { own: string[]; names: string[]; d: Placed }[] = [];
+  const fadedLive: Placed[] = [];
   for (const decls of sheets) {
     for (const d of decls) {
       if (!OVER_LOOK.test(d.prop)) continue;
@@ -336,7 +337,14 @@ export function offOverrides(sheets: Decl[][], keys: Set<string>, canBeOff: Set<
         // A bare `<button>` can be off; a class only when a component turns it off.
         const ks = names.filter((c) => c === 'button' || (canBeOff.has(c) && (keys.has(c) || KEY_NAME.test(c))));
         // Busy (aria-busy) and the keyboard's place (:focus, a menu's .focused row) are not the rest look.
-        if (!ks.length || leavesOffOut(selector) || /\[aria-busy|:focus|\.focused\b/.test(selector)) continue;
+        if (!ks.length || /\[aria-busy|:focus|\.focused\b/.test(selector)) continue;
+        if (leavesOffOut(selector)) {
+          // A key that takes a click, faded by a state of its own: it reads fainter than its off look
+          // (2026-11-29 review: the Calendar's live "set up dictation" mic at 0.55, 2.8:1, beside the off
+          // one at 6:1). An opacity of 0 hides it until the pointer comes: not a faded look.
+          if (fades(d) && !/:(hover|active)\b/.test(selector) && !/^0(\.0+)?%?$/.test(d.value.replace(/\s*!important$/, '').trim())) fadedLive.push(placed);
+          continue;
+        }
         // The off rules that draw this key: on its own classes, on a class written beside them, on the element.
         live.push({ own: names, names: [...new Set([...names, ...ks.flatMap((k) => [...(together.get(k) ?? [])])])], d: placed });
       }
@@ -348,6 +356,7 @@ export function offOverrides(sheets: Decl[][], keys: Set<string>, canBeOff: Set<
     const id = `${kind}|${d.file}|${d.selector}`;
     if (!seen.has(id)) { seen.add(id); out.push({ kind, hit: { file: d.file, line: d.line, selector: d.selector, why } }); }
   };
+  for (const d of fadedLive) hit('fadedKey', d, 'fades a key that takes a click, so it reads fainter than its off look');
   for (const { own, names, d } of live) {
     // A bare `button`'s off rule draws it only in the same scope (`.drawing-pad button:disabled`).
     const offs = [...new Set(names.flatMap((n) => (offBy.get(n) ?? []).filter((o) => n !== 'button' || o.scope === d.scope)))];

@@ -15,11 +15,13 @@
  *   - A task: Save, Unschedule and Open task, Open task at the row's end.
  *   - On a phone (390 wide): both dialogs are on the phone layer, so every key takes a finger (44 px),
  *     and the armed footer still fits its dialog.
+ *   - The live "set up dictation" mic reads at its rest colour, never fainter than the off one.
  */
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { calendarSlotPoint } from './calendar-helpers'
 import { openDrawer } from './phone-helpers'
+import { pixelContrast } from './pixel-contrast'
 
 test.use({ viewport: { width: 1280, height: 900 } })
 test.setTimeout(120_000)
@@ -128,6 +130,18 @@ test('an event: Hide event, Save and Delete are the family keys; Save off reads 
     expect((await look(hide)).bg).toBe(fam.plainBg)
     expect((await look(save)).bg).toBe(fam.primaryBg)
     expect((await look(del)).color).toBe(fam.dangerText)
+
+    // The title's mic takes a click (with no dictation set up it opens the setup): it looks like a
+    // key that does, at its rest colour, never faded (2026-11-29 review: at 0.55 it read 2.8:1,
+    // fainter than the off mic's 6:1).
+    const mic = popover.locator('.mic-btn').first()
+    await expect(mic).toBeEnabled()
+    await page.mouse.move(2, 2)
+    const chain = await mic.evaluate((el) => { let op = 1; for (let n: Element | null = el; n; n = n.parentElement) op *= Number(getComputedStyle(n).opacity); return op })
+    expect(chain, 'the live mic: nothing faded').toBe(1)
+    expect((await look(mic)).color).not.toBe(fam.offText)
+    const live = await pixelContrast(mic)
+    expect(live.ratio, `the live mic: ${live.words} on ${live.fill}`).toBeGreaterThanOrEqual(4.5)
 
     // No title: Save cannot be pressed. It loses its blue and reads the off words at full strength.
     await popover.locator('.cal-item-title').fill('')

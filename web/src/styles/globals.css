@@ -6683,11 +6683,9 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   color: var(--fg);
 }
 
-/* Not configured: dimmed but still clickable (click routes to Settings > Speech-to-Text). Off, it is
-   the off key at full strength like every other. */
-.mic-unconfigured:not(:disabled) {
-  opacity: 0.55;
-}
+/* Not configured: a key that takes a click (it routes to the one-button setup) looks like one, at its
+   rest colour, never faded; its tip says "Set up dictation". Faded, the live mic read fainter than
+   the off one beside it (2026-11-29 review: 2.8:1 against the off mic's 6:1). */
 
 /* ── Voice history panel (sidebar slide-out; shares .notification-panel shell) ── */
 /* No dimming backdrop — it made the sidebar read as a dark highlight band.
@@ -17812,7 +17810,7 @@ a.tag-chip:hover .tag-chip-value,
   transition: all 0.12s;
 }
 
-.qp-option:hover {
+.qp-option:hover:not(:disabled) {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 6%, var(--bg));
 }
@@ -26295,9 +26293,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   font-weight: 600;
 }
 
-/* Off: the off key's words (styles/buttons.css); the picked one, already the answer, still reads on. */
-.nfc-answer-opt:disabled { cursor: default; }
-.nfc-answer-opt:disabled:not(.nfc-picked) { color: var(--btn-off-text); }
+/* Off: the locked choice (components/common/option-label.css). */
 /* Options that say what they mean (as on the session card): one per line, the label then its words. */
 .nfc-answer-opts--rows { flex-direction: column; align-items: stretch; }
 .nfc-answer-opts--rows > .nfc-answer-opt { text-align: left; }

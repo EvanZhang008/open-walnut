@@ -17,6 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { FILES_LINE, HOST_DIR, PNG, open } from './composer-send-harness'
 import { fakeCameraArgs } from './fake-mic'
+import { pixelContrast } from './pixel-contrast'
 
 test.skip(({ browserName }) => browserName !== 'chromium', 'Fake camera and microphone flags are Chromium\'s (Linux WebKit has no MediaRecorder)')
 test.use({ launchOptions: { args: fakeCameraArgs() } })
@@ -220,6 +221,44 @@ test('a video: photos taken while it records, then it goes as its file, its stil
   expect(msg.message).toContain(`- ${SAID}\n\nHere is the design, check it`)
   expect(msg.imageRefs).toHaveLength(1)
 })
+
+// 2026-11-29 review: the dock is dark in every theme, but its off Photo and Video took the page's off
+// grey (about 2.3:1 on its black bar in the light theme, 1.2:1 on the picked one). While it records
+// they cannot be pressed: the dark palette's off words, at 4.5:1 or more as painted, nothing faded.
+for (const theme of ['light', 'dark'] as const) {
+  test(`${theme}: while it records, the dock's off controls read at full strength on its dark bar`, async ({ page }) => {
+    if (theme === 'dark') {
+      await page.emulateMedia({ colorScheme: 'dark' })
+      await page.addInitScript(() => {
+        try { localStorage.setItem('open-walnut-theme', 'dark') } catch { /* storage disabled */ }
+        document.documentElement.setAttribute('data-theme', 'dark')
+      })
+    }
+    await watchStreams(page)
+    await answerSpeech(page)
+    await open(page)
+    await openCamera(page)
+    await liveVideoPlays(page)
+    await dock(page).getByRole('radio', { name: 'Video' }).click()
+    await dock(page).getByTestId('camera-record').click()
+    await expect(dock(page).getByTestId('camera-timer')).toHaveText(/0:0[1-9]/, { timeout: 10_000 })
+    const seg = dock(page).getByRole('radiogroup', { name: 'Camera mode' })
+    await expect(seg).toHaveAttribute('aria-disabled', 'true')
+    await shot(page, `recording-off-${theme}`)
+    for (const name of ['Photo', 'Video']) {
+      const item = seg.locator('.wn-seg-item', { hasText: name })
+      const chain = await item.evaluate((el) => { let op = 1; for (let n: Element | null = el; n; n = n.parentElement) op *= Number(getComputedStyle(n).opacity); return op })
+      expect(chain, `${name}: nothing faded`).toBe(1)
+      const c = await pixelContrast(item)
+      expect(c.ratio, `${name} (${theme}): ${c.words} on ${c.fill}`).toBeGreaterThanOrEqual(4.5)
+    }
+    // Sound cannot be changed while it records: off, never faded.
+    const sound = dock(page).locator('.camera-sound')
+    await expect(sound).toBeDisabled()
+    expect(await sound.evaluate((el) => getComputedStyle(el).opacity)).toBe('1')
+    await dock(page).getByTestId('camera-stop').click()
+  })
+}
 
 test('a sent video shows in the chat as its card, with the stills and the words the AI was given', async ({ page }) => {
   const video = `${HOST_DIR}/up-1/camera-141605.mp4`

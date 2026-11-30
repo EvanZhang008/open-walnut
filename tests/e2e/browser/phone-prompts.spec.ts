@@ -172,7 +172,7 @@ test('Allow / Deny: side by side, armed after 500 ms, busy in the same frame, he
   await expect(card).toBeVisible({ timeout: 15_000 })
   const allow = card.getByRole('button', { name: 'Allow' })
   const deny = card.getByRole('button', { name: 'Deny' })
-  // Unarmed for the first moments: disabled, 0.6.
+  // Unarmed for the first moments: disabled (the off key at full strength, never faded).
   await expectArmedLate(page, answers)
   await expect(allow).toBeEnabled({ timeout: 2000 })
   const a = await box(allow); const d = await box(deny)

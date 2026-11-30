@@ -38,13 +38,18 @@
   --choice-dark-hover: rgba(255, 255, 255, 0.06);
 }
 
-/* A choice control on a surface that is dark in every theme reads the dark palette. */
+/* A surface that is dark in every theme (the camera dock): its choice controls and keys read the dark
+   palette, the keys' tint as strong as on the dark theme's surfaces. */
 .wn-on-dark {
+  --btn-strength: 18%;
   --choice-track: var(--choice-dark-track);
   --choice-thumb: var(--choice-dark-thumb);
   --fg: var(--choice-dark-fg);
   --fg-secondary: var(--choice-dark-fg-secondary);
   --bg-hover: var(--choice-dark-hover);
+  /* Off reads in the dark off words there, whatever the theme (2026-11-29 review: the camera's
+     Photo and Video in the light theme's off grey were about 2.3:1 on its black bar). */
+  --btn-off-text: var(--btn-off-text-dark);
 }
 
 :root[data-theme='dark'] {
@@ -419,18 +424,20 @@
   pointer-events: none;
 }
 
-/* Off: every segment is the off key (styles/buttons.css), at full strength on its track, never faded. */
-.wn-seg[aria-disabled='true'] .wn-seg-item {
+/* Off: every segment is the off key (styles/buttons.css), at full strength on its track, never faded;
+   in a ControlGroup that is off (a disabled fieldset) too. */
+:is(.wn-seg[aria-disabled='true'], fieldset:disabled) .wn-seg-item {
   color: var(--btn-off-text);
   cursor: default;
 }
 
-/* A disabled control's pick still reads (its thumb's fill stays), but nothing about it stands out:
-   no lift, muted words. The same in a ControlGroup that is off (its controls are disabled). */
-.wn-seg[aria-disabled='true'] .wn-seg-item[aria-checked='true'] {
+/* A disabled control's pick still reads, but nothing about it stands out: no thumb and no lift, a
+   ring in the off words round the off words on the track. A dark thumb kept under them read about
+   3:1 (2026-11-29 review: the camera dock's picked Photo 1.2:1). */
+:is(.wn-seg[aria-disabled='true'], fieldset:disabled) .wn-seg-item[aria-checked='true'] {
   color: var(--btn-off-text);
-  /* A hairline instead of the lift: the pick is still found, nothing about it pops. */
-  box-shadow: 0 0 0 1px var(--border);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--btn-off-text);
 }
 
 /* ── The capsule on its way (utils/selection-slide.ts): while the pick moves, the picked look is
@@ -1003,11 +1010,6 @@ fieldset.wn-group {
   color: var(--btn-off-text);
   border-color: var(--border-strong);
   background-color: transparent;
-}
-
-fieldset:disabled .wn-seg-item {
-  color: var(--btn-off-text);
-  cursor: default;
 }
 
 @media (max-width: 560px) {

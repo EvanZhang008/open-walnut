@@ -190,7 +190,7 @@ export function CameraDock({ onClose, onPhoto, onClip, onPickFile, micBusy, onMi
   const camBlocked = cam.state === 'denied' || cam.state === 'missing' || cam.state === 'busy' || cam.state === 'failed';
 
   return (
-    <div className={`camera-dock${stateClass}`} data-testid="camera-dock" onPointerDown={cam.touch} onKeyDown={(e) => { if (e.key === 'Escape' && !recorder.recording) { e.stopPropagation(); closeDock(); } }}>
+    <div className={`camera-dock wn-on-dark${stateClass}`} data-testid="camera-dock" onPointerDown={cam.touch} onKeyDown={(e) => { if (e.key === 'Escape' && !recorder.recording) { e.stopPropagation(); closeDock(); } }}>
       <div className="camera-dock-view">
         {camBlocked ? (
           <div className="camera-dock-refused" role="alert" data-testid="camera-refused">
@@ -254,7 +254,7 @@ export function CameraDock({ onClose, onPhoto, onClip, onPickFile, micBusy, onMi
             <>
               {videoOk && (
                 <SegmentedControl
-                  className="camera-seg wn-on-dark"
+                  className="camera-seg"
                   aria-label="Camera mode"
                   value={mode}
                   options={CAMERA_MODES}

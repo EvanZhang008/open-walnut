@@ -32,12 +32,14 @@
   --btn-strength: 8%;
   --btn-off-strength: 8%;
   --btn-shade: #000;
+  /* The dark off words, also for a control on a surface that is dark in every theme (.wn-on-dark). */
+  --btn-off-text-dark: #AEAEB2;
   --btn-off-text: #5E5E62;
   --btn-off-fill: color-mix(in srgb, var(--fg) var(--btn-off-strength), transparent);
 }
-:root[data-theme='dark'] { --btn-strength: 18%; --btn-off-text: #AEAEB2; }
+:root[data-theme='dark'] { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) { --btn-strength: 18%; --btn-off-text: #AEAEB2; }
+  :root:not([data-theme]) { --btn-strength: 18%; --btn-off-text: var(--btn-off-text-dark); }
 }
 .btn {
   /* Declared on the key itself, so a surface that sets its own --fg (a dark sheet) tints it right. */

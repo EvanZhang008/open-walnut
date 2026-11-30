@@ -8,6 +8,8 @@
   overflow: hidden;
   background: #111;
   color: var(--on-accent);
+  /* The dark glass of what sits over the picture: its badges, its round keys, Sound. */
+  --camera-glass: rgba(0, 0, 0, 0.58);
   position: relative;
   outline: 3px solid transparent;
   outline-offset: -3px;
@@ -39,7 +41,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: rgba(0, 0, 0, 0.58);
+  background: var(--camera-glass);
   color: var(--on-accent);
   border-radius: 999px;
   padding: 4px 12px;
@@ -47,7 +49,9 @@
   font-weight: 500;
 }
 .camera-hud.is-rec { background: var(--error); font-variant-numeric: tabular-nums; }
-.camera-sound[aria-pressed='false']:not(:disabled) { opacity: 0.7; }
+/* Over the picture, as the badges beside it: their dark glass under the key's tint. Sound off says so
+   in its words; faded, it read fainter than the key that cannot be pressed while it records. */
+.camera-sound { --btn-under: var(--camera-glass); }
 .camera-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); display: inline-block; }
 .camera-rec-dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; display: inline-block; animation: camera-blink 1s steps(2, start) infinite; }
 @keyframes camera-blink { to { opacity: 0; } }
@@ -56,7 +60,7 @@
   height: 26px;
   border-radius: 50%;
   border: none;
-  background: rgba(0, 0, 0, 0.58);
+  background: var(--camera-glass);
   color: var(--on-accent);
   display: inline-flex;
   align-items: center;

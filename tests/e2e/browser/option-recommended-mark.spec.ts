@@ -10,6 +10,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { pixelContrast } from './pixel-contrast'
 
 const SID = 'pw-option-rec-session'
 const TASK_ID = 'pw-task-option-rec'
@@ -133,6 +134,110 @@ test('the session question card shows the recommended option without "(Recommend
   await card.getByRole('button', { name: /^Submit/ }).click()
   await expect.poll(() => bodies.length).toBe(1)
   expect(bodies[0]).toMatchObject({ requestId: 'req-option-rec', allow: true, answers: { [QUESTIONS[0]!.question]: 'Postgres (Recommended)' } })
+})
+
+/** A choice's look as drawn, with the off look's tokens resolved in the same page. */
+const choiceLook = (el: Locator) => el.evaluate((e) => {
+  const probe = document.createElement('span')
+  probe.style.color = 'var(--btn-off-text)'
+  probe.style.backgroundColor = 'var(--btn-off-fill)'
+  e.parentElement!.append(probe)
+  const off = { color: getComputedStyle(probe).color, fill: getComputedStyle(probe).backgroundColor }
+  probe.remove()
+  const cs = getComputedStyle(e)
+  const label = e.querySelector('.option-label')
+  const mark = label ? getComputedStyle(label, '::after') : null
+  let chain = 1
+  for (let n: Element | null = e; n; n = n.parentElement) chain *= Number(getComputedStyle(n).opacity)
+  return { color: cs.color, fill: cs.backgroundColor, shadow: cs.boxShadow, cursor: cs.cursor, chain, markColor: mark?.color ?? '', markOpacity: mark?.opacity ?? '', off }
+})
+const settled = (el: Locator) => el.evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished.catch(() => undefined))))
+
+// 2026-11-29 review: while the card is locked its choices still looked pressable: the others tinted
+// under the pointer and a picked recommended one stayed solid blue. Locked, every choice reads off at
+// full strength, nothing lights under the pointer, the picked one keeps a neutral ring on the off grey;
+// only Submit says it works (busy, its blue). A failed send unlocks it.
+// The card is locked only on a phone (useArmAfterAppear): its first half second, and the beat an
+// answer shows as sent before it settles; on a desktop it settles to "Answered" the moment it is sent.
+// The page's clock is paused for that beat, so it holds while it is measured.
+test.describe('locked, at a phone width', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+  for (const pick of ['recommended', 'other'] as const) {
+    test(`while it sends (${pick} picked): no choice looks pressable, Submit is busy in its blue; a failure unlocks it`, async ({ page }) => {
+      await page.clock.install()
+      const { panel } = await openSession(page)
+      let fail = true
+      await page.route(`**/api/sessions/${SID}/permission`, async (route: Route) => {
+        if (fail) await route.fulfill({ status: 500, json: { error: 'the agent could not take it' } })
+        else await route.fulfill({ json: { status: 'resolved', requestId: 'req-option-lock', allow: true } })
+      })
+      await prompt(page, { requestId: 'req-option-lock', toolName: 'AskUserQuestion', input: { questions: QUESTIONS } })
+      const card = panel.locator('.ask-user-question-card')
+      await expect(card).toBeVisible()
+      const best = card.locator('.qp-option').first()
+      const other = card.locator('.qp-option').nth(1)
+      const [picked, unpicked] = pick === 'recommended' ? [best, other] : [other, best]
+      // Armed once it has settled in; then the pick holds.
+      await expect(best).toBeEnabled()
+      await picked.click()
+      await expect(picked).toHaveClass(/qp-option-selected/)
+      const submit = card.getByRole('button', { name: /^Submit|^Sending/ })
+      await expect(submit).toBeEnabled()
+      await page.mouse.move(0, 0)
+      await settled(card)
+      const rest = await choiceLook(picked)
+
+      // The send fails: the card comes back as it was, the pick kept, and its choices take a tap again.
+      await submit.click()
+      await expect(submit).toHaveText('Submit')
+      await expect(best).toBeEnabled()
+      await expect(picked).toHaveClass(/qp-option-selected/)
+      await page.mouse.move(0, 0)
+      await settled(card)
+      const back = await choiceLook(picked)
+      expect(back.color).toBe(rest.color)
+      expect(back.fill).toBe(rest.fill)
+
+      // Sent: the beat it shows as sent, held on a paused clock.
+      fail = false
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 20))
+      await submit.click()
+      await expect(submit).toHaveText('Sending...')
+      await expect(submit).toHaveAttribute('aria-busy', 'true')
+      await expect(best).toBeDisabled()
+      await page.mouse.move(0, 0)
+      await settled(card)
+      expect(await fillOf(submit), 'Submit is busy, not off: its blue').toBe(await primaryFill(page))
+      const p = await choiceLook(picked)
+      expect(p.color, 'the picked one: the off words').toBe(p.off.color)
+      expect(p.fill, 'the picked one: the off grey, never the main colour').toBe(p.off.fill)
+      expect(p.shadow, 'the picked one: a neutral ring').toContain(p.off.color)
+      expect(p.chain).toBe(1)
+      const u = await choiceLook(unpicked)
+      expect(u.color, 'the other one: the off words').toBe(u.off.color)
+      expect(u.fill).not.toBe(await primaryFill(page))
+      expect(u.cursor).toBe('default')
+      expect(u.chain).toBe(1)
+      const rec = await choiceLook(best)
+      expect(rec.markColor, '"Recommended" in the off words').toBe(rec.off.color)
+      expect(rec.markOpacity).toBe('1')
+      // As the screen paints them, the locked words still read (4.5:1).
+      for (const [what, row] of [['picked', picked], ['other', unpicked]] as const) {
+        const c = await pixelContrast(row.locator('.option-label'))
+        expect(c.ratio, `${what}: ${c.words} on ${c.fill}`).toBeGreaterThanOrEqual(4.5)
+      }
+      await shot(card, `session-card-locked-${pick}`)
+      // Under the pointer nothing lights up.
+      await unpicked.hover({ force: true })
+      await settled(card)
+      const under = await choiceLook(unpicked)
+      expect(under.fill).toBe(u.fill)
+      expect(under.color).toBe(u.color)
+      // The beat ends: the card settles to its answer.
+      await page.clock.resume()
+      await expect(panel.locator('.ask-user-answer-line')).toContainText(pick === 'recommended' ? 'Postgres' : 'SQLite')
+    })
+  }
 })
 
 test('the notification center answer form shows the same mark, and answers with the label as written', async ({ page }) => {

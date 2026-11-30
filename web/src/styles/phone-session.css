@@ -229,10 +229,8 @@
     overflow-wrap: anywhere;
   }
 
-  .app-shell-navigation .permission-request-card.is-arming .permission-request-actions,
-  .app-shell-navigation .permission-request-card.is-arming .qp-options {
-    opacity: 0.6;
-  }
+  /* Unarmed for its first moments, the card's keys and choices are disabled: they read off at full
+     strength (the off key, the locked choice), never faded. */
 
   .app-shell-navigation .permission-request-actions {
     display: flex;
