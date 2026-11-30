@@ -335,6 +335,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/history-walnut-riders.ts',
   'src/lib/turn-end-marker.ts',
   'src/lib/walnut-added.ts',
+  // A note for the model alone, which no chat draws (walnut-added.ts imports it).
+  'src/lib/hidden-from-chat.ts',
   'src/lib/composed-framing.ts',
   'src/lib/attachment-headers.ts',
   'src/core/transcript-chain-prefilter.ts',

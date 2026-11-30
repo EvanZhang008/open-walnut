@@ -1,0 +1,115 @@
+/**
+ * The turn-end reply-language rewrite (src/core/sessions/reply-language-stop.ts): the Stop hook
+ * counts the reply's Chinese characters and Latin words on the session's host and sends only the two
+ * numbers; a reply with none in the user's language and words enough in another goes back, with a
+ * note no chat draws (lib/hidden-from-chat.ts).
+ *
+ * The real hook command runs in /bin/sh against a stub `walnut` that answers with the arguments it
+ * got. MACHINE SAFETY: the only files made are this test's own folder in the temp directory (the
+ * stub), removed at the end; the hook only reads its stdin.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { guardedPath } from '../../setup/exec-guard.js'
+import { STOP_UNANSWERED_HOOK_COMMAND } from '../../../src/providers/stop-unanswered-hook.js'
+import { STOP_MIN_WORDS, replyCountsOf, replyLanguageStopReason, replyMissesScript } from '../../../src/core/sessions/reply-language-stop.js'
+import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat } from '../../../src/lib/hidden-from-chat.js'
+
+// Test data in another script, as escapes: "This was fixed and is live, please take a look."
+const ZH = '\u8fd9\u4e2a\u95ee\u9898\u5df2\u7ecf\u4fee\u597d\u5e76\u4e0a\u7ebf\uff0c\u8bf7\u770b\u4e00\u4e0b\u3002'
+const ENGLISH = 'The gate is live on production and I checked it there. '.repeat(4).trim()
+
+let root = ''
+beforeAll(() => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-reply-lang-'))
+  fs.mkdirSync(path.join(root, 'bin'))
+  fs.writeFileSync(path.join(root, 'bin', 'walnut'), '#!/bin/sh\nprintf \'{"decision":"block","args":%s}\\n\' "$4"\n', { mode: 0o755 })
+})
+afterAll(() => { fs.rmSync(root, { recursive: true, force: true }) })
+
+/** The `reply_lang` the real hook sends for this final text, or undefined when it sends none. */
+function counted(message: string | undefined, raw?: string): string | undefined {
+  const input = raw ?? JSON.stringify({ session_id: 's', transcript_path: '/nonexistent.jsonl', cwd: '/home/u', hook_event_name: 'Stop', stop_hook_active: false, ...(message === undefined ? {} : { last_assistant_message: message }) })
+  const r = spawnSync('/bin/sh', ['-c', STOP_UNANSWERED_HOOK_COMMAND], {
+    input, encoding: 'utf8', env: { PATH: guardedPath([], `${path.join(root, 'bin')}:/usr/bin:/bin`), HOME: '/home/u' },
+  })
+  expect(r.status, r.stderr).toBe(0)
+  const out = r.stdout.trim()
+  return out ? (JSON.parse(out) as { args: { reply_lang?: string } }).args.reply_lang : undefined
+}
+
+describe('the Stop hook counts the reply, never sends it', () => {
+  it('an English reply: no Chinese, its words', () => {
+    expect(counted(ENGLISH)).toBe('0:40')
+  })
+
+  it('a Chinese reply with code, paths and identifiers: its Chinese counts, code blocks and inline code do not', () => {
+    const msg = `${ZH}\n\n\`walnut-dev land\` ran on clouddev.\n\n\`\`\`bash\ngit rebase refs/trunk/main\ngit log --oneline -3\n\`\`\`\n`
+    expect(counted(msg)).toBe('15:3')
+  })
+
+  it('paths, links, file names and Walnut\'s card lines are no words', () => {
+    const msg = 'see /home/u/a.md https://x.io/a/b src/core/x.ts README.md\n<walnut-card thread="th-0a1b2c3d" state="answered" summary="Done and live on production now"/>\nok then'
+    expect(counted(msg)).toBe('0:3')
+  })
+
+  it('a reply in a code block only has no words to judge', () => {
+    expect(counted('```\nnpm run build && npm test -- --watch false\n```')).toBe('0:0')
+  })
+
+  it('Chinese the CLI wrote as JSON escapes counts too', () => {
+    const raw = JSON.stringify({ hook_event_name: 'Stop', stop_hook_active: false, last_assistant_message: `${ZH} ok` }).replace(/[\u4e00-\u9fff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16)}`)
+    expect(counted(undefined, raw)).toBe('15:1')
+  })
+
+  it('no final text, no count; a held turn asks nothing', () => {
+    expect(counted(undefined)).toBeUndefined()
+    const active = JSON.stringify({ hook_event_name: 'Stop', stop_hook_active: true, last_assistant_message: ENGLISH })
+    expect(counted(undefined, active)).toBeUndefined()
+  })
+})
+
+describe('a walnut that does not know the counts', () => {
+  it('is asked again without them, with the last lines, once', () => {
+    // Refuses a call that carries reply_lang, naming it, as zod's strict input does.
+    fs.writeFileSync(path.join(root, 'bin', 'walnut'), '#!/bin/sh\necho call >> "$(dirname "$0")/calls"\ncase "$4" in *reply_lang*) echo "Unrecognized key(s) in object: \'reply_lang\'"; exit 1;; esac\nprintf \'{"decision":"block","args":%s}\\n\' "$4"\n', { mode: 0o755 })
+    fs.writeFileSync(path.join(root, 'bin', 'calls'), '')
+    try {
+      const input = JSON.stringify({ hook_event_name: 'Stop', stop_hook_active: false, transcript_path: '/nonexistent.jsonl', last_assistant_message: ENGLISH })
+      const r = spawnSync('/bin/sh', ['-c', STOP_UNANSWERED_HOOK_COMMAND], { input, encoding: 'utf8', env: { PATH: guardedPath([], `${path.join(root, 'bin')}:/usr/bin:/bin`), HOME: '/home/u' } })
+      const args = (JSON.parse(r.stdout.trim()) as { args: { reply_lang?: string; last_lines?: string } }).args
+      expect(args.reply_lang).toBeUndefined()
+      expect(args.last_lines).toBe('x')
+      expect(fs.readFileSync(path.join(root, 'bin', 'calls'), 'utf8').trim().split('\n')).toHaveLength(2)
+    } finally {
+      fs.writeFileSync(path.join(root, 'bin', 'walnut'), '#!/bin/sh\nprintf \'{"decision":"block","args":%s}\\n\' "$4"\n', { mode: 0o755 })
+    }
+  })
+})
+
+describe('the judge', () => {
+  it('reads only a count it can trust', () => {
+    expect(replyCountsOf('3:120')).toEqual({ han: 3, latin: 120 })
+    for (const bad of ['', '3', 'a:b', '1:2:3', 12, null]) expect(replyCountsOf(bad)).toBeNull()
+  })
+
+  it('sends back a reply with no word in his language and words enough in another, and nothing else', () => {
+    expect(replyMissesScript({ han: 0, latin: STOP_MIN_WORDS }, 'han')).toBe(true)
+    expect(replyMissesScript({ han: 0, latin: STOP_MIN_WORDS - 1 }, 'han')).toBe(false)
+    expect(replyMissesScript({ han: 1, latin: 900 }, 'han')).toBe(false)
+    expect(replyMissesScript({ han: 200, latin: 0 }, 'latin')).toBe(true)
+    expect(replyMissesScript({ han: 200, latin: 1 }, 'latin')).toBe(false)
+    for (const s of ['kana', 'hangul', 'cyrillic', null] as const) expect(replyMissesScript({ han: 0, latin: 900 }, s)).toBe(false)
+  })
+
+  it('its note carries the mark every chat drops, and names his setting', () => {
+    const reason = replyLanguageStopReason('Talk to the user in Chinese.')
+    expect(reason.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
+    expect(hiddenFromChat(`Stop hook feedback:\n${reason}`)).toBe(true)
+    expect(hiddenFromChat(`A summary that quotes it: ${reason}`)).toBe(false)
+    expect(reason).toContain('"Talk to the user in Chinese."')
+  })
+})

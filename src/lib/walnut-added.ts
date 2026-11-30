@@ -6,6 +6,7 @@
  * (2026-11-01): they are for the model, and the session's "Raw input & output"
  * shows them. Pure; the web chat and the phone transcript read the same labels.
  */
+import { hiddenFromChat } from './hidden-from-chat.js';
 import { parseHinted, replaceHintBlocks } from '../core/hints/hint-format.js';
 import { splitLeadingBanners } from './history-injected-banner.js';
 import { framingLabel, splitComposedFraming } from './composed-framing.js';
@@ -135,6 +136,8 @@ export interface CliAddedItem {
 export function cliAddedOf(text: string): CliAddedItem | 'message' | null {
   const raw = text.trim();
   if (!raw || /^\[Request interrupted by user( for tool use)?\]$/.test(raw)) return null;
+  // A note Walnut wrote for the model alone is drawn nowhere (lib/hidden-from-chat.ts).
+  if (hiddenFromChat(raw)) return null;
   // A Walnut message the CLI delivered carries its hint blocks: without them it is the message.
   if (isEnvelopeOnly(parseSessionEnvelopes(parseHinted(raw).text))) return 'message';
   // Anything else is shown without its hint blocks, which are for the model.

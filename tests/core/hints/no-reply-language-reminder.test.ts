@@ -9,8 +9,10 @@
  * Chinese must not go out, held by the product, never its chat reply): the send gate refuses a
  * session's words for him BEFORE they are sent (src/ops/reply-language-gate.ts, and the
  * AskUserQuestion hook's deny through reply_language_check), so nothing in another language reaches
- * him and no note rides a send that went out. A chat reply is never judged: no Stop hook, no
- * mid-turn or turn-end check. The judge (src/lib/reply-language.ts) has a fixed list of users below.
+ * him and no note rides a send that went out. Nothing visible ever corrects a chat reply: since
+ * 2026-11-30 (Walnut VP for the user) one with no word in his language goes back at the turn end by a
+ * note no chat draws (src/core/sessions/reply-language-stop.ts). The judge (src/lib/reply-language.ts)
+ * has a fixed list of users below.
  *
  * The Reply language setting itself stays: a line of every session's system prompt
  * (sessions/reply-language-context.ts), re-sent by the instruction notice when it changes. Who may
@@ -65,6 +67,7 @@ describe('no reply-language reminder', () => {
       'src/core/approvals/asker-context.ts': 'an approval reason in another language is not shown as his summary: Walnut writes one in his (display, never a note)',
       'src/core/human-inbox/walnut-letters/languages.ts': 'the language of Walnut\'s own letters (no judging)',
       'src/core/org/reflection/language.ts': 'the daily reflection\'s wrong_language finding',
+      'src/core/sessions/reply-language-stop.ts': 'a chat reply with no word in his language goes back at the turn end, its note hidden from every chat (never a visible correction)',
     }
     const users = sources().filter((f) => /from '[./]*(?:lib\/)?reply-language\.js'/.test(f.text) && f.rel !== 'src/lib/reply-language.ts').map((f) => f.rel)
     expect(users.filter((f) => !USERS[f])).toEqual([])

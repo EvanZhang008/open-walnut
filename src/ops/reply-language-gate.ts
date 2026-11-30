@@ -7,8 +7,9 @@
  * loops, a replayed write), whose words are fixed text (tests/ops/reply-language-agent-callers.test.ts);
  * only while the setting names a language
  * and the `reply_language_gate` experiment is on, which the server says (GET /me/reply-language).
- * A send that went out is never noted and a chat reply is never judged: the user removed those on
- * 2026-11-20 (tests/core/hints/no-reply-language-reminder.test.ts).
+ * A send that went out is never noted and nothing visible corrects a chat reply: the user removed those
+ * on 2026-11-20 (tests/core/hints/no-reply-language-reminder.test.ts). A chat reply with no word in his
+ * language goes back at the turn end with a note no chat draws (core/sessions/reply-language-stop.ts).
  *
  * WALNUT_REPLY_LANGUAGE_GATE=0 in the caller's env turns it off. Fails open: a server that is away, too old for the route, or slow lets the send go.
  */

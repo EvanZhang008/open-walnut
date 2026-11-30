@@ -248,6 +248,7 @@ SOURCES=(
   src/lib/history-walnut-riders.ts
   src/lib/turn-end-marker.ts
   src/lib/walnut-added.ts
+  src/lib/hidden-from-chat.ts
   src/lib/composed-framing.ts
   src/lib/attachment-headers.ts
   src/core/transcript-chain-prefilter.ts

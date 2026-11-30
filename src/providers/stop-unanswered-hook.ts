@@ -120,6 +120,36 @@ export const LAST_LINES_SCRIPT =
   + `| WQ="$q" LC_ALL=C awk '${LAST_LINES_AWK}' 2>/dev/null); `
   + '[ -n "$rt" ] && c=",\\"last_lines\\":\\"$rt\\""; ;; esac; fi; '
 
+/**
+ * Counts the turn's final text (`last_assistant_message`) for the reply-language rewrite
+ * (core/sessions/reply-language-stop.ts): its Chinese characters (a UTF-8 sequence of U+4E00 to
+ * U+9FFF, raw or as a JSON \u escape) and its words of two or more Latin letters, outside code
+ * fences, inline code and Walnut's own tag lines (card lines, which no chat shows), as "<han>:<latin>".
+ * A path, a link or a file name (a word with a slash or colon in it, a name.ext) is no word. Only the two numbers leave the host, never the text.
+ * No single quote inside: it rides a single-quoted shell word; \140 is a backtick.
+ */
+const REPLY_LANG_AWK = String.raw`{ n = split($0, a, /\\n/); f = 0; h = 0; w = 0
+for (i = 1; i <= n; i++) { l = a[i]
+if (l ~ /^ ? ? ?(\140\140\140|~~~)/) { f = !f; continue }
+if (f) continue
+gsub(/\140[^\140]*\140/, " ", l)
+if (index(l, "<walnut-")) continue
+t = l; h += gsub(/[\344-\351][\200-\277][\200-\277]/, "", t)
+t = l; h += gsub(/\\u(4[eEfF]|[5-8][0-9a-fA-F]|9[0-9a-fA-F])[0-9a-fA-F][0-9a-fA-F]/, "", t)
+t = l; gsub(/\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]/, " ", t); gsub(/\\[nrt"\\\/]/, " ", t); gsub(/[^ ]*[\/:][^ ]*/, " ", t); gsub(/[A-Za-z0-9_-]+[.][A-Za-z0-9]+/, " ", t); w += gsub(/[A-Za-z][A-Za-z]+/, "", t) }
+print h ":" w }`
+
+/**
+ * Sets `$r` to `,"reply_lang":"<han>:<latin>"`, or to nothing when the hook input holds no final text
+ * or one over 400 KB. Kept apart from `$c`: a walnut that knows the last lines but not this field is
+ * asked again with them (an older walnut refuses an unknown field).
+ */
+export const REPLY_LANG_SCRIPT =
+  'r=; if [ ${#in} -le 400000 ]; then case "$in" in *\'"last_assistant_message"\'*) '
+  + 'rl=$(printf \'%s\' "$in" | tr \'\\n\' \' \' | sed -nE \'s/.*"last_assistant_message"[[:space:]]*:[[:space:]]*"(([^"\\\\]|\\\\.)*)".*/\\1/p\' '
+  + `| LC_ALL=C awk '${REPLY_LANG_AWK}' 2>/dev/null); `
+  + 'case "$rl" in [0-9]*:[0-9]*) r=",\\"reply_lang\\":\\"$rl\\"";; esac; ;; esac; fi; '
+
 /** The Stop hook's command; `tmpPaths` false (WALNUT_TMP_WRITE_NOTE=0 on the server) leaves the temp paths out. */
 export function stopHookCommand(tmpPaths: boolean): string {
   return 'in=$(cat); case "$in" in *\'"stop_hook_active":true\'*|*\'"stop_hook_active": true\'*) exit 0;; esac; '
@@ -133,7 +163,12 @@ export function stopHookCommand(tmpPaths: boolean): string {
   // anything else (an error, the whole open-items read) leaves the turn alone.
   // The shape of the final text's last lines, for its thread card lines.
   + LAST_LINES_SCRIPT
-  + 'out=$(walnut tools call open_items "{\\"hook\\":\\"stop\\"$q$c}" 2>/dev/null); rc=$?; '
+  // The final text's Chinese characters and Latin words, for the reply-language rewrite.
+  + REPLY_LANG_SCRIPT
+  + 'out=$(walnut tools call open_items "{\\"hook\\":\\"stop\\"$q$c$r}" 2>/dev/null); rc=$?; '
+  // A walnut that knows the last lines but not the counts refuses the call naming the field: asked
+  // again without the counts, with the rest (any other failure takes the step below, as before).
+  + 'if [ -n "$r" ]; then case "$rc:$out" in 0:*\'"decision"\'*|"0:{}") ;; *reply_lang*) out=$(walnut tools call open_items "{\\"hook\\":\\"stop\\"$q$c}" 2>/dev/null); rc=$?;; esac; fi; '
   // Anything but an answer (a block, or the {} of a turn free to end) to a call that carried the
   // last lines: asked once more without them, with the lists. An older walnut that knows no
   // last_lines refuses the call, and no other failure of that field may cost the checks before it.

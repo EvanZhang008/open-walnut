@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { HIDDEN_FROM_CHAT_MARK } from '../lib/hidden-from-chat.js';
 import { INSTRUCTION_HOOK_PARTS_MAX } from '../core/sessions/instruction-hook-parts.js';
 import { REVIEW_SCORE_INPUT } from './review-score-input.js';
 // Type-only: erased at compile time, so work.ts never depends on core.ts at load
@@ -635,6 +636,7 @@ defineOp({
     answered: z.string().max(4000).optional().describe('Set by the Stop hook: the Ask here thread ids your transcript answered inside their tag, comma separated'),
     tmp_paths: z.string().max(8000).optional().describe('Set by the Stop hook: the temp-dir paths your final text names that exist on your host, | separated'),
     last_lines: z.string().max(8000).optional().describe('Set by the Stop hook: the shape of your final text\'s last lines, with its thread card lines whole'),
+    reply_lang: z.string().max(40).optional().describe('Set by the Stop hook: your final text\'s Chinese characters and Latin words, as <han>:<latin>'),
     parts: z.number().int().min(1).max(INSTRUCTION_HOOK_PARTS_MAX).optional().describe(
       'Set by Walnut\'s compaction hook: your changed default instructions come in that many hooks of their own, so this one leaves them out'),
     part: z.number().int().min(1).max(INSTRUCTION_HOOK_PARTS_MAX).optional().describe(
@@ -656,7 +658,9 @@ defineOp({
       const own = process.env.WALNUT_TASK_DIR?.trim();
       const tmpNote = process.env.WALNUT_TMP_WRITE_NOTE === '0' ? null
         : stopTmpPathNote(args.tmp_paths, { taskDir: own || TASK_DIR_VAR, ...(own && process.env.TMPDIR ? { tmpdir: process.env.TMPDIR } : {}) });
-      const reason = [tmpNote, stop && typeof stop.reason === 'string' ? stop.reason : null].filter(Boolean).join(' ');
+      const own_ = stop && typeof stop.reason === 'string' ? stop.reason : null;
+      // A note no chat draws stays first, so the line Claude Code writes opens with its mark (lib/hidden-from-chat.ts).
+      const reason = (own_?.startsWith(HIDDEN_FROM_CHAT_MARK) ? [own_, tmpNote] : [tmpNote, own_]).filter(Boolean).join(' ');
       return reason ? { decision: 'block', reason } : {};
     }
     if (args.hook === 'compact') {

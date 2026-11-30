@@ -180,8 +180,9 @@ describe('the Stop hook reads the ids from the transcript on its own host', () =
       expect(argsOf(run(input({ last_assistant_message: answer.replace('six', 'other') }), dir)).answered).toBe('');
     });
     withTranscript([user(askHintText('6', 'six'))], (input, dir) => {
-      // No ask list; the shape of the final text's last lines rides every stop (stop-hook-last-lines.test.ts).
-      expect(argsOf(run(input({ last_assistant_message: answer }), dir))).toEqual({ hook: 'stop', last_lines: 'x\nx\nx' });
+      // No ask list; the shape of the final text's last lines rides every stop (stop-hook-last-lines.test.ts),
+      // and so do the reply's word counts (reply-language-stop.test.ts).
+      expect(argsOf(run(input({ last_assistant_message: answer }), dir))).toEqual({ hook: 'stop', last_lines: 'x\nx\nx', reply_lang: '0:1' });
     });
   });
 

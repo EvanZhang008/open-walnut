@@ -4,7 +4,8 @@
  * AskUserQuestion (providers/reply-language-hook.ts) pipes the hook's input to it: a question in
  * another language is denied, with the reason, so the session asks it again in his language before
  * he sees it. The send gate holds the other words for the user the same way (reply-language-gate.ts).
- * Never a Stop hook: a chat reply is never judged (tests/core/hints/no-reply-language-reminder.test.ts).
+ * Never a Stop hook: the turn-end rewrite of a chat reply is the Stop hook's own count, judged in
+ * core/sessions/reply-language-stop.ts (tests/core/hints/no-reply-language-reminder.test.ts).
  *
  * The other direction rides the same hook: a tool call the user listed as one other people read
  * (config session.outward_language, lib/outward-language.ts) whose words are in another language

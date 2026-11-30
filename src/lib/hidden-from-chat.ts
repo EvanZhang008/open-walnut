@@ -1,0 +1,30 @@
+/**
+ * A line Walnut writes into a session for the model alone, which no chat draws: the web chat, the
+ * Mac app and the phone read a session's history through the server's parse (core/history-parse.ts)
+ * or the JSONL reader of a replica (core/sessions/transcript-from-jsonl.ts, through cliAddedOf in
+ * lib/walnut-added.ts), and both drop a CLI-injected line that carries this mark.
+ *
+ * Its first user: the turn-end reply-language rewrite (core/sessions/reply-language-stop.ts). Walnut
+ * VP for the user, 2026-11-30: a reply with no word of his language goes back to be written again,
+ * and he sees nothing of the note that sent it back (11-20 he had a visible correction removed).
+ * Its trace is the server log, never his chat. Ratchet: tests/core/hidden-from-chat-readers.test.ts.
+ */
+
+/** The mark a model-only note opens with. */
+export const HIDDEN_FROM_CHAT_MARK = '[Walnut note for you only: the user never sees it]'
+
+/**
+ * Whether a CLI-injected line's content (a string or its content blocks) is such a note: a Stop
+ * hook's reason as Claude Code writes it ("Stop hook feedback:" and the reason) that opens with the
+ * mark. Only that shape: a compaction summary or a skill's text that quotes the mark stays drawn.
+ */
+export function hiddenFromChat(content: unknown): boolean {
+  const texts = typeof content === 'string' ? [content]
+    : Array.isArray(content) ? content.flatMap((b) => {
+      const block = b as { type?: unknown; text?: unknown }
+      return block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []
+    }) : []
+  return texts.some((t) => HIDDEN_LINE.test(t))
+}
+
+const HIDDEN_LINE = new RegExp(`^\\s*Stop hook feedback:\\s*(?:-\\s*)?${HIDDEN_FROM_CHAT_MARK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)

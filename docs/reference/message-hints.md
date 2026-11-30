@@ -30,8 +30,15 @@ words the user reads (`src/lib/user-text-ops.ts`: a message to another task, a t
 the Board, the Brief, a report) is refused when its prose is not in that language
 (`src/ops/reply-language-gate.ts`, judged by `src/lib/reply-language.ts`), and an AskUserQuestion
 prompt is denied the same way (`src/providers/reply-language-hook.ts`). The session writes it again;
-nothing is noted on a send that went out, and a chat reply is never judged. The same guard test
-pins that boundary.
+nothing is noted on a send that went out. Since 2026-11-30 (Walnut VP for the user, after
+all-English chat replies kept reaching him) a chat reply with no word in his language and 15 or more
+words in another (paths, links, file names, code and card lines left out) goes back at the turn end, once a turn, to be written again: the Stop hook sends only
+its two counts (`reply_lang`, `src/providers/stop-unanswered-hook.ts`), and its note carries the mark
+of `src/lib/hidden-from-chat.ts`, which every chat reader drops (web, Mac app, phone; ratchet
+`tests/core/hidden-from-chat-readers.test.ts`). Its one trace is the server log line "reply language:
+turn sent back to be written again". Another Stop note of the same turn rides that line and is hidden
+with it. The English reply itself stays in the chat (it streamed before the turn ended). Nothing visible ever corrects a reply; the same guard test pins
+that boundary.
 
 Its other direction since 2026-11-25 (Main for the user, after a code review guide, a ticket's
 closing note and a text he was to approve came out in his language): `session.outward_language`

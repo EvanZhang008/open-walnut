@@ -1,7 +1,8 @@
 /**
  * Raw view of a session (the session menu's "Raw input & output"): every turn's
  * full input exactly as the model received it, Walnut's `<system-reminder>` hints
- * included and nothing hidden, and the model's output exactly as it came back. It
+ * included and nothing hidden (but a note Walnut wrote for the model alone, which no view draws:
+ * src/lib/hidden-from-chat.ts), and the model's output exactly as it came back. It
  * is how a person checks which hints a message carried and whether the hint
  * schedule holds; the normal view keeps hiding the hints.
  *

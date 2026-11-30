@@ -3807,17 +3807,22 @@ apiV1Router.get('/me/open', async (req: Request, res: Response, next: NextFuncti
       // now (org/reply-card-stop.ts; `last_lines` is the reply's last lines as the hook read them).
       // Beside the other checks, never before them: it may take three seconds, and the hook has five for all.
       const { cardLinesAtStop } = await import('../../core/org/reply-card-stop.js')
+      // And a reply with no word in his language goes back to be written again; its note is hidden
+      // from every chat (sessions/reply-language-stop.ts, `reply_lang` the hook's two counts).
+      const { replyLanguageAtStop } = await import('../../core/sessions/reply-language-stop.js')
       // Every check here is classified in tests/core/org/stop-checks-guard.test.ts: with the tag on,
       // none sends a turn back for something a card line can say.
-      const [requests, asks, owed, summaries, cards] = await Promise.all([
+      const [requests, asks, owed, summaries, cards, language] = await Promise.all([
         unansweredAtStop(sid),
         askUnansweredAtStop(sid, { asked: req.query.asked, answered: req.query.answered }),
         owedAtStop(sid),
         // Never asked of a session that writes card lines: its lines are its summaries.
         staleSummariesAtStop(sid),
         cardLinesAtStop(sid, req.query.last_lines),
+        replyLanguageAtStop(sid, req.query.reply_lang),
       ])
-      const reason = [requests?.reason, asks?.reason, owed?.reason, summaries?.reason, cards?.reason].filter(Boolean).join('\n\n')
+      // The hidden note goes first: its mark keeps the whole line out of every chat.
+      const reason = [language?.reason, requests?.reason, asks?.reason, owed?.reason, summaries?.reason, cards?.reason].filter(Boolean).join('\n\n')
       const threads = [...(summaries?.threads ?? []), ...(cards?.reason ? cards.threads : [])]
       res.json({ stop: reason ? {
         reason, ...(requests ? { requests: requests.requests } : {}), ...(asks ? { asks: asks.asks } : {}), ...(owed ? { owedUser: owed.asks } : {}),

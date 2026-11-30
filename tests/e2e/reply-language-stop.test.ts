@@ -1,0 +1,109 @@
+/**
+ * The turn-end reply-language rewrite on a real server, only the CLI faked
+ * (src/core/sessions/reply-language-stop.ts): the Stop hook's call `open_items {"hook":"stop",
+ * "reply_lang":"<han>:<latin>"}` (tests/core/sessions/reply-language-stop.test.ts runs the hook's own
+ * shell) is held once with a note no chat draws, and the session's history as every chat reads it
+ * (GET /api/sessions/:id/history: web and Mac app; GET /api/v1 transcript: the phone) holds no trace.
+ *
+ *   - the gate off, or no Reply language set: nothing is held;
+ *   - a reply with Chinese in it, or too few words: nothing is held;
+ *   - a reply with no Chinese and words enough: held, the note opens with the mark;
+ *   - the transcript with that note in it reads in no chat.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import path from 'node:path'
+import type { AddressInfo } from 'node:net'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-language-stop'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { CLAUDE_HOME, WALNUT_HOME } from '../../src/constants.js'
+import { startServer, stopServer } from '../../src/web/server.js'
+import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { executeOp } from '../../src/ops/executor.js'
+import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
+import { HIDDEN_FROM_CHAT_MARK } from '../../src/lib/hidden-from-chat.js'
+import '../../src/ops/index.js'
+
+const SID = '66666666-5555-6666-7777-000000000001'
+let base = ''
+let taskId = ''
+
+async function setConfig(body: Record<string, unknown>): Promise<void> {
+  const put = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  expect(put.status).toBe(200)
+}
+
+/** The Stop hook's call with these counts. */
+async function stop(counts: string): Promise<{ decision?: string; reason?: string }> {
+  const r = await executeOp('open_items', { hook: 'stop', reply_lang: counts }, { apiBase: `${base}/api/v1`, callerSid: SID, origin: LOCAL_ORIGIN })
+  expect(r.ok, JSON.stringify(r)).toBe(true)
+  return (r as { result: { decision?: string; reason?: string } }).result
+}
+
+beforeAll(async () => {
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+  const server = await startServer({ port: 0, dev: true })
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  taskId = (await addTask({ title: 'Orchard fence', project: 'Garden' })).task.id
+  await updateTaskRaw(taskId, { phase: 'IN_PROGRESS', session_id: SID }, { source: 'test' })
+  await createSessionRecord(SID, taskId, 'Garden', '/repo/garden', { title: 'Orchard fence' })
+  await updateSessionRecord(SID, { process_status: 'idle' })
+}, 30_000)
+
+afterAll(async () => {
+  await stopServer()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+})
+
+describe('a reply with no word in his language, at the turn end', () => {
+  it('nothing is held while the gate is off or no language is set', async () => {
+    await setConfig({ session: { reply_language: 'Talk to the user in Chinese.' }, experimental: { reply_language_gate: false } })
+    expect(await stop('0:200')).toEqual({})
+    await setConfig({ session: { reply_language: null }, experimental: { reply_language_gate: true } })
+    expect(await stop('0:200')).toEqual({})
+  })
+
+  it('a reply with Chinese in it, or a short one, ends its turn', async () => {
+    await setConfig({ session: { reply_language: 'Talk to the user in Chinese.' }, experimental: { reply_language_gate: true } })
+    expect(await stop('1:400')).toEqual({})
+    expect(await stop('0:12')).toEqual({})
+  })
+
+  it('a reply with no Chinese and words enough goes back, with a note that opens with the mark', async () => {
+    const held = await stop('0:120')
+    expect(held.decision).toBe('block')
+    expect(held.reason!.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
+    expect(held.reason).toContain('"Talk to the user in Chinese."')
+  })
+
+  it('the transcript with the note in it reads in no chat, web and phone alike', async () => {
+    const reason = (await stop('0:120')).reason!
+    const project = path.join(CLAUDE_HOME, 'projects', '-repo-garden')
+    await fs.mkdir(project, { recursive: true })
+    const lines = [
+      { type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-11-30T10:00:00.000Z', sessionId: SID, message: { role: 'user', content: 'How tall is the fence?' } },
+      { type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-11-30T10:00:01.000Z', sessionId: SID, message: { role: 'assistant', content: [{ type: 'text', text: 'Two metres, as measured.' }] } },
+      { type: 'user', isMeta: true, uuid: 'f1', parentUuid: 'a1', timestamp: '2026-11-30T10:00:02.000Z', sessionId: SID, message: { role: 'user', content: `Stop hook feedback:\n${reason}` } },
+      { type: 'assistant', uuid: 'a2', parentUuid: 'f1', timestamp: '2026-11-30T10:00:03.000Z', sessionId: SID, message: { role: 'assistant', content: [{ type: 'text', text: 'Rewritten.' }] } },
+    ]
+    await fs.writeFile(path.join(project, `${SID}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+    for (const [what, url] of [['web', `${base}/api/sessions/${SID}/history`], ['phone', `${base}/api/v1/sessions/${SID}/transcript`]] as const) {
+      // The server reads the new transcript when it next looks: wait for the reply that follows the note.
+      let text = ''
+      await vi.waitFor(async () => {
+        const r = await fetch(url)
+        text = await r.text()
+        expect(r.status, `${what}: ${text.slice(0, 300)}`).toBe(200)
+        expect(text, what).toContain('Rewritten.')
+      }, { timeout: 10_000, interval: 200 })
+      expect(text, what).toContain('Two metres, as measured.')
+      expect(text, what).not.toContain(HIDDEN_FROM_CHAT_MARK)
+      expect(text, what).not.toContain('Stop hook feedback')
+    }
+  })
+})

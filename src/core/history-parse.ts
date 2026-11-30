@@ -15,6 +15,7 @@
  * Moved verbatim from session-history.ts (2026-11-11); the history docs there still describe it.
  */
 
+import { hiddenFromChat } from '../lib/hidden-from-chat.js';
 import { redactAiOnly } from '../lib/ai-only-envelope.js';
 import { hookContextText } from '../lib/walnut-added.js';
 import { NATIVE_PEER_TAGS, nonHumanOrigin, opensTurnLine } from '../lib/history-session-envelope.js';
@@ -1431,6 +1432,9 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // the conversation, stamped "now" (2026-10-29). A line with no type is an
     // older capture and stays a message.
     if (raw.type !== undefined && raw.type !== 'user' && raw.type !== 'assistant') continue;
+    // A note Walnut wrote for the model alone (a Stop hook's reason that carries the mark) is in no
+    // chat, on any screen (lib/hidden-from-chat.ts).
+    if (raw.message.role === 'user' && isInjectedLine(raw) && hiddenFromChat(raw.message.content)) continue;
     parseHooks.noteBlockTypes(raw.message.content, raw, cliVersion);
 
     // Claude Code's own error reply ("Prompt is too long", "API Error: ..."): the model never answered,

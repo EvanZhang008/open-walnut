@@ -8,6 +8,8 @@
  *    another language are not sent, and the session is told to write them again. 2026-11-23, Main for
  *    the user: a reply to him with no Chinese in it must not go out, held by the product rather than
  *    by each session remembering; option A: only what a session sends, never its chat reply.
+ *  - since 2026-11-30 (Walnut VP for the user) a chat reply with no word in his language, sent back at
+ *    the turn end by a note no chat draws (core/sessions/reply-language-stop.ts, lib/hidden-from-chat.ts).
  *  - the daily reflection's wrong_language finding (core/org/reflection/language.ts).
  * Never a reminder or a note beside a send that went out, and never a correction in the chat: the
  * user removed those on 2026-11-20 ("remove this remidner, we don't need").

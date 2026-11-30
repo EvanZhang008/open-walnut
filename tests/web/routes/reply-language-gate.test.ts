@@ -2,8 +2,8 @@
  * The reply-language send gate end to end: the real server says what the gate holds words to
  * (GET /api/v1/me/reply-language: the setting and the experiment), the op executor refuses a
  * session's English message before it leaves, a person's and Chinese go out, and the AskUserQuestion
- * hook denies an English question through reply_language_check. A chat reply is never judged: no
- * Stop hook carries the check (tests/core/hints/no-reply-language-reminder.test.ts).
+ * hook denies an English question through reply_language_check. No Stop hook calls that check: the
+ * turn-end rewrite of a chat reply is tests/core/sessions/reply-language-stop.test.ts.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spawnSync } from 'node:child_process'
