@@ -493,6 +493,12 @@ ordinary planned stop). In order (`server.ts` `stopServer`, `final-stop.ts`):
    Before it takes the stop the server holds the copy link (`peer.hold`, within 10 s, never past the commit
    deadline): the stop's teardown of every host link leaves it open, and nothing dials a new one in a stop.
    Not held, the server does not stop at all (the stop is abandoned and the switch waits for its stop again).
+   Every stop given up after the 202 (no link held, a session in the data home that does not stop, a stop
+   this process cannot start) writes its reason to `local/leader-switch/final-stop.json` (`abandoned`,
+   `final-stop.ts` `abandonSwitchStop`): the server leads on, so the source job waiting for it to end reads
+   that at once and rolls back with the reason, instead of waiting out the commit window for a process that
+   never ends (2026-11-30: 361 s, "did not end its switch stop", the reason only in the server's log). A
+   resumed job asks again; the new stop clears the old reason (`tests/core/leader/switch/source-abandoned-stop.test.ts`).
    Held, a command over it fails at once when the link is down and is cut at the commit deadline (none starts
    after it), so no wait of the stop outlives the deadline.
 2. Its doors close and its stores close, as in a planned stop. A switch stop writes no

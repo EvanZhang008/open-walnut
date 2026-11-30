@@ -24,7 +24,7 @@ import path from 'node:path'
 import type { SwitchPeer } from './peer.js'
 import type { CarrySource } from '../../standby/scan.js'
 import { finalMarkName, type FinalMark } from './ticket.js'
-import { finalStopResultFile, writeDurableJson, type FinalStopResult } from './records.js'
+import { finalStopResultFile, readFinalStopResult, writeDurableJson, type FinalStopResult } from './records.js'
 import { machineById, type LeaderSwitchSettings } from './settings.js'
 import { killPoint, type StartedBy } from './flow.js'
 import { hostLeadRefusal, type HostServiceFacts } from './service-role.js'
@@ -112,22 +112,33 @@ export function wasTakenBack(switchId: string): boolean { return cancelledId ===
  */
 export function inSwitchStop(switchId: string): boolean { return current?.switchId === switchId && current.phase === 'stopping' }
 
-/** The switch stop begins: the stop wait ends here, and a take-back can no longer start. Synchronous, so the two never both run. */
-export function beginSwitchStop(switchId: string): { ok: true; sw: HandedOverSwitch } | { ok: false; why: string } {
+/**
+ * The switch stop begins: the stop wait ends here, and a take-back can no longer start. Synchronous, so the two never
+ * both run. `home`: the stop an earlier ask of this switch gave up is no longer the answer (abandonSwitchStop).
+ */
+export function beginSwitchStop(switchId: string, home?: string): { ok: true; sw: HandedOverSwitch } | { ok: false; why: string } {
   const sw = current
   if (!sw || sw.switchId !== switchId) return { ok: false, why: cancelledId === switchId ? 'this server took that handover back (no switch stop came in time, or a cancel)' : `this server handed over no switch ${switchId}` }
   if (sw.phase === 'cancelling') return { ok: false, why: 'this server is taking that handover back' }
   if (sw.phase === 'stopping') return { ok: false, why: 'this server is in its switch stop already' }
   sw.phase = 'stopping'
   if (current?.timer) { clearTimeout(current.timer); current.timer = null }
+  if (home && readFinalStopResult(home, switchId)?.abandoned) { try { fs.unlinkSync(finalStopResultFile(home)) } catch { /* gone */ } }
   return { ok: true, sw }
 }
 
-/** The stop was taken but the process could not stop for it: the switch waits for its stop again (and its stop wait runs again). */
-export function abandonSwitchStop(sw: HandedOverSwitch): void {
+/**
+ * The stop was taken but the process could not stop for it: the switch waits for its stop again (and its stop wait
+ * runs again). Its reason goes into the home's stop result as given up (records.ts FinalStopResult `abandoned`): the
+ * source job waiting for this process to end reads it at once and rolls back with it. Without it the job waited out
+ * the commit window for a server that leads on, and said only that it "did not end its switch stop" (2026-11-30: a
+ * data-home session its daemon would not stop, 361 s, the reason only in this server's log).
+ */
+export function abandonSwitchStop(sw: HandedOverSwitch, o: { home: string; why: string }): void {
   if (current !== sw || sw.phase !== 'stopping') return
   current.phase = 'waiting'
   armStopWait(current, current.waitOver ? 5_000 : current.stopWaitMs)
+  try { writeDurableJson(finalStopResultFile(o.home), { switchId: sw.switchId, ok: false, abandoned: true, why: o.why, at: new Date().toISOString() }) } catch { /* the job then ends at the commit window, as before */ }
 }
 
 /** A take-back that will never stand (the new leader committed, or this process no longer holds a handover): nothing waits any more. */

@@ -161,7 +161,7 @@ describe('the wait for the switch stop', () => {
     endTakeBack(held, false, 5_000)
     expect(beginSwitchStop('S4').ok).toBe(true)
     // A stop taken in a retry gap and then abandoned: the take-back is tried again 5 s later (its wait is over).
-    abandonSwitchStop(held!)
+    abandonSwitchStop(held!, { home: dir(), why: 'no copy link' })
     vi.advanceTimersByTime(4_000)
     expect(over).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(2_000)
@@ -193,6 +193,29 @@ describe('the wait for the switch stop', () => {
     expect(over).not.toHaveBeenCalled()
     expect(beginSwitchStop('S5').ok).toBe(false)
     expect(beginSwitchStop('S6')).toEqual({ ok: false, why: expect.stringMatching(/no switch S6/) })
+  })
+
+  it('a stop given up says why in the home\'s stop result, which a later ask of the same switch clears', () => {
+    const home = dir()
+    noteHandedOver({ switchId: 'S9', to: 'machine-b', peer: fakePeer([false]), commitDeadline: Date.now() + 300_000, stopWaitMs: 120_000, onStopWaitOver: () => {} })
+    const begun = beginSwitchStop('S9', home)
+    expect(begun.ok).toBe(true)
+    const why = 'a session in the data home did not stop for the switch: Main (s-1): Not stopped: the host\'s daemon records this session as started by another Walnut'
+    abandonSwitchStop(begun.ok ? begun.sw : null as never, { home, why })
+    // The server leads on (the switch waits for its stop again), and the job waiting for it to end reads why at once.
+    expect(beginTakeBack().ok).toBe(true)
+    endTakeBack(null, false)
+    expect(readFinalStopResult(home, 'S9')).toEqual({ switchId: 'S9', ok: false, abandoned: true, why, at: expect.any(String) })
+    forgetHandedOver()
+    noteHandedOver({ switchId: 'S9', to: 'machine-b', peer: fakePeer([false]), commitDeadline: Date.now() + 300_000, stopWaitMs: 120_000, onStopWaitOver: () => {} })
+    // Asked again: that answer is gone; a stop not of this switch, or a finished one, is never cleared.
+    expect(beginSwitchStop('S9', home).ok).toBe(true)
+    expect(readFinalStopResult(home, 'S9')).toBeNull()
+    fs.writeFileSync(path.join(home, 'local', 'leader-switch', 'final-stop.json'), JSON.stringify({ switchId: 'S8', ok: false, abandoned: true, why: 'x', at: new Date().toISOString() }))
+    forgetHandedOver()
+    noteHandedOver({ switchId: 'S9', to: 'machine-b', peer: fakePeer([false]), commitDeadline: Date.now() + 300_000, stopWaitMs: 120_000, onStopWaitOver: () => {} })
+    expect(beginSwitchStop('S9', home).ok).toBe(true)
+    expect(readFinalStopResult(home, 'S8')?.abandoned).toBe(true)
   })
 
   it('a resumed source job asking again keeps the first deadline and wait', () => {

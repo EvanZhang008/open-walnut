@@ -197,7 +197,11 @@ export function takeJobLock(file: string, what: string): () => void {
 }
 
 /** What the old leader's server wrote of its switch stop (final-stop.ts): beside the home's other switch files, never in a batch. */
-export interface FinalStopResult { switchId: string; ok: boolean; batch?: number; stoppedAt?: string; why?: string; at: string }
+export interface FinalStopResult {
+  switchId: string; ok: boolean; batch?: number; stoppedAt?: string; why?: string; at: string
+  /** The stop was taken and given up before it stopped anything (final-stop.ts abandonSwitchStop): the server leads on. */
+  abandoned?: boolean
+}
 
 export function finalStopResultFile(home: string): string {
   return path.join(switchDir(home), 'final-stop.json')

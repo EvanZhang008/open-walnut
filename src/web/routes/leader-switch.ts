@@ -191,7 +191,7 @@ function homeStopBudgetMs(commitDeadline: number, promoteTrialMs: number): numbe
  * runtime, and the carry of those sessions' records that the final batch then sends (session-carry.ts).
  */
 async function stopSessionsInHome(home: string, sw: import('../../core/leader/switch/final-stop.js').HandedOverSwitch, machine: string): Promise<
-  { ok: true; carry: { source: () => Promise<import('../../core/standby/scan.js').CarrySource>; homeFolder: string } } | { ok: false }
+  { ok: true; carry: { source: () => Promise<import('../../core/standby/scan.js').CarrySource>; homeFolder: string } } | { ok: false; why: string }
 > {
   const [{ stopHomeSessions }, { homeStopDeps }, { carrySource, homeEngineFolder }, { PROMOTE_TRIAL_MS }, { listSessions }] = await Promise.all([
     import('../../core/leader/switch/home-sessions.js'), import('../../core/leader/switch/home-session-runtime.js'),
@@ -202,7 +202,7 @@ async function stopSessionsInHome(home: string, sw: import('../../core/leader/sw
     const data = { switchId: sw.switchId, rows: r.rows, moves: r.moves, ends: r.ends.length, stopped: r.stopped, ms: r.ms, others: r.others.slice(0, 10) }
     if (!r.ok) {
       log.web.warn('leader switch: a session in the data home did not stop; this server does not stop, the switch waits for its stop again', { ...data, why: r.why })
-      return { ok: false }
+      return { ok: false, why: r.why ?? 'a session in the data home did not stop for the switch' }
     }
     log.web.info('leader switch: the sessions in the data home are stopped for the switch', data)
     if (r.others.length) log.web.warn('leader switch: processes that are no Walnut session still work in the data home (they are not stopped; what they write after the final batch stays in the old home)', { switchId: sw.switchId, processes: r.others.slice(0, 20) })
@@ -210,8 +210,9 @@ async function stopSessionsInHome(home: string, sw: import('../../core/leader/sw
     const records = await listSessions()
     return { ok: true, carry: { source: () => carrySource(home, { records }), homeFolder: homeEngineFolder(home) ?? '' } }
   } catch (err) {
-    log.web.warn('leader switch: the sessions in the data home could not be stopped; this server does not stop', { switchId: sw.switchId, error: err instanceof Error ? err.message : String(err) })
-    return { ok: false }
+    const error = err instanceof Error ? err.message : String(err)
+    log.web.warn('leader switch: the sessions in the data home could not be stopped; this server does not stop', { switchId: sw.switchId, error })
+    return { ok: false, why: `the sessions in the data home could not be stopped: ${error}` }
   }
 }
 
@@ -367,11 +368,14 @@ leaderSwitchRouter.post('/switch/final-stop', thisMachineOnly, async (req, res) 
     import('../../core/leader/switch/final-stop.js'), import('../server.js'), import('../../constants.js'),
   ])
   // The switch's own state first: a resumed job asking again is told it is in its stop already.
-  const begun = beginSwitchStop(switchId)
+  const begun = beginSwitchStop(switchId, WALNUT_HOME)
   if (!begun.ok) { res.status(409).json({ ok: false, why: begun.why }); return }
+  // Every stop given up says why, in the answer before the 202 and in the home's stop result after it (final-stop.ts).
+  const giveUp = (why: string) => abandonSwitchStop(begun.sw, { home: WALNUT_HOME, why })
   if (!server.switchStopAvailable()) {
-    abandonSwitchStop(begun.sw)
-    res.status(409).json({ ok: false, why: 'this server cannot stop itself for a switch (it was not started by `walnut web`, or it is stopping already)' })
+    const why = 'this server cannot stop itself for a switch (it was not started by `walnut web`, or it is stopping already)'
+    giveUp(why)
+    res.status(409).json({ ok: false, why })
     return
   }
   // The last look (catch-up.ts lastLook): what came since the catch-up must stand in one batch within its budget,
@@ -385,8 +389,9 @@ leaderSwitchRouter.post('/switch/final-stop', thisMachineOnly, async (req, res) 
   const look = await lastLook({ runOnce: () => (runner ? runner.runOnce() : Promise.resolve(null)), commitWindowMs: window, behind: (b) => carryBehindNow(runner, b) })
   log.web[look.ok ? 'info' : 'warn'](`leader switch: the last look before the stop ${look.ok ? 'found the standby caught up' : 'found the standby behind; the stop is refused'}`, { switchId, ms: look.ms, budgetMs: look.budgetMs, batches: look.batches, ...(look.ok ? {} : { why: look.why }) })
   if (!look.ok) {
-    abandonSwitchStop(begun.sw)
-    res.status(409).json({ ok: false, why: `the standby fell behind after its catch-up, so the final batch would not fit in the commit window (nothing stopped; the handover is being taken back): ${look.why}` })
+    const why = `the standby fell behind after its catch-up, so the final batch would not fit in the commit window (nothing stopped; the handover is being taken back): ${look.why}`
+    giveUp(why)
+    res.status(409).json({ ok: false, why })
     return
   }
   const knobs = testKnobs(req.body?.test)
@@ -404,7 +409,7 @@ leaderSwitchRouter.post('/switch/final-stop', thisMachineOnly, async (req, res) 
     // move with the leader or end (core/leader/switch/home-sessions.ts). One that does not end in time: no stop.
     const homeStop = await stopSessionsInHome(WALNUT_HOME, sw, p.machine)
     if (!homeStop.ok) {
-      abandonSwitchStop(sw)
+      giveUp(homeStop.why)
       void settleWhenSwitchGone(WALNUT_HOME, switchId)
       return
     }
@@ -419,7 +424,7 @@ leaderSwitchRouter.post('/switch/final-stop', thisMachineOnly, async (req, res) 
     if (notHeld) {
       sw.peer.unhold()
       log.web.warn('leader switch: the copy link could not be held for the stop; this server does not stop, the switch waits for its stop again', { switchId, why: notHeld })
-      abandonSwitchStop(sw)
+      giveUp(`the copy link to ${sw.to} could not be held for the stop: ${notHeld}`)
       void settleWhenSwitchGone(WALNUT_HOME, switchId)
       return
     }
@@ -436,7 +441,7 @@ leaderSwitchRouter.post('/switch/final-stop', thisMachineOnly, async (req, res) 
     if (!taken) {
       log.web.warn('leader switch: the switch stop could not start in this process; it waits for its stop again', { switchId })
       sw.peer.unhold()
-      abandonSwitchStop(sw)
+      giveUp('the switch stop could not start in this process (it is stopping already)')
       void settleWhenSwitchGone(WALNUT_HOME, switchId)
     }
   })

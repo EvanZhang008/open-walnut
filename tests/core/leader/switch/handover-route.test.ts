@@ -38,12 +38,23 @@ const settings = {
 // Every home path of the routes in a temp dir (never ~/.open-walnut).
 vi.mock('../../../../src/constants.js', async () => (await import('../../../helpers/mock-constants.js')).createMockConstants('walnut-handover-route'))
 vi.mock('../../../../src/core/leader/switch/boot.js', () => ({ currentLeaderPermit: () => permit }))
+// What the switch stop's steps after its 202 answer: a session in the data home that does not stop, a stop not taken.
+const stopCtl = vi.hoisted(() => ({ sessionRefusal: null as string | null, taken: true }))
 vi.mock('../../../../src/web/server.js', () => ({
   listeningAddress: () => null, onPlainStop: () => {}, switchStopAvailable: () => true,
-  requestSwitchStop: () => { calls.push('switch stop requested'); return true },
+  requestSwitchStop: () => { calls.push('switch stop requested'); return stopCtl.taken },
 }))
 let configHosts: Record<string, unknown> = { 'machine-b': {} }
 vi.mock('../../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ standby: { dir: '/b/standby', host: 'machine-b' }, hosts: configHosts }) }))
+vi.mock('../../../../src/core/leader/switch/home-sessions.js', async (orig) => {
+  const real = await orig<typeof import('../../../../src/core/leader/switch/home-sessions.js')>()
+  return {
+    ...real,
+    stopHomeSessions: async (o: Parameters<typeof real.stopHomeSessions>[0]) => stopCtl.sessionRefusal
+      ? { ok: false, rows: 1, stopped: { turn: 0, idle: 0 }, moves: 1, ends: [], others: [], ms: 1, why: stopCtl.sessionRefusal }
+      : real.stopHomeSessions(o),
+  }
+})
 vi.mock('../../../../src/core/hosts/fleet.js', () => ({ getFleetHost: async () => null }))
 vi.mock('../../../../src/core/leader/switch/before-handover.js', () => ({ beforeHandover: async () => ({ ok: true }) }))
 vi.mock('../../../../src/core/leader/switch/console-credential.js', () => ({ withdrawConsole: async () => { calls.push('console withdrawn'); return { files: [] } } }))
@@ -69,6 +80,8 @@ let base = ''
 beforeEach(async () => {
   calls.length = 0
   looks = []
+  stopCtl.sessionRefusal = null
+  stopCtl.taken = true
   state = 'leading'
   permit = { runtime, machine: 'machine-a', trial: false }
   ;(await import('../../../../src/core/leader/switch/final-stop.js')).forgetHandedOver()
@@ -136,6 +149,26 @@ describe('the switch stop when the copy link cannot be held', () => {
     expect(calls).toEqual(['look', 'hold'])
     expect(calls).not.toContain('switch stop requested')
     expect(unheld).toBe(1)
+  })
+})
+
+describe('a switch stop given up after its 202 says why, where the source job waiting for the server reads it', () => {
+  const failing = { ...peer, hold: async () => { throw new Error('the daemon on machine-b does not answer') } }
+  it.each([
+    ['a session in the data home that does not stop', '20261124T000000-hhhhhh', peer, () => { stopCtl.sessionRefusal = 'a session in the data home did not stop for the switch, so the old home could still change after the final batch: Main (s-1): Not stopped: the host\'s daemon records this session as started by another Walnut' }, /^a session in the data home did not stop for the switch, so .*started by another Walnut$/],
+    ['a copy link that cannot be held', '20261124T000000-iiiiii', failing, () => {}, /^the copy link to machine-b could not be held for the stop: the daemon on machine-b does not answer$/],
+    ['a stop this process cannot start', '20261124T000000-jjjjjj', peer, () => { stopCtl.taken = false }, /^the switch stop could not start in this process/],
+  ])('%s: the server leads on, and its stop result says so with the reason', async (_name, switchId, link, arrange, why) => {
+    const [{ noteHandedOver, handedOverSwitch }, { readFinalStopResult }, { WALNUT_HOME }] = await Promise.all([
+      import('../../../../src/core/leader/switch/final-stop.js'), import('../../../../src/core/leader/switch/records.js'), import('../../../../src/constants.js'),
+    ])
+    state = 'handed-over'
+    arrange()
+    noteHandedOver({ switchId, to: 'machine-b', peer: link as never, commitDeadline: Date.now() + 120_000, stopWaitMs: 120_000, onStopWaitOver: () => {} })
+    const r = await fetch(`${base}/api/leader/switch/final-stop`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ switchId }) })
+    expect(r.status).toBe(202)
+    await until('the stop to be given up', () => handedOverSwitch()?.phase === 'waiting', 5_000)
+    expect(readFinalStopResult(WALNUT_HOME, switchId)).toEqual({ switchId, ok: false, abandoned: true, why: expect.stringMatching(why), at: expect.any(String) })
   })
 })
 

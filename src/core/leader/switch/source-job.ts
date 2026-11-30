@@ -284,7 +284,9 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
         case 'stop-source': {
           // The server by its lock, or the one asked for the stop before (in its final batch its lock is gone already).
           const running = side.runningServer() ?? (await stopping() ? { pid: s.stopServer!.pid, port: null } : null)
-          if (running && !readFinalStopResult(s.sourceHome, s.id)) {
+          // A stop the server gave up before (it leads on) is asked again: what stopped it may be gone on a resume.
+          const before = readFinalStopResult(s.sourceHome, s.id)
+          if (running && (!before || before.abandoned)) {
             if (s.stopServer?.pid !== running.pid) { s.stopServer = { pid: running.pid, start: await processStartMark(running.pid) }; writeDurableJson(switchStateFile(home), s) }
             // The server's last look first (up to one catch-up budget), then its answer.
             const r = await side.api('POST', '/api/leader/switch/final-stop', { switchId: s.id, ...(Object.keys(stopTest).length ? { test: stopTest } : {}) }, catchUpBudgetMs(settings.commitWindowMs) + 60_000).catch((err) => ({ status: 0, json: { why: (err as Error).message } }))
@@ -297,7 +299,12 @@ async function runLocked(o: SourceJobOptions, env: NodeJS.ProcessEnv, out: (line
           }
           if (running) {
             const until = Date.parse(s.commitDeadline ?? new Date(Date.now() + settings.commitWindowMs).toISOString()) + 60_000
-            while (alive(running.pid) && Date.now() < until) await sleep(200)
+            // The server gives up a stop it took (a session in the data home that does not stop, no copy link) and leads
+            // on: its result says so at once (final-stop.ts abandonSwitchStop), so the switch rolls back with its reason.
+            const gaveUp = () => { const r = readFinalStopResult(s.sourceHome, s.id); return r?.abandoned ? r : null }
+            while (alive(running.pid) && !gaveUp() && Date.now() < until) await sleep(200)
+            const given = gaveUp()
+            if (given) fail(`the old leader's server gave up its switch stop and leads on: ${given.why ?? 'no reason given'}`)
             if (alive(running.pid)) fail('the old leader\'s server did not end its switch stop before the commit window ended')
           }
           const res = readFinalStopResult(s.sourceHome, s.id)
