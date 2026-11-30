@@ -104,13 +104,17 @@ describe('placement', () => {
     for (const d of own.drawings) expect(paths).toContain(d.path)
     expect(theirs.path.startsWith(`${project.projectFolder}/`)).toBe(true)
     for (const d of project.drawings) expect(Date.parse(d.createdAt)).toBeGreaterThan(0)
-    // A save replaces the file (a new birth time); when it was made stays.
-    const made = project.drawings.find((d) => d.path === theirs.path)!.createdAt
-    await new Promise((r) => setTimeout(r, 1100))
+    // When it was made is its companion note's id time, kept through a save (which replaces the
+    // scene file, so the file's own birth time is its last save's).
+    const md = vault(companionPathFor(theirs.path))
+    const made = Date.UTC(2026, 0, 1)
+    await fs.writeFile(md, (await fs.readFile(md, 'utf-8')).replace(/^id: .*$/m, () => `id: n_${made.toString(36)}abc`))
+    const madeIso = new Date(made).toISOString()
+    expect((await listDrawingsIn({ taskId, within: 'project' })).drawings.find((d) => d.path === theirs.path)!.createdAt).toBe(madeIso)
     await appendToDrawing(theirs.path, theirs.revision, [{ type: 'text', x: 0, y: 0, text: 'later' }])
     const after = (await listDrawingsIn({ taskId, within: 'project' })).drawings.find((d) => d.path === theirs.path)!
-    expect(after.updatedAt > made).toBe(true)
-    expect(after.createdAt).toBe(made)
+    expect(after.createdAt).toBe(madeIso)
+    expect(after.updatedAt > madeIso).toBe(true)
   })
 
   it('answers 404 for a task or session that does not exist, never Inbox', async () => {

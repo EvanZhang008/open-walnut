@@ -35,6 +35,7 @@ const ICON_FOLD = 'M6 9l6 6 6-6';
 export function StylePanelToggle({ shown, onToggle }: { shown: boolean; onToggle(): void }) {
   return (
     <button type="button" className="btn btn-sm drawing-style-toggle" aria-expanded={shown}
+      data-choice-exempt="a key on the canvas that folds the editor's style panel away, beside its zoom bar"
       aria-label={shown ? 'Hide style panel' : 'Show style panel'} title={shown ? 'Hide style panel' : 'Show style panel'}
       // The keyboard stays with the editor (its tool keys: R, T, O...): a press here never takes focus.
       onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()} onClick={onToggle}>

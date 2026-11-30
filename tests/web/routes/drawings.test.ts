@@ -88,7 +88,7 @@ describe('drawing routes', () => {
     expect(res.status).toBe(200)
     expect(res.body.drawings).toHaveLength(1)
     const [entry] = res.body.drawings
-    expect(Object.keys(entry).sort()).toEqual(['path', 'revision', 'taskId', 'title', 'updatedAt'])
+    expect(Object.keys(entry).sort()).toEqual(['createdAt', 'path', 'revision', 'taskId', 'title', 'updatedAt'])
     expect(new Date(entry.updatedAt).toISOString()).toBe(entry.updatedAt)
     expect((await request(app).get('/api/drawings?sessionId=missing')).status).toBe(404)
     expect((await request(app).get('/api/drawings?taskId=a&taskId=b')).status).toBe(400)
