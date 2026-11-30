@@ -4,7 +4,23 @@
  * are different shares: a cache read is most of the tokens and a smaller part of
  * the cost), and the kind of work a row was.
  */
+import { setImmediate } from 'node:timers/promises';
 import type { CostGroup, CostLine } from './cost-report.js';
+
+/**
+ * Lets the event loop run between slices of a long loop over rows: `await pace(rows)` after each unit of work. A report adds
+ * up tens of thousands of rows; done in one go that is 150 to 250 ms the loop thread cannot answer anything in (measured on a
+ * Mac-sized ledger), in slices of `every` rows it is a few ms each.
+ */
+export function makePacer(every = 400): (units?: number) => Promise<void> {
+  let n = 0;
+  return async (units = 1) => {
+    n += units;
+    if (n < every) return;
+    n = 0;
+    await setImmediate();
+  };
+}
 
 export interface Sums { requests: number; input: number; output: number; cacheRead: number; cacheWrite5m: number; cacheWrite1h: number }
 

@@ -13,6 +13,7 @@
  */
 import type { Database as DatabaseType } from '../../lib/sqlite.js';
 import { setImmediate } from 'node:timers/promises';
+import { readOffThread, type ReadQuery } from '../../lib/sqlite-read-worker.js';
 
 export interface RollupRow {
   date: string; host: string; source: string; engine: string; sessionId: string; taskId: string | null;
@@ -176,10 +177,7 @@ export class CostRollup {
   }
 
   origins(): Map<string, RunOrigin> {
-    const rows = this.db.prepare('SELECT host, session_id sid, originator, provider, cwd, outside, stored, first_at first_day, last_at last_day FROM usage_rollup_origin').all() as
-      { host: string; sid: string; originator: string; provider: string; cwd: string; outside: number; stored: number; first_day: string; last_day: string }[];
-    return new Map(rows.map(r => [originKey(r.host, r.sid), { host: r.host, sessionId: r.sid, originator: r.originator, provider: r.provider,
-      cwd: r.cwd, outside: !!r.outside, stored: !!r.stored, firstAt: r.first_day, lastAt: r.last_day }]));
+    return originsOf(this.db.prepare(ORIGINS_QUERY.sql).all() as Record<string, unknown>[]);
   }
 
   private meta(key: string): string | undefined {
@@ -382,30 +380,15 @@ export class CostRollup {
     });
   }
 
-  /** Sums grouped by the given columns plus model and band, for a date range and set of sources. */
-  query(opts: { start?: string; end?: string; sources: string[]; by: RollupColumn[] }): (RollupRow & Record<string, unknown>)[] {
-    const clauses = [`source IN (${opts.sources.map(() => '?').join(',')})`, BILLED_DAY_CLAUSE];
-    const args: unknown[] = [...opts.sources];
-    if (opts.start) { clauses.push('date >= ?'); args.push(opts.start); }
-    if (opts.end) { clauses.push('date <= ?'); args.push(opts.end); }
-    const cols = [...new Set([...opts.by, 'model', 'band'])].map(c => COLUMN[c as RollupColumn]);
-    return (this.db.prepare(`SELECT ${cols.map(c => `${c.sql} AS ${c.as}`).join(', ')},
-      SUM(calls) calls, SUM(input) input, SUM(output) output, SUM(cache_read) cacheRead,
-      SUM(cache_w5m) cacheWrite5m, SUM(cache_w1h) cacheWrite1h, SUM(unknown) unknown
-      FROM usage_rollup WHERE ${clauses.join(' AND ')} GROUP BY ${cols.map(c => c.sql).join(', ')}`).all(...args)) as (RollupRow & Record<string, unknown>)[];
+  /** Sums grouped by the given columns plus model and band, for a date range and set of sources (on this thread: a report reads them with `rollupSumsQuery` and `readOffThread`). */
+  query(opts: RollupQueryOpts): (RollupRow & Record<string, unknown>)[] {
+    const q = rollupSumsQuery(opts);
+    return this.db.prepare(q.sql).all(...(q.args ?? [])) as (RollupRow & Record<string, unknown>)[];
   }
 
-  /** The days an import covers: anything else counted on them is already in the bill. */
-  billedDays(): Set<string> {
-    return new Set((this.db.prepare("SELECT DISTINCT date FROM usage_rollup WHERE source = 'import'").all() as { date: string }[]).map(r => r.date));
-  }
-
-  /** Each host's first and last stored day; an import is listed as a host of its own, flagged. */
-  hostBounds(): { host: string; from: string; to: string; imported?: true }[] {
-    // Plain aliases: `from` and `to` in double quotes are an error in the macOS build's SQLite.
-    const rows = this.db.prepare(`SELECT host, MIN(date) first_day, MAX(date) last_day, source='import' imported FROM usage_rollup
-      GROUP BY host, source='import' ORDER BY source='import', host`).all() as { host: string; first_day: string; last_day: string; imported: number }[];
-    return rows.map(r => ({ host: r.host, from: r.first_day, to: r.last_day, ...(r.imported ? { imported: true as const } : {}) }));
+  /** The same sums as `query`, read on a worker thread (the loop thread waits on none of it). */
+  async queryOffThread(opts: RollupQueryOpts): Promise<(RollupRow & Record<string, unknown>)[]> {
+    return (await readOffThread(this.db, [rollupSumsQuery(opts)]))[0] as (RollupRow & Record<string, unknown>)[];
   }
 
   /** The first day usage Walnut recorded itself is stored (an import stops short of it, so no day is counted twice). */
@@ -480,6 +463,38 @@ export class CostRollup {
       await setImmediate();
     }
   }
+}
+
+export interface RollupQueryOpts { start?: string; end?: string; sources: string[]; by: RollupColumn[] }
+
+/** Sums of `usage_rollup` grouped by the given columns plus model and band, for a date range and set of sources. */
+export function rollupSumsQuery(opts: RollupQueryOpts): ReadQuery {
+  const clauses = [`source IN (${opts.sources.map(() => '?').join(',')})`, BILLED_DAY_CLAUSE];
+  const args: unknown[] = [...opts.sources];
+  if (opts.start) { clauses.push('date >= ?'); args.push(opts.start); }
+  if (opts.end) { clauses.push('date <= ?'); args.push(opts.end); }
+  const cols = [...new Set([...opts.by, 'model', 'band'])].map(c => COLUMN[c as RollupColumn]);
+  return { args, sql: `SELECT ${cols.map(c => `${c.sql} AS ${c.as}`).join(', ')},
+      SUM(calls) calls, SUM(input) input, SUM(output) output, SUM(cache_read) cacheRead,
+      SUM(cache_w5m) cacheWrite5m, SUM(cache_w1h) cacheWrite1h, SUM(unknown) unknown
+      FROM usage_rollup WHERE ${clauses.join(' AND ')} GROUP BY ${cols.map(c => c.sql).join(', ')}` };
+}
+
+/** The days an import covers: anything else counted on them is already in the bill. */
+export const BILLED_DAYS_QUERY: ReadQuery = { sql: "SELECT DISTINCT date FROM usage_rollup WHERE source = 'import'" };
+export function billedDaysOf(rows: readonly Record<string, unknown>[]): Set<string> { return new Set(rows.map(r => r.date as string)); }
+
+/** Each host's first and last stored day; an import is listed as a host of its own, flagged. Plain aliases: `from` and `to` in double quotes are an error in the macOS build's SQLite. */
+export const HOST_BOUNDS_QUERY: ReadQuery = { sql: `SELECT host, MIN(date) first_day, MAX(date) last_day, source='import' imported FROM usage_rollup
+      GROUP BY host, source='import' ORDER BY source='import', host` };
+export function hostBoundsOf(rows: readonly Record<string, unknown>[]): { host: string; from: string; to: string; imported?: true }[] {
+  return rows.map(r => ({ host: r.host as string, from: r.first_day as string, to: r.last_day as string, ...(r.imported ? { imported: true as const } : {}) }));
+}
+
+export const ORIGINS_QUERY: ReadQuery = { sql: 'SELECT host, session_id sid, originator, provider, cwd, outside, stored, first_at first_day, last_at last_day FROM usage_rollup_origin' };
+export function originsOf(rows: readonly Record<string, unknown>[]): Map<string, RunOrigin> {
+  return new Map(rows.map(r => [originKey(r.host as string, r.sid as string), { host: r.host as string, sessionId: r.sid as string, originator: r.originator as string,
+    provider: r.provider as string, cwd: r.cwd as string, outside: !!r.outside, stored: !!r.stored, firstAt: r.first_day as string, lastAt: r.last_day as string }]));
 }
 
 export type RollupColumn = 'date' | 'host' | 'source' | 'engine' | 'session' | 'task' | 'model' | 'agent' | 'band';

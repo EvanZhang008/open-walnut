@@ -1,0 +1,79 @@
+/**
+ * Heavy reads of a database, run on a worker thread so the event loop never waits on them.
+ *
+ * A GROUP BY over a big table is one native call: the loop thread is held from its start to its
+ * last row, however well the query is written (the Mac's fleet spend report read 260 to 480 ms of
+ * `usage` and `usage_rollup` rows that way, five of the day's seven loop stalls over 1 s, 2026-11-29).
+ * `readOffThread` runs a list of read-only statements on a connection of its own, all inside one read
+ * transaction (one snapshot, so a report never mixes two moments), and hands back the rows. The
+ * caller keeps the sums, the pricing and every other rule: only the reads move.
+ *
+ * The worker is an eval string over bun:sqlite (WORKER_SQLITE), as sqlite.ts's backup worker and
+ * sqlite-late-index.ts are, so it runs the same in the compiled binary, which has no worker file to
+ * load. A failed read rejects: an error is never an empty answer. A database with no file of its own
+ * (`:memory:`, which no other thread can open) is read in place.
+ */
+import { Worker } from 'node:worker_threads'
+import { WORKER_SQLITE, type Database } from './sqlite.js'
+
+/** One read-only statement. */
+export interface ReadQuery {
+  sql: string
+  /** Positional parameters. */
+  args?: readonly unknown[]
+  /** Read only when this table exists; else the answer is no rows (a table another module creates on first use). */
+  ifTable?: string
+}
+
+export type ReadRows = Record<string, unknown>[]
+
+/** A read that has not answered by then is stopped: it rejects, and the caller keeps what it had. */
+export const READ_OFF_THREAD_DEADLINE_MS = 120_000
+
+const READ_WORKER = String.raw`
+const { parentPort, workerData } = require('node:worker_threads')
+${WORKER_SQLITE}
+let db
+try {
+  // create: false: a file removed meanwhile is not made again, empty.
+  db = new Database(workerData.file, { readonly: true, create: false })
+  db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
+  db.exec('BEGIN')
+  const tables = new Set(db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name))
+  const results = workerData.queries.map((q) => (q.ifTable && !tables.has(q.ifTable) ? [] : db.query(q.sql).all(...(q.args || []))))
+  parentPort.postMessage({ ok: true, results })
+} catch (error) {
+  parentPort.postMessage({ ok: false, message: error && error.message ? error.message : String(error) })
+} finally {
+  try { db && db.close() } catch {}
+}
+`
+
+function readInPlace(db: Database, queries: readonly ReadQuery[]): ReadRows[] {
+  const tables = new Set((db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]).map((r) => r.name))
+  return db.transaction(() => queries.map((q) => (q.ifTable && !tables.has(q.ifTable) ? [] : db.prepare(q.sql).all(...(q.args ?? [])) as ReadRows)))()
+}
+
+/** The rows of each statement in `queries`, in order, read on a worker thread from one snapshot of `db`'s file. */
+export function readOffThread(db: Database, queries: readonly ReadQuery[], opts: { deadlineMs?: number } = {}): Promise<ReadRows[]> {
+  const file = db.name
+  if (!file || file === ':memory:') return Promise.resolve().then(() => readInPlace(db, queries))
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(READ_WORKER, { eval: true, workerData: { file, queries, busyTimeout: 5_000 } })
+    let settled = false
+    const timer = setTimeout(() => settle(new Error(`the database read did not finish in ${opts.deadlineMs ?? READ_OFF_THREAD_DEADLINE_MS} ms`)), opts.deadlineMs ?? READ_OFF_THREAD_DEADLINE_MS)
+    const settle = (err?: Error, results?: ReadRows[]): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      void worker.terminate()
+      if (err) reject(err)
+      else resolve(results ?? [])
+    }
+    worker.once('message', (m: { ok: boolean; results?: ReadRows[]; message?: string }) => {
+      settle(m.ok ? undefined : new Error(m.message ?? 'the database read failed'), m.results)
+    })
+    worker.once('error', (err) => settle(err instanceof Error ? err : new Error(String(err))))
+    worker.once('exit', (code) => settle(new Error(`the database read worker exited with code ${code}`)))
+  })
+}

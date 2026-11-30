@@ -23,10 +23,12 @@ import { currentPriceSnapshot, ensurePriceBook, priceBookInfo, priceThresholds, 
 import { DEFAULT_PRICING } from './pricing.js';
 import { priceBucket } from './session-cost-pricing.js';
 import type { SessionCostBucket } from '../../providers/session-cost-core.js';
-import { originKey, type CostRollup, type RunOrigin } from './cost-rollup.js';
+import { billedDaysOf, BILLED_DAYS_QUERY, hostBoundsOf, HOST_BOUNDS_QUERY, originKey, ORIGINS_QUERY, originsOf, rollupSumsQuery,
+  type CostRollup, type RunOrigin } from './cost-rollup.js';
+import { readOffThread, type ReadQuery, type ReadRows } from '../../lib/sqlite-read-worker.js';
 import { codexAccount, uniqueDirectoryLabels } from './codex-account.js';
 import { engineCaps } from '../agents/engine-registry.js';
-import { addPriced, emptyLine, GroupAcc, partsOf, REPORTED_KIND, sorted, TokenAcc, WORK_KINDS, workKindOf,
+import { addPriced, emptyLine, GroupAcc, makePacer, partsOf, REPORTED_KIND, sorted, TokenAcc, WORK_KINDS, workKindOf,
   type Priced, type Sums, type WorkKind } from './cost-report-parts.js';
 import type { Database as DatabaseType } from '../../lib/sqlite.js';
 
@@ -232,26 +234,31 @@ function bandSql(thresholds: number[]): string {
   return thresholds.length ? thresholds.map(t => `(${prompt} > ${Math.floor(t)})`).join(' + ') : '0';
 }
 
-/** The live tracker's rows for Walnut's own calls (not coding sessions, not chat: chat comes from transcripts). */
-function trackerRows(db: DatabaseType, thresholds: number[], start: string | undefined, end: string | undefined, timeZone: string) {
-  if (!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='usage'").get()) return [];
-  db.exec('CREATE INDEX IF NOT EXISTS idx_usage_timestamp ON usage(timestamp)');
+/** The statement that reads the live tracker's rows for Walnut's own calls (not coding sessions, not chat: chat comes from transcripts). */
+function trackerQuery(thresholds: number[], start: string | undefined, end: string | undefined, timeZone: string): ReadQuery {
   const clauses = ["source NOT IN ('session','chat')"]; const args: string[] = [];
   if (start) { clauses.push('timestamp >= ?'); args.push(localDayStartIso(start, timeZone)); }
   if (end) { clauses.push('timestamp < ?'); args.push(localDayStartIso(nextDay(end), timeZone)); }
   // Grouped by UTC quarter hour, then dated in the local zone (exact for every zone offset in use).
   const quarter = "substr(timestamp,1,14) || printf('%02d', CAST(substr(timestamp,15,2) AS INTEGER) / 15 * 15)";
-  const rows = db.prepare(`SELECT ${quarter} hour, source, agent_id agent, model, ${bandSql(thresholds)} band,
+  return { ifTable: 'usage', args, sql: `SELECT ${quarter} hour, source, agent_id agent, model, ${bandSql(thresholds)} band,
     COUNT(*) requests, SUM(input_tokens) input, SUM(output_tokens) output, SUM(cache_read_input_tokens) cacheRead,
     SUM(cache_creation_input_tokens) cacheWrite5m,
     SUM(CASE WHEN COALESCE(input_tokens,0)+COALESCE(output_tokens,0)+COALESCE(cache_read_input_tokens,0)+COALESCE(cache_creation_input_tokens,0) = 0
       THEN COALESCE(external_cost_usd, cost_usd, 0) ELSE 0 END) costOnly,
     SUM(COALESCE(external_cost_usd, cost_usd, 0)) recorded
-    FROM usage WHERE ${clauses.join(' AND ')} GROUP BY 1, source, agent_id, model, band`).all(...args) as
-    { hour: string; source: string; agent: string | null; model: string; band: number; requests: number; input: number; output: number;
-      cacheRead: number; cacheWrite5m: number; costOnly: number; recorded: number }[];
+    FROM usage WHERE ${clauses.join(' AND ')} GROUP BY 1, source, agent_id, model, band` };
+}
+
+/** The tracker's quarter-hour rows, each dated in the report's zone. */
+function trackerRowsOf(raw: ReadRows, timeZone: string) {
+  const rows = raw as unknown as { hour: string; source: string; agent: string | null; model: string; band: number; requests: number; input: number; output: number;
+    cacheRead: number; cacheWrite5m: number; costOnly: number; recorded: number }[];
   const fmt = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
-  return rows.map(r => ({ ...r, date: fmt.format(new Date(`${r.hour}:00Z`)), cacheWrite1h: 0 }));
+  // A quarter hour repeats for every source and model in it: dated once.
+  const dates = new Map<string, string>();
+  const dateOf = (hour: string) => { let d = dates.get(hour); if (d === undefined) { d = fmt.format(new Date(`${hour}:00Z`)); dates.set(hour, d); } return d; };
+  return rows.map(r => ({ ...r, date: dateOf(r.hour), cacheWrite1h: 0 }));
 }
 
 export async function buildCostReport(view: CostView, range: { start?: string; end?: string; engine?: string; origin?: CostOrigin }, deps: CostReportDeps): Promise<CostReport> {
@@ -259,7 +266,27 @@ export async function buildCostReport(view: CostView, range: { start?: string; e
   const thresholds = priceThresholds(deps.overrides);
   deps.rollup.setThresholds(thresholds);
   const ready = deps.rollup.isReady();
+  // Every read of the sums and the live tracker's rows, on a worker thread, from one snapshot: they were 260 to 480 ms of
+  // the loop thread on the Mac, so nothing below touches those tables, and a failed read throws instead of counting as zero.
+  const wantWalnut = view === 'walnut' || view === 'all', wantAgents = view === 'agents' || view === 'all';
+  const span = { start: range.start, end: range.end };
+  const reads = {
+    chat: wantWalnut ? rollupSumsQuery({ ...span, sources: ['chat'], by: ['date', 'host'] }) : null,
+    tracker: wantWalnut ? trackerQuery(thresholds, range.start, range.end, deps.timeZone) : null,
+    billed: wantWalnut ? BILLED_DAYS_QUERY : null,
+    sessions: wantAgents ? rollupSumsQuery({ ...span, sources: ['session'], by: ['date', 'engine', 'host', 'session', 'task', 'agent'] }) : null,
+    origins: wantAgents ? ORIGINS_QUERY : null,
+    imports: view === 'all' ? rollupSumsQuery({ ...span, sources: ['import'], by: ['date', 'host'] }) : null,
+    bounds: HOST_BOUNDS_QUERY,
+  };
+  const names = Object.keys(reads) as (keyof typeof reads)[];
+  const wanted = names.filter(n => reads[n]);
+  const answers = await readOffThread(deps.db, wanted.map(n => reads[n]!));
+  // The rebuild starts only after this report's snapshot is read: started before, its batched
+  // deletes could land inside the worker's snapshot and this report would read half a rollup.
   if (!ready) void deps.rollup.backfill().catch(() => {});
+  const rowsOf = (name: keyof typeof reads): ReadRows => answers[wanted.indexOf(name)] ?? [];
+  const pace = makePacer();
   const pricer = new CostPricer(thresholds, deps.overrides);
   // One machine, one row: every name of it counts as the machine's.
   const hostOf = deps.hostOf ?? ((host: string) => host);
@@ -318,14 +345,15 @@ export async function buildCostReport(view: CostView, range: { start?: string; e
           [byKind, 'walnut', WORK_KINDS.walnut], [byFeature, feature, featureName]]
         : [[byFeature, feature, featureName], [byModel, mk, ml]];
     };
-    for (const r of deps.rollup.query({ start: range.start, end: range.end, sources: ['chat'], by: ['date', 'host'] })) {
+    for (const r of rowsOf('chat') as ReturnType<typeof deps.rollup.query>) {
       const p = pricer.price(r.model, r.band, { ...r, requests: r.calls });
       count(r.date, p, walnutInto(r.model, 'chat', featureLabel('chat'), r.host as string), 'walnut', [r.model, featureLabel('chat')]);
     }
     // A helper call on a day a bill covers is inside that bill (they go through the same cloud account; the rare one made on a direct
     // OpenAI account carries no provider in this table, so it is left out with them).
-    const billed = deps.rollup.billedDays();
-    for (const r of trackerRows(deps.db, thresholds, range.start, range.end, deps.timeZone).filter(r => !billed.has(r.date))) {
+    const billed = billedDaysOf(rowsOf('billed'));
+    for (const r of trackerRowsOf(rowsOf('tracker'), deps.timeZone).filter(r => !billed.has(r.date))) {
+      await pace();
       let p = pricer.price(r.model, r.band, r, r.recorded > 0);
       // No list price (an internal model), or only an alias whose model then may be older than
       // today's: the cost the call itself reported, when it reported one.
@@ -338,14 +366,14 @@ export async function buildCostReport(view: CostView, range: { start?: string; e
     }
   }
   if (view === 'agents' || all) {
-    const rows0 = deps.rollup.query({ start: range.start, end: range.end, sources: ['session'], by: ['date', 'engine', 'host', 'session', 'task', 'agent'] });
+    const rows0 = rowsOf('sessions') as ReturnType<typeof deps.rollup.query>;
     // The engines offered are the period's, so picking one never hides the others from the choice.
     const seen = new Map<string, number>();
     for (const r of rows0) seen.set(r.engine, (seen.get(r.engine) ?? 0) + r.calls);
     report.engines = [...seen].sort((a, b) => b[1] - a[1]).map(([key]) => ({ key, label: engineLabel(key) }));
     const rows = engine ? rows0.filter(r => r.engine === engine) : rows0;
     const sessions = await deps.sessions();
-    const origins = deps.rollup.origins();
+    const origins = originsOf(rowsOf('origins'));
     // A session's origin may be kept under another name of its machine (its rows were stored under one, its look under the other).
     const originOfMachine = new Map<string, RunOrigin>();
     for (const o of origins.values()) originOfMachine.set(originKey(hostOf(o.host), o.sessionId), o);
@@ -355,6 +383,7 @@ export async function buildCostReport(view: CostView, range: { start?: string; e
     const byEngine = group(all ? 'agent' : 'engine', all ? 'By agent' : 'By engine'), byModel = group('model', 'By model');
     const byHost = group('host', 'By host'), byKind = group('kind', 'By kind of work');
     for (const r of rows) {
+      await pace();
       const p = pricer.price(r.model, r.band, { ...r, requests: r.calls });
       const [mk, ml] = modelLine(r.model);
       const origin = origins.get(originKey(r.host, r.sessionId as string)) ?? originOfMachine.get(originKey(hostOf(r.host), r.sessionId as string));
@@ -389,7 +418,9 @@ export async function buildCostReport(view: CostView, range: { start?: string; e
     const tasks = await deps.tasks([...perTask.values()].flatMap(t => t.taskId ? [t.taskId] : []));
     const byProject = group('project', 'By project');
     const dirLabel = uniqueDirectoryLabels([...perTask.values()].flatMap(t => t.folder ? [t.folder.cwd] : []));
-    const lines: CostTaskLine[] = [...perTask.values()].map(t => {
+    const lines: CostTaskLine[] = [];
+    for (const t of perTask.values()) {
+      await pace(t.days.size);
       const task = t.taskId ? tasks.get(t.taskId) : undefined;
       const session = !task && t.sessionId ? sessions.get(t.sessionId) : undefined;
       const project = task?.project ?? session?.project ?? '';
@@ -406,9 +437,9 @@ export async function buildCostReport(view: CostView, range: { start?: string; e
           byKind.add(kind, WORK_KINDS[kind], date, p);
         }
       }
-      return { ...t.priced, key: t.lineKey, label: title, project, hosts: [...t.hosts], engines: [...t.engines].map(engineLabel),
-        ...(t.taskId ? { taskId: t.taskId } : {}), ...(t.sessionId ? { sessionId: t.sessionId } : {}) };
-    });
+      lines.push({ ...t.priced, key: t.lineKey, label: title, project, hosts: [...t.hosts], engines: [...t.engines].map(engineLabel),
+        ...(t.taskId ? { taskId: t.taskId } : {}), ...(t.sessionId ? { sessionId: t.sessionId } : {}) });
+    }
     const ordered = lines.sort((a, b) => b.costUsd - a.costUsd || b.requests - a.requests);
     const short = ordered.filter(l => l.requests <= SHORT_REQUESTS && l.costUsd < SHORT_USD);
     const kept = ordered.filter(l => !(l.requests <= SHORT_REQUESTS && l.costUsd < SHORT_USD));
@@ -423,7 +454,7 @@ export async function buildCostReport(view: CostView, range: { start?: string; e
     // sessions, projects or kinds of work behind them, so they are one agent, one project, one kind.
     const byAgent = group('agent', 'By agent'), byModel = group('model', 'By model'), byHost = group('host', 'By host');
     const byProject = group('project', 'By project'), byKind = group('kind', 'By kind of work');
-    for (const r of deps.rollup.query({ start: range.start, end: range.end, sources: ['import'], by: ['date', 'host'] })) {
+    for (const r of rowsOf('imports') as ReturnType<typeof deps.rollup.query>) {
       const p = pricer.price(r.model, r.band, { ...r, requests: r.calls });
       const [mk, ml] = modelLine(r.model);
       count(r.date, p, [[byAgent, IMPORTED_KEY, IMPORTED_LABEL], [byModel, mk, ml], [byProject, IMPORTED_KEY, IMPORTED_LABEL],
@@ -438,7 +469,7 @@ export async function buildCostReport(view: CostView, range: { start?: string; e
   if (all) report.groups.splice(report.groups.findIndex(g => g.id === 'feature'), 0, tokens.result());
   // One line per machine: its names' stored days together.
   const stored = new Map<string, NonNullable<CostReport['stored']>[number]>();
-  for (const b of deps.rollup.hostBounds()) {
+  for (const b of hostBoundsOf(rowsOf('bounds'))) {
     const host = hostOf(b.host), key = `${host}\u0000${b.imported ? 1 : 0}`, had = stored.get(key);
     stored.set(key, had ? { ...had, from: had.from < b.from ? had.from : b.from, to: had.to > b.to ? had.to : b.to } : { ...b, host });
   }

@@ -577,7 +577,7 @@ describe('taskSpend', () => {
     });
     // Models with no price, so the weights are the tokens: two Claude models of 300 each beat one GPT of 400.
     const rows = [row('claude', 'claude-nopriced-a', 300), row('claude', 'claude-nopriced-b', 300), row('codex', 'gpt-nopriced', 400, 3)];
-    const rollup = { setThresholds: () => {}, query: () => rows } as unknown as Parameters<typeof taskSpend>[0];
+    const rollup = { setThresholds: () => {}, queryOffThread: async () => rows } as unknown as Parameters<typeof taskSpend>[0];
     const spend = (await taskSpend(rollup, undefined, () => undefined)).get('t1')!;
     expect(spend.engine).toBe('claude');
     expect(modelFamily(spend.model)).toBe('Claude');
@@ -591,7 +591,7 @@ describe('taskSpend', () => {
       calls: 1, input, output: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, unknown: 0,
     });
     const priced = async (rows: ReturnType<typeof row>[]) => {
-      const rollup = { setThresholds: () => {}, query: () => rows } as unknown as Parameters<typeof taskSpend>[0];
+      const rollup = { setThresholds: () => {}, queryOffThread: async () => rows } as unknown as Parameters<typeof taskSpend>[0];
       return (await taskSpend(rollup, undefined, () => undefined)).get('t1')!;
     };
     // A cheap model with many tokens against a dear one with a hair more dollars and far fewer tokens
@@ -614,7 +614,7 @@ describe('taskSpend', () => {
     });
     // The rollup returns rows sorted by model: haiku before opus.
     const rows = [row('claude-haiku-4-5', 1_000, 'subagent'), row('claude-opus-4-1', 2_000_000)];
-    const rollup = { setThresholds: () => {}, query: () => rows } as unknown as Parameters<typeof taskSpend>[0];
+    const rollup = { setThresholds: () => {}, queryOffThread: async () => rows } as unknown as Parameters<typeof taskSpend>[0];
     const spend = (await taskSpend(rollup, undefined, () => undefined)).get('t1')!;
     expect(modelTier(spend.model)).toBe('Opus');
   });

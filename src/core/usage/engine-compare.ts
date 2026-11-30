@@ -19,6 +19,7 @@ import { builderLabel, engineName, REVIEW_RE, splitBuilders } from '../agents/en
 import { resolveEngine } from '../agents/engine-registry.js';
 import type { CostRollup } from './cost-rollup.js';
 import { CostPricer } from './cost-report.js';
+import { makePacer } from './cost-report-parts.js';
 import { ensurePriceBook, priceThresholds, type UserPriceRates } from './price-book.js';
 import { columnLabelOf, ENGINE_FAMILY, modelFamily, modelTier, subagentsPart, type ModelFamily } from './model-line.js';
 
@@ -585,7 +586,9 @@ export async function taskSpend(rollup: CostRollup, overrides: Record<string, Us
   // Per task, what each engine, model family and model line carried (the All view's columns: Opus and
   // Sonnet apart), so a task counts under the line that cost the most, never the first model by name.
   const groups = new Map<string, Map<string, { engine: string; model: string; cost: number; tokens: number }>>();
-  for (const r of rollup.query({ sources: ['session'], by: ['engine', 'session', 'task'] })) {
+  const pace = makePacer();
+  for (const r of await rollup.queryOffThread({ sources: ['session'], by: ['engine', 'session', 'task'] })) {
+    await pace();
     const taskId = (r.taskId as string | null) ?? sessionTask(r.sessionId as string);
     if (!taskId) continue;
     const p = pricer.price(r.model, r.band, { ...r, requests: r.calls });
