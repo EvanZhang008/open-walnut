@@ -108,11 +108,11 @@ async function startAcp(mac: WebSocket, sid: string, home: string, apiUrl: strin
   return said(out, sid, false)
 }
 
-/** The shim resolves for a bare `walnut`, first on PATH. */
+/** The shim resolves for a bare `walnut`, first on PATH after the launch shims (`open` and the rest, session-env.ts). */
 function expectShimFirst(s: Said, d: Daemon): void {
   const shim = path.join(d.dir, 'bin', 'walnut')
   expect(s.walnut).toBe(shim)
-  expect(s.path.split(':')[0]).toBe(path.dirname(shim))
+  expect(s.path.split(':').slice(0, 2)).toEqual([path.join(d.dir, 'launch-bin'), path.dirname(shim)])
 }
 
 /** The shim first, and its bare `walnut tools call` answered (by the Mac the rig plays). */

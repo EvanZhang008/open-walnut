@@ -20,6 +20,7 @@ import {
 } from '../../src/providers/daemon-core.js'
 import { compileExtracted as compile } from '../helpers/extracted-free-names.js'
 import { pathWithShim } from '../../src/providers/own-walnut-first.js'
+import { SESSION_ADDED_ENV, SESSION_PATH_DIRS, blankSessionIdentity, sessionAddedEnv } from '../../src/providers/session-env.js'
 import { busyOpenWords } from '../../src/providers/daemon-busy-words.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { fail, settleAnswer } from '../../src/providers/daemon-module-deps.js'
@@ -993,6 +994,9 @@ describe('standalone ACP command lifetime', () => {
       // The session shell's own deps (daemon-session-shell.ts): no service set's own Walnut first,
       // no followed home, and the real PATH rule.
       walnutFirst: false, followsHere: () => false, pathWithShim,
+      // The launch shims before it, and what an app the session opens drops (session-env.ts).
+      LAUNCH_SHIM_DIR: '/fixture/launch-bin', sessionPathDirs: () => '/fixture/launch-bin:/fixture/bin',
+      SESSION_ADDED_ENV, SESSION_PATH_DIRS, blankSessionIdentity, sessionAddedEnv,
       // The branches this frame does not take: a refusal frame, and getState passes no budget gate.
       sendFrame: vi.fn(), budgetGate: vi.fn(), BUDGET_CHECKING_TEXT: 'checking the session budget', logMsg: vi.fn(),
     })

@@ -164,7 +164,8 @@ describe.skipIf(!BUN)('session walnut, standalone daemon (bun)', () => {
     // A remote Walnut's session (no API URL; a joined machine): this daemon's shim.
     const remote = await start('aaaaaaaa-0000-4000-8000-00000000000a', { env: { WALNUT_X: '1' }, hooks: {} })
     expect(remote.walnut).toBe(shim)
-    expect(remote.path.split(':')[0]).toBe(path.dirname(shim))
+    // First after the launch shims (`open` and the rest, session-env.ts), which never hold a `walnut`.
+    expect(remote.path.split(':').slice(0, 2)).toEqual([path.join(path.dirname(path.dirname(shim)), 'launch-bin'), path.dirname(shim)])
     // Its process env names no Walnut either: not the daemon's own, which is another server's.
     expect(remote.apiUrl).toBeNull()
 
@@ -196,8 +197,13 @@ describe('every use of the shim dir in the daemon is a known one', () => {
     [/touchDirs: \[\{ dir: GATEWAY_SHIM_DIR, /, 'kept alive in a swept /tmp'],
     // The one rule (sessionPathWithShim) and the preamble that applies it in the shell
     // (session-shell.ts buildSessionPreamble, checked below).
-    [/^return pathWithShim\(base, GATEWAY_SHIM_DIR, throughGateway\);?$/, 'rule'],
-    [/^return buildSessionPreamble\(\{ shimDir: GATEWAY_SHIM_DIR, installHomeBin: INSTALL_HOME_BIN, fallbackPathStep: spawnFallbackPath\(\), \.\.\.o \}\);?$/, 'preamble'],
+    // The launch shims (session-env.ts) go before it, and hold no `walnut`.
+    [/^return pathWithShim\(pathWithShim\(base, GATEWAY_SHIM_DIR, throughGateway\), LAUNCH_SHIM_DIR, true\);?$/, 'rule'],
+    [/^return buildSessionPreamble\(\{ shimDir: GATEWAY_SHIM_DIR, launchShimDir: LAUNCH_SHIM_DIR, installHomeBin: INSTALL_HOME_BIN, fallbackPathStep: spawnFallbackPath\(\), \.\.\.o \}\);?$/, 'preamble'],
+    // The dirs an app a session opens takes off its PATH (session-env.ts appLaunchEnv), and the launch shims' own upkeep.
+    [/^return sessionPathDirsOf\(process\.env, \[LAUNCH_SHIM_DIR, GATEWAY_SHIM_DIR\]\);?$/, 'dirs an app drops'],
+    [/^const hasCommand = \(c: string\) => commandOnPath\(fs, process\.env\.PATH, c, path\.join, \[LAUNCH_SHIM_DIR, GATEWAY_SHIM_DIR\]\)$/, 'the launch shims\' upkeep'],
+    [/^if \(!writeLaunchShims\(fs, LAUNCH_SHIM_DIR, \[GATEWAY_SHIM_DIR\], path\.join, hasCommand\)\) /, 'the launch shims\' upkeep'],
     [/^\+ GATEWAY_SHIM_DIR \+ '"'$/, 'the fallback dirs, then the shim dir (spawnFallbackPath)'],
     // A plugin job is no session: it carries no OPEN_WALNUT_API_URL to judge by. A service set's
     // daemon puts the shim first, every other daemon appends it (own-walnut-first.ts, whose
@@ -205,6 +211,7 @@ describe('every use of the shim dir in the daemon is a known one', () => {
     [/^env\.PATH = pathWithShim\(process\.env\.PATH, GATEWAY_SHIM_DIR, ownWalnutFirst\(SET_ID\)\);?$/, 'plugin job'],
     [/^PATH: ownWalnutFirst\(SET_ID\) \? pathWithShim\(process\.env\.PATH, GATEWAY_SHIM_DIR, true\) : process\.env\.PATH \?\? '',$/, 'the host server: own walnut first in a service set'],
     [/^\.\.\.\(ownWalnutFirst\(SET_ID\) \? \{ pathFirst: GATEWAY_SHIM_DIR \} : \{\}\),$/, 'host_exec and host MCP: own walnut first in a service set'],
+    [/^pathFirst: ownWalnutFirst\(SET_ID\) \? `\$\{LAUNCH_SHIM_DIR\}:\$\{GATEWAY_SHIM_DIR\}` : LAUNCH_SHIM_DIR,$/, 'host_exec: the launch shims first, then own walnut in a service set'],
     [/^\.\.\.\(ownWalnutFirst\(SET_ID\) \? \{ scriptLine: \(command: string\) => pathFirstScript\(command, GATEWAY_SHIM_DIR\) \} : \{\}\),$/, 'project scripts: own walnut first in a service set'],
     [/^const hostServices = createDaemonHostServices\(\{[^}]*\bGATEWAY_SHIM_DIR\b/, 'handed to the host services (project scripts)'],
     // The takeover watch skips the daemon's own shim when it looks for the installed CLI.
@@ -263,6 +270,7 @@ describe('every use of the shim dir in the daemon is a known one', () => {
       'providers/daemon-acp-sessions.ts': 'session',
       'providers/plugin-jobs-core.ts': 'a plugin job: no session, its program is the daemon\'s own (the shim dir appended: pluginJobBaseEnv)',
       'commands/demo-home.ts': 'the Demo\'s own server env: the Demo starts no session daemon with it',
+      'providers/session-env.ts': 'a name in the list of a session\'s identity (what a server or app started from it drops), set nowhere',
     }
     const walk = (dir: string, out: string[] = []): string[] => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
