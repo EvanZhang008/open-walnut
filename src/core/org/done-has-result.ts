@@ -24,8 +24,12 @@ import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 export const DONE_KINDS = ['result', 'handed', 'merged', 'ack', 'asks', 'unsure'] as const;
 export type DoneKind = (typeof DONE_KINDS)[number];
 export const DONE_CHECK_SOURCE = 'thread-done-check';
-/** How long the read may take in all, in awake time: it may outlast the Stop check (done-read.ts). */
-export const DONE_READ_CAP_MS = 8_000;
+/**
+ * How long the read may take in all, in awake time: it may outlast the Stop check (done-read.ts),
+ * and nothing waits for it, so a long cap costs nothing (2026-11-30, production, the first twelve
+ * reads under an 8 s cap: eight answered in 4.8 to 7.9 s, four ran out of it).
+ */
+export const DONE_READ_CAP_MS = 20_000;
 /** What of the Stop hook's check (reply-card-stop.ts CHECK_MS is 3 s) waits for the read's verdict. */
 export const DONE_STOP_WAIT_MS = 2_500;
 /** A line whose read gave no answer is read again when written again, this many times in all. */

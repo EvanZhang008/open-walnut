@@ -593,8 +593,9 @@ unsure pass. The line stays held as written, so with no other line from the sess
 so; a summary read with a verdict is never read twice, so the node's next word stands. The read
 starts before the check's other steps, so it runs beside them (the check itself takes about 15 to
 20 ms on a test server), and the check waits for it up to 2.5 s (`DONE_STOP_WAIT_MS`). The read
-itself may take up to 8 s awake (`DONE_READ_CAP_MS`; 2026-11-30, production: all eight reads hit
-the old 2.5 s deadline, under the fast model's median of 2.9 s): a verdict after the check's wait
+itself may take up to 20 s awake (`DONE_READ_CAP_MS`; 2026-11-30, production: all eight reads hit
+the old 2.5 s deadline, and of the next twelve under an 8 s cap four ran out of it while the other
+eight answered in 4.8 to 7.9 s; nothing waits for the read, so the cap is long): a verdict after the check's wait
 is told at the turn's end, after the cards were written as given, through the told path
 (`done-read.ts`, `reply-card-told.ts` kind `nothing`, the Stop check's key, so once however it
 arrives), on the session's next message; a turn end with no Stop check starts the read itself, one
