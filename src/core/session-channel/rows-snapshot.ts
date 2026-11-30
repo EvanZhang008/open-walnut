@@ -58,6 +58,11 @@ export function planSnapshot(o: {
  * The row a kept, unnamed host row becomes: stopped, its pid gone, its prompt gone, the reason
  * said. The host's own full list of rows does not name the session, so its CLI is not there to
  * answer: this stop is final, and the card of the prompt it dropped is expired by the caller.
+ *
+ * The reason is HOST_ROW_MISSING (not an infra reason the rescue would probe), and the prompt
+ * goes here even where a stop with an infra reason such as `orphan_no_pid` keeps it for the
+ * rescue: a row the host judges is never probed by a leader (the health monitor reads only the
+ * rows it judges itself, judgedHereRecords), so no probe would ever settle a kept prompt here.
  */
 export function orphanedRow(row: SessionRecord, now: string): SessionRecord {
   return {

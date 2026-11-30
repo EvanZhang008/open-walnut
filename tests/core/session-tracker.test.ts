@@ -1669,8 +1669,10 @@ describe('healStalePendingPermissions (incident a172ce49)', () => {
     // SAME write as the death, so the boot heal's remaining constituency is
     // prompts landing on already-terminal records (external raw-SQL writers,
     // crash ordering) — which is exactly what this seeds.
+    // A person's stop is final; a bare stop with no cause is one the rescue may still undo, whose
+    // prompt the heal keeps (tests/core/notifications/prompt-ends-with-its-session.test.ts).
     await createSessionRecord('heal-stopped', 'task-h1', 'walnut');
-    await updateSessionRecord('heal-stopped', { process_status: 'stopped' });
+    await updateSessionRecord('heal-stopped', { process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' } as never);
     await updateSessionRecord('heal-stopped', { pendingPermission: PP });
 
     await createSessionRecord('heal-error', 'task-h2', 'walnut');
@@ -1696,7 +1698,7 @@ describe('healStalePendingPermissions (incident a172ce49)', () => {
   it('is idempotent — second run heals nothing', async () => {
     const { healStalePendingPermissions } = await import('../../src/core/session-tracker.js');
     await createSessionRecord('heal-idem', 'task-h5', 'walnut');
-    await updateSessionRecord('heal-idem', { process_status: 'stopped' });
+    await updateSessionRecord('heal-idem', { process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' } as never);
     await updateSessionRecord('heal-idem', { pendingPermission: PP });
     expect(await healStalePendingPermissions()).toBe(1);
     expect(await healStalePendingPermissions()).toBe(0);
@@ -1817,7 +1819,7 @@ describe('healStalePendingPermissions (incident a172ce49)', () => {
     // Prompt lands AFTER the terminal transition, so the boot heal is the path
     // that clears it (same shape as the heal tests above).
     await createSessionRecord('heal-with-notif', 'task-n2', 'walnut');
-    await updateSessionRecord('heal-with-notif', { process_status: 'stopped' });
+    await updateSessionRecord('heal-with-notif', { process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' } as never);
     await updateSessionRecord('heal-with-notif', { pendingPermission: { ...PP, requestId: 'req-notif-2' } });
 
     const { healStalePendingPermissions } = await import('../../src/core/session-tracker.js');

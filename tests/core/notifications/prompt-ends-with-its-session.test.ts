@@ -26,10 +26,12 @@ import { addNotification, listNotifications } from '../../../src/core/notificati
 import { _resetForTesting as _resetTasksForTesting } from '../../../src/core/task-manager.js';
 import {
   createSessionRecord, updateSessionRecord, getSessionByClaudeId, completeTaskSessions, settleStoppedPrompt,
+  settleUnrescuableStoppedPrompts, healStalePendingPermissions,
   _resetSessionTrackerForTesting,
 } from '../../../src/core/session-tracker.js';
 import { closeDb } from '../../../src/core/session-db.js';
 import { orphanedRow } from '../../../src/core/session-channel/rows-snapshot.js';
+import { expireOrphanedPermissionNotifications } from '../../../src/core/notifications/permission-expiry.js';
 
 const ASK = { toolName: 'Bash', subtype: 'can_use_tool', receivedAt: '2026-11-30T00:00:00.000Z' };
 
@@ -68,6 +70,21 @@ async function expectPromptGone(sid: string, requestId: string): Promise<void> {
   await vi.waitFor(async () => { expect(await cardOf(requestId)).toBe('expired'); }, { timeout: 10_000, interval: 25 });
 }
 
+/** Lets any fire-and-forget card expiry run to its end before a test asserts the card is untouched. */
+async function flushExpiry(): Promise<void> {
+  for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+  await listNotifications();
+}
+
+/** A stop the rescue may still undo (a daemon's exit report), stamped `lastChange`. */
+async function stopRescuable(sid: string, lastChange: string = new Date().toISOString()): Promise<void> {
+  await updateSessionRecord(sid, {
+    process_status: 'stopped', last_status_change: new Date().toISOString(),
+    status_reason: 'daemon_reported_exit', status_changed_by: 'daemon',
+  } as never);
+  if (lastChange) await updateSessionRecord(sid, { last_status_change: lastChange } as never);
+}
+
 const STOPS: Array<{ name: string; stop: (sid: string) => Promise<unknown> }> = [
   { name: 'a person stops it', stop: (sid) => updateSessionRecord(sid, { process_status: 'stopped', pid: undefined, status_reason: 'user_terminated', status_changed_by: 'user' } as never) },
   { name: 'an idle eviction ends it', stop: (sid) => updateSessionRecord(sid, { process_status: 'stopped', status_reason: 'idle_eviction', status_changed_by: 'system' } as never) },
@@ -89,6 +106,7 @@ describe('a session that stops drops the prompt it was asking', () => {
     await asking('sess-idle', 'req-idle');
     await updateSessionRecord('sess-idle', { process_status: 'idle', status_reason: 'turn_ended', status_changed_by: 'system' } as never);
     expect((await getSessionByClaudeId('sess-idle'))?.pendingPermission?.requestId).toBe('req-idle');
+    await flushExpiry();
     expect(await cardOf('req-idle')).toBeUndefined();
   });
 
@@ -101,6 +119,7 @@ describe('a session that stops drops the prompt it was asking', () => {
       status_reason: 'liveness_check_failed', status_changed_by: 'system',
     } as never);
     expect((await getSessionByClaudeId('sess-remote-stale'))?.pendingPermission?.requestId).toBe('req-remote-stale');
+    await flushExpiry();
     expect(await cardOf('req-remote-stale')).toBeUndefined();
   });
 
@@ -111,8 +130,41 @@ describe('a session that stops drops the prompt it was asking', () => {
       status_reason: 'daemon_reported_exit', status_changed_by: 'daemon',
     } as never);
     expect((await getSessionByClaudeId('sess-settle'))?.pendingPermission?.requestId).toBe('req-settle');
-    await settleStoppedPrompt('sess-settle');
+    await settleStoppedPrompt('sess-settle', 'req-settle');
     await expectPromptGone('sess-settle', 'req-settle');
+  });
+
+  it('a settle names the prompt its probe saw: a newer ask after a resume is left alone', async () => {
+    await asking('sess-newer', 'req-old');
+    await stopRescuable('sess-newer');
+    // The session was resumed and asked again before the old probe's answer was acted on.
+    await updateSessionRecord('sess-newer', { process_status: 'running', pendingPermission: { ...ASK, requestId: 'req-new' } } as never);
+    await updateSessionRecord('sess-newer', { process_status: 'stopped', last_status_change: new Date().toISOString(), status_reason: 'daemon_reported_exit', status_changed_by: 'daemon' } as never);
+    expect(await settleStoppedPrompt('sess-newer', 'req-old')).toBe(false);
+    expect((await getSessionByClaudeId('sess-newer'))?.pendingPermission?.requestId).toBe('req-new');
+    expect(await settleStoppedPrompt('sess-newer', 'req-new')).toBe(true);
+    expect((await getSessionByClaudeId('sess-newer'))?.pendingPermission).toBeUndefined();
+  });
+
+  it('an engine the rescue cannot probe drops its prompt at the stop, whatever the reason', async () => {
+    await asking('sess-acp', 'req-acp');
+    await updateSessionRecord('sess-acp', { engine: 'codex' } as never);
+    await stopRescuable('sess-acp');
+    await expectPromptGone('sess-acp', 'req-acp');
+  });
+
+  it('a kept prompt goes once its record ages out of the rescue window, with no probe needed', async () => {
+    await asking('sess-aged', 'req-aged');
+    await asking('sess-fresh', 'req-fresh');
+    await stopRescuable('sess-aged');
+    await stopRescuable('sess-fresh');
+    // The host never came back: the aged stop is 25 hours old, the fresh one is not.
+    await updateSessionRecord('sess-aged', { last_status_change: new Date(Date.now() - 25 * 3_600_000).toISOString() } as never);
+    expect(await settleUnrescuableStoppedPrompts()).toBe(1);
+    await expectPromptGone('sess-aged', 'req-aged');
+    await flushExpiry();
+    expect((await getSessionByClaudeId('sess-fresh'))?.pendingPermission?.requestId).toBe('req-fresh');
+    expect(await cardOf('req-fresh')).toBeUndefined();
   });
 
   it('a row its host does not name is written stopped without its prompt', async () => {
@@ -127,7 +179,46 @@ describe('a session that stops drops the prompt it was asking', () => {
     await asking('sess-unreachable', 'req-unreachable');
     await updateSessionRecord('sess-unreachable', { process_status: 'stopped', status_reason: 'remote_unreachable', status_changed_by: 'system' } as never);
     expect((await getSessionByClaudeId('sess-unreachable'))?.pendingPermission?.requestId).toBe('req-unreachable');
+    await flushExpiry();
     expect(await cardOf('req-unreachable')).toBeUndefined();
+  });
+});
+
+describe('the boot sweeps judge a stopped session with the same rule as the stop', () => {
+  /** A final stop (a person's) that holds a prompt written after it: only the sweeps can drop that. */
+  async function finalStopWithPrompt(sid: string, requestId: string): Promise<void> {
+    await createSessionRecord(sid, `task-${sid}`, 'walnut');
+    await updateSessionRecord(sid, { process_status: 'stopped', status_reason: 'user_terminated', status_changed_by: 'user' } as never);
+    await updateSessionRecord(sid, { pendingPermission: { ...ASK, requestId } } as never);
+    await addNotification({
+      kind: 'permission', severity: 'warning', title: 'Bash',
+      dedupKey: `perm:${requestId}`, requestId, sessionId: sid,
+    });
+  }
+
+  it('the boot heal keeps a prompt on a stop the rescue may undo and drops a final stop\'s', async () => {
+    await asking('sess-heal-kept', 'req-heal-kept');
+    await stopRescuable('sess-heal-kept');
+    await finalStopWithPrompt('sess-heal-final', 'req-heal-final');
+    expect(await healStalePendingPermissions()).toBe(1);
+    expect((await getSessionByClaudeId('sess-heal-kept'))?.pendingPermission?.requestId).toBe('req-heal-kept');
+    expect((await getSessionByClaudeId('sess-heal-final'))?.pendingPermission).toBeUndefined();
+  });
+
+  it('the boot heal drops a kept prompt whose record is past the rescue window', async () => {
+    await asking('sess-heal-old', 'req-heal-old');
+    await stopRescuable('sess-heal-old', new Date(Date.now() - 25 * 3_600_000).toISOString());
+    expect(await healStalePendingPermissions()).toBe(1);
+    expect((await getSessionByClaudeId('sess-heal-old'))?.pendingPermission).toBeUndefined();
+  });
+
+  it('the feed sweep keeps the card of a prompt the rescue may undo and expires a final stop\'s', async () => {
+    await asking('sess-feed-kept', 'req-feed-kept');
+    await stopRescuable('sess-feed-kept');
+    await finalStopWithPrompt('sess-feed-final', 'req-feed-final');
+    expect(await expireOrphanedPermissionNotifications()).toBe(1);
+    expect(await cardOf('req-feed-kept')).toBeUndefined();
+    expect(await cardOf('req-feed-final')).toBe('expired');
   });
 });
 

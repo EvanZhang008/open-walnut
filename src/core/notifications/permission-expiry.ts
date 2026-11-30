@@ -34,7 +34,7 @@ import {
   pruneResolvedErrorNotifications, writtenHere,
   type NotificationRecord,
 } from './store.js';
-import { getSessionByClaudeId } from '../session-tracker.js';
+import { getSessionByClaudeId, cannotAnswerPrompts } from '../session-tracker.js';
 import { getTask } from '../task-manager.js';
 import { conditionKeysOf } from './route-condition.js';
 import { log } from '../../logging/index.js';
@@ -50,7 +50,8 @@ function requestIdOf(record: { requestId?: string; dedupKey: string }): string |
  * Stamp `expired` on every unresolved permission notification whose request can
  * no longer be answered. Returns how many it expired.
  *
- * Expires when the session is GONE, when it is terminal (stopped/error), or when
+ * Expires when the session is GONE, when it is terminal (error, or a stop the rescue can no
+ * longer undo: cannotAnswerPrompts), or when
  * it is alive but has moved on to a different (or no) pending request — that last
  * case is the ask being superseded, which is just as unanswerable.
  *
@@ -58,7 +59,8 @@ function requestIdOf(record: { requestId?: string; dedupKey: string }): string |
  * pending — the whole point of the rail), and a session in the
  * `remote_unreachable` carve-out, where "error" means the tunnel dropped rather
  * than the CLI died, so the remote process may still be waiting on this very
- * question. Same carve-out both record-side clears use.
+ * question. Same carve-out both record-side clears use. A session stopped in a way the rescue may
+ * still undo (cannotAnswerPrompts) keeps its card while it holds this very request.
  */
 export async function expireOrphanedPermissionNotifications(): Promise<number> {
   let expired = 0;
@@ -79,7 +81,8 @@ export async function expireOrphanedPermissionNotifications(): Promise<number> {
         const session = await getSessionByClaudeId(record.sessionId);
         if (!session) reason = 'session_missing';
         else if (session.status_reason === 'remote_unreachable') reason = null;
-        else if (session.process_status === 'stopped' || session.process_status === 'error') {
+        else if (cannotAnswerPrompts(session)) {
+          // The same rule as the record side: a stop the rescue may still undo keeps its card.
           reason = 'session_terminal';
         } else if (session.pendingPermission?.requestId !== requestId) {
           reason = 'request_superseded';

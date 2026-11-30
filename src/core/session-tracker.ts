@@ -1070,7 +1070,8 @@ export async function querySessions(options: SessionQueryOptions = {}): Promise<
  * A session that can no longer answer a prompt it asked: its CLI died (error) or was stopped
  * for good. A prompt never outlives its CLI, so a session moving here drops its pending one,
  * the record's copy and the feed's alike. The boot heal (healStalePendingPermissions) and the
- * feed's startup sweep (notifications/permission-expiry.ts) read the same two statuses.
+ * feed's startup sweep (notifications/permission-expiry.ts) ask this same predicate, so a prompt
+ * a stop kept for the rescue survives a server restart too.
  *
  * A stop drops its prompt only when the stop is final. A stop the rescue may still undo is a
  * claim about process death the host can refute (a liveness check on a host whose daemon was
@@ -1080,6 +1081,9 @@ export async function querySessions(options: SessionQueryOptions = {}): Promise<
  * own probe drops it once the host confirms the process gone (settleStoppedPrompt). Which stops
  * the rescue may undo is isRescuableStoppedRecord's rule, read here and not copied; an engine
  * the rescue cannot probe (its liveness is not read by session id) has no rescue to wait for.
+ * A kept prompt that nothing settles by a probe (the host never comes back, or the record ages
+ * out of the rescue's window) is dropped by settleUnrescuableStoppedPrompts, which the health
+ * monitor runs every tick.
  */
 export function cannotAnswerPrompts(
   s: Pick<SessionRecord, 'process_status' | 'engine' | 'errorKind' | 'status_reason' | 'errorMessage' | 'status_changed_by' | 'last_status_change'>,
@@ -1093,19 +1097,38 @@ export function cannotAnswerPrompts(
 /**
  * The host confirmed a stopped session's process gone (the rescue probe found nothing, or the
  * local check saw the pid dead): the stop is final, so the prompt it kept goes now, the
- * record's copy and the feed's card. Does nothing for a record that moved on (rescued, resumed)
- * or holds no prompt.
+ * record's copy and the feed's card. `requestId` is the prompt the caller saw: a session that
+ * was resumed and asked again since holds a newer prompt, which this does not touch. Does
+ * nothing for a record that moved on (rescued, resumed) or holds no such prompt.
  */
-export async function settleStoppedPrompt(claudeSessionId: string): Promise<boolean> {
+export async function settleStoppedPrompt(claudeSessionId: string, requestId: string): Promise<boolean> {
   let ended: { taskId?: string; requestId: string } | undefined;
   await updateSessionRecordConditionally(claudeSessionId, { pendingPermission: undefined } as never, (current) => {
-    if (current.process_status !== 'stopped' || !current.pendingPermission) return false;
-    ended = { taskId: current.taskId, requestId: current.pendingPermission.requestId };
+    if (current.process_status !== 'stopped' || current.pendingPermission?.requestId !== requestId) return false;
+    ended = { taskId: current.taskId, requestId };
     return true;
   });
   if (!ended) return false;
   expirePermissionNotificationOnDeath(claudeSessionId, ended.taskId, ended.requestId);
   return true;
+}
+
+/**
+ * Drop the prompts that stopped sessions kept for a rescue that can no longer come: the record
+ * aged out of the rescue's window (isRescuableStoppedRecord), which is also how a host that never
+ * reconnects (retired, removed from Settings) ends, since nothing ever probes its rows again.
+ * Reads the in-memory store view, so the health monitor can run it every tick. Returns how many
+ * prompts it dropped.
+ */
+export async function settleUnrescuableStoppedPrompts(nowMs: number = Date.now()): Promise<number> {
+  const view = await readStoreView();
+  let dropped = 0;
+  for (const s of view) {
+    const asked = s.pendingPermission?.requestId;
+    if (s.process_status !== 'stopped' || !asked || !cannotAnswerPrompts(s, nowMs)) continue;
+    if (await settleStoppedPrompt(s.claudeSessionId, asked).catch(() => false)) dropped++;
+  }
+  return dropped;
 }
 
 /** A session is terminal if process_status is 'error' OR the task's phase is 'COMPLETE'. */
@@ -1864,6 +1887,8 @@ export async function healStalePendingPermissions(): Promise<number> {
   // remote_unreachable carve-out: that "error" is connectivity loss, not death —
   // the remote CLI may be alive and genuinely waiting on this prompt. Same
   // exception as the terminal-transition clear in applyUpdateToSession.
+  // A stop the rescue may still undo keeps its prompt across the restart too: the rows are
+  // narrowed here and judged by cannotAnswerPrompts below, the one rule for every drop.
   const rows = db.prepare(`
     SELECT * FROM sessions
     WHERE process_status IN ('stopped', 'error')
@@ -1874,6 +1899,7 @@ export async function healStalePendingPermissions(): Promise<number> {
   let healed = 0;
   for (const row of rows) {
     const record = rowToSession(row);
+    if (!cannotAnswerPrompts(record)) continue;
     const requestId = record.pendingPermission?.requestId;
     try {
       await updateSessionRecord(record.claudeSessionId, { pendingPermission: undefined });

@@ -21,7 +21,7 @@ import { bus, EventNames } from './event-bus.js'
 import { runPeriodic, slowTickWarnMs, type PeriodicHandle, type TickContext } from './periodic-task.js'
 import type { ProcessStatus, SessionRecord, Task, TaskPhase } from './types.js'
 import type { SessionWillReapEvent } from './event-types.js'
-import { emitSessionStatusChanged, settleStoppedPrompt } from './session-tracker.js'
+import { emitSessionStatusChanged, settleStoppedPrompt, settleUnrescuableStoppedPrompts } from './session-tracker.js'
 import { LIVENESS_PROBE_CONCURRENCY } from './sessions/liveness-concurrency.js'
 import {
   classifySessionError,
@@ -833,7 +833,8 @@ export class SessionHealthMonitor {
           const updated = await updateSessionRecord(session.claudeSessionId, updates)
           // This pid was seen dead right here: the stop is final, so a prompt it
           // kept for the rescue goes now (settleStoppedPrompt).
-          if (updates.process_status === 'stopped') await settleStoppedPrompt(session.claudeSessionId).catch(() => false)
+          const askedBeforeStop = session.pendingPermission?.requestId
+          if (updates.process_status === 'stopped' && askedBeforeStop) await settleStoppedPrompt(session.claudeSessionId, askedBeforeStop).catch(() => false)
 
           log.session.info('health monitor: process status updated', {
             sessionId: session.claudeSessionId,
@@ -2088,6 +2089,11 @@ export class SessionHealthMonitor {
     try {
       const { isDaemonConnected, probeDaemonSession } = await import('../providers/daemon-connection.js')
 
+      // A prompt a stop kept for this rescue, on a record the rescue can no longer undo (aged out
+      // of its window, or its host never reconnects), has no probe left to settle it: drop it here.
+      // The scan list above no longer holds such a record, so this reads the store itself.
+      try { await settleUnrescuableStoppedPrompts() } catch { /* best effort: the next tick tries again */ }
+
       // Per-tick cap: each probe can serially wait out a 30s daemon-command
       // timeout on a bad host; unbounded, one flaky host eats the whole tick
       // budget. Remaining candidates get the next tick.
@@ -2226,7 +2232,8 @@ export class SessionHealthMonitor {
               // auto-resume, no phase sync: probing must cost nothing here.
               // The one thing it settles is the prompt the stop kept while a
               // rescue was possible: the stop is final now.
-              await settleStoppedPrompt(s.claudeSessionId).catch(() => false)
+              // The prompt the probe saw (this tick's copy of the record), not a newer one.
+              if (s.pendingPermission) await settleStoppedPrompt(s.claudeSessionId, s.pendingPermission.requestId).catch(() => false)
               continue
             } else {
               // Process dead — mark stopped (resumable).
