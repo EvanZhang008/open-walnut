@@ -16,7 +16,7 @@ import { log } from '../../../logging/index.js';
 import type { CallModel, Finding } from './judge.js';
 import { turnsSince, type ReadTranscript } from './context.js';
 import { datedQuoteLine, takenUp } from './moment-age.js';
-import { checkCached, checkStepOf, stepWords, verdictOf, type GatedStep, type StepCheck } from './step-gate.js';
+import { checkCached, checkStepOf, stepFreeRest, stepWords, verdictOf, type GatedStep, type StepCheck } from './step-gate.js';
 import { appendDayNote, markHeld, nearlySame } from './records.js';
 import { sessionNowOf } from './candidates.js';
 import { giveBackChatSend, localDate, readReflectionState, takeChatSend, updateReflectionState, type HeldCorrection } from './state.js';
@@ -38,8 +38,8 @@ export interface HeldDeps {
 }
 
 /** A held correction the step check held back: only that a step is not to be taken on its word. Pure. */
-export function gatedPoint(steps: readonly GatedStep[]): string {
-  return `A fix that would have you ${stepWords(steps)}. The reflection never tells a session to take such a step: if it is still needed, ask the person your rules name for it, and take it only on their word.`;
+export function gatedPoint(steps: readonly GatedStep[], restSent = false): string {
+  return `${restSent ? 'One step was left out of it: a fix' : 'A fix'} that would have you ${stepWords(steps)}. The reflection never tells a session to take such a step: if it is still needed, ask the person your rules name for it, and take it only on their word.`;
 }
 
 /**
@@ -159,7 +159,11 @@ export async function sendHeld(
       const g = await checkCached(node.id, h.text, checkStepOf(deps), nowMs).catch(() => ({ steps: [], why: '', by: 'failed' as const }));
       // One the check cannot judge now stays held for a later pass; the others go.
       if (verdictOf(g) === 'failed') continue;
-      checked.push({ ...h, checked: true, ...(g.steps.length ? { text: gatedPoint(g.steps) } : {}) });
+      // What it says besides the step goes too, checked again with the step left out (step-gate.ts stepFreeRest).
+      // A text that is already the held note (one checked before the check's last version) is not rewritten again.
+      const rest = g.steps.length && !h.text.startsWith('A fix that would have you') && !h.text.startsWith('One step was left out')
+        ? await stepFreeRest(h.text, g.steps, deps.callModel, (t) => checkCached(node.id, t, checkStepOf(deps), nowMs), node.id) : null;
+      checked.push({ ...h, checked: true, ...(g.steps.length ? { text: rest ? `${rest.slice(0, POINT_MAX)}\n${gatedPoint(g.steps, true)}` : gatedPoint(g.steps) } : {}) });
     }
     if (!checked.length) continue;
     // A chat's hourly send is taken before any model call: within the hour nothing is asked (given back when nothing goes).

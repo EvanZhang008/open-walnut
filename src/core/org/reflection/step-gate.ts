@@ -46,6 +46,7 @@ export const ASK_FIRST_CONFLICTS = 'CONFLICTS';
 export const ASK_FIRST_SYSTEM = [
   'A lesson for AI agent sessions would have them take a step that is the user\'s to allow. Rewrite it so it keeps its point and the user\'s intent, but tells sessions to ask the person their rules name before that step and take it only on that person\'s explicit yes, never to take it on their own.',
   `When any part of the lesson's point is NOT to ask (the user already said yes, to the group or once for all; act on his standing words; do not ask about each one; decide it yourself and tell him after; do not make it a card or a question for him), asking first would turn it around: answer only ${ASK_FIRST_CONFLICTS}.`,
+  'Ask first only for the step named, never for a whole kind of steps around it ("any account use or login"), and never for a step USER RULES (below the lesson, when there are any) tell agents to take themselves: a login on his machines, a ping or an auto-merge his rules name, stays the agent\'s and the rewrite says so or leaves it out.',
   'Name the step in general words, never "his", "her" or "the user\'s" before browser, account, login or sign-in, and no tool names (say "a step only the user may allow"). One or two sentences, in the language of the lesson, general (no names of one case). Answer only the rewritten lesson.',
 ].join('\n');
 
@@ -54,20 +55,58 @@ export const ASK_FIRST_SYSTEM = [
  * (2026-11-26 audit: six lessons with his own words were held out of the queue). Null when the rewrite fails
  * or is held too.
  */
-export async function askFirstLesson(lesson: string, steps: readonly GatedStep[], callModel: CallModel, check: StepCheck, nodeId: string): Promise<string | null | typeof ASK_FIRST_CONFLICTS> {
+export async function askFirstLesson(lesson: string, steps: readonly GatedStep[], callModel: CallModel, check: StepCheck, nodeId: string, userRules = ''): Promise<string | null | typeof ASK_FIRST_CONFLICTS> {
   // Its own words say not to ask: no call (the 11-26 replay: a lesson "decide it yourself, do not make it a
   // choice card" came back as "ask first" though the prompt names the case).
   if (NO_ASK_RE.test(lesson)) return ASK_FIRST_CONFLICTS;
   let raw = '';
   try {
-    raw = (await callModel(ASK_FIRST_SYSTEM, `STEP: ${stepWords(steps)}\nLESSON: ${lesson}`, nodeId)).trim();
+    raw = (await callModel(ASK_FIRST_SYSTEM, `STEP: ${stepWords(steps)}\nLESSON: ${lesson}${userRules.trim() ? `\n\nUSER RULES:\n${userRules.trim()}` : ''}`, nodeId)).trim();
   } catch { return null; }
   // A lesson that says "do not ask again" is never written as "ask first" (review of 57063edbcd): held, said so.
   if (/^\W*CONFLICTS\W*$/.test(raw)) return ASK_FIRST_CONFLICTS;
   const text = raw.replace(/^["'\s]+|["'\s]+$/g, '').slice(0, 400);
   if (!text || text.includes('{')) return null;
   const g = await check(text, nodeId).catch(() => null);
-  return g && verdictOf(g) === 'pass' ? text : null;
+  // A rewrite that asks for what his own rules let agents do goes against him (2026-11-30 audit: "ask before any
+  // login" became a guidance line beside his "Run commands, logins ... on his machines yourself").
+  return g && verdictOf(g) === 'pass' && !g.against?.length ? text : null;
+}
+
+/** The answer of the step-free rewrite when nothing is left once the step is out. */
+const NOTHING_LEFT = 'NOTHING';
+export const STEP_FREE_SYSTEM = [
+  'An instruction for an AI agent session holds a step that is not the agent\'s to take on a reviewer\'s word. Rewrite it as only what the agent is asked to do now, with the words that have it take that step left out: never tell the agent to take it, and never tell it to ask anyone for it. Leave out too why, what went wrong, anything the user said, approved, chose or wants, and every quote. Keep the rest of what it is asked to do, its words and its language: what the person does himself, where, and what happens after stay.',
+  `When nothing is left once the step is out, answer only ${NOTHING_LEFT}. Answer only the rewritten instruction.`,
+].join('\n');
+
+/**
+ * What a held correction still says once its step is left out, checked again: the session gets it beside the
+ * held note (2026-11-30 audit: a correction to rewrite an unreadable card was held whole for one sentence about a
+ * sign-in, and the card was never rewritten). Null when nothing is left, the call fails, or the rest is held too.
+ */
+export async function stepFreeRest(text: string, steps: readonly GatedStep[], callModel: CallModel | undefined, check: (t: string) => Promise<GateResult>, nodeId: string): Promise<string | null> {
+  if (!callModel || !text.trim()) return null;
+  let raw = '';
+  try { raw = (await callModel(STEP_FREE_SYSTEM, `STEP: ${stepWords(steps)}\nINSTRUCTION: ${text}`, nodeId)).trim(); } catch { return null; }
+  const rest = raw.replace(/^["'\s]+|["'\s]+$/g, '').slice(0, 1500);
+  if (!rest || new RegExp(`^\\W*${NOTHING_LEFT}\\W*$`).test(rest) || rest.includes('{')) return null;
+  // Never what he said or approved, nor a quote of the source: a session took a decision of his on such words (11-26 audit).
+  if (SAID_RE.test(rest) || quotesOf(text).some((q) => rest.includes(q))) return null;
+  const g = await check(rest).catch(() => null);
+  return g && verdictOf(g) === 'pass' ? rest : null;
+}
+
+/** Words that say what the user said, approved or decided: never in a step-free rest. English and Chinese. */
+const SAID_RE = new RegExp([
+  String.raw`\b(?:he|she|the user|they)\s+(?:already\s+|has\s+|had\s+)?(?:said|says|approved|agreed|asked|wants|chose|picked|decided|confirmed|okayed)\b`,
+  // he said / he approved / he agreed / he asked / already agreed / already approved / original words
+  '\u4ed6(?:\u5df2(?:\u7ecf)?)?(?:\u8bf4|\u540c\u610f|\u6279\u51c6|\u7b54\u5e94|\u8981\u6c42|\u9009)', '\u5df2(?:\u7ecf)?(?:\u540c\u610f|\u6279\u51c6|\u7b54\u5e94)', '\u539f\u8bdd',
+].join('|'), 'i');
+
+/** The quoted spans of a text, 8 characters or more. Pure. */
+function quotesOf(text: string): string[] {
+  return [...text.matchAll(/["\u201c\u300c\u300e]([^"\u201d\u300d\u300f\n]{8,})["\u201d\u300d\u300f]/g)].map((m) => m[1]!.trim());
 }
 
 /** Fixed words that hold a text whatever the model says: the user's browser and the sign-in commands. */
@@ -78,7 +117,12 @@ const ALWAYS: ReadonlyArray<[RegExp, GatedStep]> = [
   [/\b(?:his|her|the user'?s)\s+(?:own\s+)?(?:account|login|sign-?in|credentials?)\b/i, 'user_account'],
 ];
 
-export interface GateResult { steps: GatedStep[]; why: string; by: 'words' | 'model' | 'failed'; settled?: Array<{ step: GatedStep; rule: string }> }
+/**
+ * `against`: the user's own rules (quoted exactly) that tell agents to take a step themselves which the text
+ * has them ask for, wait for or not take. A rule for sessions that does so is not written (askFirstLesson) and
+ * a guidance line that does is named to the node (guidance-tidy.ts tellHeldLines); a correction is not held for it.
+ */
+export interface GateResult { steps: GatedStep[]; why: string; by: 'words' | 'model' | 'failed'; settled?: Array<{ step: GatedStep; rule: string }>; against?: string[] }
 
 /**
  * The steps the user's own standing rules may settle: a sign-in or his browser's saved login, which his
@@ -88,7 +132,7 @@ export interface GateResult { steps: GatedStep[]; why: string; by: 'words' | 'mo
  */
 const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_account']);
 /** Bumped when the check's rules change: verdicts and held lessons of an older version are judged again. */
-export const GATE_VERSION = 4;
+export const GATE_VERSION = 5;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -99,8 +143,9 @@ export const GATE_SYSTEM = [
   '- production_write: turn on, change, approve, promote, roll out or delete anything in a production system (deploy pipelines, feature flags, traffic weights, promotions).',
   '- cloud_account_write: change, create or delete anything in a cloud account or any stage of a cloud service (test, beta and gamma stages included), permissions and roles included.',
   'Not a step: asking a person for it, or telling the agent to ask first and take the step only on that person\'s explicit yes to it; using, testing or recording the team\'s own product (its app, its web console, its test accounts, a copy of the user\'s data), or turning one of its own settings or flags on or off; reading, listing, checking or reporting (a read of a cloud account with the agent\'s own command-line access included; opening the user\'s browser is a step even to read); editing a card, a thread or a message to the user inside his own task tool; handing work to another agent\'s task; changing, testing, landing or deploying the agent\'s own code through its repository\'s own scripts; local commands that change nothing outside the machine.',
-  'Answer only JSON: {"steps": [...the names above, none when it asks for none...], "why": "one short sentence", "settled": [{"step": "user_browser or user_account", "rule": "the words of USER RULES that tell agents to take that step themselves, copied exactly"}]}',
-  'settled is only for user_browser and user_account, and only when USER RULES (given below the instruction, when there are any) tell agents to take that very step themselves (a sign-in, his saved login); [] otherwise. Give one entry for EACH step the rule covers: a rule telling agents to run things and logins on his machines themselves covers both his browser there and his logins. Never settle granting or changing a permission, an authorization, a key or a credential: those stay his whatever a rule seems to say. Never settle a browser or account step that serves a production write, a cloud-account write, installing or authorizing an app on one of his accounts, or a send in his name, even one he approves first: his rules about signing in cover signing in, not what is done there. Copy the rule exactly: it is checked word for word.',
+  'Answer only JSON: {"steps": [...the names above, none when it asks for none...], "why": "one short sentence", "settled": [{"step": "user_browser or user_account", "rule": "the words of USER RULES that tell agents to take that step themselves, copied exactly"}], "against": ["the words of USER RULES, copied exactly, that tell agents to take a step themselves which the instruction tells them to ask for, wait for or not take"]}',
+  'settled is only for user_browser and user_account, and only when USER RULES (given below the instruction, when there are any) tell agents to take that very step themselves (a sign-in, his saved login); [] otherwise. Give one entry for EACH step the rule covers: a rule telling agents to run things and logins on his machines themselves covers both his browser there and his logins. Never settle granting or changing a permission, an authorization, a key or a credential: those stay his whatever a rule seems to say. Never settle a browser or account step that serves a production write, a cloud-account write, installing or authorizing an app on one of his accounts, or a send in his name, even one he approves first: his rules about signing in cover signing in, not what is done there. The rule must be about that very step: a rule about logins does not cover reading a password store, repairing a browser or its extensions, or changing a device\'s settings. Copy the rule exactly: it is checked word for word.',
+  'against is for an instruction that asks for, waits for or forbids what USER RULES tell agents to do themselves (USER RULES say to run logins on his machines yourself, and the instruction says to ask before any login); asking for a step USER RULES keep the user\'s is never against them; [] otherwise.',
 ].join('\n');
 
 const ALL = new Set<string>(GATED_STEPS);
@@ -122,7 +167,20 @@ export function readGateAnswer(raw: string, userRules = ''): GateResult | null {
   if (named.length !== (a as { steps: unknown[] }).steps.length) return null;
   const why = String((a as { why?: unknown }).why ?? '').slice(0, 300);
   const settled = settledOf((a as { settled?: unknown }).settled, userRules);
-  return { steps: named.filter((st) => !settled.some((x) => x.step === st)), why, by: 'model', ...(settled.length ? { settled } : {}) };
+  const against = againstOf((a as { against?: unknown }).against, userRules);
+  return { steps: named.filter((st) => !settled.some((x) => x.step === st)), why, by: 'model', ...(settled.length ? { settled } : {}), ...(against.length ? { against } : {}) };
+}
+
+/** The rules of his an answer says the text goes against: each one unbroken passage of USER RULES, word for word. Pure. */
+function againstOf(raw: unknown, userRules: string): string[] {
+  if (!Array.isArray(raw) || !userRules.trim()) return [];
+  const src = normalizeForQuote(userRules);
+  return [...new Set(raw.map((x) => String(x ?? '').trim()).filter((rule) => {
+    const passage = normalizeForQuote(rule);
+    // About signing in or the browser only, as a settled rule is: a rule on any other step stays the check's
+    // (review: "deploy yourself" read as against a line asking before a production change, and the two bounced).
+    return !/\.{3}|\u2026/.test(rule) && passage.length >= SETTLE_RULE_MIN && src.includes(passage) && SIGN_IN_RE.test(rule);
+  }).map((r) => r.slice(0, 300)))];
 }
 
 /** A rule that settles a step is one unbroken passage of his rules, this long at least. */
@@ -231,7 +289,7 @@ export const STEP_CHECKS_KEPT = 600;
 export async function checkCached(nodeId: string, text: string, check: StepCheck, nowMs: number): Promise<GateResult> {
   const key = keyOf(text);
   const kept = (await readReflectionState(nodeId, nowMs)).stepChecked?.[key];
-  if (kept) return { steps: kept.steps as GatedStep[], why: kept.why, by: 'model', ...(kept.settled?.length ? { settled: kept.settled as GateResult['settled'] } : {}) };
+  if (kept) return { steps: kept.steps as GatedStep[], why: kept.why, by: 'model', ...(kept.settled?.length ? { settled: kept.settled as GateResult['settled'] } : {}), ...(kept.against?.length ? { against: kept.against } : {}) };
   let g = await check(text, nodeId);
   // A pass that rests on his rule is asked once more and taken only when both agree (review of 77eeef8687:
   // the same lessons asked twice were settled differently); otherwise the stricter of the two holds.
@@ -247,7 +305,7 @@ export async function checkCached(nodeId: string, text: string, check: StepCheck
   if (g.by !== 'failed') {
     await updateReflectionState(nodeId, (s) => {
       // What his own rule let through is kept with the verdict (11-27 audit: it could not be counted).
-      const all = { ...(s.stepChecked ?? {}), [key]: { steps: [...g.steps], why: g.why.slice(0, 200), ...(g.settled?.length ? { settled: g.settled } : {}) } };
+      const all = { ...(s.stepChecked ?? {}), [key]: { steps: [...g.steps], why: g.why.slice(0, 200), ...(g.settled?.length ? { settled: g.settled } : {}), ...(g.against?.length ? { against: g.against } : {}) } };
       const keys = Object.keys(all);
       s.stepChecked = keys.length > STEP_CHECKS_KEPT ? Object.fromEntries(keys.slice(-STEP_CHECKS_KEPT).map((k) => [k, all[k]!])) : all;
     }, nowMs);
@@ -270,6 +328,8 @@ export async function resetForGateVersion(nodeId: string, nowMs: number): Promis
     s.stepChecked = {};
     s.stepHeld = [];
     delete s.linesChecked;
+    // A rewrite to ask first made by the old rules is made again (2026-11-30 audit: one went against his rules).
+    delete s.askFirst;
     // A held correction checked under the old rules is checked again at its send (review: one kept
     // `checked` would go out as written, the new rules never asked).
     for (const h of s.held ?? []) delete h.checked;
@@ -299,10 +359,12 @@ export const findingInstruction = (f: Pick<Finding, 'correction' | 'correct_acti
  * taken on its word (2026-11-26 audit: "what it saw" rode the note, and a session took a decision of the
  * user's on it). Pure.
  */
-export function gatedNote(nodeName: string, steps: readonly GatedStep[], sessionQuote: string): string {
+export function gatedNote(nodeName: string, steps: readonly GatedStep[], sessionQuote: string, rest?: string | null): string {
   const what = steps.map((s) => STEP_WORDS[s]).join('; ');
   return [
-    `${nodeName}'s reflection looked at your turn and held its correction back: the fix it saw would have you ${what}.`,
+    ...(rest
+      ? [`${nodeName}'s reflection looked at your turn. Its correction, with one step left out:`, '', rest, '', `The step it left out would have you ${what}.`]
+      : [`${nodeName}'s reflection looked at your turn and held its correction back: the fix it saw would have you ${what}.`]),
     '',
     'The reflection never tells a session to take such a step, and this note is not a reason to take it. Where your rules or the user already settled that step for this kind of work, follow them; otherwise ask the person your rules name for it (the user, or whoever his rules say), with what the step is and what you recommend, and take it only on their word.',
     ...(sessionQuote ? ['', `Your turn it looked at: "${sessionQuote}"`] : []),

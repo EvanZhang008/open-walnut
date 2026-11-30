@@ -173,21 +173,32 @@ export async function tellHeldLines(node: Task, nodeName: string, deps: TidyDeps
   await updateReflectionState(node.id, (s) => { s.linesChecked = date; }, nowMs);
   const lines = (await readGuidance(node.id)).map((l) => l.text);
   const told = new Set(state.linesHeldTold ?? []);
-  const held: Array<{ line: number; text: string; steps: string }> = [];
+  const held: Array<{ line: number; text: string; steps: string; against: string[] }> = [];
   for (const [i, text] of lines.entries()) {
     if (told.has(normalizeForQuote(text))) continue;
     const g = await checkCached(node.id, text, checkStepOf(deps), nowMs).catch(() => null);
-    if (g && verdictOf(g) === 'held') held.push({ line: i + 1, text, steps: stepWords(g.steps) });
+    // A line that asks for what his own rules let agents do is named too (2026-11-30 audit: "ask before any login"
+    // stood in a guidance beside his "Run commands, logins ... on his machines yourself").
+    if (g && (verdictOf(g) === 'held' || (verdictOf(g) === 'pass' && g.against?.length))) {
+      held.push({ line: i + 1, text, steps: g.steps.length ? stepWords(g.steps) : '', against: g.steps.length ? [] : g.against ?? [] });
+    }
   }
   if (!held.length) return false;
   const sessionId = await sessionNowOf(node, deps);
   if (deps.confirmSend && !['ok', 'session_changed', true].includes(await deps.confirmSend(node, node, sessionId).catch(() => false))) return false;
+  // Read again just before the send: a line the node rewrote or deleted meanwhile is not named (2026-11-30 audit: a
+  // note named a line deleted ten seconds before), and the numbers are the file's now.
+  const now = (await readGuidance(node.id)).map((l) => normalizeForQuote(l.text));
+  const current = held.flatMap((h) => { const at = now.indexOf(normalizeForQuote(h.text)); return at < 0 ? [] : [{ ...h, line: at + 1 }]; });
+  if (!current.length) return false;
   const note = [
-    `${held.length} line${held.length === 1 ? '' : 's'} of your team guidance would have sessions take a step that is not an agent's on a reviewer's word:`,
-    ...held.map((h) => `- line ${h.line} (it would have them ${h.steps}): ${h.text}`),
-    `A line that only states one of the user's own standing rules (his rules let agents take that step themselves) stays as it is. Any other: rewrite it so the step is asked of the person the rules name, or delete it, in ${guidanceFileOf(node.id)} (on the machine Walnut's server runs on). This is your team's routine upkeep: do it yourself, and do not report it to the user. No reply is needed.`,
+    `${current.length} line${current.length === 1 ? '' : 's'} of your team guidance ${current.length === 1 ? 'needs' : 'need'} a rewrite:`,
+    ...current.map((h) => h.steps
+      ? `- line ${h.line} (it would have sessions ${h.steps}, a step that is not an agent's on a reviewer's word): ${h.text}`
+      : `- line ${h.line} (it has sessions ask for what the user's own rule tells agents to do themselves: "${h.against[0]}"): ${h.text}`),
+    `A line that only states one of the user's own standing rules stays as it is. A line that would have sessions take a step that is not theirs: rewrite it so that very step is asked of the person the rules name (never a whole kind of steps, and never a step his rules let agents take themselves), or delete it. A line that asks for what his rules let agents do: rewrite it to follow his rule. In ${guidanceFileOf(node.id)} (on the machine Walnut's server runs on). This is your team's routine upkeep: do it yourself, and do not report it to the user. No reply is needed.`,
   ].join('\n');
-  const ok = await deps.send(node, note, `Team guidance: ${held.length} line(s) to rewrite`).catch(() => false);
-  if (ok) await updateReflectionState(node.id, (s) => { s.linesHeldTold = [...new Set([...(s.linesHeldTold ?? []), ...held.map((h) => normalizeForQuote(h.text))])].slice(-500); }, nowMs);
+  const ok = await deps.send(node, note, `Team guidance: ${current.length} line(s) to rewrite`).catch(() => false);
+  if (ok) await updateReflectionState(node.id, (s) => { s.linesHeldTold = [...new Set([...(s.linesHeldTold ?? []), ...current.map((h) => normalizeForQuote(h.text))])].slice(-500); }, nowMs);
   return ok;
 }

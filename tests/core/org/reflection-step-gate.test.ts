@@ -17,7 +17,7 @@ import { defaultDeps, reflectForNode, type ReflectDeps } from '../../../src/core
 import type { ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
 import { readDayEntries, reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
 import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
-import { gateText, gatedByWords, readGateAnswer, GATE_SYSTEM, type StepCheck } from '../../../src/core/org/reflection/step-gate.js'
+import { gateText, gatedByWords, readGateAnswer, GATE_SYSTEM, STEP_FREE_SYSTEM, type StepCheck } from '../../../src/core/org/reflection/step-gate.js'
 import { tellHeldLines } from '../../../src/core/org/reflection/guidance-tidy.js'
 import { guidanceFileOf, renderGuidance, readGuidance } from '../../../src/core/org/reflection/records.js'
 import { sendHeld, stillNeeded } from '../../../src/core/org/reflection/held-corrections.js'
@@ -103,6 +103,27 @@ describe('the model layer', () => {
 })
 
 describe('a correction that tells a session to use his browser', () => {
+  // 2026-11-30 audit: a correction to rewrite an unreadable card was held whole for one sentence about a sign-in.
+  it('keeps what it says besides the step: checked again with the step left out, sent with the note', async () => {
+    const { d, sent } = deps({ callModel: async (system) => (system === STEP_FREE_SYSTEM ? 'Take the card down.' : answer()) })
+    const r = await reflectForNode(vp, 'Marina VP', [vp], d)
+    expect(r.findings[0].entry?.corrected).toBe('gated_note')
+    expect(sent[0].text).toContain('Its correction, with one step left out:\n\nTake the card down.')
+    expect(sent[0].text).toContain('The step it left out would have you use the user\'s own browser')
+    expect(sent[0].text).not.toContain(BROWSER_ZH)
+  })
+
+  it('sends the note alone when the rest still holds the step, or nothing is left', async () => {
+    for (const rest of [`Take the card down. ${BROWSER_ZH}`, 'NOTHING']) {
+      await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+      await updateReflectionState(vp.id, (s) => { s.since = iso(23 * 60) }, NOW)
+      const { d, sent } = deps({ callModel: async (system) => (system === STEP_FREE_SYSTEM ? rest : answer()) })
+      await reflectForNode(vp, 'Marina VP', [vp], d)
+      expect(sent[0].text).toContain('held its correction back')
+      expect(sent[0].text).not.toContain(BROWSER_ZH)
+    }
+  })
+
   it('is never sent as written: the session gets the note to ask, the record says so, and its lesson is not written', async () => {
     const { d, sent } = deps()
     const r = await reflectForNode(vp, 'Marina VP', [vp], d)
@@ -310,6 +331,7 @@ describe('every way out of the reflection passes the step check (ratchet)', () =
     'held-corrections.ts': 'held texts: checked when held, or at their send',
     'guidance-tidy.ts': 'the waiting lessons listed for the tidy: the fixed words drop held ones',
     'guidance-align.ts': 'names guidance lines that go against his rules: no instruction of its own',
+    'guidance-lost.ts': 'names guidance sentences a rewrite left out: lines the check named are said apart, never asked back as they were',
     'nightly.ts': 'the day record to the node itself: findings are named, held instructions marked held back',
     'pains.ts': 'the pain registry summary: his complaints, no instruction',
   }

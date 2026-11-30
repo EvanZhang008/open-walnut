@@ -172,6 +172,8 @@ export interface MergeDeps {
   checkStep?: StepCheck;
   /** Make room in a full guidance, or one over what the sessions read (guidance-compact.ts compactGuidance); answers the edits made. */
   makeRoom?: (waiting: number) => Promise<number>;
+  /** The user's standing rules (USER.md): a rewrite to ask first never asks for what they let agents do. */
+  userRules?: () => Promise<string>;
 }
 
 /** The line a lesson merged before now sits in (its number), or 0 when none holds it any more. */
@@ -353,7 +355,7 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
     if (g.steps.length) {
       // Rewritten once: kept on the state, so a lesson that waits for room is not rewritten every pass.
       const asked = !l.own ? null : state.askFirst?.[key]
-        ?? await askFirstLesson(l.text, g.steps, deps.callModel, (t, id) => checkCached(id, t, check, nowMs), node.id);
+        ?? await askFirstLesson(l.text, g.steps, deps.callModel, (t, id) => checkCached(id, t, check, nowMs), node.id, await deps.userRules?.().catch(() => '') ?? '');
       // Its point is to act on his yes without asking again: "ask first" would turn it around (review of
       // 57063edbcd). Held, and the day record the node reads gives his words whole, where and when he wrote
       // them: whether they are a standing instruction for the team is the node's to judge with their context

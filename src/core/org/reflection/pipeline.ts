@@ -35,8 +35,9 @@ import { MOMENT_MAX_AGE_MS } from './candidates.js';
 import { askTidy, tellHeldLines } from './guidance-tidy.js';
 import { gatedPoint, heldPoint, holdCorrection, sendHeld } from './held-corrections.js';
 import { compactGuidance } from './guidance-compact.js';
+import { tellLostGuidance } from './guidance-lost.js';
 import { cardStillLacks, datedQuoteLine, handledSince, oldMomentLine, STALE_MOMENT_MS, quoteTimeOf, type AskNow, type LetterText, type TaskOutcome } from './moment-age.js';
-import { checkCached, checkStepOf, findingInstruction, gatedNote, gateText, resetForGateVersion, STEP_CHECK_FAILED, STEP_CHECK_HELD, stepWords, verdictOf as stepVerdict, type GateResult, type StepCheck } from './step-gate.js';
+import { checkCached, checkStepOf, findingInstruction, gatedNote, gateText, resetForGateVersion, STEP_CHECK_FAILED, STEP_CHECK_HELD, stepFreeRest, stepWords, verdictOf as stepVerdict, type GateResult, type StepCheck } from './step-gate.js';
 
 /** The session's text turns read before the moment: anger is often about a run of turns, not the last one. */
 const TURNS_BEFORE: Record<ReflectionSignal, number> = {
@@ -300,7 +301,9 @@ export async function reflectOnCandidate(
         else {
           thisPass.add(c.task.id);
           const where = r.check === 'session_changed' ? 'earlier' : c.sessionId ? 'recent' : 'task';
-          const text = gated ? gatedNote(nodeName, gated.steps, f.session_quote) : correctionText(node, nodeName, c, f, said, now, where);
+          // A held correction keeps what it says besides the step: checked again with the step left out.
+          const rest = gated ? await stepFreeRest(f.correction, gated.steps, deps.callModel, stepCheck, node.id) : null;
+          const text = gated ? gatedNote(nodeName, gated.steps, f.session_quote, rest) : correctionText(node, nodeName, c, f, said, now, where);
           const title = gated ? `${nodeName}'s reflection: a step to ask about, not to take` : `${nodeName}'s reflection: ${f.correct_action.slice(0, 120)}`;
           // A held correction is not called sent: only the check's note went (2026-11-29 audit: the record read "sent").
           corrected = await deps.send(c.task, text, title).then((ok) => (ok ? (gated ? 'gated_note' : 'sent') : 'failed'), () => 'failed' as const);
@@ -378,6 +381,8 @@ export function reflectionSince(node: Task, stateSince: string): string {
 /** One pass for one node. `all` is every task the org reads. */
 export async function reflectForNode(node: Task, nodeName: string, all: readonly Task[], deps: ReflectDeps): Promise<ReflectResult> {
   const now = deps.nowMs();
+  // What the guidance lost since the last pass left it is named to the node, once (guidance-lost.ts).
+  await tellLostGuidance(node, deps, now).catch((err) => log.task.warn('reflection: what the guidance lost was not named', { nodeId: node.id, error: err instanceof Error ? err.message : String(err) }));
   // A guidance line the user deleted is remembered first, so it is never written again.
   await rememberDeletedGuidance(node.id, now);
   // The step check's rules changed: what it held is judged again by the new ones.

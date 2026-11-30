@@ -63,7 +63,7 @@ export interface ReflectionState {
   /** On a Main or lead task's own state: when a reflection's correction last went to its chat. */
   lastChatSendAt?: string;
   /** The step check's verdicts by text hash (step-gate.ts checkCached): a text is asked about once. */
-  stepChecked?: Record<string, { steps: string[]; why: string; settled?: Array<{ step: string; rule: string }> }>;
+  stepChecked?: Record<string, { steps: string[]; why: string; settled?: Array<{ step: string; rule: string }>; against?: string[] }>;
   /** Waiting lessons the step check held (normalized): never written, listed or taken up again. */
   stepHeld?: string[];
   /** The step check's version its verdicts and held lessons were judged by (step-gate.ts GATE_VERSION). */
@@ -72,6 +72,8 @@ export interface ReflectionState {
   askFirst?: Record<string, string>;
   /** Guidance lines the step check held that the node was told about (normalized), once each. */
   linesHeldTold?: string[];
+  /** The guidance as the reflection last saw it, its own writes applied (guidance-lost.ts): what else leaves it is named to the node. */
+  guidanceSeen?: { at: string; lines: string[] };
   /** The local date the guidance lines were last run through the step check (guidance-tidy.ts tellHeldLines): once a day. */
   linesChecked?: string;
   /** Waiting lessons a guidance line, his rules or an org skill already says (guidance-tidy.ts settleCovered), normalized: never waiting again. */
@@ -170,14 +172,16 @@ function normalize(raw: unknown, nowMs: number): ReflectionState {
     ...(typeof r.tidyAsked === 'string' ? { tidyAsked: r.tidyAsked } : {}),
     // Each verdict's shape checked: a broken one is dropped (asked again), never read as a pass.
     ...(r.stepChecked && typeof r.stepChecked === 'object' ? { stepChecked: Object.fromEntries(Object.entries(r.stepChecked as Record<string, unknown>).filter(([, v]) => {
-      const x = v as { steps?: unknown; why?: unknown; settled?: unknown };
+      const x = v as { steps?: unknown; why?: unknown; settled?: unknown; against?: unknown };
       return !!x && Array.isArray(x.steps) && x.steps.every((st) => typeof st === 'string') && typeof x.why === 'string'
+        && (x.against === undefined || (Array.isArray(x.against) && x.against.every((y) => typeof y === 'string')))
         && (x.settled === undefined || (Array.isArray(x.settled) && x.settled.every((y) => !!y && typeof (y as { step?: unknown }).step === 'string' && typeof (y as { rule?: unknown }).rule === 'string')));
     })) as ReflectionState['stepChecked'] } : {}),
     ...(Array.isArray(r.stepHeld) ? { stepHeld: r.stepHeld.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
     ...(Number.isInteger(r.gateVersion) ? { gateVersion: r.gateVersion } : {}),
     ...(r.askFirst && typeof r.askFirst === 'object' ? { askFirst: Object.fromEntries(Object.entries(r.askFirst as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === 'string').slice(-300)) } : {}),
     ...(typeof r.linesChecked === 'string' ? { linesChecked: r.linesChecked } : {}),
+    ...(r.guidanceSeen && typeof r.guidanceSeen.at === 'string' && Array.isArray(r.guidanceSeen.lines) ? { guidanceSeen: { at: r.guidanceSeen.at, lines: r.guidanceSeen.lines.filter((x: unknown): x is string => typeof x === 'string').slice(0, 200) } } : {}),
     ...(Array.isArray(r.linesHeldTold) ? { linesHeldTold: r.linesHeldTold.filter((s): s is string => typeof s === 'string').slice(-500) } : {}),
     ...(Array.isArray(r.covered) ? { covered: r.covered.filter((s): s is string => typeof s === 'string').slice(-1000) } : {}),
     ...(typeof r.coveredChecked === 'string' ? { coveredChecked: r.coveredChecked } : {}),
@@ -288,4 +292,24 @@ export async function takeSkillWrite(nodeId: string, nowMs = Date.now()): Promis
     s.skills.count++;
     return true;
   }, nowMs);
+}
+
+/**
+ * The reflection's own write moves the guidance mark with it (records.ts addGuidance, replaceGuidanceLines): what
+ * it took out itself is never named to the node as lost (guidance-lost.ts). No mark yet: nothing to move.
+ */
+export async function applyOwnGuidanceWrite(nodeId: string, removed: readonly string[], added: readonly string[]): Promise<void> {
+  const norm = (t: string) => t.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+  const out = new Set(removed.map(norm));
+  // No mark yet (no file, or a pass never marked it): nothing to move, nothing written.
+  if (!(await readJsonFile<{ guidanceSeen?: unknown } | null>(stateFileOf(nodeId), null))?.guidanceSeen) return;
+  // Only this field, the rest of the file as it is: a write here knows no pass's clock, so it never runs the
+  // day's normalization (which would reset a day's counters by another clock).
+  await updateJsonFile<unknown>(stateFileOf(nodeId), null, (raw) => {
+    const seen = (raw as { guidanceSeen?: { at?: unknown; lines?: unknown } } | null)?.guidanceSeen;
+    if (!raw || !seen || !Array.isArray(seen.lines)) return raw;
+    const lines = seen.lines.filter((l): l is string => typeof l === 'string');
+    (raw as { guidanceSeen: unknown }).guidanceSeen = { ...seen, lines: [...lines.filter((l) => !out.has(norm(l))), ...added].slice(-200) };
+    return raw;
+  });
 }
