@@ -34,6 +34,8 @@ import { DEFAULT_PERMIT_PARAMS, type PermitParams } from '../../src/core/leader/
 import { witnessHoldMs } from '../../src/core/leader/permit/rules.js'
 import { computeExpectedDaemonVersion } from '../../src/providers/daemon-version-check.js'
 import { ioAt } from './machine-io.js'
+import { actingSpans, clockSaid, overlappingSpans } from './one-leader.js'
+import { clockGap, clockReport } from './clocks.js'
 import { commitAfterServerGone, mintAfterOwnCommit } from './own-commit.js'
 import { orgNodes, type OrgKit } from './org-follow-rehearsal.js'
 import { orgNodesFaults } from './org-follow-faults.js'
@@ -103,22 +105,17 @@ async function hostsConnected(w: RemoteWorld, m: Machine, hosts: string[]): Prom
   return hosts.every((h) => list.some((x) => (x.host ?? x.alias ?? x.key) === h && (x.connected === true || x.state === 'connected' || x.phase === 'connected')))
 }
 
-/** The mayAct lines of both machines never overlap: at every instant at most one may act. */
+/**
+ * The mayAct lines of both machines never overlap: at every instant at most one may act. b's spans are taken onto a's
+ * clock and widened by the measured bound (one-leader.ts overlappingSpans; 0 on one computer).
+ */
 async function checkNoOverlap(c: Checks, label: string, a: Machine, b: Machine): Promise<void> {
-  const spans = (lines: MayActLine[]) => {
-    const out: Array<[number, number]> = []
-    let open: number | null = null
-    for (const l of lines.filter((x) => x.event !== 'door')) {
-      if (l.mayAct && open === null) open = l.t
-      if (!l.mayAct && open !== null) { out.push([open, l.t]); open = null }
-    }
-    if (open !== null) out.push([open, Infinity])
-    return out
-  }
-  const sa = spans(await mayAct(a.home))
-  const sb = spans(await mayAct(b.home))
-  const both = sa.flatMap(([x1, x2]) => sb.filter(([y1, y2]) => x1 < y2 && y1 < x2).map(([y1, y2]) => `${a.id} ${iso(x1)}..${iso(x2)} with ${b.id} ${iso(y1)}..${iso(y2)}`))
-  c.add(`${label}: never two leaders (the mayAct logs of ${a.id} and ${b.id} never overlap)`, both.length === 0, both.length ? both.slice(0, 3).join('; ') : `${sa.length} span(s) on ${a.id}, ${sb.length} on ${b.id}, none at the same time`)
+  const la = await mayAct(a.home)
+  const lb = await mayAct(b.home)
+  const clock = await clockGap(a.home, b.home)
+  const both = overlappingSpans(la, lb, clock).map(({ a: x, b: y }) => `${a.id} ${iso(x[0])}..${iso(x[1])} with ${b.id} ${iso(y[0])}..${iso(y[1])} (on ${a.id}'s clock, widened)`)
+  c.add(`${label}: never two leaders (the mayAct logs of ${a.id} and ${b.id} never overlap)`, both.length === 0,
+    `${both.length ? both.slice(0, 3).join('; ') : `${actingSpans(la).length} span(s) on ${a.id}, ${actingSpans(lb).length} on ${b.id}, none at the same time`}; ${clockSaid(clock)}${clock.boundMs ? ` (${clock.said})` : ''}`)
 }
 const iso = (t: number) => (Number.isFinite(t) ? new Date(t).toISOString() : 'open')
 
@@ -281,6 +278,8 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
     c.add('the rehearsal ran to its end', false, err instanceof Error ? err.stack ?? err.message : String(err))
     return { checks: c, times, inProcessDaemon, notes }
   } finally {
+    // The other machine's clock at the run's end, against its start reading (clocks.ts), before its agent goes.
+    Object.assign(times, await clockReport().catch(() => ({})))
     await w.stop().catch(() => {})
   }
   await ownWorlds()

@@ -32,6 +32,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { buildRemoteWorld, type BPlacement, type MachineDaemon, type RemoteWorld, type WorldOptions } from './remote-world.js'
 import { describeMachine, REPO } from './world.js'
 import { AgentIO, registerMachineRoot } from './machine-io.js'
+import { noteClockAtStart } from './clocks.js'
 import { shq, type ShResult, type Transport } from './transport.js'
 import { compareSnapshots, judgeUpdate, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
@@ -368,21 +369,14 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
     const io = agent
     unregister = registerMachineRoot(R, io)
 
-    // Its clock and the link's round trip (an op through the agent, and an ssh command), five each.
+    // Its clock (clocks.ts: kept as the run's start reading, which every cross-machine comparison is bounded against)
+    // and the link's round trip (an ssh command), five each.
     const times: Record<string, string> = {}
-    const skews: number[] = []
-    const rtts: number[] = []
-    for (let i = 0; i < 5; i++) {
-      const t0 = Date.now()
-      const there = await io.op('now')
-      const t1 = Date.now()
-      skews.push(there - (t0 + t1) / 2)
-      rtts.push(t1 - t0)
-    }
+    const clock = await noteClockAtStart(io)
     const shRtt: number[] = []
     for (let i = 0; i < 5; i++) { const t0 = Date.now(); await t.sh('true'); shRtt.push(Date.now() - t0) }
     const med = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]!
-    times[`clock of ${t.label} minus this computer's (median of 5, agent round trip ${med(rtts)} ms)`] = `${med(skews).toFixed(0)} ms`
+    times[`clock of ${t.label} minus this computer's at the start (shortest of 5 agent round trips, ${(2 * clock.halfRttMs).toFixed(0)} ms)`] = `${clock.offsetMs.toFixed(0)} ms, bound ${clock.halfRttMs.toFixed(0)} ms`
     times[`an ssh command's round trip to ${t.label} (median of 5)`] = `${med(shRtt)} ms`
 
     // B, its folder there.

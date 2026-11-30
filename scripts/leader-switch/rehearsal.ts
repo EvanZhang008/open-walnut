@@ -18,6 +18,8 @@ import { experimentalEnabled } from '../../src/core/experimental.js'
 import { readMayAct, readMarker, type MayActLine } from '../../src/core/leader/switch/records.js'
 import { readSwitchOutcome as readSwitchState } from '../../src/core/leader/switch/flow.js'
 import { ioAt } from './machine-io.js'
+import { judgeOneLeader } from './one-leader.js'
+import { clockGap } from './clocks.js'
 
 export interface Check { name: string; ok: boolean; detail: string }
 
@@ -289,20 +291,20 @@ export async function checkCarried(c: Checks, w: Api, to: Machine, from: Machine
   c.add(`${label}: plugin files are on ${to.id}, byte for byte`, bad.length === 0, `${s.pluginFiles.length} files`)
 }
 
-/** At no instant do both machines act: from the two homes' permission logs and their door calls. */
+/**
+ * At no instant do both machines act: from the two homes' permission logs and their door calls (one-leader.ts): by
+ * the records each acted under (no clock), and by time with b's clock taken onto a's and widened by the measured bound
+ * in the direction that fails (clocks.ts; 0 on one computer).
+ */
 export async function checkOneLeader(c: Checks, label: string, a: Machine, b: Machine, handoverAt: { stoppedAt?: string; startedAt?: string }): Promise<void> {
   const la = await ioAt(a.home).op('readMayAct', a.home)
   const lb = await ioAt(b.home).op('readMayAct', b.home)
-  const lastActA = Math.max(0, ...la.filter((l) => l.mayAct).map((l) => l.t))
-  // b's acting since this switch began (an earlier lead of b, before it handed over to a, is not this switch's).
-  const since = handoverAt.startedAt ? Date.parse(handoverAt.startedAt) : handoverAt.stoppedAt ? Date.parse(handoverAt.stoppedAt) - 60_000 : 0
-  const firstActB = Math.min(Infinity, ...lb.filter((l) => l.mayAct && l.t > since).map((l) => l.t))
-  const stopped = handoverAt.stoppedAt ? Date.parse(handoverAt.stoppedAt) : NaN
+  const clock = await clockGap(a.home, b.home)
+  const v = judgeOneLeader({ a: { id: a.id, lines: la }, b: { id: b.id, lines: lb }, stoppedAt: handoverAt.stoppedAt, startedAt: handoverAt.startedAt, clock })
+  c.add(`${label}: ${a.id} acted only before it stopped, ${b.id} only after that`, v.byTime.ok, `${v.byTime.why}${clock.boundMs ? ` (${clock.said})` : ''}`)
+  c.add(`${label}: ${a.id} acted only under records below every record ${b.id} acted under in this switch`, v.byRecord.ok, v.byRecord.why)
   const doorsA = la.filter((l) => l.event === 'door' && l.mayAct)
   const doorsB = lb.filter((l) => l.event === 'door' && l.mayAct)
-  const overlap = doorsA.filter((l) => l.t >= firstActB)
-  c.add(`${label}: ${a.id} acted only before it stopped, ${b.id} only after that`, lastActA <= stopped && firstActB > stopped && overlap.length === 0,
-    `${a.id}: last 'may act' at ${iso(lastActA)}, stopped ${handoverAt.stoppedAt}; ${b.id}: first 'may act' at ${iso(firstActB)}; doors allowed ${doorsA.length} on ${a.id}, ${doorsB.length} on ${b.id}`)
   // Kinds whose op id names one operation (a mail, a routine slot, a trigger fire); a periodic
   // upload's op id is a label of its kind, and the time check above covers it.
   const ONE_OPERATION = new Set(['mail-send', 'mail-unsubscribe', 'cron-fire', 'trigger-fire'])

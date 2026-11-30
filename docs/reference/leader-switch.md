@@ -1871,7 +1871,14 @@ sync) check the permission only: a once-ever id would refuse a legitimate retry 
 
 Each door call is written to `local/leader-switch/may-act.jsonl` (rotated at 4 MB) with the
 permission's changes, which is how the rehearsal proves that the two machines never act at the
-same time.
+same time (`scripts/leader-switch/one-leader.ts`). It reads them two ways. By record, with no clock: each line
+is read under the record its process last named (a lease or lost line; the door lines after it inherit it),
+and the old leader acts only under records below every record the new leader acts under in that switch. By
+time: the new leader's times are taken onto the old leader's clock with the offset the rehearsal measured
+(`clocks.ts`: five round trips through the other machine's agent, the shortest kept, at the start and again
+at each comparison), and every comparison is widened by the bound in the direction that fails: both round
+trips' halves plus how far the offset moved since the start. The check line prints the offset and the bound;
+on one computer the bound is 0.
 
 ## Downtime
 
