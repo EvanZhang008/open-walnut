@@ -14,7 +14,9 @@
  * experiment is on and the setting names Chinese or a Latin-script language.
  *
  * When another Stop check holds the same turn, its note rides the same line and is hidden with it:
- * the session still reads every note, the user sees none of them for that turn.
+ * the session still reads every note, the user sees none of them for that turn. When a hook of the
+ * user's own holds the same turn and the CLI writes its reason ahead of ours, the line no longer
+ * opens with the mark and is drawn: it fails toward showing, never hiding.
  * WALNUT_REPLY_LANGUAGE_GATE=0 in the server's environment turns it off (the hook's own count is
  * read on the server).
  */

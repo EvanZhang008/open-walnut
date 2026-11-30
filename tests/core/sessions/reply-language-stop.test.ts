@@ -17,6 +17,7 @@ import { guardedPath } from '../../setup/exec-guard.js'
 import { STOP_UNANSWERED_HOOK_COMMAND } from '../../../src/providers/stop-unanswered-hook.js'
 import { STOP_MIN_WORDS, replyCountsOf, replyLanguageStopReason, replyMissesScript } from '../../../src/core/sessions/reply-language-stop.js'
 import { HIDDEN_FROM_CHAT_MARK, hiddenFromChat } from '../../../src/lib/hidden-from-chat.js'
+import { getOp } from '../../../src/ops/registry.js'
 
 // Test data in another script, as escapes: "This was fixed and is live, please take a look."
 const ZH = '\u8fd9\u4e2a\u95ee\u9898\u5df2\u7ecf\u4fee\u597d\u5e76\u4e0a\u7ebf\uff0c\u8bf7\u770b\u4e00\u4e0b\u3002'
@@ -111,5 +112,24 @@ describe('the judge', () => {
     expect(hiddenFromChat(`Stop hook feedback:\n${reason}`)).toBe(true)
     expect(hiddenFromChat(`A summary that quotes it: ${reason}`)).toBe(false)
     expect(reason).toContain('"Talk to the user in Chinese."')
+  })
+})
+
+describe('open_items at the turn end', () => {
+  it('keeps the hidden note first, before a temp-path note, so the line still opens with the mark', async () => {
+    await import('../../../src/ops/index.js')
+    const map = getOp('open_items')!.mapResult!
+    const saved = process.env.WALNUT_TASK_DIR
+    process.env.WALNUT_TASK_DIR = '/home/u/.local/state/open-walnut/tasks/t1'
+    try {
+      const reason = replyLanguageStopReason('Talk to the user in Chinese.')
+      const held = map({ body: { stop: { reason } }, args: { hook: 'stop', tmp_paths: '/tmp/x/plan.md' } }) as { decision?: string; reason?: string }
+      expect(held.decision).toBe('block')
+      expect(held.reason!.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
+      expect(held.reason).toContain('/tmp/x/plan.md')
+      expect(hiddenFromChat(`Stop hook feedback:\n${held.reason}`)).toBe(true)
+    } finally {
+      if (saved === undefined) delete process.env.WALNUT_TASK_DIR; else process.env.WALNUT_TASK_DIR = saved
+    }
   })
 })
