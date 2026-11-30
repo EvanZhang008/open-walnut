@@ -441,7 +441,7 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   await expect(ctx.locator('.wn-context-menu-icon svg')).toHaveCount(3)
   const grey = await delRow.evaluate((el) => {
     const probe = document.createElement('span')
-    probe.style.color = 'var(--fg-muted)'
+    probe.style.color = 'var(--btn-off-text)'
     document.body.append(probe)
     const muted = getComputedStyle(probe).color
     probe.remove()

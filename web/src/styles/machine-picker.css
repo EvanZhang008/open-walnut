@@ -42,9 +42,10 @@
   overflow-wrap: anywhere;
 }
 
-/* A row that cannot be picked: the menu's unavailable row, its words greyed and no hover fill. */
+/* A row that cannot be picked: the menu's unavailable row, its name in the off words' grey (as every
+   off key's, buttons.css) and no hover fill. */
 .machine-pick-row[aria-disabled='true'] { cursor: default; }
-.machine-pick-row[aria-disabled='true'] .machine-pick-name { color: var(--fg-muted); }
+.machine-pick-row[aria-disabled='true'] .machine-pick-name { color: var(--btn-off-text); }
 
 /* The list inside the menu (MachineMenuList): the menu box scrolls; the list is its content. */
 .machine-menu-list { display: flex; flex-direction: column; }
