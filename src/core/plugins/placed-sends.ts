@@ -34,3 +34,13 @@ export function placedSendsWired(pluginId: string): string | null {
   if (!w || w.wired) return null
   return `Its writes to your accounts cannot run on another machine yet: ${clause(w.why)}.`
 }
+
+/**
+ * Whether `pluginId` sends anything the leader counts when it runs on another machine (a write to the person's
+ * accounts, each a counted send): everything but a plugin that writes to no account. A plugin that is not built in
+ * counts its calls out through the same routes. Such a plugin is placed only while the leader can count (backend-leader-sends.ts).
+ */
+export function placedSendsCounted(pluginId: string): boolean {
+  if (pluginId === 'local') return false
+  return PLACED_SENDS[pluginId] ? PLACED_SENDS[pluginId]!.wired : true
+}

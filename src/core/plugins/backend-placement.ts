@@ -99,6 +99,16 @@ export function placementModeOn(host: string, formerLeader: string | null): 'hom
   return formerLeader && host === formerLeader ? 'home' : 'own'
 }
 
+/** Why a plugin whose sends the leader counts cannot be placed while this leader holds no write permission to count them against. */
+export function noPermitReason(pluginName: string): string {
+  return `this Walnut holds no write permission to count what ${pluginName} sends from there`
+}
+
+/** The refusal of a pick for that reason. */
+export function noPermitRefusal(pluginName: string, host: string): string {
+  return `${pluginName} cannot run on ${host}: ${noPermitReason(pluginName)}, so a send from there could not be counted once. It stays here. Nothing was copied.`
+}
+
 /** The sentence under a placement on a machine that never led: whose sign-in it uses, and that nothing is copied. */
 export function ownSignInWords(host: string, pluginName = 'it'): string {
   return `${pluginName} uses ${host}'s own sign-in: nothing is copied there. If it moves back here, it uses this machine's own sign-in.`

@@ -13,6 +13,10 @@ import path from 'node:path';
 import { WALNUT_HOME } from '../../src/constants.js';
 import { startServer, stopServer } from '../../src/web/server.js';
 import { CLOUD_BOX_HOST_ALIAS, setCloudBoxState } from '../../src/core/hosts/cloud-box-host.js';
+import { _setLeaderSendPermitForTest } from '../../src/core/plugins/backend-leader-sends.js';
+
+/** A write permission that counts every send (the placements below need one: review round 3, N2). */
+const COUNTING = { trial: false, runtime: { beginSend: async () => {}, reportSend: () => {}, sendStatus: () => 'free' as const } };
 
 let server: HttpServer;
 let port: number;
@@ -29,12 +33,14 @@ async function api(method: string, route: string, body?: unknown) {
 
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true });
+  _setLeaderSendPermitForTest(async () => COUNTING);
   server = await startServer({ port: 0, dev: true });
   const addr = server.address();
   port = typeof addr === 'object' && addr ? addr.port : 0;
 }, 90_000);
 
 afterAll(async () => {
+  _setLeaderSendPermitForTest(null);
   await stopServer();
   await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
@@ -200,6 +206,31 @@ describe('plugin jobs routes', () => {
       expect(other).toEqual({ status: 200, data: { ok: true } })
     } finally {
       setPluginBackendAnswers(null)
+    }
+  });
+
+  // Review round 3, N2: with no write permission to count a send against, a plugin that sends to the person's accounts is not placed, and the row says why.
+  it('a pick of another machine is refused with a true sentence while this leader holds no write permission, for Mail and for what moves with it', async () => {
+    const hosts = 'hosts:\n  devbox:\n    hostname: devbox.example.test\n    label: Dev box\n'
+    await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
+    _setLeaderSendPermitForTest(async () => null)
+    try {
+      const refused = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })
+      expect(refused.status).toBe(400)
+      expect(refused.data).toEqual({ code: 'backend_placement_refused', error: 'Mail cannot run on Dev box: this Walnut holds no write permission to count what Mail sends from there, so a send from there could not be counted once. It stays here. Nothing was copied.' })
+      expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toContain('run_on')
+      // The row greys the machine with the same reason.
+      const view = await api('GET', '/api/plugin-runtime/mail/runs-on')
+      expect(view.status).toBe(200)
+      expect(view.data.options.find((o: { key: string }) => o.key === 'devbox')).toMatchObject({ enabled: false, detail: expect.stringContaining('holds no write permission') })
+      // Back to this machine is never refused for it.
+      expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: '' })).status).toBe(200)
+      // With a permit that counts, the same pick is taken.
+      _setLeaderSendPermitForTest(async () => COUNTING)
+      expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'devbox' })).status).toBe(200)
+    } finally {
+      _setLeaderSendPermitForTest(async () => COUNTING)
+      await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\n')
     }
   });
 

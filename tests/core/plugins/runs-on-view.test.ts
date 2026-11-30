@@ -411,6 +411,25 @@ describe('the Runs on row', () => {
     })
   })
 
+  // Review round 3, N2: a leader that holds no write permission cannot count a send from another machine once.
+  describe('a leader with no write permission to count sends against', () => {
+    const noPermit = (over: Partial<RunsOnInput> = {}) => runsOnView(input({ plugin: { ...imap, id: 'mail', name: 'Mail' }, noPermit: true, placedOn: null, automaticOn: null, formerLeader: null, ...over }))
+    it('greys every other machine in the menu with the true reason, and Automatic stays here', () => {
+      const v = noPermit()
+      expect(option(v, 'home-mac')).toMatchObject({ enabled: false, detail: 'macOS: this Walnut holds no write permission to count what Mail sends from there' })
+      expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: 'Windows: this Walnut holds no write permission to count what Mail sends from there' })
+      expect(option(v, '').enabled).toBe(true)
+    })
+    it('a pick already made says why it cannot be kept, and names this Walnut, not the other machine', () => {
+      const v = noPermit({ chosen: 'home-pc' })
+      expect(v.help.text).toBe('Set to run on home-pc, but this Walnut holds no write permission to count what Mail sends from there: choose another machine.')
+    })
+    it('a plugin that sends nothing the leader counts (noPermit false or absent) is not greyed', () => {
+      expect(option(noPermit({ noPermit: false }), 'home-pc').enabled).toBe(true)
+      expect(option(noPermit({ noPermit: undefined }), 'home-pc').enabled).toBe(true)
+    })
+  })
+
   it('a plugin with no backend and no jobs has no row', () => {
     expect(runsOnView(input({ plugin: { ...imap, hasBackend: false } })).applies).toBe(false)
   })

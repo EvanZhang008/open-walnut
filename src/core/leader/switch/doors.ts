@@ -306,6 +306,14 @@ export function outwardDoorsGuarded(): boolean {
   return leaderPermitActive() || replicaSendPathInstalled()
 }
 
+/**
+ * Who holds the write permission a refused send waits for, in a sentence's own words: the leader when this process
+ * sends through it (a host replica that runs a plugin for its leader), else this server.
+ */
+export function permitHolderWords(): string {
+  return replicaSendPathInstalled() ? "Walnut's leader" : 'this server'
+}
+
 /** A permit guards this process and its doors are closed now (a timer holds its due work back). */
 export function doorsClosed(): boolean {
   return checker !== null && !outwardDoorsOpen()

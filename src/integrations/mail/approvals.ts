@@ -35,7 +35,7 @@ import {
   type MailApprovalNote,
 } from '../../core/human-inbox/walnut-letters/mail-approval.js'
 import type { MailService } from './service.js'
-import { accountDoorsGuarded, assertOutwardDoor, isPermitRefusal, outwardDoorsGuarded, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
+import { accountDoorsGuarded, assertOutwardDoor, isPermitRefusal, outwardDoorsGuarded, permitHolderWords, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
 import { toSendDto } from './sends.js'
 import type { MailSends } from './sends.js'
 import type { AccountRow, DraftRow, MailStore, SendRow } from './store.js'
@@ -59,8 +59,10 @@ export const FROZEN_DRAFT_GRACE_MS = 2 * 60_000
  * (reconcile, leader switch only): a day. Past it the moment the person meant has passed.
  */
 export const RESUME_APPROVED_MAX_MS = 24 * 60 * 60_000
-const RESUME_TOO_OLD = 'this send was approved more than a day ago and never started (this server did not hold the write permission),'
-  + ' so Walnut did not send it this late.'
+export function resumeTooOldWords(): string {
+  return `this send was approved more than a day ago and never started (${permitHolderWords()} did not hold the write permission),`
+    + ' so Walnut did not send it this late.'
+}
 
 /** Frozen drafts examined per sweep. Bounded because each one can cost a letter read. */
 const RECONCILE_BATCH = 20
@@ -446,7 +448,7 @@ export class MailApprovals {
           // send it again.
           if (existing.state === 'approved' && outwardDoorsGuarded()) {
             if (!this.resumesApproved(existing)) {
-              await this.deps.sends.settleUnsent(existing, RESUME_TOO_OLD)
+              await this.deps.sends.settleUnsent(existing, resumeTooOldWords())
               outcome.unfrozen += 1
               this.deps.log.info('mail settled an approved send too old to resume', {
                 draftId: row.draft_id, revision: row.revision, sendId: existing.send_id,
@@ -629,7 +631,7 @@ export class MailApprovals {
       return await this.deps.sends.execute(row)
     } catch (error) {
       if (!isPermitRefusal(error)) throw error
-      this.deps.log.info('mail send queued: it goes out once this server holds the write permission', {
+      this.deps.log.info(`mail send queued: it goes out once ${permitHolderWords()} holds the write permission`, {
         draftId: row.draft_id, revision: row.revision, sendId: row.send_id,
       })
       return (await this.deps.store.write.getSend(row.send_id)) ?? row

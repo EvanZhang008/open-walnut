@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { answerBackendLeader } from '../../../src/core/plugins/backend-leader-door.js'
-import { installBackendLeaderSends, type SendPermit } from '../../../src/core/plugins/backend-leader-sends.js'
+import { installBackendLeaderSends, leaderCountsSends, type SendPermit } from '../../../src/core/plugins/backend-leader-sends.js'
 import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 import { doorRefusal } from '../../../src/core/leader/switch/doors.js'
 import { BACKEND_LEADER_PREFIX } from '../../../src/lib/plugin-backend-names.js'
@@ -136,5 +136,20 @@ describe('send/report', () => {
   it('says so when there is no permit to record it', async () => {
     f.permit = null
     expect((await ask('send/report', { pluginId: 'acme', opId: 'k1', outcome: 'sent' })).status).toBe(503)
+  })
+})
+
+// Review round 3, N2: a placement asks the send routes' own permit function before it is accepted.
+describe('leaderCountsSends: the placement asks the question the send routes answer', () => {
+  it('is true exactly when send/begin would count a send, and false with no permit or a trial', async () => {
+    const live = fake()
+    expect(await leaderCountsSends({ permit: async () => live.permit })).toBe(true)
+    expect((await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'q1' })).status).toBe(200)
+    expect(await leaderCountsSends({ permit: async () => null })).toBe(false)
+    expect(await leaderCountsSends({ permit: async () => ({ ...live.permit!, trial: true }) })).toBe(false)
+    // The same answer the route gives for the same permit.
+    remove()
+    remove = installBackendLeaderSends({ permit: async () => null })
+    expect((await ask('send/begin', { pluginId: 'acme', kind: 'plugin-fetch', opId: 'q2' })).status).toBe(503)
   })
 })

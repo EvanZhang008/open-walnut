@@ -53,6 +53,7 @@ import {
   type MailMessageDto,
   type MessagePageCursor,
 } from './contract.js'
+import { permitHolderWords, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
 import { replyHeaders } from './drafts.js'
 import type { MailApprovals } from './approvals.js'
 import type { MailDrafts } from './drafts.js'
@@ -368,13 +369,14 @@ const DRAFT_REMINDER =
 
 /**
  * What a send with no letter (approvals off) came to, for the agent. A row still `approved` is
- * QUEUED (approvals.ts runQueued): this server did not hold the write permission, and the server
+ * QUEUED (approvals.ts runQueued): the machine that holds the write permission (the leader, on a machine that runs mail for it) did not, and the server
  * that does sends it. Drafting it again would reach the recipient twice.
  */
-function sentWithoutLetter(send: { sendId: string; state: string }): string {
+export function sentWithoutLetter(send: { sendId: string; state: string }): string {
   if (send.state === 'approved') {
-    return `Approvals are off, and the mail is queued (send ${send.sendId}): this server does not hold the write permission`
-      + ' right now, and it goes out once a server that does sends it. Tell the user it is queued; do not draft or send it again.'
+    return `Approvals are off, and the mail is queued (send ${send.sendId}): ${permitHolderWords()} does not hold the write permission`
+      + (replicaSendPathInstalled() ? ' right now, and it goes out once it does.' : ' right now, and it goes out once a server that does sends it.')
+      + ' Tell the user it is queued; do not draft or send it again.'
   }
   if (send.state === 'sent') return `Approvals are off, so the mail was sent now with no letter to the user (send ${send.sendId}). Tell the user it was sent.`
   return `Approvals are off, so the mail was attempted now with no letter to the user, and it ended "${send.state}" (send ${send.sendId}).`

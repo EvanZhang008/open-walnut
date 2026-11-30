@@ -16,7 +16,7 @@
  * Every sentence the row, its menu and the plugin's own rows (Calendar's Accounts) show is here.
  */
 import { missingRequires } from './plugin-requires.js'
-import type { PlacedNow } from './backend-placement.js'
+import { noPermitReason, type PlacedNow } from './backend-placement.js'
 import { LEASE_WORDS, handoverWords } from './backend-handover.js'
 import { ownSignInStep, placedLimits } from './own-sign-in.js'
 
@@ -56,6 +56,8 @@ export interface RunsOnInput {
   homeKeepers?: readonly string[]
   /** Nothing counts what it sends (a plugin the person installed): its handover stops it on one machine before it starts on the other. */
   strict?: boolean
+  /** This leader holds no write permission to count a send from another machine, and the plugin sends to the person's accounts: no other machine can be picked for it. */
+  noPermit?: boolean
   /** Machines whose replica said it does not hold this installed plugin's code (never a guess: a machine that did not say is not here). */
   codeMissing?: readonly string[]
   /** The plugin is picked on `host` but runs here: that machine cannot run it, or did not answer for the lease (backend-runner.ts). */
@@ -222,7 +224,8 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const ownReason = (key: string): string | null => (key !== input.formerLeader && !(input.strict && input.homeKeepers?.includes(key)) && input.ownRefusal ? input.ownRefusal.replace(/\.$/, '') : null)
   const refusedWords = (key: string): string => { const why = ownReason(key); return why ? `${name} cannot run there: ${why}` : `${name} runs only where Walnut runs in this version` }
   const codeGone = (key: string) => placesBackend && !!input.codeMissing?.includes(key)
-  const accepted = (key: string) => !placesBackend || (!refusalFor(key) && !codeGone(key))
+  const noPermit = placesBackend && !!input.noPermit
+  const accepted = (key: string) => !placesBackend || (!refusalFor(key) && !codeGone(key) && !noPermit)
 
   // The hold outlives the experiment (backend-record.ts): a plugin it holds runs only there.
   const held = input.heldBy
@@ -258,6 +261,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       const why = !h ? 'which is not one of Walnut\'s machines'
         : !fits(h) ? `which ${missingRequires(requires, h.tags).some((w) => notReported(h, w)) ? `has not said it has ${needs}` : `lacks ${needs}`}`
           : codeGone(chosen) ? `but its code is not on ${labelOf(chosen)}`
+            : noPermit ? `but ${noPermitReason(name)}`
             : placesBackend && refusalFor(chosen) ? `but ${refusedWords(chosen).replace(/^./, (c) => c.toLowerCase())}`
             : `but ${name} cannot run there`
       help = `Set to run on ${labelOf(chosen)}, ${why}: choose another machine.`
@@ -399,6 +403,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     if (silent.length && silent.length === missing.length) detail = `Has not said yet whether it has ${listWords(silent)}`
     else if (missing.length) detail = `${os ? `${os}: ` : ''}needs ${listWords(missing)}`
     else if (codeGone(h.key)) detail = `${os ? `${os}: ` : ''}Its code is not on ${h.label}`
+    else if (noPermit) detail = `${os ? `${os}: ` : ''}${noPermitReason(name)}`
     else if (!accepted(h.key)) detail = `${os ? `${os}: ` : ''}${refusedWords(h.key)}`
     else {
       enabled = true

@@ -110,6 +110,11 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
       if (why) return { ok: false, why: `${name} cannot run on ${label?.trim() || check.host}: it runs with ${otherName}, and ${otherName} cannot run there: ${why.replace(/\.$/, '')}. Nothing was copied.` }
     }
   }
+  // A placement counts its sends through this leader's write permission (backend-leader-sends.ts): with none to count against,
+  // every send from that machine would be refused, so the pick is refused now, with that said (review round 3, N2).
+  if (check.where !== 'leader' && await (await import('../../core/plugins/backend-leader-sends.js')).placementLacksPermit(group.includes(pluginId) ? group : [pluginId, ...group])) {
+    return { ok: false, why: (await import('../../core/plugins/backend-placement.js')).noPermitRefusal(name, label?.trim() || check.host) }
+  }
   // Back to the leader, after it wrote a credential of its own there: refused, nothing copied.
   // The whole group moves back with it, so a plugin of the group that wrote a credential there holds the move too.
   if (check.where === 'leader') {

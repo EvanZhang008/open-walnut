@@ -83,6 +83,7 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     refusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'home'),
     ownRefusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'own'),
     ...(where.own ? { placedOwn: true } : {}),
+    ...(await (await import('../../core/plugins/backend-leader-sends.js')).placementLacksPermit(loader.pluginPlacementGroup(registry, pluginId)) ? { noPermit: true } : {}),
     ...(strict ? { strict: true, homeKeepers: keepers } : {}),
     ...(strict ? await codeGapOf(pluginId, hostServer) : {}),
     placedOn,
