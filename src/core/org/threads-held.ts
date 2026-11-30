@@ -17,6 +17,7 @@
  * No word comparison picks or orders a line. The readers (threadsHeldFor, createdAnswerFor) never throw.
  */
 import type { Task } from '../types.js';
+import { registerMemoryHolder, stringCharsOf } from '../observability/memory-ledger.js';
 import type { OrgThread, ThreadState, ThreadWriter } from './threads-model.js';
 
 /** One open thread as the texts show it; `task`: the task below (or named) that holds it. */
@@ -229,7 +230,22 @@ export function createdAnswer(newId: string, rows: readonly HeldRow[], line: boo
 
 /** The threads below shown on a node, read at most once per this long (a send to a busy node reads them on every message). */
 const BELOW_TTL_MS = 30_000;
-const belowCache = new Map<string, { at: number; rows: Awaited<ReturnType<typeof import('./thread-popup.js').poppedThreadsFor>> }>();
+const belowCache = new Map<string, { at: number; chars: number; rows: Awaited<ReturnType<typeof import('./thread-popup.js').poppedThreadsFor>> }>();
+/** Lets go of every read older than its 30 s: a node that stopped getting messages holds nothing. */
+function dropStaleBelow(now: number): void {
+  for (const [id, hit] of belowCache) if (now - hit.at >= BELOW_TTL_MS) belowCache.delete(id);
+}
+registerMemoryHolder({
+  name: 'threads-held.below',
+  // At most 200 nodes' threads below, each kept 30 s; their texts at two bytes a char.
+  budgetBytes: 8 * 1024 * 1024,
+  read: () => {
+    dropStaleBelow(Date.now());
+    let chars = 0;
+    for (const hit of belowCache.values()) chars += hit.chars;
+    return { entries: belowCache.size, chars };
+  },
+});
 
 /** The threads below as its Threads list them for him: those that wait on him, and the results its own threads carry (the route's read). */
 async function belowOf(nodeId: string, own: readonly OrgThread[], now: number): Promise<ReadonlyArray<OrgThread & { owner?: { task_id: string; title: string } }>> {
@@ -242,7 +258,8 @@ async function belowOf(nodeId: string, own: readonly OrgThread[], now: number): 
     const view = await (await import('./threads-store.js')).nodeView(nodeId, own);
     rows = view.carried.length ? [...popped, ...await popup.carriedRows(view.carried, popped)] : popped;
   }
-  belowCache.set(nodeId, { at: now, rows });
+  dropStaleBelow(now);
+  belowCache.set(nodeId, { at: now, chars: stringCharsOf(rows), rows });
   if (belowCache.size > 200) belowCache.delete(belowCache.keys().next().value as string);
   return rows;
 }

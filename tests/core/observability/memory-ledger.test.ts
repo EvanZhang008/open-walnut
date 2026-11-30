@@ -323,10 +323,11 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
       import('../../../src/core/org/threads-sync.js'),
       import('../../../src/core/session-tracker.js'),
       import('../../../src/core/task-manager.js'),
+      import('../../../src/core/org/threads-held.js'),
     ]);
     expect(memoryHolderNames()).toEqual(expect.arrayContaining([
       'session-history.parsed', 'session-changes.diffs', 'acp-history.folds', 'threads.texts',
-      'session-tracker.store', 'task-manager.store',
+      'session-tracker.store', 'task-manager.store', 'threads-held.below',
     ]));
     // Raising a cache's cap past this total is a decision, made here, not a side effect.
     const total = readMemoryHolders().filter((r) => !r.name.startsWith('test.')).reduce((n, r) => n + r.budgetBytes, 0);
