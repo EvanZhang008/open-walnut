@@ -36,6 +36,22 @@ html .open-walnut-fullscreen:has(.session-history[data-review-sidebar="open"]) {
   --fullscreen-review-grow: calc(var(--review-col-w, 300px) + 20px);
   --fullscreen-side: max(var(--fullscreen-gutter), calc(min(calc(var(--fullscreen-area) * 0.1), calc((var(--fullscreen-area) - 960px) / 2)) - var(--fullscreen-review-grow) / 2));
 }
+/* A session sheet laid out in the page row while it shows (hooks/useSheetInHost.ts): the same box
+   as above, from the row's place in the window (--sheet-host-*), but `absolute`, not `fixed`. A
+   fixed sheet that opened a split beside its chat left the chat's old tiles (about 62 MB a time)
+   held by the Mac app's process until it quit (2026-11-29, 2 GB). The boxes between the sheet and
+   the row are static meanwhile, so none of them contains or clips it. The mark is rendered with the
+   full-screen class, so no layout ever sees this sheet fixed. */
+html .main-content-row .open-walnut-fullscreen[data-sheet-in-host] {
+  position: absolute !important;
+  top: calc(var(--fullscreen-gutter) - var(--sheet-host-top, 0px));
+  bottom: calc(var(--fullscreen-gutter) - var(--sheet-host-bottom, 0px));
+  left: calc(var(--fullscreen-left, 0px) + var(--fullscreen-side) - var(--sheet-host-left, 0px));
+  right: calc(var(--fullscreen-side) - var(--sheet-host-right, 0px));
+}
+[data-sheet-static] {
+  position: static !important;
+}
 html .open-walnut-fullscreen-backdrop {
   left: var(--fullscreen-left, 0px);
 }

@@ -249,5 +249,9 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
   // sets its own `visibility: visible` would otherwise paint over the other page.
   const fullscreenClass = shownFullscreen ? (away ? ' open-walnut-fullscreen open-walnut-fullscreen-away' : ' open-walnut-fullscreen') : '';
 
-  return { isFullscreen, shownFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop };
+  // Shown full screen on this page, in the page itself: not hidden away on another page, and not
+  // inside a plugin's box, whose own rule keeps the sheet within the box (plugin-bounds.css).
+  const fullscreenInPage = shownFullscreen && !away && !inPluginBox;
+
+  return { isFullscreen, shownFullscreen, fullscreenInPage, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop };
 }

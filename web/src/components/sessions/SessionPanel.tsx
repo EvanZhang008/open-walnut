@@ -153,6 +153,7 @@ import { transferPlusAction } from '../transfer/transfer-plus-action';
 import { useCanOpenTransfer } from '../transfer/transfer-events';
 import { usePhoneBarSlot, usePhoneLayerWithBar, scrollToLatestTurnStart } from './phone-session-layer';
 import { isPhoneLayout, usePhoneLayout } from '@/hooks/usePhoneLayout';
+import { useSheetInHost } from '@/hooks/useSheetInHost';
 import { useHomeTaskTitleForSession } from '@/components/tasks/phone-row-behavior';
 import { PhoneSessionHeaderRows } from './PhoneSessionHeaderRows';
 import { createPortal } from 'react-dom';
@@ -673,7 +674,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   // Full screen of the tab: it stays across a trip to another page (useFullscreen), and
   // is kept as this panel's place, so the panel showing it after a remount is full screen again.
   const sheetAt = useSheetPlace(viewPlace, sessionId);
-  const { isFullscreen, shownFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: sheetAt, phoneLayer: !!(phoneLayer || phoneHostSlot) });
+  const { isFullscreen, shownFullscreen, fullscreenInPage, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: sheetAt, phoneLayer: !!(phoneLayer || phoneHostSlot) });
   // What the panel shows beside its chat, kept for this place (panel-view.ts).
   const panelView = usePanelView(sheetAt);
   const { activeView, setActiveView, fileViewTarget: keptFileTarget, setFileViewTarget, webRequest, setWebRequest, inboxLetterId, setInboxLetterId, terminalDock, setTerminalDock, panelApp, setPanelApp } = panelView;
@@ -703,6 +704,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
   // its scrollbar stops at it (session-scroll-glass.css). Off, the composer is
   // not measured and the scroller ends where it starts.
   const panelRef = useRef<HTMLDivElement>(null);
+  // Laid out in the page row while it shows, never on the window (useSheetInHost: a fixed sheet's
+  // split leaked the chat's old tiles in the Mac app).
+  const sheetOnPhone = usePhoneLayout();
+  const sheetInHost = fullscreenInPage && !sheetOnPhone;
+  useSheetInHost(panelRef, sheetInHost);
   const glassHeaderRef = useHeightVar(panelRef, '--sp-header-h');
   // Experiment chat_glass_edges: the chat scrolls on behind glass chrome at both ends. Never on a
   // phone layer, whose composer stays in flow above its keyboard, and only in an engine with
@@ -3328,6 +3334,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
       <div
         className={`session-panel${fullscreenClass}${splitOpen ? ' is-changed-open' : ''}${unread && !plainChat ? ' session-panel-unread' : ''}${inset ? ' session-panel-inset' : ''}${plainChat ? ' is-plain-chat' : ''}${(phoneLayer || phoneHostSlot) && phoneBar.phone ? ' is-phone-layer' : ''}${hostHeader ? ' has-host-header' : ''}${glassChat ? ' is-glass-chat' : ''}${glassChat && treeSplit.barShown && !treeGrid && !splitOpen ? ' has-glass-bar' : ''}`}
         data-session-id={sessionId}
+        // Rendered with the full-screen class in one commit (useSheetInHost: never a layout without it).
+        data-sheet-in-host={sheetInHost ? '' : undefined}
         ref={panelRef}
         // The panel the user last pointed into is "the current session" for
         // actions taken outside any panel (a task row's "Quote in session").

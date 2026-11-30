@@ -143,7 +143,7 @@ describe('a phone layer keeps the desktop fullscreen place without drawing over 
     expect(source).not.toMatch(/peek\.open\b|peekOpen\(|openPeekFromChat/);
     const ownerReads = source.split('\n').map((line) => line.trim()).filter((line) => /\bisFullscreen\b/.test(line));
     expect(ownerReads).toEqual([
-      'const { isFullscreen, shownFullscreen, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: sheetAt, phoneLayer: !!(phoneLayer || phoneHostSlot) });',
+      'const { isFullscreen, shownFullscreen, fullscreenInPage, enterFullscreen, exitFullscreen, fullscreenClass, FullscreenBackdrop } = useFullscreen({ keepAcrossRoutes: true, place: sheetAt, phoneLayer: !!(phoneLayer || phoneHostSlot) });',
       'if (isFullscreen || !splitOpen || isPhoneLayout() || fullscreenPlace() === sheetAt) return;',
       '}, [isFullscreen, splitOpen, sheetAt, setActiveView, setFileViewTarget]);',
       'if (!phoneWidth && !isFullscreen) {',

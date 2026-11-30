@@ -94,6 +94,18 @@ async function goHome(page: Page): Promise<void> {
 async function expand(panel: Locator): Promise<void> {
   await panel.getByRole('button', { name: 'Expand session to full screen' }).click()
   await expect(panel).toHaveClass(FS)
+  // A plugin's sheet stays inside its box (plugin-bounds.css): it never takes the page row's
+  // in-row layout (useSheetInHost), whose rule would outrank the box's and lay it out past the clip.
+  const inBox = await panel.evaluate((el) => {
+    const box = el.closest('.plugin-bounds')
+    if (!box) return 'inside' // a home column: the row's layout is its own
+    if (el.hasAttribute('data-sheet-in-host')) return 'took the row layout'
+    const a = el.getBoundingClientRect()
+    const b = box.getBoundingClientRect()
+    const fits = a.left >= b.left - 1 && a.top >= b.top - 1 && a.right <= b.right + 1 && a.bottom <= b.bottom + 1
+    return fits ? 'inside' : `sheet ${[a.left, a.top, a.right, a.bottom].map(Math.round)} box ${[b.left, b.top, b.right, b.bottom].map(Math.round)}`
+  })
+  expect(inBox).toBe('inside')
 }
 
 async function shot(page: Page, name: string): Promise<void> {
