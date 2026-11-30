@@ -68,9 +68,25 @@ export function parsePluginSendOpId(opId: string): { pluginId: string; sendId: s
  * runs every 10 s, a load or an unload gets at most BACKEND_STEP_MS, and a margin) on its own clock, then runs the plugin here. One constant for both sides.
  */
 export const INSTALLED_PLUGIN_LEASE_MS = 60_000
-export const INSTALLED_PLUGIN_LEASE_SLACK_MS = 45_000
+
+/** How often a machine's plugin module checks its lease (replica/plugin-backends.ts). */
+export const LEASE_CHECK_TICK_MS = 10_000
 
 /** A load or an unload of a machine's plugins that takes longer is given up (the lease check is never held by one). */
 export const BACKEND_STEP_MS = 20_000
+
+/** What stays between the machine's worst-case stop and the leader's earliest takeover. */
+export const LEASE_MARGIN_MS = 15_000
+
+/**
+ * The latest a machine's installed plugin stops after the leader's last word reached it: the lease counts from that
+ * word (replica/leader-lease.ts `heardAt`, not from the look that still found the leader inside the quiet window), its
+ * check comes every tick, and an unload takes at most one step.
+ */
+export const REPLICA_STOP_WORST_MS = INSTALLED_PLUGIN_LEASE_MS + LEASE_CHECK_TICK_MS + BACKEND_STEP_MS
+
+/** What the leader waits beyond the lease before it runs the plugin itself: the machine's tick and unload, and the margin. */
+export const INSTALLED_PLUGIN_LEASE_SLACK_MS = LEASE_CHECK_TICK_MS + BACKEND_STEP_MS + LEASE_MARGIN_MS
+
 /** A plugin the lease stopped waits this long after the leader is heard again, for the leader's current spec to arrive. */
 export const RELINK_SETTLE_MS = 15_000

@@ -46,7 +46,7 @@ import type { HandedOverCredentials } from '../core/plugins/credential-overlay.j
 import { onlyConfigKeys, withoutConfigKeys } from '../core/plugins/credential-places.js'
 import { deepMerge } from '../core/hooks/settings.js'
 import { WALNUT_HOME } from '../constants.js'
-import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, RELINK_SETTLE_MS } from '../lib/plugin-backend-names.js'
+import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, LEASE_CHECK_TICK_MS, RELINK_SETTLE_MS } from '../lib/plugin-backend-names.js'
 import { withDeadline } from '../lib/with-deadline.js'
 
 export interface PluginLoadRequest {
@@ -97,6 +97,11 @@ export interface HostPluginBackendsDeps {
    * Absent: always heard.
    */
   linked?(): boolean
+  /**
+   * The wall time (ms) the leader last spoke (replica/leader-lease.ts heardAt). While it is heard, the lease counts from
+   * that time, not from the look: the daemon calls a silent tunnel connected for the whole quiet window. Absent: the look's time.
+   */
+  heardAt?(): number | null
   /**
    * How many views of the leader's state this machine took while the leader was heard, ever. A plugin the
    * lease stopped is not started again by the spec the daemon cached before the link broke (the leader may
@@ -175,7 +180,14 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
 
   /** Whether the link to the leader has been down for the lease, on whichever clock shows more. */
   function leaseOut(): boolean {
-    if (deps.linked?.() ?? true) { heardAt = { mono: clock(), wall: wall() }; return false }
+    if (deps.linked?.() ?? true) {
+      // From the leader's real last word when the view says it (never later than now); else from this look.
+      const said = deps.heardAt?.() ?? null
+      const lastWall = said !== null && said <= wall() ? said : wall()
+      const candidate = { mono: clock() - (wall() - lastWall), wall: lastWall }
+      if (candidate.wall >= heardAt.wall || deps.heardAt === undefined) heardAt = candidate
+      return false
+    }
     return Math.max(clock() - heardAt.mono, wall() - heardAt.wall) > INSTALLED_PLUGIN_LEASE_MS
   }
 
@@ -364,7 +376,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     return busy
   }
 
-  const timer = setInterval(() => { void look() }, deps.tickMs ?? 10_000)
+  const timer = setInterval(() => { void look() }, deps.tickMs ?? LEASE_CHECK_TICK_MS)
   timer.unref?.()
 
   function report(): Record<string, PluginBackendReport> | null {

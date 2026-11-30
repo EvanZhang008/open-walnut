@@ -18,7 +18,7 @@ import { _forgetBackendRecordForTesting } from '../../../src/core/plugins/backen
 import { startHostPluginBackends } from '../../../src/replica/plugin-backends.js'
 import { createLeaderLease } from '../../../src/replica/leader-lease.js'
 import type { FollowerView } from '../../../src/host-server/daemon-link.js'
-import { INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS } from '../../../src/lib/plugin-backend-names.js'
+import { BACKEND_STEP_MS, INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS, LEASE_CHECK_TICK_MS, LEASE_MARGIN_MS, REPLICA_STOP_WORST_MS } from '../../../src/lib/plugin-backend-names.js'
 
 const roots: string[] = []
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-two-sides-')); roots.push(d); return d }
@@ -29,7 +29,7 @@ const STEP = 5_000
 async function machines(o: { daemonLinkOnly?: boolean } = {}) {
   _forgetBackendRecordForTesting()
   const t = { now: 1_700_000_000_000 }
-  const tunnel = { up: true, cutAt: 0 }
+  const tunnel = { up: true, cutAt: 0, silent: false }
   const leaderRuns = new Set<string>(['p'])
   const running = new Set<string>()
   const overlaps: string[] = []
@@ -40,7 +40,7 @@ async function machines(o: { daemonLinkOnly?: boolean } = {}) {
     view: () => ({
       at: t.now,
       view: {
-        holder: 'primary', backup: false, primaryConnected: tunnel.up, primaryHeardAgoMs: tunnel.up ? 0 : t.now - tunnel.cutAt,
+        holder: 'primary', backup: false, primaryConnected: tunnel.up || tunnel.silent, primaryHeardAgoMs: tunnel.up ? 0 : t.now - tunnel.cutAt,
         takeoverMs: 30_000, quietMs: 30_000, settings: {}, walnutId: 'w', home: '/h', epoch: 1, bridge: { connected: false, companion: null },
       } as unknown as FollowerView,
     }),
@@ -69,6 +69,7 @@ async function machines(o: { daemonLinkOnly?: boolean } = {}) {
     tickMs: 3_600_000,
     // `daemonLinkOnly`: what the wiring read before the review, this server's own link to its daemon (always up).
     linked: o.daemonLinkOnly ? () => true : lease.heard,
+    ...(o.daemonLinkOnly ? {} : { heardAt: lease.heardAt }),
     viewSeq: lease.viewSeq,
     clock: () => t.now,
     wall: () => t.now,
@@ -105,7 +106,9 @@ async function machines(o: { daemonLinkOnly?: boolean } = {}) {
     await runner.look()
     sample()
   }
-  return { t, tunnel, leaderRuns, running, overlaps, runner, replica, step, placed, cut: () => { tunnel.up = false; tunnel.cutAt = t.now }, rejoin: () => { tunnel.up = true; for (const cb of listeners) cb() } }
+  return { t, tunnel, leaderRuns, running, overlaps, runner, replica, step, placed, cut: () => { tunnel.up = false; tunnel.cutAt = t.now },
+    /** A cut that sends no close: the daemon still counts its tunnel connected, and only the time since the leader last spoke grows. */
+    cutSilently: () => { tunnel.up = false; tunnel.silent = true; tunnel.cutAt = t.now }, rejoin: () => { tunnel.up = true; for (const cb of listeners) cb() } }
 }
 
 describe('an installed plugin and a cut tunnel between its machine and the leader', () => {
@@ -157,5 +160,36 @@ describe('an installed plugin and a cut tunnel between its machine and the leade
     expect(m.leaderRuns.has('p')).toBe(true)
     expect(m.running.has('p')).toBe(true)
     expect(m.overlaps.length).toBeGreaterThan(0)
+  })
+
+  // Review round 3, N4: the replica counts the lease from the leader's real last word, not from the look that still found
+  // the leader inside the quiet window, so a silent partition cannot make it stop later than the leader's takeover.
+  it('a cut that sends no close: the machine stops within the lease of the last word, long before the leader runs it, never both', async () => {
+    const m = await machines()
+    for (let i = 0; i < 4; i++) await m.step()
+    m.cutSilently()
+    const cutAt = m.t.now
+    let stoppedAt = -1
+    let leaderAt = -1
+    for (let i = 0; i < 40; i++) {
+      await m.step()
+      if (!m.running.has('p') && stoppedAt < 0) stoppedAt = m.t.now - cutAt
+      if (m.leaderRuns.has('p') && leaderAt < 0) leaderAt = m.t.now - cutAt
+    }
+    expect(stoppedAt).toBeGreaterThan(0)
+    expect(stoppedAt).toBeLessThanOrEqual(INSTALLED_PLUGIN_LEASE_MS + STEP)
+    expect(leaderAt).toBeGreaterThanOrEqual(INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS)
+    expect(leaderAt - stoppedAt).toBeGreaterThanOrEqual(LEASE_MARGIN_MS)
+    expect(m.overlaps).toEqual([])
+  })
+
+  it('the leader\'s earliest takeover is later than the machine\'s worst-case stop by a stated margin, from the same constants', () => {
+    // The machine: the lease from the last word, its check every tick, and an unload of at most one step.
+    expect(REPLICA_STOP_WORST_MS).toBe(INSTALLED_PLUGIN_LEASE_MS + LEASE_CHECK_TICK_MS + BACKEND_STEP_MS)
+    // The leader: the lease plus the slack, from the first failed look.
+    expect(INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS - REPLICA_STOP_WORST_MS).toBeGreaterThanOrEqual(LEASE_MARGIN_MS)
+    expect(LEASE_MARGIN_MS).toBeGreaterThan(0)
+    // The slack is built from those parts, not set beside them.
+    expect(INSTALLED_PLUGIN_LEASE_SLACK_MS).toBe(LEASE_CHECK_TICK_MS + BACKEND_STEP_MS + LEASE_MARGIN_MS)
   })
 })

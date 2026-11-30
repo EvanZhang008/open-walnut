@@ -7280,6 +7280,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         unload: async () => { await stopPluginSyncPolling(); await disposeLoadedPlugins(registry) },
         dataDir: (id) => path.join(WALNUT_HOME, 'plugin-data', id),
         linked: lease.heard,
+        heardAt: lease.heardAt,
         viewSeq: lease.viewSeq,
         builtin: isBuiltinPluginId,
         records: () => getPluginLifecycleRecords(registry),

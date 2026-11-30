@@ -12,6 +12,12 @@ import { leaderHeard } from './presence.js'
 export interface LeaderLease {
   /** The leader was heard lately. */
   heard(): boolean
+  /**
+   * The wall time (ms) the leader last spoke, as the daemon's view says it (the view's time minus how long ago it heard the
+   * leader), or null with no usable view. The lease counts from it: a silent cut (no close sent) leaves the daemon
+   * calling its tunnel connected until the quiet window ends, and the look that found it so is not when the leader spoke.
+   */
+  heardAt(): number | null
   /** How many views were taken while the leader was heard, ever. */
   viewSeq(): number
   stop(): void
@@ -21,5 +27,10 @@ export function createLeaderLease(link: Pick<FollowerLink, 'view' | 'on'>, now: 
   let seq = 0
   const heard = () => leaderHeard({ view: link.view(), now: now() })
   const off = link.on('view', () => { if (heard()) seq += 1 })
-  return { heard, viewSeq: () => seq, stop: () => { if (typeof off === 'function') off() } }
+  const heardAt = (): number | null => {
+    const view = link.view()
+    const v = view?.view
+    return view && v && typeof v.primaryHeardAgoMs === 'number' ? view.at - v.primaryHeardAgoMs : null
+  }
+  return { heard, heardAt, viewSeq: () => seq, stop: () => { if (typeof off === 'function') off() } }
 }
