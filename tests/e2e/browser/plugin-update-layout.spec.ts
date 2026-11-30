@@ -267,6 +267,7 @@ test('(N2-1)(N2-2)(N2-6)(N2-10) an Update flips in one frame, costs one reload, 
  * Chromium and `oklab(l a b / a)` or `rgba()` elsewhere; css-color.ts reads every one.
  */
 const alphaOf = (value: string): number => cssColorToRgba(value)[3]
+const rgbOf = (value: string): number[] => cssColorToRgba(value).slice(0, 3).map(Math.round)
 
 const styleOf = (target: Locator) => target.evaluate((el) => {
   const cs = getComputedStyle(el)
@@ -337,7 +338,7 @@ test('(N2-5)(N2-7)(N2-8)(N2-11) disabled Update reads off in both themes; hover,
     // Off, the off grey (--btn-off-fill): a tint of the same text colour, 8% in both themes, so in dark
     // it sits under the live key's 18% and the off words keep 4.5:1 on it (2026-11-29 review).
     expect(alphaOf(dead.background), `${theme}: disabled has the off key's tint (${dead.background})`).toBeCloseTo(0.08, 3)
-    expect(dead.background.replace(/\/ [\d.]+\)$/, ''), `${theme}: the same text colour as the live tint`).toBe(live.background.replace(/\/ [\d.]+\)$/, ''))
+    expect(rgbOf(dead.background), `${theme}: the same text colour as the live tint (${dead.background}, ${live.background})`).toEqual(rgbOf(live.background))
     await page.getByTestId('plugin-version-acme-tracker').screenshot({ path: path.join(SHOT_DIR, `disabled-update-${theme.toLowerCase()}.png`) })
     await backToApps(page)
   }
