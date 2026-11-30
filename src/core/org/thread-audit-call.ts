@@ -14,6 +14,7 @@
  */
 import crypto from 'node:crypto';
 import { log } from '../../logging/index.js';
+import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
 
 /** The send source of the check's notes and the usage source of its calls (org-enabled.ts ORG_OFF_BLOCKED_SOURCES, task-wait-resume.ts). */
 export const THREAD_AUDIT_SOURCE = 'thread-audit';
@@ -45,19 +46,19 @@ export async function auditRead(read: AuditRead, c: { system: string; input: str
     if (ambientTestRun() || backgroundAiDisabled()) return { text: null, called: false, ms: 0 };
   }
   const started = Date.now();
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: AwakeTimer | undefined;
   try {
     const call = seam ? seam(c.input) : (async () => (await (await import('../fast-model-call.js')).callFastModel({
       system: c.system, input: c.input, source: THREAD_AUDIT_SOURCE, taskId: c.taskId, directMs: c.directMs ?? DIRECT_MS, maxTokens: c.maxTokens ?? 2048,
       ...(c.capMs ? { capMs: c.capMs } : {}),
     })).text)();
     // A read a write waits on gives up at its cap on every channel, a test's seam included.
-    const text = c.capMs ? await Promise.race([call, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('the read timed out')), c.capMs); })]) : await call;
+    const text = c.capMs ? await Promise.race([call, new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(new Error('the read timed out')), c.capMs!).unref(); })]) : await call;
     return { text, called: true, ms: Date.now() - started };
   } catch (err) {
     log.task.debug('thread audit: no answer from the model, the check goes on without it', { taskId: c.taskId, read, error: err instanceof Error ? err.message : String(err) });
     return { text: null, called: true, ms: Date.now() - started };
   } finally {
-    if (timer) clearTimeout(timer);
+    timer?.clear();
   }
 }

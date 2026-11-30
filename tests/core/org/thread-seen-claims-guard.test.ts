@@ -41,7 +41,7 @@ const TIME_RULE: Record<string, { calls: number; decides: string }> = {
 
 /** Each file that writes a thread through updateThread: its calls, how many pass `unseen`, and why the others need not. */
 const WRITES: Record<string, { calls: number; unseen: number; why: string }> = {
-  'core/org/threads-store.ts': { calls: 4, unseen: 2, why: 'patchThread and writeOwnThreads pass it; the dry run before a hand to the user and a new thread\'s first state carry no known mark or close' },
+  'core/org/threads-store.ts': { calls: 5, unseen: 2, why: 'patchThread and writeOwnThreads pass it; the dry runs before a hand to the user and before a reword of a card waiting on him (card-whole.ts), and a new thread\'s first state, carry no known mark or close' },
   'core/org/thread-ack.ts': { calls: 1, unseen: 0, why: 'his own Acknowledge, by the human' },
   'core/org/thread-answered-check.ts': { calls: 1, unseen: 0, why: 'sets state answered only' },
 }
