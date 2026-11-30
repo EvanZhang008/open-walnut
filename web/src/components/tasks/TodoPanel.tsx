@@ -7993,7 +7993,10 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   const [overrideRowDrawn, setOverrideRowDrawn] = useState(false);
   useLayoutEffect(() => {
     const drawn = !isSearchMode && overrideOnlyIds.size > 0 && [...overrideOnlyIds].some(rowShownInPanel);
-    setOverrideRowDrawn((was) => (was === drawn ? was : drawn));
+    // Only on a change: this runs after every commit, and a setter called with the value it
+    // already holds still draws the panel again about every other commit (20 status writes
+    // drew it 30 times; tests/web/every-commit-effect-setter-ratchet.test.ts).
+    if (drawn !== overrideRowDrawn) setOverrideRowDrawn(drawn);
   });
   const emptyBeside: ShownPastFilters | undefined = overrideRowDrawn ? (overrideCreated ? 'created' : 'opened') : undefined;
   // A stable ref callback: an inline one is detached (set to null) on every commit,
