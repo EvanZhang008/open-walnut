@@ -35,7 +35,7 @@ const OTHER = `Wait for the dry season ${STAMP}`
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
-test.use({ video: { mode: 'on', size: { width: 1280, height: 800 } }, viewport: { width: 1280, height: 800 } })
+test.use({ video: 'on', viewport: { width: 1280, height: 800 } })
 
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 

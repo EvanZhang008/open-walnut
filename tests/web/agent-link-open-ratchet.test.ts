@@ -84,6 +84,8 @@ const SURFACES: Record<string, 'hook' | 'fallback' | 'renderer'> = {
   'components/board/TaskBoardPane.tsx': 'renderer',
   'components/board/BoardStatusView.tsx': 'renderer',
   'components/org/OrgTaskRail.tsx': 'renderer',
+  // A task's Needs you that is its thread's (the thread's card, or its words while the thread is read): AgentText from its task.
+  'components/org/ThreadAskCard.tsx': 'renderer',
   // Action needed lines (a task row, a session's strip, a VP's Threads): each place that mounts it is listed.
   'components/actions/ActionNeeded.tsx': 'renderer',
   // The strip's folded line: its first question through AgentText, opened from its task's session (taskTextSource).
