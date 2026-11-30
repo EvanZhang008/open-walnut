@@ -4,6 +4,7 @@
  * thread where it is kept (useOpenThread, the way every link to a thread opens), who merged it and
  * when. Nothing to act on: no Acknowledge, no reply box, no Snooze, no Reopen (its messages are in
  * the thread it went into). Its close key folds it to one line, as every card's does (thread-fold.tsx).
+ * Its own id follows its title for a developer who keeps hidden lines on screen (ThreadIdMark), as on every card.
  */
 import type { OrgThread } from '@/api/org-threads';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -12,6 +13,7 @@ import { whoDid } from './closed-reason';
 import { useOpenThread } from './open-thread';
 import { threadBadge } from './thread-badge';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
+import { ThreadIdMark } from './ThreadIdMark';
 
 export function MergedThreadRow({ t, node, name, tasks, now, listed = true, foldable = true }: {
   t: OrgThread; node: string | undefined; name: string; tasks: ReadonlyArray<{ id: string; title: string }>; now: number; listed?: boolean; foldable?: boolean;
@@ -26,6 +28,7 @@ export function MergedThreadRow({ t, node, name, tasks, now, listed = true, fold
     <li className={`org-thread is-closed is-merged${foldable ? ' has-close' : ''}`} data-testid="org-thread" data-peek-row="" data-thread-id={t.id} data-state="closed" data-merged-into={into.id}>
       {foldable && <NoticeClose onClose={fold.fold} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       <span className="org-thread-title wn-title" data-testid="org-thread-title">{t.title}</span>
+      <ThreadIdMark id={t.id} />
       <p className="org-thread-merged" data-testid="org-thread-closed">
         Merged into{' '}
         {where
