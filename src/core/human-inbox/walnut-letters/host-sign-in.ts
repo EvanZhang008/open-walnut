@@ -4,6 +4,7 @@
  * generic step stands in when config names none.
  */
 import type { ByLang, LetterLang } from './languages.js';
+import { heldByAlert } from './alert-held.js';
 import { letterKind } from './kind.js';
 
 export interface HostSignInParams {
@@ -97,5 +98,10 @@ export const HOST_SIGN_IN = letterKind<HostSignInParams>({
     { hosts: [{ label: 'Dev box', error: 'Permission denied (publickey)' }], key: {} },
     { hosts: [{ label: 'Dev box' }], key: { keyFile: '~/.ssh/id_devbox' } },
   ],
-  stillNeeded: { none: 'host-auth-alert.ts archives it itself once a host of its episode connects again, or every host of it left Settings' },
+  // host-auth-alert.ts archives it once a host of its episode connects again, or every host of it
+  // left Settings; a letter open again after that (an agent's turn on it) is settled here.
+  stillNeeded: heldByAlert('hostAuth', ['cert'], {
+    en: 'The host connects again (or left Settings): nothing waits on this letter any more.',
+    zh: '主机已重新连上（或已从设置里移除），这封信不用再处理了。',
+  }),
 });

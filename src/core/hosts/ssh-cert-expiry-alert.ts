@@ -140,6 +140,13 @@ export interface CertExpiryAlert {
    * if a fresh sign-in is still refused.
    */
   letterGone: (letterId: string) => Promise<void>
+  /**
+   * Its state holds this letter now (the episode's letter, or its op key while a send is pending).
+   * The letter sweep's and agentReply's rule for a letter that archives itself
+   * (walnut-letters/alert-held.ts). Waits on the state's load only, never on the queue: an
+   * addTurn of this alert's own step asks it.
+   */
+  holdsLetter: (ref: { id: string; op?: string }) => Promise<boolean>
   stop: () => void
 }
 
@@ -384,6 +391,11 @@ export function createCertExpiryAlert(deps: CertExpiryAlertDeps): CertExpiryAler
     start: () => arm(FIRST_CHECK_MS),
     check,
     episode: async () => { await chain; await loaded; return episode },
+    holdsLetter: async (ref) => {
+      await loaded
+      // A fresh sign-in that still works archived the letter: nothing waits on it (joinLetter agrees).
+      return !!episode && !episode.signInWorks && (episode.letterId === ref.id || (!!ref.op && episode.opKey === ref.op))
+    },
     joinLetter: (hosts, error, opts = {}) => serial(async () => {
       await loaded
       if (await handedOff('ahead')) return null

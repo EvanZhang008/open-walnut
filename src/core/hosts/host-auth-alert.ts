@@ -190,6 +190,13 @@ export interface HostAuthAlert {
    * has no letter any more, and a login still failing gets its own (or waits on an owner).
    */
   unjoin: (letterId: string, opts?: { renewed?: boolean }) => Promise<void>
+  /**
+   * Its state holds this letter now (an episode's letter, its own or the certificate letter it joined, or its op key while a send is pending).
+   * The letter sweep's and agentReply's rule for a letter that archives itself
+   * (walnut-letters/alert-held.ts). Waits on the state's load only, never on the queue: an
+   * addTurn of this alert's own step asks it.
+   */
+  holdsLetter: (ref: { id: string; op?: string }) => Promise<boolean>
   stop: () => void
 }
 
@@ -410,6 +417,10 @@ export function createHostAuthAlert(deps: HostAuthAlertDeps): HostAuthAlert {
     observe,
     check,
     openLetterIds: async () => { await chain; return [...episodes.values()].flatMap((e) => (e.letterId ? [e.letterId] : [])) },
+    holdsLetter: async (ref) => {
+      await loaded
+      return [...episodes.values()].some((e) => e.letterId === ref.id || (!!ref.op && e.opKey === ref.op))
+    },
     loginLetterFor: async (hosts, sinceMs) => {
       await loaded
       await Promise.all([...sending.values()])

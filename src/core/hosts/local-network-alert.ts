@@ -93,6 +93,13 @@ export interface LocalNetworkAlert {
   check: () => Promise<LocalNetworkVerdict | null>
   /** The open episode, or null. */
   episode: () => Promise<LocalNetworkEpisode | null>
+  /**
+   * Its state holds this letter now (the episode's letter, or its op key while a send is pending).
+   * The letter sweep's and agentReply's rule for a letter that archives itself
+   * (walnut-letters/alert-held.ts). Waits on the state's load only, never on the queue: an
+   * addTurn of this alert's own step asks it.
+   */
+  holdsLetter: (ref: { id: string; op?: string }) => Promise<boolean>
   stop: () => void
 }
 
@@ -240,6 +247,10 @@ export function createLocalNetworkAlert(deps: LocalNetworkAlertDeps): LocalNetwo
     start: () => { if (!timer) arm(FIRST_CHECK_MS) },
     check,
     episode: async () => { await loaded; await chain; return episode ? { ...episode } : null },
+    holdsLetter: async (ref) => {
+      await loaded
+      return !!episode && (episode.letterId === ref.id || (!!ref.op && episode.opKey === ref.op))
+    },
     stop: () => { stopped = true; if (timer) clearTimer(timer); timer = null },
   }
 }

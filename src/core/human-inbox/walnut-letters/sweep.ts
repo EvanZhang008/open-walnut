@@ -11,16 +11,16 @@
  */
 import { log } from '../../../logging/index.js';
 import type { Task } from '../../types.js';
+import type { LetterRecord } from '../types.js';
 import { walnutLetterLanguage } from './languages.js';
 import type { StillNeededContext } from './kind.js';
 import { kindOfLetter } from './registry.js';
 import { retiredKindOf } from './retired.js';
 
-export async function settleUnneededWalnutLetters(now = Date.now()): Promise<Array<{ id: string; reason: string }>> {
-  const { listLetters, settleLettersWhere } = await import('../store.js');
-  const open = (await listLetters({ archived: false })).letters.filter((l) => !l.answered && !l.archived);
+/** What a kind's check reads: the letter language, the time, and each task once per pass. */
+async function stillNeededContext(now: number): Promise<StillNeededContext> {
   const tasks = new Map<string, Promise<Task | undefined>>();
-  const ctx: StillNeededContext = {
+  return {
     lang: await walnutLetterLanguage(),
     now,
     task: (id) => {
@@ -32,6 +32,29 @@ export async function settleUnneededWalnutLetters(now = Date.now()): Promise<Arr
       return t;
     },
   };
+}
+
+/**
+ * Why nobody needs this Walnut letter any more (its kind's check, in the letter language), or null
+ * while it may still be needed, its kind has no check, or the check failed. agentReply asks it
+ * before reopening an archived letter: a turn on a letter whose matter is over goes on its thread
+ * and leaves it archived (2026-11-29, a renewed certificate's letter back in the inbox).
+ */
+export async function walnutLetterDoneReason(letter: LetterRecord, now = Date.now()): Promise<string | null> {
+  const rule = kindOfLetter(letter)?.stillNeeded;
+  if (!rule || !('check' in rule)) return null;
+  try {
+    return await rule.check(letter, await stillNeededContext(now));
+  } catch (err) {
+    log.notif.warn('human-inbox: a Walnut letter check failed; kept', { letterId: letter.id, error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
+}
+
+export async function settleUnneededWalnutLetters(now = Date.now()): Promise<Array<{ id: string; reason: string }>> {
+  const { listLetters, settleLettersWhere } = await import('../store.js');
+  const open = (await listLetters({ archived: false })).letters.filter((l) => !l.answered && !l.archived);
+  const ctx = await stillNeededContext(now);
   const reasons = new Map<string, string>();
   for (const letter of open) {
     // A kind Walnut sends no more (retired.ts): what it asked about is not raised with the user now.

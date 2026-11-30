@@ -119,6 +119,31 @@ describe('(c) every kind says how Walnut knows it is no longer needed', () => {
   }
 })
 
+describe('(c) a letter that says it archives itself has the check that keeps the promise', () => {
+  // 2026-11-29: a certificate letter said "this letter archives itself once a renewed certificate is
+  // in place"; it was archived on renewal, an agent's turn on it put it back in the inbox, and it
+  // stayed there until it was closed by hand: its kind had `none`, so the sweep never looked again
+  // and agentReply had nothing to ask. A kind whose words promise this needs a `check`, which the
+  // sweep (walnut-letters/sweep.ts) and agentReply (store.ts) both run.
+  const EN = /\barchives? (?:this letter )?(?:by )?itself\b|\barchived (?:automatically|by itself)\b|\bcloses (?:by )?itself\b/i
+  // "auto-archive" / "auto-close" in Chinese, escaped (no Han in test source).
+  const ZH = /\u81ea\u52a8(?:\u5f52\u6863|\u5173\u95ed)/
+  const promising = WALNUT_LETTER_KINDS.filter((kind) => kind.samples.some((sample) => LETTER_LANGUAGES.some((lang) => {
+    const r = kind.render(lang, sample)
+    const all = [r.subject, r.markdown, r.text ?? ''].join('\n')
+    return lang === 'zh' ? ZH.test(all) || EN.test(all) : EN.test(all)
+  }))).map((k) => k.id).sort()
+  it('finds the kinds that promise it at all', () => {
+    for (const id of ['host-sign-in', 'local-network-blocked', 'ssh-cert-expiry']) expect(promising).toContain(id)
+  })
+  for (const id of promising) {
+    it(id, () => {
+      const rule = WALNUT_LETTER_KINDS.find((k) => k.id === id)!.stillNeeded
+      expect('check' in rule, `${id} tells the user its letter archives itself: give it a stillNeeded.check (walnut-letters/alert-held.ts for a host alert's letter)`).toBe(true)
+    })
+  }
+})
+
 describe('Walnut\'s own words on a letter\'s record follow the letter language too', () => {
   // 2026-11-02 review: the reason a completion settles a decision letter, and the away thread's
   // "needs your answer" turn, were English for a user whose letters are Chinese.

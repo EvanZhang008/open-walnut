@@ -4,6 +4,7 @@
  * Settings. One letter per episode, marked `local-network-blocked:<episode>`.
  */
 import type { ByLang } from './languages.js';
+import { heldByAlert } from './alert-held.js';
 import { letterKind } from './kind.js';
 import { pointInTime } from '../../time-words.js';
 
@@ -66,5 +67,10 @@ export const LOCAL_NETWORK_BLOCKED = letterKind<LocalNetworkBlockedParams>({
     return { subject: w.subject, markdown: [w.cannot, w.fix(p), p === 'Walnut' ? w.cause : w.causeOwn(p), w.seen(letterTime(firstSeenAt))].join('\n\n') };
   },
   samples: [{ firstSeenAt: Date.UTC(2026, 10, 3, 9, 30) }, { firstSeenAt: Date.UTC(2026, 10, 3, 9, 30), program: 'walnut-darwin-arm64' }],
-  stillNeeded: { none: 'local-network-alert.ts archives it itself once Walnut reaches the local network again, or after a day with no blocked check' },
+  // local-network-alert.ts archives it once Walnut reaches the local network again, or after a day
+  // with no blocked check; a letter open again after that (an agent's turn on it) is settled here.
+  stillNeeded: heldByAlert('localNetwork', [], {
+    en: 'Walnut reaches the local network again (or saw no block for a day): nothing waits on this letter any more.',
+    zh: 'Walnut 已重新连上局域网（或一天内没再被拦），这封信不用再处理了。',
+  }),
 });

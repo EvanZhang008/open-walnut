@@ -1010,6 +1010,15 @@ export async function agentReply(id: string, input: AgentReplyInput, opts: { qui
       }
     }
   }
+  // An archived Walnut letter whose matter is over (its kind's check, walnut-letters/sweep.ts) takes
+  // the turn on its thread and stays archived: 2026-11-29, an agent's correction on a certificate
+  // letter archived on renewal put it back in the inbox, unread, until it was closed by hand. Asked
+  // before the lock: a check may read tasks or an alert. Under the lock it holds only for a letter
+  // still archived.
+  const before = (await readStore(INBOX_DIR)).letters.find((l) => l.id === id);
+  const staysDone = before?.archived
+    ? await (await import('./walnut-letters/sweep.js')).walnutLetterDoneReason(before).catch(() => null)
+    : null;
   // The turn index names the body file, so it has to be assigned under the lock.
   let bodyFileToWrite: string | null = null;
   const record = await withWriteLock(() => withStore((store) => {
@@ -1038,14 +1047,19 @@ export async function agentReply(id: string, input: AgentReplyInput, opts: { qui
       const refs = letterCheck.taskRefs([...new Set([...(letter.taskRefs ?? []), ...letterCheck.taskRefs(opts.taskRefs)])]);
       if (refs.length) letter.taskRefs = refs;
     }
-    setReadFlag(letter, false);
-    setArchivedFlag(letter, false);
+    if (staysDone && letter.archived) {
+      log.notif.info('human-inbox: agent turn on a letter whose matter is over; it stays archived', { letterId: letter.id, why: staysDone });
+    } else {
+      setReadFlag(letter, false);
+      setArchivedFlag(letter, false);
+    }
     return { ...letter };
   }));
   if (bodyFileToWrite && richSource !== null) await commitBodySource(bodyFileToWrite, richSource);
 
   log.notif.info('human-inbox: agent replied', { letterId: id, turns: record.thread.length });
-  emitLetterEvent(record, 'reply', truncatePreview(text), opts.quiet === true);
+  // A turn on a letter that stayed archived (staysDone) buzzes nobody.
+  emitLetterEvent(record, 'reply', truncatePreview(text), opts.quiet === true || record.archived === true);
   return record;
 }
 

@@ -7,6 +7,7 @@
  * step is the user's own words from config `ssh_login_hint`, inserted as given.
  */
 import type { ByLang, LetterLang } from './languages.js';
+import { heldByAlert } from './alert-held.js';
 import { letterKind } from './kind.js';
 
 export interface SshCertExpiryParams {
@@ -140,5 +141,10 @@ export const SSH_CERT_EXPIRY = letterKind<SshCertExpiryParams>({
     { hosts: ['Dev box', 'Build host', 'GPU box'], expiresAt: Date.UTC(2026, 10, 4, 15, 52), now: Date.UTC(2026, 10, 4, 15, 20) },
     { hosts: ['Dev box', 'Build host'], expiresAt: Date.UTC(2026, 10, 10, 16, 4), now: Date.UTC(2026, 10, 10, 16, 5), expired: true, error: 'Permission denied (publickey).' },
   ],
-  stillNeeded: { none: 'ssh-cert-expiry-alert.ts archives it itself once a renewed certificate is in place, or its hosts left Settings' },
+  // ssh-cert-expiry-alert.ts archives it once a renewed certificate is in place, or its hosts left
+  // Settings; a letter open again after that (an agent's turn on it) is settled here.
+  stillNeeded: heldByAlert('cert', ['hostAuth'], {
+    en: 'The certificate is renewed (or its hosts left Settings): nothing waits on this letter any more.',
+    zh: '证书已续期（或相关主机已从设置里移除），这封信不用再处理了。',
+  }),
 });
