@@ -240,8 +240,9 @@ export function CalendarAccounts({ heading }: { heading?: string } = {}) {
               label="Show external calendar events"
               htmlFor="calendar-enabled"
               // Its machine away: this one's own platform is beside the point, the row names that
-              // machine, and the switch keeps showing the choice while it rests (calendar-away.tsx).
-              help={unsupported && !away ? unsupportedWhy : accountsHelp}
+              // machine and says it is away, and the switch keeps showing the choice while it rests
+              // (calendar-away.tsx): the same fact the Runs on row and the calendar page say.
+              help={unsupported && !away ? unsupportedWhy : away ? `${accountsHelp} ${away.words}` : accountsHelp}
               state={unsupported && !away ? 'warning' : undefined}
               error={enabled.error ?? undefined}
               data-testid="calendar-enabled-row"

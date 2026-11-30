@@ -85,7 +85,7 @@ describe('plugin jobs routes', () => {
       expect(refused.status).toBe(400)
       expect(refused.data).toEqual({
         code: 'backend_placement_refused',
-        error: 'Jira cannot run on Dev box (devbox): its settings and credentials are not on that machine, and putting them there means copying them, which is your own decision. Nothing was copied.',
+        error: 'Jira cannot run on Dev box (devbox): Jira\'s settings and sign-in are not there, and putting them there means copying them, which is your own decision. Nothing was copied.',
       })
       // A built-in whose writes to the person's accounts the leader does not count yet stays here.
       const mail = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'oldmac' })
@@ -96,7 +96,7 @@ describe('plugin jobs routes', () => {
       // in this test server (nothing set up for it), so nothing runs it until oldmac does: the words
       // follow where it really stands (plugin-jobs-routes.ts runsHere; Calendar, which runs here, below).
       const taken = await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: 'oldmac' })
-      expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: 'Saved. Waiting for oldmac, which is not answering; until then nothing runs Jira.', backendMore: expect.stringMatching(/^Its sign-in renews there as usual; if its sign-in changes there \(another account, a new password, or signed out\), the new one is only on oldmac, and Jira then runs only there until you sign it in here again\.$/) } })
+      expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: 'Saved. Jira waits for oldmac, which is not answering.', backendMore: expect.stringMatching(/^Its sign-in renews there as usual; if its sign-in changes there \(another account, a new password, or signed out\), the new one is only on oldmac, and Jira then runs only there until you sign it in here again\.$/) } })
       // Its sign-in changed on the old machine (that machine's report said so): moving it back here
       // is refused, and nothing is copied.
       const record = await import('../../src/core/plugins/backend-record.js')
@@ -150,13 +150,17 @@ describe('plugin jobs routes', () => {
       await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
       const automatic = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '' })
       expect(automatic.status).toBe(200)
-      // One short line by where it stands: Old Mac does not answer here, and this server, which runs it
-      // now, keeps running it until Old Mac does (backend-runner.ts): the same fact the row reads.
-      expect(automatic.data.backend).toBe('Saved. Waiting for Old Mac, which is not answering; until then it runs here.')
+      // One short line by where it stands: Old Mac does not answer here, and this server, though it keeps
+      // Calendar running until Old Mac does (backend-runner.ts), lacks macOS and reads no calendar: it
+      // waits for Old Mac. The row reads the same facts (runs-on-view.ts; 2026-11-30 review, blocker 1).
+      expect(automatic.data.backend).toBe('Saved. Calendar waits for Old Mac, which is not answering.')
+      const row = await api('GET', '/api/plugin-runtime/calendar/runs-on')
+      expect(row.data.away?.words).toBe('Old Mac is not answering.')
+      expect(row.data.facts).toMatchObject({ picked: 'oldmac', readable: false, there: 'away' })
       const here = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '__local__' })
       expect(here.status).toBe(200)
       expect(here.data).toMatchObject({ pluginId: 'calendar', runOn: '__local__' })
-      expect(here.data.backend).toBe('Saved as Automatic: this machine lacks what it needs. Waiting for Old Mac, which is not answering; until then it runs here.')
+      expect(here.data.backend).toBe('Saved as Automatic: this machine lacks what it needs. Calendar waits for Old Mac, which is not answering.')
       expect(here.data.backendMore).toMatch(/ To keep it off Old Mac, turn \S.* off\.$/)
     } finally {
       await fs.rm(facts, { force: true })

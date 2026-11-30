@@ -38,8 +38,13 @@ describe('the Runs on row', () => {
     expect(v.placedElsewhere).toBe(true)
   })
 
-  it('1c: the menu says a pick of this machine counts as Automatic, and how to keep it off Home Mac (backend-placement.ts placementReceipt)', () => {
-    expect(runsOnView(input()).menuNote).toBe('Choosing cloud-box counts as Automatic: it lacks macOS. To keep it off Home Mac, turn Calendar off.')
+  it('1c: the menu says why Walnut\'s own machine has no row, and how to keep the plugin off Home Mac, naming no choice it lacks', () => {
+    expect(runsOnView(input()).menuNote).toBe('cloud-box is not listed: it lacks macOS. To keep Calendar off Home Mac, turn it off.')
+    // Remote Hosts' own name for it reads as a sentence's subject and inside one.
+    const thisComputer = { ...cloudBox, label: 'This computer' }
+    const named = runsOnView(input({ hosts: [thisComputer, homeMac, homePc] }))
+    expect(named.menuNote).toBe('This computer is not listed: it lacks macOS. To keep Calendar off Home Mac, turn it off.')
+    expect(named.help.text).toBe('Needs macOS, which this computer lacks. Runs on Home Mac, where Walnut ran before it moved.')
     // A plugin this machine can run: Automatic is here, so no such line.
     expect(runsOnView(input({ plugin: imap, placedOn: null, automaticOn: null })).menuNote).toBeNull()
   })
@@ -145,7 +150,32 @@ describe('the Runs on row', () => {
     const v = runsOnView(input({ liveThere: false, reportStands: false }))
     expect(v.button.label).toBe('Home Mac (automatic)')
     expect(v.help.text).toBe('Home Mac is not answering.')
-    expect(v.away).toEqual({ host: 'home-mac', label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering' })
+    expect(v.away).toEqual({ host: 'home-mac', label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering', settingsSave: false })
+    // Automatic is picked, and says it waits for Home Mac rather than that Home Mac is in use.
+    expect(option(v, '')).toMatchObject({ picked: true, detail: 'Uses Home Mac once it answers, because cloud-box lacks macOS' })
+    expect(v.facts).toEqual({ picked: 'home-mac', runsNow: null, readable: false, there: 'away' })
+  })
+
+  it('away while this server keeps Calendar running but lacks macOS: still away, the three facts kept apart (2026-11-30 review, blocker 1)', () => {
+    // The leader runs it meanwhile (backend-runner.ts), but a Linux machine reads no macOS calendar.
+    const v = runsOnView(input({ liveThere: false, reportStands: false, runsHereNow: true }))
+    expect(v.help.text).toBe('Home Mac is not answering.')
+    expect(v.away).toEqual({ host: 'home-mac', label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering', settingsSave: true })
+    expect(v.facts).toEqual({ picked: 'home-mac', runsNow: '__local__', readable: false, there: 'away' })
+    expect(option(v, '').detail).toBe('Uses Home Mac once it answers, because cloud-box lacks macOS')
+    // Picked on Home Mac by hand: no "In use" on it while it does not run it.
+    const chosen = runsOnView(input({ chosen: 'home-mac', liveThere: false, reportStands: false, runsHereNow: true }))
+    expect(option(chosen, 'home-mac').detail).toBe('macOS. Stays here if Walnut moves')
+    expect(chosen.away?.words).toBe('Home Mac is not answering.')
+    // Answers but does not run it yet: it waits for Home Mac to start it.
+    const starting = runsOnView(input({ liveThere: false, reportStands: true, runsHereNow: true }))
+    expect(starting.facts.there).toBe('starting')
+    expect(option(starting, '').detail).toBe('Uses Home Mac once it runs Calendar, because cloud-box lacks macOS')
+    // Back: it runs there, and every view reads it so.
+    const back = runsOnView(input({ runsHereNow: false }))
+    expect(back.away).toBeNull()
+    expect(back.facts).toEqual({ picked: 'home-mac', runsNow: 'home-mac', readable: true, there: 'running' })
+    expect(option(back, '').detail).toBe('In use: Home Mac, because cloud-box lacks macOS')
   })
 
   it('away while this server runs it meanwhile: nothing rests, and the line says it runs here for now', () => {
@@ -154,6 +184,13 @@ describe('the Runs on row', () => {
     expect(v.away).toBeNull()
     expect(v.help.text).toBe('Home Mac is not answering, so Jira runs here for now.')
     expect(v.placedElsewhere).toBe(true)
+    expect(v.facts).toEqual({ picked: 'home-mac', runsNow: '__local__', readable: true, there: 'away' })
+  })
+
+  it('a machine that cannot be picked says why in the one phrase the refusal uses (backend-placement.ts settingsNotThereWords)', () => {
+    const studio = { ...homeMac, key: 'studio', label: 'Studio Mac' }
+    const v = runsOnView(input({ hosts: [cloudBox, homeMac, studio, homePc] }))
+    expect(option(v, 'studio')).toMatchObject({ enabled: false, detail: 'macOS: Calendar\'s settings and sign-in are not there', dot: null })
   })
 
   it('away while it answers but does not run it: its own reason', () => {

@@ -38,6 +38,12 @@ import { HOST_SERVER_POLL_MS } from '../host-server/manager-types.js'
 
 export const LEADER_HOST = '__local__'
 
+/** Why a machine that has what a plugin needs still cannot run it: one phrase, the same everywhere
+    (this refusal, and the row's help and its menu: runs-on-view.ts). Nothing is copied there. */
+export function settingsNotThereWords(pluginName: string): string {
+  return `${pluginName}'s settings and sign-in are not there`
+}
+
 /** What a host's replica reports per plugin backend (replica/plugin-backends.ts). */
 export interface PluginBackendReport {
   state: 'live' | 'not-loaded'
@@ -71,7 +77,7 @@ export function checkBackendPlacement(o: { pluginName: string; host: string; hos
   const label = o.hostLabel?.trim() && o.hostLabel.trim() !== host ? `${o.hostLabel.trim()} (${host})` : host
   return {
     ok: false,
-    why: `${o.pluginName} cannot run on ${label}: its settings and credentials are not on that machine, and putting them there means copying them, which is your own decision. Nothing was copied.`,
+    why: `${o.pluginName} cannot run on ${label}: ${settingsNotThereWords(o.pluginName)}, and putting them there means copying them, which is your own decision. Nothing was copied.`,
   }
 }
 
@@ -127,19 +133,21 @@ export type PlacedNow = 'running' | 'starting' | 'away'
 
 /**
  * The receipt of a placement on the machine that led before, worded by where the plugin really stands
- * (`now`) and whether this machine runs it meanwhile (`runsHere`: it runs here now, and the leader
- * keeps running it until that machine reports it live, backend-runner.ts; false: it does not run here,
- * held from boot or off, so nothing runs it meanwhile).
+ * (`now`) and whether this machine does its work meanwhile (`runsHere`: it runs here now and this
+ * machine has what it needs, the view's facts (runs-on-view.ts); the leader keeps running it until that
+ * machine reports it live, backend-runner.ts. false: held from boot, or this machine lacks what it
+ * needs, so it waits for that machine).
  * `automatic`: placed there with no pick, since it needs what this machine lacks (backendPlaceOf):
  * `'none'` for Automatic, `'this-machine'` for a pick of this machine, which then counts as Automatic
  * (design 1b; review of the Automatic commit, A2): the only way to keep it off that machine is to
  * turn it off. The detail is what a sign-in there does.
  */
 export function placementReceipt(pluginName: string, host: string, o: { now: PlacedNow; runsHere: boolean; automatic?: 'none' | 'this-machine' }): BackendReceipt {
-  const meanwhile = o.runsHere ? `until then it runs here` : `until then nothing runs ${pluginName}`
+  // Here meanwhile only where this machine does its work (runs-on-view.ts facts); else it waits.
   const where = o.now === 'running' ? `${pluginName} runs on ${host}.`
-    : o.now === 'starting' ? `Waiting for ${host} to start ${pluginName}; ${meanwhile}.`
-      : `Waiting for ${host}, which is not answering; ${meanwhile}.`
+    : o.runsHere
+      ? o.now === 'starting' ? `Waiting for ${host} to start ${pluginName}; until then it runs here.` : `Waiting for ${host}, which is not answering; until then it runs here.`
+      : o.now === 'starting' ? `${pluginName} waits for ${host} to start it.` : `${pluginName} waits for ${host}, which is not answering.`
   const saved = o.automatic === 'this-machine' ? 'Saved as Automatic: this machine lacks what it needs.' : 'Saved.'
   const off = o.automatic === 'this-machine' ? ` To keep it off ${host}, turn ${pluginName} off.` : ''
   return { words: `${saved} ${where}`, more: `${placedSignInWords(host, pluginName)}${off}` }

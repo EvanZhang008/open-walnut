@@ -41,7 +41,7 @@ describe('placement check', () => {
     const refused = checkBackendPlacement({ pluginName: 'Calendar', host: 'devbox', hostLabel: 'Dev box', formerLeader: 'oldmac' })
     expect(refused).toEqual({
       ok: false,
-      why: 'Calendar cannot run on Dev box (devbox): its settings and credentials are not on that machine, and putting them there means copying them, which is your own decision. Nothing was copied.',
+      why: 'Calendar cannot run on Dev box (devbox): Calendar\'s settings and sign-in are not there, and putting them there means copying them, which is your own decision. Nothing was copied.',
     })
     // With no switch behind this leader, no other machine holds the plugin's settings.
     expect(checkBackendPlacement({ pluginName: 'Calendar', host: 'oldmac', formerLeader: null }).ok).toBe(false)
@@ -49,12 +49,12 @@ describe('placement check', () => {
     // a sign-in there does (review round 2, N1; review of the Runs on row, 2).
     const sign = 'Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on Old Mac, and Calendar then runs only there until you sign it in here again.'
     expect(placementReceipt('Calendar', 'Old Mac', { now: 'away', runsHere: true })).toEqual({ words: 'Saved. Waiting for Old Mac, which is not answering; until then it runs here.', more: sign })
-    expect(placementReceipt('Calendar', 'Old Mac', { now: 'away', runsHere: false, automatic: 'none' }).words).toBe('Saved. Waiting for Old Mac, which is not answering; until then nothing runs Calendar.')
-    expect(placementReceipt('Calendar', 'Old Mac', { now: 'starting', runsHere: false }).words).toBe('Saved. Waiting for Old Mac to start Calendar; until then nothing runs Calendar.')
+    expect(placementReceipt('Calendar', 'Old Mac', { now: 'away', runsHere: false, automatic: 'none' }).words).toBe('Saved. Calendar waits for Old Mac, which is not answering.')
+    expect(placementReceipt('Calendar', 'Old Mac', { now: 'starting', runsHere: false }).words).toBe('Saved. Calendar waits for Old Mac to start it.')
     expect(placementReceipt('Calendar', 'Old Mac', { now: 'running', runsHere: false }).words).toBe('Saved. Calendar runs on Old Mac.')
     // A pick of this machine counts as Automatic, and the way to keep it off there is named (A2).
     const mine = placementReceipt('Calendar', 'Old Mac', { now: 'away', runsHere: false, automatic: 'this-machine' })
-    expect(mine.words).toBe('Saved as Automatic: this machine lacks what it needs. Waiting for Old Mac, which is not answering; until then nothing runs Calendar.')
+    expect(mine.words).toBe('Saved as Automatic: this machine lacks what it needs. Calendar waits for Old Mac, which is not answering.')
     expect(mine.more).toBe(`${sign} To keep it off Old Mac, turn Calendar off.`)
     for (const r of [mine, placementReceipt('Calendar', 'Old Mac', { now: 'starting', runsHere: true })]) expect(r.words).not.toMatch(/handed-over home/)
     // Signed in here again: what changes, in one line.

@@ -65,15 +65,18 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     expect(v.options.find((o) => o.key === 'home-pc')?.detail).toBe('Windows: needs macOS')
     // This machine (Linux in the test container) lacks macOS, so Automatic places it on Home Mac, the
     // machine that led before (backend-runner.ts whereBackendRuns), which does not answer here. No
-    // runner holds it in this test server, so it still runs here: nothing rests, and the line says so.
+    // runner holds it in this test server, so it still runs here, but a Linux machine reads no macOS
+    // calendar: it is away, and every view says so (2026-11-30 review, blocker 1). Its own settings
+    // (hiding) still save, as this server runs it.
     if (process.platform !== 'darwin') {
       expect(v.state).toBe('automatic')
       expect(v.button.label).toBe('Home Mac (automatic)')
-      expect(v.options[0]?.detail).toMatch(/^In use: Home Mac, because \S+ lacks macOS$/)
+      expect(v.options[0]?.detail).toBe('Uses Home Mac once it answers, because this computer lacks macOS')
       expect(v.placedElsewhere).toBe(true)
-      expect(v.away).toBeNull()
-      expect(v.help.text).toBe('Home Mac is not answering, so Calendar runs here for now.')
-      expect(v.menuNote).toMatch(/^Choosing \S+ counts as Automatic: it lacks macOS\. To keep it off Home Mac, turn Calendar off\.$/)
+      expect(v.away).toEqual({ host: 'home-mac', label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering', settingsSave: true })
+      expect(v.help.text).toBe('Home Mac is not answering.')
+      expect(v.facts).toEqual({ picked: 'home-mac', runsNow: '__local__', readable: false, there: 'away' })
+      expect(v.menuNote).toBe('This computer is not listed: it lacks macOS. To keep Calendar off Home Mac, turn it off.')
     }
   })
 
@@ -101,14 +104,20 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     expect(v.state).toBe('automatic')
   })
 
-  it('chosen: Home Mac, which is not answering (no host here answers): the row says this server runs it meanwhile', async () => {
+  it('chosen: Home Mac, which is not answering (no host here answers): the row says what this server does meanwhile', async () => {
     await writeConfig({ on: true, extra: 'plugin_jobs:\n  calendar:\n    run_on: home-mac\n' })
     const v = await view('calendar')
     expect(v.state).toBe('chosen')
     expect(v.button.label).toBe('Home Mac')
-    // Not held here (no runner in this test server), it runs here meanwhile: nothing rests.
-    expect(v.away).toBeNull()
-    expect(v.help.text).toBe('Home Mac is not answering, so Calendar runs here for now.')
+    // Not held here (no runner in this test server), it runs here meanwhile: on a Mac that does its
+    // work, so nothing rests; on Linux it reads no calendar, so it is away.
+    if (process.platform === 'darwin') {
+      expect(v.away).toBeNull()
+      expect(v.help.text).toBe('Home Mac is not answering, so Calendar runs here for now.')
+    } else {
+      expect(v.away?.words).toBe('Home Mac is not answering.')
+      expect(v.help.text).toBe('Home Mac is not answering.')
+    }
   })
 
   it('the hold: its sign-in changed on Home Mac, the row offers Sign in here, and that route clears it', async () => {
@@ -131,7 +140,7 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
       const held = await view('calendar')
       // It stays on Home Mac either way: the line says why, and there is no key (it would change nothing).
       if (process.platform !== 'darwin') {
-        expect(held.hold?.words).toMatch(/^Its sign-in changed on Home Mac, and Calendar stays there: \S+ lacks macOS\.$/)
+        expect(held.hold?.words).toBe('Its sign-in changed on Home Mac, and Calendar stays there: this computer lacks macOS.')
         expect(held.hold?.action).toBeNull()
       }
       const automatic = held.options.find((o) => o.key === '')!

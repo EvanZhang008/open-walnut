@@ -15,6 +15,7 @@ const base = (pluginId: string) => `/api/plugin-runtime/${encodeURIComponent(plu
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null);
 const STATES = ['automatic', 'chosen', 'misfit', 'choose', 'none'] as const;
+const THERE = ['running', 'starting', 'away'] as const;
 
 /** The view, or null for an answer this page cannot read (an older server, a row that does not apply). */
 export function readRunsOnView(raw: unknown): RunsOnView | null {
@@ -34,6 +35,9 @@ export function readRunsOnView(raw: unknown): RunsOnView | null {
   }
   const away = obj(r.away);
   const hold = obj(r.hold);
+  // The three facts every view reads alike (picked, runs where, can do its work); an older server
+  // that sends none reads as nothing known.
+  const facts = obj(r.facts);
   return {
     pluginId,
     applies: true,
@@ -46,11 +50,19 @@ export function readRunsOnView(raw: unknown): RunsOnView | null {
     button: { label: str(button.label) ?? '', disabled: button.disabled === true },
     help: { text: str(help.text) ?? '', tone: help.tone === 'warning' ? 'warning' : null },
     options,
-    away: away && str(away.host) ? { host: str(away.host)!, label: str(away.label) ?? str(away.host)!, words: str(away.words) ?? '', needs: str(away.needs) ?? '' } : null,
+    away: away && str(away.host) ? {
+      host: str(away.host)!, label: str(away.label) ?? str(away.host)!, words: str(away.words) ?? '', needs: str(away.needs) ?? '', settingsSave: away.settingsSave === true,
+    } : null,
     hold: hold && str(hold.host) ? {
       host: str(hold.host)!, label: str(hold.label) ?? str(hold.host)!, words: str(hold.words) ?? '', action: str(hold.action), actionTitle: str(hold.actionTitle) ?? '',
     } : null,
     menuNote: str(r.menuNote),
+    facts: {
+      picked: str(facts?.picked),
+      runsNow: str(facts?.runsNow),
+      readable: facts?.readable === true,
+      there: THERE.includes(facts?.there as typeof THERE[number]) ? facts!.there as typeof THERE[number] : null,
+    },
     needs: str(r.needs),
   };
 }

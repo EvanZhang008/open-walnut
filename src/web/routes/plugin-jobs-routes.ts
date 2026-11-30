@@ -60,10 +60,14 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   if (!refusal && !pluginBackendPlaceable(registry, pluginId)) return null
   const record = getPluginLifecycleRecords(registry).find((r) => r.id === pluginId)
   const name = record?.name ?? pluginId
-  // Whether it runs here until that machine does: the leader keeps running a placed plugin until its
-  // host reports it live (backend-runner.ts), so it does whenever it runs here now; the row reads the
-  // same fact (plugin-runs-on-route.ts runsHereNow). Held from boot, nothing runs it meanwhile.
-  const runsHere = record?.state === 'active'
+  // Whether it does its work here until that machine does, read as the row reads it (the view's
+  // facts, plugin-runs-on-route.ts): the leader keeps running a placed plugin until its host reports
+  // it live (backend-runner.ts), but that does the work only where this machine has what it needs.
+  // Not read in time: the lifecycle alone, as before.
+  const { readRunsOnView } = await import('./plugin-runs-on-route.js')
+  const read = await readRunsOnView(pluginId, 2_000).catch(() => null)
+  const facts = read && read !== 'late' ? read.facts : null
+  const runsHere = facts ? facts.runsNow === '__local__' && facts.readable : record?.state === 'active'
   const label = runOn ? config.hosts?.[runOn]?.label : undefined
   const former = formerLeaderHost()
   const check = checkBackendPlacement({ pluginName: name, host: runOn, ...(label ? { hostLabel: label } : {}), formerLeader: former })

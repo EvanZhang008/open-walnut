@@ -13,7 +13,7 @@
  * says so, and offers Try again.
  * A plugin with jobs adds where its jobs stand when that is not "running" (the jobs view's line).
  */
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { SettingsGroup, SettingsNotice, SettingsRow } from '@/components/settings/SettingsSection';
 import { SettingsButton } from '@/components/settings/inputs/SettingsButton';
 import { MachinePicker } from '@/components/hosts/MachinePicker';
@@ -38,6 +38,15 @@ export function PluginRunsOnGroup({ pluginId, pluginName, jobsLine }: {
   const signInWhyId = useId();
   // The key of the hold says what it does the moment the pointer or the focus is on it (hover-tip.ts).
   useEffect(() => { if (view?.hold?.action) installHoverTip(); }, [view?.hold?.action]);
+  // A receipt tells where the plugin stood when it was given: once the facts it read move (the machine
+  // answers again, starts it, or goes away), it is old news and goes; the row says where it stands now.
+  const factsNow = view?.facts ? JSON.stringify(view.facts) : '';
+  const saidOn = useRef<string | null>(null);
+  useEffect(() => {
+    if (!said || busy) { saidOn.current = null; return; }
+    if (saidOn.current === null) saidOn.current = factsNow;
+    else if (saidOn.current !== factsNow) setSaid(null);
+  }, [said, busy, factsNow]);
   if (!view && status !== 'failed') return null;
 
   const receive = (kind: 'info' | 'success', answer: RunsOnReceipt) => {

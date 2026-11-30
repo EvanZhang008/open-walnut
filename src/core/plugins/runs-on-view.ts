@@ -16,6 +16,7 @@
  * Every sentence the row, its menu and the plugin's own rows (Calendar's Accounts) show is here.
  */
 import { missingRequires } from './plugin-requires.js'
+import { settingsNotThereWords, type PlacedNow } from './backend-placement.js'
 
 export const RUNS_ON_LOCAL = '__local__'
 
@@ -63,6 +64,24 @@ export interface RunsOnInput {
 
 export type RunsOnState = 'automatic' | 'chosen' | 'misfit' | 'choose' | 'none'
 
+/**
+ * The three facts every view of a plugin's place reads alike (the row, its menu, a pick's receipt,
+ * Calendar's pages; 2026-11-30 review, blocker 1): which machine is picked, which one runs its
+ * backend now, and whether that one can do the plugin's work (it has what the plugin needs). A
+ * plugin this server keeps running while its machine is away, on a machine that lacks what it
+ * needs, runs here but reads nothing: nothing does its work, and that is "away".
+ */
+export interface RunsOnFacts {
+  /** The machine it is picked for (the stored choice, else where Automatic puts it), or null: nowhere fits. */
+  picked: string | null
+  /** The machine that runs its backend now (a host key or `__local__`), or null: nothing runs it. */
+  runsNow: string | null
+  /** The machine that runs it can do its work. */
+  readable: boolean
+  /** Placed on another machine: whether that one runs it, answers but does not run it yet, or does not answer. */
+  there: PlacedNow | null
+}
+
 export interface RunsOnOption {
   /** '' for Automatic, else a host key. */
   key: string
@@ -92,16 +111,22 @@ export interface RunsOnView {
   button: { label: string; disabled: boolean }
   help: { text: string; tone: 'warning' | null }
   options: RunsOnOption[]
-  /** The machine it runs on does not run it now, and nothing runs it meanwhile: what needs it rests. */
-  away: { host: string; label: string; words: string; needs: string } | null
+  /**
+   * The machine it runs on does not run it now, and nothing here does its work meanwhile: what needs
+   * it rests. `settingsSave`: this server runs it meanwhile (it lacks what the plugin needs, so it
+   * reads nothing), so Walnut's own settings for it (hiding an event or a calendar) still save; else
+   * nothing runs it and they rest too.
+   */
+  away: { host: string; label: string; words: string; needs: string; settingsSave: boolean } | null
   /**
    * Its sign-in changed on another machine, so it runs only there. `action`: the key that runs it
    * here again with this machine's own sign-in (null where it stays there anyway: this machine lacks
    * what it needs); `actionTitle`: what that key does, for its tip and a screen reader.
    */
   hold: { host: string; label: string; words: string; action: string | null; actionTitle: string } | null
-  /** A line under the menu's rows: what a pick of this machine means when it counts as Automatic. */
+  /** A line under the menu's rows: why Walnut's own machine has no row, when it lacks what it needs. */
   menuNote: string | null
+  facts: RunsOnFacts
   /** For the plugin's own rows that need the machine (Calendar's Accounts), when it cannot work yet. */
   needs: string | null
 }
@@ -152,7 +177,9 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const name = plugin.name
   const chosen = input.chosen && input.chosen.trim() && input.chosen.trim() !== RUNS_ON_LOCAL ? input.chosen.trim() : null
   const local = hosts.find((h) => h.local)
-  const localLabel = local?.label ?? 'this machine'
+  // Its name inside a sentence: "This computer" (Remote Hosts' own name for it) reads "this computer".
+  const localLabel = !local ? 'this machine' : /^This /.test(local.label) ? `this ${local.label.slice(5)}` : local.label
+  const LocalLabel = local && /^This /.test(local.label) ? local.label : localLabel
   const byKey = new Map(hosts.map((h) => [h.local ? RUNS_ON_LOCAL : h.key, h] as const))
   const labelOf = (key: string) => byKey.get(key)?.label ?? key
   const fits = (h: RunsOnHost | undefined) => !!h && missingRequires(requires, h.tags).length === 0
@@ -188,7 +215,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       const why = !h ? 'which is not one of Walnut\'s machines'
         : !fits(h) ? `which ${missingRequires(requires, h.tags).some((w) => notReported(h, w)) ? `has not said it has ${needs}` : `lacks ${needs}`}`
           : placesBackend && input.refusal ? `but ${name} runs only where Walnut runs in this version`
-            : `but ${name}'s settings and sign-in are not there`
+            : `but ${settingsNotThereWords(name)}`
       help = `Set to run on ${labelOf(chosen)}, ${why}: choose another machine.`
       needsLine = requires.length ? `Needs ${aMachineWith(requires)}: choose another machine under Runs on.` : null
     }
@@ -214,7 +241,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       state = 'none'
       help = input.refusal
         ? `${lead} ${name} runs only where Walnut runs in this version.`
-        : `${lead} ${fitting.length === 1 ? `${fitting[0]!.label} has it` : `${fitting.length} machines have it`}, but ${name}'s settings and sign-in are not there.`
+        : `${lead} ${fitting.length === 1 ? `${fitting[0]!.label} has it` : `${fitting.length} machines have it`}, but ${settingsNotThereWords(name)}.`
       needsLine = `Needs ${aMachineWith(requires)} that holds ${name}'s settings and sign-in.`
     } else {
       state = 'none'
@@ -227,15 +254,19 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   // rests and the line says so; otherwise nothing runs it, and every view that needs it rests.
   const placedElsewhere = placesBackend && input.placedOn && input.placedOn !== RUNS_ON_LOCAL ? input.placedOn : null
   const notThere = !!placedElsewhere && !input.liveThere
-  if (notThere && input.runsHereNow && (state === 'automatic' || state === 'chosen')) {
+  // This server keeps running it meanwhile (backend-runner.ts), but that does its work only where
+  // this machine has what it needs: Calendar on a Linux leader runs and reads no calendar.
+  const meanwhileHere = !!input.runsHereNow && fits(local)
+  if (notThere && meanwhileHere && (state === 'automatic' || state === 'chosen')) {
     help = !input.reportStands ? `${labelOf(placedElsewhere)} is not answering, so ${name} runs here for now.` : `${labelOf(placedElsewhere)} does not run it yet, so ${name} runs here for now.`
   }
-  const away = notThere && !input.runsHereNow ? {
+  const away = notThere && !meanwhileHere ? {
     host: placedElsewhere!,
     label: labelOf(placedElsewhere!),
     words: !input.reportStands ? `${labelOf(placedElsewhere!)} is not answering.`
       : `${labelOf(placedElsewhere!)} does not run it${input.notLiveWhy ? `: ${input.notLiveWhy.replace(/\.$/, '')}` : ''}.`,
     needs: !input.reportStands ? `Needs ${labelOf(placedElsewhere!)}, which is not answering` : `Needs ${labelOf(placedElsewhere!)}, which does not run it now`,
+    settingsSave: !!input.runsHereNow,
   } : null
   if (away && (state === 'automatic' || state === 'chosen')) help = away.words
 
@@ -267,10 +298,13 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const autoHeld = !!hold && placesBackend && !stays
   const autoNow = !chosen ? (works ? runsOn : null) : autoWhere
   const lack = lacksHere.length ? `${localLabel} lacks ${needs}` : `${localLabel} has not said it has ${needs}`
+  // "In use" only while that machine runs it; else what Automatic waits for.
+  const inUse = (key: string) => (key !== placedElsewhere || input.liveThere ? `In use: ${labelOf(key)}`
+    : input.reportStands ? `Uses ${labelOf(key)} once it runs ${name}` : `Uses ${labelOf(key)} once it answers`)
   const autoDetail = autoHeld ? `Use this machine's sign-in first: its sign-in changed on ${hold!.label}`
     : !chosen
       ? autoNow === RUNS_ON_LOCAL ? `In use: ${localLabel}, where Walnut runs`
-        : autoNow ? `In use: ${labelOf(autoNow)}, because ${lack}`
+        : autoNow ? `${inUse(autoNow)}, because ${lack}`
           : `In use: nowhere yet, as ${lack}`
       : autoWhere === RUNS_ON_LOCAL ? `Moves with Walnut, now ${localLabel}`
         : autoWhere ? `Uses ${labelOf(autoWhere)}, because ${lack}`
@@ -286,19 +320,31 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     if (silent.length && silent.length === missing.length) detail = `Has not said yet whether it has ${listWords(silent)}`
     else if (missing.length) detail = `${os ? `${os}: ` : ''}needs ${listWords(missing)}`
     else if (placesBackend && input.refusal) detail = `${os ? `${os}: ` : ''}${name} runs only where Walnut runs in this version`
-    else if (!accepted(h.key)) detail = `${os ? `${os}: ` : ''}${name}'s settings and sign-in are not there`
+    else if (!accepted(h.key)) detail = `${os ? `${os}: ` : ''}${settingsNotThereWords(name)}`
     else {
       enabled = true
-      detail = picked ? `In use: ${os ? `${os}. ` : ''}Stays here if Walnut moves` : `${os ? `${os}. ` : ''}Keeps ${name} here if Walnut moves`
+      detail = picked
+        ? `${h.key !== placedElsewhere || input.liveThere ? 'In use: ' : ''}${os ? `${os}. ` : ''}Stays here if Walnut moves`
+        : `${os ? `${os}. ` : ''}Keeps ${name} here if Walnut moves`
     }
     options.push({ key: h.key, name: h.label, detail, enabled, picked, dot: enabled ? (h.connected ? 'on' : 'off') : null })
   }
 
-  // A pick of this machine counts as Automatic for a plugin Automatic keeps on the machine that led
-  // before (backend-placement.ts placementReceipt): the menu says so, and how to keep it off there.
+  // Walnut's own machine has no row; for a plugin Automatic keeps on the machine that led before
+  // (it lacks what the plugin needs), the menu says why, and how to keep it off there.
   const menuNote = placesBackend && autoWhere && autoWhere !== RUNS_ON_LOCAL && !fits(local)
-    ? `Choosing ${localLabel} counts as Automatic: it lacks ${needs}. To keep it off ${labelOf(autoWhere)}, turn ${name} off.`
+    ? `${LocalLabel} is not listed: it lacks ${needs}. To keep ${name} off ${labelOf(autoWhere)}, turn it off.`
     : null
+
+  const runsNow = placedElsewhere && input.liveThere ? placedElsewhere
+    : input.runsHereNow ? RUNS_ON_LOCAL
+      : !placesBackend ? (works ? runsOn : null) : null
+  const facts: RunsOnFacts = {
+    picked: chosen ?? autoWhere ?? null,
+    runsNow,
+    readable: runsNow === RUNS_ON_LOCAL ? fits(local) : runsNow !== null,
+    there: placedElsewhere ? (input.liveThere ? 'running' : input.reportStands ? 'starting' : 'away') : null,
+  }
 
   const button = state === 'automatic' ? `${labelOf(runsOn)} (automatic)`
     : state === 'chosen' || state === 'misfit' ? labelOf(chosen!)
@@ -322,6 +368,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     away,
     hold,
     menuNote,
+    facts,
     needs: needsLine,
   }
 }

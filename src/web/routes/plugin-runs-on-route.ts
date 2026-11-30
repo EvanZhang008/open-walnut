@@ -11,21 +11,15 @@
  * reads (hosts/capability-reader.ts), so the row never says another thing than what runs. A replica
  * answers that the row does not apply: only the leader says what runs where.
  */
-import os from 'node:os'
 import type { Router } from 'express'
 import { validatePluginId } from '../../core/plugins/ids.js'
 import { withDeadline } from '../../lib/with-deadline.js'
-import { RUNS_ON_LOCAL, runsOnView, type RunsOnHost, type RunsOnInput } from '../../core/plugins/runs-on-view.js'
+import { RUNS_ON_LOCAL, runsOnView, type RunsOnHost, type RunsOnInput, type RunsOnView } from '../../core/plugins/runs-on-view.js'
 import type { BackendPlacementConfig } from '../../core/plugins/backend-runner.js'
 import { isFollower } from '../../core/server-role.js'
+import { thisMachineLabel } from '../../core/own-machine.js'
 
 const READ_DEADLINE_MS = 4_000
-
-/** Walnut's own machine, as the standard names it: This Mac, else its host name. */
-export function localMachineName(): string {
-  if (os.platform() === 'darwin') return 'This Mac'
-  return os.hostname().split('.')[0] || 'This computer'
-}
 
 /** Every machine a plugin may run on, as this server knows it now: never the cloud box, no host asked. */
 async function runsOnHosts(): Promise<RunsOnHost[]> {
@@ -42,7 +36,9 @@ async function runsOnHosts(): Promise<RunsOnHost[]> {
     const tags = own ? own.tags : caps?.tags ?? []
     return {
       key: e.local ? RUNS_ON_LOCAL : e.host,
-      label: e.local ? localMachineName() : e.label,
+      // Walnut's own machine as every view names it (own-machine.ts): This Mac, else This computer;
+      // never its host name, which in a container or on a cloud box is an id.
+      label: e.local ? thisMachineLabel() : e.label,
       local: e.local,
       os: own ? (SYSTEMS.find((s) => tags.includes(s)) ?? null) : caps?.os ?? null,
       tags,
@@ -89,9 +85,21 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     reportStands: now !== null && now !== 'away',
     notLiveWhy: report && report.state !== 'live' ? report.why ?? null : null,
     heldBy: pluginBackendWroteSecretOn(pluginId),
-    // Whether this server runs it now (its lifecycle), so "away" says whether anything runs it meanwhile.
+    // Whether this server runs it now (its lifecycle); the view says whether that does its work here.
     runsHereNow: record.state === 'active',
   }
+}
+
+/**
+ * The view, within the read's deadline: the one read of a plugin's place for this route and a pick's
+ * receipt (plugin-jobs-routes.ts), so both say the same. null: not found, or not read in time.
+ */
+export async function readRunsOnView(pluginId: string, deadlineMs = READ_DEADLINE_MS): Promise<RunsOnView | null | 'late'> {
+  return withDeadline(
+    runsOnInputOf(pluginId).then((input) => (input ? runsOnView(input) : null)),
+    deadlineMs,
+    () => 'late' as const,
+  )
 }
 
 export function mountPluginRunsOnRoute(router: Router): void {
@@ -109,13 +117,9 @@ export function mountPluginRunsOnRoute(router: Router): void {
     // nothing about where a plugin runs, so its console never claims a machine is away (review, M3).
     if (isFollower()) { res.json(none('only the leader says where a plugin runs')); return }
     try {
-      const answer = await withDeadline(
-        runsOnInputOf(pluginId).then((input) => (input ? runsOnView(input) : none('this plugin is not on this computer'))),
-        READ_DEADLINE_MS,
-        () => null,
-      )
-      if (!answer) { res.status(503).json({ error: 'Walnut could not read where this plugin runs in time; it tries again' }); return }
-      res.json(answer)
+      const answer = await readRunsOnView(pluginId)
+      if (answer === 'late') { res.status(503).json({ error: 'Walnut could not read where this plugin runs in time; it tries again' }); return }
+      res.json(answer ?? none('this plugin is not on this computer'))
     } catch (error) {
       res.status(500).json({ error: error instanceof Error ? error.message : String(error) })
     }
