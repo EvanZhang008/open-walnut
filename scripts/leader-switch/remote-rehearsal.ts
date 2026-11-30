@@ -34,6 +34,7 @@ import { DEFAULT_PERMIT_PARAMS, type PermitParams } from '../../src/core/leader/
 import { witnessHoldMs } from '../../src/core/leader/permit/rules.js'
 import { computeExpectedDaemonVersion } from '../../src/providers/daemon-version-check.js'
 import { ioAt } from './machine-io.js'
+import { mintAfterOwnCommit } from './mint-order.js'
 import { orgNodes, type OrgKit } from './org-follow-rehearsal.js'
 import { orgNodesFaults } from './org-follow-faults.js'
 import { rehearseDoorHost, type DoorKit } from './door-host-rehearsal.js'
@@ -1371,7 +1372,7 @@ async function macShaped(x: Ctx, walnutId: string): Promise<void> {
   c.add('mac-shaped: w-h and w-k hold B\'s record (B\'s own commit, through the relay and the door)', held.every((h) => h?.holder === B.id), held.map((h) => `${h?.kind} ${h?.number} of ${h?.holder}`).join('; '))
   c.add('mac-shaped: nobody dialed B after A\'s stop (the copy link, A\'s server\'s, is its only way in)', dialsAtStop >= 0 && w.links.copy.accepted() === dialsAtStop, `copy link connections: ${dialsAtStop} at A's stop, ${w.links.copy.accepted()} now`)
   if (!done) return
-  await tokenCut(x, { hadH, hDevice, cacheCutAt, switchAt, committedAt: stood ? Date.parse(stood) : NaN })
+  await tokenCut(x, { hadH, hDevice, cacheCutAt, switchAt, handover: t?.handover ?? NaN })
   x.roles.leader = B
   x.roles.other = A
   await checkCarried(c, w, B, A, x.carried, 'mac-shaped A -> B')
@@ -1408,7 +1409,7 @@ function hBridgeLines(w: RemoteWorld): Array<{ t: number; msg: string; code?: nu
  * renewals across it (B's may-act log: a gap longer than one renewal round is a missed renewal; w-h is one of the two
  * witnesses B reaches, the relay on H's bridge).
  */
-async function tokenCut(x: Ctx, o: { hadH: boolean; hDevice: string; cacheCutAt: number; switchAt: number; committedAt: number }): Promise<void> {
+async function tokenCut(x: Ctx, o: { hadH: boolean; hDevice: string; cacheCutAt: number; switchAt: number; handover: number }): Promise<void> {
   const { c, w } = x
   const A = w.a
   const B = w.b
@@ -1426,12 +1427,13 @@ async function tokenCut(x: Ctx, o: { hadH: boolean; hDevice: string; cacheCutAt:
   await waitFor('B\'s mint of H\'s token', async () => (await bridgeLines()).some((l) => /^bridge: machine token minted$/.test(String(l.message))), 60_000, 1_000).catch(() => {})
   const after = await bridgeLines()
   const heldLine = after.find((l) => /no machine token minted until/.test(String(l.message)))
-  const mintLine = after.find((l) => /^bridge: machine token minted$/.test(String(l.message)))
-  c.add('mac-shaped (no token for H in B\'s cache): B minted H\'s token only after its commit stood',
-    !!mintLine && Number.isFinite(o.committedAt) && at(mintLine) >= o.committedAt,
-    `held ${heldLine?.time ?? 'never (the push to H waited)'}; commit stood ${Number.isFinite(o.committedAt) ? new Date(o.committedAt).toISOString() : 'never'}; minted ${mintLine?.time ?? 'never'}`)
-  if (!mintLine) return
-  const mintAt = at(mintLine)
+  // B's own order, one process and one clock (mint-order.ts): its may-act line of its commit, the gate's release, the mint.
+  const order = mintAfterOwnCommit({ machine: B.id, handover: o.handover, mayAct: await mayAct(B.home), log: after })
+  c.add('mac-shaped (no token for H in B\'s cache): B minted H\'s token only after its commit stood (B\'s own may-act and server log)',
+    order.ok, `held ${heldLine?.time ?? 'never (the push to H waited)'}; ${order.why}`)
+  if (order.mintAt === undefined) return
+  const mintAt = order.mintAt
+  const commitAt = order.commitAt ?? mintAt
   // H's bridge back after the mint (B pushes H its new token), within 2 min.
   const back = await waitFor('H\'s bridge to connect after B\'s mint', async () => {
     const lines = hBridgeLines(w)
@@ -1453,13 +1455,13 @@ async function tokenCut(x: Ctx, o: { hadH: boolean; hDevice: string; cacheCutAt:
   const params = await readPermitParams(B)
   const until = (back?.open?.t ?? Date.now()) + 2 * params.renewEveryMs + 5_000
   while (Date.now() < until) await new Promise((r) => setTimeout(r, 1_000))
-  const lease = (await mayAct(B.home)).filter((l) => l.machine === B.id && l.t >= o.committedAt && l.t <= until)
+  const lease = (await mayAct(B.home)).filter((l) => l.machine === B.id && l.t >= commitAt && l.t <= until)
   const leases = lease.filter((l) => l.event === 'lease' && l.mayAct).map((l) => l.t)
   let gap = 0
   for (let i = 1; i < leases.length; i++) gap = Math.max(gap, leases[i]! - leases[i - 1]!)
   const lost = lease.filter((l) => !l.mayAct)
   const lag = await serverLog(B, /a witness took none of this leader's renewals|another machine holds the permission/)
-  const lagged = lag.filter((l) => at(l) >= o.committedAt)
+  const lagged = lag.filter((l) => at(l) >= commitAt)
   c.add('mac-shaped (no token for H in B\'s cache): B acted throughout the cut (mayAct never false, no lost permission)',
     lost.length === 0 && !lagged.some((l) => /another machine/.test(String(l.message))), lost.map((l) => `${l.at} ${l.event}`).concat(lagged.map((l) => `${l.time} ${l.message}`)).join('; ') || `${leases.length} renewals`)
   x.times['mac-shaped: B\'s renewals across the cut'] = `${leases.length} chosen, longest gap ${(gap / 1000).toFixed(1)} s (one round ${params.renewEveryMs / 1000} s: ${gap > params.renewEveryMs + 5_000 ? 'a renewal missed its majority' : 'none missed'}); lag alarm ${lagged.length ? 'raised' : 'not raised'}`

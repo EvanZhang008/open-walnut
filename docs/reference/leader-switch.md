@@ -2048,7 +2048,9 @@ preflight refuses (this phase's refusal, its words naming the relay B's check to
 and the preflight refuses; both on: the switch completes, B's commit stood after A's server pid was gone, its check reached
 `w-k` direct and `w-h` relay, w-h and w-k hold B's record, the check said the companion is one path for both votes, and the copy
 link took no connection after A's stop. That switch starts with no token for H in A's token cache (taken out before the
-last batch, so the copy carries it to B, as the 2026-11-29 race did): B mints H's token only after its commit stood, H's
+last batch, so the copy carries it to B, as the 2026-11-29 race did): B mints H's token only after its commit stood (read
+from B's own lines in its own order, `scripts/leader-switch/mint-order.ts`: its may-act line of a record above the
+handover, the gate's release, the mint; never the target job's step times, which see the commit later), H's
 bridge does not close between the switch's start and that mint, it is back after it, and B acts throughout; the cut and
 B's renewals across it are timed. Then back to A.
 
