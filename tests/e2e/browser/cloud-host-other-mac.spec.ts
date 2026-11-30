@@ -32,13 +32,20 @@ import { openBell } from './host-problems-fixture-helpers'
 import { closePanel, pickRail, problemHosts, problemRow } from './host-attention-helpers'
 import { draftCwdPill, loadHome, openDraft } from './draft-helpers'
 import { backToDevices, cloudSyncRow, openWay } from './devices-ways-helpers'
+import { thisMachine, thisMachineLabel } from '../../../src/core/own-machine'
 
 const SHOTS = process.env.CLOUD_HOST_SHOTS ?? path.join(os.tmpdir(), 'walnut-cloud-host-shots')
 const CLOUD = '__cloudbox__'
 const SENTENCE = 'Another Mac is connected to this cloud companion. Disconnect it there first.'
 const REFUSED = 'Only mac-primary itself or the Mac this cloud companion belongs to can remove or re-pair mac-primary.'
-const UNPAIR_WARNING = 'Unpairing this Mac stops cloud sync, cuts your phones off from this Mac through the companion, and takes the Cloud host offline. Pairing it again needs a new token made on the companion.'
-const UNPAIRED = 'This Mac is no longer paired with the cloud companion.'
+/**
+ * The words for the machine the fixture's server runs on: "this Mac" on macOS, "this computer" on the
+ * nightly Linux runner (src/core/own-machine.ts). The spec runs on that same machine, so it asks the same helper.
+ */
+const HERE = thisMachine()
+const HERE_LABEL = thisMachineLabel()
+const UNPAIR_WARNING = `Unpairing ${HERE} stops cloud sync, cuts your phones off from ${HERE} through the companion, and takes the Cloud host offline. Pairing it again needs a new token made on the companion.`
+const UNPAIRED = `${HERE_LABEL} is no longer paired with the cloud companion.`
 
 /** Settings › Phones & Cloud › Devices, by real clicks. */
 async function openDevices(page: Page): Promise<Locator> {
@@ -137,7 +144,7 @@ test('a second Mac hears another Mac is connected, and takes the companion over 
   if (await toggles.first().innerText() === 'Show details') await toggles.first().click()
   await expect(toggles).toHaveCount(1)
   await expect(toggles).toHaveText('Hide details')
-  await expect(row).toContainText('hand it to this Mac on the companion')
+  await expect(row).toContainText(`hand it to ${HERE} on the companion`)
   await expect(row).toContainText('walnut device owner <name>')
   await expect(row.locator('pre.hft-summary')).toContainText(SENTENCE)
   await toggles.scrollIntoViewIfNeeded()
@@ -195,7 +202,7 @@ test('a second Mac hears another Mac is connected, and takes the companion over 
   await expect(advanced.getByTestId('devices-others-group')).toContainText('Device records')
   const self = advanced.locator('.devices-row[data-device-role="self"]')
   await expect(self).toHaveAttribute('data-device-name', 'mac-second')
-  await expect(self.locator('.settings-row-label')).toHaveText(/^This Mac/)
+  await expect(self.locator('.settings-row-label')).toHaveText(new RegExp(`^${HERE_LABEL}`))
   await expect(self.getByTestId('devices-show-qr')).toHaveCount(0)
   await expect(self.getByTestId('devices-remove')).toHaveCount(0)
   await self.getByTestId('devices-unpair-self').click()
@@ -248,7 +255,7 @@ test('a second Mac hears another Mac is connected, and takes the companion over 
   await expect(section.locator('.settings-notice-info', { hasText: UNPAIRED })).toHaveText(UNPAIRED, { timeout: 30_000 })
   await expect(section.locator('.settings-notice-error')).toHaveCount(0)
   await expect(section).not.toContainText('may have been unpaired')
-  await expect(section.getByTestId('devices-phones-empty')).toHaveText('No phones paired with this Mac')
+  await expect(section.getByTestId('devices-phones-empty')).toHaveText(`No phones paired with ${HERE}`)
   await expect(section).not.toContainText('No phone has the Walnut app signed in yet')
   await expect(section.locator('.devices-row[data-device-role="self"]')).toHaveCount(0)
   const boxNames = (JSON.parse(fs.readFileSync(f.boxAuth, 'utf-8')) as { devices: Array<{ name: string }> }).devices.map((d) => d.name)

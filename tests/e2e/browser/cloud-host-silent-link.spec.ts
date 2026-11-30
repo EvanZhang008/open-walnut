@@ -37,6 +37,7 @@ import { draftComposer, draftCwdPill, draftPanel, draftSend, loadHome, openDraft
 import { backToDevices, cloudSyncRow, openWay } from './devices-ways-helpers'
 import { goToSessionFolder } from './todo-panel-helpers'
 import { noise } from '../../helpers/incompressible'
+import { thisMachine } from '../../../src/core/own-machine'
 
 const SHOTS = process.env.CLOUD_HOST_SHOTS ?? path.join(os.tmpdir(), 'walnut-cloud-host-shots')
 const CLOUD = '__cloudbox__'
@@ -495,7 +496,7 @@ test('the operator removes this Mac on the companion: the Cloud card stops sayin
   await openWay(page, 'cloud')
   await expect((await cloudSyncRow(page)).getByText('Not accepted', { exact: true })).toBeVisible({ timeout: 60_000 })
   await expect(cloudCard.getByText('Connected', { exact: true })).toHaveCount(0)
-  await expect(cloudCard).toContainText("The cloud companion no longer accepts this Mac's token")
+  await expect(cloudCard).toContainText(`The cloud companion no longer accepts ${thisMachine()}'s token`)
   await cloudCard.scrollIntoViewIfNeeded()
   await cloudCard.screenshot({ path: path.join(SHOTS, `silent-link-revoked-card-${browserName}.png`) })
   expect(section).toBeTruthy()
