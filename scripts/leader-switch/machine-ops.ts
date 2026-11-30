@@ -289,7 +289,23 @@ export const OPS = {
     const field = (k: string) => new RegExp(`^${k}:\\s*(.*)$`, 'm').exec(status)?.[1]?.trim() ?? '?'
     const cmd = (() => { try { return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').join(' ').trim().slice(0, 160) } catch { return '?' } })()
     const known = startedHere.get(pid)
-    return `pid ${pid}: state ${field('State')}, ppid ${field('PPid')}, tgid ${field('Tgid')}, start tick ${startTick(pid)}${known === undefined ? ' (not started here)' : ` (recorded ${known}: ${startTick(pid) === known ? 'the same process' : 'another process'})`}, cmd ${cmd || '(none)'}`
+    // Each thread's state and where in the kernel it waits (a thread in D holds a killed process up), and the parent's
+    // state (a zombie stays until its parent reaps it).
+    const threads = (() => {
+      try {
+        const tids = fs.readdirSync(`/proc/${pid}/task`)
+        const by = new Map<string, number>()
+        for (const t of tids) {
+          const tst = (() => { try { const s = fs.readFileSync(`/proc/${pid}/task/${t}/stat`, 'utf8'); return s.slice(s.lastIndexOf(')') + 2, s.lastIndexOf(')') + 3) } catch { return '?' } })()
+          const wchan = (() => { try { return fs.readFileSync(`/proc/${pid}/task/${t}/wchan`, 'utf8').trim() || '0' } catch { return '?' } })()
+          by.set(`${tst}@${wchan}`, (by.get(`${tst}@${wchan}`) ?? 0) + 1)
+        }
+        return `${tids.length} thread(s): ${[...by].map(([k, n]) => `${n}x ${k}`).join(', ')}`
+      } catch { return 'threads ?' }
+    })()
+    const ppid = Number(field('PPid'))
+    const parent = Number.isInteger(ppid) && ppid > 0 ? (() => { try { const s = fs.readFileSync(`/proc/${ppid}/stat`, 'utf8'); return `${s.slice(s.indexOf('(') + 1, s.lastIndexOf(')'))} ${s.slice(s.lastIndexOf(')') + 2, s.lastIndexOf(')') + 3)}${ppid === process.pid ? ' (this process)' : ''}` } catch { return 'gone' } })() : '-'
+    return `pid ${pid}: state ${field('State')}, ppid ${field('PPid')} (${parent}), tgid ${field('Tgid')}, sigpnd ${field('SigPnd')}/${field('ShdPnd')}, ${threads}, start tick ${startTick(pid)}${known === undefined ? ' (not started here)' : ` (recorded ${known}: ${startTick(pid) === known ? 'the same process' : 'another process'})`}, cmd ${cmd || '(none)'}`
   },
   /**
    * Which daemon shape the servers of one machine ran, from their own logs (every server and standby of a
