@@ -230,7 +230,12 @@ export function pluginBackendSettingsFor(
   return out
 }
 
-/** The values of `value` whose key `schema` declares and does not mark secret: nothing else (isSecretField is the one rule). */
+/**
+ * What of `value` may leave for another machine: the scalar leaves `schema` declares (a string, number, integer or
+ * boolean field, holding such a value) whose key and format do not mark a secret, and the declared objects that hold
+ * them. A list, an object with free-form keys (additionalProperties), an undeclared key and a field of no declared
+ * type are never sent: any of them may hold a secret under any name (isSecretField is the one rule for the keys).
+ */
 export function declaredPlainSettings(value: Record<string, unknown>, schema: PluginFieldSchema | null): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   const props = schema?.properties
@@ -238,11 +243,15 @@ export function declaredPlainSettings(value: Record<string, unknown>, schema: Pl
   for (const [key, v] of Object.entries(value)) {
     const field = props[key]
     if (!field || isSecretField(key, field)) continue
-    if (field.properties && v && typeof v === 'object' && !Array.isArray(v)) {
+    if (field.type === 'object') {
+      if (!field.properties || !v || typeof v !== 'object' || Array.isArray(v)) continue
       const inner = declaredPlainSettings(v as Record<string, unknown>, field)
       if (Object.keys(inner).length) out[key] = inner
-    } else out[key] = v
+    } else if (isScalarField(field.type) && isScalarValue(field.type, v)) out[key] = v
   }
   return out
 }
+
+const isScalarField = (type: string | undefined) => type === 'string' || type === 'number' || type === 'integer' || type === 'boolean'
+const isScalarValue = (type: string | undefined, v: unknown) => (type === 'string' ? typeof v === 'string' : type === 'boolean' ? typeof v === 'boolean' : typeof v === 'number')
 

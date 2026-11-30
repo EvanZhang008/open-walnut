@@ -386,6 +386,36 @@ describe('review 2026-11-30: what an installed plugin is sent, where it may go, 
     expect(JSON.stringify(sent(() => schema))).not.toContain('not-sent')
   })
 
+  // Review round 3, N3: only declared scalar leaves go; a free-form object or a list may hold a secret under any name.
+  it('N3: free-form objects and lists are never sent, however they are declared; declared objects recurse into scalar leaves only', () => {
+    const wide = {
+      type: 'object',
+      properties: {
+        site: { type: 'string' },
+        retries: { type: 'integer' },
+        verbose: { type: 'boolean' },
+        headers: { type: 'object', additionalProperties: { type: 'string' } },
+        loose: { type: 'object', additionalProperties: true },
+        tokens: { type: 'array', items: { type: 'object', properties: { token: { type: 'string' }, name: { type: 'string' } } } },
+        labels: { type: 'array', items: { type: 'string' } },
+        mixed: { type: 'object', properties: { name: { type: 'string' }, extra: { type: 'object', additionalProperties: true }, deep: { type: 'object', properties: { ok: { type: 'string' }, auth_token: { type: 'string' } } } }, additionalProperties: true },
+        untyped: {},
+        typedString: { type: 'string' },
+      },
+    } as never
+    const config = { plugins: { 'acme-relay': { enabled: true,
+      site: 'acme.example.test', retries: 3, verbose: true,
+      headers: { Authorization: 'Bearer not-sent' }, loose: { anything: 'not-sent' },
+      tokens: [{ token: 'not-sent', name: 'a' }], labels: ['x'],
+      mixed: { name: 'n', extra: { k: 'not-sent' }, deep: { ok: 'o', auth_token: 'not-sent' }, undeclared: 'not-sent' },
+      untyped: 'not-sent', typedString: { nested: 'not-sent' } } } }
+    const sent = pluginBackendSettingsFor(['acme-relay'], config, () => [], () => wide)
+    expect(sent).toEqual({ 'acme-relay': { site: 'acme.example.test', retries: 3, verbose: true, mixed: { name: 'n', deep: { ok: 'o' } } } })
+    expect(JSON.stringify(sent)).not.toContain('not-sent')
+    expect(declaredPlainSettings({ headers: { Authorization: 'x' }, site: 's' }, wide)).toEqual({ site: 's' })
+    expect(declaredPlainSettings({ tokens: [{ token: 'x' }] }, wide)).toEqual({})
+  })
+
   it('finding 8: an installed plugin is not placed on a machine that kept a handed-over home, newest or older', () => {
     const base = { experimentOn: true, formerLeader: 'newest', runOn: 'older', placeable: true, placeableOwn: true }
     expect(backendPlaceOf('acme-relay', base)).toMatchObject({ host: 'older', mode: 'own' })
