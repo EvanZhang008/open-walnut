@@ -209,6 +209,8 @@ export function createPluginRouteDispatcher(
       if (starting) {
         res.status(503).set('Retry-After', String(PLUGIN_STARTING_RETRY_AFTER_S)).json({
           error: 'plugin_starting',
+          // `code`: what the page reads to keep what it shows and ask again (web/src/api/coming-back-codes.ts).
+          code: 'plugin_starting',
           message: `${starting.name || pluginId} is starting. Try again in a moment.`,
         })
         return

@@ -595,7 +595,7 @@ export async function activate(walnut) {
         answer = await request(app).get('/api/plugins/slow-start/value');
       }
       expect(answer.status).toBe(503);
-      expect(answer.body).toEqual({ error: 'plugin_starting', message: 'slow-start is starting. Try again in a moment.' });
+      expect(answer.body).toEqual({ error: 'plugin_starting', code: 'plugin_starting', message: 'slow-start is starting. Try again in a moment.' });
       expect(answer.headers['retry-after']).toBe('2');
       open();
       expect((await reload).state).toBe('active');

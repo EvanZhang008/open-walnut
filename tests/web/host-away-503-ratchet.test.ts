@@ -31,6 +31,7 @@ const OWN_503_CODES: Record<string, string> = {
   busy: 'a store is busy',
   browser_key_unavailable: "the browser's key is not unlocked",
   storage_unavailable: 'the voice archive storage is not set up',
+  plugin_starting: 'a plugin on its way up after a restart, or its server closing for the next one (plugin-boot-wait.ts)',
 }
 
 /** A 503 with no code of its own, by file and words, with why it is not a machine away. */

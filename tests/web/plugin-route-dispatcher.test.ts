@@ -38,7 +38,7 @@ describe('createPluginRouteDispatcher', () => {
     }))
 
     const starting = await request(app).post('/api/plugins/sample/reaction').send({ emoji: 'eyes' }).expect(503)
-    expect(starting.body).toEqual({ error: 'plugin_starting', message: 'Sample is starting. Try again in a moment.' })
+    expect(starting.body).toEqual({ error: 'plugin_starting', code: 'plugin_starting', message: 'Sample is starting. Try again in a moment.' })
     expect(starting.headers['retry-after']).toBe('2')
     await request(app).get('/api/plugins/other/status').expect(404)
 
@@ -187,7 +187,7 @@ describe('a plugin whose job serves routes (the leader)', () => {
     const t = jobRoutes(() => answer(200, 'job'))
     const res = await request(app(registry, t.jobs, { starting: (id) => (id === 'door' ? { name: 'Door' } : undefined) }))
       .get('/api/plugins/door/status').expect(503)
-    expect(res.body).toEqual({ error: 'plugin_starting', message: 'Door is starting. Try again in a moment.' })
+    expect(res.body).toEqual({ error: 'plugin_starting', code: 'plugin_starting', message: 'Door is starting. Try again in a moment.' })
     expect(res.headers['retry-after']).toBe('2')
     expect(t.asked).toHaveLength(0)
   })

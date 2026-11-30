@@ -1698,14 +1698,19 @@ export async function handleSessionControlRelay(
         )) {
           throw new SessionControlError('Invalid Plugin module hash', 400);
         }
-        const [{ registry }, { getPluginLifecycleRecords }, { readPluginWebModule }] = await Promise.all([
+        const [{ registry }, { getPluginLifecycleRecords }, { readPluginWebModule }, { PLUGIN_RELAY_WAIT_MS, findAfterBoot, pluginBootWaitDeps, pluginStartingMessage }] = await Promise.all([
           import('../integration-registry.js'),
           import('../integration-loader.js'),
           import('../plugins/plugin-web-module.js'),
+          import('../plugins/plugin-boot-wait.js'),
         ]);
-        const active = getPluginLifecycleRecords(registry)
-          .some((plugin) => plugin.id === pluginId && plugin.state === 'active');
-        const plugin = active ? registry.get(pluginId) : undefined;
+        // A plugin not active because of a restart is coming back, never "not found" (plugin-boot-wait.ts).
+        const { found: plugin, starting } = await findAfterBoot(() => {
+          const active = getPluginLifecycleRecords(registry)
+            .some((p) => p.id === pluginId && p.state === 'active');
+          return active ? registry.get(pluginId) : undefined;
+        }, pluginBootWaitDeps(registry), PLUGIN_RELAY_WAIT_MS);
+        if (!plugin && starting) throw new SessionControlError(pluginStartingMessage(pluginId), 503);
         if (!plugin || plugin.apiVersion !== 1 || !plugin.webEntry) {
           throw new SessionControlError(`Active native Web Plugin "${pluginId}" was not found`, 404);
         }

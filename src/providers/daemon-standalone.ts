@@ -4552,13 +4552,19 @@ function waitForPrimary(
  * Leave the restart mark when a successor takes this dir over (a production
  * daemon: an update, a handover, a service restart), so a `walnut` call in the
  * seconds between waits for it (daemon-restart-mark.ts). Never for an isolated
- * daemon, and never once daemon.pid names another daemon: that successor is up.
+ * daemon, and never once daemon.pid names another live daemon: that successor is up.
+ *
+ * A runtime inside a server writes no daemon.pid (WRITES_PID_FILE), so a missing one is no
+ * successor: the mark is still left. 2026-11-30: the Mac's server runs its daemon in process, the
+ * read of the missing file threw, no mark was ever left, and every `walnut` call made in the ~6 s
+ * of a deploy's restart failed at once (93 hub_unreachable in a day, 55 restarts).
  */
 function noteRestarting(): void {
   if (shouldReapOnExit()) return
+  let owner = 0
+  try { owner = parseInt(fs.readFileSync(PID_FILE, 'utf-8').trim(), 10) } catch { /* none: a runtime in a server */ }
+  if (owner > 0 && owner !== process.pid && pidExists(owner)) return
   try {
-    const owner = parseInt(fs.readFileSync(PID_FILE, 'utf-8').trim(), 10)
-    if (owner > 0 && owner !== process.pid) return
     fs.writeFileSync(RESTART_MARK_FILE, restartMarkText(Date.now()))
   } catch { /* a convenience: without it the calls fail at once, as before */ }
 }

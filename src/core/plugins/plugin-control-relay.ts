@@ -1,6 +1,7 @@
 import { registry } from '../integration-registry.js'
 import { demoApiHeaders } from '../../lib/self-api-root.js'
 import { getPluginLifecycleRecords } from '../integration-loader.js'
+import { PLUGIN_RELAY_WAIT_MS, findAfterBoot, pluginBootWaitDeps, pluginStartingMessage } from './plugin-boot-wait.js'
 import { validatePluginId } from './ids.js'
 import { callPluginOp, getPluginApiBase, listPluginOps, parsePluginOpCaller } from './server-api.js'
 import { ORIGIN_HEADER, REMOTE_HTTP_ORIGIN, lowerOrigin } from '../../lib/caller-origin.js'
@@ -46,12 +47,16 @@ function pluginIdFrom(value: unknown): string {
   }
 }
 
-function requireActivePlugin(pluginId: string): void {
-  const active = getPluginLifecycleRecords(registry)
-    .some((plugin) => plugin.id === pluginId && plugin.state === 'active')
-  if (!active || !registry.get(pluginId)) {
-    throw new PluginControlFailure(`Active Plugin "${pluginId}" was not found`, 404)
-  }
+async function requireActivePlugin(pluginId: string): Promise<void> {
+  // A plugin not active because of a restart is coming back, never "not found" (plugin-boot-wait.ts).
+  const { found, starting } = await findAfterBoot(() => {
+    const active = getPluginLifecycleRecords(registry)
+      .some((plugin) => plugin.id === pluginId && plugin.state === 'active')
+    return active ? registry.get(pluginId) : undefined
+  }, pluginBootWaitDeps(registry), PLUGIN_RELAY_WAIT_MS)
+  if (found) return
+  if (starting) throw new PluginControlFailure(pluginStartingMessage(pluginId), 503)
+  throw new PluginControlFailure(`Active Plugin "${pluginId}" was not found`, 404)
 }
 
 function plainObject(value: unknown): Record<string, unknown> {
@@ -237,7 +242,7 @@ async function managePlugin(params: Record<string, unknown>): Promise<Record<str
 
 async function relayPluginHttp(params: Record<string, unknown>, origin: string): Promise<Record<string, unknown>> {
   const pluginId = pluginIdFrom(params.pluginId)
-  requireActivePlugin(pluginId)
+  await requireActivePlugin(pluginId)
   const method = typeof params.method === 'string' ? params.method.toUpperCase() : ''
   if (!HTTP_METHODS.has(method)) throw new PluginControlFailure('Unsupported Plugin HTTP method', 405)
   const pathname = relayPath(params.path)
@@ -278,12 +283,12 @@ export async function handlePluginControlRelay(
     switch (action) {
       case 'server.plugin-ops': {
         const pluginId = pluginIdFrom(params.pluginId)
-        requireActivePlugin(pluginId)
+        await requireActivePlugin(pluginId)
         return { ok: true, result: { ops: await listPluginOps() } }
       }
       case 'server.plugin-op': {
         const pluginId = pluginIdFrom(params.pluginId)
-        requireActivePlugin(pluginId)
+        await requireActivePlugin(pluginId)
         const opName = typeof params.opName === 'string' ? params.opName : ''
         if (!OP_NAME_PATTERN.test(opName)) throw new PluginControlFailure('Invalid operation name', 400)
         const args = plainObject(params.args)

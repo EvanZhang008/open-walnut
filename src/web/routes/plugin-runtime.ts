@@ -1,7 +1,8 @@
 import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { Router, type RequestHandler } from 'express'
+import { Router, type RequestHandler, type Response } from 'express'
+import { PLUGIN_STARTING_RETRY_SECS, findAfterBoot, pluginBootWaitDeps, pluginStartingMessage, type PluginBootWaitDeps } from '../../core/plugins/plugin-boot-wait.js'
 import { CLOUD_MODE, WALNUT_HOME, WALNUT_INSTALL_DIR, WALNUT_PACKAGE_ROOT } from '../../constants.js'
 import { bus } from '../../core/event-bus.js'
 import type { IntegrationRegistry } from '../../core/integration-registry.js'
@@ -110,6 +111,8 @@ export interface PluginRuntimeRouterDeps {
    * Absent means the list is complete.
    */
   catalogueLoading?(): boolean
+  /** How a request for a plugin waits for it around a restart (tests inject it; default: pluginBootWaitDeps). */
+  bootWait?: PluginBootWaitDeps
   discover?(pluginId: string): Promise<DiscoveredPluginRecord>
   reload(pluginId: string): Promise<PluginLifecycleRecord>
   reloadMany?(pluginIds: string[]): Promise<{ reloaded: string[]; skipped: string[] }>
@@ -263,6 +266,14 @@ export function createPluginRuntimeRouter(deps: PluginRuntimeRouterDeps): Router
   const activePlugin = (pluginId: string) => {
     const active = deps.list().some((plugin) => plugin.id === pluginId && plugin.state === 'active')
     return active ? deps.registry.get(pluginId) : undefined
+  }
+  // A plugin not active because of a restart is coming back, never "not found" (plugin-boot-wait.ts).
+  const activePluginAfterBoot = (pluginId: string) =>
+    findAfterBoot(() => activePlugin(pluginId), deps.bootWait ?? pluginBootWaitDeps(deps.registry))
+  const answerPluginStarting = (res: Response, pluginId: string) => {
+    const name = deps.list().find((plugin) => plugin.id === pluginId)?.name ?? pluginId
+    res.setHeader('Retry-After', String(PLUGIN_STARTING_RETRY_SECS))
+    res.status(503).json({ code: 'plugin_starting', error: pluginStartingMessage(name) })
   }
   const publishCloudChange = (pluginId: string, action: string) => {
     if (!cloudMode) return
@@ -513,7 +524,11 @@ export function createPluginRuntimeRouter(deps: PluginRuntimeRouterDeps): Router
       if (cloudMode) {
         module = await readPrimaryModule(pluginId, expectedHash)
       } else {
-        const plugin = activePlugin(pluginId)
+        const { found: plugin, starting } = await activePluginAfterBoot(pluginId)
+        if (!plugin && starting) {
+          answerPluginStarting(res, pluginId)
+          return
+        }
         if (!plugin || plugin.apiVersion !== 1 || !plugin.webEntry) {
           res.status(404).json({ error: `Active native Web Plugin "${pluginId}" was not found` })
           return
@@ -563,8 +578,10 @@ export function createPluginRuntimeRouter(deps: PluginRuntimeRouterDeps): Router
         res.json({ ops: await getPrimaryOps(pluginId) })
         return
       }
-      if (!activePlugin(pluginId)) {
-        res.status(404).json({ error: `Active Plugin "${pluginId}" was not found` })
+      const after = await activePluginAfterBoot(pluginId)
+      if (!after.found) {
+        if (after.starting) answerPluginStarting(res, pluginId)
+        else res.status(404).json({ error: `Active Plugin "${pluginId}" was not found` })
         return
       }
       res.json({ ops: await listPluginOps() })
@@ -595,8 +612,10 @@ export function createPluginRuntimeRouter(deps: PluginRuntimeRouterDeps): Router
         res.json(await invokePrimaryOp(pluginId, opName, args, caller))
         return
       }
-      if (!activePlugin(pluginId)) {
-        res.status(404).json({ error: `Active Plugin "${pluginId}" was not found` })
+      const after = await activePluginAfterBoot(pluginId)
+      if (!after.found) {
+        if (after.starting) answerPluginStarting(res, pluginId)
+        else res.status(404).json({ error: `Active Plugin "${pluginId}" was not found` })
         return
       }
       // The op acts for this request's caller: a paired phone or a remote host's
@@ -620,8 +639,10 @@ export function createPluginRuntimeRouter(deps: PluginRuntimeRouterDeps): Router
         res.json({ version: 0, kept: false })
         return
       }
-      if (!activePlugin(pluginId)) {
-        res.status(404).json({ error: `Active Plugin "${pluginId}" was not found` })
+      const after = await activePluginAfterBoot(pluginId)
+      if (!after.found) {
+        if (after.starting) answerPluginStarting(res, pluginId)
+        else res.status(404).json({ error: `Active Plugin "${pluginId}" was not found` })
         return
       }
       const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>
@@ -658,8 +679,10 @@ export function createPluginRuntimeRouter(deps: PluginRuntimeRouterDeps): Router
       res.status(503).json({ code: 'ai_failed', error: 'AI calls from an App run on your Mac, not on this companion' })
       return
     }
-    if (!activePlugin(pluginId)) {
-      res.status(404).json({ code: 'ai_bad_request', error: `Active Plugin "${pluginId}" was not found` })
+    const after = await activePluginAfterBoot(pluginId)
+    if (!after.found) {
+      if (after.starting) answerPluginStarting(res, pluginId)
+      else res.status(404).json({ code: 'ai_bad_request', error: `Active Plugin "${pluginId}" was not found` })
       return
     }
     const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {}) as Record<string, unknown>
