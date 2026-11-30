@@ -376,6 +376,29 @@ describe('flag off', () => {
   })
 })
 
+describe('Mail runs on another machine (review round 2, N9)', () => {
+  it('a topic with a mailbox says once that its people get no mail meanwhile, never nothing', async () => {
+    const s = setup()
+    const bridge = createTopicMailBridge({
+      core: s.core, transport: () => null, state: createTopicMailState(env.stateFile),
+      isOn: async () => true, ownerName: async () => 'Owner', now: () => env.clock,
+      placedWhy: () => 'Mail runs on Dev box now, so topic mail waits until it runs here again',
+      log: { info: () => undefined, warn: () => undefined },
+    })
+    s.add('human', '@Ada hello', [ADA])
+    await bridge.pass()
+    await bridge.pass()
+    expect(s.mail.sent).toHaveLength(0)
+    expect(s.lines).toEqual(['Mail runs on Dev box now, so topic mail waits until it runs here again: Ada get no mail meanwhile.'])
+  })
+
+  it('the words name the machine Mail is on, and say nothing when no machine holds it', async () => {
+    const { topicMailPlacedWhy } = await import('../../../src/core/topics/topic-mail-port.js')
+    expect(topicMailPlacedWhy(() => 'dev-box', () => 'Dev box')).toBe('Mail runs on Dev box now, so topic mail waits until it runs here again')
+    expect(topicMailPlacedWhy(() => null)).toBeNull()
+  })
+})
+
 describe('a test or ephemeral server sends no mail (A2)', () => {
   it('a held bridge sends nothing and says it once in the log, never as a topic line', async () => {
     const s = setup()

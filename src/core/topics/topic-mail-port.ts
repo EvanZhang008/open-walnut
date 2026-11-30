@@ -163,3 +163,14 @@ export async function topicMailArrivals(accountId: string, load: () => Promise<T
   }
   return taken
 }
+
+/**
+ * Why there is no topic mail transport here while Mail is on, in words: the mail plugin runs on another
+ * machine now (the experiment plugin_backend_on_host), where its accounts, polling and sending are, so the
+ * leader's topics have no transport to it. Null when nothing says so (the plugin is off, or starting).
+ * `label` names a machine for a sentence (its host key when unknown).
+ */
+export function topicMailPlacedWhy(heldOn: (pluginId: string) => string | null, label: (hostKey: string) => string = (k) => k): string | null {
+  const host = heldOn('mail')
+  return host ? `Mail runs on ${label(host)} now, so topic mail waits until it runs here again` : null
+}

@@ -14,7 +14,8 @@ import { assertTopicsOn, mutateTopic, notifyTopicMessage, readTopic, writeNewTop
 import { planClosing, planDelivery, type DeliveryPlan } from './topic-wake.js';
 import { deliver, memberTask } from './topic-delivery.js';
 import { openHostThread, rehostThread } from './topic-host.js';
-import { topicMailTransport, type TopicMailAccount } from './topic-mail-port.js';
+import { topicMailPlacedWhy, topicMailTransport, type TopicMailAccount } from './topic-mail-port.js';
+import { pluginBackendHeldOn } from '../plugins/backend-elsewhere.js';
 import { withDeadline } from '../../lib/with-deadline.js';
 
 /** The user's own name (config.user.name), else "The user". */
@@ -336,7 +337,7 @@ export async function chooseTopicMail(topicId: string, input: { accountId: strin
     const id = typeof input.accountId === 'string' ? input.accountId.trim() : '';
     if (!id) throw new TopicError('bad_input', 400, 'accountId must be a mail account id, or null for no mailbox.');
     const { accounts, available } = await topicMailAccounts();
-    if (!available) throw new TopicError('mail_unavailable', 503, 'The mail plugin is off or did not answer: choose the mailbox again once Mail runs.');
+    if (!available) throw new TopicError('mail_unavailable', 503, `${topicMailPlacedWhy(pluginBackendHeldOn) ?? 'The mail plugin is off or did not answer'}: choose the mailbox again once Mail runs here.`);
     account = accounts.find((a) => a.accountId === id);
     if (!account) throw new TopicError('bad_input', 400, `No mail account ${id}.`);
     if (!account.canSend) throw new TopicError('cannot_send', 409, `The mail account ${account.address} cannot send.`);
