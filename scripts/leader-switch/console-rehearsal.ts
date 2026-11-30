@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { Checks, caughtUpBeforeSwitch, consoleLeft, seed, waitForBatch, type Check } from './rehearsal.js'
+import { Checks, consoleLeft, seed, switchOnCaughtUp, untilCaughtUp, waitForBatch, type Check } from './rehearsal.js'
 import { makeConsoleWorld, HOST_KEY_A, type ConsoleWorld } from './console-world.js'
 import { compareKept, describeKept, snapshotHome } from '../../src/core/home-manifest/home-kept.js'
 import { MacAppReplay } from './mac-app-replay.js'
@@ -30,6 +30,21 @@ async function until<T>(what: string, fn: () => Promise<T | null | undefined | f
     if (Date.now() > deadline) return null
     await sleep(everyMs)
   }
+}
+
+/**
+ * `walnut leader switch <args>` on `leader`'s home, on a standby the rehearsal saw caught up. Refused as not caught up
+ * after that (the new leader's history compaction, 75 s after its boot, holds the repo a moment: "switch once it
+ * ended", 2026-11-30), it waits for the standby again and tries again, as a person would (rehearsal.ts
+ * switchOnCaughtUp). Null: a check says why no switch ran.
+ */
+async function switchCaughtUp(c: Checks, label: string, cw: ConsoleWorld, leader: Machine, standbyDir: string, args: string[]) {
+  const seen = await untilCaughtUp(leader, standbyDir, { boundMs: 600_000 })
+  if (!seen.ok) { c.add(`${label}: the standby caught up before the switch (no switch was tried)`, false, seen.why); return null }
+  const r = await switchOnCaughtUp({ seen, trySwitch: () => cw.cli(leader.home, args), waitAgain: (boundMs) => untilCaughtUp(leader, standbyDir, { boundMs }), boundMs: 600_000 })
+  if (r.kind === 'ran') return r.r
+  c.add(`${label}: the switch ran on the standby the rehearsal saw caught up`, false, r.why)
+  return null
 }
 
 /** `walnut web --port <p>` on a home, exactly as the Mac app starts it (desktop/main.swift). */
@@ -106,8 +121,8 @@ export async function rehearseConsole(root: string, print: (c: Check) => void, o
     if (opts.beforeSwitch) await opts.beforeSwitch(cw, c)
     const t0 = Date.now()
     await waitForBatch(cw.b.standbyDir, t0, 600_000)
-    if (!await caughtUpBeforeSwitch(c, 'console: switch A -> B', cw.a, cw.b.standbyDir, { boundMs: 600_000 })) return c
-    const sw = await cw.cli(cw.a.home, ['leader', 'switch', '--to', cw.b.id])
+    const sw = await switchCaughtUp(c, 'console: switch A -> B', cw, cw.a, cw.b.standbyDir, ['leader', 'switch', '--to', cw.b.id])
+    if (!sw) return c
     log(sw.out)
     const st = readSwitchState(cw.a.home)
     if (!c.add('switch A -> B completes', sw.code === 0 && st?.step === 'done', `exit ${sw.code}; ${sw.out.trim().split('\n').slice(-4).join(' | ')}`)) return c
@@ -208,8 +223,8 @@ export async function rehearseConsole(root: string, print: (c: Check) => void, o
       kept.ok, describeKept(kept))
     await replay.stop()
     // Switch back: A leads again at its address, the console door closes first.
-    if (!await caughtUpBeforeSwitch(c, 'console: switch back B -> A', cw.b, cw.a.standbyDir, { boundMs: 600_000 })) return c
-    const back = await cw.cli(cw.b.home, ['leader', 'switch', '--back'])
+    const back = await switchCaughtUp(c, 'console: switch back B -> A', cw, cw.b, cw.a.standbyDir, ['leader', 'switch', '--back'])
+    if (!back) return c
     log(back.out)
     const sb = readSwitchState(cw.b.home)
     c.add('switch back B -> A completes, A leads at its own port again', back.code === 0 && sb?.step === 'done' && (await cw.api(cw.a, 'GET', '/api/leader/status')).json?.permit?.mayAct === true,
