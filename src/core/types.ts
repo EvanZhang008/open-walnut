@@ -3064,7 +3064,7 @@ export interface LeaderSwitchSessionStamp {
   transcript?: boolean;
   at: string;
   /** The new leader's side, set at its promotion and once the records are in place. */
-  moved?: { machine: string; home: string; cwd: string; at: string; records?: 'pending' | 'placed' | 'missing'; carry?: { standbyDir: string; homeFolder: string } };
+  moved?: { machine: string; home: string; cwd: string; at: string; records?: 'pending' | 'placed' | 'missing'; carry?: { standbyDir: string; homeFolder: string; batch?: number } };
   /** This switch rolled back and the session was settled again on the old leader. */
   rolledBack?: string;
 }

@@ -62,7 +62,7 @@ export interface PromoteInput {
    * folder as the final mark names it. Given by the switch's
    * target job, once their records came (target-job.ts carryRefusal); without it none of them moves.
    */
-  homeSessions?: { fromMachine: string; toMachine: string; homeFolder: string }
+  homeSessions?: { fromMachine: string; toMachine: string; homeFolder: string; batch?: number }
   /** Called once the copy is the home, before any path in it is rewritten (also again on a resume): the trial's facts of the copy. */
   beforeRewrite?: (home: string) => Promise<void>
   /** The account home dirs of the old and the new machine (paths under the old one move). */
@@ -221,7 +221,7 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
   const sessionHosts = o.reverseStandbyHost || o.homeSessions
     ? moveSessionHosts(o.home, o.switchId, {
       ...(o.reverseStandbyHost ? { oldMachine: o.reverseStandbyHost } : {}), ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}),
-      ...(o.homeSessions ? { homes: { from: o.previousHome, to: o.home, fromMachine: o.homeSessions.fromMachine, toMachine: o.homeSessions.toMachine, carry: { standbyDir: o.standbyDir, homeFolder: o.homeSessions.homeFolder } } } : {}),
+      ...(o.homeSessions ? { homes: { from: o.previousHome, to: o.home, fromMachine: o.homeSessions.fromMachine, toMachine: o.homeSessions.toMachine, carry: { standbyDir: o.standbyDir, homeFolder: o.homeSessions.homeFolder, ...(o.homeSessions.batch !== undefined ? { batch: o.homeSessions.batch } : {}) } } } : {}),
     })
     : undefined
   // Between machines each machine's description follows it: the old leader's `__local__` is the old machine's host key now.

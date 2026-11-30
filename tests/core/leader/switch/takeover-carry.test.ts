@@ -139,6 +139,42 @@ describe('takeoverCarry', () => {
     expect(saved.get(SID)?.leaderSwitch?.moved?.records).toBe('placed')
   }, 30_000)
 
+  it('a placement after the carry moved on (a later batch than the promotion took) places none: each session ends with why, the carry stays', async () => {
+    expect((await carryBatch()).ok).toBe(true)
+    const st = { id: 'takeover-m', from: 'machine-a', sourceHome: OLD_HOME, finalBatch: 1, takeover: { record: 1, batch: 1, takenAt: null } } as unknown as TargetState
+    const carry = (await takeoverCarry(standby(), st))!
+    const home = path.join(root, 'b', 'home')
+    fs.mkdirSync(home, { recursive: true })
+    const db = new Database(path.join(home, 'sessions.sqlite'))
+    db.exec('CREATE TABLE sessions (claude_session_id TEXT PRIMARY KEY, host TEXT, cwd TEXT, provider TEXT, archived INTEGER DEFAULT 0, archive_reason TEXT, process_status TEXT, payload TEXT)')
+    db.prepare('INSERT INTO sessions VALUES (?, NULL, ?, \'claude\', 0, NULL, \'idle\', \'{}\')').run(SID, OLD_HOME)
+    db.close()
+    // The promotion's batch rides the rows (target-job.ts homeSessions, promote.ts).
+    moveSessionHosts(home, st.id, { oldMachine: 'machine-a', newMachine: 'machine-b', homes: { from: OLD_HOME, to: home, fromMachine: 'machine-a', toMachine: 'machine-b', carry: { standbyDir: standby(), homeFolder: carry.homeFolder, batch: carry.batch } } })
+    const rows = (): SessionRecord[] => {
+      const d = new Database(path.join(home, 'sessions.sqlite'), { readonly: true })
+      try {
+        return (d.prepare('SELECT * FROM sessions').all() as Array<Record<string, any>>).map((x) => ({ claudeSessionId: x.claude_session_id, cwd: x.cwd, host: x.host, archived: !!x.archived, leaderSwitch: JSON.parse(x.payload).leaderSwitch }) as unknown as SessionRecord)
+      } finally { d.close() }
+    }
+    expect(rows()[0]?.leaderSwitch?.moved?.carry).toMatchObject({ batch: 1 })
+    // Past the fence hold, the old leader back: its carry batch 2 lands with what it ran after the takeover.
+    write(`projects/${HOME_FOLDER}/${SID}.jsonl`, '{"type":"user"}\n{"type":"assistant","after":"the takeover"}\n')
+    expect((await carryBatch()).ok).toBe(true)
+    const ended = new Map<string, string>()
+    const saved = new Map<string, Partial<SessionRecord>>()
+    const engineB = path.join(root, 'b', 'claude')
+    const out = await placeCarriedRecords({
+      switchId: st.id, home, standbyDir: standby(), homeFolderFrom: carry.homeFolder, engineDir: engineB, batch: rows()[0]!.leaderSwitch!.moved!.carry!.batch,
+      deps: { list: async () => rows(), save: async (sid, patch) => { saved.set(sid, patch) }, end: async (sid, why) => { ended.set(sid, why) }, release: async () => {}, startIdle: async () => {}, log: () => {} },
+    })
+    expect(out).toMatchObject({ sessions: 0, missing: [SID] })
+    expect(ended.get(SID)).toMatch(/carried in batch 1 .* the carry holds batch 2 now/)
+    expect(saved.get(SID)?.leaderSwitch?.moved?.records).toBe('missing')
+    expect(fs.existsSync(path.join(engineB, 'projects', engineFolderName(home)!, `${SID}.jsonl`))).toBe(false)
+    expect(fs.existsSync(carryTargetDir(standby()))).toBe(true)
+  }, 30_000)
+
   it('a carry made after the fence (its first batch in flight) is held by the standby folder\'s fence', async () => {
     writeFence(standby(), { id: 'takeover-n', from: 'machine-a', why: 'test' })
     expect(fs.existsSync(carryTargetDir(standby()))).toBe(false)

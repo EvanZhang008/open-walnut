@@ -225,7 +225,7 @@ export async function settleHomeSessionsAtLead(home: string, o: { place?: typeof
   const { heldBySwitch } = await import('../../sessions/switch-hold.js')
   const held = (await list()).filter(heldBySwitch)
   if (!held.length) return
-  const placing = new Map<string, { machine: string; carry: { standbyDir: string; homeFolder: string } }>()
+  const placing = new Map<string, { machine: string; carry: { standbyDir: string; homeFolder: string; batch?: number } }>()
   for (const r of held) {
     const m = r.leaderSwitch!.moved
     if (m?.records === 'pending' && m.carry) placing.set(r.leaderSwitch!.switchId, { machine: m.machine, carry: m.carry })
@@ -257,11 +257,11 @@ export async function committedHere(home: string, switchId: string, o: { permit?
  * never given up while this server runs (a process that does not lead yet may lead later): until then the sessions
  * stay held, and after the first wait the switch's notes say why.
  */
-export async function placeAfterCommit(home: string, switchId: string, c: { standbyDir: string; homeFolder: string }, machine: string, o: { committed?: typeof committedHere; place?: () => Promise<void>; sleep?: (ms: number) => Promise<void> } = {}): Promise<void> {
+export async function placeAfterCommit(home: string, switchId: string, c: { standbyDir: string; homeFolder: string; batch?: number }, machine: string, o: { committed?: typeof committedHere; place?: () => Promise<void>; sleep?: (ms: number) => Promise<void> } = {}): Promise<void> {
   const { log } = await import('../../../logging/index.js')
   const place = o.place ?? (async () => {
     const [{ placeCarriedRecords, localEngineDir }, deps] = await Promise.all([import('./session-carry.js'), placeDeps()])
-    await placeCarriedRecords({ switchId, home, standbyDir: c.standbyDir, homeFolderFrom: c.homeFolder, engineDir: await localEngineDir(), deps })
+    await placeCarriedRecords({ switchId, home, standbyDir: c.standbyDir, homeFolderFrom: c.homeFolder, ...(c.batch !== undefined ? { batch: c.batch } : {}), engineDir: await localEngineDir(), deps })
     const { getSessionAutoRecover } = await import('../../session-auto-recover.js')
     await getSessionAutoRecover()?.resumeUnfinished()
   })

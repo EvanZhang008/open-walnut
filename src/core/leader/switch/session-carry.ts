@@ -26,6 +26,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { CarrySource, CopyPlace } from '../../standby/scan.js'
 import { carryOrgTargetDir, carryTargetDir } from '../../standby/target-files.js'
+import { StandbyTarget } from '../../standby/target.js'
 import type { SessionRecord } from '../../types.js'
 import { encodeProjectPath } from '../../session-file-reader.js'
 import { ARCHIVE_SUFFIX, MANIFEST_SUFFIX } from '../../../providers/transcript-archive-names.js'
@@ -444,12 +445,29 @@ export interface PlaceDeps {
  * stamp (`engineFolder`, of its real cwd there); `homeFolderFrom`, the old home's engine folder as the final mark names
  * it, is the source of the home's own memory and of a row the old leader did not stamp. A session whose transcript the
  * old machine kept but is not at its new place afterwards is ended with why, and the carry stays (nothing of it is
- * lost). Idempotent: a session whose records are placed is not touched again.
+ * lost). Idempotent: a session whose records are placed is not touched again. `batch`: the carry's batch the promotion
+ * took (the switch's final mark, or the takeover's carry behind its fence); a carry at another batch now was written
+ * after that (a placement retried past the takeover's ten-minute fence hold, the old leader back meanwhile), so none of
+ * it is placed: each session ends with why and the carry stays. Rows of an older build name no batch and are placed.
  */
-export async function placeCarriedRecords(o: { switchId: string; home: string; standbyDir: string; homeFolderFrom: string; engineDir: string; deps: PlaceDeps }): Promise<PlaceResult & { sessions: number; missing: string[] }> {
+export async function placeCarriedRecords(o: { switchId: string; home: string; standbyDir: string; homeFolderFrom: string; engineDir: string; deps: PlaceDeps; batch?: number }): Promise<PlaceResult & { sessions: number; missing: string[] }> {
   const out: PlaceResult & { sessions: number; missing: string[] } = { folders: [], conflicts: [], setAside: [], bytes: 0, sessions: 0, missing: [] }
   const rows = (await o.deps.list()).filter((r) => r.leaderSwitch?.switchId === o.switchId && r.leaderSwitch.moved?.records === 'pending')
   if (!rows.length) return out
+  if (o.batch !== undefined) {
+    const at = await new StandbyTarget(carryTargetDir(o.standbyDir)).current().then((c) => c.state.current?.batch ?? null, () => null)
+    if (at !== null && at !== o.batch) {
+      const why = `its records were carried in batch ${o.batch} of the sessions' records, but the carry holds batch ${at} now, written after the switch took it: not placed, the carry is kept`
+      for (const r of rows) {
+        const st = r.leaderSwitch!
+        if (!r.archived) await o.deps.end(r.claudeSessionId, `Ended by the leader switch ${o.switchId}: its history could not be put in place on this machine (${why}).`)
+        await o.deps.save(r.claudeSessionId, { leaderSwitch: { ...st, ...(r.archived ? {} : { plan: 'end' as const }), why, moved: { ...st.moved!, records: 'missing' } } })
+        out.missing.push(r.claudeSessionId)
+      }
+      o.deps.log('warn', 'leader switch: the sessions\' records were not placed: the carry moved on since the switch took it', { switchId: o.switchId, batch: o.batch, carryBatch: at, sessions: rows.length })
+      return out
+    }
+  }
   const carryCopy = path.join(carryTargetDir(o.standbyDir), 'copy')
   // The copy is read-only on disk (dirs 0500, files 0400): its records leave it, so it opens first.
   if (fs.existsSync(carryCopy)) ownerWritable(carryCopy)

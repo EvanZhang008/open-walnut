@@ -68,7 +68,7 @@ export interface SessionHostsMove {
    * ids, and where their records wait (this machine's standby dir, the old home's engine folder as the final mark
    * names it). The switch checked the records came (target-job.ts carryRefusal) before it promotes.
    */
-  homes?: { from: string; to: string; fromMachine: string; toMachine: string; carry: { standbyDir: string; homeFolder: string } }
+  homes?: { from: string; to: string; fromMachine: string; toMachine: string; carry: { standbyDir: string; homeFolder: string; batch?: number } }
 }
 
 /** Whether this step ran for `switchId` in `home` (its mark is the one row it adds: the trial's row count allows for it). */
