@@ -127,6 +127,27 @@ describe('the bounds', () => {
     expect(readByNode(answerCandidates(w.f, at(20)), [], 0)).toHaveLength(1)
   })
 
+  // 2026-11-30, production: a reply was attached to a vague question he had asked seven days earlier in another thread.
+  it('only a question of his in the turn this reply ends is a candidate: one of an earlier turn that still waits is not', () => {
+    const SID = 'orchard-session'
+    const old = fileMessage(emptyThreads(NODE), { text: 'What is going on with it?', via: 'chat', at: at(0), sid: SID })
+    const now = fileMessage(old.file, { text: Q_TRAIN, via: 'chat', at: at(15), sid: SID })
+    // This turn read what came after the last ended turn's reading (minute 10), up to its end at minute 20.
+    const turn = { sid: SID, after: at(10), upTo: at(20) }
+    expect(answerCandidates(now.file, at(20), Date.now(), new Set(), turn).map((c) => c.question.text)).toEqual([Q_TRAIN])
+    // Without the bound both were listed.
+    expect(answerCandidates(now.file, at(20))).toHaveLength(2)
+    // A question to another session of the node is not this turn's either.
+    expect(answerCandidates(now.file, at(20), Date.now(), new Set(), { ...turn, sid: 'other-session' })).toEqual([])
+    // The write holds the same bound: the old question is never marked, even when named.
+    const out = markAnsweredGroup(now.file, [old.thread.id], reply(REAL, 20), at(21), at(19), new Set(), turn)
+    expect(out.out.marked).toBeNull()
+    // A question he sent mid-turn is still left out by what the node read (readByNode).
+    const mid = fileMessage(now.file, { text: Q_BIKE, via: 'chat', at: at(18), sid: SID })
+    const rows: AnswerRow[] = [{ role: 'user', text: Q_TRAIN, timestamp: at(15) }, { role: 'assistant', text: REAL, timestamp: at(20) }, { role: 'user', text: Q_BIKE, timestamp: at(21) }]
+    expect(readByNode(answerCandidates(mid.file, at(20), Date.now(), new Set(), turn), rows, 1).map((c) => c.question.text)).toEqual([Q_TRAIN])
+  })
+
   it('never an older reply over a newer answer (a check that waited in line behind a later turn)', () => {
     const w = working()
     const newer = setAnswers(w.f, new Map([[w.message, reply('A newer answer from minute 25: the 7:10, at 8:42.', 25)]]), { replace: true }).file

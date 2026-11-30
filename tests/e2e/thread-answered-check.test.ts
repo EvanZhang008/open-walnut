@@ -7,8 +7,8 @@
  *
  * He types in the chat of a task with Threads on (the phone's send route), the turn ends as a real
  * one does and the status question is the one the turn-complete hook arms (tests/helpers/reply-card-flow.ts).
- * The first turn ends on the interim reply, its status answer keeping the thread working; the second,
- * started by a teammate's notice, ends on the real answer with no line for the thread.
+ * Only his questions of the turn the reply ends are read (2026-11-30): a turn a teammate's notice
+ * started holds none, and a question of an earlier turn is the node's own line's to answer.
  *
  * What's real: server (not isolated, so its job keeps the node's answers under his messages, as
  * production does), routes, task and threads stores, the send path, the turn end, the status
@@ -61,20 +61,25 @@ const judgedOn = (words: string) => judged.filter((j) => j.input.includes(words)
 const confirmed: Array<{ input: string; said: string }> = []
 const confirmedOn = (words: string) => confirmed.filter((j) => j.input.includes(words))
 
+/** The model's stand-ins: the list call names the question a reply answers, the second read agrees for a real answer. */
+const judge = async (input: string): Promise<string> => {
+  const hit = [...ANSWERS, ...MISNAMED].find(([reply]) => input.includes(reply))
+  const n = hit ? numberOf(input, hit[1]) : 0
+  const said = n ? `ANSWERED: ${n}` : 'NONE'
+  judged.push({ input, said })
+  return said
+}
+const confirm = async (input: string): Promise<string> => {
+  const hit = ANSWERS.find(([reply, question]) => input.includes(reply) && input.includes(question))
+  const said = hit ? `"${hit[0]}" => YES` : MISNAMED.find(([reply]) => input.includes(reply))?.[2] ?? '"-" => NO'
+  confirmed.push({ input, said })
+  return said
+}
+
 beforeAll(async () => {
   await startFlow({ sid: SID, title: 'Weekend trip helper', project: 'Trips' })
-  setAnsweredJudgeOverride(async (input) => {
-    const hit = [...ANSWERS, ...MISNAMED].find(([reply]) => input.includes(reply))
-    const n = hit ? numberOf(input, hit[1]) : 0
-    const said = n ? `ANSWERED: ${n}` : 'NONE'
-    judged.push({ input, said })
-    return said
-  }, async (input) => {
-    const hit = ANSWERS.find(([reply, question]) => input.includes(reply) && input.includes(question))
-    const said = hit ? `"${hit[0]}" => YES` : MISNAMED.find(([reply]) => input.includes(reply))?.[2] ?? '"-" => NO'
-    confirmed.push({ input, said })
-    return said
-  })
+  setAnsweredJudgeOverride(judge, confirm)
+  await switches(true)
 }, 40_000)
 
 afterAll(async () => {
@@ -106,125 +111,119 @@ async function askAndPromise(question: string): Promise<string> {
   return id
 }
 
-describe('a reply that answers his question marks its thread answered', () => {
-  it('flag on: the interim reply leaves it working; the real answer in a later turn he did not start marks it answered, with the answer on it', async () => {
-    await switches(true)
-    const id = await askAndPromise('Which train reaches the coast before nine on Saturday?')
-    // The interim reply came with the node's own working line for the thread: the line is the node's
-    // word on that reply, so no model reads it (2026-11-29), and the thread stays as the line wrote it.
-    await new Promise((r) => setTimeout(r, 1500))
-    expect(judgedOn(INTERIM)).toHaveLength(0)
-    let t = await thread(id)
-    expect(t).toMatchObject({ state: 'working', reply: 'Checking the Saturday timetable for him.' })
-    expect(t.messages[0].answer?.text).toBe(INTERIM)
+/** He asks; the turn ends on `reply` with the status answer `status` (a line for his thread, or none). Its id. */
+async function askAndEnd(question: string, reply: string, status: string | ((prompt: string) => string)): Promise<string> {
+  await say(question)
+  const rows = await cliTakes()
+  const id = filedUnder(rows[0])
+  flow.statusAnswer = status
+  await questionAfter(await turnEnds(rows, reply))
+  return id
+}
 
-    // A teammate's result wakes the node; it writes the real answer, and its status answer has no line for the thread.
-    flow.statusAnswer = WORKING
-    await questionAfter(await noticeTurnEnds(NOTICE, REAL))
+describe('a reply that answers his question marks its thread answered', () => {
+  it('flag on: the reply of his question\'s own turn marks it answered, with the answer on it; a later turn he did not start is never read for it', async () => {
+    await switches(true)
+    const id = await askAndEnd('Which train reaches the coast before nine on Saturday?', REAL, WORKING)
     await vi.waitFor(async () => { expect((await thread(id)).state).toBe('answered') }, { timeout: 10_000 })
-    expect(judged).toHaveLength(1)
-    expect(judged[0].said).toBe('ANSWERED: 1')
-    expect(judged[0].input).toContain('Which train reaches the coast before nine on Saturday?')
+    expect(judgedOn(REAL).map((j) => j.said)).toEqual(['ANSWERED: 1'])
+    expect(judgedOn(REAL)[0].input).toContain('Which train reaches the coast before nine on Saturday?')
     // The question the list call named was read once more, alone beside the reply, and confirmed.
     expect(confirmedOn(REAL).map((j) => j.said)).toEqual(['"reaches the coast at 8:42" => YES'])
-    expect(confirmedOn(REAL)[0].input).toContain('Which train reaches the coast before nine on Saturday?')
-    expect(confirmed.filter((j) => j.input.includes(INTERIM))).toHaveLength(0)
-    t = await thread(id)
+    let t = await thread(id)
     expect(t.messages[0].answer).toMatchObject({ text: REAL, sid: SID })
-    // The working summary is gone: his card's line is the answer's own.
     expect(t.reply).toBeUndefined()
     expect(cardView(t).summary).toMatchObject({ by: 'walnut', from: 'answer' })
     expect(cardView(t).summary.text).toContain('The 7:10 from the central station')
 
-    // While he has not reacted, the answer the check put there may still be replaced: the next reply is judged too.
+    // A teammate's result wakes the node, which writes the answer again: that turn holds no question of his, so nothing is read.
+    const before = judged.length
     flow.statusAnswer = WORKING
     await questionAfter(await noticeTurnEnds(NOTICE, `Again: ${REAL}`))
-    await vi.waitFor(async () => { expect((await thread(id)).messages[0].answer?.text).toBe(`Again: ${REAL}`) }, { timeout: 10_000 })
-    expect(judged).toHaveLength(2)
-    expect((await thread(id)).messages[0].answer).toMatchObject({ judged: true })
-
-    // He marks it read on his card: the answer is his, and the next turn asks the model nothing.
-    const read = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ known: 'all' }) })
-    expect(read.status, await read.clone().text()).toBe(200)
-    await questionAfter(await noticeTurnEnds(NOTICE, `Once more: ${REAL}`))
     await new Promise((r) => setTimeout(r, 1500))
-    expect(judged).toHaveLength(2)
-    expect((await thread(id)).messages[0].answer?.text).toBe(`Again: ${REAL}`)
+    expect(judged).toHaveLength(before)
+    t = await thread(id)
+    expect(t.messages[0].answer?.text).toBe(REAL)
   }, 120_000)
 
-  it('a busy node: eight replies about other matters, then the real answer in a turn he did not start, still marks his thread answered', async () => {
-    const id = await askAndPromise('When does the hardware shop near the station close on Sunday?')
-    flow.statusAnswer = WORKING
-    const plot = (i: number) => `Plot ${i} update: the larch fence posts for plot ${i} are ordered and arrive on Thursday morning by van.`
-    for (let i = 1; i <= 8; i++) await questionAfter(await noticeTurnEnds(NOTICE, plot(i)))
-    // The check runs after each status answer, not awaited: wait for each reply's own judgement, never a global count.
-    for (let i = 1; i <= 8; i++) await vi.waitFor(() => { expect(judgedOn(plot(i)).map((j) => j.said)).toEqual(['NONE']) }, { timeout: 10_000 })
+  // 2026-11-30, production: the real answer of an earlier question came in a turn a teammate's result
+  // started; the check had been built for that case, and the same breadth attached a reply to a vague
+  // question of a week before. A question of an earlier turn is the node's own line's to answer: the
+  // status question lists it each turn.
+  it('an interim reply with its working line, then the real answer in a turn he did not start: the check reads none of it, and the status question asks its line', async () => {
+    const question = 'When does the hardware shop near the station close on Sunday?'
+    const id = await askAndEnd(question, INTERIM, (prompt) => `${WORKING}\nFOR_USER_THREAD: ${refOf(prompt, question)} | working | Checking the Saturday timetable for him.`)
     const real = 'The hardware shop near the station closes at five on Sunday and opens again at nine on Monday.'
-    await questionAfter(await noticeTurnEnds(NOTICE, real))
-    await vi.waitFor(async () => { expect((await thread(id)).state).toBe('answered') }, { timeout: 10_000 })
-    expect(judgedOn(real).map((j) => j.said)).toEqual(['ANSWERED: 1'])
-    expect((await thread(id)).messages[0].answer?.text).toBe(real)
-  }, 240_000)
-
-  it('a reply about another matter that the list call names a question for: the second read refuses it and the thread stays as it was (2026-11-26)', async () => {
-    const id = await askAndPromise('When does the garden gate get its new lock?')
     flow.statusAnswer = WORKING
-    const asIs = async () => {
-      const t = await thread(id)
-      expect(t).toMatchObject({ state: 'working', reply: 'Checking the Saturday timetable for him.' })
-      expect(t.messages[0].answer?.text).toBe(INTERIM)
-    }
-    // The second read says NO.
+    const q = await questionAfter(await noticeTurnEnds(NOTICE, real))
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(judgedOn(INTERIM)).toHaveLength(0)
+    expect(judgedOn(real)).toHaveLength(0)
+    expect(await thread(id)).toMatchObject({ state: 'working', reply: 'Checking the Saturday timetable for him.' })
+    // The turn's status question asks the node where his question stands.
+    expect(listed(q.prompt).some((title) => question.startsWith(title.replace(/\u2026$/, '').slice(0, 30)))).toBe(true)
+  }, 90_000)
+
+  it('a reply about another matter that the list call names his question for: the second read refuses it and the thread stays as it was (2026-11-26)', async () => {
     const other = 'The sign-in for the seed catalogue ran out this morning, so two sign-in letters went out where one was meant to go.'
-    await questionAfter(await noticeTurnEnds(NOTICE, other))
+    const id = await askAndEnd('When does the garden gate get its new lock?', other, WORKING)
     await vi.waitFor(() => { expect(confirmedOn(other).map((j) => j.said)).toEqual(['"-" => NO']) }, { timeout: 10_000 })
     expect(judgedOn(other).map((j) => j.said)).toEqual(['ANSWERED: 1'])
     expect(confirmedOn(other)[0].input).toContain('When does the garden gate get its new lock?')
     await new Promise((r) => setTimeout(r, 1000))
-    await asIs()
+    expect((await thread(id)).state).not.toBe('answered')
     // The second read says YES on words the reply does not hold: no better.
     const loose = 'The catalogue order for the spring seeds went out on Tuesday and arrives within a week by post.'
-    await questionAfter(await noticeTurnEnds(NOTICE, loose))
+    const id2 = await askAndEnd('When does the garden gate get its second lock?', loose, WORKING)
     await vi.waitFor(() => { expect(confirmedOn(loose).map((j) => j.said)).toEqual(['"The gate gets its new lock on Friday." => YES']) }, { timeout: 10_000 })
     await new Promise((r) => setTimeout(r, 1000))
-    await asIs()
+    expect((await thread(id2)).state).not.toBe('answered')
   }, 120_000)
+
+  // 2026-11-30, production: a reply about another matter was attached to "what is going on"-style
+  // words he had asked seven days before in an unrelated thread, both reads saying yes.
+  it('an old open question with vague words, then a turn about something else: the question is not listed at all, so nothing is marked', async () => {
+    const vague = 'What is going on with it?'
+    const id = await askAndEnd(vague, INTERIM, (prompt) => `${WORKING}\nFOR_USER_THREAD: ${refOf(prompt, vague)} | working | Checking the Saturday timetable for him.`)
+    // A judge that would say yes to anything.
+    const all: string[] = []
+    setAnsweredJudgeOverride(async (input) => { all.push(input); return 'ANSWERED: 1' }, async (input) => { all.push(input); return '"The compost bins are emptied and the beds are mulched" => YES' })
+    try {
+      const reply = 'The compost bins are emptied and the beds are mulched for the winter; the leaf mould goes on next week.'
+      await say('Mulch the vegetable beds for the winter.')
+      const rows = await cliTakes()
+      flow.statusAnswer = WORKING
+      await questionAfter(await turnEnds(rows, reply))
+      await new Promise((r) => setTimeout(r, 1500))
+      expect(all.filter((input) => input.includes(vague))).toEqual([])
+      expect(await thread(id)).toMatchObject({ state: 'working' })
+      expect((await thread(id)).messages[0].answer?.text).toBe(INTERIM)
+    } finally {
+      setAnsweredJudgeOverride(judge, confirm)
+    }
+  }, 90_000)
 
   // 2026-11-29, real use: the node's line said waiting for a thread it had handed to a team; seconds
   // later this check read the same reply, found it explained what he asked, and marked it answered.
   it('the node\'s own line wins: a waiting line for his question, and the same reply explaining it, leaves the thread waiting', async () => {
     await switches(true)
     const question = 'Why does the ferry to the island stop running in winter?'
-    await say(question)
-    const rows = await cliTakes()
-    const id = filedUnder(rows[0])
     const why = 'The ferry stops in winter because the island harbour freezes over; the ferry team is checking the first spring sailing now.'
-    flow.statusAnswer = (prompt) => `${WORKING}\nFOR_USER_THREAD: ${refOf(prompt, question)} | waiting | The ferry team checks the first spring sailing.`
-    await questionAfter(await turnEnds(rows, why))
+    const id = await askAndEnd(question, why, (prompt) => `${WORKING}\nFOR_USER_THREAD: ${refOf(prompt, question)} | waiting | The ferry team checks the first spring sailing.`)
     await vi.waitFor(async () => { expect((await thread(id)).state).toBe('pending') }, { timeout: 10_000 })
     await new Promise((r) => setTimeout(r, 2000))
-    // The model never reads his question beside this reply (other questions still waiting may be): the thread is the node's, by its line of this turn.
+    // The model never reads his question beside this reply: the thread is the node's, by its line of this turn.
     expect(judgedOn(why).filter((j) => j.input.includes(question))).toHaveLength(0)
     expect(await thread(id)).toMatchObject({ state: 'pending', reply: 'The ferry team checks the first spring sailing.' })
-    // A later reply with no line for it is judged again as before.
-    flow.statusAnswer = WORKING
-    const later = `Again: ${why}`
-    await questionAfter(await noticeTurnEnds(NOTICE, later))
-    await vi.waitFor(async () => { expect((await thread(id)).state).toBe('answered') }, { timeout: 10_000 })
-    expect(judgedOn(later).map((j) => j.said)).toEqual(['ANSWERED: 1'])
   }, 60_000)
 
   it('flag off: the same flow changes nothing and asks no model', async () => {
     await switches(false)
     const before = judged.length
-    const id = await askAndPromise('Which bike shop near the north fence is open on Sunday?')
-    flow.statusAnswer = WORKING
-    await questionAfter(await noticeTurnEnds(NOTICE, 'The shop by the north fence opens at ten on Sunday and closes at four, the only one open that day.'))
+    const id = await askAndEnd('Which bike shop near the north fence is open on Sunday?', 'The shop by the north fence opens at ten on Sunday and closes at four, the only one open that day.', WORKING)
     await new Promise((r) => setTimeout(r, 2000))
     expect(judged).toHaveLength(before)
     expect(confirmed.filter((j) => j.input.includes('north fence'))).toHaveLength(0)
-    const t = await thread(id)
-    expect(t).toMatchObject({ state: 'working', reply: 'Checking the Saturday timetable for him.' })
-    expect(t.messages[0].answer?.text).toBe(INTERIM)
+    expect((await thread(id)).state).not.toBe('answered')
   }, 90_000)
 })

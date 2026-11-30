@@ -40,6 +40,7 @@ import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js'
 import { replyTagNow } from './reply-card-switch.js';
 import { noteLinesSpoken } from './lines-spoken.js';
 import { openNotWaiting } from './thread-view.js';
+import { keepsThreads } from './keeps-threads.js';
 import { THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import type { ReplyTurn } from './thread-question.js';
 
@@ -116,6 +117,41 @@ export function readBefore(sessionId: string, report?: Pick<StatusReport, 'sessi
 export function replyTurnOf(sessionId: string, task: Pick<Task, 'status_report'>, upToMs: number): ReplyTurn {
   const after = readBefore(sessionId, task.status_report);
   return { sid: sessionId, upTo: new Date(upToMs).toISOString(), ...(after ? { after } : {}) };
+}
+
+/**
+ * Per session, its latest turns as each one's end saw them (ReplyTurn), noted in the turn's card
+ * write before that write notes what the turn read (turnEndedWith). A check that runs after the
+ * turn's status answer (thread-answered-check.ts) reads the turn as it was: by then readBefore says
+ * the turn's own messages were read, and the status answer moved `turn_ended_at` to this turn.
+ */
+const endedTurns = new Map<string, Array<{ turn: ReplyTurn; notedAt: number }>>();
+const ENDED_KEEP = 4;
+/** How late after its turn's end a turn is noted (its write may wait behind the one before). */
+const NOTED_LATE_MS = 60_000;
+const NOTED_EARLY_MS = 5_000;
+
+export function noteTurnEnd(sessionId: string, task: Pick<Task, 'status_report'>, endedMs: number, now = Date.now()): ReplyTurn {
+  const turn = replyTurnOf(sessionId, task, endedMs);
+  const list = [...(endedTurns.get(sessionId) ?? []), { turn, notedAt: now }].slice(-ENDED_KEEP);
+  endedTurns.delete(sessionId);
+  endedTurns.set(sessionId, list);
+  if (endedTurns.size > READ_MAX) endedTurns.delete(endedTurns.keys().next().value!);
+  return turn;
+}
+
+/**
+ * The turn of `sessionId` that ended at `endedMs` (the time its status question was armed with), as
+ * its end saw it: the newest noted from a moment before then to a minute after. Undefined when none
+ * was noted (a restart between the two, or a write that has not run yet).
+ */
+export function turnThatEnded(sessionId: string, endedMs: number): ReplyTurn | undefined {
+  const list = endedTurns.get(sessionId) ?? [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const at = list[i].notedAt;
+    if (at >= endedMs - NOTED_EARLY_MS && at <= endedMs + NOTED_LATE_MS) return list[i].turn;
+  }
+  return undefined;
 }
 
 function noteRead(sessionId: string, file: ThreadsFile, saw: ReplySaw): void {
@@ -226,6 +262,7 @@ export function resetHeldCards(): void {
   held.clear();
   checking.clear();
   readUpTo.clear();
+  endedTurns.clear();
   resetToldRefusals();
 }
 
@@ -238,7 +275,7 @@ export function resetHeldCards(): void {
  * the session (reply-card-told.ts; tests/core/org/reply-card-told-guard.test.ts). Never throws;
  * answers what was written and what was not, with why.
  */
-export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; now?: number; endedAt?: string; wordless?: boolean }): Promise<{ applied: string[]; refused: CardRefusal[]; opened: Array<{ from: string; thread: string }> }> {
+export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; now?: number; endedAt?: string; wordless?: boolean; turn?: ReplyTurn }): Promise<{ applied: string[]; refused: CardRefusal[]; opened: Array<{ from: string; thread: string }> }> {
   const { task, sessionId } = input;
   const none = { applied: [], refused: [], opened: [] };
   try {
@@ -268,7 +305,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // turn's check owes none for them.
     const saw: ReplySaw = { queued: await queuedThreads(sessionId), ...(input.endedAt ? { endedAt: input.endedAt } : {}) };
     // What this reply answers, read before its own reading is noted (a merge line of his question).
-    const turn = replyTurnOf(sessionId, task, input.endedAt ? Date.parse(input.endedAt) : input.now ?? Date.now());
+    const turn = input.turn ?? replyTurnOf(sessionId, task, input.endedAt ? Date.parse(input.endedAt) : input.now ?? Date.now());
     if (!input.wordless) noteRead(sessionId, await store.readThreads(task.id), saw);
     // Two lines of the reply named one thread, one of them by an id merged into it: one was written.
     refuse(...saidNow.dropped.map((d) => refusal.unread(`${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`, d.thread)));
@@ -358,11 +395,22 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
  */
 export function turnEndedWith(input: { task: Task | null | undefined; sessionId: string; reply: string | undefined; settledOnly?: boolean; endedAt?: string }): void {
   const { task, sessionId } = input;
-  if (!task || !sessionId || !asksThreads(task)) return;
+  if (!task || !sessionId) return;
+  // A turn end with words is noted as its end saw it, for any task that keeps Threads (the answered check reads it).
+  const notes = !input.settledOnly && keepsThreads(task);
+  const asks = asksThreads(task);
+  const cards = asks && (!input.settledOnly || holdsCards(sessionId));
+  if (!notes && !asks) return;
   const endedAt = input.endedAt ?? new Date().toISOString();
   // threads_one_matter: every turn end settles the threads Walnut opened for his messages, after its lines, a cut-off or failed one too with no judge (thread-for-now.ts).
   const forNow = { taskId: task.id, sessionId, reply: input.settledOnly ? undefined : input.reply, stopRan: holdsCards(sessionId), after: readBefore(sessionId, task.status_report), turn: replyTurnOf(sessionId, task, Date.parse(endedAt)), judge: !input.settledOnly };
   const settle = () => import('./thread-for-now.js').then((m) => m.settleForNow(forNow), () => {});
-  if (input.settledOnly && !holdsCards(sessionId)) { void queueCardWrite(sessionId, settle); return; }
-  void queueCardWrite(sessionId, () => applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, endedAt, ...(input.settledOnly ? { wordless: true } : {}) }).finally(settle));
+  void queueCardWrite(sessionId, async () => {
+    const turn = notes ? noteTurnEnd(sessionId, task, Date.parse(endedAt)) : undefined;
+    try {
+      if (cards) await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(turn ? { turn } : {}) });
+    } finally {
+      if (asks) await settle();
+    }
+  });
 }

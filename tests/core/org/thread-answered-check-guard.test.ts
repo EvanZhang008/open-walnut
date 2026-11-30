@@ -109,10 +109,32 @@ describe('the node\'s own line wins over the answered check for its reply', () =
   it('the check reads the record at its list and at its write', () => {
     const src = read('src/core/org/thread-answered-check.ts')
     const body = src.slice(src.indexOf('async function checkOnce('), src.indexOf('export function checkTurnAnswers('))
-    expect(body).toMatch(/readByNode\(answerCandidates\([^;]*linesSpokenSince\(taskId, replyMs\)\)/)
-    expect(body).toMatch(/markAnsweredGroup\(cur, ids, [^;]*linesSpokenSince\(taskId, replyMs\)\)/)
+    expect(body).toMatch(/readByNode\(answerCandidates\([^;]*linesSpokenSince\(taskId, replyMs\), turn\)/)
+    expect(body).toMatch(/markAnsweredGroup\(cur, ids, [^;]*linesSpokenSince\(taskId, replyMs\), turn\)/)
     const group = src.slice(src.indexOf('export function markAnsweredGroup('), src.indexOf('export function markAnswered('))
-    expect(group).toMatch(/answerCandidates\(file, answer\.at, Date\.parse\(at\), spoken\)/)
+    expect(group).toMatch(/answerCandidates\(file, answer\.at, Date\.parse\(at\), spoken, turn\)/)
+  })
+
+  // 2026-11-30, production: a reply was attached to a vague question of seven days before, in another thread.
+  it('every list of candidates the check reads is bounded to the reply\'s own turn, known before any read', () => {
+    const src = read('src/core/org/thread-answered-check.ts')
+    const body = src.slice(src.indexOf('async function checkOnce('), src.indexOf('export function checkTurnAnswers('))
+    const gate = body.indexOf('if (!turn) return 0;')
+    expect(gate, 'no turn known: nothing read').toBeGreaterThan(0)
+    // Each call's arguments, by its parentheses.
+    const calls: Array<{ at: number; args: string }> = []
+    for (let i = body.indexOf('answerCandidates('); i >= 0; i = body.indexOf('answerCandidates(', i + 1)) {
+      let depth = 0
+      let j = i + 'answerCandidates'.length
+      for (; j < body.length; j++) { if (body[j] === '(') depth++; if (body[j] === ')' && --depth === 0) break }
+      calls.push({ at: i, args: body.slice(i + 'answerCandidates('.length, j) })
+    }
+    expect(calls.length).toBeGreaterThanOrEqual(2)
+    for (const c of calls) {
+      expect(c.at, c.args).toBeGreaterThan(gate)
+      expect(c.args, c.args).toMatch(/, turn$/)
+    }
+    expect(body.indexOf('rowsSince(')).toBeGreaterThan(gate)
   })
 })
 

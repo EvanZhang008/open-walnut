@@ -32,13 +32,22 @@ vi.mock('../../../src/core/org/thread-answers.js', async (orig) => ({
 
 const { checkTurnAnswers, markAnswered, setAnsweredJudgeOverride, __resetAnsweredCheck, CONFIRM_MAX, JUDGED_REOPEN_MS } = await import('../../../src/core/org/thread-answered-check.js')
 
+const { noteTurnEnd, resetHeldCards } = await import('../../../src/core/org/reply-card.js')
+
+const SID = 'sid-gate'
+/** The turn ends now and its status answer is stored: the turn as its end saw it is noted first (reply-card.ts turnEndedWith), then the check runs. */
+function checkTurn(after?: string): Promise<number> {
+  noteTurnEnd(SID, after ? { status_report: { session_id: SID, turn_ended_at: after } as never } : {}, Date.now())
+  return checkTurnAnswers(NODE, SID, Date.now())
+}
+
 const REPLY = 'The bakery by the coast station opens at six on weekdays and at seven on Saturday mornings.'
 
 /** His question, answered by the check `agoMs` before now, with nothing of his since. */
 function answeredAgo(agoMs: number): ThreadsFile {
   const now = Date.now()
   const iso = (ms: number) => new Date(now - ms).toISOString()
-  const a = fileMessage(emptyThreads(NODE), { text: 'When does the bakery by the coast station open?', via: 'chat', at: iso(agoMs + 120_000) })
+  const a = fileMessage(emptyThreads(NODE), { text: 'When does the bakery by the coast station open?', via: 'chat', at: iso(agoMs + 120_000), sid: SID })
   const f = updateThread(a.file, a.thread.id, { state: 'working' }, `task:${NODE}`, iso(agoMs + 60_000), undefined, { line: true }).file
   return markAnswered(f, a.thread.id, { text: `${REPLY} (first answer)`, at: iso(agoMs) }, iso(agoMs - 1000), iso(agoMs + 1000)).file
 }
@@ -46,6 +55,7 @@ function answeredAgo(agoMs: number): ThreadsFile {
 let calls = 0
 beforeEach(() => {
   __resetAnsweredCheck()
+  resetHeldCards()
   calls = 0
   state.rowReads = 0
   state.rows = [{ role: 'assistant', text: REPLY, timestamp: new Date().toISOString() }]
@@ -57,14 +67,29 @@ describe('the gate before the transcript read and the model call', () => {
   it('an answer the check wrote past its window: no transcript read, no model call', async () => {
     state.file = answeredAgo(JUDGED_REOPEN_MS + 10 * 60_000)
     expect(state.file.threads[0]).toMatchObject({ state: 'answered' })
-    expect(await checkTurnAnswers(NODE, 'sid-gate-1', Date.now())).toBe(0)
+    expect(await checkTurn()).toBe(0)
     expect(state.rowReads).toBe(0)
     expect(calls).toBe(0)
   })
 
+  // 2026-11-30, production: the check read every open question of his before the reply, a week old included.
+  it('a question of his from an earlier turn: no transcript read, no model call', async () => {
+    waiting(['When does the bakery by the coast station open?'])
+    // The last ended turn read everything up to a minute ago; his question is an hour old.
+    expect(await checkTurn(new Date(Date.now() - 60_000).toISOString())).toBe(0)
+    expect(state.rowReads).toBe(0)
+    expect(calls).toBe(0)
+  })
+
+  it('no turn noted for the reply (a restart between its end and the check): nothing read', async () => {
+    waiting(['When does the bakery by the coast station open?'])
+    expect(await checkTurnAnswers(NODE, 'sid-never-ended', Date.now())).toBe(0)
+    expect(state.rowReads).toBe(0)
+  })
+
   it('within its window the next reply is read and judged once', async () => {
     state.file = answeredAgo(30 * 60_000)
-    expect(await checkTurnAnswers(NODE, 'sid-gate-2', Date.now())).toBe(0)
+    expect(await checkTurn()).toBe(0)
     expect(state.rowReads).toBe(1)
     expect(calls).toBe(1)
   })
@@ -78,7 +103,7 @@ function waiting(questions: string[]): string[] {
   questions.forEach((text, i) => {
     // Far enough apart that each is its own thread, never a follow-up of the one before.
     const at = (ms: number) => new Date(now - 3_600_000 + i * 420_000 + ms).toISOString()
-    const a = fileMessage(f, { text, via: 'chat', at: at(0) })
+    const a = fileMessage(f, { text, via: 'chat', at: at(0), sid: SID })
     f = setAnswers(a.file, new Map([[a.message.id, { text: 'I am looking into it and will come back with the answer.', at: at(1000) }]])).file
     f = updateThread(f, a.thread.id, { state: 'working' }, `task:${NODE}`, at(2000), undefined, { line: true }).file
     ids.push(a.thread.id)
@@ -97,7 +122,7 @@ describe('the second read decides what is written (review 2026-11-26)', () => {
       seconds.push(input)
       return input.includes('When does the bakery by the coast station open?') ? '"The bakery by the coast station opens at six on weekdays" => YES' : '"-" => NO'
     })
-    expect(await checkTurnAnswers(NODE, 'sid-gate-3', Date.now())).toBe(1)
+    expect(await checkTurn()).toBe(1)
     expect(seconds).toHaveLength(2)
     expect(stateOf(bakery)).toMatchObject({ state: 'answered' })
     expect(stateOf(bakery)?.messages[0].answer).toMatchObject({ text: REPLY, judged: true })
@@ -111,7 +136,7 @@ describe('the second read decides what is written (review 2026-11-26)', () => {
     const ids = waiting(['When does the bakery open?', 'When does the ferry leave?', 'When does the mill close?', 'When does the market start?', 'When does the tram stop?', 'When does the library open?'].slice(0, CONFIRM_MAX + 1))
     let seconds = 0
     setAnsweredJudgeOverride(async () => `ANSWERED: ${ids.map((_, i) => i + 1).join(', ')}`, async () => { seconds++; return '"-" => NO' })
-    expect(await checkTurnAnswers(NODE, 'sid-gate-4', Date.now())).toBe(0)
+    expect(await checkTurn()).toBe(0)
     expect(seconds).toBe(CONFIRM_MAX)
     for (const id of ids) expect(stateOf(id)).toMatchObject({ state: 'working' })
   })
@@ -119,7 +144,7 @@ describe('the second read decides what is written (review 2026-11-26)', () => {
   it('a list stand-in with no second one confirms nothing', async () => {
     const [bakery] = waiting(['When does the bakery by the coast station open?'])
     setAnsweredJudgeOverride(async () => 'ANSWERED: 1')
-    expect(await checkTurnAnswers(NODE, 'sid-gate-5', Date.now())).toBe(0)
+    expect(await checkTurn()).toBe(0)
     expect(stateOf(bakery)).toMatchObject({ state: 'working' })
   })
 })
