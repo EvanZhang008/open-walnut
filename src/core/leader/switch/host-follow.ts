@@ -229,16 +229,18 @@ export async function oldMachineHostDirs(walnutId: string): Promise<WalnutHostDi
 
 /** The spec `server.configure` takes: the ordinary host replica (replica-run.ts), as the host-server manager sends it. */
 export async function oldMachineHostServiceSpec(o: OldMachineHostServiceInput): Promise<Record<string, unknown> & { cwd: string; log: string }> {
-  const [{ hostProgramRun, hostServerEnvOf }, { serverCommand }, { pluginsKeepingTasks }] = await Promise.all([
+  const [{ hostProgramRun, hostServerEnvOf }, { serverCommand }, { pluginsKeepingTasks }, { hasCapability }, { withMachineWitnessDoor }] = await Promise.all([
     import('../../host-server/replica-run.js'), import('../../trial-start/process.js'),
-    import('../../plugins/plugin-task-visibility.js'),
+    import('../../plugins/plugin-task-visibility.js'), import('../../capabilities.js'), import('./old-machine-service.js'),
   ])
   const dirs = o.dirs ?? await oldMachineHostDirs(o.walnutId)
   const [command, ...prefix] = o.program ? [o.program.command, ...o.program.prefix] : serverCommand([])
   const leaderHome = followedHome(o)
   const env = hostServerEnvOf({ dataDir: dirs.dataDir, runDir: dirs.runDir, port: o.port, leaderHome, walnutId: o.walnutId, label: o.label ?? (os.hostname().split('.')[0] || 'host') })
   const run = hostProgramRun({ prefix, env, replica: true, hostKey: o.hostKey, gateway: o.gateway === true })
-  return { v: 1, home: leaderHome, walnutId: o.walnutId, command: command!, args: run.args, cwd: dirs.dataDir, env: run.env, ...(run.fallback ? { fallback: run.fallback } : {}), log: dirs.logFile, port: o.port,
+  // This machine's witness door goes on in it once the console takes this server's port (old-machine-service.ts).
+  const runEnv = withMachineWitnessDoor(run.env, { door: hasCapability('witness-door'), idFile: process.env.WALNUT_MACHINE_ID_FILE })
+  return { v: 1, home: leaderHome, walnutId: o.walnutId, command: command!, args: run.args, cwd: dirs.dataDir, env: runEnv, ...(run.fallback ? { fallback: run.fallback } : {}), log: dirs.logFile, port: o.port,
     // The manager's settings for a host with no tunnel placed there (manager.ts specOf), and the switch's own words
     // (replica/leader-switch-settings.ts): this service gets no config copy, so it serves the leader relay
     // (replica/leader-relay-entry.ts) for this machine, and, when the new leader opens its door, runs its session

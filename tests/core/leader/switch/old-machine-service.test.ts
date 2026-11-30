@@ -167,3 +167,44 @@ describe('the preflight reads the row the new leader will hold for this machine'
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 })
+
+/**
+ * The host service a switch leaves on this machine keeps this machine's witness door: after the switch the old
+ * leader's console takes this server's port from the standby (leader-switch-console.md), and with it the witness door
+ * that port served. 2026-11-30: the remote rehearsal's w-a, whose door is A's server port, held B's record of the
+ * commit (#9) while the others held #26 once the console stood on A: its service had no witness-door.
+ */
+describe('the old machine\'s witness door in the host service the switch leaves there', () => {
+  const saved = { caps: process.env.WALNUT_CAPABILITIES, id: process.env.WALNUT_MACHINE_ID_FILE }
+  afterEach(() => {
+    for (const [k, v] of [['WALNUT_CAPABILITIES', saved.caps], ['WALNUT_MACHINE_ID_FILE', saved.id]] as const) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  })
+
+  it('this server with the witness door: its service opens it too, over the same witness root; without it, the env as it is', async () => {
+    const { withMachineWitnessDoor } = await import('../../../../src/core/leader/switch/old-machine-service.js')
+    const env = { WALNUT_CAPABILITIES: 'host-local-calls', WALNUT_ROLE: 'replica' }
+    expect(withMachineWitnessDoor(env, { door: false, idFile: '/m/machine-id' })).toBe(env)
+    expect(withMachineWitnessDoor(env, { door: true, idFile: '/m/machine-id' })).toEqual({ WALNUT_CAPABILITIES: 'host-local-calls,witness-door', WALNUT_ROLE: 'replica', WALNUT_MACHINE_ID_FILE: '/m/machine-id' })
+    expect(withMachineWitnessDoor({}, { door: true })).toEqual({ WALNUT_CAPABILITIES: 'witness-door' })
+  })
+
+  it('the spec the switch sends this machine\'s daemon carries it in the replica\'s env, not in the plain host server\'s', async () => {
+    const { oldMachineHostServiceSpec } = await import('../../../../src/core/leader/switch/host-follow.js')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'old-machine-witness-'))
+    try {
+      const dirs = { dataDir: path.join(dir, 'data'), logFile: path.join(dir, 'server.log'), runDir: path.join(dir, 'run') }
+      const input = { home: path.join(dir, 'home'), walnutId: 'feedbeef'.repeat(4), hostKey: 'machine-a', port: 41_002, dirs, program: { command: '/bin/true', prefix: [] } }
+      process.env.WALNUT_CAPABILITIES = 'witness-door'
+      process.env.WALNUT_MACHINE_ID_FILE = path.join(dir, 'machine-id')
+      const on = await oldMachineHostServiceSpec(input) as { env: Record<string, string>; fallback: { env: Record<string, string> } }
+      expect(on.env).toMatchObject({ WALNUT_CAPABILITIES: 'witness-door', WALNUT_MACHINE_ID_FILE: path.join(dir, 'machine-id'), WALNUT_ROLE: 'replica' })
+      expect(on.fallback.env.WALNUT_CAPABILITIES).toBeUndefined()
+      delete process.env.WALNUT_CAPABILITIES
+      const off = await oldMachineHostServiceSpec(input) as { env: Record<string, string> }
+      expect(off.env.WALNUT_CAPABILITIES).toBeUndefined()
+    } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+  })
+})

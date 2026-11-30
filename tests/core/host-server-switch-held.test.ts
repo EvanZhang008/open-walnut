@@ -83,6 +83,36 @@ describe('the host service a switch left on the old machine', () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }) }
   })
 
+  it('a machine whose one Walnut service is that host service (it runs the sessions and dials the door) keeps it as it runs; with no record the manager sent its own program, a restart of the whole service', async () => {
+    for (const kept of [true, false]) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
+      try {
+        const leaderHome = path.join(dir, 'b-home')
+        const { sent, service } = await switchLeft(dir, leaderHome)
+        const stateFile = path.join(leaderHome, 'host-servers.json')
+        if (kept) keepSwitchService(stateFile, 'machine-a', 'sw-1', service)
+        b.settings = TURNED_ON
+        // Another build of this server than the one the old leader ran: the one service keeps its program anyway.
+        const m = createHostServerManager(b.deps({ home: leaderHome, walnutId: async () => W, stateFile }))
+        const h = b.host('machine-a')
+        h.caps.add('replica-host-v1')
+        h.servesAs = () => ({ serves: 'walnut-serve', serviceHome: leaderHome })
+        h.daemonState = 'running'
+        await m.connected(h)
+        if (kept) {
+          expect(runOf(h.specs.at(-1)!)).toEqual(runOf(sent))
+          expect(h.specs.at(-1)!.settings).toMatchObject({ leaderRelay: true, dialLeaderDoor: true })
+          expect(h.uploads).toEqual([])
+        } else {
+          // The control: what the takeover prevents (host-server-core.ts restarts a spec that runs differently).
+          expect(runOf(h.specs.at(-1)!)).not.toEqual(runOf(sent))
+          expect(h.specs.at(-1)!.settings).not.toHaveProperty('dialLeaderDoor')
+        }
+        m.stop()
+      } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+    }
+  })
+
   it('another build of this server waits for its quiet window as any held build does; Retry installs it and the record is this server\'s own', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'switch-held-'))
     try {

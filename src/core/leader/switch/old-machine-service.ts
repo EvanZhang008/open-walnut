@@ -15,6 +15,7 @@
  * No row (the switch writes one, on by default), a row on, or an older config with no `server` field: no refusal.
  */
 import { clause } from '../../../utils/format.js'
+import { withCapability } from '../../host-server/replica-run.js'
 
 export interface OldMachineService {
   /** This machine, as leader_switch.machines names it. */
@@ -59,4 +60,16 @@ export async function oldMachineServiceNow(o: { machine: string; hostKey: string
     // The tunnel provider not registered yet: the manager leaves such a host as it is, so it stops nothing.
     serverOn: !rowKey || (() => { const s = hostServerSettingsOf(rowKey, config); return !s || s.enabled || !!s.keepAsConfigured })(),
   })
+}
+
+/**
+ * The env of the host service a switch leaves on this machine (host-follow.ts oldMachineHostServiceSpec), with this
+ * machine's witness door kept (capability witness-door, capabilities/witness-door.ts). After the switch the old
+ * leader's console takes this server's port from the standby (leader-switch-console.md), and with it the witness door
+ * that port served: the service opens the same door, over the same witness root (machine-id.ts witnessRoot, beside
+ * WALNUT_MACHINE_ID_FILE when this server's env sets it). This server without the door: the env as it is.
+ */
+export function withMachineWitnessDoor(env: Record<string, string>, o: { door: boolean; idFile?: string }): Record<string, string> {
+  if (!o.door) return env
+  return { ...withCapability(env, 'witness-door'), ...(o.idFile ? { WALNUT_MACHINE_ID_FILE: o.idFile } : {}) }
 }

@@ -1450,8 +1450,17 @@ link and keeps on disk with the spec (a daemon restart says them again):
   program as it is with the switch's own words (`leaderRelay`, `dialLeaderDoor`) in its settings
   (`manager.ts switchHeld`): the daemon keeps the process and takes only the settings. It stays until this server's
   own build is due there (a newer build waits for its quiet window as any held build does) or Retry. An older
-  ticket with no `oldMachineService`: as before (the manager's own program, one restart). Tests:
+  ticket with no `oldMachineService`: as before (the manager's own program, one restart). On a machine whose one
+  Walnut service it is (it runs the sessions and dials the new leader's door) the record is what the manager keeps
+  there (`serviceHolds`), so the whole service never restarts either. Tests:
   `tests/core/host-server-switch-held.test.ts`; rehearsal: `--remote` scenario `old-machine-service`.
+- **That service keeps the machine's witness door.** Once the console stands, the service holds the port the old
+  leader and then its standby served, and with it the witness door that port served (a witness whose `url` is that
+  machine's Walnut port). So when the old leader's server opens the door (`witness-door` in `WALNUT_CAPABILITIES`), the
+  switch's spec names it in the service's env, with `WALNUT_MACHINE_ID_FILE` when set, so it serves the same witness
+  root (`old-machine-service.ts withMachineWitnessDoor`). Before this (2026-11-30) the rehearsal's w-a held the
+  commit's record while the other witnesses went on. Not covered yet: the manager's own spec, once this leader's build
+  goes out there, names no witness door. Tests: `tests/core/leader/switch/old-machine-service.test.ts`.
 
 **The permit number hosts are told** (`leaderPermitNumberForHosts()`,
 `src/core/session-channel/leader-permit.ts`): the running permit's record number; with the permit
