@@ -3,6 +3,8 @@
  * host of B that never led, with a home, a daemon and a replica of its own. A person installs the relay
  * plugin on it by hand (its code into H's replica data dir), picks H on the plugin's Runs on row, and:
  *
+ *   code gap      before the code is on H the pick of H is refused with the reason (H says which installed
+ *                 plugins it holds), and the relay keeps running on B;
  *   automatic     H is never chosen by itself;
  *   handover      B stops the relay, H confirms nothing runs it there, and only then H starts it:
  *                 never two at once (sampled every 250 ms from B's record and H's report);
@@ -73,10 +75,30 @@ export async function rehearseHostH(cw: ConsoleWorld, c: Checks, s: StandIns, aH
   if (!c.add('host H: B runs its replica on H, which keeps its data in a dir of its own', !!up, `replica pid ${await replicaPidOfH(cw)}, data ${up}, view ${JSON.stringify(await viewOfH(cw)).slice(0, 400)}`)) return
   const dataH = up!
 
+  // Before the code is on H: the experiment is on, H says which installed plugins it holds (none), and the pick
+  // of H is refused with the reason: nothing stops on B and nothing was copied to H.
+  const on = await cw.api(cw.b, 'PUT', '/api/config', { experimental: { plugin_backend_on_host: true } })
+  // The row greys H first, with the reason (an unknown machine would be pickable, so the pick waits for this).
+  const greyed = await until(async () => {
+    const r = await cw.api(cw.b, 'GET', `/api/plugin-runtime/${RELAY_ID}/runs-on`)
+    const row = ((r.json?.options ?? []) as Array<{ key?: string; enabled?: boolean; detail?: string }>).find((o) => o.key === HOST_KEY_H)
+    return row && row.enabled === false && /Its code is not on/.test(row.detail ?? '') ? row : null
+  }, 180_000, 2_000)
+  const codeless = greyed ? await runOn(HOST_KEY_H) : null
+  const stillOnB = stateOf(await recordOnB(cw, RELAY_ID))
+  c.add('code gap: H does not hold the relay\'s code, so picking H is refused with the reason, and the relay keeps running on B',
+    !!greyed && codeless?.status === 400 && /Its code is not on/.test(JSON.stringify(codeless.json)) && stillOnB === 'active' && !fs.existsSync(path.join(dataH, 'plugins', RELAY_ID)), `row ${JSON.stringify(greyed)}; put ${codeless?.status}; ${JSON.stringify(codeless?.json).slice(0, 200)}; B's record ${stillOnB}`)
+  if (!greyed || codeless?.status !== 400) return
+
   // A person installs the relay on H by hand: its code goes into H's own plugins folder, never sent by Walnut.
   writeRelayCode(dataH)
-  const on = await cw.api(cw.b, 'PUT', '/api/config', { experimental: { plugin_backend_on_host: true } })
-  await sleep(15_000)
+  // H reports the code it holds (read again every 10 s): the pick is accepted once it does.
+  await until(async () => {
+    const r = await cw.api(cw.b, 'GET', `/api/plugin-runtime/${RELAY_ID}/runs-on`)
+    const hostRow = ((r.json?.options ?? []) as Array<{ key?: string; enabled?: boolean }>).find((o) => o.key === HOST_KEY_H)
+    return hostRow?.enabled ? hostRow : null
+  }, 120_000, 2_000)
+  await sleep(5_000)
   const stays = await relay('GET', '/whoami')
   c.add('automatic: with H up and fitting, the relay stays on B (Automatic never picks a machine that never led)',
     on.status < 300 && stays.json?.pid === cw.leaderPid() && !(await reportOn(cw, HOST_KEY_H)), `whoami pid ${stays.json?.pid} (B ${cw.leaderPid()}); H report ${JSON.stringify(await reportOn(cw, HOST_KEY_H))}`)
