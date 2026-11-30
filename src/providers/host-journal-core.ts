@@ -34,6 +34,8 @@ export interface HostJournalDeps {
   /** The key of the path itself, alias or not (walnutScope.pathKeyOf): a home's own journal from before it became an alias. */
   pathKeyOf?: (home: string) => string
   canonical: (home: string) => string
+  /** A home kept as an alias only to refuse it (walnutScope.refusedCopy): its journal is never folded. */
+  refusedCopy?: (home: string) => boolean
   /** A process's start time token, so a reused pid never holds a lock. */
   startTimeOf: (pid: number) => string | null
   /** daemon.pid names this process or none (a zombie predecessor refuses journal writes). */
@@ -65,6 +67,7 @@ export function createHostJournal(deps: HostJournalDeps) {
     // A home that became an alias: its own journal is folded into its Walnut's (foldHome, the boot's foldAliased).
     ...(deps.pathKeyOf ? { pathKeyOf: deps.pathKeyOf } : {}),
     canonicalHome: deps.canonical,
+    ...(deps.refusedCopy ? { refusedCopy: deps.refusedCopy } : {}),
     sha256: deps.sha256,
     log: deps.log,
     startTimeOf: deps.startTimeOf,
@@ -109,7 +112,8 @@ export function createHostJournal(deps: HostJournalDeps) {
   /** One minute's sweep (replies whose deadline passed), none while a Demo stops. */
   function sweepTick(): void {
     if (deps.fenced()) return
-    // A home fold a refusal or a failed write cut short (offline-journal-core.ts foldHome) is finished here.
+    // A home fold a refusal or a failed write cut short (offline-journal-core.ts foldHome) is finished
+    // here; after a failure it waits (doubling up to an hour) and logs each reason once (foldAliased).
     try {
       if (store.foldAliased().moved > 0) deps.rearm()
     } catch (err) { deps.log('warn', 'offline host: the sweep\'s home fold failed', { error: String(err) }) }

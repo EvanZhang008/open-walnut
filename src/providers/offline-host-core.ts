@@ -66,9 +66,9 @@ export const OFFLINE_HOST_STATE: Record<string, { fold: string } | { stays: stri
   leaderOffsets: { fold: 'the leader\'s clock offset: to\'s own kept, else from\'s' },
   noteAwait: { fold: 'notes acked and waiting for a copy round: merged, to\'s kept' },
   noteViews: { fold: 'a cache of the note overlay: both dropped, built again from to\'s records' },
-  onlineClaims: { fold: 'keyed <home>\\n<message id>: moved under to' },
-  peerInFlight: { fold: 'keyed <home>\\n<op id>: moved under to (dropInFlight follows it)' },
-  humanInFlight: { fold: 'keyed <home>\\n<sid>\\n<message id>: moved under to (dropInFlight follows it)' },
+  onlineClaims: { fold: 'keyed <Walnut\'s home>\\n<message id> (walnutOf): one made before the alias, under from, is moved under to, where every later lookup by either name finds it' },
+  peerInFlight: { fold: 'keyed <Walnut\'s home>\\n<op id> (walnutOf): moved under to as onlineClaims (dropInFlight follows it)' },
+  humanInFlight: { fold: 'keyed <Walnut\'s home>\\n<sid>\\n<message id> (walnutOf): moved under to as onlineClaims (dropInFlight follows it)' },
   writes: { stays: 'the write budget, keyed by the calling session' },
   handingOver: { stays: 'rows a drain handed out, keyed by request id' },
   routingTold: { stays: 'keyed by session id' },
@@ -924,7 +924,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // A view built from records `to` did not hold yet.
     noteViews.delete(from)
     noteViews.delete(to)
-    // Keyed `<home>\n<id>`: the hand-off and the in-flight write of a message go on under `to`.
+    // Keyed `<Walnut's home>\n<id>` (walnutOf): an entry made under `from` before the alias goes under `to`,
+    // where a lookup by either name now looks (a hand-off ended under `from` finds its claim).
     for (const map of [onlineClaims, peerInFlight, humanInFlight] as Array<Map<string, unknown>>) {
       for (const [k, v] of [...map]) {
         if (!k.startsWith(`${from}\n`)) continue
@@ -2123,6 +2124,15 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   // failed write) is left to the server, `needs_leader {why: 'server_delivers'}`.
 
   const peerInFlight = new Map<string, Promise<GatewayResult>>()
+  /**
+   * The home the in-flight and hand-off maps are keyed by: the Walnut's (walnutScope.canonical). A call
+   * that began under a home before it became an alias, and ends under it after the fold, finds the
+   * entry foldHome moved (2026-11-30 review: a hand-off ended under `from` found none and was relayed
+   * to the leader while the follower wrote it here too).
+   */
+  function walnutOf(home: string): string {
+    try { return (deps.canonical ? deps.canonical(home) : home) || home } catch { return home }
+  }
   /** An in-flight write is done: its entry goes, under the key it was set with or the one a home fold moved it to. */
   function dropInFlight(map: Map<string, Promise<GatewayResult>>, key: string, run: Promise<GatewayResult>): void {
     if (map.get(key) === run) { map.delete(key); return }
@@ -2143,7 +2153,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   function onlineKeyOf(home: string, payload: Record<string, unknown>): string | null {
     const args = payload.args && typeof payload.args === 'object' && !Array.isArray(payload.args) ? payload.args as Record<string, unknown> : null
     const mid = args && typeof args.messageId === 'string' ? args.messageId : ''
-    return /^qm-[A-Za-z0-9-]{1,64}$/.test(mid) ? `${home}\n${mid}` : null
+    return /^qm-[A-Za-z0-9-]{1,64}$/.test(mid) ? `${walnutOf(home)}\n${mid}` : null
   }
 
   /** Before a same-host send goes to this host's Walnut server: false when it went to the server once already (relay it again). */
@@ -2176,7 +2186,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
 
   /** A follower.peer's claim of an open hand-off's message (null: none open, it ended), released after its write. */
   function claimOnline(home: string, mid: string): { written(answer: GatewayResult): void; release(): void } | null {
-    const c = onlineClaims.get(`${home}\n${mid}`)
+    const c = onlineClaims.get(`${walnutOf(home)}\n${mid}`)
     if (!c || c.state !== 'open') return null
     let done: () => void = () => {}
     c.state = 'writing'
@@ -2207,7 +2217,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // One call answering several askers writes one message per asker: each its own key.
       const part = typeof req.part === 'number' && Number.isInteger(req.part) && req.part > 0 && req.part < 100 ? req.part : 0
       const opId = part ? `${base.slice(0, 72)}-p${part}` : base
-      const key = `${home}\n${opId}`
+      const key = `${walnutOf(home)}\n${opId}`
       // A retry while the first still writes (its answer late) waits for that one: written once.
       const running = peerInFlight.get(key)
       if (running) {
@@ -2255,7 +2265,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // A message handed over while the server answered is written by one side only: whichever way
     // the follower now sends it (online, or away once the server left mid hand-off), it writes only
     // under the open hand-off's claim. With no hand-off of this id, an away write needs none.
-    const handedOver = onlineClaims.has(`${home}\n${mid}`)
+    const handedOver = onlineClaims.has(`${walnutOf(home)}\n${mid}`)
     const claim = online || handedOver ? claimOnline(home, mid) : null
     if ((online || handedOver) && !claim) return leave('the hand-off of this message ended')
     try { return await followerWrite(home, req, opId, { online, from, to, text, mid, leave, claim }) } finally { claim?.release() }
@@ -3742,7 +3752,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       // the first delivery answers, the session never gets the words twice. A retry can
       // arrive while the first is still delivering (the replica's 5 s timeout against a
       // session that is starting): it waits for that one instead of queueing its own.
-      const key = typeof given === 'string' ? `${home}\n${sid}\n${mid}` : ''
+      const key = typeof given === 'string' ? `${walnutOf(home)}\n${sid}\n${mid}` : ''
       let seen: Promise<GatewayResult> | undefined
       for (let running = key ? humanInFlight.get(key) : undefined; running && running !== seen; running = humanInFlight.get(key)) {
         seen = running

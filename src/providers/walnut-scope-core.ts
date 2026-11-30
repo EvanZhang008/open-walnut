@@ -84,7 +84,8 @@ export type MoveOutcome = { moved: true; to: string; aliased: boolean } | { move
 /** Why a host refuses a home: `walnut_home_busy` (this Walnut is elsewhere now), `walnut_home_taken` (another Walnut moved away from this path). */
 export interface HomeRefusal { errorKind: 'walnut_home_busy' | 'walnut_home_taken'; movedTo: string }
 
-interface HomeAlias { to: string; walnutId: string; at: number }
+/** `refused`: a copy refused as contested (declareMove), not a move: nothing it kept here is folded into its Walnut. */
+interface HomeAlias { to: string; walnutId: string; at: number; refused?: true }
 
 export function createWalnutScope(deps: WalnutScopeDeps) {
   const { path } = deps
@@ -115,7 +116,7 @@ export function createWalnutScope(deps: WalnutScopeDeps) {
       const a = value as Partial<HomeAlias> | null
       if (!from || from.length > HOME_MAX || !a || typeof a.to !== 'string' || !a.to || a.to === from || a.to.length > HOME_MAX) continue
       if (typeof a.walnutId !== 'string' || !WALNUT_ID_RE.test(a.walnutId)) continue
-      aliases.set(from, { to: a.to, walnutId: a.walnutId, at: typeof a.at === 'number' ? a.at : 0 })
+      aliases.set(from, { to: a.to, walnutId: a.walnutId, at: typeof a.at === 'number' ? a.at : 0, ...(a.refused === true ? { refused: true as const } : {}) })
     }
     // A chain (B -> A, A -> Z) names the last; a cycle names nothing.
     for (const [from, a] of [...aliases]) {
@@ -234,7 +235,7 @@ export function createWalnutScope(deps: WalnutScopeDeps) {
       // A copy that left from where the Walnut no longer is: refused for good (movedTo), kept so
       // a restarted daemon refuses it too. Kept in memory even when the file cannot be written.
       if (mine === home && home !== to) {
-        aliases.set(home, { to, walnutId: id, at: deps.now ? deps.now() : Date.now() })
+        aliases.set(home, { to, walnutId: id, at: deps.now ? deps.now() : Date.now(), refused: true })
         writeAliases()
       }
       deps.log?.('warn', 'walnut scope: a second copy of a Walnut declared a move from where it no longer is; refused', { home: deps.keyOf(home), to: deps.keyOf(to) })
@@ -246,11 +247,15 @@ export function createWalnutScope(deps: WalnutScopeDeps) {
     // A move back (only where the Walnut is now changes), or a new home that becomes an alias.
     const aliased = mine !== to
     const before = places.get(to)
+    // A copy refused once that now takes the place (copyGone): a home of the Walnut like any other.
+    const wasRefused = aliases.get(home)
+    if (wasRefused?.refused) aliases.set(home, { to: wasRefused.to, walnutId: wasRefused.walnutId, at: wasRefused.at })
     if (aliased) aliases.set(home, { to, walnutId: id, at: deps.now ? deps.now() : Date.now() })
     if (home === to) places.delete(to)
     else places.set(to, home)
     if (!writeAliases()) {
       if (aliased) aliases.delete(home)
+      if (wasRefused?.refused) aliases.set(home, wasRefused)
       if (before) places.set(to, before); else places.delete(to)
       return { moved: false, why: 'not_persisted' }
     }
@@ -333,6 +338,12 @@ export function createWalnutScope(deps: WalnutScopeDeps) {
     /** The key of the path itself, alias or not (what a server computes for its own home). */
     pathKeyOf: deps.keyOf,
     canonical, whereNow, movedTo, declareMove, moveNotTakenTold, refusalOf,
+    /**
+     * A home kept as an alias only to refuse it: a second copy of its Walnut declared a move from
+     * where the Walnut no longer is (`contested`). Two diverged copies never take turns on one
+     * Walnut's state, so what it journaled here is never folded into its Walnut's (foldAliased).
+     */
+    refusedCopy: (home: string): boolean => { readAliases(); return aliases.get(home)?.refused === true },
     /** Every reason `moveNotTakenTold` is true for (the leader's words cover each: home-busy-health.test.ts). */
     toldReasons: (): readonly string[] => TOLD,
   }

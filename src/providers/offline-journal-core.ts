@@ -93,6 +93,8 @@ export interface OfflineJournalDeps {
   pathKeyOf?: (home: string) => string
   /** The home a Walnut is kept under here (walnutScope.canonical): the boot fold's target (foldAliased). Absent: no aliases. */
   canonicalHome?: (home: string) => string
+  /** A home kept as an alias only to refuse it (walnutScope.refusedCopy): its journal is never folded. */
+  refusedCopy?: (home: string) => boolean
   /** Hex sha256 of a body (blob names). */
   sha256: (body: Uint8Array) => string
   log: (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => void
@@ -151,6 +153,7 @@ export const JOURNAL_STORE_STATE: Record<string, { fold: string } | { stays: str
   released: { stays: 'keyed by a body\'s sha256' },
   migrating: { stays: 'a v1 file a daemon older than journal v2 left (older than aliases too): retried for the home it was read for' },
   unknownHome: { stays: 'keyed by a v1 file\'s key, claimed by the home whose key it is' },
+  aliasFolds: { stays: 'keyed by an alias home: the sweep\'s backoff after its fold failed, and the one log of a refused copy left as it is' },
 }
 
 /** Options of one append (a type only: the factory below stays self-contained as text). */
@@ -1258,11 +1261,17 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     let dirNames: string[] = []
     try { dirNames = fs.readdirSync(deps.dir) } catch { return null }
     const keys = new Set([...journals.values()].map((j) => j.key))
+    const used = new Set<string>()
     for (const name of dirNames) {
       const m = /^journal-([^.]+)\.ndjson$/.exec(name)
-      if (m && !keys.has(m[1])) return null
+      if (!m || keys.has(m[1])) continue
+      // A journal of an alias home (a refused copy's, or one not folded yet): its bodies stay.
+      const a = aliasJournal(m[1])
+      if (!a) return null
+      const aside = blank(a.home, m[1])
+      try { readTail(aside, false) } catch { return null } finally { dropReadFd(aside) }
+      for (const sha of blobsOf(aside)) used.add(sha)
     }
-    const used = new Set<string>()
     for (const j of journals.values()) {
       try { readTail(j, false) } catch { return null }
       for (const sha of blobsOf(j)) used.add(sha)
@@ -1501,8 +1510,9 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
    * A crash between two steps leaves a record in both files at most; the next fold (the boot's,
    * or the sweep's) skips what `to` holds and finishes the rest. `fromKey`: the key of `from`'s
    * own file (the boot fold names it). `folded`: `from`'s file was there and is done now.
+   * `lastError`: the error the sweep's last try of this fold logged (the same one is not logged again).
    */
-  function foldHome(from: string, to: string, fromKey?: string): { moved: number; skipped: number; folded: boolean; error?: string } {
+  function foldHome(from: string, to: string, fromKey?: string, lastError?: string): { moved: number; skipped: number; folded: boolean; error?: string } {
     const none = { moved: 0, skipped: 0, folded: false }
     if (!from || !to || from === to) return none
     const cached = journals.get(from)
@@ -1523,14 +1533,17 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     let out = none
     try {
       out = lockedJournal(src, (s) => {
-        if (s.frozen.size) {
-          // A drain of `from` handed these out and was never acked. A server's move gate drains no home
-          // before its declared move, so only an older server leaves these. They are drained again from
-          // `to` (the ledger applies an op id once); a late ack naming `from`'s seqs reaches `to` (the
-          // name reads as `to` now) and takes only a record `to` handed out under the same seq.
-          deps.log('warn', 'journal: a home that became an alias held records a drain had handed out; they are drained again from its Walnut', { home: from, to, frozen: s.frozen.size })
-        }
         const r = lockedJournal(dst, (d) => {
+          if (s.frozen.size) {
+            // A drain of `from` handed these out and was never acked. A server's move gate drains no home
+            // before its declared move, so only an older server leaves these. They are drained again from
+            // `to` (the ledger applies an op id once). A late ack naming `from`'s seqs reaches `to` (the
+            // name reads as `to` now) and would take a record `to` handed out under the same seq: the
+            // log names both sets, so such an ack can be told afterwards.
+            deps.log('warn', 'journal: a home that became an alias held records a drain had handed out; they are drained again from its Walnut', {
+              home: from, to, fromFrozen: [...s.frozen].sort((a, b) => a - b), toFrozen: [...d.frozen].sort((a, b) => a - b),
+            })
+          }
           const recs = [...s.pending.values()].sort((a, b) => a.seq - b.seq)
           const known = new Set(d.foldedIn)
           // The newest record of `to` per entity, before the fold.
@@ -1596,7 +1609,8 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       })
     } catch (err) {
       const error = isRefusal(err) ? err.message : (err as Error).message
-      deps.log('error', 'journal: the journal of a home that became an alias was not folded; the minute sweep tries again', { home: from, to, error })
+      // One error per reason: the sweep's retries of the same failure are quiet.
+      if (error !== lastError) deps.log('error', 'journal: the journal of a home that became an alias was not folded; the minute sweep tries again', { home: from, to, error })
       return { ...none, error }
     }
     forget()
@@ -1615,10 +1629,19 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     return to && to !== home && deps.keyOf(home) !== key ? { home, to } : null
   }
 
+  /** Per alias home: when the sweep may try its failed fold again (and its last error, logged once), or a refused copy told once. */
+  const aliasFolds = new Map<string, { error?: string; tries: number; nextAt: number; refused?: true }>()
+  /** The sweep's wait after a failed fold: one minute, doubled per failure, at most an hour. */
+  const FOLD_RETRY_MS = 60_000
+  const FOLD_RETRY_MAX_MS = 60 * 60_000
+
   /**
    * Fold every journal a home left before it became an alias: at boot (a fold a crash cut short)
-   * and in the minute sweep (a fold a refusal or a failed write cut short). A file a view of its
-   * own home reads is skipped without reading it.
+   * and in the minute sweep (a fold a refusal or a failed write cut short; after a failure it
+   * waits, one minute doubled per failure up to an hour, and an error is logged once per reason).
+   * A file a view of its own home reads is skipped without reading it. A copy refused as
+   * contested (walnutScope.refusedCopy) is never folded: two diverged copies of one data dir never
+   * take turns on one Walnut's state, so its journal stays where it is, told once.
    */
   function foldAliased(): { files: number; moved: number } {
     const out = { files: 0, moved: 0 }
@@ -1632,10 +1655,26 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       const m = /^journal-([^.]+)\.(ndjson|state\.json)$/.exec(name)
       if (m && !own.has(m[1])) keys.add(m[1])
     }
+    const now = deps.now()
     for (const key of keys) {
       const a = aliasJournal(key)
       if (!a) continue
-      const r = foldHome(a.home, a.to, key)
+      const seen = aliasFolds.get(a.home)
+      if (deps.refusedCopy && deps.refusedCopy(a.home)) {
+        if (!seen?.refused) {
+          aliasFolds.set(a.home, { tries: 0, nextAt: 0, refused: true })
+          deps.log('warn', 'journal: a copy of a Walnut refused as contested keeps its journal here; it is not folded into the Walnut\'s (two diverged copies never share its state)', { home: a.home, to: a.to, file: `journal-${key}.ndjson` })
+        }
+        continue
+      }
+      if (seen && !seen.refused && now < seen.nextAt) continue
+      const r = foldHome(a.home, a.to, key, seen?.error)
+      if (r.error) {
+        const tries = (seen?.tries ?? 0) + 1
+        aliasFolds.set(a.home, { error: r.error, tries, nextAt: now + Math.min(FOLD_RETRY_MS * 2 ** (tries - 1), FOLD_RETRY_MAX_MS) })
+        continue
+      }
+      aliasFolds.delete(a.home)
       if (r.folded) out.files++
       out.moved += r.moved
     }

@@ -2505,6 +2505,7 @@ const hostJournal = createHostJournal({
   keyOf: walnutScope.keyOf,
   pathKeyOf: walnutScope.pathKeyOf,
   canonical: walnutScope.canonical,
+  refusedCopy: walnutScope.refusedCopy,
   startTimeOf: (pid) => readStartTime(pid),
   isOwner: ownsDaemonDir,
   ignoredTestDir: KEEPS_SESSIONS ? daemonEnv.WALNUT_JOURNAL_DIR || null : null,

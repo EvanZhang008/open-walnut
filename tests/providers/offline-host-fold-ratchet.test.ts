@@ -21,7 +21,7 @@ import { createWalnutScope } from '../../src/providers/walnut-scope-core.js'
 import { createOfflineHost, OFFLINE_HOST_STATE } from '../../src/providers/offline-host-core.js'
 import { createJournalMigration, JOURNAL_STORE_STATE, JOURNAL_V2_DRAINS } from '../../src/providers/offline-journal-core.js'
 import { DAEMON_HOME_FOLD_STATE } from '../../src/providers/daemon-home-fold.js'
-import { cleanupJournalDirs, journalHost, journalStore, journalTmpDir, jslice, keyOf as pathKey } from '../helpers/offline-journal-harness.js'
+import { cleanupJournalDirs, journalHost, journalStore, journalTmpDir, jslice, keyOf as pathKey, SID_A, SID_B, TASK_B } from '../helpers/offline-journal-harness.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
 const W = 'a'.repeat(32)
@@ -236,6 +236,112 @@ function slice(file: string, start: string, end: string): string {
 function fnCode(file: string, name: string, indent: string): string {
   return code(slice(file, `\n${indent}function ${name}(`, `\n${indent}function `))
 }
+
+describe('a same-host message handed over across a fold is delivered once', () => {
+  const MID = 'qm-host-call7'
+  const PAYLOAD = { name: 'task_send', args: { to: TASK_B, text: 'hi', messageId: MID } }
+  const PEER = { kind: 'send', online: true, fromSessionId: SID_A, toSessionId: SID_B, toTaskId: TASK_B, text: '<walnut-message kind="peer-note">hi</walnut-message>', dupText: 'hi', messageId: MID, opId: 'op-online-1' }
+
+  /** The hand-off opened under `from` (the gateway's `ended` callback keeps that name), then the fold. */
+  function handedOverThenFolded(deliver: (sid: string) => Promise<{ ok: true }>) {
+    const { jdir, scope, clock } = fixture()
+    const journal = journalStore(jdir, clock, { keyOf: scope.keyOf, pathKeyOf: pathKey, canonicalHome: scope.canonical })
+    const made = journalHost(jdir, clock, { journal: { keyOf: scope.keyOf } })
+    const host = createOfflineHost({ ...made.deps, journal, keyOf: scope.keyOf, canonical: scope.canonical, pendingPrompt: () => null, deliver: async (sid: string) => deliver(sid) })
+    host.configure(jslice({ home: HOME_A }))
+    host.configure(jslice({ home: HOME_B, hash: 'b' }))
+    expect(host.openOnline(HOME_B, { ...PAYLOAD })).toBe(true)
+    declare(scope)
+    host.foldHome(HOME_B, HOME_A)
+    return host
+  }
+
+  it('the hand-off ends under `from` first: it is relayed to the leader, and the follower\'s later write is refused', async () => {
+    const here: string[] = []
+    const host = handedOverThenFolded(async (sid) => { here.push(sid); return { ok: true } })
+    // null: the gateway relays the message to the leader (its one delivery).
+    expect(await host.endOnline(HOME_B, { ...PAYLOAD })).toBeNull()
+    const late = await host.handleFollowerPeer(HOME_A, { ...PEER })
+    expect(late.ok && (late.result as { delivered?: unknown }).delivered === true, JSON.stringify(late)).toBe(false)
+    expect(here).toEqual([])
+  })
+
+  it('the follower writes it first: the hand-off\'s end under `from` waits for that write and answers from it, never relaying', async () => {
+    const here: string[] = []
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    const host = handedOverThenFolded(async (sid) => { here.push(sid); await gate; return { ok: true } })
+    const writing = host.handleFollowerPeer(HOME_A, { ...PEER })
+    await new Promise((r) => setTimeout(r, 0))
+    const ended = host.endOnline(HOME_B, { ...PAYLOAD })
+    release()
+    expect(await writing).toMatchObject({ ok: true })
+    const answer = await ended
+    expect(answer, 'answered from the write here: the gateway relays nothing').not.toBeNull()
+    expect(answer).toMatchObject({ ok: true })
+    expect(here).toEqual([SID_B])
+  })
+})
+
+describe('the sweep\'s fold: a copy refused as contested is left as it is, and a failing fold backs off', () => {
+  const HOME_C = '/fixture/third-box/marina-home'
+
+  it('a contested copy\'s journal is never folded into the Walnut\'s, and it is told once', () => {
+    const { jdir, scope, clock } = fixture()
+    const logs: Array<{ level: string; msg: string }> = []
+    const journal = journalStore(jdir, clock, { keyOf: scope.keyOf, pathKeyOf: pathKey, canonicalHome: scope.canonical, refusedCopy: scope.refusedCopy, log: (level, msg) => { logs.push({ level, msg }) } })
+    const made = journalHost(jdir, clock, { journal: { keyOf: scope.keyOf } })
+    const host = createOfflineHost({ ...made.deps, journal, keyOf: scope.keyOf, canonical: scope.canonical })
+    host.configure(jslice({ home: HOME_A }))
+    expect(journal.append(HOME_C, { kind: 'settings', sid: SID, effort: 'high' }, { opId: 'op-copyc001' })).toMatchObject({ ok: true })
+    declare(scope)
+    // A second copy declares the same former home while the Walnut is at HOME_B now: refused for good.
+    expect(scope.declareMove({ home: HOME_C, movedFrom: HOME_A, walnutId: W, recordIdOf: (h) => (h === HOME_A ? W : null) })).toEqual({ moved: false, why: 'contested' })
+    expect(scope.refusedCopy(HOME_C)).toBe(true)
+    expect(scope.refusedCopy(HOME_B)).toBe(false)
+    expect(journal.foldAliased()).toEqual({ files: 0, moved: 0 })
+    expect(journal.foldAliased()).toEqual({ files: 0, moved: 0 })
+    expect(drainAll(host, HOME_A)).toEqual([])
+    expect(fs.existsSync(path.join(jdir, `journal-${pathKey(HOME_C)}.ndjson`))).toBe(true)
+    expect(logs.filter((l) => /refused as contested/.test(l.msg))).toHaveLength(1)
+  })
+
+  it('a fold that keeps failing waits longer each time and logs its error once', () => {
+    const { jdir, scope, clock } = fixture()
+    const broken = { on: true }
+    const aState = `journal-${pathKey(HOME_A)}.state.json`
+    const failing = {
+      ...fs,
+      openSync: ((p: fs.PathLike, ...rest: unknown[]) => {
+        if (broken.on && String(p).includes(aState)) throw Object.assign(new Error('EIO: disk refused the write'), { code: 'EIO' })
+        return (fs.openSync as (...a: unknown[]) => number)(p, ...rest)
+      }) as typeof fs.openSync,
+    } as typeof fs
+    const errors: string[] = []
+    const journal = journalStore(jdir, clock, { fs: failing, keyOf: scope.keyOf, pathKeyOf: pathKey, canonicalHome: scope.canonical, log: (level, msg) => { if (level === 'error' && /not folded/.test(msg)) errors.push(msg) } })
+    expect(journal.append(HOME_B, { kind: 'settings', sid: SID, effort: 'high' }, { opId: 'op-fromb001' })).toMatchObject({ ok: true })
+    declare(scope)
+    journal.close()
+    // The daemon restarted: only the sweep folds now.
+    const again = journalStore(jdir, clock, { fs: failing, keyOf: scope.keyOf, pathKeyOf: pathKey, canonicalHome: scope.canonical, log: (level, msg) => { if (level === 'error' && /not folded/.test(msg)) errors.push(msg) } })
+    expect(again.foldAliased()).toEqual({ files: 0, moved: 0 })
+    expect(errors).toHaveLength(1)
+    // Within the wait nothing is tried; after it, the same failure is not logged again.
+    clock.now += 30_000
+    again.foldAliased()
+    clock.now += 60_000
+    again.foldAliased()
+    clock.now += 3 * 60_000
+    again.foldAliased()
+    expect(errors).toHaveLength(1)
+    broken.on = false
+    clock.now += 60 * 60_000
+    // The failed try had put the record in `to` already: this one finds it there, acks `from` and sets it aside.
+    expect(again.foldAliased()).toEqual({ files: 1, moved: 0 })
+    expect(again.records(HOME_A).map((r) => r.opId)).toEqual(['op-fromb001'])
+    expect(again.foldAliased()).toEqual({ files: 0, moved: 0 })
+  })
+})
 
 describe('ratchet: every per-home state says what a home fold does with it', () => {
   const RULE = 'A map the daemon, the offline host or its journal store keeps must be listed in DAEMON_HOME_FOLD_STATE (daemon-home-fold.ts), OFFLINE_HOST_STATE (offline-host-core.ts) or JOURNAL_STORE_STATE (offline-journal-core.ts): folded when it is keyed by a home, else why it stays.'
