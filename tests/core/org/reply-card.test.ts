@@ -157,7 +157,7 @@ describe('what a line may not write', () => {
       const tagged = viaReply(f, [`<walnut-card thread="${seeds}" state="${state}" summary="Ordered from Larch Seeds."/>`])
       expect(tagged.fields, state).toEqual({})
       expect(tagged.spoke, state).toEqual([])
-      expect(tagged.refused, state).toEqual([{ thread: seeds, reason: `${seeds} waits on his decision: a state line does not end it` }])
+      expect(tagged.refused, state).toEqual([{ kind: 'waits', key: `waits:${seeds}`, thread: seeds, reason: `${seeds} waits on his decision: a state line does not end it` }])
     }
     // What the Stop check sends back for it names the one call that settles it, and asks for no line.
     expect(cardStopReason([CARD_STOP_LINES.waits(seeds)], 1)).toBe(
@@ -175,6 +175,8 @@ describe('what a line may not write', () => {
     const tagged = viaReply(f, [`<walnut-card thread="${fence.id}" state="done"/>`, `<walnut-card thread="${seeds.id}" state="working"/>`, '<walnut-card thread="th-0000000000ff" state="working"/>'])
     expect(tagged.fields).toEqual({})
     expect(tagged.refused.map((r) => r.thread)).toEqual([fence.id, seeds.id, 'th-0000000000ff'])
+    // A line for the closed thread carried a result (done): that result is on no card, and the refusal says so.
+    expect(tagged.refused.map((r) => !!r.lostResult)).toEqual([true, false, false])
   })
 
   it('a message of his the reply never saw fences the line out of its thread', () => {

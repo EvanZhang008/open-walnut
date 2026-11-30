@@ -1,0 +1,124 @@
+/**
+ * Every card line a turn's end did not write is told to its session once (src/core/org/reply-card-told.ts):
+ * on its thread's row of the status question when the question lists the thread, else on the
+ * session's next message; never twice, and never what the Stop check already sent back.
+ */
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
+import fs from 'node:fs/promises'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-card-told'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { lostResultText, noteSaid, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn } from '../../../src/core/org/reply-card-told.js'
+import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
+import { CardLineLacks } from '../../../src/core/org/reply-card-decision.js'
+import { clearRiding, pendingRiding, ridingKeys } from '../../../src/core/sessions/status-riding.js'
+import { markAsks, refusedMark, refusedRowsFor, REFUSED_RULE, resetLineAsks, toldOnRows } from '../../../src/core/sessions/status-thread-asked.js'
+import { threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
+import type { CardTag } from '../../../src/lib/card-tag.js'
+
+const SID = 'garden-session'
+const TASK = 'garden-task'
+const FENCE = 'th-00000000f0'
+const SHED = 'th-00000000f1'
+const card = (c: Partial<CardTag>): CardTag => ({ thread: FENCE, state: 'answered', ...c }) as CardTag
+
+beforeEach(async () => {
+  clearRiding()
+  resetLineAsks()
+  resetToldRefusals()
+  await fs.rm(WALNUT_HOME, { recursive: true, force: true })
+})
+afterAll(async () => { clearRiding(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
+
+describe('a refusal reads as the Stop check says it', () => {
+  it('each kind is the Stop check\'s own text, and carries the Stop check\'s key', async () => {
+    const needs = card({ state: 'needs', ask: 'Which supplier?' })
+    expect(await refusalText(refusal.merge(card({ merge: SHED }), new Error('his own question'))))
+      .toBe(CARD_STOP_LINES.merge(FENCE, 'his own question'))
+    expect(refusal.merge(card({ merge: SHED }), new Error('x')).key).toBe(`merge:${FENCE}:${SHED}`)
+    expect(await refusalText(refusal.needs(needs, new Error('name its user_kind')))).toBe(CARD_STOP_LINES.needs(FENCE, 'name its user_kind'))
+    expect(await refusalText(refusal.needs(needs, new CardLineLacks(FENCE, ['since'])))).toBe(CARD_STOP_LINES.returned(FENCE, ['since']))
+    expect(await refusalText(refusal.waits(FENCE))).toBe(CARD_STOP_LINES.waits(FENCE))
+    expect(await refusalText(refusal.unread('state is not "finished"', FENCE))).toBe(CARD_STOP_LINES.unread('state is not "finished"'))
+    expect(await refusalText(refusal.unnamed('none'))).toBe(CARD_STOP_LINES.unnamed('none'))
+    expect(threadIn(`2 card lines name ${FENCE}: one line per thread`)).toBe(FENCE)
+  })
+
+  it('a line for a closed thread that carried a result says the result is on no card, and how to go on', async () => {
+    const why = `${FENCE} is closed: a new ask about it is a new thread, which Walnut files and names to you`
+    const lost = refusal.gone(card({ summary: 'Two metres.' }), why, true)
+    expect(lost.lostResult).toBe(true)
+    expect(await refusalText(lost)).toBe(`${CARD_STOP_LINES.gone(why)} ${lostResultText(FENCE)}`)
+    expect(await refusalText(lost)).toContain(`thread_update {"id":"${FENCE}","reopen":true}`)
+    // Working on a closed thread, or a thread moved away: nothing was lost.
+    expect(refusal.gone(card({ state: 'working' }), why, true).lostResult).toBeUndefined()
+    expect(refusal.gone(card({ summary: 'x' }), why, false).lostResult).toBeUndefined()
+  })
+})
+
+describe('told once', () => {
+  it('rides the next message, and the question that lists its thread says it on its row instead', async () => {
+    const told = await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [refusal.merge(card({ merge: SHED }), new Error('his own question'))] })
+    expect(told.map((r) => r.told)).toEqual([true])
+    expect(ridingKeys(SID)).toEqual([`card-line:${FENCE}:merge`])
+    const rows = refusedRowsFor(TASK, SID)
+    expect(rows.get(FENCE)).toBe(CARD_STOP_LINES.merge(FENCE, 'his own question'))
+    // Another session's question does not say it.
+    expect(refusedRowsFor(TASK, 'other-session').size).toBe(0)
+    // The question listed it: it rides no more.
+    expect(toldOnRows(TASK, SID, [FENCE])).toEqual([FENCE])
+    expect(ridingKeys(SID)).toEqual([])
+    expect(refusedRowsFor(TASK, SID).size).toBe(0)
+  })
+
+  it('a message told it first: the question says nothing of it', async () => {
+    await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [refusal.waits(FENCE)] })
+    const note = pendingRiding(SID)!
+    expect(note.text).toContain(CARD_STOP_LINES.waits(FENCE))
+    note.markTold()
+    expect(refusedRowsFor(TASK, SID).size).toBe(0)
+  })
+
+  it('a closed thread, or a line naming no thread, only rides: the question never lists it', async () => {
+    const why = `${FENCE} is closed: a new ask about it is a new thread, which Walnut files and names to you`
+    await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [refusal.gone(card({ summary: 'Two metres.' }), why, true), refusal.unnamed('none')] })
+    expect(ridingKeys(SID).sort()).toEqual([`card-line:${FENCE}:gone`, 'card-line:unnamed:none:unnamed'])
+    expect(refusedRowsFor(TASK, SID).size).toBe(0)
+  })
+
+  it('a second turn end with the same refusal tells nothing; one the Stop check sent back is never told', async () => {
+    const r = refusal.merge(card({ merge: SHED }), new Error('his own question'))
+    await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [r] })
+    pendingRiding(SID)!.markTold()
+    expect((await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [r] })).map((x) => x.told)).toEqual([undefined])
+    expect(pendingRiding(SID)).toBeNull()
+    // The Stop check of the turn sent this one back already.
+    const close = refusal.close(card({ state: 'done', words: 'close it' }), new Error('not his words'))
+    noteSaid(SID, [close.key])
+    expect((await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [close, close] })).map((x) => x.told)).toEqual([undefined])
+    expect(pendingRiding(SID)).toBeNull()
+  })
+
+  it('two refusals of one thread share its row, and both stop riding when it is told', async () => {
+    await tellRefusals({ taskId: TASK, sessionId: SID, refusals: [refusal.unread(`2 card lines name ${FENCE}: one line per thread`, FENCE), refusal.merge(card({ merge: SHED }), new Error('his own question'))] })
+    expect(refusedRowsFor(TASK, SID).get(FENCE)).toContain(CARD_STOP_LINES.merge(FENCE, 'his own question'))
+    expect(refusedRowsFor(TASK, SID).get(FENCE)).toContain('one line per thread')
+    toldOnRows(TASK, SID, [FENCE])
+    expect(ridingKeys(SID)).toEqual([])
+  })
+})
+
+describe('the row of the status question', () => {
+  it('names why the line was not written, asks it first, and adds its rule once', () => {
+    const listed = [{ id: FENCE, title: 'Orchard fence', state: 'working' as const }, { id: SHED, title: 'Shed colour', state: 'working' as const }]
+    const marked = markAsks(listed, new Set(), new Map([[FENCE, CARD_STOP_LINES.waits(FENCE)]]))
+    expect(marked[0]).toMatchObject({ asked: true, refused: CARD_STOP_LINES.waits(FENCE) })
+    const { block } = threadQuestionBlock(marked, undefined, { org: true })
+    expect(block).toContain(`t1 "Orchard fence" (working, ${refusedMark(CARD_STOP_LINES.waits(FENCE))}`)
+    expect(block.split(REFUSED_RULE)).toHaveLength(2)
+    // Not the rule for a line that asked him to decide.
+    expect(block).not.toContain('A line that asks the user to decide is never written')
+  })
+})

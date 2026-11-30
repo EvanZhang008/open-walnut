@@ -45,7 +45,7 @@ import { patchThread, readThreads, writeThreadsFor } from '../../src/core/org/th
 import { applyReplyCards, holdCards, noteStopCheck, resetHeldCards } from '../../src/core/org/reply-card.js'
 import { cardStopEnd, MAX_CARD_NUDGES, resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { resetCarded } from '../../src/core/sessions/status-thread-carded.js'
-import { linesThatAsked, noteLineAsks } from '../../src/core/sessions/status-thread-asked.js'
+import { linesThatAsked, noteLineAsks, refusedRowsFor } from '../../src/core/sessions/status-thread-asked.js'
 import { threadQuestionFor } from '../../src/core/sessions/status-thread-question.js'
 import { cardTagLine, CARD_TAG_FORM, readCardTags } from '../../src/lib/card-tag.js'
 import { executeOp } from '../../src/ops/executor.js'
@@ -378,12 +378,15 @@ describe('the card lines at a turn\'s end', () => {
     const bare = `<walnut-card thread="${SEEDS}" state="needs" ask="Which supplier for the spring seeds?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Larch Seeds; Oak Seeds"/>`
     const refused = await applyReplyCards({ task, sessionId: SID, reply: `Two suppliers carry them.\n\n${bare}` })
     expect(refused.refused.map((r) => r.thread)).toContain(SEEDS)
-    expect(linesThatAsked(taskId).has(SEEDS)).toBe(true)
+    // Its refusal waits to be told on its row (reply-card-told.ts), with the store's reason.
+    expect(refusedRowsFor(taskId, SID).get(SEEDS)).toContain(`the decision on ${SEEDS} was not put to him.`)
     const good = `<walnut-card thread="${SEEDS}" state="needs" ask="Which supplier for the spring seeds?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Larch Seeds; Oak Seeds" kind="spending" why="Oak Seeds costs twice the budget he set"/>`
     const done = await applyReplyCards({ task, sessionId: SID, reply: `Two suppliers carry them.\n\n${good}` })
     expect(done.refused).toEqual([])
     expect(await threadOf(SEEDS)).toMatchObject({ state: 'needs', ask: 'Which supplier for the spring seeds?' })
     expect(linesThatAsked(taskId).has(SEEDS)).toBe(false)
+    // Written now: the refusal of the turn before is no news, and rides no more.
+    expect(refusedRowsFor(taskId, SID).has(SEEDS)).toBe(false)
 
     // A mark on a thread closed since, or on one that is gone, is forgotten when the question reads the threads.
     const GONE = 'th-0dd0dd01'

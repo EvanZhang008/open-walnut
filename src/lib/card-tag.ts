@@ -97,8 +97,8 @@ export interface CardTag {
   apart?: string;
 }
 
-/** A line that was not read, by the thread it names (when that much can be read) and whether it asked him to decide. */
-export interface CardUnread { thread: string; needs: boolean }
+/** A line that was not read, by the thread it names (when that much can be read), whether it asked him to decide, and why it was not read (one of `errors`). */
+export interface CardUnread { thread: string; needs: boolean; error: string }
 
 export interface CardRead {
   /** The text without its card lines. */
@@ -137,9 +137,9 @@ const NAMED_THREAD = /\sthread="(th-[0-9a-f]{6,32})"/u;
 const ASKS_HIM = /\sstate="needs"/u;
 
 /** What a line that was not read still says: the thread it names and whether it asked him to decide, or null. Pure. */
-function unreadOf(raw: string): CardUnread | null {
+function unreadOf(raw: string, error: string): CardUnread | null {
   const thread = NAMED_THREAD.exec(raw)?.[1];
-  return thread ? { thread, needs: ASKS_HIM.test(raw) } : null;
+  return thread ? { thread, needs: ASKS_HIM.test(raw), error } : null;
 }
 
 /** One card line as its tag, or why it is none. Pure. */
@@ -250,15 +250,16 @@ export function readCardTags(text: string | undefined): CardRead {
     if ('card' in r) { read.push(r.card); continue; }
     if (r.unnamed !== undefined) { unnamed.push(r.unnamed); continue; }
     errors.push(r.error);
-    const u = unreadOf(lines[i]);
+    const u = unreadOf(lines[i], r.error);
     if (u) unread.push(u);
   }
   const times = new Map<string, number>();
   for (const c of read) times.set(c.thread, (times.get(c.thread) ?? 0) + 1);
   for (const [id, n] of times) {
     if (n < 2) continue;
-    errors.push(`${n} card lines name ${id}: one line per thread`);
-    unread.push({ thread: id, needs: read.some((c) => c.thread === id && c.state === 'needs') });
+    const error = `${n} card lines name ${id}: one line per thread`;
+    errors.push(error);
+    unread.push({ thread: id, needs: read.some((c) => c.thread === id && c.state === 'needs'), error });
   }
   let cards = read.filter((c) => times.get(c.thread) === 1);
   if (tail.length > CARD_MAX) {

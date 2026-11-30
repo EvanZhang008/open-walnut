@@ -35,6 +35,7 @@ import {
   type StatusThreadLine, type ThreadLineState, type ThreadMark,
 } from '../sessions/status-threads.js';
 import { linesThatAsked, noteLineAsks } from '../sessions/status-thread-asked.js';
+import { refusal, refusalsAnswered, resetToldRefusals, tellRefusals, threadIn, type CardRefusal, type LineRefusal } from './reply-card-told.js';
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { replyTagNow } from './reply-card-switch.js';
 import { noteLinesSpoken } from './lines-spoken.js';
@@ -47,8 +48,7 @@ export function tagsReplies(task: Pick<Task, 'org_role' | 'threads_on'> | null |
   return replyTagNow() && asksThreads(task);
 }
 
-/** A line that was not written, and why (one line, for the session or the log). */
-export interface CardRefusal { thread: string; reason: string }
+export type { CardRefusal } from './reply-card-told.js';
 
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
 
@@ -141,23 +141,23 @@ export function endsDecision(state: string | undefined): boolean {
   return state === 'answered' || state === 'done';
 }
 
-export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: CardRefusal[] } {
+export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: ReplySaw): { fields: LineFields; spoke: Array<{ id: string; upTo: string }>; refused: LineRefusal[] } {
   const threads: StatusThreadLine[] = [];
   const titles: ThreadMark[] = [];
   const seen: ThreadMark[] = [];
   const spoke: Array<{ id: string; upTo: string }> = [];
-  const refused: CardRefusal[] = [];
+  const refused: LineRefusal[] = [];
   let hisAt = '';
   for (const t of file.threads) for (const m of t.messages) if (sawMessage(t, m, saw) && m.at > hisAt) hisAt = m.at;
   for (const c of cards) {
     // A close on his words is the store's own write (applyCloseCard), never a state line.
     if (!c.state || c.state === 'needs' || c.merge || closesNow(c)) continue;
     const why = notOpenReason(file, c.thread);
-    if (why) { refused.push({ thread: c.thread, reason: why }); continue; }
-    const t = file.threads.find((x) => x.id === c.thread)!;
+    const t = file.threads.find((x) => x.id === c.thread);
+    if (why || !t) { refused.push(refusal.gone(c, why ?? c.thread, !!t?.closed && !t.movedTo)); continue; }
     if (!openNotWaiting(t)) {
-      // A line that says its decision is over is named (the Stop check sent it back first, reply-card-stop.ts); working or waiting changes nothing he sees.
-      if (endsDecision(c.state)) refused.push({ thread: c.thread, reason: `${c.thread} waits on his decision: a state line does not end it` });
+      // A line that says its decision is over is named; working or waiting changes nothing he sees.
+      if (endsDecision(c.state)) refused.push(refusal.waits(c.thread));
       continue;
     }
     const upTo = seenUpTo(t, saw);
@@ -226,14 +226,17 @@ export function resetHeldCards(): void {
   held.clear();
   checking.clear();
   readUpTo.clear();
+  resetToldRefusals();
 }
 
 /**
  * Apply the card lines of the reply that ended `task`'s turn. Merges first (the thread is gone after
  * one), then decisions, then the state lines in one write. `endedAt`: when the turn ended (a message
  * of his filed later was never seen). `wordless`: a turn end announced with no words, so with no
- * line held for it nothing is known and what the last turn spoke for stands. Never throws; answers
- * what was written and what was not, with why.
+ * line held for it nothing is known and what the last turn spoke for stands. Every line that was not
+ * written goes to `refuse`, and all of them to tellRefusals at the end, which logs and tells each to
+ * the session (reply-card-told.ts; tests/core/org/reply-card-told-guard.test.ts). Never throws;
+ * answers what was written and what was not, with why.
  */
 export async function applyReplyCards(input: { task: Task; sessionId: string; reply: string | undefined; now?: number; endedAt?: string; wordless?: boolean }): Promise<{ applied: string[]; refused: CardRefusal[]; opened: Array<{ from: string; thread: string }> }> {
   const { task, sessionId } = input;
@@ -249,6 +252,10 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const read = readCardTags(input.reply);
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
     if (read.tagged && !checked) log.task.info('reply card lines: no stop check this turn', { taskId: task.id, sessionId, lines: read.cards.length });
+    const refused: LineRefusal[] = [];
+    const refuse = (...rs: LineRefusal[]): void => { refused.push(...rs); };
+    // Lines that could not be read, and lines with a placeholder where the thread id belongs.
+    refuse(...read.errors.map((e) => refusal.unread(e, read.unread.find((u) => u.error === e)?.thread ?? threadIn(e))), ...[...new Set(read.unnamed)].map(refusal.unnamed));
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
     const nowFile = await store.readThreads(task.id);
@@ -263,94 +270,77 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // What this reply answers, read before its own reading is noted (a merge line of his question).
     const turn = replyTurnOf(sessionId, task, input.endedAt ? Date.parse(input.endedAt) : input.now ?? Date.now());
     if (!input.wordless) noteRead(sessionId, await store.readThreads(task.id), saw);
-    // A decision line that could not be read is named by the next status question, as one refused (status-thread-asked.ts).
-    if (read.unread.length) noteUnreadDecisions(task.id, await store.readThreads(task.id), read.unread, new Set(cards.map((c) => c.thread)));
-    if (!cards.length) {
-      if (!input.wordless) noteCarded(task.id, []);
-      if (read.errors.length) log.task.info('reply card lines: not read', { taskId: task.id, sessionId, errors: read.errors, unnamed: read.unnamed });
-      // A line with no thread id has nothing to write: the status question asks about the open threads, as with no line.
-      else if (read.unnamed.length) log.task.info('reply card lines: no thread named', { taskId: task.id, sessionId, unnamed: read.unnamed });
-      return none;
-    }
-    // The node spoke for these threads now, whatever each line comes to: Walnut's own judges leave them alone for this reply (lines-spoken.ts).
-    noteLinesSpoken(task.id, cards.flatMap((c) => (c.merge ? [c.thread, c.merge] : [c.thread])));
-    const by = `task:${task.id}` as const;
-    const applied: string[] = [];
     // Two lines of the reply named one thread, one of them by an id merged into it: one was written.
-    const refused: CardRefusal[] = saidNow.dropped.map((d) => ({ thread: d.thread, reason: `${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread` }));
-    const opened: Array<{ from: string; thread: string }> = [];
-    const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
-    for (const c of cards.filter((x) => x.merge)) {
-      try {
-        const { mergeAcrossTree } = await import('./thread-tree-merge.js');
-        // `words`: he asked to combine them (thread_update's merge_into with user_words). This reply
-        // answers his question on the thread it merges (thread-question.ts questionAnswered).
-        const opts = { replyTurn: turn, ...(c.words ? { userWords: c.words } : {}) };
-        if (!(await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts }))) await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
-        applied.push(c.thread);
-      } catch (err) { refused.push({ thread: c.thread, reason: why(err) }); }
-    }
-    const needs = cards.filter((x) => x.state === 'needs');
-    const current = needs.length ? (await store.readThreads(task.id)).threads : [];
-    for (const c of needs) {
-      if (mine.asked.has(needsKey(c)) || upAlready(current, c)) {
-        // Up already (the check before the turn's end wrote it): no mark of a refusal stays.
-        noteLineAsks(task.id, [], [c.thread]);
-        applied.push(c.thread);
-        continue;
-      }
-      try {
-        const r = await applyNeedsCard(task.id, sessionId, c);
-        applied.push(c.thread);
-        // A new decision is its own thread: named, so the status question after this turn lists it.
-        if (r.opened) { applied.push(r.opened); opened.push({ from: c.thread, thread: r.opened }); }
-      } catch (err) {
-        refused.push({ thread: c.thread, reason: why(err) });
-        // A decision that was not written is named by the next status question (status-thread-asked.ts).
-        noteLineAsks(task.id, [c.thread], []);
-      }
-    }
-    // A thread he asked to close, in his own words on the line: closed as thread_update closes it.
-    for (const c of cards.filter(closesNow)) {
-      // Closed already by the check before the turn's end.
-      if (mine.asked.has(closeKey(c)) || (await store.readThreads(task.id)).threads.find((t) => t.id === c.thread)?.closed) { applied.push(c.thread); continue; }
-      try {
-        await applyCloseCard(task.id, sessionId, c);
-        applied.push(c.thread);
-      } catch (err) { refused.push({ thread: c.thread, reason: why(err) }); }
-    }
-    const lines = cardLines(await store.readThreads(task.id), cards, saw);
-    refused.push(...lines.refused);
-    const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines') : [];
-    applied.push(...changed);
-    // A line whose words asked him to decide was not written: the status question names it. So is
-    // a thread that still has no title of its own after its line (none given, or one held): the
-    // question asks for one.
-    const asked = linesThatAsked(task.id);
-    const after = lines.spoke.length ? (await store.readThreads(task.id)).threads : [];
-    const named = (id: string) => { const t = after.find((x) => x.id === id); return !!t && !!t.titled && !staleAskTitle(t); };
-    noteCarded(task.id, lines.spoke.filter((s) => !asked.has(s.id) && named(s.id)));
+    refuse(...saidNow.dropped.map((d) => refusal.unread(`${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`, d.thread)));
+    const wrote = cards.length ? await writeCards({ task, sessionId, cards, mine, saw, turn, refuse }) : { applied: [], opened: [] };
+    if (!cards.length && !input.wordless) noteCarded(task.id, []);
+    const told = await tellRefusals({ taskId: task.id, sessionId, refusals: refused, written: wrote.applied, ...(input.now !== undefined ? { now: input.now } : {}) });
+    const answered = refusalsAnswered(told);
     // `named`: every thread the lines named, written or not (`applied` holds only those that changed).
-    log.task.info('reply card lines applied', { taskId: task.id, sessionId, lines: cards.length, applied, refused, opened, errors: read.errors, unnamed: read.unnamed, named: [...new Set(cards.map((c) => c.thread))] });
-    return { applied, refused, opened };
+    if (cards.length) log.task.info('reply card lines applied', { taskId: task.id, sessionId, lines: cards.length, applied: wrote.applied, refused: answered, opened: wrote.opened, errors: read.errors, unnamed: read.unnamed, named: [...new Set(cards.map((c) => c.thread))] });
+    return { ...wrote, refused: answered };
   } catch (err) {
     log.task.warn('reply card lines: not applied', { taskId: task.id, sessionId, error: err instanceof Error ? err.message : String(err) });
     return none;
   }
 }
 
-/**
- * Decision lines that were not read (an attribute it does not know, two lines for one thread) are
- * marked as a refused decision is, so the next status question names their threads: never dropped
- * with only a log row (2026-11-25, a live session's corrected line was not read after its one
- * send-back, and nothing reached it). A thread another line of the turn wrote, or no open thread
- * of the task, is not marked.
- */
-export function noteUnreadDecisions(taskId: string, file: ThreadsFile, unread: ReadonlyArray<{ thread: string; needs: boolean }>, written: ReadonlySet<string> = new Set()): void {
-  const ids = unread.filter((u) => u.needs && !written.has(u.thread) && !notOpenReason(file, u.thread)).map((u) => u.thread);
-  if (!ids.length) return;
-  noteLineAsks(taskId, ids, []);
-  log.task.info('reply card lines: a decision line was not read, the status question names it', { taskId, threads: ids });
+/** The writes of applyReplyCards for the lines it read: each line that is not written goes to `refuse`. */
+async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string> }; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void }): Promise<{ applied: string[]; opened: Array<{ from: string; thread: string }> }> {
+  const { task, sessionId, cards, mine, refuse } = x;
+  const store = await import('./threads-store.js');
+  // The node spoke for these threads now, whatever each line comes to: Walnut's own judges leave them alone for this reply (lines-spoken.ts).
+  noteLinesSpoken(task.id, cards.flatMap((c) => (c.merge ? [c.thread, c.merge] : [c.thread])));
+  const by = `task:${task.id}` as const;
+  const applied: string[] = [];
+  const opened: Array<{ from: string; thread: string }> = [];
+  for (const c of cards.filter((y) => y.merge)) {
+    try {
+      const { mergeAcrossTree } = await import('./thread-tree-merge.js');
+      // `words`: he asked to combine them (thread_update's merge_into with user_words). This reply
+      // answers his question on the thread it merges (thread-question.ts questionAnswered).
+      const opts = { replyTurn: x.turn, ...(c.words ? { userWords: c.words } : {}) };
+      if (!(await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts }))) await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
+      applied.push(c.thread);
+    } catch (err) { refuse(refusal.merge(c, err)); }
+  }
+  const needs = cards.filter((y) => y.state === 'needs');
+  const current = needs.length ? (await store.readThreads(task.id)).threads : [];
+  for (const c of needs) {
+    if (mine.asked.has(needsKey(c)) || upAlready(current, c)) {
+      // Up already (the check before the turn's end wrote it): no mark of a refusal stays.
+      noteLineAsks(task.id, [], [c.thread]);
+      applied.push(c.thread);
+      continue;
+    }
+    try {
+      const r = await applyNeedsCard(task.id, sessionId, c);
+      applied.push(c.thread);
+      // A new decision is its own thread: named, so the status question after this turn lists it.
+      if (r.opened) { applied.push(r.opened); opened.push({ from: c.thread, thread: r.opened }); }
+    } catch (err) { refuse(refusal.needs(c, err)); }
+  }
+  // A thread he asked to close, in his own words on the line: closed as thread_update closes it.
+  for (const c of cards.filter(closesNow)) {
+    // Closed already by the check before the turn's end.
+    if (mine.asked.has(closeKey(c)) || (await store.readThreads(task.id)).threads.find((t) => t.id === c.thread)?.closed) { applied.push(c.thread); continue; }
+    try {
+      await applyCloseCard(task.id, sessionId, c);
+      applied.push(c.thread);
+    } catch (err) { refuse(refusal.close(c, err)); }
+  }
+  const lines = cardLines(await store.readThreads(task.id), cards, x.saw);
+  refuse(...lines.refused);
+  const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines') : [];
+  applied.push(...changed);
+  // A line whose words asked him to decide was not written: the status question names it. So is
+  // a thread that still has no title of its own after its line (none given, or one held): the
+  // question asks for one.
+  const asked = linesThatAsked(task.id);
+  const after = lines.spoke.length ? (await store.readThreads(task.id)).threads : [];
+  const named = (id: string) => { const t = after.find((y) => y.id === id); return !!t && !!t.titled && !staleAskTitle(t); };
+  noteCarded(task.id, lines.spoke.filter((s) => !asked.has(s.id) && named(s.id)));
+  return { applied, opened };
 }
 
 /**

@@ -15,7 +15,7 @@ import { joinedToAsk } from './status-thread-split.js';
 import { heldTitleOf, nearAll } from './status-thread-title.js';
 import { isQuestionThread } from '../org/thread-question.js';
 import { cardWords } from './status-thread-card.js';
-import { decisionsUpPart, linesThatAsked, markAsks } from './status-thread-asked.js';
+import { decisionsUpPart, linesThatAsked, markAsks, refusedRowsFor, toldOnRows } from './status-thread-asked.js';
 import { byNeed, lastListed, noteListed } from './status-thread-pick.js';
 import { cardedNow, cardsWritten } from './status-thread-carded.js';
 import { lastReminder, noteQuestion, overdueTimes, pickForReminder, reminderDue, reminderOn, type Reminded, type RemindWhy } from './status-thread-remind.js';
@@ -54,12 +54,14 @@ export function listForQuestion(file: ThreadsFile, open: readonly OrgThread[], n
 /**
  * What a question needs besides the task's threads, all kept in memory by earlier questions and
  * turns: the threads the reply's card lines spoke for (status-thread-carded.ts), the lines dropped
- * for asking him (status-thread-asked.ts), when each thread was last listed (status-thread-pick.ts),
- * and with threads_reminder on the task's last reminder (status-thread-remind.ts).
+ * for asking him and the card lines the turn's end refused, with why (status-thread-asked.ts), when
+ * each thread was last listed (status-thread-pick.ts), and with threads_reminder on the task's last
+ * reminder (status-thread-remind.ts).
  */
 export interface QuestionMemory {
   carded: ReadonlySet<string>;
   dropped: ReadonlySet<string>;
+  refused?: ReadonlyMap<string, string>;
   last: ReadonlyMap<string, number>;
   remind?: { rec: Reminded | undefined; sid?: string; compactedAt?: string };
 }
@@ -88,7 +90,7 @@ export function threadQuestionOf(file: ThreadsFile, task: Pick<Task, 'org_role'>
   const beside = new Set([...near.values()].flat());
   for (const t of open) beside.delete(t.id);
   const { listed, his } = listForQuestion(file, [...open, ...sorted.filter((t) => beside.has(t.id))], near, beside);
-  const marked = markAsks(listed, mem.dropped);
+  const marked = markAsks(listed, mem.dropped, mem.refused);
   const org = !!task.org_role;
   // Listed by need first, so the 12 the question names are the ones that need a line (status-thread-pick.ts).
   const spoken = carded.map((t) => ({ id: t.id, title: t.title }));
@@ -123,7 +125,13 @@ export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'th
     const file = await readThreads(task.id);
     const remind = remindOn ? { rec: lastReminder(task.id), ...(at.sessionId ? { sid: at.sessionId } : {}), ...(at.compactedAt ? { compactedAt: at.compactedAt } : {}) } : undefined;
     const carded = replyTagNow() && written ? cardedNow(task.id, file.threads) : new Set<string>();
-    const out = threadQuestionOf(file, task, { carded, dropped: linesThatAsked(task.id, readAt, file.threads), last: lastListed(task.id), ...(remind ? { remind } : {}) }, langName, readAt);
+    // The card lines this session's turn end did not write, said on their rows (org/reply-card-told.ts).
+    const refused = refusedRowsFor(task.id, at.sessionId, readAt);
+    const out = threadQuestionOf(file, task, { carded, dropped: linesThatAsked(task.id, readAt, file.threads), refused, last: lastListed(task.id), ...(remind ? { remind } : {}) }, langName, readAt);
+    if (refused.size) {
+      const told = toldOnRows(task.id, at.sessionId, [...out.refs.values()].map((r) => r.id));
+      log.session.info('status question: refused card lines told on their rows', { taskId: task.id, sessionId: at.sessionId, told, riding: [...refused.keys()].filter((id) => !told.includes(id)) });
+    }
     // Which threads the reply's own lines spoke for, so the log shows what this question did not ask.
     if (carded.size) log.session.info('status question: threads their card line spoke for are left out', { taskId: task.id, sessionId: at.sessionId, leftOut: [...carded], listed: [...out.refs.values()].map((r) => r.id) });
     noteListed(task.id, [...out.refs.values()].map((r) => r.id), readAt);

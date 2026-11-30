@@ -43,6 +43,7 @@ const HOLDERS: Record<string, How> = {
   'src/core/sessions/status-riding.ts#riding': { durable: 'status-riding.json' },
   'src/core/sessions/status-riding.ts#toldDecisions': { durable: 'status-riding.json' },
   'src/core/sessions/status-riding.ts#toldNotices': { 'no-text': 'when each notice was told, so a later status line does not say it again; at worst one line repeats after a restart' },
+  'src/core/org/reply-card-told.ts#said': { 'no-text': 'the keys of the card-line refusals each session was told, so none is told twice; the refusals themselves ride in status-riding.json, and a restart may tell one once more' },
   'src/core/org/thread-answered-notes.ts#held': { 'no-text': 'a parsed copy of the answered-threads line, which itself rides in status-riding.json and is read back from there (readBack)' },
   'src/core/sessions/status-push.ts#baseline': { 'no-text': 'each task\'s last seen status; read again from the task store at boot (startStatusPush)' },
   'src/core/sessions/status-push.ts#beforeMachine': { 'no-text': 'a task in a machine wait: the label its followers last heard; after a restart a move out of the wait is told only when it asks, is to read or finished (isNews)' },

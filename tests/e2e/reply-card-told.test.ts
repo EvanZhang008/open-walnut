@@ -1,0 +1,150 @@
+/**
+ * Every card line a turn's end does not write reaches the session that wrote it, once, with no
+ * Stop check at all (src/core/org/reply-card-told.ts; experiment threads_reply_tag).
+ *
+ * 2026-11-30, production: half the turn ends that wrote card lines had no Stop check of them, and
+ * what their end refused (a merge the store refused, a decision line lacking a field, a line for
+ * a closed thread) was only a log row. The node believed the lines written. Here nothing is called
+ * by hand: he types through the phone's send route, the CLI takes the lines, the turn ends with the
+ * runner's event, and the status question is the one the turn-complete hook arms.
+ *
+ *   1. one turn ends with three refused lines (a merge into a closed thread, a decision line with
+ *      no kind, a result for a closed thread): the question that follows names the merge and the
+ *      decision on their threads' rows with the store's reason; the closed thread's line, which
+ *      the question never lists, rides his next message and says its result is on no card;
+ *   2. a second turn end with the same lines says none of it again;
+ *   3. a refusal the Stop check of the turn sent back is not said again by the turn's end.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-card-told'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { eachQuestionNow } from '../../src/core/org/thread-question.js'
+import { lostResultText } from '../../src/core/org/reply-card-told.js'
+import { REFUSED_RULE } from '../../src/core/sessions/status-thread-asked.js'
+import { ridingKeys } from '../../src/core/sessions/status-riding.js'
+import { cliTakes, filedUnder, flow, listed, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+
+const SID = '5e55104a-0000-4000-8000-00000000701d'
+const KIND = 'kind="spending" why="tulips cost twice the budget he set"'
+const BARE_SEEDS = (id: string) => `<walnut-card thread="${id}" state="needs" ask="Which seed supplier for spring?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Larch Seeds; Oak Seeds"/>`
+
+let gate = ''
+let seeds = ''
+let shed = ''
+let fence = ''
+
+beforeAll(async () => {
+  await startFlow({ sid: SID, title: 'Garden plan helper', project: 'Garden' })
+  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true })
+  await vi.waitFor(() => { expect(eachQuestionNow()).toBe(true) }, { timeout: 5000 })
+}, 40_000)
+
+afterAll(stopFlow)
+
+/** The row the question lists a thread under (`tN "title" (...)`), whole. */
+function rowOf(prompt: string, title: string): string {
+  const row = prompt.split(/; (?=t\d+ ")|\n/).find((r) => new RegExp(String.raw`\bt\d+ "${title}`).test(r))
+  if (!row) throw new Error(`"${title}" not listed in:\n${prompt}`)
+  return row
+}
+
+describe('a turn\'s end tells every line it did not write, with no Stop check', () => {
+  it('three threads of his, one of them closed since', async () => {
+    await say('Which way should the gate swing?')
+    await say('Order the seeds for spring.')
+    await say('Paint the shed green.')
+    const rows = await cliTakes()
+    expect(rows).toHaveLength(3)
+    ;[gate, seeds, shed] = rows.map(filedUnder)
+    expect(new Set([gate, seeds, shed]).size).toBe(3)
+    await questionAfter(await turnEnds(rows, [
+      'I will look at the hinges first; the seeds and the paint are under way.',
+      '',
+      `<walnut-card thread="${gate}" state="working" title="Gate swing"/>`,
+      `<walnut-card thread="${seeds}" state="working" title="Seed order"/>`,
+      `<walnut-card thread="${shed}" state="done" title="Shed paint" summary="Painted green."/>`,
+    ].join('\n')))
+    // He closes the shed thread on his card.
+    await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === shed ? { ...t, closed: { how: 'acked', at: new Date().toISOString(), by: 'user' } } : t)) } as typeof cur, out: undefined }))
+    expect((await readThreads(flow.taskId)).threads.find((t) => t.id === shed)?.closed).toBeTruthy()
+  }, 60_000)
+
+  it('the question names the refused merge and decision on their rows, and the closed thread\'s line rides his next message', async () => {
+    await say('And the fence posts: larch or oak?')
+    const rows = await cliTakes()
+    fence = filedUnder(rows[0])
+    const q = await questionAfter(await turnEnds(rows, [
+      'Larch: it lasts longer in wet ground.',
+      '',
+      `<walnut-card thread="${fence}" state="answered" title="Fence posts" summary="Larch posts: they last longer in wet ground."/>`,
+      // (a) a merge into the thread he closed: the store refuses it.
+      `<walnut-card thread="${gate}" merge="${shed}"/>`,
+      // (b) a decision line with no kind and why.
+      BARE_SEEDS(seeds),
+      // (c) a result for the shed, closed since.
+      `<walnut-card thread="${shed}" state="answered" summary="Bought a second tin of green for the door."/>`,
+    ].join('\n')))
+    // Nothing of the three was written.
+    const now = (await readThreads(flow.taskId)).threads
+    expect(now.find((t) => t.id === gate)?.mergedInto).toBeUndefined()
+    expect(now.find((t) => t.id === seeds)?.state).toBe('working')
+    expect(now.find((t) => t.id === shed)?.reply).toBe('Painted green.')
+    // (a) and (b): on their rows, with the store's own reason.
+    const gateRow = rowOf(q.prompt, 'Gate swing')
+    expect(gateRow).toContain(`your card line was not written: ${gate} was not merged:`)
+    expect(gateRow).toContain(`Thread ${shed} is closed`)
+    const seedsRow = rowOf(q.prompt, 'Seed order')
+    expect(seedsRow).toContain(`your card line was not written: the decision on ${seeds} was not put to him.`)
+    expect(seedsRow).toContain('user_kind')
+    expect(q.prompt.split(REFUSED_RULE)).toHaveLength(2)
+    expect(listed(q.prompt)).not.toContain('Shed paint')
+    // Told on the rows, so those two ride nothing; the shed's line does.
+    expect(ridingKeys(SID)).toEqual([`card-line:${shed}:gone`])
+
+    // (c) his next message carries it, in front of his words.
+    await say('Thanks. What about the compost heap?')
+    const next = await cliTakes()
+    const carried = next[0].message
+    expect(carried).toContain(`${shed} is closed`)
+    expect(carried).toContain(lostResultText(shed))
+    expect(carried).not.toContain('was not merged')
+    expect(carried).not.toContain('was not put to him')
+    expect(ridingKeys(SID)).toEqual([])
+
+    // 2. The same lines at the next turn's end: none of it is said again.
+    const q2 = await questionAfter(await turnEnds(next, [
+      'The compost goes behind the shed.',
+      '',
+      `<walnut-card thread="${filedUnder(next[0])}" state="answered" title="Compost heap" summary="Behind the shed, out of the wind."/>`,
+      `<walnut-card thread="${gate}" merge="${shed}"/>`,
+      BARE_SEEDS(seeds),
+      `<walnut-card thread="${shed}" state="answered" summary="Bought a second tin of green for the door."/>`,
+    ].join('\n')))
+    expect(q2.prompt).not.toContain('your card line was not written')
+    expect(ridingKeys(SID)).toEqual([])
+  }, 90_000)
+
+  it('a refusal the Stop check sent back in the turn is not said again at its end', async () => {
+    await say('Which bulbs for the border?')
+    const rows = await cliTakes()
+    const bulbs = filedUnder(rows[0])
+    const line = `<walnut-card thread="${bulbs}" state="needs" title="Border bulbs" ask="Tulips or daffodils for the border?" summary="Both were priced this week: tulips cost more, daffodils come back each year." options="Daffodils; Tulips"/>`
+    const held = await stopHook(`Two kinds suit it.\n\n${line}`)
+    expect(held.decision).toBe('block')
+    expect(held.reason).toContain(`the decision on ${bulbs} was not put to him.`)
+    // The session wrote the same line again and the turn ended.
+    const q = await questionAfter(await turnEnds(rows, `Two kinds suit it.\n\n${line}`))
+    expect(q.prompt).not.toContain('your card line was not written')
+    expect(ridingKeys(SID)).toEqual([])
+    // A line with the fields it lacked goes up.
+    await say('Go on then.', bulbs)
+    const again = await cliTakes()
+    await questionAfter(await turnEnds(again, `Here it is.\n\n${line.replace('/>', ` ${KIND}/>`)}`))
+    expect((await readThreads(flow.taskId)).threads.find((t) => t.id === bulbs)?.state).toBe('needs')
+  }, 90_000)
+})

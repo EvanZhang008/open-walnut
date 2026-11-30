@@ -9,6 +9,7 @@
  */
 import { asksHimNow } from '../org/thread-summary-content.js';
 import { cutEnd } from '../text-cut.js';
+import { ridingLine, unrideLine } from './status-riding.js';
 
 /** How long a dropped line is named in the questions that follow. */
 const NAMED_MS = 24 * 3_600_000;
@@ -53,12 +54,17 @@ export function askedRule(org: boolean, oneCard: boolean): string {
 }
 
 /**
- * The listed threads with their marks: a line dropped for asking (`asked`), else a card stored asking
- * him outside needs (`cardAsks`: an older build wrote it, and only a line or a thread_update can fix
- * it, so the question names it). Pure.
+ * The listed threads with their marks: a card line the turn's end refused (`refused`, its text), a
+ * line dropped for asking (`asked`), else a card stored asking him outside needs (`cardAsks`: an
+ * older build wrote it, and only a line or a thread_update can fix it, so the question names it). Pure.
  */
-export function markAsks<T extends { id: string; state: string; reply?: string }>(listed: readonly T[], dropped: ReadonlySet<string>): Array<T & { asked?: boolean; cardAsks?: boolean }> {
-  return listed.map((t) => (dropped.has(t.id) ? { ...t, asked: true } : t.state !== 'needs' && asksHimNow(t.reply) ? { ...t, cardAsks: true } : t));
+export function markAsks<T extends { id: string; state: string; reply?: string }>(listed: readonly T[], dropped: ReadonlySet<string>, refused: ReadonlyMap<string, string> = new Map()): Array<T & { asked?: boolean; cardAsks?: boolean; refused?: string }> {
+  return listed.map((t) => {
+    // A card line the turn's end did not write is asked first, like a dropped line, with why on its row.
+    const why = refused.get(t.id);
+    if (why) return { ...t, asked: true, refused: why };
+    return dropped.has(t.id) ? { ...t, asked: true } : t.state !== 'needs' && asksHimNow(t.reply) ? { ...t, cardAsks: true } : t;
+  });
 }
 
 /** How many decisions already up the question quotes, and how much of each. */
@@ -84,7 +90,70 @@ export function decisionsUpPart(asks: ReadonlyArray<{ ask: string; id?: string }
   return `\nYour threads' cards already ask him: ${quoted.join('; ')}. A decision up there stays out of FOR_USER_ASK, which is for another decision only (your earlier ask too, once a card asks it); named there anyway, FOR_USER_ASK_ID is that card's id. FOR_USER_STATE is needs-you while one waits on him.`;
 }
 
+/**
+ * Card lines the turn's end did not write, waiting to be told on their thread's row of the next
+ * status question (org/reply-card-told.ts). Each is told once: it rides the session's next message
+ * under its `ride` key as well, and whichever comes first tells it; the other path then says nothing.
+ */
+type RefusedPart = { ride: string; text: string };
+const refusedRows = new Map<string, Map<string, { sid: string; parts: RefusedPart[]; at: number }>>();
+
+export function noteRefusedRow(taskId: string, threadId: string, sid: string, part: RefusedPart, now = Date.now()): void {
+  const cur = refusedRows.get(taskId) ?? new Map<string, { sid: string; parts: RefusedPart[]; at: number }>();
+  const had = cur.get(threadId);
+  // Another refusal for the same thread and session: one row says them all.
+  const parts = had && had.sid === sid ? [...had.parts.filter((p) => p.ride !== part.ride), part] : [part];
+  cur.set(threadId, { sid, parts, at: now });
+  refusedRows.set(taskId, cur);
+  if (refusedRows.size > TASKS_MAX) refusedRows.delete(refusedRows.keys().next().value!);
+}
+
+/**
+ * What the question asked of `sid` says on each thread's row: the refusals still riding its next
+ * message (one a message told already is forgotten here). Read before the question is built.
+ */
+export function refusedRowsFor(taskId: string, sid: string | undefined, now = Date.now()): Map<string, string> {
+  const out = new Map<string, string>();
+  const cur = refusedRows.get(taskId);
+  if (!cur) return out;
+  for (const [id, r] of cur) {
+    r.parts = now - r.at > NAMED_MS ? [] : r.parts.filter((p) => ridingLine(r.sid, p.ride) !== undefined);
+    if (!r.parts.length) { cur.delete(id); continue; }
+    if (r.sid === sid) out.set(id, r.parts.map((p) => p.text).join(' '));
+  }
+  if (!cur.size) refusedRows.delete(taskId);
+  return out;
+}
+
+/** The question asked of `sid` listed these threads with their refusals: told, so nothing rides for them any more. */
+export function toldOnRows(taskId: string, sid: string | undefined, listed: readonly string[]): string[] {
+  const cur = refusedRows.get(taskId);
+  if (!cur || !sid) return [];
+  const told = listed.filter((id) => cur.get(id)?.sid === sid);
+  forgetRefusedRows(taskId, sid, told);
+  return told;
+}
+
+/** Lines for these threads were written since: what still rides about them is no news, and goes. */
+export function forgetRefusedRows(taskId: string, sid: string, written: readonly string[]): void {
+  const cur = refusedRows.get(taskId);
+  if (!cur) return;
+  for (const id of written) {
+    const r = cur.get(id);
+    if (!r || r.sid !== sid) continue;
+    for (const p of r.parts) unrideLine(sid, p.ride);
+    cur.delete(id);
+  }
+  if (!cur.size) refusedRows.delete(taskId);
+}
+
+/** The mark on a thread's row whose card line was not written, and the rule the question adds once for them. */
+export const refusedMark = (text: string): string => `your card line was not written: ${text.slice(0, cutEnd(text, REFUSED_SHOWN_MAX))}`;
+export const REFUSED_RULE = 'A thread whose card line was not written: its line here says where it stands, and the fix its mark names goes in your next reply.';
+const REFUSED_SHOWN_MAX = 480;
+
 /** Tests only. */
 export function resetLineAsks(): void {
   asked.clear();
+  refusedRows.clear();
 }

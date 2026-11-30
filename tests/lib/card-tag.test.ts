@@ -135,7 +135,7 @@ describe('a wrong line is not read, and says why in one line', () => {
     const read = readCardTags(`${WORDS}\n${cardTagLine(FENCE)}\n${cardTagLine(FENCE, 'done')}\n${cardTagLine(SEEDS, 'working')}`)
     expect(read.cards).toEqual([{ thread: SEEDS, state: 'working' }])
     expect(read.errors).toEqual([`2 card lines name ${FENCE}: one line per thread`])
-    expect(read.unread).toEqual([{ thread: FENCE, needs: false }])
+    expect(read.unread).toEqual([{ thread: FENCE, needs: false, error: `2 card lines name ${FENCE}: one line per thread` }])
   })
 
   it(`more than ${CARD_MAX} lines is a status list: none is read, all leave the text`, () => {
@@ -203,7 +203,9 @@ describe('a decision line carries what a write after his words needs', () => {
   it('a line not read still names its thread, and whether it asked him to decide', () => {
     const read = readCardTags(`${WORDS}\n<walnut-card ${NEEDS} colour="red"/>\n<walnut-card thread="${SEEDS}" state="finished"/>`)
     expect(read.cards).toEqual([])
-    expect(read.unread).toEqual([{ thread: FENCE, needs: true }, { thread: SEEDS, needs: false }])
+    expect(read.unread.map(({ thread, needs }) => ({ thread, needs }))).toEqual([{ thread: FENCE, needs: true }, { thread: SEEDS, needs: false }])
+    // Each with why it was not read, one of the reasons the reply gets.
+    expect(read.unread.map((u) => u.error)).toEqual(read.errors)
     expect(readCardTags('<walnut-card thread="fence" state="needs"/>').unread).toEqual([])
   })
 })

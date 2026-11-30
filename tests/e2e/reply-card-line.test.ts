@@ -44,6 +44,7 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import { getQueue, markNextProcessing, removeProcessed, sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
+import { parseHinted } from '../../src/core/hints/hint-format.js'
 import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { cardTagLine } from '../../src/lib/card-tag.js'
@@ -114,9 +115,9 @@ async function threads(): Promise<OrgThread[]> {
   return ((await (await fetch(`${base}/api/v1/tasks/${leadId}/threads`)).json()) as { threads: OrgThread[] }).threads
 }
 const threadOf = async (id: string) => (await threads()).find((t) => t.id === id)!
-/** The thread his message went to: the one its hint names. */
+/** The thread his message went to: the one its threads hint names (a note riding in front may name others). */
 const filedUnder = (asRead: string): string => {
-  const m = /th-[0-9a-f]{6,32}/.exec(asRead)
+  const m = /th-[0-9a-f]{6,32}/.exec(parseHinted(asRead).hints.find((h) => h.kind === 'threads')?.text ?? '')
   if (!m) throw new Error(`no thread named in:\n${asRead}`)
   return m[0]
 }

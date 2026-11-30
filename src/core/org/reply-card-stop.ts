@@ -42,11 +42,13 @@
 import { cardTagLine, CARD_TAG_FORM, readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { asksThreads } from '../sessions/status-threads.js';
 import { clause } from '../../utils/format.js';
-import { endsDecision, holdCards, noteStopCheck, noteUnreadDecisions, queuedThreads, readBefore, replyTurnOf } from './reply-card.js';
+import { log } from '../../logging/index.js';
+import { endsDecision, holdCards, noteStopCheck, queuedThreads, readBefore, replyTurnOf } from './reply-card.js';
 import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, closeKey, closesNow, needsKey, notOpenReason, upAlready, type CardLack } from './reply-card-decision.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
-import { mergeThreads, type OrgThread, type ThreadMessage } from './threads-model.js';
+import { noteSaid } from './reply-card-told.js';
+import { mergeThreads, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
 import { DONE_SAYS, doneLinesToAsk, type DoneKind } from './done-has-result.js';
 
@@ -147,6 +149,20 @@ export function cardStopReason(lines: readonly string[], calls = 0): string {
   return lines.length === 1 ? `Walnut: ${lines[0]} ${end}` : `Walnut, on the card lines of your reply:\n${lines.map((l) => `- ${l}`).join('\n')}\n${end}`;
 }
 
+/**
+ * Decision lines that were not read (an attribute it does not know, two lines for one thread) are
+ * marked as a refused decision is, so the next status question names their threads: never dropped
+ * with only a log row (2026-11-25, a live session's corrected line was not read after its one
+ * send-back, and nothing reached it). A thread another line of the turn wrote, or no open thread
+ * of the task, is not marked. The turn's end tells such a line itself (reply-card-told.ts).
+ */
+export function noteUnreadDecisions(taskId: string, file: ThreadsFile, unread: ReadonlyArray<{ thread: string; needs: boolean }>, written: ReadonlySet<string> = new Set()): void {
+  const ids = unread.filter((u) => u.needs && !written.has(u.thread) && !notOpenReason(file, u.thread)).map((u) => u.thread);
+  if (!ids.length) return;
+  noteLineAsks(taskId, ids, []);
+  log.task.info('reply card lines: a decision line was not read, the status question names it', { taskId, threads: ids });
+}
+
 async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: boolean }): Promise<CardStop | null> {
   const { isFollower } = await import('../server-role.js');
   if (isFollower() || !(await replyTagOn())) return null;
@@ -234,6 +250,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   // A line for no open thread, or for no thread at all, has nothing to write in its place: it holds no turn by itself.
   const due = open.some((x) => !CARD_STOP_NO_HOLD.includes(x.kind)) ? open : [];
   for (const x of due) nudged.set(`${taskId}:${x.key}`, (nudged.get(`${taskId}:${x.key}`) ?? 0) + 1);
+  // What goes back now is not told again at the turn's end (reply-card-told.ts).
+  noteSaid(sid, due.map((x) => x.key), nowMs);
   // A long-running server: forget the oldest names.
   while (nudged.size > 2000) nudged.delete(nudged.keys().next().value as string);
   return { reason: due.length ? cardStopReason(due.map((x) => x.line), due.filter((x) => CARD_STOP_CALLS.includes(x.kind)).length) : null, threads: [...new Set(due.flatMap((x) => (x.thread ? [x.thread] : [])))] };

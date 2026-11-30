@@ -175,14 +175,15 @@ describe('a decision line after his words on its thread', () => {
     expect(!!old.closed || old.state === 'pending', JSON.stringify(old)).toBe(true)
   }, 60_000)
 
-  it('a decision line that cannot be read at the turn\'s end is named by the next status question', async () => {
+  it('a decision line that cannot be read at the turn\'s end is named by the next status question, with why', async () => {
     const [spot] = await waitingOnHim()
     await say('What about the kitchen window instead?', spot.id)
     const rows = await cliTakes()
     // No stop check ran (a hook from before it sent the last lines): the line is read at the turn's end only.
     const line = `<walnut-card thread="${spot.id}" state="needs" ask="Kitchen window or balcony rail?" summary="Both were priced this week: the first costs less, the second lasts twice as long." options="Balcony rail; Kitchen window" ${KIND} colour="green"/>`
     const q = await questionAfter(await turnEnds(rows, `The kitchen window is shaded after noon.\n\n${line}`))
-    expect(linesThatAsked(flow.taskId).has(spot.id)).toBe(true)
-    expect(q.prompt).toContain(ASKED_MARK)
+    // Its row says the line was not written and why, in the Stop check's own words (reply-card-told.ts).
+    expect(q.prompt).toContain('your card line was not written: a card line of your reply was not read:')
+    expect(q.prompt).not.toContain(ASKED_MARK)
   }, 60_000)
 })

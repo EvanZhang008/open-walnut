@@ -210,6 +210,18 @@ export function rideLine(sid: string, key: string, line: string, now = Date.now(
   return true;
 }
 
+/** Take back the status line riding under `key` (another path told it first); a notice there stays. */
+export function unrideLine(sid: string, key: string): boolean {
+  const held = riding.get(sid);
+  const item = held?.get(key);
+  if (!held || !item?.line) return false;
+  delete item.line;
+  if (!item.turn && !item.end) held.delete(key);
+  if (held.size === 0) riding.delete(sid);
+  scheduleSave();
+  return true;
+}
+
 /** A notice told this long before a status move already said it (the move follows its edge). */
 const NOTICE_COVERS_MS = 2 * 60_000;
 

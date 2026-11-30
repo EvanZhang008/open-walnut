@@ -1,0 +1,155 @@
+/**
+ * Every card line a turn's end did not write is told to the session that wrote it, once
+ * (2026-11-30, production: half the turn ends that wrote card lines had no Stop check of them
+ * before the turn ended, and the lines refused there were only logged; the node believed them
+ * written, and the user saw duplicate cards and results that never reached a card).
+ *
+ * reply-card.ts applyReplyCards hands every refusal here (tests/core/org/reply-card-told-guard.test.ts),
+ * built by `refusal` with the Stop check's own key for the same thing. Each is logged, and told:
+ *  - on its thread's row of the status question asked right after the turn (the first choice:
+ *    sessions/status-thread-asked.ts noteRefusedRow, status-threads.ts threadQuestionBlock);
+ *  - on the session's next message (sessions/status-riding.ts rideLine), never a wake of its own.
+ * Both hold one item: it rides the next message from the turn's end on, and the question that lists
+ * its thread takes it off (toldOnRows), so whichever comes first tells it and the other says nothing.
+ * A thread the question does not list (closed, moved, waiting on him, left out), a session that is
+ * not asked, or a question that is off: the next message tells it.
+ *
+ * Said once: a refusal the Stop check of the turn already sent back (it notes what it sent here,
+ * noteSaid), or one told before, is not told again. The texts are the Stop check's
+ * (reply-card-stop.ts CARD_STOP_LINES), so one refusal reads the same wherever it is told. Kept in
+ * memory: after a restart a refusal may be told once more.
+ */
+import { log } from '../../logging/index.js';
+import type { CardTag } from '../../lib/card-tag.js';
+import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
+
+export type RefusalKind = 'unread' | 'unnamed' | 'gone' | 'merge' | 'close' | 'needs' | 'returned' | 'waits';
+
+/** A card line that was not written. */
+export interface LineRefusal {
+  kind: RefusalKind;
+  /** The thread the line named, when it named one. */
+  thread?: string;
+  /** The Stop check's key for the same thing (reply-card-stop.ts `things`). */
+  key: string;
+  /** The store's or the reader's own reason (the log, and applyReplyCards' answer). */
+  reason: string;
+  lacks?: readonly CardLack[];
+  /** A line for a closed thread that carried a result: that result is on no card now. */
+  lostResult?: boolean;
+}
+
+/** A line that was not written, and why (one line, for the session or the log). */
+export interface CardRefusal { thread: string; reason: string }
+
+/** What applyReplyCards answers for its refusals. Pure. */
+export const refusalsAnswered = (rs: readonly LineRefusal[]): CardRefusal[] => rs.map((r) => ({ thread: r.thread ?? '', reason: r.reason }));
+
+const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
+const errorText = (err: unknown) => oneLine(err instanceof Error ? err.message : String(err));
+
+/** Every refusal is built here, with the key the Stop check gives the same thing. Pure. */
+export const refusal = {
+  unread: (error: string, thread?: string): LineRefusal => ({ kind: 'unread', key: `unread:${error}`, reason: error, ...(thread ? { thread } : {}) }),
+  unnamed: (value: string): LineRefusal => ({ kind: 'unnamed', key: `unnamed:${value}`, reason: value }),
+  gone: (c: CardTag, why: string, closed: boolean): LineRefusal => ({
+    kind: 'gone', thread: c.thread, key: `gone:${c.thread}`, reason: why,
+    ...(closed && (!!c.summary || c.state === 'answered' || c.state === 'done') ? { lostResult: true } : {}),
+  }),
+  merge: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'merge', thread: c.thread, key: `merge:${c.thread}:${c.merge}`, reason: errorText(err) }),
+  close: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'close', thread: c.thread, key: `close:${closeKey(c)}`, reason: errorText(err) }),
+  needs: (c: CardTag, err: unknown): LineRefusal => (err instanceof CardLineLacks
+    ? { kind: 'returned', thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err), lacks: err.lacks }
+    : { kind: 'needs', thread: c.thread, key: `needs:${needsKey(c)}`, reason: errorText(err) }),
+  waits: (thread: string): LineRefusal => ({ kind: 'waits', thread, key: `waits:${thread}`, reason: `${thread} waits on his decision: a state line does not end it` }),
+};
+
+/** The thread a reader's error names, if any. */
+export const threadIn = (error: string): string | undefined => /\bth-[0-9a-f]{6,32}\b/.exec(error)?.[0];
+
+/** What a line for a closed thread carried is on no card now (three such results were lost in one day). */
+export const lostResultText = (thread: string): string =>
+  `The result it carried is on no card: a new ask about that subject is a new thread; when the same matter goes on, reopen it with thread_update {"id":"${thread}","reopen":true} and give its line again.`;
+
+/** The words told for a refusal: the Stop check's own text for it. */
+export async function refusalText(r: LineRefusal): Promise<string> {
+  const { CARD_STOP_LINES: L } = await import('./reply-card-stop.js');
+  const t = r.thread ?? '';
+  switch (r.kind) {
+    case 'unread': return L.unread(r.reason);
+    case 'unnamed': return L.unnamed(r.reason);
+    case 'gone': return r.lostResult ? `${L.gone(r.reason)} ${lostResultText(t)}` : L.gone(r.reason);
+    case 'merge': return L.merge(t, r.reason);
+    case 'close': return L.close(t, r.reason);
+    case 'needs': return L.needs(t, r.reason);
+    case 'returned': return L.returned(t, r.lacks ?? []);
+    case 'waits': return L.waits(t);
+  }
+}
+
+/** Per session, what it was told about its card lines (by the Stop check or here), and when. */
+const said = new Map<string, Map<string, number>>();
+const SAID_MS = 24 * 3_600_000;
+const SAID_SIDS_MAX = 500;
+const SAID_KEYS_MAX = 200;
+
+/** These things were told to `sid` (the Stop check calls it for what it sent back). */
+export function noteSaid(sid: string, keys: Iterable<string>, now = Date.now()): void {
+  const cur = said.get(sid) ?? new Map<string, number>();
+  for (const k of keys) { cur.delete(k); cur.set(k, now); }
+  while (cur.size > SAID_KEYS_MAX) cur.delete(cur.keys().next().value!);
+  said.delete(sid);
+  if (cur.size) said.set(sid, cur);
+  if (said.size > SAID_SIDS_MAX) said.delete(said.keys().next().value!);
+}
+
+function saidBefore(sid: string, key: string, now: number): boolean {
+  const at = said.get(sid)?.get(key);
+  return at !== undefined && now - at <= SAID_MS;
+}
+
+/** The riding item of one thread and reason. */
+const rideKey = (r: LineRefusal) => `card-line:${r.thread ?? r.key}:${r.kind}`;
+
+/**
+ * Tell `sessionId` every refusal of its turn's end, once (see the header): logs each with how it was
+ * told. `written`: the threads the turn's lines wrote, whose earlier refusals still riding are
+ * dropped first. Answers the refusals with `told` set where they were told now. Never throws.
+ */
+export async function tellRefusals(input: { taskId: string; sessionId: string; refusals: readonly LineRefusal[]; written?: readonly string[]; now?: number }): Promise<Array<LineRefusal & { told?: boolean }>> {
+  const { taskId, sessionId } = input;
+  const now = input.now ?? Date.now();
+  const out: Array<LineRefusal & { told?: boolean }> = [];
+  const seen = new Set<string>();
+  for (const r of input.refusals) {
+    if (seen.has(r.key)) continue;
+    seen.add(r.key);
+    out.push({ ...r });
+  }
+  try {
+    const { rideLine } = await import('../sessions/status-riding.js');
+    const { forgetRefusedRows, noteRefusedRow } = await import('../sessions/status-thread-asked.js');
+    // A thread this turn wrote a line for: what an earlier turn's refusal of it still says is no news.
+    if (input.written?.length) forgetRefusedRows(taskId, sessionId, input.written);
+    if (!out.length) return out;
+    for (const r of out) {
+      if (saidBefore(sessionId, r.key, now)) continue;
+      const text = await refusalText(r);
+      const ride = rideKey(r);
+      if (!rideLine(sessionId, ride, `- On the card lines of your last reply: ${text}`, now)) continue;
+      // A thread the question lists says it on its row instead (a closed or moved one is never listed).
+      if (r.thread && r.kind !== 'gone' && r.kind !== 'unnamed') noteRefusedRow(taskId, r.thread, sessionId, { ride, text }, now);
+      r.told = true;
+    }
+    noteSaid(sessionId, out.filter((r) => r.told).map((r) => r.key), now);
+  } catch (err) {
+    log.task.warn('reply card lines: refused lines not told', { taskId, sessionId, error: errorText(err) });
+  }
+  log.task.info('reply card lines: refused', { taskId, sessionId, refused: out.map((r) => ({ thread: r.thread, kind: r.kind, reason: r.reason, told: r.told ? 'now' : 'before' })) });
+  return out;
+}
+
+/** Tests only. */
+export function resetToldRefusals(): void {
+  said.clear();
+}

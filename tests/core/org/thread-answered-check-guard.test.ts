@@ -87,7 +87,7 @@ describe('the node\'s own line wins over the answered check for its reply', () =
   /** Every writer of a node's own thread lines, and the function that must note them. */
   const LINE_WRITERS: Record<string, string> = {
     'src/core/sessions/status-threads.ts': 'export async function applyThreadLines(',
-    'src/core/org/reply-card.ts': 'export async function applyReplyCards(',
+    'src/core/org/reply-card.ts': 'async function writeCards(',
   }
 
   it('each writer of a node\'s lines notes the threads they spoke for', () => {
