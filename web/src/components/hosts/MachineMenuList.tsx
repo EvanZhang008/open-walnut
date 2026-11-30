@@ -33,11 +33,14 @@ export interface MachineMenuListHandle {
   focusCurrent: () => void;
 }
 
-/** Focus a row without the engine's own scroll, then bring it into view inside its menu only. */
+/** Focus a row without the engine's own scroll, then bring it into view inside its menu only; the
+    last row brings the note under it too, so the list reads as ended (no fade left). */
 function focusRow(row: HTMLElement | undefined): void {
   if (!row) return;
   row.focus({ preventScroll: true });
   row.scrollIntoView?.({ block: 'nearest' });
+  const note = row.nextElementSibling;
+  if (note?.classList.contains('machine-menu-note')) note.scrollIntoView?.({ block: 'nearest' });
 }
 
 export const MachineMenuList = forwardRef<MachineMenuListHandle, {

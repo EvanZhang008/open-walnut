@@ -59,8 +59,8 @@ function stopTimer(e: Entry): void {
   if (e.timer !== null) { window.clearInterval(e.timer); e.timer = null; }
 }
 
-/** The next read, from the last one and one answer (or a failure: `next` null). */
-function nextRead(was: RunsOnRead, next: Awaited<ReturnType<typeof fetchRunsOn>> | null, now: number): RunsOnRead {
+/** The next read, from the last one and one answer (or a failure: `next` null). Exported for its test. */
+export function nextRunsOnRead(was: RunsOnRead, next: Awaited<ReturnType<typeof fetchRunsOn>> | null, now: number): RunsOnRead {
   if (!next) return was.view ? { ...was, stale: true } : { view: null, status: 'failed', stale: false, readAt: null };
   if (next.kind === 'view') {
     const view = JSON.stringify(was.view) === JSON.stringify(next.view) ? was.view : next.view;
@@ -79,7 +79,7 @@ export function refreshPluginRunsOn(pluginId: string): Promise<void> {
       e.again = false;
       let answer: Awaited<ReturnType<typeof fetchRunsOn>> | null = null;
       try { answer = await fetchRunsOn(pluginId); } catch { /* a deadline, a restart, a lost link: nextRead says so */ }
-      const read = nextRead(e.read, answer, Date.now());
+      const read = nextRunsOnRead(e.read, answer, Date.now());
       // An older server: the old control stays, and nothing is asked again.
       if (read.status === 'absent') stopTimer(e);
       const changed = read.view !== e.read.view || read.status !== e.read.status || read.stale !== e.read.stale;

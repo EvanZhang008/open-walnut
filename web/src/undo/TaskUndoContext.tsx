@@ -74,6 +74,9 @@ export interface TaskUndo {
   /** An Undo that ran later (after the write it takes back) found its target changed elsewhere
    *  and left it: say so in place of its "Undone" line. */
   notUndone: (title: string, body?: string) => void;
+  /** An Undo or Redo that cannot run now (what it needs is away, calendar-rest.ts): say why, in
+   *  place of its "Undone" line. The Undo returns false, so no Redo stands for a change never made. */
+  notNow: (title: string, why: string, which: 'undo' | 'redo') => void;
   /** `ring`: the completion ring clicked again, a reopen that takes a fresh completion back. */
   setPhase: (id: string, phase: string, opts?: { ring?: boolean }) => void;
   /** Put a task's phase back as it was (every Undo of a phase goes through here): a
@@ -173,7 +176,11 @@ export function TaskUndoProvider({ children }: { children: ReactNode }) {
       durationMs: windowMs,
       action: { label: 'Undo', kind: 'callback' },
       actionKeyHint: undoKeyLabel(),
-      onAction: () => { if (stack.undo(handle)) latest.current.showUndone(entry, lastUndo.current); },
+      onAction: () => {
+        // An Undo that said something itself (notNow) keeps its line.
+        const said = undoneSeq.current;
+        if (stack.undo(handle) && undoneSeq.current === said) latest.current.showUndone(entry, lastUndo.current);
+      },
       // The stack's clock is the toast's: it stands still while the toast is out of sight.
       ownClock: true,
       timeLeftMs: () => stack.timeLeft(handle),
@@ -184,6 +191,9 @@ export function TaskUndoProvider({ children }: { children: ReactNode }) {
 
   const drop = useCallback((key: string) => { stack.drop(key); }, [stack]);
   const notUndone = useLeanCallback((title: string, body?: string) => { showUndone({ title, ...(body ? { body } : {}) }, 'stale'); }, [showUndone]);
+  const notNow = useLeanCallback((title: string, why: string, which: 'undo' | 'redo') => {
+    sayUndoneLine({ kind: 'hint', severity: 'info', toastReason: 'failure', title: which === 'undo' ? 'Not undone' : 'Not redone', body: `${title}  \u00b7  ${why}`, persistent: false, durationMs: 4000 });
+  }, [sayUndoneLine]);
   /** A write the server refused takes its Undo and toast down (the store says why). */
   const withdrawIfRefused = (write: Promise<boolean | void>, withdraw: () => void) => {
     void write.then((ok) => { if (ok === false) withdraw(); }, withdraw);
@@ -594,7 +604,8 @@ export function TaskUndoProvider({ children }: { children: ReactNode }) {
       // What it took back is on screen; only an Undo that found its target changed says so.
       const newest = Math.max(...[...live.current.keys()]);
       const undone = live.current.get(newest)?.entry;
-      if (stack.undoLatest() && undone) latest.current.showUndone(undone, lastUndo.current);
+      const said = undoneSeq.current;
+      if (stack.undoLatest() && undone && undoneSeq.current === said) latest.current.showUndone(undone, lastUndo.current);
     };
     const save = (): boolean => {
       const now = Date.now();
@@ -663,8 +674,8 @@ export function TaskUndoProvider({ children }: { children: ReactNode }) {
   again.current = { setPhase, toggleComplete, setStartDate, pin, pinToTier, unpin, setTier, deleteTask };
 
   const value = useMemo<TaskUndo>(
-    () => ({ push, drop, notUndone, setPhase, restorePhase, registerReviver, noteCompleted, toggleComplete, setStartDate, pin, pinToTier, unpin, setTier, deleteTask, isDeleteHeld, onDelete }),
-    [push, drop, notUndone, setPhase, restorePhase, registerReviver, noteCompleted, toggleComplete, setStartDate, pin, pinToTier, unpin, setTier, deleteTask, isDeleteHeld, onDelete],
+    () => ({ push, drop, notUndone, notNow, setPhase, restorePhase, registerReviver, noteCompleted, toggleComplete, setStartDate, pin, pinToTier, unpin, setTier, deleteTask, isDeleteHeld, onDelete }),
+    [push, drop, notUndone, notNow, setPhase, restorePhase, registerReviver, noteCompleted, toggleComplete, setStartDate, pin, pinToTier, unpin, setTier, deleteTask, isDeleteHeld, onDelete],
   );
   return <TaskUndoContext.Provider value={value}>{children}</TaskUndoContext.Provider>;
 }

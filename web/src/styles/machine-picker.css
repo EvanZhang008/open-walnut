@@ -4,6 +4,9 @@
 .machine-picker-menu {
   width: 340px;
   max-width: calc(100vw - 16px);
+  /* useMenuPlacement caps its height; it scrolls inside (the hook's contract). */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .machine-pick-row {

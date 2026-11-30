@@ -286,8 +286,9 @@
 .btn-primary .btn-caret { color: inherit; }
 /* A SettingsButton's caret (`caret`): its own slot in the key's row, 4px after the label, which may
    shrink (a long machine name) while the caret keeps its place. */
-.btn.btn-with-caret { gap: 4px; }
-.btn.btn-with-caret > .btn-reserve { min-width: 0; }
+.btn.btn-with-caret { gap: 4px; max-width: 100%; }
+.btn.btn-with-caret > .btn-reserve { min-width: 0; overflow: hidden; grid-template-columns: minmax(0, 1fr); }
+.btn.btn-with-caret .btn-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* A label that must not change the key's width (Refresh / Refreshing...): the widest of the labels
    it may show (data-r1, data-r2) sits hidden in the same grid cell (SettingsButton's `reserve`). */

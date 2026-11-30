@@ -61,6 +61,8 @@ const QUIET_FAILURES = [
   "undo/TaskUndoContext.tsx :: 'Nothing to redo' :: failure",
   "undo/TaskUndoContext.tsx :: 'Nothing to undo' :: failure",
   "undo/TaskUndoContext.tsx :: 'Not undone: it changed since' :: failure",
+  // mod+z or mod+shift+z that did nothing: what it needs is away (calendar-rest.ts).
+  "undo/TaskUndoContext.tsx :: which === 'undo' ? 'Not undone' : 'Not redone' :: failure",
 ].sort()
 
 /** Thread panel and board toasts that are not failures, as `file :: text :: reason`. */

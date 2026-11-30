@@ -122,6 +122,8 @@ export function useCalendarItemActions(): CalendarItemActions {
 
     /** The Undo found the item changed elsewhere since and left it (replaces the "Undone" line). */
     const sayStale = (title: string, body: string) => latest.current.undo?.notUndone(title, body);
+    /** Its machine away (calendar-rest.ts): the Undo or Redo writes nothing and says why. */
+    const sayRests = (title: string, why: string, which: 'undo' | 'redo') => latest.current.undo?.notNow(title, why, which);
 
     const taskAt = (id: string, want: TaskWhen) => {
       const cur = row(id);
@@ -179,9 +181,9 @@ export function useCalendarItemActions(): CalendarItemActions {
             title,
             body: ev.title,
             undo: () => {
-              // Its machine away: the Undo waits for it and says why (calendar-rest.ts).
+              // Its machine away: the Undo writes nothing and says why (calendar-rest.ts).
               const rests = calendarRestsWhy();
-              if (rests) { sayStale(title, rests); return; }
+              if (rests) { sayRests(title, rests, 'undo'); return false; }
               void serial(EVENTS, async () => {
                 if (!(await write)) return; // refused: it never moved
                 const cur = currentCalendarEvent(resolve(id));
@@ -192,7 +194,7 @@ export function useCalendarItemActions(): CalendarItemActions {
             },
             redo: () => {
               const rests = calendarRestsWhy();
-              if (rests) { sayStale(title, rests); return undefined; }
+              if (rests) { sayRests(title, rests, 'redo'); return undefined; }
               return writeEvent(id, next, title, before);
             },
           });
@@ -224,12 +226,12 @@ export function useCalendarItemActions(): CalendarItemActions {
         // An Undo before the event is written waits for it, then removes it.
         undo: () => {
           const rests = calendarRestsWhy();
-          if (rests) { sayStale(title, rests); return; }
+          if (rests) { sayRests(title, rests, 'undo'); return false; }
           void serial(EVENTS, async () => { const ev = await created.catch(() => null); if (ev) await removeCreated(ev); });
         },
         redo: () => {
           const rests = calendarRestsWhy();
-          if (rests) { sayStale(title, rests); return; }
+          if (rests) { sayRests(title, rests, 'redo'); return; }
           return serial(EVENTS, () => { void createUndoable(input, key, title, true, created).catch(() => {}); });
         },
       });
