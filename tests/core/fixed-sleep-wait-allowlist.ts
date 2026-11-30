@@ -795,4 +795,11 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/scripts/mac-app-replay.test.ts", sleep: "await new Promise((x) => setTimeout(x, 1_500))", reason: "negative: after the console page loaded, no restart, error screen or exit follows" },
   { file: "tests/scripts/mac-app-replay.test.ts", sleep: "await new Promise((x) => setTimeout(x, 2_500))", reason: "time under test: the gap with nothing on the port between the standby letting it go and the console taking it" },
   { file: "tests/scripts/mac-app-replay.test.ts", sleep: "await new Promise((x) => setTimeout(x, 1_000))", reason: "negative: once the console serves, the app stops, restarts and exits nothing" },
+  { file: "tests/core/leader/switch/old-machine-door.test.ts", sleep: "await new Promise((r) => setTimeout(r, 400))", reason: "negative: before the switch's word the old machine's dialer adopts nothing and stays unlinked" },
+  { file: "tests/core/leader/switch/old-machine-door.test.ts", sleep: "await new Promise((r) => setTimeout(r, 500))", reason: "negative: a handover with the door closed: nothing dials once the new leader's door opens" },
+  { file: "tests/core/leader/switch/old-machine-door.test.ts", sleep: "await new Promise((r) => setTimeout(r, 500))", reason: "negative: nothing dials after the old machine's service starts again with the same settings" },
+  { file: "tests/core/leader/switch/old-machine-serve.test.ts", sleep: "await new Promise((r) => setTimeout(r, 300))", reason: "negative: the dialer adopts nothing before the switch's word reaches the service" },
+  { file: "tests/core/session-channel/switch-host-copy.test.ts", sleep: "await new Promise((r) => setTimeout(r, 20))", reason: "negative: a view that says the word again starts the side no second time" },
+  { file: "tests/core/session-channel/switch-host-copy.test.ts", sleep: "await new Promise((r) => setTimeout(r, 20))", reason: "negative: a withdrawn word leaves the side off at the next start" },
+  { file: "tests/providers/one-service-handoff-e2e.test.ts", sleep: "await new Promise((r) => setTimeout(r, 1_500))", reason: "negative: the standby that leads keeps its follower from starting, so its port stays closed" },
 ]

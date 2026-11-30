@@ -13,6 +13,7 @@
  * the new leader a row it can dial for that machine.
  */
 import { reachedOnlyThroughDoor } from '../../hosts/host-transports.js'
+import { clause } from '../../../utils/format.js'
 import type { LeaderSwitchSettings } from './settings.js'
 
 /** This machine's own host-network id while the network is on (net-mac.ts netState), else null. */
@@ -47,7 +48,7 @@ export function oldMachineReachLine(o: OldMachineReach): string | null {
     ? `leader_switch.machines names no doors for ${o.to}`
     : `${o.to} keeps its door closed while no host runs sessions ("Each computer runs its own sessions" is off, and no host turns it on)`
   // What happens later is said too (old-machine-door.test.ts proves it): the word to dial is given once, at the handover.
-  return `the old machine becomes a host Walnut cannot reach: ${o.to} would reach ${o.hostKey} only through its door (it is on no host network), and its host service will not dial one, since ${why}. `
+  return `the old machine becomes a host Walnut cannot reach: ${o.to} would reach ${o.hostKey} only through its door (it is on no host network), and its host service will not dial one, since ${clause(why)}. `
     + `It does not connect later by itself, not when the door opens and not when its service starts again: open the door before the switch, `
     + `or afterwards replace ${o.hostKey}'s door row on Remote Hosts with one ${o.to} can dial (SSH or the host network)`
 }
