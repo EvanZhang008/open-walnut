@@ -72,6 +72,11 @@ export function withCapability(env: Record<string, string>, cap: string): Record
   return { ...env, WALNUT_CAPABILITIES: [...names].sort().join(',') }
 }
 
+/** Whether this program is the replica, the only one that runs a plugin's backend (the plain host server and the fallback load none). */
+export function runsPluginBackends(p: { args: readonly string[] }): boolean {
+  return p.args.includes('--replica')
+}
+
 /**
  * A replica program as it runs the plugin backends `ids` names (the leader's placement,
  * plugins/backend-placement.ts): its env takes the capability. The program itself, the same
@@ -79,6 +84,6 @@ export function withCapability(env: Record<string, string>, cap: string): Record
  * daemon's fallback load no plugin): a spec without a placed plugin is the bytes it was before.
  */
 export function withPluginBackends<P extends { args: readonly string[]; env: Record<string, string> }>(p: P, ids: readonly string[]): P {
-  if (ids.length === 0 || !p.args.includes('--replica')) return p
+  if (ids.length === 0 || !runsPluginBackends(p)) return p
   return { ...p, env: withCapability(p.env, PLUGIN_BACKENDS_CAPABILITY) }
 }

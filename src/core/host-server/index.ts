@@ -239,12 +239,15 @@ export function getHostServerManager(): HostServerManager | null {
       // The built-in plugins whose backend runs there (experiment plugin_backend_on_host): none, no field.
       const runner = await import('../plugins/backend-places.js')
       const { home: backends, own } = await runner.pluginBackendsOnHost(hostKey, config)
-      if (!backends.length && !own.length) return settings
+      // With the experiment on, a host's replica says which installed plugins' code it holds (a live setting: restarts nothing).
+      const asks = (await import('../plugins/backend-places.js')).backendExperimentOn(config) ? { reportInstalledPlugins: true as const } : {}
+      if (!backends.length && !own.length) return { ...settings, ...asks }
       // Their settings come from here, with no credential among them (the old home gives those of the
       // machine that led before; any other machine signs in on its own).
       const { credentialConfigKeys } = await import('../plugins/credential-places.js')
       return {
         ...settings,
+        ...asks,
         ...(backends.length ? { pluginBackends: backends } : {}),
         ...(own.length ? { pluginBackendsOwn: own } : {}),
         pluginBackendSettings: runner.pluginBackendSettingsFor([...backends, ...own], config, credentialConfigKeys),

@@ -152,6 +152,39 @@ describe('the replica spec and placed plugin backends', () => {
     expect('pluginBackends' in old.specs[0]!.settings).toBe(false)
   })
 
+  // Each list is named by what the program is, not by whether the merge happened to return a new object:
+  // a replica names both whenever it has them, any other program names none, and neither list is ever dropped by the other.
+  it('a list is named whenever the program is the replica and has it, whatever the other list holds; any other program names none', async () => {
+    for (const lists of [{ pluginBackends: ['calendar'] }, { pluginBackendsOwn: ['mail'] }, { pluginBackends: ['calendar'], pluginBackendsOwn: ['mail'] }]) {
+      settings = { ...settings, pluginBackends: undefined, pluginBackendsOwn: undefined, ...lists }
+      const m = createHostServerManager({ ...deps(), stateFile: path.join(dir, `lists-${Object.keys(lists).join('-')}.json`) })
+      const host = replicaHost()
+      await m.connected(host)
+      expect(host.specs[0]!.settings.pluginBackends).toEqual((lists as { pluginBackends?: string[] }).pluginBackends)
+      expect(host.specs[0]!.settings.pluginBackendsOwn).toEqual((lists as { pluginBackendsOwn?: string[] }).pluginBackendsOwn)
+    }
+  })
+
+  it('the leader asks for the installed plugins a machine holds only of a replica, and a spec without the ask is the bytes it was', async () => {
+    settings = { ...settings, reportInstalledPlugins: true }
+    const m = createHostServerManager(deps())
+    const host = replicaHost()
+    await m.connected(host)
+    expect(host.specs[0]!.settings.reportInstalledPlugins).toBe(true)
+    // No list named: it is a live setting, and the program (its env, its restart key) is untouched.
+    expect('pluginBackends' in host.specs[0]!.settings).toBe(false)
+    expect(host.specs[0]!.env.WALNUT_CAPABILITIES).toBe('host-local-calls')
+    // A plain host server never runs a plugin: it is not asked.
+    const plain = createHostServerManager({ ...deps(), stateFile: path.join(dir, 'plain-ask.json') })
+    const old = replicaHost({ replica: false })
+    await plain.connected(old)
+    expect('reportInstalledPlugins' in old.specs[0]!.settings).toBe(false)
+    // Withdrawn with the experiment: the setting is gone again, restarting nothing.
+    settings = { ...settings, reportInstalledPlugins: undefined }
+    await m.reconcile('devbox')
+    expect('reportInstalledPlugins' in host.specs[host.specs.length - 1]!.settings).toBe(false)
+  })
+
   it('the merge keeps every name, sorts and deduplicates, and leaves a program with nothing placed as the same object', () => {
     expect(withCapability({ A: '1', WALNUT_CAPABILITIES: 'host-local-calls' }, 'plugin-backends')).toEqual({ A: '1', WALNUT_CAPABILITIES: 'host-local-calls,plugin-backends' })
     expect(withCapability({ WALNUT_CAPABILITIES: 'plugin-backends, host-local-calls' }, 'plugin-backends').WALNUT_CAPABILITIES).toBe('host-local-calls,plugin-backends')

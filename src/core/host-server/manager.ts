@@ -67,7 +67,7 @@ import {
 } from './install.js'
 import { DEFAULT_UPDATE_MAX_BEHIND_MS, DEFAULT_UPDATE_QUIET_MS, heldNotice, updateHold } from './update-hold.js'
 import { requestOver } from './request-over.js'
-import { hostProgramRun, hostServerEnvOf, withPluginBackends } from './replica-run.js'
+import { hostProgramRun, hostServerEnvOf, runsPluginBackends, withPluginBackends } from './replica-run.js'
 import { FOLLOWER_FLOORS, judgeFollowerRoom, roomProbeScript, type FollowerGateReason } from './eligibility.js'
 import { createTryLater, inWords, type TryLaterKind } from './try-later.js'
 import { FOLLOWER_GATEWAY_CAPABILITY } from '../../providers/follower-gateway-core.js'
@@ -658,8 +658,11 @@ export function createHostServerManager(deps: ManagerDeps) {
       const ownBackends = settings!.pluginBackendsOwn ?? []
       const specOf = async (p: WorkingProgram, port: number) => {
         const runs = withPluginBackends(p, [...backends, ...ownBackends])
-        const named = runs === p ? [] : backends
-        const ownNamed = runs === p ? [] : ownBackends
+        // Each list is named whenever this program is the replica: decided by the program, not by whether
+        // withPluginBackends returned a new object (it returns the same one for a program with no list at all).
+        const canRun = runsPluginBackends(p)
+        const named = canRun ? backends : []
+        const ownNamed = canRun ? ownBackends : []
         return {
           v: 1, home: deps.home, walnutId: await deps.walnutId(),
           command: p.command, args: p.args, cwd: p.cwd, env: runs.env,
@@ -668,7 +671,7 @@ export function createHostServerManager(deps: ManagerDeps) {
           // Read by the server while it runs: a change here restarts nothing. `pluginsKeepTasks`: the
           // plugins that keep their tasks to their own view, which a follower that loads no plugin
           // manifest stamps its away creates by (plugin-task-visibility.ts).
-          settings: { expose: copyless ? null : exposeSettings, exposeRetry: retryCount(hostKey), pluginsKeepTasks: pluginsKeepingTasks(), ...(named.length || ownNamed.length ? { ...(named.length ? { pluginBackends: named } : {}), ...(ownNamed.length ? { pluginBackendsOwn: ownNamed } : {}), ...(settings!.pluginBackendSettings ? { pluginBackendSettings: settings!.pluginBackendSettings } : {}) } : {}) },
+          settings: { expose: copyless ? null : exposeSettings, exposeRetry: retryCount(hostKey), pluginsKeepTasks: pluginsKeepingTasks(), ...(canRun && settings!.reportInstalledPlugins ? { reportInstalledPlugins: true } : {}), ...(named.length || ownNamed.length ? { ...(named.length ? { pluginBackends: named } : {}), ...(ownNamed.length ? { pluginBackendsOwn: ownNamed } : {}), ...(settings!.pluginBackendSettings ? { pluginBackendSettings: settings!.pluginBackendSettings } : {}) } : {}) },
         }
       }
       // A newer build of this Mac waits while the program that works there reports (update-hold.ts):

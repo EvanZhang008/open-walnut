@@ -117,6 +117,8 @@ export interface HostServerSettings {
   pluginBackendsOwn?: string[]
   /** The leader's settings of each of them (both lists), without `enabled` and without any credential key (backend-runner.ts). */
   pluginBackendSettings?: Record<string, Record<string, unknown>>
+  /** The experiment plugin_backend_on_host is on: the host's replica reports which installed plugins' code it holds (replica/installed-code.ts). */
+  reportInstalledPlugins?: boolean
 }
 
 export type HostServerPhase =
@@ -152,6 +154,8 @@ export interface HostServerView {
     pluginBackends?: Record<string, PluginBackendReport>
     /** The plugins its last applied list named (both lists), once that apply finished: what the leader confirms a stop by (plugins/backend-handover.ts). */
     pluginBackendsApplied?: string[]
+    /** The installed plugins whose code its data dir holds (only while the leader asks: settings.reportInstalledPlugins). */
+    installedPlugins?: string[]
   } | null
   /**
    * The reported tunnel's `since` on this computer's clock (the host's clock may differ): its
