@@ -77,6 +77,28 @@ export interface LeaderBootInput {
    * another machine leading marks its home and refuses with its standby.
    */
   onSuperseded?: (o: { leader: string; why: string }) => void
+  /** Tests: what stops the data home's sessions once another machine took over (default this server's runtime, home-session-runtime.ts homeStopDeps). */
+  takenOverStopDeps?: () => Promise<Pick<import('./home-sessions.js').HomeStopDeps, 'list' | 'stop' | 'now'>>
+}
+
+/**
+ * Another machine leads now, learned while this server runs: the CLIs of its data home end through this machine's
+ * runtime before it restarts as the standby (home-sessions.ts stopHomeSessionsTakenOver). After the marker, so no
+ * session starts in the home meanwhile; whatever it finds, the restart follows.
+ */
+async function stopTakenOverSessions(input: LeaderBootInput, leader: string, record: number | undefined): Promise<void> {
+  const log = input.log ?? (() => {})
+  try {
+    const [{ stopHomeSessionsTakenOver, TAKEN_OVER_STOP_MS }, deps] = await Promise.all([
+      import('./home-sessions.js'),
+      input.takenOverStopDeps ? input.takenOverStopDeps() : import('./home-session-runtime.js').then((m) => m.homeStopDeps(input.home)),
+    ])
+    const r = await stopHomeSessionsTakenOver({ home: input.home, leader, ...(record !== undefined ? { record } : {}), budgetMs: TAKEN_OVER_STOP_MS, deps })
+    if (r.failed.length) log('warn', 'leader switch: taken over, but not every session in the data home stopped here: each one that still runs goes on with no leader of its own', { leader, record, rows: r.rows, stopped: r.stopped, failed: r.failed.slice(0, 20), ms: r.ms })
+    else if (r.rows) log('info', 'leader switch: taken over: the sessions in the data home are stopped here (they go on on the new leader)', { leader, record, rows: r.rows, ms: r.ms })
+  } catch (err) {
+    log('warn', 'leader switch: taken over, but the sessions in the data home could not be stopped here', { leader, error: err instanceof Error ? err.message : String(err) })
+  }
 }
 
 /**
@@ -185,6 +207,7 @@ export async function leaderPermitAtBoot(input: LeaderBootInput): Promise<Permit
         // The standing record that named the other machine (as the boot path marks), never this machine's own last one.
         void markSuperseded(input.home, cfg.settings!, id, leader, record, input.log)
           .catch((err: unknown) => input.log?.('warn', 'leader switch: the home another machine took over could not be marked', { error: err instanceof Error ? err.message : String(err) }))
+          .then(() => stopTakenOverSessions(input, leader, record))
           .finally(() => input.onSuperseded?.({ leader, why }))
       },
     } : {}),

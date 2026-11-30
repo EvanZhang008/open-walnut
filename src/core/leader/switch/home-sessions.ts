@@ -307,6 +307,37 @@ export async function stopHomeSessions(o: { switchId: string; home: string; mach
   return out
 }
 
+// ---- the old leader taken over -----------------------------------------------------------------------------------
+
+/** How long an old leader that learned it was taken over gives the CLIs of its data home to end. */
+export const TAKEN_OVER_STOP_MS = 30_000
+
+/**
+ * The old leader, once the witnesses name another machine while it runs (an automatic takeover after a cut that
+ * healed or a sleep that ended, or one its stand-down lost to): every session of the class stops through this
+ * machine's runtime as the switch stop's do (reason leader_switch: cron supervision off, never a force kill), before
+ * the server restarts as the standby. Those sessions go on on the new leader from the carry of their records, so a CLI
+ * left here would run turns of the same session on two machines, its tools at work in a home that never leads again.
+ * Called after the home is marked (the spawn guard then refuses a start in it). It writes no stamp: these rows are in
+ * the home the new leader no longer reads. Bounded by `budgetMs`; a CLI that does not end is named in `failed`.
+ */
+export async function stopHomeSessionsTakenOver(o: { home: string; leader: string; record?: number; budgetMs: number; deps: Pick<HomeStopDeps, 'list' | 'stop' | 'now'> }): Promise<{ rows: number; stopped: number; failed: string[]; ms: number }> {
+  const t0 = o.deps.now()
+  const targets = homeSessionRows(await o.deps.list(), o.home).filter(({ rec }) => !rec.archived)
+  // One id per takeover record (the daemon names a stop by it: the same on a retry).
+  const id = `taken-over\0${o.leader}\0${o.record ?? 'unknown'}`
+  const deadline = t0 + o.budgetMs
+  const failed: string[] = []
+  let stopped = 0
+  await eachBounded(targets, STOP_PARALLEL, async ({ rec }) => {
+    const r = await withDeadline(o.deps.stop(rec, stopRequestIdFor(id, rec.claudeSessionId)), Math.max(1, deadline - o.deps.now()), () => ({ ok: false as const, why: `it did not end within ${Math.round(o.budgetMs / 1000)} s` }))
+      .catch((err: unknown) => ({ ok: false as const, why: err instanceof Error ? err.message : String(err) }))
+    if (r.ok) stopped++
+    else failed.push(`${rec.title ?? rec.claudeSessionId} (${rec.claudeSessionId}): ${r.why}`)
+  })
+  return { rows: targets.length, stopped, failed, ms: o.deps.now() - t0 }
+}
+
 /** A turn the switch stop ends: a restart loss, decided at the session's next lead (restart-loss.ts). */
 function turnLoss(rec: SessionRecord, at: string): SessionRestartLoss {
   return {

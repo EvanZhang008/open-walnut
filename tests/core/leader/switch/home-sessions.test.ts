@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from '../../../../src/lib/sqlite.js'
 import {
-  engineFolderName, homeSessionRows, moveRefusal, planHomeSessions, planLine, relInHome, settleHomeSessionsAfterRollback, stopHomeSessions, stopRequestIdFor,
+  engineFolderName, homeSessionRows, moveRefusal, planHomeSessions, planLine, relInHome, settleHomeSessionsAfterRollback, stopHomeSessions, stopHomeSessionsTakenOver, stopRequestIdFor,
   type HomeStopDeps,
 } from '../../../../src/core/leader/switch/home-sessions.js'
 import { moveSessionHosts } from '../../../../src/core/leader/switch/session-hosts.js'
@@ -73,6 +73,38 @@ function fakeStore(records: SessionRecord[]) {
     save: async (id: string, patch: Partial<SessionRecord>) => { byId.set(id, { ...byId.get(id)!, ...patch }) },
   }
 }
+
+describe('the old leader taken over: its data home\'s CLIs stop', () => {
+  it('stops every row of the class not archived through the runtime, writes no row, and names a stop that failed or did not end in time', async () => {
+    const home = path.join(root, 'home')
+    const s = fakeStore([rec(1, home, { process_status: 'running' }), rec(2, path.join(home, 'notes'), { process_status: 'idle' }), rec(3, home), rec(4, home, { archived: true }),
+      rec(5, `${home}-c`, { process_status: 'running' }), rec(6, home, { host: 'machine-h', process_status: 'running' }), rec(7, home, { process_status: 'running' }), rec(8, home, { process_status: 'running' })])
+    const asked: Array<[string, string]> = []
+    const r = await stopHomeSessionsTakenOver({
+      home, leader: 'machine-b', record: 12, budgetMs: 300,
+      deps: {
+        list: s.list, now: Date.now,
+        stop: async (x, id) => {
+          asked.push([x.claudeSessionId, id])
+          if (x.claudeSessionId === sid(7)) return new Promise(() => {})
+          if (x.claudeSessionId === sid(8)) throw new Error('the runtime is not connected')
+          return { ok: true }
+        },
+      },
+    })
+    expect(asked.map(([x]) => x).sort()).toEqual([sid(1), sid(2), sid(3), sid(7), sid(8)])
+    // One stop id per takeover record and session: the same on a retry, never a switch's.
+    expect(new Set(asked.map(([, id]) => id)).size).toBe(5)
+    expect(asked.find(([x]) => x === sid(1))![1]).not.toBe(stopRequestIdFor('S1', sid(1)))
+    expect(r).toMatchObject({ rows: 5, stopped: 3 })
+    expect(r.failed).toHaveLength(2)
+    expect(r.failed.join('\n')).toMatch(/s7 .*did not end within 0 s|s7 .*did not end within/)
+    expect(r.failed.join('\n')).toMatch(/s8 .*the runtime is not connected/)
+    expect(r.ms).toBeLessThan(5_000)
+    // No stamp, no restart loss: the rows are the old home's.
+    expect([...s.byId.values()].every((x) => !x.leaderSwitch && !x.restartLoss)).toBe(true)
+  })
+})
 
 describe('the old leader\'s stop', () => {
   it('stamps every row, marks a running turn as a pending restart loss, and stops every one not archived through the runtime, whatever its record says', async () => {
