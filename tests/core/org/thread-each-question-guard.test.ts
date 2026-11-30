@@ -33,6 +33,8 @@ const MOVERS: Record<string, { calls: number; tests: Array<[file: string, name: 
   'src/core/org/reply-card-stop.ts': { calls: 1, tests: [[E2E, 'a card line\'s merge of a question no reply of the session answered is refused at the turn end and by the reply, and he is told why'], [E2E, 'a card line merges his question in the reply that answers it: one turn, no send-back, the target reads answered']] },
   // losesNothing: a dry run on a copy of two cards whose every word of his has its answer (writes nothing; a refusal reads as losing something).
   'src/core/org/thread-audit-merge.ts': { calls: 1, tests: [['tests/core/org/thread-one-matter-merge.test.ts', 'a merge loses nothing only when every summary and unread answer is still on the card']] },
+  // mergeTakes: the thread check's dry run on a copy of two cards (writes nothing): a pair the merge refuses both ways is never told.
+  'src/core/org/thread-audit-rules.ts': { calls: 1, tests: [[UNIT, 'the thread check pairs no two of his questions, and keeps his question as the card that stays'], ['tests/core/org/thread-audit-merge-way-guard.test.ts', 'the reported pair: a card with his words beside one waiting on his decision is not told']] },
   // reply-card.ts merges through threads-store.ts mergeThread and thread-tree-merge.ts mergeAcrossTree (counted there).
 }
 

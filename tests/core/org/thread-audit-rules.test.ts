@@ -136,19 +136,19 @@ describe('the judge', () => {
   })
   it('across tasks the node\'s card merges into the task\'s, unless only the node\'s waits on him: then the task\'s moves, named by its task', () => {
     const cross = repeatCandidates(NODE, tree([thread('th-k1', 'Cider press repair parts list')], { id: 'below-1', below: true, threads: [thread('th-k2', 'Cider press repair parts list ordered')] }), NOW)[0]
-    const plain = repeatFinding(cross, 'one press')
+    const plain = repeatFinding(cross, 'one press', NOW)!
     expect(plain).toMatchObject({ thread: { id: 'th-k1' }, other: { id: 'th-k2' } })
     expect(plain.onTask).toBeUndefined()
     expect(findingLine(plain, false)).toContain('thread_update {"id":"th-k1","merge_into":"th-k2"}')
-    const asks = repeatFinding({ ...cross, a: { ...cross.a, thread: { ...cross.a.thread, state: 'needs' } } }, 'one press')
+    const asks = repeatFinding({ ...cross, a: { ...cross.a, thread: { ...cross.a.thread, state: 'needs' } } }, 'one press', NOW)!
     expect(asks).toMatchObject({ thread: { id: 'th-k2' }, other: { id: 'th-k1' }, onTask: 'below-1' })
     expect(findingLine(asks, false)).toContain('thread_update {"task":"below-1","id":"th-k2","merge_into":"th-k1"}')
     expect(findingLine(asks, false)).toMatch(/^- repeat: th-k2 "[^"]+" on task below-1 and th-k1 /)
   })
   it('a repeat merges the node\'s card into a task\'s card, and of two own the one in needs stays', () => {
-    const own = repeatFinding(pair[0], 'one timer')
+    const own = repeatFinding(pair[0], 'one timer', NOW)!
     expect(own.kind).toBe('repeat')
-    const n = repeatFinding({ ...pair[0], a: { ...pair[0].a, thread: { ...pair[0].a.thread, state: 'needs' } } }, '')
+    const n = repeatFinding({ ...pair[0], a: { ...pair[0].a, thread: { ...pair[0].a.thread, state: 'needs' } } }, '', NOW)!
     expect(n.other?.id).toBe(pair[0].a.thread.id)
     expect(n.why).toBe('one subject')
   })

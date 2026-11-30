@@ -167,7 +167,8 @@ describe('a small model\'s word alone never changes what his card shows', () => 
   it('a judge whose word merges two cards merges only on two reads, behind its own switch', () => {
     const merge = read('src/core/org/thread-audit-merge.ts')
     // The pair judge said the same (the caller passes only those), then the second read said MERGE.
-    expect(read('src/core/org/thread-audit.ts')).toMatch(/if \(j\.verdict === 'same'\) same\.push[\s\S]*mergeSamePairs\(\{ task, all, same,/)
+    // ...and only a pair whose finding names a call the merge takes (repeatFinding) is passed on.
+    expect(read('src/core/org/thread-audit.ts')).toMatch(/const f = j\.verdict === 'same' \? repeatFinding\(c, [^;]*\) : null;\s*if \(f\) same\.push[\s\S]*mergeSamePairs\(\{ task, all, same,/)
     expect(merge).toMatch(/if \(!input\.same\.length \|\| !\(await autoMergeOn\(\)\)\) return step;/)
     expect(merge).toMatch(/if \(!byRule && second!\.verdict === 'keep'\)[\s\S]*await mergePair\(/)
     // threads_one_matter: the one exception, a merge that loses nothing of his by rule, checked again on the cards as they are at the write.

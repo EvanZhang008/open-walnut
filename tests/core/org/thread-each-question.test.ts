@@ -447,7 +447,7 @@ describe('what nodes are told', () => {
     const pairs = repeatCandidates(TASK, tree(withLink), T0 + 4 * 3600_000 + 60_000)
     const pair = pairs.find((p) => [p.a.thread.id, p.b.thread.id].includes(remark.thread.id))!
     expect(pair).toBeDefined()
-    expect(repeatFinding(pair, 'one subject').other!.id).toBe(b)
+    expect(repeatFinding(pair, 'one subject')!.other!.id).toBe(b)
     setEachQuestion(false)
     expect(repeatCandidates(TASK, tree(named), T0 + 200_000).length).toBeGreaterThan(0)
   })

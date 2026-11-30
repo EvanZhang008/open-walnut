@@ -48,6 +48,7 @@ import { emptyNode, keptApart, readAudit, recordPass, settleTold, updateAudit, v
 import { THREAD_AUDIT_SOURCE, auditRead, auditSeamSet, newMarker, setAuditReadOverride } from './thread-audit-call.js';
 import { proposeByMeaning } from './thread-audit-meaning.js';
 import { mergeSamePairs } from './thread-audit-merge.js';
+import { mergeReach } from './thread-tree-merge.js';
 import { judgedEntry, settleOutcomes } from './thread-dup-record.js';
 import { reasonWords } from './thread-dup-words.js';
 import { auditMessage, rideStatus, tell, tellMode, type Delivery } from './thread-audit-tell.js';
@@ -175,7 +176,9 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     const meaning = tree ? await proposeByMeaning(taskId, tree, state.proposal, now, true) : null;
     if (meaning?.called) calls++;
     callMs += meaning?.ms ?? 0;
-    const candidates = tree ? repeatCandidates(taskId, tree, now, meaning?.pairs) : [];
+    // The tasks this node's merge_into reaches: a pair with a card elsewhere is never told (no call merges it).
+    const reach = tree ? await mergeReach(taskId) : undefined;
+    const candidates = tree ? repeatCandidates(taskId, tree, now, meaning?.pairs, reach) : [];
     const judged = { ...state.judged };
     // A pair the node kept apart on purpose acts only while threads_card_check is on: with it off, its record is inert (the pair is judged and told as today).
     const apart = (await cardCheckOn()) ? (c: RepeatCandidate) => keptApart(judged[c.key], eitherOf(c)) : () => false;
@@ -203,7 +206,11 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
       const j = judged[c.key];
       // A pair the node kept apart on purpose (threads_card_check) is neither told nor merged while both cards read so.
       if (apart(c)) continue;
-      if (verdictHolds(j, sigOf(c), now)) { if (j.verdict === 'same') same.push({ c, f: repeatFinding(c, j.reason ?? '') }); }
+      if (verdictHolds(j, sigOf(c), now)) {
+        // No finding for a pair the merge refuses both ways (a verdict kept from before one card began to wait on him).
+        const f = j.verdict === 'same' ? repeatFinding(c, j.reason ?? '', now) : null;
+        if (f) same.push({ c, f });
+      }
       else unjudged.add(c.key);
     }
     // threads_auto_merge: what a second read calls mergeable is merged by Walnut (one call of the same PASS_CALLS); the rest is told, with why it was left.

@@ -91,7 +91,7 @@ describe('the second read', () => {
     ])
   })
   it('the line after a merge says what went into what, both reasons, and how to split it back', () => {
-    const f = repeatFinding(pair(thread('th-e1', { createdAt: at(20 * H) }), thread('th-e2')), 'one pump relay')
+    const f = repeatFinding(pair(thread('th-e1', { createdAt: at(20 * H) }), thread('th-e2')), 'one pump relay')!
     const line = mergedLine(f, { first: 'one pump relay', second: 'nothing lost' }, ['tm-e2'], true)
     expect(line).toContain(`Walnut merged thread ${f.thread.id}`)
     expect(line).toContain(`into ${f.other!.id}`)

@@ -38,6 +38,7 @@ const KNOWN: Record<string, 'checked' | string> = {
   'src/core/org/threads-store.ts splitThread splitThreadMessage': 'a split: he, the node or a check took a message out as its own matter',
   'src/core/org/threads-store.ts moveThreadNow moveThreadIn': 'a move: the same card goes to the node that does its work',
   'src/core/org/thread-tree-merge.ts mergeAcrossTree moveThreadIn': 'a trial move on a copy before a merge: nothing is made',
+  'src/core/org/thread-audit-rules.ts mergeTakes moveThreadIn': 'the thread check\'s dry run of that trial move, on a copy of two cards: nothing is made',
   'src/core/org/threads-model.ts carryHisWords splitMessageInto': 'his words carried into the thread they close: no new card',
   'src/core/org/threads-model.ts splitMessageInto splitThreadMessage': 'a split straight into another thread: the one made only carries the message on',
   'src/core/org/thread-join-check.ts moveRemark splitMessageInto': 'a split of a message joined only by its timing',

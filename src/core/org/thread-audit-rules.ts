@@ -16,7 +16,7 @@
  * scans once, maybe Haiku, periodically"; the check only reports, the node fixes.
  */
 import crypto from 'node:crypto';
-import { threadCardShown, type OrgThread } from './threads-model.js';
+import { checkMovable, mergeThreads, moveThreadIn, threadCardShown, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { isQuestionThread } from './thread-question.js';
 import { keptApartPair } from './thread-one-matter.js';
 import { candidatesIn, subjectIndex, type TreeThreads } from './thread-same-subject.js';
@@ -119,8 +119,35 @@ export function ruleFindings(threads: readonly OrgThread[], taskId: string, now:
 
 // repeat candidates
 
-/** His own question's card (threads_each_question) beside one that cannot go into it either: his other question, a decision, or the node's own post (mergeThreads). */
+/** His own question's card (threads_each_question) beside his other question, a decision, or the node's own post: each stays his own card while it waits for its answer, whatever the merge would take. */
 const stuck = (q: RepeatSide, other: RepeatSide): boolean => isQuestionThread(q.thread) && (isQuestionThread(other.thread) || other.thread.state === 'needs' || !!other.thread.opener);
+
+/**
+ * Whether the merge itself would take `from` into `into`: mergeThreads, run dry on the two cards
+ * alone, as the node holding `from` would call it. For whether a call works the check asks the
+ * merge, never a copy of its rules, so a pair is told only with a call that works: his own question stays its own, a decision
+ * stays where he sees it, his words never join a card waiting on his decision, a node's first post
+ * is kept, and whatever the merge refuses next (2026-11-30: a pair was told to a node three times,
+ * and the merge refused it both ways: one card held a decision, the other his words). Two cards on
+ * two tasks merge by moving one to the other's task first (thread-tree-merge.ts mergeAcrossTree):
+ * the same steps run here, on a file holding only the card that stays. Pure.
+ */
+export function mergeTakes(from: RepeatSide, into: RepeatSide, at: string): boolean {
+  const by = `task:${from.taskId}` as const;
+  try {
+    let file: ThreadsFile = { version: 1, taskId: into.taskId, threads: [into.thread] };
+    if (from.taskId === into.taskId) file = { ...file, threads: [from.thread, into.thread] };
+    else {
+      checkMovable(from.thread);
+      file = moveThreadIn(file, from.thread, { task: from.taskId, title: from.taskTitle ?? '' }, by, at).file;
+    }
+    mergeThreads(file, from.thread.id, into.thread.id, by, at);
+    return true;
+  } catch (err) {
+    if (err instanceof ThreadError) return false;
+    throw err;
+  }
+}
 
 export interface RepeatSide { thread: OrgThread; taskId: string; taskTitle?: string }
 export interface RepeatCandidate {
@@ -167,16 +194,27 @@ const MEANING_SCORE = 50;
  * node's own cards with each other, and with the cards of a task that is below it or that its card
  * names (a task above pairs its cards with this one when it is checked). `tree`: treeOpenThreads.
  * `meaning`: the pairs of thread ids a small model read as possibly one matter (thread-audit-meaning.ts),
- * held to the same rules.
+ * held to the same rules. `reach`: the tasks a merge_into of this node reaches (thread-tree-merge.ts
+ * mergeReach): a card on a task outside it (a teammate its card names) is no pair, since the call
+ * that would merge them answers no_thread. Left out, every task of `tree` counts as reached.
  */
-export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], now: number, meaning: ReadonlyArray<readonly [string, string]> = []): RepeatCandidate[] {
+export function repeatCandidates(taskId: string, tree: readonly TreeThreads[], now: number, meaning: ReadonlyArray<readonly [string, string]> = [], reach?: ReadonlySet<string>): RepeatCandidate[] {
   const { own, sideOf, allowed } = pairSides(taskId, tree);
   if (!own.length) return [];
   const index = subjectIndex(tree, now);
+  const at = new Date(now).toISOString();
   const byPair = new Map<string, RepeatCandidate>();
+  /** Pairs the merge refuses both ways, read once each. */
+  const noWay = new Map<string, boolean>();
   const add = (a: RepeatSide, b: RepeatSide, why: RepeatCandidate['why'], score: number) => {
-    // threads_each_question: his own question never merges, so a pair whose other card cannot go into it is no repeat.
+    // threads_each_question: his own question waiting for its answer stays his own card.
     if (stuck(a, b) || stuck(b, a)) return;
+    // A card on a task the node's merge does not reach: no call merges the two.
+    if (reach && b.taskId !== taskId && !reach.has(b.taskId)) return;
+    // A pair the merge refuses both ways is no repeat: telling it would name a call that fails (mergeTakes).
+    const pair = pairKey(a.thread.id, b.thread.id);
+    if (!noWay.has(pair)) noWay.set(pair, !mergeTakes(a, b, at) && !mergeTakes(b, a, at));
+    if (noWay.get(pair)) return;
     // A pair the node placed apart, saying why (a card line's apart, thread-for-now.ts), is no repeat.
     if (keptApartPair(a.thread, b.thread)) return;
     const key = pairKey(a.thread.id, b.thread.id);
@@ -286,7 +324,7 @@ const NO_REASON = 'one subject';
  * where he was asked); otherwise a task's card keeps its subject over the node's own, and of two of
  * the node's own the one with more of his words, else the older, stays.
  */
-export function repeatFinding(c: RepeatCandidate, reason: string): AuditFinding {
+export function repeatFinding(c: RepeatCandidate, reason: string, now = Date.now()): AuditFinding | null {
   const needs = (s: RepeatSide) => (s.thread.state === 'needs' ? 1 : 0);
   let aStays: boolean;
   if (needs(c.a) !== needs(c.b)) aStays = needs(c.a) > needs(c.b);
@@ -297,7 +335,13 @@ export function repeatFinding(c: RepeatCandidate, reason: string): AuditFinding 
   }
   // His own question's card stays (threads_each_question): the other goes into it (`add` never pairs two such cards).
   const stays = isQuestionThread(c.a.thread) ? true : isQuestionThread(c.b.thread) ? false : aStays;
-  const [from, into] = stays ? [c.b, c.a] : [c.a, c.b];
+  let [from, into] = stays ? [c.b, c.a] : [c.a, c.b];
+  // The call it names must be one the merge takes: the other way when only that one goes, none when neither does.
+  const at = new Date(now).toISOString();
+  if (!mergeTakes(from, into, at)) {
+    if (!mergeTakes(into, from, at)) return null;
+    [from, into] = [into, from];
+  }
   return {
     kind: 'repeat', key: c.key,
     thread: cardOf(from.thread, from.taskId, from.taskTitle), other: cardOf(into.thread, into.taskId, into.taskTitle),

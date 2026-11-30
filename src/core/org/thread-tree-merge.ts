@@ -24,6 +24,16 @@ export interface TreeMergeResult {
 }
 
 /**
+ * The tasks a merge_into of `taskId` reaches: the tree mergeAcrossTree looks for the target in. Two
+ * open tasks that keep Threads reach each other or neither (one reads the other's threads), so the
+ * thread check asks it once per node (thread-audit.ts) and never tells a pair no call would merge.
+ */
+export async function mergeReach(taskId: string): Promise<Set<string>> {
+  const { threadTreeOf } = await import('./thread-popup.js');
+  return new Set((await threadTreeOf(taskId)).map((t) => t.id));
+}
+
+/**
  * Merge `threadId` of `from` into `intoId` on another task of its tree. Null when the plain merge
  * on the caller's own Threads answers (the target is there, or the caller has no such thread: its
  * own refusals apply). Throws no_thread, saying why, when no task of the tree holds the target.
