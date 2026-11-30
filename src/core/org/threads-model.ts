@@ -363,9 +363,10 @@ export interface OrgThread {
    */
   splitOut?: string;
   /**
-   * When his chat message opened it "for now" (experiment threads_one_matter, thread-for-now.ts):
-   * the reply that answers it places it (joins it to the thread of its subject, or keeps it apart
-   * saying why). Gone once placed. An older version reads and keeps it.
+   * When Walnut opened it for his chat message and it is still unplaced (experiment
+   * threads_one_matter, thread-for-now.ts): the turn that answers it places it (joins it to the
+   * thread of its subject, or keeps it apart saying why), and every turn end clears it. An older
+   * version reads and keeps it.
    */
   forNow?: string;
   /** The node kept it apart from these threads, saying why (a card line's apart, thread-for-now.ts): no check flags those pairs. */
@@ -484,6 +485,21 @@ export class ThreadError extends Error {
 }
 
 export function newThreadId(): string { return `th-${crypto.randomBytes(6).toString('hex')}`; }
+
+/**
+ * A new thread holding one message of his: the ONE place such a thread is made (fileMessage, the
+ * split; tests/core/org/thread-for-now.test.ts counts its callers and refuses a thread literal with
+ * his message anywhere else). `filed`: Walnut filed his message here, so with threads_one_matter the
+ * thread is still unplaced until the turn that answers it places it (forNowMark, thread-for-now.ts).
+ * `split`: the node took the message out of another thread, which placed it. Pure but for the switch.
+ */
+export function hisMessageThread(message: ThreadMessage, t: { id?: string; title: string; createdAt: string; updatedAt: string; by: ThreadWriter }, how: { filed: { via: string; threadId?: string } } | { split: string }): OrgThread {
+  return {
+    id: t.id && THREAD_ID_RE.test(t.id) ? t.id : newThreadId(),
+    title: t.title, state: 'new', messages: [message], createdAt: t.createdAt, updatedAt: t.updatedAt, by: t.by,
+    ...('filed' in how ? forNowMark(how.filed, t.createdAt) : { splitOut: how.split }),
+  };
+}
 export function newThreadMessageId(): string { return `tm-${crypto.randomBytes(6).toString('hex')}`; }
 
 export function emptyThreads(taskId: string): ThreadsFile {
@@ -981,17 +997,15 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       // He spoke again in it: a thread answered, waiting on him or pending is the node's turn again.
       ...(reopened || target.state === 'answered' || target.state === 'needs' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}),
     };
+    // He named this thread himself: that places it (threads_one_matter), no turn end judges it again.
+    if (named) delete next.forNow;
     const filed = next.messages[next.messages.length - 1];
     const joined = reopened ? 'reopened' as const : recent ? 'recent' as const : undefined;
     return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, ...(joined ? { joined } : {}) };
   }
   const thread: OrgThread = {
-    id: input.newThreadId && THREAD_ID_RE.test(input.newThreadId) ? input.newThreadId : newThreadId(),
-    title: fallbackTitle(text, input.lang),
-    state: 'new', messages: [message], createdAt: input.at, updatedAt: input.at, by: 'human',
+    ...hisMessageThread(message, { id: input.newThreadId, title: fallbackTitle(text, input.lang), createdAt: input.at, updatedAt: input.at, by: 'human' }, { filed: input }),
     ...(named ? { follows: named.id } : {}),
-    // threads_one_matter: his message's for now, until the reply that answers it places it (thread-for-now.ts).
-    ...forNowMark(input, input.at),
   };
   return { file: { ...file, threads: prune([...file.threads, thread], input.at) }, thread, message, created: true, duplicate: false };
 }
@@ -1771,10 +1785,7 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
   if (!from.titled && from.messages.length) from.title = fallbackTitle(from.messages[0].text, lang);
   // Out on its own, the question whether it belongs there is answered.
   const { joined: _j, ...moved } = msg;
-  const thread: OrgThread = {
-    id: newId && THREAD_ID_RE.test(newId) ? newId : newThreadId(),
-    title: fallbackTitle(msg.text, lang), state: 'new', messages: [moved], createdAt: msg.at, updatedAt: at, by, splitOut: at,
-  };
+  const thread = hisMessageThread(moved, { id: newId, title: fallbackTitle(msg.text, lang), createdAt: msg.at, updatedAt: at, by }, { split: at });
   const settled = opts.keepOpen ? from : ackReaction(from, by, at);
   return {
     file: { ...file, threads: [...file.threads.map((t) => (t.id === threadId ? settled : t)), thread] },

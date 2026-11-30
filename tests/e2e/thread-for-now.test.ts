@@ -12,7 +12,10 @@
  *   4. no other open thread: nothing asked;
  *   5. switch off: today's behaviour, no hold, no mark;
  *   guard (the VP's bar): a reply with no merge line, held and not answered: judged same, it ends
- *   joined; judged different, it stays with an apart record.
+ *   joined; judged different, it stays with an apart record;
+ *   the verdict is written only on what the judge read: he follows the thread up by name while it
+ *   reads, and nothing moves; a turn cut off clears the mark with no judge; the node's undo line
+ *   names every message of his that went.
  *
  * What's real: server, routes, task and threads stores, the send path, the Stop check, the turn end,
  * the card lines. Mocked: constants, the daemon file reader, the CLI, and the thread check's model
@@ -31,6 +34,9 @@ import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit-call.js'
 import { repeatCandidates } from '../../src/core/org/thread-audit-rules.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
+import { writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { turnEndedWith } from '../../src/core/org/reply-card.js'
+import { getTask } from '../../src/core/task-manager.js'
 import { cliTakes, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f0a1'
@@ -46,9 +52,10 @@ const openIds = async () => (await threads()).filter((t) => !t.closed && !t.merg
 
 /** The judge's answer: SAME for the candidate whose card holds `word`, DIFFERENT for every other; or a fixed answer. */
 const judged: string[] = []
-function judge(answer: { same: string } | { all: 'DIFFERENT' | 'UNSURE' } | 'late'): void {
+function judge(answer: { same: string } | { all: 'DIFFERENT' | 'UNSURE' } | 'late', gate?: Promise<void>): void {
   setAuditReadOverride('join', async (input) => {
     judged.push(input)
+    if (gate) await gate
     if (answer === 'late') return new Promise<string>((r) => setTimeout(() => r('1 SAME: late'), JUDGE_MS * 3))
     const rows = [...input.matchAll(/^(\d+)\. A: (.*)$/gm)]
     return rows.map(([, n, a]) => `${n} ${'same' in answer ? (a.includes(answer.same) ? 'SAME' : 'DIFFERENT') : answer.all}: ${'same' in answer && a.includes(answer.same) ? 'one subject, the cut' : 'another subject'}`).join('\n')
@@ -91,9 +98,10 @@ describe('the reply that answers his message places the thread it opened', () =>
     const stop = await stopHook(plain)
     expect(stop.decision).toBe('block')
     expect(stop.reason).toContain(`thread ${id} "`)
+    expect(stop.reason).toContain('is the thread Walnut opened for his message, and your reply did not place it yet')
     expect(stop.reason).toContain(`${pear} "Pear tree winter cut"`)
     expect(stop.reason).toContain(`thread="${id}" merge="th-..."/>`)
-    expect(stop.reason).toContain(`thread="${id}" state="answered" title="..." apart="why it is another subject"/>`)
+    expect(stop.reason).toContain(`thread="${id}" state="answered" title="..." apart="<why>"/>`)
     const joined = `A cut below leaves a stub that dies back.\n\n<walnut-card thread="${id}" merge="${pear}"/>`
     const again = await stopHook(joined)
     expect(again.decision, again.reason).toBeUndefined()
@@ -174,6 +182,55 @@ describe('guard: a follow-up on the same question does not stay its own card', (
     expect(t.apart!.from).toContain(pear)
     expect(t.mergedInto).toBeUndefined()
     expect(await openIds()).toContain(id)
+  }, 90_000)
+})
+
+describe('the judge\'s verdict is written only on what it read (review 2026-11-30)', () => {
+  it('he follows the thread up by name while the judge reads it: the verdict is dropped, the thread kept with both his messages', async () => {
+    let open!: () => void
+    judge({ same: 'Pear tree winter cut' }, new Promise<void>((r) => { open = r }))
+    const { rows, id } = await asks('Is a pruning saw better than shears for this?')
+    await turnEnds(rows, `A saw for anything thicker than a thumb.\n\n<walnut-card thread="${id}" state="answered" title="Saw or shears"/>`)
+    await vi.waitFor(() => expect(judged.length).toBeGreaterThan(0), { timeout: 15_000, interval: 100 })
+    // The judge is still reading: the thread is still unplaced.
+    expect((await thread(id)).forNow).toBeTruthy()
+    await say('Which saw would you pick?', id)
+    await vi.waitFor(async () => expect((await thread(id)).messages).toHaveLength(2), { timeout: 15_000, interval: 100 })
+    await cliTakes()
+    open()
+    await new Promise((r) => setTimeout(r, 1200))
+    const t = await thread(id)
+    expect(t.mergedInto).toBeUndefined()
+    expect(t.forNow).toBeUndefined()
+    expect(t.messages.map((m) => m.text)).toEqual(['Is a pruning saw better than shears for this?', 'Which saw would you pick?'])
+    expect((await thread(pear)).messages.map((m) => m.text)).not.toContain('Is a pruning saw better than shears for this?')
+    expect(ridingLine(SID, `thread-for-now:${id}`)).toBeUndefined()
+  }, 90_000)
+
+  it('a turn cut off (its end announced with no words): the mark goes with no judge', async () => {
+    judged.length = 0
+    judge({ same: 'Pear tree winter cut' })
+    const { rows, id } = await asks('Should the cut be made in the morning?')
+    expect((await thread(id)).forNow).toBeTruthy()
+    rows.length = 0
+    turnEndedWith({ task: await getTask(flow.taskId), sessionId: SID, reply: undefined, settledOnly: true })
+    await settled(id)
+    await new Promise((r) => setTimeout(r, 800))
+    expect(judged).toEqual([])
+    expect((await thread(id)).mergedInto).toBeUndefined()
+  }, 90_000)
+
+  it('two messages of his in the thread the judge joins: the line the node hears takes both back out', async () => {
+    judge({ same: 'Pear tree winter cut' })
+    const { rows, id } = await asks('How close to the trunk should a branch come off?')
+    // A second message of his landed in the same thread this turn, before the turn ended.
+    const second = { id: 'tm-0000000000b2', at: new Date().toISOString(), text: 'Just outside the collar, I guess?', via: 'chat' as const, sid: SID }
+    await writeThreadsFor(flow.taskId, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, messages: [...t.messages, second] } : t)) }, out: undefined }))
+    await turnEnds(rows, `Just outside the branch collar.\n\n<walnut-card thread="${id}" state="answered" title="Branch collar"/>`)
+    await vi.waitFor(async () => expect((await thread(id)).mergedInto?.id).toBe(pear), { timeout: 20_000, interval: 200 })
+    const first = (await thread(pear)).messages.find((m) => m.text === 'How close to the trunk should a branch come off?')!
+    const line = ridingLine(SID, `thread-for-now:${id}`)
+    expect(line).toContain(`thread_split {"id":"${pear}","message":"${first.id}"} takes his message back out (also ${second.id}).`)
   }, 90_000)
 })
 

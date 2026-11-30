@@ -109,7 +109,7 @@ export const oneMatterHead = (where: string): string =>
   `Your Threads (${where}) are the user's own requests to you, one thread per subject: Walnut files each message of his, says `
   + 'in it which thread it went to, and puts your chat reply under it. ';
 /** With card lines: a thread his message opened that stays its own says why on its line (thread-for-now.ts: the turn's end holds a reply that does neither). */
-export const ONE_MATTER_TAG_RULE = oneMatterRule('its merge line', ' (its line says why, apart="...")');
+export const ONE_MATTER_TAG_RULE = oneMatterRule('its merge line', ' (its line says why, apart="<why>")');
 export const ONE_MATTER_OP_RULE = oneMatterRule('thread_update merge_into');
 
 export const THREADS_KNOWN_RULE =

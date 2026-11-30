@@ -113,11 +113,15 @@ export function mergedLine(f: AuditFinding, why: { first: string; second: string
     + `its thread check read them as one matter twice (${why.first || NO_FIRST_REASON}; second read: ${why.second || NO_SECOND_REASON}). `
     + `His messages and their answers are in ${o.id} now.`;
   if (!holder) return head;
+  return `${head} Keep it current.${splitBackWords(o.id, messageIds)}`;
+}
+
+/** How the node takes his messages back out of `into` after a merge Walnut made (this file, thread-for-now.ts): the split of the first, the ids of the rest. Pure. */
+export function splitBackWords(into: string, messageIds: readonly string[]): string {
   const ids = messageIds.slice(0, SPLIT_IDS_MAX);
-  const split = ids.length
-    ? ` If they are two matters, thread_split {"id":"${o.id}","message":"${ids[0]}"} takes his message back out${ids.length > 1 ? ` (also ${ids.slice(1).join(', ')})` : ''}.`
+  return ids.length
+    ? ` If they are two matters, thread_split {"id":"${into}","message":"${ids[0]}"} takes his message back out${ids.length > 1 ? ` (also ${ids.slice(1).join(', ')})` : ''}.`
     : ' If they are two matters, thread_split takes a message back out.';
-  return `${head} Keep it current.${split}`;
 }
 
 export interface SamePair { c: RepeatCandidate; f: AuditFinding }

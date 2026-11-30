@@ -1,32 +1,37 @@
 /**
- * A thread his chat message opened "for now" (experiment threads_one_matter, thread-one-matter.ts)
- * is placed by the reply that answers it, and the SERVER makes sure it is (2026-11-30: the rule in
- * the prompt alone did not hold; a live session gave each follow-up's thread its own answered line
- * and never joined). The judgement stays the session's:
+ * The thread Walnut opened for his chat message, still unplaced (experiment threads_one_matter,
+ * thread-one-matter.ts), is placed by the turn that answers it, and the SERVER makes sure it is
+ * (2026-11-30: the rule in the prompt alone did not hold; a live session gave each follow-up's
+ * thread its own answered line and never joined). The judgement stays the session's:
  *
- *   A. Filing marks the new thread `forNow` (threads-model.ts fileMessage; an optional field an older
- *      version reads and keeps). The mark goes once the thread is placed.
- *   B. At the Stop check, a provisional thread of this turn on a node with other threads it could
+ *   A. Filing marks the new thread `forNow` (threads-model.ts hisMessageThread; an optional field an
+ *      older version reads and keeps). The mark lives for the turn that made it only: every turn end
+ *      clears it (an interrupted or failed one too, with no judge), and so does a message of his he
+ *      files into that thread by name (he chose it: that places it).
+ *   B. At the Stop check, an unplaced thread of this turn on a node with other threads it could
  *      belong to (joinCandidates) must be placed one of two ways: the join (its merge line), or its
- *      own line saying why it is another subject (apart="...", 10+ characters). A plain line, or
- *      none, holds the turn with the two lines to choose from (reply-card-stop.ts calls forNowAtStop).
- *   C. What is still unplaced (no Stop check ran: an old hook, one that timed out; or the hold was
- *      not answered): at the turn end, off the reply
- *      path, the thread check's judge reads it against the candidates within a deadline, and a clear
- *      `same` joins it (the node is told on its next message, with the thread_split that undoes it);
- *      anything else leaves it its own thread.
+ *      own line saying why it is another subject (apart="<why>", 10+ characters, not the form's own
+ *      words or filler). A plain line, or none, holds the turn once with the two lines to choose
+ *      from (reply-card-stop.ts calls forNowAtStop; its nudge count says which it named).
+ *   C. What is still unplaced at the turn end (no Stop check ran: an old hook, one that timed out;
+ *      or the hold was not answered): off the reply path, the thread check's judge reads it against
+ *      the candidates within a deadline. Its verdict is written only if the thread is still unplaced
+ *      and as the judge read it (signature): a clear `same` joins it (the node is told on its next
+ *      message, with the thread_split that undoes it), all `different` keeps it apart with the
+ *      reason, anything else leaves it its own thread.
  *   D. The candidate threads are one function (joinCandidates), so a thread Walnut closed as settled
  *      can join them later.
  *
  * A thread placed apart keeps its reason (`apart`), and no duplicate check flags it with the threads
- * it was placed apart from (keptApartPair, thread-audit-rules.ts repeatCandidates). Nothing here runs inside a store lock:
- * reads, then one locked write each.
+ * it was placed apart from (keptApartPair, thread-audit-rules.ts repeatCandidates). No model call
+ * runs inside a store lock: reads, then one locked write each, checked again inside it.
  */
 import { log } from '../../logging/index.js';
 import { oneMatterNow, waitsOnHisDecision } from './thread-one-matter.js';
 export { forNowMark, keptApartPair } from './thread-one-matter.js';
 import { AUDIT_JUDGE_SYSTEM, judgeInput, pairKey, readJudgement, type RepeatCandidate } from './thread-audit-rules.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
+import { splitBackWords } from './thread-audit-merge.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { OrgThread, ThreadApart, ThreadsFile } from './threads-model.js';
@@ -51,45 +56,50 @@ export function joinCandidates(threads: readonly OrgThread[], t: Pick<OrgThread,
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
-/** The provisional threads his messages of this turn opened (`after`: the last turn's end; `sid`: the session). Pure. */
+/** A mark set inside this turn (`after`: the last turn's end, unknown after a restart). Pure. */
+const markedInTurn = (t: Pick<OrgThread, 'forNow'>, after?: string): boolean => !!t.forNow && (!after || t.forNow > after);
+/** A thread holding a message of his from this session. Pure. */
+const hisIn = (t: Pick<OrgThread, 'messages'>, sid: string): boolean => t.messages.some((m) => m.sid === sid);
+
+/** The unplaced threads Walnut opened for his messages in this turn of session `sid` (the mark set inside its bounds). Pure. */
 export function forNowOfTurn(threads: readonly OrgThread[], sid: string, after?: string): OrgThread[] {
-  return threads.filter((t) => !!t.forNow && !t.closed && !t.movedTo && !t.apart
-    && t.messages.some((m) => m.sid === sid && (!after || m.at > after)));
+  return threads.filter((t) => markedInTurn(t, after) && !t.closed && !t.movedTo && !t.mergedInto && !t.apart && hisIn(t, sid));
 }
 
-/** A line's reason for keeping its thread apart, when long enough. Pure. */
-export const apartOf = (c: Pick<CardTag, 'apart'> | undefined): string | null => (c?.apart && c.apart.trim().length >= APART_MIN ? c.apart.trim() : null);
+/** Words that say only that it is another subject, never which: a reason made of these alone is no reason. */
+const FILLER = new Set(['a', 'an', 'another', 'other', 'different', 'separate', 'new', 'own', 'its', 'it', 'is', 'not', 'the', 'same', 'this', 'that', 'one', 'subject', 'topic', 'matter', 'thing', 'question', 'thread', 'unrelated', 'related', 'to', 'of', 'and', 'why']);
+/**
+ * A line's reason for keeping its thread apart: 10+ characters that say something, never the form's
+ * placeholder (apart="<why>") nor only filler ("another subject"). Null otherwise. Pure.
+ */
+export function apartOf(c: Pick<CardTag, 'apart'> | undefined): string | null {
+  const why = c?.apart?.trim() ?? '';
+  if (why.length < APART_MIN || /[<>]/.test(why)) return null;
+  const words = why.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return words.some((w) => !FILLER.has(w)) ? why : null;
+}
 
 /** One provisional thread the reply did not place, and the threads it could join: the Stop check words the hold (reply-card-stop.ts). */
 export interface ForNowHold { thread: OrgThread; candidates: OrgThread[] }
 
-/** The provisional threads a Stop check already held a turn for: one hold each, then the turn end's judge decides. */
-const heldOnce = new Set<string>();
-const HELD_ONCE_MAX = 500;
-
 /**
- * B: the provisional threads of this turn the reply's lines do not place, each with its candidates,
- * all in one hold. Placed: a merge line for it, or its own line with apart="..." (10+ characters).
- * No candidate on the node: nothing is asked. A thread held once is never held again: the turn
- * end's judge decides it (settleForNow). Empty with the switch off.
+ * B: the unplaced threads of this turn the reply's lines do not place, each with its candidates, for
+ * one hold. Placed: a merge line for it, or its own line with a reason (apartOf). No candidate on the
+ * node: nothing is asked. The Stop check holds each once (it skips one it already named), then the
+ * turn end's judge decides it (settleForNow). Empty with the switch off. Pure but for the switch.
  */
 export function forNowAtStop(file: Pick<ThreadsFile, 'threads'>, cards: readonly CardTag[], sid: string, after?: string): ForNowHold[] {
   if (!oneMatterNow()) return [];
   const out: ForNowHold[] = [];
   for (const t of forNowOfTurn(file.threads, sid, after)) {
     const candidates = joinCandidates(file.threads, t);
-    if (!candidates.length || heldOnce.has(`${sid}:${t.id}`)) continue;
+    if (!candidates.length) continue;
     const line = cards.find((c) => c.thread === t.id);
     if (line?.merge || apartOf(line)) continue;
     out.push({ thread: t, candidates: candidates.slice(0, CANDIDATES_SHOWN) });
   }
-  for (const h of out) heldOnce.add(`${sid}:${h.thread.id}`);
-  while (heldOnce.size > HELD_ONCE_MAX) heldOnce.delete(heldOnce.values().next().value as string);
   return out;
 }
-
-/** Tests only. */
-export function resetForNowForTests(): void { heldOnce.clear(); }
 
 /** The judge's word on one provisional thread: a clear `same` (one candidate, nothing unsure), every candidate `different`, or neither. */
 type JoinVerdict = { kind: 'same'; into: OrgThread; reason: string } | { kind: 'different'; reason: string } | { kind: 'unsure' | 'no_answer' | 'failed' };
@@ -108,91 +118,119 @@ async function judgeJoin(taskId: string, t: OrgThread, candidates: readonly OrgT
   return { kind: 'unsure' };
 }
 
-/** His messages of this turn that a thread opened for now, wherever it is now (a merged record keeps its mark). Pure. */
-function marksOfTurn(threads: readonly OrgThread[], sid: string, after?: string): OrgThread[] {
-  return threads.filter((t) => !!t.forNow && t.messages.some((m) => m.sid === sid && (!after || m.at > after)));
-}
+/** What the judge read of a thread: a verdict is written only while the thread still reads so. Pure. */
+export const readSignature = (t: Pick<OrgThread, 'updatedAt' | 'state' | 'messages'>): string => `${t.updatedAt}|${t.state}|${t.messages.map((m) => m.id).join(',')}`;
+
+export interface ForNowTurn { taskId: string; sessionId: string; reply: string | undefined; stopRan: boolean; after?: string; turn: ReplyTurn; judge: boolean }
 
 /**
- * At the turn end, after the reply's lines are written (reply-card.ts turnEndedWith): each
- * provisional thread of this turn is settled, and each decision is one log row (who placed it, how,
- * the kept thread). The session joined it (a merged record), or kept it apart saying why (its line's
- * apart="...", kept as `apart` with the threads it was kept from): placed. Any other with threads
- * it could belong to: the thread check's judge reads it, outside every lock and within a deadline;
- * a clear `same` joins it (never onto a thread waiting on his decision: mergeThreads joinRefusal),
- * `different` keeps it apart with the judge's reason, anything else (unsure, a failure, no answer
- * in time) leaves it its own. The mark goes from each. Never throws; with the switch off, nothing.
+ * At every turn end, after the reply's lines are written (reply-card.ts turnEndedWith, its error and
+ * interrupted paths too, `judge` false there): each unplaced thread of this session is settled, and
+ * each decision is one log row `one matter: placed` (the thread, who placed it, how, the thread
+ * kept). The session joined it (its merge line), or kept it apart saying why (`apart`, with the
+ * threads it was kept from): placed. A mark from an earlier turn, or of a turn that was cut off,
+ * goes with no judge. Any other with threads it could belong to keeps its mark while the thread
+ * check's judge reads it, outside every lock and within a deadline (joinJudged). Never throws; with
+ * the switch off, only the marks left from when it was on go.
  */
-export async function settleForNow(input: { taskId: string; sessionId: string; reply: string | undefined; stopRan: boolean; after?: string; turn: ReplyTurn }): Promise<void> {
-  if (!oneMatterNow()) return;
+export async function settleForNow(input: ForNowTurn): Promise<void> {
   try {
     const [store, { readCardTags }] = await Promise.all([import('./threads-store.js'), import('../../lib/card-tag.js')]);
-    const cards = readCardTags(input.reply).cards;
     const file = await store.readThreads(input.taskId);
-    const marked = marksOfTurn(file.threads, input.sessionId, input.after);
+    // Switched off with marks still on: they go, so the line under his message is drawn again (web hidden-card-lines-model.ts filedRow).
+    if (!oneMatterNow()) {
+      const left = file.threads.filter((t) => t.forNow).map((t) => t.id);
+      if (left.length) await writeMarks(input.taskId, left, new Map());
+      return;
+    }
+    const cards = readCardTags(input.reply).cards;
+    const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });
+    // The session's own joins: the thread a merge line moved is a merged record now.
+    for (const c of cards) {
+      const rec = c.merge ? file.threads.find((t) => t.id === c.thread && t.mergedInto) : undefined;
+      if (rec && hisIn(rec, input.sessionId)) row(rec.id, { by: 'session', how: 'joined', kept: rec.mergedInto!.id });
+    }
+    const marked = file.threads.filter((t) => t.forNow && (hisIn(t, input.sessionId) || !t.messages.some((m) => m.sid)));
     if (!marked.length) return;
     const at = new Date().toISOString();
+    const clear: string[] = [];
     const apart = new Map<string, ThreadApart>();
-    const judged: Array<{ t: OrgThread; candidates: OrgThread[] }> = [];
+    const judged: Judged[] = [];
     for (const t of marked) {
-      const base = { taskId: input.taskId, provisional: t.id, stopRan: input.stopRan };
-      if (t.mergedInto || t.closed || t.movedTo) {
-        log.task.info('one matter: placed', { ...base, by: 'session', how: t.mergedInto ? 'joined' : 'closed', kept: t.mergedInto?.id ?? null });
-        continue;
-      }
       const candidates = joinCandidates(file.threads, t).slice(0, JUDGE_CANDIDATES);
       const why = apartOf(cards.find((c) => c.thread === t.id));
-      if (why) {
+      const placedHere = !t.closed && !t.movedTo && !t.mergedInto;
+      if (!markedInTurn(t, input.after) || !placedHere) { clear.push(t.id); row(t.id, { by: 'none', how: 'stale', kept: t.id }); }
+      else if (why) {
+        clear.push(t.id);
         apart.set(t.id, { reason: why.slice(0, 300), at, by: `task:${input.taskId}`, from: candidates.map((c) => c.id) });
-        log.task.info('one matter: placed', { ...base, by: 'session', how: 'apart', kept: t.id });
-      } else if (candidates.length) judged.push({ t, candidates });
-      else log.task.info('one matter: placed', { ...base, by: 'none', how: 'no_candidates', kept: t.id });
+        row(t.id, { by: 'session', how: 'apart', kept: t.id });
+      } else if (!candidates.length) { clear.push(t.id); row(t.id, { by: 'none', how: 'no_candidates', kept: t.id }); }
+      else if (!input.judge) { clear.push(t.id); row(t.id, { by: 'none', how: 'interrupted', kept: t.id }); }
+      else judged.push({ t, candidates, sig: readSignature(t) });
     }
-    await writeMarks(input.taskId, marked.map((t) => t.id), apart);
+    if (clear.length) await writeMarks(input.taskId, clear, apart);
     // The judge's reads go on beside the next writes: the card queue never waits for a model.
     if (judged.length) void joinJudged(input, judged);
   } catch (err) {
-    log.task.warn('one matter: threads his messages opened were not settled', { taskId: input.taskId, error: err instanceof Error ? err.message : String(err) });
+    log.task.warn('one matter: threads Walnut opened for his messages were not settled', { taskId: input.taskId, error: err instanceof Error ? err.message : String(err) });
   }
 }
 
-/** One locked write: the marks of `ids` go, and a reason to keep one apart stays on it. */
-async function writeMarks(taskId: string, ids: readonly string[], apart: ReadonlyMap<string, ThreadApart>): Promise<void> {
+/** One locked write: the marks of `ids` go, and a reason to keep one apart stays on it. `when`: only a thread that still reads so (else its mark alone goes). Answers the ids written as asked. */
+async function writeMarks(taskId: string, ids: readonly string[], apart: ReadonlyMap<string, ThreadApart>, when?: (t: OrgThread) => boolean): Promise<string[]> {
   const store = await import('./threads-store.js');
-  await store.writeThreadsFor(taskId, (cur) => ({
-    file: { ...cur, threads: cur.threads.map((t) => {
+  return store.writeThreadsFor(taskId, (cur) => {
+    const asked: string[] = [];
+    const threads = cur.threads.map((t) => {
       if (!ids.includes(t.id) || (!t.forNow && !apart.has(t.id))) return t;
       const { forNow: _f, ...rest } = t;
-      return apart.has(t.id) ? { ...rest, apart: apart.get(t.id)! } : rest;
-    }) },
-    out: undefined,
-  }));
+      if (!apart.has(t.id) || (when && !when(t))) return rest;
+      asked.push(t.id);
+      return { ...rest, apart: apart.get(t.id)! };
+    });
+    return { file: { ...cur, threads }, out: asked };
+  });
 }
 
-/** C: each judged thread joins on a clear `same`, stays apart on `different`, stays its own otherwise; one log row each. Never throws. */
-async function joinJudged(input: { taskId: string; sessionId: string; turn: ReplyTurn }, judged: ReadonlyArray<{ t: OrgThread; candidates: OrgThread[] }>): Promise<void> {
+interface Judged { t: OrgThread; candidates: OrgThread[]; sig: string }
+
+/**
+ * C: each judged thread joins on a clear `same`, stays apart on `different`, stays its own
+ * otherwise, each written only while the thread is still unplaced and reads as the judge read it
+ * (else the verdict is dropped: how "changed"); its mark goes in that same write. One log row each.
+ * Never throws.
+ */
+async function joinJudged(input: ForNowTurn, judged: readonly Judged[]): Promise<void> {
   const store = await import('./threads-store.js');
-  for (const { t, candidates } of judged) {
+  for (const { t, candidates, sig } of judged) {
     const base = { taskId: input.taskId, provisional: t.id, by: 'walnut' };
+    const asRead = (x: OrgThread | undefined) => !!x?.forNow && readSignature(x) === sig;
     try {
       const v = await judgeJoin(input.taskId, t, candidates).catch(() => ({ kind: 'failed' as const }));
       if (v.kind === 'same') {
         try {
-          await store.mergeThread(input.taskId, t.id, v.into.id, 'agent', { replyTurn: input.turn });
+          await store.mergeThread(input.taskId, t.id, v.into.id, 'agent', { replyTurn: input.turn, when: (cur) => asRead(cur.threads.find((x) => x.id === t.id)) });
         } catch (err) {
-          log.task.info('one matter: placed', { ...base, verdict: 'same', how: 'refused', kept: t.id, error: err instanceof Error ? err.message : String(err) });
+          // Changed since the judge read it (his Follow up, the next turn's line), or refused (a decision): kept, its mark goes.
+          const changed = err instanceof store.ThreadChangedError;
+          await writeMarks(input.taskId, [t.id], new Map());
+          log.task.info('one matter: placed', { ...base, verdict: 'same', how: changed ? 'changed' : 'refused', kept: t.id, ...(changed ? {} : { error: err instanceof Error ? err.message : String(err) }) });
           continue;
         }
         const { rideLine } = await import('../sessions/status-riding.js');
-        const m = t.messages[0];
-        rideLine(input.sessionId, `thread-for-now:${t.id}`, `Walnut put his message in ${t.id} under ${v.into.id} ${JSON.stringify(v.into.title)}, the thread of its subject (${v.reason || 'one subject'}). If it is another subject, thread_split {"id":"${v.into.id}","message":"${m?.id ?? 'tm-...'}"} takes it back out.`);
+        rideLine(input.sessionId, `thread-for-now:${t.id}`, `Walnut put his message in ${t.id} under ${v.into.id} ${JSON.stringify(v.into.title)}, the thread of its subject (${v.reason || 'one subject'}).${splitBackWords(v.into.id, t.messages.map((m) => m.id))}`);
         log.task.info('one matter: placed', { ...base, verdict: 'same', how: 'joined', kept: v.into.id });
       } else if (v.kind === 'different') {
-        await writeMarks(input.taskId, [t.id], new Map([[t.id, { reason: (v.reason || 'Read as another subject by Walnut\'s check').slice(0, 300), at: new Date().toISOString(), by: 'agent' as const, from: candidates.map((c) => c.id) }]]));
-        log.task.info('one matter: placed', { ...base, verdict: 'different', how: 'apart', kept: t.id });
-      } else log.task.info('one matter: placed', { ...base, verdict: v.kind, how: 'own', kept: t.id });
+        const reason = { reason: (v.reason || 'Read as another subject by the thread check').slice(0, 300), at: new Date().toISOString(), by: 'agent' as const, from: candidates.map((c) => c.id) };
+        const wrote = await writeMarks(input.taskId, [t.id], new Map([[t.id, reason]]), asRead);
+        log.task.info('one matter: placed', { ...base, verdict: 'different', how: wrote.length ? 'apart' : 'changed', kept: t.id });
+      } else {
+        await writeMarks(input.taskId, [t.id], new Map());
+        log.task.info('one matter: placed', { ...base, verdict: v.kind, how: 'own', kept: t.id });
+      }
     } catch (err) {
-      log.task.warn('one matter: a thread his message opened was not judged', { ...base, error: err instanceof Error ? err.message : String(err) });
+      log.task.warn('one matter: a thread Walnut opened for his message was not judged', { ...base, error: err instanceof Error ? err.message : String(err) });
     }
   }
 }

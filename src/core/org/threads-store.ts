@@ -468,10 +468,20 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
 }
 
 /** `opts`: his words asking to combine them, and the session whose reply carries the merge (threads-model.ts MergeOptions). */
-export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'record'> = {}): Promise<OrgThread> {
+/** A merge whose `when` found the file changed since its caller read it: nothing was written. */
+export class ThreadChangedError extends Error {
+  constructor(threadId: string) { super(`Thread ${threadId} changed since it was read: nothing merged.`); this.name = 'ThreadChangedError'; }
+}
+
+/**
+ * `when`: read inside the lock before the merge; false leaves the file as it is and throws
+ * ThreadChangedError (a merge decided on an earlier read, thread-for-now.ts).
+ */
+export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'record'> & { when?: (cur: ThreadsFile) => boolean } = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
   const thread = await mutateThreads(taskId, (cur) => {
+    if (opts.when && !opts.when(cur)) throw new ThreadChangedError(fromId);
     const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.record === false ? { record: false } : {}) });
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;

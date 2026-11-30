@@ -52,7 +52,7 @@ export function fileRefusal(into: Pick<OrgThread, 'id' | 'state' | 'options' | '
   return `Thread ${into.id} waits on his decision, so his chat words are not filed onto it: file them without thread (their own thread), and if they answer that decision, say so on ${into.id}.`;
 }
 
-/** The mark a new thread of his chat words gets at filing, with the switch on (thread-for-now.ts A): it is his message's for now. Pure but for the switch. */
+/** The mark a new thread of his chat words gets at filing, with the switch on (thread-for-now.ts A): Walnut opened it for his message and it is still unplaced. Pure but for the switch. */
 export function forNowMark(input: { via: string; threadId?: string }, at: string): { forNow?: string } {
   // Only where a reply's card lines place it (threads_reply_tag): with none, nothing would.
   return oneMatterNow() && replyTagNow() && input.via === 'chat' && !input.threadId ? { forNow: at } : {};

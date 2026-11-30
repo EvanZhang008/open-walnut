@@ -369,10 +369,10 @@ export function noteUnreadDecisions(taskId: string, file: ThreadsFile, unread: R
 export function turnEndedWith(input: { task: Task | null | undefined; sessionId: string; reply: string | undefined; settledOnly?: boolean; endedAt?: string }): void {
   const { task, sessionId } = input;
   if (!task || !sessionId || !asksThreads(task)) return;
-  if (input.settledOnly && !holdsCards(sessionId)) return;
   const endedAt = input.endedAt ?? new Date().toISOString();
-  // threads_one_matter: what this turn's lines left of the threads his messages opened for now, settled after them (thread-for-now.ts).
-  const forNow = { taskId: task.id, sessionId, reply: input.reply, stopRan: holdsCards(sessionId), after: readBefore(sessionId, task.status_report), turn: replyTurnOf(sessionId, task, Date.parse(endedAt)) };
-  void queueCardWrite(sessionId, () => applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, endedAt, ...(input.settledOnly ? { wordless: true } : {}) })
-    .then(async (r) => { if (!input.settledOnly) await (await import('./thread-for-now.js')).settleForNow(forNow); return r; }));
+  // threads_one_matter: every turn end settles the threads Walnut opened for his messages, after its lines, a cut-off or failed one too with no judge (thread-for-now.ts).
+  const forNow = { taskId: task.id, sessionId, reply: input.settledOnly ? undefined : input.reply, stopRan: holdsCards(sessionId), after: readBefore(sessionId, task.status_report), turn: replyTurnOf(sessionId, task, Date.parse(endedAt)), judge: !input.settledOnly };
+  const settle = () => import('./thread-for-now.js').then((m) => m.settleForNow(forNow), () => {});
+  if (input.settledOnly && !holdsCards(sessionId)) { void queueCardWrite(sessionId, settle); return; }
+  void queueCardWrite(sessionId, () => applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, endedAt, ...(input.settledOnly ? { wordless: true } : {}) }).finally(settle));
 }

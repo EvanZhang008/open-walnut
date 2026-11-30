@@ -116,8 +116,8 @@ export const CARD_STOP_LINES = {
   waits: (thread: string) => `${thread} waits on his decision, and a state line does not end that: it was not written. If he has decided it or it needs him no more, settle it with thread_update {"id":"${thread}","state":"answered","reply":"<what he decided, or why it needs him no more, and what came of it>"}; if it still waits on him, give it no line.`,
   /** His message went to a thread the reply gave no line. */
   missing: (t: Pick<OrgThread, 'id' | 'title'>) => `your reply holds no card line for thread ${t.id} ${JSON.stringify(t.title)}, where his message went: ${cardTagLine(t.id)}, with its state (working, waiting, answered or done).`,
-  /** A thread his message opened for now that the reply neither joined nor kept apart with why (thread-for-now.ts, threads_one_matter). */
-  forNow: (h: ForNowHold) => `thread ${h.thread.id} ${JSON.stringify(h.thread.title)} is his message's for now, and your reply did not place it. If he is still on the work of an open thread (${h.candidates.map((c) => `${c.id} ${JSON.stringify(c.title)}`).join('; ')}), join it: ${cardTagLine(h.thread.id).replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')}. If it is another subject, its own line says why: ${cardTagLine(h.thread.id).replace(/\/>$/, ' title="..." apart="why it is another subject"/>')}.`,
+  /** A thread Walnut opened for his message that the reply neither joined nor kept apart saying why (thread-for-now.ts, threads_one_matter). */
+  forNow: (h: ForNowHold) => `thread ${h.thread.id} ${JSON.stringify(h.thread.title)} is the thread Walnut opened for his message, and your reply did not place it yet. If he is still on the work of an open thread (${h.candidates.map((c) => `${c.id} ${JSON.stringify(c.title)}`).join('; ')}), join it: ${cardTagLine(h.thread.id).replace(/ state="[a-z]+"\/>$/, ' merge="th-..."/>')}. If it is another subject, its own line says which: ${cardTagLine(h.thread.id).replace(/\/>$/, ' title="..." apart="<why>"/>')}.`,
   /** An answered or done line whose summary would show him nothing new (done-has-result.ts): asked once, never judged on its next line. */
   nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; if it is the same matter as another open thread, its line with merge="th-..."; if it asks him, its decision line (state="needs" with ask and options); if the result is in, the same line again with summary="<the result, with its proof's path or link>".`,
 } as const;
@@ -214,7 +214,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     good.push(c);
   }
   holdCards(sid, good, asked, nowMs, turn);
-  for (const h of forNowAtStop(file, now, sid, readBefore(sid, task.status_report))) things.push({ key: `fornow:${h.thread.id}`, kind: 'forNow', thread: h.thread.id, line: CARD_STOP_LINES.forNow(h) });
+  // Held once each: one this check already named goes to the turn end's judge (thread-for-now.ts).
+  for (const h of forNowAtStop(file, now, sid, readBefore(sid, task.status_report))) if (!nudged.has(`${taskId}:fornow:${h.thread.id}`)) things.push({ key: `fornow:${h.thread.id}`, kind: 'forNow', thread: h.thread.id, line: CARD_STOP_LINES.forNow(h) });
   const queued = await queuedThreads(sid);
   for (const t of file.threads) {
     // A line for it that was not read is named above already.
