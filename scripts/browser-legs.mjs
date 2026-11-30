@@ -59,10 +59,13 @@ export const DEFAULT_SECONDS_PER_TEST = { host: 22, signIn: 25, parallel: 27 }
 export const WALL_FACTOR = 1.2
 /**
  * How long a leg may run by the plan, wall time: its run ends at 45 minutes (ci.yml,
- * --global-timeout), and the slowest finished shard of run 45707758565 took 1.39 times its
- * work over the workers, 16% over WALL_FACTOR: 36 minutes leaves 25% for that.
+ * --global-timeout). The slowest finished shard of run 45707758565 took 1.39 times its work over
+ * the workers. Leg 1 of run 46327693909 (2026-11-30), planned at 32 minutes, had run 386 of its
+ * 425 tests when its 45 ran out: about 1.55 times its plan, as its files' times on that run were
+ * a quarter over the recorded ones (a file's time moves with its failures and their retries).
+ * 28 minutes leaves 60% for that.
  */
-export const LEG_BUDGET_SECONDS = 36 * 60
+export const LEG_BUDGET_SECONDS = 28 * 60
 
 const TEST_CALL = /^\s*test(?:\.(?:only|fixme|fail|slow))?\(\s*['"`]/gm
 

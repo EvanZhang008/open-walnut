@@ -1062,7 +1062,7 @@ describe('ci.yml', () => {
   })
 
   it('the browser suite runs in legs and reports through the tested summary script', () => {
-    expect(doc.jobs.browser!.strategy!.matrix.shard).toEqual(Array.from({ length: 20 }, (_, i) => i + 1))
+    expect(doc.jobs.browser!.strategy!.matrix.shard).toEqual(Array.from({ length: 24 }, (_, i) => i + 1))
     // `bun x` starts the runner on the job's Node (playwright's own shebang); its servers run on bun.
     // Both projects run: specs that swap the host fixture go one at a time in their own. Each leg
     // runs the files scripts/browser-legs.mjs deals it (tests/scripts/browser-legs.test.ts).

@@ -103,8 +103,9 @@ describe('the plan for ci.yml\'s browser legs', () => {
   it('keeps every leg inside its budget: add a leg to the matrix when one outgrows it', () => {
     const longest = Math.max(...legs.map((l) => l.seconds))
     expect(longest, `the longest browser leg is planned at ${Math.round(longest / 60)} min`).toBeLessThanOrEqual(LEG_BUDGET_SECONDS)
-    // The run's own limit (ci.yml, --global-timeout of 45 minutes) leaves room for a slow runner.
-    expect(LEG_BUDGET_SECONDS * 1.25).toBeLessThanOrEqual(45 * 60)
+    // The run's own limit (ci.yml, --global-timeout of 45 minutes) leaves room for a slow leg:
+    // leg 1 of run 46327693909 needed about 1.55 times its plan.
+    expect(LEG_BUDGET_SECONDS * 1.6).toBeLessThanOrEqual(45 * 60)
     // Most of the weight is measured, not guessed.
     const times = readTimes()
     const specs = specFiles() as Spec[]
