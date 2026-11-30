@@ -78,10 +78,17 @@ describe('the Runs on row', () => {
     expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: 'Windows: IMAP Mail runs only where Walnut runs in this version' })
   })
 
-  it('1d: a plugin that can be placed offers the machine that led before, and greys every other one (its settings and sign-in are not there)', () => {
-    const v = runsOnView(input({ plugin: { ...imap, id: 'jira', name: 'Jira' }, placedOn: null, automaticOn: null }))
-    expect(option(v, 'home-mac')).toMatchObject({ enabled: true, detail: 'macOS. Keeps Jira here if Walnut moves', dot: 'on' })
-    expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: 'Windows: Jira\'s settings and sign-in are not there' })
+  it('1d: a plugin that needs nothing can be placed on any machine, the one that led before or not (the design page\'s IMAP Mail)', () => {
+    const v = runsOnView(input({ plugin: imap, placedOn: null, automaticOn: null }))
+    expect(option(v, 'home-mac')).toMatchObject({ enabled: true, detail: 'macOS. Keeps IMAP Mail here if Walnut moves', dot: 'on' })
+    expect(option(v, 'home-pc')).toMatchObject({ enabled: true, detail: 'Windows. Keeps IMAP Mail here if Walnut moves', dot: 'on' })
+  })
+
+  it('1d: a plugin that cannot sign in on a machine of its own is offered the machine that led before only', () => {
+    const jira = { ...imap, id: 'jira', name: 'Jira' }
+    const v = runsOnView(input({ plugin: jira, placedOn: null, automaticOn: null, ownRefusal: 'jira keeps its sign-in (auth.token) in its settings' }))
+    expect(option(v, 'home-mac')).toMatchObject({ enabled: true, detail: 'macOS. Keeps Jira here if Walnut moves' })
+    expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: 'Windows: Jira runs only where Walnut runs in this version' })
   })
 
   it('1e: nothing places it yet and Home Mac can run it: choose it, in the warning tone', () => {
@@ -101,12 +108,33 @@ describe('the Runs on row', () => {
     expect(option(v, '').detail).toBe('In use: nowhere yet, as cloud-box lacks macOS')
   })
 
-  it('1e for Calendar where Walnut never ran on a Mac: Home Mac has macOS but not its sign-in, so nothing can be picked', () => {
+  it('1e for Calendar where Walnut never ran on a Mac: Home Mac has macOS and can be picked, never chosen by Automatic (the design page)', () => {
     const v = runsOnView(input({ formerLeader: null, placedOn: null, automaticOn: null }))
-    expect(v.state).toBe('none')
-    expect(v.help.text).toBe('Needs macOS, which cloud-box lacks. Home Mac has it, but Calendar\'s settings and sign-in are not there.')
-    expect(option(v, 'home-mac')).toMatchObject({ enabled: false, detail: 'macOS: Calendar\'s settings and sign-in are not there', dot: null })
-    expect(v.button.disabled).toBe(true)
+    expect(v.state).toBe('choose')
+    expect(v.button).toEqual({ label: 'Choose a machine', disabled: false })
+    expect(v.help).toEqual({ text: 'Needs macOS, which cloud-box lacks. Only Home Mac has it: choose it to run there.', tone: 'warning' })
+    expect(option(v, 'home-mac')).toMatchObject({ enabled: true, detail: 'macOS. Keeps Calendar here if Walnut moves', dot: 'on' })
+    expect(option(v, 'home-pc')).toMatchObject({ enabled: false, detail: 'Windows: needs macOS', dot: null })
+  })
+
+  it('1f picked on a machine that never led: its sign-in there is its own, said once on the row and for the plugin\'s Accounts row', () => {
+    const v = runsOnView(input({ formerLeader: null, chosen: 'home-mac', placedOn: 'home-mac', placedOwn: true }))
+    expect(v.state).toBe('chosen')
+    expect(v.help.text).toBe('Runs on Home Mac, as you chose. It stays there if Walnut moves. Sign in on Home Mac.')
+    expect(v.signIn).toMatchObject({ host: 'home-mac', label: 'Home Mac', words: 'Sign in on Home Mac' })
+    expect(v.signIn!.more).toBe('Calendar signs in on Home Mac with that machine\'s own sign-in, which starts empty: nothing is copied there. If it moves back here, it uses this machine\'s own sign-in.')
+    // On the machine that led before the sign-in is its handed-over one: no such line.
+    expect(runsOnView(input({ chosen: 'home-mac' })).signIn).toBeUndefined()
+    // With the experiment off no row says it, and the view has no such key at all.
+    expect('signIn' in runsOnView(input({ experimentOn: false, chosen: 'home-mac', placedOwn: true }))).toBe(false)
+  })
+
+  it('a plugin whose sends nothing counts says it stops on one machine before it starts on the other, in one clause', () => {
+    const acme = { ...imap, id: 'acme-relay', name: 'Acme Relay' }
+    const v = runsOnView(input({ plugin: acme, strict: true, placedOn: null, automaticOn: null }))
+    expect(option(v, 'home-pc').detail).toBe('Windows. Keeps Acme Relay here if Walnut moves. Stops on its machine first')
+    expect(runsOnView(input({ plugin: acme, strict: true, chosen: 'home-pc', formerLeader: null, placedOn: 'home-pc', placedOwn: true, hosts: [cloudBox, homeMac, homePc] })).help.text)
+      .toBe('Runs on home-pc, as you chose. It stays there if Walnut moves. Sign in on home-pc. It stops on one machine before it starts on the other.')
   })
 
   it('Walnut\'s own machine that has not said its system: the row and Automatic say the same', () => {
@@ -187,10 +215,10 @@ describe('the Runs on row', () => {
     expect(v.facts).toEqual({ picked: 'home-mac', runsNow: '__local__', readable: true, there: 'away' })
   })
 
-  it('a machine that cannot be picked says why in the one phrase the refusal uses (backend-placement.ts settingsNotThereWords)', () => {
+  it('a second Mac that never led can be picked too, as Home Mac that led before can', () => {
     const studio = { ...homeMac, key: 'studio', label: 'Studio Mac' }
     const v = runsOnView(input({ hosts: [cloudBox, homeMac, studio, homePc] }))
-    expect(option(v, 'studio')).toMatchObject({ enabled: false, detail: 'macOS: Calendar\'s settings and sign-in are not there', dot: null })
+    expect(option(v, 'studio')).toMatchObject({ enabled: true, detail: 'macOS. Keeps Calendar here if Walnut moves', dot: 'on' })
   })
 
   it('away while it answers but does not run it: its own reason', () => {

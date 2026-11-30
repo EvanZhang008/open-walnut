@@ -1591,7 +1591,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       sessionSide: () => hostSessionsSide?.() ?? null,
       consoleServed: () => hostConsoleDoor?.status().state === 'serving',
       // The plugin backends its leader placed here (capabilities/plugin-backends.ts): in each report.
-      ...(hasCapability('plugin-backends') ? { pluginBackends: () => hostPluginBackends?.report() ?? null } : {}),
+      ...(hasCapability('plugin-backends') ? { pluginBackends: () => hostPluginBackends?.report() ?? null, pluginBackendsApplied: () => hostPluginBackends?.applied() ?? null } : {}),
     })
     const front = hostReplicaFront
     if (hasCapability('host-local-calls')) {
@@ -7253,6 +7253,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       const backends = startHostPluginBackends({
         walnutId: (process.env.WALNUT_WALNUT_ID ?? '').trim(),
         named: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackends,
+        ownNamed: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackendsOwn,
         // Their settings come from the leader (none from an older one: the handed-over home's).
         settings: () => (front.link.view()?.view as { settings?: Record<string, unknown> } | undefined)?.settings?.pluginBackendSettings,
         applySettings: (id, config) => {

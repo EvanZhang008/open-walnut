@@ -1,0 +1,66 @@
+/**
+ * A plugin's handover between machines when nothing counts what it sends (the experiment
+ * `plugin_backend_on_host`): a plugin the person installed. Walnut's own plugins count each send
+ * through the leader's ledger, so the machine that stops and the machine that starts may overlap for a
+ * moment and nothing is sent twice. An installed plugin's sends are its own, so its handover never
+ * overlaps: stop it on the machine that runs it, wait until that is confirmed, then start it on the
+ * other (a short gap, never two at once).
+ *
+ * `handoverStep` is the rule, pure; the leader's runner (backend-runner.ts) feeds it what it knows:
+ * where the plugin is told to run (`target`), whether this leader stopped running it, and each other
+ * machine the plugin was named to and has not confirmed stopped. A machine confirms by a report newer
+ * than the spec that dropped the plugin, whose applied list (`pluginBackendsApplied`, replica/
+ * plugin-backends.ts) no longer holds it and whose entry for it, if any, is not live.
+ */
+import type { BackendHostView } from './backend-placement.js'
+
+/** Where a handover stands, and what the runner does next. */
+export interface HandoverStep {
+  /** The plugin may run on its target now (the leader, or the host named in its spec). */
+  may: boolean
+  /** The leader stops running it first (it is not the target, or the target is a host not yet allowed). */
+  stopLeader: boolean
+  /** In words a person reads: what it waits for (empty when `may`). */
+  why: string
+}
+
+export interface HandoverInput {
+  /** The machine it is told to run on: a host key, or null for the leader. */
+  target: string | null
+  /** The leader no longer runs it (held here, settled). */
+  leaderStopped: boolean
+  /** Every other machine the plugin was named to that has not confirmed it stopped, with its name for a sentence. */
+  unconfirmed: ReadonlyArray<{ host: string; label: string }>
+  /** The target's name for a sentence. */
+  targetLabel?: string
+}
+
+export function handoverStep(o: HandoverInput): HandoverStep {
+  if (o.target === null) {
+    if (o.unconfirmed.length === 0) return { may: true, stopLeader: false, why: '' }
+    return { may: false, stopLeader: false, why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there: Walnut never runs it on two machines at once.` }
+  }
+  if (!o.leaderStopped) return { may: false, stopLeader: true, why: `It is stopping here first, then starts on ${o.targetLabel ?? o.target}: Walnut never runs it on two machines at once.` }
+  if (o.unconfirmed.length > 0) return { may: false, stopLeader: false, why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there, then starts on ${o.targetLabel ?? o.target}.` }
+  return { may: true, stopLeader: false, why: '' }
+}
+
+function listOf(names: string[]): string {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+/**
+ * Whether `view` confirms that `host`'s replica stopped running `pluginId` after the spec that
+ * dropped it was delivered (`droppedAt`, the leader's clock when that spec's send finished): a fresh
+ * report that arrived later, from the replica program, whose applied list is there and does not hold
+ * the plugin, and whose entry for it (a plugin the replica still reports) is not live. A replica that
+ * sends no applied list (an older build) never confirms: it cannot have run a plugin placed by this rule.
+ */
+export function stopConfirmed(view: (BackendHostView & { server?: { pluginBackends?: unknown; pluginBackendsApplied?: unknown } | null }) | undefined, pluginId: string, droppedAt: number | undefined, fresh: (view: BackendHostView) => boolean): boolean {
+  if (!view || droppedAt === undefined || !fresh(view) || view.program !== 'replica') return false
+  if (typeof view.lastReportAt !== 'number' || view.lastReportAt < droppedAt) return false
+  const applied = view.server?.pluginBackendsApplied
+  if (!Array.isArray(applied) || applied.includes(pluginId)) return false
+  const entry = (view.server?.pluginBackends as Record<string, { state?: unknown } | undefined> | undefined)?.[pluginId]
+  return !entry || entry.state !== 'live'
+}

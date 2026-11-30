@@ -86,7 +86,7 @@ import { CORE_SERVICE_OWNER, removeServicesOf } from './plugins/service-registry
 import { bus } from './event-bus.js';
 import { createServerPluginApi } from './plugins/server-api.js';
 import { parseTaskVisibility } from './plugins/plugin-task-visibility.js';
-import { credentialPlacesKnown } from './plugins/credential-places.js';
+import { credentialPlacesKnown, ownSignInRefusal } from './plugins/credential-places.js';
 import { pluginBackendElsewhere } from './plugins/backend-elsewhere.js';
 import { forgetBackendLoadState, holdsHere, loadSourceOf, pluginConfigsOf, releaseHeld, setLoadSource, settleStep, sourceCodeDirs, sourceTakes, type PluginLoadSource } from './plugins/backend-load.js';
 import type {
@@ -2456,10 +2456,38 @@ export function pluginRunsOnFacts(registry: IntegrationRegistry, pluginId: strin
 
 /**
  * Whether `pluginId`'s backend may be placed on another machine (plugins/backend-placement.ts): a
- * built-in plugin this server found, with nothing refusing it (pluginBackendPlacementRefusal).
+ * plugin this server found, with nothing refusing it on that machine (pluginBackendPlacementRefusal).
+ * `mode`: `home` the machine that led before (its handed-over home), `own` any other.
  */
-export function pluginBackendPlaceable(registry: IntegrationRegistry, pluginId: string): boolean {
-  return placementCandidate(registry, pluginId) && pluginBackendPlacementRefusal(registry, pluginId) === null;
+export function pluginBackendPlaceable(registry: IntegrationRegistry, pluginId: string, mode: PlacementMode = 'home'): boolean {
+  return placementCandidate(registry, pluginId) && pluginBackendPlacementRefusal(registry, pluginId, mode) === null;
+}
+
+/**
+ * The plugins that must run on the same machine as `pluginId`: it and every plugin it depends on or
+ * that depends on it (a manifest's `dependencies`), among the ones whose backend can be placed. A
+ * plugin whose dependency runs on another machine would not start, so a pick moves them together.
+ * Sorted; just `[pluginId]` for a plugin with neither.
+ */
+export function pluginPlacementGroup(registry: IntegrationRegistry, pluginId: string): string[] {
+  const manifests = manifestMap(registry);
+  const depsOf = (id: string) => Object.keys((manifests.get(id)?.dependencies as Record<string, unknown> | undefined) ?? {});
+  const group = new Set([pluginId]);
+  for (const id of group) {
+    for (const dep of depsOf(id)) if (dep !== 'local' && manifests.has(dep) && placementCandidate(registry, dep)) group.add(dep);
+    for (const other of manifests.keys()) if (other !== 'local' && depsOf(other).includes(id) && placementCandidate(registry, other)) group.add(other);
+  }
+  return [...group].sort();
+}
+
+/**
+ * Whether `pluginId`'s handover between machines must never overlap: a plugin the person installed,
+ * whose sends nothing counts (plugins/backend-handover.ts). A built-in plugin's sends go through the
+ * leader's ledger, so its two runners may overlap for a moment and nothing is sent twice.
+ */
+export function pluginBackendHandoverStrict(registry: IntegrationRegistry, pluginId: string): boolean {
+  const source = pluginSources.get(registry)?.get(pluginId);
+  return !!source && source.isBuiltin !== true;
 }
 
 /**
@@ -2483,7 +2511,7 @@ function placementCandidate(registry: IntegrationRegistry, pluginId: string): bo
  * never by Walnut or anything that starts a real one: tests/scripts/leader-switch-test-knobs.test.ts)
  * and its id in WALNUT_PLUGIN_BACKEND_TEST_INSTALLED.
  */
-const INSTALLED_PLACEMENT_REFUSAL = "it is a plugin you installed, and in this version only Walnut's built-in plugins can run on another machine, so it keeps running here";
+const INSTALLED_PLACEMENT_REFUSAL = "it is a plugin you installed: its code could write into the home that machine kept when Walnut moved, which holds every credential Walnut had there, so it keeps running here. It can run on a machine that never led Walnut";
 
 function rehearsalPlacesInstalled(pluginId: string): boolean {
   return process.env.WALNUT_LEADER_SWITCH_TEST_KNOBS === '1'
@@ -2492,16 +2520,25 @@ function rehearsalPlacesInstalled(pluginId: string): boolean {
 
 /**
  * Why a plugin whose "Runs on" choice is about its backend may still not run on another machine, in
- * words for the person, or null: a plugin the person installed never does (above); a built-in one
- * needs every place it keeps a credential known, so each is read there and each write of it counted
+ * words for the person, or null. `home` (the machine that led before: it reads its sign-in from its
+ * handed-over home): a plugin the person installed never does (above); a built-in one needs every
+ * place it keeps a credential known, so each is read there and each write of it counted
  * (plugins/credential-places.ts), and every write to the person's accounts going through the
- * leader's count (plugins/placed-sends.ts). Null for any other plugin.
+ * leader's count (plugins/placed-sends.ts). `own` (any other machine, whose sign-in is its own and
+ * starts empty): the same for a built-in plugin, plus that no credential sits in its settings, which
+ * stay with the leader; a plugin the person installed may run there, its handover never overlapping
+ * (pluginBackendHandoverStrict). Null for any other plugin.
  */
-export function pluginBackendPlacementRefusal(registry: IntegrationRegistry, pluginId: string): string | null {
+export function pluginBackendPlacementRefusal(registry: IntegrationRegistry, pluginId: string, mode: PlacementMode = 'home'): string | null {
   if (!placementCandidate(registry, pluginId)) return null;
-  if (pluginSources.get(registry)?.get(pluginId)?.isBuiltin !== true) return rehearsalPlacesInstalled(pluginId) ? null : INSTALLED_PLACEMENT_REFUSAL;
-  return credentialPlacesKnown(pluginId) ?? placedSendsWired(pluginId);
+  if (pluginSources.get(registry)?.get(pluginId)?.isBuiltin !== true) {
+    return mode === 'own' || rehearsalPlacesInstalled(pluginId) ? null : INSTALLED_PLACEMENT_REFUSAL;
+  }
+  return credentialPlacesKnown(pluginId) ?? placedSendsWired(pluginId) ?? (mode === 'own' ? ownSignInRefusal(pluginId) : null);
 }
+
+/** How a placed plugin gets its sign-in on its machine: from that machine's handed-over home, or its own. */
+export type PlacementMode = 'home' | 'own';
 
 /** Whether this build ships a plugin of that id (its folder in the built-in plugins). */
 export async function isBuiltinPluginId(pluginId: string): Promise<boolean> {

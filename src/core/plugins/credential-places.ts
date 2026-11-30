@@ -142,6 +142,18 @@ export function credentialPlacesKnown(pluginId: string): string | null {
   return `Walnut does not list every place ${pluginId} keeps a credential, so on another machine one could be missed`
 }
 
+/**
+ * Null when `pluginId` can sign in on a machine of its own, one that never held its credentials
+ * (plugin_backend_on_host, `own` mode: backend-placement.ts): every credential it keeps is in a file,
+ * a folder or a secret store there. A credential kept in the plugin's settings (a `config` place) is
+ * saved on the leader, which never sends it, so such a plugin could not sign in on that machine; else why not.
+ */
+export function ownSignInRefusal(pluginId: string): string | null {
+  const keys = credentialConfigKeys(pluginId)
+  if (keys.length === 0) return null
+  return `${pluginId} keeps its sign-in (${keys.join(', ')}) in its settings, which stay on this machine and are never sent, so it cannot sign in on another one`
+}
+
 /** The keys of `plugins.<id>` in config.yaml that hold a credential (dot paths): never sent to another machine. */
 export function credentialConfigKeys(pluginId: string): string[] {
   return (credentialPlacesOf(pluginId) ?? []).flatMap((p) => (p.kind === 'config' ? [p.key] : []))

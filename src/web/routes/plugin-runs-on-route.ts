@@ -78,7 +78,10 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     formerLeader: former,
     experimentOn: runner.backendExperimentOn(config),
     movesBackend: facts.movesBackend,
-    refusal: loader.pluginBackendPlacementRefusal(registry, pluginId),
+    refusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'home'),
+    ownRefusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'own'),
+    ...(where.own ? { placedOwn: true } : {}),
+    ...(loader.pluginBackendHandoverStrict(registry, pluginId) ? { strict: true } : {}),
     placedOn,
     automaticOn: automatic.get(pluginId) ?? null,
     liveThere: !!placedOn && where.runsOn === placedOn,
@@ -88,6 +91,19 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     // Whether this server runs it now (its lifecycle); the view says whether that does its work here.
     runsHereNow: record.state === 'active',
   }
+}
+
+/**
+ * Why `host` cannot do `pluginId`'s work (it lacks what the plugin needs, or has not said it has it),
+ * from the durable facts Automatic reads (backend-fit.ts), or null when it can. Read, never dialled.
+ */
+export async function hostMisfitOf(pluginId: string, host: string): Promise<string | null> {
+  const [{ registry }, loader, { readHostCapabilities }, { hostMisfit }] = await Promise.all([
+    import('../../core/integration-registry.js'), import('../../core/integration-loader.js'),
+    import('../../core/hosts/capability-reader.js'), import('../../core/plugins/backend-fit.js'),
+  ])
+  const requires = loader.pluginRunsOnFacts(registry, pluginId)?.requires ?? []
+  return hostMisfit(requires, await readHostCapabilities(host).catch(() => null))
 }
 
 /**

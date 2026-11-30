@@ -14,7 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('plugin-backend-s
 
 import { WALNUT_HOME, CONFIG_FILE, TASKS_FILE } from '../../../src/constants.js'
 import { IntegrationRegistry } from '../../../src/core/integration-registry.js'
-import { disposeLoadedPlugins, loadPlugins, pluginBackendPlaceable, pluginBackendPlacementRefusal, settlePluginBackend } from '../../../src/core/integration-loader.js'
+import { disposeLoadedPlugins, loadPlugins, pluginBackendHandoverStrict, pluginBackendPlaceable, pluginBackendPlacementRefusal, pluginPlacementGroup, settlePluginBackend } from '../../../src/core/integration-loader.js'
 import { credentialsNotSentWords, setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 
 const AWAY = 'Its backend runs on oldmac, the machine that led before the switch.'
@@ -105,7 +105,7 @@ describe('a plugin backend held here while another machine runs it', () => {
 
   // Review round 2, N5: an installed plugin's word about where it keeps its credentials is all it
   // would rest on, and on Bun the guards there cannot stop each way its code could write the home.
-  it('an installed plugin is never placeable, refused in plain words; one with jobs keeps run_on for its jobs', async () => {
+  it('an installed plugin is refused on the machine that led before, in plain words, and placeable on any other; one with jobs keeps run_on for its jobs', async () => {
     const external = (id: string, extra: Record<string, unknown> = {}) => {
       const dir = path.join(WALNUT_HOME, 'plugins', id)
       fs.mkdirSync(path.join(dir, 'dist'), { recursive: true })
@@ -119,8 +119,20 @@ describe('a plugin backend held here while another machine runs it', () => {
     const registry = await loaded()
     for (const id of ['acme-plain', 'acme-said']) {
       expect(pluginBackendPlaceable(registry, id)).toBe(false)
-      expect(pluginBackendPlacementRefusal(registry, id)).toBe("it is a plugin you installed, and in this version only Walnut's built-in plugins can run on another machine, so it keeps running here")
+      expect(pluginBackendPlacementRefusal(registry, id)).toBe('it is a plugin you installed: its code could write into the home that machine kept when Walnut moved, which holds every credential Walnut had there, so it keeps running here. It can run on a machine that never led Walnut')
+      // A machine that never led Walnut holds no such home: there it signs in on its own, and never overlaps (pluginBackendHandoverStrict).
+      expect(pluginBackendPlaceable(registry, id, 'own')).toBe(true)
+      expect(pluginBackendHandoverStrict(registry, id)).toBe(true)
     }
+    expect(pluginBackendHandoverStrict(registry, 'jira')).toBe(false)
+    // Jira keeps its token in its settings, which stay on the leader: it cannot sign in on another machine.
+    expect(pluginBackendPlacementRefusal(registry, 'jira', 'own')).toMatch(/keeps its sign-in \(auth\.token\) in its settings/)
+    expect(pluginBackendPlaceable(registry, 'jira', 'own')).toBe(false)
+    expect(pluginBackendPlaceable(registry, 'calendar', 'own')).toBe(true)
+    // A plugin and the one it depends on move together.
+    expect(pluginPlacementGroup(registry, 'mail-imap')).toEqual(['mail', 'mail-imap'])
+    expect(pluginPlacementGroup(registry, 'mail')).toEqual(['mail', 'mail-imap'])
+    expect(pluginPlacementGroup(registry, 'calendar')).toEqual(['calendar'])
     // Its "Runs on" is about its jobs, as before: nothing to refuse.
     expect(pluginBackendPlaceable(registry, 'acme-jobs')).toBe(false)
     expect(pluginBackendPlacementRefusal(registry, 'acme-jobs')).toBeNull()

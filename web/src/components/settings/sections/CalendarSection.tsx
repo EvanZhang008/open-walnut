@@ -223,8 +223,9 @@ export function CalendarAccounts({ heading, machineRowAbove = false }: {
     ? "macOS calendars can't be reached from the cloud companion; open Walnut on the Mac to see them."
     : runsOn?.needs ?? 'Needs a Mac: Walnut reads these calendars through macOS, and this machine runs another system.';
   // Read on another machine (a Mac Walnut places the plugin on): its accounts are that Mac's.
+  // On a machine that never held its sign-in (nothing is copied), the sign-in there is its own.
   const accountsHelp = runsOn?.elsewhere && runsOn.runsOnLabel
-    ? `Events from every account in macOS Internet Accounts on ${runsOn.runsOnLabel}.`
+    ? `Events from every account in macOS Internet Accounts on ${runsOn.runsOnLabel}.${runsOn.signIn ? ` ${runsOn.signIn.words}.` : ''}`
     : 'Events from every account added in macOS Internet Accounts.';
 
   const rowError = (key: string) => (writeError?.key === key ? couldntSave(writeError.message) : undefined);

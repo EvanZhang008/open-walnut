@@ -158,6 +158,8 @@ export interface ReplicaFrontOptions {
    * no such field, as before.
    */
   pluginBackends?: () => Record<string, unknown> | null
+  /** The plugins its last apply named, once it finished (replica/plugin-backends.ts applied): the leader confirms a stop by it. */
+  pluginBackendsApplied?: () => string[] | null
 }
 
 export interface ReplicaFront {
@@ -427,9 +429,10 @@ export function startReplicaFront(opts: ReplicaFrontOptions): ReplicaFront {
     }
   }
 
-  function pluginBackendsField(): { pluginBackends?: Record<string, unknown> } {
+  function pluginBackendsField(): { pluginBackends?: Record<string, unknown>; pluginBackendsApplied?: string[] } {
     const backends = opts.pluginBackends?.() ?? null
-    return backends ? { pluginBackends: backends } : {}
+    const applied = opts.pluginBackendsApplied?.() ?? null
+    return { ...(backends ? { pluginBackends: backends } : {}), ...(applied ? { pluginBackendsApplied: applied } : {}) }
   }
 
   function sessionSideField(): { sessionSide?: Record<string, unknown> } {

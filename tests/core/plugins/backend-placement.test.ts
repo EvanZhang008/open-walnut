@@ -8,8 +8,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import {
-  BACKEND_BOOT_GRACE_MS, BACKEND_REPORT_FRESH_MS, backendIdList, backendsPlacedOn, checkBackendPlacement, placementReceipt, placedNowOf, signedInHereWords, leaderRunsBackend, type BackendHostView,
+  BACKEND_BOOT_GRACE_MS, BACKEND_REPORT_FRESH_MS, backendIdList, backendsOwnPlacedOn, backendsPlacedOn, checkBackendPlacement, placementModeOn, placementReceipt, placedNowOf, signedInHereWords, leaderRunsBackend, type BackendHostView,
 } from '../../../src/core/plugins/backend-placement.js'
+import { hostMisfit } from '../../../src/core/plugins/backend-fit.js'
 import { createLeaderBackendRunner, placedBackends, pluginBackendSettingsFor } from '../../../src/core/plugins/backend-runner.js'
 import { backendRecordFile, backendRecordOf, noteBackendSignedInHere, _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
 
@@ -34,17 +35,23 @@ describe('the times follow the host poll, defined once', () => {
 })
 
 describe('placement check', () => {
-  it('takes the leader itself and the machine that led before, and refuses any other machine at once, copying nothing', () => {
+  it('takes the leader itself, the machine that led before and any other machine that can do its work, copying nothing', () => {
     expect(checkBackendPlacement({ pluginName: 'Calendar', host: '', formerLeader: 'oldmac' })).toEqual({ ok: true, where: 'leader' })
     expect(checkBackendPlacement({ pluginName: 'Calendar', host: '__local__', formerLeader: null })).toEqual({ ok: true, where: 'leader' })
     expect(checkBackendPlacement({ pluginName: 'Calendar', host: 'oldmac', formerLeader: 'oldmac' })).toEqual({ ok: true, where: 'former-leader', host: 'oldmac' })
-    const refused = checkBackendPlacement({ pluginName: 'Calendar', host: 'devbox', hostLabel: 'Dev box', formerLeader: 'oldmac' })
-    expect(refused).toEqual({
-      ok: false,
-      why: 'Calendar cannot run on Dev box (devbox): Calendar\'s settings and sign-in are not there, and putting them there means copying them, which is your own decision. Nothing was copied.',
+    // Any other machine runs it with its own sign-in (no switch behind this leader is needed).
+    expect(checkBackendPlacement({ pluginName: 'Calendar', host: 'devbox', hostLabel: 'Dev box', formerLeader: 'oldmac' })).toEqual({ ok: true, where: 'other-host', host: 'devbox' })
+    expect(checkBackendPlacement({ pluginName: 'Calendar', host: 'oldmac', formerLeader: null })).toEqual({ ok: true, where: 'other-host', host: 'oldmac' })
+    expect(placementModeOn('devbox', 'oldmac')).toBe('own')
+    expect(placementModeOn('oldmac', 'oldmac')).toBe('home')
+    expect(placementModeOn('oldmac', null)).toBe('own')
+    // A machine without what the plugin needs is refused at once, in a clause about the machine.
+    expect(checkBackendPlacement({ pluginName: 'Calendar', host: 'devbox', hostLabel: 'Dev box', formerLeader: 'oldmac', misfit: hostMisfit(['macos'], { tags: ['linux'], unknown: [] }) })).toEqual({
+      ok: false, why: 'Calendar cannot run on Dev box (devbox), which lacks macOS.',
     })
-    // With no switch behind this leader, no other machine holds the plugin's settings.
-    expect(checkBackendPlacement({ pluginName: 'Calendar', host: 'oldmac', formerLeader: null }).ok).toBe(false)
+    expect(hostMisfit(['macos'], { tags: [], unknown: ['system'] })).toBe('has not said yet whether it has macOS')
+    expect(hostMisfit(['macos'], null)).toBe('has not said yet whether it has macOS')
+    expect(hostMisfit([], { tags: [] })).toBeNull()
     // At placement the person is told, in one short line, where it really stands; the detail is what
     // a sign-in there does (review round 2, N1; review of the Runs on row, 2).
     const sign = 'Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on Old Mac, and Calendar then runs only there until you sign it in here again.'
@@ -90,6 +97,24 @@ describe('what a host\'s spec names', () => {
     expect(backendsPlacedOn('oldmac', { experimentOn: true, formerLeader: 'oldmac', runOn, placeable })).toEqual(['calendar', 'jira'])
   })
 
+  it('any other machine runs what it is picked for with its own sign-in: its own list, none for the leader, nothing with the experiment off', () => {
+    expect(backendsOwnPlacedOn('devbox', { experimentOn: true, formerLeader: 'oldmac', runOn, placeable })).toEqual(['mail'])
+    // With no switch behind this leader every pick is of this kind, the picked machine of a former leader's pick too.
+    expect(backendsOwnPlacedOn('oldmac', { experimentOn: true, formerLeader: null, runOn, placeable })).toEqual(['calendar', 'jira'])
+    // The machine that led before keeps its sign-in in its home: its list is the other one.
+    expect(backendsOwnPlacedOn('oldmac', { experimentOn: true, formerLeader: 'oldmac', runOn, placeable })).toEqual([])
+    expect(backendsOwnPlacedOn('devbox', { experimentOn: false, formerLeader: 'oldmac', runOn, placeable })).toEqual([])
+    expect(backendsOwnPlacedOn('__local__', { experimentOn: true, formerLeader: 'oldmac', runOn, placeable })).toEqual([])
+    // A plugin that cannot sign in on a machine of its own is left out there (placeableOwn).
+    expect(backendsOwnPlacedOn('devbox', { experimentOn: true, formerLeader: 'oldmac', runOn, placeable, placeableOwn: () => false })).toEqual([])
+    // A pick of a machine that is no longer one of Walnut's places nothing: the leader runs it again.
+    expect(backendsOwnPlacedOn('devbox', { experimentOn: true, formerLeader: 'oldmac', runOn, placeable, knownHost: () => false })).toEqual([])
+    expect(placementReceipt('Mail', 'Dev box', { now: 'away', runsHere: true, own: true, together: ['IMAP Mail'] })).toEqual({
+      words: 'Saved. Waiting for Dev box, which is not answering; until then it runs here. Sign in on Dev box.',
+      more: 'Mail runs on Dev box with Dev box\'s own sign-in, which starts empty: nothing is copied there. Sign in on Dev box; if it moves back here, it uses this machine\'s own sign-in. It moves with IMAP Mail, which it needs.',
+    })
+  })
+
   it('the id list a spec carries is valid ids only, sorted and deduplicated, so the same choice is the same bytes', () => {
     expect(backendIdList(['jira', 'calendar', 'jira', '../x', 7, 'Bad Id'])).toEqual(['calendar', 'jira'])
     expect(backendIdList([])).toEqual([])
@@ -97,7 +122,7 @@ describe('what a host\'s spec names', () => {
 
   it('a plugin turned off on the leader is placed nowhere', () => {
     expect(backendsPlacedOn('oldmac', { experimentOn: true, formerLeader: 'oldmac', runOn, plugins: { jira: { enabled: false } }, placeable })).toEqual(['calendar'])
-    expect([...placedBackends({ ...on, plugin_jobs: runOn, plugins: { calendar: { enabled: false } } }, { placeable, formerLeader: () => 'oldmac' }).keys()]).toEqual(['jira'])
+    expect([...placedBackends({ ...on, plugin_jobs: runOn, plugins: { calendar: { enabled: false } } }, { placeable, formerLeader: () => 'oldmac' }).keys()]).toEqual(['jira', 'mail'])
   })
 
   it('the settings a spec carries are the leader\'s own, without `enabled` and without a credential key', () => {
@@ -116,7 +141,7 @@ describe('what a host\'s spec names', () => {
     const formerLeader = vi.fn(() => 'oldmac')
     expect(placedBackends({ plugin_jobs: runOn }, { placeable, formerLeader }).size).toBe(0)
     expect(formerLeader).not.toHaveBeenCalled()
-    expect([...placedBackends({ ...on, plugin_jobs: runOn }, { placeable, formerLeader })]).toEqual([['calendar', 'oldmac'], ['jira', 'oldmac']])
+    expect([...placedBackends({ ...on, plugin_jobs: runOn }, { placeable, formerLeader })]).toEqual([['jira', 'oldmac'], ['calendar', 'oldmac'], ['mail', 'devbox']])
   })
 })
 

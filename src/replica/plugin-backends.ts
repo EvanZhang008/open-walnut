@@ -1,10 +1,17 @@
 /**
- * A host replica's plugin backends (capabilities/plugin-backends.ts): the built-in plugins its
- * leader placed on this machine, the one that led before the switch. The leader names them in
- * this server's spec (`settings.pluginBackends`, read live from the follower view); this module
- * loads exactly those, with the settings and credentials read from this machine's handed-over
- * home (handed-over-plugin-read.ts, plain reads, nothing copied out of it but into memory), and
- * says per plugin whether it runs (the report the leader reads, `pluginBackends`).
+ * A host replica's plugin backends (capabilities/plugin-backends.ts): the plugins its leader placed
+ * on this machine. The leader names them in this server's spec, read live from the follower view:
+ *   - `settings.pluginBackends`: on the machine that led before the switch (`home` mode). This module
+ *     loads exactly those, with the credentials read from this machine's handed-over home
+ *     (handed-over-plugin-read.ts, plain reads, nothing copied out of it but into memory);
+ *   - `settings.pluginBackendsOwn`: on any other machine (`own` mode). No handed-over home is read and
+ *     nothing is seeded: the plugin signs in on this machine, with the leader's non-secret settings and
+ *     this machine's own secret store and sign-in files in this server's own data dir, which start
+ *     empty. Whatever it stores there stays there; the leader never has it, and moving the plugin
+ *     back runs it with the leader's own sign-in. A plugin the person installed runs from this
+ *     server's own `plugins/<id>` folder (its code is not a credential, and is not read from anywhere else).
+ * Each plugin's report (`pluginBackends`) says whether it runs, and `applied` lists what the last
+ * apply named, so the leader can tell when a plugin it moved away has stopped here.
  *
  *   - The list or the home changed (the leader named another set, the home stopped standing):
  *     everything loaded goes, and the named plugins load again from the home as it reads now.
@@ -38,6 +45,7 @@ import { carryPluginData, handedOverHomeOf, readHandedOverPlugin, type HandedOve
 import type { HandedOverCredentials } from '../core/plugins/credential-overlay.js'
 import { onlyConfigKeys, withoutConfigKeys } from '../core/plugins/credential-places.js'
 import { deepMerge } from '../core/hooks/settings.js'
+import { WALNUT_HOME } from '../constants.js'
 
 export interface PluginLoadRequest {
   configs: Record<string, Record<string, unknown>>
@@ -50,6 +58,8 @@ export interface HostPluginBackendsDeps {
   walnutId: string
   /** The spec's `settings.pluginBackends` as this server's follower view has it now. */
   named(): unknown
+  /** The spec's `settings.pluginBackendsOwn`: plugins that run here with this machine's own sign-in. */
+  ownNamed?(): unknown
   /** The spec's `settings.pluginBackendSettings`: the leader's settings of each, by id (none from an older leader). */
   settings?(): unknown
   /** The settings of a loaded plugin changed on the leader: its load source takes them, and its config.onChange fires. */
@@ -73,6 +83,10 @@ export interface HostPluginBackendsDeps {
   builtin?(pluginId: string): Promise<boolean>
   /** Where the plugin's own state goes here (`<this server's data dir>/plugin-data/<id>`). */
   dataDir?(pluginId: string): string
+  /** Where an installed plugin's code is on this machine, for a plugin that runs with its own sign-in (`<data dir>/plugins/<id>`). */
+  ownCodeDir?(pluginId: string): Promise<string | null>
+  /** This server's own data dir (tests name another). */
+  ownHome?(): string
   /** Tests: where the home is found and read. */
   findHome?(walnutId: string): Promise<HandedOverHome>
   readPlugin?(home: string, pluginId: string): Promise<HandedOverPlugin>
@@ -87,9 +101,12 @@ export interface HostPluginBackends {
   report(): Record<string, PluginBackendReport> | null
   /** Whether `pluginId` runs here now for the leader (its report says live): the leader door's check. */
   runs(pluginId: string): boolean
+  /** The plugins the last apply named (both lists), once it finished; null before the first apply. */
+  applied(): string[] | null
   stop(): Promise<void>
 }
 
+const OWN_CODE_MISSING = 'its code is not installed on this machine'
 const NOT_FOUND = 'its code is neither a built-in plugin of this build nor in the handed-over home\'s plugins folder'
 
 /** `<home>/plugins/<id>` when it is a folder with a manifest.json (never a link out of the home), or null. */
@@ -106,6 +123,10 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
   /** The ids and the home the plugins were last loaded for. */
   let lastKey: string | null = null
   let wanted: string[] = []
+  /** The ones of `wanted` that sign in on this machine alone (`own` mode). */
+  let ownWanted = new Set<string>()
+  /** What the last finished apply named (both lists); null before the first. */
+  let appliedList: string[] | null = null
   let refused: Record<string, string> = {}
   const seeded = new Set<string>()
   const wrote = new Set<string>()
@@ -130,6 +151,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     homeConfig.clear()
     runsWith.clear()
     loadedAt = null
+    ownWanted = new Set()
   }
 
   /** The leader's settings of each plugin now, by id (null: an older leader that sends none). */
@@ -149,42 +171,54 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     return deepMerge(withoutConfigKeys(given, keys), onlyConfigKeys(fromHome, keys)) as Record<string, unknown>
   }
 
-  async function apply(ids: string[], found: HandedOverHome): Promise<void> {
+  async function apply(ids: string[], own: string[], found: HandedOverHome): Promise<void> {
     await unloadAll()
-    wanted = ids
+    wanted = [...ids, ...own]
+    ownWanted = new Set(own)
     refused = {}
-    if (ids.length === 0) return
-    if ('why' in found) {
-      for (const id of ids) refused[id] = found.why
-      deps.log('info', 'plugin backends: none runs here', { ids, why: found.why })
-      return
-    }
-    deps.protectHome?.(found.home)
     const configs: Record<string, Record<string, unknown>> = {}
     const dirs = new Map<string, string>()
     const ok: string[] = []
-    for (const id of ids) {
-      const r = await readPlugin(found.home, id)
-      if ('why' in r) { refused[id] = r.why; continue }
-      if (deps.dataDir) {
-        try {
-          const carried = await carryPluginData(found.home, id, deps.dataDir(id))
-          deps.log('info', 'plugin backends: its state', { pluginId: id, ...carried })
-        } catch (err) {
-          // It starts with no state of its own here rather than not at all.
-          deps.log('warn', 'plugin backends: its state was not carried', { pluginId: id, error: err instanceof Error ? err.message : String(err) })
+    if (ids.length > 0 && 'why' in found) {
+      for (const id of ids) refused[id] = found.why
+      deps.log('info', 'plugin backends: none runs here from a handed-over home', { ids, why: found.why })
+    } else if (ids.length > 0 && 'home' in found) {
+      deps.protectHome?.(found.home)
+      for (const id of ids) {
+        const r = await readPlugin(found.home, id)
+        if ('why' in r) { refused[id] = r.why; continue }
+        if (deps.dataDir) {
+          try {
+            const carried = await carryPluginData(found.home, id, deps.dataDir(id))
+            deps.log('info', 'plugin backends: its state', { pluginId: id, ...carried })
+          } catch (err) {
+            // It starts with no state of its own here rather than not at all.
+            deps.log('warn', 'plugin backends: its state was not carried', { pluginId: id, error: err instanceof Error ? err.message : String(err) })
+          }
         }
+        // A plugin the person installed runs from its folder in the handed-over home, read in place.
+        if (deps.builtin && !(await deps.builtin(id).catch(() => false))) {
+          const dir = await externalCodeDir(found.home, id)
+          if (dir) dirs.set(id, dir)
+        }
+        homeConfig.set(id, r.config)
+        configs[id] = settingsOf(id, r.config, leaderSettings())
+        runsWith.set(id, JSON.stringify(configs[id]))
+        deps.seed(id, { secrets: r.secrets, files: r.files, coreConfig: r.coreConfig })
+        seeded.add(id)
+        ok.push(id)
       }
-      // A plugin the person installed runs from its folder in the handed-over home, read in place.
+    }
+    // Plugins that sign in on this machine: no home is read and nothing is seeded, so each credential
+    // reader finds only this server's own files, which start empty.
+    for (const id of own) {
       if (deps.builtin && !(await deps.builtin(id).catch(() => false))) {
-        const dir = await externalCodeDir(found.home, id)
-        if (dir) dirs.set(id, dir)
+        const dir = await (deps.ownCodeDir ?? ((pid: string) => externalCodeDir(ownHome(), pid)))(id).catch(() => null)
+        if (!dir) { refused[id] = OWN_CODE_MISSING; continue }
+        dirs.set(id, dir)
       }
-      homeConfig.set(id, r.config)
-      configs[id] = settingsOf(id, r.config, leaderSettings())
+      configs[id] = ownSettingsOf(id)
       runsWith.set(id, JSON.stringify(configs[id]))
-      deps.seed(id, { secrets: r.secrets, files: r.files, coreConfig: r.coreConfig })
-      seeded.add(id)
       ok.push(id)
     }
     if (ok.length > 0) {
@@ -198,17 +232,31 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
       const known = new Set(deps.records().map((r) => r.id))
       for (const id of ok) if (!known.has(id) && !refused[id]) refused[id] = NOT_FOUND
     }
-    deps.log('info', 'plugin backends: loaded', { ids, refused })
+    appliedList = [...wanted].sort()
+    deps.log('info', 'plugin backends: loaded', { ids, own, refused })
+  }
+
+  /** What a plugin that signs in here runs with: the leader's settings only (none from an older leader: none). */
+  function ownSettingsOf(id: string): Record<string, unknown> {
+    const { enabled: _on, ...given } = leaderSettings()?.[id] ?? {}
+    return withoutConfigKeys(given, deps.credentialKeys?.(id) ?? [])
+  }
+
+  /** This server's own data dir (where its own `plugins/<id>` folders are). */
+  function ownHome(): string {
+    return deps.ownHome?.() ?? WALNUT_HOME
   }
 
   async function lookOnce(): Promise<void> {
     const named = deps.named()
+    const ownNamed = deps.ownNamed?.()
     const ids = backendIdList(Array.isArray(named) ? named : [])
+    const own = backendIdList(Array.isArray(ownNamed) ? ownNamed : []).filter((id) => !ids.includes(id))
     const found: HandedOverHome = ids.length ? await findHome(deps.walnutId) : { why: 'none is named' }
-    const key = JSON.stringify({ ids, home: 'home' in found ? found.home : null })
+    const key = JSON.stringify({ ids, own, home: 'home' in found ? found.home : null })
     if (key !== lastKey) {
       lastKey = key
-      await apply(ids, found)
+      await apply(ids, own, found)
     } else {
       // The same plugins and home: a settings change on the leader reaches the loaded ones live.
       const leader = leaderSettings()
@@ -220,10 +268,19 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
         runsWith.set(id, text)
         try { deps.applySettings?.(id, next) } catch (err) { deps.log('warn', 'plugin backends: new settings not applied', { pluginId: id, error: String(err) }) }
       }
+      for (const id of ownWanted) {
+        if (refused[id]) continue
+        const next = ownSettingsOf(id)
+        const text = JSON.stringify(next)
+        if (runsWith.get(id) === text) continue
+        runsWith.set(id, text)
+        try { deps.applySettings?.(id, next) } catch (err) { deps.log('warn', 'plugin backends: new settings not applied', { pluginId: id, error: String(err) }) }
+      }
     }
-    // Any state: a credential written here stays in the report (the leader keeps it for good).
+    // Any state: a credential written here stays in the report (the leader keeps it for good). A plugin
+    // that signs in here has no older copy anywhere, so nothing it writes makes the leader's the older one.
     for (const id of wanted) {
-      if (wrote.has(id)) continue
+      if (ownWanted.has(id) || wrote.has(id)) continue
       if (await deps.wroteSecret(id).catch(() => false)) wrote.add(id)
     }
   }
@@ -251,8 +308,9 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
         const why = refused[id]
         const r = records.get(id)
         const secret = wrote.has(id) ? { wroteSecret: true as const } : {}
-        if (!why && r?.state === 'active') out[id] = { state: 'live', ...secret, ...(loadedAt ? { loadedAt } : {}) }
-        else out[id] = { state: 'not-loaded', why: why ?? r?.error ?? r?.reason ?? `its backend is ${r?.state ?? 'loading'}`, ...secret }
+        const mode = ownWanted.has(id) ? { own: true as const } : {}
+        if (!why && r?.state === 'active') out[id] = { state: 'live', ...mode, ...secret, ...(loadedAt ? { loadedAt } : {}) }
+        else out[id] = { state: 'not-loaded', why: why ?? r?.error ?? r?.reason ?? `its backend is ${r?.state ?? 'loading'}`, ...mode, ...secret }
       }
       return out
   }
@@ -261,6 +319,7 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     look,
     report,
     runs: (pluginId) => report()?.[pluginId]?.state === 'live',
+    applied: () => (appliedList ? [...appliedList] : null),
     async stop() {
       stopped = true
       clearInterval(timer)

@@ -39,9 +39,9 @@ describe('Automatic places a plugin on the machine that led before when it belon
     expect([...await automaticBackendHosts(on, 'home-mac', d)]).toEqual([['calendar', 'home-mac']])
     expect([...await readPlacedBackends(on, { placeable, formerLeader: () => 'home-mac', deps: d })]).toEqual([['calendar', 'home-mac']])
     // The one rule, as the UI reads it too: the same host, marked automatic; a pick of it is no automatic.
-    expect(backendPlaceOf('calendar', { experimentOn: true, formerLeader: 'home-mac', runOn: undefined, placeable: true, automatic: 'home-mac' })).toEqual({ host: 'home-mac', automatic: true })
-    expect(backendPlaceOf('calendar', { experimentOn: true, formerLeader: 'home-mac', runOn: '__local__', placeable: true, automatic: 'home-mac' })).toEqual({ host: 'home-mac', automatic: true })
-    expect(backendPlaceOf('calendar', { experimentOn: true, formerLeader: 'home-mac', runOn: 'home-mac', placeable: true, automatic: null })).toEqual({ host: 'home-mac', automatic: false })
+    expect(backendPlaceOf('calendar', { experimentOn: true, formerLeader: 'home-mac', runOn: undefined, placeable: true, automatic: 'home-mac' })).toEqual({ host: 'home-mac', automatic: true, mode: 'home' })
+    expect(backendPlaceOf('calendar', { experimentOn: true, formerLeader: 'home-mac', runOn: '__local__', placeable: true, automatic: 'home-mac' })).toEqual({ host: 'home-mac', automatic: true, mode: 'home' })
+    expect(backendPlaceOf('calendar', { experimentOn: true, formerLeader: 'home-mac', runOn: 'home-mac', placeable: true, automatic: null })).toEqual({ host: 'home-mac', automatic: false, mode: 'home' })
     // The host's spec names it with the picked ones, sorted.
     expect(backendsPlacedOn('home-mac', { experimentOn: true, formerLeader: 'home-mac', runOn: { jira: { run_on: 'home-mac' } }, placeable, automatic: new Map([['calendar', 'home-mac']]) })).toEqual(['calendar', 'jira'])
   })
@@ -75,14 +75,14 @@ describe('Automatic places a plugin on the machine that led before when it belon
 })
 
 describe('Automatic never places on any other machine', () => {
-  it('a Mac that is not the machine that led before is never chosen by itself; a pick of another machine places nothing', async () => {
+  it('a Mac that is not the machine that led before is never chosen by itself; only a pick of it places the plugin there, with its own sign-in', async () => {
     // The machine before is a Linux box too: Calendar fits only the other Mac, which no one picked.
     const d = deps({ __local__: LINUX, 'old-linux': LINUX, 'other-mac': MAC })
     expect((await automaticBackendHosts(on, 'old-linux', d)).size).toBe(0)
     expect(d.read.mock.calls.map(([h]) => h).sort()).toEqual(['__local__', 'old-linux'])
     // Even an answer naming another machine is not taken, nor a pick of one.
     expect(backendPlaceOf('calendar', { experimentOn: true, formerLeader: 'old-linux', runOn: undefined, placeable: true, automatic: 'other-mac' })).toEqual({ host: null, automatic: false })
-    expect(backendPlaceOf('calendar', { experimentOn: true, formerLeader: 'home-mac', runOn: 'other-mac', placeable: true, automatic: 'home-mac' })).toEqual({ host: null, automatic: false })
+    expect(backendPlaceOf('calendar', { experimentOn: true, formerLeader: 'home-mac', runOn: 'other-mac', placeable: true, automatic: 'home-mac' })).toEqual({ host: 'other-mac', automatic: false, mode: 'own' })
     expect(backendsPlacedOn('other-mac', { experimentOn: true, formerLeader: 'home-mac', runOn: undefined, placeable, automatic: new Map([['calendar', 'home-mac']]) })).toEqual([])
     // The machine before has not reported its system yet: not a yes.
     expect((await automaticBackendHosts(on, 'home-mac', deps({ __local__: LINUX, 'home-mac': null }))).size).toBe(0)

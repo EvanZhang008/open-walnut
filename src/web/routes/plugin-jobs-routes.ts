@@ -44,20 +44,27 @@ function answerError(req: Request, res: Response, error: unknown): void {
  * What a "Runs on" choice means for a plugin's backend while the experiment plugin_backend_on_host
  * is on: null when it places no backend (the experiment off, `local`, a plugin the person installed
  * that declares jobs, whose choice moves only its jobs), else taken (with the words for a placement
- * on the machine that led before), or refused with why (another machine; back here after it wrote a
- * newer credential there). Nothing is copied either way.
+ * on another machine), or refused with why (a machine without what the plugin needs; a plugin that
+ * cannot run there; back here after it wrote a newer credential on the machine that led before).
+ * Any machine of Walnut's that has what the plugin needs can be picked. The machine that led before
+ * keeps its handed-over sign-in; any other starts with none, and the person signs in there. Nothing
+ * is copied either way. `group`: the plugins that move with it (a plugin and what it depends on).
  */
-async function backendPlacement(pluginId: string, runOn: string, config: { hosts?: Record<string, { label?: string }> } & BackendPlacementConfig): Promise<{ ok: true; receipt?: BackendReceipt } | { ok: false; why: string } | null> {
+async function backendPlacement(pluginId: string, runOn: string, config: { hosts?: Record<string, { label?: string }> } & BackendPlacementConfig): Promise<{ ok: true; receipt?: BackendReceipt; group?: string[] } | { ok: false; why: string } | null> {
   const { backendExperimentOn } = await import('../../core/plugins/backend-runner.js')
   if (!backendExperimentOn(config) || pluginId === 'local') return null
-  const [{ registry }, { pluginBackendPlaceable, pluginBackendPlacementRefusal, getPluginLifecycleRecords }, { checkBackendPlacement, moveBackRefusal }, { formerLeaderHost }, { pluginBackendWroteSecretOn }] = await Promise.all([
+  const [{ registry }, loader, { checkBackendPlacement, moveBackRefusal, placementModeOn }, { formerLeaderHost }, { pluginBackendWroteSecretOn }] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'),
     import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'), import('../../core/plugins/backend-elsewhere.js'),
   ])
-  // A plugin whose choice is about its backend but that cannot run elsewhere yet (a credential place
+  const { pluginBackendPlacementRefusal, getPluginLifecycleRecords } = loader
+  const former = formerLeaderHost()
+  const toLeader = !runOn || runOn === '__local__'
+  const mode = toLeader ? 'home' : placementModeOn(runOn, former)
+  // A plugin whose choice is about its backend but that cannot run there yet (a credential place
   // Walnut does not know, a write to an account the leader does not count): refused with why.
-  const refusal = pluginBackendPlacementRefusal(registry, pluginId)
-  if (!refusal && !pluginBackendPlaceable(registry, pluginId)) return null
+  const refusal = pluginBackendPlacementRefusal(registry, pluginId, mode)
+  if (!refusal && !loader.pluginBackendPlaceable(registry, pluginId, mode)) return null
   const record = getPluginLifecycleRecords(registry).find((r) => r.id === pluginId)
   const name = record?.name ?? pluginId
   // Whether it does its work here until that machine does, read as the row reads it (the view's
@@ -69,8 +76,8 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   const facts = read && read !== 'late' ? read.facts : null
   const runsHere = facts ? facts.runsNow === '__local__' && facts.readable : null
   const label = runOn ? config.hosts?.[runOn]?.label : undefined
-  const former = formerLeaderHost()
-  const check = checkBackendPlacement({ pluginName: name, host: runOn, ...(label ? { hostLabel: label } : {}), formerLeader: former })
+  const misfit = toLeader ? null : await (await import('./plugin-runs-on-route.js')).hostMisfitOf(pluginId, runOn)
+  const check = checkBackendPlacement({ pluginName: name, host: runOn, ...(label ? { hostLabel: label } : {}), formerLeader: former, ...(misfit ? { misfit } : {}) })
   if (!check.ok) return check
   // Automatic (no pick, or a pick of this machine, which counts as one) for a plugin that belongs on
   // the machine that led before by what it needs: it goes there, as a pick of it would
@@ -80,14 +87,25 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
     const auto = (await automaticBackendHosts(config, former)).get(pluginId)
     if (auto) return { ok: true, receipt: await receiptOf(name, pluginId, auto, config, { runsHere, automatic: runOn === '__local__' ? 'this-machine' : 'none' }) }
   }
-  if (check.where === 'former-leader' && refusal) {
+  if (check.where !== 'leader' && refusal) {
     return { ok: false, why: `${name} cannot run on ${label?.trim() || check.host}: ${refusal.replace(/\.$/, '')}. Nothing was copied.` }
+  }
+  // The plugins it depends on, or that depend on it, move with it: each must be placeable there too.
+  const group = loader.pluginPlacementGroup(registry, pluginId)
+  if (check.where !== 'leader') {
+    for (const other of group) {
+      if (other === pluginId) continue
+      const why = pluginBackendPlacementRefusal(registry, other, mode)
+      const otherName = getPluginLifecycleRecords(registry).find((r) => r.id === other)?.name ?? other
+      if (why) return { ok: false, why: `${name} cannot run on ${label?.trim() || check.host}: it runs with ${otherName}, and ${otherName} cannot run there: ${why.replace(/\.$/, '')}. Nothing was copied.` }
+    }
   }
   // Back to the leader, after it wrote a credential of its own there: refused, nothing copied.
   const wroteOn = check.where === 'leader' ? pluginBackendWroteSecretOn(pluginId) : null
   if (wroteOn) return { ok: false, why: moveBackRefusal(name, config.hosts?.[wroteOn]?.label?.trim() || wroteOn) }
-  if (check.where !== 'former-leader') return { ok: true }
-  return { ok: true, receipt: await receiptOf(name, pluginId, check.host, config, { runsHere }) }
+  if (check.where === 'leader') return { ok: true, ...(group.length > 1 ? { group } : {}) }
+  const together = group.length > 1 ? group.filter((id) => id !== pluginId).map((id) => getPluginLifecycleRecords(registry).find((r) => r.id === id)?.name ?? id) : []
+  return { ok: true, group, receipt: await receiptOf(name, pluginId, check.host, config, { runsHere, ...(mode === 'own' ? { own: true } : {}), ...(together.length ? { together } : {}) }) }
 }
 
 /** Tests: how a receipt reads the facts (null: the row's own read, within 2 s). */
@@ -97,7 +115,7 @@ export function _setReceiptFactsReaderForTest(fn: typeof readReceiptFacts): void
 }
 
 /** The receipt of a placement on `host`, by where the plugin stands there now (backend-placement.ts placementReceipt). */
-async function receiptOf(name: string, pluginId: string, host: string, config: { hosts?: Record<string, { label?: string }> }, o: { runsHere: boolean | null; automatic?: 'none' | 'this-machine' }): Promise<BackendReceipt> {
+async function receiptOf(name: string, pluginId: string, host: string, config: { hosts?: Record<string, { label?: string }> }, o: { runsHere: boolean | null; automatic?: 'none' | 'this-machine'; own?: true; together?: string[] }): Promise<BackendReceipt> {
   const [{ placementReceipt, placedNowOf }, { peekHostServerViews }] = await Promise.all([
     import('../../core/plugins/backend-placement.js'), import('../../core/host-server/index.js'),
   ])
@@ -158,14 +176,15 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
           return
         }
       }
-      // With the experiment plugin_backend_on_host, a built-in plugin's "Runs on" places its backend:
-      // only here or on the machine that led before the switch (plugins/backend-placement.ts).
+      // With the experiment plugin_backend_on_host, a plugin's "Runs on" places its backend: on any
+      // machine of Walnut's that has what it needs (plugins/backend-placement.ts).
       const backend = await backendPlacement(pluginId, runOn, config)
       if (backend && !backend.ok) {
         res.status(400).json({ error: backend.why, code: 'backend_placement_refused' })
         return
       }
-      await setPluginJobsRunOn(pluginId, runOn)
+      // A plugin and what it depends on move together (a dependency left on another machine would not start).
+      for (const id of new Set([pluginId, ...(backend?.ok ? backend.group ?? [] : [])])) await setPluginJobsRunOn(id, runOn)
       const { emitConfigChanged } = await import('../../core/config-broadcast.js')
       // The whole config, as every writer sends it: a client takes the payload as its config.
       emitConfigChanged(await getConfig(), ['web-ui'], { source: 'api' })

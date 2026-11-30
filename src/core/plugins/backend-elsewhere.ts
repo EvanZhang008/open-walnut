@@ -16,6 +16,8 @@ export interface PluginBackendAnswers {
   elsewhere(pluginId: string): string | null
   /** The host `pluginId`'s backend runs on now (held here), or null. */
   heldOn(pluginId: string): string | null
+  /** Whether `hostKey`'s spec may name `pluginId` now (absent: always); backend-handover.ts. */
+  namesOn?(pluginId: string, hostKey: string): boolean
 }
 
 let answers: PluginBackendAnswers | null = null
@@ -51,6 +53,16 @@ function safeRecordHold(pluginId: string): string | null {
 /** The host `pluginId`'s backend runs on now, or null when this server runs it. */
 export function pluginBackendHeldOn(pluginId: string): string | null {
   return ask((a) => a.heldOn(pluginId))
+}
+
+/**
+ * Whether `hostKey`'s spec may name `pluginId` now. Always, but for a plugin whose handover must not
+ * overlap (an installed one, backend-handover.ts): the runner says, and with no runner none is named
+ * (the runner's first look sends the spec again).
+ */
+export function pluginBackendNamedOn(pluginId: string, hostKey: string): boolean {
+  if (!answers) return false
+  try { return answers.namesOn ? answers.namesOn(pluginId, hostKey) : true } catch { return false }
 }
 
 /**

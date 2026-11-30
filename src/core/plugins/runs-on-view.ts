@@ -6,9 +6,9 @@
  *
  * One rule with the server's own: a machine is offered only when the "Runs on" write would take it
  * (plugin-jobs-routes.ts backendPlacement: with the experiment on, a plugin whose choice moves its
- * backend goes only to the machine that led before the switch, where its settings and sign-in
- * already are; nothing is ever copied), and only when it has what the plugin needs
- * (plugin-placement.ts). Where it is placed and runs is the runner's own answer (backend-runner.ts
+ * backend goes to any machine that has what the plugin needs. The machine that led before keeps the
+ * plugin's settings and sign-in in its handed-over home; any other starts with none and the person
+ * signs in there. Nothing is ever copied). Where it is placed and runs is the runner's own answer (backend-runner.ts
  * whereBackendRuns), and where Automatic puts it the runner's rule too (automaticBackendHosts), so
  * the row never says a machine runs it while this server still does. Walnut's own machine has no row: picking it is Automatic
  * (config-manager.ts setPluginJobsRunOn clears the choice).
@@ -16,7 +16,7 @@
  * Every sentence the row, its menu and the plugin's own rows (Calendar's Accounts) show is here.
  */
 import { missingRequires } from './plugin-requires.js'
-import { settingsNotThereWords, type PlacedNow } from './backend-placement.js'
+import { signInOnWords, type PlacedNow } from './backend-placement.js'
 
 export const RUNS_ON_LOCAL = '__local__'
 
@@ -44,8 +44,14 @@ export interface RunsOnInput {
   experimentOn: boolean
   /** The choice moves the plugin's backend (a built-in plugin, or one installed with no jobs); else only its jobs. */
   movesBackend: boolean
-  /** Why its backend cannot run on another machine in this version (integration-loader.ts pluginBackendPlacementRefusal), or null. */
+  /** Why its backend cannot run on the machine that led before (integration-loader.ts pluginBackendPlacementRefusal), or null. */
   refusal: string | null
+  /** Why it cannot run on any other machine, with a sign-in of its own there (the same read, `own` mode), or null. Absent: as `refusal`. */
+  ownRefusal?: string | null
+  /** Its backend is placed on a machine other than the one that led before: it signs in on that machine alone. */
+  placedOwn?: boolean
+  /** Nothing counts what it sends (a plugin the person installed): its handover stops it on one machine before it starts on the other. */
+  strict?: boolean
   /** The host its backend is placed on now (backend-runner.ts whereBackendRuns), or null: Walnut's own machine. */
   placedOn: string | null
   /** Where Automatic places its backend (backend-runner.ts automaticBackendHosts): the machine that led before, or null: here. */
@@ -124,6 +130,12 @@ export interface RunsOnView {
    * what it needs); `actionTitle`: what that key does, for its tip and a screen reader.
    */
   hold: { host: string; label: string; words: string; action: string | null; actionTitle: string } | null
+  /**
+   * It runs on a machine that never held its sign-in (nothing is copied there): the sign-in on that
+   * machine is its own and starts empty. `words` is what the plugin's own Accounts row says; `more`,
+   * the detail. Absent when it runs where it holds its sign-in, or nowhere else (a view with the experiment off has none).
+   */
+  signIn?: { host: string; label: string; words: string; more: string }
   /** A line under the menu's rows: why Walnut's own machine has no row, when it lacks what it needs. */
   menuNote: string | null
   facts: RunsOnFacts
@@ -188,8 +200,11 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const lacksHere = local ? missingRequires(requires, local.tags).filter((w) => !notReported(local, w)) : []
   const whichLocalLacks = lacksHere.length ? `which ${localLabel} lacks` : `which ${localLabel} has not said it has`
   const placesBackend = input.experimentOn && input.movesBackend
-  // The write's own rule (plugin-jobs-routes.ts backendPlacement) for a machine other than this one.
-  const accepted = (key: string) => !placesBackend || (!input.refusal && key === input.formerLeader)
+  // The write's own rule (plugin-jobs-routes.ts backendPlacement) for a machine other than this one:
+  // the machine that led before holds the plugin's sign-in; any other starts with none.
+  const refusalFor = (key: string) => (key === input.formerLeader ? input.refusal : input.ownRefusal === undefined ? input.refusal : input.ownRefusal)
+  const accepted = (key: string) => !placesBackend || !refusalFor(key)
+
   // The hold outlives the experiment (backend-record.ts): a plugin it holds runs only there.
   const held = input.heldBy
 
@@ -200,6 +215,9 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   const pickable = remote.filter((h) => fits(h) && accepted(h.key))
   const fitting = remote.filter((h) => fits(h))
 
+  // Placed on a machine that never held its sign-in: it signs in there alone (nothing is copied).
+  const ownedHere = (host: string | null): string | null => (placesBackend && input.placedOwn && host && host !== RUNS_ON_LOCAL && host === input.placedOn ? host : null)
+
   let state: RunsOnState
   let help: string
   let tone: 'warning' | null = null
@@ -207,15 +225,15 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   if (chosen) {
     if (runsOn === chosen && works) {
       state = 'chosen'
-      help = `Runs on ${labelOf(chosen)}, as you chose. It stays there if Walnut moves.`
+      help = `Runs on ${labelOf(chosen)}, as you chose. It stays there if Walnut moves.${ownedHere(chosen) ? ` ${signInOnWords(labelOf(chosen))}.` : ''}${placesBackend && input.strict && chosen !== RUNS_ON_LOCAL ? ' It stops on one machine before it starts on the other.' : ''}`
     } else {
       state = 'misfit'
       tone = 'warning'
       const h = byKey.get(chosen)
       const why = !h ? 'which is not one of Walnut\'s machines'
         : !fits(h) ? `which ${missingRequires(requires, h.tags).some((w) => notReported(h, w)) ? `has not said it has ${needs}` : `lacks ${needs}`}`
-          : placesBackend && input.refusal ? `but ${name} runs only where Walnut runs in this version`
-            : `but ${settingsNotThereWords(name)}`
+          : placesBackend && refusalFor(chosen) ? `but ${name} runs only where Walnut runs in this version`
+            : `but ${name} cannot run there`
       help = `Set to run on ${labelOf(chosen)}, ${why}: choose another machine.`
       needsLine = requires.length ? `Needs ${aMachineWith(requires)}: choose another machine under Runs on.` : null
     }
@@ -239,10 +257,8 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       needsLine = `Needs ${aMachineWith(requires)}: choose one under Runs on first.`
     } else if (fitting.length > 0) {
       state = 'none'
-      help = input.refusal
-        ? `${lead} ${name} runs only where Walnut runs in this version.`
-        : `${lead} ${fitting.length === 1 ? `${fitting[0]!.label} has it` : `${fitting.length} machines have it`}, but ${settingsNotThereWords(name)}.`
-      needsLine = `Needs ${aMachineWith(requires)} that holds ${name}'s settings and sign-in.`
+      help = `${lead} ${name} runs only where Walnut runs in this version.`
+      needsLine = `Needs ${aMachineWith(requires)}, and ${name} cannot run on one yet.`
     } else {
       state = 'none'
       help = `Needs ${needs}, and no machine Walnut knows has it. ${addOne(requires)}`
@@ -282,6 +298,13 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   // The key is named by what it does (POST .../backend/sign-in-here: it lifts the hold and runs the
   // plugin here with this machine's own, older sign-in; it starts no sign-in). Where the plugin stays
   // there anyway, the key would change nothing the person sees, so the line only says why it stays.
+  const ownHost = ownedHere(placedElsewhere)
+  const signIn = ownHost ? {
+    host: ownHost,
+    label: labelOf(ownHost),
+    words: signInOnWords(labelOf(ownHost)),
+    more: `${name} signs in on ${labelOf(ownHost)} with that machine's own sign-in, which starts empty: nothing is copied there. If it moves back here, it uses this machine's own sign-in.`,
+  } : null
   const hold = held ? {
     host: held,
     label: labelOf(held),
@@ -319,13 +342,14 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     let enabled = false
     if (silent.length && silent.length === missing.length) detail = `Has not said yet whether it has ${listWords(silent)}`
     else if (missing.length) detail = `${os ? `${os}: ` : ''}needs ${listWords(missing)}`
-    else if (placesBackend && input.refusal) detail = `${os ? `${os}: ` : ''}${name} runs only where Walnut runs in this version`
-    else if (!accepted(h.key)) detail = `${os ? `${os}: ` : ''}${settingsNotThereWords(name)}`
+    else if (!accepted(h.key)) detail = `${os ? `${os}: ` : ''}${name} runs only where Walnut runs in this version`
     else {
       enabled = true
+      // Nothing counts what an installed plugin sends: it stops on one machine before it starts on the other.
+      const gap = placesBackend && input.strict ? '. Stops on its machine first' : ''
       detail = picked
         ? `${h.key !== placedElsewhere || input.liveThere ? 'In use: ' : ''}${os ? `${os}. ` : ''}Stays here if Walnut moves`
-        : `${os ? `${os}. ` : ''}Keeps ${name} here if Walnut moves`
+        : `${os ? `${os}. ` : ''}Keeps ${name} here if Walnut moves${gap}`
     }
     options.push({ key: h.key, name: h.label, detail, enabled, picked, dot: enabled ? (h.connected ? 'on' : 'off') : null })
   }
@@ -367,6 +391,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     options,
     away,
     hold,
+    ...(signIn ? { signIn } : {}),
     menuNote,
     facts,
     needs: needsLine,

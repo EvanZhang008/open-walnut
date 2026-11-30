@@ -109,7 +109,13 @@ export interface HostServerSettings {
    * plugins/backend-placement.ts backendsPlacedOn): sorted, deduplicated, absent when none.
    */
   pluginBackends?: string[]
-  /** The leader's settings of each of them, without `enabled` and without any credential key (backend-runner.ts). */
+  /**
+   * The built-in or installed plugins whose backend this host's replica runs with that machine's own
+   * sign-in only, none read from a handed-over home (any machine but the one that led before:
+   * plugins/backend-placement.ts backendsOwnPlacedOn): sorted, deduplicated, absent when none.
+   */
+  pluginBackendsOwn?: string[]
+  /** The leader's settings of each of them (both lists), without `enabled` and without any credential key (backend-runner.ts). */
   pluginBackendSettings?: Record<string, Record<string, unknown>>
 }
 
@@ -144,6 +150,8 @@ export interface HostServerView {
     capabilities?: string[]
     /** Per placed plugin, whether its backend runs there (replica/plugin-backends.ts; capability plugin-backends only). */
     pluginBackends?: Record<string, PluginBackendReport>
+    /** The plugins its last applied list named (both lists), once that apply finished: what the leader confirms a stop by (plugins/backend-handover.ts). */
+    pluginBackendsApplied?: string[]
   } | null
   /**
    * The reported tunnel's `since` on this computer's clock (the host's clock may differ): its
