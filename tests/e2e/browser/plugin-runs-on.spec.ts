@@ -48,6 +48,9 @@ function viewOf(over: Partial<RunsOnInput> = {}): RunsOnView {
 /** A machine for the long lists (a menu capped by the window's height). */
 const macNamed = (i: number): RunsOnHost => ({ key: `mac-${i}`, label: `Studio Mac ${i}`, local: false, os: 'macos', tags: ['macos'], unknown: [], connected: i % 2 === 0 })
 
+const LONG_LEFT = 'The Mac mini in the back office upstairs, left desk'
+const LONG_RIGHT = 'The Mac mini in the back office upstairs, right desk'
+
 const STATES = {
   /** 1b: Automatic, placed on Home Mac, where Walnut ran before it moved. */
   automatic: () => viewOf(),
@@ -70,8 +73,8 @@ const STATES = {
   signedIn: () => viewOf({ plugin: { ...calendar, requires: [] }, placedOn: null, automaticOn: null }),
   /** A long list: Automatic and twelve Macs. */
   many: () => viewOf({ hosts: [cloudBox, homeMac, ...Array.from({ length: 12 }, (_, i) => macNamed(i + 1)), homePc] }),
-  /** A machine whose name is long. */
-  longName: () => viewOf({ chosen: 'home-mac', hosts: [cloudBox, { ...homeMac, label: 'The Mac mini in the back office upstairs' }, homePc] }),
+  /** Two machines whose long names differ only at their end. */
+  longName: () => viewOf({ chosen: 'home-mac', hosts: [cloudBox, { ...homeMac, label: LONG_LEFT }, { ...homeMac, key: 'office-mac', label: LONG_RIGHT }, homePc] }),
   /** 1d: IMAP Mail, which cannot be placed in this version. */
   imap: () => viewOf({ plugin: { id: 'mail-imap', name: 'IMAP Mail', requires: [], hasBackend: true, hasJobs: false }, refusal: 'Its writes to your accounts cannot run on another machine yet', placedOn: null, automaticOn: null }),
 } satisfies Record<string, () => RunsOnView>
@@ -174,6 +177,30 @@ async function shot(page: Page, what: Locator, name: string): Promise<void> {
   await page.setViewportSize({ width: 1280, height: 800 })
   await what.scrollIntoViewIfNeeded()
   await what.screenshot({ path: path.join(SHOTS, `${name}-1280.png`) })
+  await page.setViewportSize({ width: 1512, height: 920 })
+}
+
+/**
+ * A picture of `what` with the hover tip `show` brings up, the tip whole inside it (review round 3:
+ * the tips were cut by the picture's edge), at each width.
+ */
+async function shotWithTip(page: Page, what: Locator, name: string, show: () => Promise<void>, widths: readonly (1512 | 1280)[] = [1512, 1280]): Promise<void> {
+  for (const width of widths) {
+    const height = width === 1512 ? 920 : 800
+    await page.setViewportSize({ width, height })
+    await what.scrollIntoViewIfNeeded()
+    await show()
+    const tip = page.getByTestId('hover-tip')
+    await expect(tip).toBeVisible()
+    await page.waitForTimeout(200)
+    const a = (await what.boundingBox())!
+    const b = (await tip.boundingBox())!
+    const x = Math.max(0, Math.min(a.x, b.x) - 8)
+    const y = Math.max(0, Math.min(a.y, b.y) - 8)
+    const right = Math.min(width, Math.max(a.x + a.width, b.x + b.width) + 8)
+    const bottom = Math.min(height, Math.max(a.y + a.height, b.y + b.height) + 8)
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${width}.png`), clip: { x, y, width: right - x, height: bottom - y } })
+  }
   await page.setViewportSize({ width: 1512, height: 920 })
 }
 
@@ -320,13 +347,26 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   // As on a real Linux leader: Calendar runs here meanwhile but reads nothing (review round 2, blocker 1).
   const fake = await fakeRunsOn(page, 'calendar', STATES.awayHere())
   const writes = calendarWrites(page)
-  // Hiding is Walnut's own setting: it is sent, and answered here so the fixture's config stays as it is.
+  // Hiding is Walnut's own setting: it is sent by its id alone (an event's, a calendar's), and answered
+  // here so the fixture's config stays as it is.
   const hides: string[] = []
-  await page.route(/\/api\/calendar\/events\/[^/]+\/visibility$/, async (route) => {
-    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-2)!)
+  const calendarsHidden = new Map<string, boolean>()
+  await page.route(/\/api\/calendar\/(events|calendars)\/[^/]+\/visibility$/, async (route) => {
+    const parts = new URL(route.request().url()).pathname.split('/')
+    const id = decodeURIComponent(parts.at(-2)!)
     const { hidden } = route.request().postDataJSON() as { hidden: boolean }
-    hides.push(`${id}:${hidden}`)
+    hides.push(`${parts.at(-3) === 'calendars' ? 'calendar ' : ''}${id}:${hidden}`)
+    if (parts.at(-3) === 'calendars') calendarsHidden.set(id, hidden)
     await json(route, { id, hidden, changed: true })
+  })
+  // The fixture's own reads, as a server that took those calendar hides answers them.
+  await page.route(/\/api\/calendar\/(sources|events)(\?|$)/, async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const res = await route.fetch()
+    const body = await res.json() as { calendars?: Array<{ id: string; hidden?: boolean }>; events?: Array<{ calendarId: string }> }
+    if (body.calendars) body.calendars = body.calendars.map((c) => (calendarsHidden.has(c.id) ? { ...c, hidden: calendarsHidden.get(c.id) } : c))
+    if (body.events) body.events = body.events.filter((e) => calendarsHidden.get(e.calendarId) !== true)
+    await route.fulfill({ response: res, json: body })
   })
   await openApps(page)
   await openPluginDetail(page, 'calendar')
@@ -363,10 +403,13 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   // Every key of the mail calendars rests too: adding or removing one, a sign-in (review, M4 a).
   const mailKeys = page.getByTestId('calendar-mail-accounts').locator('button.btn')
   for (const k of await mailKeys.all()) await expect(k).toHaveAttribute('aria-disabled', 'true')
-  // The accounts row says the same fact as the Runs on row: the machine that reads them is away.
-  await expect(page.getByTestId('calendar-enabled-row')).toContainText('Home Mac is not answering.')
+  // The accounts row names the machine that reads them; the Machine row above says once that it is
+  // away, and the accounts do not say it again (review round 3: one reason, once per page).
+  await expect(page.getByTestId('calendar-enabled-row')).toContainText('on Home Mac.')
+  await expect(page.getByTestId('calendar-enabled-row')).not.toContainText('not answering')
   await expect(page.getByTestId('calendar-enabled-row')).not.toContainText('this machine')
-  await shot(page, page.getByTestId('plugin-core-sections-calendar'), '2d-away-accounts')
+  await expect(page.getByTestId('plugin-detail').getByText('Home Mac is not answering.', { exact: true })).toHaveCount(1)
+  await shotWithTip(page, page.getByTestId('plugin-core-sections-calendar'), '2d-away-accounts', async () => { await select.blur(); await select.focus() })
 
   // 2b: the Calendar page: the status on the toolbar, one sentence with a dot.
   await page.click('a[href="/calendar"]')
@@ -424,7 +467,7 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   await expect(page.getByTestId('hover-tip')).toHaveText('Needs Home Mac, which is not answering')
   await del.click({ force: true })
   await expect(popover).toBeVisible()
-  await popover.screenshot({ path: path.join(SHOTS, '2b-popover-1512.png') })
+  await shotWithTip(page, popover, '2b-popover', async () => { await del.hover() }, [1512])
   await page.keyboard.press('Escape')
   await expect(popover).toHaveCount(0)
 
@@ -458,33 +501,116 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
     await expect(ctx).toBeVisible()
     if (width === 1280) { await ctx.screenshot({ path: path.join(SHOTS, '2b-context-menu-1280.png') }); await page.keyboard.press('Escape') }
   }
-  // Hide event: sent, and the event leaves the grid.
+  // An event whose delete would tell its organizer: while Delete rests, its warning goes and what Hide
+  // does stays (review round 3).
+  await page.keyboard.press('Escape')
+  await expect(ctx).toHaveCount(0)
+  const invited = page.locator('.cal-day-col .cal-chip[data-item-id="event:ev-e2e-invited-series#1770000000"]').first()
+  await invited.scrollIntoViewIfNeeded()
+  await invited.click({ button: 'right' })
+  await expect(ctx.getByText('Hide leaves the source unchanged.', { exact: true })).toBeVisible()
+  await expect(ctx.getByText(/may notify the organizer/)).toHaveCount(0)
+  await ctx.screenshot({ path: path.join(SHOTS, '2b-context-menu-invited-1512.png') })
+  await page.keyboard.press('Escape')
+  await chip.scrollIntoViewIfNeeded()
+  await chip.click({ button: 'right' })
+  await expect(ctx).toBeVisible()
+
+  // Hide event: sent by its id, and the event leaves the grid.
   await ctx.locator('[data-menu-key="hide-event"]').click()
   await expect.poll(() => hides).toEqual(['ev-e2e-brief:true'])
   await expect(chip).toHaveCount(0)
 
-  // The calendars list: showing or hiding a calendar works too.
+  // Hide calendar, from another event's menu: that one calendar by its id, and its events go.
+  const errand = page.locator('.cal-day-col .cal-chip[data-item-id="event:ev-e2e-errand"]').first()
+  await errand.scrollIntoViewIfNeeded()
+  await errand.click({ button: 'right' })
+  await expect(ctx.locator('[data-menu-key="hide-calendar"]')).toBeEnabled()
+  await ctx.locator('[data-menu-key="hide-calendar"]').click()
+  await expect.poll(() => hides).toEqual(['ev-e2e-brief:true', 'calendar cal-personal:true'])
+  await expect(errand).toHaveCount(0)
+  // Shown again from the calendars list: that one id again, and its event is back.
   await page.getByTestId('cal-cals-btn').click()
-  const calRow = page.locator('.cal-cals-row').first()
-  await expect(calRow).toBeVisible()
-  await expect(calRow).not.toHaveAttribute('aria-disabled', 'true')
+  const personal = page.locator('.cal-cals-row', { hasText: 'Personal' })
+  await expect(personal).toHaveAttribute('aria-checked', 'false')
+  await expect(personal).not.toHaveAttribute('aria-disabled', 'true')
+  await personal.click()
+  await expect.poll(() => hides).toEqual(['ev-e2e-brief:true', 'calendar cal-personal:true', 'calendar cal-personal:false'])
   await page.keyboard.press('Escape')
+  await expect(errand).toHaveCount(1)
 
-  // Nothing runs Calendar (held here from boot, Home Mac away): hiding has nothing to save it, so it
-  // rests with the rest and says why.
+  // Nothing runs Calendar (held here from boot, Home Mac away): hiding still works, at once, by its id;
+  // it waits in the page until something runs Calendar, then goes (review round 3, blocker 2).
+  const reads = () => page.waitForResponse((r) => r.url().includes('/api/plugin-runtime/calendar/runs-on'), { timeout: 30_000 })
+  let read = reads()
   fake.view = STATES.away()
-  await page.getByTestId('cal-cals-btn').click()
-  await expect(calRow).toHaveAttribute('aria-disabled', 'true', { timeout: 20_000 })
-  await calRow.hover()
-  await expect(page.getByTestId('hover-tip')).toHaveText('Needs Home Mac, which is not answering')
-  // A press on the resting row (the pointer's, so no wait for it to be enabled) sends nothing.
-  await calRow.click({ force: true })
-  await expect(calRow).toHaveAttribute('aria-checked', 'true')
-  await page.keyboard.press('Escape')
+  await read
+  const review = page.locator('.cal-day-col .cal-chip[data-item-id="event:ev-e2e-review"]').first()
+  await review.scrollIntoViewIfNeeded()
+  await review.click({ button: 'right' })
+  await ctx.locator('[data-menu-key="hide-event"]').click()
+  await expect(review).toHaveCount(0)
+  await errand.click({ button: 'right' })
+  await ctx.locator('[data-menu-key="hide-calendar"]').click()
+  await expect(errand).toHaveCount(0)
+  await page.waitForTimeout(500)
+  expect(hides, 'nothing is sent while nothing runs Calendar').toHaveLength(3)
+  // This server runs Calendar again (meanwhile): what waited goes, each by its id, once.
+  read = reads()
+  fake.view = STATES.awayHere()
+  await read
+  await expect.poll(() => hides.slice(3).sort()).toEqual(['calendar cal-personal:true', 'ev-e2e-review:true'])
+  await expect(review).toHaveCount(0)
+  await expect(errand).toHaveCount(0)
 
-  // No other write reached the calendar: only the one hide, answered here.
+  // No other write reached the calendar: only the hides, answered here.
   expect(writes.filter((w) => !/\/visibility$/.test(w))).toEqual([])
-  expect(hides).toEqual(['ev-e2e-brief:true'])
+  expect(hides).toHaveLength(5)
+})
+
+test('online, then Home Mac away with nothing read, then back: the events on the page stay, with their read time, and are read again (review round 3, blocker 1)', async ({ page }) => {
+  await experiment(page, true)
+  const fake = await fakeRunsOn(page, 'calendar', STATES.automatic())
+  await openApps(page)
+  await page.click('a[href="/calendar"]')
+  const brief = page.locator('.cal-day-col .cal-chip[data-item-id="event:ev-e2e-brief"]').first()
+  await expect(brief).toHaveCount(1, { timeout: 30_000 })
+  await expect(page.getByTestId('cal-away-status')).toHaveCount(0)
+  const shown = await page.locator('.cal-day-col .cal-chip').count()
+
+  // Home Mac goes: this server runs Calendar meanwhile and reads nothing, as a real Linux leader
+  // answers (routes.ts unread: an empty answer that read nothing).
+  let unreadAnswers = 0
+  await page.route(/\/api\/calendar\/events\?/, async (route) => {
+    unreadAnswers += 1
+    await json(route, { events: [], unread: true, sources: [{ id: 'eventkit', available: false, enabled: true, reason: 'unsupported-platform', message: 'needs macOS' }] })
+  })
+  let read = page.waitForResponse((r) => r.url().includes('/api/plugin-runtime/calendar/runs-on'), { timeout: 30_000 })
+  fake.view = STATES.awayHere()
+  await read
+  await expect(page.getByTestId('cal-away-status')).toContainText(/^Home Mac is not answering\. Events as of .+\.$/)
+  // The page reads this week again (past the store's 15 s), as it does on its own: the answer that
+  // read nothing leaves every event where it was, and the read time with them.
+  await page.getByRole('button', { name: 'Next', exact: true }).first().click()
+  await expect(page.getByTestId('cal-away-nothing')).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(16_000)
+  await page.getByRole('button', { name: 'Today', exact: true }).first().click()
+  await expect.poll(() => unreadAnswers).toBeGreaterThanOrEqual(2)
+  await expect(page.locator('.cal-day-col .cal-chip')).toHaveCount(shown)
+  await expect(page.getByTestId('cal-away-status')).toContainText(/Events as of .+\.$/)
+  await expect(page.getByTestId('cal-away-nothing')).toHaveCount(0)
+  await page.locator('.cal-page').screenshot({ path: path.join(SHOTS, '2e-away-kept-1512.png') })
+
+  // Home Mac back: the page reads again by itself, and the status goes.
+  await page.unroute(/\/api\/calendar\/events\?/)
+  const again = page.waitForResponse((r) => /\/api\/calendar\/events\?/.test(r.url()) && r.status() === 200, { timeout: 30_000 })
+  read = page.waitForResponse((r) => r.url().includes('/api/plugin-runtime/calendar/runs-on'), { timeout: 30_000 })
+  fake.view = STATES.automatic()
+  await read
+  await again
+  await expect(page.getByTestId('cal-away-status')).toHaveCount(0)
+  await expect(brief).toHaveCount(1)
+  await page.locator('.cal-page').screenshot({ path: path.join(SHOTS, '2e-back-1512.png') })
 })
 
 test('the hold: the line says where it stays and until when, and the key is named by what it does', async ({ page }) => {
@@ -841,23 +967,43 @@ test('a long list scrolls with the keyboard, fades while more is below, and a lo
     await page.keyboard.press('Escape')
   }
 
-  // A long machine name: the caret stays in the key, after the words, at 1280 and at 390.
+  // Two long machine names that differ only at their end: each shows whole (the key's words wrap, its
+  // caret after them, inside the key), in the key and in the menu, at 1280 and at 390 (review round 3).
   fake.view = STATES.longName()
   await page.keyboard.press('Escape')
   await reopen(page, 'calendar')
-  await expect(key).toHaveText('The Mac mini in the back office upstairs', { timeout: 30_000 })
+  await expect(key).toHaveText(LONG_LEFT, { timeout: 30_000 })
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 })
     await key.scrollIntoViewIfNeeded()
     const fit = await key.evaluate((el) => {
       const k = el.getBoundingClientRect()
       const caret = el.querySelector('.btn-caret')!.getBoundingClientRect()
-      const label = el.querySelector('.btn-label')!.getBoundingClientRect()
-      return { inside: caret.right <= k.right + 0.5 && caret.left >= k.left, after: caret.left - label.right, onScreen: k.right <= window.innerWidth }
+      const labelEl = el.querySelector('.btn-label') as HTMLElement
+      const label = labelEl.getBoundingClientRect()
+      return {
+        inside: caret.right <= k.right + 0.5 && caret.left >= k.left, after: caret.left - label.right, onScreen: k.right <= window.innerWidth,
+        whole: labelEl.scrollWidth <= labelEl.clientWidth + 0.5 && getComputedStyle(labelEl).textOverflow !== 'ellipsis',
+      }
     })
     expect(fit.inside, `${width}: the caret is inside the key`).toBe(true)
     expect(fit.after, `${width}: the caret is after the words`).toBeGreaterThanOrEqual(3.5)
     expect(fit.onScreen, `${width}: the key is on the screen`).toBe(true)
+    expect(fit.whole, `${width}: the whole name shows`).toBe(true)
+    // The menu open: both names whole, the menu on the screen.
+    await key.click()
+    for (const [k, name] of [['home-mac', LONG_LEFT], ['office-mac', LONG_RIGHT]] as const) {
+      const n = menu.getByTestId(`plugin-runs-on-key-calendar-option-${k}`).locator('.machine-pick-name')
+      await expect(n).toHaveText(name)
+      expect(await n.evaluate((el) => el.scrollWidth <= el.clientWidth + 0.5), `${width}: ${k}'s name is whole`).toBe(true)
+    }
+    const box = (await menu.boundingBox())!
+    expect(box.x, `${width}: the menu's left edge`).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width, `${width}: the menu's right edge`).toBeLessThanOrEqual(width + 0.5)
+    await settled(page)
+    await page.screenshot({ path: path.join(SHOTS, `long-name-menu-${width}.png`) })
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
     // The whole window once it settled (the phone's drawer slides): the group starts on the screen,
     // and nothing runs off it sideways (review round 2: the picture was cut on the left).
     await settled(page)
