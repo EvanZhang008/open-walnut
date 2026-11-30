@@ -195,8 +195,8 @@ export function isWalnutEnvelopeText(text: string): boolean {
  * whose ~/.claude the CLI writes into. WALNUT_SPAWN_JOURNAL relocates it (the
  * test harness does). Keep in sync with SPAWN_JOURNAL in both daemon twins.
  */
-export function spawnJournalPath(homeDir: string): string {
-  return process.env.WALNUT_SPAWN_JOURNAL || path.join(homeDir, '.open-walnut', 'local', 'spawn-journal.jsonl')
+export function spawnJournalPath(homeDir: string, env: Record<string, string | undefined> = process.env): string {
+  return env.WALNUT_SPAWN_JOURNAL || path.join(homeDir, '.open-walnut', 'local', 'spawn-journal.jsonl')
 }
 
 const JOURNAL_SID = /^[A-Za-z0-9_-]{1,128}$/

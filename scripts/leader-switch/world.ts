@@ -14,6 +14,9 @@ import YAML from 'yaml'
 import { LocalSide } from '../../src/core/leader/switch/side.js'
 import { setUpLocalWitnesses } from '../../src/core/leader/switch/local-witnesses.js'
 import type { LocalWitnessPlace, MachinePlace } from '../../src/core/leader/switch/settings.js'
+import { spawnJournalPath } from '../../src/providers/external-session-scan-core.js'
+import { previousKeepRoot } from '../../src/providers/local-daemon-replace.js'
+import { taskDirRoot } from '../../src/lib/task-dir.js'
 
 export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -68,6 +71,22 @@ export function makeMachine(root: string, name: string, port: number, homeName =
   return m
 }
 
+/**
+ * The places a machine keeps for itself that a test run's harness moves to one place for its whole worker
+ * (tests/setup/runtime-dir-isolation.ts): each machine of a world gets them back where its own HOME puts them,
+ * as on two real machines. Shared, one machine reads the other's records as its own: B's daemon read the
+ * spawn-journal line A wrote when it started its Main, a session B resumed after the switch, as A's, and refused
+ * B's switch stop of it ("started by another Walnut"), so the switch back rolled back whenever A had started its
+ * Main before the switch (2026-11-30). tests/scripts/rehearsal-machine-env.test.ts finds every place the harness moves.
+ */
+export function ownMachinePlaces(dir: string): Record<string, string> {
+  return {
+    WALNUT_SPAWN_JOURNAL: spawnJournalPath(dir, {}),
+    WALNUT_TASK_DIR_ROOT: taskDirRoot({}, dir),
+    WALNUT_DAEMON_PREVIOUS_ROOT: previousKeepRoot({}, dir),
+  }
+}
+
 /** Machine `machine-<name>` whose folder (its HOME) is `dir`, as a description only: nothing is made. */
 export function describeMachine(dir: string, name: string, port: number, homeName = 'home'): Machine {
   const idFile = path.join(dir, 'machine-id')
@@ -80,7 +99,7 @@ export function describeMachine(dir: string, name: string, port: number, homeNam
     standbyDir: path.join(dir, 'standby'),
     port,
     start: [process.execPath, path.join(REPO, 'scripts/leader-switch/rehearsal-server.ts'), '--port', String(port)],
-    env: { HOME: dir, USERPROFILE: dir, WALNUT_MACHINE_ID_FILE: idFile, WALNUT_DAEMON_DIR: path.join(dir, 'daemon'), WALNUT_STREAMS_DIR: path.join(dir, 'daemon-streams') },
+    env: { HOME: dir, USERPROFILE: dir, WALNUT_MACHINE_ID_FILE: idFile, WALNUT_DAEMON_DIR: path.join(dir, 'daemon'), WALNUT_STREAMS_DIR: path.join(dir, 'daemon-streams'), ...ownMachinePlaces(dir) },
   }
 }
 

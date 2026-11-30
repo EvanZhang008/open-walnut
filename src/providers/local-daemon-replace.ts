@@ -70,10 +70,14 @@ export { bootTime, STAY_CHECK_EVERY_MS, STAY_MS, STAY_SETTLE_SLACK_MS, StayWatch
  * replaces the whole root (tests).
  */
 export function previousKeepDir(daemonDir: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
+  return path.join(previousKeepRoot(env, home), previousKeyOf(path.resolve(daemonDir)))
+}
+
+/** The root every daemon dir's kept copies sit under (previousKeepDir), for `home`. */
+export function previousKeepRoot(env: Record<string, string | undefined> = process.env, home = os.homedir()): string {
   const override = env.WALNUT_DAEMON_PREVIOUS_ROOT
   const state = env.XDG_STATE_HOME && path.isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : path.join(home, '.local', 'state')
-  const root = override && path.isAbsolute(override) ? path.resolve(override) : path.join(state, 'open-walnut', 'daemon-previous')
-  return path.join(root, previousKeyOf(path.resolve(daemonDir)))
+  return override && path.isAbsolute(override) ? path.resolve(override) : path.join(state, 'open-walnut', 'daemon-previous')
 }
 
 /** Where the copies are read: the kept dir, then <daemon dir>/previous (an older build's, a throwaway dir's, a fallback). */
