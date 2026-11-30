@@ -12,7 +12,11 @@
  *   - switch off (threads_one_matter alone on): nothing is checked, the card is made as today;
  *   - threads_auto_merge on, threads_merge_lossless off: the second read is asked, as today;
  *   - both on with threads_auto_merge: a pair that loses nothing as one card is merged with no
- *     second read, the moving card's summary carried onto the kept one.
+ *     second read, the moving card's summary carried onto the kept one; a second read's KEEP stored
+ *     for cards that read the same since stands;
+ *   - a status answer's new subject read as an open card's matter (its own, or a task's below it):
+ *     opened as given, the old card's summary, state and open card untouched, the node told which
+ *     card and the merge call.
  * Mocked: constants and the model (the check's read seams); no CLI is started.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -24,7 +28,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-one-m
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
-import { addTask } from '../../src/core/task-manager.js'
+import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord } from '../../src/core/session-tracker.js'
 import { executeOp } from '../../src/ops/index.js'
 import { fileThreadMessage, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
@@ -34,6 +38,9 @@ import { setAuditJudgeOverride, setAuditReadOverride, THREAD_AUDIT_SOURCE } from
 import { readAudit } from '../../src/core/org/thread-audit-store.js'
 import { resetOneMatterForTests } from '../../src/core/org/thread-one-matter-check.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
+import { applyThreadLines } from '../../src/core/sessions/status-threads.js'
+import { applyNeedsCard } from '../../src/core/org/reply-card-decision.js'
+import { ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js'
 
 let server: Server
 let root = ''
@@ -151,6 +158,30 @@ describe('one matter, one card', () => {
     expect(dup.json.rows).toHaveLength(1)
     expect(dup.json.rows[0]).toMatchObject({ nominatedBy: 'made', verdict: 'same', outcome: { how: 'left', code: 'kept_apart' } })
     proposal = 'NONE'
+
+    // The call the refusal named loses nothing he has not read: his unread result stays under the node's.
+    expect(words).toContain('a result there he has not read stays under yours')
+    const wrote = await op(lead, 'thread_update', { id: card, state: 'answered', reply: RESULT.reply })
+    expect(wrote.ok, JSON.stringify(wrote)).toBe(true)
+    const after = (await open(lead)).find((t) => t.id === card)!
+    expect(after.reply).toMatch(/^A new vent motor is in/)
+    expect(after.reply).toContain('The vent motor burned out; a new one is fitted')
+  })
+
+  it('with threads_card_check off a pair kept apart acts no more: the clocked check judges it as today', async () => {
+    await setSwitches(true)
+    resetOneMatterForTests()
+    matterAnswer = async () => '1 SAME: one greenhouse vent motor'
+    const lead = await newLead()
+    await ventCard(lead)
+    expect((await op(lead, 'thread_create', { ...RESULT, separate_reason: 'This is the supplier invoice for the motor, not the fault.' })).ok).toBe(true)
+    await until(async () => Object.values((await readAudit()).nodes[lead.id]?.judged ?? {}).find((j) => j.apart))
+    await setSwitches(false)
+    proposal = 'GROUP 1, 2: one greenhouse vent motor'
+    const r = await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
+    proposal = 'NONE'
+    expect(r.status).toBe(200)
+    expect(r.json.told.filter((f: { kind: string }) => f.kind === 'repeat')).toHaveLength(1)
   })
 
   it('no answer in time: the card is made as before', async () => {
@@ -191,6 +222,27 @@ describe('one matter, one card', () => {
     expect((await open(lead))).toHaveLength(1)
   })
 
+  it('a card line\'s new decision reads its matter once: a read that timed out is not asked again for the open', async () => {
+    await setSwitches(true)
+    resetOneMatterForTests()
+    const lead = await newLead()
+    await ventCard(lead)
+    // A decision he was asked before, then a follow-up of his: a new decision there is its own card.
+    const asked = (await fileThreadMessage(lead.id, { text: 'which vent motor do we order?', via: 'chat', at: ago(90) })).thread.id
+    await writeThreadsFor(lead.id, (cur) => ({
+      file: { ...cur, threads: cur.threads.map((t) => (t.id === asked ? { ...t, title: 'Vent motor order', titled: true, state: 'working' as const, needsAt: ago(80), ask: 'Which motor?', reply: 'Order motor A: it is quieter.', replyAt: ago(80), messages: [...t.messages, { id: 'tm-0c0c0c0c0c0c', at: ago(20), text: 'is A in stock?', via: 'follow-up' }] } : t)) },
+      out: undefined,
+    }))
+    matterAnswer = () => new Promise((resolve) => setTimeout(() => resolve('1 SAME: late'), 800))
+    const before = reads.matter.length
+    const started = Date.now()
+    const r = await applyNeedsCard(lead.id, lead.sid, { thread: asked, state: 'needs', ask: 'Which seed tray size do we buy?', summary: 'Buy the large trays: they fit the new bench; the small ones fit only the old shelf.', options: ['Large trays', 'Small trays'], kind: 'spending', why: 'It spends his money on seed trays.', since: 'Motor A is in stock; it ships Monday.', decision: 'new' } as never)
+    expect(r.opened).toBeTruthy()
+    expect(reads.matter.length - before).toBe(1)
+    expect(Date.now() - started).toBeLessThan(2 * 300 + 5000)
+    matterAnswer = async () => '1 SAME: one greenhouse vent motor'
+  })
+
   it('switch off: nothing is checked, the card is made as today', async () => {
     await setSwitches(false)
     resetOneMatterForTests()
@@ -203,6 +255,51 @@ describe('one matter, one card', () => {
     expect(reads.matter.length).toBe(before)
   })
 
+  it('a status answer\'s new subject read as an open card\'s matter opens as given; the old card is untouched and the node is told', async () => {
+    await setSwitches(true)
+    resetOneMatterForTests()
+    matterAnswer = async () => '1 SAME: one greenhouse vent motor'
+    const lead = await newLead()
+    const vent = await ventCard(lead)
+    const before = (await readThreads(lead.id)).threads.find((t) => t.id === vent)!
+    // A card the lead opened itself on the same motor, which an old done line closed as dropped.
+    await writeThreadsFor(lead.id, (cur) => ({ file: { ...cur, threads: [...cur.threads, { id: 'th-0a0a0a0a0a0a', title: 'Vent motor order', titled: true, state: 'answered', createdAt: ago(50), updatedAt: ago(40), reply: 'The new vent motor is ordered.', replyAt: ago(40), messages: [], opener: { by: `task:${lead.id}`, from: 'task', at: ago(50), text: 'Order a vent motor' } } as OrgThread] }, out: undefined }))
+    const changed = await applyThreadLines(lead.id, { threads_new: [{ title: 'Vent motor fitted', state: 'working', progress: 'Fitting the new vent motor today.' }] }, null, undefined, lead.sid)
+    const after = (await readThreads(lead.id)).threads
+    const made = after.find((t) => t.title === 'Vent motor fitted')
+    expect(made, 'the new subject is open as its own card').toBeTruthy()
+    expect(changed).toContain(made!.id)
+    const old = after.find((t) => t.id === vent)!
+    expect(old.reply).toBe(before.reply)
+    expect(old.state).toBe('answered')
+    expect(old.closed).toBeUndefined()
+    expect(after.find((t) => t.id === 'th-0a0a0a0a0a0a')!.closed).toBeUndefined()
+    const told = ridingLine(lead.sid, `card-same:${made!.id}`)
+    expect(told, ridingKeys(lead.sid).join(', ')).toMatch(new RegExp(`"id":"${made!.id}","merge_into":"(${vent}|th-0a0a0a0a0a0a)"`))
+    // The verdict is in the thread check's store, so Walnut's own merge judges the pair with its guards.
+    const judged = Object.values((await readAudit()).nodes[lead.id]?.judged ?? {})
+    expect(judged.some((j) => j.verdict === 'same' && j.by === 'made')).toBe(true)
+  })
+
+  it('a status answer\'s new subject read as the matter of a card below the node opens here, and names that task', async () => {
+    await setSwitches(true)
+    resetOneMatterForTests()
+    matterAnswer = async () => '1 SAME: one greenhouse vent motor'
+    const lead = await newLead()
+    const sub = (await addTask({ title: `Vent repair ${n}`, project: `MatterProj${n}`, source: 'local', parent_task_id: lead.id } as never)).task
+    await updateTaskRaw(sub.id, { threads_on: true } as never)
+    const below = await ventCard({ id: sub.id, sid: 'unused' })
+    const changed = await applyThreadLines(lead.id, { threads_new: [{ title: 'Vent motor fitted', state: 'working', progress: 'Fitting the new vent motor today.' }] }, null, undefined, lead.sid)
+    const made = (await readThreads(lead.id)).threads.find((t) => t.title === 'Vent motor fitted')
+    expect(made, 'opened here, not only a log row').toBeTruthy()
+    expect(changed).toContain(made!.id)
+    const keep = (await readThreads(sub.id)).threads.find((t) => t.id === below)!
+    expect(keep.reply).toContain('The vent motor burned out')
+    const told = ridingLine(lead.sid, `card-same:${made!.id}`)
+    expect(told, ridingKeys(lead.sid).join(', ')).toContain(`"merge_into":"${below}"`)
+    expect(told).toContain(sub.id)
+  })
+
   it('threads_auto_merge on and threads_merge_lossless off: the pair asks the second read, as today', async () => {
     await setSwitches(false, true, false)
     resetOneMatterForTests()
@@ -213,6 +310,24 @@ describe('one matter, one card', () => {
     proposal = 'GROUP 1, 2: one greenhouse vent motor'
     await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
     expect(reads.merge.length).toBeGreaterThan(merges)
+  })
+
+  it('a second read\'s KEEP stored for cards that read the same since stands: the lossless rule never merges that pair', async () => {
+    await setSwitches(false, true, false)
+    resetOneMatterForTests()
+    const lead = await newLead()
+    await ventCard(lead)
+    await lossless2nd(lead)
+    proposal = 'GROUP 1, 2: one greenhouse vent motor'
+    const merges = reads.merge.length
+    await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
+    expect(reads.merge.length).toBeGreaterThan(merges)
+    const kept = await until(async () => Object.values((await readAudit()).nodes[lead.id]?.judged ?? {}).find((j) => j.second?.verdict === 'keep'))
+    expect(kept.second?.verdict).toBe('keep')
+    await setSwitches(true, true)
+    const r = await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
+    expect((r.json as { merged?: number }).merged ?? 0).toBe(0)
+    expect(await open(lead)).toHaveLength(2)
   })
 
   it('with threads_auto_merge too, a pair that loses nothing is merged with no second read, the summary carried', async () => {

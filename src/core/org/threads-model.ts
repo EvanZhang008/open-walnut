@@ -1474,6 +1474,12 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (handing && by !== 'human' && cardCheckNow() && isStr(patch.reply) && patch.reply.trim()) {
     const earlier = earlierResultOf(cur);
     if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlier(patch.reply, earlier, THREAD_REPLY_MAX) };
+  } else if (!handing && by !== 'human' && !opts.line && !patch.close && cardCheckNow() && isStr(patch.reply) && patch.reply.trim() && cur.state === 'answered' && hasThreadNews(cur)) {
+    // ...and a node's new summary over a result he has not read keeps that result under it: the
+    // same-matter refusal sends a node's result to this card (thread-dup-words.ts sameMatterWords),
+    // and a wrong "same" must never replace what he has not read.
+    const earlier = earlierResultOf(cur);
+    if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlier(patch.reply, earlier, THREAD_REPLY_MAX) };
   }
   // Handed to the user: needs, from a state it was not in, or a closed thread reopened into it.
   if (handing) {

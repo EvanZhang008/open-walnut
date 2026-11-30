@@ -185,7 +185,9 @@ export async function mergeSamePairs(input: { task: Task; all: readonly Task[]; 
   });
   // threads_merge_lossless: a merge that loses nothing of his needs no second read, and carries the moving card's summary.
   const carry = await mergeLosslessOn();
-  const lossless = new Set(carry ? mergeable.filter((p) => losesNothing(...sides(p), input.now)).map((p) => p.c.key) : []);
+  // A second read's KEEP on cards that read the same since always stands: the rule never overrules it (review 2026-11-30).
+  const keptBySecond = (p: SamePair) => { const s = input.judged[p.c.key]?.second; return !!s && s.verdict === 'keep' && s.sig === input.sig(p.c); };
+  const lossless = new Set(carry ? mergeable.filter((p) => !keptBySecond(p) && losesNothing(...sides(p), input.now)).map((p) => p.c.key) : []);
   // The second read, on the other pairs whose cards changed since it last read them (or never read).
   const unread = mergeable.filter(({ c }) => !lossless.has(c.key) && input.judged[c.key]?.second?.sig !== input.sig(c)).slice(0, MAX_PAIRS);
   if (unread.length && input.canCall) {

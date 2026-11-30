@@ -347,6 +347,9 @@ async function refuseSameAskThread(taskId: string, text: string | undefined, by:
  * `source`: the writer's own session, verified by the caller (the route reads it from the caller's
  * session record, never from the body); absent = an unknown writer (or the user, by 'human').
  */
+/** How a node's open is checked: its own door's reads (`sameSubject`), the author's (ThreadDoor), and a matter read already made (openNodeThreadChecks). */
+export type OpenChecksOpts = { sameSubject?: boolean; matter?: import('./thread-one-matter-check.js').MatterVerdict | null } & ThreadDoor;
+
 /**
  * `sameSubject`: thread_create's own door (and a card line opening a new decision) reads its first
  * post and summary alone (thread-summary-content.ts); Walnut's own opens (a letter, a topic) do not.
@@ -355,7 +358,7 @@ async function refuseSameAskThread(taskId: string, text: string | undefined, by:
  * threads_card_check on, the thread check's model reads it against the open cards of its matter
  * first, and only its verdict refuses (thread-one-matter-check.ts).
  */
-export async function openNodeThread(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: { sameSubject?: boolean } & ThreadDoor = {}): Promise<OrgThread> {
+export async function openNodeThread(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: OpenChecksOpts = {}): Promise<OrgThread> {
   const { replaced, elsewhere, judged, matter } = await openNodeThreadChecks(taskId, input, by, source, opts);
   const { applySupersedes, applyElsewhere } = await import('./thread-supersede.js');
   const at = new Date().toISOString();
@@ -378,8 +381,10 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
  * and on other nodes (`elsewhere`). A caller that writes something else first for the same line
  * (reply-card-decision.ts openNewDecision) asks this before it, so a refused open leaves nothing
  * half done (review 2026-11-25: the old thread read answered while its new decision was refused).
+ * `matter`: what an earlier run of these checks for the same card read of its matter, so the open
+ * that follows asks the model no second time (a read that timed out is no memo: up to two deadlines).
  */
-export async function openNodeThreadChecks(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: { sameSubject?: boolean } & ThreadDoor = {}) {
+export async function openNodeThreadChecks(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: OpenChecksOpts = {}) {
   // The needs_options check below reads the switch as it is now (one-card.ts).
   await oneCardOn();
   const needs = !input.quiet_summary?.trim() && (input.state ?? 'needs') === 'needs';
@@ -406,7 +411,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   }
   // Last, after every cheap refusal: one matter, one card (threads_card_check). The model's verdict
   // `same` refuses naming the card to write on; no answer in time makes the card as before.
-  const matter = opts.sameSubject && !input.quiet_summary?.trim()
+  const matter = opts.matter !== undefined ? opts.matter : opts.sameSubject && !input.quiet_summary?.trim()
     ? await (await import('./thread-one-matter-check.js')).refuseSameMatter(taskId, { ...input, state: input.state ?? 'needs' }, by)
     : null;
   return { replaced, elsewhere, judged, matter };

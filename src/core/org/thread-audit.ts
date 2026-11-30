@@ -43,6 +43,7 @@ import {
   AUDIT_JUDGE_SYSTEM, MAX_PAIRS, PASS_CALLS, judgeInput, pairSigEitherHash, pairSigHash, pickToTell, readJudgement, repeatCandidates, repeatFinding,
   ruleFindings, type AuditFinding, type PairVerdict, type RepeatCandidate,
 } from './thread-audit-rules.js';
+import { cardCheckOn } from './thread-one-matter.js';
 import { emptyNode, keptApart, readAudit, recordPass, settleTold, updateAudit, verdictHolds, zeroKinds, type KindCounts, type NodeAudit } from './thread-audit-store.js';
 import { THREAD_AUDIT_SOURCE, auditRead, auditSeamSet, newMarker, setAuditReadOverride } from './thread-audit-call.js';
 import { proposeByMeaning } from './thread-audit-meaning.js';
@@ -176,8 +177,10 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     callMs += meaning?.ms ?? 0;
     const candidates = tree ? repeatCandidates(taskId, tree, now, meaning?.pairs) : [];
     const judged = { ...state.judged };
+    // A pair the node kept apart on purpose acts only while threads_card_check is on: with it off, its record is inert (the pair is judged and told as today).
+    const apart = (await cardCheckOn()) ? (c: RepeatCandidate) => keptApart(judged[c.key], eitherOf(c)) : () => false;
     // A pair whose cards read as when it was judged keeps its verdict: no second call.
-    const fresh = candidates.filter((c) => !verdictHolds(judged[c.key], sigOf(c), now) && !keptApart(judged[c.key], eitherOf(c)));
+    const fresh = candidates.filter((c) => !verdictHolds(judged[c.key], sigOf(c), now) && !apart(c));
     const at = new Date(now).toISOString();
     // One list of MAX_PAIRS at a time, at most PASS_CALLS calls; a list with no answer ends it, and what is left waits for the next pass.
     let asked = 0;
@@ -199,7 +202,7 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     for (const c of candidates) {
       const j = judged[c.key];
       // A pair the node kept apart on purpose (threads_card_check) is neither told nor merged while both cards read so.
-      if (keptApart(j, eitherOf(c))) continue;
+      if (apart(c)) continue;
       if (verdictHolds(j, sigOf(c), now)) { if (j.verdict === 'same') same.push({ c, f: repeatFinding(c, j.reason ?? '') }); }
       else unjudged.add(c.key);
     }

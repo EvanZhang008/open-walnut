@@ -78,7 +78,7 @@ function calls(): string[] {
 
 const bodyOf = (file: string, fn: string): string => {
   const text = code(path.join(ROOT, file))
-  const at = text.indexOf(`function ${fn}(`)
+  const at = text.search(new RegExp(`function ${fn}[(<]`))
   expect(at, `${file} ${fn}`).toBeGreaterThan(-1)
   const next = text.slice(at + 1).search(/\n(?:export |async function |function )/)
   return next < 0 ? text.slice(at) : text.slice(at, at + 1 + next)
@@ -99,10 +99,15 @@ describe('every thread made for him asks the one-matter check or says why not', 
     expect(bodyOf('src/core/org/threads-store.ts', 'openNodeThread')).toMatch(/openNodeThreadChecks\(/)
     expect(bodyOf('src/core/org/threads-store.ts', 'openNodeThread')).toMatch(/recordMadeCard\(/)
     // Both node doors pass sameSubject, which turns the check on.
-    expect(code(path.join(ROOT, 'src/web/routes/org-threads-v1.ts'))).toMatch(/openNodeThread\(task\.id, \{[\s\S]*?\}, by, source, \{ sameSubject: true \}\)/)
-    expect(bodyOf('src/core/org/reply-card-decision.ts', 'openNewDecision')).toMatch(/openNodeThread\([^)]*\{ sameSubject: true \}\)/)
-    // A status answer's new subjects: sorted by the check before the write that opens them.
+    expect(code(path.join(ROOT, 'src/web/routes/org-threads-v1.ts'))).toMatch(/openNodeThread\(task\.id, \{[\s\S]*?\}, by, source, \{ sameSubject: true[,}]/)
+    expect(bodyOf('src/core/org/reply-card-decision.ts', 'openNewDecision')).toMatch(/openNodeThread\([^)]*\{ sameSubject: true[,}]/)
+    // ...and its open reuses the matter read its checks made first: the model is asked once per card.
+    expect(bodyOf('src/core/org/reply-card-decision.ts', 'openNewDecision')).toMatch(/const first = await store\.openNodeThreadChecks\([\s\S]*openNodeThread\([^)]*matter: first\.matter/)
+    // A status answer's new subjects: checked before the write that opens them...
     expect(bodyOf('src/core/sessions/status-threads.ts', 'applyThreadLines')).toMatch(/sortByMatter\(/)
+    // ...opened as given, and the node told which card the check read (a wrong "same" costs him nothing).
+    expect(bodyOf('src/core/sessions/status-threads.ts', 'applyThreadLines')).toMatch(/tellSameOpened\(/)
+    expect(bodyOf('src/core/org/thread-one-matter-check.ts', 'sortByMatter')).not.toMatch(/\.own\.push|\.elsewhere\.push|fresh: \[\.\.\.checked\.filter/)
     // writeOwnThreads opens only what its one caller planned from those sorted subjects.
     expect(calls().filter((k) => k.endsWith(' writeOwnThreads'))).toEqual(['src/core/sessions/status-threads.ts applyThreadLines writeOwnThreads'])
   })

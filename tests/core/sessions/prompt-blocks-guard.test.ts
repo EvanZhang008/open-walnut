@@ -32,6 +32,8 @@ import {
 import { composeInstructions } from '../../../src/core/sessions/session-context.js'
 import { userProfileLine, refreshUserProfile } from '../../../src/core/sessions/user-profile-context.js'
 import { walnutMcpInstructions } from '../../../src/mcp/instructions.js'
+import { setCardCheck, setMergeLossless, setOneMatter } from '../../../src/core/org/thread-one-matter.js'
+import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { ORG_INSTRUCTIONS_MAX } from '../../../src/core/org/org-tree.js'
 import { USER_CHAR_BUDGET } from '../../../src/core/bounded-memory.js'
 import {
@@ -87,6 +89,23 @@ describe('every block of a composed prompt is within its cap, every prompt withi
       })
     }
   }
+
+  // The Threads switches that change the rules a prompt carries (one matter, the reply tag) and the
+  // two that change only what Walnut does (the card check, the lossless merge): every combination fits.
+  it('every combination of the Threads switches, every role', async () => {
+    try {
+      for (let bits = 0; bits < 16; bits++) {
+        setOneMatter(!!(bits & 1)); setReplyTag(!!(bits & 2)); setCardCheck(!!(bits & 4)); setMergeLossless(!!(bits & 8))
+        for (const role of ROLES) {
+          const p = await composeRolePrompt(role)
+          for (const b of p.blocks) expect(b.chars, `${role} ${bits}: block ${b.id}`).toBeLessThanOrEqual(promptBlock(b.id).cap)
+          expect(p.chars, `${role} ${bits}: whole prompt`).toBeLessThanOrEqual(PROMPT_BUDGETS[role])
+        }
+      }
+    } finally {
+      setOneMatter(false); setReplyTag(false); setCardCheck(false); setMergeLossless(false)
+    }
+  }, 120_000)
 
   it('Main and a lead with their core instructions at the limit an agent may write', async () => {
     const text = Array.from({ length: ORG_INSTRUCTIONS_MAX / 50 }, (_, i) => `Instruction ${i}: keep this line about this long.`).join('\n').slice(0, ORG_INSTRUCTIONS_MAX)

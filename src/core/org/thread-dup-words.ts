@@ -127,15 +127,31 @@ const quoted = (s: string): string => JSON.stringify(s.length > 60 ? `${s.slice(
 /**
  * thread_create refused because an open card holds its matter (experiment threads_card_check,
  * thread-one-matter-check.ts): which card, the check's reason, the one call that writes it there
- * (a decision is asked on that card), and the way to open it apart anyway. The agent reads it.
+ * (a decision is asked on that card), and the way to open it apart anyway. The call named never
+ * loses his unread result there: a decision keeps it under the new question, and an answered
+ * summary over one he has not read keeps it under the new one (threads-model.ts updateThread). A
+ * card that asked him a decision before takes no new one (thread-return.ts): that stays its own
+ * card. The agent reads it.
  */
 export function sameMatterWords(c: NamedCard, why: string, decision: boolean): string {
   const task = c.taskId ? `"task":"${c.taskId}",` : '';
   const where = c.taskId ? ` on ${c.taskTitle ? quoted(c.taskTitle) : 'task'} (${c.taskId})` : '';
   const call = decision
     ? `thread_update {${task}"id":"${c.id}","state":"needs","ask":"...","reply":"<what he decides and your pick>","options":[...],"user_kind":"...","user_kind_why":"..."} `
-      + '(its earlier result stays under the new question; if he wrote there since it last asked him, add since_you_wrote and decision)'
-    : `thread_update {${task}"id":"${c.id}","state":"answered","reply":"<the result, latest first>"}`;
+      + '(its earlier result stays under the new question; if that card asked him a decision before, a new decision is its own card: send this thread_create again with separate_reason)'
+    : `thread_update {${task}"id":"${c.id}","state":"answered","reply":"<the result, latest first>"} (a result there he has not read stays under yours)`;
   return `Not opened: ${c.id} ${quoted(c.title)}${where} is already the card of this matter (Walnut's check: ${why || CHECK_NO_REASON}). `
     + `Write it there instead: ${call}. If it is another matter, send this thread_create again with separate_reason saying how it differs (10+ characters).`;
+}
+
+/**
+ * A status answer's new subject opened as its own card although the check read it as an open
+ * card's matter (thread-one-matter-check.ts sortByMatter): the answer has no caller to refuse, and
+ * a wrong "same" must cost him nothing, so Walnut opens it as given and tells the node which card
+ * it read as the same, and how to merge the two itself. The agent reads it.
+ */
+export function sameMatterOpenedWords(made: { id: string; title: string }, c: NamedCard, why: string): string {
+  const where = c.taskId ? ` on ${c.taskTitle ? quoted(c.taskTitle) : 'task'} (${c.taskId})` : '';
+  return `Your new subject ${made.id} ${quoted(made.title)} is open as its own card; Walnut's check read it as the matter of ${c.id} ${quoted(c.title)}${where} (${why || CHECK_NO_REASON}). `
+    + `If it is that matter, merge them: thread_update {"id":"${made.id}","merge_into":"${c.id}"}. If it is another matter, leave both.`;
 }

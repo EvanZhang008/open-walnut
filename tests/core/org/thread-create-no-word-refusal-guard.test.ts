@@ -10,8 +10,10 @@
  * route's own answer) is caught too. Two stay, and why: the error code's type union, and
  * `refuseSameSubjectAsk`, a thread_update that hands the user a decision a task around already asks
  * on its own card (one decision, one card); it refuses an ask, never an open or a merge. And, with
- * threads_one_matter on (2026-11-30), `refuseSameMatter`: an open refused only on the model's verdict
- * `same` (thread-one-matter-check.ts), never on words. A new use fails here until it is named with its reason.
+ * threads_card_check on (2026-11-30), `refuseSameMatter`: an open refused only on the model's verdict
+ * `same` (thread-one-matter-check.ts), never on words: its body reads no word match, and the words
+ * there (candidatesIn, subjectIndex) only order which cards the model reads (matterCandidates).
+ * A new use fails here until it is named with its reason.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -24,7 +26,7 @@ const SRC = path.join(ROOT, 'src')
 const STAYS: Record<string, string> = {
   'src/core/org/threads-model.ts ThreadErrorCode': 'the error codes\' type: names the code, refuses nothing',
   'src/core/org/thread-same-subject.ts refuseSameSubjectAsk': 'thread_update handing him a decision a task around already asks on its own card: an ask, never an open or a merge',
-  'src/core/org/thread-one-matter-check.ts refuseSameMatter': 'threads_one_matter: refuses only on the thread check model\'s verdict same (never words, never unsure), with separate_reason to open it apart',
+  'src/core/org/thread-one-matter-check.ts refuseSameMatter': 'threads_card_check: refuses only on the thread check model\'s verdict same (never words, never unsure), with separate_reason to open it apart',
 }
 
 function files(dir: string): string[] {
@@ -69,6 +71,23 @@ describe('no thread is refused for sharing words with another', () => {
     }
     for (const door of ['openNodeThread', 'openNodeThreadChecks', 'mergeThread']) {
       expect(body(door), door).not.toMatch(/thread-same-subject|strongMatch|sameSubjectCandidates|refuseSameSubjectThread/)
+    }
+    // The verdict door: refuseSameMatter throws only on the model's `same`, and reads no word match
+    // itself; the word helpers it imports only order the cards read (matterCandidates).
+    const check = code(path.join(SRC, 'core/org/thread-one-matter-check.ts'))
+    const fn = (name: string): string => {
+      const at = check.search(new RegExp(`export (?:async )?function ${name}[(<]`))
+      expect(at, name).toBeGreaterThanOrEqual(0)
+      const next = check.indexOf('\nexport ', at + 10)
+      return check.slice(at, next < 0 ? undefined : next)
+    }
+    const refuse = fn('refuseSameMatter')
+    expect(refuse).not.toMatch(/candidatesIn|subjectIndex|strongMatch|sameSubjectCandidates|matterCandidates|\bshared\b|\.title\s*[!=]==|[!=]==\s*[\w.]*\.title\b|\.includes\(/)
+    expect(refuse.match(/throw new ThreadError/g) ?? []).toHaveLength(1)
+    expect(refuse).toMatch(/if \(v\.kind === 'same' && !apartReason\(card\.separate_reason\)\) \{\s*const onTask[^\n]*\n\s*throw new ThreadError\('same_subject'/)
+    for (const helper of ['candidatesIn(', 'subjectIndex(']) {
+      const uses = [...check.matchAll(new RegExp(helper.replace('(', '\\('), 'g'))].map((m) => enclosing(check, m.index!))
+      expect(uses, helper).toEqual(['matterCandidates'])
     }
     const subject = code(path.join(SRC, 'core/org/thread-same-subject.ts'))
     expect(subject).not.toMatch(/export async function refuseSameSubjectThread|export function copyRefusal|export function sameSubjectRefusal/)

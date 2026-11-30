@@ -513,12 +513,15 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
  * Write the report's thread lines to `taskId`'s threads, by the task, and put the ask the stored
  * report makes (`asks`) on its thread in the same write (org/thread-report-ask.ts). Never throws;
  * returns the threads changed. `from`: the lines came off a reply's card lines (org/reply-card.ts),
- * which the log then says, so a write is never read as the status question's.
+ * which the log then says, so a write is never read as the status question's. `sid`: the session
+ * that answered, told what the new subjects' check read (org/thread-one-matter-check.ts tellSameOpened).
  */
-export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines'): Promise<string[]> {
+export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string): Promise<string[]> {
   // One subject is one thread (org/thread-same-subject.ts): a new subject whose title repeats an open
   // thread of the task is that thread's line; one of another task's opens nothing (that task keeps it).
-  // One matter, one card (threads_card_check): a new subject the thread check's model reads as an open card's matter is that card's line too.
+  // One matter, one card (threads_card_check): a new subject the thread check's model reads as an
+  // open card's matter still opens as given (a wrong "same" must cost him nothing); the node is told
+  // which card it read, and merges them itself.
   const sorted = report.threads_new?.length ? await (await import('../org/thread-one-matter-check.js')).sortByMatter(taskId, await newSubjectsOnly(taskId, report.threads_new)) : null;
   const opened = sorted?.fresh ?? [];
   const named = new Set((report.threads ?? []).map((l) => l.id));
@@ -578,6 +581,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     if (restated.length) log.session.info('status question: an answer that said its cards again, those words not written', { taskId, restated });
     noteLineAsks(taskId, asked, written);
     if (asked.length) log.session.info('status question: lines that asked the user to decide, not written', { taskId, asked });
+    if (sorted?.same.length) await (await import('../org/thread-one-matter-check.js')).tellSameOpened(taskId, sid, sorted.same, (await readThreads(taskId)).threads.filter((t) => changed.includes(t.id)));
     return changed;
   } catch (err) {
     log.session.warn('status question: thread lines not applied', { taskId, error: err instanceof Error ? err.message : String(err) });

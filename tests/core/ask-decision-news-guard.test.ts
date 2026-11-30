@@ -567,6 +567,7 @@ describe('every path that tells an ask changed compares the decision', () => {
       'src/core/org/thread-answered-notes.ts': 'rides a line telling a lead he answered a thread below, no ask of the user',
       'src/core/org/thread-audit-tell.ts': 'rides the thread check\'s findings (stale or thin cards, or a repeat that may not wake now) to the node that keeps them, no ask of the user',
       'src/core/org/thread-audit-merge.ts': 'rides one line telling a node Walnut merged two of its cards (never one in needs), no ask of the user',
+      'src/core/org/thread-one-matter-check.ts': 'rides one line telling a node a status answer\'s new subject opened as its own card was read as an open card\'s matter, and how to merge them, no ask of the user',
       'src/core/org/thread-for-now.ts': 'rides one line telling a node Walnut put his message under the thread of its subject (never one waiting on his decision), no ask of the user',
       'src/core/org/thread-answered-check.ts': 'moves a thread his question opened from working to answered through updateThread when the node\'s reply answered it, no ask of the user',
       'src/core/sessions/session-request-notify.ts': 'rides a line about a handed-on request, no ask of the user',

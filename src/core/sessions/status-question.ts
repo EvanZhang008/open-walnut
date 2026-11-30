@@ -187,7 +187,7 @@ async function saveStatusAnswer(
   // Nothing stored: its thread lines and phase move nothing either.
   if (newerMeanwhile) return false;
   // Only a task that is no Org node places its ask on a thread (status-threads.ts placesAskOnThread).
-  await applyThreadLines(taskId, threadFields, taskLike ? report : null);
+  await applyThreadLines(taskId, threadFields, taskLike ? report : null, undefined, sessionId);
   // A card line that put this decision up after askOnNeedsThread read the threads (a write past the
   // question's wait): read again now that the answer is stored, so the two meet without waiting for
   // the next status answer (org/thread-report-ask.ts askNowOnThread; review 2026-11-25).

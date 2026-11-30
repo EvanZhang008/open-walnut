@@ -124,6 +124,22 @@ describe('the earlier result under a new decision', () => {
   })
 })
 
+describe('a node\'s result over one he has not read', () => {
+  const unread = () => card('th-u1', { messages: [], reply: 'The greenhouse vents open again since the new motor went in.', replyAt: at(H) })
+  it('switch on: the result he has not read stays under the new one (the same-matter refusal sends results here)', () => {
+    setCardCheck(true)
+    const r = updateThread(file([unread()]), 'th-u1', { state: 'answered', reply: 'The vent timer is set to open at 11:00.' }, 'task:node-garden', at(0))
+    expect(r.thread.reply).toMatch(/^The vent timer is set to open at 11:00\./)
+    expect(r.thread.reply).toContain('**Earlier on this card:** The greenhouse vents open again since the new motor went in.')
+    // A card line keeps its own rules (status-threads.ts patchForLine).
+    expect(updateThread(file([unread()]), 'th-u1', { state: 'answered', reply: 'The vent timer is set to open at 11:00.' }, 'task:node-garden', at(0), undefined, { line: true }).thread.reply).not.toContain('Earlier on this card')
+  })
+  it('switch off: as today, the new summary replaces it', () => {
+    const r = updateThread(file([unread()]), 'th-u1', { state: 'answered', reply: 'The vent timer is set to open at 11:00.' }, 'task:node-garden', at(0))
+    expect(r.thread.reply).toBe('The vent timer is set to open at 11:00.')
+  })
+})
+
 describe('a new decision about the matter is asked on its card', () => {
   const asked = card('th-k1', { needsAt: at(5 * H), options: undefined, messages: [{ id: 'tm-k1', at: at(4 * H), text: 'Go with the cheaper one.', via: 'chat' }] as OrgThread['messages'] })
   const patch = { state: 'needs' as const, ask: 'Which seed tray size?', since_you_wrote: 'Ordered the cheaper motor.', decision: 'new' as const }
@@ -133,9 +149,14 @@ describe('a new decision about the matter is asked on its card', () => {
     setOneMatter(true)
     expect(returnLack(asked, patch, 'task:node-garden', true)).toBe('new')
   })
-  it('switch on: it goes on this card once its last decision no longer waits on him', () => {
+  it('switch on: a card that asked him before takes no new decision; his words since may be only a follow-up', () => {
     setCardCheck(true)
-    expect(returnLack(asked, patch, 'task:node-garden', true)).toBeNull()
+    expect(returnLack(asked, patch, 'task:node-garden', true)).toBe('new')
+    // A follow-up question on a card still waiting on him: the decision he was asked is never rewritten.
+    const followed = card('th-k2', { needsAt: at(5 * H), state: 'working', messages: [{ id: 'tm-k2', at: at(4 * H), text: 'Which one is quieter?', via: 'follow-up' }] as OrgThread['messages'] })
+    expect(returnLack(followed, patch, 'task:node-garden', true)).toBe('new')
+    // A card that never asked him takes it (its result kept under the question, above).
+    expect(returnLack(card('th-k3'), patch, 'task:node-garden', true)).toBeNull()
   })
   it('switch on: a decision still waiting on him is never written over', () => {
     setCardCheck(true)

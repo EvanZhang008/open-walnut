@@ -235,26 +235,55 @@ const SUBJECTS_MAX = 3;
 /**
  * Entrance 1 for a status answer's new subjects (sessions/status-threads.ts applyThreadLines): with
  * the switch on, each `fresh` one (no title repeats an open thread) is checked like a card made by
- * thread_create; one whose matter an open card of the task holds becomes that card's line (`own`),
- * one of another task's opens nothing (`elsewhere`, that task keeps it). No refusal: the answer has
- * no caller to hear one. Never throws.
+ * thread_create. The answer has no caller to refuse, and a wrong "same" must cost him nothing
+ * (review 2026-11-30: written onto the old card it replaced a result he had not read, and a done
+ * line closed a card the node opened; on another task's card it opened nothing and only a log row
+ * said so), so every subject still opens as given: `same` lists the ones read as an open card's
+ * matter, which tellSameOpened records and tells the node once they are open. Never throws.
  */
-export async function sortByMatter<T extends { title: string; progress?: string }>(taskId: string, sorted: { fresh: T[]; own: Array<{ item: T; id: string }>; elsewhere: Array<{ item: T; id: string; taskId: string }> }): Promise<typeof sorted> {
-  if (!sorted.fresh.length || !(await cardCheckOn())) return sorted;
+export async function sortByMatter<T extends { title: string; progress?: string }>(taskId: string, sorted: { fresh: T[]; own: Array<{ item: T; id: string }>; elsewhere: Array<{ item: T; id: string; taskId: string }> }): Promise<typeof sorted & { same: Array<SameOpened<T>> }> {
+  const none = { ...sorted, same: [] as Array<SameOpened<T>> };
+  if (!sorted.fresh.length || !(await cardCheckOn())) return none;
   const tree = await treeOpenThreads(taskId).catch(() => null);
-  if (!tree) return sorted;
+  if (!tree) return none;
   const checked = sorted.fresh.slice(0, SUBJECTS_MAX);
   const verdicts = await Promise.all(checked.map((item) => sameMatter(taskId, { title: item.title, ...(item.progress ? { reply: item.progress } : {}), state: 'answered' }, { tree })));
-  const out = { fresh: [...checked.filter((_, i) => verdicts[i]!.kind !== 'same'), ...sorted.fresh.slice(SUBJECTS_MAX)], own: [...sorted.own], elsewhere: [...sorted.elsewhere] };
-  checked.forEach((item, i) => {
-    const v = verdicts[i]!;
-    if (v.kind !== 'same') return;
-    if (v.card.taskId === taskId) out.own.push({ item, id: v.card.id });
-    else out.elsewhere.push({ item, id: v.card.id, taskId: v.card.taskId });
-  });
-  const moved = checked.filter((_, i) => verdicts[i]!.kind === 'same').length;
-  if (moved) log.task.info('one matter: new subjects of a status answer written on the cards of their matter', { taskId, moved });
-  return out;
+  const same = checked.flatMap((item, i) => { const v = verdicts[i]!; return v.kind === 'same' ? [{ item, verdict: v }] : []; });
+  return { ...sorted, same };
+}
+
+/** A new subject opened as given that the check read as an open card's matter. */
+export interface SameOpened<T> { item: T; verdict: Extract<MatterVerdict, { kind: 'same' }> }
+
+/** The told item of one card opened so (sessions/status-riding.ts): a later answer about it replaces it. */
+const sameOpenedKey = (id: string): string => `card-same:${id}`;
+
+/**
+ * After the subjects in `same` were opened (each found among `threads` by its title): record the
+ * check's verdicts on the new card (recordMadeCard, so Walnut's own merge may judge the pair with its
+ * guards, thread-audit-merge.ts), and tell `sessionId` on its next message which card each was read
+ * as the same as and how to merge them itself (thread-dup-words.ts sameMatterOpenedWords). Answers
+ * the new cards told. Never throws.
+ */
+export async function tellSameOpened<T extends { title: string }>(taskId: string, sessionId: string | undefined, same: ReadonlyArray<SameOpened<T>>, threads: readonly OrgThread[], now = Date.now()): Promise<string[]> {
+  if (!same.length) return [];
+  const told: string[] = [];
+  try {
+    const { rideLine } = await import('../sessions/status-riding.js');
+    const { sameMatterOpenedWords } = await import('./thread-dup-words.js');
+    for (const { item, verdict } of same) {
+      const made = [...threads].reverse().find((t) => !t.closed && t.title === item.title && t.id !== verdict.card.id);
+      if (!made) continue;
+      await recordMadeCard(taskId, made, verdict);
+      const c = verdict.card;
+      const words = sameMatterOpenedWords(made, { id: c.id, title: c.title, ...(c.taskId && c.taskId !== taskId ? { taskId: c.taskId, ...(c.taskTitle ? { taskTitle: c.taskTitle } : {}) } : {}) }, verdict.reason);
+      if (sessionId && rideLine(sessionId, sameOpenedKey(made.id), `- On the new subjects of your last answer: ${words}`, now)) told.push(made.id);
+    }
+  } catch (err) {
+    log.task.warn('one matter: a new subject read as an open card\'s matter was not told', { taskId, error: err instanceof Error ? err.message : String(err) });
+  }
+  log.task.info('one matter: new subjects of a status answer opened as given, read as an open card\'s matter', { taskId, same: same.map((x) => ({ card: x.verdict.card.id, task: x.verdict.card.taskId })), told });
+  return told;
 }
 
 /** Tests: forget the verdicts kept. */
