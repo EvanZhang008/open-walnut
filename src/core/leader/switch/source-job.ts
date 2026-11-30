@@ -10,6 +10,7 @@ import { getVersion } from '../../version.js'
 import Database from '../../../lib/sqlite.js'
 import { SPLIT_PROMPT_ROWS_SQL } from '../../session-prompts.js'
 import { majorityOf, type PermitRecord } from '../permit/types.js'
+import { witnessHoldMs } from '../permit/rules.js'
 import { readFinalStopResult, readHistory, readMarker, removeMarker, summarize, takeSwitchLock, writeDurableJson, writeMarker } from './records.js'
 import { olderVersion } from './self-check.js'
 import { LocalSide, type SwitchSide } from './side.js'
@@ -466,6 +467,41 @@ export function promptSplitProblem(home: string, report: Pick<CheckReport, 'stor
   return "the new leader's build cannot read the session prompts kept outside their rows (sessions.sqlite): update it, or run `walnut sessions-prompts unsplit` here first"
 }
 
+/**
+ * How long the preflight gives a witness behind (waitForWitnessesBehind): the longest a witness keeps a record it took
+ * (from its own start, after a restart), one renewal of the leader after it, and a margin.
+ */
+export function behindWaitMs(settings: Pick<LeaderSwitchSettings, 'params'>): number {
+  return witnessHoldMs(settings.params) + settings.params.renewEveryMs + 5_000
+}
+
+/**
+ * Wait, up to `boundMs`, until no witness that answers the leader is behind it (WitnessReading.behind: it holds none
+ * of the leader's records). The leader's renewals catch such a witness up by themselves once its old record ran out
+ * there (permit/client.ts renew: a grant to the witnesses behind). Says what it waits for and how it ended; never
+ * refuses: past the bound the switch goes on, on the witnesses that hold the leader's records (a majority, or the
+ * preflight's reading would have refused it), and the line says what that leaves.
+ */
+export async function waitForWitnessesBehind(first: WitnessReading, read: () => Promise<WitnessReading>, o: { boundMs: number; from: string; out: (line: string) => void; pollMs?: number }): Promise<{ behind: string[]; waitedMs: number }> {
+  const t0 = Date.now()
+  let behind = first.behind ?? []
+  if (!behind.length) return { behind, waitedMs: 0 }
+  const names = (l: string[]) => l.join(', ')
+  const verb = (l: string[], one: string, many: string) => (l.length === 1 ? one : many)
+  o.out(`waiting for ${names(behind)} to take ${o.from}'s records: ${verb(behind, 'it answers', 'they answer')} but ${verb(behind, 'holds', 'hold')} an older record (missed while out of reach), kept at most ${Math.round(o.boundMs / 1000)} s; a handover now would stand on the other witnesses alone`)
+  const first0 = behind
+  while (behind.length && Date.now() - t0 < o.boundMs) {
+    await sleep(o.pollMs ?? 2_000)
+    const r = await read().catch(() => null)
+    // Not known in this read (no answer, no leading server): asked again, never taken as caught up.
+    if (r?.behind) behind = r.behind
+  }
+  const s = Math.round((Date.now() - t0) / 1000)
+  if (!behind.length) o.out(`${names(first0)} took ${o.from}'s records after ${s} s`)
+  else o.out(`${names(behind)} still ${verb(behind, 'holds', 'hold')} no record of ${o.from} after ${s} s: the handover stands on the other witnesses alone, and one of them lost during the switch leaves the new leader no majority for its commit`)
+  return { behind, waitedMs: Date.now() - t0 }
+}
+
 async function preflight(st: SwitchState, settings: LeaderSwitchSettings, src: SwitchSide, read: () => Promise<WitnessReading>, out: (line: string) => void = () => {}): Promise<void> {
   const problems: string[] = []
   const running = src.runningServer()
@@ -481,12 +517,20 @@ async function preflight(st: SwitchState, settings: LeaderSwitchSettings, src: S
     else if (!j.permit.mayAct) problems.push(`the old leader may not act now (${j.permit.state})`)
     if (j?.version) st.sourceVersion = j.version
   }
-  const { standing, answered } = await read().catch((err: Error) => { problems.push(err.message); return { standing: undefined, answered: 0 } })
+  const reading: WitnessReading = await read().catch((err: Error) => { problems.push(err.message); return { standing: undefined, answered: 0 } })
+  const { standing, answered } = reading
   if (answered < majorityOf(settings.witnesses.map((w) => w.id))) problems.push(`only ${answered} of ${settings.witnesses.length} witnesses answered`)
   else if (!standing) problems.push(standing === null ? 'the witnesses hold no record yet: start the leader once with the permission' : 'the witnesses do not agree on a record')
   else if (standing.holder !== st.from || standing.kind === 'handover') problems.push(standing.kind === 'release'
     ? `the permission was released by ${standing.by} (record ${standing.number}) and nobody holds it yet: start the old leader first`
     : `the witnesses name ${standing.holder} (${standing.kind} ${standing.number}), not ${st.from}`)
+  // A witness that answers the leader but holds none of its records (it missed them while out of reach, and keeps the
+  // record it had until that runs out there, counted from its own start when it restarted) is given that time to take
+  // them first: a handover now would stand on the other witnesses alone, and one of those lost during the switch would
+  // leave the new leader no majority for its commit (the remote rehearsal's witness-down, 2026-11-30).
+  if (running && !problems.length && reading.behind?.length) {
+    await waitForWitnessesBehind(reading, read, { boundMs: behindWaitMs(settings), from: st.from, out })
+  }
   if (readMarker(st.sourceHome)) problems.push('this home carries a leader-switch marker already')
   // Who started it, recorded by the leader (console and Walnut Health), and the trust rule for a begin.
   if (running && !problems.length) {

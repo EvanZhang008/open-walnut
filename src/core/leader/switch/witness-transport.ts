@@ -184,7 +184,15 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
   // round trip is longer than the interval between looks is still heard (its answers are as old as its round trip).
   const readRound = new Map<string, number>()
   const answeredRound = new Map<string, number>()
-  /** Per witness: which of its ways is tried next (the one that last answered, or the next after one that did not). */
+  /**
+   * Per witness: which of its ways is tried next (the one that last answered, or the next after one that did not). A
+   * witness this machine keeps is the exception: way a (`here`, its record opened in this process) is tried again after
+   * any other way, answered or not. Kept on another way that once answered first (its door, while way a still said no
+   * witness here before the setup), the leader would reach its own witness only through its door, and a door that
+   * stops answering (a network that holds the connection) would cut the leader from its own witness: that witness
+   * then misses the leader's renewals and its handover, keeps the old record past the switch and refuses the new
+   * leader until it runs out (the remote rehearsal's witness-down, 2026-11-30).
+   */
   const turn = new Map<string, number>()
   /**
    * Reads still open per witness and way (`<id>:<way index>`). A door that holds a connection answers nothing until the
@@ -193,9 +201,10 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
    */
   const openReads = new Map<string, number>()
   const deliver = (reply: PermitReply): void => { defer(() => opts.deliver(reply)) }
-  const missed = (id: string, way: number): void => { if ((turn.get(id) ?? 0) === way) turn.set(id, way + 1) }
+  const missed = (id: string, way: number, homeFirst = false): void => { if ((turn.get(id) ?? 0) === way) turn.set(id, homeFirst && way > 0 ? 0 : way + 1) }
+  const answered = (id: string, way: number, homeFirst: boolean): void => { turn.set(id, homeFirst ? 0 : way) }
 
-  function sendCall(call: RemoteCall, way: WitnessWay, place: RemoteWitnessPlace, req: PermitRequest, at: number): void {
+  function sendCall(call: RemoteCall, way: WitnessWay, place: RemoteWitnessPlace, req: PermitRequest, at: number, homeFirst = false): void {
     const slot = `${place.id}:${req.type}`
     const maxOpen = opts.maxInFlight ?? (req.type === 'read' ? WITNESS_MAX_READS_IN_FLIGHT : WITNESS_MAX_PROPOSALS_IN_FLIGHT)
     const n = open.get(slot) ?? 0
@@ -213,17 +222,17 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
       cancelTimer?.()
       open.set(slot, Math.max(0, (open.get(slot) ?? 1) - 1))
       if (req.type === 'read') openReads.set(wayKey, Math.max(0, (openReads.get(wayKey) ?? 1) - 1))
-      if (late) { abandon?.(); missed(place.id, at); opts.onDrop?.('late-reply', { witness: place.id, way }); return }
-      if (!r) { missed(place.id, at); opts.onDrop?.('no-answer', { witness: place.id, way }); return }
+      if (late) { abandon?.(); missed(place.id, at, homeFirst); opts.onDrop?.('late-reply', { witness: place.id, way }); return }
+      if (!r) { missed(place.id, at, homeFirst); opts.onDrop?.('no-answer', { witness: place.id, way }); return }
       const error = (r.body as { error?: unknown } | null)?.error
-      if (r.status !== 200) { missed(place.id, at); opts.onDrop?.('bad-status', { witness: place.id, way, status: r.status, ...(typeof error === 'string' ? { error } : {}) }); return }
+      if (r.status !== 200) { missed(place.id, at, homeFirst); opts.onDrop?.('bad-status', { witness: place.id, way, status: r.status, ...(typeof error === 'string' ? { error } : {}) }); return }
       const reply = acceptReply(r.body, place.id, req, round)
       if (reply && round !== undefined) {
         if (round <= (answeredRound.get(place.id) ?? 0)) { opts.onDrop?.('late-reply', { witness: place.id, way }); return }
         answeredRound.set(place.id, round)
       }
-      if (!reply) { missed(place.id, at); opts.onDrop?.('invalid-reply', { witness: place.id, way }); return }
-      turn.set(place.id, at)
+      if (!reply) { missed(place.id, at, homeFirst); opts.onDrop?.('invalid-reply', { witness: place.id, way }); return }
+      answered(place.id, at, homeFirst)
       opts.onAnswer?.(place.id, way)
       deliver(reply)
     }
@@ -243,8 +252,9 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
     if (req.type === 'read' && ways.length > 1 && openReads.get(`${place.id}:${at}`)) at = (at + 1) % ways.length
     turn.set(place.id, at)
     const way = ways[at]!
-    if (way === 'relay') { sendCall(opts.direct!, way, { ...place, url: place.relayUrl! }, req, at); return }
-    sendCall(way === 'here' ? hereCall(opts.here!, opts.params) : way === 'direct' ? opts.direct! : way === 'host-link' ? opts.hostLink!.call : opts.remote!, way, place, req, at)
+    const homeFirst = ways[0] === 'here'
+    if (way === 'relay') { sendCall(opts.direct!, way, { ...place, url: place.relayUrl! }, req, at, homeFirst); return }
+    sendCall(way === 'here' ? hereCall(opts.here!, opts.params) : way === 'direct' ? opts.direct! : way === 'host-link' ? opts.hostLink!.call : opts.remote!, way, place, req, at, homeFirst)
   }
 
   return {

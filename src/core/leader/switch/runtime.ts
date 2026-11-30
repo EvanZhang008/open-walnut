@@ -67,8 +67,13 @@ export interface PermitRuntime {
    * the one way a command reads remote witnesses (witness-reader.ts). `standing` is the record a majority
    * holds (null: none ever), `agreed` false when no record has a majority among the answers.
    */
-  /** `waitMs`: how long to wait for the witnesses that have not answered (the read ends once each answered or said it holds nothing). */
-  readWitnesses(waitMs?: number): Promise<{ standing: PermitRecord | null; agreed: boolean; answered: number; of: number; sightings: WitnessSighting[] }>
+  /**
+   * `waitMs`: how long to wait for the witnesses that have not answered (the read ends once each answered or said it holds
+   * nothing). `behind`, while this process leads: the witnesses that answered holding no record of this process (one
+   * that missed its records while out of reach, and keeps an older record until it runs out there). The permission
+   * stands on the others; a switch started now would stand on them alone (source-job.ts preflight waits for them).
+   */
+  readWitnesses(waitMs?: number): Promise<{ standing: PermitRecord | null; agreed: boolean; answered: number; of: number; sightings: WitnessSighting[]; behind: string[] }>
   /** New ways to the same fixed list (keys `walnut leader witnesses init` minted): false when the list itself differs. */
   setWitnessPlaces(places: WitnessPlace[]): boolean
   /** Whether this server has held the permission at least once (its daemon links may open from then on). */
@@ -853,7 +858,9 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     cancel,
     readWitnesses: async (waitMs) => {
       const r = await readStanding(h, waitMs)
-      return { standing: r.standing ?? null, agreed: r.standing !== undefined, answered: r.answered, of: h.places.length, sightings: sightingsOf(r.replies, r.absent) }
+      const mine = (x: PermitRecord | null | undefined) => !!x && x.by === me && x.nonce === h.client.incarnation() && x.kind !== 'handover' && x.kind !== 'release'
+      const behind = state === 'leading' ? r.replies.filter((x) => !mine(x.held)).map((x) => x.witness).sort() : []
+      return { standing: r.standing ?? null, agreed: r.standing !== undefined, answered: r.answered, of: h.places.length, sightings: sightingsOf(r.replies, r.absent), behind }
     },
     setWitnessPlaces: (places) => h.setPlaces(places),
     hasLed: () => everLed,

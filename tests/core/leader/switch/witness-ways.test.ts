@@ -68,6 +68,39 @@ describe('way a and way c reach the one record of a machine', () => {
     fs.rmSync(base, { recursive: true, force: true })
   })
 
+  it('a witness this machine keeps is opened here again after its door answered, so a door that stops answering never cuts this machine from it', async () => {
+    // m1's process; its own witness w1 has way a (here) and its door (direct). Way a says nothing at first (no Walnut
+    // id yet, as before the setup), the door answers, and then the door stops answering (a network that holds it).
+    let known = false
+    let doorUp = true
+    const doorCalls: number[] = []
+    const delivered: PermitReply[] = []
+    const t = createWitnessTransport({
+      placeOf: () => ({ id: 'w1', machine: 'm1', host: 'm1', url: 'https://m1/leader-witness', key: 'a'.repeat(64) }), params: DEFAULT_PERMIT_PARAMS, walnutId: WALNUT,
+      here: { machineId: 'm1', root: rootOf('m1'), walnutId: () => (known ? WALNUT : null) },
+      direct: (_p, _path, b, done) => {
+        doorCalls.push(Date.now())
+        if (doorUp) done({ status: 200, body: { ok: true, reply: { witness: 'w1', re: 'read', ok: true, held: null, list: LIST, joint: null, cfg: 'c', epoch: 0, progress: null, ops: [], grantable: true }, round: (b as { round?: number }).round } })
+      },
+      deliver: (r) => delivered.push(r), timeoutMs: 60_000,
+    })
+    const settle = () => new Promise((r) => setTimeout(r, 100))
+    t.send('w1', { type: 'read' })
+    await settle()
+    known = true
+    t.send('w1', { type: 'read' })
+    await settle()
+    expect(doorCalls).toHaveLength(1)
+    expect(delivered).toHaveLength(1)
+    doorUp = false
+    t.send('w1', { type: 'read' })
+    await settle()
+    // Way a again: m1's record answers in this process, and the silent door is not asked.
+    expect(doorCalls).toHaveLength(1)
+    expect(delivered).toHaveLength(2)
+    expect(delivered[1]!.witness).toBe('w1')
+  })
+
   it('the leader holds over links; a process on m1 opens m1\'s record itself and sees the same holder, and cannot take it', async () => {
     const call = loopbackCall(Object.fromEntries(machines.map((m) => [m.host, m])))
     const leader = openPermitClient('A', PLACES, DEFAULT_PERMIT_PARAMS, undefined, { remote: call, walnutId: WALNUT })

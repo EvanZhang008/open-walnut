@@ -14,6 +14,11 @@ export interface WitnessReading {
   /** The record a majority holds (null: none ever), or undefined when no record has a majority among the answers. */
   standing: PermitRecord | null | undefined
   answered: number
+  /**
+   * Read through a leading server only (runtime.ts readWitnesses): the witnesses that answered it holding no record of
+   * that server (they missed its records and keep an older one). Absent: not known (no leading server read them).
+   */
+  behind?: string[]
 }
 
 /** The server a command may ask: its port, and a request to it. */
@@ -46,9 +51,10 @@ export function makeWitnessReader(id: string, settings: LeaderSwitchSettings, se
   return async () => {
     for (const server of servers()) {
       const r = await server.api('GET', '/api/leader/witnesses').catch(() => null)
-      const j = r?.json as { ok?: boolean; standing?: PermitRecord | null; agreed?: boolean; answered?: number } | null | undefined
+      const j = r?.json as { ok?: boolean; standing?: PermitRecord | null; agreed?: boolean; answered?: number; behind?: unknown } | null | undefined
       if (r?.status === 200 && j?.ok && typeof j.answered === 'number') {
-        return { standing: j.agreed === false ? undefined : (j.standing ?? null), answered: j.answered }
+        const behind = Array.isArray(j.behind) ? j.behind.filter((w): w is string => typeof w === 'string') : undefined
+        return { standing: j.agreed === false ? undefined : (j.standing ?? null), answered: j.answered, ...(behind ? { behind } : {}) }
       }
     }
     const read = own ? await own().catch(() => null) : null
