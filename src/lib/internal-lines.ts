@@ -249,8 +249,20 @@ export function hasVersionTag(line: string): boolean {
 
 const TRAILING_SPACE = /\s+$/u;
 const STREAMING_TAIL = /[Ft<]\S*$/u;
-/** While a reply streams in, whether its last line that is not blank may still be held back (cheap: the whole check runs only then). */
-const streamingTailMayHold = (text: string) => {
+/** How much of a streaming reply's end the tail check reads: every test below is about its end. */
+const STREAMING_TAIL_WINDOW = 4096;
+/**
+ * While a reply streams in, whether its last line that is not blank may still be held back. It runs
+ * on every delta of the reply, so it reads only the reply's end: on the whole text, each delta of a
+ * long reply copied and scanned all of it again (2026-11-30, the Org page soak: about 370 KB
+ * allocated per stream event, a quarter of it this check's replace).
+ */
+export const streamingTailMayHold = (whole: string) => {
+  const end = whole.length > STREAMING_TAIL_WINDOW ? whole.slice(-STREAMING_TAIL_WINDOW) : whole;
+  // The whole text when the window may not hold what a test needs: a last line longer than the
+  // window (the line and the newline before it), or a window with no ASCII word character (the
+  // heading test's trailing run of other characters may start before it).
+  const text = end.length < whole.length && (!end.replace(TRAILING_SPACE, '').includes('\n') || !/[A-Za-z0-9_]/u.test(end)) ? whole : end;
   const said = text.replace(TRAILING_SPACE, '');
   const tail = said.slice(said.lastIndexOf('\n') + 1);
   return STREAMING_TAIL.test(text) || STREAMING_HEADING_END.test(text) || threadLineSoFar(tail) || headingSoFar(tail) || (LIST_ITEM.test(tail) && said.includes('\n'));
