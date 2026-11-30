@@ -41,6 +41,7 @@
   "web/src/components/board/kanban/KanbanCardPrompt.tsx": 2,
   "web/src/components/board/kanban/KanbanCardStart.tsx": 1,
   "web/src/components/board/kanban/KanbanLaneHead.tsx": 1,
+  "web/src/components/calendar/calendar-away.tsx": 1,
   "web/src/components/chat/AskObjectDrawer.tsx": 1,
   "web/src/components/chat/AskWalnutSlot.tsx": 1,
   "web/src/components/chat/CommandPalette.tsx": 1,

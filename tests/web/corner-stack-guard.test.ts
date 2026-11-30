@@ -387,6 +387,7 @@ describe('one corner for every notice', () => {
       '.first-use-in-tasks': "the welcome card's own box: its spacer (.first-use-setup::after) takes the room",
       '.found-host-prompts': "Home's found computers, under the task toolbar at the top",
       '.todo-filter-footer': "the filter menu's last row, inside a menu the person opens and useMenuPlacement places",
+      '.tp-pri-popover': 'the priority picker on the Tasks page, a popover the person opens and useMenuPlacement places',
       '.todo-filter-footer-sep': 'a separator inside that menu row',
       '.todo-filter-footer-chip': 'a chip inside that menu row',
       '.on': 'a state of that chip',

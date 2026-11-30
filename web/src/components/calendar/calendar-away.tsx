@@ -112,5 +112,5 @@ export function awayWithNothingRead(away: CalendarAway | null, calendar: { event
  * Retry that reads again at once (the view itself is read every 10 s).
  */
 export function CalendarAwayNothingRead({ away, onRetry }: { away: CalendarAway; onRetry: () => void }) {
-  return <UnavailableState size="row" testId="cal-away-nothing" title={`Couldn't read ${away.label}'s calendars`} hint={away.words} onRetry={onRetry} />;
+  return <UnavailableState size="row" testId="cal-away-nothing" title={`Couldn't read ${away.label}'s calendars`} hint={`${away.words} It reads again once ${away.label} answers.`} onRetry={onRetry} />;
 }
