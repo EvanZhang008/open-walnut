@@ -127,8 +127,9 @@ export type PlacedNow = 'running' | 'starting' | 'away'
 
 /**
  * The receipt of a placement on the machine that led before, worded by where the plugin really stands
- * (`now`) and whether this machine can run it meanwhile (`runsHere`: the leader runs it until that
- * machine reports it live; false: it needs what this machine lacks, so nothing runs it meanwhile).
+ * (`now`) and whether this machine runs it meanwhile (`runsHere`: it runs here now, and the leader
+ * keeps running it until that machine reports it live, backend-runner.ts; false: it does not run here,
+ * held from boot or off, so nothing runs it meanwhile).
  * `automatic`: placed there with no pick, since it needs what this machine lacks (backendPlaceOf):
  * `'none'` for Automatic, `'this-machine'` for a pick of this machine, which then counts as Automatic
  * (design 1b; review of the Automatic commit, A2): the only way to keep it off that machine is to

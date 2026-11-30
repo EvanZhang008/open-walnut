@@ -92,9 +92,11 @@ describe('plugin jobs routes', () => {
       expect(mail.status).toBe(400)
       expect(mail.data).toEqual({ code: 'backend_placement_refused', error: expect.stringMatching(/ cannot run on oldmac: Its writes to your accounts cannot run on another machine yet: .*\. Nothing was copied\.$/) })
       expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toMatch(/mail:\s*\n\s*run_on: oldmac/)
-      // The placement says, at once, what a sign-in there does (review round 2, N1).
+      // The placement says, at once, what a sign-in there does (review round 2, N1). Jira does not run
+      // in this test server (nothing set up for it), so nothing runs it until oldmac does: the words
+      // follow where it really stands (plugin-jobs-routes.ts runsHere; Calendar, which runs here, below).
       const taken = await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: 'oldmac' })
-      expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: 'Saved. Waiting for oldmac, which is not answering; until then it runs here.', backendMore: expect.stringMatching(/^Its sign-in renews there as usual; if its sign-in changes there \(another account, a new password, or signed out\), the new one is only on oldmac, and Jira then runs only there until you sign it in here again\.$/) } })
+      expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: 'Saved. Waiting for oldmac, which is not answering; until then nothing runs Jira.', backendMore: expect.stringMatching(/^Its sign-in renews there as usual; if its sign-in changes there \(another account, a new password, or signed out\), the new one is only on oldmac, and Jira then runs only there until you sign it in here again\.$/) } })
       // Its sign-in changed on the old machine (that machine's report said so): moving it back here
       // is refused, and nothing is copied.
       const record = await import('../../src/core/plugins/backend-record.js')
@@ -148,12 +150,13 @@ describe('plugin jobs routes', () => {
       await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
       const automatic = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '' })
       expect(automatic.status).toBe(200)
-      // One short line by where it stands: Old Mac does not answer here, and this machine cannot run it.
-      expect(automatic.data.backend).toMatch(/^Saved\. Waiting for Old Mac, which is not answering; until then nothing runs \S.*\.$/)
+      // One short line by where it stands: Old Mac does not answer here, and this server, which runs it
+      // now, keeps running it until Old Mac does (backend-runner.ts): the same fact the row reads.
+      expect(automatic.data.backend).toBe('Saved. Waiting for Old Mac, which is not answering; until then it runs here.')
       const here = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '__local__' })
       expect(here.status).toBe(200)
       expect(here.data).toMatchObject({ pluginId: 'calendar', runOn: '__local__' })
-      expect(here.data.backend).toMatch(/^Saved as Automatic: this machine lacks what it needs\. Waiting for Old Mac, which is not answering; until then nothing runs \S.*\.$/)
+      expect(here.data.backend).toBe('Saved as Automatic: this machine lacks what it needs. Waiting for Old Mac, which is not answering; until then it runs here.')
       expect(here.data.backendMore).toMatch(/ To keep it off Old Mac, turn \S.* off\.$/)
     } finally {
       await fs.rm(facts, { force: true })
