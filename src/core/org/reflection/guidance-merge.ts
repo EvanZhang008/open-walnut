@@ -60,6 +60,16 @@ export const KEEP_LESSON_MIN = 0.2;
 
 export const MERGES_SPENT = 'today\'s merges are spent';
 export const ROOM_SPENT = 'the guidance fills what the sessions read: a line would fall out of their hint';
+export const NO_LINE = 'no line to merge into';
+export const NO_OWN_LINE = 'no line the reflection wrote';
+/**
+ * The failures that are the guidance's or the day's, not the lesson's: every lesson behind this one meets the
+ * same, so the backfill stops for the pass and spends no lesson's try (2026-11-30: a VP rewrote its guidance by
+ * hand without the lines' source notes, every line read as the user's own, and each pass gave up 4 lessons with
+ * a warning apiece, 32 in an hour). Every failure mergeGuidance returns before its model call is one of them
+ * (guard: tests/core/org/reflection-guidance-merge.test.ts).
+ */
+export const GUIDANCE_BLOCKED: ReadonlySet<string> = new Set([MERGES_SPENT, ROOM_SPENT, NO_LINE, NO_OWN_LINE]);
 
 export type MergeResult =
   | { kind: 'merged'; line: number; text: string; was: string }
@@ -193,7 +203,7 @@ export async function mergeGuidance(
   node: Task, nodeName: string, lesson: GuidanceLine, deps: MergeDeps, nowMs: number, budget = MERGE_CALLS_PER_DAY_MAX,
 ): Promise<MergeResult> {
   const lines = await readGuidance(node.id);
-  if (!lines.length) return { kind: 'failed', why: 'no line to merge into' };
+  if (!lines.length) return { kind: 'failed', why: NO_LINE };
   const key = normalizeForQuote(lesson.text);
   const state = await readReflectionState(node.id, nowMs);
   // The same lesson again (a second finding of the day, a backfill of one merged already): known, no call.
@@ -202,7 +212,7 @@ export async function mergeGuidance(
   // A line with its source note, or one the reflection remembers writing, is the reflection's; the rest are the user's.
   const written = new Set(state.written);
   const targets = new Set(lines.flatMap((l, i) => (reflectionsOwn(l, written) ? [i + 1] : [])));
-  if (!targets.size) return { kind: 'failed', why: 'no line the reflection wrote' };
+  if (!targets.size) return { kind: 'failed', why: NO_OWN_LINE };
   const own = new Set(lines.map((_, i) => i + 1).filter((i) => !targets.has(i)));
   // The sessions read the lines in a hint of fixed size: a merge never pushes a line out of it (team-guidance-hint.ts).
   const roomLeft = guidanceRoomLeft(nodeName, lines.map((l) => l.text));
@@ -388,8 +398,9 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
     const added = await addGuidance(node.id, nodeName, line, { removed: state.removed, addedToday });
     if (added === 'added') await updateReflectionState(node.id, (s) => { s.written.push(normalizeForQuote(text)); }, nowMs);
     const merged = added === 'day_full' || added === 'file_full' ? await mergeGuidance(node, nodeName, line, deps, nowMs, BACKFILL_CALLS_PER_DAY_MAX) : null;
-    // No call was made: the lesson waits for a later pass (a new day, or room the user freed), no try spent.
-    if (merged?.kind === 'failed' && (merged.why === MERGES_SPENT || merged.why === ROOM_SPENT)) break;
+    // Blocked by the guidance or the day, not by this lesson: it waits for a later pass (a new day, room freed,
+    // a line the reflection may rewrite), no try spent. The node hears of it from the tidy (guidance-tidy.ts).
+    if (merged?.kind === 'failed' && GUIDANCE_BLOCKED.has(merged.why)) break;
     // A line rewritten by a backfill has no day entry of its own: the day's record says it, with the old text (the undo), as keepRule's entry does.
     if (merged?.kind === 'merged') await appendDayNote(node.id, nodeName, date, `A dropped lesson was taken up: ${ruleLine({ kind: 'guidance', text: merged.text, line: merged.line, was: merged.was })}. The lesson: "${l.text.slice(0, 300)}".`, nowMs).catch(() => {});
     const tries = merged?.kind === 'failed' ? (state.backfillTries?.[key] ?? 0) + 1 : 0;

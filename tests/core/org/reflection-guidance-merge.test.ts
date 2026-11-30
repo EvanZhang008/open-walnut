@@ -19,7 +19,9 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { addGuidance, appendDayEntry, guidanceFileOf, readDayEntries, readGuidance, reflectionDayFileOf, renderGuidance, GUIDANCE_NEW_PER_DAY_MAX, type DayEntry } from '../../../src/core/org/reflection/records.js'
 import { GUIDANCE_LINES_MAX } from '../../../src/core/org/reflection/guidance-budget.js'
-import { backfillDropped, mergeGuidance, readMerge, shared, BACKFILL_CALLS_PER_DAY_MAX, KEEP_OLD_MIN, MERGE_CALLS_PER_DAY_MAX, MERGE_SYSTEM, MERGES_SPENT, ROOM_SPENT, type MergeDeps } from '../../../src/core/org/reflection/guidance-merge.js'
+import { backfillDropped, mergeGuidance, readMerge, shared, BACKFILL_CALLS_PER_DAY_MAX, KEEP_OLD_MIN, MERGE_CALLS_PER_DAY_MAX, MERGE_SYSTEM, MERGES_SPENT, ROOM_SPENT, NO_OWN_LINE, GUIDANCE_BLOCKED, type MergeDeps } from '../../../src/core/org/reflection/guidance-merge.js'
+import * as mergeModule from '../../../src/core/org/reflection/guidance-merge.js'
+import { askTidy, SOURCE_NOTE_RULE } from '../../../src/core/org/reflection/guidance-tidy.js'
 import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { guidanceRoomLeft, teamGuidanceText } from '../../../src/core/org/reflection/team-guidance-hint.js'
@@ -331,6 +333,49 @@ describe('the backfill never stalls on one lesson', () => {
     // Not given up: a later day takes it.
     expect((await readReflectionState(vp.id, NOW)).backfilled ?? []).toEqual([])
     expect((await mergeGuidance(vp, 'Marina VP', { text: LESSON, from: 'w', date: DAY }, m, NOW)).kind).toBe('merged')
+  })
+
+  // 2026-11-30: a VP rewrote its 15 lines by hand without their source notes; every line read as the user's own,
+  // and each pass gave 4 lessons up with a warning apiece (32 in an hour) though none was at fault.
+  it('a guidance with no line the reflection wrote holds every lesson back unspent, and they merge once a line is its again', async () => {
+    const own = Array.from({ length: GUIDANCE_LINES_MAX }, (_, i) => ({ text: `Rule number ${i} of the team, said once.` }))
+    await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
+    await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', own))
+    const waiting = [LESSON, 'Name the file a report is in for every report.', 'Say when each status was checked.', 'Quote his words exactly.', 'Link the page.']
+    await dropped(waiting)
+    const calls: string[] = []
+    const m: MergeDeps = { callModel: passCheck(async (_s, user) => { calls.push(user); return JSON.stringify({ line: 1, text: 'Rule number 0 of the team: a step that follows from what he agreed to is yours.' }) }), replyLanguage: async () => null }
+    for (let i = 0; i < 4; i++) expect(await backfillDropped(vp, 'Marina VP', m, NOW + i * 300_000)).toBe(0)
+    expect(calls).toHaveLength(0)
+    let s = await readReflectionState(vp.id, NOW)
+    expect(s.backfilled ?? []).toEqual([])
+    expect(s.backfillGaveUp ?? []).toEqual([])
+    expect(s.backfillTries ?? {}).toEqual({})
+    // The node is told, though the hint has room: nothing can go in while no line is the reflection's.
+    expect(guidanceRoomLeft('Marina VP', own.map((l) => l.text))).toBeGreaterThan(200)
+    const sent: string[] = []
+    expect(await askTidy(vp, 'Marina VP', { send: async (_t, text) => { sent.push(text); return true } }, NOW)).toBe(true)
+    expect(sent[0]).toContain('none has a source note')
+    expect(sent[0]).toContain(SOURCE_NOTE_RULE)
+    // The node puts the note back on a line: the waiting lessons go in.
+    await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', [{ ...own[0], from: 'your team', date: DAY }, ...own.slice(1)]))
+    expect(await backfillDropped(vp, 'Marina VP', m, NOW + 3600_000)).toBeGreaterThan(0)
+    expect((await readGuidance(vp.id))[0].text).toBe('Rule number 0 of the team: a step that follows from what he agreed to is yours.')
+  })
+
+  // Guard for the class: a failure mergeGuidance returns before its model call is about the guidance or the day,
+  // never about the lesson, so it must be one the backfill stops on (GUIDANCE_BLOCKED) instead of a lesson's try.
+  it('every failure mergeGuidance returns before its model call is one the backfill stops on', async () => {
+    const src = await fs.readFile(path.join(process.cwd(), 'src/core/org/reflection/guidance-merge.ts'), 'utf-8')
+    const body = src.slice(src.indexOf('export async function mergeGuidance'))
+    const before = body.slice(0, body.indexOf('deps.callModel('))
+    const whys = [...before.matchAll(/kind: 'failed', why: ([^}]+?) \}/g)].map((x) => x[1].trim())
+    expect(whys.length).toBeGreaterThanOrEqual(4)
+    for (const w of whys) {
+      expect(w, `a failure before the model call must name an exported constant: ${w}`).toMatch(/^[A-Z_]+$/)
+      expect(GUIDANCE_BLOCKED.has((mergeModule as Record<string, unknown>)[w] as string), `${w} is not in GUIDANCE_BLOCKED`).toBe(true)
+    }
+    expect(GUIDANCE_BLOCKED.has(NO_OWN_LINE)).toBe(true)
   })
 
   it('reads the day\'s JSON, so a reason holding ")" still gives its lesson back', async () => {

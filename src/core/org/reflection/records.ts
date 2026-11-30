@@ -58,7 +58,7 @@ export function renderGuidance(nodeName: string, lines: readonly GuidanceLine[])
   return [
     `# Team guidance: ${nodeName}`,
     '',
-    'One rule a line. The sessions this node manages read them. Written by its reflection; edit or delete any line.',
+    'One rule a line. The sessions this node manages read them. Written by its reflection; edit or delete any line, keeping the "(from ...)" note of a line you rewrite: a line without one is read as the user\'s own, which the reflection never merges into.',
     '',
     ...lines.map((l) => `- ${l.text}${l.from ? `  (from ${l.from}, ${l.date})` : ''}`),
     '',

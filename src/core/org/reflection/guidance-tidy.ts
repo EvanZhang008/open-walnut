@@ -14,7 +14,8 @@
 import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote } from './judge.js';
-import { droppedLessons } from './guidance-merge.js';
+import { droppedLessons, reflectionsOwn } from './guidance-merge.js';
+import { GUIDANCE_LINES_MAX } from './guidance-budget.js';
 import { checkCached, checkStepOf, stepWords, verdictOf, type StepCheck } from './step-gate.js';
 import { sessionNowOf } from './candidates.js';
 import { guidanceFileOf, nearlySame, readGuidance } from './records.js';
@@ -102,14 +103,24 @@ export function twinLines(lines: readonly string[]): Array<[number, number]> {
   return out;
 }
 
-export function tidyNote(file: string, roomLeft: number, waiting: readonly string[], twins: ReadonlyArray<[number, number]> = []): string {
+/**
+ * A line's source note marks it as the reflection's to merge into; a line without one is the user's own
+ * (guidance-merge.ts reflectionsOwn). A node that rewrites its file by hand drops the notes unless told,
+ * and then no lesson can go in (2026-11-30: a VP's 15 lines, none with a note).
+ */
+export const SOURCE_NOTE_RULE = 'Keep each line\'s source note "  (from <source>, <date>)" at its end when you rewrite it (a line that joins several keeps one of theirs; a new line of yours takes "  (from your team, <today>)"), and leave it off only on a line that states the user\'s own words: the reflection reads a line without one as his and never merges a lesson into it.';
+
+export function tidyNote(file: string, roomLeft: number, waiting: readonly string[], twins: ReadonlyArray<[number, number]> = [], noOwnLine = false): string {
+  const n = `${waiting.length} lesson${waiting.length === 1 ? '' : 's'} of the last days could not go in`;
   return [
-    `Your team guidance fills what your sessions read (${roomLeft < 0 ? `${-roomLeft} characters over` : `${roomLeft} characters left`}), so ${waiting.length} lesson${waiting.length === 1 ? '' : 's'} of the last days could not go in:`,
+    noOwnLine
+      ? `Your team guidance holds its most lines (${GUIDANCE_LINES_MAX}) and none has a source note, so the reflection may merge into none of them: ${n}:`
+      : `Your team guidance fills what your sessions read (${roomLeft < 0 ? `${-roomLeft} characters over` : `${roomLeft} characters left`}), so ${n}:`,
     ...waiting.slice(0, TIDY_LISTED_MAX).map((l) => `- ${l}`),
     ...(waiting.length > TIDY_LISTED_MAX ? [`- ... and ${waiting.length - TIDY_LISTED_MAX} more`] : []),
     ...(twins.length ? [`Lines that say nearly the same, to merge first: ${twins.slice(0, 6).map(([a, b]) => `${a} and ${b}`).join('; ')}.`] : []),
     'This is your team\'s routine upkeep: do it yourself, and do not report it to the user (no message, letter or thread about it).',
-    `Make room in ${file}: say lines on one subject as one general rule, say a long line as the rule it states (one sentence; drop examples, dates, names and incident detail, keep what it tells a session to do), delete what no longer holds. A lesson that is one more case of a rule a line states needs no room. The file is on the machine Walnut's server runs on: from a session on another host, edit it there (host_exec on __local__). The waiting lessons go in by themselves once there is room. No reply is needed.`,
+    `Make room in ${file}: say lines on one subject as one general rule, say a long line as the rule it states (one sentence; drop examples, dates, names and incident detail, keep what it tells a session to do), delete what no longer holds. A lesson that is one more case of a rule a line states needs no room. ${SOURCE_NOTE_RULE} The file is on the machine Walnut's server runs on: from a session on another host, edit it there (host_exec on __local__). The waiting lessons go in by themselves once there is room. No reply is needed.`,
   ].join('\n');
 }
 
@@ -149,13 +160,15 @@ export async function askTidy(node: Task, nodeName: string, deps: TidyDeps, nowM
   if (state.compacts?.date === date && state.compacts.freed > 0) return false;
   // Asked when little room is left, or when none of the waiting lessons fits in what is left
   // (2026-11-23: 276 characters left, every waiting lesson longer, and the node was never asked).
-  if (room >= TIDY_ROOM_MIN && waiting.some((w) => guidanceRoomLeft(nodeName, [...texts, w]) >= 0)) return false;
+  // Also when the file holds its most lines and none is the reflection's: nothing can be added or merged, room or not.
+  const noOwnLine = lines.length >= GUIDANCE_LINES_MAX && !lines.some((l) => reflectionsOwn(l, new Set(state.written)));
+  if (!noOwnLine && room >= TIDY_ROOM_MIN && waiting.some((w) => guidanceRoomLeft(nodeName, [...texts, w]) >= 0)) return false;
   const sessionId = await sessionNowOf(node, deps);
   if (deps.confirmSend && !['ok', 'session_changed', true].includes(await deps.confirmSend(node, node, sessionId).catch(() => false))) return false;
   // Marked first: a send that fails is not repeated today.
   await updateReflectionState(node.id, (s) => { s.tidyAsked = date; }, nowMs);
-  const ok = await deps.send(node, tidyNote(guidanceFileOf(node.id), room, waiting, twinLines(texts)), `Team guidance is full: ${waiting.length} lesson(s) wait for room`).catch(() => false);
-  if (ok) log.task.info('reflection: the node was asked to make room in its guidance', { nodeId: node.id, waiting: waiting.length, room });
+  const ok = await deps.send(node, tidyNote(guidanceFileOf(node.id), room, waiting, twinLines(texts), noOwnLine), `Team guidance is full: ${waiting.length} lesson(s) wait for room`).catch(() => false);
+  if (ok) log.task.info('reflection: the node was asked to make room in its guidance', { nodeId: node.id, waiting: waiting.length, room, noOwnLine });
   return ok;
 }
 
