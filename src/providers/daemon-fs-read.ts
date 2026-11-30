@@ -12,6 +12,7 @@ import path from 'node:path'
 import zlib from 'node:zlib'
 import crypto from 'node:crypto'
 import { createFsLs } from './fs-ls-core.js'
+import { CREDENTIAL_FILE_NAMES, refusedWithCopies } from './credential-files-core.js'
 import { resolvePathHostLocal } from './path-resolve-core.js'
 import { findNameMatch, plainFindResults, restoreForRead } from './task-dir-core.js'
 import { grepReferencesHostLocal } from './search-grep-core.js'
@@ -140,7 +141,7 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     // Fleet secrets: this host's copies, and the Mac's master (secrets-core.ts, core/secrets/fleet-secrets.ts).
     path.join('open-walnut', 'secrets'), path.join('open-walnut', 'secrets-master')]
   const FS_READ_BOUNDED_DENIED_BASENAMES = new Set([
-    '.netrc', '.npmrc', '.git-credentials', 'credentials', 'auth.json', 'bridge-tokens.json',
+    '.netrc', '.npmrc', '.git-credentials', 'credentials', ...CREDENTIAL_FILE_NAMES,
   ])
   const FS_READ_BOUNDED_DENIED_EXTENSIONS = new Set(['pem', 'key', 'p12', 'pfx', 'ppk', 'jks', 'keystore'])
 
@@ -154,7 +155,12 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
       const denied = dir.split(path.sep)
       if (segments.some((_, index) => denied.every((part, offset) => segments[index + offset] === part))) return true
     }
-    const base = path.basename(resolved)
+    // A write temp, and a backup or set-aside copy of a refused name, are refused like the name.
+    return refusedWithCopies(path.basename(resolved), fsReadBoundedDeniedName)
+  }
+
+  /** The list's rules for one file name (fsReadBoundedDenied adds the temps and copies). */
+  function fsReadBoundedDeniedName(base: string): boolean {
     if (FS_READ_BOUNDED_DENIED_BASENAMES.has(base)) return true
     if (base === '.env' || base.startsWith('.env.')) return true
     if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(base)) return true

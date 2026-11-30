@@ -10,6 +10,7 @@
 import os from 'node:os'
 import path from 'node:path'
 import { HostExecError } from './host-exec.js'
+import { isCredentialFileName, refusedWithCopies } from '../../providers/credential-files-core.js'
 import { macPlace, type MacSide } from './mac-places.js'
 import type { SendGate } from '../transfer/daemon-transfer-client.js'
 
@@ -92,7 +93,6 @@ export function checkPath(p: unknown, what: 'from' | 'to', taskId?: string): str
 
 /** Credential stores and files, by segment (a file named `my.ssh.notes` is not one); the daemons' fs-mutate list. */
 const CREDENTIAL_SEGMENTS = new Set(['.ssh', '.aws', '.gnupg', '.kube', 'secrets', 'secrets-master'])
-const CREDENTIAL_FILES = new Set(['auth.json', 'bridge-tokens.json'])
 /** `open-walnut` right under one of these is Walnut's own runtime or state, never a repo checkout. */
 const WALNUT_PARENTS = new Set(['tmp', 'T', '.cache', 'state'])
 
@@ -106,7 +106,7 @@ export function protectedPath(p: string, opts: { foldCase?: boolean } = {}): str
   // `foldCase`: names compared as a Mac's disk does (~/.SSH is ~/.ssh there).
   const segs = p.split('/').filter(Boolean).map((x) => (opts.foldCase ? x.toLowerCase() : x))
   const parents = opts.foldCase ? new Set([...WALNUT_PARENTS].map((x) => x.toLowerCase())) : WALNUT_PARENTS
-  if (segs.some((s) => CREDENTIAL_SEGMENTS.has(s)) || CREDENTIAL_FILES.has(segs[segs.length - 1] ?? '')) return 'credentials'
+  if (segs.some((s) => CREDENTIAL_SEGMENTS.has(s)) || refusedWithCopies(segs[segs.length - 1] ?? '', isCredentialFileName)) return 'credentials'
   for (let i = 0; i < segs.length; i++) {
     if (segs[i] === '.open-walnut' || segs[i] === 'open-walnut-streams') return 'Walnut\'s own data'
     if (segs[i] !== 'open-walnut' || i === 0 || !parents.has(segs[i - 1])) continue

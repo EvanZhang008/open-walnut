@@ -281,7 +281,8 @@ describe('the copy never serves a secret or leaves the data dir', () => {
       await putUntracked(rel, 'SECRET-BYTES')
       offline()
       const res = await getRaw(`${MAC}/${rel}`)
-      expect(res.status).toBe(503)
+      // A copy of config.yaml is refused by name like config.yaml itself (403); the rest are only absent from the git-synced copy (503).
+      expect(res.status).toBe(/^config\.yaml\./.test(rel) ? 403 : 503)
       expect((res.body as Buffer).toString()).not.toContain('SECRET-BYTES')
     })
   }

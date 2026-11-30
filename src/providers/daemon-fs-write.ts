@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import type { createCodeServer } from './vscode-server-core.js'
+import { isCredentialFileName, refusedWithCopies } from './credential-files-core.js'
 import { ok, fail, type Answer, type Answers, type DaemonEnv, type DaemonLog } from './daemon-module-deps.js'
 
 export interface DaemonFsWriteDeps {
@@ -370,7 +371,8 @@ export function createDaemonFsWrite<W>(deps: DaemonFsWriteDeps) {
     for (const seg of segments) {
       if (seg === '.ssh' || seg === '.aws' || seg === '.gnupg' || seg === '.kube' || seg === 'secrets' || seg === 'secrets-master') return true
     }
-    if (base === 'auth.json' || base === 'bridge-tokens.json') return true
+    // The credential files, their backups and set-aside copies, and any atomic write's temp file.
+    if (refusedWithCopies(base, isCredentialFileName)) return true
     // Walnut's own irreplaceable state on this host. The stream JSONLs ARE the
     // conversation history: there is no second copy to restore from.
     // Both the legacy /tmp roots and the CURRENT home: streams moved to

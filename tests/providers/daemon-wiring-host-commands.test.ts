@@ -184,9 +184,13 @@ describe('daemon wiring: host-local commands (transcript, grep, git, fs, externa
     expect(standaloneSrc).toMatch(/FS_READ_BOUNDED_MAX_BYTES = 2 \* 1024 \* 1024/)
     // Denylist covers the key-material dirs and file classes.
     expect(standaloneSrc).toMatch(/FS_READ_BOUNDED_DENIED_DIRS = \['\.ssh', '\.aws', '\.gnupg'/)
-    for (const lit of ["'.netrc'", "'auth.json'", "'bridge-tokens.json'", "'pem'", "'ppk'"]) {
+    for (const lit of ["'.netrc'", "'pem'", "'ppk'"]) {
       expect(standaloneSrc).toContain(lit)
     }
+    // The credential files (auth.json, bridge-tokens.json) come from the shared module, which also adds their
+    // backups, set-aside copies and write temps (tests/core/credential-copies-ratchet.test.ts).
+    expect(standaloneSrc).toContain('...CREDENTIAL_FILE_NAMES')
+    expect(standaloneSrc).toContain('refusedWithCopies(path.basename(resolved)')
     expect(standaloneSrc).toMatch(/\^id_\(rsa\|dsa\|ecdsa\|ed25519\)/)
     expect(standaloneSrc).toMatch(/\^config\\\.ya\?ml\$/)
     const body = standaloneSrc.slice(standaloneSrc.search(/function cmdFsReadBounded/), standaloneSrc.indexOf('\n}', standaloneSrc.search(/function cmdFsReadBounded/)))

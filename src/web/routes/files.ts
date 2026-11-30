@@ -32,7 +32,7 @@ import { hostDisplayName, hostDisplayNameFor } from '../../core/hosts/host-displ
 import { markHandledFailure } from '../middleware/handled-failure.js'
 import { hostTermsAtExit } from '../middleware/host-terms-at-exit.js'
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
-import { sshDirs } from '../../lib/ssh-home.js'
+import { refusedSecretPath } from './secret-paths.js'
 import { appLaunchEnv } from '../../providers/session-env.js'
 
 export const filesRouter = Router()
@@ -990,20 +990,9 @@ filesRouter.post('/reveal', async (req: Request, res: Response, next: NextFuncti
   }
 })
 
-/** Secret files/dirs never handed to the desktop (mirrors file-content's denylist). */
+/** Secret files/dirs never handed to the desktop (file-content's denylist without the fleet secrets' folders; secret-paths.ts). */
 export function isRevealSecretPath(resolved: string): boolean {
-  const home = os.homedir()
-  const denied = [
-    path.join(WALNUT_HOME, 'auth.json'),
-    path.join(WALNUT_HOME, 'secrets'),
-    path.join(WALNUT_HOME, 'sync', 'bridge-tokens.json'),
-    path.join(home, '.aws'),
-    // Every ~/.ssh this server reads: in Walnut Demo, the account's too once it uses it (lib/ssh-home.ts).
-    ...sshDirs(),
-    path.join(home, '.config', 'walnut-secrets'),
-  ]
-  return denied.some((d) => resolved === d || resolved.startsWith(d + path.sep))
-    || /(^|\/)config\.ya?ml$/.test(resolved)
+  return refusedSecretPath(resolved)
 }
 
 // POST /api/files/record-dir — record a folder the user browsed in the "@" picker.

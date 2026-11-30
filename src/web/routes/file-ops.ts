@@ -63,6 +63,7 @@ import { LockedNoteError } from '../../core/notes/locked-note.js'
 import { assertLockedNoteDelete, assertLockedNoteMove, assertNoLockedNoteCopy } from '../../core/notes/locked-note-moves.js'
 import { log } from '../../logging/index.js'
 import { isPersonInOwnWindow } from './person-caller.js'
+import { isCredentialFileName, refusedWithCopies } from '../../providers/credential-files-core.js'
 
 export type FileOpName = 'mkdir' | 'create' | 'rename' | 'duplicate' | 'delete'
 
@@ -206,9 +207,6 @@ function walnutDataDir(): string {
 /** Credential STORES, matched segment-wise (a file named `my.ssh.notes` is not one). */
 const CREDENTIAL_DIR_SEGMENTS = new Set(['.ssh', '.aws', '.gnupg', '.kube'])
 
-/** Credential FILES, wherever they live. */
-const CREDENTIAL_BASENAMES = new Set(['auth.json', 'bridge-tokens.json'])
-
 /**
  * The denylist for MUTATIONS. Deliberately NOT `isSecretPath` (the read
  * denylist), which refuses `config.yaml` ANYWHERE: right when the question is
@@ -225,13 +223,13 @@ export function isSecretForMutation(p: string): boolean {
   for (const seg of segments) {
     if (CREDENTIAL_DIR_SEGMENTS.has(seg) || seg === 'secrets') return true
   }
-  if (CREDENTIAL_BASENAMES.has(path.basename(resolved))) return true
+  // The credential files wherever they live, their backups and set-aside copies, and any write temp.
+  if (refusedWithCopies(path.basename(resolved), isCredentialFileName)) return true
   // Walnut's OWN config only. Both spellings, and both the configured data dir
   // and the default one (a WALNUT_HOME override must not expose the default).
   for (const dir of new Set([walnutDataDir(), path.join(os.homedir(), '.open-walnut')])) {
-    if (resolved === path.join(dir, 'config.yaml') || resolved === path.join(dir, 'config.yml')) {
-      return true
-    }
+    const own = (p: string): boolean => p === path.join(dir, 'config.yaml') || p === path.join(dir, 'config.yml')
+    if (refusedWithCopies(resolved, own)) return true
   }
   return false
 }

@@ -20,6 +20,7 @@ import os from 'node:os'
 import ts from 'typescript'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 import { ok, fail, type Answer } from '../../src/providers/daemon-module-deps.js'
+import { isCredentialFileName, refusedWithCopies } from '../../src/providers/credential-files-core.js'
 
 type Reply = { ok?: boolean; error?: string; renamed?: boolean; removed?: boolean; copied?: boolean }
 type Cmd = Record<string, unknown>
@@ -68,10 +69,10 @@ function extractMutate(homeDir: string): Daemon {
   // EMPTY env so the real machine's WALNUT_* settings can't leak into the pins.
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
   const factory = new Function(
-    'path', 'fs', 'HOME_DIR', 'daemonEnv', 'ok', 'fail',
+    'path', 'fs', 'HOME_DIR', 'daemonEnv', 'ok', 'fail', 'isCredentialFileName', 'refusedWithCopies',
     js + '\nreturn { fsMutateFloor, fsMutateDenied, fsMutateResolve, cmdFsRename, cmdFsRm, cmdFsCopy };',
   ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => unknown>
-  const fns = factory(path, fs, homeDir, {}, ok, fail)
+  const fns = factory(path, fs, homeDir, {}, ok, fail, isCredentialFileName, refusedWithCopies)
 
   const call = async (name: string, cmd: Cmd): Promise<Reply> => {
     const a = await fns[name](cmd) as Answer

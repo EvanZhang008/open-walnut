@@ -22,6 +22,7 @@ import path from 'node:path'
 import os from 'node:os'
 import ts from 'typescript'
 import { ok, fail, type Answer } from '../../src/providers/daemon-module-deps.js'
+import { isCredentialFileName, refusedWithCopies } from '../../src/providers/credential-files-core.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 
 type Reply = { ok?: boolean; error?: string; written?: boolean; size?: number; sha256?: string }
@@ -61,9 +62,9 @@ function extractWrite(homeDir: string): (cmd: Cmd) => Promise<Reply> {
   // EMPTY env so the real machine's WALNUT_* settings can't leak into the pins.
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
   const factory = new Function(
-    'path', 'fs', 'crypto', 'HOME_DIR', 'daemonEnv', 'ok', 'fail', js + '\nreturn { cmdFsWrite };',
+    'path', 'fs', 'crypto', 'HOME_DIR', 'daemonEnv', 'ok', 'fail', 'isCredentialFileName', 'refusedWithCopies', js + '\nreturn { cmdFsWrite };',
   ) as (...a: unknown[]) => Record<string, (...a: unknown[]) => Promise<Answer>>
-  const fns = factory(path, fs, crypto, homeDir, {}, ok, fail)
+  const fns = factory(path, fs, crypto, homeDir, {}, ok, fail, isCredentialFileName, refusedWithCopies)
 
   return async (cmd: Cmd): Promise<Reply> => {
     const a = await fns.cmdFsWrite(cmd)

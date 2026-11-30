@@ -15,6 +15,7 @@ import path from 'node:path'
 import fsp from 'node:fs/promises'
 import { WALNUT_HOME } from '../../constants.js'
 import { isSecretPath } from './file-content.js'
+import { CREDENTIAL_FILE_NAMES, refusedWithCopies } from '../../providers/credential-files-core.js'
 
 /** The data dir's name, directly under a home dir. */
 const DATA_DIR_NAME = '.open-walnut'
@@ -33,14 +34,18 @@ function dataDirIndex(parts: string[], tilde: boolean): number {
 // serves what the primary itself would refuse.
 const DENIED_SEGMENTS = new Set(['.ssh', '.aws', '.gnupg', '.git', 'walnut-secrets'])
 const DENIED_BASENAMES = new Set([
-  '.netrc', '.npmrc', '.git-credentials', 'credentials', 'auth.json', 'bridge-tokens.json',
+  '.netrc', '.npmrc', '.git-credentials', 'credentials', ...CREDENTIAL_FILE_NAMES,
 ])
 const DENIED_EXTENSIONS = new Set(['pem', 'key', 'p12', 'pfx', 'ppk', 'jks', 'keystore'])
 
-function deniedName(rel: string): boolean {
+export function deniedName(rel: string): boolean {
   const parts = rel.split('/')
   if (parts.some((p) => DENIED_SEGMENTS.has(p))) return true
-  const base = parts[parts.length - 1] ?? ''
+  // A write temp, and a backup or set-aside copy of a refused name (`auth.json.bak`), are refused like the name.
+  return refusedWithCopies(parts[parts.length - 1] ?? '', deniedBaseName)
+}
+
+function deniedBaseName(base: string): boolean {
   if (DENIED_BASENAMES.has(base)) return true
   if (base === '.env' || base.startsWith('.env.')) return true
   if (/^id_(rsa|dsa|ecdsa|ed25519)/.test(base)) return true

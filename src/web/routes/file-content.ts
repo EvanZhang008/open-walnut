@@ -51,6 +51,7 @@ import { sandboxUntrustedDoc } from '../untrusted-doc.js'
 import { takesPreviewBridge, withPreviewBridge } from '../preview-bridge.js'
 import { readPreviewSeed } from './preview-storage.js'
 import { sshDirs } from '../../lib/ssh-home.js'
+import { refusedSecretPath } from './secret-paths.js'
 
 /** Why a remote read failed, as the viewer says it: in the host's own name, never its alias. */
 async function remoteReadSentence(host: string, err: unknown): Promise<string> {
@@ -100,25 +101,14 @@ function underSshDir(filePath: string): boolean {
   return [path.resolve(filePath), real].some((p) => dirs.some((d) => p === d || p.startsWith(d + path.sep)))
 }
 
-/** Absolute paths / dirs whose contents are secrets — never served locally. */
+/** Absolute paths / dirs whose contents are secrets — never served locally (their backups and write temps too). */
 export function isSecretPath(absPath: string): boolean {
-  const resolved = path.resolve(absPath)
   const home = os.homedir()
-  const denied = [
-    path.join(WALNUT_HOME, 'auth.json'),
-    path.join(WALNUT_HOME, 'secrets'),
-    path.join(WALNUT_HOME, 'sync', 'bridge-tokens.json'),
-    path.join(home, '.aws'),
-    // Every ~/.ssh this server reads: in Walnut Demo, the account's too once it uses it (lib/ssh-home.ts).
-    ...sshDirs(),
-    path.join(home, '.config', 'walnut-secrets'),
+  return refusedSecretPath(path.resolve(absPath), {
     // Fleet secrets: this machine's copies and the Mac's master (core/secrets/fleet-secrets.ts).
-    secretsRoot(process.env, home),
-    masterRoot(process.env, home),
-  ]
-  return denied.some((d) => resolved === d || resolved.startsWith(d + path.sep))
-    || /(^|\/)open-walnut\/secrets(-master)?(\/|$)/.test(resolved)
-    || /(^|\/)config\.ya?ml$/.test(resolved)
+    roots: [secretsRoot(process.env, home), masterRoot(process.env, home)],
+    pattern: /(^|\/)open-walnut\/secrets(-master)?(\/|$)/,
+  })
 }
 
 export const fileContentRouter = Router()
