@@ -36,17 +36,24 @@
 .msg-reply-thread-link:disabled { cursor: default; }
 /* No Threads to open in this view (ThreadOpenLink with no host): plain text. */
 .msg-reply-thread-link[data-plain] { cursor: auto; }
-/* A card line in a reply's "Hidden by Walnut" fold (sessions/hidden-card-lines.tsx): the thread line's
-   own arrow and link in the fold's own type, then its state and id; the line's other attributes quiet
-   under it, in line with the title. Raw lines around it keep the fold's pre-wrap text. */
-.chat-hidden-card { white-space: normal; overflow-wrap: anywhere; }
-.chat-hidden-card + .chat-hidden-card,
-.chat-hidden-run + .chat-hidden-card,
-.chat-hidden-card + .chat-hidden-run { margin-top: 4px; }
-.chat-hidden-card-extra { padding-left: 16px; white-space: pre-wrap; }
-/* A finger on a phone: the fold's card rows and the filed line under his message give their thread
+/* A thread id in a card line of a reply's "Hidden by Walnut" fold (sessions/hidden-card-lines.tsx, the
+   same link with `bare`): the line stays the fold's own raw text; only the id is a link, in the chat's
+   link colour and underlined, with the shared 2 px accent ring for the keys. */
+.msg-reply-thread-link[data-bare] {
+  color: var(--accent);
+  white-space: inherit;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+.msg-reply-thread-link[data-bare]:hover:not(:disabled) { color: var(--accent); }
+.msg-reply-thread-link[data-bare]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.msg-reply-thread-link[data-bare]:disabled { color: inherit; text-decoration: none; }
+/* A finger on a phone: the fold's thread ids and the filed line under his message give their thread
    link a 44 px target, a real box beside its neighbours (standard.md "A finger on a phone"). The
    older line under a message (experiment reply_thread_line) keeps its own size. */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  :is(.app-shell-navigation, .is-phone-layer) :is(.chat-hidden-card, .msg-filed-thread) .msg-reply-thread-link:not([data-plain]) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; vertical-align: middle; }
+  :is(.app-shell-navigation, .is-phone-layer) .msg-filed-thread .msg-reply-thread-link:not([data-plain]),
+  :is(.app-shell-navigation, .is-phone-layer) .chat-hidden-lines .msg-reply-thread-link[data-bare]:not(:disabled) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; vertical-align: middle; }
 }

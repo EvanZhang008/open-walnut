@@ -256,10 +256,10 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   thread cards, a push, the ACP rows and the phone's twin (`CardTagLines.swift`) leave it out, with
   the switch on or off. A message that is only card lines is no chat row.
 - **A developer sees them, as threads.** With Settings > Advanced "Show lines Walnut hides" on
-  (`ui.show_hidden_lines`), the "Hidden by Walnut" fold under a reply renders each card line the
-  parser reads as a thread row (`web/src/components/sessions/hidden-card-lines.tsx`): the thread's
-  title, which opens it (a merged id opens the thread that holds it now), its state and its id, the
-  line's other attributes under it; every other line stays raw text. With the same switch each
+  (`ui.show_hidden_lines`), the "Hidden by Walnut" fold under a reply shows each card line
+  as the session wrote it (`web/src/components/sessions/hidden-card-lines.tsx`), character for
+  character; only the thread id of a line the parser reads (the value of `thread="..."` and
+  `merge="..."`) is a link, which opens that thread (a merged id opens the thread that holds it now). With the same switch each
   thread card shows its id, a click copying it (`web/src/components/org/ThreadIdMark.tsx`), and a
   message he only typed says under it where Walnut filed it ("New thread" or "Filed under", read from
   its `threads` hint). A message of nothing but card lines stays no row; its lines join the `hidden`

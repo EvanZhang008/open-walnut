@@ -178,7 +178,7 @@ describe('a later message of only card lines reaches a reply the client already 
     expect(after).not.toBe(held)
     const shown = after.find((m) => m.msgId === 'msg_1')!
     expect(shown.hidden).toBe(`${FIRST}\n\n${SECOND}`)
-    expect(hiddenPieces(shown.hidden!).filter((p) => p.kind === 'card')).toHaveLength(2)
+    expect(hiddenPieces(shown.hidden!).filter((p) => p.kind === 'id').map((p) => (p as { id: string }).id)).toEqual(['th-a1b2c3d4e5f6', 'th-0f9e8d7c6b5a'])
   })
 
   it('once his next message starts a turn, the reply before it is settled', () => {

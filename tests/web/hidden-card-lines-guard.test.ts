@@ -1,9 +1,10 @@
 /**
  * Two classes, enumerated from web/src (2026-11-29: the user keeps the developer switch on and asked
- * for the hidden card lines rendered as threads he can click, and for each thread's id on its card):
- *  1. A reader of a reply's hidden text never shows a card line raw again: the fold's block
- *     (`chat-hidden-lines`) is drawn by hidden-card-lines.tsx alone, and every file that computes
- *     hidden lines (hiddenLinesOf) hands them to the fold, whose body is HiddenCardLines.
+ * for each thread's id on its card; 2026-11-30: the hidden card lines read as the session wrote
+ * them, with only their thread ids a link):
+ *  1. A reader of a reply's hidden text never draws a card line without its id links: the fold's
+ *     block (`chat-hidden-lines`) is drawn by hidden-card-lines.tsx alone, and every file that
+ *     computes hidden lines (hiddenLinesOf) hands them to the fold, whose body is HiddenCardLines.
  *  2. Every kind of thread card (an `<li data-testid="org-thread">`) mounts ThreadIdMark, except
  *     the one-line fold, whose line has no room for it (FOLDED_LINE).
  * The model's own tests are tests/web/hidden-card-lines.test.ts.
@@ -31,13 +32,13 @@ const ROWS = 'web/src/components/sessions/hidden-card-lines.tsx'
 /** A card folded to one line by its x: its state, title and Show, no room for an id. */
 const FOLDED_LINE = 'web/src/components/org/thread-fold.tsx'
 
-describe('a reply\'s hidden text renders its card lines as thread rows', () => {
+describe('a reply\'s hidden text keeps its card lines raw, with their thread ids linked', () => {
   it('only hidden-card-lines.tsx draws the fold\'s block', () => {
     const drawers = files.filter((f) => /className=["{`][^>]*\bchat-hidden-lines\b/.test(f.text)).map((f) => f.file)
     expect(drawers).toEqual([ROWS])
   })
 
-  it('every file that computes hidden lines hands them to the fold, and the fold mounts the rows', () => {
+  it('every file that computes hidden lines hands them to the fold, and the fold mounts the lines', () => {
     const readers = files.filter((f) => /\bhiddenLinesOf\(|\bmessage\.hidden\b/.test(f.text) && !f.file.startsWith('web/src/utils/'))
     expect(readers.length).toBeGreaterThan(0)
     for (const r of readers) expect(r.text, `${r.file} renders HiddenLinesFold`).toMatch(/<HiddenLinesFold\b/)
@@ -50,14 +51,16 @@ describe('a reply\'s hidden text renders its card lines as thread rows', () => {
     expect(msg).toMatch(/<FiledThreadLine hints=\{message\.hints\} \/>/)
   })
 
-  it('the rows use the shared parser and the thread line\'s own link', () => {
+  it('the ids use the shared parser and the thread line\'s own way of opening a thread', () => {
     const model = files.find((f) => f.file === 'web/src/components/sessions/hidden-card-lines-model.ts')!.text
     expect(model).toMatch(/from '@open-walnut\/card-tag'/)
     expect(model).not.toMatch(/walnut-card/)
-    const rows = files.find((f) => f.file === ROWS)!.text
-    expect(rows).toMatch(/<ThreadOpenLink\b/)
-    expect(rows).toMatch(/<ThreadIdMark\b/)
-    expect(rows).not.toMatch(/<svg\b|askThreadFocus|useOpenThread/)
+    const lines = files.find((f) => f.file === ROWS)!.text
+    const fold = lines.slice(lines.indexOf('export function HiddenCardLines('), lines.indexOf('export function FiledThreadLine'))
+    expect(fold).toMatch(/<ThreadOpenLink key=\{i\} bare\b/)
+    // The text is the session's own: no title, state word or id row is drawn beside it.
+    expect(fold).not.toMatch(/<ThreadIdMark\b|<svg\b|askThreadFocus|useOpenThread/)
+    expect(lines).not.toMatch(/askThreadFocus|useOpenThread/)
   })
 })
 

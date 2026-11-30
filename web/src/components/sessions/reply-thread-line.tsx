@@ -119,14 +119,22 @@ export function ReplyThreadLine({ thread, side, tasks }: {
 
 /**
  * The arrow and a thread's title, which opens that thread (useOpenReplyThread): the one link to a
- * thread from a chat, under a message (ReplyThreadLine) and in a reply's hidden card lines
+ * thread from a chat, under a message (ReplyThreadLine) and on the filed line under his message
  * (hidden-card-lines.tsx). A thread no longer kept reads disabled, never a dead click; in a view
- * with no host (no Threads to open) the title is plain text.
+ * with no host (no Threads to open) the title is plain text. `bare` is the same link inside running
+ * text: no arrow, the words are the thread's id as a card line of a reply's hidden text wrote it
+ * (the fold keeps that text as written; `thread` is where the id leads now).
  */
-export function ThreadOpenLink({ thread, title, testId = 'msg-reply-thread-open' }: { thread: ReplyThread; title: string; testId?: string }) {
+export function ThreadOpenLink({ thread, title, testId = 'msg-reply-thread-open', bare, attr }: {
+  thread: ReplyThread; title: string; testId?: string; bare?: boolean;
+  /** The attribute of the card line the id came from (thread or merge). */
+  attr?: string;
+}) {
   const host = useContext(ReplyThreadContext);
   const open = useOpenReplyThread();
-  if (!host) return <span className="msg-reply-thread-link" data-testid={testId} data-plain="true"><ReplyArc /><span className="msg-reply-thread-title">{title}</span></span>;
+  const arc = bare ? null : <ReplyArc />;
+  const dataBare = bare ? { 'data-bare': 'true', 'data-thread-id': title, 'data-attr': attr } : {};
+  if (!host) return <span className="msg-reply-thread-link" data-testid={testId} data-plain="true" {...dataBare}>{arc}<span className="msg-reply-thread-title">{title}</span></span>;
   const opens = !thread.gone;
   return (
     <button
@@ -134,10 +142,11 @@ export function ThreadOpenLink({ thread, title, testId = 'msg-reply-thread-open'
       className="msg-reply-thread-link"
       data-testid={testId}
       disabled={!opens}
-      title={opens ? `Open the thread “${title}”` : 'This thread is no longer kept'}
+      title={opens ? (bare ? 'Open this thread' : `Open the thread \u201c${title}\u201d`) : 'This thread is no longer kept'}
       onClick={(e) => { e.stopPropagation(); open(thread); }}
+      {...dataBare}
     >
-      <ReplyArc />
+      {arc}
       <span className="msg-reply-thread-title">{title}</span>
     </button>
   );

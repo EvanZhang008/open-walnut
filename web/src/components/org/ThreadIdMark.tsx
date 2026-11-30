@@ -7,8 +7,8 @@
  * the cards look as they always did.
  *
  * Mounted at the end of a thread card's first line (OrgThreads ThreadCard's meta, PoppedThreadCard's
- * title line; the top of a chat draws those same cards) and on each row of a reply's hidden card
- * lines (sessions/hidden-card-lines.tsx, `always`: that fold shows only with the switch on).
+ * title line; the top of a chat draws those same cards) and on the filed line under his message
+ * (sessions/hidden-card-lines.tsx, `always`: that line shows only with the switch on).
  * tests/web/hidden-card-lines-guard.test.ts fails on a thread card kind without it.
  */
 import type { KeyboardEvent, MouseEvent } from 'react';

@@ -1,61 +1,57 @@
 /**
  * What the "Hidden by Walnut" fold under a reply shows for its card lines (2026-11-29: the user keeps
- * the developer switch on, liked seeing the card lines a session ends its reply with, and asked for
- * them rendered, each thread one click away, with its id to match a card by). Pure: the component is
- * hidden-card-lines.tsx.
+ * the developer switch on and wants to read the card lines a session ends its reply with, each
+ * thread one click away; 2026-11-30: as the session wrote them, with only the thread id a link).
+ * Pure: the component is hidden-card-lines.tsx.
  *
  * The lines are read by the one card line parser, src/lib/card-tag.ts (cardLinesOf says which lines
- * are card lines, readCardTags reads each): a line that is no card line, or one the parser refuses,
- * stays raw text as the session wrote it. A card line becomes a row: the thread it names (its title
- * now, from the chat's own threads), its state in plain words and its id, with every other attribute
- * it carries listed under it; a merge line says which thread merged into which.
+ * are card lines, readCardTags reads each). The text stays exactly as written; in a line the parser
+ * reads, the value of thread="..." and of merge="..." is cut out as an id piece, which the fold draws
+ * as a link to the thread that holds that id now (threadNow). A line that is no card line, or one the
+ * parser refuses, has no link and stays raw text.
  *
  * With the same switch his own message says where Walnut filed it when he only typed it in the chat
  * (2026-11-29, the user: a new thread Walnut opened for his message should show with the hidden
  * lines too): its `threads` hint, read by the shared reply-thread.ts, becomes "New thread" or
  * "Filed under", then the thread. A message he sent ON a thread has its thread line already.
  */
-import { cardLinesOf, readCardTags, type CardState, type CardTag } from '@open-walnut/card-tag';
+import { cardLinesOf, readCardTags } from '@open-walnut/card-tag';
 import { sentOnThread, threadOfHintText, type ReplyThread } from '@open-walnut/reply-thread';
 
 /** One of the chat's threads as its host read it (reply-thread-line.tsx HostThread). */
 export interface LiveThread { id: string; title: string; movedTo?: { task: string; merged?: string }; was?: readonly string[] }
 
+/** The hidden text in order: raw text (newlines included, character for character) and thread ids to link. */
 export type HiddenPiece =
   | { kind: 'text'; text: string }
-  | { kind: 'card'; raw: string; card: CardTag };
+  | { kind: 'id'; id: string; attr: 'thread' | 'merge' };
 
-/** A state as the row says it. Every state of the parser has its words (a new one fails the type check). */
-export const CARD_STATE_WORDS: Readonly<Record<CardState, string>> = {
-  working: 'working',
-  waiting: 'waiting',
-  answered: 'answered',
-  done: 'done',
-  needs: 'needs you',
-};
+/** An id value of a card line: `thread="..."` or `merge="..."`, the value cut out. */
+const ID_ATTRIBUTE = /(\s(thread|merge)=")([^"]+)(?=")/gu;
 
-/** The hidden text cut into runs of raw lines and the card lines the shared parser reads, in order. Pure. */
+/** The hidden text cut into raw runs and the thread ids of the card lines the shared parser reads. Pure. */
 export function hiddenPieces(text: string): HiddenPiece[] {
   const lines = text.split('\n');
   const isCard = cardLinesOf(lines);
   const out: HiddenPiece[] = [];
-  let run: string[] = [];
-  const flush = () => {
-    if (run.join('').trim()) out.push({ kind: 'text', text: run.join('\n') });
-    run = [];
-  };
+  let run = '';
+  const flush = () => { if (run) out.push({ kind: 'text', text: run }); run = ''; };
   lines.forEach((line, i) => {
-    const card = isCard[i] ? readCardTags(line).cards[0] : undefined;
-    if (!card) { run.push(line); return; }
-    flush();
-    out.push({ kind: 'card', raw: line.trim(), card });
+    if (i > 0) run += '\n';
+    if (!isCard[i] || !readCardTags(line).cards[0]) { run += line; return; }
+    let at = 0;
+    for (const m of line.matchAll(ID_ATTRIBUTE)) {
+      const start = m.index + m[1].length;
+      run += line.slice(at, start);
+      flush();
+      out.push({ kind: 'id', id: m[3], attr: m[2] as 'thread' | 'merge' });
+      at = start + m[3].length;
+    }
+    run += line.slice(at);
   });
   flush();
   return out;
 }
-
-/** The pieces hold a card line the fold renders as a row. */
-export const hasCardRow = (pieces: readonly HiddenPiece[]): boolean => pieces.some((p) => p.kind === 'card');
 
 /**
  * The thread an id names in this chat now, as a thread link opens it (ReplyThread): its own record,
@@ -70,52 +66,6 @@ export function threadNow(id: string, threads: readonly LiveThread[] | null): { 
   const holder = threads.find((t) => !t.movedTo && t.was?.includes(id)) ?? threads.find((t) => t.was?.includes(id));
   if (holder) return threadNow(holder.id, threads);
   return { thread: { id, gone: true } };
-}
-
-export interface CardRow {
-  /** The line as the session wrote it: the row's hover. */
-  raw: string;
-  /** The thread the row's link opens: the one the line names, or for a merge the one it joined. */
-  thread: ReplyThread;
-  /** The link's words: the thread's title, or its id when there is none (then no id after it). */
-  title: string;
-  /** The title is a real title, so the id follows it. */
-  titled: boolean;
-  /** The state in plain words (absent on a merge line). */
-  state?: string;
-  /** A merge line: the id of the thread that merged into `thread`. */
-  merged?: string;
-  /** Every other attribute the line carries, as `name: value`. */
-  extras: Array<{ name: string; value: string }>;
-}
-
-/** What a value says on its own line. */
-function words(v: unknown): string {
-  if (Array.isArray(v)) return v.join('; ');
-  if (v === true) return 'yes';
-  return String(v);
-}
-
-/** One card line as its row in this chat. Pure. */
-export function cardRow(card: CardTag, raw: string, threads: readonly LiveThread[] | null): CardRow {
-  const target = card.merge ?? card.thread;
-  const now = threadNow(target, threads);
-  const title = now.title ?? (card.merge ? undefined : card.title);
-  // What the row itself says is not listed again: the thread, its state, a merge's target and the title shown.
-  const shown = new Set<string>(['thread', 'state', 'merge']);
-  if (title !== undefined && title === card.title) shown.add('title');
-  const extras = Object.entries(card)
-    .filter(([name, v]) => !shown.has(name) && v !== undefined && v !== '')
-    .map(([name, v]) => ({ name, value: words(v) }));
-  return {
-    raw,
-    thread: now.thread,
-    title: title ?? now.thread.id,
-    titled: title !== undefined,
-    ...(card.state ? { state: CARD_STATE_WORDS[card.state] } : {}),
-    ...(card.merge ? { merged: card.thread } : {}),
-    extras,
-  };
 }
 
 /** A hint as a row carries it (hints/hint-format.ts CarriedHint). */

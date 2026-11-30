@@ -1,21 +1,23 @@
 /**
- * The card lines in a reply's "Hidden by Walnut" fold render as threads he can click, and each
- * thread card shows its id, both with the developer switch on (Settings > Advanced "Show lines
- * Walnut hides"; web/src/components/sessions/hidden-card-lines.tsx, web/src/components/org/ThreadIdMark.tsx;
- * 2026-11-29: the user keeps the switch on and asked for the lines rendered, each thread one click
- * away, and for each thread's id on its card).
+ * The card lines in a reply's "Hidden by Walnut" fold stay the raw text the session wrote, with only
+ * their thread ids (thread="..." and merge="...") as links, and each thread card shows its id, both
+ * with the developer switch on (Settings > Advanced "Show lines Walnut hides";
+ * web/src/components/sessions/hidden-card-lines.tsx, web/src/components/org/ThreadIdMark.tsx;
+ * 2026-11-29: the user keeps the switch on and wants to read the lines, each thread one click away,
+ * and each thread's id on its card; 2026-11-30: the lines as written, only the id a link).
  *
  * A lead with two threads of its own; a third was merged into the first (its id lives on in the
- * first's `was`). The lead's reply ends with two card lines (one with a title, a state and a
+ * first's `was`). The lead's reply ends with two card lines (one with a title, a state and a long
  * summary; one merge line) and one other hidden line: the history the page reads gets that reply
  * added (page.route), so nothing of it is applied on the shared fixture server.
  *  1. Off: no fold under the reply, no id on any card, no filed line under his message.
- *  2. On: the fold opens to the rows and the raw line (the turn's later message that was only a
- *     card line included); a click on the first row's title, with the side bar on Tasks, brings
- *     Threads back with that thread's card in view and focused. His message he only typed says
- *     where Walnut filed it ("New thread", its title and id), and that line opens it too.
+ *  2. On: the fold opens to the exact text (the turn's later message that was only a card line
+ *     included); a click on an id, with the side bar on Tasks, brings Threads back with that
+ *     thread's card in view and focused, a merged id opens the thread it is under, and the keys
+ *     reach the ids. His message he only typed says where Walnut filed it ("New thread", its title
+ *     and id), and that line opens it too.
  *  3. Each card in the Threads list shows its id; a click on it copies it and opens or folds nothing.
- *  4. At a 320 px Threads pane and at a phone's width nothing overlaps or is cut off.
+ *  4. At a 320 px Threads pane and at a phone's width the lines wrap, the ids stay whole and tappable.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -32,7 +34,7 @@ import { expectNoTextOverlap } from './text-overlap-check'
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Card lines ${STAMP}`
-const PROOF = process.env.CARDLINK_PROOF ?? `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/proof/cardlink`
+const PROOF = process.env.CARDLINK_PROOF ?? `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/proof/hidden-card-lines`
 const BEDS = `Garden bed layout ${STAMP}`
 const SHELF = `Shelf paint ${STAMP}`
 const ANSWER = `CL_ANSWER both bed threads are settled ${STAMP}`
@@ -95,16 +97,22 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-/** The lead's reply this page reads ends with two card lines and one more hidden line. */
-async function withReply(page: Page): Promise<void> {
+const SUMMARY = 'Rows along the fence, drawn in the plan, with the soil bed beside them; the second layout keeps blocks of four and leaves the path wide enough for the cart, so the choice is only about how much of the fence line is used.'
+
+/** The lead's reply this page reads ends with two card lines and one more hidden line, and the later message adds a third card line. */
+function hiddenText(): { hidden: string; later: string } {
   const hidden = [
-    `<walnut-card thread="${ids.beds}" state="answered" title="${BEDS}" summary="Rows along the fence, drawn in the plan"/>`,
+    `<walnut-card thread="${ids.beds}" state="answered" title="${BEDS}" summary="${SUMMARY}"/>`,
     `<walnut-card thread="${ids.soil}" merge="${ids.beds}"/>`,
     'FOR_USER_STATE: answered',
   ].join('\n')
   // A later message of the turn that was only a card line: the parse hands its line to this reply's
   // hidden lines, after a blank line (history-parse.ts, tests/lib/hidden-lines.test.ts).
-  const later = `${hidden}\n\n<walnut-card thread="${ids.shelf}" state="done"/>`
+  return { hidden, later: `${hidden}\n\n<walnut-card thread="${ids.shelf}" state="done"/>` }
+}
+
+async function withReply(page: Page): Promise<void> {
+  const { hidden, later } = hiddenText()
   const at = new Date().toISOString()
   // The newest turn's reply is served unsettled, as the parse serves it (history-parse.ts markTurnReply).
   const row = (h: string) => ({ role: 'assistant', text: ANSWER, hidden: h, timestamp: at, msgId: REPLY_ID, unsettled: true })
@@ -230,7 +238,7 @@ test('off, at a phone\'s width: the older thread line under a message keeps the 
   }
 })
 
-test('on: the fold opens to its thread rows and the raw line, his message says where it was filed, and a click brings a thread into view', async ({ page, context, browserName }) => {
+test('on: the fold shows the lines as written with only the thread ids linked, his message says where it was filed, and a click brings a thread into view', async ({ page, context, browserName }) => {
   // Chromium only: WebKit knows neither permission name and reads the clipboard only behind a paste gesture.
   if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const errors = await openPage(page, true)
@@ -239,38 +247,35 @@ test('on: the fold opens to its thread rows and the raw line, his message says w
   await fold.getByRole('button', { name: 'Hidden by Walnut' }).click()
   await expect(fold).toHaveAttribute('data-open', 'true')
   const body = fold.getByTestId('hidden-lines-text')
-  const rows = body.getByTestId('hidden-card-line')
-  await expect(rows).toHaveCount(2)
+  const links = body.getByTestId('hidden-card-id')
+  await expect(links).toHaveCount(3)
   // The later message of only a card line lands while the chat is open: the reply it joins is
-  // asked for again on the delta (it was served unsettled), and its fold shows the new row, no reload.
+  // asked for again on the delta (it was served unsettled), and its fold shows the new line, no reload.
   const fullReads = reads.full
+  await expect(body).toHaveText(hiddenText().hidden)
   await landLaterMessage(page)
-  await expect(rows).toHaveCount(3, { timeout: 15_000 })
+  await expect(links).toHaveCount(4, { timeout: 15_000 })
   expect(reads.revised, 'the reply came back through the delta\'s revision').toBeGreaterThan(0)
   expect(reads.full, 'no full history read').toBe(fullReads)
   await expect(fold).toHaveAttribute('data-open', 'true')
-  await expect(body).toContainText('FOR_USER_STATE: answered')
-  await expect(body).not.toContainText('<walnut-card')
 
-  // The first row: its title as the link, its state in words, its id; the summary under it.
-  const first = rows.nth(0)
-  await expect(first).toHaveAttribute('data-kind', 'state')
-  await expect(first).toHaveAttribute('data-card-thread', ids.beds)
-  await expect(first.getByTestId('hidden-card-line-open')).toHaveText(BEDS)
-  await expect(first.getByTestId('msg-reply-thread-arc')).toBeVisible()
-  await expect(first.getByTestId('hidden-card-line-state')).toHaveText(/\u00b7 answered$/)
-  await expect(first.getByTestId('org-thread-id')).toHaveText(ids.beds)
-  await expect(first.getByTestId('hidden-card-line-extra')).toHaveText(['summary: Rows along the fence, drawn in the plan'])
-  await expect(first).toHaveAttribute('title', /^<walnut-card thread=/)
-  // The merge line: the merged id, then the thread it joined, which opens.
-  const second = rows.nth(1)
-  await expect(second).toHaveAttribute('data-kind', 'merge')
-  await expect(second).toHaveText(`${ids.soil} merged into ${BEDS} \u00b7 ${ids.beds}`)
-  await expect(second.getByTestId('hidden-card-line-open')).toBeEnabled()
-  // The line of the turn's later message that was only that line, after the raw one.
-  const third = rows.nth(2)
-  await expect(third).toHaveAttribute('data-card-thread', ids.shelf)
-  await expect(third).toHaveText(`${SHELF} \u00b7 done \u00b7 ${ids.shelf}`)
+  // The text is the session's own, character for character: the tags, the attributes in the order
+  // written, the long summary whole, and nothing else added (no title, state word or id row).
+  const { later } = hiddenText()
+  expect(await body.evaluate((el) => el.textContent)).toBe(later)
+  await expect(body).toContainText('<walnut-card thread="')
+  await expect(body.locator('svg, [data-testid="org-thread-id"], [data-testid="hidden-card-line"]')).toHaveCount(0)
+  // Only the ids are links: the value of thread="..." and of merge="...", underlined, the pointer on them.
+  await expect(links.evaluateAll((els) => els.map((e) => `${e.getAttribute('data-attr')}:${e.textContent}`)))
+    .resolves.toEqual([`thread:${ids.beds}`, `thread:${ids.soil}`, `merge:${ids.beds}`, `thread:${ids.shelf}`])
+  await expect(body.locator('button, a')).toHaveCount(4)
+  const look = await links.first().evaluate((el) => {
+    const st = getComputedStyle(el)
+    return { cursor: st.cursor, line: st.textDecorationLine, color: st.color, accent: getComputedStyle(document.documentElement).getPropertyValue('--accent') }
+  })
+  expect(look.cursor).toBe('pointer')
+  expect(look.line).toBe('underline')
+
   // His message says where Walnut filed it: a new thread, by its title, with its id.
   await expect(filed(page)).toHaveAttribute('data-how', 'new')
   await expect(filed(page)).toHaveText(`New thread ${SHELF} \u00b7 ${ids.shelf}`)
@@ -279,19 +284,42 @@ test('on: the fold opens to its thread rows and the raw line, his message says w
   await shot(page, '1-fold-open', reply(page))
   await shot(page, '1-fold-open-page')
 
-  // The side bar on Tasks; one click on the first row's title brings Threads back, on that card.
+  // The side bar on Tasks; one click on the first thread id brings Threads back, on that card.
   await showTasks(page.getByTestId('org-detail'))
   await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'task')
-  await first.getByTestId('hidden-card-line-open').click()
+  await links.nth(0).click()
   await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
   await expect(card(page, ids.beds)).toHaveAttribute('data-focused', 'true')
   await expect(card(page, ids.beds)).toBeInViewport()
-  await shot(page, '2-row-opened-thread')
+  await shot(page, '2-id-opened-thread')
+  // The id of a thread that was merged into another opens the thread it is under now.
+  await showTasks(page.getByTestId('org-detail'))
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'task')
+  await links.nth(1).click()
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
+  await expect(card(page, ids.beds)).toHaveAttribute('data-focused', 'true')
+  // From the keys: Tab reaches an id (the shared 2 px accent ring), Enter opens its thread.
+  await showTasks(page.getByTestId('org-detail'))
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'task')
+  await links.nth(2).focus()
+  await page.keyboard.press('Tab')
+  await expect(links.nth(3)).toBeFocused()
+  const idRing = await links.nth(3).evaluate((el) => {
+    const st = getComputedStyle(el)
+    return { style: st.outlineStyle, width: st.outlineWidth, color: st.outlineColor, accent: st.color }
+  })
+  expect(idRing.style).toBe('solid')
+  expect(idRing.width).toBe('2px')
+  expect(idRing.color).toBe(idRing.accent)
+  await shot(page, '2c-id-focus', reply(page))
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads')
+  await expect(card(page, ids.shelf)).toHaveAttribute('data-focused', 'true')
+  await expect(card(page, ids.shelf)).toBeInViewport()
+  await shot(page, '2b-key-opened-thread')
   // The filed line under his message opens its thread the same way.
   await filed(page).getByTestId('msg-filed-thread-open').click()
   await expect(card(page, ids.shelf)).toHaveAttribute('data-focused', 'true')
-  await expect(card(page, ids.shelf)).toBeInViewport()
-  await shot(page, '2b-filed-line-opened-thread')
 
   // 3. Each card in the Threads list shows its id; a click copies it and opens or folds nothing.
   const cards = listCards(page)
@@ -369,21 +397,29 @@ test('on: the fold opens to its thread rows and the raw line, his message says w
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForTimeout(500)
+  // The chat on its own first (the side bar's toggle hides the Threads sheet that lies over it), then
+  // the sheet back for the cards below.
+  const rail = page.getByTestId('org-rail-toggle')
+  const railWasOn = await rail.getAttribute('aria-pressed') === 'true'
+  if (railWasOn) await rail.click()
   await reply(page).scrollIntoViewIfNeeded().catch(() => {})
   if (await body.isVisible()) {
     await expectNoTextOverlap(body, 'the fold at 390 px')
-    await expectRowsInside(body)
+    await expectLinesWrap(body)
+    await page.screenshot({ path: `${PROOF}/5-phone-390-chat${SUFFIX}.png` })
+    await shot(page, '5-phone-390-reply', reply(page))
   }
+  if (railWasOn) await rail.click()
   await page.screenshot({ path: `${PROOF}/5-phone-390${SUFFIX}.png` })
   if (await listCards(page).first().isVisible().catch(() => false)) {
     await expectIdWhole(page)
     await expectNoTextOverlap(page.getByTestId('org-rail'), 'Threads at 390 px')
   }
-  // A finger's target: every thread link of the fold, the filed line's link and every id's copy
-  // are 44 x 44 px boxes, none over a neighbour of its own place (the fold, the filed line, the
-  // cards: on a phone the Threads sheet lies over the chat, a layer of its own).
+  // A finger's target: every id link of the fold, the filed line's link and every id's copy
+  // are 44 px tall boxes (a link as wide as its id), none over a neighbour of its own place (the
+  // fold, the filed line, the cards: on a phone the Threads sheet lies over the chat, a layer of its own).
   await expectFingerTargets([
-    [body.getByTestId('hidden-card-line-open'), body.locator('[data-testid="org-thread-id"] .copyable-id-value')],
+    [body.getByTestId('hidden-card-id')],
     [filed(page).getByTestId('msg-filed-thread-open'), filed(page).locator('[data-testid="org-thread-id"] .copyable-id-value')],
     [listCards(page).locator('[data-testid="org-thread-id"] .copyable-id-value')],
   ])
@@ -409,13 +445,16 @@ async function expectIdWhole(page: Page): Promise<void> {
   }
 }
 
-/** Every card row of the fold stays inside the fold: its words wrap, nothing runs past the edge. */
-async function expectRowsInside(body: ReturnType<Page['locator']>): Promise<void> {
+/** The fold's lines wrap: no sideways scroll, and every id link stays whole inside the fold's edges. */
+async function expectLinesWrap(body: ReturnType<Page['locator']>): Promise<void> {
   const out = await body.evaluate((root) => {
     const r = root.getBoundingClientRect()
-    return [...root.querySelectorAll('[data-testid="hidden-card-line"] *')].map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0 && (b.right > r.right + 0.5 || b.left < r.left - 0.5)).length
+    const ids = [...root.querySelectorAll('[data-testid="hidden-card-id"]')].map((el) => el.getBoundingClientRect())
+    return { sideways: root.scrollWidth - root.clientWidth, out: ids.filter((b) => b.right > r.right + 0.5 || b.left < r.left - 0.5).length, ids: ids.length }
   })
-  expect(out, 'pieces of a card row past the fold\'s edge').toBe(0)
+  expect(out.ids, 'ids measured').toBeGreaterThan(0)
+  expect(out.sideways, 'the fold scrolls sideways').toBeLessThanOrEqual(1)
+  expect(out.out, 'id links past the fold\'s edge').toBe(0)
 }
 
 /** Each of these controls is at least 44 x 44 px, and no two of one place cover each other. */
@@ -444,8 +483,8 @@ async function expectFingerTargets(places: Array<Array<ReturnType<Page['locator'
       }
     }
   }
-  // The fold's 3 links and 4 ids, the filed line's link and id, and the cards' ids.
-  expect(measured, 'controls measured').toBeGreaterThanOrEqual(10)
+  // The fold's 4 ids, the filed line's link and id, and the cards' ids.
+  expect(measured, 'controls measured').toBeGreaterThanOrEqual(8)
 }
 
 /**

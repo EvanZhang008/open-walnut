@@ -361,8 +361,8 @@ function FoldLine({ label, open, onToggle, testId, live, children }: {
 /**
  * The lines Walnut hid from a reply (its status lines, a turn-end marker, a tasks line), for a
  * developer who keeps them on screen (Settings > Advanced, useShowHiddenLines): one fold line
- * like "Thinking", closed at first, the lines as the session wrote them once opened (its card
- * lines as thread rows: hidden-card-lines.tsx).
+ * like "Thinking", closed at first, the lines as the session wrote them once opened (the thread
+ * ids of its card lines are links: hidden-card-lines.tsx).
  */
 export function HiddenLinesFold({ text, disclosureId }: { text: string; disclosureId?: string }) {
   const [open, setOpen] = useRowDisclosure(disclosureId, false);
