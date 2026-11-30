@@ -1727,7 +1727,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   );
   // His message's line sits under the bubble, outside it (the bubble is the row itself).
   // Words he only typed, with the developer switch on: where Walnut filed them (hidden-card-lines.tsx).
-  const userLine = !isUser || !personWords ? null : lineThread ? <ReplyThreadLine thread={lineThread} side="user" /> : <FiledThreadLine hints={message.hints} />;
+  const userLine = !isUser || !personWords ? null : lineThread ? <ReplyThreadLine thread={lineThread} side="user" /> : <FiledThreadLine hints={message.hints} sentAt={message.timestamp} />;
   const leadShown = !!riderSegments && !(personWords && (!showAdded || ridersFolded));
   // The notes after the words: the history places them in the fold of the turn they start
   // (SessionChatHistory `trailingFolded`); drawn here only when it did not.

@@ -5,10 +5,13 @@
  * no line is drawn, so it never says "New thread" for a thread the turn is about to join. Once the
  * turn placed it, the line says "Filed under" the thread it joined, or "New thread" for one kept apart.
  *
- * A lead with one thread of its own, and two of his messages each filed as a new thread for now; the
- * history the page reads gets the two messages added (page.route). Then the turn ends: one thread is
- * a merged record in the first (its id in the first's `was`), the other kept apart, its mark gone,
- * and the server's change notice reaches the page.
+ * A lead with one thread of its own, and two of his messages each filed as a new thread; the history
+ * the page reads gets the two messages added (page.route). First the lead's list does not hold their
+ * threads yet (filing and the list's refresh are apart), then it holds them for now, then the turn
+ * ends: one thread is a merged record in the first (its id in the first's `was`), the other kept
+ * apart, its mark gone; the server's change notice reaches the page each time. Every line the page
+ * draws under the two messages is recorded as it appears: only the final two may ever show, so any
+ * line in between ("New thread" for a thread not placed, gone or not) fails it.
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -38,19 +41,21 @@ test.use({ viewport: { width: 1280, height: 800 } })
 const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const msg = (text: string, min: number, answer?: string) => ({ id: `tm-${crypto.randomBytes(6).toString('hex')}`, at: at(min), text, via: 'chat', ...(answer ? { answer: { text: answer, at: at(min - 1) } } : {}) })
 
-/** The lead's threads as the store keeps them: before the turn ends (both for now), and after. */
-function threads(after: boolean): unknown[] {
+/** The lead's threads as the store keeps them: before the list holds his two (`unknown`), while both are his for now, and after the turn. */
+type Stage = 'unknown' | 'forNow' | 'after'
+function threads(stage: Stage): unknown[] {
   const prune = { id: ids.prune, title: PRUNE, titled: true, state: 'answered', reply: 'About a third of last year\'s growth.', createdAt: at(60), updatedAt: at(30), messages: [msg('How far back should the pear tree be cut?', 60, 'About a third of last year\'s growth.')] }
   const why = { id: ids.why, title: 'Why above the bud', state: 'new', createdAt: at(2), updatedAt: at(2), messages: [msg(WHY, 2)], forNow: at(2) }
   const who = { id: ids.who, title: 'Who first worked out grafting', state: 'new', createdAt: at(1), updatedAt: at(1), messages: [msg(WHO, 1)], forNow: at(1) }
-  if (!after) return [prune, why, who]
+  if (stage === 'unknown') return [prune]
+  if (stage === 'forNow') return [prune, why, who]
   return [
     { ...prune, messages: [...prune.messages, ...why.messages.map((m) => ({ ...m, answer: { text: ANSWER, at: at(0) } }))], was: [ids.why], updatedAt: at(0) },
     { id: ids.why, title: why.title, state: 'new', createdAt: why.createdAt, updatedAt: at(0), messages: [], closed: { how: 'dropped', at: at(0), by: `task:${ids.lead}`, told: true }, mergedInto: { id: ids.prune, title: PRUNE, at: at(0), by: `task:${ids.lead}` } },
     { id: ids.who, title: 'Grafting history', titled: true, state: 'answered', reply: 'Gardeners in old monasteries.', createdAt: who.createdAt, updatedAt: at(0), messages: who.messages.map((m) => ({ ...m, answer: { text: 'Gardeners in old monasteries.', at: at(0) } })), apart: { reason: 'the history of grafting, not the cut', at: at(0), by: `task:${ids.lead}`, from: [ids.prune] } },
   ]
 }
-const write = (after: boolean) => fs.writeFileSync(file, JSON.stringify({ version: 1, taskId: ids.lead, threads: threads(after) }))
+const write = (stage: Stage) => fs.writeFileSync(file, JSON.stringify({ version: 1, taskId: ids.lead, threads: threads(stage) }))
 
 test.beforeAll(async ({ request }) => {
   for (const title of [`Orchard ${STAMP}`, `Grafts ${STAMP}`]) {
@@ -65,7 +70,7 @@ test.beforeAll(async ({ request }) => {
   ids.who = `th-${hex()}`
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   file = `${walnutHome}/org/threads/${ids.lead}.json`
-  write(false)
+  write('unknown')
   ids.sid = await startSession(request, ids.lead, fixtureRoot)
 })
 
@@ -91,7 +96,22 @@ test('the line under his message waits for the turn to place his thread, then sa
         if (new URL(String(url), window.location.href).pathname === '/ws') (window as unknown as { __fnWs?: WebSocket }).__fnWs = this
       }
     } as typeof WebSocket
+    // Every filed line the page ever draws, as it appears or changes: none in between may show.
+    const seen: string[] = []
+    ;(window as unknown as { __fnSeen: string[] }).__fnSeen = seen
+    const note = () => {
+      for (const el of document.querySelectorAll('[data-testid="msg-filed-thread"]')) {
+        const row = `${el.getAttribute('data-how')}|${el.getAttribute('data-gone') ?? ''}|${(el.textContent ?? '').replace(/\s+/g, ' ').trim()}`
+        if (!seen.includes(row)) seen.push(row)
+      }
+    }
+    new MutationObserver(note).observe(document, { subtree: true, childList: true, attributes: true, characterData: true })
   })
+  const notice = () => page.evaluate((taskId) => {
+    const ws = (window as unknown as { __fnWs?: WebSocket }).__fnWs
+    if (!ws) throw new Error('no socket')
+    ws.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'org-threads:changed', data: { taskId }, seq: Date.now() }) }))
+  }, ids.lead)
   const now = new Date().toISOString()
   await page.route(`**/api/sessions/${ids.sid}/history**`, async (route) => {
     const url = new URL(route.request().url())
@@ -110,8 +130,14 @@ test('the line under his message waits for the turn to place his thread, then sa
   await expect(userMsg(page, WHO)).toBeVisible({ timeout: 60_000 })
   await expect(card(page, ids.prune)).toBeVisible({ timeout: 30_000 })
 
-  // While the turn has not placed them: no line under either message.
+  // Filed, and the list does not hold their threads yet: no line under either message.
   await page.waitForTimeout(800)
+  await expect(filed(page, WHY)).toHaveCount(0)
+  await expect(filed(page, WHO)).toHaveCount(0)
+  // The list holds them, his for now: still no line.
+  write('forNow')
+  await notice()
+  await page.waitForTimeout(1500)
   await expect(filed(page, WHY)).toHaveCount(0)
   await expect(filed(page, WHO)).toHaveCount(0)
   fs.mkdirSync(PROOF, { recursive: true })
@@ -119,12 +145,8 @@ test('the line under his message waits for the turn to place his thread, then sa
   await chat(page).screenshot({ path: `${PROOF}/0-for-now-no-line.png` })
 
   // The turn ends: one joined the pear thread, the other kept apart; the server tells the page.
-  write(true)
-  await page.evaluate((taskId) => {
-    const ws = (window as unknown as { __fnWs?: WebSocket }).__fnWs
-    if (!ws) throw new Error('no socket')
-    ws.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'org-threads:changed', data: { taskId }, seq: Date.now() }) }))
-  }, ids.lead)
+  write('after')
+  await notice()
   await expect(filed(page, WHY)).toHaveAttribute('data-how', 'under', { timeout: 15_000 })
   await expect(filed(page, WHY)).toHaveText(`Filed under ${PRUNE} \u00b7 ${ids.prune}`)
   await expect(filed(page, WHY)).toHaveAttribute('data-card-thread', ids.prune)
@@ -137,5 +159,8 @@ test('the line under his message waits for the turn to place his thread, then sa
   // The line opens the thread it was filed under.
   await filed(page, WHY).getByTestId('msg-filed-thread-open').click()
   await expect(card(page, ids.prune)).toHaveAttribute('data-focused', 'true')
+  // No line ever showed but the two final ones.
+  const seen = await page.evaluate(() => (window as unknown as { __fnSeen: string[] }).__fnSeen)
+  expect(seen.sort()).toEqual([`new||New thread Grafting history \u00b7 ${ids.who}`, `under||Filed under ${PRUNE} \u00b7 ${ids.prune}`].sort())
   expect(errors).toEqual([])
 })

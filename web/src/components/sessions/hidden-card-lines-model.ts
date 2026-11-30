@@ -100,23 +100,43 @@ export const FILED_WORDS: Readonly<Record<FiledHow, string>> = { new: 'New threa
 export interface FiledRow { how: FiledHow; thread: ReplyThread; title: string; titled: boolean }
 
 /**
+ * How long a thread his message opened may read as not placed yet: a `forNow` mark older than this
+ * (a daemon that died with no turn end, a switch turned off with the mark still on) no longer hides
+ * the line, nor does a just-filed thread the list does not hold yet once the message is this old.
+ */
+export const FOR_NOW_MAX_MS = 30 * 60_000;
+
+const within = (at: string | undefined, now: number): boolean => {
+  const t = Date.parse(at ?? '');
+  return Number.isFinite(t) && now - t < FOR_NOW_MAX_MS;
+};
+
+/**
  * Where Walnut filed a message he only typed in the chat, as its line says it: from its `threads`
  * hint ("filed as new thread", "filed under thread", "already filed under thread"), the thread as
  * this chat has it now. Null for a message sent on a thread (its own thread line says that) or with
- * no such hint. Pure.
+ * no such hint, and while a new thread it opened is not placed yet (no line rather than one that
+ * changes): its `forNow` mark is on, or, for a message sent (`sentAt`) within FOR_NOW_MAX_MS, the
+ * chat's list is not read yet or does not hold that thread yet (filing and the list's refresh are
+ * apart, review 2026-11-30). Pure (`now` for tests).
  */
-export function filedRow(hints: readonly HintLike[] | undefined, threads: readonly LiveThread[] | null): FiledRow | null {
+export function filedRow(hints: readonly HintLike[] | undefined, threads: readonly LiveThread[] | null, sentAt?: string, now = Date.now()): FiledRow | null {
   const hint = hints?.find((h) => h.kind === 'threads');
   if (!hint || sentOnThread(hint.text)) return null;
   const told = threadOfHintText(hint.text);
   if (!told) return null;
   let how: FiledHow = /^filed as new thread /.test(hint.text.trim()) ? 'new' : 'under';
-  // threads_one_matter: a thread his message opened for now is drawn once the turn placed it, never before.
-  if (how === 'new' && threads?.find((t) => t.id === told.id)?.forNow) return null;
+  if (how === 'new' && !told.node) {
+    const own = threads?.find((t) => t.id === told.id);
+    // threads_one_matter: a thread his message opened for now is drawn once the turn placed it, never before.
+    if (own?.forNow && within(own.forNow, now)) return null;
+    // Just filed, and the list has not caught up: not placed yet, so no line (never "New thread" gone, then another).
+    if (!own && within(sentAt, now) && (!threads || !threads.some((t) => t.was?.includes(told.id)))) return null;
+  }
   // Held by a task below or moved on: opened there, by the hint's own words.
-  const now = told.node ? { thread: told, title: told.title } : threadNow(told.id, threads);
+  const shown = told.node ? { thread: told, title: told.title } : threadNow(told.id, threads);
   // The new thread joined the thread of its subject: his message is filed under that one.
-  if (how === 'new' && !told.node && !now.thread.gone && now.thread.id !== told.id) how = 'under';
-  const title = now.title ?? told.title;
-  return { how, thread: now.thread, title: title ?? now.thread.id, titled: title !== undefined };
+  if (how === 'new' && !told.node && !shown.thread.gone && shown.thread.id !== told.id) how = 'under';
+  const title = shown.title ?? told.title;
+  return { how, thread: shown.thread, title: title ?? shown.thread.id, titled: title !== undefined };
 }

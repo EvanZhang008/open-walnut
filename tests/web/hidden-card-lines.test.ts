@@ -11,7 +11,7 @@
  * The browser flow is tests/e2e/browser/hidden-card-lines.spec.ts.
  */
 import { describe, expect, it } from 'vitest'
-import { FILED_WORDS, filedRow, hiddenPieces, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
+import { FILED_WORDS, FOR_NOW_MAX_MS, filedRow, hiddenPieces, threadNow, type HiddenPiece, type LiveThread } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const A = 'th-a1b2c3d4e5f6'
 const B = 'th-0f9e8d7c6b5a'
@@ -105,7 +105,10 @@ describe('where Walnut filed a message he only typed', () => {
     const P = 'th-0f0f0f0f0f0f'
     const filedNew = hint(`filed as new thread ${P} for now. End with: <walnut-card thread="${P}" state="answered" title="..."/>`)
     const provisional: LiveThread = { id: P, title: 'Why above the bud', forNow: '2026-11-30T09:40:00.000Z' }
-    expect(filedRow(filedNew, [...LIVE, provisional])).toBeNull()
+    const NOW = Date.parse('2026-11-30T09:41:00.000Z')
+    expect(filedRow(filedNew, [...LIVE, provisional], undefined, NOW)).toBeNull()
+    // A mark no turn end took off (a daemon that died, the switch turned off): bounded, then drawn.
+    expect(filedRow(filedNew, [...LIVE, provisional], undefined, NOW + FOR_NOW_MAX_MS)).toMatchObject({ how: 'new', thread: { id: P } })
     // Joined: a merged record (closed, mergedInto) beside the kept thread, which holds its id in `was`.
     const record: LiveThread = { id: P, title: 'Why above the bud', mergedInto: { id: A } }
     const kept = LIVE.map((t) => (t.id === A ? { ...t, was: [P, ...(t.was ?? [])] } : t))
@@ -117,6 +120,21 @@ describe('where Walnut filed a message he only typed', () => {
     expect(filedRow(filedNew, [...LIVE, { id: P, title: 'Who invented grafting' }])).toEqual({ how: 'new', thread: { id: P }, title: 'Who invented grafting', titled: true })
     // A merged record on another node opens there.
     expect(threadNow(P, [{ id: P, title: 'x', mergedInto: { id: 'th-1a1a1a1a1a1a', task: 'task-other-1' } }])).toEqual({ thread: { id: 'th-1a1a1a1a1a1a', node: 'task-other-1' } })
+  })
+
+  it('a just-filed thread the list does not hold yet draws no line, never "New thread" gone and then another', () => {
+    const P = 'th-0e0e0e0e0e0e'
+    const filedNew = hint(`filed as new thread ${P} for now.`)
+    const SENT = '2026-11-30T09:40:00.000Z'
+    const NOW = Date.parse('2026-11-30T09:40:05.000Z')
+    // Between filing and the list's refresh, list read or not: not placed yet.
+    expect(filedRow(filedNew, LIVE, SENT, NOW)).toBeNull()
+    expect(filedRow(filedNew, null, SENT, NOW)).toBeNull()
+    // The list caught up with its mark on: still nothing; placed: its line.
+    expect(filedRow(filedNew, [...LIVE, { id: P, title: 'Why above the bud', forNow: SENT }], SENT, NOW)).toBeNull()
+    expect(filedRow(filedNew, [...LIVE, { id: P, title: 'Why above the bud' }], SENT, NOW)).toMatchObject({ how: 'new', thread: { id: P } })
+    // A message long sent whose thread is gone from the list: gone, as before.
+    expect(filedRow(filedNew, LIVE, SENT, NOW + FOR_NOW_MAX_MS)).toMatchObject({ how: 'new', thread: { id: P, gone: true } })
   })
 
   it('nothing for a message sent on a thread, or with no threads hint', () => {

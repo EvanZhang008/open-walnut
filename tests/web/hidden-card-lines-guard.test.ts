@@ -48,7 +48,8 @@ describe('a reply\'s hidden text keeps its card lines raw, with their thread ids
     expect(body).toMatch(/<HiddenCardLines text=\{text\} \/>/)
     expect(body).not.toMatch(/>\{text\}</)
     // His message he only typed says where Walnut filed it, with the same switch (FiledThreadLine).
-    expect(msg).toMatch(/<FiledThreadLine hints=\{message\.hints\} \/>/)
+    // ...with the message's time, so a thread the list does not hold yet reads as not placed (filedRow).
+    expect(msg).toMatch(/<FiledThreadLine hints=\{message\.hints\} sentAt=\{message\.timestamp\} \/>/)
   })
 
   it('the ids use the shared parser and the thread line\'s own way of opening a thread', () => {

@@ -31,11 +31,11 @@ export function HiddenCardLines({ text }: { text: string }) {
  * chat ("New thread" or "Filed under", then the thread, which opens, and its id), in the look of
  * the thread line a message sent on a thread has (ReplyThreadLine). Nothing with the switch off.
  */
-export function FiledThreadLine({ hints }: { hints: Parameters<typeof filedRow>[0] }) {
+export function FiledThreadLine({ hints, sentAt }: { hints: Parameters<typeof filedRow>[0]; sentAt?: string }) {
   const on = useShowHiddenLines();
   const host = useContext(ReplyThreadContext);
   const openReply = useOpenReplyThread();
-  const row = useMemo(() => (on ? filedRow(hints, host?.threads ?? null) : null), [on, hints, host?.threads]);
+  const row = useMemo(() => (on ? filedRow(hints, host?.threads ?? null, sentAt) : null), [on, hints, host?.threads, sentAt]);
   if (!row) return null;
   return (
     <div className="msg-reply-thread is-user msg-filed-thread" data-testid="msg-filed-thread" data-card-thread={row.thread.id} data-how={row.how} data-gone={row.thread.gone ? 'true' : undefined}>
