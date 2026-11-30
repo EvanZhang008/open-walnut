@@ -171,6 +171,9 @@ export async function takeStartBack(sid: string, host: string, handed: boolean):
   await (await import('../core/session-channel/handed-sessions.js')).dropHandsOf(host, sid).catch((err: unknown) => {
     log.session.warn('host hand-over: the hand of a session taken back was not dropped; it lapses by itself', { sessionId: sid, host, error: errText(err) })
   })
+  // Lines held for its turn's end that the host still keeps come back (sessions/handed-holds-back.ts):
+  // every take-back, a hand-over that did not go included.
+  void import('../core/sessions/handed-holds-back.js').then((m) => m.askHeldLinesBack(host)).catch(() => {})
   if (!handed) return
   const tracker = await import('../core/session-tracker.js')
   // A seed moved to the service's name goes back to the name it had (handStartToHost).
@@ -359,8 +362,6 @@ export async function takeSessionBack(sid: string, host: string): Promise<void> 
   const { forgetRemoteJudgedSession } = await import('./remote-judged-session.js')
   forgetRemoteJudgedSession(sid)
   leaderDelivery?.(sid)
-  // Lines held for its turn's end that the host still keeps come back (sessions/handed-holds-back.ts).
-  void import('../core/sessions/handed-holds-back.js').then((m) => m.askHeldLinesBack(host)).catch(() => {})
 }
 
 /**

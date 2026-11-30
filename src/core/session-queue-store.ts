@@ -150,6 +150,12 @@ export interface QueueStore {
    * exactly one place in this file, a queue or here, never only in the memory of the code moving it.
    */
   transit?: Record<string, QueueTransit>;
+  /**
+   * Leader: held lines a host handed back that this queue holds now, by host, session and row id
+   * (epoch ms), until the host confirms it removed its copy (sessions/handed-holds-back.ts). A repeated
+   * ask dedupes on it, and the session is not handed to that host again while any is unconfirmed.
+   */
+  handedBack?: Record<string, Record<string, Record<string, number>>>;
 }
 
 /** Rows a move took out of `from`'s queue and has not put anywhere yet (QueueStore.transit). */

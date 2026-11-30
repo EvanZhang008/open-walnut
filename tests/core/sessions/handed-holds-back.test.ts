@@ -24,7 +24,8 @@ import { removeTaken } from '../../../src/core/session-queue-lines.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { AFTER_TURN_REASON, releaseAfterTurn, stopQueueAfterTurn } from '../../../src/core/sessions/queue-after-turn.js'
-import { _resetHandBackForTesting, _setHandBackCallForTesting, askHeldLinesBack, type HandedBack } from '../../../src/core/sessions/handed-holds-back.js'
+import { _resetHandBackForTesting, _setHandBackCallForTesting, askHeldLinesBack, settleHandBackFor, type HandedBack } from '../../../src/core/sessions/handed-holds-back.js'
+import { getStore } from '../../../src/core/session-queue-store.js'
 import type { QueuedLine } from '../../../src/core/session-channel/host-api.js'
 
 const HOST = 'devbox'
@@ -106,6 +107,38 @@ describe('the leader takes back the held lines a host kept for a session it took
     expect(await releaseAfterTurn(SID, { viaEvent: true })).toBe('none')
     expect(sends).toEqual([SID])
     expect(hostQueue.get(SID)).toEqual([])
+  })
+
+  it('a session is never handed back to the host while its removal there is unconfirmed: the host would send its old copy too', async () => {
+    hostQueue.set(SID, [line('qm-held-2')])
+    // Every drop's answer is lost, and the host's removal did not land either: its copy stays.
+    _setHandBackCallForTesting(async (host, member) => {
+      calls.push(`${host}:${member}`)
+      if (member === 'heldLinesForLeader') return [{ sid: SID, lines: [...(hostQueue.get(SID) ?? [])] }]
+      throw new Error('the link went down before the answer')
+    })
+    await askHeldLinesBack(HOST)
+    expect((await getStore()).handedBack?.[HOST]?.[SID]).toHaveProperty('qm-held-2')
+    // The leader delivers the line itself; then a send would hand the session back to that host.
+    expect(await releaseAfterTurn(SID, { viaEvent: true })).toBe('released')
+    const [row] = await getQueue(SID)
+    await removeTaken(SID, [row.id], { ran: true, rows: [row] })
+    expect(await settleHandBackFor(SID, HOST)).toBe(false)
+    // Asked again (its next link), the host still lists it: nothing is queued again here.
+    await askHeldLinesBack(HOST)
+    expect(await getQueue(SID)).toEqual([])
+    // The host's removal lands and is confirmed: the record goes, and the session may go to it again.
+    let removed = 0
+    _setHandBackCallForTesting(async (_host, member, args) => {
+      if (member === 'heldLinesForLeader') return [{ sid: SID, lines: [...(hostQueue.get(SID) ?? [])] }]
+      removed += ((args[0] as Record<string, string[]>)[SID] ?? []).length
+      hostQueue.set(SID, [])
+      return 1
+    })
+    expect(await settleHandBackFor(SID, HOST)).toBe(true)
+    expect(removed).toBe(1)
+    expect((await getStore()).handedBack).toBeUndefined()
+    expect(sends).toEqual([SID])
   })
 
   it('the lines of a session the host still judges stay there: nothing is queued here or removed there', async () => {

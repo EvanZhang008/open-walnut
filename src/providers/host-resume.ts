@@ -310,6 +310,12 @@ async function folderReadyForResume(sid: string, host: string, r: RunnerRest): P
 
 async function resumeNow(sid: string, host: string, r: RunnerRest, o: { attaching?: boolean }): Promise<boolean> {
   if (!(await folderReadyForResume(sid, host, r))) return false
+  // Lines this leader took back from that host whose removal there it has not confirmed: handed to it
+  // again, the host would release its old copy of a line delivered here (sessions/handed-holds-back.ts).
+  if (!(await (await import('../core/sessions/handed-holds-back.js')).settleHandBackFor(sid, host).catch(() => false))) {
+    log.session.info('host resume: the session stays legacy, it is not at rest', { sessionId: sid, host, why: 'handed_back_unconfirmed' })
+    return false
+  }
   const { facts: read, row, transferRunning } = await restFacts(sid, r, host)
   const facts: RestFacts = { ...read, attaching: o.attaching === true }
   let why = notAtRestReason(facts)
