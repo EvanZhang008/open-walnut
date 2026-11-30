@@ -216,6 +216,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const domId = `${t.id}${copy ? '-watching' : ''}`;
   // The one card (experiment threads_one_card, core/org/one-card.ts); off, the card as before it.
   const oneCard = useExperimental('threads_one_card');
+  // A reply is its thread's reply (experiment threads_reply_tag): the card shows that reply as it is, so no
+  // "has not written a summary yet" note under it; off, the note as before.
+  const replyTag = useExperimental('threads_reply_tag');
   // Its decision is asked in a task (core/org/thread-task-ask.ts): the card says where, not Needs you.
   const asked = !closed && !!t.askedIn;
   const letter = answersLetter(t);
@@ -332,7 +335,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
               ? <p>{name} has not answered yet</p>
               : <AgentText text={card.summary.text} compact pictures shortLinks {...threadStandInSource(t, card.summary)} />}
           </CardWords>
-          {card.summary.from !== 'none' && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{STAND_IN_NOTE[card.summary.from ?? 'answer'](name)}</span>}
+          {card.summary.from !== 'none' && !replyTag && <span className="org-thread-stand-in-note" data-testid="org-thread-stand-in">{STAND_IN_NOTE[card.summary.from ?? 'answer'](name)}</span>}
         </>))}
       {chips.length > 0 && !known && <TaskChips ids={chips} tasks={tasks} />}
       {/* An approval its work waits on: answered here or in the corner, either takes it off both (ThreadApprovals.tsx).

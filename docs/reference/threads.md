@@ -314,6 +314,11 @@ writes only such held lines and leaves what the last turn's lines spoke for as i
 keeps answers (an isolated one), `seen="yes"` marks an answer only after his Threads were read,
 which is what keeps the answer under his message there.
 
+With this switch on, a card whose summary is Walnut's stand-in (a line with no `summary`, so the
+card shows the reply itself) carries no "<node> has not written a summary yet" note under it: the
+reply on the card is the design here, not a gap (`OrgThreads.tsx`; the note stays with the switch
+off). Spec: `tests/e2e/browser/thread-merged-row.spec.ts`.
+
 ### threads_related
 
 A new thread comes with the threads that may be its subject (2026-11-25, the user: "It should do a
