@@ -727,6 +727,20 @@ export function answeredAskMessage(answer: AskAnswer, what: AskOutlet): string {
     + `Act on that answer. If it leaves a different decision open, ask that one in its own words, or pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why it is not answered.`;
 }
 
+/** The refusal's words for a decision letter that asks again what the task's own Needs you asks. */
+export function ownAskMessage(ownAsk: string, what: AskOutlet): string {
+  const asks = `"${ownAsk.replace(/\s+/g, ' ').slice(0, 200)}"`;
+  if (what === 'choice') {
+    return `${outletVerb(what)}: the task it is about already asks the user this on his Needs you: ${asks}. `
+      + 'Leave the choice off the Board and name that task there instead (<walnut-task>); its answer reaches you through that task. '
+      + `If it really is a separate decision, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
+  }
+  return `${outletVerb(what)}: your own status already asks the user this on his Needs you: ${asks}. `
+    + 'One task asks the user one thing, in one place: a letter would put the same decision before him twice. '
+    + 'If the letter says it better (a new fact, a button), put that in your status ask instead (task_report_set, or your turn-end report). '
+    + `If it really is a separate decision he must also make, pass same_ask_reason: one line (at least ${SAME_ASK_REASON_MIN} characters) saying why.`;
+}
+
 /** Where a new ask of the user is being put: a decision letter, a status report, a thread, a Board choice. */
 export type AskOutlet = 'letter' | 'report' | 'thread' | 'choice';
 

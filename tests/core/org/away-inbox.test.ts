@@ -70,7 +70,7 @@ describe('the user-away hint', () => {
     // The same absence after a restart that forgot a heartbeat (an earlier "last seen") is not news.
     expect(send(rec, 'lead', { away: true, lastSeenAt: NOW - 90 * MIN })).toEqual([]);
     // One line; how to write the letters is in the prompt (AWAY_INBOX_LINE).
-    expect(first[0]).toMatch(/needs his decision or review and is on none of his threads goes to his inbox\.$/);
+    expect(first[0]).toMatch(/needs his decision or review and is on none of his threads, nor already your own Needs you ask, goes to his inbox\.$/);
     expect(send(rec, 'lead', away)).toEqual([]);
     // His own message is presence, whatever the clock said.
     // An answer from the inbox is a person, not the chat: still away, nothing said.

@@ -148,7 +148,7 @@ defineOp({
       'Only to send again a letter with the same subject as one you sent in the last 10 minutes: one line '
       + '(10+ characters) saying why it must be a new letter. Never stored'),
     same_ask_reason: z.string().optional().describe(
-      'Only after a 409 same_ask, when this really is a different decision from the one that task asks: one line '
+      'Only after a 409 same_ask, when this really is a different decision from the one that task (or your own status) asks: one line '
       + '(10+ characters) saying why. Never stored'),
   },
   bind: { method: 'POST', path: '/human-inbox' },

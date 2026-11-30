@@ -292,7 +292,10 @@ describe('teammates beside each other, and an ask answered above (2026-11-04, af
     // The answer went in: it works on it, and its teammate folded under it reads it answered.
     expect((await getTask(first.id)).user_status?.state).not.toBe('needs')
     expect((await getTask(second.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: first.id, answered: true } })
-    // Its next turn (the answer went in) ends repeating the ask: it stays off the user's list.
+    // Its next turn (the answer went in) ends repeating the ask: it stays off the user's list. The
+    // answer's delivery runs one mock turn: let it end first, or it marks the session running again.
+    const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
+    await expect.poll(async () => (await getQueue(first.sid)).length === 0 && (await getSessionByClaudeId(first.sid))?.process_status !== 'running', { timeout: 15_000 }).toBe(true)
     await updateSessionRecord(first.sid, { process_status: 'idle' } as never)
     await report(first.id, ASK_R, 'user_own')
     await settle()
@@ -352,5 +355,72 @@ describe('answers_ask guards (2026-11-04 review)', () => {
     expect((await getTask(follower.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: holder.id, answered: true } })
     const { getQueue } = await import('../../src/core/session-message-queue.js')
     await expect.poll(async () => JSON.stringify(await getQueue(follower.sid)), { timeout: 5_000 }).toContain('it was answered there')
+  })
+})
+
+describe('a task\'s own Needs you and its decision letter (2026-11-30)', () => {
+  // A task asked the user for a sign-in code on its Needs you, then sent a decision letter for the
+  // same code in other words while he was away: he read it twice (letter, its thread card, the row).
+  const ASK_OWN = 'Tap "I am here" so I can ask the courier to resend the locker code, then send me the six digits'
+  const letterOf = (subject: string) => ({ type: 'action_required', subject, markdown: 'The code goes only to your phone.', actions: [{ id: 'here', label: 'I am here, resend the code' }], user_kind: 'user_info', user_kind_why: 'Only he can read the text code on his phone' })
+  let own: { id: string; sid: string }
+
+  beforeAll(async () => {
+    own = await asking('Parcel locker message', ASK_OWN, undefined, 'Pantry')
+    await settle()
+  })
+
+  it('a decision letter while its own status asks the user is refused, whatever its words', async () => {
+    expect((await getTask(own.id)).user_status).toMatchObject({ state: 'needs', source: 'session' })
+    const res = await call('POST', '/api/v1/human-inbox', letterOf('Locker code: tap when you are here'), own.sid)
+    expect(res.status, await res.clone().text()).toBe(409)
+    const body = JSON.stringify(await res.json())
+    expect(body).toContain('same_ask')
+    expect(body).toContain('your own status already asks the user this on his Needs you')
+    const { listLetters } = await import('../../src/core/human-inbox/store.js')
+    expect((await listLetters({ archived: false })).letters.filter((l) => l.sender?.taskId === own.id)).toHaveLength(0)
+  })
+
+  it('a letter sent mid-turn, while the status reads Working, is refused the same way', async () => {
+    const busy = await asking('Office plant order', 'Approve ordering twelve desk plants for the new office?', undefined, 'Pantry')
+    await settle()
+    await updateSessionRecord(busy.sid, { process_status: 'running' } as never)
+    await settle()
+    expect((await getTask(busy.id)).user_status?.state).toBe('working')
+    const res = await call('POST', '/api/v1/human-inbox', letterOf('Plant order: yes or no?'), busy.sid)
+    expect(res.status, await res.clone().text()).toBe(409)
+    expect(JSON.stringify(await res.json())).toContain('your own status already asks the user this on his Needs you')
+    await updateSessionRecord(busy.sid, { process_status: 'idle' } as never)
+  })
+
+  it('a report set a moment ago counts before the status sync derived it', async () => {
+    const fresh = await asking('Printer toner request', null, undefined, 'Pantry')
+    await settle()
+    await report(fresh.id, 'Approve sending the toner order to the supplier?', 'outward')
+    // No settle: the stored status still says what it said before the report.
+    expect((await getTask(fresh.id)).user_status?.state).not.toBe('needs')
+    const res = await call('POST', '/api/v1/human-inbox', letterOf('Send the toner order?'), fresh.sid)
+    expect(res.status, await res.clone().text()).toBe(409)
+  })
+
+  it('a separate decision goes with a reason, and a letter goes once its own ask is gone', async () => {
+    const reasoned = await call('POST', '/api/v1/human-inbox', { ...letterOf('Book a second locker for the return too?'), same_ask_reason: 'It asks about a second locker, not the code' }, own.sid)
+    expect(reasoned.status, await reasoned.clone().text()).toBe(201)
+    await updateTaskRaw(own.id, { status_report: { state: 'working', now: 'Waiting for the courier page to load', at: new Date(Date.now() + 1000).toISOString(), rule: 2 } } as never, { source: 'test' })
+    await updateTask(own.id, { phase: 'IN_PROGRESS' })
+    await settle()
+    // The reasoned letter is open, so it reads Needs you from that letter; its own ask is gone.
+    expect((await getTask(own.id)).user_status?.source).not.toBe('session')
+    const after = await call('POST', '/api/v1/human-inbox', letterOf('Locker code: tap when you are here'), own.sid)
+    expect(after.status, await after.clone().text()).toBe(201)
+  })
+
+  it('a Board choice about a task asking the same on its own Needs you is refused', async () => {
+    const owner = await asking('Pantry board owner', 'Pick the grocery delivery slot for Saturday morning', undefined, 'Pantry')
+    await settle()
+    const html = `<html><body><h1>Pantry</h1><walnut-choice id="slot" title="Pick the grocery delivery slot for Saturday morning" options="a:Plan A: the eight o'clock slot,b:Plan B: the ten o'clock slot"></walnut-choice></body></html>`
+    const res = await call('PUT', `/api/v1/tasks/${owner.id}/board`, { html }, owner.sid)
+    expect(res.status, await res.clone().text()).toBe(409)
+    expect(JSON.stringify(await res.json())).toContain('the task it is about already asks the user this on his Needs you')
   })
 })

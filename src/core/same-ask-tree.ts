@@ -20,7 +20,7 @@ import { sameTaskArea } from './router/same-area.js';
 import { askDecisionQuestion } from './ask-decision.js';
 import { askMatter, matterIndex, matterKeysInText, matterNamedIn, matterWords, sharedMatter } from './ask-matter.js';
 import {
-  FOLDABLE_SOURCES, askKey, outletVerb, type AskOutlet, answeredAskMessage, answerFor, answersOf, findSameAsk, SameAskError, sameAskMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
+  FOLDABLE_SOURCES, askKey, outletVerb, type AskOutlet, answeredAskMessage, ownAskMessage, answerFor, answersOf, findSameAsk, SameAskError, sameAskText, sameAskMessage, sameAskReasonOf, type AnswerDecision, type RelativeAsk, type TreeAsk,
 } from './same-ask.js';
 
 /** How far a leader chain is walked (subtask-limits.ts caps sessions at 3 levels below a top-level task). */
@@ -462,8 +462,18 @@ export async function refuseSameAsk(
     log.task.info('same-ask: refused', { taskId, sameAsTaskId: hit.taskId, where: hit.where, what, byMeaning: !!hit.byMeaning });
     throw new SameAskError(sameAskMessage(hit, what), hit);
   }
-  // Answered already for the user by a lead, VP or Main: the whole ask, or one part of it again.
   const self = everything.find((t) => t.id === taskId);
+  // Its own ask on his Needs you: a decision letter from a task whose status already asks the user is
+  // that ask again in a second place, whatever its words (2026-11-30: a task asked for a sign-in code
+  // on its Needs you, then sent a decision letter for it while he was away; he read it twice).
+  // A Board choice about a task that asks the same on its own Needs you, in the same words, likewise.
+  const shown = (what === 'letter' || what === 'choice') && self ? ownShownAsk(self, { personAt: await personInputAtOf(self) }) : null;
+  const own = shown && (what === 'letter' || sameAskText(text, shown)) ? shown : null;
+  if (own) {
+    log.task.info('same-ask: refused, its own status asks the user', { taskId, what });
+    throw new SameAskError(ownAskMessage(own, what), { taskId, title: self!.title, ask: own, where: 'status', relation: 'elsewhere' });
+  }
+  // Answered already for the user by a lead, VP or Main: the whole ask, or one part of it again.
   const answers = answersOf(self);
   if (answers.length) {
     // A withdrawal holds until the user writes in the task after it (same-ask.ts answerHolds).
@@ -483,6 +493,33 @@ export async function refuseSameAsk(
     log.task.info('same-ask: refused, another team reported on the matter', { taskId, reporter: report.taskId, matter: report.matter, what });
     throw new SameAskError(matterReportMessage(report, what), { taskId: report.taskId, title: report.title, ask: report.said, where: 'status', relation: 'elsewhere', matter: report.matter });
   }
+}
+
+/**
+ * The ask the task itself puts on the user's Needs you now, in its own words, or null. Its derived
+ * status; else its latest report's ask while that ask still stands but the stored status cannot show
+ * it: the sync has not derived the report yet (a report set a moment before a letter), or a turn runs
+ * (Working), which is when a session sends a letter, and the ask comes back at its end (askStands in
+ * user-status.ts: unless the person wrote since). Not an ask shown elsewhere or put away (folded,
+ * answered above, snoozed: those read Waiting), nor Main's, a VP's or a lead's, which never read
+ * Needs you for their own ask. `personAt`: the person's last message in the task (ISO). Pure.
+ */
+export function ownShownAsk(
+  self: Pick<Task, 'phase' | 'status' | 'org_role' | 'user_status' | 'status_report' | 'ask_answered' | 'asks_answered'> | undefined,
+  opts: { personAt?: string; nowMs?: number } = {},
+): string | null {
+  if (!self || !open(self) || self.org_role) return null;
+  const s = self.user_status;
+  if (s?.state === 'needs' && s.source === 'session' && s.ask?.trim()) return s.ask;
+  const r = self.status_report;
+  if (r?.state !== 'needs' || !r.ask?.trim()) return null;
+  const at = Date.parse(r.at ?? '');
+  const notDerived = at > (Date.parse(s?.at ?? '') || 0);
+  if (!notDerived && s?.state !== 'working') return null;
+  if (s?.snoozed || s?.sameAsk || s?.answeredFor) return null;
+  if (opts.personAt && Date.parse(opts.personAt) >= at) return null;
+  if (answerFor(answersOf(self), r.ask, opts.nowMs ?? Date.now())) return null;
+  return r.ask;
 }
 
 /** Whether `text` (with its decision) is the ask the task's own report already holds, written again. */

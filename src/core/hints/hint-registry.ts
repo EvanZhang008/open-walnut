@@ -275,7 +275,7 @@ const BUILT_IN: readonly HintSpec[] = [
 /** What a node hears while the user is away from its chat (org/user-away.ts); the rules are in its prompt (AWAY_INBOX_LINE). */
 export function userAwayText(lastSeenAt: number | null): string {
   const when = lastSeenAt ? `since ${new Date(lastSeenAt).toISOString().slice(0, 16)}Z` : 'for a while';
-  return `the user has been away from this chat ${when}: what needs his decision or review and is on none of his threads goes to his inbox.`;
+  return `the user has been away from this chat ${when}: what needs his decision or review and is on none of his threads, nor already your own Needs you ask, goes to his inbox.`;
 }
 
 /** What Main and a lead hear while the user is in a focus space (focus-spaces/active.ts). */
