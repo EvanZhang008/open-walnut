@@ -30,12 +30,18 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${name}.png`, scale: 'css' });
 }
 
+/** The drawing as saved. Read again while it is renamed from its first text (the path moves). */
 async function savedDoc(page: Page, pane: Locator): Promise<TextEl[]> {
   await expect(pane.locator('.drawing-workspace-status')).toHaveText('Saved', { timeout: 30_000 });
-  const p = await ws(pane).getAttribute('data-drawing-path');
-  const res = await page.request.get(`/api/drawings/file?path=${encodeURIComponent(p!)}`);
-  expect(res.ok(), await res.text()).toBe(true);
-  return ((await res.json()) as { scene: { elements: TextEl[] } }).scene.elements.filter((e) => !e.isDeleted);
+  let elements: TextEl[] | null = null;
+  await expect.poll(async () => {
+    const p = await ws(pane).getAttribute('data-drawing-path');
+    const res = await page.request.get(`/api/drawings/file?path=${encodeURIComponent(p!)}`);
+    if (!res.ok()) return false;
+    elements = ((await res.json()) as { scene: { elements: TextEl[] } }).scene.elements.filter((e) => !e.isDeleted);
+    return true;
+  }, { timeout: 15_000 }).toBe(true);
+  return elements!;
 }
 
 /** An element's box on screen, from the view the editor's box reports (ExcalidrawCanvas.tsx). */
