@@ -239,8 +239,10 @@ describe('leader protocol: the daemon', () => {
     expect(fnBody(src, 'gatewayCandidates')).toMatch(/if \(!isServerClient\(client\) \|\| \(!withQuiet && isQuietTrustedClient\(client\)\)\) continue/)
     expect(fnBody(src, 'sendTriggerEventTo')).toMatch(/if \(isServerClient\(client\) && \(everyone \|\| triggerClientOf\(client, home\)\)\) \{/)
     expect(src).toMatch(/if \(isServerClient\(client\)\) sendEvent\(client, 'cron-metadata'/)
-    // Only the socket the leader's configure tagged may say what server runs here.
-    expect(fnBody(src, 'cmdServerConfigure')).toMatch(/gatewayClientHomes\.get\(ws\) !== home\) return sendError/)
+    // Only the socket the leader's configure tagged may say what server runs here: under its own home, or
+    // under another home of its Walnut that otherHomeRefusal lets in (host-server-other-home-v1).
+    expect(fnBody(src, 'cmdServerConfigure')).toMatch(/const bound = gatewayClientHomes\.get\(ws\)\s+if \(!home \|\| !bound\) return sendError/)
+    expect(fnBody(src, 'cmdServerConfigure')).toMatch(/if \(home !== bound\) \{\s+const why = otherHomeRefusal\(bound, home,/)
     // A fallback ends only at the first configure of a leader link (the Mac is back), not at a resend.
     expect(fnBody(src, 'cmdServerConfigure')).toMatch(/hostServers\.configure\(home, spec (\?\?|\|\|) null, \{ freshLink: freshServerLink\(ws\) \}\)/)
     expect(fnBody(src, 'freshServerLink')).toMatch(/if \(serverConfiguredBy\.has\(ws\)\) return false;?\s+serverConfiguredBy\.add\(ws\)/)

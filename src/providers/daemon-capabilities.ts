@@ -444,7 +444,9 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // the same Walnut with no leader record of another one here (a leader switch's old machine sets up the
   // follower of the new leader's data dir before its handover: core/leader/switch/host-follow.ts), and no
   // record is made for it; every lookup takes one home by its alias and real path, so the new leader's
-  // own configure after its declared move finds that same server. Optional: without it the old machine
+  // own configure after its declared move finds that same server. That home may be one the Walnut left
+  // here (a switch back) or an alias of where it is now (a third switch): the socket is judged by the home
+  // it speaks as, and that home is kept as named (daemon-standalone.ts speakerHomeOf). Optional: without it the old machine
   // keeps the follower under its own home, as before, and its service role says the daemon is too old.
   'host-server-other-home-v1',
   // 'stream-relay-v1' (stream-relay-core.ts): byte streams between two servers

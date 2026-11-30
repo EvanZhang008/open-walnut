@@ -1394,6 +1394,23 @@ link and keeps on disk with the spec (a daemon restart says them again):
   configure finding the same server, the refusals, the take-back after a daemon restart, an older
   daemon) and `tests/providers/host-server-one-home.test.ts` (one home, one server: the link, the race
   of the new leader's configure before the service serves, the removal).
+- **Every later switch finds that daemon ready too.** On a switch back the new leader's data dir is a
+  home this Walnut left on the old machine's daemon (the first switch's declared move made the old
+  machine's home its alias), and on a third switch it is an alias of where the Walnut is now there;
+  each take-back names that home again, and the follower's own hello names it. The moved-home refusal
+  judges the home a command's socket speaks as (`daemon-standalone.ts speakerHomeOf`): `server.configure`
+  and `server.status` speak as the home their socket's `leader.configure` named, not the follower home they
+  name, so a socket that speaks from where the Walnut is now sets up and takes back the follower of any
+  home of it, and one whose Walnut moved away is refused (`walnut_home_busy`), as its every other command
+  is. `follower.hello` names the leader its server follows, never a home it speaks as (the token of the
+  server the daemon started is its proof), so the old machine's follower is in before the new leader's
+  declared move reaches that daemon, or when it never does. Another home a follower command names is kept
+  as named, never made the Walnut's first home there, so the spec's home stays the one the service role
+  names. Before this (2026-11-30) the mac-shaped rehearsal's switch back rolled back on "this Walnut moved
+  to another data dir", the rollback's take-back was refused the same way (the record stayed behind), and
+  in a passing switch back the follower's hello was refused until the new leader's move back came. Tests:
+  `tests/core/leader/switch/old-machine-switch-back.test.ts` (two daemon twins, four switches there and
+  back, a rollback of a switch back, a stale socket).
 
 **The permit number hosts are told** (`leaderPermitNumberForHosts()`,
 `src/core/session-channel/leader-permit.ts`): the running permit's record number; with the permit

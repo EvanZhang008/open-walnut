@@ -2678,6 +2678,7 @@ function cmdLeaderConfigure(ws: ServerWebSocket<WsData>, id: number, cmd: Record
   try {
     const rec = leaderBook.configure({ home: cmd.home as string, walnutId: cmd.walnutId as string, backup: cmd.backup === true, drains: cmd.drains })
     bindGatewayClientHome(ws, rec.home)
+    spokenHomes.set(ws, homeNamedAs.get(cmd) ?? (cmd.home as string))
     // A follower another Walnut set up under this home before this Walnut registered it here (otherHomeRefusal
     // takes a home with no record): it would read this Walnut's leader view and journal, so it goes now.
     // The id is all it reads: this Walnut's own follower kept under an instance id it no longer has (a volatile id
@@ -2715,8 +2716,9 @@ function cmdLeaderConfigure(ws: ServerWebSocket<WsData>, id: number, cmd: Record
  * leader.configure may first declare a move (only from a server socket: never the bridge, a
  * follower, a lane or a test server's probe). A server socket that speaks as a home its Walnut
  * moved away from is refused for good (null, answered here, `walnut_home_busy` with `movedTo`):
- * two diverged copies of one data dir never take turns on one Walnut's state. A copy, never
- * the sender's object: a client in this process sends its own.
+ * two diverged copies of one data dir never take turns on one Walnut's state. Not every command
+ * speaks as the home it names (speakerHomeOf), and another home a follower command names stays as
+ * named. A copy, never the sender's object: a client in this process sends its own.
  */
 function adoptCommandHome(ws: ServerWebSocket<WsData>, cmd: Record<string, unknown>, reply: (frame: DaemonFrame) => void): Record<string, unknown> | null {
   const home = walnutScope.askedHome(cmd)
@@ -2732,9 +2734,12 @@ function adoptCommandHome(ws: ServerWebSocket<WsData>, cmd: Record<string, unkno
     // Its server hears it (leader.configure's moveNotTaken) and says so in Walnut Health.
     if (!move.moved && walnutScope.moveNotTakenTold(move.why)) notTaken = move.why
   }
-  if (!HOME_IS_A_PLACE.has(cmd.cmd as string) && refuseMovedHome(ws, cmd, home, reply)) return null
+  const speaker = speakerHomeOf(ws, cmd, home)
+  if (speaker !== null && refuseMovedHome(ws, cmd, speaker, reply)) return null
   const canon = walnutScope.canonical(home)
-  if (canon === home || HOME_IS_A_PLACE.has(cmd.cmd as string)) {
+  // Another home's follower is kept under the home named (the one the switch's service role names,
+  // service-mode.ts); host-server-core.ts homeOf takes it as its Walnut's other homes itself.
+  if (canon === home || HOME_IS_A_PLACE.has(cmd.cmd as string) || (HOME_NAMES_A_FOLLOWER.has(cmd.cmd as string) && speaker !== home)) {
     if (notTaken) moveNotTaken.set(cmd, notTaken)
     return cmd
   }
@@ -2751,6 +2756,32 @@ function adoptCommandHome(ws: ServerWebSocket<WsData>, cmd: Record<string, unkno
 
 /** Commands whose `home` is a place on this machine, never a Walnut's name. */
 const HOME_IS_A_PLACE = new Set(['demo.quiesce'])
+/**
+ * Commands whose `home` names the follower they set or read, which may be another home of the socket's
+ * Walnut than the one it speaks as (host-server-other-home-v1): a leader switch's old machine sets up, on
+ * its own daemon, the follower of the new leader's data dir (core/leader/switch/host-follow.ts). On a
+ * switch back that is a home this Walnut left here, on a third switch an alias of where it is now, and
+ * each take-back names it again.
+ */
+const HOME_NAMES_A_FOLLOWER = new Set(['server.configure', 'server.status'])
+/** The home each server socket's taken leader.configure named, as its server spelled it (before adoptCommandHome). */
+const spokenHomes = new WeakMap<ServerWebSocket<WsData>, string>()
+
+/**
+ * The home a command's socket speaks as, the one the moved-home refusal judges (null: none to judge). Most
+ * commands speak as the home they name. A follower command (HOME_NAMES_A_FOLLOWER) speaks as its socket's
+ * taken leader.configure: a socket whose Walnut is elsewhere now is refused, as its every other command is,
+ * and one where it is now sets up and reads the follower of any home of it (otherHomeRefusal still refuses
+ * another Walnut's). `follower.hello` names the leader its server follows, never a home it speaks as: the
+ * token of the server this daemon started for that Walnut is its proof (cmdFollowerHello), so the old
+ * machine's follower is in before the new leader's declared move reaches this daemon, or when it never
+ * does (the old machine dials the new leader's door). A place (HOME_IS_A_PLACE) names no Walnut.
+ */
+function speakerHomeOf(ws: ServerWebSocket<WsData>, cmd: Record<string, unknown>, home: string): string | null {
+  const c = cmd.cmd as string
+  if (HOME_IS_A_PLACE.has(c) || c === 'follower.hello') return null
+  return HOME_NAMES_A_FOLLOWER.has(c) ? spokenHomes.get(ws) ?? home : home
+}
 /** A leader.configure whose declared move was not taken, with why (adoptCommandHome to cmdLeaderConfigure). */
 const moveNotTaken = new WeakMap<Record<string, unknown>, string>()
 /** A command whose home adoptCommandHome replaced by the Walnut's first home here, with the home it named. */
@@ -3475,8 +3506,9 @@ function cmdServerConfigure(ws: ServerWebSocket<WsData>, id: number, cmd: Record
     // A Walnut that leaves this daemon (daemon-leave.ts, `everyHome`) takes its followers under every home with it.
     const leaving = !spec && cmd.everyHome === true && home === bound
     const removed = leaving ? hostServers.removeWalnut(leaderBook.recordOf(bound)?.walnutId ?? '') : []
-    // Its follower is removed: what it last said about same-host sends goes with it.
-    if (!spec) for (const h of [home, ...removed]) followerSaidOnline.delete(h)
+    // Its follower is removed: what it last said about same-host sends goes with it (its hello was keyed by
+    // the Walnut's first home here, and another home's configure keeps the home it names: adoptCommandHome).
+    if (!spec) for (const h of [home, walnutScope.canonical(home), ...removed]) followerSaidOnline.delete(h)
     sendOk(ws, id, { status, ...(leaving ? { removed } : {}) })
   } catch (err) {
     sendError(ws, id, (err as Error).message)

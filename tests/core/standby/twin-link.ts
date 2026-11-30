@@ -22,6 +22,8 @@ export interface StandbyTwin {
   home: string
   walnutHome: string
   connect(): Promise<DaemonLink>
+  /** A socket of its own beside the link's (another server's link to the same daemon), after its hello; `close` ends it. */
+  open(): Promise<DaemonLink & { close(): void }>
   /** Close the socket under the link (the link drops; the daemon keeps running). */
   drop(): void
   /** SIGKILL the daemon; `start` boots it again on the same dirs. */
@@ -113,6 +115,14 @@ export async function bootStandbyTwin(dir: string, bun: string): Promise<Standby
         caps = Array.isArray((hello as { capabilities?: unknown }).capabilities) ? (hello as { capabilities: string[] }).capabilities : []
       }
       return link(ws)
+    },
+    async open() {
+      if (!proc) throw markLinkFailure(new Error('the daemon is not running'), 'no-link')
+      const sock = await open()
+      const l = link(sock)
+      const hello = await l.send('hello', {}, 10_000).catch(() => ({}))
+      caps = Array.isArray((hello as { capabilities?: unknown }).capabilities) ? (hello as { capabilities: string[] }).capabilities : caps
+      return { ...l, close: () => sock.terminate() }
     },
     drop() { ws?.terminate() },
     kill,

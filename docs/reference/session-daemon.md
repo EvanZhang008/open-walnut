@@ -511,7 +511,12 @@ the leader book's epoch, trigger memory (epoch, seq, seen), journals, copies, pl
 server and the bridge link go on. The home the Walnut left is refused for good: a server socket that
 still speaks as it gets `walnut_home_busy` with `movedTo`, so two diverged copies never take turns on
 one Walnut's state, and its server shows one Walnut Health item for that host
-(`src/core/leader/home-busy-health.ts`). Another Walnut (another id) at a path one left gets
+(`src/core/leader/home-busy-health.ts`). The refusal judges the home a command's socket speaks as
+(`daemon-standalone.ts speakerHomeOf`): `server.configure` and `server.status` name the follower they set
+or read, which may be another home of the socket's Walnut (`host-server-other-home-v1`, a leader switch's
+old machine), so they speak as the home the socket's `leader.configure` named, and another home they name
+is kept as named, never read as the first home; `follower.hello` names the leader its server follows and
+is judged by its token alone ([leader switch](./leader-switch.md)). Another Walnut (another id) at a path one left gets
 `walnut_home_taken`, and its item says to run it from another data folder: the host keeps the
 first Walnut's state under that path, so it cannot be let in there. Known limit: that other Walnut
 cannot use this host under that path at all (sessions, host_exec and the follower there all refuse it)
