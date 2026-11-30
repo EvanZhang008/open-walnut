@@ -23,8 +23,8 @@ import { witnessHoldMs } from '../permit/rules.js'
 import type { PermitRecord, PermitReply } from '../permit/types.js'
 import { instanceIdAt } from '../../device-store.js'
 import { openPermitClient, READ_WAIT_MS, readStanding, thisMachine } from './permit-ops.js'
-import { permitWays } from './witness-transport.js'
-import { machineById, type HomeSwitchConfig, type LeaderSwitchSettings, type MachinePlace } from './settings.js'
+import { permitWays, waysOf } from './witness-transport.js'
+import { isRemoteWitness, machineById, type HomeSwitchConfig, type LeaderSwitchSettings, type MachinePlace } from './settings.js'
 import type { ProgressStamp } from './progress.js'
 import type { SwitchTicket } from './ticket.js'
 
@@ -66,21 +66,62 @@ export interface TakeoverReading {
 export type TakeoverRead = (s: LeaderSwitchSettings, me: string, walnutId?: string | null) => Promise<TakeoverReading>
 
 /**
- * One read of the witnesses as this machine reaches them with no leader link (read only: it proposes nothing), for the
+ * How long a takeover's read waits at most for the witnesses it has a way to. Past READ_WAIT_MS it asks again those
+ * that have not answered, each on its next way (permit-ops.ts readStanding; witness-transport.ts turn), so a witness
+ * whose first way is out of reach answers on its next: in the Mac shape the Mac reaches the dev box's witness only
+ * through the companion's relay, its direct door being one nobody reaches (the switch's probe reads the same way,
+ * witness-reach.ts). It ends once every witness it has a way to answered.
+ */
+export const TAKEOVER_READ_WAIT_MS = 5_000
+
+/**
+ * Reads of the witnesses as this machine reaches them with no leader link (read only: it proposes nothing), for the
  * Walnut `walnutId` (copyWalnutId: the copy's). A witness kept by a machine or behind a door files its records under the
  * Walnut's id; without one the read asks as this process's own home, which on a machine with no home of this Walnut
  * (the watch's usual place) is no home of it at all: its id would be minted there and no witness would know it.
+ *
+ * Its client stays open between reads while what it reads is the same (the witnesses, their keys and ways, this
+ * machine, the Walnut): a way that answered a witness is asked first next time, and one that timed out (a door that
+ * holds a connection, say, which a single read never waits out) is not asked first again. `close` ends it.
  */
+export function keptTakeoverReader(): { readForTakeover: TakeoverRead; close(): void } {
+  let kept: { key: string; h: ReturnType<typeof openPermitClient>; expected: number } | null = null
+  let closed = false
+  const drop = (): void => { kept?.h.client.stop('the takeover reader closed'); kept = null }
+  // A read that began before close (a watch stopped mid-round) ends with its client closed; one after it reads once.
+  const close = (): void => { closed = true; drop() }
+  const readFor: TakeoverRead = async (settings, me, walnutId) => {
+    const key = JSON.stringify([me, walnutId ?? null, settings.witnesses, settings.params, settings.relayCommit])
+    if (kept?.key !== key) {
+      drop()
+      // The same ways a lead of this machine would take (the relay only with relay_commit), never a host link.
+      const ways = permitWays(settings.relayCommit)
+      const here = walnutId ? thisMachine(process.env, walnutId) : undefined
+      const h = openPermitClient(`${me}-takeover-reader`, settings.witnesses, settings.params, undefined, { ways, ...(walnutId ? { walnutId, here } : {}) })
+      // Wait for the witnesses it has a way to, never for one it has none to (witness-reach.ts).
+      // With no Walnut id the transport finds this machine by itself: a witness that names a machine may be this one's.
+      const expected = settings.witnesses.filter((p) => !isRemoteWitness(p) || (!here && !!p.machine) || waysOf(p, { ...(here ? { here } : {}), direct: () => {}, remote: () => {}, ways }).length > 0).length
+      kept = { key, h, expected }
+    }
+    const mine = kept
+    try {
+      const r = await readStanding(mine.h, TAKEOVER_READ_WAIT_MS, mine.expected)
+      const c = mine.h.client.config()
+      return { standing: r.standing, replies: r.replies, config: { list: c.list, joint: c.joint, cfg: c.cfg }, answered: r.answered, of: mine.h.places.length }
+    } finally {
+      if (closed && kept === mine) drop()
+    }
+  }
+  return { readForTakeover: readFor, close }
+}
+
+/** One read (keptTakeoverReader), its client closed after it. */
 export async function readForTakeover(settings: LeaderSwitchSettings, me: string, walnutId?: string | null): Promise<TakeoverReading> {
-  // The same ways a lead of this machine would take (the relay only with relay_commit), never a host link.
-  const asWalnut = walnutId ? { walnutId, here: thisMachine(process.env, walnutId) } : {}
-  const h = openPermitClient(`${me}-takeover-reader`, settings.witnesses, settings.params, undefined, { ways: permitWays(settings.relayCommit), ...asWalnut })
+  const once = keptTakeoverReader()
   try {
-    const r = await readStanding(h)
-    const c = h.client.config()
-    return { standing: r.standing, replies: r.replies, config: { list: c.list, joint: c.joint, cfg: c.cfg }, answered: r.answered, of: h.places.length }
+    return await once.readForTakeover(settings, me, walnutId)
   } finally {
-    h.client.stop('read once')
+    once.close()
   }
 }
 
@@ -116,17 +157,20 @@ export function judgeTakeover(o: { reading: TakeoverReading; me: string; setting
   if (s.kind === 'handover') return { ok: false, gone: false, record: s, why: `the witnesses hold a handover from ${s.from} to ${s.to} (record ${s.number}): a switch is settling, never taken over` }
   const from = holderOf(s)
   if (from === o.me) return { ok: false, gone: false, record: s, from, why: `the witnesses name this machine (record ${s.number})` }
+  // Its record carries no stamp of its own, but the witnesses took stamps of it before: it ran with the takeover and
+  // stood down when the experiment went off there (stand-down.ts). It runs on with no permit: never taken over, nor
+  // counted as gone. Said before whether its permission ran out: a witness kept by a service with the experiment off
+  // answers only its record's machine (onlyFor), so in the Mac shape that count never reaches a majority after a
+  // stand-down.
+  if (s.progress?.by !== from && stampedBy(o.reading.replies) === from && !(o.acceptBehind && o.acceptNoStamp)) {
+    return { ok: false, gone: false, stoodDown: true, record: s, from, why: `machine ${from} stood down from the automatic takeover (its record ${s.number} carries no progress stamp, its earlier ones did): the takeover is off there (the experiment switchable_leader, which then runs it with no permit, or leader_switch.takeover), so it is never taken over automatically; turn it on there again, switch by hand, or, if that machine is gone for good, \`walnut leader takeover --accept-behind --gone-for-good\` (never start Walnut on its home again)` }
+  }
   const ran = oldPermissionRanOut({ list: o.reading.config.list, cfg: o.reading.config.cfg, joint: o.reading.config.joint, reads: o.reading.replies, me: o.me })
   if (!ran.ok) return { ok: false, gone: false, record: s, from, why: `machine ${from} still holds the write permission: ${ran.reason}` }
   // The gone record must carry its holder's own stamp: its process ran the takeover's machinery (the stamps, the
   // registered slots, the stand-down when it is back). A witness keeps the highest stamp it ever took, so without this
   // a stamp from an earlier run of the leader would "prove" a copy days old one lease behind. A person's takeover too:
   // a leader without that machinery would lead on when it comes back.
-  // Its record carries none, but the witnesses took stamps of it before: it ran with the takeover and stood down when
-  // the experiment went off there (stand-down.ts). It runs on with no permit: never taken over, nor counted as gone.
-  if (s.progress?.by !== from && stampedBy(o.reading.replies) === from && !(o.acceptBehind && o.acceptNoStamp)) {
-    return { ok: false, gone: false, stoodDown: true, record: s, from, why: `machine ${from} stood down from the automatic takeover (its record ${s.number} carries no progress stamp, its earlier ones did): the takeover is off there (the experiment switchable_leader, which then runs it with no permit, or leader_switch.takeover), so it is never taken over automatically; turn it on there again, switch by hand, or, if that machine is gone for good, \`walnut leader takeover --accept-behind --gone-for-good\` (never start Walnut on its home again)` }
-  }
   if (s.progress?.by !== from && !(o.acceptBehind && o.acceptNoStamp)) {
     return { ok: false, gone: true, record: s, from, why: `machine ${from}'s record ${s.number} carries no progress stamp of its own: it did not run with leader_switch.takeover on, so neither how far behind the copy is nor that it stands down when it is back is proven; switch by hand once it is back, or, if it is gone for good, \`walnut leader takeover --accept-behind --gone-for-good\` (never start Walnut on its home again: it would not know it was taken over)` }
   }
@@ -150,11 +194,17 @@ export function judgeTakeover(o: { reading: TakeoverReading; me: string; setting
 export async function judgeTakeoverWaiting(o: Omit<Parameters<typeof judgeTakeover>[0], 'reading'> & { record?: number; waitMs?: number; read?: TakeoverRead; walnutId?: string | null; copyNow?: () => ProgressStamp | null }): Promise<TakeoverVerdict> {
   const p = o.settings.params
   const until = Date.now() + (o.waitMs ?? Math.ceil(witnessHoldMs(p) / (1 - p.maxDriftRate)) + 2 * READ_WAIT_MS)
-  for (;;) {
-    const v = judgeTakeover({ ...o, reading: await (o.read ?? readForTakeover)(o.settings, o.me, o.walnutId), copy: o.copyNow ? o.copyNow() : o.copy })
-    const stillLive = !v.ok && !v.gone && !v.stoodDown && !!v.record && v.record.kind !== 'handover' && v.from !== o.me && (o.record === undefined || v.record.number === o.record)
-    if (!(stillLive || (!v.ok && v.unread)) || Date.now() >= until) return v
-    await new Promise((r) => setTimeout(r, Math.min(1_000, Math.max(100, Math.floor(p.renewEveryMs / 2)))))
+  // One client for the reads of this wait: a way out of reach is waited out once, and the next read asks the next way.
+  const kept = o.read ? null : keptTakeoverReader()
+  try {
+    for (;;) {
+      const v = judgeTakeover({ ...o, reading: await (o.read ?? kept!.readForTakeover)(o.settings, o.me, o.walnutId), copy: o.copyNow ? o.copyNow() : o.copy })
+      const stillLive = !v.ok && !v.gone && !v.stoodDown && !!v.record && v.record.kind !== 'handover' && v.from !== o.me && (o.record === undefined || v.record.number === o.record)
+      if (!(stillLive || (!v.ok && v.unread)) || Date.now() >= until) return v
+      await new Promise((r) => setTimeout(r, Math.min(1_000, Math.max(100, Math.floor(p.renewEveryMs / 2)))))
+    }
+  } finally {
+    kept?.close()
   }
 }
 

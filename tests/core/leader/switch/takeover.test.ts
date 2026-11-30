@@ -178,6 +178,20 @@ describe('judgeTakeover', () => {
     expect(judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy, acceptBehind: true, acceptNoStamp: true })).toMatchObject({ ok: true })
   }, 30_000)
 
+  it('a stand-down reads as one before its permission ran out, as where a witness answers only its holder (the Mac shape)', async () => {
+    // Stamped before, then a live record of it with no stamp: the stand-down's renew (stand-down.ts).
+    await crashedLeader('machine-a', { seq: 40, writtenAt: Date.now() })
+    await new Promise((r) => setTimeout(r, params.validMs + params.witnessMarginMs + 300))
+    await crashedLeader('machine-a')
+    const reading = await readForTakeover(settings, 'machine-b')
+    const copy = { seq: 40, writtenAt: Date.now(), by: 'machine-a' }
+    // Live at every witness here; in the Mac shape one answers only machine-a (the experiment off there), so the count of
+    // witnesses where it ran out stays short of a majority for good. Either way it reads as the stand-down it is.
+    expect(judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy })).toMatchObject({ ok: false, gone: false, stoodDown: true, from: 'machine-a' })
+    // A person's takeover of a machine gone for good still waits for its permission to run out.
+    expect(judgeTakeover({ reading, me: 'machine-b', settings, maxBehindMs: 60_000, copy, acceptBehind: true, acceptNoStamp: true }).why).toMatch(/still holds the write permission/)
+  }, 20_000)
+
   it('a reading where no record had a majority (a witness out of reach for a moment) is read again, not taken as an answer', async () => {
     const t0 = Date.now()
     await crashedLeader('machine-a', { seq: 40, writtenAt: t0 })
@@ -600,9 +614,9 @@ describe('the takeover job\'s own steps', () => {
     const ok = await checkTakeoverAgain({ st, settings, standbyDir: standby('machine-a') })
     expect(ok.batch).toBe(1)
     expect(Date.now() - asked).toBeLessThan(15_000)
-    // The old leader came back meanwhile (a newer record): refused.
+    // The old leader came back meanwhile (a newer record, stamped as its server stamps it): refused.
     const back = openPermitClient('machine-b', settings.witnesses, params)
-    expect((await proposeAndWait(back, (c) => c.requestGrant()))?.outcome).toBe('chosen')
+    expect((await proposeAndWait(back, (c) => c.requestGrant({ seq: 10, writtenAt: Date.now() })))?.outcome).toBe('chosen')
     back.client.stop('done')
     await expect(checkTakeoverAgain({ st, settings, standbyDir: standby('machine-a') })).rejects.toThrow(/still holds|not record/)
     // The record, written once the copy is the home, then again with the grant once it leads.

@@ -40,6 +40,7 @@ import { startPermitRuntime } from '../../../../src/core/leader/switch/runtime.j
 import { createRelayHub, PARKED_PER_HOST, PARKED_PER_WITNESS, keyedWitnesses, startWitnessRelayParker, parseRelayHello, relayHub, startHostWitnessRelay, _resetRelayHub, type RelayParker } from '../../../../src/core/leader/switch/witness-relay.js'
 import { parseSwitchSettings, type LeaderSwitchSettings, type RemoteWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 import { runTargetJob } from '../../../../src/core/leader/switch/target-job.js'
+import { keptTakeoverReader, readForTakeover, TAKEOVER_READ_WAIT_MS } from '../../../../src/core/leader/switch/takeover.js'
 import type { SwitchSide } from '../../../../src/core/leader/switch/side.js'
 import type { CheckReport } from '../../../../src/core/leader/switch/ticket.js'
 import { hmacProof, proofSecret } from '../../../../src/utils/hmac-proof.js'
@@ -572,4 +573,43 @@ describe('the experiment off on the dev box (the parker\'s holderOnly; docs: "A 
     holderOnly = false
     expect(await callOnce({ type: 'propose', record: record(3, 'grant', 'machine-m', 'm1') })).toMatchObject({ status: 200, body: { reply: { ok: false, reason: 'held' } } })
   }, 40_000)
+})
+
+describe('a Mac-shaped standby\'s takeover read (takeover.ts: the watch, the takeover job\'s check, `walnut leader takeover`)', () => {
+  const asSettings = (witnesses: RemoteWitnessPlace[]) => ({ witnesses, params: DEFAULT_PERMIT_PARAMS, relayCommit: true }) as unknown as LeaderSwitchSettings
+
+  it('reads the other dev box\'s witness through the companion\'s relay in one read, its own door out of reach (the class: a witness reached only on a later way)', async () => {
+    startParker()
+    await until(() => relayHub().parked(WALNUT, 'w-b') >= 2)
+    // w-a's and w-b's doors are dead: w-b answers on its next way (the relay), w-a on none. A read that asked each
+    // witness once, on its first way, read the companion alone (1 of 3, no majority: a takeover never possible).
+    const r = await readForTakeover(asSettings(places), 'machine-m', WALNUT)
+    expect(r.replies.map((x) => x.witness).sort()).toEqual(['w-b', 'w-k'])
+    expect(r.standing).not.toBeUndefined()
+    expect(spy.links).toEqual([])
+  }, 20_000)
+
+  it('keeps its client between the watch\'s reads: the way that answered is asked first next time', async () => {
+    startParker()
+    await until(() => relayHub().parked(WALNUT, 'w-b') >= 2)
+    // w-a with no way from this machine (kept by another, no door): the read waits only for the two it can reach.
+    const reachable = [{ id: 'w-a', machine: 'machine-a' } as RemoteWitnessPlace, places[1]!, places[2]!]
+    const reader = keptTakeoverReader()
+    try {
+      const t0 = Date.now()
+      const first = await reader.readForTakeover(asSettings(reachable), 'machine-m', WALNUT)
+      const firstMs = Date.now() - t0
+      const t1 = Date.now()
+      const second = await reader.readForTakeover(asSettings(reachable), 'machine-m', WALNUT)
+      const secondMs = Date.now() - t1
+      expect(first.answered).toBe(2)
+      expect(second.answered).toBe(2)
+      // The first asks w-b's dead door, then its relay a read wait later; the second asks the relay at once.
+      expect(firstMs).toBeGreaterThanOrEqual(1_400)
+      expect(secondMs).toBeLessThan(1_200)
+      expect(firstMs).toBeLessThan(TAKEOVER_READ_WAIT_MS + 1_000)
+    } finally {
+      reader.close()
+    }
+  }, 30_000)
 })

@@ -28,7 +28,7 @@ import { newSwitchId, readSwitchClaim, readSwitchFile, switchFolder, targetState
 import { heldMessage, readTargetState, type TargetState } from './flow.js'
 import { targetJobRunning } from './target-job.js'
 import { copyProgress } from './progress.js'
-import { copyHomeOf, copyWalnutId, judgeTakeover, readForTakeover, takeoverTicket, TAKEOVER_ID_PREFIX, type TakeoverInfo, type TakeoverRead } from './takeover.js'
+import { copyHomeOf, copyWalnutId, judgeTakeover, keptTakeoverReader, takeoverTicket, TAKEOVER_ID_PREFIX, type TakeoverInfo, type TakeoverRead } from './takeover.js'
 import { machineById, readCopySwitchConfig, readHomeSwitchConfig, type LeaderSwitchSettings, type MachinePlace } from './settings.js'
 import { permitHolderId } from './machine-id.js'
 import { readMarker } from './records.js'
@@ -296,6 +296,8 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
   let started = ''
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | null = null
+  // One client for every round's read: a way that answered is asked first next round (takeover.ts keptTakeoverReader).
+  const reader = keptTakeoverReader()
   const said = new Set<string>()
   /** Said once per reason and record (a log line); the status always holds the latest. */
   const say = (level: 'info' | 'warn', msg: string, data: Record<string, unknown>) => {
@@ -329,7 +331,7 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
     if (!target) { gone = null; set({ state: 'off', why: `this machine (${me}) is not one of leader_switch.machines in the leader's config` }); return every }
     if (path.resolve(target.standbyDir) !== standbyDir) { gone = null; set({ state: 'off', why: `the leader's config names ${target.standbyDir} as this machine's standby_dir, not ${standbyDir}` }); return every }
     // As the Walnut whose copy this is: a machine with no home of it has no id of its own.
-    const reading = await (o.read ?? readForTakeover)(settings, me, await copyWalnutId(standbyDir))
+    const reading = await (o.read ?? reader.readForTakeover)(settings, me, await copyWalnutId(standbyDir))
     const v = judgeTakeover({ reading, me, settings, maxBehindMs: t.maxBehindMs, copy: copyProgress(standbyDir) })
     if (!v.gone || !v.record) {
       if (gone) say('info', 'leader takeover: the leader answers again; the count starts over', { record: gone.record, why: v.why })
@@ -384,6 +386,6 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
   schedule(1)
   return {
     status: () => status,
-    stop: () => { stopped = true; if (timer) clearTimeout(timer) },
+    stop: () => { stopped = true; if (timer) clearTimeout(timer); reader.close() },
   }
 }
