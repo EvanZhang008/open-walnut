@@ -18,7 +18,7 @@ import { createPluginBodyParser, createPluginRouteDispatcher } from '../../../sr
 import { forwardProofHeader } from '../../../src/lib/forward-proof.js'
 import { isPersonCaller } from '../../../src/web/routes/person-caller.js'
 import {
-  initLocalPersonProof, localPersonProof, noteRemoteClaim, takeForwardProof, localProofMode, parseLocalProofMode, setLocalProofModeForTest, UNPROVEN_LOCAL_SENDER, type LocalProofMode,
+  DEFAULT_REAL_INSTALL_MODE, initLocalPersonProof, localPersonProof, noteRemoteClaim, takeForwardProof, localProofMode, parseLocalProofMode, setLocalProofModeForTest, UNPROVEN_LOCAL_SENDER, type LocalProofMode,
 } from '../../../src/web/routes/local-person-proof.js'
 import { createMockPlugin } from '../../core/plugin-test-utils.js'
 
@@ -67,6 +67,8 @@ describe('what proves a local request is one of the person\'s clients', () => {
     expect(parseLocalProofMode('0')).toBe('off')
     expect(parseLocalProofMode('')).toBeUndefined()
     expect(await initLocalPersonProof({ WALNUT_LOCAL_PERSON_PROOF: 'enforce' })).toBe('enforce')
+    // The person's own install refuses an unproven local call (observe showed none of his clients without proof).
+    expect(DEFAULT_REAL_INSTALL_MODE).toBe('enforce')
     // A test server is no real install: unset, the old rule stays.
     expect(await initLocalPersonProof({})).toBe('off')
     expect(localProofMode()).toBe('off')

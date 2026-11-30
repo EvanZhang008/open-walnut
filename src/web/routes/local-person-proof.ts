@@ -48,10 +48,12 @@ const CALLER_KIND_HEADER = 'x-walnut-caller-kind'
 
 let mode: LocalProofMode = 'off'
 /**
- * The person's own install: observe first (2026-11-28), so the log shows every client of his that
- * sends no proof before anything is refused; enforce once it shows none.
+ * The person's own install: enforce (2026-11-30). Observe ran first (2026-11-28 to 11-30): his Mac
+ * app's web view and native calls logged no call without proof, and his phone's calls through this
+ * server's forward carried the proof on all 18 routes it used. `WALNUT_LOCAL_PERSON_PROOF=observe`
+ * goes back to logging only.
  */
-export const DEFAULT_REAL_INSTALL_MODE: LocalProofMode = 'observe'
+export const DEFAULT_REAL_INSTALL_MODE: LocalProofMode = 'enforce'
 
 function one(headers: IncomingHttpHeaders, name: string): string {
   const raw = headers[name]

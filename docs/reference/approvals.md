@@ -223,7 +223,7 @@ Walnut wrote with `mode: "biometric"` or pinned keys is answered with a tap like
   sessions' hook (`providers/approvals-guard-hook.ts`), and by the server too: a request from this
   computer counts as the person only with what his own clients send, a browser's fetch metadata
   (`Sec-Fetch-Site`, `Origin`) or the person's `walnut` CLI mark (`routes/local-person-proof.ts`;
-  `WALNUT_LOCAL_PERSON_PROOF=enforce|observe|off`, his own install `observe` first). Plugins get
+  `WALNUT_LOCAL_PERSON_PROOF=enforce|observe|off`, his own install `enforce` since 2026-11-30, after observe showed none of his clients without proof). Plugins get
   the same verdict as `x-walnut-caller-kind: unproven-local` from the dispatcher. The decisions
   that used to read a missing session id as the person (a route's sender source, the caller handed
   to a core rule, an action card's run, a socket send) follow it only in `enforce`
