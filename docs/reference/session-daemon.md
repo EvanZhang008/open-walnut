@@ -428,7 +428,9 @@ CLAUDE_CODE_CHILD_SESSION marker"). One module owns the rule: `src/providers/ses
   operator config kept): `web` forgets it at boot, and a daemon started inside a session never
   hands it to the CLIs, ACP workers, host_exec runs and plugin jobs it starts.
 - **Not covered:** a program an agent runs by its full path in the background
-  (`/Applications/X.app/Contents/MacOS/X &`) is a plain child of its shell and keeps its env,
+  (`/Applications/X.app/Contents/MacOS/X &`) is a plain child of its shell and keeps its env
+  (a PATH shim sees only bare names, and catching every exec would take ptrace or library
+  injection, which macOS refuses for signed apps; an agent starts an app with `open`, which is covered),
   and a login shell on macOS (`zsh -lc ...`) puts /usr/bin ahead of the shims (path_helper).
   Claude Code's Bash tool is not one: it sets its own PATH after its login-shell snapshot.
 
