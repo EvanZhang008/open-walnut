@@ -82,6 +82,21 @@ function boundCall(method: unknown, path: unknown, body: unknown): { op: string;
   return null
 }
 
+type OpText = NonNullable<ReturnType<typeof opUserText>>
+
+/**
+ * The words of `t` that reach the user, when only some lines do (UserTextSpec.userLines): a task
+ * note's open Progress lines that name the user, read by the very rule a close lists them with
+ * (core/sessions/owed-to-user.ts userProgressItems), each line a field of its own.
+ */
+async function userLinesOf(t: OpText | null): Promise<OpText | null> {
+  if (!t?.spec.userLines) return t
+  const { userProgressItems } = await import('../core/sessions/owed-to-user.js')
+  const { extractProgressLines } = await import('../core/task-progress.js')
+  const lines = t.byField.flatMap((f) => userProgressItems(f.text, undefined, extractProgressLines))
+  return { text: lines.join('\n\n'), byField: lines.map((text) => ({ field: 'Progress line', text })), spec: t.spec }
+}
+
 /**
  * The refusal for a session's call of `name` whose words for the user are in another language, or
  * null to let it run. `read` is asked only when there are words enough to judge.
@@ -96,7 +111,7 @@ export async function replyLanguageRefusal(name: string, args: Record<string, un
     op = call.op
     opArgs = call.args
   }
-  const t = opUserText(op, opArgs)
+  const t = await userLinesOf(opUserText(op, opArgs))
   if (!t || measureScript(t.text, 'latin').words < GATE_MIN_WORDS) return null
   const setting = await read().catch(() => null)
   if (!setting) return null

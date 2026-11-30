@@ -5,12 +5,14 @@
  * exempt with why, a new op included; every prose argument of a listed op is one it reads or one it
  * says why not, a new argument included.
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { opInputJsonSchema, listOpEntries, getOp } from '../../src/ops/registry.js'
 import { USER_TEXT_EXEMPT, USER_TEXT_OPS, opUserText } from '../../src/lib/user-text-ops.js'
 
 /** The last segment of an argument path that names words someone reads. */
-const PROSE = /^(text|title|subject|markdown|html|message|reply|summary|latest|next|note|content|ask|ask_more|ask_new|detail|why|description|result|prompt|label|question|instructions|start_message|new|since_you_wrote|user_kind_why|user_request|user_words|user_kind_words|waiting_on)$/
+const PROSE = /^(text|title|subject|markdown|html|message|reply|summary|latest|next|note|content|ask|ask_more|ask_new|detail|why|description|result|prompt|label|question|instructions|start_message|new|since_you_wrote|not_done|user_kind_why|user_request|user_words|user_kind_words|waiting_on)$/
 
 /** Every string argument path of an op's JSON schema (arrays walked, enums and constants left out). */
 function stringPaths(schema: unknown, at = '', out: string[] = []): string[] {
@@ -76,5 +78,42 @@ describe('every op that takes prose is classed for the user\'s words (guard)', (
       expect(opUserText(op, { reply: 'R', text: 'R', subject: 'R', user_kind_why: why })!.text).not.toContain(why)
     }
     expect(opUserText('task_report_set', { report: { ask: 'A', user_kind_why: why } })!.text).toBe('A')
+  })
+})
+
+/**
+ * Every kind of item a close lists for the user (OwedSource in src/core/sessions/owed-to-user.ts:
+ * "Left for you when this task was closed: ...") names the op fields a session writes its words
+ * with, and the send gate reads each of them; a frame of Walnut's own is said so. A new kind fails
+ * here until it is classed. 2026-11-30: a task note's "[WAIT] You: ..." line reached him in English.
+ */
+const OWED_WRITERS: Record<string, readonly string[] | string> = {
+  progress: ['task_note_write.content'],
+  ask: ['task_report_set.report.ask', 'task_update.report.ask'],
+  letter: ['human_inbox_send.subject'],
+  choice: ['board_set.html', 'board_edit.edits.new'],
+  thread: ['thread_update.ask', 'thread_update.reply', 'thread_create.reply'],
+  decision: ['task_complete.not_done', 'task_complete.result', 'task_send.not_done', 'task_send.result'],
+  held: 'what an earlier hold listed: the items of the kinds above, kept',
+}
+
+describe('every item a close lists for the user is gated where it is written (guard)', () => {
+  it('names each kind, a new one included', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../../src/core/sessions/owed-to-user.ts'), 'utf8')
+    const union = /export type OwedSource =([^;]+);/.exec(src)![1]
+    const kinds = [...union.matchAll(/'([a-z-]+)'/g)].map((m) => m[1]).sort()
+    expect(kinds, 'class the new kind in OWED_WRITERS: the op fields its words are written with').toEqual(Object.keys(OWED_WRITERS).sort())
+  })
+
+  it('the send gate reads every field it names', () => {
+    const unread: string[] = []
+    for (const writers of Object.values(OWED_WRITERS)) {
+      if (typeof writers === 'string') continue
+      for (const w of writers) {
+        const [op, ...rest] = w.split('.')
+        if (!USER_TEXT_OPS[op]?.fields.includes(rest.join('.'))) unread.push(w)
+      }
+    }
+    expect(unread).toEqual([])
   })
 })

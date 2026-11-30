@@ -111,6 +111,24 @@ describe('the send gate', () => {
     expect(await replyLanguageRefusal('api', { method: 'GET', path: '/api/v1/messages' }, han)).toBeNull()
   })
 
+  // 2026-11-30: "[WAIT] You: restart the Mac to free about 7 GB of swap" reached his Needs you in
+  // English: a close lists a task's not_done and its note's open Progress lines that name him.
+  it('reads what a close leaves for him: not_done, and a note\'s Progress lines that name him', async () => {
+    const LEFT = 'Restart the Mac to free about 7 GB of swap, then check the memory graph again.'
+    expect(await replyLanguageRefusal('task_complete', { id: 't', result: CN_PLAIN, not_done: [LEFT] }, han)).toMatch(/its not_done/)
+    expect(await replyLanguageRefusal('task_send', { in_reply_to: 'rq-abcdef', result: CN_PLAIN, not_done: LEFT }, han)).toMatch(/its not_done/)
+    expect(await replyLanguageRefusal('task_complete', { id: 't', result: CN_PLAIN, not_done: [CN_TECH] }, han)).toBeNull()
+    const note = (line: string) => `## User Request\nShip it.\n\n## Progress\n- [DONE] ${EN}\n- [WIP] ${EN}\n${line}\n\n## Work Log\n${EN}\n`
+    // Only the open line that names him is judged: the session's own English lines stay as they are.
+    expect(await replyLanguageRefusal('task_note_write', { id: 't', content: note(`- [WAIT] You: ${LEFT}`) }, han))
+      .toMatch(/^Your task note, a Progress line for the user \(task_note_write\), its Progress line,/)
+    expect(await replyLanguageRefusal('task_note_write', { id: 't', content: note('- [WAIT] Ops: renew the certificate before it runs out next week') }, han)).toBeNull()
+    expect(await replyLanguageRefusal('task_note_write', { id: 't', content: note(`- [WAIT] You: ${CN_PLAIN}`) }, han)).toBeNull()
+    expect(await replyLanguageRefusal('task_note_write', { id: 't', content: note(`- [DONE] You: ${LEFT}`) }, han)).toBeNull()
+    expect(await replyLanguageRefusal('api', { method: 'PUT', path: '/api/tasks/t-1/note', body: { content: note(`- [BLOCKED] waiting on the user: ${LEFT}`) } }, han))
+      .toMatch(/task_note_write/)
+  })
+
   it('goes out when no gate is set, the server is away, or it is turned off', async () => {
     expect(await replyLanguageRefusal('task_send', { to: 'abc', text: EN }, async () => null)).toBeNull()
     expect(await replyLanguageRefusal('task_send', { to: 'abc', text: EN }, async () => { throw new Error('away') })).toBeNull()

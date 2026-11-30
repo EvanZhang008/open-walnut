@@ -21,6 +21,11 @@ export interface UserTextSpec {
   others?: Readonly<Record<string, string>>
   /** The link note's fix, when ids with no link are noted for this op (missing-links.ts). */
   links?: string
+  /**
+   * Only some lines of `fields` reach the user, named here: the send gate judges those lines alone,
+   * each on its own (reply-language-gate.ts userLinesOf).
+   */
+  userLines?: 'user-progress'
 }
 
 const HIS_WORDS = 'the user\'s own words, quoted as he wrote them'
@@ -35,7 +40,8 @@ const REPORT_OTHERS = {
 
 export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
   task_send: {
-    fields: ['title', 'text', 'result'], what: 'Your message (task_send)',
+    // not_done: a reply's not-done items show as Partial on the Board and in the Brief he reads.
+    fields: ['title', 'text', 'result', 'not_done'], what: 'Your message (task_send)',
     others: { user_words: HIS_WORDS, reason: FOR_WALNUT },
   },
   org_send: { fields: ['title', 'text'], what: 'Your message (org_send)' },
@@ -51,7 +57,12 @@ export const USER_TEXT_OPS: Record<string, UserTextSpec> = {
   task_transfer: { fields: ['message'], what: 'Your message to the moved task (task_transfer)' },
   task_move: { fields: ['text'], what: 'Your message to the moved task (task_move)', others: { user_request: HIS_WORDS, reason: FOR_WALNUT } },
   task_switch_engine: { fields: ['text'], what: 'Your message to the task on its new engine (task_switch_engine)', others: { reason: FOR_WALNUT } },
-  task_complete: { fields: ['result'], what: 'Your result (task_complete)', others: { user_words: HIS_WORDS, reason: FOR_WALNUT } },
+  // not_done: a close lists what is left on his Needs you ("Left for you when this task was closed", owed-to-user.ts).
+  task_complete: { fields: ['result', 'not_done'], what: 'Your result (task_complete)', others: { user_words: HIS_WORDS, reason: FOR_WALNUT } },
+  // The working note is the sessions' own, but its open Progress lines that name the user ("[WAIT] You: ...")
+  // go onto his Needs you when the task closes (owed-to-user.ts userProgressItems): only those are judged.
+  // 2026-11-30: "[WAIT] You: restart the Mac to free about 7 GB of swap" reached him in English that way.
+  task_note_write: { fields: ['content'], what: 'Your task note, a Progress line for the user (task_note_write)', userLines: 'user-progress' },
   thread_update: {
     fields: ['reply', 'title', 'ask', 'since_you_wrote', 'options.label', 'options.detail'],
     what: 'Your thread (thread_update)',
@@ -136,7 +147,6 @@ export const USER_TEXT_EXEMPT: Readonly<Record<string, string>> = {
   note_write: 'a note in the user\'s notes: a document keeps the language it is written in',
   password_save: 'a saved login\'s name, as the site or the user names it',
   locked_note_save: 'a locked note\'s text, written back by an agent the user approved: a document keeps the language it is written in',
-  task_note_write: 'a task\'s working note, which its sessions write for themselves and the next session',
   agent_skill_write: 'a skill an agent reads',
   agent_memory_write: 'an agent\'s own memory folder',
   org_node_create: 'an org node\'s instructions: its agent reads them',
