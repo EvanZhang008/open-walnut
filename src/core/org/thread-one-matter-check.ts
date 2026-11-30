@@ -1,0 +1,263 @@
+/**
+ * The one check "is this card's matter already on an open card?" (experiment threads_one_matter),
+ * run at the moment a node makes a card, not ten minutes later (2026-11-30, measured: 19 of 33
+ * second cards on one matter were opened by the node while a card on it was open).
+ *
+ * It asks the thread check's own judge (thread-audit-rules.ts judgeInput, AUDIT_JUDGE_SYSTEM) about
+ * the new card against the open cards that could take it (thread-one-matter.ts takesNewCard): the
+ * node's own, and those of its tree the thread check may pair with it (a task below it, a task the
+ * card names). Words, ids and linked tasks only ORDER which cards the model reads (at most
+ * MATTER_PAIRS); only the model's verdict `same` decides, `unsure` never does (the word rule refused
+ * wrongly about half the time and was removed: tests/core/org/thread-create-no-word-refusal-guard.test.ts).
+ *
+ * The call has its own deadline (MATTER_DEADLINE_MS): no answer in time, a model failure or no model
+ * at all, and the card is made as before, with the thread check's soon read armed for it. Its
+ * verdicts go into the thread check's store once the card has its id (recordMadeCard), so the clocked
+ * check never judges those pairs again and the duplicate record shows them; a pair the node opened
+ * apart on purpose (separate_reason) is recorded so, and no check flags it while both cards read the
+ * same. Nothing here runs inside a store lock: the caller decides first and writes after.
+ */
+import crypto from 'node:crypto';
+import { log } from '../../logging/index.js';
+import { registerMemoryHolder } from '../observability/memory-ledger.js';
+import { ThreadError, type OrgThread, type ThreadState, type ThreadWriter } from './threads-model.js';
+import {
+  AUDIT_JUDGE_SYSTEM, cardText, judgeInput, pairKey, pairSigEitherHash, pairSigHash, readJudgement,
+  type AuditCard, type PairVerdict, type RepeatCandidate, type RepeatSide,
+} from './thread-audit-rules.js';
+import { auditRead, newMarker } from './thread-audit-call.js';
+import { candidatesIn, subjectIndex, treeOpenThreads, type TreeThreads } from './thread-same-subject.js';
+import { oneMatterOn, takesNewCard } from './thread-one-matter.js';
+import { sameMatterWords, type DupSource } from './thread-dup-words.js';
+import { SEPARATE_REASON_MIN } from './thread-supersede.js';
+
+/** How long a card's making waits for the model; how many cards one call reads. */
+export const MATTER_DEADLINE_MS = 6_000;
+/** The deadline as this process reads it (WALNUT_ONE_MATTER_DEADLINE_MS in tests). */
+const deadlineMs = (): number => {
+  const n = Number(process.env.WALNUT_ONE_MATTER_DEADLINE_MS);
+  return Number.isFinite(n) && n > 0 ? n : MATTER_DEADLINE_MS;
+};
+export const MATTER_PAIRS = 16;
+/** What nominated a pair checked at a card's making, as the record names it (thread-dup-words.ts). */
+const MADE: DupSource = 'made';
+/** A stand-in id for the card not made yet (never stored: the record takes the real one). */
+const NEW_ID = 'th-000000000000';
+
+/** The card being made, as the check reads it. */
+export interface NewCard {
+  title: string;
+  ask?: string;
+  reply?: string;
+  /** Its first post: what the card shows with no summary. */
+  text?: string;
+  state?: ThreadState;
+  tasks?: readonly string[];
+  /** The cards it replaces (thread_create supersedes): never a card it could be written on. */
+  supersedes?: readonly string[];
+}
+
+export interface MatterJudged { side: RepeatSide; verdict: PairVerdict; reason: string }
+export type MatterVerdict =
+  /** An open card holds this matter: `card`, with the judge's reason. */
+  | { kind: 'same'; card: AuditCard; reason: string; judged: MatterJudged[] }
+  /** Read, and no card holds it. */
+  | { kind: 'apart'; judged: MatterJudged[] }
+  /** Not read: no card could take it, or no answer in time (a failure, no model, the deadline). */
+  | { kind: 'unread'; why: 'no_cards' | 'no_answer' };
+
+/** The new card as a thread the judge reads: its title, ask and summary (its first post when it has none). */
+function asThread(card: NewCard, at: string): OrgThread {
+  const reply = card.reply?.trim() ? card.reply : card.text;
+  return { id: NEW_ID, title: card.title, state: card.state ?? 'needs', messages: [], createdAt: at, updatedAt: at, ...(card.ask?.trim() ? { ask: card.ask } : {}), ...(reply?.trim() ? { reply } : {}) };
+}
+
+const linkedTasks = (t: Pick<OrgThread, 'tasks'>, node: string): string[] => (t.tasks ?? []).filter((id) => id !== node);
+
+/**
+ * The open cards a new card of `taskId` is read against, best first, at most MATTER_PAIRS: the
+ * node's own and those of a task below it or that the card names, each one that could take it. A
+ * card the new one names by id first, then shared title words, then a shared linked task, then the
+ * newest. The order only picks what the model reads. Pure.
+ */
+export function matterCandidates(taskId: string, tree: readonly TreeThreads[], card: NewCard, now: number): RepeatSide[] {
+  const named = new Set(card.tasks ?? []);
+  const supersedes = card.supersedes ?? [];
+  const sides: RepeatSide[] = [];
+  for (const b of tree) {
+    const mine = b.task.id === taskId;
+    if (!mine && !b.below && !named.has(b.task.id)) continue;
+    for (const t of b.threads) if (takesNewCard(t, supersedes)) sides.push({ thread: t, taskId: b.task.id, taskTitle: b.task.title });
+  }
+  if (!sides.length) return [];
+  const words = new Map(candidatesIn(subjectIndex(tree, now), card.title).map((c) => [`${c.taskId}\u0001${c.id}`, c.shared]));
+  const text = [card.title, card.ask, card.reply, card.text].filter(Boolean).join('\n');
+  const score = (s: RepeatSide): number => (text.includes(s.thread.id) ? 100 : 0) + 10 * (words.get(`${s.taskId}\u0001${s.thread.id}`) ?? 0)
+    + (linkedTasks(s.thread, s.taskId).some((id) => named.has(id)) ? 5 : 0) + (s.taskId === taskId ? 1 : 0);
+  return sides
+    .map((s) => ({ s, n: score(s), at: Date.parse(s.thread.updatedAt) || 0 }))
+    .sort((x, y) => y.n - x.n || y.at - x.at)
+    .slice(0, MATTER_PAIRS)
+    .map((x) => x.s);
+}
+
+/**
+ * The pair as the thread check builds it, so its verdict is found again there: `a` the node's own
+ * card (of two of its own, the older one, which the check reads first). Pure.
+ */
+export function matterPair(taskId: string, made: OrgThread, other: RepeatSide): RepeatCandidate {
+  const mine: RepeatSide = { thread: made, taskId };
+  const [a, b] = other.taskId === taskId ? [other, mine] : [mine, other];
+  return { key: pairKey(made.id, other.thread.id), a, b, why: MADE, score: 0 };
+}
+
+/** The verdicts of recent checks, by what was read: a card checked twice in one making (a door that checks before it writes) costs one call. */
+const MEMO_MS = 10 * 60_000;
+const MEMO_MAX = 200;
+const memoCache = new Map<string, { at: number; v: Exclude<MatterVerdict, { kind: 'unread' }> }>();
+registerMemoryHolder({
+  name: 'thread-one-matter.memo',
+  // At most MEMO_MAX verdicts, each a few cards' ids, titles and short reasons.
+  budgetBytes: 2 * 1024 * 1024,
+  read: () => ({ entries: memoCache.size, chars: [...memoCache.values()].reduce((n, e) => n + JSON.stringify(e.v).length, 0) }),
+});
+
+function memoKey(taskId: string, made: OrgThread, sides: readonly RepeatSide[]): string {
+  const rows = [taskId, cardText(made, '\u0000'), ...sides.map((s) => `${s.taskId}\u0001${s.thread.id}\u0001${cardText(s.thread, '\u0000')}`)];
+  return crypto.createHash('sha1').update(rows.join('\n')).digest('hex');
+}
+
+/** The model's answer, or null at the deadline (the call itself goes on and is dropped). */
+async function withDeadline<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), ms); timer.unref?.(); });
+  try {
+    return await Promise.race([p, late]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * The one function: is the matter of `card` already on an open card of `taskId` or its tree? `tree`:
+ * treeOpenThreads, read when not given. Never throws: a failure reads as unread.
+ */
+export async function sameMatter(taskId: string, card: NewCard, opts: { tree?: readonly TreeThreads[]; now?: number; deadlineMs?: number } = {}): Promise<MatterVerdict> {
+  const now = opts.now ?? Date.now();
+  try {
+    const tree = opts.tree ?? await treeOpenThreads(taskId, [...(card.tasks ?? [])]);
+    const made = asThread(card, new Date(now).toISOString());
+    const sides = matterCandidates(taskId, tree, card, now);
+    if (!sides.length) return { kind: 'unread', why: 'no_cards' };
+    const key = memoKey(taskId, made, sides);
+    const hit = memoCache.get(key);
+    if (hit && now - hit.at < MEMO_MS) return hit.v;
+    const pairs = sides.map((s) => matterPair(taskId, made, s));
+    const read = await withDeadline(auditRead('matter', { system: AUDIT_JUDGE_SYSTEM, input: judgeInput(pairs, newMarker()), taskId, maxTokens: 1024 }), opts.deadlineMs ?? deadlineMs());
+    const answer = read?.text ? readJudgement(read.text, pairs.length) : null;
+    if (!answer || answer.every((x) => !x)) {
+      log.task.info('one matter: no verdict in time, the card is made unchecked', { taskId, cards: sides.length, timedOut: read === null });
+      return { kind: 'unread', why: 'no_answer' };
+    }
+    const judged: MatterJudged[] = sides.flatMap((side, i) => (answer[i] ? [{ side, verdict: answer[i]!.verdict, reason: answer[i]!.reason }] : []));
+    const first = judged.find((j) => j.verdict === 'same');
+    const v: Exclude<MatterVerdict, { kind: 'unread' }> = first
+      ? { kind: 'same', card: { id: first.side.thread.id, title: first.side.thread.title, state: first.side.thread.state, taskId: first.side.taskId, ...(first.side.taskTitle ? { taskTitle: first.side.taskTitle } : {}) }, reason: first.reason, judged }
+      : { kind: 'apart', judged };
+    if (memoCache.size >= MEMO_MAX) for (const [k, e] of memoCache) if (now - e.at >= MEMO_MS || memoCache.size >= MEMO_MAX) memoCache.delete(k);
+    memoCache.set(key, { at: now, v });
+    log.task.info('one matter: a card checked as it was made', { taskId, cards: sides.length, same: first ? first.side.thread.id : null, ms: read?.ms ?? 0 });
+    return v;
+  } catch (err) {
+    log.task.warn('one matter: the check failed, the card is made unchecked', { taskId, error: err instanceof Error ? err.message : String(err) });
+    return { kind: 'unread', why: 'no_answer' };
+  }
+}
+
+/** A separate_reason that lets a card open beside one its check named. */
+export const apartReason = (r: unknown): string | null => (typeof r === 'string' && r.trim().length >= SEPARATE_REASON_MIN ? r.trim() : null);
+
+/**
+ * Entrance 1, a node opens a card (threads-store.ts openNodeThreadChecks): with the switch on, the
+ * card is checked, and one whose matter an open card holds is refused 409 `same_subject` naming that
+ * card and the call that writes there, unless `separate_reason` says how it differs. The user's own
+ * writes are never checked. Returns what the check read (null: not checked), for recordMadeCard.
+ */
+export async function refuseSameMatter(taskId: string, card: NewCard & { separate_reason?: unknown }, by: ThreadWriter): Promise<MatterVerdict | null> {
+  if (by === 'human' || !(await oneMatterOn())) return null;
+  const { isFollower } = await import('../server-role.js');
+  if (isFollower()) return null;
+  const v = await sameMatter(taskId, card);
+  if (v.kind === 'same' && !apartReason(card.separate_reason)) {
+    const onTask = v.card.taskId !== taskId;
+    throw new ThreadError('same_subject', 409, sameMatterWords({ id: v.card.id, title: v.card.title, ...(onTask ? { taskId: v.card.taskId, taskTitle: v.card.taskTitle } : {}) }, v.reason, (card.state ?? 'needs') === 'needs'));
+  }
+  return v;
+}
+
+/**
+ * After the card is made (`made`, with its id): what its check read goes into the thread check's
+ * store, so no pass judges those pairs again and his record shows them; with `apart` (the node's
+ * separate_reason) the pair judged the same is kept apart. A card made unchecked arms the soon read.
+ * Never throws; runs outside every lock.
+ */
+export async function recordMadeCard(taskId: string, made: OrgThread, v: MatterVerdict | null, apart?: { by: ThreadWriter; reason: unknown }): Promise<void> {
+  if (!v) return;
+  try {
+    if (v.kind === 'unread') {
+      if (v.why === 'no_answer') (await import('./thread-audit.js')).auditSoonUnchecked(taskId);
+      return;
+    }
+    const [{ updateAudit, emptyNode }, { judgedEntry }] = await Promise.all([import('./thread-audit-store.js'), import('./thread-dup-record.js')]);
+    const at = new Date().toISOString();
+    const reason = apart ? apartReason(apart.reason) : null;
+    await updateAudit((cur) => {
+      const node = cur.nodes[taskId] ?? emptyNode();
+      const judged = { ...node.judged };
+      for (const j of v.judged) {
+        const c = matterPair(taskId, made, j.side);
+        let e = judgedEntry(c, { verdict: j.verdict, reason: j.reason }, pairSigHash(c), at, judged[c.key]);
+        if (reason && j.verdict === 'same' && v.kind === 'same' && j.side.thread.id === v.card.id) {
+          e = { ...e, apart: { sig: pairSigEitherHash(c), at, by: apart!.by, reason: reason.slice(0, 300) }, outcome: { how: 'left', at, code: 'kept_apart', detail: reason.slice(0, 160) } };
+        }
+        judged[c.key] = e;
+      }
+      return { ...cur, nodes: { ...cur.nodes, [taskId]: { ...node, judged } } };
+    });
+  } catch (err) {
+    log.task.warn('one matter: the check of a made card was not recorded', { taskId, threadId: made.id, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/** New subjects of one status answer checked at once, at most; the rest open as before. */
+const SUBJECTS_MAX = 3;
+
+/**
+ * Entrance 1 for a status answer's new subjects (sessions/status-threads.ts applyThreadLines): with
+ * the switch on, each `fresh` one (no title repeats an open thread) is checked like a card made by
+ * thread_create; one whose matter an open card of the task holds becomes that card's line (`own`),
+ * one of another task's opens nothing (`elsewhere`, that task keeps it). No refusal: the answer has
+ * no caller to hear one. Never throws.
+ */
+export async function sortByMatter<T extends { title: string; progress?: string }>(taskId: string, sorted: { fresh: T[]; own: Array<{ item: T; id: string }>; elsewhere: Array<{ item: T; id: string; taskId: string }> }): Promise<typeof sorted> {
+  if (!sorted.fresh.length || !(await oneMatterOn())) return sorted;
+  const tree = await treeOpenThreads(taskId).catch(() => null);
+  if (!tree) return sorted;
+  const checked = sorted.fresh.slice(0, SUBJECTS_MAX);
+  const verdicts = await Promise.all(checked.map((item) => sameMatter(taskId, { title: item.title, ...(item.progress ? { reply: item.progress } : {}), state: 'answered' }, { tree })));
+  const out = { fresh: [...checked.filter((_, i) => verdicts[i]!.kind !== 'same'), ...sorted.fresh.slice(SUBJECTS_MAX)], own: [...sorted.own], elsewhere: [...sorted.elsewhere] };
+  checked.forEach((item, i) => {
+    const v = verdicts[i]!;
+    if (v.kind !== 'same') return;
+    if (v.card.taskId === taskId) out.own.push({ item, id: v.card.id });
+    else out.elsewhere.push({ item, id: v.card.id, taskId: v.card.taskId });
+  });
+  const moved = checked.filter((_, i) => verdicts[i]!.kind === 'same').length;
+  if (moved) log.task.info('one matter: new subjects of a status answer written on the cards of their matter', { taskId, moved });
+  return out;
+}
+
+/** Tests: forget the verdicts kept. */
+export function resetOneMatterForTests(): void {
+  memoCache.clear();
+}

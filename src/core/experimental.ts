@@ -308,7 +308,7 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_one_matter',
     name: 'One matter, one card',
-    description: 'Each message of yours that names no thread still opens a thread of its own for now, and the agent you talk to judges, in the reply that answers it, whether you are still on the subject of one of its open threads (a follow-up, an objection to its answer, a branch of the same question): then that reply joins it there, so one subject stays one card. A reply that neither joins it nor says why it is another subject is asked once; if it still does not, the thread check decides. A new subject keeps its own thread, and a decision waiting on you is never joined. Off: each question you ask stays its own thread until answered, as before. "Every experiment on" does not turn this on: it changes how your messages are filed, so it keeps its own switch.',
+    description: 'Each message of yours that names no thread still opens a thread of its own for now, and the agent you talk to judges, in the reply that answers it, whether you are still on the subject of one of its open threads (a follow-up, an objection to its answer, a branch of the same question): then that reply joins it there, so one subject stays one card. A reply that neither joins it nor says why it is another subject is asked once; if it still does not, the thread check decides. A new subject keeps its own thread, and a decision waiting on you is never joined. Off: each question you ask stays its own thread until answered, as before. A card an agent opens for you is also checked against the open cards of its matter as it is made, by the thread check\'s small model: one it reads as the same matter is refused, and the agent writes on that card instead (a decision is asked there, its earlier result kept under it); the agent can still open it apart by saying why, and a model that does not answer within a few seconds never holds a card back. With Walnut merging cards on, a merge that loses nothing of yours needs no second read. "Every experiment on" does not turn this on: it changes how your messages are filed and calls a model when a card is made, so it keeps its own switch.',
     summary: 'The agent you talk to joins your follow-up to its thread in the reply that answers it; a new subject keeps its own card.',
     default: false,
     ownSwitchOnly: true,
@@ -338,12 +338,12 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
-    id: 'threads_dup_record',
-    name: 'Duplicate checks under Threads',
-    description: 'At the end of a Threads list, one quiet line, "Duplicate checks", opens the pairs of cards the thread check judged in the last 7 days: both cards (a click opens either one), what the check read them as and why, what flagged the pair, and what came of it: made one card (by Walnut or by the agent), or still two cards, told to the agent or with the reason. It shows only while the thread check is on and has judged a pair there. Off: nothing shows and nothing is read.',
-    summary: 'A line at the end of Threads opens the pairs of cards the thread check judged, and what came of each.',
-    default: false,
-  },
+  id: 'threads_dup_record',
+  name: 'Duplicate checks under Threads',
+  description: 'At the end of a Threads list, one quiet line, "Duplicate checks", opens the pairs of cards the thread check judged in the last 7 days: both cards (a click opens either one), what the check read them as and why, what flagged the pair, and what came of it: made one card (by Walnut or by the agent), or still two cards, told to the agent or with the reason. It shows only while the thread check is on and has judged a pair there. Off: nothing shows and nothing is read.',
+  summary: 'A line at the end of Threads opens the pairs of cards the thread check judged, and what came of each.',
+  default: false,
+},
   {
     id: 'threads_done_has_result',
     name: 'A Done card holds something for you',

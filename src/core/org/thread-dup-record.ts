@@ -27,6 +27,9 @@ export function judgedEntry(c: RepeatCandidate, v: { verdict: PairVerdict; reaso
     verdict: v.verdict, sig, at, ...(v.reason ? { reason: v.reason } : {}),
     cards: [cardOf(c.a), cardOf(c.b)], by: c.why,
     ...(prev?.second && prev.second.sig === sig && v.verdict === 'same' ? { second: prev.second } : {}),
+    // Kept apart by the node: it stays with the pair (it holds only while both cards read the same: keptApart).
+    ...(prev?.apart ? { apart: prev.apart } : {}),
+    ...(prev?.apart && prev.outcome?.code === 'kept_apart' ? { outcome: prev.outcome } : {}),
   };
 }
 
@@ -73,7 +76,11 @@ export function settleOutcomes(judged: Readonly<Record<string, JudgedPair>>, ctx
     const o = j.outcome;
     let next: DupOutcome | undefined = o;
     if (o?.how === 'merged') next = o;
-    else if (j.verdict !== 'same') {
+    // The node opened the second card apart, saying why (thread_create's separate_reason): left so, unless it is one card now.
+    else if (o?.code === 'kept_apart' && j.apart) {
+      const into = oneThreadNow(pairCards(key, j, ctx.node), ctx.files);
+      next = into ? { how: 'merged', at, by: 'node', into } : o;
+    } else if (j.verdict !== 'same') {
       const code: DupReason = j.verdict === 'different' ? 'judged_different' : 'judged_unsure';
       next = same(o, 'left', code) ? o : { how: 'left', at: j.at, code };
     } else if (ctx.merged.has(key)) next = { how: 'merged', at, by: 'walnut', into: ctx.merged.get(key) };

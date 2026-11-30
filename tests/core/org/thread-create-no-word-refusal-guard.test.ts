@@ -9,8 +9,9 @@
  * function or type it is in, so a refusal built another way (a code in a variable, a helper, a
  * route's own answer) is caught too. Two stay, and why: the error code's type union, and
  * `refuseSameSubjectAsk`, a thread_update that hands the user a decision a task around already asks
- * on its own card (one decision, one card); it refuses an ask, never an open or a merge. A new use
- * fails here until it is named with its reason.
+ * on its own card (one decision, one card); it refuses an ask, never an open or a merge. And, with
+ * threads_one_matter on (2026-11-30), `refuseSameMatter`: an open refused only on the model's verdict
+ * `same` (thread-one-matter-check.ts), never on words. A new use fails here until it is named with its reason.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -23,6 +24,7 @@ const SRC = path.join(ROOT, 'src')
 const STAYS: Record<string, string> = {
   'src/core/org/threads-model.ts ThreadErrorCode': 'the error codes\' type: names the code, refuses nothing',
   'src/core/org/thread-same-subject.ts refuseSameSubjectAsk': 'thread_update handing him a decision a task around already asks on its own card: an ask, never an open or a merge',
+  'src/core/org/thread-one-matter-check.ts refuseSameMatter': 'threads_one_matter: refuses only on the thread check model\'s verdict same (never words, never unsure), with separate_reason to open it apart',
 }
 
 function files(dir: string): string[] {

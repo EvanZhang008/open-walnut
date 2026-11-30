@@ -56,6 +56,7 @@ import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
 import { forNowMark, joinRefusal } from './thread-one-matter.js';
+import { earlierResultOf, oneMatterNow, withEarlier, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
 import { oneCardNow } from './one-card.js';
@@ -1468,6 +1469,12 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   const decisionSummary = isStr(patch.reply) ? patch.reply : cur.reply ?? '';
   if (handing && by !== 'human' && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim()) {
     patch = { ...patch, reply: returnedReply(cur, patch.since_you_wrote, decisionSummary) };
+  }
+  // One matter, one card (threads_one_matter): a decision asked on a card that held a result keeps
+  // that result under the new question, unless an answer there still says it (thread-one-matter.ts).
+  if (handing && by !== 'human' && oneMatterNow() && isStr(patch.reply) && patch.reply.trim()) {
+    const earlier = earlierResultOf(cur);
+    if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlier(patch.reply, earlier, THREAD_REPLY_MAX) };
   }
   // Handed to the user: needs, from a state it was not in, or a closed thread reopened into it.
   if (handing) {

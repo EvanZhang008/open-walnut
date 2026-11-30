@@ -76,6 +76,12 @@ export interface JudgedPair {
   /** The second read of a pair judged the same (threads_auto_merge): MERGE or KEEP, on cards that read as `sig`. */
   second?: { verdict: 'merge' | 'keep'; sig: string; at: string; reason?: string };
   outcome?: DupOutcome;
+  /**
+   * The node opened the second card apart on purpose after the check refused it (thread_create's
+   * separate_reason, experiment threads_one_matter): the pair is told and merged by no check while
+   * both cards read as `sig` (sha1 of thread-audit-rules.ts pairSigEither, either side first).
+   */
+  apart?: { sig: string; at: string; by: string; reason: string };
 }
 
 /** What came of a judged pair, and when: one card now (by Walnut or by the node, `into`), told to the node, or left, with why. */
@@ -93,6 +99,7 @@ function normalizeJudged(raw: unknown): JudgedPair | null {
   if (j.second !== undefined && !(j.second && (j.second.verdict === 'merge' || j.second.verdict === 'keep') && isStr(j.second.sig))) delete j.second;
   const o = j.outcome;
   if (o !== undefined && !(o && (DUP_HOWS as readonly string[]).includes(o.how) && isStr(o.at) && (o.code === undefined || (DUP_REASONS as readonly string[]).includes(o.code)))) delete j.outcome;
+  if (j.apart !== undefined && !(j.apart && isStr(j.apart.sig) && isStr(j.apart.at) && isStr(j.apart.by) && isStr(j.apart.reason))) delete j.apart;
   return j;
 }
 
@@ -106,6 +113,11 @@ function normalizeProposal(raw: unknown): MeaningProposal | undefined {
 /** The verdict on record still stands for a pair whose cards read as `sig` now: no second call. Pure. */
 export function verdictHolds(j: Pick<JudgedPair, 'sig' | 'at'> | undefined, sig: string, now: number): boolean {
   return !!j && j.sig === sig && now - Date.parse(j.at) < TELL_AGAIN_MS;
+}
+
+/** The node kept this pair apart on purpose and both cards still read as they did then (`eitherSig`: sha1 of pairSigEither). Pure. */
+export function keptApart(j: Pick<JudgedPair, 'apart'> | undefined, eitherSig: string): boolean {
+  return !!j?.apart && j.apart.sig === eitherSig;
 }
 export interface AuditFile { version: 1; nodes: Record<string, NodeAudit>; days: Record<string, Record<string, DayCounts>> }
 

@@ -10,7 +10,8 @@
  */
 
 /** What nominated a pair for the judge, best first: a pair found two ways keeps the better one. */
-export const DUP_SOURCES = ['named', 'meaning', 'words', 'task'] as const;
+/** `made`: checked when the card was made (thread-one-matter-check.ts, experiment threads_one_matter). */
+export const DUP_SOURCES = ['named', 'meaning', 'words', 'task', 'made'] as const;
 export type DupSource = typeof DUP_SOURCES[number];
 
 /** What came of a judged pair: one card now, told to the node (it decides), or left as two cards. */
@@ -24,7 +25,7 @@ export type DupVerdict = typeof DUP_VERDICTS[number];
 /** Why Walnut did not make a judged pair one card itself. */
 export const DUP_REASONS = [
   'judged_different', 'judged_unsure', 'not_told', 'not_open', 'needs', 'snoozed', 'his_question', 'not_its_words',
-  'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out', 'seen_into_unseen',
+  'second_keep', 'second_unread', 'across_tasks', 'refused', 'split_out', 'seen_into_unseen', 'kept_apart',
 ] as const;
 export type DupReason = typeof DUP_REASONS[number];
 
@@ -61,6 +62,7 @@ export const DUP_WORDS: {
     meaning: 'a quick read by Walnut\'s model found them alike',
     words: 'the two titles share words',
     task: 'both name the same task',
+    made: 'it was checked against the open cards when it was made',
   },
   how: {
     merged: 'Made one card, by {who}',
@@ -87,6 +89,7 @@ export const DUP_WORDS: {
     refused: 'the merge was refused',
     split_out: 'a card was split off as its own matter (by you, the agent or a check), so Walnut never puts it back',
     seen_into_unseen: 'a card you see would go under one that is out of your sight',
+    kept_apart: 'the agent opened it apart on purpose, saying why',
   },
   nodeReasons: {
     judged_different: 'the judge read two separate matters',
@@ -103,6 +106,7 @@ export const DUP_WORDS: {
     refused: 'the merge was refused',
     split_out: 'a card was split off as its own matter, so Walnut never puts it back; merge it yourself only if the split was a mistake',
     seen_into_unseen: 'a card the user sees would go under one out of his sight; merge it yourself and write the kept card\'s summary so its result stays in front of him',
+    kept_apart: 'you opened it apart on purpose, with your reason; merge it only if that reason no longer holds',
   },
 };
 
@@ -110,4 +114,25 @@ export const DUP_WORDS: {
 export function reasonWords(code: DupReason, detail?: string, node = false): string {
   const base = (node ? DUP_WORDS.nodeReasons : DUP_WORDS.reasons)[code];
   return detail ? `${base}: ${detail}` : base;
+}
+
+/** A card as a refusal names it: its id and title, and its task when it is not the node's own. */
+export interface NamedCard { id: string; title: string; taskId?: string; taskTitle?: string }
+
+const quoted = (s: string): string => JSON.stringify(s.length > 60 ? `${s.slice(0, 57)}...` : s);
+
+/**
+ * thread_create refused because an open card holds its matter (experiment threads_one_matter,
+ * thread-one-matter-check.ts): which card, the check's reason, the one call that writes it there
+ * (a decision is asked on that card), and the way to open it apart anyway. The agent reads it.
+ */
+export function sameMatterWords(c: NamedCard, why: string, decision: boolean): string {
+  const task = c.taskId ? `"task":"${c.taskId}",` : '';
+  const where = c.taskId ? ` on ${c.taskTitle ? quoted(c.taskTitle) : 'task'} (${c.taskId})` : '';
+  const call = decision
+    ? `thread_update {${task}"id":"${c.id}","state":"needs","ask":"...","reply":"<what he decides and your pick>","options":[...],"user_kind":"...","user_kind_why":"..."} `
+      + '(its earlier result stays under the new question; if he wrote there since it last asked him, add since_you_wrote and decision)'
+    : `thread_update {${task}"id":"${c.id}","state":"answered","reply":"<the result, latest first>"}`;
+  return `Not opened: ${c.id} ${quoted(c.title)}${where} is already the card of this matter (Walnut's check: ${why || 'one matter'}). `
+    + `Write it there instead: ${call}. If it is another matter, send this thread_create again with separate_reason saying how it differs (10+ characters).`;
 }

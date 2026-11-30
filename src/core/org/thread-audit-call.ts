@@ -7,7 +7,9 @@
  *   join     at a turn end no Stop check read, whether a thread his message opened for now is the
  *            subject of an open one (thread-for-now.ts, experiment threads_one_matter);
  *   whole    whether a card that asks him carries everything it refers to (card-whole.ts): at a
- *            write it waits on, so it brings its own budget of a few seconds.
+ *            write it waits on, so it brings its own budget of a few seconds;
+ *   matter   the judge's own read of a card being made against the open cards of its matter
+ *            (thread-one-matter-check.ts, experiment threads_one_matter), under a deadline of its own.
  * Each read has its own test seam; a read with none makes no call under a test run or while
  * background AI is off (callFastModel refuses there too). A call that fails or times out answers
  * null: the check goes on without it.
@@ -21,7 +23,7 @@ export const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole';
+export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole' | 'matter';
 type Seam = (input: string) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};
 

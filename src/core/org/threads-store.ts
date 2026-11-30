@@ -350,11 +350,13 @@ async function refuseSameAskThread(taskId: string, text: string | undefined, by:
 /**
  * `sameSubject`: thread_create's own door (and a card line opening a new decision) reads its first
  * post and summary alone (thread-summary-content.ts); Walnut's own opens (a letter, a topic) do not.
- * No open is refused for resembling another thread (2026-11-29, thread-same-subject.ts): the door's
- * answer lists the node's other open threads instead (threads-held.ts).
+ * No open is refused for resembling another thread by its words (2026-11-29, thread-same-subject.ts):
+ * the door's answer lists the node's other open threads instead (threads-held.ts). With
+ * threads_one_matter on, the thread check's model reads it against the open cards of its matter
+ * first, and only its verdict refuses (thread-one-matter-check.ts).
  */
 export async function openNodeThread(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: { sameSubject?: boolean } & ThreadDoor = {}): Promise<OrgThread> {
-  const { replaced, elsewhere, judged } = await openNodeThreadChecks(taskId, input, by, source, opts);
+  const { replaced, elsewhere, judged, matter } = await openNodeThreadChecks(taskId, input, by, source, opts);
   const { applySupersedes, applyElsewhere } = await import('./thread-supersede.js');
   const at = new Date().toISOString();
   const thread = await mutateThreads(taskId, (cur) => {
@@ -364,6 +366,8 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
     return { file: r.file, out: r.thread };
   });
   emit({ taskId, kind: 'opened', threadId: thread.id, opened: 1 });
+  // What its one-matter check read, on record with the card's id (thread-one-matter-check.ts); never awaited by the open.
+  if (matter) void import('./thread-one-matter-check.js').then((m) => m.recordMadeCard(taskId, thread, matter, input.separate_reason ? { by, reason: input.separate_reason } : undefined));
   await applySupersedes(taskId, replaced, thread, by);
   await applyElsewhere(elsewhere, thread, by);
   return thread;
@@ -400,7 +404,12 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
     const words = typeof input.reply === 'string' && input.reply.trim() ? input.reply : input.text;
     if (!needs && typeof words === 'string' && asksHimNow(words)) throw new ThreadError('bad_input', 422, ASKS_OUTSIDE_NEEDS);
   }
-  return { replaced, elsewhere, judged };
+  // Last, after every cheap refusal: one matter, one card (threads_one_matter). The model's verdict
+  // `same` refuses naming the card to write on; no answer in time makes the card as before.
+  const matter = opts.sameSubject && !input.quiet_summary?.trim()
+    ? await (await import('./thread-one-matter-check.js')).refuseSameMatter(taskId, { ...input, state: input.state ?? 'needs' }, by)
+    : null;
+  return { replaced, elsewhere, judged, matter };
 }
 
 /**

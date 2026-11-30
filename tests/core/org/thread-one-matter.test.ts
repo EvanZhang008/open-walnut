@@ -1,0 +1,140 @@
+/**
+ * One matter, one card (experiment threads_one_matter): the one function that reads a card being
+ * made against the open cards of its matter (same, different, unsure, no answer in time, no card to
+ * read), which cards it reads, the earlier result kept under a decision asked on a card, and the
+ * new-decision rule. Invented garden data (the merge's carry: thread-one-matter-merge.test.ts).
+ */
+import { afterEach, describe, expect, it } from 'vitest'
+import { matterCandidates, resetOneMatterForTests, sameMatter, MATTER_PAIRS } from '../../../src/core/org/thread-one-matter-check.js'
+import { earlierResultOf, setOneMatter, takesNewCard, withEarlier, withoutEarlier, EARLIER_MAX } from '../../../src/core/org/thread-one-matter.js'
+import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
+import { returnLack } from '../../../src/core/org/thread-return.js'
+import { updateThread, THREAD_REPLY_MAX, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import type { TreeThreads } from '../../../src/core/org/thread-same-subject.js'
+
+const NOW = Date.parse('2026-11-30T12:00:00Z')
+const H = 3_600_000
+const at = (msAgo: number) => new Date(NOW - msAgo).toISOString()
+const card = (id: string, extra: Partial<OrgThread> = {}): OrgThread => ({
+  id, title: `Card ${id}`, state: 'answered', createdAt: at(10 * H), updatedAt: at(H), reply: 'The greenhouse vents open again since the new motor went in.', replyAt: at(H),
+  messages: [{ id: `tm-${id.slice(3)}`, at: at(10 * H), text: 'The vents stay shut at noon.', via: 'chat', answer: { text: 'The motor was replaced.', at: at(9 * H) } }], ...extra,
+} as OrgThread)
+const NODE = 'node-garden'
+const tree = (threads: OrgThread[], below: Array<{ id: string; threads: OrgThread[] }> = []): TreeThreads[] =>
+  [{ task: { id: NODE, title: 'Garden lead' }, threads }, ...below.map((b) => ({ task: { id: b.id, title: `Task ${b.id}` }, threads: b.threads, below: true }))]
+const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: NODE, threads })
+const NEW = { title: 'Greenhouse vents shut', reply: 'The vent motor is replaced; they open at noon again.', state: 'answered' as const }
+
+afterEach(() => { setAuditReadOverride('matter', null); setOneMatter(false); resetOneMatterForTests() })
+
+describe('the one function', () => {
+  it('same: names the open card the model read as this matter, with its reason', async () => {
+    setAuditReadOverride('matter', async () => '1 SAME: both are the greenhouse vent motor')
+    const v = await sameMatter(NODE, NEW, { tree: tree([card('th-a1')]), now: NOW })
+    expect(v.kind).toBe('same')
+    if (v.kind === 'same') { expect(v.card.id).toBe('th-a1'); expect(v.reason).toContain('vent motor'); expect(v.judged).toHaveLength(1) }
+  })
+  it('different and unsure never read as the same card', async () => {
+    setAuditReadOverride('matter', async () => '1 DIFFERENT: compost is another matter\n2 UNSURE: maybe')
+    const v = await sameMatter(NODE, NEW, { tree: tree([card('th-b1'), card('th-b2')]), now: NOW })
+    expect(v.kind).toBe('apart')
+    if (v.kind === 'apart') expect(v.judged.map((j) => j.verdict).sort()).toEqual(['different', 'unsure'])
+  })
+  it('no answer within the deadline: unread, and the card is made as before', async () => {
+    setAuditReadOverride('matter', () => new Promise((resolve) => setTimeout(() => resolve('1 SAME: late'), 500)))
+    const started = Date.now()
+    const v = await sameMatter(NODE, NEW, { tree: tree([card('th-c1')]), now: NOW, deadlineMs: 50 })
+    expect(v).toEqual({ kind: 'unread', why: 'no_answer' })
+    expect(Date.now() - started).toBeLessThan(400)
+  })
+  it('a failed call or an answer with no verdict reads unread too', async () => {
+    setAuditReadOverride('matter', async () => { throw new Error('model down') })
+    expect((await sameMatter(NODE, NEW, { tree: tree([card('th-d1')]), now: NOW })).kind).toBe('unread')
+    resetOneMatterForTests()
+    setAuditReadOverride('matter', async () => 'I cannot tell.')
+    expect((await sameMatter(NODE, NEW, { tree: tree([card('th-d1')]), now: NOW })).kind).toBe('unread')
+  })
+  it('no card that could take it: no call', async () => {
+    let called = 0
+    setAuditReadOverride('matter', async () => { called++; return '1 SAME: x' })
+    expect(await sameMatter(NODE, NEW, { tree: tree([card('th-e1', { state: 'needs' })]), now: NOW })).toEqual({ kind: 'unread', why: 'no_cards' })
+    expect(called).toBe(0)
+  })
+  it('the same card read twice in one making costs one call', async () => {
+    let called = 0
+    setAuditReadOverride('matter', async () => { called++; return '1 DIFFERENT: no' })
+    const t = tree([card('th-f1')])
+    await sameMatter(NODE, NEW, { tree: t, now: NOW })
+    await sameMatter(NODE, NEW, { tree: t, now: NOW + 1000 })
+    expect(called).toBe(1)
+  })
+})
+
+describe('which cards it reads', () => {
+  it('only cards that could take it: never a decision waiting on him, a letter, a Board choice, a task\'s ask, a closed or moved card, or one it replaces', () => {
+    expect(takesNewCard(card('th-g1'))).toBe(true)
+    expect(takesNewCard(card('th-g2', { state: 'needs' }))).toBe(false)
+    expect(takesNewCard(card('th-g3', { letter: { id: 'lt-1' } as OrgThread['letter'] }))).toBe(false)
+    expect(takesNewCard(card('th-g4', { reportAsk: { id: 'd-1', at: at(H) } }))).toBe(false)
+    expect(takesNewCard(card('th-g5', { closed: { at: at(H), by: 'human', how: 'acked' } as OrgThread['closed'] }))).toBe(false)
+    expect(takesNewCard(card('th-g6'), ['th-g6'])).toBe(false)
+    expect(takesNewCard(card('th-g7', { was: ['th-old'] }), ['th-old'])).toBe(false)
+  })
+  it('the node\'s own and a task below it, a card it names first, at most MATTER_PAIRS', () => {
+    const own = Array.from({ length: MATTER_PAIRS + 4 }, (_, i) => card(`th-h${String(i).padStart(2, '0')}`, { title: `Seed order ${i}` }))
+    const sides = matterCandidates(NODE, tree(own, [{ id: 'task-below', threads: [card('th-below', { title: 'Greenhouse vents shut at noon' })] }]), { ...NEW, reply: `${NEW.reply} See th-h07.` }, NOW)
+    expect(sides).toHaveLength(MATTER_PAIRS)
+    expect(sides[0].thread.id).toBe('th-h07')
+    expect(sides.map((s) => s.thread.id)).toContain('th-below')
+  })
+  it('a task that is neither below it nor named is not read', () => {
+    const t: TreeThreads[] = [{ task: { id: NODE, title: 'Garden lead' }, threads: [] }, { task: { id: 'task-above', title: 'Above' }, threads: [card('th-up')] }]
+    expect(matterCandidates(NODE, t, NEW, NOW)).toEqual([])
+    expect(matterCandidates(NODE, t, { ...NEW, tasks: ['task-above'] }, NOW).map((s) => s.thread.id)).toEqual(['th-up'])
+  })
+})
+
+describe('the earlier result under a new decision', () => {
+  it('keeps it as one short note, cut first, never twice', () => {
+    const s = withEarlier('Pick the vent motor: A or B.', 'The old motor failed twice this week.', THREAD_REPLY_MAX)
+    expect(s).toBe('Pick the vent motor: A or B.\n\n**Earlier on this card:** The old motor failed twice this week.')
+    expect(withEarlier(s, 'Another result.', THREAD_REPLY_MAX)).toBe('Pick the vent motor: A or B.\n\n**Earlier on this card:** Another result.')
+    expect(withoutEarlier(s)).toBe('Pick the vent motor: A or B.')
+    expect(withEarlier('Pick: A or B. The old motor failed twice this week.', 'The old motor failed twice this week.', THREAD_REPLY_MAX)).not.toContain('Earlier')
+    const long = withEarlier('x'.repeat(100), 'y'.repeat(2000), THREAD_REPLY_MAX)
+    expect(long.length).toBeLessThanOrEqual(100 + 40 + EARLIER_MAX)
+    expect(withEarlier('z'.repeat(THREAD_REPLY_MAX - 10), 'kept?', THREAD_REPLY_MAX)).toBe('z'.repeat(THREAD_REPLY_MAX - 10))
+  })
+  it('a summary an answer under the card still says is not repeated', () => {
+    expect(earlierResultOf(card('th-i1', { reply: 'The motor was replaced.' }))).toBeUndefined()
+    expect(earlierResultOf(card('th-i2'))).toBe('The greenhouse vents open again since the new motor went in.')
+  })
+  it('with the switch on, a decision asked on a card with a result keeps that result under it', () => {
+    setOneMatter(true)
+    const f = file([card('th-j1')])
+    const r = updateThread(f, 'th-j1', { state: 'needs', ask: 'Which vent motor do we order?', reply: 'Order motor A: it is quieter and in stock; B is cheaper but ships in May.', options: [{ label: 'Motor A', recommended: true }, { label: 'Motor B' }], user_kind: 'spending', user_kind_why: 'It spends his money on a new motor for the greenhouse.', since_you_wrote: 'Checked both motors with the supplier.', decision: 'new' } as never, 'task:node-garden', at(0))
+    expect(r.thread.state).toBe('needs')
+    expect(r.thread.reply).toContain('Order motor A')
+    expect(r.thread.reply).toContain('**Earlier on this card:** The greenhouse vents open again since the new motor went in.')
+    setOneMatter(false)
+    const off = updateThread(f, 'th-j1', { state: 'needs', ask: 'Which vent motor do we order?', reply: 'Order motor A: it is quieter and in stock; B is cheaper but ships in May.', options: [{ label: 'Motor A', recommended: true }, { label: 'Motor B' }], user_kind: 'spending', user_kind_why: 'It spends his money on a new motor for the greenhouse.' } as never, 'task:node-garden', at(0))
+    expect(off.thread.reply).not.toContain('Earlier on this card')
+  })
+})
+
+describe('a new decision about the matter is asked on its card', () => {
+  const asked = card('th-k1', { needsAt: at(5 * H), options: undefined, messages: [{ id: 'tm-k1', at: at(4 * H), text: 'Go with the cheaper one.', via: 'chat' }] as OrgThread['messages'] })
+  const patch = { state: 'needs' as const, ask: 'Which seed tray size?', since_you_wrote: 'Ordered the cheaper motor.', decision: 'new' as const }
+  it('switch off: a new decision on a card that asked before is its own card, as today', () => {
+    expect(returnLack(asked, patch, 'task:node-garden', true)).toBe('new')
+  })
+  it('switch on: it goes on this card once its last decision no longer waits on him', () => {
+    setOneMatter(true)
+    expect(returnLack(asked, patch, 'task:node-garden', true)).toBeNull()
+  })
+  it('switch on: a decision still waiting on him is never written over', () => {
+    setOneMatter(true)
+    const waiting = { ...asked, state: 'needs' as const, options: [{ id: 'o1', label: 'Larch' }, { id: 'o2', label: 'Oak' }] } as OrgThread
+    expect(returnLack(waiting, { ...patch, options: [{ label: 'Small' }, { label: 'Large' }] } as never, 'task:node-garden', false)).toBe('new')
+  })
+})

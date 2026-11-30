@@ -9,6 +9,12 @@
  * on his message names the join (thread-capture.ts), and the join itself goes through in that one
  * reply (thread-question.ts mergedState) and never onto a decision waiting on him (joinRefusal).
  *
+ * Its second part: a card a node opens is checked against the cards of its matter as it is made
+ * (thread-one-matter-check.ts; measured on 7 days of real use: of 33 pairs of open cards on one
+ * matter whose records were whole, 19 second cards were opened by the node while the first was
+ * open), and a decision about a matter that has a card is asked ON that card, its earlier result
+ * kept under the new question (withEarlier).
+ *
  * Pure but for the switch, which the status sync and the prompt inputs set (experimental-cache.ts).
  * No store import here: the model and the stores import this.
  */
@@ -61,4 +67,60 @@ export function forNowMark(input: { via: string; threadId?: string }, at: string
 /** A pair the node placed apart (either side's `apart.from` names the other, thread-for-now.ts): no duplicate check flags it. Pure. */
 export function keptApartPair(a: Pick<OrgThread, 'id' | 'apart'>, b: Pick<OrgThread, 'id' | 'apart'>): boolean {
   return !!a.apart?.from.includes(b.id) || !!b.apart?.from.includes(a.id);
+}
+
+/**
+ * A card a new card on its matter could be written on instead: open here, not a decision still
+ * waiting on him (one decision per card: a second one is never written over one he has not
+ * answered), not a card that holds words that are not the node's (a letter, a Board choice, a task's
+ * own ask or a pointer to it), and not one the new card replaces (`supersedes`). Pure.
+ */
+export function takesNewCard(t: Pick<OrgThread, 'id' | 'closed' | 'movedTo' | 'state' | 'letter' | 'choice' | 'reportAsk' | 'askOwner' | 'was'>, supersedes: readonly string[] = []): boolean {
+  if (t.closed || t.movedTo) return false;
+  if (t.state === 'needs') return false;
+  if (t.letter || t.choice || t.reportAsk || t.askOwner) return false;
+  return !supersedes.includes(t.id) && !(t.was ?? []).some((id) => supersedes.includes(id));
+}
+
+/** How much of an earlier result rides under a new summary. */
+export const EARLIER_MAX = 400;
+const EARLIER_HEAD = { en: '**Earlier on this card:**', zh: '**\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a**' };
+/** The note an earlier write left at the summary's end: the next one replaces it (a card is no log of its thread). */
+const EARLIER_NOTE = /\n\n\*\*(?:Earlier on this card:|\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a)\*\* [\s\S]*$/;
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/** A summary without the earlier note a write left at its end. Pure. */
+export function withoutEarlier(summary: string): string {
+  return summary.replace(EARLIER_NOTE, '').trim();
+}
+
+/**
+ * `summary` with `earlier` (the card's result before this write) kept under it as one short note,
+ * so a decision asked on a card that held a result leaves that result readable there (2026-11-30:
+ * 15 of 19 second cards a node opened carried a decision about a matter that already had a card).
+ * Nothing is added when the earlier words are already in the summary, or are empty. The whole stays
+ * within `max`: the earlier note is cut first. Pure.
+ */
+export function withEarlier(summary: string, earlier: string | undefined, max: number): string {
+  const main = withoutEarlier(summary);
+  const before = withoutEarlier(earlier ?? '');
+  if (!before || flat(main).includes(flat(before))) return main;
+  const head = /[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_HEAD.zh : EARLIER_HEAD.en;
+  const room = Math.min(EARLIER_MAX, max - main.length - head.length - 3);
+  if (room < 40) return main;
+  const points = Array.from(flat(before));
+  const cut = points.length <= room ? points.join('') : `${points.slice(0, room - 1).join('').trimEnd()}\u2026`;
+  return `${main}\n\n${head} ${cut}`;
+}
+
+/**
+ * The earlier result a write would take off the card, when no answer under it still says it: the
+ * card's summary, unless one of the node's answers there (or its first post) holds those words. Pure.
+ */
+export function earlierResultOf(t: Pick<OrgThread, 'reply' | 'messages' | 'opener'>): string | undefined {
+  const said = withoutEarlier(t.reply ?? '');
+  if (!said) return undefined;
+  const key = flat(said);
+  const shown = [t.opener?.text, ...t.messages.map((m) => m.answer?.text)].some((x) => !!x && flat(x).includes(key));
+  return shown ? undefined : said;
 }

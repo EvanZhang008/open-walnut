@@ -14,7 +14,7 @@ import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, DUP_VERDICTS, DUP_WORDS } from '../
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 /** The files that nominate pairs, settle what came of them, and tell why. */
-const FILES = ['src/core/org/thread-audit-rules.ts', 'src/core/org/thread-audit-meaning.ts', 'src/core/org/thread-audit-merge.ts', 'src/core/org/thread-dup-record.ts', 'src/core/org/thread-audit.ts']
+const FILES = ['src/core/org/thread-audit-rules.ts', 'src/core/org/thread-audit-meaning.ts', 'src/core/org/thread-audit-merge.ts', 'src/core/org/thread-dup-record.ts', 'src/core/org/thread-audit.ts', 'src/core/org/thread-one-matter-check.ts']
 const code = (f: string) => read(f).split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
 const all = (re: RegExp, src: string) => [...src.matchAll(re)].map((m) => m[1])
 
@@ -27,7 +27,8 @@ function bodyOf(src: string, fn: string): string {
 
 describe('every duplicate pair has words for what nominated it and what came of it', () => {
   it('every nomination source in the source is in the table, and every source of the table is made somewhere', () => {
-    const made = new Set(FILES.flatMap((f) => all(/\badd\(mine, other, '([a-z_]+)'/g, code(f))))
+    // A pair nominated by the rules (`add(mine, other, 'x', ...)`), or by a constant source (`const X: DupSource = 'x'`: checked when the card was made).
+    const made = new Set(FILES.flatMap((f) => [...all(/\badd\(mine, other, '([a-z_]+)'/g, code(f)), ...all(/: DupSource = '([a-z_]+)'/g, code(f))]))
     expect([...made].sort()).toEqual([...DUP_SOURCES].sort())
   })
 

@@ -32,7 +32,6 @@
  * No model (none set up, a timeout, a test run): the rule findings still go. The model reads only
  * titles, asks and one summary sentence of the node's own tree; the log line holds counts only.
  */
-import crypto from 'node:crypto';
 import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
 import type { SessionRecord, Task } from '../types.js';
@@ -41,10 +40,10 @@ import { snoozedNow } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import {
-  AUDIT_JUDGE_SYSTEM, MAX_PAIRS, PASS_CALLS, judgeInput, pairSig, pickToTell, readJudgement, repeatCandidates, repeatFinding,
+  AUDIT_JUDGE_SYSTEM, MAX_PAIRS, PASS_CALLS, judgeInput, pairSigEitherHash, pairSigHash, pickToTell, readJudgement, repeatCandidates, repeatFinding,
   ruleFindings, type AuditFinding, type PairVerdict, type RepeatCandidate,
 } from './thread-audit-rules.js';
-import { emptyNode, readAudit, recordPass, settleTold, updateAudit, verdictHolds, zeroKinds, type KindCounts, type NodeAudit } from './thread-audit-store.js';
+import { emptyNode, keptApart, readAudit, recordPass, settleTold, updateAudit, verdictHolds, zeroKinds, type KindCounts, type NodeAudit } from './thread-audit-store.js';
 import { THREAD_AUDIT_SOURCE, auditRead, auditSeamSet, newMarker, setAuditReadOverride } from './thread-audit-call.js';
 import { proposeByMeaning } from './thread-audit-meaning.js';
 import { mergeSamePairs } from './thread-audit-merge.js';
@@ -106,7 +105,9 @@ export interface AuditResult {
 
 const idle = (taskId: string, why: AuditResult['why']): AuditResult =>
   ({ taskId, ran: false, why, found: zeroKinds(), told: [], fixed: zeroKinds(), delivery: 'none', pairs: 0, merged: 0, calls: 0, callMs: 0 });
-const sigOf = (c: RepeatCandidate): string => crypto.createHash('sha1').update(pairSig(c)).digest('hex').slice(0, 16);
+const sigOf = pairSigHash;
+/** The same, either card first (a pair kept apart: thread-audit-store.ts keptApart). */
+const eitherOf = pairSigEitherHash;
 
 /** The model's verdicts on `pairs` (null each where it gave none, all null with no answer), and whether a call was made and how long it took. */
 async function judgePairs(pairs: readonly RepeatCandidate[], taskId: string): Promise<{ verdicts: Array<{ verdict: PairVerdict; reason: string } | null> | null; called: boolean; ms: number }> {
@@ -176,7 +177,7 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     const candidates = tree ? repeatCandidates(taskId, tree, now, meaning?.pairs) : [];
     const judged = { ...state.judged };
     // A pair whose cards read as when it was judged keeps its verdict: no second call.
-    const fresh = candidates.filter((c) => !verdictHolds(judged[c.key], sigOf(c), now));
+    const fresh = candidates.filter((c) => !verdictHolds(judged[c.key], sigOf(c), now) && !keptApart(judged[c.key], eitherOf(c)));
     const at = new Date(now).toISOString();
     // One list of MAX_PAIRS at a time, at most PASS_CALLS calls; a list with no answer ends it, and what is left waits for the next pass.
     let asked = 0;
@@ -197,6 +198,8 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     const unjudged = new Set<string>();
     for (const c of candidates) {
       const j = judged[c.key];
+      // A pair the node kept apart on purpose (threads_one_matter) is neither told nor merged while both cards read so.
+      if (keptApart(j, eitherOf(c))) continue;
       if (verdictHolds(j, sigOf(c), now)) { if (j.verdict === 'same') same.push({ c, f: repeatFinding(c, j.reason ?? '') }); }
       else unjudged.add(c.key);
     }
@@ -344,6 +347,11 @@ function armSoon(taskId: string, wait: number, opts: SoonOptions = {}): boolean 
 /** A read of `taskId` soon; false when one already waits. */
 export function auditSoon(taskId: string, now: number = Date.now()): boolean {
   return armSoon(taskId, soonWait(readAt.get(taskId), now));
+}
+
+/** A read of `taskId` soon for a card made unchecked (threads_one_matter: the model gave no answer in time): no two-card floor. */
+export function auditSoonUnchecked(taskId: string, now: number = Date.now()): boolean {
+  return armSoon(taskId, soonWait(readAt.get(taskId), now), { buffered: true });
 }
 
 /** Is he in this node's chat at `now`, or was he within SOON_QUIET_MS (what he typed there, an attention heartbeat, a phone on its session)? */

@@ -15,6 +15,7 @@
  * 2026-11-25, the user: "by default it should rely on the agent. But we have an extra agent that
  * scans once, maybe Haiku, periodically"; the check only reports, the node fixes.
  */
+import crypto from 'node:crypto';
 import { threadCardShown, type OrgThread } from './threads-model.js';
 import { isQuestionThread } from './thread-question.js';
 import { keptApartPair } from './thread-one-matter.js';
@@ -239,8 +240,16 @@ export function cardText(t: OrgThread, marker: string): string {
   return parts.join(' | ');
 }
 /** What a verdict was given on: a pair whose cards read the same later keeps it. */
-export function pairSig(c: RepeatCandidate): string {
+export function pairSig(c: Pick<RepeatCandidate, 'a' | 'b'>): string {
   return [c.a.thread, c.b.thread].map((t) => cardText(t, '\u0000')).join('\n');
+}
+/** pairSig as the store keeps it: a short hash. */
+export const pairSigHash = (c: Pick<RepeatCandidate, 'a' | 'b'>): string => crypto.createHash('sha1').update(pairSig(c)).digest('hex').slice(0, 16);
+/** pairSigEither as the store keeps it (thread-audit-store.ts keptApart). */
+export const pairSigEitherHash = (c: Pick<RepeatCandidate, 'a' | 'b'>): string => crypto.createHash('sha1').update(pairSigEither(c)).digest('hex').slice(0, 16);
+/** What a pair's two cards read as, whichever side is `a` (a pair the node kept apart holds while both read so). */
+export function pairSigEither(c: Pick<RepeatCandidate, 'a' | 'b'>): string {
+  return [c.a.thread, c.b.thread].map((t) => cardText(t, '\u0000')).sort().join('\n');
 }
 
 export function judgeInput(pairs: readonly RepeatCandidate[], marker: string): string {
