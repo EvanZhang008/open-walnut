@@ -44,6 +44,8 @@ function line(e: AgentLogEntry): { verb: string; tone: 'ok' | 'ask' | 'bad' } {
     case 'revoked': return { verb: 'lost its grant (you ended it)', tone: 'bad' }
     case 'synced': return { verb: e.summary ?? 'synced from Bitwarden', tone: 'ok' }
     case 'switched': return { verb: e.summary ?? 'turned a switch on with your approval', tone: 'ask' }
+    case 'saved': return { verb: 'saved it as a new item', tone: 'ok' }
+    case 'changed': return { verb: `saved a new password for it${e.via === 'approvals-off' ? ' (Approvals are off)' : ' (you approved)'}; the old one is in its history`, tone: 'ask' }
     case 'restored': return { verb: 'took it back out of the trash', tone: 'ok' }
     case 'trashed': return { verb: `moved it to the trash${e.via === 'approvals-off' ? ' (Approvals are off)' : ' (you approved)'}`, tone: 'ask' }
     case 'fill': return { verb: `had the login filled into a browser page without seeing it${e.via === 'allow' ? ' (allowed without asking)' : e.via === 'grant' ? ' (task grant)' : ' (you approved)'}`, tone: 'ok' }

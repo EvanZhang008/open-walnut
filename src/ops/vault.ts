@@ -176,6 +176,43 @@ defineOp({
 });
 
 defineOp({
+  name: 'password_save',
+  title: 'Save a password into Walnut Passwords',
+  description:
+    'Save a new login or API key into the user\'s Walnut Passwords, or a new password into an item you name: Walnut Passwords is where agents '
+    + 'keep every new or changed login (use Bitwarden or Apple Passwords only when the user names them). `generate: {}` lets Walnut make the password '
+    + '(`{digits: true, length: 6}` for a PIN or passcode); the answer never carries it, and `walnut pass run --env NAME=<id>` hands it to a command. '
+    + 'Give `password` only for a secret you already hold (a key a site showed you). A new item is saved without asking; a login already saved for '
+    + 'that site and username is refused (exists, naming its id): call again with `item` to change it. A change keeps the old password in the '
+    + 'item\'s history and follows the approvals switch: off, it goes ahead; on, `status: "pending"` with requestId and waitToken, then call again '
+    + 'with `approval: {id, token}` (and the password or generate again) once the user approved. In a shell: `walnut pass save`. Refusals: '
+    + 'agent_never (Never or sensitive), agents_off, exists, in_trash, denied, withdrawn (Lock all, or the card ran out: ask again), too_many_asks, agent_rate, stale_item (the user changed it meanwhile: call again), vault_locked, not_found. An approval covers only the fields it named.',
+  input: {
+    purpose: z.string().min(4).max(200).describe('Why, in a few words the user reads'),
+    item: z.string().min(1).max(200).optional().describe('The item id (password_list) to give a new password; absent: a new item'),
+    type: z.enum(['login', 'api_key']).optional().describe('A new item\'s type (default login)'),
+    title: z.string().max(200).optional().describe('A new item\'s title (default: the site\'s host)'),
+    url: z.string().max(2000).optional().describe('The site a new login is for'),
+    username: z.string().max(500).optional().describe('The login\'s username or email'),
+    password: z.string().max(4000).optional().describe('A secret you already hold; prefer generate'),
+    generate: z.object({ length: z.number().int().min(4).max(128).optional(), digits: z.boolean().optional() }).optional().describe('Walnut makes the password; digits: a PIN'),
+    totp: z.string().max(1000).optional().describe('An otpauth:// URI or a base32 seed'),
+    envName: z.string().max(100).optional().describe('An API key\'s env var name (upper case)'),
+    notes: z.string().max(20000).optional().describe('Notes for the user'),
+    approval: z.object({ id: z.string().min(1), token: z.string().min(1) }).optional().describe('The pending answer\'s requestId and waitToken, once the user approved'),
+  },
+  bind: { method: 'POST', path: '/vault/agent/save' },
+  mapResult: ({ body }) => {
+    const b = (body ?? {}) as { status?: string; item?: { id: string; title: string }; created?: boolean; generated?: boolean }
+    const name = b.item ? `"${b.item.title}" [${b.item.id}]` : 'the item'
+    if (b.status === 'pending') return withOutcome(body as Record<string, unknown>, `Waiting for the user to approve a new password for ${name}.`, 'Call password_save again with approval {id: requestId, token: waitToken} after they answer.')
+    return withOutcome(body as Record<string, unknown>, `${b.created ? 'Saved' : 'Saved a new password for'} ${name} in Walnut Passwords.`,
+      b.generated ? `Walnut made the password; use it without seeing it: walnut pass run --env NAME=${b.item?.id ?? '<id>'} -- <command>, or walnut browser fill-login on its site.` : 'Tell the user what you saved; never repeat the password.')
+  },
+  tags: { readonly: false, remote: 'allow', primaryOnly: true },
+});
+
+defineOp({
   name: 'password_sync_bitwarden',
   title: 'Sync the vault from Bitwarden now',
   description:

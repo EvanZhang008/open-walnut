@@ -817,6 +817,23 @@ off: it goes ahead, listed under what went ahead unasked); Lock all or a move of
 the ask withdraws it. A task has at most 3 such asks waiting and moves at most 20 items in ten
 minutes. Each move is in Agent Activity as `trashed`.
 
+### An agent saves a login or key
+
+Walnut Passwords is the store agents use by default, for reading and for saving (2026-11-30, the
+person: "it should use walnut password by default unless separately asked"); Bitwarden and Apple
+Passwords are used only when the person names them. `password_save` (POST
+/api/v1/vault/agent/save, `walnut pass save`, `src/core/vault/agent-save.ts`) saves a new login,
+PIN or API key, or a new password into an item the agent names. `generate` lets Walnut make the
+password (`digits` for a PIN), and the answer never carries it, so the agent uses it only through
+`walnut pass run` or a browser fill; a secret the agent already holds goes in `password` (on the
+CLI only through `--password-stdin`, never the command line). A new item is saved without asking:
+it takes nothing away, the trash undoes it, and Agent Activity lists it (`saved`). A login already
+saved for the same site and username (with no site, the same title) is refused as `exists`, naming
+the item, so an agent never makes a duplicate. A new password for an item follows the rules of a
+use: Off refuses, Never or sensitive stays the person's, and the approvals switch decides whether
+the person is asked first; the old password goes to the item's history (`changed`). Lock all
+withdraws a change still asked for. A task saves at most 20 items in ten minutes.
+
 ### An agent asks to turn on Bitwarden sign-in while locked
 
 "Sign in with Bitwarden while locked" is the person's switch (Settings, Passwords, Agents), set only

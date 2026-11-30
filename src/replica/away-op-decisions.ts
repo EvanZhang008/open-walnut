@@ -258,6 +258,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   password_wait: macWrite('Waiting on a password'),
   password_cancel: macWrite('Cancelling a password use'),
   password_trash: macWrite('Moving a password to the trash'),
+  password_save: macWrite('Saving a password'),
   password_bitwarden_ask: macWrite('Asking to turn on Bitwarden sign-in while locked'),
   password_sync_bitwarden: macWrite('A vault sync'),
   locked_note_ask: macWrite('A locked-note ask'),

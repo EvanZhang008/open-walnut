@@ -4,7 +4,9 @@ description: >-
   Use a password, API key, one-time code or card from the user's Walnut password vault
   for a step you are doing: sign in to a site, call an API, run a CLI that needs a token,
   enter a 2FA code. Use it whenever a step needs a credential the user keeps, instead of
-  asking them to paste it. `walnut pass run` gives a command its secrets as env vars
+  asking them to paste it, and to save every new or changed login or key (`password_save`).
+  Walnut Passwords is the agents' password store by default: Bitwarden or Apple Passwords
+  only when the user names them. `walnut pass run` gives a command its secrets as env vars
   without them entering your context; `password_use` returns values when you must type
   them yourself. The user picks whether agents use items at once (Any, the default), ask
   each time (Ask) or not at all (Off); a sensitive item always asks.
@@ -14,6 +16,12 @@ description: >-
 
 The user keeps logins, API keys, one-time codes and cards in Walnut's password vault. You
 never open the vault yourself: you name an item and say why, and Walnut decides.
+
+**Walnut Passwords is where agents read and save credentials by default** (the user,
+2026-11-30: "it should use walnut password by default unless separately asked"). Look a login
+up here and save a new or changed one here (`password_save`). Use Bitwarden (`bw`) or Apple
+Passwords only when the user names that store for this step; Walnut's own fill may still read
+from Bitwarden by itself while Passwords is locked, which is not you using Bitwarden.
 
 - The user's switch is **Any** (the default: an item is given at once), **Ask** (every use
   sends the user a notification on their Mac and phone to approve or deny) or **Off** (you list
@@ -41,6 +49,7 @@ never open the vault yourself: you name an item and say why, and Walnut decides.
 | To see what you may ask for | `walnut pass list [words]` or `password_list` |
 | A value you must type yourself (a browser login, a form) | `password_use`, then `password_wait` while it is pending |
 | The current 2FA code | `password_use` with `fields: ["totp"]` |
+| To save a new login, PIN or key, or a new password for an item | `password_save` / `walnut pass save --generate` (Walnut makes it, you never see it) |
 | To remove an item the user asked to remove (a duplicate) | `password_trash` with its id; it stays restorable in the trash |
 
 `walnut pass run` is the default for anything a command reads: the secret goes into the
@@ -60,6 +69,20 @@ walnut pass run --purpose "push the release tag" \
 # One value on stdout (only when a command cannot read the environment):
 walnut pass get "Example Git" --purpose "sign in to the test server" --field username
 ```
+
+```bash
+# A new login, its password made by Walnut and never shown; then use it without seeing it:
+walnut pass save --purpose "the new account at example.com" --url https://example.com --username pat@example.com --generate
+# A 6-digit passcode; a key a site showed you (on stdin, never on the command line):
+walnut pass save --purpose "the Screen Time passcode" --title "iPhone Screen Time passcode" --digits --length 6
+printf %s "$KEY" | walnut pass save --purpose "the new API key" --type api_key --title "Example API" --env-name EXAMPLE_KEY --password-stdin
+```
+
+A login already saved for that site and username is refused (`exists`, naming its id): call
+again with `item` (`--item`) to give it a new password; the old one stays in its history.
+Changing a site's password: read the old one first (`password_use`), save the new one
+(`--item <id> --generate`), read it back to type into the site's form, and if the site refuses
+it, save the old one back (`--item <id> --password-stdin`).
 
 An item is named by its id (from `walnut pass list`), its exact name, a site (`github.com`) or
 an API key's env var name. More than one match is refused with the candidates: ask again with

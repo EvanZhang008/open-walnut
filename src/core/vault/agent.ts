@@ -24,6 +24,7 @@
  */
 import { endAllLockedNoteAsks } from '../notes/locked-note-ask.js'
 import { endAllTrashAsks } from './agent-trash.js'
+import { endAllSaveAsks } from './agent-save.js'
 import { endAllBitwardenSwitchAsks } from './bitwarden-switch-ask.js'
 import { keptMap } from '../kept-asks.js'
 import { appendAgentLog, type AgentLogEntry, type AgentUseKind } from './agent-log.js'
@@ -624,6 +625,6 @@ export function endAllGrants(): { grants: number; asks: string[] } {
   // Released ones go too: their re-read window gives nothing after Lock all.
   pending.clear()
   // An agent's asks for locked notes end with it (core/notes/locked-note-ask.ts), approved edits too.
-  // So do its moves to the trash and its asks to turn on Bitwarden while locked still waiting on the person.
-  return { grants: n, asks: [...asks, ...endAllLockedNoteAsks(), ...endAllTrashAsks(), ...endAllBitwardenSwitchAsks()] }
+  // So do its moves to the trash, its new passwords still asked for, and its asks to turn on Bitwarden while locked still waiting on the person.
+  return { grants: n, asks: [...asks, ...endAllLockedNoteAsks(), ...endAllTrashAsks(), ...endAllSaveAsks(), ...endAllBitwardenSwitchAsks()] }
 }

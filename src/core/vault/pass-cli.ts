@@ -6,12 +6,15 @@
  *   walnut pass get <item> --purpose "<why>" [--field password|username|totp|<name>]... [--once] [--json]
  *   walnut pass run --purpose "<why>" --env NAME=<item>[:field] [--env <item>]... [--once] -- <command> [args...]
  *   walnut pass sync-bitwarden [--json]
+ *   walnut pass save --purpose "<why>" (--url <site> [--username <u>] [--title <t>] | --item <id>) (--generate [--length N] [--digits] | --password-stdin) [--type api_key --env-name NAME] [--json]
  *
  * An approval covers this task for the person's grant length (`--once`: this use only; `--task`
  * is the default now and kept for older scripts). `get` reveals the plaintext (logged so);
  * `run` never shows it. `sync-bitwarden` asks Walnut to run the Bitwarden sync now (Walnut runs
  * `bw` itself, sources/bitwarden/run.ts); it takes no export: only a person's unlocked window may hand
- * Walnut export text.
+ * Walnut export text. `save` puts a new login or key into Walnut Passwords, or a new password into an
+ * item (agent-save.ts): `--generate` lets Walnut make it, so it is never shown; `--password-stdin` reads
+ * one the agent already holds from stdin, never from the command line.
  *
  * `run` gives the command its secrets as environment variables and replaces every one of them
  * in what the command prints with ********, so a secret reaches the command and never the
@@ -29,6 +32,8 @@ export const PASS_USAGE = [
   '       walnut pass get <item> --purpose "<why>" [--field <name>]... [--once] [--json]',
   '       walnut pass run --purpose "<why>" --env NAME=<item>[:field] [--env <item>]... [--once] -- <command> [args...]',
   '       walnut pass sync-bitwarden [--json]   (Walnut runs bw itself; nothing on stdin)',
+  '       walnut pass save --purpose "<why>" (--url <site> [--username <u>] [--title <t>] | --item <id>)',
+  '                        (--generate [--length N] [--digits] | --password-stdin) [--type api_key --env-name NAME] [--approval <id>:<token>] [--json]',
   '',
   'Exit: 0 ok; before the command runs, 1 refused or denied, 2 no answer in time, 3 an error,',
   '130 interrupted. Once it runs, run exits with the command\'s own code (128+n for signal n).',
@@ -52,6 +57,8 @@ export interface PassIo {
   cwd?: string
   /** Runs the command (tests swap it); returns its exit code. */
   runChild?: (cmd: string, args: string[], env: Record<string, string>, secrets: string[]) => Promise<number>
+  /** All of stdin (tests swap it): `save --password-stdin`. */
+  readStdin?: () => Promise<string>
 }
 
 export interface EnvSpec { name?: string; item: string; field?: string }
@@ -61,6 +68,7 @@ export type ParsedPass =
   | { ok: true; kind: 'get'; item: string; fields: string[]; purpose: string; task: boolean; once?: boolean; json: boolean }
   | { ok: true; kind: 'run'; env: EnvSpec[]; purpose: string; task: boolean; once?: boolean; cmd: string; args: string[] }
   | { ok: true; kind: 'sync-bitwarden'; json: boolean }
+  | { ok: true; kind: 'save'; args: Record<string, unknown>; stdin: boolean; json: boolean }
   | { ok: false; error: string }
 
 /** `NAME=item:field`, `NAME=item`, `item` (an API key's own env var). A colon inside an item name needs the NAME= form and :field. */
@@ -82,6 +90,7 @@ export function parsePassArgv(argv: readonly string[]): ParsedPass {
     if (bad) return { ok: false, error: `unknown option ${bad}` }
     return { ok: true, kind: 'sync-bitwarden', json: rest.includes('--json') }
   }
+  if (sub === 'save') return parseSave(rest)
   if (sub !== 'list' && sub !== 'get' && sub !== 'run') return { ok: false, error: sub ? `unknown command: pass ${sub}` : 'missing command' }
   const words: string[] = []
   const fields: string[] = []
@@ -122,6 +131,50 @@ export function parsePassArgv(argv: readonly string[]): ParsedPass {
   if (!cmd) return { ok: false, error: 'missing the command after --' }
   if (!env.length) return { ok: false, error: 'give at least one --env NAME=<item>' }
   return { ok: true, kind: 'run', env, purpose, task, ...(once ? { once } : {}), cmd, args: rest.slice(i + 1) }
+}
+
+function parseSave(rest: readonly string[]): ParsedPass {
+  const args: Record<string, unknown> = {}
+  const gen: { length?: number; digits?: boolean } = {}
+  let generate = false
+  let stdin = false
+  let json = false
+  const named: Record<string, string> = { '--purpose': 'purpose', '-p': 'purpose', '--url': 'url', '--username': 'username', '--title': 'title', '--item': 'item', '--type': 'type', '--env-name': 'envName' }
+  for (let i = 0; i < rest.length; i++) {
+    const a = rest[i]
+    if (named[a]) {
+      const v = rest[++i]
+      if (v === undefined) return { ok: false, error: `${a} needs a value` }
+      args[named[a]] = v
+    } else if (a === '--generate') generate = true
+    else if (a === '--digits') { generate = true; gen.digits = true }
+    else if (a === '--length') {
+      const n = Number(rest[++i])
+      if (!Number.isInteger(n) || n < 4) return { ok: false, error: '--length needs a whole number of 4 or more' }
+      gen.length = n
+    } else if (a === '--password-stdin') stdin = true
+    else if (a === '--approval') {
+      const v = rest[++i] ?? ''
+      const at = v.indexOf(':')
+      if (at < 1 || at === v.length - 1) return { ok: false, error: '--approval needs <requestId>:<waitToken>' }
+      args.approval = { id: v.slice(0, at), token: v.slice(at + 1) }
+    } else if (a === '--json') json = true
+    else if (a === '--password' || a.startsWith('--password=')) return { ok: false, error: 'never put a password on the command line: pipe it with --password-stdin, or use --generate' }
+    else return { ok: false, error: `unknown option ${a}` }
+  }
+  if (String(args.purpose ?? '').trim().length < 4) return { ok: false, error: '--purpose "<why>" is required: the person reads it' }
+  if (generate && stdin) return { ok: false, error: 'give --generate or --password-stdin, not both' }
+  if (gen.length !== undefined && !generate) return { ok: false, error: '--length goes with --generate or --digits' }
+  if (args.item && (args.url || args.title || args.type || args.envName)) return { ok: false, error: '--url, --title, --type and --env-name are for a new item; --item changes a saved one' }
+  if (!args.item && !generate && !stdin) return { ok: false, error: 'give --generate (Walnut makes the password) or --password-stdin' }
+  if (generate) args.generate = gen
+  return { ok: true, kind: 'save', args, stdin, json }
+}
+
+async function readAll(): Promise<string> {
+  const chunks: Buffer[] = []
+  for await (const c of process.stdin) chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(String(c)))
+  return Buffer.concat(chunks).toString('utf8')
 }
 
 interface Released { item: { id: string; title: string; envName?: string }; values: Record<string, string> }
@@ -203,6 +256,26 @@ export async function runPass(p: Exclude<ParsedPass, { ok: false }>, io: PassIo)
     else if (b.report && b.report.ok === false) { io.say(`walnut pass: Bitwarden not synced: ${b.report.error ?? 'unknown'}`); return PASS_EXIT.error }
     else io.out(`Synced from Bitwarden: ${b.summary ?? 'done'}\n`)
     return b.report && b.report.ok === false ? PASS_EXIT.error : PASS_EXIT.ok
+  }
+
+  if (p.kind === 'save') {
+    const args = { ...p.args }
+    if (p.stdin) {
+      if (!io.readStdin && process.stdin.isTTY) { io.say('walnut pass: --password-stdin reads a pipe: printf %s "$SECRET" | walnut pass save ...'); return PASS_EXIT.error }
+      const v = (await (io.readStdin ?? readAll)()).replace(/\r?\n$/, '')
+      if (!v) { io.say('walnut pass: nothing on stdin'); return PASS_EXIT.error }
+      args.password = v
+    }
+    const r = await io.call('password_save', args)
+    if (!r.ok) { io.say(`walnut pass: ${errLine(r)}`); return exitFor(r.code) }
+    const b = (r.result ?? {}) as { status?: string; item?: { id: string; title: string }; created?: boolean; generated?: boolean; requestId?: string; waitToken?: string }
+    if (p.json) { io.out(JSON.stringify({ status: b.status, item: b.item, created: b.created, generated: b.generated, ...(b.requestId ? { requestId: b.requestId, waitToken: b.waitToken } : {}) }) + '\n'); return b.status === 'pending' ? PASS_EXIT.timeout : PASS_EXIT.ok }
+    if (b.status === 'pending') {
+      io.say(`Waiting for approval to change ${b.item?.title ?? 'the item'}: once the person answered, run the same command again with --approval ${b.requestId}:${b.waitToken}.`)
+      return PASS_EXIT.timeout
+    }
+    io.out(`${b.created ? 'Saved' : 'Changed'} ${b.item?.title ?? ''} ${b.item?.id ?? ''}${b.generated ? ' (Walnut made the password; use it with walnut pass run --env NAME=' + (b.item?.id ?? '<id>') + ')' : ''}\n`)
+    return PASS_EXIT.ok
   }
 
   let interrupted = false

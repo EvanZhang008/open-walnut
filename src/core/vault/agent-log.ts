@@ -16,7 +16,7 @@ const FILE = 'agent-log.json'
  * `synced`: a Bitwarden sync changed the vault (counts only). `trashed`: an agent moved the item to the trash (agent-trash.ts); `restored`: took it back out.
  * `switched`: a switch turned on by the person's approval of an agent's ask (bitwarden-switch-ask.ts).
  */
-export type AgentLogKind = 'released' | 'fill' | 'asked' | 'denied' | 'refused' | 'expired' | 'listed' | 'revoked' | 'synced' | 'trashed' | 'switched' | 'restored'
+export type AgentLogKind = 'released' | 'fill' | 'asked' | 'denied' | 'refused' | 'expired' | 'listed' | 'revoked' | 'synced' | 'trashed' | 'switched' | 'restored' | 'saved' | 'changed'
 
 /**
  * How the value was used: `reveal` (the plaintext went back to the agent), `env` (into a

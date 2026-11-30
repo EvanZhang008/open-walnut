@@ -7,6 +7,7 @@
  *   POST /api/v1/vault/agent/use/:id/wait          { token, wait_ms? } → released | pending | expired | canceled (403 denied)
  *   POST /api/v1/vault/agent/use/:id/cancel        { token }
  *   POST /api/v1/vault/agent/bitwarden-while-locked { approval?: { id, token } } → on | pending (bitwarden-switch-ask.ts)
+ *   POST /api/v1/vault/agent/save                  { purpose, item?, type?, title?, url?, username?, password?, generate?, totp?, envName?, notes?, approval? } → saved | pending (agent-save.ts)
  *   POST /api/v1/vault/agent/trash                 { item: <id>, purpose, approval?: { id, token }, restore? } → trashed | pending | restored (agent-trash.ts)
  *
  * and the person's own view of it (a vault session, vault-v1.ts's gate):
@@ -172,6 +173,28 @@ vaultAgentV1Router.post('/vault/agent/trash', async (req, res, next) => {
       requester: await requesterOf(req, body),
       agents: await agentsSwitch(),
       ...(body.restore === true ? { restore: true } : {}),
+      ...(a && typeof a.id === 'string' && typeof a.token === 'string' ? { approval: { id: a.id, token: a.token } } : {}),
+    }, { createApproval, waitApproval, asksPerson: () => asksPerson() })
+  })
+})
+
+vaultAgentV1Router.post('/vault/agent/save', async (req, res, next) => {
+  if (!here(res)) return
+  await run(res, next, async () => {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const a = body.approval as { id?: unknown; token?: unknown } | undefined
+    const g = body.generate as { length?: unknown; digits?: unknown } | undefined
+    const str = (k: string) => (typeof body[k] === 'string' && body[k] ? { [k]: body[k] as string } : {})
+    const { agentSave } = await import('../../core/vault/agent-save.js')
+    const { requesterOf } = await import('./approvals-v1.js')
+    const { asksPerson } = await import('../../core/approvals/ask-me.js')
+    return agentSave({
+      purpose: String(body.purpose ?? ''),
+      requester: await requesterOf(req, body),
+      agents: await agentsSwitch(),
+      ...str('item'), ...str('title'), ...str('url'), ...str('username'), ...str('password'), ...str('totp'), ...str('envName'), ...str('notes'),
+      ...(body.type === 'login' || body.type === 'api_key' ? { type: body.type } : {}),
+      ...(g && typeof g === 'object' ? { generate: { ...(typeof g.length === 'number' ? { length: g.length } : {}), ...(g.digits === true ? { digits: true } : {}) } } : {}),
       ...(a && typeof a.id === 'string' && typeof a.token === 'string' ? { approval: { id: a.id, token: a.token } } : {}),
     }, { createApproval, waitApproval, asksPerson: () => asksPerson() })
   })

@@ -35,7 +35,7 @@ function sources(dir: string): string[] {
 const REQUEST_CODES = new Set([
   'agent_never', 'ambiguous', 'approval_used', 'bad_ids', 'bad_import', 'bad_item', 'bad_kdf', 'bad_password_key',
   'bad_recovery_code', 'bad_request', 'bad_secret_key', 'browser_key_refused', 'browser_key_unavailable', 'denied',
-  'export_person_only', 'human_only', 'insecure_link', 'join_refused', 'locked_notes_key', 'no_key_backup',
+  'exists', 'export_person_only', 'human_only', 'in_trash', 'insecure_link', 'join_refused', 'locked_notes_key', 'no_key_backup',
   'no_recovery', 'no_such_field', 'not_found', 'not_in_trash', 'nothing_to_hand', 'nothing_to_join',
   'purpose_required', 'recovery_stale', 'stale_item', 'sync_mass_trash', 'test_run', 'vault_exists', 'vault_newer',
   'vault_unreadable', 'withdrawn', 'wrong_password', 'wrong_recovery_code',
