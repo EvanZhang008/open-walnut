@@ -94,6 +94,8 @@ const DROPPED_LINE = 'The link to the host dropped for a moment; the build keeps
 const FIRST_REPORT_MS = 60_000
 /** A report older than this says the server is not answering its daemon. */
 const REPORT_STALE_MS = 20_000
+/** The view of a host row that is the machine leading this Walnut (its daemon refused a follower of it, or its hello's machine id is this one's). */
+const LEADS_HERE = 'No Walnut server runs on this host: it is the machine that leads this Walnut, which runs Walnut already.'
 
 /** A file this server cannot make for the host waits for Retry or a newer build; any other failure of getting it is tried again later. */
 function noFileYet(err: unknown): never {
@@ -555,6 +557,31 @@ export function createHostServerManager(deps: ManagerDeps) {
     return { rec, working: rec.working }
   }
 
+  function setOff(hostKey: string): void {
+    set(hostKey, { enabled: false, phase: 'off', server: null, daemon: undefined, lastReport: undefined, lastReportAt: undefined, copyless: undefined })
+  }
+
+  let ownMachine: Promise<string | null> | null = null
+  /** The row's daemon runs on this server's own machine: its hello names this machine's id (an older daemon names none). */
+  async function onThisMachine(host: HostServerHost): Promise<boolean> {
+    const said = host.helloMachineId
+    if (!said || !deps.ownMachineId) return false
+    ownMachine ??= deps.ownMachineId().catch(() => null)
+    const own = await ownMachine
+    if (!own) ownMachine = null
+    return said === own
+  }
+
+  /**
+   * A host row that is this computer: a follower of this Walnut there goes (never this machine's own one service), and
+   * none is set up. `message`: why, in its view; null: the row's switch is off, and it reads off.
+   */
+  async function asThisComputer(hostKey: string, host: HostServerHost, message: string | null): Promise<void> {
+    if (!oneServiceHere(host) && !(await takeDown(hostKey, host, 'this-computer'))) return
+    if (message === null) setOff(hostKey)
+    else notEligible(hostKey, 'this-computer', message)
+  }
+
   async function reconcileOnce(hostKey: string, retry = false, soft = false): Promise<void> {
     let host = hosts.get(hostKey)
     if (await deps.frozen?.()) return
@@ -610,8 +637,13 @@ export function createHostServerManager(deps: ManagerDeps) {
     const offNow = async (): Promise<void> => {
       noteCopyless(hostKey, false)
       if (!(await takeDown(hostKey, host, 'off'))) return
-      set(hostKey, { enabled: false, phase: 'off', server: null, daemon: undefined, lastReport: undefined, lastReportAt: undefined, copyless: undefined })
+      setOff(hostKey)
     }
+    // A row whose daemon runs on this server's own machine (its hello names this machine's id) is this computer,
+    // whatever its switch says: this server is the Walnut there. A leader switch carries such a row (after a switch
+    // back, the row the other leader kept for this machine as its host, its switch often on). Decided before the
+    // switch, so a switch turned off never takes down anything but a follower of this Walnut there either.
+    if (host?.connected && await onThisMachine(host)) return asThisComputer(hostKey, host, enabled ? LEADS_HERE : null)
     if (!enabled && !offCopyless) return offNow()
     if (!host?.connected) {
       set(hostKey, { enabled: true, phase: 'waiting-for-host', message: 'It starts once Walnut connects to this host.' })
@@ -635,11 +667,7 @@ export function createHostServerManager(deps: ManagerDeps) {
     if ((settings!.byDefault || offCopyless) && !settings!.carriesTunnel) {
       const self = host.reachesThisComputer ? await host.reachesThisComputer().catch(() => null) : false
       if (self === true && offCopyless) return offNow()
-      if (self === true) {
-        if (!oneServiceHere(host) && !(await takeDown(hostKey, host, 'this-computer'))) return
-        notEligible(hostKey, 'this-computer', 'No Walnut server runs on this host by default: it is this computer, which runs Walnut already.')
-        return
-      }
+      if (self === true) return asThisComputer(hostKey, host, 'No Walnut server runs on this host by default: it is this computer, which runs Walnut already.')
       if (self === null) {
         const later = tryLater.later(hostKey, 'unsure')!
         set(hostKey, { enabled: true, phase: 'checking', message: `Waiting to tell whether this host is this computer (its own daemon is not linked yet). Walnut looks again in ${inWords(later.ms)}.` })
@@ -803,7 +831,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       const leadsHere = /this machine leads Walnut /.test(message)
       if (leadsHere) {
         failedNow.delete(hostKey)
-        notEligible(hostKey, 'this-computer', 'No Walnut server runs on this host: it is the machine that leads this Walnut, which runs Walnut already.')
+        notEligible(hostKey, 'this-computer', LEADS_HERE)
         return
       }
       const service = await oneServiceMeant(hosts.get(hostKey) ?? host)

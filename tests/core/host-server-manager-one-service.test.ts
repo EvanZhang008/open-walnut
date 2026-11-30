@@ -529,11 +529,15 @@ describe('a failure never takes down a host that runs as this Walnut\'s one serv
       // A name's gate: its follower fact reads the keeper's (the alias tests check keeperOf).
       "'another-name'": /keeper !== hostKey/,
       'judged.gate.reason': /firstOnByDefault\(host/,
-      // Only this computer probes true, even when it leads as its own one service; or its daemon says it leads.
-      "'this-computer'": /self === true|if \(leadsHere\)/,
+      // Only this computer probes true, even when it leads as its own one service; or its daemon says it leads; or the
+      // row is this computer (asThisComputer: its one service is kept, its callers below).
+      "'this-computer'": /self === true|if \(leadsHere\)|async function asThisComputer/,
       "'no-build'": /!service\b/,
     }
     expect(gates.map((g) => g.reason).sort()).toEqual([...Object.keys(gateWhy), "'this-computer'"].sort())
+    // A row ruled this computer: the probe said so, or its hello names this machine's id.
+    const asSelf = [...src.matchAll(/\n([^\n]*)return asThisComputer\(/g)].map((x) => x[1]!.trim())
+    expect(asSelf).toEqual(['if (host?.connected && await onThisMachine(host))', 'if (self === true)'])
     for (const g of gates) expect(scope(g.at).headers, g.reason).toMatch(gateWhy[g.reason]!)
     expect(src.slice(src.indexOf('async function firstOnByDefault'), src.indexOf('async function firstOnByDefault') + 600)).toContain('oneServiceHere(host)')
 
@@ -542,7 +546,7 @@ describe('a failure never takes down a host that runs as this Walnut\'s one serv
       .filter((x) => x.fn !== 'ownFollowerFact')
     expect(nones.map((x) => `${x.fn}: ${x.phase}`).sort()).toEqual([
       'notEligible: not-eligible', 'notEligible: not-eligible',
-      'reconcileOnce: off', 'reconcileOnce: unsupported',
+      'reconcileOnce: unsupported', 'setOff: off',
       // A fresh view: the fact is unknown until a reconcile read settings (lastSettings).
       'view: off',
     ])
@@ -552,6 +556,10 @@ describe('a failure never takes down a host that runs as this Walnut\'s one serv
       if (x.phase === 'off') expect(headers).toMatch(/if \(!enabled\)|const offNow = async/)
       else expect(before).toMatch(/if \(await oneServiceMeant\(host\)\) \{[^]*return\n\s*\}/)
     }
+    // 'off' by setOff only for the settings: offNow, or a row that is this computer with its switch off.
+    const offs = [...src.matchAll(/\n([^\n]*)setOff\(hostKey\)/g)].map((x) => `${fnName(x.index!)}: ${x[1]!.trim()}`.trim())
+    expect(offs).toEqual(['asThisComputer: if (message === null)', 'reconcileOnce:'])
+    expect(src.slice(src.indexOf('const offNow = async'), src.indexOf('const offNow = async') + 200)).toContain('setOff(hostKey)')
 
     // A build is installed only after the held service is looked at.
     const installs = [...src.matchAll(/await ensureInstalled\(/g)].map((x) => x.index!)

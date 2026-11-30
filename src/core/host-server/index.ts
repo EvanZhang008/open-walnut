@@ -290,6 +290,8 @@ export function getHostServerManager(): HostServerManager | null {
     updateQuietMs: minutesFromEnv(process.env.WALNUT_HOST_SERVER_UPDATE_QUIET_MIN, DEFAULT_UPDATE_QUIET_MS),
     updateMaxBehindMs: minutesFromEnv(process.env.WALNUT_HOST_SERVER_UPDATE_MAX_BEHIND_MIN, DEFAULT_UPDATE_MAX_BEHIND_MS),
     copiesNeedNewer: async (hostKey) => (await import('../replication/replica-status.js')).restedAsOlder(`host:${hostKey}`),
+    // A row whose daemon names this machine's id is this computer (manager.ts onThisMachine).
+    ownMachineId: async () => (await import('../machine-id.js')).readMachineId().catch(() => null),
     health: {
       failed: (hostKey, message, retries) => {
         void quietly(import('./health-item.js').then((m) => m.noteHostServerFailed(hostKey, message, retries)), 'raising the Walnut Health item', hostKey)

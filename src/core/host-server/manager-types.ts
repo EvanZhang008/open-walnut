@@ -53,7 +53,10 @@ export interface HostServerHost {
   daemonKeeper?(): Promise<string>
   /** The daemon process this link reached (its hello instanceId): what it was sent before, it still holds. */
   readonly daemonInstanceId?: string | null
-  /** The machine the daemon runs on, as its hello said it (machine-id-core.ts); null: not said (an older daemon). */
+  /**
+   * The machine the daemon runs on, as its hello said it (machine-id-core.ts); null: not said (an older daemon). The
+   * same id as this server's own makes the row this computer, whatever its server switch says (manager.ts onThisMachine).
+   */
   readonly helloMachineId?: string | null
   /**
    * What the hello says runs there (one-service-mode.ts): 'walnut-serve' is a host's one Walnut
@@ -270,6 +273,11 @@ export interface ManagerDeps {
   updateMaxBehindMs?: number
   /** Why the host's program cannot take this Mac's copies (a kind rested as newer than it knows), or null. */
   copiesNeedNewer?(hostKey: string): Promise<string | null>
+  /**
+   * This server's own machine id (machine-id.ts readMachineId), read only once a host's hello names one: a row whose
+   * daemon names the same id is this computer (manager.ts onThisMachine). Absent or null: no row is known so.
+   */
+  ownMachineId?(): Promise<string | null>
   /** The root on the host (WALNUT_HOST_SERVER_ROOT; default HOST_ROOT). */
   hostRoot?: string
   /**
