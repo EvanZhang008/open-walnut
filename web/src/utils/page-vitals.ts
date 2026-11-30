@@ -8,11 +8,12 @@
  * stayed flat. Nothing in a test browser shows what grows in that window, so the page says it.
  *
  * Cheap reads only (a few DOM counts, the running animations, image and canvas sizes, the
- * scroll heights of the chat columns), one line every SAMPLE_MS while the page is visible.
+ * scroll heights of the chat columns), one line every SAMPLE_MS, hidden or not.
  */
 import { log } from './log';
 import { collectLayerCandidates } from './page-layer-candidates';
 import { installCanvasCensus, readCanvasCensus } from './canvas-census';
+import { installFrameCensus, readFrameCensus } from './frame-census';
 
 const SAMPLE_MS = 5 * 60_000;
 
@@ -96,11 +97,16 @@ export function initPageVitals(): void {
   if (started || typeof document === 'undefined') return;
   started = true;
   installCanvasCensus();
+  installFrameCensus();
   const sample = async () => {
-    if (document.visibilityState !== 'visible') return;
-    const vitals = { ...readPageVitals(), ...readCanvasCensus() };
-    // What WebKit may draw as layers of its own (page-layer-candidates.ts), read in chunks.
-    const layers = await collectLayerCandidates().catch(() => ({}));
+    // Hidden too: a hidden WKWebView holds every frame callback asked for meanwhile, so what a
+    // hidden page keeps is read while it is hidden (2026-11-30: 2.5 GB of JS memory over three
+    // hidden hours, with no sample to say what held it).
+    const hidden = document.visibilityState !== 'visible';
+    const vitals = { ...readPageVitals(), ...readCanvasCensus(), ...readFrameCensus(), hidden };
+    // What WebKit may draw as layers of its own (page-layer-candidates.ts), read in chunks; not
+    // while hidden, when nothing is drawn and a throttled timer would stretch the pass for minutes.
+    const layers = hidden ? {} : await collectLayerCandidates().catch(() => ({}));
     log.info('page-vitals', 'sample', { ...vitals, ...layers } as unknown as Record<string, unknown>);
   };
   setInterval(() => { void sample(); }, SAMPLE_MS);

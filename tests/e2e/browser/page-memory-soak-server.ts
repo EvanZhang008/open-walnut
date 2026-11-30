@@ -72,7 +72,8 @@ if (BUILT && !process.env.WALNUT_WEB_STATIC_DIR) {
   await build({
     root: path.join(repoRoot, 'web'),
     cacheDir: path.join(webBuildDir, 'vite-cache'),
-    build: { outDir, emptyOutDir: true },
+    // PW_SOAK_NOMINIFY=1: function names kept, for an allocation profile that names its callers.
+    build: { outDir, emptyOutDir: true, ...(process.env.PW_SOAK_NOMINIFY === '1' ? { minify: false } : {}) },
     logLevel: 'warn',
   })
   process.env.WALNUT_WEB_STATIC_DIR = outDir
@@ -118,11 +119,16 @@ const nowIso = new Date(now).toISOString()
 
 const PHASES = ['TODO', 'TODO', 'TODO', 'TODO', 'IN_PROGRESS', 'IN_PROGRESS', 'IN_PROGRESS', 'WAITING', 'NEED_ACTION', 'COMPLETE', 'COMPLETE'] as const
 const STATUS_OF: Record<string, string> = { TODO: 'todo', IN_PROGRESS: 'in_progress', WAITING: 'in_progress', NEED_ACTION: 'in_progress', COMPLETE: 'done' }
-const TASK_COUNT = 300
+/** PW_SOAK_ORG=1: the shown session is Main's (org_role 'main') and a VP leads Console with a
+ *  session of its own, so the Org page draws both chats (the Org page variant of the soak). */
+const ORG = process.env.PW_SOAK_ORG === '1'
+const TASK_COUNT = Number(process.env.PW_SOAK_TASKS ?? 300)
 const taskIds = Array.from({ length: TASK_COUNT }, (_, i) => `t-soak-${String(i + 1).padStart(3, '0')}`)
 const LIVE_TASK = 't-soak-live'
 const LIVE_SESSION = 'sess-soak-live'
 const LIVE_TITLE = 'Soak live session task'
+const LEAD_TASK = 't-soak-lead'
+const LEAD_SESSION = 'sess-soak-lead'
 
 const tasks: Record<string, unknown>[] = taskIds.map((id, i) => {
   const phase = PHASES[i % PHASES.length]!
@@ -164,6 +170,33 @@ tasks.unshift({
   created_at: new Date(now - 6 * 3_600_000).toISOString(),
   updated_at: nowIso,
   description: words(3),
+  summary: words(2),
+  note: '',
+  subtasks: [],
+  ...(ORG ? { org_role: 'main' } : {}),
+})
+// A VP for every other project too, without a session.
+if (ORG) for (const project of PROJECTS.slice(1)) tasks.push({
+  id: `t-soak-lead-${project.toLowerCase()}`, title: `${project} lead`, status: 'in_progress', phase: 'IN_PROGRESS', priority: 'none',
+  project, source: 'local', org_role: 'lead', session_ids: [], active_session_ids: [],
+  created_at: new Date(now - 6 * 3_600_000).toISOString(), updated_at: nowIso, description: words(2), summary: '', note: '', subtasks: [],
+})
+if (ORG) tasks.push({
+  id: LEAD_TASK,
+  title: 'Console lead',
+  status: 'in_progress',
+  phase: 'IN_PROGRESS',
+  priority: 'none',
+  project: 'Console',
+  source: 'local',
+  org_role: 'lead',
+  session_ids: [LEAD_SESSION],
+  active_session_ids: [],
+  session_id: LEAD_SESSION,
+  session_status: { process_status: 'stopped', mode: 'bypass' },
+  created_at: new Date(now - 6 * 3_600_000).toISOString(),
+  updated_at: nowIso,
+  description: words(2),
   summary: words(2),
   note: '',
   subtasks: [],
@@ -276,7 +309,19 @@ await fs.writeFile(path.join(tmpBase, 'sessions.json'), JSON.stringify({
     messageCount: 24,
     cwd: sessionCwd,
     title: LIVE_TITLE,
-  }],
+  }, ...(ORG ? [{
+    claudeSessionId: LEAD_SESSION,
+    taskId: LEAD_TASK,
+    project: 'Console',
+    process_status: 'stopped',
+    mode: 'bypass',
+    last_status_change: new Date(startedAt).toISOString(),
+    startedAt: new Date(startedAt).toISOString(),
+    lastActiveAt: new Date(startedAt + 20 * 60_000).toISOString(),
+    messageCount: 24,
+    cwd: sessionCwd,
+    title: 'Console lead',
+  }] : [])],
 }, null, 2))
 const transcriptLine = (type: 'user' | 'assistant', at: number, text: string) => JSON.stringify({
   type,
@@ -291,6 +336,12 @@ await fs.writeFile(jsonlPath, Array.from({ length: 12 }, (_, i) => [
   transcriptLine('user', startedAt + i * 60_000, `soak question ${i + 1}`),
   transcriptLine('assistant', startedAt + i * 60_000 + 30_000, `soak answer ${i + 1}: ${words(2)}`),
 ]).flat().concat('').join('\n'))
+if (ORG) {
+  await fs.writeFile(path.join(jsonlDir, `${LEAD_SESSION}.jsonl`), Array.from({ length: 12 }, (_, i) => [
+    transcriptLine('user', startedAt + i * 60_000, `lead question ${i + 1}`),
+    transcriptLine('assistant', startedAt + i * 60_000 + 30_000, `lead answer ${i + 1}: ${words(2)}`),
+  ]).flat().map((line) => line.replaceAll(LIVE_SESSION, LEAD_SESSION)).concat('').join('\n'))
+}
 
 // ── Server + Vite ──
 
@@ -347,6 +398,7 @@ const PER_HOUR = {
 }
 /** A turn ends with a result; ten an hour spread the session mix over realistic turns. */
 const TURNS_PER_HOUR = 10
+const RESULT_CHARS = Number(process.env.PW_SOAK_RESULT_CHARS ?? 0)
 
 type Step = () => void | Promise<void>
 
@@ -424,7 +476,8 @@ function turnSteps(turn: number): Step[] {
       }))
     })
     if (!noResult.has(m)) content.push(() => {
-      const result = `${words(3)}\n 12 passed (12)\n Duration 1.4s`
+      // PW_SOAK_RESULT_CHARS: a tool result as long as a real one (the runner sends at most 2,000 characters).
+      const result = `${RESULT_CHARS ? words(Math.ceil(RESULT_CHARS / 70)).slice(0, RESULT_CHARS) : words(3)}\n 12 passed (12)\n Duration 1.4s`
       bus.emit(EventNames.SESSION_TOOL_RESULT, { sessionId: sid, taskId, toolUseId, result }, ['main-ai'], { source: 'session-runner' })
       transcript.push(JSON.stringify({
         type: 'user', sessionId: sid, uuid: `soak-r-${turn}-${m}`, timestamp: new Date().toISOString(),
@@ -491,6 +544,8 @@ function turnSteps(turn: number): Step[] {
         sessionId: sid, taskId, result: finalText.at(-1) ?? '', isError: false, duration: at - turnStart,
         usage: { input_tokens: 4000, output_tokens: outputTokens },
       }, ['main-ai', 'session-runner'], { source: 'session-runner' })
+      // The runner ends a delivered batch once its turn is written (claude-code-session.ts); Org variant only, so the original soak keeps its measured mix.
+      if (ORG) bus.emit(EventNames.SESSION_BATCH_COMPLETED, { sessionId: sid, count: 1, messageIds: [] }, ['main-ai'], { source: 'session-runner' })
     },
     () => emitStatus('idle', null),
     () => emitLive(null),
@@ -532,7 +587,9 @@ async function replay(hours: number): Promise<Record<string, number>> {
     const taskUntil = Math.floor(((tick + 1) * taskTotal) / cronTotal)
     while (taskDone < taskUntil) {
       const id = openTasks[taskDone % openTasks.length]!
-      await updateTaskRaw(id, { summary: `${words(2)} (update ${taskDone + 1})` }, { emitEvent: true, source: 'session' })
+      // On the Org page every third write moves a phase, as a session's status does on the real board.
+      const phase = ORG && taskDone % 3 === 0 ? { phase: (taskDone / 3) % 2 ? 'IN_PROGRESS' : 'WAITING' } : {}
+      await updateTaskRaw(id, { summary: `${words(2)} (update ${taskDone + 1})`, ...phase } as never, { emitEvent: true, source: 'session' })
       taskDone += 1
       counts.task += 1
     }
@@ -565,7 +622,7 @@ setInterval(() => {
   }, () => { /* no request */ })
 }, 250).unref()
 
-const fixture = { port, built: BUILT, home: tmpBase, liveTaskId: LIVE_TASK, liveSessionId: LIVE_SESSION, liveTitle: LIVE_TITLE, routines: ROUTINE_COUNT, tasks: tasks.length, listBytes }
+const fixture = { port, built: BUILT, org: ORG, leadTaskId: LEAD_TASK, leadSessionId: LEAD_SESSION, home: tmpBase, liveTaskId: LIVE_TASK, liveSessionId: LIVE_SESSION, liveTitle: LIVE_TITLE, routines: ROUTINE_COUNT, tasks: tasks.length, listBytes }
 await fs.writeFile(path.join(tmpBase, 'fixture.json'), JSON.stringify(fixture, null, 2))
 console.log(`SOAK_READY ${JSON.stringify(fixture)}`)
 

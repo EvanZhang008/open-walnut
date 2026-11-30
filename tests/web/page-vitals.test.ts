@@ -107,3 +107,24 @@ describe('canvas census', () => {
     expect(off.width).toBe(2000)
   })
 })
+
+describe('frame census', () => {
+  it('counts frame callbacks asked for and not run, and lets cancel and run take them off', async () => {
+    const { installFrameCensus, readFrameCensus } = await import('../../web/src/utils/frame-census')
+    const queued = new Map<number, FrameRequestCallback>()
+    let next = 0
+    const win = {
+      document: { visibilityState: 'hidden' },
+      requestAnimationFrame: (cb: FrameRequestCallback) => { queued.set(++next, cb); return next },
+      cancelAnimationFrame: (id: number) => { queued.delete(id) },
+    } as unknown as Window
+    installFrameCensus(win)
+    const ids = Array.from({ length: 64 }, () => win.requestAnimationFrame(() => {}))
+    expect(readFrameCensus().framesWaiting).toBe(64)
+    win.cancelAnimationFrame(ids[0]!)
+    for (const id of ids.slice(1, 11)) { const cb = queued.get(id)!; queued.delete(id); cb(0) }
+    expect(readFrameCensus().framesWaiting).toBe(53)
+    // Hidden, one call in 32 is sampled for who asked.
+    expect(readFrameCensus().topFrameAskers).toMatch(/=64$/)
+  })
+})
