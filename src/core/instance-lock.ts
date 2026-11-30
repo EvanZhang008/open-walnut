@@ -38,7 +38,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { WALNUT_HOME, TASKS_DIR } from '../constants.js'
-import { linuxDying, linuxPidNamespace, linuxProcStat, linuxStartMark } from '../lib/proc-mark.js'
+import { linuxDying, linuxPidNamespace, linuxProcStat, linuxStartMark, linuxTaskCount } from '../lib/proc-mark.js'
 import { log, redactSensitiveText } from '../logging/index.js'
 
 const execFileAsync = promisify(execFile)
@@ -67,6 +67,8 @@ function ownMark(): string | undefined {
 }
 
 export class InstanceLockError extends Error {
+  /** The holder was killed and the kernel still ends it: a start later succeeds (no launcher should give up on it). */
+  readonly dying: boolean
   constructor(holder: LockPayload, dying = false) {
     super(
       (dying ? `The Walnut server pid ${holder.pid} was killed and the kernel is still ending it (a call it is inside has not finished): start again once it is gone. ` : '') +
@@ -76,6 +78,7 @@ export class InstanceLockError extends Error {
       `Use \`--ephemeral\` to run a throwaway server on a snapshot copy, or stop the other process first.`,
     )
     this.name = 'InstanceLockError'
+    this.dying = dying
   }
 }
 
@@ -105,7 +108,7 @@ function isAlive(pid: number): boolean {
 
 /**
  * Whether the server that wrote `holder` is gone: its pid answers no signal, or, read in the writer's pid namespace on
- * Linux, the pid is a zombie or dead (state Z or X), or the process there now is not the writer (its boot id or start
+ * Linux, the pid is a zombie or dead (state Z or X, no other thread of it left), or the process there now is not the writer (its boot id or start
  * ticks differ from the lock's mark). A lock with no mark (an older Walnut, macOS) gets the zombie read only, in this
  * process's namespace: like the signal check before it, it cannot tell a pid of another namespace (a containerised
  * server on a shared data dir). Anything else, a live pid included, is the writer: the start is refused.
@@ -117,7 +120,9 @@ export function instanceLockHolderGone(holder: Pick<LockPayload, 'pid' | 'mark'>
   if (ns !== undefined && ns !== linuxPidNamespace()) return false
   const st = linuxProcStat(holder.pid)
   if (!st) return false
-  if (st.state === 'Z' || st.state === 'X') return true
+  // A zombie holds nothing only when no other thread of it is left: a main thread that exited while a pool thread is
+  // still inside a call (an fsync after a kill) reads Z too, and that thread can still write (instanceLockHolderState).
+  if ((st.state === 'Z' || st.state === 'X') && (linuxTaskCount(holder.pid) ?? 1) <= 1) return true
   if (start) {
     const now = linuxStartMark(holder.pid)
     if (now !== null && now !== start) return true
@@ -127,7 +132,9 @@ export function instanceLockHolderGone(holder: Pick<LockPayload, 'pid' | 'mark'>
 
 /**
  * How the server that wrote `holder` stands: gone (instanceLockHolderGone), dying (Linux, read in the writer's own
- * namespace: killed or exiting, linuxDying), or running.
+ * namespace: killed or exiting, linuxDying), or running. A lock with no mark (an older Walnut) is read in this
+ * process's namespace, as the zombie read is: a pid that names another namespace's process at worst waits while an
+ * unrelated process here ends, never takes the lock early.
  */
 export function instanceLockHolderState(holder: Pick<LockPayload, 'pid' | 'mark'>, dying: (pid: number) => boolean | null = linuxDying): 'gone' | 'dying' | 'running' {
   if (instanceLockHolderGone(holder)) return 'gone'
@@ -154,9 +161,10 @@ export interface DyingHolderWait {
 /**
  * Before acquireInstanceLock: while the lock's holder is dying (a server killed a moment ago that the kernel is still
  * ending), wait, without blocking the event loop, until it is gone. 'none': no dying holder; 'gone': it went;
- * 'timeout': still dying after maxMs (acquireInstanceLock then refuses, naming it).
+ * 'replaced': another process wrote the lock meanwhile (acquireInstanceLock then decides); 'timeout': still dying after
+ * maxMs (acquireInstanceLock then refuses, naming it). Nothing listens meanwhile: the wait logs every 30 s.
  */
-export async function waitOutDyingLockHolder(o: DyingHolderWait = {}): Promise<'none' | 'gone' | 'timeout'> {
+export async function waitOutDyingLockHolder(o: DyingHolderWait = {}): Promise<'none' | 'gone' | 'replaced' | 'timeout'> {
   const home = o.home ?? WALNUT_HOME
   const state = o.state ?? ((h: LockPayload) => instanceLockHolderState(h))
   const now = o.now ?? Date.now
@@ -164,14 +172,17 @@ export async function waitOutDyingLockHolder(o: DyingHolderWait = {}): Promise<'
   const maxMs = o.maxMs ?? 600_000
   const t0 = now()
   let told = -Infinity
-  let waited = false
+  let dyingPid: number | null = null
   for (;;) {
     const holder = readInstanceLockAt(home)
-    if (!holder || holder.pid === process.pid || state(holder) !== 'dying') return waited ? 'gone' : 'none'
+    if (!holder || holder.pid === process.pid || state(holder) !== 'dying') {
+      if (dyingPid === null) return 'none'
+      return holder && holder.pid !== dyingPid ? 'replaced' : 'gone'
+    }
+    dyingPid ??= holder.pid
     const ms = now() - t0
     if (ms >= maxMs) return 'timeout'
     if (ms - told >= 30_000) { o.onWait?.(holder.pid, ms); told = ms }
-    waited = true
     await sleep(o.everyMs ?? 250)
   }
 }

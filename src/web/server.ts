@@ -1695,7 +1695,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // A duplicate launched by the deploy's launchd job must not be relaunched
       // by KeepAlive every ~11s (2026-09-25: seven hours of it). Only acts when
       // launchd confirms this pid IS the job (core/launchd-self-remove.ts).
-      if (err instanceof InstanceLockError) {
+      // A holder the kernel is still ending is gone soon: its launcher should start this again, not give up.
+      if (err instanceof InstanceLockError && !err.dying) {
         const { removeOwnLaunchdJob } = await import('../core/launchd-self-remove.js')
         await removeOwnLaunchdJob(err.message)
       }

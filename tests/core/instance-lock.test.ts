@@ -125,21 +125,57 @@ describe('instance lock', () => {
     });
 
     // A killed process whose thread is inside a call that must finish (an fsync under heavy disk load) answers its pid
-    // with SIGKILL pending, then exiting, until the call ends: evidence/kill-restart-lock/dstate-4gb.out of the
-    // leader takeover task shows the real /proc lines these mirror.
-    it('a killed holder the kernel is still ending reads as dying: SIGKILL pending, or exiting', () => {
-      const stat = (flags: number) => `123 (bun) D 1 123 123 0 -1 ${flags} 0 0 0 0 1 1 0 0 20 0 1 0 999 0 0`;
-      const status = (sig: string, shd: string) => `Name:\tbun\nState:\tD (disk sleep)\nSigPnd:\t${sig}\nShdPnd:\t${shd}\n`;
-      const read = (st: string, stt: string) => (p: string) => (p.endsWith('/status') ? st : stt);
-      expect(linuxDying(123, read(status('0000000000000100', '0000000000000100'), stat(0x400000)))).toBe(true);
-      expect(linuxDying(123, read(status('0000000000000000', '0000000000000100'), stat(0x400000)))).toBe(true);
-      expect(linuxDying(123, read(status('0000000000000100', '0000000000000000'), stat(0x400000)))).toBe(true);
-      expect(linuxDying(123, read(status('0000000000000000', '0000000000000000'), stat(0x400004)))).toBe(true);
-      // Other signals pending (SIGTERM, SIGCHLD), not exiting: it runs on.
-      expect(linuxDying(123, read(status('0000000000014000', '0000000000004000'), stat(0x400000)))).toBe(false);
-      expect(linuxDying(123, () => null)).toBe(null);
+    // until the call ends: its main thread reads D there, or Z once it exited while a pool thread is still in the call,
+    // with SIGKILL pending, then exiting (evidence/kill-restart-lock/dstate-4gb.out of the leader takeover task, and
+    // its review's rv/mt.js). These fake /proc trees mirror those reads.
+    const stat = (state: string, flags: number) => `123 (bun) ${state} 1 123 123 0 -1 ${flags} 0 0 0 0 1 1 0 0 20 0 1 0 999 0 0`;
+    const status = (state: string, sig: string, shd: string) => `Name:\tbun\nState:\t${state}\nSigPnd:\t${sig}\nShdPnd:\t${shd}\n`;
+    const procOf = (shd: string, tasks: Record<string, { state: string; sig: string; flags: number }>) => ({
+      read: (p: string) => {
+        if (p === '/proc/123/status') return status(tasks['123']?.state ?? 'Z', tasks['123']?.sig ?? '0000000000000000', shd);
+        const m = /^\/proc\/123\/task\/(\d+)\/(status|stat)$/.exec(p);
+        const t = m ? tasks[m[1]!] : undefined;
+        if (!t) return null;
+        return m![2] === 'status' ? status(t.state, t.sig, shd) : stat(t.state, t.flags);
+      },
+      list: (d: string) => (d === '/proc/123/task' ? Object.keys(tasks) : null),
+    });
+    const NONE = '0000000000000000';
+    const KILL = '0000000000000100';
+
+    it('a killed holder the kernel is still ending reads as dying, its main thread in the call or exited before a pool thread', () => {
+      // SIGKILL by kill(2): pending for the process.
+      expect(linuxDying(123, procOf(KILL, { 123: { state: 'D', sig: KILL, flags: 0x400000 } }))).toBe(true);
+      expect(linuxDying(123, procOf(KILL, { 123: { state: 'Z', sig: NONE, flags: 0x400004 }, 124: { state: 'D', sig: KILL, flags: 0x400040 } }))).toBe(true);
+      // An exit_group: every other thread has SIGKILL of its own, the one that called it is exiting.
+      expect(linuxDying(123, procOf(NONE, { 123: { state: 'Z', sig: NONE, flags: 0x400004 }, 124: { state: 'D', sig: KILL, flags: 0x400040 } }))).toBe(true);
+      expect(linuxDying(123, procOf(NONE, { 123: { state: 'D', sig: NONE, flags: 0x400004 } }))).toBe(true);
+      // A main thread that ended alone while another works (pthread_exit), or other signals pending: it runs on.
+      expect(linuxDying(123, procOf(NONE, { 123: { state: 'Z', sig: NONE, flags: 0x400004 }, 124: { state: 'S', sig: NONE, flags: 0x400040 } }))).toBe(false);
+      expect(linuxDying(123, procOf('0000000000004000', { 123: { state: 'S', sig: '0000000000014000', flags: 0x400000 } }))).toBe(false);
+      expect(linuxDying(123, { read: () => null, list: () => null })).toBe(null);
       expect(linuxDying(process.pid)).toBe(false);
       expect(linuxDying(2 ** 30)).toBe(null);
+    });
+
+    it.skipIf(!fs.existsSync('/usr/bin/python3'))('a zombie main thread with another thread still working is not gone: the lock refuses it', async () => {
+      // python's main thread ends by pthread_exit while a second thread sleeps on: /proc reads Z for the process.
+      const py = spawn('python3', ['-c', 'import threading,ctypes,time,os; t=threading.Thread(target=lambda: time.sleep(30)); t.start(); print(os.getpid(), flush=True); ctypes.CDLL(None).pthread_exit(None)'], { stdio: ['ignore', 'pipe', 'ignore'] });
+      kids.push(py);
+      let out = '';
+      py.stdout!.on('data', (b) => { out += String(b); });
+      await until('its pid', () => /^\d+\n/.test(out));
+      const pid = Number(out.trim());
+      await until('its main thread to be a zombie', () => linuxProcStat(pid)?.state === 'Z');
+      expect(fs.readdirSync(`/proc/${pid}/task`).length).toBe(2);
+      expect(instanceLockHolderGone({ pid })).toBe(false);
+      expect(instanceLockHolderGone({ pid, mark: markOf(pid) })).toBe(false);
+      expect(instanceLockHolderState({ pid, mark: markOf(pid) })).toBe('running');
+      lockOf(pid, markOf(pid));
+      expect(() => acquireInstanceLock(3456)).toThrow(InstanceLockError);
+      py.kill('SIGKILL');
+      await until('it to be gone', () => linuxProcStat(pid) === null);
+      expect(() => acquireInstanceLock(3456)).not.toThrow();
     });
 
     it('the holder is gone, dying (read in its own pid namespace) or running', () => {
@@ -221,11 +257,11 @@ describe('a start waits out a dying holder (waitOutDyingLockHolder)', () => {
     expect(() => acquireInstanceLock(3456)).toThrow(InstanceLockError);
   });
 
-  it('a lock another server took meanwhile ends the wait: the lock decides', async () => {
+  it('a lock another server took meanwhile ends the wait as replaced: the lock decides', async () => {
     lock(4242);
     const c = clock();
     const sleep = async (ms: number) => { await c.sleep(ms); lock(5151); };
-    expect(await waitOutDyingLockHolder({ state: (h) => (h.pid === 4242 ? 'dying' : 'running'), now: c.now, sleep })).toBe('gone');
+    expect(await waitOutDyingLockHolder({ state: (h) => (h.pid === 4242 ? 'dying' : 'running'), now: c.now, sleep })).toBe('replaced');
   });
 
   // The class: a start that takes the server's lock refuses while the holder's pid answers. A killed holder the kernel
@@ -241,7 +277,10 @@ describe('a start waits out a dying holder (waitOutDyingLockHolder)', () => {
       const rel = path.relative(path.resolve(root, '..'), f).split(path.sep).join('/');
       if (rel === 'src/core/instance-lock.ts' || rel.startsWith('src/core/leader/permit/')) continue;
       const src = fs.readFileSync(f, 'utf8');
-      if (!/core\/instance-lock(\.js)?['"]|from '\.\/instance-lock(\.js)?'/.test(src)) continue;
+      // Any import of the server's lock, static or dynamic, from any folder (the permit's own lock is another one).
+      if (!src.includes('instance-lock')) continue;
+      const specs = [...src.matchAll(/['"]([^'"\n]*instance-lock(?:\.js)?)['"]/g)].map((m) => m[1]!);
+      if (!specs.some((sp) => !sp.includes('permit/'))) continue;
       const call = src.search(/\bacquireInstanceLock\(/);
       if (call < 0) continue;
       callers.push(rel);
