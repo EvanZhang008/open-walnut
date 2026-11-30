@@ -153,6 +153,22 @@ describe('the turn a hold waits on is the CLI\'s own, never its background work'
     expect(row.status).toBe('pending')
   })
 
+  it('a person\'s card reply (thread-reply.ts sendReplies) to a session Running only for background work goes at once', async () => {
+    // The send exactly as a card reply makes it: his words, row id under the reply prefix, held for the turn's end.
+    await createSessionRecord('c1', 'task-c1', 'proj', '/tmp', { initialProcessStatus: 'running' })
+    const reply = { source: 'ui', taskId: 'task-c1', hinted: true, messageId: 'qm-reply-00000000-0000-4000-8000-000000000001', afterTurn: true } as const
+    running.add('c1')
+    expect((await sendMessageToSession('c1', 'approve', reply)).status).toBe('parked')
+    // The receiver's own turn ends while background commands run on (2026-11-29, task 8d26aaf4).
+    running.delete('c1')
+    backgroundOnly.add('c1')
+    expect(await releaseAfterTurn('c1', { viaEvent: true })).toBe('released')
+    expect(sends).toEqual(['c1'])
+    // A second reply while only background work runs is not held at all.
+    const second = await sendMessageToSession('c1', 'approve again', { ...reply, messageId: 'qm-reply-00000000-0000-4000-8000-000000000002' })
+    expect(second.status).toBe('pending')
+  })
+
   it('the background ledger saying the CLI\'s turn is over releases the row at once, not at the next lap', async () => {
     await startQueueAfterTurn()
     await createSessionRecord('b3', 'task-b3', 'proj', '/tmp', { initialProcessStatus: 'running' })
@@ -255,9 +271,14 @@ const HOLD_FILES: Record<string, string> = {
   'src/providers/host-judged-send.ts': 'hands held rows to the host; a row stays in the durable queue until the host took it (putBack)',
   'src/providers/host-handover.ts': 'reads: parks only the rows that would run',
   'src/providers/host-resume.ts': 'reads: lines waiting include held rows',
+  // Senders that ask for the hold (sendMessageToSession `afterTurn`): their line is a row of the durable queue.
+  'src/core/org/thread-reply.ts': 'sends: a person\'s card reply, held for the receiver\'s turn end (2026-11-29: 10 replies 0.5 to 83 min late behind background work)',
+  'src/core/org/thread-audit-tell.ts': 'sends: a thread audit note, held for the receiver\'s turn end',
+  'src/core/org/thread-audit-outstanding.ts': 'reads: a told note that may still wait in a queue',
+  'src/core/org/thread-audit-store.ts': 'reads: notes that may still wait in a queue',
 }
 
-const MARK = /AFTER_TURN_REASON|queue-after-turn\.js|handed-holds\.js/
+const MARK = /AFTER_TURN_REASON|queue-after-turn\.js|handed-holds\.js|\bafterTurn\b/
 
 async function srcFiles(dir: string): Promise<string[]> {
   const out: string[] = []
