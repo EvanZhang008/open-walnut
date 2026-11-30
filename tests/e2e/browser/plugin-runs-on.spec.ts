@@ -76,7 +76,9 @@ const STATES = {
   many: () => viewOf({ hosts: [cloudBox, homeMac, ...Array.from({ length: 12 }, (_, i) => macNamed(i + 1)), homePc] }),
   /** Two machines whose long names differ only at their end. */
   longName: () => viewOf({ chosen: 'home-mac', hosts: [cloudBox, { ...homeMac, label: LONG_LEFT }, { ...homeMac, key: 'office-mac', label: LONG_RIGHT }, homePc] }),
-  /** 1d: IMAP Mail, which cannot be placed in this version. */
+  /** 1d (phase 2): IMAP Mail picked on home-pc, a machine that never led: it signs in there alone. */
+  imapOwn: () => viewOf({ plugin: { id: 'mail-imap', name: 'IMAP Mail', requires: [], hasBackend: true, hasJobs: false }, chosen: 'home-pc', placedOn: 'home-pc', automaticOn: null, placedOwn: true }),
+  /** A plugin the server refuses to place (a credential that stays on the leader). */
   imap: () => viewOf({ plugin: { id: 'mail-imap', name: 'IMAP Mail', requires: [], hasBackend: true, hasJobs: false }, refusal: 'Its writes to your accounts cannot run on another machine yet', placedOn: null, automaticOn: null }),
 } satisfies Record<string, () => RunsOnView>
 
@@ -662,7 +664,7 @@ test('the hold: the line says where it stays and until when, and the key is name
   await shot(page, group, '1h-signed-in')
 })
 
-test('IMAP Mail cannot be placed: the other machines are greyed with that reason', async ({ page }) => {
+test('a plugin the server refuses to place: the other machines are greyed with that reason', async ({ page }) => {
   await experiment(page, true)
   await fakeRunsOn(page, 'mail-imap', STATES.imap())
   await openApps(page)
@@ -681,6 +683,23 @@ test('IMAP Mail cannot be placed: the other machines are greyed with that reason
   await page.getByTestId('plugin-runs-on-key-mail-imap-menu').screenshot({ path: path.join(SHOTS, '1d-imap-menu-1512.png') })
   await page.keyboard.press('Escape')
   await shot(page, page.getByTestId('plugin-machine-mail-imap'), '1d-imap')
+})
+
+test('IMAP Mail picked on a machine that never led says to sign in there, and offers every fitting machine', async ({ page }) => {
+  await experiment(page, true)
+  await fakeRunsOn(page, 'mail-imap', STATES.imapOwn())
+  await openApps(page)
+  await openPluginDetail(page, 'mail')
+  await page.getByTestId('plugin-part-open-mail-imap').click()
+  await expect(page.getByTestId('plugin-detail')).toHaveAttribute('data-plugin-id', 'mail-imap', { timeout: 30_000 })
+  const key = page.getByTestId('plugin-runs-on-key-mail-imap')
+  await expect(key).toHaveText('home-pc', { timeout: 30_000 })
+  await expect(page.getByTestId('plugin-runs-on-help-mail-imap')).toContainText('Sign in on home-pc')
+  await key.click()
+  for (const host of ['home-mac', 'home-pc']) await expect(page.getByTestId(`plugin-runs-on-key-mail-imap-option-${host}`)).not.toHaveAttribute('aria-disabled', 'true')
+  await page.getByTestId('plugin-runs-on-key-mail-imap-menu').screenshot({ path: path.join(SHOTS, '1d-imap-own-menu-1512.png') })
+  await page.keyboard.press('Escape')
+  await shot(page, page.getByTestId('plugin-machine-mail-imap'), '1d-imap-own')
 })
 
 test('with the experiment off the page is as today: the jobs keep their own row, and on it is the one row', async ({ page }) => {

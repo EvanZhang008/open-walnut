@@ -119,6 +119,39 @@ describe('the replica spec and placed plugin backends', () => {
     expect('pluginBackends' in old.specs[0]!.settings).toBe(false)
   })
 
+  it('own placements (a machine that never led): a separate list, the capability merged, absent when empty, restart only at first and last', async () => {
+    const m = createHostServerManager(deps())
+    const host = replicaHost()
+    await m.connected(host)
+    const runKey = (sp: (typeof host.specs)[number]) => JSON.stringify([sp.walnutId, sp.command, sp.args, sp.cwd, sp.env, sp.log, sp.port, sp.fallback ?? null])
+    for (const own of [['calendar'], ['calendar', 'mail'], []]) {
+      settings = { ...settings, pluginBackendsOwn: own }
+      await m.reconcile('devbox')
+    }
+    expect(host.specs.map((sp) => sp.settings.pluginBackendsOwn ?? null)).toEqual([null, ['calendar'], ['calendar', 'mail'], null])
+    // Own only: the home list is absent, and the capability is there.
+    expect('pluginBackends' in host.specs[1]!.settings).toBe(false)
+    expect(host.specs[1]!.env.WALNUT_CAPABILITIES).toBe('host-local-calls,plugin-backends')
+    const keys = host.specs.map(runKey)
+    expect([keys[0] === keys[1], keys[1] === keys[2], keys[2] === keys[3]]).toEqual([false, true, false])
+    // Empty again: the bytes of before any placement.
+    expect(JSON.stringify(host.specs[3])).toBe(JSON.stringify(host.specs[0]))
+  })
+
+  it('both lists ride one spec; a host whose daemon cannot hand calls over names neither', async () => {
+    settings = { ...settings, pluginBackends: ['calendar'], pluginBackendsOwn: ['mail'] }
+    const m = createHostServerManager(deps())
+    const host = replicaHost()
+    await m.connected(host)
+    expect(host.specs[0]!.settings.pluginBackends).toEqual(['calendar'])
+    expect(host.specs[0]!.settings.pluginBackendsOwn).toEqual(['mail'])
+    const plain = createHostServerManager({ ...deps(), stateFile: path.join(dir, 'plain-own.json') })
+    const old = replicaHost({ replica: false })
+    await plain.connected(old)
+    expect('pluginBackendsOwn' in old.specs[0]!.settings).toBe(false)
+    expect('pluginBackends' in old.specs[0]!.settings).toBe(false)
+  })
+
   it('the merge keeps every name, sorts and deduplicates, and leaves a program with nothing placed as the same object', () => {
     expect(withCapability({ A: '1', WALNUT_CAPABILITIES: 'host-local-calls' }, 'plugin-backends')).toEqual({ A: '1', WALNUT_CAPABILITIES: 'host-local-calls,plugin-backends' })
     expect(withCapability({ WALNUT_CAPABILITIES: 'plugin-backends, host-local-calls' }, 'plugin-backends').WALNUT_CAPABILITIES).toBe('host-local-calls,plugin-backends')

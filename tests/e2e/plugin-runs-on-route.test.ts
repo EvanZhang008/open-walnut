@@ -64,7 +64,7 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     expect(v.options.map((o) => [o.key, o.enabled])).toEqual([['', true], ['home-mac', true], ['home-pc', false]])
     expect(v.options.find((o) => o.key === 'home-pc')?.detail).toBe('Windows: needs macOS')
     // This machine (Linux in the test container) lacks macOS, so Automatic places it on Home Mac, the
-    // machine that led before (backend-runner.ts whereBackendRuns), which does not answer here. No
+    // machine that led before (backend-places.ts whereBackendRuns), which does not answer here. No
     // runner holds it in this test server, so it still runs here, but a Linux machine reads no macOS
     // calendar: it is away, and every view says so (2026-11-30 review, blocker 1). Its own settings
     // (hiding) still save, as this server runs it.
@@ -93,15 +93,31 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     }
   })
 
-  it('IMAP Mail cannot be placed in this version: both other machines are greyed with that reason', async () => {
+  it('IMAP Mail, which needs nothing, can be picked on either machine; a pick of a machine that never led says to sign in there', async () => {
     await writeConfig({ on: true })
     const v = await view('mail-imap')
-    for (const key of ['home-mac', 'home-pc']) {
-      const o = v.options.find((x) => x.key === key)!
-      expect(o.enabled).toBe(false)
-      expect(o.detail).toMatch(/: IMAP Mail runs only where Walnut runs in this version$/)
-    }
+    for (const key of ['home-mac', 'home-pc']) expect(v.options.find((x) => x.key === key)?.enabled, key).toBe(true)
     expect(v.state).toBe('automatic')
+    expect(v.signIn).toBeUndefined()
+    // home-pc never led: its own sign-in starts empty, and nothing is copied to it.
+    expect((await api('PUT', '/api/plugin-runtime/mail-imap/jobs/run-on', { runOn: 'home-pc' })).status).toBe(200)
+    const own = await view('mail-imap')
+    expect(own.state).toBe('chosen')
+    expect(own.signIn).toMatchObject({ host: 'home-pc' })
+    expect(own.signIn?.words).toContain('Sign in on')
+    // The group moves together: mail follows the pick, so the two never run on different machines.
+    expect((await view('mail')).state).toBe('chosen')
+    // home-mac led before: its own handed-over sign-in is read there, so it says nothing to sign in.
+    await writeConfig({ on: true })
+    expect((await api('PUT', '/api/plugin-runtime/mail-imap/jobs/run-on', { runOn: 'home-mac' })).status).toBe(200)
+    expect((await view('mail-imap')).signIn).toBeUndefined()
+  })
+
+  it('the experiment off: no row carries a sign-in word', async () => {
+    await writeConfig({ on: false })
+    const v = await view('mail-imap')
+    expect(v.signIn).toBeUndefined()
+    expect(JSON.stringify(v)).not.toContain('Sign in on')
   })
 
   it('chosen: Home Mac, which is not answering (no host here answers): the row says what this server does meanwhile', async () => {
