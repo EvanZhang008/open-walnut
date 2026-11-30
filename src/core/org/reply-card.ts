@@ -242,9 +242,13 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const { isFollower } = await import('../server-role.js');
     const { replyTagOn } = await import('./reply-card-switch.js');
     if (isFollower() || !(await replyTagOn()) || !asksThreads(task)) return none;
+    // Whether a Stop check of this turn reached Walnut (it holds lines, or still reads them): taken before the wait forgets it.
+    const checked = holdsCards(sessionId);
     await stopCheckDone(sessionId);
     const mine = takeHeld(sessionId, input.now ?? Date.now());
     const read = readCardTags(input.reply);
+    // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
+    if (read.tagged && !checked) log.task.info('reply card lines: no stop check this turn', { taskId: task.id, sessionId, lines: read.cards.length });
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
     const nowFile = await store.readThreads(task.id);
@@ -326,7 +330,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const after = lines.spoke.length ? (await store.readThreads(task.id)).threads : [];
     const named = (id: string) => { const t = after.find((x) => x.id === id); return !!t && !!t.titled && !staleAskTitle(t); };
     noteCarded(task.id, lines.spoke.filter((s) => !asked.has(s.id) && named(s.id)));
-    log.task.info('reply card lines applied', { taskId: task.id, sessionId, lines: cards.length, applied, refused, opened, errors: read.errors, unnamed: read.unnamed });
+    // `named`: every thread the lines named, written or not (`applied` holds only those that changed).
+    log.task.info('reply card lines applied', { taskId: task.id, sessionId, lines: cards.length, applied, refused, opened, errors: read.errors, unnamed: read.unnamed, named: [...new Set(cards.map((c) => c.thread))] });
     return { applied, refused, opened };
   } catch (err) {
     log.task.warn('reply card lines: not applied', { taskId: task.id, sessionId, error: err instanceof Error ? err.message : String(err) });

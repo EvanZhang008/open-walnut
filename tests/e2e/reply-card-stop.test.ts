@@ -448,3 +448,42 @@ describe('the card lines at a turn\'s end', () => {
     expect((await threadOf(paint)).closed).toEqual(closed.closed)
   })
 })
+
+// 2026-11-29: about a hundred turn ends in a day wrote card lines with no Stop check before them (the
+// hook ran out of time on a long transcript), and nothing in the log said so; and the row of a turn's
+// end named only the threads its lines changed, so a line that repeated a thread's state read as no line.
+describe('the turn ends the log can count', () => {
+  it('card lines with no check before the turn\'s end leave one row; the applied row names every thread its lines named', async () => {
+    await setTag(true)
+    fresh()
+    const { log } = await import('../../src/logging/index.js')
+    const info = vi.spyOn(log.task, 'info')
+    const rows = (msg: string) => info.mock.calls.filter((c) => c[0] === msg).map((c) => c[1] as Record<string, unknown>)
+    const GAP = 'reply card lines: no stop check this turn'
+    const APPLIED = 'reply card lines applied'
+    try {
+      const task = await getTask(taskId) as Task
+      // SEEDS waits on his decision: a working line says nothing new of it, so it changes nothing.
+      const reply = `Still with him.\n\n${cardTagLine(SEEDS, 'working')}`
+      // No check this turn (a hook the CLI cut off, an older hook): the gap is logged.
+      const first = await applyReplyCards({ task, sessionId: SID, reply })
+      expect(rows(GAP)).toEqual([{ taskId, sessionId: SID, lines: 1 }])
+      expect(first.applied).not.toContain(SEEDS)
+      expect(rows(APPLIED).at(-1)).toMatchObject({ named: [SEEDS], applied: first.applied })
+      // The same turn with its check before the end: no gap row, the same names.
+      info.mockClear()
+      fresh()
+      await stop(`x\n\n${cardTagLine(SEEDS, 'working')}`)
+      await applyReplyCards({ task, sessionId: SID, reply })
+      expect(rows(GAP)).toEqual([])
+      expect(rows(APPLIED).at(-1)).toMatchObject({ named: [SEEDS] })
+      // A reply with no card line is no gap.
+      info.mockClear()
+      fresh()
+      await applyReplyCards({ task, sessionId: SID, reply: 'Nothing new.' })
+      expect(rows(GAP)).toEqual([])
+    } finally {
+      info.mockRestore()
+    }
+  })
+})

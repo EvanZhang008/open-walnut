@@ -147,7 +147,9 @@ line of its own outside a code block with at most 3 other lines after it; a quot
   warning is logged), and the write still lands when it ends. The same bound caps how long one
   write holds the session's next one (`queueCardWrite`): a write past it is logged and the next goes
   on. In the log, `reply card lines applied`
-  names each turn's lines, `reply card lines: threads kept current` the threads they changed, and
+  names each turn's lines (`named`: every thread they named; `applied`: those written or settled),
+  `reply card lines: no stop check this turn` a turn whose lines came with no Stop check before its
+  end (a hook the CLI cut off, an older hook), `reply card lines: threads kept current` the threads they changed, and
   `status question: threads their card line spoke for are left out` what the question skipped and
   what it still listed. A status answer's own write says how many thread lines it held (`lines`),
   and one that only moved the task's ask to a thread says so, so it is never read as a line.
@@ -292,7 +294,7 @@ Code: `src/lib/card-tag.ts` (the reader and the strip), `src/core/org/reply-card
 `src/core/session-hooks/builtins.ts` (the turn end, in `turnCompleteTriageHook`). Tests: `tests/lib/card-tag.test.ts`, `tests/lib/card-tag-readers-guard.test.ts` (every reader of
 reply text drops the line, a subscriber of the turn-end event too), `tests/core/org/reply-card.test.ts` (each state lands as its status line
 does), `tests/core/org/reply-card-prompt.test.ts`, `tests/core/org/reply-card-carries-guard.test.ts`, `tests/e2e/reply-card-return.test.ts` (his words on a decision's thread, turn d of the live walk), `tests/core/sessions/status-thread-carded.test.ts`,
-`tests/providers/stop-hook-last-lines.test.ts` (the hook's own shell), `tests/e2e/reply-card-line.test.ts`,
+`tests/providers/stop-hook-last-lines.test.ts` (the hook's own shell), `tests/providers/stop-hook-scan-window.test.ts` (the transcript scan's window and time box: the call goes out however long the transcript), `tests/e2e/reply-card-line.test.ts`,
 `tests/e2e/reply-card-stop.test.ts`, `tests/e2e/reply-card-stop-budget.test.ts` (the check beside the
 others, and the request's size), `tests/e2e/reply-card-real-flow.test.ts` (every kind of line
 through the runner's own turn-end event and the question the hook arms, on an isolated server),
