@@ -50,3 +50,19 @@ export function unclearNewChoice(before: string | undefined, after: string): str
   }
   return null;
 }
+
+/**
+ * Why a new choice of a Board write refers to what it does not carry, or null (org/card-whole.ts):
+ * away from the Board its card shows its title and options only. Read by meaning, one call a new
+ * choice; no answer lets it go.
+ */
+export async function notWholeNewChoice(boardTaskId: string, before: string | undefined, after: string): Promise<string | null> {
+  const old = before ? choiceSpecs(before) : {};
+  const { cardNotWholeRefusal } = await import('../org/card-whole.js');
+  for (const [id, spec] of Object.entries(choiceSpecs(after))) {
+    if (Object.hasOwn(old, id) || !spec.title?.trim()) continue;
+    const why = await cardNotWholeRefusal({ title: spec.title, buttons: spec.options.map((o) => ({ label: o.label })) }, 'choice', boardTaskId);
+    if (why) return `Choice "${id}": ${why}`;
+  }
+  return null;
+}

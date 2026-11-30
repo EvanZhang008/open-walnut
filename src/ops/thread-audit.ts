@@ -17,7 +17,7 @@ defineOp({
   name: 'thread_audit',
   title: 'Thread check counts',
   description: 'The thread check (a small model and a few rules read open Threads every few hours; experiment threads_audit): per day, '
-    + 'how many repeat, unasked, stale and thin cards it found, told the node and later saw fixed, and its model calls. '
+    + 'how many repeat, unasked, offcard (refers to what the card does not show), stale and thin cards it found, told the node and later saw fixed, and its model calls. '
     + 'days (default 7), task: one node. run: true with task checks that node now and tells it what is new. '
     + 'duplicates: true with task lists its pairs judged one matter: both cards, what nominated them, the verdict, and merged, told or left with why.',
   input: {

@@ -194,8 +194,11 @@ describe('what is told', () => {
       const f = finding(kind, `th-${'0'.repeat(10)}${i}`)
       return { ...f, thread: { ...f.thread, title: '\u679c'.repeat(120) }, ...(f.other ? { other: { ...f.other, title: '\u679c'.repeat(120), taskTitle: '\u679c'.repeat(120) } } : {}), why: 'w'.repeat(120) }
     }
-    const note = auditNote(AUDIT_KINDS.flatMap((k, i) => [long(k, i), long(k, i + 4)]), false)
-    expect(note.split('\n')).toHaveLength(9)
+    // A note holds at most MAX_FINDINGS: the longest of every kind, two of each.
+    const all = AUDIT_KINDS.flatMap((k, i) => [long(k, i), long(k, i + AUDIT_KINDS.length)])
+    const longest = [...all].sort((a, b) => findingLine(b, false).length - findingLine(a, false).length).slice(0, MAX_FINDINGS)
+    const note = auditNote(longest, false)
+    expect(note.split('\n')).toHaveLength(MAX_FINDINGS + 1)
     expect(note).not.toContain('\u679c'.repeat(46))
     expect(Buffer.byteLength(note)).toBeLessThan(4_000)
   })

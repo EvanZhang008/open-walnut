@@ -19,6 +19,7 @@ import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import { AUDIT_KINDS, TELL_AGAIN_MS, type AuditCard, type AuditFinding, type AuditKind, type PairVerdict } from './thread-audit-rules.js';
 import { DUP_HOWS, DUP_REASONS, DUP_SOURCES, type DupHow, type DupReason, type DupSource } from './thread-dup-words.js';
 import type { MeaningProposal } from './thread-audit-meaning.js';
+import { normalizeWholeMark, type WholeMark } from './thread-audit-whole.js';
 
 export const DAYS_KEPT = 60;
 const DAY_MS = 24 * 3_600_000;
@@ -45,6 +46,8 @@ export interface NodeAudit {
   ride?: { sid: string; keys: string[]; token?: string };
   /** Its last proposal by meaning (thread-audit-meaning.ts): no new call while its cards read the same. */
   proposal?: MeaningProposal;
+  /** Per card waiting on him: whether it carries what it refers to, kept by its signature (thread-audit-whole.ts). */
+  whole?: Record<string, WholeMark>;
   /** When the check last sent a note into the node's session (thread-audit-tell.ts): one with only repeats at most once a WAKE_GAP_MS. */
   wokeAt?: string;
   /**
@@ -118,10 +121,12 @@ export function normalizeAudit(raw: unknown): AuditFile {
   for (const [id, n] of Object.entries(obj<Partial<NodeAudit>>(r.nodes))) {
     const judged: Record<string, JudgedPair> = {};
     for (const [key, j] of Object.entries(obj<unknown>(n?.judged))) { const v = normalizeJudged(j); if (v) judged[key] = v; }
-    const { proposal: rawProposal, judgedDroppedAt: rawDropped, ...rest } = n ?? {};
+    const { proposal: rawProposal, judgedDroppedAt: rawDropped, whole: rawWhole, ...rest } = n ?? {};
     const proposal = normalizeProposal(rawProposal);
     const dropped = isStr(rawDropped) && !Number.isNaN(Date.parse(rawDropped)) ? rawDropped : undefined;
-    nodes[id] = { ...rest, told: obj(n?.told), judged, ...(proposal ? { proposal } : {}), ...(dropped ? { judgedDroppedAt: dropped } : {}) };
+    const whole: Record<string, WholeMark> = {};
+    for (const [key, m] of Object.entries(obj<unknown>(rawWhole))) { const v = normalizeWholeMark(m); if (v) whole[key] = v; }
+    nodes[id] = { ...rest, told: obj(n?.told), judged, ...(proposal ? { proposal } : {}), ...(dropped ? { judgedDroppedAt: dropped } : {}), ...(Object.keys(whole).length ? { whole } : {}) };
   }
   return { version: 1, nodes, days: obj(r.days) };
 }

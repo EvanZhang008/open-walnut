@@ -47,6 +47,11 @@ export async function admitUserKindLetter(input: LetterInput, sender: LetterSend
     log.notif.info('human-inbox: decision letter refused, no user kind named', { senderTaskId: sender.taskId });
     throw new LetterError(verdict.message, 'user_kind', 409);
   }
+  // What the letter refers to is on it (org/card-whole.ts): its subject, body and buttons are all he reads.
+  const { cardNotWholeRefusal, htmlText } = await import('../org/card-whole.js');
+  const body = typeof input.markdown === 'string' ? input.markdown : typeof input.html === 'string' ? htmlText(input.html) : '';
+  const notWhole = await cardNotWholeRefusal({ title: input.subject, question: input.text, summary: body, buttons: choiceShapes(input.actions) }, 'letter', sender.taskId);
+  if (notWhole) throw new LetterError(notWhole, 'not_on_card', 409);
   log.notif.info('human-inbox: decision letter from a node', { senderTaskId: sender.taskId, kind: verdict.kind, why: verdict.why });
   const { walnutLetterLanguage } = await import('./walnut-letters/languages.js');
   const lead = userKindLead(verdict, await walnutLetterLanguage());

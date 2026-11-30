@@ -4,7 +4,8 @@
  * do not"). The explicit ops (threads, letters, task_report_set) ran it already; the doors the
  * workers use did not: their turn-end FOR_USER_ASK lines, an AskUserQuestion prompt, a new Board
  * choice. The last block is the class guard: a new door that hands agent words to the user as an
- * ask, and runs no check, fails it.
+ * ask, and runs no check, fails it; and (2026-11-30, card-whole.ts) one whose card is not read by
+ * meaning for content it refers to and does not show.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -219,6 +220,42 @@ describe('class guard: every door that hands agent words to the user as an ask r
     expect(clarity).toMatch(/showsOnlyItsQuestion\(opts\.shown\)/)
     expect(clarity).toMatch(/shown: opts\.shown \?\? shownBy\(/)
     expect(all.find((a) => a.f === 'core/org/user-kind.ts')!.s).toMatch(/input\.shown \? \{ shown: input\.shown \}/)
+  })
+
+  // 2026-11-30: a card waiting on him referred to three questions that stood only in its opener (card-whole.ts).
+  it('every door that hands him a card also reads it by meaning for content it refers to and does not show', () => {
+    const src = (f: string) => all.find((a) => a.f === f)!.s
+    const argsAt = (s: string, at: number): string => {
+      let depth = 1, i = at
+      while (depth && i < s.length) { if (s[i] === '(') depth++; else if (s[i] === ')') depth--; i++ }
+      return s.slice(at, i - 1)
+    }
+    // The explicit doors: the files that hand userKindVerdict a question. Each reads the card by meaning
+    // where it runs outside a store lock (threads-model.ts is pure: its doors run in threads-store.ts).
+    const READ_IN: Record<string, string> = {
+      'core/org/threads-model.ts': 'core/org/threads-store.ts',
+      'core/sessions/report-set.ts': 'core/sessions/report-set.ts',
+      'core/human-inbox/user-kind-letter.ts': 'core/human-inbox/user-kind-letter.ts',
+    }
+    const doors = all.filter(({ f, s }) => f !== 'core/org/user-kind.ts'
+      && [...s.matchAll(/(?<!function )userKindVerdict\(/g)].some((m) => /\bsubject\b/.test(argsAt(s, m.index! + m[0].length)))).map((a) => a.f).sort()
+    expect(doors, 'a new door hands him a question: read its card with cardNotWholeRefusal (card-whole.ts) and name it here').toEqual(Object.keys(READ_IN).sort())
+    for (const f of new Set(Object.values(READ_IN))) expect(src(f), f).toMatch(/\bcardNotWholeRefusal\(/)
+    // Every dry run of a thread write that hands him a card, or rewords one waiting on him, is read; under the lock only a kept verdict is.
+    const store = src('core/org/threads-store.ts')
+    const dry = [...store.matchAll(/(?:openThread|updateThread)\(await readThreads\(/g)].length
+    expect(dry).toBeGreaterThanOrEqual(3)
+    expect([...store.matchAll(/refuseNotWhole\(taskId, (?:openThread|updateThread)\(await readThreads\(/g)].length).toBe(dry)
+    for (const head of ['export async function openNodeThread(', 'export async function patchThread(']) {
+      const at = store.indexOf(head)
+      expect(at, head).toBeGreaterThan(-1)
+      const body = store.slice(at, store.indexOf('\nexport ', at + head.length))
+      expect(body, head).toMatch(/mutateThreads\([\s\S]*stillWhole\(/)
+    }
+    expect(store).toMatch(/function stillWhole\([\s\S]{0,200}knownNotWhole\(/)
+    // A new Board choice: every caller of the word check reads it by meaning too.
+    for (const { f, s } of all.filter(({ s }) => /(?<!function )\bunclearNewChoice\(/.test(s) && !/export function unclearNewChoice/.test(s))) expect(s, f).toMatch(/\bnotWholeNewChoice\(/)
+    expect(src('core/boards/choice-same-ask.ts')).toMatch(/export async function notWholeNewChoice[\s\S]*cardNotWholeRefusal\(/)
   })
 
   it('no writer makes a card\'s summary out of its question', () => {

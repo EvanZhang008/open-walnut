@@ -113,6 +113,8 @@ const ERROR_CODES: Record<string, string> = {
   credential: 'credential',
   // An info letter the user did not ask for, from a session (info-letter-rule.ts).
   info_not_inbox: 'info_not_inbox',
+  // A decision letter that refers to content it does not carry (org/card-whole.ts).
+  not_on_card: 'not_on_card',
 }
 
 interface LetterErrorLike { code: string; status: number; message: string }

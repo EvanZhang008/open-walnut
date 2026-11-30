@@ -1,11 +1,13 @@
 /**
- * The thread check's one way to the fast model (thread-audit.ts), for each of its three reads:
+ * The thread check's one way to the fast model (thread-audit.ts), for each of its reads:
  *   judge    which candidate pairs are one subject (thread-audit-rules.ts judgeInput);
  *   propose  which of a node's cards may be one matter told in other words (thread-audit-meaning.ts);
  *   merge    the second read of a pair judged one subject: would he lose anything as one card
  *            (thread-audit-merge.ts, experiment threads_auto_merge);
  *   join     at a turn end no Stop check read, whether a thread his message opened for now is the
- *            subject of an open one (thread-for-now.ts, experiment threads_one_matter).
+ *            subject of an open one (thread-for-now.ts, experiment threads_one_matter);
+ *   whole    whether a card that asks him carries everything it refers to (card-whole.ts): at a
+ *            write it waits on, so it brings its own budget of a few seconds.
  * Each read has its own test seam; a read with none makes no call under a test run or while
  * background AI is off (callFastModel refuses there too). A call that fails or times out answers
  * null: the check goes on without it.
@@ -18,7 +20,7 @@ export const THREAD_AUDIT_SOURCE = 'thread-audit';
 /** A read's budget on a direct call (a CLI or a local model gets more: fastCallBudgetMs). */
 const DIRECT_MS = 30_000;
 
-export type AuditRead = 'judge' | 'propose' | 'merge' | 'join';
+export type AuditRead = 'judge' | 'propose' | 'merge' | 'join' | 'whole';
 type Seam = (input: string) => Promise<string>;
 const seams: Partial<Record<AuditRead, Seam>> = {};
 
@@ -36,20 +38,26 @@ export const newMarker = (): string => `<<${crypto.randomBytes(8).toString('hex'
  * One read: its answer's text (null with no answer), whether a call was made, and how long it took.
  * Never throws.
  */
-export async function auditRead(read: AuditRead, c: { system: string; input: string; taskId: string; maxTokens?: number }): Promise<{ text: string | null; called: boolean; ms: number }> {
+export async function auditRead(read: AuditRead, c: { system: string; input: string; taskId: string; maxTokens?: number; directMs?: number; capMs?: number }): Promise<{ text: string | null; called: boolean; ms: number }> {
   const seam = seams[read];
   if (!seam) {
     const [{ ambientTestRun }, { backgroundAiDisabled }] = await Promise.all([import('../test-run.js'), import('../cheap-model.js')]);
     if (ambientTestRun() || backgroundAiDisabled()) return { text: null, called: false, ms: 0 };
   }
   const started = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const text = seam ? await seam(c.input) : (await (await import('../fast-model-call.js')).callFastModel({
-      system: c.system, input: c.input, source: THREAD_AUDIT_SOURCE, taskId: c.taskId, directMs: DIRECT_MS, maxTokens: c.maxTokens ?? 2048,
-    })).text;
+    const call = seam ? seam(c.input) : (async () => (await (await import('../fast-model-call.js')).callFastModel({
+      system: c.system, input: c.input, source: THREAD_AUDIT_SOURCE, taskId: c.taskId, directMs: c.directMs ?? DIRECT_MS, maxTokens: c.maxTokens ?? 2048,
+      ...(c.capMs ? { capMs: c.capMs } : {}),
+    })).text)();
+    // A read a write waits on gives up at its cap on every channel, a test's seam included.
+    const text = c.capMs ? await Promise.race([call, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('the read timed out')), c.capMs); })]) : await call;
     return { text, called: true, ms: Date.now() - started };
   } catch (err) {
     log.task.debug('thread audit: no answer from the model, the check goes on without it', { taskId: c.taskId, read, error: err instanceof Error ? err.message : String(err) });
     return { text: null, called: true, ms: Date.now() - started };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }

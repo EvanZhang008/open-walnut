@@ -7,6 +7,8 @@
  *             small model says which are one subject (thread-audit.ts).
  *   unasked   a summary that asks him to decide (asksHimNow) on a card that is not in needs: he may
  *             never see it is his.
+ *   offcard   a card waiting on him that refers to content not written on it (the questions, the
+ *             list, a page with no path): judged by meaning (thread-audit-whole.ts, card-whole.ts).
  *   stale     new or working with nothing written for a day, or in needs for three days.
  *   thin      a summary he cannot read alone: none on an answered card, one that only points
  *             elsewhere (summaryPointsElsewhere), or a few words.
@@ -25,7 +27,7 @@ import { STATUS_QUESTION } from '../../lib/internal-lines.js';
 import { clause } from '../../utils/format.js';
 import { DUP_SOURCES, type DupSource } from './thread-dup-words.js';
 
-export const AUDIT_KINDS = ['repeat', 'unasked', 'stale', 'thin'] as const;
+export const AUDIT_KINDS = ['repeat', 'unasked', 'offcard', 'stale', 'thin'] as const;
 export type AuditKind = typeof AUDIT_KINDS[number];
 
 const HOUR = 3_600_000;
@@ -331,6 +333,10 @@ export function findingLine(f: AuditFinding, kept: boolean): string {
     }
     case 'unasked':
       return `- unasked: ${t.id} ${q(t.title)}: ${clause(why)}. Hand it to him: thread_update {"id":"${t.id}","state":"needs","options":[...],"user_kind":"...","user_kind_why":"..."}; or write only the result and ask nothing.`;
+    case 'offcard':
+      // His card shows its title, question, summary and buttons only (card-whole.ts).
+      return `- offcard: ${t.id} ${q(t.title)}: it refers to ${clause(why)}, which his card does not show (he sees only its title, question, summary and buttons; `
+        + `never the opener, your chat or other cards). Write it on the card, each item on its own line: thread_update {"id":"${t.id}","reply":"..."}.`;
     case 'stale':
       return `- stale: ${t.id} ${q(t.title)}: ${clause(why)}. Check where it stands, then ${line('answered with the result, waiting if a team has it, or done')}.`;
     case 'thin':

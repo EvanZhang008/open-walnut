@@ -482,7 +482,7 @@ export interface ThreadsFile {
   threads: OrgThread[];
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'own_question';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'own_question' | 'not_on_card';
 
 export class ThreadError extends Error {
   constructor(public code: ThreadErrorCode, public status: number, message: string) {
@@ -1369,6 +1369,12 @@ export function patchHandsToUser(cur: Pick<OrgThread, 'state' | 'closed'>, patch
   return waitsOnUser(target) && (cur.state !== target || (patch.reopen === true && !!cur.closed && target === 'needs'));
 }
 
+/** A node's write that rewords a question already waiting on him (its title, ask, summary or choices), and leaves it waiting. */
+export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed'>, patch: Pick<ThreadPatch, 'state' | 'close' | 'title' | 'ask' | 'reply' | 'options'>): boolean {
+  return cur.state === 'needs' && !cur.closed && !patch.close && (patch.state === undefined || patch.state === 'needs')
+    && (patch.title !== undefined || patch.ask !== undefined || patch.reply !== undefined || patch.options !== undefined);
+}
+
 /**
  * `source`: the writer's own session as Walnut verified it (ThreadTextSource); absent for the user
  * and for a caller Walnut could not place, whose summary then reads as written by an unknown session.
@@ -1427,8 +1433,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // The ask's own words only: never older context, where a sender names its source (user-kind.ts).
     checkHandedToUser(by, { ...patch, options: patch.options ?? cur.options, ...(cur.opener ? {} : { own_words: [patch.ask, patch.reply ?? cur.reply].filter(isStr).join('\n') }) }, [patch.title ?? cur.title, patch.ask, patch.reply].filter(isStr).join('\n'), [cur.reply, cur.opener?.text].filter(isStr).join('\n'),
       threadCardShown({ title: patch.title ?? cur.title, ask: patch.ask ?? cur.ask, summary: decisionSummary, opener: cur.opener?.text, options: patch.options ?? cur.options }));
-  } else if (by !== 'human' && cur.state === 'needs' && !cur.closed && !patch.close && (patch.state === undefined || patch.state === 'needs')
-    && (patch.title !== undefined || patch.ask !== undefined || patch.reply !== undefined || patch.options !== undefined)) {
+  } else if (by !== 'human' && patchRewordsAsk(cur, patch)) {
     // Leaving needs or closing is never held to it. A question already waiting on him, reworded: it
     // must still read on its own (ask-clarity.ts), judged as the card he reads after this write (its
     // stored summary and choices included), so a card stored before the bare-card check is rewritten

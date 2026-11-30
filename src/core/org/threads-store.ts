@@ -20,7 +20,7 @@ import { mergeOneReply, type OneReplyMerge } from './thread-one-reply.js';
 import { isFollower } from '../server-role.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  addMovedMessages, carryHisWords, closeAskOf, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread,
+  addMovedMessages, carryHisWords, closeAskOf, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, patchRewordsAsk, relocateThreadOut, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread,
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type OrgThread, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
 } from './threads-model.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
@@ -34,6 +34,7 @@ import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popu
 import { replyTagNow } from './reply-card-switch.js';
 import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
 import { liveLetter } from './letter-thread-model.js';
+import { cardNotWholeRefusal, knownNotWhole, threadFace, wholeSig } from './card-whole.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
   bus.emit(EventNames.ORG_THREADS_CHANGED, event, ['web-ui'], { source: 'org-threads' });
@@ -298,6 +299,19 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
   return { ...res, node: taskId };
 }
 
+/** A card handed to him, or reworded while it waits, that refers to content not on it: 409 `not_on_card` (card-whole.ts). */
+async function refuseNotWhole(taskId: string, t: OrgThread): Promise<void> {
+  const why = await cardNotWholeRefusal(threadFace(t), 'thread', taskId);
+  if (why) throw new ThreadError('not_on_card', 409, why);
+}
+
+/** Under a store lock: the verdict kept for a card waiting on him as it is now, never a model call. */
+function stillWhole(t: OrgThread): void {
+  if (t.state !== 'needs' || t.closed) return;
+  const why = knownNotWhole(threadFace(t), 'thread');
+  if (why) throw new ThreadError('not_on_card', 409, why);
+}
+
 /** The node opens a thread itself (thread_create): its first post is what reached it. */
 /**
  * A thread a node hands the user is not a second copy of a decision a task in its team already asks
@@ -331,6 +345,8 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
   const at = new Date().toISOString();
   const thread = await mutateThreads(taskId, (cur) => {
     const r = openThread(cur, input, by, at, source);
+    // Under the lock no model is asked: only a verdict kept for the card as it is now (decided above).
+    if (by !== 'human') stillWhole(r.thread);
     return { file: r.file, out: r.thread };
   });
   emit({ taskId, kind: 'opened', threadId: thread.id, opened: 1 });
@@ -353,7 +369,8 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   // The task's other asks: named as replaced, or said to be other decisions (thread-supersede.ts).
   const { refuseOtherOpenAsks, namedElsewhere, namedRefusal } = await import('./thread-supersede.js');
   // The thread's own refusals come first (a missing kind, an unclear card): a dry run on the file as it is.
-  if (needs && by !== 'human') openThread(await readThreads(taskId), input, by, new Date().toISOString(), source);
+  // Then the card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
+  if (needs && by !== 'human') await refuseNotWhole(taskId, openThread(await readThreads(taskId), input, by, new Date().toISOString(), source).thread);
   const replaced = needs ? await refuseOtherOpenAsks(taskId, by, input) : [];
   // An ask it names beyond its own (its lead's card, a card below it): stepped aside there, or refused by name.
   if (!needs && by !== 'human' && input.supersedes?.length) throw new ThreadError('bad_input', 409, namedRefusal(input.supersedes[0]!, 'no_ask'));
@@ -414,9 +431,13 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       await refuseSameAskThread(taskId, rest.ask?.trim() || cur.ask || rest.title?.trim() || cur.title, by, rest, [rest.title ?? cur.title, rest.ask ?? cur.ask, rest.reply ?? cur.reply]);
       // A task around already asks him this subject on a thread of its own: one decision, one card.
       await (await import('./thread-same-subject.js')).refuseSameSubjectAsk(taskId, rest.title?.trim() || cur.title, [...(cur.tasks ?? []), ...(rest.add_tasks ?? [])], by, rest);
-      // Its own refusals first (a missing kind, a return with no word on his message): a dry run.
-      updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source);
+      // Its own refusals first (a missing kind, a return with no word on his message): a dry run,
+      // whose card is then read by meaning (card-whole.ts).
+      await refuseNotWhole(taskId, updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source).thread);
       replaced = await (await import('./thread-supersede.js')).refuseOtherOpenAsks(taskId, by, rest, id);
+    } else if (cur && patchRewordsAsk(cur, rest)) {
+      // A question already waiting on him, reworded: the card he reads after this write, read the same way.
+      await refuseNotWhole(taskId, updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source).thread);
     }
     // The asks it names beyond its own, while this thread waits on him after the write (handed to him
     // now, or already there): stepped aside on their own node, or refused by name (thread-supersede.ts).
@@ -451,6 +472,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const r = held.reading ? ack!.ackKnown(cur, id, at)
       : Object.keys(rest).length || !before ? updateThread(cur, id, rest, by, at, source, unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : undefined) : { file: cur, thread: before };
     let next = r.thread;
+    // The card waiting on him changed under the lock: only a verdict kept for it as it is now (decided above).
+    if (by !== 'human' && !owner && before && wholeSig(threadFace(before)) !== wholeSig(threadFace(next))) stillWhole(next);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at);
     if (owner) next = { ...next, askOwner: owner };
     else if (next.askOwner && (owner === null || !before || !askOwnerKept(before, next))) {

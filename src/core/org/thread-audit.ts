@@ -3,7 +3,8 @@
  * the agent. But we have an extra agent that scans once, maybe Haiku, periodically"). Every
  * AUDIT_EVERY_MS each node that keeps Threads and has open ones is read once, one node at a time:
  * the rules of thread-audit-rules.ts find stale, thin and unasked cards and pick candidate pairs,
- * and ONE fast-model call per node says which pairs are one subject. A fourth source nominates
+ * and ONE fast-model call per node says which pairs are one subject. Its cards waiting on him are
+ * read for content they refer to and do not show (thread-audit-whole.ts, a few calls, kept by signature). A fourth source nominates
  * pairs by meaning (thread-audit-meaning.ts: one more call, only when the node's cards changed).
  * It reports: the node hears what is new in one note, each finding with the call that fixes it,
  * and fixes it itself; with threads_auto_merge on, a pair judged one subject that a second read
@@ -51,6 +52,7 @@ import { judgedEntry, settleOutcomes } from './thread-dup-record.js';
 import { reasonWords } from './thread-dup-words.js';
 import { auditMessage, rideStatus, tell, tellMode, type Delivery } from './thread-audit-tell.js';
 import { bufferPassed, clearBuffers, gatherOpened } from './thread-audit-buffer.js';
+import { wholeFindings } from './thread-audit-whole.js';
 
 export { THREAD_AUDIT_SOURCE, auditMessage };
 const HOUR = 3_600_000;
@@ -163,8 +165,10 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     const tree = await treeOpenThreads(taskId, [...new Set(own.flatMap((t) => t.tasks ?? []))]).catch(() => null);
     const rules = ruleFindings(own, taskId, now);
     const state: NodeAudit = (await readAudit()).nodes[taskId] ?? emptyNode();
-    let calls = 0;
-    let callMs = 0;
+    // Its cards waiting on him that refer to what they do not show: by meaning, each verdict kept by the card's signature.
+    const whole = await wholeFindings(own, taskId, state.whole, now, () => !homeWritesStopped());
+    let calls = whole.calls;
+    let callMs = whole.ms;
     // Pairs by meaning: one call of the pass's budget, only when the node's cards changed since the last proposal.
     const meaning = tree ? await proposeByMeaning(taskId, tree, state.proposal, now, true) : null;
     if (meaning?.called) calls++;
@@ -206,7 +210,8 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     });
     const treeOpen = tree ? new Set(tree.flatMap((b) => b.threads.filter((t) => !t.closed && !t.movedTo).map((t) => t.id))) : null;
     const standing = standingRepeats(state.told, unjudged, new Set(mine.map((t) => t.id)), new Set(own.map((t) => t.id)), treeOpen);
-    const found = [...repeats, ...rules];
+    for (const key of whole.unjudged) standing.add(key);
+    const found = [...repeats, ...whole.findings, ...rules];
     // The last riding note: still in its slot (pending), or gone with no message that carried it (lost, a restart).
     const ride = await rideStatus(state.ride);
     const still = new Set(found.map((f) => f.key));
@@ -230,6 +235,7 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     // The last ride ends once nothing of it waits in its slot and what it lost was told again (or is fixed).
     else if (state.ride && !ride.pending.size && (told.length || ![...ride.lost].some((k) => still.has(k)))) delete settled.node.ride;
     if (meaning?.proposal) settled.node.proposal = meaning.proposal;
+    if (Object.keys(whole.marks).length) settled.node.whole = whole.marks; else delete settled.node.whole;
     // His record: what came of each judged pair (one card, told, or left with why).
     const files = new Map<string, { threads: OrgThread[] }>((tree ?? []).map((b) => [b.task.id, { threads: [...b.threads] }])).set(taskId, { threads: [...mine] });
     settled.node.judged = settleOutcomes(settled.node.judged, { now, node: taskId, current: new Set(same.map(({ c }) => c.key)), told: settled.node.told, merged: step.merged, held: step.held, files });

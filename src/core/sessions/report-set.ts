@@ -164,12 +164,32 @@ export type ReportSetter = { taskId: string; title?: string; sessionId?: string 
 export async function setTaskReport(
   taskId: string, raw: unknown, setter: ReportSetter | null, nowMs = Date.now(),
 ): Promise<{ task: Task; phase: string | null; userSaid?: UserSaid }> {
+  // Read by meaning before any lock (org/card-whole.ts): a person's own line is never asked.
+  if (setter) await refuseReportNotWhole(taskId, raw, nowMs);
   if ((raw as ReportChange | null)?.same_as) {
     const { WALNUT_HOME } = await import('../../constants.js');
     // Two tasks referencing each other must recheck under the same lock, not both pass on stale reads.
     return withFileLock(`${WALNUT_HOME}/cache/decision-owner.json`, () => saveTaskReport(taskId, raw, setter, nowMs));
   }
   return saveTaskReport(taskId, raw, setter, nowMs);
+}
+
+/**
+ * A Needs you a call puts on the user carries what it refers to (org/card-whole.ts): his card shows
+ * the task's title, the ask, ask_more and the buttons, and nothing else. Read once the word checks
+ * pass (a change they refuse is refused by the write itself); no answer from the model lets it go.
+ */
+async function refuseReportNotWhole(taskId: string, raw: unknown, nowMs: number): Promise<void> {
+  if ((raw as ReportChange | null)?.state !== 'needs') return;
+  let shown: StatusReport;
+  try { shown = reportOfChange(raw, 'unknown', undefined, nowMs); } catch { return; }
+  const { getTask } = await import('../task-manager.js');
+  const task = await getTask(taskId).catch(() => null);
+  if (!task) return;
+  const { cardNotWholeRefusal } = await import('../org/card-whole.js');
+  const buttons = choiceShapes(shown.ask_options, shown.ask_kind);
+  const why = await cardNotWholeRefusal({ title: task.title, question: shown.ask, summary: shown.ask_more, buttons }, 'report', task.id);
+  if (why) throw new ReportChangeError(why, 'not_on_card', 409);
 }
 
 async function saveTaskReport(

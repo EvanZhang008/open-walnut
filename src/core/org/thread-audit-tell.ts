@@ -2,7 +2,7 @@
  * How the thread check tells a node what a pass found (thread-audit.ts). Two ways, one note:
  *   - a message into its session (a notification under the source `thread-audit`, as the re-check
  *     sends): it starts a turn of an idle session, and the queue delivers it at the end of a turn
- *     that runs. An unasked decision always goes this way. A repeat goes this way unless the check
+ *     that runs. An unasked decision, and a card waiting on him that refers to what it does not show, always go this way. A repeat goes this way unless the check
  *     already sent the node a note in the last WAKE_GAP_MS (`NodeAudit.wokeAt`): one such message
  *     a node per WAKE_GAP_MS for repeats, so the node sorts its cards out without waiting for the
  *     user to write (2026-11-29, the user, paraphrased: the parent is invoked to process what gathered);
@@ -41,11 +41,12 @@ export function auditMessage(note: string, n: number): string {
 }
 
 /**
- * Whether a note goes into the session: always with an unasked decision (he must see it asked, never
- * late); with repeats only, when the check sent no note within the gap; never with only stale or thin. Pure.
+ * Whether a note goes into the session: always with an unasked decision or a card waiting on him that
+ * refers to what it does not show (he must see it asked, and answerable, never late); with repeats only, when the check sent no note within the gap; never with only stale or thin. Pure.
  */
 export function mayWake(findings: readonly AuditFinding[], wokeAt: string | undefined, now: number, gap = wakeGapMs()): boolean {
-  if (findings.some((f) => f.kind === 'unasked')) return true;
+  // He must see it asked, and be able to answer what he sees: never late.
+  if (findings.some((f) => f.kind === 'unasked' || f.kind === 'offcard')) return true;
   return findings.some((f) => f.kind === 'repeat') && !(wokeAt && now - Date.parse(wokeAt) < gap);
 }
 

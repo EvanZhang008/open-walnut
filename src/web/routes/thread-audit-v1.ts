@@ -3,7 +3,7 @@
  * op thread_audit). Additive.
  *
  *   GET  /api/v1/thread-audit[?days=N][&task=<id>]   { on, days: [{ date, totals, nodes: { [taskId]: counts } }], totals }
- *                                                     counts = { passes, found, reported, fixed (each { repeat, unasked, stale, thin }), calls, callMs };
+ *                                                     counts = { passes, found, reported, fixed (each { repeat, unasked, offcard, stale, thin }), calls, callMs };
  *                                                     newest day first, N days (default 7, at most 60), one node with `task`
  *   POST /api/v1/thread-audit/run { task }            one pass for that node now: { ran, why?, found, told: [{ kind, key, thread, other?, why }],
  *                                                     fixed, delivery, pairs, calls, callMs }; with the switch off { ran: false, why: "off" }

@@ -1273,7 +1273,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
 - Thread check (additive, 2026-11-25, experiment `threads_audit`): `GET /api/v1/thread-audit[?days=N][&task=<id>]`
   answers `{ on, days: [{ date, totals, nodes: { [taskId]: counts } }], totals }`, newest day first
   (N from 1 to 60, default 7), where counts = `{ passes, found, reported, fixed, calls, callMs }` and
-  found, reported and fixed each hold `{ repeat, unasked, stale, thin }`.
+  found, reported and fixed each hold `{ repeat, unasked, offcard, stale, thin }` (`offcard`, 2026-11-30: a card
+  waiting on him that refers to content not written on it; an older server's counts have no such key).
   `POST /api/v1/thread-audit/run { task }` checks one node now and answers `{ ran, why?, found, told,
   fixed, delivery, pairs, calls, callMs }` (`ran: false, why: "off"` with the experiment off; `202
   { running: true }` past 8 s, or sooner when the caller's `x-walnut-answer-by` is sooner: the
