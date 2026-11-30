@@ -136,7 +136,7 @@ describe('every list of options or choices is under a key the rule knows', () =>
   })
 
   it('the keys an ask is stored and answered under are known', () => {
-    for (const key of ['options', 'ask_options', 'askOptions', 'choices', 'acpOptions', 'board_choices']) expect(isChoiceKey(key), key).toBe(true)
+    for (const key of ['options', 'ask_options', 'askOptions', 'choices', 'acpOptions', 'board_choices', 'buttons']) expect(isChoiceKey(key), key).toBe(true)
     for (const key of ['rows', 'messages', 'actions', 'optional', 'optionsNote']) expect(isChoiceKey(key), key).toBe(false)
   })
 })

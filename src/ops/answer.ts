@@ -199,9 +199,10 @@ const keepKey = (key: string): boolean => KEEP_KEYS.has(key) || /(^id$|_id$|Id$|
  * choice the reader never sees offered. 2026-11-30: a keep-or-delete ask read back from task_get with
  * only "keep", its last option cut with the tail of the list. Such a list is never cut in part: its
  * texts may be shortened, and when nothing else is left it is left out whole, which `_cut` names. A
- * long list under such a name is lookup results, cut like any list.
+ * long list under such a name is lookup results, cut like any list. A card's `buttons` are its
+ * options under the name the card shows them by (card-whole.ts CardFace): the same set.
  */
-const CHOICE_KEYS = /(^|_)(options|choices)$|(Options|Choices)$/
+const CHOICE_KEYS = /(^|_)(options|choices|buttons)$|(Options|Choices|Buttons)$/
 export const CHOICES_WHOLE_MAX = 12
 export const isChoiceKey = (key: string): boolean => CHOICE_KEYS.test(key)
 const wholeChoices = (key: unknown, list: readonly unknown[]): boolean => typeof key === 'string' && isChoiceKey(key) && list.length <= CHOICES_WHOLE_MAX
