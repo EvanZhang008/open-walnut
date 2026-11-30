@@ -5,7 +5,7 @@
  * now holds only the rules every session needs before it touches anything, one line each, with
  * a pointer to the file that keeps the full rule.
  *
- * This guard keeps it that way: the file stays under 40,000 bytes, and every docs, skill or test
+ * This guard keeps it that way: the file stays under 16,000 bytes (37,745 on 2026-11-30, about 9,600 tokens in every request), and every docs, skill or test
  * path it points to exists, so a one-line rule never points at nothing.
  */
 import { describe, it, expect } from 'vitest';
@@ -15,7 +15,7 @@ import { ignoredByGit } from './repo-files';
 
 const ROOT = path.resolve(__dirname, '../..');
 const FILE = path.join(ROOT, 'AGENTS.md');
-const MAX_BYTES = 40_000;
+const MAX_BYTES = 16_000;
 
 const WHERE_DETAIL_GOES = [
   'Put detail in the file that owns the area and leave one line with a pointer in AGENTS.md:',
