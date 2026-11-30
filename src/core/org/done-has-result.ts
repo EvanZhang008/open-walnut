@@ -195,7 +195,7 @@ export function doneCardsToRead(taskId: string, threads: readonly ThreadLike[], 
 }
 
 /**
- * What one read came to: a line with a verdict is read once; one with none counts a try. Logs each
+ * What one read came to: a line with a verdict is read once; one with none counts a try when a call was made. Logs each
  * line (`late`: its verdict came after the Stop check stopped waiting, or with no Stop check;
  * `timedOut`: no answer by the cap) and counts the read on the thread check's day row. Answers the
  * verdicts that ask the node. Never throws.
@@ -206,7 +206,8 @@ export function noteDoneRead(taskId: string, cards: readonly DoneCard[], keys: R
     for (const c of cards) {
       const key = keys.get(c.id)!;
       const v = r.verdicts?.get(c.id);
-      if (v) { rememberDoneRead(taskId, c.id, c.summary, v.kind); tries.delete(key); } else tries.set(key, (tries.get(key) ?? 0) + 1);
+      // A read that made no model call (a test run, background AI off) costs no try.
+      if (v) { rememberDoneRead(taskId, c.id, c.summary, v.kind); tries.delete(key); } else if (r.called) tries.set(key, (tries.get(key) ?? 0) + 1);
     }
     while (tries.size > READ_ONCE_MAX) tries.delete(tries.keys().next().value as string);
     const kinds = cards.map((c) => r.verdicts?.get(c.id)?.kind ?? 'none');

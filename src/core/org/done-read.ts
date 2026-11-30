@@ -5,15 +5,18 @@
  *
  *  - The Stop check begins the read (startDoneRead) beside its writes and waits for it up to
  *    DONE_STOP_WAIT_MS from its start (doneInTime): a verdict by then goes back in that turn, as
- *    before (reply-card-stop.ts CARD_STOP_LINES.nothing).
+ *    before (reply-card-stop.ts CARD_STOP_LINES.nothing), and the check says which it sent back
+ *    (sentAtStop; stopCheckEnded when it ended without saying, a throw or a give-up included).
  *  - The read goes on up to its cap (DONE_READ_CAP_MS awake). The turn's end, after it wrote the
  *    cards as given (reply-card.ts applyReplyCards), takes this session's reads (tellDoneLate): a
  *    verdict that asks the node and was not sent back by the Stop check is told through the told
- *    path (reply-card-told.ts refusal.nothing, the Stop check's key), once. Its lines are never held
- *    or hidden by the read, and nothing waits for it: the telling runs on its own.
+ *    path (reply-card-told.ts refusal.nothing, the Stop check's key), once, after the check that
+ *    began the read said what it sent back. Its lines are never held or hidden by the read, and
+ *    nothing waits for it: the telling runs on its own.
  *  - A turn end whose lines no read of the session covers (no Stop check, an older hook) starts
  *    the read itself. One model call per line text: a line already being read is never read twice.
- * Kept in memory, per session, and dropped past twice the cap.
+ * Kept in memory, per session, until a turn's end takes them (two Stop checks in one turn, however
+ * far apart, keep both reads), at most READS_PER_SID reads a session and SIDS_MAX sessions.
  */
 import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 import { doneCardsToRead, doneHasResultOn, doneLineKey, doneReadTimes, judgeDoneCards, noteDoneRead, type DoneVerdict, type LineLike, type ThreadLike } from './done-has-result.js';
@@ -27,29 +30,39 @@ export interface DoneRead {
   startedMs: number;
   /** The Stop check still waits for it: a verdict now is in time, not late. */
   stopWaits: boolean;
-  /** The threads whose verdict the Stop check sent back in its turn. */
+  /** The threads whose verdict the Stop check sent back in its turn (set only where it sends it: sentAtStop). */
   atStop: Set<string>;
+  /** Settles once that check said what it sent back, or ended (at once with no check). */
+  decided: Promise<void>;
+  decide: () => void;
 }
 
 const reads = new Map<string, DoneRead[]>();
+/** The reads each Stop check began, till it ends (a turn's end may have taken them from `reads` by then). */
+const byStop = new WeakMap<object, DoneRead[]>();
 const SIDS_MAX = 500;
+const READS_PER_SID = 16;
+/** How long a turn's end waits, past a read's own answer, for the check that began it to say what it sent back. */
+const DECIDE_WAIT_MS = 5_000;
 
 /**
  * Begin one read of `lines` for session `sid` (none with the switch off, or no line to read: null).
- * `byStop`: the Stop check begins it and waits for it a while. Never throws.
+ * `stop`: the Stop check that begins it (its own object), which waits for it a while. Never throws.
  */
-export async function startDoneRead(taskId: string, sid: string, threads: readonly ThreadLike[], lines: readonly LineLike[], byStop: boolean): Promise<DoneRead | null> {
+export async function startDoneRead(taskId: string, sid: string, threads: readonly ThreadLike[], lines: readonly LineLike[], stop?: object): Promise<DoneRead | null> {
   try {
     if (!(await doneHasResultOn())) return null;
-    const now = Date.now();
-    const mine = (reads.get(sid) ?? []).filter((r) => now - r.startedMs <= 2 * doneReadTimes().capMs);
+    const mine = reads.get(sid) ?? [];
     // A line some read of this session already takes is never read twice.
     const { cards, keys } = doneCardsToRead(taskId, threads, lines, new Set(mine.flatMap((r) => [...r.keys.values()])));
     if (!cards.length) return null;
-    const read: DoneRead = { keys, startedMs: now, stopWaits: byStop, atStop: new Set(), run: Promise.resolve(new Map()) };
+    let decide = () => {};
+    const decided = stop ? new Promise<void>((r) => { decide = r; }) : Promise.resolve();
+    const read: DoneRead = { keys, startedMs: Date.now(), stopWaits: !!stop, atStop: new Set(), run: Promise.resolve(new Map()), decided, decide };
     read.run = judgeDoneCards(taskId, cards).then((r) => noteDoneRead(taskId, cards, keys, r, !read.stopWaits));
     reads.delete(sid);
-    reads.set(sid, [...mine, read]);
+    reads.set(sid, [...mine, read].slice(-READS_PER_SID));
+    if (stop) byStop.set(stop, [...(byStop.get(stop) ?? []), read]);
     if (reads.size > SIDS_MAX) reads.delete(reads.keys().next().value!);
     return read;
   } catch {
@@ -65,14 +78,20 @@ export async function doneInTime(read: DoneRead | null): Promise<Map<string, Don
   const got = await Promise.race([read.run, new Promise<null>((r) => { timer = setAwakeTimeout(() => r(null), Math.max(1, left)).unref(); })]);
   timer?.clear();
   read.stopWaits = false;
-  if (!got) return new Map();
-  for (const id of got.keys()) read.atStop.add(id);
-  return got;
+  return got ?? new Map();
 }
 
-/** The Stop check did not send these back after all (it gave up, or held nothing): the turn's end tells them. */
-export function notSentAtStop(read: DoneRead | null, threads: Iterable<string>): void {
-  if (read) for (const id of threads) read.atStop.delete(id);
+/** The Stop check sent back these threads' verdicts (none: it sent none back); the turn's end tells the rest. */
+export function sentAtStop(read: DoneRead | null, threads: Iterable<string>): void {
+  if (!read) return;
+  for (const id of threads) read.atStop.add(id);
+  read.decide();
+}
+
+/** The Stop check `stop` ended (returned, threw or gave up): its reads it said nothing of are decided as sent nothing. */
+export function stopCheckEnded(stop: object): void {
+  for (const r of byStop.get(stop) ?? []) r.decide();
+  byStop.delete(stop);
 }
 
 /** Late tellings still running, by session (tests wait for them: doneLateSettled). */
@@ -88,14 +107,19 @@ export function tellDoneLate(input: { taskId: string; sessionId: string; threads
   const run = (async () => {
     const { taskId, sessionId, lines } = input;
     // Lines no read of the session covers are read now (no Stop check, an older hook); then this turn takes them all.
-    await startDoneRead(taskId, sessionId, input.threads, lines, false);
+    await startDoneRead(taskId, sessionId, input.threads, lines);
     const all = reads.get(sessionId) ?? [];
     reads.delete(sessionId);
     if (!all.length) return;
     const { refusal, tellRefusals } = await import('./reply-card-told.js');
     const late: Array<ReturnType<typeof refusal.nothing>> = [];
     for (const r of all) {
-      for (const [thread, v] of await r.run) {
+      const verdicts = await r.run;
+      // What its Stop check sent back is known only once it said so (bounded: a check that hangs).
+      let timer: { clear(): void } | undefined;
+      await Promise.race([r.decided, new Promise<void>((ok) => { timer = setAwakeTimeout(ok, DECIDE_WAIT_MS).unref(); })]);
+      timer?.clear();
+      for (const [thread, v] of verdicts) {
         const line = lines.find((c) => c.thread === thread);
         // Told only for the line the turn ended on, as the read read it, and never what the Stop check sent back.
         if (r.atStop.has(thread) || !line?.summary || doneLineKey(taskId, thread, line.summary) !== r.keys.get(thread)) continue;
