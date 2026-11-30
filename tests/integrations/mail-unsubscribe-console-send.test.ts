@@ -33,6 +33,7 @@ import type { DraftRow, SendRow } from '../../src/integrations/mail/store.js';
 import type { UnsubscribeRow } from '../../src/integrations/mail/store-write.js';
 import { MailUnsubscribe, unsubscribeApprovalRef } from '../../src/integrations/mail/unsubscribe.js';
 import { isPermitRefusal, setOutwardDoorChecker } from '../../src/core/leader/switch/doors.js';
+import { replicaWithLeader } from '../helpers/replica-leader-away.js';
 import {
   UNSUBSCRIBE_MAILTO_RECLAIM_MS, UNSUBSCRIBE_RECLAIM_MS,
 } from '../../src/integrations/mail/store-write.js';
@@ -697,5 +698,73 @@ describe('a machine without the write permission sends nothing', () => {
     await one.unsubscribe.run(ACCOUNT, MESSAGE);
     await one.unsubscribe.whenMailtoSendsSettle();
     expect(one.sent).toHaveLength(1);
+  });
+});
+
+/**
+ * A host replica that runs this plugin for its leader (the experiment plugin_backend_on_host): every
+ * account write is counted by the leader first, and while the leader is away the begin is refused with
+ * nothing sent. What a refusal held back must wait for the leader and go once it is back, never sit
+ * for good, be dropped, or count as a failed try. The real approvals, unsubscribe and deferred work run
+ * here; only the link to the leader is a fake (tests/helpers/replica-leader-away.ts).
+ */
+describe('a host replica whose leader is away', () => {
+  it('a send the person pressed is queued, not resumed while the leader is away, and goes out once when it is back', async () => {
+    const one = await openHarness();
+    const draft = await one.drafts.create({
+      accountId: ACCOUNT, to: [{ address: 'friend@example.invalid' }], subject: 'Hello', bodyMarkdown: 'Hi.',
+    });
+    const replica = replicaWithLeader(one.root);
+    try {
+      const queued = await one.approvals.consoleSend(draft.draftId, draft.revision);
+      expect(queued.send).toMatchObject({ state: 'approved' });
+      expect(one.sent).toEqual([]);
+      // Past the grace window, still away: nothing is sent, and the row stays the person's Send.
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 3 * 60_000);
+      expect(await one.approvals.reconcile()).toMatchObject({ resumed: 0 });
+      expect(one.sent).toEqual([]);
+      expect((await sendRows(one)).map((row) => row.state)).toEqual(['approved']);
+      // The leader is back: the next reconcile resumes it, once.
+      replica.leaderBack();
+      expect(await one.approvals.reconcile()).toMatchObject({ resumed: 1 });
+      expect(one.sent).toHaveLength(1);
+      expect((await sendRows(one)).map((row) => row.state)).toEqual(['sent']);
+      await one.approvals.reconcile();
+      expect(one.sent).toHaveLength(1);
+    } finally { replica.uninstall(); }
+  });
+
+  it('an answered unsubscribe letter is released with no failure on the ledger, held, and carried out once when the leader is back', async () => {
+    const one = await openHarness();
+    await one.service.ingestPage(ACCOUNT, [listing({ listUnsubscribe: { https: [`https://${HOST}/u/k9`], oneClick: true, listId: `weekly.${HOST}` } })]);
+    const doors = await import('../../src/core/leader/switch/doors.js');
+    const work = await import('../../src/core/deferred-door-work.js');
+    const outward = await import('../../src/core/plugins/outward-send.js');
+    const replica = replicaWithLeader(one.root);
+    work.armDeferredDoorWork(one.root);
+    vi.spyOn(one.store.write, 'unsubscribeByRef')
+      .mockResolvedValue({ account_id: ACCOUNT, message_id: MESSAGE } as UnsubscribeRow);
+    const unregister = one.unsubscribe.holdAnswersAcrossRestarts();
+    try {
+      // The real ladder: its first rung is refused by the leader's absence before anything is tried.
+      const answered = await outward.runAsPlugin('mail', () => one.unsubscribe.onLetterAnswered({ letterId: 'lt-unsub', actionId: 'unsubscribe' } as never));
+      expect(answered).toBe(true);
+      // Nothing was tried and nothing failed: no ledger row, no reply, the answer is held on disk.
+      expect(await ledgerRow(one)).toBeUndefined();
+      expect(one.letters.reply).not.toHaveBeenCalled();
+      expect((await work.readDeferredDoorWork(one.root)).map((e) => e.payload)).toEqual([{ letterId: 'lt-unsub', actionId: 'unsubscribe' }]);
+      expect(doors.outwardDoorsOpen()).toBe(false);
+      // The leader is back: the held answer is carried out, once, and what was held is gone.
+      const rerun = vi.spyOn(one.unsubscribe, 'run').mockResolvedValue({ status: 'done', method: 'one-click', at: one.clock.at, message: 'Done.' } as never);
+      replica.leaderBack();
+      await vi.waitFor(() => expect(rerun).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(one.letters.reply).toHaveBeenCalledTimes(1));
+      await vi.waitFor(async () => expect(await work.readDeferredDoorWork(one.root)).toEqual([]));
+      expect(await work.replayDeferredDoorWork()).toBe(0);
+    } finally {
+      unregister();
+      work._resetDeferredDoorWorkForTesting();
+      replica.uninstall();
+    }
   });
 });

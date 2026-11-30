@@ -26,7 +26,8 @@
  * `.corrupt-<time>` (logged) and the work goes on from empty.
  *
  * Only a refusal at a door holds anything, and a door refuses only while a permit guards this
- * process (leaderPermitActive()): with the experiment off, or on with no witnesses, nothing here
+ * process (outwardDoorsGuarded(): the leader's permit, or a host replica that sends only through its
+ * leader, whose doors open when that leader answers again): with the experiment off, or on with no witnesses, nothing here
  * reads or writes a file. Nothing holds or replays outside a normal boot (bootMode(): a
  * trial start does no outward work). The permit runtime arms it at boot when the file is there
  * (armDeferredDoorWork), so what the process before held is replayed at the first opening; a hold
@@ -41,7 +42,7 @@ import { log } from '../logging/index.js'
 import { withFileLock } from '../utils/file-lock.js'
 import { writeJsonFile } from '../utils/fs.js'
 import { bootMode } from './boot-policy.js'
-import { DEFERRED_DOOR_WORK_FILE, isPermitRefusal, leaderPermitActive, onceOutwardDoorsOpened, outwardDoorsOpen } from './leader/switch/doors.js'
+import { DEFERRED_DOOR_WORK_FILE, isPermitRefusal, onceOutwardDoorsOpened, outwardDoorsGuarded, outwardDoorsOpen } from './leader/switch/doors.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
 
 export type DeferredDoorWorkKind = 'task-sync:rename' | 'task-sync:mark-moved' | 'task-sync:delete' | 'mail-unsubscribe'
@@ -98,7 +99,7 @@ export function deferredDoorWorkFile(home: string = armedHome ?? WALNUT_HOME): s
 
 /** Holds and replays run only while a permit guards this process, and only on a normal boot. */
 function active(): boolean {
-  return leaderPermitActive() && bootMode() === 'normal'
+  return outwardDoorsGuarded() && bootMode() === 'normal'
 }
 
 function entriesOf(d: unknown): DeferredEntry[] {

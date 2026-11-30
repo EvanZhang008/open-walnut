@@ -23,7 +23,7 @@
  * holdAccountDoorsUntilLeader put on every account door of this process, and it turns on the
  * network guard (plugins/copy-network-guard.ts) for the plugins' own writes.
  */
-import { doorRefusal, installReplicaOutwardSender, type KnownOpState, type OutwardDoorKind, type OutwardSender } from '../core/leader/switch/doors.js'
+import { doorRefusal, installReplicaOutwardSender, notifyOutwardDoorsOpened, type KnownOpState, type OutwardDoorKind, type OutwardSender } from '../core/leader/switch/doors.js'
 import { currentPluginId } from '../core/plugins/outward-send.js'
 import { guardPluginNetworkOnCopy } from '../core/plugins/copy-network-guard.js'
 import { parsePluginSendOpId } from '../lib/plugin-backend-names.js'
@@ -53,6 +53,10 @@ export interface ReplicaLeaderSendsOptions {
   journal?: SendJournal
   /** How often leftovers are looked at again while the leader is away. */
   leftoverRetryMs?: number
+  /** Whether the leader answers now (server-role.ts leaderPresence): the doors are open only then. Absent: always. */
+  leaderAnswers?: () => boolean
+  /** Subscribe to the leader answering again, returning the unsubscribe: what a closed door held back is carried out then. */
+  onLeaderBack?: (back: () => void) => () => void
 }
 
 export function installReplicaLeaderSends(
@@ -153,6 +157,7 @@ export function installReplicaLeaderSends(
   }
 
   const sender: OutwardSender = {
+    open: () => o.leaderAnswers?.() ?? true,
     begin(kind: OutwardDoorKind, opId: string): Promise<void> {
       const who = whose(opId)
       return underOp(opId, () => beginOne(kind, opId, who))
@@ -220,6 +225,8 @@ export function installReplicaLeaderSends(
   }
 
   installReplicaOutwardSender(sender)
+  // The leader answering again opens the doors: sends, moves and unsubscribes a closed door held go now (doors.ts).
+  const stopBack = o.onLeaderBack?.(() => notifyOutwardDoorsOpened())
   // The plugins' own fetch and node:http(s) writes pass no door of their own: the guard sees them.
   guardPluginNetworkOnCopy()
   // What an earlier process of this machine left (a lost answer, a crash mid-send, a report not delivered).
@@ -230,6 +237,7 @@ export function installReplicaLeaderSends(
     uninstall() {
       removed = true
       if (leftoverTimer) { clearTimeout(leftoverTimer); leftoverTimer = null }
+      stopBack?.()
       installReplicaOutwardSender(null)
     },
   }

@@ -23,6 +23,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { notifyOutwardDoorsOpened, setOutwardDoorChecker } from '../../src/core/leader/switch/doors.js'
+import { replicaWithLeader } from '../helpers/replica-leader-away.js'
 import { PluginDatabaseClient } from '../../src/core/plugins/plugin-storage.js'
 import { MailBodyStore } from '../../src/integrations/mail/bodies.js'
 import { MAIL_MIGRATIONS, MailDatabase } from '../../src/integrations/mail/db.js'
@@ -188,6 +189,31 @@ describe('a server without the write permission (leader switch)', () => {
     await rig.mover.runNow()
     expect(rig.archived).toEqual([['INBOX:1:2']])
     expect(await ledger('INBOX:1:2')).toMatchObject({ status: 'moved', attempts: 0, moves: 1 })
+  })
+})
+
+describe('a host replica whose leader is away', () => {
+  it('moves wait with no attempt counted, however long the leader is away, and the mail moves once it is back', async () => {
+    const outward = await import('../../src/core/plugins/outward-send.js')
+    const replica = replicaWithLeader(rig.dir)
+    try {
+      await rig.service.ingestPage(MARINA, [mail(2, T0 + MINUTE)])
+      // Many runs spread over far more than the retry schedule: each is refused before anything is asked.
+      for (let i = 0; i < 8; i++) {
+        await outward.runAsPlugin('mail', () => rig.mover.runNow())
+        rig.clock.now += 10 * MINUTE
+      }
+      expect(rig.archived).toEqual([])
+      expect(await ledger('INBOX:1:2')).toMatchObject({ status: 'queued', attempts: 0 })
+      expect(await rowIds()).toEqual(['INBOX:1:2'])
+
+      const schedule = vi.spyOn(rig.mover, 'schedule')
+      replica.leaderBack()
+      expect(schedule).toHaveBeenCalledWith(0)
+      await outward.runAsPlugin('mail', () => rig.mover.runNow())
+      expect(rig.archived).toEqual([['INBOX:1:2']])
+      expect(await ledger('INBOX:1:2')).toMatchObject({ status: 'moved', attempts: 0, moves: 1 })
+    } finally { replica.uninstall() }
   })
 })
 

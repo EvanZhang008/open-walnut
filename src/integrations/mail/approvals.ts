@@ -35,7 +35,7 @@ import {
   type MailApprovalNote,
 } from '../../core/human-inbox/walnut-letters/mail-approval.js'
 import type { MailService } from './service.js'
-import { accountDoorsGuarded, assertOutwardDoor, isPermitRefusal, leaderPermitActive, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
+import { accountDoorsGuarded, assertOutwardDoor, isPermitRefusal, outwardDoorsGuarded, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
 import { toSendDto } from './sends.js'
 import type { MailSends } from './sends.js'
 import type { AccountRow, DraftRow, MailStore, SendRow } from './store.js'
@@ -444,7 +444,7 @@ export class MailApprovals {
           // `execute` keeps it to one attempt. An approval older than RESUME_APPROVED_MAX_MS is
           // not sent without asking again: it settles failed, nothing sent, and the person may
           // send it again.
-          if (existing.state === 'approved' && leaderPermitActive()) {
+          if (existing.state === 'approved' && outwardDoorsGuarded()) {
             if (!this.resumesApproved(existing)) {
               await this.deps.sends.settleUnsent(existing, RESUME_TOO_OLD)
               outcome.unfrozen += 1
@@ -642,7 +642,7 @@ export class MailApprovals {
    * were) and for an approval under RESUME_APPROVED_MAX_MS old.
    */
   resumesApproved(send: SendRow): boolean {
-    return send.state === 'approved' && leaderPermitActive() && this.now - send.created_at <= RESUME_APPROVED_MAX_MS
+    return send.state === 'approved' && outwardDoorsGuarded() && this.now - send.created_at <= RESUME_APPROVED_MAX_MS
   }
 
   /**

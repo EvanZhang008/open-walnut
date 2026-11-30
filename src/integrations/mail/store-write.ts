@@ -435,6 +435,19 @@ export class MailWriteStore {
   }
 
   /**
+   * Give a claim back when nothing was attempted (the leader was away, so a replica's send was refused
+   * before anything left): the row of that claim, still `in-flight` with the claim's `at`, goes, so the
+   * ledger holds no failure for an attempt that never ran. Returns the number of rows removed.
+   */
+  async releaseUnsubscribe(claim: { accountId: string; messageId: string; claimedAt: number }): Promise<number> {
+    const result = await this.db.run(
+      "DELETE FROM unsubscribes WHERE account_id = ? AND message_id = ? AND status = 'in-flight' AND at = ?",
+      [claim.accountId, claim.messageId, claim.claimedAt],
+    )
+    return result.changes
+  }
+
+  /**
    * Record the outcome, ONLY on the attempt that was claimed.
    *
    * Conditional on `at` and on the row still being `in-flight`, which is the same guard `settleSend`

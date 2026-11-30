@@ -24,7 +24,7 @@
  */
 import type { MailBodyStore } from './bodies.js'
 import { providerIdOf } from './contract.js'
-import { accountDoorsGuarded, assertOutwardDoor, holdUntilDoorsOpen, isPermitRefusal, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
+import { accountDoorsGuarded, assertOutwardDoor, holdUntilDoorsOpen, isPermitRefusal, knownOpState, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
 import { actionSendId, withOutwardSend } from '../../core/plugins/outward-send.js'
 import { MAIL_WRITE_SEND } from './counted-write.js'
 import type { MailProviderRegistry } from './provider-registry.js'
@@ -300,6 +300,9 @@ export class MailFilterMover {
         if (one && typeof one.messageId === 'string') out.set(one.messageId, { ok: one.ok === true, ...(one.reason ? { reason: String(one.reason) } : {}) })
       }
     } catch (error) {
+      // The leader away (a replica's send refused before anything left): not a failed try, so no row
+      // is settled and no attempt counted; runNow holds the rows until the doors open.
+      if (isPermitRefusal(error) && !knownOpState(error)) throw error
       const reason = error instanceof Error ? error.message : String(error)
       for (const row of rows) out.set(row.message_id, { ok: false, reason })
     } finally {

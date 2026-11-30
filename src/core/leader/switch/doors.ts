@@ -23,7 +23,7 @@
  * (2026-11-27: an ephemeral server's Mail page marked real Gmail messages read).
  */
 
-import { heldDoorWords, needsOpIdWords, replicaGuardsAccounts, replicaSender } from './replica-doors.js'
+import { heldDoorWords, needsOpIdWords, replicaGuardsAccounts, replicaSendPathInstalled, replicaSender } from './replica-doors.js'
 
 // A host replica's hold and its path to the leader live in replica-doors.ts; these stay importable from here.
 export { holdAccountDoorsUntilLeader, installReplicaOutwardSender, replicaSendPathInstalled } from './replica-doors.js'
@@ -293,7 +293,17 @@ export function outwardDoorRefusal(kind: OutwardDoorKind, opId: string): string 
  * True when no permit guards this process.
  */
 export function outwardDoorsOpen(): boolean {
-  return query ? query() : true
+  return query ? query() : (replicaSender()?.open?.() ?? true)
+}
+
+/**
+ * Whether the outward doors guard this process: the leader's write permission does, or a host replica's
+ * sends go only through its leader (installReplicaOutwardSender). What a closed door held back is held
+ * and carried out when the doors open (the leader's permit arriving, or a replica's leader answering
+ * again), on both.
+ */
+export function outwardDoorsGuarded(): boolean {
+  return leaderPermitActive() || replicaSendPathInstalled()
 }
 
 /** A permit guards this process and its doors are closed now (a timer holds its due work back). */
@@ -452,6 +462,8 @@ export function closeOutwardDoorsForTrial(purpose: string): void {
  * 'unknown' (left as it is: never sent again, listed for a person).
  */
 export interface OutwardSender {
+  /** A host replica's sender only: whether its leader answers now (a send is counted only then); absent: always. */
+  open?(): boolean
   begin(kind: OutwardDoorKind, opId: string): Promise<void>
   report(opId: string, outcome: 'sent' | 'not-sent' | 'unknown'): void
 }

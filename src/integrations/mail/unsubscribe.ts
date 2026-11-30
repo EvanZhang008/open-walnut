@@ -60,7 +60,7 @@ import {
   type UnsubscribeHttpSeam,
 } from './unsubscribe-http.js'
 import { parseUnsubscribeMailto } from './unsubscribe-mailto.js'
-import { accountDoorsGuarded, assertOutwardDoor, isPermitRefusal, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
+import { accountDoorsGuarded, assertOutwardDoor, isPermitRefusal, knownOpState, replicaSendPathInstalled } from '../../core/leader/switch/doors.js'
 import { actionSendId, withOutwardSend } from '../../core/plugins/outward-send.js'
 import { MAIL_UNSUBSCRIBE_SEND } from './counted-write.js'
 import { holdDurablyUntilDoorsOpen, registerDeferredReplay } from '../../core/deferred-door-work.js'
@@ -387,6 +387,12 @@ export class MailUnsubscribe {
         if (this.now >= deadlineAt) break
       }
     } catch (err) {
+      // A refusal at the door before anything was tried (a replica's leader is away): the claim is given
+      // back with no failure on the ledger, and the caller holds the work until the doors open.
+      if (isPermitRefusal(err) && !knownOpState(err) && trail.length === 0) {
+        await this.deps.store.write.releaseUnsubscribe({ accountId: subject.accountId, messageId: subject.messageId, claimedAt: startedAt }).catch(() => undefined)
+        throw err
+      }
       const detail = err instanceof Error ? err.message : String(err)
       const crashed: UnsubscribeOutcome = {
         status: 'failed',
