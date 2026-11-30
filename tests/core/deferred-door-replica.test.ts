@@ -111,7 +111,12 @@ describe('N6: work held on disk when a replica restarts is replayed when the doo
     vi.useFakeTimers()
     const p = await boot(); last = p
     replicaOf(p.doors, { now: false })
+    // Count what registering starts, not what boot or another module left behind: clear first, then look after the
+    // module's own file read has settled (a timer of anything else is cleared, one the registration starts is counted).
+    vi.clearAllTimers()
     p.work.registerDeferredReplay('mail-unsubscribe', async () => {})
+    await p.work.readDeferredDoorWork()
+    await vi.advanceTimersByTimeAsync(0)
     expect(vi.getTimerCount()).toBe(0)
   })
 })
