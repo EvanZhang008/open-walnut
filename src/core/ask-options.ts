@@ -8,9 +8,9 @@
  * Each entry is a label, or { id?, label, detail?, recommended? }: a label of 1 to 80 characters, an
  * id of letters, digits, `_` or `-` (else `o1`, `o2`...), unique; a line of detail, cut to 200 (one
  * that is no string is dropped: a report's ask_options took none before and never failed on it). How
- * many a place takes is its own rule (2 to ASK_OPTIONS_MAX for a choice). Pure.
+ * many a choice takes is choiceCountHolds (user-status.ts: 1 to ASK_OPTIONS_MAX). Pure.
  */
-import { ASK_OPTIONS_MAX, type AskOption } from './user-status.js';
+import { ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds, type AskOption } from './user-status.js';
 
 export const ASK_OPTION_LABEL_MAX = 80;
 export const ASK_OPTION_DETAIL_MAX = 200;
@@ -38,9 +38,9 @@ export function readAskOptions(raw: unknown, field: string): AskOption[] {
   return options;
 }
 
-/** A choice offers 2 to ASK_OPTIONS_MAX options. Throws AskOptionsError. */
+/** A choice offers ASK_OPTIONS_MIN to ASK_OPTIONS_MAX options. Throws AskOptionsError. */
 export function checkChoiceCount(options: readonly AskOption[], field: string): void {
-  if (options.length < 2 || options.length > ASK_OPTIONS_MAX) throw new AskOptionsError(`${field} takes 2 to ${ASK_OPTIONS_MAX} options`);
+  if (!choiceCountHolds(options.length)) throw new AskOptionsError(`${field} takes ${ASK_OPTIONS_MIN} to ${ASK_OPTIONS_MAX} options`);
 }
 
 /** The recommended ones first, each group in the writer's order. Pure. */
@@ -52,7 +52,7 @@ export function recommendedFirst<T extends { recommended?: boolean }>(options: r
 export function storedOptions(raw: unknown): AskOption[] | undefined {
   try {
     const list = readAskOptions(raw, 'options');
-    return list.length >= 2 && list.length <= ASK_OPTIONS_MAX ? list : undefined;
+    return choiceCountHolds(list.length) ? list : undefined;
   } catch {
     return undefined;
   }

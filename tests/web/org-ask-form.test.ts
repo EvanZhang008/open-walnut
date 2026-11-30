@@ -104,12 +104,14 @@ describe('the answer', () => {
 describe('reading the stored status', () => {
   it('takes a form it can draw and falls back on one it cannot', () => {
     expect(readAskForm({ askForm: { summary: ' Go? ', kind: 'yes_no' } })).toEqual({ summary: 'Go?', kind: 'yes_no' })
-    expect(readAskForm({ askForm: { summary: 'Pick', kind: 'single', options: [{ id: 'a', label: 'A' }] } })).toEqual({ summary: 'Pick', kind: 'text' })
+    // One option is a one-button question; none falls back to text (ask-choice-count.ts).
+    expect(readAskForm({ askForm: { summary: 'Pick', kind: 'single', options: [{ id: 'a', label: 'A' }] } })).toEqual({ summary: 'Pick', kind: 'single', options: [{ id: 'a', label: 'A' }] })
+    expect(readAskForm({ askForm: { summary: 'Pick', kind: 'single', options: [] } })).toEqual({ summary: 'Pick', kind: 'text' })
     expect(readAskForm({ askForm: { summary: '', kind: 'yes_no' } })).toBeUndefined()
     expect(readAskForm({ askForm: { summary: 'x', kind: 'ranking' } })).toBeUndefined()
     expect(readAskForm(undefined)).toBeUndefined()
     // A writer of another version: a More that is not text is left out, a repeated id kept once.
-    expect(readAskForm({ askForm: { summary: 'Pick', more: { x: 1 }, kind: 'single', options: [{ id: 'a', label: 'A' }, { id: 'a', label: 'A again' }] } })).toEqual({ summary: 'Pick', kind: 'text' })
+    expect(readAskForm({ askForm: { summary: 'Pick', more: { x: 1 }, kind: 'single', options: [{ id: 'a', label: 'A' }, { id: 'a', label: 'A again' }] } })).toEqual({ summary: 'Pick', kind: 'single', options: [{ id: 'a', label: 'A' }] })
     expect(readAskForm({ askForm: { summary: 'Pick', kind: 'multi', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'a', label: 'A2' }] } })?.options?.map((o) => o.id)).toEqual(['a', 'b'])
   })
 

@@ -984,7 +984,7 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   waiting_on?, waiting_kind?, next?, ask_kind?, ask_options?, ask_more?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about? }` → `{ task, phase }` sets what the task waits on next from
   outside its turn, recorded with who set it (the caller's task, or `human`); the phase moves as the
   task's own report would (`phase` is the new one, or null). `needs` without an `ask`, or `waiting`
-  without `waiting_on`, a `single` or `multi` `ask_kind` without 2 to 5 `ask_options` (strings, or
+  without `waiting_on`, a `single` or `multi` `ask_kind` without 1 to 5 `ask_options` (a `multi` with one is stored as `single`) (strings, or
   `{ id?, label, recommended? }`), or options on `yes_no` or `text`, is `400 bad_request`; a completed
   task is `409 conflict`; `needs` set by a task (its own, its lead's, a VP's or Main's, not a person's) without `user_kind` and `user_kind_why` is `409 user_kind`. A `needs` a task below it (or an open decision letter in its tree) already asks the user is `409 same_ask` unless `same_ask_reason` says why it differs. A task whose own ask a task below it asks the same (the same content words in order, or the sessions' own `FOR_USER_ASK_SAME`) reads `user_status.state: waiting`, `kind: task`, with `sameAsk { id, title, ask, at, team?, answered? }` naming that task (optional; older clients read the wait); `team` when that task is a teammate beside it (under one top-level task, or in a project one lead or VP leads) that showed the ask first; `answered` once the user wrote to that task after the fold, or a lead, VP or Main answered it there, and it asks no more. A task whose ask a lead, VP or Main answered with `POST /messages` `answers_ask: true` reads `waiting`, `kind: task`, with `answeredFor { by, byTitle, at, ask }` while it asks the same (7 days at most). The task's next own
   report replaces it. Op: `task_report_set` (and `task_update`'s `report`).
@@ -1018,8 +1018,8 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   from its current report: `by` is `self` (its turn-end report), `task:<id>` (its lead, VP or Main
   set it with `PUT /tasks/:id/report`) or `human`. `askForm` `{ summary, kind, more?, options? }`
   (added 2026-10-31) is a session's `needs` in a one-click shape, from the same current report:
-  `kind` is `yes_no` (answer `yes` or `no`, no options), `single` or `multi` (2 to 5 `options`
-  `{ id, label, recommended? }`) or `text`; `summary` is the ask in at most 120 characters, `more`
+  `kind` is `yes_no` (answer `yes` or `no`, no options), `single` or `multi` (1 to 5 `options`
+  `{ id, label, recommended? }`; one alone since 2026-11-30, a one-button ask, always as `single`) or `text`; `summary` is the ask in at most 120 characters, `more`
   its detail (at most 2000). `ask` stays the plain text for clients that do not read it. An answer
   goes into the task's session as one message, `Answer to "<summary>": <labels picked>. <own words>`
   (`askAnswerText` in src/core/user-status.ts). The server derives it (src/core/user-status.ts) and

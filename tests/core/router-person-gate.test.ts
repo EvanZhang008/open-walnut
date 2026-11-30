@@ -86,7 +86,7 @@ describe('a letter is a whole question card', () => {
     ['a date that is no date', { deadline: 'Friday' }],
     ['no reason only the person can act', { onlyPerson: 'Only them.' }],
     ['no question', { ask: '' }],
-    ['one option', { options: [{ label: 'OK' }] }],
+    ['no option', { options: [] }],
     ['five options', { options: ['a', 'b', 'c', 'd', 'e'].map((label) => ({ label })) }],
   ])('is left in Mail with %s', (_name, change) => {
     expect(personLetterVerdict({ subject: 'Quote request', reason: 'The harbour office needs it', ...CARD, ...change }, NOW))

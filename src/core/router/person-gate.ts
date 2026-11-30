@@ -17,6 +17,7 @@
  * service.ts routeItem calls this before any letter; tests/core/router-person-gate.test.ts keeps
  * every letter path of the router and the mail intake behind it.
  */
+import { choiceCountHolds } from '../ask-choice-count.js';
 
 export type WithheldKind = 'code' | 'account_security' | 'bill' | 'promotion' | 'calendar' | 'not_a_question';
 
@@ -33,7 +34,7 @@ export interface PersonLetterInput {
   onlyPerson?: string;
   /** The one question put to them. */
   ask?: string;
-  /** Two to four answers, the router's pick first. */
+  /** One to four answers, the router's pick first. */
   options?: PersonOption[];
 }
 
@@ -128,6 +129,8 @@ export function neverForPerson(item: readonly (string | undefined)[], router: re
 const DAY = 24 * 60 * 60 * 1000;
 /** How far ahead a deadline may be: anything later is not urgent enough to interrupt for. */
 export const PERSON_DEADLINE_MAX_DAYS = 60;
+/** A router's question card offers one to four answers (one alone when it has one answer). */
+export const ROUTER_OPTIONS_MAX = 4;
 
 /** A YYYY-MM-DD deadline from today to PERSON_DEADLINE_MAX_DAYS ahead, or undefined. */
 export function validDeadline(value: string | undefined, now = Date.now()): string | undefined {
@@ -151,7 +154,7 @@ export function personLetterVerdict(input: PersonLetterInput, now = Date.now()):
   const options = (input.options ?? [])
     .map((one) => ({ label: one.label?.replace(/\s+/g, ' ').trim() ?? '', ...(one.description?.trim() ? { description: one.description.trim().slice(0, 300) } : {}) }))
     .filter((one) => one.label);
-  if (!deadline || onlyPerson.length < 20 || !ask || ask.length > 160 || options.length < 2 || options.length > 4) {
+  if (!deadline || onlyPerson.length < 20 || !ask || ask.length > 160 || !choiceCountHolds(options.length, ROUTER_OPTIONS_MAX)) {
     return { send: false, kind: 'not_a_question', why: WITHHELD_WORDS.not_a_question };
   }
   return { send: true, card: { ask, deadline, onlyPerson: onlyPerson.slice(0, 500), options: options.map((one) => ({ ...one, label: one.label.slice(0, 60) })) } };

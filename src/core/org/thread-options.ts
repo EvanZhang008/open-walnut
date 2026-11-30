@@ -6,7 +6,7 @@
  * when I do not need to make any choice").
  *
  * `options` on a thread (OrgThread.options) are read by the one reader of a choice's options
- * (ask-options.ts, the report's ask_options too): 2 to ASK_OPTIONS_MAX, kept only while the thread
+ * (ask-options.ts, the report's ask_options too): 1 to ASK_OPTIONS_MAX, kept only while the thread
  * is in needs. A needs write by an agent whose summary asks him to choose (a word of choosing) among
  * lettered or numbered choices ("A:", "B:", "1.", "2.", or the full-width colon forms) with no
  * options is refused (listsChoices), so a
@@ -16,7 +16,7 @@
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkChoiceCount, readAskOptions } from '../ask-options.js';
 
-/** A thread's options from a write: none for absent or [], else 2 to ASK_OPTIONS_MAX. Throws AskOptionsError. */
+/** A thread's options from a write: none for absent or [], else 1 to ASK_OPTIONS_MAX. Throws AskOptionsError. */
 export function threadOptionsOf(raw: unknown): AskOption[] {
   const list = readAskOptions(raw, 'options');
   if (list.length) checkChoiceCount(list, 'options');
@@ -47,7 +47,7 @@ export function listsChoices(text: string | null | undefined): boolean {
 
 /** The refusal's words: what to pass instead. */
 export const NEEDS_OPTIONS_MESSAGE = 'This thread asks him to pick among choices (A: ..., B: ... or 1. ..., 2. ...) with no options: '
-  + 'pass them as options [{ "label": "...", "detail": "...", "recommended": true }, ...], 2 to 5, the recommended one first, so he answers with one click.';
+  + 'pass them as options [{ "label": "...", "detail": "...", "recommended": true }, ...], 1 to 5, the recommended one first, so he answers with one click.';
 
 /** The needs write lists choices in `words` and carries no options: refuse it. Throws AskOptionsError. */
 export function checkNeedsOptions(words: readonly (string | undefined)[], options: readonly AskOption[] | undefined): void {

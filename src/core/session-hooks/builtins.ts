@@ -17,6 +17,7 @@ import { cutEnd } from '../text-cut.js';
 import { NOT_THE_USERS_DECISION, USER_KINDS, USER_KIND_WORDS, userKindFromLine } from '../org/user-kind.js';
 import type { SessionRecord, Task } from '../types.js';
 import type { StatusReport, TaskBrief, WaitKind } from '../user-status.js';
+import { choiceCountHolds } from '../ask-choice-count.js';
 import type { SubtaskNoticeKind } from '../sessions/subtask-notices.js';
 import type {
   SessionHookDefinition,
@@ -403,7 +404,7 @@ FOR_USER_STATE: one of needs-you | working | waiting | done. First: when this tu
 FOR_USER_ASK: needs-you only: the one thing the user must decide or do, as a question or an instruction ("Approve testing on your real iPhone?"). Never a step for your lead or another task (merge, land, deploy, review it): that is waiting, with FOR_USER_WAITING_ON lead: or task:. Otherwise none. Never a question your lead, a VP or Main already decided for the user (in a message to you, or what you recorded of it): act on that decision instead. Check first that it is still needed: the user may have done it outside Walnut (a sign-in in a terminal, a tap on the phone), and a stale ask is read to them as fact. When a script can tell it is done (a login works, a file appears, a review lands), arm a trigger on it (trigger_create, wait:false) so the ask clears the moment it is; Walnut also asks you to check it again every few hours. Write it to read on its own to someone who never saw this task (at most 120 characters): what the thing is and what you recommend, never "here", "this" or "this plan" alone; so they can answer with one click whenever that can work.
 FOR_USER_ASK_OWN: needs-you with an ask only: which of the user's own kinds the ask is, then why in a few words, as "kind: why" ("spending: it buys a paid plan for the team"). The kind is one of ${USER_KINDS.join(' | ')}: ${Object.entries(USER_KIND_WORDS).map(([k, w]) => `${k} is ${w}`).join('; ')}. ${NOT_THE_USERS_DECISION} Never ask the user to look at, open or check something you can check yourself: do that, then report the result. With no kind of the user's own, Walnut drops the ask and reads the turn as a report to your lead, so write none rather than a weak kind.
 FOR_USER_ASK_KIND: needs-you only: how the user answers: single | multi | text. Prefer a choice (single: pick one; multi: pick several), over text; text only when no short list of answers fits. Never yes-no: its [Yes] [No] keys do not say what a click does, so Walnut sends it back; ask it as single with options naming each result. Otherwise none.
-FOR_USER_ASK_OPTIONS: single or multi only: 2 to 5 options worth choosing, separated by " | ", each a few words naming its result ("Ship it under All devices", never "OK" or "Go"); put "(recommended)" after the one you recommend. No filler options (no "Other", no "Something else": the user can always write their own words). Otherwise none.
+FOR_USER_ASK_OPTIONS: single or multi only: 1 to 5 options worth choosing (one alone when it has one answer, as "I am ready"), separated by " | ", each a few words naming its result ("Ship it under All devices", never "OK" or "Go"); put "(recommended)" after the one you recommend. No filler options (no "Other", no "Something else": the user can always write their own words). Otherwise none.
 FOR_USER_ASK_MORE: needs-you only, optional: the detail behind the ask that the summary leaves out (why it matters, what each option does), a few short sentences, with every code review, ticket, pull request or document it names as its full URL the user can click, and a screenshot or design page by absolute path when it is about where or how something looks; a picture goes only after a reviewer on another model scored it: add "Reviewed: <model>, function N/10, experience N/10, interface N/10". Otherwise none.
 FOR_USER_WAITING_ON: waiting only: <outside | task | lead | machine | own>: on what exactly ("outside: the code review", "outside: the release team's pipeline", "task: the Bun migration lead's commit", "machine: 20 GB of free disk"). own: is your own build, test run, CI run, deploy or land, which the user reads as working ("own: the build of my change"). A wait on the user is needs-you, not here. Walnut parks the task only for one of these; anything else puts it back on the user's list. Otherwise none.
 FOR_USER_NOW: where the work stands now.
@@ -598,7 +599,9 @@ function readAskShape(report: string, read: (label: string) => string | undefine
       label = label.replace(/\s*\(recommended\)\s*/ig, ' ').trim();
       return label ? { id: `o${i + 1}`, label: label.slice(0, cutEnd(label, 80)), ...(recommended ? { recommended: true } : {}) } : null;
     }).filter((o): o is NonNullable<typeof o> => !!o).slice(0, 5);
-    if (options.length >= 2) out.ask_options = options;
+    if (choiceCountHolds(options.length)) out.ask_options = options;
+    // One option to pick several from is the only button: a single choice.
+    if (kind === 'multi' && options.length === 1) out.ask_kind = 'single';
   }
   const more = extractField(report, 'FOR_USER_ASK_MORE').replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (more && !/^(none|n\/a|unchanged)\b\.?$/i.test(more)) out.ask_more = more.slice(0, cutEnd(more, 2000));

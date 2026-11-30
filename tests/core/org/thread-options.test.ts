@@ -5,7 +5,7 @@
  * can I not just click it?").
  *
  * The one reader of a choice's options (the report's ask_options too), the thread's own rules
- * (2 to 5, only in needs, gone when it leaves needs), and the guard: an agent's needs write whose
+ * (1 to 5, only in needs, gone when it leaves needs), and the guard: an agent's needs write whose
  * words list lettered or numbered choices with no options is refused 409 needs_options.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
@@ -51,10 +51,10 @@ describe('the one reader of a choice\'s options', () => {
     expect(readAskOptions([{ label: 'One', detail: 3 }], 'options')).toEqual([{ id: 'o1', label: 'One' }])
   })
 
-  it('a thread takes 2 to 5, or none', () => {
+  it('a thread takes 1 to 5, or none', () => {
     expect(threadOptionsOf([])).toEqual([])
-    expect(() => threadOptionsOf(['Only one'])).toThrow(/2 to 5/)
-    expect(() => threadOptionsOf(['1', '2', '3', '4', '5', '6'])).toThrow(/2 to 5/)
+    expect(threadOptionsOf(['I am ready'])).toEqual([{ id: 'o1', label: 'I am ready' }])
+    expect(() => threadOptionsOf(['1', '2', '3', '4', '5', '6'])).toThrow(/1 to 5/)
     expect(threadOptionsOf(AB)).toHaveLength(2)
   })
 

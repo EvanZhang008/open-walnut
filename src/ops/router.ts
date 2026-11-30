@@ -3,6 +3,8 @@ import { defineOp } from './registry.js';
 import { clipText } from './doc-page.js';
 import { LIST_MAX } from '../lib/zod-rules.js';
 import { ROUTER_OWNER_NOTE } from '../core/router/decision-rules.js';
+import { ROUTER_OPTIONS_MAX } from '../core/router/person-gate.js';
+import { ASK_OPTIONS_MIN } from '../core/ask-choice-count.js';
 import { frameRouterContext, unframeRouterContext } from '../core/router/context-frame.js';
 
 const source = z.object({ kind: z.enum(['mail', 'slack', 'wechat']), account: z.string().min(1).max(320), message: z.string().min(1).max(1000), version: z.string().min(1).max(200).optional() });
@@ -131,8 +133,8 @@ defineOp({
     ask: z.string().max(160).optional().describe('for_user: the one question the person answers, in their words (e.g. "Sign the dock lease renewal before it lapses on Nov 22?")'),
     deadline: z.string().optional().describe('for_user: the day by which only they can act, YYYY-MM-DD, at most 60 days ahead'),
     only_person: z.string().max(500).optional().describe('for_user: why only the person can do it, and why it reaches them nowhere else'),
-    options: z.array(z.object({ label: z.string().min(1).max(60), description: z.string().max(300).optional() })).min(2).max(4).optional()
-      .describe('for_user: two to four answers, your pick first (e.g. "I will do it today", "Not needed"). Their answer comes back to you; take no further step on it'),
+    options: z.array(z.object({ label: z.string().min(1).max(60), description: z.string().max(300).optional() })).min(ASK_OPTIONS_MIN).max(ROUTER_OPTIONS_MAX).optional()
+      .describe('for_user: one to four answers, your pick first (e.g. "I will do it today", "Not needed"; one alone when it has one answer). Their answer comes back to you; take no further step on it'),
     retry: z.boolean().optional().describe('Retry only the same target whose earlier delivery was refused'),
   },
   bind: { method: 'POST', path: '/router/route' },

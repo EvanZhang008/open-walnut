@@ -11,7 +11,7 @@
 import type { Task } from '../types.js';
 import { userKindVerdict } from '../org/user-kind.js';
 import { choiceLabels, choiceShapes } from '../org/ask-clarity.js';
-import { ASK_KINDS, ASK_MORE_MAX, ASK_OPTIONS_MAX, type AskKind, type AskOption, type StatusLineBy, type StatusReport, type WaitKind } from '../user-status.js';
+import { ASK_KINDS, ASK_MORE_MAX, ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds, type AskKind, type AskOption, type StatusLineBy, type StatusReport, type WaitKind } from '../user-status.js';
 import { AskOptionsError, readAskOptions } from '../ask-options.js';
 import { askSinceStamp, needsSinceOf, settleCheck, type UserSaid } from './user-spoke.js';
 import { stampSaidDecision } from '../ask-decision.js';
@@ -124,10 +124,11 @@ function saidDecisionOf(c: Record<string, unknown>): Pick<StatusReport, 'ask_id'
   return { ...(typeof id === 'string' && id.trim() ? { ask_id: id.trim() } : {}), ...(fact ? { ask_new: fact } : {}) };
 }
 
-/** The ask's answer shape from a change, checked: a choice takes 2 to ASK_OPTIONS_MAX options, yes_no and text none. */
+/** The ask's answer shape from a change, checked: a choice takes 1 to ASK_OPTIONS_MAX options (choiceCountHolds; a
+ *  multi with one is a single: one button), yes_no and text none. */
 function askShapeOf(c: Record<string, unknown>): Pick<StatusReport, 'ask_kind' | 'ask_options' | 'ask_more'> {
-  const kind = c.ask_kind;
-  if (kind !== undefined && !(typeof kind === 'string' && (ASK_KINDS as readonly string[]).includes(kind))) {
+  const given = c.ask_kind;
+  if (given !== undefined && !(typeof given === 'string' && (ASK_KINDS as readonly string[]).includes(given))) {
     throw new ReportChangeError(`report.ask_kind must be one of: ${ASK_KINDS.join(', ')}`);
   }
   let options: AskOption[];
@@ -136,10 +137,12 @@ function askShapeOf(c: Record<string, unknown>): Pick<StatusReport, 'ask_kind' |
     if (err instanceof AskOptionsError) throw new ReportChangeError(err.message);
     throw err;
   }
-  const choice = kind === 'single' || kind === 'multi';
-  if (choice && (options.length < 2 || options.length > ASK_OPTIONS_MAX)) {
-    throw new ReportChangeError(`report.ask_kind ${kind} takes 2 to ${ASK_OPTIONS_MAX} ask_options`);
+  const choice = given === 'single' || given === 'multi';
+  if (choice && !choiceCountHolds(options.length)) {
+    throw new ReportChangeError(`report.ask_kind ${given} takes ${ASK_OPTIONS_MIN} to ${ASK_OPTIONS_MAX} ask_options`);
   }
+  // Several to pick from with one: that one is the only button, a single choice.
+  const kind = given === 'multi' && options.length === 1 ? 'single' : given;
   if (!choice && options.length) throw new ReportChangeError('report.ask_options go only with ask_kind single or multi');
   const more = c.ask_more;
   if (more !== undefined && more !== null && typeof more !== 'string') throw new ReportChangeError('report.ask_more is a string');

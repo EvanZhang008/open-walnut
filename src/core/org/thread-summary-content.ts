@@ -10,6 +10,7 @@
  * The rule in words is the status question's line format (sessions/status-threads.ts keptBlock) and these refusals: every
  * node's prompt is at its budget, and a rule the code enforces needs no line there. Pure.
  */
+import { choiceCountHolds } from '../ask-choice-count.js';
 
 /** Phrases that only point at an answer given somewhere else (Chinese and English). */
 const POINTERS: readonly RegExp[] = [
@@ -177,12 +178,12 @@ export const ELSEWHERE_RULES: readonly ElsewhereRule[] = [
 const DECISION_WORD = /\u51b3\u5b9a|\u5b9a\u593a|\u62cd\u677f|\u9009|\u6311|\u786e\u8ba4|\u6279|\u540c\u610f|\u7b54\u590d|\b(?:decid\w*|decision|pick\w*|choos\w*|choice|chose|approv\w*|confirm\w*|options?|sign[- ]?off|your\s+call)\b/i;
 const SENTENCE_END = /[\u3002\uff01\uff1f\uff1b!?;\n]|\.(?!\d)/;
 
-/** The card carries its own choices: two or more options (a thread's `options`, or a write's, read before it is checked). */
-export const holdsChoices = (options: unknown): boolean => Array.isArray(options) && options.length >= 2;
+/** The card carries its own choices: its options, one or more (a thread's `options`, or a write's, read before it is checked). */
+export const holdsChoices = (options: unknown): boolean => Array.isArray(options) && choiceCountHolds(options.length);
 
 /**
  * The card sends him to another card for what it asks. `holdsChoices`: the card carries its own
- * choices (two or more options), so only a rule that NAMES another card applies: with its choices
+ * choices (one or more options), so only a rule that NAMES another card applies: with its choices
  * on it, "put the choices on this card" is advice it already took. Pure.
  */
 export function sendsHimElsewhere(text: string | null | undefined, holdsChoices = false): boolean {

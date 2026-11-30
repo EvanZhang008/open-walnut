@@ -73,7 +73,7 @@ const TAG_BODY = 'Your reply holds no other list of threads and no word of what 
   + 'merge="th-..." alone joins a thread to that open one (words="his words" too when he asked to combine them). When he '
   + 'asks you to close a thread or says it is done or no longer wanted, its line is state="done" words="his words, exactly". '
   + 'A decision he must make is state="needs" ask="what he decides" '
-  + 'summary="what it is, your pick and why, each choice, the page\'s path" options="Larch; Oak" (2 to 5, the one you recommend '
+  + 'summary="what it is, your pick and why, each choice, the page\'s path" options="Larch; Oak" (1 to 5, the one you recommend '
   + 'first) kind="<its user_kind>" why="<what makes it that kind>". A quote '
   + 'inside a value is &quot;. A card line shown as an example goes in backticks or a code block. A line Walnut cannot read or '
   + 'write comes back to you before the turn ends. ';
@@ -129,7 +129,7 @@ const ONE_TAG_CARD = `Answer him in the chat and end the reply with one hidden l
   + 'seen="yes" only where he reacted to your earlier answer in his own words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). '
   + 'When he asks to close a thread or says it is done: state="done" words="<his words, exactly>". '
   + 'A decision he must make: state="needs" ask="<what he decides>" summary="<what it is, your pick and why, the page\'s path>" '
-  + 'options="Larch; Oak" (2 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". '
+  + 'options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". '
   + 'Your words say nothing about threads or what you did to one (a split, a merge) unless he asks: his cards show it. '
   + 'Write each line bare, never in backticks unless it is an example for him. '
   + 'Walnut sends back, before the turn ends, any line it cannot read or write. '
@@ -193,7 +193,7 @@ export const THREAD_ONE_PLACE_KEPT_RULE =
  * prompt (its budget, prompt-blocks-guard.test.ts): the thread ops carry it, and the refusal teaches it.
  */
 export const THREADS_OPTIONS_RULE =
-  'A thread in needs that asks him to pick among choices carries them as options (thread_update or thread_create: 2 to 5, '
+  'A thread in needs that asks him to pick among choices carries them as options (thread_update or thread_create: 1 to 5, '
   + 'each a short label and a line of detail, the recommended one first with recommended: true). With his one-card setting on '
   + '(threads_one_card) his card shows them as buttons, his click is his answer, filed in the thread, and Walnut refuses a needs write '
   + 'whose words list choices (A:, B:, 1., 2.) without options. '

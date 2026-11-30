@@ -457,7 +457,7 @@ export interface OrgThread {
   ackPlaced?: AckPlaced;
   /** The task's own ask (its report's FOR_USER_ASK) lives on this thread: it reads needs while the task asks it (thread-report-ask.ts). */
   reportAsk?: ThreadReportAsk;
-  /** In needs: the choices he picks from with one click, 2 to ASK_OPTIONS_MAX (thread-options.ts); gone when it leaves needs. */
+  /** In needs: the choices he picks from with one click, 1 to ASK_OPTIONS_MAX (thread-options.ts); gone when it leaves needs. */
   options?: AskOption[];
 }
 

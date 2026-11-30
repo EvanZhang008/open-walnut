@@ -84,7 +84,7 @@ describe('what left the block is taught by the refusal that fires', () => {
     const kind = userKindVerdict({ user_kind: 'choice' })
     expect(kind.ok).toBe(false)
     expect(CARD_STOP_LINES.needs('th-aaaaaaaaaaaa', kind.ok ? '' : kind.message)).toContain('kind="..." and user_kind_why is why="..."')
-    expect(CARD_STOP_LINES.needs('th-aaaaaaaaaaaa', NEEDS_OPTIONS_MESSAGE)).toContain('options="first; second", 2 to 5, the one you recommend first')
+    expect(CARD_STOP_LINES.needs('th-aaaaaaaaaaaa', NEEDS_OPTIONS_MESSAGE)).toContain('options="first; second", 1 to 5, the one you recommend first')
     expect(CARD_STOP_LINES.merge('th-aaaaaaaaaaaa', 'merging into it takes user_words')).toContain('words="..."')
   })
 

@@ -40,6 +40,7 @@ export { claudeFamilyOf, fallbackBannerWords, fallbackEngineName, fallbackLimitR
 import { snoozedUntil, startDateMs } from './snooze.js';
 export { snoozedUntil, startDateMs };
 import { cutEnd } from './text-cut.js';
+import { ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds } from './ask-choice-count.js';
 import type { ThreadCounts } from './org/thread-view.js';
 import { outlivingLine, type OutlivingSource } from './sessions/outliving-work.js';
 import type { SameAskFold } from './same-ask.js';
@@ -267,14 +268,15 @@ export interface AskOption { id: string; label: string; detail?: string; recomme
 export const ASK_KINDS: readonly AskKind[] = ['yes_no', 'single', 'multi', 'text'];
 export const ASK_SUMMARY_MAX = 120;
 export const ASK_MORE_MAX = 2000;
-export const ASK_OPTIONS_MAX = 5;
+// How many options a choice offers, one rule for every door (ask-choice-count.ts).
+export { ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountHolds };
 
 /**
  * A session's ask in a shape a person answers in one click (2026-10-31, the user: "don't put too many
  * options to just occupied space, put actually valuable one, they can just yes and no, or single or
  * multiple choice, or text right, ideally prefer non text, and show the summary of the issue very
  * clear, with potentially a more section"). `ask` stays its plain text for older readers. Yes / No
- * carry no options (ids `yes`, `no`); single and multi carry 2 to 5; text none.
+ * carry no options (ids `yes`, `no`); single and multi carry 1 to 5 (one to pick several from is a single); text none.
  */
 export interface AskForm {
   summary: string;
@@ -1054,7 +1056,7 @@ function askFormOf(input: UserStatusInput, s: UserStatus): AskForm | undefined {
   return askFormFrom(r.ask!, r.ask_kind, r.ask_options, r.ask_more);
 }
 
-/** An AskForm from loose parts, held to its limits: a choice with fewer than 2 options is text. Pure. */
+/** An AskForm from loose parts, held to its limits: a choice with no options is text, a multi with one is a single. Pure. */
 export function askFormFrom(ask: string, kind?: string, options?: ReadonlyArray<AskOption | string>, more?: string): AskForm {
   const full = clean(ask);
   const summary = headOf(full, ASK_SUMMARY_MAX);
@@ -1072,7 +1074,7 @@ export function askFormFrom(ask: string, kind?: string, options?: ReadonlyArray<
     return label ? strip<AskOption>({ id, label, detail: why ? why.slice(0, cutEnd(why, 200)) : undefined, recommended: recommended || undefined }) : null;
   }).filter((o): o is AskOption => !!o).slice(0, ASK_OPTIONS_MAX);
   const choice = k === 'single' || k === 'multi';
-  const finalKind: AskKind = choice && opts.length < 2 ? 'text' : k;
+  const finalKind: AskKind = choice && !choiceCountHolds(opts.length) ? 'text' : k === 'multi' && opts.length === 1 ? 'single' : k;
   // A summary cut to its head keeps the whole ask under More when the writer gave no detail.
   const given = (more ?? '').trim() || (summary !== full ? full : '');
   const detail = given.slice(0, cutEnd(given, ASK_MORE_MAX));

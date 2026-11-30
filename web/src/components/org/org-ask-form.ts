@@ -7,7 +7,7 @@
  * Board choice), else its plain words, which take a line of text.
  */
 import type { Task } from '@open-walnut/core';
-import { askAnswerText, type AskForm, type AskKind, type AskOption, type StatusLine } from '@open-walnut/user-status';
+import { askAnswerText, choiceCountHolds, type AskForm, type AskKind, type AskOption, type StatusLine } from '@open-walnut/user-status';
 import { answerShape, type AnswerShape } from './org-answer-shape';
 import type { OrgAlertView } from './org-channels-model';
 
@@ -29,8 +29,10 @@ export function readAskForm(status: unknown): AskForm | undefined {
     : [];
   const summary = f.summary.trim();
   const more = typeof f.more === 'string' && f.more.trim() ? { more: f.more.trim() } : {};
-  if ((f.kind === 'single' || f.kind === 'multi') && options.length < 2) return { summary, ...more, kind: 'text' };
-  return { summary, ...more, kind: f.kind as AskKind, ...(options.length ? { options } : {}) };
+  // The server's one count rule (ask-choice-count.ts): none is text, one to pick several from is a single.
+  if ((f.kind === 'single' || f.kind === 'multi') && !choiceCountHolds(options.length)) return { summary, ...more, kind: 'text' };
+  const kind = f.kind === 'multi' && options.length === 1 ? 'single' : f.kind as AskKind;
+  return { summary, ...more, kind, ...(options.length ? { options } : {}) };
 }
 
 /** The stored line as this page can show it, with its writer kept: an `unknown` writer stays

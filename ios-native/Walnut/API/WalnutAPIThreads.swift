@@ -103,7 +103,7 @@ struct OrgThread: Codable, Equatable, Identifiable {
     var reply_by: String? = nil
     var reply_sid: String? = nil
     var reply_host: String? = nil
-    /// While it is in needs: the choices he taps, 2 to 5. Absent from an older server.
+    /// While it is in needs: the choices he taps, 1 to 5. Absent from an older server.
     var options: [Option]? = nil
     /// The server's one-card switch (threads_one_card) is on: its choices are buttons, it has no
     /// Acknowledge while it waits on him, and open and answered it reads Done. Absent: off.

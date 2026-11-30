@@ -35,8 +35,10 @@ describe('askForm comes from the current needs report', () => {
     expect(needsOf({ ask: 'Paste the error you saw' }).askForm).toEqual({ summary: 'Paste the error you saw', kind: 'text' })
   })
 
-  it('a choice with fewer than 2 options is text; more than 5 are cut to 5', () => {
-    expect(askFormFrom('Pick one', 'single', ['Only one']).kind).toBe('text')
+  it('a choice with no options is text, one option is a one-button single; more than 5 are cut to 5', () => {
+    expect(askFormFrom('Pick one', 'single', []).kind).toBe('text')
+    expect(askFormFrom('Ready to start?', 'single', ['I am ready'])).toMatchObject({ kind: 'single', options: [{ id: 'o1', label: 'I am ready' }] })
+    expect(askFormFrom('Ready to start?', 'multi', ['I am ready']).kind).toBe('single')
     expect(askFormFrom('Pick', 'multi', ['a', 'b', 'c', 'd', 'e', 'f', 'g']).options).toHaveLength(5)
   })
 
@@ -129,7 +131,7 @@ describe('the self-report lines', () => {
     expect(FOR_USER_PROMPT).toMatch(/Prefer a choice/)
     // Bare [Yes] [No] keys are refused at the card (ask-clarity.ts bareCardRefusal): the prompt never steers to them.
     expect(FOR_USER_PROMPT).toMatch(/Never yes-no/)
-    expect(FOR_USER_PROMPT).toMatch(/2 to 5 options/)
+    expect(FOR_USER_PROMPT).toMatch(/1 to 5 options/)
     expect(FOR_USER_PROMPT).toMatch(/No filler options/)
     expect(FOR_USER_PROMPT).toContain('FOR_USER_ASK_MORE')
   })
@@ -142,11 +144,12 @@ describe('a change from its lead, VP, Main or a person', () => {
     expect(reportOfChange({ state: 'waiting', waiting_on: 'CI', ask_kind: 'yes_no' }, 'human', undefined, NOW)).not.toHaveProperty('ask_kind')
   })
 
-  it('refuses a bad kind, a choice without 2 to 5 options, options on yes_no, duplicate ids', () => {
+  it('refuses a bad kind, a choice without 1 to 5 options, options on yes_no, duplicate ids', () => {
     const bad = (c: Record<string, unknown>) => () => reportOfChange({ state: 'needs', ask: 'Pick one', ...c }, 'human', undefined, NOW)
     expect(bad({ ask_kind: 'maybe' })).toThrow(ReportChangeError)
-    expect(bad({ ask_kind: 'single', ask_options: ['a'] })).toThrow(/2 to 5/)
-    expect(bad({ ask_kind: 'multi', ask_options: ['a', 'b', 'c', 'd', 'e', 'f'] })).toThrow(/2 to 5/)
+    expect(bad({ ask_kind: 'single', ask_options: [] })).toThrow(/1 to 5/)
+    expect(bad({ ask_kind: 'single' })).toThrow(/1 to 5/)
+    expect(bad({ ask_kind: 'multi', ask_options: ['a', 'b', 'c', 'd', 'e', 'f'] })).toThrow(/1 to 5/)
     expect(bad({ ask_kind: 'yes_no', ask_options: ['a', 'b'] })).toThrow(/only with ask_kind single or multi/)
     expect(bad({ ask_kind: 'single', ask_options: [{ id: 'x', label: 'a' }, { id: 'x', label: 'b' }] })).toThrow(/unique/)
     expect(bad({ ask_more: 'x'.repeat(2001) })).toThrow(/2000/)
