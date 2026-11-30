@@ -328,6 +328,26 @@ export function startWitnessRelayParker(d: RelayParkerDeps): RelayParker {
   })
   server.on('clientError', (_err, socket) => { try { socket.destroy() } catch { /* gone */ } })
   let warned = ''
+  /**
+   * The one refill timer of each witness, and when it is due. One per witness, never one per stream that closed: each
+   * refill opens up to `per` streams, so a timer per release doubled the timers on every round of failures (an open
+   * that fails at once, a companion out of reach) until the service spent its whole event loop reading the witness
+   * root, and its witness door hung (the remote rehearsal's witness-down, 2026-11-30: w-b's door, 7 minutes).
+   */
+  const refills = new Map<string, { t: ReturnType<typeof setTimeout>; due: number }>()
+  const refillIn = (witness: string, ms: number): void => {
+    const due = Date.now() + ms
+    const was = refills.get(witness)
+    // A sooner refill (a stream served: 50 ms) replaces a later one; a later one never pushes a sooner one back.
+    if (was && was.due <= due) return
+    if (was) clearTimeout(was.t)
+    const t = setTimeout(() => {
+      refills.delete(witness)
+      if (!stopped && d.witnesses().includes(witness)) fill(witness)
+    }, ms)
+    t.unref?.()
+    refills.set(witness, { t, due })
+  }
 
   const fill = (witness: string): void => {
     while (!stopped && (slots.get(witness) ?? 0) < per) {
@@ -342,8 +362,7 @@ export function startWitnessRelayParker(d: RelayParkerDeps): RelayParker {
       if (stopped) return
       const n = failed ? (failures.get(witness) ?? 0) + 1 : 0
       failures.set(witness, n)
-      const t = setTimeout(() => { if (d.witnesses().includes(witness)) fill(witness) }, failed ? backoff(n) : 50)
-      t.unref?.()
+      refillIn(witness, failed ? backoff(n) : 50)
     }
     let stream: Duplex
     try {
@@ -370,7 +389,8 @@ export function startWitnessRelayParker(d: RelayParkerDeps): RelayParker {
     server.emit('connection', stream)
   }
 
-  const look = (): void => { if (!stopped) for (const w of d.witnesses()) fill(w) }
+  // A witness backing off (its refill timer pending) waits for that timer: the look only finds new witnesses.
+  const look = (): void => { if (!stopped) for (const w of d.witnesses()) if (!refills.has(w)) fill(w) }
   look()
   const timer = setInterval(look, PARKER_LOOK_MS)
   timer.unref?.()
@@ -378,6 +398,8 @@ export function startWitnessRelayParker(d: RelayParkerDeps): RelayParker {
     stop() {
       stopped = true
       clearInterval(timer)
+      for (const r of refills.values()) clearTimeout(r.t)
+      refills.clear()
       for (const s of open) s.destroy()
       open.clear()
       server.close()

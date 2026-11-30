@@ -2446,7 +2446,7 @@ caller   POST <companion door>/relay/challenge, /relay/request   (way b's body, 
   witness}`), carries ONE HTTP request the companion writes and the witness's door answers (`serveDoorHttp`, the one every door
   uses), and closes; the service parks the next one. A stream counts as served only when the door got a request on it (or it
   ran out its park unused); one closed early with no call (the companion refused it, or a companion before the relay, whose
-  own port answers the hello and closes) backs the parker off, 1 s doubling to 30 s, never a loop. The companion takes such a
+  own port answers the hello and closes) backs the parker off, 1 s doubling to 30 s, never a loop: one refill timer per witness, so a stream that cannot open at all (a bridge that refuses them for minutes) costs both slots once per round, where a timer per closed slot doubled the timers each round until the service's event loop did nothing else and its own witness door hung (the remote rehearsal's witness-down, 2026-11-30). The companion takes such a
   stream only from a bridge (the host's machine token) and only with the capability `witness-door`; it keeps at most 8 per
   witness and 64 over all witnesses from each host (the bridge's host alias, the link's identity: the hello's witness id is only
   a claim), each for 50 s (4096 in all bound the memory of many hosts). A call names the hosts alias its config gives the

@@ -202,6 +202,35 @@ describe('a Mac-shaped candidate at its commit (the old leader stopped, no link 
   }, 20_000)
 })
 
+describe('a parker whose streams cannot open', () => {
+  it('backs off with one refill timer per witness: the opens stay a few per half minute, never doubling each round', async () => {
+    // The remote rehearsal's witness-down (2026-11-30): a host service's link to the companion refused every stream
+    // for minutes, every closed slot set a timer of its own and each timer opened both slots again, so the timers
+    // doubled each round until the service's event loop did nothing but read its witness root and its door hung.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wr-noopen-'))
+    let opens = 0
+    let looks = 0
+    const p = startWitnessRelayParker({
+      walnutId: 'w', witnesses: () => { looks++; return ['w-b'] }, door: machineWitnessDoor({ root }), perWitness: 2,
+      open: async () => { opens++; throw new Error('the bridge refused the stream') },
+    })
+    try {
+      // Fifteen minutes, in 10 s steps; past a thousand opens it is the storm (stop before it takes the test down).
+      for (let t = 0; t < 15 * 60_000 && opens < 1_000; t += 10_000) await vi.advanceTimersByTimeAsync(10_000)
+      // Both slots each round, the round every 30 s at most once backed off: about 70; it was past a thousand.
+      expect(opens).toBeGreaterThanOrEqual(2)
+      expect(opens).toBeLessThanOrEqual(2 * (15 * 60 / 30 + 10))
+      // The witness root is read once per refill and once per look (every 5 s), nothing in between.
+      expect(looks).toBeLessThanOrEqual(15 * 60 / 5 + opens + 2)
+    } finally {
+      p.stop()
+      vi.useRealTimers()
+      fs.rmSync(root, { recursive: true, force: true })
+    }
+  }, 30_000)
+})
+
 describe('a hostile relay can make no vote count', () => {
   /** A relay in front of the real one, which does `mode` to what passes. */
   const mode: { v: 'pass' | 'flip' | 'replay' | 'forge' | 'own-key' | 'swap-witness' | 'drop' } = { v: 'pass' }
