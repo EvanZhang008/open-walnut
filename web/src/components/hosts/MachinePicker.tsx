@@ -3,10 +3,10 @@
  * picked row with its status dot and one grey line, what picking it does or why it cannot be picked).
  * The menu is the family's (`wn-overlay wn-menu`), placed by useMenuPlacement (it flips at the
  * window's edge and caps its height, scrolling, its foot faded while more rows are below:
- * useMoreBelow) and closed through useOverlayLayer (Escape gives the focus back to the key).
+ * useMoreBelow) and closed through useOverlayLayer (Escape gives the focus back to the key; a press
+ * outside closes it and that click is swallowed, so it never also works the control under it).
  *
- * Used by a plugin's "Runs on" row (apps-page/PluginRunsOnGroup.tsx); a new session draft's
- * "Runs on" shows the same list in its own flyout (sessions/DraftWhereRow.tsx).
+ * Used by a plugin's "Runs on" row (apps-page/PluginRunsOnGroup.tsx).
  */
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
@@ -45,7 +45,6 @@ export function MachinePicker({ label, heading, options, note, disabled = false,
   const placement = useMenuPlacement(open, keyRef, menuRef, { preferSide: 'down', align: 'right', gap: 4, minHeight: 120, onAnchorLost: () => setOpen(false) });
   const more = useMoreBelow(menuRef, [open, placement, options.length]);
   useOverlayLayer({
-    passOutsideClick: true,
     open,
     refs: [menuRef, keyRef],
     onClose: (reason) => {

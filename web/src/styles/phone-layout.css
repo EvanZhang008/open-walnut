@@ -258,12 +258,13 @@
     flex: 1 1 auto;
     height: auto;
     padding: 0;
+    --cal-toolbar-pad-x: 8px;
   }
 
   .app-shell-navigation .cal-toolbar {
     flex-wrap: wrap;
     gap: 8px;
-    padding: 8px;
+    padding: 8px var(--cal-toolbar-pad-x);
   }
 
   .app-shell-navigation .cal-toolbar-left {

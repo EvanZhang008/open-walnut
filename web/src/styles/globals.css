@@ -24162,7 +24162,8 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
-  padding: 10px 12px;
+  /* Its side padding is the page's one value: the away status line under it starts where it does. */
+  padding: 10px var(--cal-toolbar-pad-x, 12px);
   border-bottom: 1px solid var(--border);
 }
 
