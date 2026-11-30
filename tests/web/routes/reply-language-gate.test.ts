@@ -16,7 +16,7 @@ import { guardedPath } from '../../setup/exec-guard.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-language-gate'))
 
-import { WALNUT_HOME } from '../../../src/constants.js'
+import { USER_FILE, WALNUT_HOME } from '../../../src/constants.js'
 import { startServer, stopServer } from '../../../src/web/server.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 import { executeOp } from '../../../src/ops/executor.js'
@@ -69,6 +69,26 @@ describe('the route', () => {
     expect(await (await fetch(`${base}/me/reply-language`)).json()).toEqual({ rule: RULE, script: null, on: false, outward: null })
     await setting(null, true)
     expect(await (await fetch(`${base}/me/reply-language`)).json()).toEqual({ rule: null, script: null, on: true, outward: null })
+  })
+})
+
+describe('the user\'s name', () => {
+  // 2026-11-30: a task note's "<name>: ..." Progress line goes onto his Needs you at a close, as a
+  // "You: ..." one does (owed-to-user.ts); the gate reads his name from the route to judge it too.
+  it('the route names him from his profile, and a note line in his name is judged', async () => {
+    await setting(RULE, true)
+    fs.mkdirSync(path.dirname(USER_FILE), { recursive: true })
+    fs.writeFileSync(USER_FILE, '# USER.md\n\n## Identity\nRobin, designer.\n')
+    try {
+      expect(await (await fetch(`${base}/me/reply-language`)).json()).toMatchObject({ rule: RULE, script: 'han', name: 'Robin' })
+      const note = (line: string) => `## Progress\n- [DONE] Shipped the new build.\n${line}\n`
+      const write = (line: string) => executeOp('task_note_write', { id: 'no-such-task-0000', content: note(line) }, { origin: LOCAL_ORIGIN, apiBase: base, ...AGENT })
+      const en = await write('- [WAIT] Robin: renew the signing certificate before it runs out next week.')
+      expect(en).toMatchObject({ ok: false, code: 'reply_language' })
+      expect(refused(await write(`- [WAIT] Robin: ${CN}`))).toBe(false)
+    } finally {
+      fs.rmSync(USER_FILE, { force: true })
+    }
   })
 })
 
