@@ -70,8 +70,9 @@ function isPublicGet(req: Request): boolean {
 }
 
 /** A call auth lets through without a credential (it answers it nothing else), by its method and its path under /api. */
-export function isPublicCall(method: string, apiPath: string): boolean {
-  const m = method.toUpperCase()
+export function isPublicCall(method: string | undefined, apiPath: string): boolean {
+  // A request with no method (a test's or a proxy's bare object) is no public call, as req.method === 'GET' read it.
+  const m = (method ?? '').toUpperCase()
   return (m === 'GET' && PUBLIC_GET_PATHS.has(apiPath)) || (m === 'POST' && PUBLIC_POST_PATHS.has(apiPath))
 }
 

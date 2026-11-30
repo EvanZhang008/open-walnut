@@ -140,6 +140,7 @@
   "LinkedCheckoutError",
   "ListenerNotLinked",
   "LockBusyError",
+  "MacCannotMove",
   "MacRefusedError",
   "MailBodySnapshotError",
   "MailBodyTooLargeError",

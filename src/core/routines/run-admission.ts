@@ -79,7 +79,9 @@ export function placementBudgetMs(env: NodeJS.ProcessEnv = process.env): number 
 
 class PlacementTimeout extends Error {}
 
-/** Work that needs a Mac's tools and cannot move to one at all (it is not portable, or keeps its host): why. */
+/** Work that needs a Mac's tools and cannot move to one at all (it is not portable, or keeps its host): why.
+ *  Never leaves this module (admitRoutineLaunch catches it and throws its own words), so it carries no
+ *  code: listed in tests/core/uncoded-error-classes.json beside PlacementTimeout. */
 class MacCannotMove extends Error {}
 
 /** `work`, or a PlacementTimeout once `deadline` passed; `late` gets a result that came after it. */

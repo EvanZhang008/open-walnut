@@ -49,6 +49,10 @@ const SIDE: Record<string, Side> = {
   // asker's own source when it names one, else this fallback; and a row an engine setting held, sent
   // again once the config changed or its copy arrived (sessions/engine-config-resend.ts).
   'leader-retry': 'not', 'config-changed': 'not', 'config-copy': 'not',
+  // Walnut's own kick of a session's queued rows: a leader switch's restart of a session it moved
+  // (session-lifecycle.ts), and a resume held for a Mac that may go on where it is (mac-resume-hold.ts).
+  // Each row's own send already counted.
+  'leader-switch-restart': 'not', 'mac-hold-continue': 'not',
 }
 
 /** `const NAME = '...'` constants of src whose name says SOURCE, so a send naming one is read too. */
