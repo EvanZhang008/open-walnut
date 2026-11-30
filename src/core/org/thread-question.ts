@@ -158,15 +158,32 @@ export const isQuestionThread = (t: Pick<OrgThread, 'opener' | 'createdAt' | 'me
 export const OWN_QUESTION_DO = 'give it a title that says what this question asks, and answer it there';
 
 /**
- * His question has its answer, whatever its thread's state says: one is filed under it
- * (thread-answers.ts), or `replySid` is the session it went to, whose reply is ending its turn with
- * a card line about it (reply-card.ts, reply-card-stop.ts): that reply is its answer, filed under it
- * only after the turn (2026-11-29, real use: a reply answered his question and ended with a merge
- * line; the merge was refused because the thread still read working, and the session then wrote it
- * answered, a Done card of its own). Pure.
+ * The reply ending a turn of session `sid` (reply-card.ts at the turn's end, reply-card-stop.ts at
+ * its Stop hook): the messages of his it answers are the ones that session got after the last turn
+ * that ended read its messages (`after`, reply-card.ts readBefore) and up to this turn's end
+ * (`upTo`). With nothing known of an earlier turn, only the last REPLY_TURN_MS before `upTo` count.
  */
-export function questionAnswered(q: Pick<ThreadMessage, 'answer' | 'sid'>, replySid?: string): boolean {
-  return !!q.answer || (!!replySid && q.sid === replySid);
+export interface ReplyTurn { sid: string; after?: string; upTo: string }
+const REPLY_TURN_MS = 6 * 3600_000;
+
+/** `q` is a message of his this reply answers (ReplyTurn). Pure. */
+export function inReplyTurn(q: Pick<ThreadMessage, 'sid' | 'at'>, turn?: ReplyTurn): boolean {
+  if (!turn || q.sid !== turn.sid || q.at > turn.upTo) return false;
+  return turn.after ? q.at > turn.after : Date.parse(turn.upTo) - Date.parse(q.at) <= REPLY_TURN_MS;
+}
+
+/**
+ * His question has its answer, whatever its thread's state says: one is filed under it
+ * (thread-answers.ts), or it came to the session in the turn whose reply is ending with a card line
+ * about it (`turn`, inReplyTurn): that reply is its answer, filed under it only after the turn
+ * (2026-11-29, real use: a reply answered his question and ended with a merge line; the merge was
+ * refused because the thread still read working, and the session then wrote it answered, a Done card
+ * of its own). A question of an earlier turn that got no answer is not this reply's (review
+ * 2026-11-30: a session-wide test let a quiet turn, or a reply to Walnut's status question, merge
+ * a question nobody answered). Pure.
+ */
+export function questionAnswered(q: Pick<ThreadMessage, 'answer' | 'sid' | 'at'>, turn?: ReplyTurn): boolean {
+  return !!q.answer || inReplyTurn(q, turn);
 }
 
 /**
@@ -179,11 +196,11 @@ export function questionAnswered(q: Pick<ThreadMessage, 'answer' | 'sid'>, reply
  * merge may go on. Pure but for the switch.
  */
 export function ownQuestionRefusal(
-  from: Pick<OrgThread, 'id' | 'opener' | 'createdAt' | 'messages' | 'state'>, into: Pick<OrgThread, 'id' | 'messages'>, by: ThreadWriter, heAsked = false, replySid?: string,
+  from: Pick<OrgThread, 'id' | 'opener' | 'createdAt' | 'messages' | 'state'>, into: Pick<OrgThread, 'id' | 'messages'>, by: ThreadWriter, heAsked = false, turn?: ReplyTurn,
 ): string | null {
   if (!eachQuestionNow() || by === 'human' || heAsked) return null;
   const q = ownQuestionOf(from);
-  if (!q || !AWAITS_ANSWER.has(from.state) || questionAnswered(q, replySid)) return null;
+  if (!q || !AWAITS_ANSWER.has(from.state) || questionAnswered(q, turn)) return null;
   const said = wordsKey(q.text);
   if (into.messages.some((m) => wordsKey(m.text) === said)) return null;
   return `Thread ${from.id} is his own question and still waits for its answer, so it stays its own thread and does not go into ${into.id}: ${OWN_QUESTION_DO}. `
@@ -192,16 +209,20 @@ export function ownQuestionRefusal(
 
 /**
  * The state of `into` once `from` joined it (mergeThreads), as the patch to spread. His words joined
- * it, so it is the node's turn again (working), unless they are his question that the merging reply
- * answers (`replySid`, questionAnswered): then `into` holds that answer and reads answered, so the
- * merge never takes an answer out of his sight (a decision waiting on him stays needs). Empty: the
- * state stays. Pure.
+ * it, so it is the node's turn again (working), unless they are his question that still waited for
+ * the merging reply (its thread in a state that awaits an answer, none kept under it, and it came in
+ * this reply's turn: inReplyTurn): then `into` holds that answer and reads answered, so the merge
+ * never takes an answer out of his sight (a decision waiting on him stays needs). A question
+ * answered in an earlier turn moves nothing: a card still waiting or worked on stays so (review
+ * 2026-11-30: such a merge turned a card whose work went on into Done). Empty: the state stays. Pure.
  */
 export function mergedState(
-  from: Pick<OrgThread, 'opener' | 'createdAt' | 'messages'>, into: Pick<OrgThread, 'state'>, replySid?: string,
+  from: Pick<OrgThread, 'opener' | 'createdAt' | 'messages' | 'state'>, into: Pick<OrgThread, 'state'>, turn?: ReplyTurn,
 ): { state?: ThreadState } {
   if (!from.messages.length) return {};
-  const q = replySid ? ownQuestionOf(from) : undefined;
-  if (q && q.sid === replySid) return into.state === 'needs' ? {} : { state: 'answered' };
+  const q = turn ? ownQuestionOf(from) : undefined;
+  if (q && AWAITS_ANSWER.has(from.state) && !q.answer && inReplyTurn(q, turn)) return into.state === 'needs' ? {} : { state: 'answered' };
+  // Every word of his that joined has its answer already: nothing new for the node, the target stays.
+  if (from.messages.every((m) => !!m.answer)) return {};
   return into.state === 'answered' || into.state === 'pending' ? { state: 'working' } : {};
 }

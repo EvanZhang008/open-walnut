@@ -42,7 +42,7 @@
 import { cardTagLine, CARD_TAG_FORM, readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { asksThreads } from '../sessions/status-threads.js';
 import { clause } from '../../utils/format.js';
-import { endsDecision, holdCards, noteStopCheck, noteUnreadDecisions, queuedThreads, readBefore } from './reply-card.js';
+import { endsDecision, holdCards, noteStopCheck, noteUnreadDecisions, queuedThreads, readBefore, replyTurnOf } from './reply-card.js';
 import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, closeKey, closesNow, needsKey, notOpenReason, upAlready, type CardLack } from './reply-card-decision.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
@@ -189,7 +189,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     // A merge inside the task's own Threads is tried on a copy; one across its tree is judged where it is written.
     if (c.merge && file.threads.some((t) => t.id === c.merge)) {
       // This reply answers his question on the thread it merges (thread-question.ts questionAnswered).
-      try { mergeThreads(file, c.thread, c.merge, `task:${taskId}`, new Date(nowMs).toISOString(), { replySid: sid, ...(c.words ? { userWords: c.words } : {}) }); } catch (err) {
+      try { mergeThreads(file, c.thread, c.merge, `task:${taskId}`, new Date(nowMs).toISOString(), { replyTurn: replyTurnOf(sid, task, nowMs), ...(c.words ? { userWords: c.words } : {}) }); } catch (err) {
         things.push({ key: `merge:${c.thread}:${c.merge}`, kind: 'merge', thread: c.thread, line: CARD_STOP_LINES.merge(c.thread, errorText(err)) });
         continue;
       }

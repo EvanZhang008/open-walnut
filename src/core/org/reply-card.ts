@@ -40,6 +40,7 @@ import { replyTagNow } from './reply-card-switch.js';
 import { noteLinesSpoken } from './lines-spoken.js';
 import { openNotWaiting } from './thread-view.js';
 import { THREAD_TITLE_MAX, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+import type { ReplyTurn } from './thread-question.js';
 
 /** Whether this task's session says where its threads stand with card lines: the switch, and a task the status question asks about its threads. */
 export function tagsReplies(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined): boolean {
@@ -106,6 +107,15 @@ const READ_MAX = 500;
  */
 export function readBefore(sessionId: string, report?: Pick<StatusReport, 'session_id' | 'turn_ended_at'> | null): string | undefined {
   return readUpTo.get(sessionId) ?? (report?.session_id === sessionId ? report.turn_ended_at : undefined);
+}
+
+/**
+ * The turn of `sessionId` whose reply ends now (thread-question.ts ReplyTurn): his messages to it
+ * after what the last ended turn read, up to `upToMs`. Read before this turn's own reading is noted.
+ */
+export function replyTurnOf(sessionId: string, task: Pick<Task, 'status_report'>, upToMs: number): ReplyTurn {
+  const after = readBefore(sessionId, task.status_report);
+  return { sid: sessionId, upTo: new Date(upToMs).toISOString(), ...(after ? { after } : {}) };
 }
 
 function noteRead(sessionId: string, file: ThreadsFile, saw: ReplySaw): void {
@@ -246,6 +256,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // What this turn's end saw of his messages: its lines are written from it, and the next
     // turn's check owes none for them.
     const saw: ReplySaw = { queued: await queuedThreads(sessionId), ...(input.endedAt ? { endedAt: input.endedAt } : {}) };
+    // What this reply answers, read before its own reading is noted (a merge line of his question).
+    const turn = replyTurnOf(sessionId, task, input.endedAt ? Date.parse(input.endedAt) : input.now ?? Date.now());
     if (!input.wordless) noteRead(sessionId, await store.readThreads(task.id), saw);
     // A decision line that could not be read is named by the next status question, as one refused (status-thread-asked.ts).
     if (read.unread.length) noteUnreadDecisions(task.id, await store.readThreads(task.id), read.unread, new Set(cards.map((c) => c.thread)));
@@ -269,7 +281,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
         const { mergeAcrossTree } = await import('./thread-tree-merge.js');
         // `words`: he asked to combine them (thread_update's merge_into with user_words). This reply
         // answers his question on the thread it merges (thread-question.ts questionAnswered).
-        const opts = { replySid: sessionId, ...(c.words ? { userWords: c.words } : {}) };
+        const opts = { replyTurn: turn, ...(c.words ? { userWords: c.words } : {}) };
         if (!(await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts }))) await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
         applied.push(c.thread);
       } catch (err) { refused.push({ thread: c.thread, reason: why(err) }); }

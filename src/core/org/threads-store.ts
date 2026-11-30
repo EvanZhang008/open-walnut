@@ -468,11 +468,11 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
 }
 
 /** `opts`: his words asking to combine them, and the session whose reply carries the merge (threads-model.ts MergeOptions). */
-export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replySid' | 'record'> = {}): Promise<OrgThread> {
+export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'record'> = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
   const thread = await mutateThreads(taskId, (cur) => {
-    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replySid ? { replySid: opts.replySid } : {}), ...(opts.record === false ? { record: false } : {}) });
+    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.record === false ? { record: false } : {}) });
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };

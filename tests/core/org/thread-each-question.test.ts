@@ -214,9 +214,9 @@ describe('mergeThreads: a thread his question opened stays its own', () => {
     expect(b).not.toBe(a)
     // No answer under it, no reply named: refused as before; another session's reply does not answer it.
     expect(() => mergeThreads(two.file, b, a, NODE, at(4 * 3600 + 5))).toThrow(/still waits for its answer/)
-    expect(() => mergeThreads(two.file, b, a, NODE, at(4 * 3600 + 5), { replySid: 'bbbbbbbb-0000-4000-8000-000000000002' })).toThrow(/still waits for its answer/)
+    expect(() => mergeThreads(two.file, b, a, NODE, at(4 * 3600 + 5), { replyTurn: { sid: 'bbbbbbbb-0000-4000-8000-000000000002', upTo: at(4 * 3600 + 5) } })).toThrow(/still waits for its answer/)
     // The reply of the session it went to carries the merge: it goes, and the target reads answered (in his sight).
-    const byReply = mergeThreads(two.file, b, a, NODE, at(4 * 3600 + 5), { replySid: SID })
+    const byReply = mergeThreads(two.file, b, a, NODE, at(4 * 3600 + 5), { replyTurn: { sid: SID, after: at(3600), upTo: at(4 * 3600 + 5) } })
     expect(byReply.thread.messages.map((m) => m.text)).toEqual([Q_A, Q_B])
     expect(byReply.thread.state).toBe('answered')
     // An answer kept under it (thread-answers.ts) is its answer, whatever the thread's state says.
@@ -224,11 +224,48 @@ describe('mergeThreads: a thread his question opened stays its own', () => {
     expect(kept.threads.find((t) => t.id === b)!.state).not.toBe('answered')
     const byAnswer = mergeThreads(kept, b, a, NODE, at(4 * 3600 + 5))
     expect(byAnswer.thread.messages.map((m) => m.text)).toEqual([Q_A, Q_B])
-    // A merge with no reply named keeps today's turn rule: his words joined it, the node's turn again.
-    expect(byAnswer.thread.state).toBe('working')
+    // Every word of his that joined has its answer: nothing new for the node, the target's state stays.
+    expect(byAnswer.thread.state).toBe('answered')
     // A decision waiting on him stays in needs whatever reply merges into it.
     const asks = updateThread(two.file, a, { state: 'needs', ask: 'Acrylic or oil paint?', reply: 'Acrylic dries in a day; oil lasts longer but needs three days of dry weather.', options: [{ label: 'Acrylic' }, { label: 'Oil' }], user_kind: 'spending', user_kind_why: 'oil costs twice as much' } as never, NODE, at(4 * 3600 + 4)).file
-    expect(mergeThreads(asks, b, a, NODE, at(4 * 3600 + 5), { replySid: SID }).thread.state).toBe('needs')
+    expect(mergeThreads(asks, b, a, NODE, at(4 * 3600 + 5), { replyTurn: { sid: SID, upTo: at(4 * 3600 + 5) } }).thread.state).toBe('needs')
+  })
+
+  // Review 2026-11-30: the reply's session alone named every question that session ever got.
+  it('mergeThreads: only a question of the reply\'s own turn is its answer; one of an earlier turn with no answer stays its own', () => {
+    const SID = 'aaaaaaaa-0000-4000-8000-000000000003'
+    const one = chat(emptyThreads(TASK), Q_A, 0)
+    const a = one.thread.id
+    const f0 = updateThread(one.file, a, { reply: 'Outdoor acrylic holds best.' }, NODE, at(20)).file
+    const two = fileMessage(f0, { text: Q_B, via: 'chat', at: at(4 * 3600), sid: SID, joinRecent: SAME_CONVERSATION_MS })
+    const b = two.thread.id
+    // A later turn (a quiet one, or the reply to Walnut's status question) read past it: not its answer.
+    const later = { sid: SID, after: at(4 * 3600 + 60), upTo: at(5 * 3600) }
+    expect(() => mergeThreads(two.file, b, a, NODE, at(5 * 3600), { replyTurn: later })).toThrow(/still waits for its answer/)
+    // Nothing known of an earlier turn: a question older than the reply's window is not its own either.
+    expect(() => mergeThreads(two.file, b, a, NODE, at(11 * 3600), { replyTurn: { sid: SID, upTo: at(11 * 3600) } })).toThrow(/still waits for its answer/)
+    // One filed after the turn ended is not the reply's.
+    expect(() => mergeThreads(two.file, b, a, NODE, at(4 * 3600 + 5), { replyTurn: { sid: SID, upTo: at(4 * 3600 - 1) } })).toThrow(/still waits for its answer/)
+    // The same turn: it goes, the target reads answered.
+    expect(mergeThreads(two.file, b, a, NODE, at(4 * 3600 + 5), { replyTurn: { sid: SID, after: at(3600), upTo: at(4 * 3600 + 5) } }).thread.state).toBe('answered')
+  })
+
+  // Review 2026-11-30: a question answered in an earlier turn, merged later into a card still waiting
+  // or worked on, turned that card Done while the work went on.
+  it('mergeThreads: a question answered in an earlier turn leaves a waiting or working target as it was', () => {
+    const SID = 'aaaaaaaa-0000-4000-8000-000000000004'
+    const one = chat(emptyThreads(TASK), Q_A, 0)
+    const a = one.thread.id
+    const two = fileMessage(one.file, { text: Q_B, via: 'chat', at: at(4 * 3600), sid: SID, joinRecent: SAME_CONVERSATION_MS })
+    const b = two.thread.id
+    const answered = setAnswers(updateThread(two.file, b, { reply: 'Two coats before the frost.' }, NODE, at(4 * 3600 + 3)).file, new Map([[two.message.id, { text: 'Two coats before the frost.', at: at(4 * 3600 + 3) }]])).file
+    expect(answered.threads.find((t) => t.id === b)!.state).toBe('answered')
+    for (const state of ['pending', 'working'] as const) {
+      const target = updateThread(answered, a, { state, reply: 'The paint shop answers on Monday.' }, NODE, at(4 * 3600 + 10)).file
+      // Even inside the reply's window: its answer is in already, so this reply answers nothing of it.
+      const turn = { sid: SID, upTo: at(4 * 3600 + 20) }
+      expect(mergeThreads(target, b, a, NODE, at(4 * 3600 + 20), { replyTurn: turn }).thread.state, state).toBe(state)
+    }
   })
 
   it('mergeThreads: he asked to combine them in his own words, so a waiting question may merge too', () => {

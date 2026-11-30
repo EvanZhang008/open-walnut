@@ -71,7 +71,7 @@ import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
-import { asksQuestion, eachQuestionNow, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey } from './thread-question.js';
+import { asksQuestion, eachQuestionNow, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged } from './thread-merged-record.js';
 
 export { isPlainReaction };
@@ -1543,8 +1543,8 @@ export interface MergeOptions {
   questionMoves?: boolean;
   /** His words asking to combine them (thread_update user_words, a merge line's words). */
   userWords?: string;
-  /** The session whose reply carries this merge as it ends its turn (a card line): it answers his question there (thread-question.ts questionAnswered). */
-  replySid?: string;
+  /** The reply that carries this merge as it ends its turn (a card line): it answers his question there when that came in its turn (thread-question.ts ReplyTurn). */
+  replyTurn?: ReplyTurn;
   /** False: the merged thread leaves no record (a thread made in the same write only to carry one message on). */
   record?: boolean;
 }
@@ -1570,8 +1570,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // threads_each_question: a thread his question opened stays its own while it waits for its answer
   // (thread-question.ts). `questionMoves` false: a split's one message that did not open its thread
   // (splitMessageInto). `userWords`: he asked to combine them, in a message of his on this node.
-  // `replySid`: the reply that carries the merge answers his question (questionAnswered).
-  const own = opts.questionMoves === false ? null : ownQuestionRefusal(from, into, by, askedToCombine(file, opts.userWords), opts.replySid);
+  // `replyTurn`: the reply that carries the merge answers his question of its turn (questionAnswered).
+  const own = opts.questionMoves === false ? null : ownQuestionRefusal(from, into, by, askedToCombine(file, opts.userWords), opts.replyTurn);
   if (own) throw new ThreadError('own_question', 409, own);
   // A thread the node opened keeps its first post: his ask goes under it, never the other way.
   if (from.opener && !into.opener) {
@@ -1608,7 +1608,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...(needsAt ? { needsAt } : {}),
     ...(from.tasks?.length || into.tasks?.length ? { tasks: taskList([...(into.tasks ?? []), ...(from.tasks ?? [])]) } : {}),
     // His words joined it: the node's turn again, unless the merging reply answers them. A node's own post alone (no message of his) changes no turn.
-    ...mergedState(from, into, opts.replySid),
+    ...mergedState(from, into, opts.replyTurn),
   };
   if (carried && carried.at > intoWordAt) {
     // Its writer as recorded with it (none recorded stays unknown, never guessed).
