@@ -12,6 +12,7 @@
  */
 import { log } from './log';
 import { collectLayerCandidates } from './page-layer-candidates';
+import { installCanvasCensus, readCanvasCensus } from './canvas-census';
 
 const SAMPLE_MS = 5 * 60_000;
 
@@ -94,9 +95,10 @@ let started = false;
 export function initPageVitals(): void {
   if (started || typeof document === 'undefined') return;
   started = true;
+  installCanvasCensus();
   const sample = async () => {
     if (document.visibilityState !== 'visible') return;
-    const vitals = readPageVitals();
+    const vitals = { ...readPageVitals(), ...readCanvasCensus() };
     // What WebKit may draw as layers of its own (page-layer-candidates.ts), read in chunks.
     const layers = await collectLayerCandidates().catch(() => ({}));
     log.info('page-vitals', 'sample', { ...vitals, ...layers } as unknown as Record<string, unknown>);

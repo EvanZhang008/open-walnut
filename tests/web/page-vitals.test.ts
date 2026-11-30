@@ -90,3 +90,20 @@ describe('layer candidates, in chunks', () => {
     } finally { globalThis.setTimeout = realSetTimeout }
   })
 })
+
+describe('canvas census', () => {
+  it('counts canvases made outside the document, never the ones in it, and holds none alive', async () => {
+    const { installCanvasCensus, readCanvasCensus } = await import('../../web/src/utils/canvas-census')
+    const { document } = page('<div id="host"></div>')
+    installCanvasCensus(document)
+    const inDoc = document.createElement('canvas') as HTMLCanvasElement
+    Object.assign(inDoc, { width: 1000, height: 1000 })
+    document.getElementById('host')!.appendChild(inDoc)
+    const off = document.createElement('canvas') as HTMLCanvasElement
+    Object.assign(off, { width: 2000, height: 1000 })
+    document.createElement('div')
+    const v = readCanvasCensus()
+    expect(v).toEqual({ canvasesMade: 2, offCanvases: 1, offCanvasMpx: 2 })
+    expect(off.width).toBe(2000)
+  })
+})
