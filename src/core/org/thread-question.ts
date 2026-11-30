@@ -20,7 +20,7 @@
  */
 import { experimentCache } from '../experimental-cache.js';
 import { parseCardAnswer } from '../user-status.js';
-import type { OrgThread, ThreadMessage, ThreadWriter } from './threads-model.js';
+import type { OrgThread, ThreadMessage, ThreadState, ThreadWriter } from './threads-model.js';
 
 const flag = experimentCache('threads_each_question');
 /** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
@@ -158,21 +158,50 @@ export const isQuestionThread = (t: Pick<OrgThread, 'opener' | 'createdAt' | 'me
 export const OWN_QUESTION_DO = 'give it a title that says what this question asks, and answer it there';
 
 /**
+ * His question has its answer, whatever its thread's state says: one is filed under it
+ * (thread-answers.ts), or `replySid` is the session it went to, whose reply is ending its turn with
+ * a card line about it (reply-card.ts, reply-card-stop.ts): that reply is its answer, filed under it
+ * only after the turn (2026-11-29, real use: a reply answered his question and ended with a merge
+ * line; the merge was refused because the thread still read working, and the session then wrote it
+ * answered, a Done card of its own). Pure.
+ */
+export function questionAnswered(q: Pick<ThreadMessage, 'answer' | 'sid'>, replySid?: string): boolean {
+  return !!q.answer || (!!replySid && q.sid === replySid);
+}
+
+/**
  * Why `from` may not go into `into`, with the switch on: it is a thread his question opened, and the
  * question still waits for its answer, so joining another card would take it out of his sight. He may
  * merge it himself; the very same words already in `into` (a repeat of one question) may merge; a
- * question whose answer is in (answered, or asking him: needs) may join a thread on the same matter;
- * and so may any when he asked for it in his own words (`heAsked`: mergeThreads read the node's
- * user_words in a message of his). Null when the merge may go on. Pure but for the switch.
+ * question whose answer is in (answered, or asking him: needs; or an answer under it,
+ * questionAnswered) may join a thread on the same matter; and so may any when he asked for it in his
+ * own words (`heAsked`: mergeThreads read the node's user_words in a message of his). Null when the
+ * merge may go on. Pure but for the switch.
  */
 export function ownQuestionRefusal(
-  from: Pick<OrgThread, 'id' | 'opener' | 'createdAt' | 'messages' | 'state'>, into: Pick<OrgThread, 'id' | 'messages'>, by: ThreadWriter, heAsked = false,
+  from: Pick<OrgThread, 'id' | 'opener' | 'createdAt' | 'messages' | 'state'>, into: Pick<OrgThread, 'id' | 'messages'>, by: ThreadWriter, heAsked = false, replySid?: string,
 ): string | null {
   if (!eachQuestionNow() || by === 'human' || heAsked) return null;
   const q = ownQuestionOf(from);
-  if (!q || !AWAITS_ANSWER.has(from.state)) return null;
+  if (!q || !AWAITS_ANSWER.has(from.state) || questionAnswered(q, replySid)) return null;
   const said = wordsKey(q.text);
   if (into.messages.some((m) => wordsKey(m.text) === said)) return null;
   return `Thread ${from.id} is his own question and still waits for its answer, so it stays its own thread and does not go into ${into.id}: ${OWN_QUESTION_DO}. `
     + 'Once it is answered it may join a thread on the same matter; before that only when he asked you to combine them: send merge_into with user_words quoting his words.';
+}
+
+/**
+ * The state of `into` once `from` joined it (mergeThreads), as the patch to spread. His words joined
+ * it, so it is the node's turn again (working), unless they are his question that the merging reply
+ * answers (`replySid`, questionAnswered): then `into` holds that answer and reads answered, so the
+ * merge never takes an answer out of his sight (a decision waiting on him stays needs). Empty: the
+ * state stays. Pure.
+ */
+export function mergedState(
+  from: Pick<OrgThread, 'opener' | 'createdAt' | 'messages'>, into: Pick<OrgThread, 'state'>, replySid?: string,
+): { state?: ThreadState } {
+  if (!from.messages.length) return {};
+  const q = replySid ? ownQuestionOf(from) : undefined;
+  if (q && q.sid === replySid) return into.state === 'needs' ? {} : { state: 'answered' };
+  return into.state === 'answered' || into.state === 'pending' ? { state: 'working' } : {};
 }

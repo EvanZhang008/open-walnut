@@ -52,6 +52,17 @@ describe('the forms a card line takes', () => {
     expect(readCardTags(`Same subject.\n<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`).cards).toEqual([{ thread: SEEDS, merge: FENCE }])
   })
 
+  // 2026-11-29: a reply answered his question and merged its thread; a session that says both writes them on one line.
+  it('a merge may say state="answered" (the reply answers his question there): read as the merge alone', () => {
+    expect(readCardTags(`It holds.\n<walnut-card thread="${SEEDS}" state="answered" merge="${FENCE}"/>`).cards).toEqual([{ thread: SEEDS, merge: FENCE }])
+    expect(readCardTags(`It holds.\n<walnut-card thread="${SEEDS}" merge="${FENCE}" state="answered" words="put them together"/>`).cards)
+      .toEqual([{ thread: SEEDS, merge: FENCE, words: 'put them together' }])
+    for (const state of ['working', 'waiting', 'done', 'needs']) {
+      expect(readCardTags(`<walnut-card thread="${SEEDS}" merge="${FENCE}" state="${state}"/>`).errors[0], state).toMatch(/merge goes alone/)
+    }
+    expect(readCardTags(`<walnut-card thread="${SEEDS}" merge="${FENCE}" state="answered" summary="Holds."/>`).errors[0]).toMatch(/merge goes alone/)
+  })
+
   it('several lines, one per thread, in the reply\'s order', () => {
     const read = readCardTags(`${WORDS}\n\n${cardTagLine(FENCE)}\n${cardTagLine(SEEDS, 'working')}\n`)
     expect(read.cards.map((c) => [c.thread, c.state])).toEqual([[FENCE, 'answered'], [SEEDS, 'working']])

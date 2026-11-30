@@ -178,7 +178,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     }
     // A merge inside the task's own Threads is tried on a copy; one across its tree is judged where it is written.
     if (c.merge && file.threads.some((t) => t.id === c.merge)) {
-      try { mergeThreads(file, c.thread, c.merge, `task:${taskId}`, new Date(nowMs).toISOString(), c.words ? { userWords: c.words } : {}); } catch (err) {
+      // This reply answers his question on the thread it merges (thread-question.ts questionAnswered).
+      try { mergeThreads(file, c.thread, c.merge, `task:${taskId}`, new Date(nowMs).toISOString(), { replySid: sid, ...(c.words ? { userWords: c.words } : {}) }); } catch (err) {
         things.push({ key: `merge:${c.thread}:${c.merge}`, kind: 'merge', thread: c.thread, line: CARD_STOP_LINES.merge(c.thread, errorText(err)) });
         continue;
       }

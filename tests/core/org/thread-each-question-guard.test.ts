@@ -30,7 +30,7 @@ const MOVERS: Record<string, { calls: number; tests: Array<[file: string, name: 
   'src/core/org/thread-answered-check.ts': { calls: 1, tests: [['tests/core/org/thread-answered-check.test.ts', 'one reply answering two questions: one thread listed for him, holding both questions, each with the reply']] },
   // One reply, one card: only threads that read answered merge (2026-11-26: two answered questions, one reply, no card for either).
   'src/core/org/thread-one-reply.ts': { calls: 1, tests: [['tests/core/org/thread-one-reply.test.ts', 'three questions on one reply are one thread; one of them still working stays its own']] },
-  'src/core/org/reply-card-stop.ts': { calls: 1, tests: [[E2E, 'a card line\'s merge of his question is refused at the turn end and by the reply, and he is told why']] },
+  'src/core/org/reply-card-stop.ts': { calls: 1, tests: [[E2E, 'a card line\'s merge of a question no reply of the session answered is refused at the turn end and by the reply, and he is told why'], [E2E, 'a card line merges his question in the reply that answers it: one turn, no send-back, the target reads answered']] },
   // reply-card.ts merges through threads-store.ts mergeThread and thread-tree-merge.ts mergeAcrossTree (counted there).
 }
 

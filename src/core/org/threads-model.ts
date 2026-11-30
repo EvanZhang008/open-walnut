@@ -71,7 +71,7 @@ import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
-import { asksQuestion, eachQuestionNow, isPlainReaction, ownQuestionOf, ownQuestionRefusal, wordsKey } from './thread-question.js';
+import { asksQuestion, eachQuestionNow, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey } from './thread-question.js';
 
 export { isPlainReaction };
 
@@ -1530,6 +1530,15 @@ function askedToCombine(file: ThreadsFile, words: string | undefined): boolean {
   return !!quote && file.threads.some((t) => t.messages.some((m) => quotes(m.text, quote)));
 }
 
+export interface MergeOptions {
+  /** False: a split's one message that did not open its thread (splitMessageInto). */
+  questionMoves?: boolean;
+  /** His words asking to combine them (thread_update user_words, a merge line's words). */
+  userWords?: string;
+  /** The session whose reply carries this merge as it ends its turn (a card line): it answers his question there (thread-question.ts questionAnswered). */
+  replySid?: string;
+}
+
 /**
  * Put thread `fromId` under `intoId`: its messages join the target in time order, its tasks too,
  * and it is gone. The node does this when a new message is about an open subject. Two threads the
@@ -1537,7 +1546,7 @@ function askedToCombine(file: ThreadsFile, words: string | undefined): boolean {
  * the target keeps its first post, and the other's newest word becomes the summary when it is newer
  * than the target's, so it is not lost.
  */
-export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, by: ThreadWriter, at: string, opts: { questionMoves?: boolean; userWords?: string } = {}): { file: ThreadsFile; thread: OrgThread } {
+export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, by: ThreadWriter, at: string, opts: MergeOptions = {}): { file: ThreadsFile; thread: OrgThread } {
   if (fromId === intoId) throw new ThreadError('same_thread', 400, 'A thread cannot be merged into itself.');
   file = stampLegacyReplyAt(file);
   const fromFound = find(file, fromId);
@@ -1551,7 +1560,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // threads_each_question: a thread his question opened stays its own while it waits for its answer
   // (thread-question.ts). `questionMoves` false: a split's one message that did not open its thread
   // (splitMessageInto). `userWords`: he asked to combine them, in a message of his on this node.
-  const own = opts.questionMoves === false ? null : ownQuestionRefusal(from, into, by, askedToCombine(file, opts.userWords));
+  // `replySid`: the reply that carries the merge answers his question (questionAnswered).
+  const own = opts.questionMoves === false ? null : ownQuestionRefusal(from, into, by, askedToCombine(file, opts.userWords), opts.replySid);
   if (own) throw new ThreadError('own_question', 409, own);
   // A thread the node opened keeps its first post: his ask goes under it, never the other way.
   if (from.opener && !into.opener) {
@@ -1587,8 +1597,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...(needsBuzzedAt ? { needsBuzzedAt } : {}),
     ...(needsAt ? { needsAt } : {}),
     ...(from.tasks?.length || into.tasks?.length ? { tasks: taskList([...(into.tasks ?? []), ...(from.tasks ?? [])]) } : {}),
-    // His words joined it: the node's turn again. A node's own post alone (no message of his) changes no turn.
-    ...(from.messages.length && (into.state === 'answered' || into.state === 'pending') ? { state: 'working' as ThreadState } : {}),
+    // His words joined it: the node's turn again, unless the merging reply answers them. A node's own post alone (no message of his) changes no turn.
+    ...mergedState(from, into, opts.replySid),
   };
   if (carried && carried.at > intoWordAt) {
     // Its writer as recorded with it (none recorded stays unknown, never guessed).

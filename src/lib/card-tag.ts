@@ -22,7 +22,8 @@
  *   state    working | waiting | answered | done, as a line of the status question means them, or
  *            needs (he must decide: with ask, options, kind, why)
  *   title    names an untitled thread          summary  what his card says (the store cuts it)
- *   seen     "yes": he reacted to the answer   merge    this thread joins that open one (alone)
+ *   seen     "yes": he reacted to the answer   merge    this thread joins that open one (alone, or with
+ *            state="answered" when the reply answers his question there: the merge goes on in that reply)
  *   since    with needs, after his message there: what was done about it (thread_update since_you_wrote)
  *   decision with needs on a thread that asked before: "same" (that decision again) or "new" (another
  *            one: Walnut answers this thread and opens the new decision as its own, reply-card-decision.ts)
@@ -69,7 +70,7 @@ export const CARD_ALIASES: Readonly<Record<string, Attribute>> = { since_you_wro
 const NEEDS_ONLY: readonly Attribute[] = ['ask', 'options', 'kind', 'why', 'since', 'decision'];
 export const CARD_DECISIONS = ['same', 'new'] as const;
 
-/** One card line, read. `state` is absent only with `merge`. */
+/** One card line, read. `state` is absent only with `merge` (a merge line's state="answered" is read as the merge alone). */
 export interface CardTag {
   thread: string;
   state?: CardState;
@@ -169,7 +170,9 @@ function parseCardLine(raw: string): { card: CardTag } | { error: string; unname
   if (merge !== undefined) {
     if (!THREAD_ID.test(merge) || merge === thread) return { error: `${thread}: merge names another open thread (th-...), not "${merge}"` };
     const asked = got.get('words');
-    if (got.size > (asked === undefined ? 2 : 3)) return { error: `${thread}: merge goes alone, as <walnut-card thread="${thread}" merge="${merge}"/> (the thread is gone after it; words="..." only when he asked to combine them)` };
+    // state="answered" may ride it: the reply answers his question and merges its thread in one line (the merge's own result).
+    const answered = got.get('state') === 'answered';
+    if (got.size > 2 + (asked === undefined ? 0 : 1) + (answered ? 1 : 0)) return { error: `${thread}: merge goes alone, as <walnut-card thread="${thread}" merge="${merge}"/> (the thread is closed into it; words="..." only when he asked to combine them, state="answered" only when this reply answers it)` };
     return { card: { thread, merge, ...(asked ? { words: asked } : {}) } };
   }
   const state = got.get('state') ?? '';

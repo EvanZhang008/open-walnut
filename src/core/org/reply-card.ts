@@ -264,8 +264,10 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     for (const c of cards.filter((x) => x.merge)) {
       try {
         const { mergeAcrossTree } = await import('./thread-tree-merge.js');
-        // `words`: he asked to combine them (thread_update's merge_into with user_words).
-        if (!(await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by }))) await store.mergeThread(task.id, c.thread, c.merge!, by, c.words ? { userWords: c.words } : {});
+        // `words`: he asked to combine them (thread_update's merge_into with user_words). This reply
+        // answers his question on the thread it merges (thread-question.ts questionAnswered).
+        const opts = { replySid: sessionId, ...(c.words ? { userWords: c.words } : {}) };
+        if (!(await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts }))) await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
         applied.push(c.thread);
       } catch (err) { refused.push({ thread: c.thread, reason: why(err) }); }
     }

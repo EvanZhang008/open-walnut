@@ -23,7 +23,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-each-
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, readThreads, setThreadAnswers } from '../../src/core/org/threads-store.js'
 import { eachQuestionNow } from '../../src/core/org/thread-question.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { executeOp } from '../../src/ops/executor.js'
@@ -35,6 +35,9 @@ const A_TITLE = 'Bike ride time to the north fence workshop'
 const Q_A = 'How long does the bike ride to the north fence workshop take?'
 const Q_B = 'Can the bike ride to the fence workshop go along the river instead?'
 const REMARK = 'The river path was muddy last week'
+const Q_C = 'Is the north fence workshop open on Sunday mornings too?'
+const C_ANSWER = 'Yes: the workshop opens at nine on Sundays, the same ride as on Saturday.'
+const Q_D = 'Which bike lock should I bring to the north fence workshop?'
 const WORKING = 'FOR_USER_STATE: working\nFOR_USER_NOW: Planning the ride.'
 
 beforeAll(async () => {
@@ -164,22 +167,6 @@ describe('each question he asks is its own thread', () => {
     expect((await readThreads(child)).threads.map((t) => t.id)).toEqual([there])
   }, 30_000)
 
-  it('a card line\'s merge of his question is refused at the turn end and by the reply, and he is told why', async () => {
-    await switches(true, true)
-    const line = `<walnut-card thread="${b}" merge="${a}"/>`
-    const stop = await stopHook(`The river route works.\n\n${line}`)
-    expect(stop.decision).toBe('block')
-    expect(stop.reason).toContain(`${b} was not merged`)
-    expect(stop.reason).toContain('is his own question')
-    const task = (await getTask(flow.taskId))!
-    const out = await applyReplyCards({ task, sessionId: SID, reply: `The river route works.\n\n${line}` })
-    expect(out.applied).not.toContain(b)
-    expect(out.refused.find((x) => x.thread === b)?.reason).toContain('is his own question')
-    expect((await thread(b)).closed).toBeUndefined()
-    expect(await texts(a)).toEqual([Q_A])
-    await switches(true)
-  }, 30_000)
-
   it('he may still merge it himself', async () => {
     const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${b}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ merge_into: a }) })
     expect(res.status, await res.clone().text()).toBe(200)
@@ -217,5 +204,53 @@ describe('each question he asks is its own thread', () => {
     const merged = await asSession('thread_update', { id: q2, merge_into: q1 })
     expect(merged.ok, JSON.stringify(merged)).toBe(true)
     expect(await texts(q1)).toEqual(['Which platform does the coast train leave from?', 'Is it platform two for the coast train?'])
+  }, 30_000)
+
+  // 2026-11-29, real use: a reply answered his question and ended with a merge line, and the merge
+  // was refused because the thread still read working (its state moves only when a line is written).
+  // The reply that carries the line is the question's answer: the merge goes on in that one turn.
+  it('a card line merges his question in the reply that answers it: one turn, no send-back, the target reads answered', async () => {
+    await switches(true, true)
+    flow.statusAnswer = WORKING
+    await say(Q_C)
+    const rows = await cliTakes()
+    const c = filedUnder(rows[0])
+    expect(c).not.toBe(a)
+    // The session answered the question about the same matter as A, and says so on one line.
+    const reply = `${C_ANSWER}\n\n<walnut-card thread="${c}" state="answered" merge="${a}"/>`
+    const stop = await stopHook(reply)
+    expect(stop.decision, stop.reason).toBeUndefined()
+    await turnEnds(rows, reply)
+    await vi.waitFor(async () => {
+      expect(await texts(a)).toContain(Q_C)
+    }, { timeout: 20_000, interval: 200 })
+    // Its question sits in A, which holds its answer now and reads answered, in his sight.
+    expect((await thread(a)).state).toBe('answered')
+    const open = (await readThreads(flow.taskId)).threads.filter((t) => !t.closed)
+    expect(open.map((t) => t.id)).not.toContain(c)
+    await switches(true)
+  }, 60_000)
+
+  it('a card line\'s merge of a question no reply of the session answered is refused at the turn end and by the reply, and he is told why', async () => {
+    await switches(true, true)
+    // His question went to another session of the node, which never answered it: no answer under it.
+    const d = (await fileThreadMessage(flow.taskId, { text: Q_D, via: 'chat', sid: 'f0f0f0f0-0000-4000-8000-00000000e0e0', at: new Date().toISOString() })).thread.id
+    const line = `<walnut-card thread="${d}" merge="${a}"/>`
+    const stop = await stopHook(`The river route works.\n\n${line}`)
+    expect(stop.decision).toBe('block')
+    expect(stop.reason).toContain(`${d} was not merged`)
+    expect(stop.reason).toContain('is his own question')
+    const task = (await getTask(flow.taskId))!
+    const out = await applyReplyCards({ task, sessionId: SID, reply: `The river route works.\n\n${line}` })
+    expect(out.applied).not.toContain(d)
+    expect(out.refused.find((x) => x.thread === d)?.reason).toContain('is his own question')
+    expect((await thread(d)).closed).toBeUndefined()
+    expect(await texts(a)).not.toContain(Q_D)
+    // An answer kept under it (thread-answers.ts) is its answer too: the node's merge goes through then.
+    await setThreadAnswers(flow.taskId, new Map([[(await thread(d)).messages[0].id, { text: 'A D-lock: the rack there is open to the street.', at: new Date().toISOString() }]]))
+    const merged = await asSession('thread_update', { id: d, merge_into: a })
+    expect(merged.ok, JSON.stringify(merged)).toBe(true)
+    expect(await texts(a)).toContain(Q_D)
+    await switches(true)
   }, 30_000)
 })

@@ -31,7 +31,7 @@ const SAME_KEPT = 'Several asks about the same thing are one thread; '
 const EACH = 'Each question he asks is its own thread, even on a subject another holds: title it by what it asks, answer it there; merge it only once answered, with a thread on the same matter (or when he asks to combine: merge_into with user_words), so no two cards say the same; a remark that asks nothing goes under its thread (merge_into). '
 const EACH_KEPT = 'Each question he asks is its own thread, even on a subject another holds: title it by what it asks, answer it there; merge it only once answered, with a thread on the same matter (or when he asks to combine: merge_into with user_words), so no two cards say the same; a remark that asks nothing goes with its thread; '
 // Where a card line keeps the threads, its merge line carries his words: no op is named.
-const EACH_TAG = 'Each question he asks is its own thread, even on a subject another holds: title it by what it asks, answer it there; merge it only once answered, with a thread on the same matter (or when he asks to combine), so no two cards say the same; a remark that asks nothing goes with its thread; '
+const EACH_TAG = 'Each question he asks is its own thread, even on a subject another holds: title it by what it asks, answer it there; merge it only once answered (or in the reply that answers it), with a thread on the same matter (or when he asks to combine), so no two cards say the same; a remark that asks nothing goes with its thread; '
 const MODES = [['plain', false, false], ['kept', true, false], ['tag', true, true]] as const
 
 beforeAll(async () => { await seedFixtureHome(WALNUT_HOME) })
@@ -78,7 +78,8 @@ describe('the rule text, on and off', () => {
     expect(Buffer.byteLength(EACH)).toBe(330)
     expect(Buffer.byteLength(SAME_KEPT)).toBe(50)
     expect(Buffer.byteLength(EACH_KEPT)).toBe(316)
-    expect(Buffer.byteLength(EACH_TAG)).toBe(316 - Buffer.byteLength(': merge_into with user_words'))
+    // 2026-11-29: +34 for the reply that answers his question merging it (thread-question.ts questionAnswered).
+    expect(Buffer.byteLength(EACH_TAG)).toBe(316 - Buffer.byteLength(': merge_into with user_words') + Buffer.byteLength(' (or in the reply that answers it)'))
     expect(EACH_TAG).not.toMatch(/merge_into|user_words/)
   })
 })

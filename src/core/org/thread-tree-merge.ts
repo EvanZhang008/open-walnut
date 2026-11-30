@@ -14,7 +14,7 @@
  */
 import type { Task } from '../types.js';
 import { orgDisplayTitle } from './org-tree.js';
-import { checkMovable, mergeThreads, movedAway, moveThreadIn, ThreadError, threadIdNow, type MoveEnd, type OrgThread, type ThreadWriter } from './threads-model.js';
+import { checkMovable, mergeThreads, movedAway, moveThreadIn, ThreadError, threadIdNow, type MergeOptions, type MoveEnd, type OrgThread, type ThreadWriter } from './threads-model.js';
 
 export interface TreeMergeResult {
   /** The merged thread, where it lives now. */
@@ -28,7 +28,7 @@ export interface TreeMergeResult {
  * on the caller's own Threads answers (the target is there, or the caller has no such thread: its
  * own refusals apply). Throws no_thread, saying why, when no task of the tree holds the target.
  */
-export async function mergeAcrossTree(input: { from: Task; threadId: string; intoId: string; by: ThreadWriter }): Promise<TreeMergeResult | null> {
+export async function mergeAcrossTree(input: { from: Task; threadId: string; intoId: string; by: ThreadWriter; opts?: Pick<MergeOptions, 'userWords' | 'replySid'> }): Promise<TreeMergeResult | null> {
   const { from, threadId, by } = input;
   if (threadId === input.intoId) return null;
   const store = await import('./threads-store.js');
@@ -57,7 +57,8 @@ export async function mergeAcrossTree(input: { from: Task; threadId: string; int
   const on: MoveEnd = { task: holder.id, title: orgDisplayTitle(holder) };
   const at = new Date().toISOString();
   const trial = moveThreadIn(await store.readThreads(holder.id), cur, { task: from.id, title: orgDisplayTitle(from) }, by, at);
-  mergeThreads(trial.file, threadId, intoId, by, at);
+  const opts = input.opts ?? {};
+  mergeThreads(trial.file, threadId, intoId, by, at, opts);
   const { moveThreadTo, tellMergedIn } = await import('./thread-follow.js');
   const why = `merged into ${JSON.stringify(target.title)} there`;
   // The node there is told once the merge has ended, with the id the thread is under then.
@@ -66,7 +67,7 @@ export async function mergeAcrossTree(input: { from: Task; threadId: string; int
   if (moved.to.task !== holder.id) await tellMergedIn({ ...told, to: moved.to.task }, null);
   if (moved.to.task !== holder.id) throw new ThreadError('bad_input', 409, `Thread ${threadId} moved to ${moved.to.title} (${moved.to.task}), not to ${on.title}: merge it there with thread_update.`);
   try {
-    const thread = await store.mergeThread(holder.id, threadId, intoId, by);
+    const thread = await store.mergeThread(holder.id, threadId, intoId, by, opts);
     // His follow-up from a card of the old thread goes to the one it joined (review 2026-11-23).
     await store.markMergedThere(from.id, threadId, intoId).catch(() => undefined);
     await tellMergedIn(told, { id: intoId, title: thread.title });

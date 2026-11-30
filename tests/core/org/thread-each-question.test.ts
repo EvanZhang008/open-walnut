@@ -201,6 +201,36 @@ describe('mergeThreads: a thread his question opened stays its own', () => {
     expect(merged.file.threads.find((t) => t.id === b)).toBeUndefined()
   })
 
+  // 2026-11-29, real use: the reply that answered his question ended with a merge line, and the
+  // merge was refused because its thread still read working; the session then wrote it answered, a
+  // Done card of its own. The answer under it, or the merging reply of the session it went to, counts.
+  it('mergeThreads: an answer under his question, or the merging reply of its session, lets it go into a thread on the same matter', () => {
+    const SID = 'aaaaaaaa-0000-4000-8000-000000000001'
+    const one = chat(emptyThreads(TASK), Q_A, 0)
+    const a = one.thread.id
+    const f0 = updateThread(one.file, a, { reply: 'Outdoor acrylic holds best.' }, NODE, at(20)).file
+    const two = fileMessage(f0, { text: Q_B, via: 'chat', at: at(4 * 3600), sid: SID, joinRecent: SAME_CONVERSATION_MS })
+    const b = two.thread.id
+    expect(b).not.toBe(a)
+    // No answer under it, no reply named: refused as before; another session's reply does not answer it.
+    expect(() => mergeThreads(two.file, b, a, NODE, at(4 * 3600 + 5))).toThrow(/still waits for its answer/)
+    expect(() => mergeThreads(two.file, b, a, NODE, at(4 * 3600 + 5), { replySid: 'bbbbbbbb-0000-4000-8000-000000000002' })).toThrow(/still waits for its answer/)
+    // The reply of the session it went to carries the merge: it goes, and the target reads answered (in his sight).
+    const byReply = mergeThreads(two.file, b, a, NODE, at(4 * 3600 + 5), { replySid: SID })
+    expect(byReply.thread.messages.map((m) => m.text)).toEqual([Q_A, Q_B])
+    expect(byReply.thread.state).toBe('answered')
+    // An answer kept under it (thread-answers.ts) is its answer, whatever the thread's state says.
+    const kept = setAnswers(two.file, new Map([[two.message.id, { text: 'Two coats before the frost.', at: at(4 * 3600 + 3) }]])).file
+    expect(kept.threads.find((t) => t.id === b)!.state).not.toBe('answered')
+    const byAnswer = mergeThreads(kept, b, a, NODE, at(4 * 3600 + 5))
+    expect(byAnswer.thread.messages.map((m) => m.text)).toEqual([Q_A, Q_B])
+    // A merge with no reply named keeps today's turn rule: his words joined it, the node's turn again.
+    expect(byAnswer.thread.state).toBe('working')
+    // A decision waiting on him stays in needs whatever reply merges into it.
+    const asks = updateThread(two.file, a, { state: 'needs', ask: 'Acrylic or oil paint?', reply: 'Acrylic dries in a day; oil lasts longer but needs three days of dry weather.', options: [{ label: 'Acrylic' }, { label: 'Oil' }], user_kind: 'spending', user_kind_why: 'oil costs twice as much' } as never, NODE, at(4 * 3600 + 4)).file
+    expect(mergeThreads(asks, b, a, NODE, at(4 * 3600 + 5), { replySid: SID }).thread.state).toBe('needs')
+  })
+
   it('mergeThreads: he asked to combine them in his own words, so a waiting question may merge too', () => {
     const { f, a, b } = twoQuestions()
     // His words are a message of his on this node, filed in a thread of its own.
