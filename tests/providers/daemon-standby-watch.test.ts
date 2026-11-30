@@ -301,6 +301,34 @@ describe('the standby watch clock', () => {
     expect(spawned.map((s) => s.args[3])).toEqual([standby, other])
   })
 
+  it('a watch a runtime that died left running is ended once nothing is wanted (its pointer removed), never a pid whose start time differs or does not read', async () => {
+    pointTo(standby)
+    // w1's runtime died without its stop: the child runs on, named in the pid file.
+    await createDaemonStandbyWatch(deps()).lookNow()
+    // The leader turned the experiment off: the receive removed the pointer before any runtime looked again.
+    fs.rmSync(files().pointer)
+    const w2 = createDaemonStandbyWatch(deps())
+    await w2.lookNow()
+    expect(signals).toEqual([{ pid: 5000, signal: 'SIGTERM' }])
+    expect(logs.some((l) => l.msg === 'standby watch: ending a watch left running, no longer wanted')).toBe(true)
+    // Signalled once; its end is seen at the next look, the pid file goes, and nothing starts.
+    await w2.lookNow()
+    expect(signals).toHaveLength(1)
+    procs.delete(5000)
+    await w2.lookNow()
+    expect(fs.existsSync(files().pid)).toBe(false)
+    expect(w2.status().state).toBe('off')
+    expect(spawned).toHaveLength(1)
+    // A pid file whose pid is another process now, or one whose start time does not read: never signalled.
+    for (const [pid, how] of [[6000, 'other'], [6001, 'unreadable']] as const) {
+      procs.set(pid, how === 'other' ? 'someone-else' : `st-${pid}`)
+      if (how === 'unreadable') unreadable.add(pid)
+      fs.writeFileSync(files().pid, JSON.stringify({ pid, startTime: `st-${pid}`, standbyDir: standby }))
+      await createDaemonStandbyWatch(deps()).lookNow()
+    }
+    expect(signals).toHaveLength(1)
+  })
+
   it('once a takeover it began made this machine the leader, the watch that ended is never started again', async () => {
     pointTo(standby)
     const w = createDaemonStandbyWatch(deps())

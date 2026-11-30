@@ -12,7 +12,8 @@
  *     `done`): the watch ends by itself then, and is never started again;
  *   - no standby of a handed-over home runs here (its pid file beside the machine id names a live process): this
  *     machine once led, and that standby runs its own watch (server.ts serveHandedOverHome).
- * A child that runs while they stop holding (the pointer names another folder, the copy went) is ended.
+ * A child that runs while they stop holding (the pointer names another folder, the copy went) is ended, and so is one
+ * a runtime that died left running, once the pid file names it (by its start time) and nothing is wanted.
  *
  * As the host server's supervision does (host-server-core.ts): one child in its own process group, its pid and
  * start time in a pid file, its output appended to a capped log, an exit started again after 5 s doubling to
@@ -411,7 +412,7 @@ export function createDaemonStandbyWatch(deps: DaemonStandbyWatchDeps) {
     if (r) {
       const alive = await aliveOf(r)
       if (run !== r) return
-      if (alive === 'no') { ended(r, null, null, 'is no longer running'); return }
+      if (alive === 'no') { ended(r, null, null, 'is no longer running'); await dropping; return }
       const stop = 'dir' in want ? (path.resolve(r.standbyDir) === want.dir ? null : `the pointer names ${want.dir} now`) : want.why
       if (stop === null) { await capLog().catch(() => {}); return }
       if (!r.ending && (r.own || alive === 'yes')) {
@@ -421,9 +422,24 @@ export function createDaemonStandbyWatch(deps: DaemonStandbyWatchDeps) {
       }
       return
     }
-    if (!('dir' in want)) { idle(want.why, want.quiet === true); return }
+    if (!('dir' in want)) { idle(want.why, want.quiet === true); await endLeftRunning(want.why); return }
     if (deps.now() < notBefore) return
     await begin(want.dir)
+  }
+
+  /**
+   * Nothing wanted and no watch of this runtime's: one the pid file names whose start time still matches was left
+   * running by a runtime that died without its stop (its own process group outlives it). It is taken on to be ended,
+   * never left watching a folder this machine no longer watches (its pointer removed: the leader turned the experiment
+   * off; a takeover done). A live pid whose start time does not read is never signalled. Its end is seen at a later look.
+   */
+  async function endLeftRunning(reason: string): Promise<void> {
+    const held = await readHeld()
+    if (!held || (await aliveOf(held)) !== 'yes' || run || stopped) return
+    const r: Run = { ...held, startedAt: deps.now(), own: false, ending: true }
+    run = r
+    deps.logMsg('info', 'standby watch: ending a watch left running, no longer wanted', { pid: r.pid, standbyDir: r.standbyDir, why: reason })
+    signal(r)
   }
 
   /** One look now (the clock's own, and tests'). */
