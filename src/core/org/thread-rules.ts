@@ -66,7 +66,7 @@ const TAG_ID = 'The thread id is one Walnut gave you (the note on his message, t
   + 'at hand, write no line, never a made-up id. Walnut takes the line off before he reads the reply and writes the thread\'s card from it: one line per '
   + 'thread, at most 6, after your words. ';
 /** TAG_ID in fewer words, with threads_one_matter on (the block may not grow). */
-const TAG_ID_ONE = 'Its id is one Walnut gave you (the note on his message, a thread op), never made up. Walnut takes it off '
+const TAG_ID_ONE = 'Its id is one Walnut gave you (on his message), never made up. Walnut takes it off '
   + 'and writes the card from it: one per thread, at most 6, after your words. ';
 const TAG_BODY = 'Your reply holds no other list of threads and no word of what you did to one (its '
   + 'line, a split, a merge, a mark) unless he asks: his cards show it. The line may add '
@@ -98,16 +98,16 @@ export const THREADS_TAG_RULE_ONE = 'Walnut keeps your Threads from your chat re
  * (its merge line, or the op).
  */
 export const oneMatterRule = (join: string): string =>
-  'In the reply that answers a message, judge if he is still on the subject of an open thread (a follow-up, a why, an '
-  + `objection to or correction of your answer, a branch of it): then join it there in that reply (${join}). A new subject keeps `
-  + 'its own thread, even one your answer brought to mind if loosely linked, and his next asks on it go there; time decides '
-  + 'nothing; never join a thread waiting on his decision. E.g. practising a pruning question: one thread; the soil question it '
-  + 'brings up: its own; compost, loosely linked: its own, and his asks on its cost, effort and origins join it; "no, I meant '
-  + 'the roots" after your answer stays';
+  'In the reply that answers a message, judge if he is still on the work of an open thread: an ask that serves it (how a part '
+  + `works, a why, a number or method for it, an objection to or correction of your answer) joins it there in that reply (${join}). `
+  + 'A tangent he is only curious about (what some other thing is, a person, a story), even one your answer brought to mind, is '
+  + 'its own thread, and his next asks on it go there; time decides nothing; never join a thread waiting on his decision. E.g. '
+  + 'pruning practice: asks on the saw\'s angle and when sap rises stay in it; "who invented grafting": its own, with asks on '
+  + 'the inventor\'s life; "no, I meant the roots" joins the pruning one';
 /** How his messages are filed, said once at the head of the rules with threads_one_matter on (`where` he reads them). */
 export const oneMatterHead = (where: string): string =>
   `Your Threads (${where}) are the user's own requests to you, one thread per subject: Walnut files each message of his, says `
-  + 'in it which thread it went to (a new one when he named none), and puts your chat reply under it. ';
+  + 'in it which thread it went to, and puts your chat reply under it. ';
 export const ONE_MATTER_TAG_RULE = oneMatterRule('its merge line');
 export const ONE_MATTER_OP_RULE = oneMatterRule('thread_update merge_into');
 

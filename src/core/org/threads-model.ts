@@ -1236,6 +1236,8 @@ export function closeAskOf(t: OrgThread, words: string | undefined): ThreadMessa
 export function carryHisWords(
   file: ThreadsFile, id: string, words: string | undefined, by: ThreadWriter, at: string, lang: LetterLang = 'en',
   holds: (t: OrgThread) => boolean = (t) => t.messages.some((m) => quotes(m.text, wordsKey(words ?? ''))),
+  /** The reply carrying the merge: his words of its turn are answered by it (mergedState). */
+  turn?: ReplyTurn,
 ): ThreadsFile {
   const quote = wordsKey(words ?? '');
   const target = file.threads.find((t) => t.id === id);
@@ -1251,8 +1253,8 @@ export function carryHisWords(
   if (!hit) return file;
   try {
     const moved = hit.thread.messages.length === 1 && !hit.thread.opener
-      ? mergeThreads(file, hit.thread.id, id, by, at, { questionMoves: false }).file
-      : splitMessageInto(file, hit.thread.id, hit.message.id, id, by, at, lang, { keepOpen: true }).file;
+      ? mergeThreads(file, hit.thread.id, id, by, at, { questionMoves: false, ...(turn ? { replyTurn: turn } : {}) }).file
+      : splitMessageInto(file, hit.thread.id, hit.message.id, id, by, at, lang, { keepOpen: true, ...(turn ? { replyTurn: turn } : {}) }).file;
     const now = moved.threads.find((t) => t.id === id);
     return now && holds(now) ? moved : file;
   } catch (err) {
@@ -1728,6 +1730,8 @@ export interface SplitOptions {
    * out a thread's last message did not expect (2026-11-21).
    */
   keepOpen?: boolean;
+  /** splitMessageInto: the reply moving it, whose turn's words of his it answers (mergedState). */
+  replyTurn?: ReplyTurn;
 }
 
 /**
@@ -1774,7 +1778,7 @@ export function splitMessageInto(file: ThreadsFile, threadId: string, messageId:
   const opened = ownQuestionOf(find(file, threadId))?.id === messageId;
   const split = splitThreadMessage(file, threadId, messageId, by, at, undefined, lang, opts);
   // The thread the split made in this write leaves no record: it never stood on its own.
-  const merged = mergeThreads(split.file, split.thread.id, intoId, by, at, { questionMoves: opened, record: false });
+  const merged = mergeThreads(split.file, split.thread.id, intoId, by, at, { questionMoves: opened, record: false, ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}) });
   return { file: merged.file, thread: merged.thread, from: split.from, closedFrom: split.closedFrom };
 }
 

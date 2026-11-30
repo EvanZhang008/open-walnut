@@ -10,8 +10,9 @@
  *     provisional id still naming it;
  *   - an objection to the answer just given (no question mark) joins the same way, and the kept
  *     card stays answered, never working with nothing owed;
- *   - a join onto a thread waiting on his decision is refused in words that say to leave it apart,
- *     and the decision stays as he sees it;
+ *   - the op's join mid-turn carries the turn as the line's does;
+ *   - a join onto a thread waiting on his decision, or a node's filing of his free words onto it,
+ *     is refused in words that say to leave it apart, and the decision stays as he sees it;
  *   - switch off: today's note (his question its own thread, no join offered).
  *
  * What's real: server, routes, task and threads stores, the send path, the turn end, the card lines,
@@ -29,6 +30,9 @@ import { threadIdNow, type OrgThread } from '../../src/core/org/threads-model.js
 import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { eachQuestionNow } from '../../src/core/org/thread-question.js'
 import { cliTakes, filedUnder, flow, hintOf, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { executeOp } from '../../src/ops/executor.js'
+import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
+import '../../src/ops/index.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000e2a1'
 const Q1 = 'How far back should I cut the pear tree this winter?'
@@ -49,6 +53,9 @@ async function viewed(): Promise<OrgThread[]> {
   const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)
   return ((await res.json()) as { threads: OrgThread[] }).threads
 }
+/** The session's op, as its CLI calls it mid-turn. */
+const asSession = (name: string, args: Record<string, unknown>) =>
+  executeOp(name, args, { apiBase: `${flow.base}/api/v1`, origin: LOCAL_ORIGIN, callerMode: 'session', callerSid: SID })
 const openIds = async () => (await threads()).filter((t) => !t.closed && !t.mergedInto && !t.movedTo).map((t) => t.id)
 
 beforeAll(async () => {
@@ -108,6 +115,24 @@ describe('the reply that answers his message joins it to the thread of its subje
     expect(await openIds()).toEqual([pear])
   }, 90_000)
 
+  it('the op\'s join mid-turn carries the turn too: his question of this turn joins, and the kept card stays answered', async () => {
+    const Q4 = 'Does the same cut work for the apple tree next to it?'
+    await say(Q4)
+    const rows = await cliTakes()
+    const apple = filedUnder(rows[0])
+    // The session joins by op while the turn is under way (the rule's op variant), before its reply ends.
+    const joined = await asSession('thread_update', { id: apple, merge_into: pear })
+    expect(joined.ok, JSON.stringify(joined)).toBe(true)
+    expect((await thread(pear)).state).toBe('answered')
+    await turnEnds(rows, 'Yes: the apple takes the same cut, a third above an outward bud.')
+    await vi.waitFor(async () => {
+      const kept = (await viewed()).find((t) => t.id === pear)!
+      expect(kept.messages.at(-1)?.answer?.text).toMatch(/the apple takes the same cut/)
+      expect(kept.state).toBe('answered')
+    }, { timeout: 20_000, interval: 500 })
+    expect(await openIds()).toEqual([pear])
+  }, 90_000)
+
   it('a join onto a thread waiting on his decision is refused in words that say to leave it apart', async () => {
     const at = new Date().toISOString()
     const decision: OrgThread = {
@@ -128,6 +153,11 @@ describe('the reply that answers his message joins it to the thread of its subje
     expect((await thread(tall)).closed).toBeUndefined()
     expect(await thread(decision.id)).toMatchObject({ state: 'needs', messages: [] })
     expect((await thread(decision.id)).options).toHaveLength(2)
+    // The node filing his free chat words onto the decision is refused the same way.
+    const filed = await asSession('thread_file', { text: 'We can borrow it, I think', thread: decision.id })
+    expect(filed.ok).toBe(false)
+    expect((filed as { message: string }).message).toContain(`Thread ${decision.id} waits on his decision, so his chat words are not filed onto it`)
+    expect(await thread(decision.id)).toMatchObject({ state: 'needs', messages: [] })
   }, 90_000)
 
   it('switch off: today\'s note, his question its own thread and no join offered', async () => {

@@ -65,6 +65,8 @@ import { oneIdOn } from '../../core/org/thread-one-id.js'
 import { handedRows } from '../../core/org/thread-one-id-view.js'
 import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { callerSidOrOutside } from './changed-by.js'
+import type { ReplyTurn } from '../../core/org/thread-question.js'
+import { fileRefusal } from '../../core/org/thread-one-matter.js'
 
 export const orgThreadsV1Router = Router()
 
@@ -111,6 +113,18 @@ async function ownerReads(req: Request, taskId: string, threadIds: string[]): Pr
   if ((await callerOf(req)).by !== `task:${taskId}`) return
   const { repliesReadByOwner } = await import('../../core/org/thread-reply.js')
   await repliesReadByOwner(taskId, threadIds).catch((err) => log.task.warn('org thread replies: owner read not recorded', { taskId, error: err instanceof Error ? err.message : String(err) }))
+}
+
+/**
+ * The turn of the calling node session whose reply is under way (reply-card.ts replyTurnOf): a merge
+ * or a move it makes mid-turn carries his words of that turn, which its reply answers (mergedState).
+ * Undefined for him, Walnut, or a caller with no session.
+ */
+async function callerTurn(req: Request, task: Task, by: ThreadWriter): Promise<ReplyTurn | undefined> {
+  const sid = header(req, 'x-walnut-caller-sid')
+  // Only the node's own session: another node's or his own merge stays as it was.
+  if (!sid || by !== `task:${task.id}`) return undefined
+  return (await import('../../core/org/reply-card.js')).replyTurnOf(sid, task, Date.now())
 }
 
 async function writerOf(req: Request): Promise<ThreadWriter> {
@@ -361,6 +375,10 @@ orgThreadsV1Router.post('/tasks/:id/threads', route(async (req, res) => {
     res.status(r.created ? 201 : 200).json({ task_id: task.id, thread: r.thread, message: r.message, created: r.created, duplicate: r.duplicate, owner, delivery: r.message.delivery })
     return
   }
+  // threads_one_matter: a node's filing of his free words onto a decision waiting on him is refused (thread-one-matter.ts).
+  const onto = thread ? (await readThreads(task.id)).threads.find((t) => t.id === thread) : undefined
+  const refused = onto ? fileRefusal(onto, await writerOf(req)) : null
+  if (refused) throw new ThreadError('bad_input', 409, refused)
   const out = await fileThreadMessage(task.id, {
     text, images, via: 'import', at: atIso, ...(thread ? { threadId: thread } : {}),
   })
@@ -497,9 +515,10 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     }
     // A target on another task of this task's tree: this thread moves there and is merged there (thread-tree-merge.ts).
     const { mergeAcrossTree } = await import('../../core/org/thread-tree-merge.js')
-    const across = await mergeAcrossTree({ from: task, threadId: id, intoId: mergeInto, by })
+    const turn = await callerTurn(req, task, by)
+    const across = await mergeAcrossTree({ from: task, threadId: id, intoId: mergeInto, by, ...(turn ? { opts: { replyTurn: turn } } : {}) })
     if (across) mergedOn = across.on
-    thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, combineWords ? { userWords: combineWords } : {})
+    thread = across ? across.thread : await mergeThread(task.id, id, mergeInto, by, { ...(combineWords ? { userWords: combineWords } : {}), ...(turn ? { replyTurn: turn } : {}) })
   }
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, options, tasks, add_tasks, known, close, reopen, snooze, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task })
@@ -517,7 +536,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, re
   if (mergeInto !== undefined && !THREAD_ID_RE.test(mergeInto)) throw new RouteError(400, 'bad_request', `merge_into must be a thread id (th-...), not ${mergeInto}`)
   if (b.keep_open !== undefined && typeof b.keep_open !== 'boolean') throw new RouteError(400, 'bad_request', 'keep_open must be true or false.')
   const by = await writerOf(req)
-  const out = await splitThread(task.id, id, message, by, { keepOpen: b.keep_open === true, ...(mergeInto ? { mergeInto } : {}) })
+  const turn = mergeInto ? await callerTurn(req, task, by) : undefined
+  const out = await splitThread(task.id, id, message, by, { keepOpen: b.keep_open === true, ...(mergeInto ? { mergeInto } : {}), ...(turn ? { replyTurn: turn } : {}) })
   log.task.info('org thread split', { taskId: task.id, threadId: id, newThreadId: mergeInto ? undefined : out.thread.id, mergeInto, closedFrom: out.closedFrom, by })
   // Additive: `from_closed` when the source closed with it (nothing was left open on it), `merged_into`
   // when the message went straight into that thread (`thread` is then that thread, not a new one),

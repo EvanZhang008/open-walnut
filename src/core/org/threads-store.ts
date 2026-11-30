@@ -32,7 +32,7 @@ import type { ThreadAskedIn, ThreadHeldAsk } from './thread-view.js';
 import { placeAsk, withHeldAsk, type TaskAsk } from './thread-report-ask.js';
 import { keepThreadDecisions, stampAskIds, threadsPopUpNow } from './thread-popup-rules.js';
 import { replyTagNow } from './reply-card-switch.js';
-import { eachQuestionOn } from './thread-question.js';
+import { eachQuestionOn, type ReplyTurn } from './thread-question.js';
 import { liveLetter } from './letter-thread-model.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
@@ -474,7 +474,7 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
   const thread = await mutateThreads(taskId, (cur) => {
     const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.record === false ? { record: false } : {}) });
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
-    const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang) : r.file;
+    const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };
   });
   emit({ taskId, kind: 'merged', threadId: intoId });
@@ -508,6 +508,8 @@ export interface SplitThreadOptions {
   keepOpen?: boolean;
   /** Move the message straight into this open thread instead of a new one (splitMessageInto). */
   mergeInto?: string;
+  /** The reply moving it (a node's op mid-turn): his words of its turn are answered by it (mergedState). */
+  replyTurn?: ReplyTurn;
 }
 
 /**
@@ -517,7 +519,7 @@ export interface SplitThreadOptions {
 export async function splitThread(taskId: string, threadId: string, messageId: string, by: ThreadWriter, opts: SplitThreadOptions = {}): Promise<{ thread: OrgThread; from: OrgThread; closedFrom: boolean; mergedInto?: string; already?: boolean }> {
   const at = new Date().toISOString();
   const lang = await letterLang();
-  const keep = { keepOpen: opts.keepOpen === true };
+  const keep = { keepOpen: opts.keepOpen === true, ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}) };
   const into = opts.mergeInto;
   const { splitWhereItIs } = await import('./thread-join-check.js');
   const res = await mutateThreads(taskId, (cur) => {

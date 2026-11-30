@@ -228,6 +228,7 @@ export function mergedState(
   // The rest came in the merging reply's own turn: that reply is their answer, read under them once
   // the turn ends (2026-11-30, real use: six merges by op, each with his words quoted, turned an
   // answered card working, and once those answers were read it stayed working with none owed).
-  if (from.messages.every((m) => !!m.answer || inReplyTurn(m, turn))) return into.state === 'pending' ? { state: 'answered' } : {};
+  // Only a turn with its start known: with none (after a restart) every message of the last hours would read as this turn's.
+  if (turn?.after && from.messages.every((m) => !!m.answer || inReplyTurn(m, turn))) return into.state === 'pending' ? { state: 'answered' } : {};
   return into.state === 'answered' || into.state === 'pending' ? { state: 'working' } : {};
 }

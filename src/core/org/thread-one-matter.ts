@@ -31,10 +31,22 @@ export function waitsOnHisDecision(t: Pick<OrgThread, 'state' | 'options' | 'let
  * With the switch on, a node's join of a thread of his words into one that waits on his decision is
  * refused, in words that tell it to leave them apart: a message typed in the chat is never read as
  * his answer to a decision, and the decision stays as he sees it. His own words asking to combine
- * them (`heAsked`) and a node's own posts move as before. Null: the join may go on. Pure but for
- * the switch.
+ * them (`heAsked`) and a thread with no words of his move as before. Null: the join may go on.
+ * Pure but for the switch.
  */
-export function joinRefusal(from: Pick<OrgThread, 'id' | 'opener' | 'messages'>, into: Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'>, by: ThreadWriter, heAsked: boolean): string | null {
-  if (!oneMatterNow() || by === 'human' || heAsked || from.opener || !from.messages.length || !waitsOnHisDecision(into)) return null;
+export function joinRefusal(from: Pick<OrgThread, 'id' | 'messages'>, into: Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'>, by: ThreadWriter, heAsked: boolean): string | null {
+  // Any word of his in it counts, whoever opened the moving thread (review 2026-11-30: a node's own thread holding his replies).
+  if (!oneMatterNow() || by === 'human' || heAsked || !from.messages.length || !waitsOnHisDecision(into)) return null;
   return `Thread ${into.id} waits on his decision, so his words in ${from.id} do not join it: leave them apart (give ${from.id} its own line), and if they answer that decision, say so on ${into.id}.`;
+}
+
+/**
+ * With the switch on, a node filing his free chat words onto a thread that waits on his decision
+ * (thread_file with thread) is refused the same way: free words are never read as his answer to a
+ * decision. His own Follow up or button on that card is his answer and stays (by "human"), and so
+ * does Walnut's own filing. Null: it may be filed. Pure but for the switch.
+ */
+export function fileRefusal(into: Pick<OrgThread, 'id' | 'state' | 'options' | 'letter' | 'choice'>, by: ThreadWriter): string | null {
+  if (!oneMatterNow() || by === 'human' || by === 'agent' || !waitsOnHisDecision(into)) return null;
+  return `Thread ${into.id} waits on his decision, so his chat words are not filed onto it: file them without thread (their own thread), and if they answer that decision, say so on ${into.id}.`;
 }

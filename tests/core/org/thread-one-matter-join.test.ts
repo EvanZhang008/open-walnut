@@ -7,7 +7,7 @@
  * garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { joinRefusal, setOneMatter, waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
+import { fileRefusal, joinRefusal, setOneMatter, waitsOnHisDecision } from '../../../src/core/org/thread-one-matter.js'
 import { setEachQuestion, mergedState } from '../../../src/core/org/thread-question.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -40,7 +40,7 @@ describe('the rule the session reads', () => {
     }
     expect(ONE_MATTER_TAG_RULE).toMatch(/time decides nothing/)
     expect(ONE_MATTER_TAG_RULE).toMatch(/never join a thread waiting on his decision/)
-    expect(ONE_MATTER_TAG_RULE).toMatch(/after your answer stays/)
+    expect(ONE_MATTER_TAG_RULE).toMatch(/"no, I meant the roots" joins the pruning one/)
     // The cut takes out only the words about rules no longer in force.
     expect(THREADS_TAG_RULE_ONE.length).toBeLessThan(THREADS_TAG_RULE.length)
     expect(THREADS_TAG_RULE_ONE).not.toMatch(/no longer apply/)
@@ -86,6 +86,8 @@ describe('the join in the reply that answers it', () => {
     expect(mergedState(inTurn, { state: 'answered' })).toEqual({ state: 'working' })
     const earlier = { ...inTurn, messages: [msg('tm-000000000002', '2026-11-30T11:40:00.000Z', 'And the plum tree?')] }
     expect(mergedState(earlier, { state: 'answered' }, turn)).toEqual({ state: 'working' })
+    // A turn whose start is not known (after a restart) proves nothing: as before.
+    expect(mergedState(inTurn, { state: 'answered' }, { sid: SID, upTo: turn.upTo })).toEqual({ state: 'working' })
   })
   it('a thread waiting on his decision takes no join of his words while the switch is on', () => {
     expect(waitsOnHisDecision(thread('th-1', { state: 'needs' }))).toBe(true)
@@ -103,6 +105,13 @@ describe('the join in the reply that answers it', () => {
     // His own words asking to combine them, him, and a node's own post move as before.
     expect(joinRefusal(his, ladder, 'task:node-garden', true)).toBeNull()
     expect(joinRefusal(his, ladder, 'human', false)).toBeNull()
-    expect(joinRefusal({ ...his, opener: { text: 'Ladder note', at: AT, from: 'task' } as OrgThread['opener'] }, ladder, 'task:node-garden', false)).toBeNull()
+    // A thread the node opened that holds a reply of his is his words too (review 2026-11-30).
+    expect(joinRefusal({ ...his, opener: { text: 'Ladder note', at: AT, from: 'task' } as OrgThread['opener'] }, ladder, 'task:node-garden', false)).toMatch(/waits on his decision/)
+    expect(joinRefusal({ ...his, messages: [], opener: { text: 'Ladder note', at: AT, from: 'task' } as OrgThread['opener'] }, ladder, 'task:node-garden', false)).toBeNull()
+    // A node filing his free words onto it: refused; his own Follow up and Walnut's filing: not.
+    expect(fileRefusal(ladder, 'task:node-garden')).toMatch(/his chat words are not filed onto it/)
+    expect(fileRefusal(ladder, 'human')).toBeNull()
+    expect(fileRefusal(ladder, 'agent')).toBeNull()
+    expect(fileRefusal(thread('th-eeeeeeeeeeee'), 'task:node-garden')).toBeNull()
   })
 })
