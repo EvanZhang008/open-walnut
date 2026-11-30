@@ -16,6 +16,8 @@
  *      rule nor the old leader's cancel ever gives up a commit that stood, its server's log kept or lost; the old
  *      rule does (red control). Only the new leader writes in it (the old leader's server stopped at its final
  *      mark; what it may send once it runs again is split-records-model.test.ts's walk).
+ *   5. the old leader's --cancel while no majority answers: stopped, "rerun with --cancel"; the rerun once they
+ *      answer leads again (docs/reference/leader-switch.md, the failure table's row of that message).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -236,6 +238,36 @@ describe('the commit stood while the new leader\'s job could not read it (real w
     const again = await runSourceJob({ home: A().home, resume: true, side: aSide, env, notes: null, setServiceRole: noRole })
     expect(again.step).toBe('done')
     expect(aSide.starts).toEqual([])
+  }, 90_000)
+})
+
+describe('the old leader\'s --cancel while no majority of the witnesses answers (the documented "rerun with --cancel")', () => {
+  it('it stays stopped and says to rerun; the rerun once they answer leads again on the old leader, at a majority', async () => {
+    const handover = await handedOver()
+    sourceAt(handover)
+    fs.writeFileSync(sourceCancelFile(A().home), JSON.stringify({ switchId: SWITCH }))
+    // Two of three witnesses out of reach: nobody can say whether the new leader committed.
+    off(0); off(1)
+    const aSide = new RuntimeSide(A())
+    const refused = await runSourceJob({ home: A().home, resume: true, side: aSide, env, notes: null, setServiceRole: noRole }).catch((e: Error) => e)
+    expect(refused).toBeInstanceOf(Error)
+    expect((refused as Error).message).toMatch(/no majority of the witnesses answers.*rerun with --cancel \(no witness majority, no leader\)/)
+    expect(aSide.starts).toEqual([])
+    expect(readSwitchState(A().home)?.step).toBe('cancel')
+    // A rerun while they are still out changes nothing.
+    await expect(runSourceJob({ home: A().home, resume: true, side: aSide, env, notes: null, setServiceRole: noRole })).rejects.toThrow(/rerun with --cancel/)
+    expect(aSide.starts).toEqual([])
+    on(0); on(1)
+    // The rerun: the handover stands and nobody committed above it, so the old leader takes the permission back once it
+    // ran out at the witnesses, and leads.
+    const st = await runSourceJob({ home: A().home, resume: true, side: aSide, env, notes: null, setServiceRole: noRole })
+    expect(st.step).toBe('rolled-back')
+    expect(aSide.starts.map((s) => s.mode)).toEqual(['leader'])
+    await until('A to lead again', () => !!aSide.rt?.mayAct())
+    expect(readMarker(A().home)).toBeNull()
+    expect(fs.existsSync(sourceCancelFile(A().home))).toBe(false)
+    const held = settings.witnesses.map((w) => JSON.parse(fs.readFileSync(path.join(w.dir, 'permit-record.json'), 'utf8')).held as PermitRecord)
+    expect(held.filter((r) => r.holder === 'machine-a' && r.number > handover).length).toBeGreaterThanOrEqual(majorityOf(settings.witnesses.map((w) => w.id)))
   }, 90_000)
 })
 
