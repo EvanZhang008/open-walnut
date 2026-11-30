@@ -67,6 +67,8 @@ export interface OrgThread {
   movedFrom?: OrgThreadMove;
   /** Closed here as merged (core/org/thread-merged-record.ts): the thread it went into, its title then, who merged it and when; `task` when that thread is on another node. */
   mergedInto?: { id: string; title: string; at: string; by: string; task?: string; taskTitle?: string };
+  /** His chat message opened it for now (experiment threads_one_matter, core/org/thread-for-now.ts): the turn that answers it has not placed it yet. */
+  forNow?: string;
   /** He reacted to the answers through this message, as the node judged it. */
   known?: { through: string; by: string; at: string };
   reactedAt?: string;

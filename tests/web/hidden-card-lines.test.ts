@@ -101,6 +101,24 @@ describe('where Walnut filed a message he only typed', () => {
     expect(filedRow(hint('filed as new thread th-eeeeeeeeeeee.'), null)).toEqual({ how: 'new', thread: { id: 'th-eeeeeeeeeeee' }, title: 'th-eeeeeeeeeeee', titled: false })
   })
 
+  it('threads_one_matter: nothing while the thread is his message\'s for now; after the turn, under the thread it joined, or new', () => {
+    const P = 'th-0f0f0f0f0f0f'
+    const filedNew = hint(`filed as new thread ${P} for now. End with: <walnut-card thread="${P}" state="answered" title="..."/>`)
+    const provisional: LiveThread = { id: P, title: 'Why above the bud', forNow: '2026-11-30T09:40:00.000Z' }
+    expect(filedRow(filedNew, [...LIVE, provisional])).toBeNull()
+    // Joined: a merged record (closed, mergedInto) beside the kept thread, which holds its id in `was`.
+    const record: LiveThread = { id: P, title: 'Why above the bud', mergedInto: { id: A } }
+    const kept = LIVE.map((t) => (t.id === A ? { ...t, was: [P, ...(t.was ?? [])] } : t))
+    expect(filedRow(filedNew, [...kept, record])).toEqual({ how: 'under', thread: { id: A }, title: 'Garden bed layout', titled: true })
+    expect(FILED_WORDS.under).toBe('Filed under')
+    // The record gone from the list (swept), the kept thread's `was` still names it.
+    expect(filedRow(filedNew, kept)).toMatchObject({ how: 'under', thread: { id: A } })
+    // Placed apart: its own, a new thread.
+    expect(filedRow(filedNew, [...LIVE, { id: P, title: 'Who invented grafting' }])).toEqual({ how: 'new', thread: { id: P }, title: 'Who invented grafting', titled: true })
+    // A merged record on another node opens there.
+    expect(threadNow(P, [{ id: P, title: 'x', mergedInto: { id: 'th-1a1a1a1a1a1a', task: 'task-other-1' } }])).toEqual({ thread: { id: 'th-1a1a1a1a1a1a', node: 'task-other-1' } })
+  })
+
   it('nothing for a message sent on a thread, or with no threads hint', () => {
     expect(filedRow(hint(`his reply in thread ${A} "Garden bed layout"`), LIVE)).toBeNull()
     expect(filedRow(hint(`a follow-up in thread ${A} "Garden bed layout"`), LIVE)).toBeNull()

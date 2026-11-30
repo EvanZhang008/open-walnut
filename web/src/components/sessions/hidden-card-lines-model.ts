@@ -18,8 +18,20 @@
 import { cardLinesOf, readCardTags } from '@open-walnut/card-tag';
 import { sentOnThread, threadOfHintText, type ReplyThread } from '@open-walnut/reply-thread';
 
-/** One of the chat's threads as its host read it (reply-thread-line.tsx HostThread). */
-export interface LiveThread { id: string; title: string; movedTo?: { task: string; merged?: string }; was?: readonly string[] }
+/**
+ * One of the chat's threads as its host read it (reply-thread-line.tsx HostThread is this): `was` the
+ * ids merged into it, `movedTo` the task it moved on to, `mergedInto` the thread a merged record went
+ * into, `forNow` set while the turn that answers his message has not placed the thread it opened
+ * (experiment threads_one_matter).
+ */
+export interface LiveThread {
+  id: string;
+  title: string;
+  movedTo?: { task: string; merged?: string };
+  was?: readonly string[];
+  mergedInto?: { id: string; task?: string };
+  forNow?: string;
+}
 
 /** The hidden text in order: raw text (newlines included, character for character) and thread ids to link. */
 export type HiddenPiece =
@@ -59,12 +71,21 @@ export function hiddenPieces(text: string): HiddenPiece[] {
  * no list read yet the id is taken as it is. A thread that moved on opens where it went. Pure.
  */
 export function threadNow(id: string, threads: readonly LiveThread[] | null): { thread: ReplyThread; title?: string } {
+  return threadNowIn(id, threads, 0);
+}
+
+function threadNowIn(id: string, threads: readonly LiveThread[] | null, depth: number): { thread: ReplyThread; title?: string } {
   if (!threads) return { thread: { id } };
   const own = threads.find((t) => t.id === id);
+  // A merged record (thread-merged-record.ts) opens the thread it went into, here or on its node.
+  if (own?.mergedInto && depth < 8) {
+    if (own.mergedInto.task) return { thread: { id: own.mergedInto.id, node: own.mergedInto.task } };
+    return threadNowIn(own.mergedInto.id, threads, depth + 1);
+  }
   if (own?.movedTo) return { thread: { id: own.movedTo.merged ?? id, node: own.movedTo.task }, title: own.title || undefined };
   if (own) return { thread: { id }, title: own.title || undefined };
-  const holder = threads.find((t) => !t.movedTo && t.was?.includes(id)) ?? threads.find((t) => t.was?.includes(id));
-  if (holder) return threadNow(holder.id, threads);
+  const holder = threads.find((t) => !t.movedTo && !t.mergedInto && t.was?.includes(id)) ?? threads.find((t) => t.was?.includes(id));
+  if (holder && depth < 8) return threadNowIn(holder.id, threads, depth + 1);
   return { thread: { id, gone: true } };
 }
 
@@ -89,9 +110,13 @@ export function filedRow(hints: readonly HintLike[] | undefined, threads: readon
   if (!hint || sentOnThread(hint.text)) return null;
   const told = threadOfHintText(hint.text);
   if (!told) return null;
-  const how: FiledHow = /^filed as new thread /.test(hint.text.trim()) ? 'new' : 'under';
+  let how: FiledHow = /^filed as new thread /.test(hint.text.trim()) ? 'new' : 'under';
+  // threads_one_matter: a thread his message opened for now is drawn once the turn placed it, never before.
+  if (how === 'new' && threads?.find((t) => t.id === told.id)?.forNow) return null;
   // Held by a task below or moved on: opened there, by the hint's own words.
   const now = told.node ? { thread: told, title: told.title } : threadNow(told.id, threads);
+  // The new thread joined the thread of its subject: his message is filed under that one.
+  if (how === 'new' && !told.node && !now.thread.gone && now.thread.id !== told.id) how = 'under';
   const title = now.title ?? told.title;
   return { how, thread: now.thread, title: title ?? now.thread.id, titled: title !== undefined };
 }

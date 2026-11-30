@@ -19,6 +19,7 @@ import { useTaskTitle } from '@/components/transfer/TransferLinks';
 import { askThreadFocus, topShows } from '@/components/org/thread-focus';
 import { useOpenThread } from '@/components/org/open-thread';
 import { log } from '@/utils/log';
+import type { LiveThread } from './hidden-card-lines-model';
 import '@/styles/reply-thread-line.css';
 
 export interface ReplyThreadHost {
@@ -31,8 +32,8 @@ export interface ReplyThreadHost {
   showOwn: () => void;
 }
 
-/** One of the chat's threads as the host read it. */
-export interface HostThread { id: string; title: string; movedTo?: { task: string; merged?: string }; was?: readonly string[] }
+/** One of the chat's threads as the host read it (the one shape, hidden-card-lines-model.ts LiveThread). */
+export type HostThread = LiveThread;
 
 export const ReplyThreadContext = createContext<ReplyThreadHost | null>(null);
 
