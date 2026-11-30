@@ -104,6 +104,9 @@ export interface DoorHost {
   stop(): Promise<{ starts: number[]; left: FolderProcess[] }>
 }
 
+/** Shape 'mac': while this file is in H's folder, H's service runs with the experiment off (host-services.ts offFile). */
+export const hostServiceOffFile = (hDir: string): string => path.join(hDir, 'service-experiment-off')
+
 /** A machine's server started by hand (world.ts ByHand), on that machine. */
 export interface ByHandRun { ok: boolean; pid?: number; log: string; logText(): Promise<string>; stop(): Promise<void> }
 
@@ -410,7 +413,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
     a.start = await server(a)
     b.start = await server(b)
     // Shape 'mac': H's one service, as the host-server manager would run it there (host-services.ts), with its witness.
-    const hostServices: Record<string, string> = mac ? { WALNUT_REHEARSAL_HOST_SERVICES: JSON.stringify({ [h.id]: { port: await freePort(), dir: h.dir, env: { HOME: h.dir, WALNUT_MACHINE_ID_FILE: h.idFile, WALNUT_CAPABILITIES: 'witness-door', NODE_EXTRA_CA_CERTS: cert.certFile } } }) } : {}
+    const hostServices: Record<string, string> = mac ? { WALNUT_REHEARSAL_HOST_SERVICES: JSON.stringify({ [h.id]: { port: await freePort(), dir: h.dir, offFile: hostServiceOffFile(h.dir), env: { HOME: h.dir, WALNUT_MACHINE_ID_FILE: h.idFile, WALNUT_CAPABILITIES: 'witness-door', NODE_EXTRA_CA_CERTS: cert.certFile } } }) } : {}
     // The door world: A's manager installs from an app dir in H's folder, into a host root under each host's HOME (the
     // same place as the other worlds' for A's own, a.dir/host-root, and H's in H's folder), and offers H the one service.
     let doorA: Record<string, string> = {}

@@ -36,6 +36,13 @@ export interface StandDownStage extends TakeoverStage {
   hostOff?(step: 'cut' | 'mend'): boolean
   /** The record each witness holds, read where it is kept. */
   witnessRecords?(): Promise<Array<{ witness: string; number?: number; kind?: string; holder?: string; by?: string; stampedBy?: string } | null>>
+  /**
+   * leader-cut, right before the cut: the services that keep A's witnesses run with the experiment off from here, as
+   * the leader's Settings write reaching their config copies would leave them, so A's stand-down stands only if those
+   * witnesses answer their record's machine with the experiment off. Its own checks go to `c`. Absent where no service
+   * keeps a witness A needs (the dev shape's leader-cut).
+   */
+  hostsOff?(h: { label: string; watchText(): Promise<string> }): Promise<void>
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -64,17 +71,19 @@ export function firstOverlap(a: Array<[number, number]>, b: Array<[number, numbe
   return null
 }
 
-interface LeaderStatusJson { standby?: boolean; leader?: string; permit?: { mayAct?: boolean; state?: string } | null; standDown?: { state?: string; record?: number; why?: string } | null; takeover?: { state?: string; why?: string } }
+interface LeaderStatusJson { standby?: boolean; leader?: string; permit?: { mayAct?: boolean; state?: string } | null; standDown?: { state?: string; at?: string; record?: number; why?: string } | null; takeover?: { state?: string; why?: string } }
 
 /**
  * The scenario, from "A leads with the takeover on, seeded, its copy at B": `pidA` is A's server (the rehearsal's own).
  * Every check goes to `c`, every measured time to `times`.
  */
-export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay, pidA: number, times: Record<string, string>, log: (s: string) => void = () => {}): Promise<void> {
+export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay, pidA: number, times: Record<string, string>, log: (s: string) => void = () => {}, name: string = way): Promise<void> {
   const { a: A, b: B } = s
   const ioA = s.io(A)
   const ioB = s.io(B)
-  const label = `stand-down (${way})`
+  const label = `stand-down (${name})`
+  // B's own lines from here on: in the Mac shape B led before the switch that made A the leader.
+  const since = Date.now()
   let watch: { handle: string; log: string } | null = null
   let aAgain: Awaited<ReturnType<TakeoverStage['byHand']>> | null = null
   const watchText = async () => (watch ? (await ioB.op('text', watch.log)) ?? '' : '')
@@ -98,7 +107,7 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
   const bNeverLed = async () => {
     const lines = (await ioB.op('readMayAct', B.home)) as MayActLine[]
     const took = await ioB.op('readTakeovers', B.home).catch(() => [])
-    return { led: lines.some((l) => l.mayAct), took: took.length, lines }
+    return { led: lines.some((l) => l.mayAct && l.t >= since), took: took.length, lines }
   }
   try {
     await sleep(17_000)
@@ -117,6 +126,7 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
       c.add(`${label}: A still leads on w-a and w-b alone, w-b's service answering its renewals with the experiment off`, st?.mayAct === true, JSON.stringify(st))
     }
     if (way === 'leader-cut') {
+      if (s.hostsOff) await s.hostsOff({ label, watchText })
       await stopWatch()
       await ioA.op('write', cutFile(A), `cut at ${new Date().toISOString()}\n`)
       const closed = await waitFor('A to lose its lease', async () => (await status(s, A))?.mayAct === false, s.validMs + 30_000).then(() => true, () => false)
@@ -181,13 +191,13 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
     const w2 = await watchText()
     // And its watch still reads the stand-down (not an unread witness or a watch turned off).
     c.add(`${label}: B never takes over, before A's restart or ${(quiet / 1000).toFixed(0)} s after it, its watch still reading the stand-down`, !b2.led && b2.took === 0 && /stood down/.test(lastLines(w2, 1)),
-      `${lastLines(w2, 2)}; B's lines that may act: ${b2.lines.filter((l) => l.mayAct).length}, takeovers ${b2.took}; witnesses: ${await witnesses()}`)
+      `${lastLines(w2, 2)}; B's lines that may act since the scenario began: ${b2.lines.filter((l) => l.mayAct && l.t >= since).length}, takeovers ${b2.took}; witnesses: ${await witnesses()}`)
 
     // Never two leaders: A's leases and its time with no permit against B's.
     const la = (await ioA.op('readMayAct', A.home)) as MayActLine[]
     const o = firstOverlap(actingSpans(la, openSince), actingSpans(b2.lines))
     c.add(`${label}: A and B never both may act (A's time with no permit counted as acting)`, !o,
-      o ? `A ${iso(o.a[0])}..${iso(o.a[1])} meets B ${iso(o.b[0])}..${iso(o.b[1])}` : `A with no permit from ${iso(openSince ?? NaN)} (its stand-down, or its start again); B's lines that may act: ${b2.lines.filter((l) => l.mayAct).length}`)
+      o ? `A ${iso(o.a[0])}..${iso(o.a[1])} meets B ${iso(o.b[0])}..${iso(o.b[1])}` : `A with no permit from ${iso(openSince ?? NaN)} (its stand-down, or its start again); B's lines that may act since the scenario began: ${b2.lines.filter((l) => l.mayAct && l.t >= since).length}`)
   } finally {
     polling = false
     await poll.catch(() => {})

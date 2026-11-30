@@ -206,13 +206,19 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
   const daemon = builtDaemon()
   if (!c.add('boot: the built daemon every machine runs is built from this source', daemon.ok, daemon.why)) return { checks: c, times, inProcessDaemon, notes }
   // `takeover` names its three faults.
-  const only = opts.only?.flatMap((n) => (n === 'takeover' ? Object.keys(TAKEOVER_SCENARIOS) : n === 'stand-down' ? Object.keys(STAND_DOWN_SCENARIOS) : [n]))
+  const only = opts.only?.flatMap((n) => (n === 'takeover' ? Object.keys(TAKEOVER_SCENARIOS) : n === 'stand-down' ? [...Object.keys(STAND_DOWN_SCENARIOS), 'mac-stand-down'] : [n]))
   const want = (name: string) => !only?.length || only.includes(name)
   // The worlds of their own, after the shared one: mac-shaped (rehearsal (a) only: its B keeps no witness), the door
   // world (rehearsal (a) only: its H runs under a service launcher), and each takeover fault (the takeover on: the
   // shared world keeps it off). In rehearsal (b) a takeover runs only when named: each fault then makes a world of its own there.
   const ownWorlds = async () => {
     if (want('mac-shaped') && !opts.world) await rehearseMacShaped(root, c, { ...opts, inProcessDaemon: setting }, times, notes, log)
+    // The experiment turned off on the Mac-shaped leader after a switch to it (mac-stand-down.ts): its witnesses are
+    // kept by host services with the leader's config copy, and w-k.
+    if (want('mac-stand-down') && !opts.world) {
+      const { MAC_STAND_DOWN_WORLD, macStandDownAfterSwitch } = await import('./mac-stand-down.js')
+      await rehearseMacShaped(root, c, { ...opts, inProcessDaemon: setting }, times, notes, log, { ...MAC_STAND_DOWN_WORLD, then: macStandDownAfterSwitch })
+    }
     if (want('door-host') && !opts.world) await rehearseDoorHost(root, c, { ...opts, inProcessDaemon: setting }, log, (w) => doorKit(c, w, { log, times, notes }))
     for (const [i, [name, fault]] of Object.entries(TAKEOVER_SCENARIOS).entries()) {
       if (!want(name) || (opts.world && !only?.includes(name))) continue
@@ -286,8 +292,8 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
   return { checks: c, times, inProcessDaemon, notes }
 }
 
-/** The scenarios that build a world of their own (rehearsal (a) only): rehearseMacShaped, rehearseDoorHost. */
-const OWN_WORLDS = ['mac-shaped', 'door-host']
+/** The scenarios that build a world of their own (rehearsal (a) only): rehearseMacShaped (twice: mac-stand-down), rehearseDoorHost. */
+const OWN_WORLDS = ['mac-shaped', 'mac-stand-down', 'door-host']
 
 /** The takeover's faults between machines (remote-takeover.ts), each a world of its own; `--only takeover` names all three. */
 const TAKEOVER_SCENARIOS = { 'takeover-kill': 'kill', 'takeover-cut': 'cut', 'takeover-sleep': 'sleep' } as const
@@ -1245,10 +1251,26 @@ async function standbyBehind(x: Ctx): Promise<void> {
  * which ends at A's stop); w-a's door is out of its reach; H's one service keeps w-h, relayed by the companion's door
  * (docs/reference/leader-switch.md, "The witness relay"). Its own boot, then macShaped.
  */
-async function rehearseMacShaped(root: string, c: Checks, opts: { portA: number; portB: number; inProcessDaemon: InProcessDaemonSetting }, times: Record<string, string>, notes: string[], log: (s: string) => void): Promise<void> {
+/**
+ * A variant of the Mac-shaped world: its folder and ports, what the world adds (the takeover on, a cut file per machine),
+ * the prefix its checks take in place of `mac-shaped`, and what runs once B leads after the switch (in place of the
+ * switch back to A).
+ */
+export interface MacShapedVariant {
+  dir: string
+  portOffset: number
+  world: Pick<WorldOptions, 'takeover' | 'machineEnv'>
+  prefix: string
+  then: (x: { c: Checks; w: RemoteWorld; times: Record<string, string>; log: (s: string) => void }, walnutId: string) => Promise<void>
+}
+
+async function rehearseMacShaped(root: string, c0: Checks, opts: { portA: number; portB: number; inProcessDaemon: InProcessDaemonSetting }, times: Record<string, string>, notes: string[], log: (s: string) => void, variant?: MacShapedVariant): Promise<void> {
+  // A variant's checks go to the same list, under its own prefix.
+  const c: Checks = variant ? Object.assign(Object.create(c0) as Checks, { add: (n: string, ok: boolean, d?: string) => c0.add(n.replace(/^mac-shaped/, variant.prefix), ok, d) }) : c0
+  const off = variant?.portOffset ?? 20
   let w: RemoteWorld
   try {
-    w = await makeRemoteWorld(path.join(root, 'mac'), { portA: opts.portA + 20, portB: opts.portB + 20, log, inProcessDaemon: opts.inProcessDaemon, shape: 'mac' })
+    w = await makeRemoteWorld(path.join(root, variant?.dir ?? 'mac'), { portA: opts.portA + off, portB: opts.portB + off, log, inProcessDaemon: opts.inProcessDaemon, shape: 'mac', ...(variant?.world ?? {}) })
   } catch (err) {
     c.add('mac-shaped: the world starts (B keeps no witness, H\'s service keeps w-h)', false, err instanceof Error ? err.message : String(err))
     return
@@ -1259,11 +1281,12 @@ async function rehearseMacShaped(root: string, c: Checks, opts: { portA: number;
     const booted = await bootWorld(c, w, { log, times, notes })
     if (!booted) return
     const x: Ctx = { c, w, roles: { leader: w.a, other: w.b }, carried: { tasks: [...booted.s.tasks], notes: [...booted.s.notes], pluginFiles: [...booted.s.pluginFiles] }, times, log, catchUpMs: catchUpBoundMs(0), seen: null, inProcess: opts.inProcessDaemon !== 'off' }
-    await macShaped(x, booted.walnutId).catch((err: unknown) => {
+    await macShaped(x, booted.walnutId, variant?.then).catch((err: unknown) => {
       if (err instanceof StandbyNotCaughtUp) c.add('mac-shaped: the standby caught up before its switch (no switch was tried)', false, err.message)
       else c.add('mac-shaped: ran to its end', false, err instanceof Error ? err.stack ?? err.message : String(err))
     })
-    await everyWitnessHoldsLeader(x, 'mac-shaped', booted.walnutId)
+    // A variant's leader ends with no permit (its stand-down): no witness holds a live record of it.
+    if (!variant) await everyWitnessHoldsLeader(x, 'mac-shaped', booted.walnutId)
   } finally {
     await w.stop().catch(() => {})
   }
@@ -1276,7 +1299,7 @@ async function rehearseMacShaped(root: string, c: Checks, opts: { portA: number;
  *   3. both on: A's server stops, B commits by w-k's door and w-h through the companion's relay (2 of 3), B leads;
  *   4. back to A, a dev box with its own witness.
  */
-async function macShaped(x: Ctx, walnutId: string): Promise<void> {
+async function macShaped(x: Ctx, walnutId: string, then?: MacShapedVariant['then']): Promise<void> {
   const { c, w } = x
   const A = w.a
   const B = w.b
@@ -1379,6 +1402,8 @@ async function macShaped(x: Ctx, walnutId: string): Promise<void> {
   x.roles.other = A
   await checkCarried(c, w, B, A, x.carried, 'mac-shaped A -> B')
   await oneLeader(x, 'mac-shaped', B)
+  // A variant goes on from B leading (mac-stand-down.ts), in place of the switch back.
+  if (then) { await then(x, walnutId); return }
 
   // 4. Back to A: a dev box with its own witness (here, and the companion's door).
   await writeAndBatch(x, 'mac-back')
