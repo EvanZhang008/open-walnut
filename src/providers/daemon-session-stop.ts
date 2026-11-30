@@ -55,6 +55,14 @@ export interface DaemonSessionStopDeps<W extends object> extends DaemonReplies<W
   logMsg: DaemonLog
 }
 
+/** Where a process stop's answer goes: a socket's reply frames, or the daemon's own caller. */
+interface StopAnswerTo {
+  ok: (data: Record<string, unknown>) => void
+  error: (error: string, data?: Record<string, unknown>) => void
+  /** The asking socket's id, for the log. */
+  who?: number
+}
+
 export function createDaemonSessionStop<W extends object>(deps: DaemonSessionStopDeps<W>) {
   const { SERVICE_MODE, SESSION_IDLE_WARNING_MS, SESSION_IDLE_KILL_MS, sessions, cliArgvFiles, cronRuntime, daemonBootId, sessionStartGate, sessionStopVersions, journaledHome, journaledIds, walnutOfHome, acpRuntimeOwner, acp, servedStopRefusal, isProcessGroupAlive, killProcessGroup, readStartTime, commandLineOf, reapSession, persistRegistry, persistRegistryDurable, deriveSessionProtection, hasRecentSchedulerFiring, cancelTurnRetry, wsId, setTimeout, logMsg, sendOk, sendError } = deps
 
@@ -326,35 +334,40 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
 
   /** `extra`: fields every answer of this stop carries (a leader switch stop's kind and supervision). */
   function stopSessionProcess(ws: W, id: number, sid: string, extra: Record<string, unknown> = {}) {
+    return stopSessionProcessTo({ ok: (data) => sendOk(ws, id, data), error: (error, data) => sendError(ws, id, error, data), who: wsId(ws) }, sid, extra)
+  }
+
+  /** The process stop, its answer to `to` (a socket's reply, or the daemon's own stop: stopInHandedOverHome). */
+  function stopSessionProcessTo(to: StopAnswerTo, sid: string, extra: Record<string, unknown> = {}) {
     const session = sessions.get(sid)
     if (!session || !session.pid) {
       const saved = cronRuntime()?.get(sid)?.process
       if (saved && saved.bootId === daemonBootId()) {
         try {
           process.kill(saved.pid, 0)
-          return sendError(ws, id, 'stop: saved process is still alive but not adopted; stop confirmation is pending', extra)
+          return to.error('stop: saved process is still alive but not adopted; stop confirmation is pending', extra)
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return sendError(ws, id, 'stop: saved process liveness is unknown', extra)
+          if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return to.error('stop: saved process liveness is unknown', extra)
         }
       }
       logMsg('info', 'cmdStop: session not in registry (nothing to kill)', {
         sid, hasSession: !!session, hasPid: !!session?.pid,
       })
-      return sendOk(ws, id, { ...extra, stopped: true, noop: true, reason: 'not_in_registry' })
+      return to.ok({ ...extra, stopped: true, noop: true, reason: 'not_in_registry' })
     }
 
     const pid = session.pid
-    if (!Number.isSafeInteger(pid) || pid <= 1) return sendError(ws, id, 'stop: invalid process identity', extra)
+    if (!Number.isSafeInteger(pid) || pid <= 1) return to.error('stop: invalid process identity', extra)
     if (SERVICE_MODE && session.bootId && session.bootId !== daemonBootId()) {
-      return sendOk(ws, id, { ...extra, stopped: true, noop: true, reason: 'previous_boot' })
+      return to.ok({ ...extra, stopped: true, noop: true, reason: 'previous_boot' })
     }
     try { process.kill(pid, 0) } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return sendError(ws, id, 'stop: process liveness is unknown; refusing to signal', extra)
-      if (isProcessGroupAlive(pid)) return sendError(ws, id, 'stop: process group still exists without its original leader; stop confirmation is pending', extra)
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return to.error('stop: process liveness is unknown; refusing to signal', extra)
+      if (isProcessGroupAlive(pid)) return to.error('stop: process group still exists without its original leader; stop confirmation is pending', extra)
       reapSession(sid, 0, 'stop-confirmed', true)
       return persistRegistryDurable().then(
-        () => sendOk(ws, id, { ...extra, stopped: true, noop: true, reason: 'already_exited' }),
-        (failure) => sendError(ws, id, `stop: registry persistence failed: ${String(failure)}`, extra),
+        () => to.ok({ ...extra, stopped: true, noop: true, reason: 'already_exited' }),
+        (failure) => to.error(`stop: registry persistence failed: ${String(failure)}`, extra),
       )
     }
     if (!session.startTime) recordMissingStartTime(sid, session)
@@ -370,15 +383,15 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
         sid, pid, recordedStartTime: originalStartTime ?? null, state: session.state,
       })
       return persistRegistryDurable().then(
-        () => sendOk(ws, id, { ...extra, stopped: true, noop: true, reason: 'pid_reused' }),
-        (failure) => sendError(ws, id, `stop: registry persistence failed: ${String(failure)}`, extra),
+        () => to.ok({ ...extra, stopped: true, noop: true, reason: 'pid_reused' }),
+        (failure) => to.error(`stop: registry persistence failed: ${String(failure)}`, extra),
       )
     }
     if (!sameProcess()) {
       logMsg('warn', 'cmdStop: process identity is unknown; refusing to signal', {
-        sid, pid, wsId: wsId(ws), recordedStartTime: originalStartTime ?? null,
+        sid, pid, wsId: to.who ?? null, recordedStartTime: originalStartTime ?? null,
       })
-      return sendError(ws, id, 'stop: process identity is unknown; refusing to signal', extra)
+      return to.error('stop: process identity is unknown; refusing to signal', extra)
     }
     logMsg('info', 'cmdStop: stopping session (process group kill)', { sid, pid })
 
@@ -401,8 +414,8 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
 
     return new Promise<void>((resolve) => {
       const reply = (error?: string) => {
-        if (error) sendError(ws, id, error, extra)
-        else sendOk(ws, id, { ...extra, stopped: true })
+        if (error) to.error(error, extra)
+        else to.ok({ ...extra, stopped: true })
         resolve()
       }
       try { killProcessGroup(pid, 'SIGINT') } catch (error) {
@@ -440,5 +453,40 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     })
   }
 
-  return { cmdStop, stopOwnerRefusal, stopSessionProcess }
+  /**
+   * The daemon's own stop of a session working in a data home a leader switch handed over (daemon-handed-over-sweep.ts):
+   * as the switch stop's (stopForLeaderSwitch), with no asking Walnut: no process may work in that home, whoever started
+   * it. Only the process the sweep saw (`pid`) while the home is still marked (`stillMarked`, read again right before):
+   * a session started since (the marker gone: the home leads again) is left alone. Then the stop version raised (a
+   * start racing it is superseded), cron supervision off with no fence, SIGINT then SIGTERM under the session's gate;
+   * an ACP worker by its strict stop. Never a force kill. `left`: not stopped, nothing wrong (another process, or the
+   * home no longer marked).
+   */
+  async function stopInHandedOverHome(sid: string, kind: 'claude' | 'acp', pid: number | null, stillMarked: () => Promise<boolean>): Promise<{ ok: boolean; left?: boolean; detail: string }> {
+    const seen = () => (kind === 'acp' ? acp.heldBy(sid)?.pid ?? null : sessions.get(sid)?.pid ?? null) === pid
+    if (!seen()) return { ok: false, left: true, detail: 'another process runs the session now' }
+    if (!(await stillMarked())) return { ok: false, left: true, detail: 'the home is no longer marked handed over' }
+    if (kind === 'acp') {
+      return sessionStartGate.run(sid, async () => {
+        if (!seen()) return { ok: false, left: true, detail: 'another process runs the session now' }
+        await acp.acpStop(sid, { strict: true })
+        return { ok: true, detail: 'acp worker stopped' }
+      }).catch((error: unknown) => ({ ok: false, detail: error instanceof Error ? error.message : String(error) }))
+    }
+    sessionStopVersions.set(sid, (sessionStopVersions.get(sid) ?? 0) + 1)
+    const runtime = cronRuntime()
+    const supervised = !!runtime?.get(sid)?.enabled
+    if (supervised) await runtime!.disable(sid)
+    let answer: { ok: boolean; left?: boolean; detail: string } = { ok: false, detail: 'no answer' }
+    await sessionStartGate.run(sid, () => {
+      if (!seen()) { answer = { ok: false, left: true, detail: 'another process runs the session now' }; return }
+      return stopSessionProcessTo({
+        ok: (data) => { answer = { ok: true, detail: typeof data.reason === 'string' ? data.reason : 'stopped' } },
+        error: (error) => { answer = { ok: false, detail: error } },
+      }, sid, { kind: 'claude', supervision: supervised ? 'off' : 'none' })
+    })
+    return answer
+  }
+
+  return { cmdStop, stopOwnerRefusal, stopSessionProcess, stopInHandedOverHome }
 }

@@ -19,7 +19,8 @@
  *   - start and acpStart in a marked home (switching, handed-over, torn), and a live adopt of a running
  *     CLI there, are refused with
  *     HOME_HANDED_OVER, the home, the state and the machine; `<home>-c` starts as before;
- *   - a new runtime on the same dirs adopts the kept CLI and ACP worker and nothing of the stopped.
+ *   - a new runtime on the same dirs adopts the kept CLI and ACP worker and nothing of the stopped;
+ *   - what outlived its runtime in a home handed over afterwards is ended by the next runtime itself.
  *
  * MACHINE SAFETY: everything lives in a temp root (HOME, the daemon, streams and state dirs, the data
  * home); see the fixture for every signal it sends.
@@ -164,6 +165,15 @@ describe.skipIf(!BUN)('a leader switch stop of the sessions in a data home, on b
       expect(out.keepStop).toEqual({ ok: true, stopped: true })
       expect(out.keepAcpStop).toEqual({ ok: true, stopped: true, kind: 'acp' })
       expect(out.keptGone).toBe(true)
+
+      // 6. What outlived its runtime in a home marked afterwards: kept while it is 'switching', ended by the next
+      // runtime once it is handed over (a killed server's CLI, then taken over); the neighbour's stays.
+      expect(out.orphanAcpStart).toEqual({ ok: true })
+      expect(out.switchingKept).toEqual({ cli: true, acp: true, nextDoor: true })
+      expect(out.orphanGone).toBe(true)
+      expect(out.nextDoorAlive).toBe(true)
+      expect(out.orphanSupervisionOn).toBe(false)
+      expect(out.nextDoorStop).toEqual({ ok: true, stopped: true })
       expect(out.leftover).toEqual([])
     }, 160_000)
   }

@@ -13,7 +13,10 @@
  *     with code HOME_HANDED_OVER, the home, the state and the machine; the neighbour `<home>-c` and an
  *     unmarked home start as before;
  *   - a new runtime on the same dirs, with the keep switch on, adopts the kept CLI and the kept ACP
- *     worker (the control) and nothing of the stopped ones.
+ *     worker (the control) and nothing of the stopped ones;
+ *   - a CLI and an ACP worker that outlived their runtime in a home marked afterwards: a 'switching'
+ *     marker keeps them, a 'handed-over' one (taken over) gets them ended by the next runtime itself
+ *     (daemon-handed-over-sweep.ts); the neighbour's CLI is left alone.
  *
  * MACHINE SAFETY: every path is under the temp root argv[2] (HOME, the daemon, streams and state dirs,
  * the data home); the CLIs are this file's stand-in scripts, the ACP agent is the mock. Signals: the
@@ -405,6 +408,35 @@ try {
   out.keepStop = pick(await c.rpc('stop', { sid: keep, reason: 'leader_switch', stopRequestId: fence(7), home: data }), 'ok', 'stopped')
   out.keepAcpStop = pick(await c.rpc('stop', { sid: keepAcp, reason: 'leader_switch', stopRequestId: fence(14), home: data }), 'ok', 'stopped', 'kind')
   out.keptGone = !alive(keepPid) && !!keepAcpPid && !groupAlive(keepAcpPid)
+
+  // ── 6. What outlived its runtime in a home marked later (a killed server, then taken over): the next runtime ends it ──
+  // A CLI and an ACP worker in the home and a CLI in the neighbour, kept across a runtime stop as a killed server's are.
+  const orphan = sid(40)
+  const orphanPid = (await start(c, orphan, data)).pid as number
+  recorded.push(orphanPid)
+  const orphanAcp = sid(41)
+  out.orphanAcpStart = pick(await acpStart(c, orphanAcp, data), 'ok', 'error')
+  const orphanAcpPid = (JSON.parse(fs.readFileSync(path.join(daemonDir, 'acp-workers.json'), 'utf8')) as Record<string, { pid: number }>)[orphanAcp]?.pid
+  if (orphanAcpPid) recorded.push(orphanAcpPid)
+  const nextDoor = sid(42)
+  const nextDoorPid = (await start(c, nextDoor, neighbour)).pid as number
+  recorded.push(nextDoorPid)
+  await c.stop()
+  // A switch moving the home ('switching'): its own stop orders the sessions, the runtime ends none of them.
+  mark(JSON.stringify({ switchId: 'sw-6', to: 'machine-b', state: 'switching', at: new Date().toISOString() }))
+  c = await open({ WALNUT_DAEMON_KEEP_SESSIONS: '1' })
+  await sleep(3_000)
+  out.switchingKept = { cli: alive(orphanPid), acp: !!orphanAcpPid && groupAlive(orphanAcpPid), nextDoor: alive(nextDoorPid) }
+  await c.stop()
+  // Taken over (the marker a boot that finds another machine leading writes, records.ts supersededMarker).
+  mark(JSON.stringify({ switchId: 'takeover-r3', to: 'machine-b', state: 'handed-over', takeover: true, commit: 3, at: new Date().toISOString() }))
+  c = await open({ WALNUT_DAEMON_KEEP_SESSIONS: '1' })
+  out.orphanGone = await waitFor(() => !alive(orphanPid) && !!orphanAcpPid && !groupAlive(orphanAcpPid), 30_000)
+  out.nextDoorAlive = alive(nextDoorPid)
+  // Its cron supervision off (it had a record from its start, or none).
+  out.orphanSupervisionOn = ((await c.rpc('cron.supervision', { sid: orphan })).cronSupervision as { enabled?: boolean } | null)?.enabled === true
+  mark(null)
+  out.nextDoorStop = pick(await c.rpc('stop', { sid: nextDoor, reason: 'user', home: data }), 'ok', 'stopped')
 } catch (err) {
   out.error = (err as Error).stack ?? String(err)
 } finally {

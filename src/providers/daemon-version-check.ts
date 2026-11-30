@@ -493,6 +493,8 @@ export const DAEMON_SOURCE_FILES = [
   // The standby watch the daemon keeps running on this machine, and its files beside the machine id.
   'src/providers/daemon-standby-watch.ts',
   'src/providers/standby-watch-files.ts',
+  // What still works in a data home a leader switch handed over: ended by this runtime.
+  'src/providers/daemon-handed-over-sweep.ts',
   // The plugin jobs the daemon keeps running (plugin-jobs-v1) and the harness each job
   // process runs in (imported by the walnut CLI of the standalone, inlined by the JS twin).
   'src/providers/plugin-jobs-core.ts',

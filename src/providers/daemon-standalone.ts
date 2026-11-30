@@ -79,6 +79,7 @@ import { createFollowerTriggerDelivery, type TriggerDeliveryResult, type Trigger
 import { pickHostTriggerTarget } from '../core/routines/host-trigger-target.js'
 import { createHostServerSupervisor, heldServerAt } from './host-server-core.js'
 import { createDaemonStandbyWatch } from './daemon-standby-watch.js'
+import { createHandedOverSweep } from './daemon-handed-over-sweep.js'
 import { createPluginJobSupervisor } from './plugin-jobs-core.js'
 import { createPluginJobDoor } from './plugin-job-door.js'
 import { createStreamRelay } from './stream-relay-core.js'
@@ -97,6 +98,7 @@ import { createSendRules } from '../core/sessions/send-rules.js'
 import { createAcpDaemon } from './acp-daemon.js'
 import { ACP_HOST_FILES, ACP_HOST_WORKER } from './acp-host-artifacts.js'
 import { singleFile } from '../lib/single-file.js'
+import { handedOverHomeAt, readHandOverStrict } from '../lib/leader-home-gate.js'
 import { resolveAgentCommand } from './agent-command-map.js'
 import { createDaemonGit } from './daemon-git.js'
 import { createDaemonSkills } from './daemon-skills.js'
@@ -5872,6 +5874,24 @@ const sessionStop = createDaemonSessionStop({ SERVICE_MODE, SESSION_IDLE_WARNING
   wsId, setTimeout, logMsg, sendOk, sendError })
 const { cmdStop, stopOwnerRefusal, stopSessionProcess } = sessionStop
 
+// A session that still works in a data home a leader switch handed over (an adopted CLI whose server was killed and
+// taken over, one the stop did not reach) is ended by this runtime (daemon-handed-over-sweep.ts): after the startup
+// adoption, then on the idle scan's clock.
+const handedOverSweep = createHandedOverSweep({
+  live: () => [
+    ...[...sessions].filter(([, s]) => s.state === 'running' && !!s.pid && !!s.cwd).map(([sid, s]) => ({ sid, kind: 'claude' as const, cwd: s.cwd, pid: s.pid })),
+    ...[...acp.workers.values()].filter((e) => e.state === 'running' && !e.stopping && !!e.cwd).map((e) => ({ sid: e.sid, kind: 'acp' as const, cwd: e.cwd!, pid: e.pid ?? null })),
+  ],
+  handedOverAt: async (cwd) => {
+    const mark = await handedOverHomeAt(cwd)
+    if (!mark || mark.state !== 'handed-over') return null
+    const read = await readHandOverStrict(mark.home)
+    return read.state === 'handed-over' ? { home: mark.home, switchId: read.switchId, ...(mark.to ? { to: mark.to } : {}) } : null
+  },
+  stop: (sid, kind, pid, stillMarked) => sessionStop.stopInHandedOverHome(sid, kind, pid, stillMarked),
+  logMsg,
+})
+
 // ── getState and its cold rebuild, cron supervision, rename, read-history, delivery markers, the session list (daemon-session-state.ts) ──
 // What is defined further down in the body is asked on use.
 const sessionState = createDaemonSessionState({ STREAMS_DIR, FOLD_REBUILD_CHUNK, TAILER_CARRY_MAX, sessions, cronRuntime: () => cronRuntime, foldCheckpoint,
@@ -6723,7 +6743,9 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   // definition (in-process model). Sweep stragglers + close un-ended turns /
   // un-answered permissions in every ACP journal so the UI never shows a
   // stuck spinner. See acp-daemon.ts startupRepair.
-  try { acp.startupRepair() } catch (err) {
+  // Settles once the surviving workers are adopted (the handed-over sweep below waits for it).
+  let acpAdopted: Promise<unknown> = Promise.resolve()
+  try { acpAdopted = acp.startupRepair().catch(() => {}) } catch (err) {
     logMsg('error', 'acp startupRepair failed', { error: (err as Error).message })
   }
 
@@ -6733,6 +6755,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   cleanupOrphanedProcessGroups()
   for (const [sid] of sessions) ensureWatcher(sid)
   void recordAdoptedOwners()
+  void acpAdopted.then(() => handedOverSweep.sweep())
   try { backfillSpawnJournal() } catch (err) {
     logMsg('warn', 'spawn journal backfill failed', { error: (err as Error).message })
   }
@@ -6912,6 +6935,7 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
 
   // Start session idle scanner (every 60s)
   setInterval(scanIdleSessions, SESSION_IDLE_SCAN_MS)
+  setInterval(() => { if (!daemonCommands.closed) void handedOverSweep.sweep() }, SESSION_IDLE_SCAN_MS)
 
   // A cron job's next run passing is not a CLI line; republish on the clock.
   setInterval(() => cronMetadata.refresh(), SESSION_SCAN_INTERVAL_MS)

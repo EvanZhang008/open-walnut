@@ -360,6 +360,7 @@ SOURCES=(
   src/providers/host-server-core.ts
   src/providers/daemon-standby-watch.ts
   src/providers/standby-watch-files.ts
+  src/providers/daemon-handed-over-sweep.ts
   src/providers/plugin-jobs-core.ts
   src/providers/plugin-job-harness.ts
   src/providers/plugin-job-door.ts

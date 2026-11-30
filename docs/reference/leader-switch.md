@@ -2784,7 +2784,11 @@ its own session runtime as a switch stop does (reason `leader_switch`, their cro
 CLI that does not end is named in its log and never killed: `boot.ts stopTakenOverSessions`, `home-sessions.ts
 stopHomeSessionsTakenOver`), since those sessions go on on the new leader from the carry, and ends with exit 75 for
 its launcher; one that boots to find another machine took over marks it the same way. Either then runs as that marker's standby,
-which stays one when the witnesses cannot be reached later. With the takeover on a server sends a standby batch
+which stays one when the witnesses cannot be reached later. A CLI that outlived its server (killed, crashed, or the
+stop above did not reach it) is ended by the machine's daemon itself: the in-process one the standby keeps adopts it at
+its start, a daemon program of its own kept it, and either ends every session (a CLI or an ACP worker) whose working
+folder is in a home marked handed over, as the switch stop does, never a force kill, after its startup adoption and
+then every minute (`daemon-handed-over-sweep.ts`; never for a home a switch is still moving, nor on a torn marker). With the takeover on a server sends a standby batch
 only while it may act (`boot.ts batchRefusal`), whether or not it led yet: a leader back from a sleep, or one
 started again after a crash and still asking, never writes into a copy being promoted. The receiving side holds
 too, for an old leader that asks nothing: the takeover job writes `<standby dir>/switch-fence.json` before the
@@ -2971,10 +2975,7 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
   follow with the last periodic carry, so their turns after it are lost, and the org nodes come without Claude Code's
   own records (only Walnut's copy of the conversation); the old home's writes after the copy are saved apart and listed,
   never merged; a trigger's fire the old leader claimed and did not ack is replayed by its daemon to the new
-  leader as after any crash (at least once); no Settings screen for it. The data home's CLIs on the old machine stop
-  when its running server learns it was taken over (a cut that heals, a sleep that ends); a server that was killed
-  alone, its CLIs left to the machine's daemon, boots straight into the standby, which runs no session runtime, so
-  those it does not stop.
+  leader as after any crash (at least once); no Settings screen for it.
 - **The standby takes no data**: it answers who leads and nothing else. The old machine's
   console is served by its host replica of the new leader instead
   ([The old leader's console](./leader-switch-console.md), whose own list of what is not built
