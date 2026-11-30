@@ -11,7 +11,7 @@ vi.mock('../../web/src/api/client', () => ({ apiGet: (...a: unknown[]) => apiGet
 import { fetchRunsOn, readRunsOnView } from '../../web/src/api/plugin-runs-on'
 import { ApiError } from '../../web/src/api/api-error'
 import { nextRunsOnRead, type RunsOnRead } from '../../web/src/hooks/usePluginRunsOn'
-import { awayStatusWords, eventsReadAt } from '../../web/src/components/calendar/calendar-away'
+import { awayStatusWords, eventsReadAt, hidingRests } from '../../web/src/components/calendar/calendar-away'
 
 const answer = {
   pluginId: 'calendar', applies: true, state: 'chosen', chosen: 'home-mac', runsOn: 'home-mac', runsOnLabel: 'Home Mac', elsewhere: true, placedElsewhere: true,
@@ -22,9 +22,10 @@ const answer = {
     { key: 'home-mac', name: 'Home Mac', detail: 'In use: macOS. Stays here if Walnut moves', enabled: true, picked: true, dot: 'off' },
     { key: 'home-pc', name: 'home-pc', detail: 'Windows: needs macOS', enabled: false, picked: false, dot: 'on' },
   ],
-  away: { host: 'home-mac', label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering' },
+  away: { host: 'home-mac', label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering', settingsSave: true },
   hold: null,
-  menuNote: 'Choosing cloud-box counts as Automatic: it lacks macOS. To keep it off Home Mac, turn Calendar off.',
+  menuNote: 'cloud-box is not listed: it lacks macOS. To keep Calendar off Home Mac, turn it off.',
+  facts: { picked: 'home-mac', runsNow: '__local__', readable: false, there: 'away' },
   needs: null,
 }
 
@@ -37,6 +38,15 @@ describe('readRunsOnView', () => {
     expect(v.hold).toBeNull()
     expect(v.placedElsewhere).toBe(true)
     expect(v.menuNote).toBe(answer.menuNote)
+    expect(v.away?.settingsSave).toBe(true)
+    expect(v.facts).toEqual({ picked: 'home-mac', runsNow: '__local__', readable: false, there: 'away' })
+  })
+
+  it('an answer with no facts (an older server) reads as nothing known, and its away as one whose settings rest', () => {
+    const { facts: _facts, ...older } = answer
+    const v = readRunsOnView({ ...older, away: { ...answer.away, settingsSave: undefined } })!
+    expect(v.facts).toEqual({ picked: null, runsNow: null, readable: false, there: null })
+    expect(v.away?.settingsSave).toBe(false)
   })
 
   it('a hold with no key (it stays there anyway) reads as one', () => {
@@ -57,15 +67,20 @@ describe('readRunsOnView', () => {
 })
 
 describe('the calendar while its machine is away', () => {
-  const away = { label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering' }
+  const away = { label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering', settingsSave: true }
 
   it('says when the events shown were read, and what waits for it', () => {
     const now = new Date(2026, 10, 29, 9, 30).getTime()
     const read = new Date(2026, 10, 29, 8, 2).toISOString()
     const words = awayStatusWords(away, read, now)
     expect(words.line).toBe('Home Mac is not answering. Events as of 8:02 AM.')
-    // Nothing runs the plugin while its machine is away, so hiding waits too (review, M4 b).
-    expect(words.tip).toBe('Home Mac is not answering: these are the events Walnut read at 8:02 AM. Adding, moving, hiding and deleting events wait until it answers.')
+    // Hiding is Walnut's own setting: while this server runs the plugin it saves (review round 2, blocker 3).
+    expect(words.tip).toBe('Home Mac is not answering: these are the events Walnut read at 8:02 AM. Adding, moving and deleting events wait until it answers.')
+    // Nothing runs the plugin: hiding waits too.
+    expect(awayStatusWords({ ...away, settingsSave: false }, read, now).tip).toBe('Home Mac is not answering: these are the events Walnut read at 8:02 AM. Adding, moving, hiding and deleting events wait until it answers.')
+    expect(hidingRests(away)).toBe(false)
+    expect(hidingRests({ ...away, settingsSave: false })).toBe(true)
+    expect(hidingRests(null)).toBe(false)
   })
 
   it('with nothing read, only the machine', () => {

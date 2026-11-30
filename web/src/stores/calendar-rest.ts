@@ -10,3 +10,13 @@ import { peekPluginRunsOn } from '@/hooks/usePluginRunsOn';
 export function calendarRestsWhy(): string | null {
   return peekPluginRunsOn('calendar')?.away?.needs ?? null;
 }
+
+/**
+ * Why hiding an event or a calendar cannot go now, or null. Hiding is Walnut's own setting, never the
+ * source's, so it saves while this server runs the plugin meanwhile (away.settingsSave); only when
+ * nothing runs it does it rest with the other writes.
+ */
+export function calendarHidingRestsWhy(): string | null {
+  const away = peekPluginRunsOn('calendar')?.away;
+  return away && away.settingsSave !== true ? away.needs : null;
+}

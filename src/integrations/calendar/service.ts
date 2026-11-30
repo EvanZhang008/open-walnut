@@ -328,6 +328,9 @@ export class CalendarService {
       if (entry.events.some((e) => e.id === id)) return;
     }
     const member = this.sources.memberFor(id);
+    // A source this machine cannot read (its calendars are on a machine that is away, or this one runs
+    // another system) cannot say: the hide is Walnut's own setting and harms nothing, so it is taken.
+    if (!member.source.available().ok) return;
     if (member.source.getEvent) {
       await member.source.getEvent(id);
       return;

@@ -25,7 +25,7 @@ import { MicInput, type BoxMicHandle } from '@/components/common/BoxMic';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import { Checkbox } from '@/components/controls';
 import { NoticeStatus } from '@/components/common/NoticeCard';
-import { useCalendarAway } from './calendar-away';
+import { hidingRests, useCalendarAway } from './calendar-away';
 
 interface Props {
   item: CalendarItem;
@@ -326,14 +326,14 @@ export function CalendarItemPopover({ item, anchorEl, onClose, onSaveEvent, onDe
 
         <div className="cal-item-footer">
           {isEvent && onHideEvent && (
-            // Hiding is the calendar plugin's write too: while its machine is away it rests with the rest.
+            // Hiding is Walnut's own setting: it works while its machine is away, unless nothing runs the plugin.
             <button type="button" className="btn btn-sm"
-              aria-disabled={away ? true : undefined}
-              aria-describedby={away ? whyId : undefined}
-              data-hover-tip={away?.needs}
+              aria-disabled={hidingRests(away) ? true : undefined}
+              aria-describedby={hidingRests(away) ? whyId : undefined}
+              data-hover-tip={hidingRests(away) ? away?.needs : undefined}
               data-hover-tip-side="below"
               data-testid="cal-item-hide"
-              onClick={() => { if (away) return; onHideEvent(item.event.id); onClose(); }}
+              onClick={() => { if (hidingRests(away)) return; onHideEvent(item.event.id); onClose(); }}
             >
               Hide event
             </button>

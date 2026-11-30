@@ -345,6 +345,17 @@ describe('calendar_event_visibility', () => {
     });
   });
 
+  it('hides an id a source that cannot read cannot prove: hiding is Walnut\'s own setting (its machine away)', async () => {
+    const mock = createMockCalendarSource();
+    mock.source.available = () => ({ ok: false, reason: 'unsupported-platform', message: 'needs macOS' });
+    state = mock.state;
+    _setCalendarServiceForTest(new CalendarService(mock.source));
+    expect(await hide('ev-standup')).toContain('hidden in Walnut');
+    expect(await hide('ev-standup', false)).toContain('shown in Walnut again');
+    // Nothing asked of the source it cannot read.
+    expect(state.calls).toHaveLength(0);
+  });
+
   it('shows any persisted id again, even one the source no longer holds', async () => {
     await patchCalendarConfig({ hidden_event_ids: ['ev-gone'] });
     await getCalendarService().reloadConfig();

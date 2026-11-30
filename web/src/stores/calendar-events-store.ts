@@ -32,7 +32,7 @@ import { log } from '@/utils/log';
 import { calendarSourceOf } from '../../../src/integrations/calendar/event-rules';
 import { createEventVisibility } from './calendar-event-visibility';
 import { createLoadRetry } from './calendar-load-retry';
-import { calendarRestsWhy } from './calendar-rest';
+import { calendarHidingRestsWhy, calendarRestsWhy } from './calendar-rest';
 
 /** A newly mounted surface reuses a range list this fresh instead of re-fetching. */
 const STALE_MS = 15_000;
@@ -475,7 +475,7 @@ const visibility = createEventVisibility({
 
 /** Hide or show one event in every range at once; resolves when its writes settle. */
 export function setCalendarEventHidden(id: string, hidden: boolean): Promise<void> {
-  const rests = calendarRestsWhy();
+  const rests = calendarHidingRestsWhy();
   if (rests) {
     const failure = { id, hidden, title: currentCalendarEvent(id)?.title ?? '', message: rests };
     for (const fn of visibilityFailureSubs) fn(failure);
@@ -512,8 +512,9 @@ export function ensureCalendarsLoaded(force = false): Promise<CalendarInfo[]> {
  * un-hiding has to ask the server for the events it never sent.
  */
 export async function setCalendarHidden(calendarId: string, hidden: boolean): Promise<void> {
-  // Its machine away: nothing is sent and nothing on the grid changes (the menus rest this row).
-  if (calendarRestsWhy()) return;
+  // Nothing runs the plugin (its machine away, none here): nothing is sent and nothing on the grid
+  // changes (the menus rest this row). Away while this server runs it, hiding saves as ever.
+  if (calendarHidingRestsWhy()) return;
   const beforeEvents = hidden ? snapshotByCalendar(calendarId) : new Map<string, CalendarEvent[]>();
   const beforeCalendars = sourcesEntry.calendars;
   if (hidden) dropCalendarEvents(calendarId);
