@@ -11,6 +11,31 @@ breaking changes).
 - A turn that starts without the Walnut tools the turn before it had (Claude Code gave up on Walnut's tool list just before, as at a wake from sleep) is counted when it starts, and Walnut's MCP server is restarted so the running turn gets the tools back; a host's Walnut MCP server started from an older build than its machine runs now is restarted between turns
 - A tool call that leaves out a required argument is told what the argument is; words to find given to a tool with no search are told so (pointed at `search` where it holds what the tool reads), an interval given under another name points at `every`, and a thread's question given as `ask` is told where it goes
 
+## [0.6.40] - 2026-11-30
+
+### Added
+
+- A pain's guard may live outside the repo (checked where it lives, run where it can), and a rule no code can guard is rule only with the daily audit as its guard
+- A request from this computer counts as the person only with his client's proof
+
+### Fixed
+
+- Work handed on with no thread named still puts the task on his card
+- A script's words are never the person's, in any local proof mode
+- A pop-up hung on its key by CSS stays inside the window
+- Log unproven local calls at info, never warn: the observe record and enforce's expected turn-aways set off the log-spike alarm
+- The swept no-session decisions change only in enforce; the forward proof never reaches a route, a plugin or another server
+- No caller is the person by lacking a session id; the person's forward proves itself
+- Close the last ways a copy of the data reaches real accounts
+- A subagent_run cwd missing on the caller's host is refused to the caller
+- The stable's plan reads a long git log whole: every release script's child output has a 256 MB buffer
+- A thread card's Follow up box stays above the keyboard
+- Every request drops agent-written Walnut marks; the server's host gets the session's origin too
+- A request to the server's own host carries the caller's mark
+- A server on a copy of the data never writes to real accounts
+- A load probe asked before the test seam swapped its prober writes nothing after it
+- Every screen writes a point in time one way, and the Time page speaks English
+
 ## [0.6.39] - 2026-11-29
 
 ### Changed
