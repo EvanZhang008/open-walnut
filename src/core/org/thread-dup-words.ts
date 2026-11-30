@@ -119,6 +119,9 @@ export function reasonWords(code: DupReason, detail?: string, node = false): str
 /** A card as a refusal names it: its id and title, and its task when it is not the node's own. */
 export interface NamedCard { id: string; title: string; taskId?: string; taskTitle?: string }
 
+/** The refusal's reason when the check gave none (the agent reads it, never the user). */
+const CHECK_NO_REASON = 'one matter';
+
 const quoted = (s: string): string => JSON.stringify(s.length > 60 ? `${s.slice(0, 57)}...` : s);
 
 /**
@@ -133,6 +136,6 @@ export function sameMatterWords(c: NamedCard, why: string, decision: boolean): s
     ? `thread_update {${task}"id":"${c.id}","state":"needs","ask":"...","reply":"<what he decides and your pick>","options":[...],"user_kind":"...","user_kind_why":"..."} `
       + '(its earlier result stays under the new question; if he wrote there since it last asked him, add since_you_wrote and decision)'
     : `thread_update {${task}"id":"${c.id}","state":"answered","reply":"<the result, latest first>"}`;
-  return `Not opened: ${c.id} ${quoted(c.title)}${where} is already the card of this matter (Walnut's check: ${why || 'one matter'}). `
+  return `Not opened: ${c.id} ${quoted(c.title)}${where} is already the card of this matter (Walnut's check: ${why || CHECK_NO_REASON}). `
     + `Write it there instead: ${call}. If it is another matter, send this thread_create again with separate_reason saying how it differs (10+ characters).`;
 }

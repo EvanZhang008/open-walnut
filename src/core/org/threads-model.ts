@@ -1777,7 +1777,7 @@ function carrySummary(next: OrgThread, from: OrgThread, into: OrgThread): void {
     if (from.lineReplyAt) next.lineReplyAt = from.lineReplyAt; else delete next.lineReplyAt;
   } else {
     // The kept card's own summary stays on top, by its writer; only the note under it is new.
-    next.reply = withEarlier(kept, moving, THREAD_REPLY_MAX);
+    setReply(next, withEarlier(kept, moving, THREAD_REPLY_MAX), into.reply_by ?? null, into.reply_sid ? { sid: into.reply_sid, ...(into.reply_host ? { host: into.reply_host } : {}) } : undefined);
   }
 }
 
