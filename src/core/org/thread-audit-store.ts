@@ -8,8 +8,9 @@
  *           second read, and what came of it; kept JUDGED_KEPT_MS, at most JUDGED_MAX a node. And the
  *           node's last proposal by meaning (thread-audit-meaning.ts);
  *   days    per day (UTC) and per node: passes, findings found, told and seen fixed per kind, the
- *           model calls made and their milliseconds. Kept DAYS_KEPT days. These counts are how the
- *           other parts of the Threads plan are judged (2026-11-25).
+ *           model calls made and their milliseconds, and the reads of answered or done lines at a
+ *           turn's end (done-has-result.ts: `done` per class, `doneMs`). Kept DAYS_KEPT days. These
+ *           counts are how the other parts of the Threads plan are judged (2026-11-25).
  * A lost file only means findings told once more and a day's counts gone.
  */
 import path from 'node:path';
@@ -26,7 +27,11 @@ export const JUDGED_KEPT_MS = 30 * DAY_MS;
 export const JUDGED_MAX = 300;
 
 export type KindCounts = Record<AuditKind, number>;
-export interface DayCounts { passes: number; found: KindCounts; reported: KindCounts; fixed: KindCounts; calls: number; callMs: number }
+export interface DayCounts {
+  passes: number; found: KindCounts; reported: KindCounts; fixed: KindCounts; calls: number; callMs: number;
+  /** Lines read by the Done check, per class it gave (result, handed, ...; none: no answer), and the reads' milliseconds. */
+  done?: Record<string, number>; doneMs?: number;
+}
 export interface NodeAudit {
   lastPassAt?: string;
   /** `on`: a repeat's thread ids that are the node's own (a merge removes one from its file). */
@@ -185,12 +190,22 @@ export function recordPass(file: AuditFile, taskId: string, node: NodeAudit, cou
   const next: DayCounts = {
     passes: row.passes + 1, found: add(row.found, counts.found), reported: add(row.reported, counts.reported), fixed,
     calls: row.calls + counts.calls, callMs: row.callMs + counts.callMs,
+    ...(row.done ? { done: row.done, doneMs: row.doneMs ?? 0 } : {}),
   };
   return trimAudit({
     ...file,
     nodes: { ...file.nodes, [taskId]: { ...node, lastPassAt: new Date(now).toISOString() } },
     days: { ...file.days, [day]: { ...file.days[day], [taskId]: next } },
   }, now);
+}
+
+/** The file with one read of the Done check on its node's day row: one count per line by its class. Pure. */
+export function recordDoneReads(file: AuditFile, taskId: string, kinds: readonly string[], ms: number, now: number): AuditFile {
+  const day = dayOf(now);
+  const row = { ...zeroDay(), ...file.days[day]?.[taskId] };
+  const done = { ...row.done };
+  for (const k of kinds) done[k] = (done[k] ?? 0) + 1;
+  return trimAudit({ ...file, days: { ...file.days, [day]: { ...file.days[day], [taskId]: { ...row, done, doneMs: (row.doneMs ?? 0) + ms } } } }, now);
 }
 
 export async function readAudit(): Promise<AuditFile> {
@@ -213,7 +228,11 @@ export function countsView(file: AuditFile, opts: { days: number; task?: string 
   const from = dayOf(now - (Math.max(1, opts.days) - 1) * DAY_MS);
   const sum = (into: DayCounts, d: DayCounts): DayCounts => {
     const kinds = (a: KindCounts, b: KindCounts) => Object.fromEntries(AUDIT_KINDS.map((k) => [k, (a[k] ?? 0) + (b?.[k] ?? 0)])) as KindCounts;
-    return { passes: into.passes + (d.passes ?? 0), found: kinds(into.found, d.found), reported: kinds(into.reported, d.reported), fixed: kinds(into.fixed, d.fixed), calls: into.calls + (d.calls ?? 0), callMs: into.callMs + (d.callMs ?? 0) };
+    const out: DayCounts = { passes: into.passes + (d.passes ?? 0), found: kinds(into.found, d.found), reported: kinds(into.reported, d.reported), fixed: kinds(into.fixed, d.fixed), calls: into.calls + (d.calls ?? 0), callMs: into.callMs + (d.callMs ?? 0) };
+    if (!into.done && !d.done) return out;
+    const done = { ...into.done };
+    for (const [k, n] of Object.entries(d.done ?? {})) done[k] = (done[k] ?? 0) + n;
+    return { ...out, done, doneMs: (into.doneMs ?? 0) + (d.doneMs ?? 0) };
   };
   let totals = zeroDay();
   const days = Object.keys(file.days).filter((d) => d >= from).sort().reverse().map((date) => {

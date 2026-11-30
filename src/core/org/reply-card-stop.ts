@@ -18,7 +18,11 @@
  *    too;
  *  - a merge the task's own Threads refuse;
  *  - a close on his own words (state done with words) the store refuses: written here like a
- *    decision line, so a session never needs a thread_update to close what he asked to close.
+ *    decision line, so a session never needs a thread_update to close what he asked to close;
+ *  - with threads_done_has_result on, an answered or done line whose summary a small model reads as
+ *    holding nothing new for him (done-has-result.ts; one read for all such lines, begun before the
+ *    other checks so it runs beside them). The line stays held as written: if the session gives none
+ *    again, it is written so, and the same summary is never read twice, so its next word stands.
  * Once per turn (the hook says nothing on a stop it caused: `stop_hook_active`), and each thing is
  * named at most MAX_CARD_NUDGES times, so a session that cannot fix a line is not held again for it.
  * A session with no Stop hook, or spawned before the hook sent the last lines, is never held: its
@@ -43,6 +47,7 @@ import { applyCloseCard, applyNeedsCard, CardLineLacks, cardsNow, closeKey, clos
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { replyTagOn } from './reply-card-switch.js';
 import { mergeThreads, type OrgThread, type ThreadMessage } from './threads-model.js';
+import { DONE_SAYS, doneLinesToAsk, type DoneKind } from './done-has-result.js';
 
 export const MAX_CARD_NUDGES = 2;
 /** A message of his older than this is not this turn's: its thread is the status question's to ask. */
@@ -110,6 +115,8 @@ export const CARD_STOP_LINES = {
   waits: (thread: string) => `${thread} waits on his decision, and a state line does not end that: it was not written. If he has decided it or it needs him no more, settle it with thread_update {"id":"${thread}","state":"answered","reply":"<what he decided, or why it needs him no more, and what came of it>"}; if it still waits on him, give it no line.`,
   /** His message went to a thread the reply gave no line. */
   missing: (t: Pick<OrgThread, 'id' | 'title'>) => `your reply holds no card line for thread ${t.id} ${JSON.stringify(t.title)}, where his message went: ${cardTagLine(t.id)}, with its state (working, waiting, answered or done).`,
+  /** An answered or done line whose summary would show him nothing new (done-has-result.ts): asked once, never judged on its next line. */
+  nothing: (thread: string, kind: DoneKind) => `the line for ${thread} would put a Done card before him that ${DONE_SAYS[kind]}. If nothing is in for him yet, its line with state="waiting" (a team or something outside has it) or state="working"; if it is the same matter as another open thread, its line with merge="th-..."; if it asks him, its decision line (state="needs" with ask and options); if the result is in, the same line again with summary="<the result, with its proof's path or link>".`,
 } as const;
 export type CardStopKind = keyof typeof CARD_STOP_LINES;
 
@@ -155,7 +162,10 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const good: CardTag[] = [];
   const asked: string[] = [];
   const named = new Set<string>();
-  for (const c of cardsNow(file, read.cards)) {
+  const now = cardsNow(file, read.cards);
+  // Begun first, so its model read runs beside the writes below (its own deadline is DONE_READ_MS).
+  const nothingNew = doneLinesToAsk(taskId, file.threads, now);
+  for (const c of now) {
     named.add(c.thread);
     const gone = notOpenReason(file, c.thread);
     if (gone) { things.push({ key: `gone:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(gone) }); continue; }
@@ -208,6 +218,10 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     const m = owedMessage(t, sid, nowMs, readBefore(sid, task.status_report));
     if (!m) continue;
     things.push({ key: `missing:${t.id}:${m.id}`, kind: 'missing', thread: t.id, line: CARD_STOP_LINES.missing(t) });
+  }
+  for (const [thread, v] of await nothingNew) {
+    if (things.some((x) => x.thread === thread)) continue;
+    things.push({ key: `nothing:${thread}:${now.find((c) => c.thread === thread)?.summary ?? ''}`, kind: 'nothing', thread, line: CARD_STOP_LINES.nothing(thread, v.kind) });
   }
   // Nobody waits for this answer any more, so nothing goes back: nothing counts as named.
   if (turn.gaveUp) return null;

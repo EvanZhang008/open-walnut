@@ -313,6 +313,14 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'threads_done_has_result',
+    name: 'A Done card holds something for you',
+    description: 'When an agent\'s reply marks a thread answered or done with a summary, a small, cheap model reads that summary once, before the turn ends: a summary that only says the work was handed on, is covered by another card, only acknowledges, or asks you something goes back to the agent once, in the same turn, to give the thread its right state, merge it, ask you properly, or write the result. The model never hides or changes a card: the agent\'s next line is written as it gives it. Off: the lines are written as given. "Every experiment on" does not turn this on: it calls a model on every such reply, so it keeps its own switch.',
+    summary: 'A small model reads each answered or done summary once; one with nothing for you goes back to the agent.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'ack_means_known',
     name: 'Acknowledge means you know',
     description: 'Acknowledging a card that already holds the result closes it, as before. Acknowledging a thread whose work is still open (a task it went to not done, your reply still on its way, its letter still waiting) no longer closes it: it moves to a Known group that says what it waits on. When that work ends it comes back to To read only if there is something new for you; otherwise it closes (Walnut closes it 10 minutes later if its agent has not). Neither buzzes your phone.',

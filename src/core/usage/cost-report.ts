@@ -111,6 +111,7 @@ const FEATURE: Record<string, string> = {
   'thread-answered-check': 'Checks of whether a reply answers his question',
   'thread-seen-check': 'Checks that his words react to an answer an agent marks seen',
   'thread-audit': 'Thread checks for cards on one subject',
+  'thread-done-check': 'Checks that a Done card holds something for him',
   'reply-language': 'Reply language rewrites',
   drawing: 'Drawing diagrams', reflection: 'Org reflection', avatar: 'Org avatars',
   'voice-accuracy': 'Voice Accuracy judge and clean-up',

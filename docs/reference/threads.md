@@ -83,6 +83,8 @@ related ones), `threads_one_id` (a hand-off keeps one thread id), `threads_remin
 and then in place of the question after every turn), `threads_audit` (a small model reads the open
 threads on a schedule and reports). `threads_auto_merge` (2026-11-29, its own switch too) lets the
 check merge a pair it read as one matter twice (below, under threads_audit).
+threads on a schedule and only reports). One more, measured alone the same way:
+`threads_done_has_result` (a Done card holds something for him; below).
 
 ### threads_reply_tag
 
@@ -468,6 +470,31 @@ restart brings the reminder early. A question that gets no answer still counts. 
 and left unanswered waits up to four questions for the reminder. A node with many answers he has
 not reacted to lists each of them again after every message of his (on the 65-thread node that
 turn costs about as much as today's).
+
+### threads_done_has_result
+
+A Done card holds something for him (2026-11-29). He opens a Done card to learn something; one
+that only says the work was handed on, is covered by another card, only acknowledges, or asks him
+something tells him nothing. Read one by one on a private copy of his data, a few percent of the
+open answered cards were such cards, and one read by a small model caught most of them but also
+flagged cards that did hold a result, so the model never hides or changes a card: it only asks the
+node. In the Stop hook's check (`reply-card-stop.ts`), every answered or done line of the reply
+with a `summary` (what the card would show) is read in one call (`done-has-result.ts`, the measured
+prompt as its system text, card texts between lines holding a fresh random marker, his last
+message beside each). A line read as handed, merged, ack or asks goes back once
+(`CARD_STOP_LINES.nothing`: what the card would show him, and the line to send: waiting or
+working, a merge, the decision line, or the same line with the result in its summary); result and
+unsure pass. The line stays held as written, so with no other line from the session it is written
+so; the same summary is never read twice, so the node's next word stands. The read has a deadline
+of 2.5 s and starts before the check's other steps, so it runs beside them (the check itself takes
+about 15 to 20 ms on a test server); a timeout, a failure, a test run, background AI off or the
+switch off: nothing is asked. Every read is logged (`thread done check: read`, with the thread, the
+class, the reason and the time) and counted per class on the thread check's day row
+(`thread-audit-store.ts` `done`, `doneMs`). Not read: a line with no summary, whose card shows the
+reply itself (the Stop hook sends the reply's shape, never its prose), and `thread_update` (the op
+has no "refused once, the same call again passes" pattern to put it in, and a model read would
+hold every answered write for up to 2.5 s). Tests: `tests/core/org/done-has-result.test.ts`,
+`tests/e2e/done-has-result.test.ts`.
 
 ### threads_audit
 
@@ -923,6 +950,7 @@ Newest first. State: fixed (with where), open (with who owns it next).
 |---|---|---|---|
 | 11-30 | Not reported by him (seen on the first day `threads_auto_merge` ran on real data): a card with a result he had not reacted to went under a card that was waiting, and left his Threads until that card's node wrote again | a merge keeps the kept card's state, and the mergeable rule looked at each card alone (open, not asking, not his open question), never at which of the two he sees | Fixed: Walnut's own merge never moves a card he sees under one out of his sight (`thread-audit-merge.ts` `sightRefusal`, reason `seen_into_unseen`); the pair is told to the node, with why. A node's own merge is still the node's to word. Tests: `tests/core/org/thread-audit-merge.test.ts`, `tests/e2e/thread-dup-merge.test.ts` |
 | 11-30 | Not reported in these words (found recording his Needs you cards on a copy of his data in a 1280 x 800 window, after the bare-card fix was live): at the top of the CEO's chat, a decision of a task below with a long summary showed its question and its choices and none of the summary, so the choice still could not be read alone there | the summary of a card that asks lives in its ask card (`.ask-card-detail`), which was not one of the words that give way (`SessionActionStrip.tsx` WORDS, `top-thread.css`): the card kept its whole height (its summary capped at 35% of the room), ran past the top by a few pixels, and the next level that fits (lean) hides the summary altogether; the 11-20 rule (the text he must read is never the part that folds to nothing) covered only a node's own card | Fixed: the ask card may shrink and its summary gives way like a card's own words, down to its floor of lines (three, then two), scrolling inside itself, with "Show all" for the rest. Guard: `tests/e2e/browser/threads-pop-up.spec.ts` (the short-window test, at 1280 x 800) |
+| 11-29 | Not in these words: Done cards that told him nothing new (one said the work was handed on, one only acknowledged, one said it was covered by another card) | a card line marked the thread answered with a summary that held no result; the words rule that refuses such summaries at write time caught none of them | fixed behind `threads_done_has_result` (off by default): a small model reads each answered or done line's summary once at the Stop hook's check, and a line that holds nothing for him goes back to the node once, in the same turn; the node's next line is written as given. Not covered: lines with no summary, and `thread_update`. Tests: `tests/e2e/done-has-result.test.ts` |
 | 11-29 | A thread he saw merged into another was simply gone from his list: nothing said where it went or why | a merge removed the merged thread from the node's file; only the thread it went into knew its id (`was`) | fixed: the merged thread stays as a closed record that names the thread it went into, who merged it and when, shown as one quiet line with a link to that thread; `thread_get` and `thread_list` answer an old id with the same words, a merge across the tree reads the same, and every closed row says its reason in plain words. Guards: `tests/core/org/thread-merged-record.test.ts` (back and forth with the newest release), `tests/e2e/thread-merged-record.test.ts`, `tests/e2e/browser/thread-merged-row.spec.ts` |
 | 11-29 | Not in these words: a matter still being worked on showed in his Done (a card line had put it in Waiting; seconds later it read answered) | the node's card line said waiting for a thread it had handed to a task; the answered check then read the same reply, found it explained what he had asked, and marked the thread answered. Its header said the node's lines win; they won only where a line had moved the thread to answered or needs | fixed: every writer of a node's own lines notes the threads they spoke for (`lines-spoken.ts`, from `applyThreadLines` and `applyReplyCards`), and the answered check leaves such a thread alone for any reply no newer than the line, at its list and at its write. Guards: `tests/core/org/thread-answered-check-guard.test.ts` (every writer notes its lines; the check reads the record at both places), `tests/core/org/thread-answered-check.test.ts`, `tests/e2e/thread-answered-check.test.ts` (a waiting line and the reply that explains it) |
 | 11-29 | A thread whose reply said it was being merged into another still stood as its own Done card | the reply answered his question and ended with a merge line; the Stop hook's check tried the merge and the threads refused it `own_question`, since the thread still read new or working (its state moves only when a line is written), so the line went back to the session, which then wrote it answered: a Done card of its own (two of two merges of one session that day) | fixed: a question with an answer kept under it, or whose session's reply carries the merge, is answered for this rule whatever its state says (`thread-question.ts` `questionAnswered`), at the Stop hook's check, at the turn's end and for the node's `merge_into`; the target then reads answered (`mergedState`). A merge line may also say `state="answered"`. A question with no answer under it and no reply of its session keeps the refusal. Guards: `tests/core/org/thread-each-question.test.ts`, `tests/e2e/thread-each-question.test.ts` (one turn, no send-back; the guarded case), `tests/lib/card-tag.test.ts` |

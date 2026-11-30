@@ -38,6 +38,7 @@ export type UsageSource =
   | 'thread-answered-check' // whether a node's reply answers a question of his whose thread reads working (core/org/thread-answered-check.ts)
   | 'thread-seen-check' // whether his words since an answer are about it, when a node says he reacted to it (core/org/thread-seen-check.ts)
   | 'thread-audit' // the thread check: which open cards are one subject (core/org/thread-audit.ts, experiment threads_audit)
+  | 'thread-done-check' // whether an answered or done card line holds something for him (core/org/done-has-result.ts, experiment threads_done_has_result)
   | 'reply-language' // retired: older rows only (a progress line rewritten in the user's language)
   | 'drawing'      // a drawing turned into a clean diagram, or a description drawn as one
   | 'reflection'   // an org node's reflection judging one moment of a session it manages (core/org/reflection)
