@@ -32,7 +32,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import { buildRemoteWorld, type BPlacement, type MachineDaemon, type RemoteWorld, type WorldOptions } from './remote-world.js'
 import { describeMachine, REPO } from './world.js'
 import { AgentIO, registerMachineRoot } from './machine-io.js'
-import { noteClockAtStart } from './clocks.js'
+import { linkBound, noteClockAtStart } from './clocks.js'
 import { shq, type ShResult, type Transport } from './transport.js'
 import { compareSnapshots, judgeUpdate, newNamesOf, newParents, productionKeys, sortWritten, type UpdateCtx, type UpdateShape, type Written } from './production-watch.js'
 import type { Readable } from 'node:stream'
@@ -376,7 +376,7 @@ export async function makeRealWorld(root: string, opts: RealOptions): Promise<Re
     const shRtt: number[] = []
     for (let i = 0; i < 5; i++) { const t0 = Date.now(); await t.sh('true'); shRtt.push(Date.now() - t0) }
     const med = (xs: number[]) => [...xs].sort((x, y) => x - y)[Math.floor(xs.length / 2)]!
-    times[`clock of ${t.label} minus this computer's at the start (shortest of 5 agent round trips, ${(2 * clock.halfRttMs).toFixed(0)} ms)`] = `${clock.offsetMs.toFixed(0)} ms, bound ${clock.halfRttMs.toFixed(0)} ms`
+    times[`clock of ${t.label} minus this computer's at the start (shortest of 5 agent round trips, ${(2 * clock.halfRttMs).toFixed(1)} ms)`] = `${clock.offsetMs.toFixed(1)} ms, half round trip ${clock.halfRttMs.toFixed(1)} ms, bound ${linkBound(clock.halfRttMs).toFixed(1)} ms`
     times[`an ssh command's round trip to ${t.label} (median of 5)`] = `${med(shRtt)} ms`
 
     // B, its folder there.

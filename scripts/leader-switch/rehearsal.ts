@@ -18,7 +18,7 @@ import { experimentalEnabled } from '../../src/core/experimental.js'
 import { readMayAct, readMarker, type MayActLine } from '../../src/core/leader/switch/records.js'
 import { readSwitchOutcome as readSwitchState } from '../../src/core/leader/switch/flow.js'
 import { ioAt } from './machine-io.js'
-import { judgeOneLeader } from './one-leader.js'
+import { actingSpans, clockSaid, judgeOneLeader, overlappingSpans } from './one-leader.js'
 import { clockGap } from './clocks.js'
 
 export interface Check { name: string; ok: boolean; detail: string }
@@ -301,7 +301,7 @@ export async function checkOneLeader(c: Checks, label: string, a: Machine, b: Ma
   const lb = await ioAt(b.home).op('readMayAct', b.home)
   const clock = await clockGap(a.home, b.home)
   const v = judgeOneLeader({ a: { id: a.id, lines: la }, b: { id: b.id, lines: lb }, stoppedAt: handoverAt.stoppedAt, startedAt: handoverAt.startedAt, clock })
-  c.add(`${label}: ${a.id} acted only before it stopped, ${b.id} only after that`, v.byTime.ok, `${v.byTime.why}${clock.boundMs ? ` (${clock.said})` : ''}`)
+  c.add(`${label}: ${a.id} acted only before it stopped, ${b.id} only after that`, v.byTime.ok, `${v.byTime.why}${clock.clocks === 2 ? ` (${clock.said})` : ''}`)
   c.add(`${label}: ${a.id} acted only under records below every record ${b.id} acted under in this switch`, v.byRecord.ok, v.byRecord.why)
   const doorsA = la.filter((l) => l.event === 'door' && l.mayAct)
   const doorsB = lb.filter((l) => l.event === 'door' && l.mayAct)
@@ -316,6 +316,20 @@ export async function checkOneLeader(c: Checks, label: string, a: Machine, b: Ma
   }
   const both = [...ops].filter(([, s]) => s.size > 1).map(([k]) => k)
   c.add(`${label}: no outward operation went through a door on both machines`, both.length === 0, both.length ? both.slice(0, 5).join(', ') : `${ops.size} operations, each on one machine`)
+}
+
+/**
+ * The mayAct lines of both machines never overlap: at every instant at most one may act. b's spans are taken onto a's
+ * clock and widened by the measured bound (one-leader.ts overlappingSpans; 0 on one computer).
+ */
+export async function checkNoOverlap(c: Checks, label: string, a: Machine, b: Machine): Promise<void> {
+  const la = await ioAt(a.home).op('readMayAct', a.home)
+  const lb = await ioAt(b.home).op('readMayAct', b.home)
+  const clock = await clockGap(a.home, b.home)
+  const at = (t: number) => (Number.isFinite(t) ? iso(t) : 'open')
+  const both = overlappingSpans(la, lb, clock).map(({ a: x, b: y }) => `${a.id} ${at(x[0])}..${at(x[1])} with ${b.id} ${at(y[0])}..${at(y[1])} (on ${a.id}'s clock, widened)`)
+  c.add(`${label}: never two leaders (the mayAct logs of ${a.id} and ${b.id} never overlap)`, both.length === 0,
+    `${both.length ? both.slice(0, 3).join('; ') : `${actingSpans(la).length} span(s) on ${a.id}, ${actingSpans(lb).length} on ${b.id}, none at the same time`}; ${clockSaid(clock)}${clock.clocks === 2 ? ` (${clock.said})` : ''}`)
 }
 
 /**

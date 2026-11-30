@@ -147,6 +147,17 @@ export interface SideCall { method: 'runningServer' | 'standbyServer' | 'stopSer
  * The operations. Each takes JSON arguments and returns a JSON value (a Map comes back as its entries); an error
  * comes back as an error with its message.
  */
+/**
+ * The wall clock at its next millisecond edge: Date.now() is whole milliseconds, so it is waited on (at most 1 ms) until
+ * it steps; at that instant its value is exact to the loop's own few microseconds.
+ */
+export function wallAtEdge(): number {
+  const w0 = Date.now()
+  let w = w0
+  while (w === w0) w = Date.now()
+  return w
+}
+
 export const OPS = {
   // ---- files ----
   text: (p: string): string | null => { try { return fs.readFileSync(p, 'utf8') } catch { return null } },
@@ -354,6 +365,8 @@ export const OPS = {
   },
   /** This machine's clock (ms). */
   now: (): number => Date.now(),
+  /** This machine's wall clock (Date.now's) at its next millisecond edge: a reading true to a few microseconds (clocks.ts). */
+  wallEdge: (): number => wallAtEdge(),
   // ---- processes ----
   /** This machine's runtime and checkout: what its servers run. */
   runtime: (): { bun: string; repo: string } => ({ bun: process.execPath, repo: REPO }),

@@ -14,14 +14,18 @@
  */
 import type { MayActLine } from '../../src/core/leader/switch/records.js'
 
-/** Machine b's clock minus machine a's, and how far the truth may be from it (either way), as measured. */
+/**
+ * Machine b's clock minus machine a's, and how far the truth may be from it (either way), as measured; `clocks`: 1 when
+ * both are this computer (offset and bound 0), 2 when they are two machines, whatever the measured values.
+ */
 export interface ClockGap {
+  clocks: 1 | 2
   offsetMs: number
   boundMs: number
 }
-export const ONE_CLOCK: ClockGap = { offsetMs: 0, boundMs: 0 }
+export const ONE_CLOCK: ClockGap = { clocks: 1, offsetMs: 0, boundMs: 0 }
 
-export const clockSaid = (g: ClockGap): string => (g.boundMs === 0 && g.offsetMs === 0 ? 'one clock' : `clock offset ${g.offsetMs.toFixed(0)} ms, bound ${g.boundMs.toFixed(0)} ms`)
+export const clockSaid = (g: ClockGap): string => (g.clocks === 1 ? 'one clock' : `two clocks: offset ${g.offsetMs.toFixed(1)} ms, bound ${g.boundMs.toFixed(1)} ms`)
 
 const iso = (t: number): string => (Number.isFinite(t) && t > 0 ? new Date(t).toISOString() : 'never')
 
@@ -76,7 +80,7 @@ export function judgeOneLeader(o: OneLeaderInput): OneLeaderVerdict {
   const byTime = {
     ok: timeOk,
     why: `${o.a.id}: last 'may act' at ${iso(lastActA)}, stopped ${o.stoppedAt ?? 'never'}; ${o.b.id}: first 'may act' at ${iso(firstActB)}`
-      + `${boundMs || offsetMs ? ` (on ${o.a.id}'s clock at the earliest ${iso(firstB)})` : ''}; ${clock}; doors allowed ${doorsA} on ${o.a.id}, ${doorsB} on ${o.b.id}`
+      + `${o.clock.clocks === 2 ? ` (on ${o.a.id}'s clock at the earliest ${iso(firstB)})` : ''}; ${clock}; doors allowed ${doorsA} on ${o.a.id}, ${doorsB} on ${o.b.id}`
       + `${overlap.length ? `; ${overlap.length} door(s) of ${o.a.id} at or after ${o.b.id}'s first act` : ''}`,
   }
   const recA = actA.map((l) => l.under).filter((n): n is number => n !== undefined)

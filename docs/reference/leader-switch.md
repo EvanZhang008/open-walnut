@@ -1875,10 +1875,13 @@ same time (`scripts/leader-switch/one-leader.ts`). It reads them two ways. By re
 is read under the record its process last named (a lease or lost line; the door lines after it inherit it),
 and the old leader acts only under records below every record the new leader acts under in that switch. By
 time: the new leader's times are taken onto the old leader's clock with the offset the rehearsal measured
-(`clocks.ts`: five round trips through the other machine's agent, the shortest kept, at the start and again
-at each comparison), and every comparison is widened by the bound in the direction that fails: both round
-trips' halves plus how far the offset moved since the start. The check line prints the offset and the bound;
-on one computer the bound is 0.
+(`clocks.ts`: five exchanges with the other machine's agent, the shortest kept, at the start and again at each
+comparison; each side reads its wall clock at a millisecond edge and this computer times the exchange with
+`performance.now()`, so a link of well under 1 ms still reads to tenths of a millisecond), and every comparison
+is widened by the bound in the direction that fails: both exchanges' halves plus how far the offset moved since
+the start, rounded up to 0.1 ms and never under 1 ms for a machine across a link. A machine reached through an
+agent is always a second clock, whatever its measured offset. The check line prints "two clocks", the offset and
+the bound with one decimal; on one computer it says "one clock" and the bound is 0.
 
 ## Downtime
 

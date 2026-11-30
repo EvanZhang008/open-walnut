@@ -20,7 +20,7 @@ import type { SwitchState, TargetState } from '../../src/core/leader/switch/flow
 import { witnessDir } from '../../src/core/leader/switch/witness-route.js'
 import { WITNESS_DOOR_CHALLENGE, WITNESS_DOOR_PATH, WITNESS_RELAY_SUB } from '../../src/core/leader/switch/witness-wire.js'
 import { instanceIdAt } from '../../src/core/device-store.js'
-import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, checkCarried, checkOneLeader, checkNoOldPaths, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
+import { Checks, KILL_POINTS, NOT_CAUGHT_UP, PreflightRefusedCaughtUp, StandbyNotCaughtUp, catchUpBoundMs, caughtUpBeforeSwitch, caughtUpSaid, switchOnCaughtUp, type CaughtUp, checkCarried, checkOneLeader, checkNoOldPaths, checkNoOverlap, cronDoorCalls, seed, serverLog, startLoad, status, untilCaughtUp, waitFor, waitForBatch, writeFiller, type Check, type LogLine, type FillerPlace, type Seeded } from './rehearsal.js'
 import { inProcessDaemonLabel, makeRemoteWorld, type InProcessDaemonSetting, type RemoteWorld, type WorldOptions } from './remote-world.js'
 import { REPO, type Machine } from './world.js'
 import { parseSwitchSettings } from '../../src/core/leader/switch/settings.js'
@@ -34,8 +34,7 @@ import { DEFAULT_PERMIT_PARAMS, type PermitParams } from '../../src/core/leader/
 import { witnessHoldMs } from '../../src/core/leader/permit/rules.js'
 import { computeExpectedDaemonVersion } from '../../src/providers/daemon-version-check.js'
 import { ioAt } from './machine-io.js'
-import { actingSpans, clockSaid, overlappingSpans } from './one-leader.js'
-import { clockGap, clockReport } from './clocks.js'
+import { clockReport } from './clocks.js'
 import { commitAfterServerGone, mintAfterOwnCommit } from './own-commit.js'
 import { orgNodes, type OrgKit } from './org-follow-rehearsal.js'
 import { orgNodesFaults } from './org-follow-faults.js'
@@ -105,18 +104,6 @@ async function hostsConnected(w: RemoteWorld, m: Machine, hosts: string[]): Prom
   return hosts.every((h) => list.some((x) => (x.host ?? x.alias ?? x.key) === h && (x.connected === true || x.state === 'connected' || x.phase === 'connected')))
 }
 
-/**
- * The mayAct lines of both machines never overlap: at every instant at most one may act. b's spans are taken onto a's
- * clock and widened by the measured bound (one-leader.ts overlappingSpans; 0 on one computer).
- */
-async function checkNoOverlap(c: Checks, label: string, a: Machine, b: Machine): Promise<void> {
-  const la = await mayAct(a.home)
-  const lb = await mayAct(b.home)
-  const clock = await clockGap(a.home, b.home)
-  const both = overlappingSpans(la, lb, clock).map(({ a: x, b: y }) => `${a.id} ${iso(x[0])}..${iso(x[1])} with ${b.id} ${iso(y[0])}..${iso(y[1])} (on ${a.id}'s clock, widened)`)
-  c.add(`${label}: never two leaders (the mayAct logs of ${a.id} and ${b.id} never overlap)`, both.length === 0,
-    `${both.length ? both.slice(0, 3).join('; ') : `${actingSpans(la).length} span(s) on ${a.id}, ${actingSpans(lb).length} on ${b.id}, none at the same time`}; ${clockSaid(clock)}${clock.boundMs ? ` (${clock.said})` : ''}`)
-}
 const iso = (t: number) => (Number.isFinite(t) ? new Date(t).toISOString() : 'open')
 
 /** A machine's home started by hand after its handover: a standby naming the leader, acting on nothing, its home unchanged. */
