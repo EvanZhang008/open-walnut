@@ -237,6 +237,17 @@ describe('choosePlacement', () => {
     expect(d).toMatchObject({ host: '', moved: false });
     expect(d!.reason).toMatch(/^stays on this Mac: it mentions "iOS"/);
   });
+  it('a host:local tag keeps it on the server\'s machine: on a Mac as always, on a leader that is no Mac saying what it lacks', async () => {
+    loads = { __local__: load({ load1: 600 }), cloud: load({ cpus: 48, load1: 1 }) };
+    const mac = await choosePlacement({ defaultHost: '', text: 'x', cwd: '/w', tags: ['host:local'] });
+    expect(mac).toMatchObject({ host: '', moved: false, reason: 'stays on this Mac: it is tagged to stay on the Mac' });
+    vi.stubEnv('WALNUT_LEADER_PLATFORM', 'linux');
+    try {
+      const linux = await choosePlacement({ defaultHost: '', text: 'Run xcodebuild', cwd: '/w', tags: ['host:local'], launch: 'Run xcodebuild' });
+      expect(linux).toMatchObject({ host: '', moved: false });
+      expect(linux!.reason).toBe('Walnut runs this on this computer, which is not a Mac, though it is tagged host:local (that tag keeps it on the machine Walnut runs on): a Mac\'s tools (Xcode, simulators, the Keychain) are not there.');
+    } finally { vi.unstubAllEnvs(); process.env.WALNUT_LEADER_PLATFORM = 'darwin'; }
+  });
   it('a remote default host that is overloaded hands work to the Mac when it has room', async () => {
     loads = { __local__: load({ load1: 2 }), cloud: load({ cpus: 48, load1: 400 }), spare: load({ load1: 300 }) };
     expect(await choosePlacement({ defaultHost: 'cloud', text: 'x', cwd: '/w' })).toMatchObject({ host: '', moved: true, from: 'cloud' });

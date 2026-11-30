@@ -12865,7 +12865,14 @@ export class SessionRunner {
 
   init(reconnectable?: SessionRecord[]): void {
     // A session taken back from a host that no longer holds it is delivered by this runner (host-handover.ts).
-    setLeaderDelivery((sid) => { this.processNext(sid).catch((err) => log.session.warn('processNext failed for a session taken back from its host', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })) })
+    // A delivery Walnut makes by itself here (a session taken back, a switch's held rows): asked of the
+    // Mac hold first, as SESSION_SEND's are (sessions/mac-resume-hold.ts 'leader-delivery').
+    setLeaderDelivery((sid) => {
+      void (async () => {
+        if (await (await import('../core/sessions/mac-resume-hold.js')).macToolsResumeHeld(sid, 'leader-delivery').catch(() => false)) return
+        await this.processNext(sid)
+      })().catch((err) => log.session.warn('processNext failed for a session taken back from its host', { sessionId: sid, error: err instanceof Error ? err.message : String(err) }))
+    })
     // Reconnect to surviving sessions + startup recovery (async)
     const startupRecovery = async () => {
       // What earlier servers saw of each host's link, before any queued row is delivered
@@ -13016,8 +13023,9 @@ export class SessionRunner {
           // Provenance rides the bus envelope, not the payload: it decides whether
           // this send may reopen a COMPLETE task (phase.ts sendSourceReopensTerminal).
           const sendSource = event.source
-          // A resume Walnut makes by itself of work that needs a Mac's tools, on a server that is no Mac:
-          // not made here, its messages wait (sessions/mac-resume-hold.ts).
+          // A resume Walnut makes by itself of work that needs a Mac's tools, on a server that is no Mac,
+          // and every send but a person's while it is held: not made here, its messages wait
+          // (sessions/mac-resume-hold.ts).
           if (await (await import('../core/sessions/mac-resume-hold.js')).macToolsResumeHeld(sendData.sessionId, sendSource)) break
           // The send is what a waiting task waited for (a reply, a finished subtask): task-wait-resume.ts.
           const endsWait = sendData.endsWait === true

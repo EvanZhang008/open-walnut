@@ -4,7 +4,10 @@
  * over its daemon link, and never runs on the Linux box. With that Mac out of reach a person's start
  * is refused, naming the Mac and why, and nothing starts anywhere; an agent's start waits for it in
  * the start queue (wait_for_capable_host) and starts there once it is back. A brief whose words alone
- * name the phone runs here when no Mac takes it, its first message saying so.
+ * name the phone runs here when no Mac takes it, its first message saying so; a `host:local` tag keeps
+ * it here, saying so. A resume Walnut makes by itself of such a session here is held for the Mac
+ * (sessions/mac-resume-hold.ts): its status says why, an agent's send waits, a person's goes on here,
+ * and the queue's pass offers it to the Mac once it is back.
  *
  * Real: the server, the start route, placement, admission, the session runner and the host link.
  * Fake: the daemon on the other end of the link (MockDaemon: one for every host, as the test's
@@ -55,6 +58,9 @@ import { recordProbedFacts } from '../../src/core/hosts/host-profile.js'
 import { setHostReadinessForTest } from '../../src/core/hosts/host-readiness.js'
 import { __setHostLoadProberForTesting } from '../../src/core/hosts/host-loads.js'
 import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
+import { bus, EventNames } from '../../src/core/event-bus.js'
+import { sendMessageToSession } from '../../src/core/session-message-queue.js'
+import { executeOp } from '../../src/ops/index.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const MOCK_CLI = path.join(REPO, 'tests/providers/mock-claude.mjs')
@@ -97,6 +103,14 @@ async function waitFor<T>(fn: () => T | undefined | null | false | Promise<T | u
     if (Date.now() > deadline) throw new Error(`timeout waiting for ${what}`)
     await new Promise((r) => setTimeout(r, 50))
   }
+}
+
+/** The task's status once the sync wrote its wait for a machine (an earlier one may still read "Not started yet"). */
+async function machineWait(taskId: string): Promise<string> {
+  return waitFor(async () => {
+    const words = (await getTask(taskId)).user_status?.waitingOn
+    return words?.startsWith('Waiting for a machine') ? words : null
+  }, 'its status: waiting for a machine')
 }
 
 beforeAll(async () => {
@@ -190,7 +204,10 @@ describe('work that needs a Mac\'s tools on a leader that is no Mac', () => {
       const r = await start(task.id, 'Run them on the simulator.', sid)
       expect(r.status, JSON.stringify(r.body)).toBeLessThan(300)
       const waiting = await getTask(task.id)
-      expect(waiting.start_queue).toMatchObject({ wait_for_host: true, host: '@macos', reason: 'studio is out of reach' })
+      expect(waiting.start_queue).toMatchObject({ wait_for_host: true, host: '@macos', reason: 'studio is out of reach', mac_why: 'it mentions "xcodebuild"' })
+      // Its status says what it waits for and why it needs a Mac.
+      expect(await machineWait(task.id))
+        .toBe('Waiting for a machine with macos because it mentions "xcodebuild" (studio is out of reach): Walnut starts it automatically when one is back')
       // It keeps no host or folder: its replay is placed again.
       expect(waiting.start_queue?.params).not.toHaveProperty('host')
       expect(waiting.start_queue?.params).not.toHaveProperty('cwd')
@@ -220,6 +237,70 @@ describe('work that needs a Mac\'s tools on a leader that is no Mac', () => {
     expect(words).toContain('a Mac\'s tools (Xcode, simulators, the Keychain) are not there.')
     expect(words).not.toMatch(/\bthis Mac\b/i)
   }, 60_000)
+
+  it('a host:local tag keeps it on this computer, though a Mac could take it, its first message saying so', async () => {
+    loads()
+    const before = daemon.getCommandHistoryFor('start').length
+    const { task } = await addTask({ title: 'Tidy the release notes', project: 'marina', tags: ['host:local'] } as never)
+    const r = await start(task.id, 'Sort them by date.')
+    expect(r.status, JSON.stringify(r.body)).toBeLessThan(300)
+    const cmd = await waitFor(() => daemon.getCommandHistoryFor('start')[before], 'the start here')
+    expect(String((cmd.payload as { cwd?: string }).cwd)).not.toContain(macTasks)
+    expect(JSON.stringify(cmd.payload)).toContain('Walnut runs this on this computer, which is not a Mac, though it is tagged host:local (that tag keeps it on the machine Walnut runs on)')
+    const record = await getSessionByClaudeId(String((await getTask(task.id)).session_id))
+    expect(record?.host ?? '__local__').toBe('__local__')
+  }, 60_000)
+
+  it('a resume Walnut makes by itself waits for the Mac: its status says why, an agent\'s send waits, a person\'s goes on here, a Mac that is back is offered it', async () => {
+    loads(['studio'])
+    const held = async (title: string, sid: string) => {
+      const { task } = await addTask({ title, project: 'marina' })
+      await createSessionRecord(sid, task.id, 'marina', '', { title, initialProcessStatus: 'stopped' })
+      // A restart's recovery resumes it (auto-recover-env.ts), by Walnut's own choice.
+      bus.emit(EventNames.SESSION_SEND, { sessionId: sid, taskId: task.id, message: '' }, ['session-runner'], { source: 'auto-recover' })
+      await waitFor(async () => (await getTask(task.id)).start_queue?.held_session === sid, 'the hold')
+      return task.id
+    }
+    // What starts or feeds a CLI of the session (a host's session list names it too, and delivers nothing).
+    const reached = (sid: string) => daemon.getCommandHistory().filter((c) => ['start', 'send', 'sendRaw'].includes(c.cmd) && JSON.stringify(c.payload).includes(sid)).length
+    const sid = '44444444-5555-6666-7777-000000000002'
+    const taskId = await held('Run the xcodebuild tests for the widget', sid)
+    expect((await getTask(taskId)).start_queue).toMatchObject({ host: '@macos', reason: 'studio is out of reach', mac_why: 'it mentions "xcodebuild"', wait_for_host: true })
+    expect(await machineWait(taskId))
+      .toBe('Waiting for a machine with macos because it mentions "xcodebuild" (studio is out of reach): Walnut starts it automatically when one is back')
+    // task_get: queued, waiting for the Mac to come back and why, never for "room".
+    const got = await executeOp('task_get', { id: taskId }, { apiBase: `http://127.0.0.1:${port}`, origin: '__local__' })
+    expect(got.ok, got.ok ? '' : got.message).toBe(true)
+    const answer = got.result as { task: { execution: Record<string, unknown> }; next: string }
+    expect(answer.task.execution).toMatchObject({ state: 'queued', waits_for_host: '@macos', waiting_for: 'a machine with macos to come back (studio is out of reach), because it mentions "xcodebuild"' })
+    expect(answer.next).toBe('This task waits for a machine that is away (execution.waiting_for says which and why). Walnut takes it there automatically when one is back. Do not retry, duplicate it or do its work yourself.')
+    // A subtask's reply, sent while it is held: it waits, nothing reaches any machine.
+    await sendMessageToSession(sid, 'The subtask finished the fixture.', { source: 'task-send', taskId })
+    await new Promise((res) => setTimeout(res, 500))
+    expect(reached(sid)).toBe(0)
+    expect((await getTask(taskId)).start_queue?.held_session).toBe(sid)
+    // Still away: the queue's pass holds it.
+    expect((await drainStartQueue()).held).toContain(taskId)
+    // The Mac is back: the pass offers it the task (a move to studio).
+    loads()
+    expect((await drainStartQueue()).started).toContain(taskId)
+    expect(await waitFor(async () => (await getTask(taskId)).engine_switch?.to?.host, 'the move to the Mac')).toBe('studio')
+    // The move ends with the task's session on the Mac, the reply that waited carried with it, and the hold gone.
+    const moved = await waitFor(async () => {
+      const t = await getTask(taskId)
+      const r = t.session_id && t.session_id !== sid ? await getSessionByClaudeId(t.session_id) : null
+      return r?.host === 'studio' && !t.start_queue ? r : null
+    }, 'the task on the Mac')
+    await waitFor(() => daemon.getCommandHistory().some((c) => JSON.stringify(c.payload).includes(moved.claudeSessionId) && JSON.stringify(c.payload).includes('The subtask finished the fixture.')), 'the waiting reply on the Mac')
+
+    // A person's own message ends a hold and goes on here.
+    loads(['studio'])
+    const sid2 = '44444444-5555-6666-7777-000000000003'
+    const taskId2 = await held('Run the xcodebuild tests for the watch app', sid2)
+    await sendMessageToSession(sid2, 'Run what you can here.', { source: 'ui', taskId: taskId2 })
+    await waitFor(() => reached(sid2) > 0, 'its resume here')
+    expect((await getTask(taskId2)).start_queue ?? null).toBeNull()
+  }, 90_000)
 
   it('work that needs no Mac stays on this computer, as before', async () => {
     loads()

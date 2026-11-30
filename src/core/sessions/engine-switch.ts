@@ -125,6 +125,9 @@ export interface EngineSwitchRequest {
   /** A move also carries Claude Code's own records of the session's folder (engine-switch-records.ts);
    *  unset: the `move_carries_engine_data` experiment decides. */
   carryRecords?: boolean;
+  /** The session's queued messages go with the switch instead of holding it for the turn they would
+   *  start: they were held on purpose (a resume held for a Mac, sessions/mac-resume-hold.ts). */
+  queueRides?: boolean;
   /** `now`: a running turn is stopped and the switch runs at once. `turn_end`: it waits for
    *  the turn. Default: now for a person, turn_end for an agent. A move, and the replaced
    *  session asking for itself (it cannot cut its own turn), always wait. */
@@ -202,8 +205,8 @@ function by(callerSid: string | undefined, callerTaskId: string | undefined, sou
  * stopped session a switch back just resumed has its message waiting while the CLI
  * starts): a switch waits for that turn.
  */
-export async function sessionBusy(rec: Pick<SessionRecord, 'claudeSessionId' | 'process_status'> & Partial<Pick<SessionRecord, 'host' | 'engine'>>): Promise<boolean> {
-  return (await switchHold(rec)) !== 'free';
+export async function sessionBusy(rec: Pick<SessionRecord, 'claudeSessionId' | 'process_status'> & Partial<Pick<SessionRecord, 'host' | 'engine'>>, opts: { queue?: boolean } = {}): Promise<boolean> {
+  return (await switchHold(rec, opts)) !== 'free';
 }
 
 /**
@@ -214,9 +217,10 @@ export async function sessionBusy(rec: Pick<SessionRecord, 'claudeSessionId' | '
  */
 export type SwitchHold = TurnHold;
 
-export async function switchHold(rec: Pick<SessionRecord, 'claudeSessionId' | 'process_status'> & Partial<Pick<SessionRecord, 'host' | 'engine'>>): Promise<SwitchHold> {
-  // The old CLI's daemon decides, never the record alone (replaced-session.ts).
-  return turnHold(rec, { queue: true, owner: true });
+export async function switchHold(rec: Pick<SessionRecord, 'claudeSessionId' | 'process_status'> & Partial<Pick<SessionRecord, 'host' | 'engine'>>, opts: { queue?: boolean } = {}): Promise<SwitchHold> {
+  // The old CLI's daemon decides, never the record alone (replaced-session.ts). `queue: false`: its
+  // queued messages go with the switch instead of holding it for a turn (EngineSwitchRequest queueRides).
+  return turnHold(rec, { queue: opts.queue ?? true, owner: true });
 }
 
 /**
@@ -450,7 +454,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   }
   await refuseUnofferedModel(engine, req.model, host, old.cwd ?? task.cwd ?? undefined);
   const waiting = task.engine_switch?.state === 'pending' ? task.engine_switch : undefined;
-  const busy = lost ? false : await sessionBusy(old);
+  const busy = lost ? false : await sessionBusy(old, { queue: !req.queueRides });
   const now = !move && req.callerSid !== old.claudeSessionId && (req.when ?? (req.callerSid ? 'turn_end' : 'now')) === 'now';
   if (waiting && waiting.from_session_id === old.claudeSessionId && busy && (!now || (waiting.message && message))) {
     throw new EngineSwitchError(
@@ -483,6 +487,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
       ...(req.permissionMode ? { permission_mode: req.permissionMode } : {}), host,
     },
     ...(move ? { move: true, from_host: oldHost, ...(old.cwd ? { from_cwd: old.cwd } : {}), ...(await carryRecordsWanted(req.carryRecords) ? { carry_records: true } : {}) } : {}),
+    ...(req.queueRides ? { queue_rides: true as const } : {}),
     ...(lost ? { from_host_lost: lost } : {}),
     ...(req.userWords?.trim() ? { user_words: req.userWords.trim().slice(0, 2000) } : {}),
     ...(req.reason?.trim() ? { reason: req.reason.trim().slice(0, 200) } : {}),
@@ -690,7 +695,7 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   // Walnut recorded with `confirm_move` stays put.
   const host = state.move ? normalizeHost(state.to.host) : normalizeHost(old.host);
   // A lost host's session runs no turn this server can wait for (host-lost.ts).
-  const hold = state.from_host_lost ? 'free' : await switchHold(old);
+  const hold = state.from_host_lost ? 'free' : await switchHold(old, { queue: !state.queue_rides });
   if (hold !== 'free' && !opts.now && !(hold === 'background' && opts.overBackground)) {
     // A turn started after the check (a trigger, a peer): the switch waits for it.
     let parked = false;
@@ -955,6 +960,11 @@ async function handOver(
     carriedTurns: prepared.carried.carriedTurns, trimmedTurns: prepared.carried.trimmedTurns,
     tokens: prepared.carried.tokens, budget: prepared.carried.budgetTokens, source: prepared.source, movedRequests, heldRows: held.length,
   });
+  // Rows that rode the switch (queue_rides) waited for no turn of the old session: the new one takes them now.
+  if (state.queue_rides && held.length) {
+    const { bus, EventNames } = await import('../event-bus.js');
+    bus.emit(EventNames.SESSION_SEND, { sessionId, taskId, message: '' }, ['session-runner'], { source: 'engine-switch' });
+  }
   return {
     state: 'done', taskId, switchId: state.id, fromSessionId: old.claudeSessionId, sessionId, engine, host,
     carriedTurns: prepared.carried.carriedTurns, trimmedTurns: prepared.carried.trimmedTurns,

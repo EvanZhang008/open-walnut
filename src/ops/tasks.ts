@@ -485,7 +485,7 @@ defineOp({
     if (!task || typeof task.id !== 'string' || !task.id) throw new Error('Task response is incomplete; retry task_get.')
     const phase = typeof task.phase === 'string' ? task.phase : 'unknown'
     const view = taskView(task)
-    const execution = view.execution as { state: string }
+    const execution = view.execution as { state: string; waits_for_host?: string }
     const id = taskId(task) || String(args.id ?? '')
     // What it was made to produce, what it was first asked and where it stands: hand it new work only when that work is this.
     const answer = withOutcome(
@@ -493,6 +493,8 @@ defineOp({
       `Task phase: ${phase}. Execution: ${execution.state}.`,
       execution.state === 'not_started'
         ? dispatchHint(id)
+        : execution.state === 'queued' && execution.waits_for_host?.startsWith('@')
+        ? `This task waits for a machine that is away (execution.waiting_for says which and why). Walnut takes it there automatically when one is back. Do not retry, duplicate it or do its work yourself.`
         : execution.state === 'queued'
         ? `This task is waiting for a free slot, not started yet (execution.waiting_for says why, waits_for_host where). Walnut starts it automatically when a suitable host has room. Do not retry, duplicate it or do its work yourself.`
         : `Read task_history for its result. Continue the same deliverable with task_send '${JSON.stringify({ to: id, text: '...', ...(phase === 'COMPLETE' ? { force: true, reason: 'What changed in this deliverable' } : {}) })}'; an independent goal needs task_create.`,

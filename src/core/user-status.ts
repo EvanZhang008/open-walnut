@@ -310,7 +310,7 @@ export interface UserStatusInput {
   /** The task has (or had) a session. */
   hasSession?: boolean;
   /** Its start waits for a free slot on a host (Task.start_queue, sessions/start-queue.ts). */
-  startQueue?: { host?: string; reason?: string } | null;
+  startQueue?: { host?: string; reason?: string; mac_why?: string } | null;
   /** Its last start was refused or failed and no session ran since: why ("Did not start: ..."). */
   startFailed?: string | null;
   /** Its start is on the way: the start made its session record and the CLI is not up yet
@@ -932,13 +932,19 @@ function clipped(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, cutEnd(text, max - 1))}…` : text;
 }
 
+/** The machine a `@tag` wait waits for, in words ("a machine with ios and macos"): the status and task_get's execution. */
+export function machineWanted(selector: string): string {
+  return `a machine with ${selector.replace(/^@/, '').split('+').join(' and ')}`;
+}
+
 /**
  * The words of a start that waits for a free slot on a host; `here` names the server's own machine
  * (the console passes the words of its server's platform: web/src/utils/host-display-label.ts).
  */
-export function queuedWaitingOn(q: { host?: string; reason?: string }, here: string = thisMachine()): string {
-  // A start that asked for what a machine has (`@ios`) waits for one that has it to come back.
-  if (q.host?.startsWith('@')) return `Waiting for a machine with ${q.host.slice(1).split('+').join(' and ')}${q.reason ? ` (${q.reason})` : ''}: Walnut starts it automatically when one is back`;
+export function queuedWaitingOn(q: { host?: string; reason?: string; mac_why?: string }, here: string = thisMachine()): string {
+  // A start that asked for what a machine has (`@ios`) waits for one that has it to come back;
+  // a wait for a Mac says why it needs one (Task.start_queue `mac_why`).
+  if (q.host?.startsWith('@')) return `Waiting for ${machineWanted(q.host)}${q.mac_why ? ` because ${q.mac_why}` : ''}${q.reason ? ` (${q.reason})` : ''}: Walnut starts it automatically when one is back`;
   const host = !q.host ? 'a host' : q.host === '__local__' ? here : q.host;
   return `Waiting for a free slot on ${host}${q.reason ? ` (${q.reason})` : ''}: Walnut starts it automatically when there is room`;
 }

@@ -133,7 +133,8 @@ export async function placeDeps(): Promise<PlaceDeps> {
     release: releaseHeld,
     startIdle: async (sid) => {
       const { restartSession } = await import('../../sessions/session-lifecycle.js')
-      await restartSession(sid)
+      // Walnut's own restart, not a person's: held like any resume Walnut makes (sessions/mac-resume-hold.ts).
+      await restartSession(sid, { byWalnut: true })
     },
     log: (level, msg, data) => log.session[level](msg, data),
   }

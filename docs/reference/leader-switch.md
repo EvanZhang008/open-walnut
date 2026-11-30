@@ -1230,14 +1230,34 @@ system under the same host name is this machine with a fresh home (a container's
 An agent's start that asks for what a machine has (`host: "@ios"`) while every machine that has it is out of reach (the
 Mac asleep while the leader runs on a cloud box) waits for one to come back, with the experiment
 `wait_for_capable_host` on (`src/core/sessions/capable-host-wait.ts`): it goes into the start queue with the selector
-as its host (`wait_for_host`), task_get reads it `queued` ("Waiting for a machine with ios (mac is out of
-reach)"), the queue's pass picks again among the machines connected then and starts it on the first that has it, and
+as its host (`wait_for_host`), task_get reads it `queued` (waiting for "a machine with ios to come back (mac is
+out of reach)"), the queue's pass picks again among the machines connected then and starts it on the first that has it, and
 after 12 hours, or with the experiment turned off, it fails to its asker like any queued start. task_create waits the same
 way (its own pick asks `wait=1`). The start's own checks run first (a completed task, a launch choice that is wrong), so
 only a start nothing else refuses waits; a start that fails for no answer right after its machine came back (its link
 not up yet) stays waited for three more passes. A person's own start and
 a start for something no machine Walnut knows has are refused at once, as before. An older Walnut replays the entry once
 and refuses it while those machines are still away.
+
+#### Work that needs a Mac's tools
+
+On a leader that is no Mac, work that needs a Mac's tools (Xcode, simulators, the Keychain, the user's
+screen) goes to a Mac host by how sure Walnut is (`src/core/hosts/mac-tools-place.ts` `macToolsNeed`):
+strong evidence (a `mac-only` or `host:mac` tag, an iOS or Xcode folder, a Mac-only command its title
+or first message names) goes to a Mac that can take it, waits for one (an automatic start, as above,
+with `mac_why` on the entry so its status says why), or does not start; words alone go to a Mac
+that can take it now, else run where placement puts them with one sentence saying the Mac's tools
+are not there. A `host:local` tag keeps the work on the machine Walnut runs on: on a Mac leader
+that is a Mac (as always); on any other leader it stays there all the same, with that sentence.
+
+A resume Walnut makes by itself (a restart's recovery, a folder that moved, a leader switch
+settling its sessions) of such a session on the leader's own machine is never made there
+(`src/core/sessions/mac-resume-hold.ts`): it is held as the task's start-queue entry
+(`held_session`), read "Waiting for a machine with macos because ..." and `queued` in task_get. A
+Mac that can take it takes the task (a move, as task_move makes one), at once or on the queue's
+pass once one is back; after 12 hours the wait ends, said in the session. While it is held only a
+person's message (or their Restart, or Start now on its line) goes on here, saying what it lacks;
+every other send waits in its queue and goes with the move. On a Mac leader none of this runs.
 
 #### The old machine as a host, and the steps around the stop
 

@@ -8,7 +8,9 @@
  * way since (a person's start, a newer `last_start`, a session that began after it): it is dropped
  * with nothing told. A team stop (team-stop.ts) holds its team's entries until team_resume. On the
  * task's page Start now runs an entry as the user's own start and Cancel drops it, saying so on
- * the task (src/web/routes/task-v1.ts).
+ * the task (src/web/routes/task-v1.ts). An entry with `held_session` is no start but a resume held
+ * for a Mac (mac-resume-hold.ts): each pass offers it to a Mac that is back, and Start now and Cancel
+ * end its wait.
  *
  * Primary only: one coalesced pass soon after boot and every 15 seconds. A cloud
  * companion never runs one, and an ephemeral server only touches what was queued after it booted,
@@ -69,7 +71,7 @@ export async function waitForHostSlot(params: SessionStartParams, detail: HostsF
  * for a Mac that placement chose (capable-host-wait.ts waitForMac) keeps no host, so the replay
  * is placed again.
  */
-export async function queueStart(params: SessionStartParams, taskId: string, what: { host: string; reason: string; wait: 'slot' | 'host'; placed?: boolean }, detail?: HostsFullDetail): Promise<SessionStartResult> {
+export async function queueStart(params: SessionStartParams, taskId: string, what: { host: string; reason: string; wait: 'slot' | 'host'; placed?: boolean; macWhy?: string }, detail?: HostsFullDetail): Promise<SessionStartResult> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const caller = params.callerSid ? await getSessionByClaudeId(params.callerSid).catch(() => null) : null;
@@ -79,6 +81,7 @@ export async function queueStart(params: SessionStartParams, taskId: string, wha
     ...(params.callerUnproven ? { caller_unproven: true as const } : {}),
     ...(!caller ? { source: params.source } : {}),
     host: what.host, reason: what.reason, ...(what.wait === 'slot' ? { wait_for_slot: true as const } : { wait_for_host: true as const }),
+    ...(what.macWhy ? { mac_why: what.macWhy } : {}),
     params: {
       // A wait for a machine keeps where it asked to run: the selector and its folder as chosen.
       ...(what.wait === 'host' && !what.placed ? {
@@ -172,8 +175,11 @@ export async function clearStartQueue(taskId: string, why: string, queuedAt?: st
  */
 export async function startQueuedNow(taskId: string): Promise<SessionStartResult | null> {
   const { getTask } = await import('../task-manager.js');
-  const entry = (await getTask(taskId)).start_queue;
+  const task = await getTask(taskId);
+  const entry = task.start_queue;
   if (!entry) return null;
+  // A resume held for a Mac goes on here with its session, as the person's own word (mac-resume-hold.ts).
+  if (entry.held_session) return (await import('./mac-resume-hold.js')).personEndsHold(task, true);
   if (entry.routine) {
     const { defaultRunStartDeps } = await import('../routines/run-start-deps.js');
     const result = await defaultRunStartDeps().launch(entry.routine, { existingTaskId: taskId,
@@ -192,7 +198,10 @@ export async function startQueuedNow(taskId: string): Promise<SessionStartResult
  * never comes.
  */
 export async function cancelQueuedStartByPerson(taskId: string): Promise<boolean> {
-  const { updateTaskRaw } = await import('../task-manager.js');
+  const { getTask, updateTaskRaw } = await import('../task-manager.js');
+  // A resume held for a Mac is no start: its wait ends and its session keeps its messages (mac-resume-hold.ts).
+  const held = await getTask(taskId).catch(() => null);
+  if (held?.start_queue?.held_session) return !!(await (await import('./mac-resume-hold.js')).personEndsHold(held, false))?.taskId;
   let record: Task['routine_start'];
   const res = await updateTaskRaw(taskId, (cur) => {
     if (!cur.start_queue) return null;
@@ -311,6 +320,13 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
     if (t.org_role === 'main' || t.org_role === 'lead') {
       const { isOrgEnabled } = await import('../org/org-enabled.js');
       if (!await isOrgEnabled()) { out.held.push(t.id); continue; }
+    }
+    // A resume held for a Mac (mac-resume-hold.ts): no start, its session goes to a Mac that is back.
+    if (entry.held_session) {
+      const { serveMacHold } = await import('./mac-resume-hold.js');
+      const step = await serveMacHold(t, entry).catch(() => 'held' as const);
+      out[step === 'moving' ? 'started' : step === 'ended' ? 'failed' : step === 'dropped' ? 'dropped' : 'held'].push(t.id);
+      continue;
     }
     try {
       if (entry.routine) {

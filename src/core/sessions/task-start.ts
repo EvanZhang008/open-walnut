@@ -390,10 +390,10 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
     }
     // Work that needs a Mac's tools, with every Mac that could take it out of reach
     // (start-placement.ts): an automatic first start waits for one (capable-host-wait.ts).
-    const noMac = err as { forMac?: unknown; outOfReach?: unknown } | null;
+    const noMac = err as { forMac?: unknown; outOfReach?: unknown; macWhy?: unknown } | null;
     if (noMac?.forMac === true && Array.isArray(noMac.outOfReach) && noMac.outOfReach.length) {
       const { waitForMac } = await import('./capable-host-wait.js');
-      const waiting = await waitForMac(params, noMac.outOfReach as string[]);
+      const waiting = await waitForMac(params, noMac.outOfReach as string[], typeof noMac.macWhy === 'string' ? noMac.macWhy : '');
       if (waiting) {
         log.session.info('a start that needs a Mac waits for one', { taskId: waiting.taskId, outOfReach: noMac.outOfReach });
         return waiting;

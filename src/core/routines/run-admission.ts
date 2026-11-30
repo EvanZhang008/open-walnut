@@ -287,6 +287,6 @@ async function searchElsewhere(
     return { launch: placed, release, host: to, moved: true, reason };
   }
   // Placement kept it on its own host: no Mac took it (each one's why is in the log above).
-  if (mac) throw new NoMacHostError(`Not started: ${macToolsHead(mac.why)} No Mac could take it now.`, []);
+  if (mac) throw new NoMacHostError(`Not started: ${macToolsHead(mac.why)} No Mac could take it now.`, [], [], mac.why);
   throw refused;
 }

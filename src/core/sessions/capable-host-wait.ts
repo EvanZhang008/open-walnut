@@ -18,6 +18,7 @@
  */
 import type { StartQueueEntry } from '../types.js'
 import type { SessionStartParams, SessionStartResult } from './task-start.js'
+import { machineWanted } from '../user-status.js'
 
 /** A night's sleep of the Mac and a working day after it. */
 export const CAPABLE_HOST_WAIT_MS = 12 * 3600_000
@@ -63,16 +64,17 @@ export const MAC_WAIT_SELECTOR = '@macos'
 
 /**
  * Queue a first start that needs a Mac's tools while the Macs that could take it are out of reach
- * (start-placement.ts noMacStart); null when it must be refused now.
+ * (start-placement.ts noMacStart); null when it must be refused now. `why`: why it needs a Mac
+ * (macToolsNeed), kept on the entry for its status and task_get.
  */
-export async function waitForMac(params: SessionStartParams, outOfReach: readonly string[]): Promise<SessionStartResult | null> {
+export async function waitForMac(params: SessionStartParams, outOfReach: readonly string[], why: string): Promise<SessionStartResult | null> {
   if (!outOfReach.length || params.host !== undefined || params.cwd !== undefined || params.workspace || params.startAttemptId) return null
   if (!await mayWaitForMachine(params.queuedAt, () => automaticStart(params))) return null
   const { getTask } = await import('../task-manager.js')
   const task = await getTask(params.taskIdPrefix)
   if (task.workspace) return null
   const { queueStart } = await import('./start-queue.js')
-  return queueStart(params, task.id, { host: MAC_WAIT_SELECTOR, reason: waitReason(outOfReach), wait: 'host', placed: true })
+  return queueStart(params, task.id, { host: MAC_WAIT_SELECTOR, reason: waitReason(outOfReach), wait: 'host', placed: true, macWhy: why })
 }
 
 /**
@@ -125,5 +127,5 @@ export async function stillWaitingForHost(entry: StartQueueEntry, err: unknown, 
 export function endWords(entry: StartQueueEntry, err: unknown, error: string): string {
   if (!isSelectorRefusal(err)) return error
   const hours = Math.round((Date.now() - Date.parse(entry.at)) / 3600_000)
-  return `It waited ${hours >= 1 ? `${hours} hour${hours === 1 ? '' : 's'}` : 'under an hour'} for a machine with ${String(entry.host ?? '').replace(/^@/, '').split('+').join(' and ')}: ${error}`
+  return `It waited ${hours >= 1 ? `${hours} hour${hours === 1 ? '' : 's'}` : 'under an hour'} for ${machineWanted(String(entry.host ?? ''))}: ${error}`
 }

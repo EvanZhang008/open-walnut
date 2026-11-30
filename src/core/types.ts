@@ -820,6 +820,14 @@ export interface StartQueueEntry {
    *  (sessions/capable-host-wait.ts): `host` and `params.host` hold the selector. An older Walnut
    *  replays it once, and refuses it while those machines are still away. */
   wait_for_host?: true;
+  /** Why the work waits for a Mac in particular (hosts/mac-tools-place.ts macToolsNeed: "it is tagged
+   *  mac-only"): the status and task_get's execution say it. An older Walnut ignores it. */
+  mac_why?: string;
+  /** Not a start: a resume Walnut held for a Mac (sessions/mac-resume-hold.ts), of this session of the
+   *  task. Its messages wait in its queue; a Mac that is back takes the task (a move), a person's
+   *  message continues it here. An older Walnut's replay continues the session where it is, as that
+   *  version resumes any, and the start clears the entry. */
+  held_session?: string;
   /** A system-owned start with no asking session keeps its original source on replay. */
   source?: string;
   /** A routine run keeps its persona and original launch while waiting for capacity. */
@@ -3835,6 +3843,9 @@ export interface EngineSwitchState {
   /** The move carries Claude Code's own records of the session's folder too (transfer/engine-records.ts):
    *  asked for by the move (an org node following a new leader), or the `move_carries_engine_data` experiment. */
   carry_records?: boolean;
+  /** The old session's queued messages go with it instead of holding it for their turn (EngineSwitchRequest
+   *  queueRides: a resume held for a Mac). An older Walnut ignores it and waits for their turn, as for any switch. */
+  queue_rides?: true;
   /** A failed move that carried the records: its refusal's code (agents-follow.ts reads whether a try may pass). */
   error_code?: string;
   /** A failed run that had stopped the old session first (a move retires it before it prepares) and then put it back

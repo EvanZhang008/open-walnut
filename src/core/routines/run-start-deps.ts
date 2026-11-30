@@ -124,7 +124,7 @@ export function defaultRunStartDeps(): RunStartDeps {
           && await mayWaitForMachine(opts.queuedAt, () => !opts.byPerson) ? error : null;
         if (!macWait && (!(error instanceof HostsFullError) || opts.queuedAt)) throw error;
         const wait = macWait
-          ? { host: MAC_WAIT_SELECTOR, reason: waitReason(macWait.outOfReach), wait_for_host: true as const }
+          ? { host: MAC_WAIT_SELECTOR, reason: waitReason(macWait.outOfReach), wait_for_host: true as const, ...(macWait.why ? { mac_why: macWait.why } : {}) }
           : { host, reason: (error as InstanceType<typeof HostsFullError>).detail.reason, wait_for_slot: true as const };
         const { ensureRoutineQueueDataVersion } = await import('./capacity-data-version.js');
         await ensureRoutineQueueDataVersion();

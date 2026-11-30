@@ -26,7 +26,7 @@ import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
 import { isWorkFile, pathsOnHost, type PathsOnHost } from './named-paths.js';
 import { DEFAULT_WEIGHT, hostLoads, LOCAL, placementWeight, type HostLoadView } from './host-loads.js';
-import { macOnlyReason, macToolsDecision, macToolsMustLeave, macToolsNeed, needsMacTools, NoMacHostError } from './mac-tools-place.js';
+import { HERE_TAG_WORDS, macLackSentence, macOnlyReason, macToolsDecision, macToolsMustLeave, macToolsNeed, needsMacTools, NoMacHostError } from './mac-tools-place.js';
 
 export interface PlacementDecision {
   /** The host the start goes to ('' = this Mac, as task-launch-plan spells it). */
@@ -125,6 +125,8 @@ export async function choosePlacement(input: {
   // caller waits or refuses). Words alone: with no Mac, placed as any work, saying why (noMac).
   const need = macToolsMustLeave(from) ? macToolsNeed(input.text, input.cwd, input.tags, input.launch) : null;
   if (!need) return placeByLoad(input, from, false);
+  // A `host:local` tag keeps it on the server's own machine, saying what it lacks there.
+  if (need.stays) return { host: '', moved: false, from, reason: macLackSentence(need.why, thisMachine(), HERE_TAG_WORDS), hosts: [] };
   try {
     return await macToolsDecision(from, need.why, input.eligible ? (h) => input.eligible!(h, { forFiles: true, forMac: true }) : undefined);
   } catch (err) {

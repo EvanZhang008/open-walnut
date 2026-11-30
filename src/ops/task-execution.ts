@@ -7,7 +7,7 @@ import { fallbackStartWords } from '../core/agents/fallback-engine-words.js'
 import type { EngineFallbackNote } from '../core/types.js'
 import type { WalnutOp } from './registry.js'
 import { REPLY_ARRIVES_HINT, SUBTASK_WATCH_HINT, withOutcome } from './outcome.js'
-import { summaryAt } from '../core/user-status.js'
+import { machineWanted, summaryAt } from '../core/user-status.js'
 import { clause } from '../utils/format.js'
 import { thisMachine } from '../core/own-machine.js'
 import { answerPlatform } from './answer-platform.js'
@@ -56,13 +56,18 @@ export function taskExecution(task: Record<string, unknown>): Record<string, unk
     && (typeof status.pid === 'number' && status.pid > 1
     || (SESSION_ENGINE_IDS.includes(status.engine as typeof SESSION_ENGINE_IDS[number])
       && engineCaps(status.engine as typeof SESSION_ENGINE_IDS[number]).idProvisioning === 'provider-issued'))
-  // A start waiting for a free slot on its host (core/sessions/start-queue.ts), with no session yet.
-  const queue = task.start_queue as { at?: string; host?: string; reason?: string } | null | undefined
+  // A start waiting for a free slot on its host (core/sessions/start-queue.ts), with no session yet,
+  // or for a machine to come back (a `@tag`, a Mac); a resume held for a Mac (sessions/mac-resume-hold.ts)
+  // is queued whatever its session's process does.
+  const queue = task.start_queue as { at?: string; host?: string; reason?: string; mac_why?: string; held_session?: string } | null | undefined
   const liveSession = status && ['running', 'idle'].includes(String(status.process_status));
-  if (queue && !liveSession && !(attempt?.at && queue.at && attempt.at > queue.at && attempt.state !== 'failed')) {
+  if (queue && (!liveSession || queue.held_session) && !(attempt?.at && queue.at && attempt.at > queue.at && attempt.state !== 'failed')) {
+    const why = queue.reason ? ` (${queue.reason})` : ''
     return {
       state: 'queued', ...(queue.at ? { queued_at: queue.at } : {}),
-      waiting_for: `room on ${!queue.host ? 'a host' : queue.host === '__local__' ? thisMachine(answerPlatform()) : queue.host}${queue.reason ? ` (${queue.reason})` : ''}`,
+      waiting_for: queue.host?.startsWith('@')
+        ? `${machineWanted(queue.host)} to come back${why}${queue.mac_why ? `, because ${queue.mac_why}` : ''}`
+        : `room on ${!queue.host ? 'a host' : queue.host === '__local__' ? thisMachine(answerPlatform()) : queue.host}${why}`,
       ...(queue.host ? { waits_for_host: queue.host } : {}),
     }
   }

@@ -25,6 +25,7 @@ import type { SessionEngine, Task } from '../types.js';
 import type { PackReply } from '../transfer/daemon-transfer-client.js';
 import { clause } from '../../utils/format.js';
 import { TASK_DIR_MARKER } from '../../lib/task-dir.js';
+import { HERE_TAG_WORDS, macLackSentence, macToolsHead, macToolsMustLeave, macToolsNeed, needsMacTools, NoMacHostError, type MacToolsNeed } from '../hosts/mac-tools-place.js';
 
 export interface StartPlacement {
   /** Where the start runs ('' = this Mac). */
@@ -74,8 +75,8 @@ async function within<T>(work: Promise<T>, deadline: number, what: string): Prom
 /**
  * Every way a start is not placed by load, and what each does with work that needs a Mac's tools
  * on a server that is no Mac (hosts/mac-tools-place.ts), so none keeps such work there unsaid:
- *   - 'says': the choice stays (a person named the host or the folder, or the project's settings
- *     put it there), and the session's first message says plainly the Mac's tools are not there;
+ *   - 'says': the choice stays (a person named the host or the folder or tagged it `host:local`, or the
+ *     project's settings put it there), and its first message says plainly the Mac's tools are not there;
  *   - 'session': it continues or replaces a session, which keeps its own host, as today;
  *   - 'mac': Walnut chose the host itself, so strong evidence takes the work to a Mac or the start
  *     waits or is refused, as a first start's; words alone keep it, saying so.
@@ -85,7 +86,7 @@ export const PLACEMENT_SKIPS = {
   'engine-switch': 'session', transfer: 'session', workspace: 'session',
   'auto-recover': 'mac', recovery: 'mac', restart: 'mac', 'folder-gone': 'mac', 'engine-fallback': 'mac',
   'names-host': 'says', 'names-folder': 'says', 'inbox-attempt': 'says', 'org-own-folder': 'says',
-  'router-area': 'says', 'no-folder': 'says', 'walnut-data': 'says',
+  'router-area': 'says', 'no-folder': 'says', 'walnut-data': 'says', 'tagged-here': 'says',
 } as const satisfies Record<string, 'says' | 'session' | 'mac'>;
 export type PlacementSkip = keyof typeof PLACEMENT_SKIPS;
 
@@ -94,7 +95,7 @@ const SKIP_WORDS: Record<PlacementSkip, string> = {
   'engine-switch': 'it continues its session', transfer: 'it continues its session', workspace: 'it runs in its isolated workspace',
   'auto-recover': 'Walnut resumes it where it ran', recovery: 'Walnut resumes it where it ran', restart: 'Walnut resumes it where it ran',
   'folder-gone': 'Walnut resumes it where it ran', 'engine-fallback': 'it starts on the fallback engine where it was to run',
-  'names-host': 'the start names this host', 'names-folder': 'the start names its folder',
+  'names-host': 'the start names this host', 'names-folder': 'the start names its folder', 'tagged-here': HERE_TAG_WORDS,
   'inbox-attempt': 'its start was confirmed as planned', 'org-own-folder': 'a VP or lead runs on its project\'s default host',
   'router-area': 'a router area runs only on this machine', 'no-folder': 'it has no folder', 'walnut-data': 'it works in Walnut\'s own data folder',
 };
@@ -107,12 +108,13 @@ export interface PlaceableLaunch { host?: string; cwd: string; message: string }
 /** Which skip a start takes, or null when it is placed (the first match, in this order). */
 async function skipOf(
   task: Task, params: { host?: string; cwd?: string; workspace?: unknown; startAttemptId?: string; source?: string },
-  launch: PlaceableLaunch, given: PlacementSkip | undefined,
+  launch: PlaceableLaunch, given: PlacementSkip | undefined, need: MacToolsNeed | null,
 ): Promise<PlacementSkip | null> {
   if (given) return given;
   if (params.source && KEEP_SOURCES.has(params.source)) return params.source as PlacementSkip;
   // A task with an isolated workspace (ready or still being made) runs in it, wherever it is.
   if (params.workspace || task.workspace) return 'workspace';
+  if (need?.stays) return 'tagged-here'; // a `host:local` tag on a server that is no Mac (mac-tools-place.ts)
   if (params.host !== undefined) return 'names-host';
   if (params.cwd !== undefined) return 'names-folder';
   if (params.startAttemptId) return 'inbox-attempt';
@@ -143,7 +145,6 @@ export async function placeStartByLoad(
 ): Promise<StartPlacement | null> {
   const sourceHost = launch.host || '__local__';
   const text = [task.title, task.description ?? '', params.message ?? ''].join('\n');
-  const { macLackSentence, macToolsMustLeave, macToolsNeed, needsMacTools, NoMacHostError } = await import('../hosts/mac-tools-place.js');
   // Work that needs a Mac's tools, on a server that is no Mac (hosts/mac-tools-place.ts): strong for a
   // tag, an iOS folder or a Mac-only command its launch (title and start message) names. Null on a Mac.
   const need = macToolsMustLeave(sourceHost)
@@ -156,7 +157,7 @@ export async function placeStartByLoad(
     log.session.info('placement: Mac-tools work runs on a server that is no Mac, saying so', { taskId: task.id, where, sentence });
     return placed ?? { host: launch.host ?? '', from: sourceHost, moved: false, reason: sentence };
   };
-  const skip = await skipOf(task, params, launch, opts.skip);
+  const skip = await skipOf(task, params, launch, opts.skip, need);
   if (skip) {
     const way: 'says' | 'session' | 'mac' = PLACEMENT_SKIPS[skip];
     if (!need || way === 'session') return null;
@@ -260,7 +261,7 @@ export async function placeStartByLoad(
     },
     checkPaths: pathsOnHost,
   }), deadline, 'choosing a host').catch(async (err: unknown) => {
-    if (err instanceof NoMacHostError) throw await noMacStart(task.id, null, err.message, err.outOfReach);
+    if (err instanceof NoMacHostError) throw await noMacStart(task.id, null, err.message, err.outOfReach, err.why);
     log.session.warn('placement: skipped', { taskId: task.id, error: err instanceof Error ? err.message : String(err) });
     return null;
   });
@@ -491,10 +492,9 @@ async function dropDir(host: string, dir: string): Promise<void> {
  * `outOfReach` (the Macs that could take it once back) lets an automatic start wait for one
  * (task-start.ts startOrWait, capable-host-wait.ts waitForMac).
  */
-async function noMacStart(taskId: string, why: string | null, sentence: string, outOfReach: string[] = []): Promise<Error> {
+async function noMacStart(taskId: string, why: string | null, sentence: string, outOfReach: string[] = [], macWhy: string | null | undefined = why): Promise<Error> {
   const { QuickStartError } = await import('./quick-start.js');
-  const { macToolsHead } = await import('../hosts/mac-tools-place.js');
   const words = why === null ? sentence : `${macToolsHead(why)} ${sentence}`;
   log.session.info('placement: Mac-tools work not started on a server that is no Mac', { taskId, words });
-  return Object.assign(new QuickStartError(`Task ${taskId} did not start: ${words}`, 409, { code: 'no_capable_host' }), { outOfReach, forMac: true as const });
+  return Object.assign(new QuickStartError(`Task ${taskId} did not start: ${words}`, 409, { code: 'no_capable_host' }), { outOfReach, forMac: true as const, ...(macWhy ? { macWhy } : {}) });
 }

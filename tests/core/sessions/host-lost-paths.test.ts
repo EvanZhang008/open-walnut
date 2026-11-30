@@ -142,7 +142,7 @@ describe('paths that meet an unreachable session host', () => {
     const from = src.indexOf('async function switchFrom(')
     expect(src.indexOf('hostGone(oldHost, { target: host })', from)).toBeGreaterThan(from)
     // A lost host's busy session never makes the move wait.
-    expect(src).toMatch(/const busy = lost \? false : await sessionBusy\(old\)/)
+    expect(src).toMatch(/const busy = lost \? false : await sessionBusy\(old, \{ queue: !req\.queueRides \}\)/)
     const prep = src.indexOf('async function prepare(')
     const lostBranch = src.indexOf('if (state.move && state.from_host_lost)', prep)
     expect(lostBranch).toBeGreaterThan(prep)

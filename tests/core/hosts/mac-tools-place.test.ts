@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  macHostsFor, macLackSentence, macToolsDecision, macToolsMustLeave, macToolsNeed, needsMacTools, NoMacHostError, noMacSentence, type MacHostsDeps,
+  macHostsFor, macLackSentence, macToolsDecision, macToolsMustLeave, macToolsNeed, needsMacTools, macOnlyReason, NoMacHostError, noMacSentence, type MacHostsDeps,
 } from '../../../src/core/hosts/mac-tools-place.js'
 import type { HostLoadView } from '../../../src/core/hosts/host-loads.js'
 
@@ -43,6 +43,15 @@ describe('whether Mac-tools work must leave a host', () => {
     expect(macToolsNeed('x', undefined, ['mac-only'])).toEqual({ why: 'it is tagged mac-only', strong: true })
     expect(macToolsNeed('Build it', undefined, [], 'open Marina.xcodeproj and archive it')).toEqual({ why: 'it mentions "Marina.xcodeproj"', strong: true })
     expect(macToolsNeed('Make the parser faster', '/work/marina')).toBeNull()
+  })
+
+  it('a host:local tag keeps the work on the machine Walnut runs on: no Mac need, it stays and says so (2026-11-30 review)', () => {
+    expect(macToolsNeed('Run xcodebuild', undefined, ['host:local'], 'Run xcodebuild')).toEqual({ why: 'it is tagged host:local', strong: false, stays: true })
+    // A tag that asks for a Mac wins over it.
+    expect(macToolsNeed('x', undefined, ['host:local', 'host:mac'])).toEqual({ why: 'it is tagged host:mac', strong: true })
+    // A Mac leader reads it as it always has: it stays on this Mac.
+    expect(needsMacTools('x', undefined, ['host:local'])).toBe(true)
+    expect(macOnlyReason('x', undefined, ['host:local'])).toBe('it is tagged to stay on the Mac')
   })
 
   it('words alone are weak: a brief that names the phone a web change is checked on, or a command only the brief names', () => {

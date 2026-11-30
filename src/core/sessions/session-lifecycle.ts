@@ -918,9 +918,11 @@ export async function interruptSession(sessionId: string, source: string): Promi
  * Respawn a fresh `claude -p --resume` process so the session RE-INITIALIZES
  * (init event + SessionStart hook + spawn-time settings reload). This is the
  * documented "wake a dead/idle-reaped session" action. Pending queue survives
- * and drains after the respawn.
+ * and drains after the respawn. `byWalnut`: Walnut restarts it by itself (a leader switch settling
+ * its sessions), so its kick is Walnut's own resume ('leader-switch-restart', held for Mac-tools work
+ * on a server that is no Mac: sessions/mac-resume-hold.ts); a person's Restart and its op are 'restart'.
  */
-export async function restartSession(sessionId: string): Promise<RestartResult> {
+export async function restartSession(sessionId: string, opts: { byWalnut?: boolean } = {}): Promise<RestartResult> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const record = await getSessionByClaudeId(sessionId);
   if (!record) throw new SessionControlError('Session not found', 404);
@@ -964,7 +966,9 @@ export async function restartSession(sessionId: string): Promise<RestartResult> 
   // (reinitialize itself delivers nothing).
   const pendingAfterRevert = (await getQueue(sessionId)).filter((m) => m.status === 'pending').length;
   if (pendingAfterRevert > 0) {
-    bus.emit(EventNames.SESSION_SEND, { sessionId, taskId: record.taskId, message: '' }, ['session-runner'], { source: 'restart' });
+    const kick = { sessionId, taskId: record.taskId, message: '' };
+    if (opts.byWalnut) bus.emit(EventNames.SESSION_SEND, kick, ['session-runner'], { source: 'leader-switch-restart' });
+    else bus.emit(EventNames.SESSION_SEND, kick, ['session-runner'], { source: 'restart' });
     log.session.info('session restart: kicked pending queue after reinit', { sessionId, pendingMessages: pendingAfterRevert });
   }
 

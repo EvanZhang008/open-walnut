@@ -156,6 +156,9 @@ describe('waitingLine', () => {
     for (const us of [
       { state: 'waiting', kind: 'not-started', waitingOn: 'Did not start: clouddev has no room (all 24 slots taken).' },
       { state: 'waiting', kind: 'machine', waitingOn: 'Queued by an older Walnut for room on clouddev (all 24 slots taken): Walnut tries it once more, then says why if it does not start' },
+      // A start or a held resume waiting for a machine or a slot: never "Waiting on waiting for ..." (2026-11-30).
+      { state: 'waiting', kind: 'machine', waitingOn: 'Waiting for a machine with macos because it mentions "xcodebuild" (studio is out of reach): Walnut starts it automatically when one is back' },
+      { state: 'waiting', kind: 'machine', waitingOn: 'Waiting for a free slot on clouddev (all 24 slots taken): Walnut starts it automatically when there is room' },
     ] as UserStatus[]) {
       expect(waitingLine(us, fmt)).toBe(us.waitingOn);
       expect(waitingSentence(us)).toBe(us.waitingOn);

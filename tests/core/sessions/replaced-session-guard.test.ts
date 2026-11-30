@@ -44,6 +44,7 @@ describe('one live session after a move or switch: every path goes through the o
       'src/core/org/agents-follow.ts',
       'src/core/sessions/engine-switch-watch.ts',
       'src/core/sessions/engine-switch.ts',
+      'src/core/sessions/mac-resume-hold.ts',
       'src/core/sessions/task-start.ts',
       'src/web/routes/engine-switch-v1.ts',
       'src/web/routes/session-chat.ts',
@@ -58,7 +59,8 @@ describe('one live session after a move or switch: every path goes through the o
     expect(retire).not.toMatch(/process_status/);
     expect(src).not.toMatch(/LIVE\.has\(old\.process_status\)/);
     // A switch or move judges the old session's turn by its owner too.
-    expect(src).toMatch(/turnHold\(rec, \{ queue: true, owner: true \}\)/);
+    // (Its queue holds it too, unless the switch's queued messages ride with it: queueRides.)
+    expect(src).toMatch(/turnHold\(rec, \{ queue: opts\.queue \?\? true, owner: true \}\)/);
     const watch = fs.readFileSync(path.join(SRC, 'core/sessions/engine-switch-watch.ts'), 'utf8');
     expect(watch).toMatch(/owner: true,/);
   });

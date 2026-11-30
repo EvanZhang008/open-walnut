@@ -4,15 +4,16 @@
  * box that is no Mac (docs/reference/leader-switch.md) it goes to a Mac host Walnut reaches (the old
  * leader, through its door or its daemon link), by how sure Walnut is that it needs one
  * (macToolsNeed):
- *   - strong (a tag, an iOS or Xcode folder or project, a Mac-only command its launch names): to a
- *     Mac, or it waits for one in the start queue (an automatic start or a routine run, while a Mac
- *     it knows is out of reach: capable-host-wait.ts, one clock for both), or it does not start, and
- *     says which Macs Walnut knows and why none can take it now. It never runs on the box that is
- *     no Mac by Walnut's own choice;
+ *   - strong (a `mac-only` or `host:mac` tag, an iOS or Xcode folder or project, a Mac-only command
+ *     its launch names): to a Mac, or it waits for one in the start queue (an automatic start or a
+ *     routine run, while a Mac it knows is out of reach: capable-host-wait.ts, one clock for both),
+ *     or it does not start, and says which Macs Walnut knows and why none can take it now. A resume
+ *     Walnut would make by itself waits the same way (sessions/mac-resume-hold.ts). It never runs on
+ *     the box that is no Mac by Walnut's own choice;
  *   - words alone (a brief that mentions iOS or the Keychain): to a Mac that can take it now, else
  *     where placement puts it, with one plain sentence saying it is no Mac (macLackSentence).
- * A host or a folder a person named keeps the work there, with that sentence. On a Mac leader
- * nothing here changes anything.
+ * A host or a folder a person named, or a `host:local` tag, keeps the work there, with that
+ * sentence. On a Mac leader nothing here changes anything.
  *
  * Which hosts are Macs: what Walnut already records of each (the platform its daemon reported, kept
  * in the host's profile, or the `macos` tag the person declared: hosts/capability-reader.ts), never
@@ -46,14 +47,20 @@ export class NoMacHostError extends Error {
   readonly body = { code: 'no_capable_host' };
   /** The Macs that could take it once they are back (out of reach now), by name. */
   readonly outOfReach: string[];
-  constructor(message: string, readonly candidates: MacCandidate[], readonly unknown: string[] = []) {
+  /** `why`: why it needs a Mac (macToolsNeed), for a wait's status (Task.start_queue `mac_why`). */
+  constructor(message: string, readonly candidates: MacCandidate[], readonly unknown: string[] = [], readonly why?: string) {
     super(message);
     this.name = 'NoMacHostError';
-    this.outOfReach = candidates.filter((c) => c.why?.startsWith(NOT_CONNECTED)).map((c) => c.host);
+    this.outOfReach = outOfReachOf(candidates);
   }
 }
 
 const NOT_CONNECTED = 'not connected now';
+
+/** The Macs that could take the work once they are back: the ones not connected now, by host. */
+export function outOfReachOf(candidates: readonly MacCandidate[]): string[] {
+  return candidates.filter((c) => c.why?.startsWith(NOT_CONNECTED)).map((c) => c.host);
+}
 
 /** The first sentence of every such refusal: what the work needs, and that this machine is no Mac. */
 export function macToolsHead(why: string): string {
@@ -152,7 +159,7 @@ export async function macToolsDecision(
   from: string, why: string, eligible?: (host: string) => Promise<string | null>, deps?: MacHostsDeps,
 ): Promise<{ host: string; moved: true; from: string; reason: string; hosts: HostLoadView[]; forFiles: true }> {
   const { pick, candidates, unknown, views } = await macHostsFor({ ...(eligible ? { eligible } : {}) }, deps);
-  if (!pick) throw new NoMacHostError(noMacSentence(why, candidates, unknown), candidates, unknown);
+  if (!pick) throw new NoMacHostError(noMacSentence(why, candidates, unknown), candidates, unknown, why);
   const reason = `it needs a Mac's tools (${why}), and ${thisMachine()} is not a Mac; ${pick.label} is a Mac`;
   log.session.info('mac tools: the work goes to a Mac', { from, to: pick.host, why });
   return { host: pick.host, moved: true, from, reason, hosts: views, forFiles: true };
@@ -178,11 +185,26 @@ const THIS_MAC = /\b(?:on this|on my|this) mac\b/i;
  * refused on a Linux leader while the Mac slept).
  */
 const MAC_COMMANDS = /\b(xcodebuild|xcrun|simctl|xcode-select|xctest|notarytool|altool|codesign|osascript|peekaboo)\b|[\w./-]+\.(?:xcodeproj|xcworkspace)\b/i;
-const MAC_PIN_TAG = /^(mac-only|host:mac|host:local)$/i;
+/**
+ * The tags a person puts on a task to say where it runs. `mac-only` and `host:mac`: it needs a Mac
+ * (strong evidence on any leader). `host:local`: it stays on the machine Walnut runs on; on a Mac
+ * leader that machine is a Mac, so both read the same there (needsMacTools, macOnlyReason, as
+ * always); on a leader that is no Mac it stays there all the same, saying what it lacks (macToolsNeed
+ * `stays`). Documented in docs/reference/leader-switch.md ("Work that needs a Mac's tools").
+ */
+const MAC_PIN_TAG = /^(mac-only|host:mac)$/i;
+const HERE_PIN_TAG = /^host:local$/i;
+const pinnedTag = (tags: readonly string[]) => tags.some((t) => MAC_PIN_TAG.test(t) || HERE_PIN_TAG.test(t));
 const IOS_FOLDER = /(^|\/)(ios-native|[^/]+\.xcodeproj|[^/]+\.xcworkspace)(\/|$)/;
 
-/** Why work needs a Mac's tools, in words for a sentence ("it mentions \"xcodebuild\""), and how sure that is. */
-export interface MacToolsNeed { why: string; strong: boolean }
+/**
+ * Why work needs a Mac's tools, in words for a sentence ("it mentions \"xcodebuild\""), and how sure
+ * that is. `stays`: a `host:local` tag keeps it on the machine Walnut runs on, which is no Mac.
+ */
+export interface MacToolsNeed { why: string; strong: boolean; stays?: true }
+
+/** Why a `host:local` task stays where it is, in a clause for macLackSentence. */
+export const HERE_TAG_WORDS = 'that tag keeps it on the machine Walnut runs on';
 
 /**
  * Whether the work needs a Mac's tools: strong for a tag, an iOS or Xcode folder, or a Mac-only
@@ -194,6 +216,8 @@ export interface MacToolsNeed { why: string; strong: boolean }
 export function macToolsNeed(text: string, cwd: string | undefined, tags: readonly string[] = [], launch: string = text): MacToolsNeed | null {
   const tag = tags.find((t) => MAC_PIN_TAG.test(t));
   if (tag) return { why: `it is tagged ${tag}`, strong: true };
+  const here = tags.find((t) => HERE_PIN_TAG.test(t));
+  if (here) return { why: `it is tagged ${here}`, strong: false, stays: true };
   if (cwd && IOS_FOLDER.test(cwd)) return { why: `its folder ${cwd} is iOS or Xcode work`, strong: true };
   const cmd = MAC_COMMANDS.exec(launch);
   if (cmd) return { why: `it mentions "${cmd[0]}"`, strong: true };
@@ -207,14 +231,14 @@ export function macToolsNeed(text: string, cwd: string | undefined, tags: readon
  * macToolsNeed so a Mac leader's placement is exactly as before.
  */
 export function needsMacTools(text: string, cwd: string | undefined, tags: readonly string[] = []): boolean {
-  if (tags.some((t) => MAC_PIN_TAG.test(t))) return true;
+  if (pinnedTag(tags)) return true;
   if (cwd && IOS_FOLDER.test(cwd)) return true;
   return MAC_TOOLS.test(text) || THIS_MAC.test(text);
 }
 
 /** Why a task's work must stay on the Mac, or null: wider than needsMacTools, for a placement that is not toolsOnly. */
 export function macOnlyReason(text: string, cwd: string | undefined, tags: readonly string[] = []): string | null {
-  if (tags.some((t) => MAC_PIN_TAG.test(t))) return 'it is tagged to stay on the Mac';
+  if (pinnedTag(tags)) return 'it is tagged to stay on the Mac';
   if (cwd && IOS_FOLDER.test(cwd)) return `its folder ${cwd} is iOS or Xcode work`;
   const m = MAC_ONLY.exec(text);
   return m ? `it mentions "${m[0]}", which needs the Mac` : null;
