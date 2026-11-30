@@ -34,13 +34,13 @@ const port = 5170 + (process.pid % 20) * 2
 const missing = builtAppMissing()
 
 describe.skipIf(!!missing)('a plugin backend on the machine that led before, real servers', () => {
-  it('runs there for the leader: routes, tool, writes and sends through B, once; A cut off; moving back refused; flag off', async () => {
+  it('runs there for the leader: routes, tool, writes and sends through B, once; A cut off; moving back refused; flag off; a third machine that never led runs a plugin with its own sign-in', async () => {
     const lines: string[] = []
     const c = await rehearsePluginBackend(path.join(root, 'plugin-backend'), (x: Check) => lines.push(`${x.ok ? 'ok  ' : 'FAIL'} ${x.name}: ${x.detail}`), { portA: port, portB: port + 1 })
     const out = process.env.WALNUT_PLUGIN_BACKEND_REPORT
     if (out) fs.writeFileSync(out, `${lines.join('\n')}\n`)
     keep = c.all.some((x) => !x.ok)
-    expect(c.all.length).toBeGreaterThanOrEqual(17)
+    expect(c.all.length).toBeGreaterThanOrEqual(24)
     expect(c.all.filter((x) => !x.ok).map((x) => `${x.name}: ${x.detail}`)).toEqual([])
   }, 1_800_000)
 })

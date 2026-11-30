@@ -19,6 +19,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import YAML from 'yaml'
+import type { ConsoleWorld } from './console-world.js'
 
 export const RELAY_ID = 'acme-relay'
 export const RELAY_TOOL = 'acme_relay_whoami'
@@ -186,6 +187,14 @@ export async function activate(walnut) {
 }
 `
 
+/** The relay plugin's code in `<home>/plugins/acme-relay`: what a person installs on a machine by hand. */
+export function writeRelayCode(home: string): void {
+  const code = path.join(home, 'plugins', RELAY_ID)
+  fs.mkdirSync(path.join(code, 'dist'), { recursive: true })
+  fs.writeFileSync(path.join(code, 'manifest.json'), JSON.stringify({ id: RELAY_ID, name: 'Acme Relay', version: '1.0.0', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs' }, null, 2))
+  fs.writeFileSync(path.join(code, 'dist', 'server.mjs'), RELAY_SERVER)
+}
+
 /** Machine A's home before it boots: both plugins' settings in its config, their credentials, the relay's code and state. */
 export function seedPluginHome(home: string, s: StandIns): void {
   const file = path.join(home, 'config.yaml')
@@ -198,10 +207,7 @@ export function seedPluginHome(home: string, s: StandIns): void {
   fs.writeFileSync(file, YAML.stringify(doc))
   fs.mkdirSync(path.join(home, 'secrets', 'plugins'), { recursive: true, mode: 0o700 })
   fs.writeFileSync(path.join(home, 'secrets', 'plugins', `${RELAY_ID}.json`), JSON.stringify({ token: 'fake-relay-token' }), { mode: 0o600 })
-  const code = path.join(home, 'plugins', RELAY_ID)
-  fs.mkdirSync(path.join(code, 'dist'), { recursive: true })
-  fs.writeFileSync(path.join(code, 'manifest.json'), JSON.stringify({ id: RELAY_ID, name: 'Acme Relay', version: '1.0.0', apiVersion: 1, engines: { walnut: '>=0.0.0' }, server: 'dist/server.mjs' }, null, 2))
-  fs.writeFileSync(path.join(code, 'dist', 'server.mjs'), RELAY_SERVER)
+  writeRelayCode(home)
   fs.mkdirSync(path.join(home, 'plugin-data', RELAY_ID), { recursive: true })
   fs.writeFileSync(path.join(home, 'plugin-data', RELAY_ID, 'state.json'), JSON.stringify({ cursor: 'from-the-old-leader' }))
 }
@@ -241,4 +247,33 @@ export function deepFind(v: unknown, key: string, depth = 0): unknown {
     if (found !== undefined) return found
   }
   return undefined
+}
+
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+
+/** Polls `fn` until it answers something, or null at the deadline. */
+export async function until<T>(fn: () => Promise<T | null | undefined | false>, timeoutMs: number, everyMs = 1_000): Promise<T | null> {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const v = await fn().catch(() => null)
+    if (v) return v as T
+    if (Date.now() > deadline) return null
+    await sleep(everyMs)
+  }
+}
+
+export type BackendReport = Record<string, { state?: string; wroteSecret?: boolean; why?: string; own?: boolean }>
+
+/** What B's host-server view of `hostKey` says its replica runs (its last report), or null for none. */
+export async function reportOn(cw: ConsoleWorld, hostKey: string): Promise<BackendReport | null> {
+  const r = await cw.api(cw.b, 'GET', '/api/host-servers')
+  const host = ((r.json?.hosts ?? []) as Array<Record<string, unknown>>).find((h) => deepFind(h, 'hostKey') === hostKey || h.key === hostKey)
+  const found = deepFind(host ?? r.json, 'pluginBackends')
+  return found && typeof found === 'object' && !Array.isArray(found) && Object.keys(found).length ? found as BackendReport : null
+}
+
+/** B's lifecycle record of `id`: its state and why. */
+export async function recordOnB(cw: ConsoleWorld, id: string): Promise<{ state?: string; reason?: string } | null> {
+  const r = await cw.api(cw.b, 'GET', '/api/plugin-runtime')
+  return ((r.json?.plugins ?? []) as Array<{ id: string; state?: string; reason?: string }>).find((p) => p.id === id) ?? null
 }

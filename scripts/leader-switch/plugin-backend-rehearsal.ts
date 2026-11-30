@@ -18,7 +18,9 @@
  *   moving back   refused after the plugin wrote a credential on A, nothing copied;
  *   flag off      the tracker runs on B again; the relay, which wrote a credential of its own on A,
  *                 stays off on B with words that say so; nothing is sent twice;
- *   A's home      byte for byte as handed over (its plugin parts), and by the manifest's classes.
+ *   A's home      byte for byte as handed over (its plugin parts), and by the manifest's classes;
+ *   machine H     a third machine that never led (plugin-backend-host-h.ts): the relay picked on H runs there
+ *                 with H's own sign-in, handed over B -> H -> B never on two machines, H cut off.
  *
  * Only the Claude CLI is a stand-in for the servers; the outside services are stand-ins on this
  * computer. One step of a switch between machines does not run in this one-box world (no reverse
@@ -38,40 +40,15 @@ import { readSwitchOutcome } from '../../src/core/leader/switch/flow.js'
 import { readHolder } from '../../src/core/handed-over-console.js'
 import { machineFactsFile } from '../../src/core/leader/switch/machine-facts.js'
 import { formerLeaderHost } from '../../src/core/plugins/plugins-on-hosts.js'
-import { deepFind, JIRA_PULLED_PROJECT, RELAY_ID, RELAY_TOOL, seedPluginHome, snapshotDiff, snapshotPluginParts, startStandIns } from './plugin-backend-world.js'
+import { deepFind, JIRA_PULLED_PROJECT, RELAY_ID, RELAY_TOOL, recordOnB, reportOn, seedPluginHome, sleep, snapshotDiff, snapshotPluginParts, startStandIns, until } from './plugin-backend-world.js'
+import { rehearseHostH } from './plugin-backend-host-h.js'
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-
-async function until<T>(fn: () => Promise<T | null | undefined | false>, timeoutMs: number, everyMs = 1_000): Promise<T | null> {
-  const deadline = Date.now() + timeoutMs
-  for (;;) {
-    const v = await fn().catch(() => null)
-    if (v) return v as T
-    if (Date.now() > deadline) return null
-    await sleep(everyMs)
-  }
-}
-
-type Report = Record<string, { state?: string; wroteSecret?: boolean; why?: string }>
-
-/** What B's host-server view of A says A's replica runs (its last report), or null for none. */
-async function reportOnB(cw: ConsoleWorld): Promise<Report | null> {
-  const r = await cw.api(cw.b, 'GET', '/api/host-servers')
-  const host = ((r.json?.hosts ?? []) as Array<Record<string, unknown>>).find((h) => deepFind(h, 'hostKey') === HOST_KEY_A || h.key === HOST_KEY_A)
-  const found = deepFind(host ?? r.json, 'pluginBackends')
-  return found && typeof found === 'object' && !Array.isArray(found) && Object.keys(found).length ? found as Report : null
-}
-
-/** B's lifecycle record of `id`: its state and why. */
-async function recordOnB(cw: ConsoleWorld, id: string): Promise<{ state?: string; reason?: string } | null> {
-  const r = await cw.api(cw.b, 'GET', '/api/plugin-runtime')
-  return ((r.json?.plugins ?? []) as Array<{ id: string; state?: string; reason?: string }>).find((p) => p.id === id) ?? null
-}
+const reportOnB = (cw: ConsoleWorld) => reportOn(cw, HOST_KEY_A)
 
 // Held because A's report says it runs there (not a boot hold, which waits for that report).
 const heldOnB = (rec: { state?: string; reason?: string } | null) => rec?.state === 'disabled' && /^Its backend runs on machine-a/.test(rec.reason ?? '')
 
-export async function rehearsePluginBackend(root: string, print: (c: Check) => void, opts: { portA?: number; portB?: number; log?: (s: string) => void } = {}): Promise<Checks> {
+export async function rehearsePluginBackend(root: string, print: (c: Check) => void, opts: { portA?: number; portB?: number; log?: (s: string) => void; /** A third machine that never led (default on). */ withHostH?: boolean } = {}): Promise<Checks> {
   const log = opts.log ?? (() => {})
   const c = new Checks(print)
   // The stand-ins are fakes on this computer: the servers may sync with them under a test runner.
@@ -79,7 +56,7 @@ export async function rehearsePluginBackend(root: string, print: (c: Check) => v
   const s = await startStandIns()
   // The relay is a plugin installed in the home, which only the switch's test knobs let be placed
   // (integration-loader.ts pluginBackendPlacementRefusal: phase 1 places built-in plugins only).
-  const cw = await makeConsoleWorld(root, { portA: opts.portA ?? 4761, portB: opts.portB ?? 4762, env: { WALNUT_LEADER_SWITCH_TEST_KNOBS: '1', WALNUT_PLUGIN_BACKEND_TEST_INSTALLED: RELAY_ID } })
+  const cw = await makeConsoleWorld(root, { portA: opts.portA ?? 4761, portB: opts.portB ?? 4762, env: { WALNUT_LEADER_SWITCH_TEST_KNOBS: '1', WALNUT_PLUGIN_BACKEND_TEST_INSTALLED: RELAY_ID }, withHostH: opts.withHostH ?? true })
   let stoppedDaemon: number | null = null
   const replica = () => cw.replicaPid()
   const relay = (method: string, p: string, body?: unknown) => cw.api(cw.b, method, `/api/plugins/${RELAY_ID}${p}`, body)
@@ -279,6 +256,9 @@ export async function rehearsePluginBackend(root: string, print: (c: Check) => v
     c.add('signed in here again: the relay runs on B again with B\'s own credential, unchanged, and nothing is copied',
       signIn.status === 200 && /runs here again with this machine's own sign-in/.test(String((signIn.json as { backend?: unknown } | null)?.backend ?? '')) && !!relayHere && Buffer.compare(secretBefore ?? Buffer.alloc(0), secretAtEnd ?? Buffer.alloc(0)) === 0,
       `sign in ${signIn.status} ${JSON.stringify(signIn.json).slice(0, 240)}; relay on B ${JSON.stringify(relayHere ?? await recordOnB(cw, RELAY_ID)).slice(0, 200)}; B's credential ${secretBefore && secretAtEnd && secretBefore.equals(secretAtEnd) ? 'unchanged' : 'CHANGED'}`)
+
+    // A third machine that never led: the relay on it, with its own sign-in.
+    if (cw.h) await rehearseHostH(cw, c, s, cw.a.home)
 
     // A's handed-over home: its plugin parts byte for byte, the rest by the manifest's classes.
     const diff = snapshotDiff(partsAtSwitch, snapshotPluginParts(cw.a.home))

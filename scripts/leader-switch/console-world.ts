@@ -24,6 +24,21 @@ import { HOST_RUNTIME, startHostDaemon, windowEnv, writeAppDir, writeStubBin, bu
 import type { ChildProcess } from 'node:child_process'
 
 export const HOST_KEY_A = 'machine-a'
+/** A third machine that never led (the plugin backend rehearsal's `withHostH`): a host daemon and a home of its own. */
+export const HOST_KEY_H = 'machine-h'
+
+/** A machine that is only a host of B's: its own home and daemon, and the replica B runs there. */
+export interface HostMachine {
+  key: string
+  /** Its HOME. */
+  dir: string
+  hostDaemon: { proc: ChildProcess; dir: string; pid(): number | null }
+  consoleDir: string
+  /** The pid of the replica its daemon runs, or null. */
+  replicaPid(): number | null
+  /** The data dir of B's replica there (`<HOME>/host-root/walnuts/<id>/data`), or null before it exists. */
+  replicaDataDir(): string | null
+}
 
 export interface ConsoleWorld extends World {
   bin: string
@@ -37,21 +52,25 @@ export interface ConsoleWorld extends World {
   replicaPid(): number | null
   /** The console files of machine A (beside its machine id, outside every data home). */
   consoleDir: string
+  /** A third machine, a host that never led (`withHostH`), else null. */
+  h: HostMachine | null
   stop(): Promise<void>
 }
 
 /** B's server: non-ephemeral, its host A reached by the direct test transport. */
-function leaderEnv(w: World, bin: string, app: string, daemonPort: number, asInstalled: boolean): Record<string, string> {
+function leaderEnv(w: World, bin: string, app: string, routes: Record<string, { port: number; home: string; eager: true }>, asInstalled: boolean, perHostRoot: boolean): Record<string, string> {
   return {
     ...w.b.env,
     PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
     // A's host daemon on its port, its probe in A's HOME (daemon-routes.ts); pooled once a second as an ssh link is.
-    WALNUT_REHEARSAL_DAEMON_ROUTES: JSON.stringify({ [HOST_KEY_A]: { port: daemonPort, home: w.a.dir, eager: true } }),
+    WALNUT_REHEARSAL_DAEMON_ROUTES: JSON.stringify(routes),
     WALNUT_HOST_SERVER_APP_DIR: app,
     // The replica's own install root: where an installed host has it (<HOME>/.open-walnut-host)
     // when asInstalled, else a folder of A's own. Named either way: the default root runs the
     // installer over the host link, which the test transport does not carry.
-    WALNUT_HOST_SERVER_ROOT: asInstalled ? path.join(w.a.dir, '.open-walnut-host') : path.join(w.a.dir, 'host-root'),
+    // With more than one host the root is under each host's own $HOME (the door world's way), so two
+    // replicas never share a data dir.
+    WALNUT_HOST_SERVER_ROOT: perHostRoot ? (asInstalled ? '$HOME/.open-walnut-host' : '$HOME/host-root') : asInstalled ? path.join(w.a.dir, '.open-walnut-host') : path.join(w.a.dir, 'host-root'),
     WALNUT_WEB_STATIC_DIR: path.join(REPO, 'dist', 'web', 'static'),
     WALNUT_LOCAL_CLAUDE_PROBE: '0',
     ...windowEnv(),
@@ -59,7 +78,7 @@ function leaderEnv(w: World, bin: string, app: string, daemonPort: number, asIns
 }
 
 /** `env`: more environment for both machines' servers (written into the switch config as theirs). */
-export async function makeConsoleWorld(root: string, opts: { portA: number; portB: number; asInstalled?: boolean; env?: Record<string, string> }): Promise<ConsoleWorld> {
+export async function makeConsoleWorld(root: string, opts: { portA: number; portB: number; asInstalled?: boolean; env?: Record<string, string>; withHostH?: boolean }): Promise<ConsoleWorld> {
   const missing = builtAppMissing()
   if (missing) throw new Error(`the console rehearsal runs the built app (bun run build first): ${missing}`)
   const asInstalled = opts.asInstalled ?? false
@@ -80,11 +99,6 @@ export async function makeConsoleWorld(root: string, opts: { portA: number; port
     w.a.env = { ...w.a.env, PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`, WALNUT_LOCAL_CLAUDE_PROBE: '0', ...windowEnv(), VITEST: '', VITEST_WORKER_ID: '', VITEST_POOL_ID: '', NODE_ENV: '' }
   }
   w.b.start = realServer(w.b)
-  w.b.env = { ...leaderEnv(w, bin, app, d.port, asInstalled), ...opts.env }
-  if (opts.env) w.a.env = { ...w.a.env, ...opts.env }
-  // A's config names B as it now starts.
-  fs.writeFileSync(path.join(w.a.home, 'config.yaml'), YAML.stringify(switchConfig(w, w.b.standbyDir)))
-  const consoleDir = path.join(w.a.dir, '.local', 'state', 'open-walnut', 'console')
   const pidIn = (dir: string, re: RegExp): number | null => {
     try {
       for (const f of fs.readdirSync(dir)) {
@@ -96,6 +110,31 @@ export async function makeConsoleWorld(root: string, opts: { portA: number; port
     } catch { /* none */ }
     return null
   }
+  // A third machine: only a host daemon and a home, no server of its own (it never led).
+  let h: HostMachine | null = null
+  const routes: Record<string, { port: number; home: string; eager: true }> = { [HOST_KEY_A]: { port: d.port, home: w.a.dir, eager: true } }
+  if (opts.withHostH) {
+    const hDir = path.join(root, 'h')
+    fs.mkdirSync(hDir, { recursive: true, mode: 0o700 })
+    const hd = await startHostDaemon('source', path.join(hDir, 'host-daemon'), hDir, bin, false, { asInstalled: false })
+    routes[HOST_KEY_H] = { port: hd.port, home: hDir, eager: true }
+    const hConsole = path.join(hDir, '.local', 'state', 'open-walnut', 'console')
+    h = {
+      key: HOST_KEY_H, dir: hDir, consoleDir: hConsole,
+      hostDaemon: { proc: hd.proc, dir: path.join(hDir, 'host-daemon'), pid: () => hd.proc.pid ?? null },
+      replicaPid: () => pidIn(hConsole, /\.holder\.json$/),
+      replicaDataDir: () => {
+        const walnuts = path.join(hDir, 'host-root', 'walnuts')
+        try { for (const e of fs.readdirSync(walnuts)) { const dd = path.join(walnuts, e, 'data'); if (fs.existsSync(dd)) return dd } } catch { /* none yet */ }
+        return null
+      },
+    }
+  }
+  w.b.env = { ...leaderEnv(w, bin, app, routes, asInstalled, !!opts.withHostH), ...opts.env }
+  if (opts.env) w.a.env = { ...w.a.env, ...opts.env }
+  // A's config names B as it now starts.
+  fs.writeFileSync(path.join(w.a.home, 'config.yaml'), YAML.stringify(switchConfig(w, w.b.standbyDir)))
+  const consoleDir = path.join(w.a.dir, '.local', 'state', 'open-walnut', 'console')
   const sides = new Map<Machine, ReturnType<World['side']>>()
   const side = (m: Machine) => { let s = sides.get(m); if (!s) { s = w.side(m); sides.set(m, s) } return s }
   return {
@@ -103,7 +142,7 @@ export async function makeConsoleWorld(root: string, opts: { portA: number; port
     side,
     bin, app, asInstalled,
     hostDaemon: { proc: d.proc, dir: daemonDir, pid: () => d.proc.pid ?? null },
-    consoleDir,
+    consoleDir, h,
     leaderPid: () => side(w.b).runningServer()?.pid ?? null,
     replicaPid: () => pidIn(consoleDir, /\.holder\.json$/),
     async stop() {
@@ -115,6 +154,10 @@ export async function makeConsoleWorld(root: string, opts: { portA: number; port
         try { process.kill(pid, 'SIGTERM') } catch { /* gone */ }
         const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
         for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 100))
+      }
+      if (h) {
+        const hp = h.hostDaemon.pid()
+        if (hp) { try { process.kill(hp, 'SIGTERM') } catch { /* gone */ } }
       }
       // The console replica the daemon started outlives it: every process left whose HOME is in this world.
       await stopLeftovers(root)
