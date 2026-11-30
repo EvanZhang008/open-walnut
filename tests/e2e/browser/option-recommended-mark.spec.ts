@@ -10,6 +10,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { pausePageClock } from './page-clock'
 import { pixelContrast } from './pixel-contrast'
 
 const SID = 'pw-option-rec-session'
@@ -200,7 +201,7 @@ test.describe('locked, at a phone width', () => {
 
       // Sent: the beat it shows as sent, held on a paused clock.
       fail = false
-      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 20))
+      await pausePageClock(page, { leadMs: 20 })
       await submit.click()
       await expect(submit).toHaveText('Sending...')
       await expect(submit).toHaveAttribute('aria-busy', 'true')

@@ -23,6 +23,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { test, expect, type Locator, type Page, type Route, type WebSocketRoute } from '@playwright/test'
 import { openPluginDetail } from './apps-store-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
 import { runsOnView, type RunsOnHost, type RunsOnInput, type RunsOnView } from '../../../src/core/plugins/runs-on-view'
 
 test.setTimeout(180_000)
@@ -343,6 +344,8 @@ test('the Runs on row: Automatic, the menu by keyboard, a pick, and every state 
 })
 
 test('Home Mac away: the row says so once, and the Calendar page rests what needs it and says why', async ({ page }) => {
+  // It taps Menu at 390 px: its prefs stay its own, so no later phone spec opens on the chat spot.
+  await isolateUiPrefs(page)
   await experiment(page, true)
   // As on a real Linux leader: Calendar runs here meanwhile but reads nothing (review round 2, blocker 1).
   const fake = await fakeRunsOn(page, 'calendar', STATES.awayHere())
