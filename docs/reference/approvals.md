@@ -318,6 +318,14 @@ Every later consume is `409 approval_used`, including a retry within a second. A
 not permission to run: ask again. Deny, timeout, an answer the switch gave instead of a person, and
 mismatches never grant a use.
 
+A script that checks the record itself before it runs a step (a Git gate's own verifier) reads how
+fresh the person's yes is, never how long the record lives: a task's single-use ask carries
+`untilBack: true` and an `expiresAt` up to 30 days after `createdAt`, so a check that the lifetime is
+no longer than the asker's own timeout throws a real tap away (2026-11-30: a yes given 8 seconds
+after the ask was refused for its 30-day lifetime). Check instead that `answer.at` comes after
+`createdAt`, that `consumedAt` is within an hour of `answer.at` (`ANSWER_TAKE_MS`), and that the use
+was just now.
+
 #### Only to a person who is there, and held until he is back
 
 A single-use ask rings every device the person is signed in on, so only one is out at a time and
