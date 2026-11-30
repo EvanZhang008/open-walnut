@@ -696,17 +696,21 @@ thread" and the status question offered the merge. On, "Every experiment on" inc
   the states he does not see) is refused `own_question`, unless he merges it himself, the target
   already holds the very same words, one reply of the node answered both (the answered check
   below), an answer is kept under his question whatever the thread's state says, or the reply
-  that carries the merge is that answer (`questionAnswered`: a card line of the session his
-  question went to, at the Stop hook's check and at the turn's end; the target then reads
-  answered, a decision waiting on him stays needs: `mergedState`), or he asked to combine them: the node sends `merge_into` with
+  that carries the merge is that answer (`questionAnswered`: a card line of the reply that ends the
+  turn his question came in, `ReplyTurn`: his messages to that session after what its last ended
+  turn read, up to this turn's end, at the Stop hook's check and at the turn's end; a question of
+  an earlier turn with no answer is not this reply's. The target then reads answered, a decision
+  waiting on him stays needs, and a question answered before leaves the target's state as it was:
+  `mergedState`), or he asked to combine them: the node sends `merge_into` with
   `user_words` quoting him, and the words must be in a message of his on that node's threads
   (`askedToCombine`). Once its answer is in (answered, or asking him) it merges like any thread.
   The merged thread stays on its node as a closed record (`thread-merged-record.ts`): its id, title
   and state, closed `dropped` at the merge with `mergedInto` (the id and title of the thread it went
   into, who merged it and when), and no message, so his words are only in the thread it went into.
   His closed list shows it as one quiet line ("Merged into" the target's title as a link that opens
-  it, who, when; nothing to act on: `MergedThreadRow.tsx`), and every closed row says its reason in
-  plain words (`closed-reason.ts`). `thread_get` of the old id answers "<id> was merged into <id>
+  it, who, when; nothing to act on but its close key, which folds it to one line as every card's
+  does: `MergedThreadRow.tsx`), and every closed row says its reason in plain words, naming the task
+  that did it when it is not this node (`closed-reason.ts`). `thread_get` of the old id answers "<id> was merged into <id>
   <title> by <who>, <when>" and reads the thread it went into; `thread_list` with `closed` or `ids`
   lists the record with `merged_into`. It is swept after its week like any closed thread. A merge
   across the task tree leaves the record on the pointer of the task he saw it on (`mergedInto` with
@@ -714,7 +718,11 @@ thread" and the status question offered the merge. On, "Every experiment on" inc
   (`thread_split` with `merge_into`) leaves none. Older releases read a JSON file with a record as
   before this change (a closed thread with no message is dropped on read), and their database read
   sees a closed thread of a kind they know (`tests/core/org/thread-merged-record.test.ts` runs the
-  newest release's reader on the new data). The thread it went under keeps its id (`was`, with
+  newest release's reader on the new data). Going back to the release before: with the JSON store
+  the older reader drops the record, so the thread reads as gone, as it did then; with the database
+  store (the `threads_sqlite` switch, off by default) the older reader keeps it as an ordinary
+  closed thread until its week is over, and until then an old id opens that empty closed card
+  instead of the thread it went into. No data is lost either way. The thread it went under keeps its id (`was`, with
   the ids merged into that one before, newest first, at most 20): a session, an op or a card that
   still holds the old id names the thread it is under (`threadIdNow`, read at every way in that
   takes a thread id; a thread that lives on the node wins over the pointer a moved thread left).

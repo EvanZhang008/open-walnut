@@ -12,8 +12,9 @@
  *     phone width the link, underlined at rest, is at least 44 px tall;
  *  2. a card whose summary is Walnut's stand-in: from the node's latest answer, its note goes with
  *     the experiment on (the reply is the card's text); from his ask in the node's words, it keeps
- *     "What you asked, in <node>'s words" and drops only "has not written a summary yet". Off: both
- *     notes as before.
+ *     "What you asked, in <node>'s words" and drops only "has not written a summary yet"; so does
+ *     one from the node's own post ("From <node>'s post"). Off: every note as before;
+ *  3. the merged row's \u00d7 folds it to one line like every card's, and Show brings it back.
  * The fixture is shared, so this file makes its own project and removes what it made; the two
  * experiments only choose what the page draws, so they are pinned on the page (page-flags.ts), never
  * set on the server.
@@ -28,7 +29,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const LED = `Merged rows ${STAMP}`
 const made: string[] = []
-const ids = { lead: '', target: '', merged: '', acked: '', standIn: '', answered: 'th-5e7a2d0c1b01', longTarget: '', longMerged: '' }
+const ids = { lead: '', target: '', merged: '', acked: '', standIn: '', answered: 'th-5e7a2d0c1b01', opened: 'th-5e7a2d0c1b02', longTarget: '', longMerged: '' }
 /** A target title of 110 characters, about the longest a thread's title gets. */
 const LONG_TITLE = `Replace every leaning post of the long north fence along the orchard road before the spring rains ${STAMP}`.padEnd(110, '.')
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -137,6 +138,10 @@ test.beforeAll(async ({ request }) => {
     version: 1, taskId: ids.lead, threads: [{
       id: ids.answered, title: `Compost bins ${STAMP}`, titled: true, state: 'answered', createdAt: at(400), updatedAt: at(390),
       messages: [{ id: 'tm-5e7a2d0c1b0101', at: at(400), via: 'chat', text: 'Where do the compost bins go?', answer: { at: at(390), text: 'Behind the shed, out of the wind; the two old bins are emptied first.' } }],
+    }, {
+      // One the lead opened itself, with no summary yet: its card shows the post as Walnut's stand-in.
+      id: ids.opened, title: `Mail: the nursery asks ${STAMP}`, titled: true, state: 'answered', createdAt: at(380), updatedAt: at(380), messages: [],
+      opener: { text: 'The nursery wrote: the apple saplings arrive on Thursday.', at: at(380), from: 'mail', by: `task:${ids.lead}` },
     }],
   }))
   ids.target = await his(request, `Fix the barn roof before the rain ${STAMP}`, 300)
@@ -190,6 +195,13 @@ test('a merged thread is one quiet closed line that links to the thread it went 
   await expect(page.getByTestId('org-detail')).toHaveAttribute('data-key', rowKey(LED))
   await showClosed(page)
   await expect(card(page, ids.merged).getByTestId('org-thread-closed')).toHaveText(new RegExp(`^Merged into Barn roof ${STAMP} by you`))
+
+  // Its \u00d7 folds it to one line, as every card's does; Show brings it back.
+  await card(page, ids.merged).getByTestId('org-thread-close').click()
+  await expect(card(page, ids.merged)).toHaveAttribute('data-user-folded', 'true')
+  await expect(card(page, ids.merged).getByTestId('org-thread-title')).toHaveText(`The barn roof leaks over the hay too ${STAMP}`)
+  await card(page, ids.merged).getByTestId('org-thread-show').click()
+  await expect(card(page, ids.merged).getByTestId('org-thread-merged-into')).toBeVisible()
 })
 
 test('in a 320 px pane the merged line wraps inside the pane, its link whole', async ({ page }) => {
@@ -252,7 +264,12 @@ test('at a 390 px phone width the link is underlined and at least 44 px tall to 
   expect(await link.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe('underline')
   // Nothing drawn around it: it reads as a link, not a key.
   expect(await link.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
-  expect(await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  // Its sentence fits the row, and nothing scrolls sideways (the close key's 44 px tap area, as on
+  // every card, may reach past the row's edge without drawing anything there).
+  const rowBox = (await row.boundingBox())!
+  const words = (await row.getByTestId('org-thread-closed').boundingBox())!
+  expect(words.x + words.width).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1)
+  expect(await page.evaluate(() => document.scrollingElement!.scrollWidth <= window.innerWidth)).toBe(true)
   fs.mkdirSync(SHOTS, { recursive: true })
   await page.screenshot({ path: `${SHOTS}/thread-merged-row-6-phone-390-${test.info().project.name}.png` })
 })
@@ -264,6 +281,7 @@ test('a stand-in from his latest answer has no note with the reply tag on; one f
     await openThreads(page)
     const answer = card(page, ids.answered)
     const ask = card(page, ids.standIn)
+    const post = card(page, ids.opened)
     await expect(answer.getByTestId('org-thread-reply')).toHaveAttribute('data-by', 'walnut')
     await expect(answer.getByTestId('org-thread-reply')).toContainText('Behind the shed')
     await expect(ask.getByTestId('org-thread-reply')).toHaveAttribute('data-by', 'walnut')
@@ -273,9 +291,12 @@ test('a stand-in from his latest answer has no note with the reply tag on; one f
       await expect(answer.getByTestId('org-thread-stand-in')).toHaveCount(0)
       // His ask in the node's words is no answer: where the words come from stays, the summary clause goes.
       await expect(ask.getByTestId('org-thread-stand-in')).toHaveText(/^What you asked, in .+'s words$/)
+      // The node's own post is no answer to him either: it says it is a post.
+      await expect(post.getByTestId('org-thread-stand-in')).toHaveText(/^From .+'s post$/)
     } else {
       await expect(answer.getByTestId('org-thread-stand-in')).toHaveText(new RegExp(`^From .+'s latest answer; .+ ${NOTE}$`))
       await expect(ask.getByTestId('org-thread-stand-in')).toHaveText(new RegExp(`^What you asked, in .+'s words; .+ ${NOTE}$`))
+      await expect(post.getByTestId('org-thread-stand-in')).toHaveText(new RegExp(`^From .+'s post; .+ ${NOTE}$`))
     }
     await shotOf(answer, on ? '8-answer-tag-on' : '7-answer-tag-off')
     await shotOf(ask, on ? '10-ask-tag-on' : '9-ask-tag-off')

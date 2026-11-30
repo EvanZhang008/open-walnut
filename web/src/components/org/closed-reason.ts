@@ -6,20 +6,25 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 
-/** Who made the change, as the row says it: him, Walnut's own rule, or the node (by its name). */
-export function whoDid(by: string | undefined, name: string): string {
+/** Who could have made a change on this node's threads: the node (its id and name) and the tasks the page knows. */
+export interface Writers { name: string; node?: string; tasks?: ReadonlyArray<{ id: string; title: string }> }
+
+/** Who made the change, as the row says it: him, Walnut's own rule, the node by its name, or another task by its title. */
+export function whoDid(by: string | undefined, w: Writers): string {
   if (by === 'human') return 'you';
   if (by === 'agent') return 'Walnut';
-  return name;
+  const id = by?.startsWith('task:') ? by.slice('task:'.length) : undefined;
+  if (!id || id === w.node) return w.name;
+  return w.tasks?.find((t) => t.id === id)?.title ?? 'another task';
 }
 
 /** The reason, without its time: "You acknowledged it", "Closed by Garden VP", "Dropped by Walnut", "Moved to Seeds", "Merged into \"Fence\" by you" (curly quotes). */
-export function closedReason(t: Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto'>, name: string): string {
+export function closedReason(t: Pick<OrgThread, 'closed' | 'movedTo' | 'mergedInto'>, w: Writers): string {
   const c = t.closed;
   if (!c) return '';
-  if (t.mergedInto) return `Merged into \u201c${t.mergedInto.title}\u201d by ${whoDid(t.mergedInto.by, name)}`;
+  if (t.mergedInto) return `Merged into \u201c${t.mergedInto.title}\u201d by ${whoDid(t.mergedInto.by, w)}`;
   if (t.movedTo) return `Moved to ${t.movedTo.title}`;
   // A node's own close reads Closed: Acknowledged names only the group a card waits in (tests/web/thread-state-word-guard.test.ts).
-  if (c.how === 'acked') return c.by === 'human' ? 'You acknowledged it' : `Closed by ${whoDid(c.by, name)}`;
-  return c.by === 'human' ? 'You dropped it' : `Dropped by ${whoDid(c.by, name)}`;
+  if (c.how === 'acked') return c.by === 'human' ? 'You acknowledged it' : `Closed by ${whoDid(c.by, w)}`;
+  return c.by === 'human' ? 'You dropped it' : `Dropped by ${whoDid(c.by, w)}`;
 }

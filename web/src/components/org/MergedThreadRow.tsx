@@ -3,26 +3,35 @@
  * quiet line, its title, then "Merged into" and the thread it went into as a link that opens that
  * thread where it is kept (useOpenThread, the way every link to a thread opens), who merged it and
  * when. Nothing to act on: no Acknowledge, no reply box, no Snooze, no Reopen (its messages are in
- * the thread it went into).
+ * the thread it went into). Its close key folds it to one line, as every card's does (thread-fold.tsx).
  */
 import type { OrgThread } from '@/api/org-threads';
+import { NoticeClose } from '@/components/common/NoticeClose';
 import { fullTime, timeAgo } from '@/utils/time';
 import { whoDid } from './closed-reason';
 import { useOpenThread } from './open-thread';
+import { threadBadge } from './thread-badge';
+import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 
-export function MergedThreadRow({ t, node, name, now }: { t: OrgThread; node: string | undefined; name: string; now: number }) {
+export function MergedThreadRow({ t, node, name, tasks, now, listed = true, foldable = true }: {
+  t: OrgThread; node: string | undefined; name: string; tasks: ReadonlyArray<{ id: string; title: string }>; now: number; listed?: boolean; foldable?: boolean;
+}) {
   const openThread = useOpenThread();
+  const badge = threadBadge(t, listed, now);
+  const fold = useThreadFold(t, badge.group, foldable);
+  if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} />;
   const into = t.mergedInto!;
   const where = into.task ?? node;
   return (
-    <li className="org-thread is-closed is-merged" data-testid="org-thread" data-thread-id={t.id} data-state="closed" data-merged-into={into.id}>
+    <li className={`org-thread is-closed is-merged${foldable ? ' has-close' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-state="closed" data-merged-into={into.id}>
+      {foldable && <NoticeClose onClose={fold.fold} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       <span className="org-thread-title wn-title" data-testid="org-thread-title">{t.title}</span>
       <p className="org-thread-merged" data-testid="org-thread-closed">
         Merged into{' '}
         {where
           ? <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-merged-into" title={into.taskTitle ? `On ${into.taskTitle}` : undefined} onClick={() => openThread(where, into.id)}>{into.title}</button>
           : <span data-testid="org-thread-merged-into">{into.title}</span>}
-        {' '}by {whoDid(into.by, name)}{' \u00b7 '}
+        {' '}by {whoDid(into.by, { name, node, tasks })}{' \u00b7 '}
         <span title={fullTime(into.at)}>{timeAgo(into.at, { now })}</span>
       </p>
     </li>
