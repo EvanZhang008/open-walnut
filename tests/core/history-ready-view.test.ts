@@ -19,6 +19,8 @@
  *     view from a later read (the route's full fetch) is kept by then, in memory or on disk;
  *   - firstPaintRace: a readable preview never waits for the ready view; an unreadable one waits
  *     for it, bounded by its deadline;
+ *   - readyKeysOf: one stat per session on its host, batch by batch; a fork, an ACP journal, a host
+ *     without the capability or one that failed leaves its sessions unknown, never another host's;
  *   - the `.meta` follows its view: written with it (with when its read began), removed with it,
  *     pruned with it, and a view the route kept clears a ready key the daemon gave an older one.
  */
@@ -33,7 +35,7 @@ vi.mock('../../src/constants.js', () => createMockConstants());
 
 import { WALNUT_HOME, HISTORY_CACHE_DIR } from '../../src/constants.js';
 import {
-  fetchReadyView, firstPaintRace, readyViewEligible, readyViewWithin, wireCut, HISTORY_READY_CAPABILITY,
+  fetchReadyView, firstPaintRace, readyKeysOf, readyViewEligible, readyViewWithin, wireCut, HISTORY_READY_CAPABILITY, KEYS_BATCH,
   READY_VIEW_INTERACTIVE_BUDGET_MS, READY_VIEW_BACKGROUND_BUDGET_MS, READY_MAX_ROWS_GZ_B64,
   type ReadyViewConnection, type ReadyViewFetchDeps,
 } from '../../src/core/history-ready-view.js';
@@ -127,6 +129,59 @@ describe('which sessions and which daemons', () => {
   it('wireCut carries every field the probe replays, and nothing else', () => {
     expect(wireCut({ uuid: 'u', lastUuidAtCommit: 'l', at: 'x', trailingQueueKeys: ['q'] })).toEqual({ uuid: 'u', lastUuidAtCommit: 'l', trailingQueueKeys: ['q'] });
     expect(wireCut({ uuid: 'u', lastUuidAtCommit: 'l', at: 'x' })).toEqual({ uuid: 'u', lastUuidAtCommit: 'l' });
+  });
+});
+
+describe('readyKeysOf (the transcript sweep asks it before any read)', () => {
+  const keysConn = (answer: (sids: string[]) => Record<string, string | null> | Error, caps = [HISTORY_READY_CAPABILITY]) => {
+    const batches: string[][] = [];
+    const conn: ReadyViewConnection = {
+      hasCapability: (c) => caps.includes(c),
+      send: async (cmd, params) => {
+        expect(cmd).toBe('history.readyKeys');
+        const sids = (params.items as Array<{ sid: string }>).map((i) => i.sid);
+        batches.push(sids);
+        const out = answer(sids);
+        if (out instanceof Error) throw out;
+        return { ok: true, keys: out };
+      },
+    };
+    return { conn, batches };
+  };
+  const keyed = (sids: string[]) => Object.fromEntries(sids.map((s) => [s, s === 'gone' ? null : `k-${s}`]));
+
+  it('asks each host in batches, and only native transcripts on a link with the capability', async () => {
+    const local = keysConn(keyed);
+    const dev = keysConn(keyed);
+    const old = keysConn(keyed, []);
+    const many = Array.from({ length: KEYS_BATCH + 1 }, (_, i) => record({ claudeSessionId: `l${i}` }));
+    const got = await readyKeysOf([
+      ...many,
+      record({ claudeSessionId: 'd1', host: 'dev' }),
+      record({ claudeSessionId: 'gone', host: 'dev' }),
+      record({ claudeSessionId: 'fork', forkedFromSessionId: 'l0' }),
+      record({ claudeSessionId: 'acp', engine: 'codex' } as Partial<SessionRecord>),
+      record({ claudeSessionId: 'o1', host: 'old' }),
+      record({ claudeSessionId: 'n1', host: 'nolink' }),
+    ], { deps: {
+      connectionFor: (h) => (h === '__local__' ? local.conn : h === 'dev' ? dev.conn : h === 'old' ? old.conn : null),
+      isAcpJournal: (r) => r.engine === 'codex',
+    } });
+    expect(local.batches.map((b) => b.length)).toEqual([KEYS_BATCH, 1]);
+    expect(dev.batches).toEqual([['d1', 'gone']]);
+    expect(old.batches).toEqual([]);
+    expect(got.get('l0')).toBe('k-l0');
+    expect(got.get('d1')).toBe('k-d1');
+    for (const sid of ['gone', 'fork', 'acp', 'o1', 'n1']) expect(got.has(sid)).toBe(false);
+  });
+
+  it('a host that fails leaves only its own sessions unknown', async () => {
+    const local = keysConn(keyed);
+    const dev = keysConn(() => new Error('link lost'));
+    const got = await readyKeysOf([record({ claudeSessionId: 'a' }), record({ claudeSessionId: 'b', host: 'dev' })], {
+      deps: { connectionFor: (h) => (h === 'dev' ? dev.conn : local.conn), isAcpJournal: () => false },
+    });
+    expect([...got]).toEqual([['a', 'k-a']]);
   });
 });
 

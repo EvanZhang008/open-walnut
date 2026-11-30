@@ -88,14 +88,14 @@ export interface ReadyViewFetchDeps {
 }
 
 async function defaultDeps(): Promise<ReadyViewFetchDeps> {
-  const [{ getConnectedDaemonConnection }, { rewriteHistoryRemoteImages }, { bindEchoClaims }, { getSessionByClaudeId }] = await Promise.all([
-    import('../providers/daemon-connection.js'),
+  const [{ connectionFor }, { rewriteHistoryRemoteImages }, { bindEchoClaims }, { getSessionByClaudeId }] = await Promise.all([
+    readyKeysDeps(),
     import('./session-history.js'),
     import('./echo-claims.js'),
     import('./session-tracker.js'),
   ]);
   return {
-    connectionFor: (hostKey) => getConnectedDaemonConnection(hostKey),
+    connectionFor,
     rewriteImages: rewriteHistoryRemoteImages,
     bindEchoClaims: (sid, rows) => bindEchoClaims(sid, rows),
     readCuts: async (sid) => { const r = await getSessionByClaudeId(sid); return r ? (r.inPlaceRewinds ?? []) : null; },
@@ -110,6 +110,95 @@ export function wireCut(c: NonNullable<SessionRecord['inPlaceRewinds']>[number])
 /** Can this session have a ready view at all (before asking any host)? */
 export function readyViewEligible(record: Pick<SessionRecord, 'forkedFromSessionId' | 'engine'> | null | undefined, isAcpJournal: boolean): boolean {
   return !!record && !record.forkedFromSessionId && !isAcpJournal;
+}
+
+/** Sessions one `history.readyKeys` call asks about. */
+export const KEYS_BATCH = 50;
+
+/**
+ * The key the session's host gives its ready view NOW, for a batch of sessions on one host: one
+ * stat per session there, no read and no parse (history-ready-core.ts readyViewKey: the
+ * transcript's path, size and mtime, its cuts, the parse's version and the view's shape). The
+ * same fields fetchReadyView sends, so both ask about one view. A session the host has no
+ * transcript for is null; null for the whole batch when the host did not answer.
+ */
+export async function readyKeysBatch(
+  conn: ReadyViewConnection,
+  batch: readonly SessionRecord[],
+  timeoutMs = 30_000,
+): Promise<Record<string, string | null> | null> {
+  const cutoff = legacyHintCutoff();
+  try {
+    const res = await conn.send('history.readyKeys', {
+      items: batch.map((r) => ({
+        sid: r.claudeSessionId,
+        ...(r.cwd ? { cwd: r.cwd } : {}),
+        ...(r.inPlaceRewinds?.length ? { cuts: r.inPlaceRewinds.map(wireCut) } : {}),
+        turns: readyViewTurns(r), rows: READY_VIEW_ROWS, legacyHintCutoffMs: cutoff,
+      })),
+    }, timeoutMs);
+    if (!res.ok || !res.keys || typeof res.keys !== 'object') return null;
+    return res.keys as Record<string, string | null>;
+  } catch {
+    return null; // the host went away
+  }
+}
+
+export interface ReadyKeysDeps {
+  connectionFor(hostKey: string): ReadyViewConnection | null;
+  isAcpJournal(record: SessionRecord): boolean;
+}
+
+/** The daemon pool and the engine registry: the links readyKeysOf asks, and which sessions keep an ACP journal. */
+export async function readyKeysDeps(): Promise<ReadyKeysDeps> {
+  const [{ getConnectedDaemonConnection }, { engineCaps }] = await Promise.all([
+    import('../providers/daemon-connection.js'),
+    import('./agents/engine-registry.js'),
+  ]);
+  return {
+    connectionFor: (hostKey) => getConnectedDaemonConnection(hostKey),
+    isAcpJournal: (record) => engineCaps(record.engine).historySource === 'acp-journal',
+  };
+}
+
+/**
+ * readyKeysBatch for sessions on any hosts: each host asked in batches of KEYS_BATCH over its
+ * daemon's link. A session missing from the answer is not known now (not a native transcript, no
+ * link with the capability, its host failed or has no transcript of it); a caller treats it as
+ * changed. Never throws.
+ */
+export async function readyKeysOf(
+  records: readonly SessionRecord[],
+  opts: { timeoutMs?: number; deps?: ReadyKeysDeps } = {},
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (records.length === 0) return out;
+  let deps: ReadyKeysDeps;
+  try { deps = opts.deps ?? await readyKeysDeps(); } catch { return out; }
+  const byHost = new Map<string, SessionRecord[]>();
+  for (const r of records) {
+    let acp: boolean;
+    try { acp = deps.isAcpJournal(r); } catch { continue; }
+    if (!readyViewEligible(r, acp)) continue;
+    const host = cliHostOf(r);
+    byHost.set(host, [...(byHost.get(host) ?? []), r]);
+  }
+  // Hosts side by side: one slow host never holds another's answer.
+  await Promise.all([...byHost].map(async ([host, list]) => {
+    let conn: ReadyViewConnection | null;
+    try { conn = deps.connectionFor(host); } catch { return; }
+    if (!conn || !conn.hasCapability(HISTORY_READY_CAPABILITY)) return;
+    for (let i = 0; i < list.length; i += KEYS_BATCH) {
+      const batch = list.slice(i, i + KEYS_BATCH);
+      const keys = await readyKeysBatch(conn, batch, opts.timeoutMs);
+      if (!keys) return;
+      for (const r of batch) {
+        const key = keys[r.claudeSessionId];
+        if (typeof key === 'string' && key) out.set(r.claudeSessionId, key);
+      }
+    }
+  }));
+  return out;
 }
 
 /** Gunzip with a hard cap on what comes out: a broken or hostile answer never decodes past it. */

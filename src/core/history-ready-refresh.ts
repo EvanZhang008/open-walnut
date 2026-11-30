@@ -23,9 +23,8 @@ import { bus, EventNames } from './event-bus.js';
 import { log } from '../logging/index.js';
 import { memoryPressureShedding } from './memory-pressure.js';
 import type { SessionRecord } from './types.js';
-import { fetchReadyView, HISTORY_READY_CAPABILITY, READY_VIEW_ROWS, readyViewEligible, readyViewTurns, wireCut, type ReadyViewConnection } from './history-ready-view.js';
+import { fetchReadyView, HISTORY_READY_CAPABILITY, KEYS_BATCH, readyKeysBatch, readyKeysDeps, readyViewEligible, type ReadyViewConnection } from './history-ready-view.js';
 import { readHistoryViewMeta, VIEW_MAX_AGE_MS, type HistoryViewMeta } from './history-view-snapshot.js';
-import { legacyHintCutoff } from './sessions/legacy-hint-lines.js';
 import { waitForHostOpens } from './host-open-hold.js';
 import { cliHostOf } from './sessions/session-row-owner.js';
 
@@ -37,7 +36,7 @@ export const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
  * page first). The pass fetches only views that are missing or changed.
  */
 export const REMOTE_WINDOW_MS = VIEW_MAX_AGE_MS;
-export const KEYS_BATCH = 50;
+export { KEYS_BATCH };
 
 interface RefreshItem {
   sessionId: string;
@@ -163,25 +162,10 @@ export class HistoryReadyRefresher {
       const since = new Date(this.o.now() - windowMs).toISOString();
       const records = (await this.o.listRecentOnHost(hostKey, since))
         .filter((r) => readyViewEligible(r, this.o.isAcpJournal(r)));
-      const cutoff = legacyHintCutoff();
       for (let i = 0; i < records.length && !this.stopped; i += this.o.keysBatch) {
         const batch = records.slice(i, i + this.o.keysBatch);
-        let keys: Record<string, string | null>;
-        try {
-          const res = await conn.send('history.readyKeys', {
-            items: batch.map((r) => ({
-              sid: r.claudeSessionId,
-              ...(r.cwd ? { cwd: r.cwd } : {}),
-              // The same cut fields fetchReadyView sends, so both ask about one view.
-              ...(r.inPlaceRewinds?.length ? { cuts: r.inPlaceRewinds.map(wireCut) } : {}),
-              turns: readyViewTurns(r), rows: READY_VIEW_ROWS, legacyHintCutoffMs: cutoff,
-            })),
-          }, 30_000);
-          if (!res.ok || !res.keys || typeof res.keys !== 'object') break;
-          keys = res.keys as Record<string, string | null>;
-        } catch {
-          break; // the host went away again: the next connect starts over
-        }
+        const keys = await readyKeysBatch(conn, batch);
+        if (!keys) break; // the host went away again: the next connect starts over
         for (const r of batch) {
           const key = keys[r.claudeSessionId];
           if (!key) continue; // no transcript here (moved, offloaded)
@@ -264,14 +248,11 @@ function defaultSubscribeHosts(onHost: (hostKey: string) => void): () => void {
   return () => { cancelled = true; unsub?.(); };
 }
 
-/** The production refresher, wired to the daemon pool and the engine registry. */
+/** The production refresher, wired to the daemon pool and the engine registry (the keys' own wiring). */
 export async function startHistoryReadyRefresher(): Promise<HistoryReadyRefresher> {
-  const [{ getConnectedDaemonConnection }, { engineCaps }] = await Promise.all([
-    import('../providers/daemon-connection.js'),
-    import('./agents/engine-registry.js'),
-  ]);
-  connectionLookup = (hostKey) => getConnectedDaemonConnection(hostKey);
-  acpCheck = (record) => engineCaps(record.engine).historySource === 'acp-journal';
+  const deps = await readyKeysDeps();
+  connectionLookup = deps.connectionFor;
+  acpCheck = deps.isAcpJournal;
   const refresher = new HistoryReadyRefresher();
   refresher.start();
   return refresher;

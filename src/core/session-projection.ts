@@ -91,7 +91,7 @@ import { cliAddedOf, walnutAddedOf, type CliAddedItem, type WalnutAddedItem } fr
 import { InjectedLines } from './sessions/transcript-injected.js'
 import { sendTargetRefs } from '../lib/send-targets.js'
 import { cutEnd } from './text-cut.js'
-import { archiveHeadOf, noteTailWritten, tailDigest, tailUnchanged, type ArchiveHead } from './transcript-export-memo.js'
+import { archiveHeadOf, noteTailWritten, saveTranscriptExportMemo, sourceUnchanged, tailDigest, tailSourcesOf, tailUnchanged, type ArchiveHead } from './transcript-export-memo.js'
 import type { ReplyThread } from './org/reply-thread.js'
 
 /** LEGACY git-synced paths — dual-written while `sync.legacy_projection_files`
@@ -1206,6 +1206,11 @@ export async function exportSessionTranscripts(): Promise<number> {
     }
     staleStopped.sort((a, b) => b.at.localeCompare(a.at))
     for (const s of staleStopped.slice(0, REFREEZE_PER_SWEEP)) refreezeAllowed.add(s.id)
+    // What each alive tail is built from, asked of the hosts before any read (one stat per
+    // session there): a tail whose source has not moved since its save is not read at all
+    // (transcript-export-memo.ts sourceUnchanged). Taken before the reads, so a change during
+    // the pass reads as a change next pass.
+    const sources = await tailSourcesOf(projection.sessions.filter((s) => s.process_status === 'running' || s.process_status === 'idle'))
     for (const s of projection.sessions) {
       const alive = s.process_status === 'running' || s.process_status === 'idle'
       if (!alive) {
@@ -1247,6 +1252,8 @@ export async function exportSessionTranscripts(): Promise<number> {
         }
         /* absent everywhere — freeze the final tail below (once) */
       }
+      const source = alive ? sources.get(s.id) : undefined
+      if (source !== undefined && await sourceUnchanged(s.id, source)) continue
       try {
         const transcript = await buildSessionTranscript(s.id)
         // A live session's empty build never replaces a saved copy with rows in it: the
@@ -1261,9 +1268,9 @@ export async function exportSessionTranscripts(): Promise<number> {
         // The same tail as this process last saved: no write and no push, but a
         // save at least every UNCHANGED_TAIL_REWRITE_MS keeps the copy's age honest.
         const digest = tailDigest(transcript)
-        if (await tailUnchanged(s.id, digest)) continue
+        if (await tailUnchanged(s.id, digest, Date.now(), source)) continue
         await writeTranscriptCache(s.id, transcript)
-        await noteTailWritten(s.id, digest)
+        await noteTailWritten(s.id, digest, Date.now(), source)
         if (legacy) await writeJsonFile(path.join(SESSION_TRANSCRIPTS_DIR, `${s.id}.json`), transcript)
         pushProjectionToCloud('transcript-upsert', { sid: s.id, data: transcript })
         exported++
@@ -1272,6 +1279,7 @@ export async function exportSessionTranscripts(): Promise<number> {
         log.session.debug('transcript export skipped', { sessionId: s.id, error: String(err) })
       }
     }
+    await saveTranscriptExportMemo()
     return exported
   } finally {
     transcriptSweepRunning = false

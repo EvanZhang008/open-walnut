@@ -176,7 +176,7 @@ const ACP_BRANCH_FILES: Record<string, { reads: true } | { reads: false; why: st
   'src/core/sessions/engine-switch-context.ts': { reads: true },
   'src/core/sessions/session-lifecycle.ts': { reads: true },
   'src/web/routes/sessions.ts': { reads: true },
-  'src/core/history-ready-refresh.ts': { reads: false, why: 'keeps ACP sessions out of the daemon\'s view refresh' },
+  'src/core/history-ready-view.ts': { reads: false, why: 'keeps ACP sessions out of the daemon\'s view keys (the view refresh, the transcript sweep)' },
   'src/core/sessions/history-not-written.ts': { reads: false, why: 'an ACP session is never "not written yet"; answers false before any read' },
   'src/core/sessions/session-find.ts': { reads: false, why: 'an ACP journal has no older pages; the history it searches came from the routed reader' },
   'src/core/sessions/history-unavailable.ts': { reads: false, why: 'the wording of an unavailable history' },

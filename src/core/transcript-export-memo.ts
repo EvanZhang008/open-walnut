@@ -10,9 +10,20 @@
  *
  * Both are kept by the saved file's stamp (inode, size, mtime): a file anyone else rewrote or
  * removed reads as changed, so nothing here can hide a write it did not make.
+ *
+ * 2026-11-30, the same data: the pass still READ every alive session's transcript each minute to
+ * learn that nothing had changed (96 alive, 70 of them quiet for over an hour). A remote one is a
+ * host answer of about 1 MB of parsed rows each time its kept copy had been pushed out of the
+ * shared history budget: about 320 such answers in a server's first 10 minutes, the garbage that
+ * grew the heap from 0.9 to 2 GB. So a pass first asks each host for its transcripts' keys (one
+ * stat per session there, history-ready-view.ts readyKeysOf) and builds only the tails whose key
+ * or row moved since their save (tailSourcesOf, sourceUnchanged). What a save was built from
+ * survives a restart (the memo file), so the first pass after a deploy reads only what moved too.
  */
 import { createHash } from 'node:crypto'
 import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { WALNUT_HOME } from '../constants.js'
 import { transcriptCachePath } from './projection-cache.js'
 
 /** An alive session whose tail is unchanged is still rewritten this often, so its saved copy's
@@ -63,7 +74,36 @@ export async function archiveHeadOf(
   return head
 }
 
-const written = new Map<string, { digest: string; stamp: string; at: number }>()
+interface WrittenTail {
+  digest: string
+  /** The saved file's stamp right after this process saved it. */
+  stamp: string
+  at: number
+  /** What the tail was built from (tailSourcesOf), once a second build confirmed it. */
+  builtFrom?: string
+}
+const written = new Map<string, WrittenTail>()
+/**
+ * A source seen by one build and not yet by a second. A build may join a read that began before
+ * its source was asked for (session-history.ts shares an in-flight read), so the first build from
+ * a new source may hold older content: only a second build from the same source, a pass later,
+ * lets the passes after it skip the read. One extra read per change, never a stale skip.
+ */
+const unconfirmed = new Map<string, string>()
+
+/** Record that a build from `source` made `kept`: its source is trusted only on the second build. */
+function noteBuiltFrom(sessionId: string, kept: WrittenTail, source: string | undefined): void {
+  if (source === undefined) return
+  if (kept.builtFrom === source) return
+  if (unconfirmed.get(sessionId) === source) {
+    unconfirmed.delete(sessionId)
+    kept.builtFrom = source
+  } else {
+    bounded(unconfirmed, sessionId, source)
+    delete kept.builtFrom
+  }
+  dirty = true
+}
 
 /** The content of a tail without its export time. */
 export function tailDigest(t: { truncated: boolean; sinceReached?: boolean; messages: unknown[] }): string {
@@ -74,22 +114,141 @@ export function tailDigest(t: { truncated: boolean; sinceReached?: boolean; mess
 
 /** True when the tail this pass built is the one this process last saved, the file is still
  *  that save, and the save is younger than UNCHANGED_TAIL_REWRITE_MS. */
-export async function tailUnchanged(sessionId: string, digest: string, now = Date.now()): Promise<boolean> {
+export async function tailUnchanged(sessionId: string, digest: string, now = Date.now(), source?: string): Promise<boolean> {
+  await loadWritten()
   const kept = written.get(sessionId)
   if (!kept || kept.digest !== digest || now - kept.at >= UNCHANGED_TAIL_REWRITE_MS) return false
-  return (await stampOf(sessionId)) === kept.stamp
+  if ((await stampOf(sessionId)) !== kept.stamp) return false
+  // The same tail from this source: once confirmed, the next pass may skip the read (sourceUnchanged).
+  noteBuiltFrom(sessionId, kept, source)
+  return true
 }
 
-/** After a save of the tail with `digest`. */
-export async function noteTailWritten(sessionId: string, digest: string, now = Date.now()): Promise<void> {
+/** After a save of the tail with `digest`, built from `source` (tailSourcesOf) when known. */
+export async function noteTailWritten(sessionId: string, digest: string, now = Date.now(), source?: string): Promise<void> {
+  await loadWritten()
   const stamp = await stampOf(sessionId)
+  dirty = true
   if (stamp === null) { written.delete(sessionId); return }
-  bounded(written, sessionId, { digest, stamp, at: now })
+  const prior = written.get(sessionId)?.builtFrom
+  const kept: WrittenTail = { digest, stamp, at: now, ...(prior !== undefined ? { builtFrom: prior } : {}) }
+  bounded(written, sessionId, kept)
+  noteBuiltFrom(sessionId, kept, source)
   // The sweep's own write: the head it would parse next is this content's.
   heads.delete(sessionId)
 }
 
-export function _resetTranscriptExportMemoForTesting(): void {
+/**
+ * True when the session's saved tail was built from `source` (its transcript's key on its host
+ * and its row, unchanged since), the file is still that save, and the save is younger than
+ * UNCHANGED_TAIL_REWRITE_MS: the pass needs no read of the transcript at all. Past that age the
+ * pass builds the tail as before, which also catches what a tail holds beyond the transcript
+ * (the reply threads, who sent a row) within that interval.
+ */
+export async function sourceUnchanged(sessionId: string, source: string, now = Date.now()): Promise<boolean> {
+  await loadWritten()
+  const kept = written.get(sessionId)
+  if (!kept || kept.builtFrom !== source || now - kept.at >= UNCHANGED_TAIL_REWRITE_MS) return false
+  return (await stampOf(sessionId)) === kept.stamp
+}
+
+/** Bump when buildSessionTranscript or tailDigest changes what a tail holds: a restart then rebuilds every tail at once. */
+const TAIL_BUILDER_VERSION = 1
+
+/** The projection row of an alive session, as far as a tail's source goes. */
+export interface TailSourceRow {
+  id: string
+  last_active_at?: string
+  process_status?: string
+  message_count?: number
+}
+
+/** Each session's transcript key on its host (history-ready-view.ts readyKeysOf); absent when not known. */
+type SourceKeys = (sessionIds: string[]) => Promise<Map<string, string>>
+
+async function hostSourceKeys(sessionIds: string[]): Promise<Map<string, string>> {
+  const [{ getSessionByClaudeId }, { readyKeysOf }] = await Promise.all([import('./session-tracker.js'), import('./history-ready-view.js')])
+  const records = (await Promise.all(sessionIds.map((id) => getSessionByClaudeId(id).catch(() => null))))
+    .filter((r): r is NonNullable<typeof r> => !!r)
+  // A host slower than this leaves its sessions unknown for this pass: they are read as before.
+  return readyKeysOf(records, { timeoutMs: 5_000 })
+}
+let sourceKeys: SourceKeys = hostSourceKeys
+
+/**
+ * What each alive session's tail would be built from, as one string a pass compares with the one
+ * its save was built from: the transcript's key on its host (path, size, mtime, cuts) and the
+ * row's activity. A session without a key this pass (no link with the capability, not a native
+ * transcript, the host did not answer) is absent, and the pass reads it as before. Never throws.
+ */
+export async function tailSourcesOf(rows: readonly TailSourceRow[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  if (rows.length === 0) return out
+  let keys: Map<string, string>
+  try { keys = await sourceKeys(rows.map((r) => r.id)) } catch { return out }
+  for (const r of rows) {
+    const key = keys.get(r.id)
+    if (key) out.set(r.id, [TAIL_BUILDER_VERSION, key, r.last_active_at ?? '', r.process_status ?? '', r.message_count ?? ''].join('\u0000'))
+  }
+  return out
+}
+
+// ── The saves survive a restart (a deploy restarts the server about every 20 minutes) ──
+
+const memoFile = (): string => path.join(WALNUT_HOME, 'cache', 'transcript-export-memo.json')
+let loaded: Promise<void> | null = null
+let dirty = false
+
+function loadWritten(): Promise<void> {
+  loaded ??= (async () => {
+    try {
+      const raw = JSON.parse(await fsp.readFile(memoFile(), 'utf8')) as { tails?: Record<string, Partial<WrittenTail>> }
+      for (const [sid, t] of Object.entries(raw?.tails ?? {})) {
+        if (written.has(sid) || typeof t?.digest !== 'string' || typeof t.stamp !== 'string' || typeof t.at !== 'number') continue
+        written.set(sid, { digest: t.digest, stamp: t.stamp, at: t.at, ...(typeof t.builtFrom === 'string' ? { builtFrom: t.builtFrom } : {}) })
+      }
+    } catch { /* none yet, or unreadable: every tail is built once */ }
+  })()
+  return loaded
+}
+
+/**
+ * Write what the saves were built from, after a pass that changed it. Only the saves young enough
+ * to be skipped (UNCHANGED_TAIL_REWRITE_MS) go: an older one is built again anyway. Never throws.
+ */
+export async function saveTranscriptExportMemo(now = Date.now()): Promise<void> {
+  if (!dirty) return
+  dirty = false
+  const tails: Record<string, WrittenTail> = {}
+  for (const [sid, t] of written) if (now - t.at < UNCHANGED_TAIL_REWRITE_MS) tails[sid] = t
+  const file = memoFile()
+  const tmp = `${file}.${process.pid}.tmp`
+  try {
+    await fsp.mkdir(path.dirname(file), { recursive: true })
+    await fsp.writeFile(tmp, JSON.stringify({ version: 1, tails }), { mode: 0o600 })
+    await fsp.rename(tmp, file)
+  } catch {
+    await fsp.unlink(tmp).catch(() => {})
+    dirty = true // the next pass tries again
+  }
+}
+
+/** Tests: the keys a pass gets from the hosts (null: the hosts again). */
+export function _setTailSourceKeysForTesting(fn: SourceKeys | null): void {
+  sourceKeys = fn ?? hostSourceKeys
+}
+
+/** Tests: what a restart keeps (the memo file) and forgets (everything in memory). */
+export function _restartTranscriptExportMemoForTesting(): void {
   heads.clear()
   written.clear()
+  unconfirmed.clear()
+  loaded = null
+  dirty = false
+}
+
+export async function _resetTranscriptExportMemoForTesting(): Promise<void> {
+  _restartTranscriptExportMemoForTesting()
+  sourceKeys = hostSourceKeys
+  await fsp.rm(memoFile(), { force: true })
 }

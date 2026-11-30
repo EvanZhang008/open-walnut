@@ -69,6 +69,7 @@ const CACHE_ENTRIES: readonly HomeEntry[] = [
   rebuild('cache.session-costs', 'cache/session-costs.json', 'file', 'Each session\'s last cost report; lost, the first cost read after a restart reads the transcript again'),
   rebuild('cache.history-dead-sets', 'cache/history-dead-sets.json', 'file', 'Which lines of rewound transcripts too big to read whole are abandoned; lost, the first read after a restart asks the host again'),
   rebuild('cache.history-tail-windows', 'cache/history-tail-windows', 'dir', 'Tail windows of remote sessions\' transcripts; lost, the first read after a restart moves the whole window again'),
+  rebuild('cache.transcript-export-memo', 'cache/transcript-export-memo.json', 'file', 'What each saved transcript tail was built from (its host key and row); lost, the next sweep rebuilds every alive tail once'),
   rebuild('cache.attachment-hashes', 'cache/attachment-hashes.json', 'file', 'File hashes of the notes\' pictures and files the attachments copy sends; lost, it hashes them all once'),
   rebuild('cache.projections', 'cache/projections', 'dir', 'Session and task list snapshots'),
   rebuild('cache.transcripts', 'cache/transcripts', 'dir', 'Transcript tails'),
