@@ -58,6 +58,8 @@ export interface PluginBackendReport {
   wroteSecret?: true
   /** It signs in on that machine alone (`own` mode): no handed-over copy exists anywhere. */
   own?: true
+  /** It does not run there for a reason that does not pass by itself (its code is not there, it did not load). */
+  blocked?: true
   /** When it was loaded there (live only): the leader forwards its tools again after a new load. */
   loadedAt?: string
 }
@@ -283,7 +285,7 @@ export function backendsOwnPlacedOn(hostKey: string, o: Parameters<typeof placed
 export interface BackendHostView {
   phase: string
   program?: string
-  server?: { pluginBackends?: unknown } | null
+  server?: { pluginBackends?: unknown; installedPlugins?: unknown } | null
   /** When its replica last reported (ms since the epoch). */
   lastReportAt?: number
 }
@@ -311,6 +313,27 @@ export function backendReportStands(view: BackendHostView | undefined, now: numb
   if (view.phase === 'running') return true
   if (view.phase !== 'checking' && view.phase !== 'starting') return false
   return typeof view.lastReportAt === 'number' && now - view.lastReportAt <= BACKEND_REPORT_FRESH_MS
+}
+
+/**
+ * Whether the machine `view` is of holds an installed plugin's code: false when its replica said which
+ * installed plugins it holds and this one is not among them, true when it is, null when it did not say
+ * (an older replica, or one that was not asked yet: read as unknown, never as missing).
+ */
+export function codeHeldOn(view: BackendHostView | undefined, pluginId: string, now: number = Date.now()): boolean | null {
+  if (!view || view.program !== 'replica' || !backendReportStands(view, now)) return null
+  const held = view.server?.installedPlugins
+  return Array.isArray(held) ? held.includes(pluginId) : null
+}
+
+/** The words for a plugin whose code a machine does not hold. */
+export function codeMissingWords(hostLabel: string): string {
+  return `Its code is not on ${hostLabel}`
+}
+
+/** The refusal of a pick whose machine does not hold the plugin's code: nothing is copied, nothing stops. */
+export function codeMissingRefusal(pluginName: string, hostLabel: string): string {
+  return `${pluginName} cannot run on ${hostLabel}. ${codeMissingWords(hostLabel)}. Nothing was copied, and nothing was stopped.`
 }
 
 /**

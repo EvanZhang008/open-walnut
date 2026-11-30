@@ -5,9 +5,10 @@
  * (backend-runner.ts) asks `gate` for the placements it may act on now, and `stepOf` for what a
  * plugin waits for.
  */
-import { BACKEND_REPORT_FRESH_MS, backendReportStands, type BackendHostView } from './backend-placement.js'
+import { BACKEND_REPORT_FRESH_MS, backendReportStands, codeHeldOn, codeMissingWords, type BackendHostView, type PluginBackendReport } from './backend-placement.js'
+import { INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS } from '../../lib/plugin-backend-names.js'
 import { backendRecordOf } from './backend-record.js'
-import { handoverStep, stopConfirmed, type HandoverStep } from './backend-handover.js'
+import { LEASE_WORDS, handoverStep, stopConfirmed, type HandoverStep } from './backend-handover.js'
 
 /** A host's view that is a fresh report of its replica (whatever it says of each plugin). */
 export function reported(view: BackendHostView | undefined, now: number): boolean {
@@ -44,6 +45,22 @@ export function createHandoverGate(d: HandoverGateDeps) {
   const asking = new Set<string>()
   /** What a wait last said, so a log line is written when it changes and not at every look. */
   const waitSaid = new Map<string, string>()
+  /**
+   * An installed plugin picked on a machine that cannot run it: its report says it will not load there
+   * (code missing, a load error), or the machine did not answer for the lease. It runs here instead,
+   * after that machine confirms it stopped (or the lease says it did), until the plugin is picked again
+   * (another machine, or `retry`), its code appears there, or this server restarts.
+   */
+  const fellBack = new Map<string, { host: string; why: string; code: boolean }>()
+  /** Since when a machine has had no standing report of its replica (the leader's clock). */
+  const silentSince = new Map<string, number>()
+  const leaseMs = INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS
+  function watch(host: string): void {
+    if (reported(d.view(host), d.now())) silentSince.delete(host)
+    else if (!silentSince.has(host)) silentSince.set(host, d.now())
+  }
+  /** The machine has been silent for the lease and the margin: whatever it ran there has stopped itself. */
+  const leaseOver = (host: string): boolean => { const at = silentSince.get(host); return at !== undefined && d.now() - at >= leaseMs }
 
   return {
     /** A host's spec now names `named` (it named `before`). */
@@ -78,18 +95,38 @@ export function createHandoverGate(d: HandoverGateDeps) {
       const out = new Map(raw)
       for (const id of new Set([...raw.keys(), ...told.keys()])) {
         if (!d.strict(id)) continue
-        const target = raw.get(id) ?? null
-        if (!toldSeeded.has(id)) {
-          toldSeeded.add(id)
-          // After a restart: the machine its record says ran it may still run it.
-          const ran = backendRecordOf(id, d.home)?.host
-          if (ran && ran !== '__local__') told.set(id, (told.get(id) ?? new Set()).add(ran))
+        let target = raw.get(id) ?? null
+        if (target) watch(target)
+        // Picked on a machine that cannot run it: the pick stays, and it runs here meanwhile.
+        const fell = fellBack.get(id)
+        if (fell && (target !== fell.host || (fell.code && codeHeldOn(d.view(fell.host), id, d.now()) === true))) fellBack.delete(id)
+        else if (fell) { target = null; out.delete(id) }
+        else if (target) {
+          const view = d.view(target)
+          const entry = (view?.server?.pluginBackends as Record<string, PluginBackendReport | undefined> | undefined)?.[id]
+          const label = d.labelOf?.(target) ?? target
+          const named = d.specNamed(target).split(',').includes(id)
+          if (reported(view, d.now()) && named && entry?.state === 'not-loaded' && entry.blocked) {
+            const code = codeHeldOn(view, id, d.now()) === false || /code is not installed/.test(entry.why ?? '')
+            const why = code ? codeMissingWords(label) : `${label} could not load it${entry.why ? `: ${entry.why.replace(/\.$/, '')}` : ''}`
+            fellBack.set(id, { host: target, why, code })
+            d.log?.('info', 'plugin backend: a machine cannot run the plugin, it runs here instead', { pluginId: id, host: target, why })
+          } else if (leaseOver(target)) {
+            const why = `${label} did not answer for ${LEASE_WORDS}`
+            fellBack.set(id, { host: target, why, code: false })
+            d.log?.('info', 'plugin backend: a machine did not answer for the lease, the plugin runs here instead', { pluginId: id, host: target })
+          }
+          if (fellBack.has(id)) { target = null; out.delete(id) }
         }
         const unconfirmed: Array<{ host: string; label: string }> = []
         for (const host of [...(told.get(id) ?? [])]) {
           if (host === target) continue
           const key = `${host}\0${id}`
+          watch(host)
           if (stopConfirmed(d.view(host), id, droppedAt.get(key), (v) => reported(v, d.now()))) { told.get(id)!.delete(host); continue }
+          // Out of reach for the lease and the margin: it stopped the plugin by itself (replica/plugin-backends.ts), and a
+          // machine that comes back finds its spec no longer names it.
+          if (leaseOver(host)) { told.get(id)!.delete(host); d.log?.('info', 'plugin backend: a machine did not answer for the lease, its plugin counts as stopped', { pluginId: id, host }); continue }
           // Told once (before a restart), and its spec was never dropped by this runner: send it again
           // (it no longer names the plugin), and a report after that confirms.
           if (!droppedAt.has(key) && !asking.has(key) && d.respec && !d.specNamed(host).split(',').includes(id)) {
@@ -113,6 +150,9 @@ export function createHandoverGate(d: HandoverGateDeps) {
 
     /** Whether any handover waits for a machine (as of the last `gate`). */
     pending: (): boolean => [...handover.values()].some((step) => !step.may),
+    fellBack: (id: string): { host: string; why: string } | null => { const f = fellBack.get(id); return f ? { host: f.host, why: f.why } : null },
+    /** The plugin is picked again: it is tried on its machine once more. */
+    retry: (id: string): void => { fellBack.delete(id) },
     stepOf: (id: string): HandoverState | undefined => handover.get(id),
     ids: (): string[] => [...handover.keys()],
     /** Whether `hostKey`'s spec may name `pluginId` now. */
@@ -130,7 +170,8 @@ export function createHandoverGate(d: HandoverGateDeps) {
       if (reported(view, d.now()) && !Array.isArray(applied) && at !== undefined && d.now() - at > BACKEND_REPORT_FRESH_MS) {
         return `Placed on ${label}, but Walnut there is too old to run a plugin with its own sign-in: update Walnut on ${label}. It is not run here meanwhile (nothing counts what it sends).`
       }
-      return `Placed on ${label}: it waits for that machine to start it, and is not run here meanwhile (nothing counts what it sends).`
+      return `Placed on ${label}: it waits for that machine to start it, and is not run here meanwhile (nothing counts what it sends). If ${label} does not answer, it runs here after at most ${LEASE_WORDS}.`
     },
   }
 }
+

@@ -13,6 +13,10 @@
  * plugin-backends.ts) no longer holds it and whose entry for it, if any, is not live.
  */
 import type { BackendHostView } from './backend-placement.js'
+import { INSTALLED_PLUGIN_LEASE_MS, INSTALLED_PLUGIN_LEASE_SLACK_MS } from '../../lib/plugin-backend-names.js'
+
+/** The longest wait for a machine that does not answer (its lease and the leader's margin), in words. */
+export const LEASE_WORDS = `${Math.ceil((INSTALLED_PLUGIN_LEASE_MS + INSTALLED_PLUGIN_LEASE_SLACK_MS) / 60_000)} minutes`
 
 /** Where a handover stands, and what the runner does next. */
 export interface HandoverStep {
@@ -38,10 +42,10 @@ export interface HandoverInput {
 export function handoverStep(o: HandoverInput): HandoverStep {
   if (o.target === null) {
     if (o.unconfirmed.length === 0) return { may: true, stopLeader: false, why: '' }
-    return { may: false, stopLeader: false, why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there: Walnut never runs it on two machines at once.` }
+    return { may: false, stopLeader: false, why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there (at most ${LEASE_WORDS} if it does not answer): Walnut never runs it on two machines at once.` }
   }
   if (!o.leaderStopped) return { may: false, stopLeader: true, why: `It is stopping here first, then starts on ${o.targetLabel ?? o.target}: Walnut never runs it on two machines at once.` }
-  if (o.unconfirmed.length > 0) return { may: false, stopLeader: false, why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there, then starts on ${o.targetLabel ?? o.target}.` }
+  if (o.unconfirmed.length > 0) return { may: false, stopLeader: false, why: `It waits for ${listOf(o.unconfirmed.map((u) => u.label))} to confirm it stopped there, then starts on ${o.targetLabel ?? o.target} (at most ${LEASE_WORDS} if it does not answer).` }
   return { may: true, stopLeader: false, why: '' }
 }
 

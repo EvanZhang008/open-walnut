@@ -253,6 +253,39 @@ describe('the Runs on row', () => {
     for (const line of lines) expect(line.length, line).toBeLessThanOrEqual(120)
   })
 
+  // An installed plugin must never end up running nowhere: a machine whose replica says it does not hold
+  // the plugin's code is greyed with why, and a pick that still cannot run says it runs here and why.
+  describe('an installed plugin whose code a machine does not hold', () => {
+    const acme = { ...imap, id: 'acme-relay', name: 'Acme Relay' }
+    const base = (over: Partial<RunsOnInput> = {}) => input({ plugin: acme, strict: true, formerLeader: null, placedOn: null, automaticOn: null, ...over })
+
+    it('greys that machine in the menu with the reason, and leaves the others and an unknown one pickable', () => {
+      const v = runsOnView(base({ codeMissing: ['home-mac'] }))
+      expect(option(v, 'home-mac')).toMatchObject({ enabled: false, detail: 'macOS: Its code is not on Home Mac' })
+      expect(option(v, 'home-pc').enabled).toBe(true)
+      // An older replica that did not say is not listed: pick accepted as today.
+      expect(option(runsOnView(base()), 'home-mac').enabled).toBe(true)
+    })
+
+    it('without the experiment, or for a plugin with no backend to place, nothing is greyed', () => {
+      expect(option(runsOnView(base({ codeMissing: ['home-mac'], experimentOn: false })), 'home-mac').detail).not.toMatch(/code is not on/)
+    })
+
+    it('a pick already made on a machine whose code is gone says so and asks for another machine', () => {
+      const v = runsOnView(base({ chosen: 'home-mac', codeMissing: ['home-mac'] }))
+      expect(v.help.text).toBe('Set to run on Home Mac, but its code is not on Home Mac: choose another machine.')
+    })
+
+    it('picked on a machine that cannot run it, it runs here: the row says why and how to try again, in one short line', () => {
+      for (const why of ['Its code is not on Home Mac', 'Home Mac did not answer for 2 minutes', 'Home Mac could not load it: syntax error']) {
+        const v = runsOnView(base({ chosen: 'home-mac', placedOn: 'home-mac', liveThere: false, reportStands: true, runsHereNow: true, fellBack: { host: 'home-mac', why } }))
+        expect(v.help.text).toBe(`Set to run on Home Mac, but it runs here: ${why}. Pick it again to try Home Mac once more.`)
+        expect(v.help.tone).toBe('warning')
+        expect(v.away).toBeNull()
+      }
+    })
+  })
+
   it('a plugin with no backend and no jobs has no row', () => {
     expect(runsOnView(input({ plugin: { ...imap, hasBackend: false } })).applies).toBe(false)
   })

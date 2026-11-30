@@ -68,6 +68,7 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     runsOnHosts(), runner.whereBackendRuns(pluginId, { formerLeader: former }), runner.automaticBackendHosts(config as BackendPlacementConfig, former),
   ])
   const placedOn = where.placedOn
+  const strict = loader.pluginBackendHandoverStrict(registry, pluginId)
   const view = placedOn ? hostServer.peekHostServerViews().find((v) => v.hostKey === placedOn) : undefined
   const report = view?.server?.pluginBackends?.[pluginId]
   const now = placedOn ? placedNowOf(view, pluginId) : null
@@ -81,7 +82,8 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     refusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'home'),
     ownRefusal: loader.pluginBackendPlacementRefusal(registry, pluginId, 'own'),
     ...(where.own ? { placedOwn: true } : {}),
-    ...(loader.pluginBackendHandoverStrict(registry, pluginId) ? { strict: true } : {}),
+    ...(strict ? { strict: true } : {}),
+    ...(strict ? await codeGapOf(pluginId, hostServer) : {}),
     placedOn,
     automaticOn: automatic.get(pluginId) ?? null,
     liveThere: !!placedOn && where.runsOn === placedOn,
@@ -91,6 +93,30 @@ export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | nul
     // Whether this server runs it now (its lifecycle); the view says whether that does its work here.
     runsHereNow: record.state === 'active',
   }
+}
+
+/**
+ * For an installed plugin: the machines whose replica said it does not hold the plugin's code, and the
+ * pick that fell back to this machine (backend-handover-gate.ts). Read from the host-server views and the
+ * runner's own state: nothing is dialled, and a machine that did not say is never listed (unknown).
+ */
+async function codeGapOf(pluginId: string, hostServer: typeof import('../../core/host-server/index.js')): Promise<Pick<RunsOnInput, 'codeMissing' | 'fellBack'>> {
+  const [{ codeHeldOn }, { pluginBackendFellBack }] = await Promise.all([
+    import('../../core/plugins/backend-placement.js'), import('../../core/plugins/backend-elsewhere.js'),
+  ])
+  const missing = hostServer.peekHostServerViews().filter((v) => codeHeldOn(v, pluginId) === false).map((v) => v.hostKey)
+  const fell = pluginBackendFellBack(pluginId)
+  return { ...(missing.length ? { codeMissing: missing } : {}), ...(fell ? { fellBack: fell } : {}) }
+}
+
+/** Whether `host`'s replica said it does not hold installed plugin `pluginId`'s code (never a guess). */
+export async function codeMissingOn(pluginId: string, host: string): Promise<boolean> {
+  const [loader, { registry }, { codeHeldOn }, hostServer] = await Promise.all([
+    import('../../core/integration-loader.js'), import('../../core/integration-registry.js'),
+    import('../../core/plugins/backend-placement.js'), import('../../core/host-server/index.js'),
+  ])
+  if (!loader.pluginBackendHandoverStrict(registry, pluginId)) return false
+  return codeHeldOn(hostServer.peekHostServerViews().find((v) => v.hostKey === host), pluginId) === false
 }
 
 /**

@@ -5,18 +5,11 @@
  * counts every send through the leader's ledger and may overlap for a moment, as before. Fake hosts,
  * a fake host link and fake plugins only: the runner's own records are what is asserted.
  */
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { handoverStep, stopConfirmed } from '../../../src/core/plugins/backend-handover.js'
-import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
 import type { BackendHostView } from '../../../src/core/plugins/backend-placement.js'
-import { _forgetBackendRecordForTesting, noteBackendWroteSecret } from '../../../src/core/plugins/backend-record.js'
-
-const homes: string[] = []
-const freshHome = () => { const h = fs.mkdtempSync(path.join(os.tmpdir(), 'backend-handover-')); homes.push(h); return h }
-afterAll(() => { for (const h of homes) fs.rmSync(h, { recursive: true, force: true }) })
+import { noteBackendWroteSecret } from '../../../src/core/plugins/backend-record.js'
+import { world } from './backend-handover-world.js'
 
 const fresh = () => true
 
@@ -25,11 +18,11 @@ describe('the rule', () => {
     expect(handoverStep({ target: 'h', leaderStopped: false, unconfirmed: [], targetLabel: 'Home Mac' }))
       .toMatchObject({ may: false, stopLeader: true, why: expect.stringContaining('stopping here first, then starts on Home Mac') })
     expect(handoverStep({ target: 'h', leaderStopped: true, unconfirmed: [{ host: 'a', label: 'Old Mac' }], targetLabel: 'Home Mac' }))
-      .toEqual({ may: false, stopLeader: false, why: 'It waits for Old Mac to confirm it stopped there, then starts on Home Mac.' })
+      .toEqual({ may: false, stopLeader: false, why: 'It waits for Old Mac to confirm it stopped there, then starts on Home Mac (at most 2 minutes if it does not answer).' })
     expect(handoverStep({ target: 'h', leaderStopped: true, unconfirmed: [] })).toEqual({ may: true, stopLeader: false, why: '' })
     // Back here: only the machines that ran it have to confirm.
     expect(handoverStep({ target: null, leaderStopped: true, unconfirmed: [{ host: 'a', label: 'Old Mac' }, { host: 'h', label: 'Home Mac' }] }).why)
-      .toBe('It waits for Old Mac and Home Mac to confirm it stopped there: Walnut never runs it on two machines at once.')
+      .toBe('It waits for Old Mac and Home Mac to confirm it stopped there (at most 2 minutes if it does not answer): Walnut never runs it on two machines at once.')
     expect(handoverStep({ target: null, leaderStopped: false, unconfirmed: [] })).toEqual({ may: true, stopLeader: false, why: '' })
   })
 
@@ -54,71 +47,6 @@ describe('the rule', () => {
     expect(stopConfirmed(view({ server: { pluginBackends: { p: { state: 'not-loaded' } }, pluginBackendsApplied: [] } } as never), 'p', 1_000, fresh)).toBe(true)
   })
 })
-
-/** A world of one leader and two hosts: what each runs, by its own records. */
-function world(strictIds: string[], oldHosts: string[] = []) {
-  _forgetBackendRecordForTesting()
-  let clock = 1_000_000
-  const placed = new Map<string, string>()
-  /** What each host's spec names now, as its replica applied it (the spec is applied at once, or held back with `slow`). */
-  const named = new Map<string, Set<string>>([['a', new Set()], ['h', new Set()]])
-  const applied = new Map<string, Set<string>>([['a', new Set()], ['h', new Set()]])
-  const reportedAt = new Map<string, number>([['a', clock], ['h', clock]])
-  const home = freshHome()
-  let runner: ReturnType<typeof createLeaderBackendRunner>
-  const leaderRuns = new Set<string>(['p'])
-  const overlaps: string[] = []
-  /** What happened to the plugins, in order: the leader stopping or starting one, a host applying a spec that names one. */
-  const order: string[] = []
-  const check = () => {
-    for (const id of strictIds) {
-      const where = [...(leaderRuns.has(id) ? ['leader'] : []), ...[...applied].filter(([, ids]) => ids.has(id)).map(([h]) => h)]
-      if (where.length > 1) overlaps.push(`${id} on ${where.join(' and ')}`)
-    }
-  }
-  /** A host's replica applies the spec it holds: what it starts and stops, in order, then reports. */
-  const apply = (host: string, now: ReadonlySet<string>) => {
-    for (const id of now) if (!applied.get(host)!.has(id)) order.push(`${host} starts ${id}`)
-    for (const id of applied.get(host)!) if (!now.has(id)) order.push(`${host} stops ${id}`)
-    applied.set(host, new Set(now)); reportedAt.set(host, clock + 1); clock += 2; check()
-  }
-  let slow = false
-  // An older build (oldHosts) ignores the own list and sends no applied list.
-  const views = () => new Map<string, BackendHostView>([...applied].map(([h, ids]) => [h, {
-    phase: 'running', program: 'replica', lastReportAt: reportedAt.get(h)!,
-    server: oldHosts.includes(h) ? { pluginBackends: {} } : {
-      pluginBackends: Object.fromEntries([...ids].map((id) => [id, { state: 'live' as const, loadedAt: 'x' }])),
-      pluginBackendsApplied: [...ids].sort(),
-    },
-  } as BackendHostView]))
-  const respecNames = (host: string) => {
-    const now = new Set([...placed].filter(([id, h]) => h === host && runner.namesOn(id, h)).map(([id]) => id))
-    named.set(host, now)
-    return now
-  }
-  runner = createLeaderBackendRunner({
-    home,
-    placed: async () => new Map(placed),
-    view: (h) => views().get(h),
-    settle: async (id) => { const was = leaderRuns.has(id); leaderRuns[runner.elsewhere(id) ? 'delete' : 'add'](id); if (was !== leaderRuns.has(id)) order.push(`leader ${leaderRuns.has(id) ? 'starts' : 'stops'} ${id}`); check() },
-    log: () => {},
-    now: () => clock,
-    strict: (id) => strictIds.includes(id),
-    labelOf: (h) => (h === 'a' ? 'Old Mac' : 'Home Mac'),
-    respec: async (host) => {
-      const now = respecNames(host)
-      if (slow || oldHosts.includes(host)) return
-      // The replica applies the spec it was sent, and reports a moment later.
-      apply(host, now)
-    },
-  })
-  return {
-    runner, placed, applied, leaderRuns, overlaps, order, home,
-    tick: (ms = 5_000) => { clock += ms; for (const h of reportedAt.keys()) reportedAt.set(h, clock) },
-    setSlow: (v: boolean) => { slow = v },
-    applyNow: (host: string) => apply(host, named.get(host)!),
-  }
-}
 
 describe('an installed plugin\'s handover never overlaps', () => {
   it('leader -> Home Mac: stopped here first, named there only after, never on two machines', async () => {

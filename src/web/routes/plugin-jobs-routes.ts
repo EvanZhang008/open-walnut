@@ -77,6 +77,11 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   const runsHere = facts ? facts.runsNow === '__local__' && facts.readable : null
   const label = runOn ? config.hosts?.[runOn]?.label : undefined
   const misfit = toLeader ? null : await (await import('./plugin-runs-on-route.js')).hostMisfitOf(pluginId, runOn)
+  // An installed plugin whose code its replica said it does not hold: refused with that, nothing stops
+  // (backend-placement.ts codeHeldOn; an older replica that does not say reads as unknown and is accepted).
+  if (!toLeader && await (await import('./plugin-runs-on-route.js')).codeMissingOn(pluginId, runOn)) {
+    return { ok: false, why: (await import('../../core/plugins/backend-placement.js')).codeMissingRefusal(name, label?.trim() || runOn) }
+  }
   const check = checkBackendPlacement({ pluginName: name, host: runOn, ...(label ? { hostLabel: label } : {}), formerLeader: former, ...(misfit ? { misfit } : {}) })
   if (!check.ok) return check
   // Automatic (no pick, or a pick of this machine, which counts as one) for a plugin that belongs on
@@ -185,6 +190,8 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       }
       // A plugin and what it depends on move together (a dependency left on another machine would not start).
       for (const id of new Set([pluginId, ...(backend?.ok ? backend.group ?? [] : [])])) await setPluginJobsRunOn(id, runOn)
+      // A pick again after a fallback to this machine tries that machine once more (backend-runner.ts).
+      if (backend?.ok) { const { retryBackendPlacement } = await import('../../core/plugins/backend-runner.js'); retryBackendPlacement(pluginId) }
       const { emitConfigChanged } = await import('../../core/config-broadcast.js')
       // The whole config, as every writer sends it: a client takes the payload as its config.
       emitConfigChanged(await getConfig(), ['web-ui'], { source: 'api' })

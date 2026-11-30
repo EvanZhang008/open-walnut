@@ -52,6 +52,10 @@ export interface RunsOnInput {
   placedOwn?: boolean
   /** Nothing counts what it sends (a plugin the person installed): its handover stops it on one machine before it starts on the other. */
   strict?: boolean
+  /** Machines whose replica said it does not hold this installed plugin's code (never a guess: a machine that did not say is not here). */
+  codeMissing?: readonly string[]
+  /** The plugin is picked on `host` but runs here: that machine cannot run it, or did not answer for the lease (backend-runner.ts). */
+  fellBack?: { host: string; why: string }
   /** The host its backend is placed on now (backend-places.ts whereBackendRuns), or null: Walnut's own machine. */
   placedOn: string | null
   /** Where Automatic places its backend (backend-places.ts automaticBackendHosts): the machine that led before, or null: here. */
@@ -203,7 +207,8 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   // The write's own rule (plugin-jobs-routes.ts backendPlacement) for a machine other than this one:
   // the machine that led before holds the plugin's sign-in; any other starts with none.
   const refusalFor = (key: string) => (key === input.formerLeader ? input.refusal : input.ownRefusal === undefined ? input.refusal : input.ownRefusal)
-  const accepted = (key: string) => !placesBackend || !refusalFor(key)
+  const codeGone = (key: string) => placesBackend && !!input.codeMissing?.includes(key)
+  const accepted = (key: string) => !placesBackend || (!refusalFor(key) && !codeGone(key))
 
   // The hold outlives the experiment (backend-record.ts): a plugin it holds runs only there.
   const held = input.heldBy
@@ -232,7 +237,8 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
       const h = byKey.get(chosen)
       const why = !h ? 'which is not one of Walnut\'s machines'
         : !fits(h) ? `which ${missingRequires(requires, h.tags).some((w) => notReported(h, w)) ? `has not said it has ${needs}` : `lacks ${needs}`}`
-          : placesBackend && refusalFor(chosen) ? `but ${name} runs only where Walnut runs in this version`
+          : codeGone(chosen) ? `but its code is not on ${labelOf(chosen)}`
+            : placesBackend && refusalFor(chosen) ? `but ${name} runs only where Walnut runs in this version`
             : `but ${name} cannot run there`
       help = `Set to run on ${labelOf(chosen)}, ${why}: choose another machine.`
       needsLine = requires.length ? `Needs ${aMachineWith(requires)}: choose another machine under Runs on.` : null
@@ -269,7 +275,9 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
   // Away: the machine it is placed on does not run it now. When this server runs it meanwhile, nothing
   // rests and the line says so; otherwise nothing runs it, and every view that needs it rests.
   const placedElsewhere = placesBackend && input.placedOn && input.placedOn !== RUNS_ON_LOCAL ? input.placedOn : null
-  const notThere = !!placedElsewhere && !input.liveThere
+  // Picked there but run here: the machine cannot run it (its code is not there, it did not load) or did not answer for the lease.
+  const fellBack = placesBackend && input.fellBack && input.fellBack.host === input.placedOn ? input.fellBack : null
+  const notThere = !!placedElsewhere && !input.liveThere && !fellBack
   // This server keeps running it meanwhile (backend-runner.ts), but that does its work only where
   // this machine has what it needs: Calendar on a Linux leader runs and reads no calendar.
   const meanwhileHere = !!input.runsHereNow && fits(local)
@@ -285,6 +293,10 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     settingsSave: !!input.runsHereNow,
   } : null
   if (away && (state === 'automatic' || state === 'chosen')) help = away.words
+  if (fellBack && (state === 'chosen' || state === 'automatic')) {
+    help = `Set to run on ${labelOf(fellBack.host)}, but it runs here: ${fellBack.why.replace(/\.$/, '')}. Pick it again to try ${labelOf(fellBack.host)} once more.`
+    tone = 'warning'
+  }
 
   // Where Automatic puts it: for a backend, the runner's own rule; for jobs, placePlugin's (here, else the machine that led before).
   const autoWhere = placesBackend
@@ -342,6 +354,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     let enabled = false
     if (silent.length && silent.length === missing.length) detail = `Has not said yet whether it has ${listWords(silent)}`
     else if (missing.length) detail = `${os ? `${os}: ` : ''}needs ${listWords(missing)}`
+    else if (codeGone(h.key)) detail = `${os ? `${os}: ` : ''}Its code is not on ${h.label}`
     else if (!accepted(h.key)) detail = `${os ? `${os}: ` : ''}${name} runs only where Walnut runs in this version`
     else {
       enabled = true

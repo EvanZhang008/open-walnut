@@ -70,7 +70,7 @@ describe('plugin jobs routes', () => {
   });
 
   // Experiment plugin_backend_on_host: a built-in plugin's "Runs on" places its backend, only here
-  // or on the machine that led before the switch; any other machine is refused and nothing is copied.
+  // or on a machine that can sign in by itself; a built-in whose sign-in lives in its settings is refused and nothing is copied.
   it('with plugin backends on hosts, a built-in plugin is refused for a machine that does not hold its settings', async () => {
     const hosts = 'hosts:\n  devbox:\n    hostname: devbox.example.test\n    label: Dev box\n  oldmac:\n    hostname: oldmac.example.test\n'
     const facts = path.join(WALNUT_HOME, 'local', 'leader-switch', 'machine-facts-sw-1.json')
@@ -85,7 +85,7 @@ describe('plugin jobs routes', () => {
       expect(refused.status).toBe(400)
       expect(refused.data).toEqual({
         code: 'backend_placement_refused',
-        error: 'Jira cannot run on Dev box (devbox): Jira\'s settings and sign-in are not there, and putting them there means copying them, which is your own decision. Nothing was copied.',
+        error: 'Jira cannot run on Dev box: jira keeps its sign-in (auth.token) in its settings, which stay on this machine and are never sent, so it cannot sign in on another one. Nothing was copied.',
       })
       // A built-in whose writes to the person's accounts the leader does not count yet stays here.
       const mail = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'oldmac' })

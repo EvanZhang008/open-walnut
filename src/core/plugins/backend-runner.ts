@@ -65,6 +65,10 @@ export interface LeaderBackendRunner {
   look(): Promise<void>
   /** Whether a plugin whose handover must not overlap still waits for a machine to confirm it stopped (as of the last look). */
   pending(): boolean
+  /** The machine `pluginId` is picked on that cannot run it, so it runs here, with why; or null. */
+  fellBack(pluginId: string): { host: string; why: string } | null
+  /** The plugin is picked again: it is tried on its machine once more. */
+  retry(pluginId: string): void
 }
 
 /** Its entry in a host's last report, or undefined. */
@@ -210,6 +214,8 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     heldOn: (id) => away.get(id)?.host ?? null,
     namesOn: gateState.namesOn,
     pending: gateState.pending,
+    fellBack: gateState.fellBack,
+    retry: (id) => { gateState.retry(id); void look() },
     look,
   }
 }
@@ -260,6 +266,12 @@ export async function settleBackendHere(pluginId: string): Promise<void> {
   await settleLane?.(pluginId)
 }
 
+/** The person picked `pluginId` again (PUT .../jobs/run-on): a machine it fell back from is tried once more. */
+export function retryBackendPlacement(pluginId: string): void {
+  retryLane?.(pluginId)
+}
+let retryLane: ((pluginId: string) => void) | null = null
+
 export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' | 'released' | 'log'>): Promise<() => void> {
   const [{ getConfig }, { bus, EventNames }, { setPluginBackendAnswers }] = await Promise.all([
     import('../config-manager.js'), import('../event-bus.js'), import('./backend-elsewhere.js'),
@@ -301,10 +313,13 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
   check()
   await lane
   const settleHere = (id: string) => o.settle(id)
+  const retryHere = (id: string) => live?.retry(id)
   settleLane = settleHere
+  retryLane = retryHere
   return () => {
     stopped = true
     if (settleLane === settleHere) settleLane = null
+    if (retryLane === retryHere) retryLane = null
     settles?.()
     settles = null
     bus.unsubscribe(name)
@@ -320,6 +335,8 @@ interface Running {
   giveBack(): Promise<void>
   /** The server stops: everything goes, nothing moves. */
   stop(): void
+  /** The plugin is picked again. */
+  retry(pluginId: string): void
 }
 
 async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' | 'released' | 'log'>): Promise<Running> {
@@ -381,5 +398,6 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
       if (!runner.pending()) stop()
     },
     stop,
+    retry: runner.retry,
   }
 }
