@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Where a new task runs (experiment `project_first_start`, v6): the host on top (its pill is the
 /// sheet's only host control), a search that looks on every host or takes a typed path, then
-/// Auto first, then the recent folders on this host and the projects' folders on it. Typing
+/// Auto first, then the folders used on this host (Recent or Most used, the sheet's list's kept
+/// choice: `ProjectFirst.PlaceOrder`) and the projects' folders on it. Typing
 /// shows the typed path (its crumbs, whether it is there, the project it is) and the matches,
 /// grouped by host with this host first. The search engine is the folder picker's
 /// (`PathSearchEngine`), so a folder ranks the same in both.
@@ -13,6 +14,9 @@ struct WhereSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var search = PathSearchEngine()
+    /// Recent or Most used: the new-task sheet's own list's choice, one kept choice for both.
+    @AppStorage(ProjectFirst.PlaceOrder.memoryKey, store: AppPrefs.defaults)
+    private var placeOrder: ProjectFirst.PlaceOrder = .recent
 
     static let height: CGFloat = 440
 
@@ -175,7 +179,7 @@ struct WhereSheet: View {
     }
 
     private var hostDirs: [SessionLaunchOptions.Dir] {
-        (options?.dirs ?? []).filter { PathRanking.hostAlias($0.host) == draft.host }
+        ProjectFirst.orderedDirs((options?.dirs ?? []).filter { PathRanking.hostAlias($0.host) == draft.host }, by: placeOrder)
     }
 
     @ViewBuilder
@@ -185,10 +189,16 @@ struct WhereSheet: View {
             Section {
                 ForEach(dirs) { dir in
                     let place = ProjectFirst.Place(cwd: dir.cwd, host: dir.host)
-                    folderButton(place, subtitle: subtitle(place, ago: NewSessionSheet.relativeLastUsed(dir.lastUsed)))
+                    let ago = NewSessionSheet.relativeLastUsed(dir.lastUsed)
+                    folderButton(place, subtitle: subtitle(place, ago: ProjectFirst.placeMeta(placeOrder, count: dir.count, ago: ago)))
                 }
             } header: {
-                header("Recent on \(ctx.label(draft.host))")
+                HStack(spacing: 8) {
+                    header("Used on \(ctx.label(draft.host))")
+                    Spacer(minLength: 0)
+                    ProjectFirstPlaceOrderSwitch(order: $placeOrder, identifier: "where.placeOrder")
+                        .textCase(nil)
+                }
             }
         }
     }

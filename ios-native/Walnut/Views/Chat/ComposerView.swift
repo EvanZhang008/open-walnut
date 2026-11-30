@@ -160,6 +160,10 @@ struct ComposerBar: View {
     /// never shifts as the first word is typed. nil = the arrow alone, shown once there is
     /// something to send.
     var sendTitle: String? = nil
+    /// false = the words are only the key's spoken name: the arrow alone shows, and the seat
+    /// still holds still as `sendTitle` promises (the new-task sheet, experiment
+    /// `project_first_start`).
+    var showsSendTitle = true
     /// The send for a message with attached FILES (a video, a PDF, anything from
     /// Files), the same "are these words safe with you" answer as `onSend`.
     /// Present = this composer takes files: the `+` offers Files and the photo
@@ -1739,7 +1743,7 @@ struct ComposerBar: View {
                     .background(canSend ? palette.keyFill : Color(.tertiarySystemFill), in: MessageBox.wideKeyShape)
                 } else {
                     HStack(spacing: 8) {
-                        if let sendTitle {
+                        if let sendTitle, showsSendTitle {
                             Text(sendTitle)
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(canSend ? Color.primary : Color.secondary)

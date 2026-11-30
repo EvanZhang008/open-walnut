@@ -104,9 +104,8 @@ struct ProjectFirstDraft: Equatable {
             note = nil
             return
         }
-        let rows = Array(ctx.rows.values)
-        let remembered = memory[name.lowercased()]
-            ?? ProjectFirst.derivedMemory(project: name, sessions: ctx.sessions, dirs: ctx.dirs, rows: rows)
+        // The same answer the place list's project row names (`placeOf`).
+        let remembered = placeOf(name, ctx)
         let display = AskProjectName.display(name)
         let ago = remembered?.at.map(ctx.ago) ?? "earlier"
         if let place = remembered?.place {

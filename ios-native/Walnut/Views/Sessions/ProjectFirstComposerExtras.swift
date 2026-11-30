@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// Under the new-task sheet's composer (experiment `project_first_start`, v6): the model pill,
+/// Under the new-task sheet's composer (experiment `project_first_start`): the model pill,
 /// "Permissions: <mode>" (its prefix says what it is: in Auto mode the composer still says "Auto"
-/// once, which the design review accepted, and it cannot be read as Where's Auto), More (Task
-/// source, only in a project that syncs), all three left aligned, then the chips: the recent
-/// projects (a new user: projects to start with), or in Quick chat two things to try. The
-/// owner (`NewSessionChatView`) keeps every value; this only draws them and reports the taps.
+/// once, which the design review accepted, and it cannot be read as Where's Auto), and More (Task
+/// source, only in a project that syncs), all left aligned. The places used before and Quick
+/// chat's Try chips are on the page above (`ProjectFirstPage`). The owner (`NewSessionChatView`)
+/// keeps every value; this only draws them and reports the taps.
 struct ProjectFirstComposerExtras: View {
-    let chat: Bool
     let pillState: ComposerControlsModel.PillState
     let modelText: String
     let modelMenu: PillMenu
@@ -19,29 +18,8 @@ struct ProjectFirstComposerExtras: View {
     let serviceName: String?
     @Binding var syncLocal: Bool
     let busy: Bool
-    let recentCaption: String
-    let projects: [ProjectFirstChips.Chip]
-    let onProject: (String) -> Void
-    let onTry: (String) -> Void
 
-    /// Quick chat's two starters and the words each puts in the composer.
-    static let tries: [(chip: ProjectFirstChips.Chip, words: String)] = [
-        (.init(id: "find", title: "Find a task", icon: "magnifyingglass"), "Find the task about "),
-        (.init(id: "plan", title: "Plan my day", icon: "calendar"), "Plan my day"),
-    ]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            strip
-            if chat {
-                ProjectFirstChips(caption: "Try", chips: Self.tries.map(\.chip)) { chip in
-                    if let words = Self.tries.first(where: { $0.chip.id == chip.id })?.words { onTry(words) }
-                }
-            } else {
-                ProjectFirstChips(caption: recentCaption, chips: projects) { onProject($0.id) }
-            }
-        }
-    }
+    var body: some View { strip }
 
     private var strip: some View {
         HStack(spacing: 8) {

@@ -95,6 +95,8 @@ struct NewSessionChatView: View {
     /// keeps that task's project.
     @State var project = ""
     @State var showProjectPicker = false
+    /// The new-task sheet's Where sheet: its Where field, its line's "Pick a folder", Browse folders.
+    @State var showWhere = false
     /// The Sync pill in a project that syncs to an outside service: Local by default, the web
     /// draft's Sync chip (a launch's task is local unless its creator picks the service).
     @State var syncLocal = true
@@ -216,6 +218,11 @@ struct NewSessionChatView: View {
                 project = picked
                 if projectFirstOn { firstDraft.pickProject(picked, firstContext) }
             }
+        }
+        .sheet(isPresented: $showWhere) {
+            WhereSheet(draft: $firstDraft, ctx: firstContext, options: options)
+                .presentationDetents([.height(WhereSheet.height), .large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showPathPicker) {
             SessionPathPicker(
@@ -670,6 +677,9 @@ struct NewSessionChatView: View {
             },
             secondaryAction: chat ? nil : saveAsTodoAction,
             sendTitle: first ? (chat ? "Ask Walnut" : "Start task") : nil,
+            // The sheet's key is the arrow alone (Evan crossed out "Start task", 2026-11-23): the
+            // words stay its spoken name, and its seat stays put.
+            showsSendTitle: !first,
             // No session exists yet: the files go to the machine Walnut runs
             // on, and the server takes them on to the session's host.
             onSendFiles: { text, images, files in await launch(message: text, images: images, files: files) },

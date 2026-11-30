@@ -1,11 +1,13 @@
 import XCTest
 
-/// The new-task sheet of the experiment `project_first_start` (v6): two mode tiles, Project and
-/// Where, the one line under them, the Where sheet, and a composer that never moves.
+/// The new-task sheet of the experiment `project_first_start`: two mode tiles, the places used
+/// before (Recent / Most used, Browse folders), Where and Repo or package on the composer with the
+/// one line over them, the Where sheet, and a composer that never moves.
 ///
 /// Every launch is in the in-app demo (`DemoMode`); `-walnut.demoProjectFirst YES` turns the
 /// experiment on there and gives the demo projects their code sources (`DemoProjectStart`):
-/// Pebble makes a git worktree on the Mac, Acme Website a "Package workspace" on the build box.
+/// Pebble makes a git worktree on the Mac, Acme Website a "Package workspace" on the build box;
+/// three more folders of no project make six places, so Recent and Most used show different fives.
 /// The demo server lives in the app's memory: nothing here writes to any server.
 final class ProjectFirstStartUITests: XCTestCase {
 
@@ -59,6 +61,15 @@ final class ProjectFirstStartUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
     }
 
+    /// The place rows of the sheet's list, and the one named `name` (its label starts "<name>.").
+    private func places(_ app: XCUIApplication) -> XCUIElementQuery {
+        app.buttons.matching(NSPredicate(format: "identifier == 'newTask.place'"))
+    }
+
+    private func place(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "identifier == 'newTask.place' AND label BEGINSWITH %@", "\(name).")).firstMatch
+    }
+
     /// With the experiment off the draft is today's: the folder pill, no tiles.
     func testWithTheExperimentOffTheDraftIsUnchanged() throws {
         let app = launch(experiment: false)
@@ -69,7 +80,7 @@ final class ProjectFirstStartUITests: XCTestCase {
     }
 
     /// The newest project comes back where it ran last; Where opens with Auto first and ticked;
-    /// Quick chat takes the group's place; the composer never moves.
+    /// Quick chat takes the Where block's place; the composer never moves.
     func testTheSheetRestoresTheNewestProjectAndTheComposerHoldsStill() throws {
         let app = launch(experiment: true)
         openNewTask(app)
@@ -77,7 +88,7 @@ final class ProjectFirstStartUITests: XCTestCase {
         let projectRow = element(app, "newTask.project")
         let whereRow = element(app, "newTask.where")
         let line = element(app, "newTask.line")
-        XCTAssertTrue(waitToMatch(projectRow, "label == 'Project: Pebble'"), projectRow.label)
+        XCTAssertTrue(waitToMatch(projectRow, "label == 'Repo or package: Pebble'"), projectRow.label)
         XCTAssertTrue(waitToMatch(whereRow, "label == 'Where: Mac, Auto · New worktree'"), whereRow.label)
         XCTAssertTrue(waitToMatch(line, "label BEGINSWITH 'Last used: Auto on Mac'"), line.label)
         XCTAssertTrue(element(app, "newSessionChat.modePill").label.hasPrefix("Permission mode:"))
@@ -96,11 +107,13 @@ final class ProjectFirstStartUITests: XCTestCase {
         XCTAssertTrue(element(app, "where.sheet").waitForNonExistence(timeout: 10))
         assertSameFrame(start, composerFrame(app), "after the Where sheet")
 
-        // Quick chat: the block in the group's place, two things to try, the same composer.
+        // Quick chat: the block in the Where block's place, two things to try instead of the
+        // places, the same composer. The send key's words are its spoken name only.
         element(app, "newTask.tile.chat").tap()
         XCTAssertTrue(element(app, "newTask.quickBlock").waitForExistence(timeout: 10), "no Quick chat block")
-        XCTAssertTrue(whereRow.waitForNonExistence(timeout: 10), "the group stayed in Quick chat")
+        XCTAssertTrue(whereRow.waitForNonExistence(timeout: 10), "the Where block stayed in Quick chat")
         XCTAssertTrue(button(app, label: "Find a task").waitForExistence(timeout: 10), "no Try chips")
+        XCTAssertFalse(element(app, "newTask.places").exists, "the places stayed in Quick chat")
         XCTAssertTrue(waitToMatch(element(app, "chat.send"), "label == 'Ask Walnut'"))
         assertSameFrame(start, composerFrame(app), "after Quick chat")
 
@@ -110,7 +123,7 @@ final class ProjectFirstStartUITests: XCTestCase {
         assertSameFrame(start, composerFrame(app), "back in Start task")
     }
 
-    /// A Recent chip restores the folder the project ran in last; Back to Auto; a host that
+    /// A place row restores the folder the project ran in last; Back to Auto; a host that
     /// cannot make the project's workspace says so, Start is off, and Run on fixes it.
     func testAHostThatCannotMakeTheWorkspaceSaysSoAndOffersItsOwnHost() throws {
         let app = launch(experiment: true)
@@ -119,13 +132,14 @@ final class ProjectFirstStartUITests: XCTestCase {
         XCTAssertTrue(whereRow.waitForExistence(timeout: 15), "the sheet did not open")
         let start = composerFrame(app)
 
-        let acme = app.buttons.matching(NSPredicate(format: "identifier == 'newTask.chip' AND label == 'Acme Website'")).firstMatch
-        XCTAssertTrue(acme.waitForExistence(timeout: 10), "no Acme Website chip")
+        let acme = place(app, "Acme Website")
+        XCTAssertTrue(acme.waitForExistence(timeout: 10), "no Acme Website row")
+        XCTAssertTrue(acme.label.hasPrefix("Acme Website. Build box, ~/infra."), acme.label)
         acme.tap()
         let line = element(app, "newTask.line")
         XCTAssertTrue(waitToMatch(whereRow, "label == 'Where: Build box, infra'"), whereRow.label)
         XCTAssertTrue(waitToMatch(line, "label BEGINSWITH 'Last used: infra'"), line.label)
-        assertSameFrame(start, composerFrame(app), "after a Recent chip")
+        assertSameFrame(start, composerFrame(app), "after a place row")
 
         let back = element(app, "newTask.line.secondary")
         XCTAssertTrue(waitToMatch(back, "label == 'Back to Auto'"), back.label)
@@ -153,6 +167,57 @@ final class ProjectFirstStartUITests: XCTestCase {
         XCTAssertTrue(waitToMatch(runOn, "label == 'Run on Build box'"), runOn.label)
         runOn.tap()
         XCTAssertTrue(waitToMatch(whereRow, "label == 'Where: Build box, Auto · New Package workspace'"), whereRow.label)
+    }
+
+    /// Five places used before: Recent and Most used show their own five, one kept choice the
+    /// Where sheet follows too (Browse folders opens it); a pick puts the draft there and reads
+    /// picked; the composer never moves.
+    func testThePlacesSwitchBetweenRecentAndMostUsedAndBrowseFolders() throws {
+        let app = launch(experiment: true)
+        openNewTask(app)
+        let whereRow = element(app, "newTask.where")
+        XCTAssertTrue(waitToMatch(whereRow, "label == 'Where: Mac, Auto · New worktree'"), whereRow.label)
+        let start = composerFrame(app)
+
+        // Recent: the newest first, Pebble picked (the draft is where its pick puts it).
+        let order = element(app, "newTask.placeOrder")
+        XCTAssertTrue(order.waitForExistence(timeout: 10), "no Recent / Most used switch")
+        XCTAssertTrue(order.buttons["Recent"].isSelected, "the list does not open on Recent")
+        XCTAssertTrue(waitToMatch(places(app).element(boundBy: 0), "label BEGINSWITH 'Pebble. Mac, Auto · New worktree.'"))
+        XCTAssertEqual(places(app).count, 5, "not five places")
+        XCTAssertTrue(place(app, "Pebble").isSelected, "the place in use is not picked")
+        XCTAssertTrue(place(app, "Acme Website").exists, "Acme Website is not among the recent")
+        XCTAssertFalse(place(app, "scripts").exists, "the oldest place shows in Recent")
+
+        // Most used: the most starts first, with the starts said.
+        order.buttons["Most used"].tap()
+        XCTAssertTrue(waitToMatch(places(app).element(boundBy: 0), "label BEGINSWITH 'notes. Mac, ~/notes. 60 starts'"))
+        XCTAssertEqual(places(app).count, 5)
+        XCTAssertTrue(place(app, "scripts").exists, "scripts (30 starts) is not among the most used")
+        XCTAssertFalse(place(app, "Acme Website").exists, "the least used place shows in Most used")
+        assertSameFrame(start, composerFrame(app), "after Most used")
+
+        // Browse folders: the Where sheet, in the same order; switching it there is the same choice.
+        element(app, "newTask.browseFolders").tap()
+        XCTAssertTrue(element(app, "where.sheet").waitForExistence(timeout: 10), "Browse folders opened no Where sheet")
+        let sheetOrder = element(app, "where.placeOrder")
+        XCTAssertTrue(sheetOrder.waitForExistence(timeout: 10), "the Where sheet's folders have no switch")
+        XCTAssertTrue(sheetOrder.buttons["Most used"].isSelected, "the Where sheet does not follow the list's choice")
+        sheetOrder.buttons["Recent"].tap()
+        element(app, "where.done").tap()
+        XCTAssertTrue(element(app, "where.sheet").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(waitToMatch(order.buttons["Recent"], "isSelected == true"), "the list did not follow the Where sheet")
+        XCTAssertTrue(waitToMatch(places(app).element(boundBy: 0), "label BEGINSWITH 'Pebble.'"))
+
+        // A pick: the folder is used as it is, its row reads picked, the composer holds still.
+        order.buttons["Most used"].tap()
+        let notes = place(app, "notes")
+        XCTAssertTrue(notes.waitForExistence(timeout: 10), "no notes row")
+        notes.tap()
+        XCTAssertTrue(waitToMatch(whereRow, "label == 'Where: Mac, notes'"), whereRow.label)
+        XCTAssertTrue(waitToMatch(place(app, "notes"), "isSelected == true"), "the picked place does not read picked")
+        XCTAssertFalse(place(app, "Pebble").isSelected, "two places read picked")
+        assertSameFrame(start, composerFrame(app), "after a place pick")
     }
 
     /// A typed path: one that is a project's folder names the project, one that is not there

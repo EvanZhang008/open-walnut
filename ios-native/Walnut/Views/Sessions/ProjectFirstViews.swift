@@ -1,9 +1,9 @@
 import SwiftUI
 
-// The new-task sheet's parts (experiment `project_first_start`, v6): two square mode tiles, the
-// Project / Where group, the one line under it, the Quick chat block that takes the group's place,
-// and the row of chips under the composer. Each part has a fixed height, so switching mode,
-// project, host or folder never moves the composer (the spec's "no jump").
+// The new-task sheet's parts (experiment `project_first_start`): two square mode tiles, the one
+// line over the Where block (`ProjectFirstWhereBlock`), the Quick chat block that takes the
+// block's place, and a row of chips (Quick chat's Try, a new user's Start with). Each part has a
+// fixed height, so switching mode, project, host or folder never moves the composer.
 
 /// The Walnut app icon, the Quick chat mode's mark.
 struct WalnutIconMark: View {
@@ -97,137 +97,7 @@ struct ProjectFirstModeTiles: View {
     }
 }
 
-/// The inset group: Project (44 pt) and Where (64 pt, the host small on top, then Auto, the
-/// folder or why Auto cannot run here).
-struct ProjectFirstGroup: View {
-    let project: String
-    let projectIcon: String
-    let detected: Bool
-    let hostLabel: String
-    let value: ProjectFirstDraft.WhereValue
-    let onProject: () -> Void
-    let onWhere: () -> Void
-
-    static let height: CGFloat = 44 + 64 + 1
-
-    var body: some View {
-        let shape = Theme.Radius.shape(Theme.Radius.md)
-        VStack(spacing: 0) {
-            Button(action: onProject) { projectRow }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("newTask.project")
-                .accessibilityLabel("Project: \(projectName)\(detected ? ", detected from the folder" : "")")
-            Divider().padding(.leading, 16)
-            Button(action: onWhere) { whereRow }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("newTask.where")
-                .accessibilityLabel("Where: \(hostLabel), \(valueWords)")
-        }
-        .frame(height: Self.height)
-        .background(Color(.systemBackground), in: shape)
-        .overlay(shape.strokeBorder(Color(.separator), lineWidth: 1))
-    }
-
-    private var projectName: String { project.isEmpty ? "No project" : AskProjectName.display(project) }
-
-    private var projectRow: some View {
-        HStack(spacing: 10) {
-            Text("Project").font(.subheadline).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
-            Image(systemName: projectIcon)
-                .font(Theme.Glyph.sm.font(.semibold))
-                .foregroundStyle(Theme.tint)
-                .frame(width: 26, height: 26)
-                .background(Theme.tintSoft, in: Theme.Radius.shape(Theme.Radius.sm))
-                .accessibilityHidden(true)
-            Text(projectName)
-                .font(.body.weight(project.isEmpty ? .regular : .semibold))
-                .foregroundStyle(project.isEmpty ? Color.secondary : Color.primary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            if detected {
-                Text("detected")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Color(.tertiarySystemFill), in: Capsule())
-            }
-            Spacer(minLength: 4)
-            chevron
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 44)
-        .contentShape(Rectangle())
-    }
-
-    private var whereRow: some View {
-        HStack(spacing: 10) {
-            Text("Where").font(.subheadline).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Circle().fill(Theme.success).frame(width: 7, height: 7).accessibilityHidden(true)
-                    Text(hostLabel).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                    Image(systemName: "chevron.right").font(Theme.Glyph.xs.font(.semibold)).foregroundStyle(.tertiary)
-                }
-                valueLine
-            }
-            Spacer(minLength: 4)
-            chevron
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 64)
-        .contentShape(Rectangle())
-    }
-
-    @ViewBuilder
-    private var valueLine: some View {
-        switch value {
-        case .auto(let kind):
-            HStack(spacing: 4) {
-                Image(systemName: "sparkles").font(Theme.Glyph.sm.font(.semibold)).foregroundStyle(.secondary)
-                (Text("Auto").bold() + Text(" · \(kind)"))
-                    .font(.body)
-                    .lineLimit(1)
-            }
-        case .cannot(let main):
-            HStack(spacing: 5) {
-                Image(systemName: "nosign").font(Theme.Glyph.sm.font(.semibold)).foregroundStyle(Theme.warning)
-                // Body colour: these words are meant to be read (design review, phone).
-                Text(main).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
-            }
-        case .noProject:
-            Text("Pick a project or a folder").font(.body).foregroundStyle(.secondary).lineLimit(1)
-        case .folder(let name, let offHost):
-            HStack(spacing: 5) {
-                Image(systemName: offHost ? "folder.badge.questionmark" : "folder")
-                    .font(Theme.Glyph.sm.font(.semibold))
-                    .foregroundStyle(offHost ? Theme.warning : Color.primary)
-                // Middle ellipsis: the folder's end tells two checkouts apart.
-                Text(name).font(.body.weight(.semibold)).lineLimit(1).truncationMode(.middle)
-                if offHost {
-                    Text("not here").font(.caption2.weight(.semibold)).foregroundStyle(Theme.stuckText)
-                }
-            }
-        }
-    }
-
-    private var valueWords: String {
-        switch value {
-        case .auto(let kind): return "Auto · \(kind)"
-        case .cannot(let main): return main
-        case .noProject: return "Pick a project or a folder"
-        case .folder(let name, let offHost): return offHost ? "\(name), not on \(hostLabel)" : name
-        }
-    }
-
-    private var chevron: some View {
-        Image(systemName: "chevron.right")
-            .font(Theme.Glyph.sm.font(.semibold))
-            .foregroundStyle(.tertiary)
-            .accessibilityHidden(true)
-    }
-}
-
-/// The line under the group: one fixed 46 pt slot, words then at most two actions.
+/// The line over the Where block: one fixed 46 pt slot, words then at most two actions.
 struct ProjectFirstLineView: View {
     let line: ProjectFirstDraft.Line?
     let onAction: (ProjectFirstDraft.LineAction) -> Void
@@ -310,7 +180,8 @@ struct ProjectFirstLineView: View {
     }
 }
 
-/// Quick chat, in the group's place: the Walnut icon, what it does, left aligned, no frame.
+/// Quick chat, in the Where block's place on the composer: the Walnut icon, what it does, left
+/// aligned, no frame.
 struct ProjectFirstQuickBlock: View {
     var body: some View {
         HStack(alignment: .center, spacing: 14) {
@@ -324,16 +195,16 @@ struct ProjectFirstQuickBlock: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 4)
-        // The group and its line together: the composer stays where it was.
-        .frame(height: ProjectFirstGroup.height + ProjectFirstLineView.height + 8)
+        .padding(.horizontal, Theme.Space.xl)
+        // The Where block's height: the composer stays where it was.
+        .frame(minHeight: ProjectFirstWhereBlock.height)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("newTask.quickBlock")
     }
 }
 
-/// A row of chips under the composer, its caption first ("Recent", "Start with", "Try"). Only
-/// chips that fit whole are shown: three, else two, else one.
+/// A row of chips on the sheet's page, its caption first ("Start with", "Try"). Only chips that
+/// fit whole are shown: three, else two, else one.
 struct ProjectFirstChips: View {
     struct Chip: Identifiable, Equatable {
         let id: String
@@ -353,7 +224,6 @@ struct ProjectFirstChips: View {
             row(Array(chips.prefix(1)))
             row([])
         }
-        .padding(.horizontal, 16)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("newTask.chips")
     }
@@ -379,19 +249,6 @@ struct ProjectFirstChips: View {
                 .accessibilityIdentifier("newTask.chip")
             }
             Spacer(minLength: 0)
-        }
-    }
-}
-
-extension ProjectFirst {
-    /// The project's icon in the group and its chip: a worktree source, a plugin source, its own
-    /// folder, or the Inbox.
-    static func icon(_ row: WalnutProjectSource?, project: String) -> String {
-        guard !project.isEmpty else { return "tray" }
-        switch kind(row) {
-        case .git: return "arrow.triangle.branch"
-        case .plugin: return "shippingbox"
-        case .folder, .home: return "folder"
         }
     }
 }

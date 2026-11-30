@@ -8,35 +8,41 @@ import XCTest
 ///
 /// Fixtures: Marina starts in a fresh git worktree of /work/marina on the Mac; Acme in a plugin
 /// "Package workspace" (packages alpha, beta) of /home/u/acme on the devbox; Notes works in its
-/// own folder /work/notes on the Mac; Errands has no folder at all.
+/// own folder /work/notes on the Mac; Errands has no folder at all. ProjectFirstPlacesTests
+/// shares them.
 final class ProjectFirstStartTests: XCTestCase {
 
     // MARK: Fixtures
 
-    private static let marina = WalnutProjectSource(
+    static let marina = WalnutProjectSource(
         name: "Marina", source: "local",
         startSource: ProjectStartSource(provider: "git-worktree", providerName: "Git worktree", anchor: "/work/marina", host: "__local__"))
-    private static let acme = WalnutProjectSource(
+    static let acme = WalnutProjectSource(
         name: "Acme", source: "local",
         startSource: ProjectStartSource(provider: "multi", providerName: "Package workspace", anchor: "/home/u/acme", host: "devbox",
                                         hostLabel: "Devbox", inputs: ["packages": .array([.string("alpha"), .string("beta")])],
                                         suggestions: ["packages": ["alpha", "beta", "gamma"]]))
-    private static let notes = WalnutProjectSource(
+    static let notes = WalnutProjectSource(
         name: "Notes", source: "local", metadata: .init(defaultCwd: "/work/notes", defaultHost: "__local__"))
-    private static let errands = WalnutProjectSource(name: "Errands", source: "local")
-    private static let rows = [marina, acme, notes, errands]
+    static let errands = WalnutProjectSource(name: "Errands", source: "local")
+    static let rows = [marina, acme, notes, errands]
 
-    private static func dir(_ cwd: String, _ host: String = "", ago: String = "2026-11-20T10:00:00Z") -> SessionLaunchOptions.Dir {
+    static func dir(_ cwd: String, _ host: String = "", ago: String = "2026-11-20T10:00:00Z") -> SessionLaunchOptions.Dir {
         .init(cwd: cwd, host: host, hostLabel: nil, lastUsed: ago, count: 1)
     }
 
-    private static func session(_ project: String?, cwd: String?, host: String = "", at: String) -> WalnutSession {
+    static func session(_ project: String?, cwd: String?, host: String = "", at: String) -> WalnutSession {
         WalnutSession(id: UUID().uuidString, title: "t", taskId: "t1", taskTitle: "t", project: project, host: host,
                       processStatus: "idle", model: nil, mode: nil, startedAt: at, lastActiveAt: at, messageCount: 0,
                       cwd: cwd, pinned: nil, focusTier: nil, description: nil)
     }
 
     private func ctx(dirs: [SessionLaunchOptions.Dir] = [], sessions: [WalnutSession] = []) -> ProjectFirstContext {
+        Self.context(dirs: dirs, sessions: sessions)
+    }
+
+    /// The fixtures' context, shared with ProjectFirstPlacesTests.
+    static func context(dirs: [SessionLaunchOptions.Dir] = [], sessions: [WalnutSession] = []) -> ProjectFirstContext {
         ProjectFirstContext(
             rows: Dictionary(uniqueKeysWithValues: Self.rows.map { ($0.name.lowercased(), $0) }),
             hosts: [.init(alias: "", label: "This Mac"), .init(alias: "devbox", label: "Devbox")],

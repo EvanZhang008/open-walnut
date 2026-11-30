@@ -10,6 +10,8 @@ import Foundation
 //    Alpha and Beta) of infra on the build box; its newest place is that folder itself. The Mac cannot
 //    make one.
 //  - Learning has no code source and no folder: Auto is the home folder, and it was never used.
+//  - photo-tools, notes (Mac) and scripts (build box) are folders of no project, so the list of
+//    places used before has six and Recent and Most used differ.
 // A start from a project answers `preparing` with no session id, as the server does while it
 // makes the workspace. Without the argument (and in every Release build) the demo is unchanged.
 enum DemoProjectStart {
@@ -52,11 +54,23 @@ enum DemoProjectStart {
         }
     }
 
-    /// The folders the launch options add while it is on: Pebble's worktree, used two minutes ago.
+    /// The folders the launch options add while it is on: Pebble's worktree, used two minutes ago,
+    /// and three folders of no project, so the sheet's list has six places and Recent and Most
+    /// used show different fives. Recent: Pebble, Acme Website, acme-site, photo-tools, notes.
+    /// Most used: notes (60), Pebble (42 + 3), scripts (30), photo-tools (25), acme-site (17).
     static func extraDirs(_ c: DemoClock) -> [SessionLaunchOptions.Dir] {
         guard isOn else { return [] }
-        return [.init(cwd: pebbleWorktree, host: "", hostLabel: "Mac", lastUsed: c.minutesAgo(2), count: 3)]
+        return [
+            .init(cwd: pebbleWorktree, host: "", hostLabel: "Mac", lastUsed: c.minutesAgo(2), count: 3),
+            .init(cwd: "\(DemoFixtures.macCodeRoot)/photo-tools", host: "", hostLabel: "Mac", lastUsed: c.hoursAgo(5), count: 25),
+            .init(cwd: notesFolder, host: "", hostLabel: "Mac", lastUsed: c.daysAgo(1), count: 60),
+            .init(cwd: "\(DemoFixtures.buildBoxRoot)/scripts", host: DemoFixtures.buildBoxAlias,
+                  hostLabel: DemoFixtures.buildBoxLabel, lastUsed: c.daysAgo(2), count: 30),
+        ]
     }
+
+    /// The most used place of the demo, a folder of no project.
+    static let notesFolder = "/Users/demo/notes"
 
     /// The demo's `GET /v1/projects` rows.
     static func projectRows(_ names: [String]) -> [WalnutProjectSource] {

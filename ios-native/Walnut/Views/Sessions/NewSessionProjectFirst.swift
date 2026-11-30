@@ -26,11 +26,15 @@ extension NewSessionChatView {
     /// The page above the composer while the sheet is on.
     var projectFirstPage: some View {
         ProjectFirstPage(
-            draft: $firstDraft, ctx: firstContext, options: options, loadFailed: loadFailed,
+            draft: $firstDraft, ctx: firstContext, loadFailed: loadFailed,
             createError: createError,
             onRetryLoad: { Task { await loadOptions() } },
-            onPickProject: { showProjectPicker = true },
-            onDismissError: { createError = nil }
+            onDismissError: { createError = nil },
+            onBrowse: { showWhere = true },
+            onTry: { words in
+                ComposerDrafts.shared.setDraft(words, key: ContentActionLink.newSessionDraftKey)
+                composerFocus += 1
+            }
         )
     }
 
@@ -68,30 +72,33 @@ extension NewSessionChatView {
         project = seeded.project
     }
 
-    /// The composer of the new-task sheet: low and fixed, its bottom bar attach, mic, Todo and
-    /// the send that says what it starts; under it the model, the permission mode and More, then
-    /// the Recent chips (Quick chat: Try).
+    /// The composer of the new-task sheet: on it the Where block (Quick chat: its block, of the
+    /// same height), then the composer, low and fixed, its bottom bar attach, mic, Save as todo and
+    /// the arrow alone; under it the model, the permission mode and More.
     var projectFirstComposer: some View {
         VStack(spacing: 8) {
+            if launchingMessage == nil {
+                if firstDraft.mode == .task {
+                    ProjectFirstWhereBlock(draft: $firstDraft, ctx: firstContext,
+                                           onPickProject: { showProjectPicker = true },
+                                           onWhere: { showWhere = true })
+                } else {
+                    ProjectFirstQuickBlock()
+                }
+            }
             draftComposer
             if launchingMessage == nil {
-                projectFirstExtras(chat: firstDraft.mode == .chat)
+                projectFirstExtras
             }
         }
         .padding(.bottom, 4)
         .background(ComposerCard.backdrop, ignoresSafeAreaEdges: [])
     }
 
-    /// Under the composer: the model and permission pills, More, then the chips.
-    func projectFirstExtras(chat: Bool) -> some View {
-        let ctx = firstContext
-        let recent = ProjectFirst.recentProjects(sessions: ctx.sessions)
-        let names = recent.isEmpty
-            ? Array(ctx.rows.values.filter { $0.startSource != nil }.map(\.name).sorted().prefix(3))
-            : recent
-        let service = isTaskless && !chat ? syncService : nil
+    /// Under the composer: the model and permission pills, and More in a project that syncs.
+    var projectFirstExtras: some View {
+        let service = isTaskless && firstDraft.mode == .task ? syncService : nil
         return ProjectFirstComposerExtras(
-            chat: chat,
             pillState: creating ? .waiting : .ready,
             modelText: shownModel == nil && effort == nil ? "Default" : modelLabel,
             modelMenu: Self.modelMenu(selected: shownModel, effort: effort),
@@ -101,18 +108,7 @@ extension NewSessionChatView {
             onPick: { pick($0) },
             serviceName: service.map { tasks?.serviceName($0) ?? $0 },
             syncLocal: $syncLocal,
-            busy: creating,
-            recentCaption: recent.isEmpty ? "Start with" : "Recent",
-            projects: names.map { name in
-                ProjectFirstChips.Chip(id: name, title: AskProjectName.display(name),
-                                       icon: ProjectFirst.icon(ctx.row(name), project: name),
-                                       on: name.lowercased() == firstDraft.project.lowercased())
-            },
-            onProject: { firstDraft.pickProject($0, firstContext) },
-            onTry: { words in
-                ComposerDrafts.shared.setDraft(words, key: ContentActionLink.newSessionDraftKey)
-                composerFocus += 1
-            }
+            busy: creating
         )
     }
 }

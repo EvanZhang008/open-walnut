@@ -1,0 +1,103 @@
+import SwiftUI
+
+/// The places used before, on the new-task sheet's page right over the Where block (experiment
+/// `project_first_start`), the web's DraftRecentList as the phone draws it:
+///
+///   [Recent | Most used]                              (Browse folders)
+///   [⑂]  Pebble                                                [Mac]
+///        Auto · New worktree                          2 minutes ago
+///   [▭]  notes                                                 [Mac]
+///        ~/notes                                          yesterday
+///   …always five rows high; Most used says the starts instead of the time
+///
+/// Evan, 2026-11-25: "I want at least 5 but in a nice way. like before right recently, most used
+/// also". A project's row names the place its pick restores, a folder's row that folder; one row
+/// at most reads picked (`ProjectFirstDraft.placeRows`). Recent / Most used is one kept choice
+/// (`ProjectFirst.PlaceOrder`) the Where sheet's folders follow too; Browse folders opens it.
+struct ProjectFirstPlaceList: View {
+    let rows: [ProjectFirst.PlaceRow]
+    @Binding var order: ProjectFirst.PlaceOrder
+    let onPick: (ProjectFirst.RecentPlace) -> Void
+    let onBrowse: () -> Void
+
+    /// A row of two lines: a finger's 44 pt and room to breathe.
+    static let rowHeight: CGFloat = 52
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Space.sm) {
+            HStack(spacing: Theme.Space.md) {
+                ProjectFirstPlaceOrderSwitch(order: $order, identifier: "newTask.placeOrder")
+                Spacer(minLength: 0)
+                Button("Browse folders", action: onBrowse)
+                    .buttonStyle(.walnut(.secondary, size: .small))
+                    .accessibilityIdentifier("newTask.browseFolders")
+                    .accessibilityHint("Every folder on every host")
+            }
+            VStack(spacing: 0) {
+                ForEach(rows) { row in
+                    Button { onPick(row.place) } label: { rowView(row) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(row.accessibilityLabel)
+                        .accessibilityAddTraits(row.picked ? [.isSelected] : [])
+                        .accessibilityIdentifier("newTask.place")
+                }
+            }
+            // Always five rows high: an order with fewer places moves nothing under it.
+            .frame(minHeight: Self.rowHeight * CGFloat(ProjectFirst.placeRowCount), alignment: .top)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("newTask.places")
+        }
+    }
+
+    private func rowView(_ row: ProjectFirst.PlaceRow) -> some View {
+        HStack(spacing: Theme.Space.md) {
+            Image(systemName: row.icon)
+                .font(Theme.Glyph.md.font(.medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 32, height: 32)
+                .background(Color(.tertiarySystemFill), in: Theme.Radius.shape(Theme.Radius.sm))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Theme.Space.xxs) {
+                // The name is read whole (it wraps); only the path, metadata, is cut, at its head.
+                Text(row.name)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(row.line)
+                    .font(Theme.TextSize.sm.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .trailing, spacing: Theme.Space.xxs) {
+                WalnutBadge(text: row.hostLabel)
+                Text(row.meta)
+                    .font(Theme.TextSize.xs)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, Theme.Space.sm)
+        .padding(.vertical, Theme.Space.xs)
+        .frame(minHeight: Self.rowHeight)
+        // The place in use: the picked row's soft fill, as the Where sheet marks Auto.
+        .background(row.picked ? Theme.tintSoft : Color.clear, in: Theme.Radius.shape(Theme.Radius.sm))
+        .contentShape(Theme.Radius.shape(Theme.Radius.sm))
+    }
+}
+
+/// Recent / Most used: the one switch of the sheet's list and the Where sheet's folders.
+struct ProjectFirstPlaceOrderSwitch: View {
+    @Binding var order: ProjectFirst.PlaceOrder
+    let identifier: String
+
+    var body: some View {
+        Picker("Which places", selection: $order) {
+            ForEach(ProjectFirst.PlaceOrder.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .fixedSize()
+        .accessibilityIdentifier(identifier)
+    }
+}
