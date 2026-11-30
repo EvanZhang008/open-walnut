@@ -514,11 +514,13 @@ test('his view shows only threads with something for him; his reply sends one ou
     version: 1, taskId: node, threads: [
       thread('th-0000000000a1', 'Handed off only', 'pending', { reply: 'Handed to the build task', tasks: [build] },
         [{ id: 'tm-0000000000a1', at: at(1), text: 'build the Threads view', via: 'chat', answer: { at: at(2), text: 'Handed it to the build task.' } }]),
-      thread('th-0000000000a2', 'Summary names its task', 'needs', { reply: `${build} is built; pick who reviews it.`, tasks: [build, review] },
+      // The node's summaries carry replyAt, as every write now stamps it: one without it
+      // is a summary from before, never his reply, and its card says it is behind him (774a8139759).
+      thread('th-0000000000a2', 'Summary names its task', 'needs', { reply: `${build} is built; pick who reviews it.`, replyAt: at(14), tasks: [build, review] },
         [{ id: 'tm-0000000000a2', at: at(3), text: 'and who reviews it?', via: 'chat' }]),
-      thread('th-0000000000a3', 'Who pushed it to the tracker', 'answered', { reply: 'The tracker sync pushed it' },
+      thread('th-0000000000a3', 'Who pushed it to the tracker', 'answered', { reply: 'The tracker sync pushed it', replyAt: at(14) },
         [{ id: 'tm-0000000000a3', at: at(10), text: 'who pushed this to the tracker?', via: 'chat', answer: one }]),
-      thread('th-0000000000a4', 'A source button in the new task form', 'answered', { reply: 'The button is in' },
+      thread('th-0000000000a4', 'A source button in the new task form', 'answered', { reply: 'The button is in', replyAt: at(14) },
         [{ id: 'tm-0000000000a4', at: at(11), text: 'also in the new task form, a button to pick the source', via: 'chat', answer: one }]),
       // 2026-11-07: the node's chat answer on a working thread (only who took it) is no reply yet.
       thread('th-0000000000a5', 'Answered in chat, still working', 'working', { reply: 'Looking at the phone next' },
@@ -613,14 +615,18 @@ test('his view shows only threads with something for him; his reply sends one ou
   await expect(open.locator('[data-thread-id="th-0000000000a3"]')).toHaveCount(0)
 
   // Something for him brings one back: a new summary without a state (news), or needs.
-  const patch = async (id: string, data: unknown) => {
-    const res = await request.patch(`/api/v1/tasks/${node}/threads/${id}`, { data })
+  const patch = async (id: string, data: unknown, headers: Record<string, string> = {}) => {
+    const res = await request.patch(`/api/v1/tasks/${node}/threads/${id}`, { data, headers })
     expect(res.ok(), await res.text()).toBe(true)
   }
-  await patch('th-0000000000a9', { reply: 'It is you: the read-only check starts now.' })
+  // The node's news is written as the node writes it, by a session: a summary with no session
+  // behind it is his own, never the node's reply, and its card keeps saying it is behind his message
+  // (4bc5a62bf8e).
+  const asNode = { 'x-walnut-caller-sid': `pw-org-threads-node-${STAMP}` }
+  await patch('th-0000000000a9', { reply: 'It is you: the read-only check starts now.' }, asNode)
   await expect(card(page, 'th-0000000000a9').getByTestId('org-thread-reply')).toContainText('the read-only check starts now')
   await expect(card(page, 'th-0000000000a9').getByTestId('org-thread-summary-stale')).toHaveCount(0)
-  await patch('th-0000000000a1', { reply: 'Built; it is live' })
+  await patch('th-0000000000a1', { reply: 'Built; it is live' }, asNode)
   await expect(open.locator('[data-thread-id="th-0000000000a1"]')).toBeVisible()
   // An open answered thread waits for his look: Done, its result on the card (a closed one reads Closed).
   await expect(card(page, 'th-0000000000a1').getByTestId('org-thread-state')).toHaveText('Done')
