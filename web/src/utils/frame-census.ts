@@ -17,10 +17,14 @@ const sources = new Map<string, number>();
 const SAMPLE_EVERY = 32;
 const MAX_SOURCES = 40;
 
-function caller(): string {
-  const lines = (new Error().stack ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-  // Skip the Error line and this file's own frames.
-  const from = lines.find((l, i) => i > 0 && !l.includes('frame-census') && !/^Error\b/.test(l)) ?? '?';
+/**
+ * Who called requestAnimationFrame, from a stack taken in the wrapper itself: the frame after the
+ * wrapper's. By position, not by file name, since a built bundle names neither file. V8 starts the
+ * stack with an "Error" line, JavaScriptCore (the Mac app) does not.
+ */
+export function askerOf(stack: string): string {
+  const frames = stack.split('\n').map((l) => l.trim()).filter((l) => l && !/^Error\b/.test(l));
+  const from = frames[1] ?? '?';
   return from.replace(/^at\s+/, '').replace(/\?[^:)]*/, '').slice(-120);
 }
 
@@ -33,7 +37,7 @@ export function installFrameCensus(win: Window = window): void {
   win.requestAnimationFrame = (cb: FrameRequestCallback): number => {
     asked++;
     if (win.document?.visibilityState === 'hidden' && asked % SAMPLE_EVERY === 0) {
-      const at = caller();
+      const at = askerOf(new Error().stack ?? '');
       if (sources.has(at) || sources.size < MAX_SOURCES) sources.set(at, (sources.get(at) ?? 0) + 1);
     }
     const id = request((t) => {

@@ -128,3 +128,13 @@ describe('frame census', () => {
     expect(readFrameCensus().topFrameAskers).toMatch(/=64$/)
   })
 })
+
+describe('frame census: who asked', () => {
+  it('names the frame after the wrapper by position, in V8 and JavaScriptCore stacks, minified or not', async () => {
+    const { askerOf } = await import('../../web/src/utils/frame-census')
+    expect(askerOf('Error\n    at win.requestAnimationFrame (https://x/assets/index-AbC.js:1:2345)\n    at poll (https://x/assets/vendor-XyZ.js:9:876)\n    at tick (https://x/a.js:1:1)'))
+      .toBe('poll (https://x/assets/vendor-XyZ.js:9:876)')
+    expect(askerOf('@https://x/assets/index-AbC.js:1:2345\nj@https://x/assets/vendor-XyZ.js:9:876?v=3\nk@https://x/a.js:1:1'))
+      .toBe('j@https://x/assets/vendor-XyZ.js:9:876')
+  })
+})

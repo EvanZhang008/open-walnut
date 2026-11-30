@@ -1,5 +1,5 @@
 diff --git a/index.mjs b/index.mjs
-index 7ad811c..6a8da9c 100644
+index 7ad811c..51d8b39 100644
 --- a/index.mjs
 +++ b/index.mjs
 @@ -27,6 +27,8 @@ const mutationObservers = new WeakMap();
@@ -38,7 +38,16 @@ index 7ad811c..6a8da9c 100644
          ++invocations > 1 && updatePos(el);
      }, {
          root,
-@@ -173,9 +188,47 @@ function updateAllPos() {
+@@ -160,7 +175,7 @@ function updatePos(el, debounce = true) {
+ function updateAllPos() {
+     clearTimeout(debounces.get(root));
+     debounces.set(root, setTimeout(() => {
+-        parents.forEach((parent) => forEach(parent, (el) => lowPriority(() => updatePos(el))));
++        parents.forEach((parent) => forEach(parent, readPositionSoon));
+     }, 100));
+ }
+ /**
+@@ -173,9 +188,55 @@ function updateAllPos() {
   */
  function poll(el) {
      setTimeout(() => {
@@ -56,20 +65,28 @@ index 7ad811c..6a8da9c 100644
 +                release(el);
 +                return;
 +            }
-+            // A hidden page draws no frames, and WebKit (no requestIdleCallback) holds every
-+            // frame callback until it shows again: one per child every two seconds for as long
-+            // as the window stays hidden. Skip while hidden, and keep one waiting per child.
-+            if (document.visibilityState === "hidden" || polling.has(el))
-+                return;
-+            polling.add(el);
-+            lowPriority(() => {
-+                polling.delete(el);
-+                updatePos(el);
-+            });
++            readPositionSoon(el);
 +        }, 2000);
 +        intervals.set(el, interval);
      }, Math.round(2000 * Math.random()));
  }
++/**
++ * Read an element's position when the page is idle (the poll, and every resize or scroll).
++ * A hidden page draws no frames, and WebKit (no requestIdleCallback) holds every frame callback
++ * until it shows again: one per child every two seconds, and per resize or scroll, for as long as
++ * the window stays hidden. Skip while hidden (the poll reads again once it shows), and keep one
++ * read waiting per child.
++ * @param el - A tracked element
++ */
++function readPositionSoon(el) {
++    if (document.visibilityState === "hidden" || polling.has(el))
++        return;
++    polling.add(el);
++    lowPriority(() => {
++        polling.delete(el);
++        updatePos(el);
++    });
++}
 +/**
 + * Drop everything that keeps a removed element reachable.
 + * @param el - An element no longer in the document
@@ -87,7 +104,7 @@ index 7ad811c..6a8da9c 100644
  /**
   * Perform some operation that is non critical at some point.
   * @param callback
-@@ -541,6 +594,7 @@ function cleanUp(el, styles) {
+@@ -541,6 +602,7 @@ function cleanUp(el, styles) {
      siblings.delete(el);
      animations.delete(el);
      (_a = intersections.get(el)) === null || _a === void 0 ? void 0 : _a.disconnect();
