@@ -109,7 +109,7 @@ export function probationScript(fns: string[], o: { waitSeconds: number; staySec
     // $1 the runtime dir; $2 how long; $3 how often; $4 the update's dir (the copies name it); $5 the
     // runners' latest marker; $6 the tail that started it (its hold of the install lock is no one else's);
     // $7 the pid of the daemon the tail judged serving.
-    'tr=$1; tv_s=$2; tv_e=$3; tv_d=$4; L=${5:-"/tmp/open-walnut-update-latest-$(id -u)"}; tv_pp=${6:-}; tv_p0=${7:-}; d=$tv_d',
+    'tr=$1; tv_s=$2; tv_e=$3; tv_d=$4; L=${5:-"/tmp/open-walnut-update-latest-$(id -u)"}; tv_pp=${6:-}; tv_p0=${7:-}; tv_si0=${8:-}; d=$tv_d',
     ...fns,
     ...probationRecordLines(),
     `tsb="$tb/${SNAPSHOT_DIR}"; ts_b=$tsb`,
@@ -132,7 +132,9 @@ export function probationScript(fns: string[], o: { waitSeconds: number; staySec
     // Its instance, for the note of a restart on purpose (daemon-self-restart.ts): known only while
     // that daemon is the one serving.
     "t_inst() { tv_i0=; t_up && [ \"$p\" = \"$tp0\" ] && tv_i0=$(cat \"$tr/daemon.instance\" 2>/dev/null); :; }",
-    't_inst',
+    // The instance the tail judged comes with its pid: the daemon may have restarted on purpose before
+    // this first line ran (a loaded detach), and its note names that instance (2026-11-30, the deep test).
+    'case "$tv_p0" in ""|*[!0-9]*) t_inst;; *) if [ -n "$tv_si0" ]; then tv_i0=$tv_si0; else t_inst; fi;; esac',
     `echo $$ > "$tsb/probation.pid" && rm -f "$tsb/${PROBATION_STARTING_NAME}"`,
     // On the wall clock (a Mac that slept through it still looks once after the wake), to the end
     // the tail wrote down; a miss at the end gets its second look.
@@ -196,7 +198,8 @@ export function probationScript(fns: string[], o: { waitSeconds: number; staySec
 /**
  * t_probation: the copies in "$tsb" are kept, dated to the probation's end, and its script is
  * written into the install root and started out of this shell's session. Needs $tb, $tr, $L, $d,
- * and $tv_sp, the pid of the daemon judged serving (the probation counts its restarts from it).
+ * $tv_sp, the pid of the daemon judged serving (the probation counts its restarts from it), and
+ * $tv_si, its instance.
  */
 export function probationStartLines(fns: string[], o: { probationSeconds: number; everySeconds: number; waitSeconds: number; staySeconds: number }): string[] {
   const script = probationScript(fns, o)
@@ -213,7 +216,7 @@ export function probationStartLines(fns: string[], o: { probationSeconds: number
     // launch in between would find neither the runner nor the probation, and its snapshot would end the watch.
     `  { date +%s; cksum < "$tc" 2>/dev/null; } > "$tsb/${PROBATION_STARTING_NAME}" || :`,
     '  rm -f "$tsb/probation.pid"',
-    `  t_detach "$pf" "$tr" ${o.probationSeconds} ${o.everySeconds} "\${tv_d:-$d}" "\${L:-}" $$ "\${tv_sp:-}"`,
+    `  t_detach "$pf" "$tr" ${o.probationSeconds} ${o.everySeconds} "\${tv_d:-$d}" "\${L:-}" $$ "\${tv_sp:-}" "\${tv_si:-}"`,
     // Its pid at once where the detached process is the probation itself (setsid and perl exec it in
     // place; under this lock, so no later snapshot is between): at work for t_probing however long
     // its start takes (2026-11-05 review 8: a 75 s detach outlived the mark). Never over the pid the
