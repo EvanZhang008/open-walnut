@@ -75,13 +75,15 @@ export async function tell(task: Task, findings: readonly AuditFinding[], mode: 
       const { getTask } = await import('../task-manager.js');
       // Read again: a task finished since the pass began is never reopened by a check.
       if ((await getTask(task.id).catch(() => null))?.phase === 'COMPLETE') return { delivery: 'none' };
-      // Into the node's session under the check's own source, as the re-check sends (thread-recheck.ts):
-      // a turn that runs gets it at its end (the queue), a wait it interrupts comes back at the turn end
-      // (task-wait-resume.ts WORDS_ONLY_SOURCES), and the org's off switch blocks it.
+      // Into the node's session under the check's own source, as the re-check sends (thread-recheck.ts).
+      // `afterTurn`: a turn that runs keeps the note in the queue until it ends (queue-after-turn.ts);
+      // without it the note is written into the live CLI and read at the next tool boundary, inside the
+      // reply the node is giving him. An idle session starts its turn at once. A wait it interrupts comes
+      // back at the turn end (task-wait-resume.ts WORDS_ONLY_SOURCES), and the org's off switch blocks it.
       const target = await sessionOf(task.id);
       if (!target) return { delivery: 'none' };
       const { sendMessageToSession } = await import('../session-message-queue.js');
-      await sendMessageToSession(target.claudeSessionId, auditMessage(note, findings.length), { source: THREAD_AUDIT_SOURCE, taskId: task.id });
+      await sendMessageToSession(target.claudeSessionId, auditMessage(note, findings.length), { source: THREAD_AUDIT_SOURCE, taskId: task.id, afterTurn: true });
       return { delivery: 'woke' };
     }
     const { leadSession } = await import('./org-store.js');

@@ -112,6 +112,16 @@ describe('who changed the set', () => {
     // Merged away by Walnut after the list.
     const away = heldStateOf(NODE, [thread(1, { was: [thread(3).id], wasBy: { [thread(3).id]: { by: 'agent', at: at(5) } } }), thread(2)], [below(7)], NOW)
     expect(foreignChanges(was, away, toldAt).removed).toEqual([thread(3).id])
+    // Its open ids are as they were told, so the identity names the one that went: it compares as
+    // changed once, and the same state told again says nothing (review 2026-11-30).
+    const toldHash = heldIdentity(base, undefined, undefined)!
+    const moved = heldIdentity(closedByHim, toldHash, 10, toldAt)!
+    expect(moved).not.toBe(toldHash)
+    expect(moved.endsWith(`|~${thread(3).id}`)).toBe(true)
+    expect(heldIdentity(closedByHim, moved, 10, at(5))).toBe(moved)
+    // The delta reads the list out of an identity that carries such a part.
+    expect(threadsHeldDelta(closedByHim, moved, at(5))).toBeNull()
+    expect(threadsHeldDelta(closedByHim, toldHash, toldAt)).toContain(`- ${thread(3).id}`)
   })
 })
 

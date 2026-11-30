@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   AUDIT_KINDS, MAX_FINDINGS, RIDE_HEAD, STALE_NEEDS_MS, STALE_WORKING_MS, TELL_AGAIN_MS, auditNote, cardText, findingLine,
-  judgeInput, pickToTell, readJudgement, repeatCandidates, repeatFinding, ruleFindings, staleFinding, thinFinding, unaskedFinding, wakesNode,
+  judgeInput, pickToTell, readJudgement, repeatCandidates, repeatFinding, ruleFindings, staleFinding, thinFinding, unaskedFinding,
   type AuditFinding,
 } from '../../../src/core/org/thread-audit-rules.js'
 import type { TreeThreads } from '../../../src/core/org/thread-same-subject.js'
@@ -170,11 +170,6 @@ describe('what is told', () => {
     expect(pick.map((f) => f.key)).not.toContain('unasked:th-u2')
     // Told more than 14 days ago and still found: told again.
     expect(pick.map((f) => f.key)).toContain('thin:th-t0')
-  })
-  it('wakes the node only for a repeat or an unasked decision', () => {
-    expect(wakesNode([finding('stale', 'a'), finding('thin', 'b')])).toBe(false)
-    expect(wakesNode([finding('thin', 'b'), finding('unasked', 'c')])).toBe(true)
-    expect(wakesNode([finding('repeat', 'd')])).toBe(true)
   })
   it('each line names the thread ids and the one call that fixes it; the kept mode points at the status question', () => {
     expect(findingLine(finding('repeat', 'th-r1'), false)).toMatch(/^- repeat: th-r1 "Card th-r1" and th-r1x "Other" on task below-1 .*thread_update \{"id":"th-r1","merge_into":"th-r1x"\}/)

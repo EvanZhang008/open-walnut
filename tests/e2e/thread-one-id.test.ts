@@ -268,6 +268,7 @@ describe('switch on: one request, one id', () => {
     const asked = await hisWords('which hedge shears should we buy for the orchard')
     expect((await api('PATCH', `/tasks/${vp.taskId}/threads/${asked.id}`, {
       state: 'needs', ask: 'Buy the long shears or the short ones?', user_kind: 'spending', user_kind_why: 'The shears are bought with real money',
+      reply: 'Both shears were priced this week: the long ones cost more and reach the top of the hedge, the short ones are lighter. The long ones are my pick.',
       options: [{ id: 'long', label: 'Long shears' }, { id: 'short', label: 'Short shears' }],
     }, vp.sid)).status).toBe(200)
     const handoff = await handOn(asked.id, 'Look into the shears.')
@@ -337,6 +338,7 @@ describe('switch on: one request, one id', () => {
     expect(created.json.thread_handoff?.moved.map((m) => m.id)).toEqual([asked.id])
     await patchThread(id, asked.id, {
       state: 'needs', ask: 'Fine netting or coarse netting for the cherries?', user_kind: 'spending', user_kind_why: 'The netting is bought with real money',
+      reply: 'Both nettings were priced this week: the fine one costs more and keeps the small birds out, the coarse one lasts longer. The fine one is my pick.',
       options: [{ id: 'fine', label: 'Fine netting' }, { id: 'coarse', label: 'Coarse netting' }],
     } as never, `task:${id}`)
     await updateTaskRaw(id, { phase: 'COMPLETE' } as never, { emitEvent: true })

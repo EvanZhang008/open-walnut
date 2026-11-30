@@ -31,6 +31,7 @@ import { RUN_HOLD_MS } from '../../src/web/routes/thread-audit-v1.js'
 import { ANSWER_BY_HEADER } from '../../src/lib/answer-by.js'
 import { fileThreadMessage, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
+import { AFTER_TURN_REASON, isAfterTurnHold } from '../../src/core/sessions/queue-after-turn.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { runThreadAuditPass, setAuditJudgeOverride, startThreadAudit, threadAuditClockRuns, THREAD_AUDIT_SOURCE } from '../../src/core/org/thread-audit.js'
 import { clearRiding, dropRidingStoreForTest, pendingRiding, ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js'
@@ -196,7 +197,7 @@ describe('the thread check', () => {
 
   // Review 2026-11-29: an unasked decision of a node in a turn rode its next message, and a repeat that
   // rode instead of waking was lost when a restart emptied the slot before any message carried it.
-  it('an unasked decision goes into a session mid-turn (queued for the turn\'s end), even right after another note', async () => {
+  it('an unasked decision for a session mid-turn is held in the queue until that turn ends, even right after another note', async () => {
     const busy = await newLead('running')
     const id = (await fileThreadMessage(busy.id, { text: 'which apples for the cider batch', via: 'chat', at: ago(40) })).thread.id
     await setThread(busy.id, id, { title: 'Cider batch apples', titled: true, state: 'answered', reply: 'Both presses are clean. Please pick the apples: russet or crab.' })
@@ -208,7 +209,21 @@ describe('the thread check', () => {
     const sent = await notes(busy)
     expect(sent).toHaveLength(1)
     expect(sent[0].message).toContain(`- unasked: ${id}`)
+    // Held for the end of the running turn: never written into the reply the node is giving him.
+    expect(isAfterTurnHold(sent[0])).toBe(true)
+    expect(sent[0].parkedReason).toBe(AFTER_TURN_REASON)
     expect(ridingLine(busy.sid, 'thread-audit')).toBeUndefined()
+  })
+
+  it('the same note to an idle session is an ordinary queued row: its turn starts at once', async () => {
+    const idle = await newLead('idle')
+    const id = (await fileThreadMessage(idle.id, { text: 'which hops for the autumn ale', via: 'chat', at: ago(40) })).thread.id
+    await setThread(idle.id, id, { title: 'Autumn ale hops', titled: true, state: 'answered', reply: 'Both kettles are clean. Please pick the hops: fuggle or cascade.' })
+    const r = await api('POST', '/api/v1/thread-audit/run', { task: idle.id })
+    expect(r.json).toMatchObject({ ran: true, delivery: 'woke' })
+    const sent = await notes(idle)
+    expect(sent).toHaveLength(1)
+    expect(isAfterTurnHold(sent[0])).toBe(false)
   })
 
   it('a repeat that rode and was never read (a restart emptied its slot) is told again at the next pass', async () => {

@@ -517,7 +517,8 @@ stale and thin). A note with an unasked decision always goes into the node's ses
 only repeats does when the check sent the node no note in the last 30 minutes (`NodeAudit.wokeAt`,
 `WAKE_GAP_MS`; since 2026-11-29, before that every such note did): a notification (outcome
 `threads-audit`) into its session under the source `thread-audit`, as the re-check sends, so an idle
-node starts a turn, a node in a turn gets it at the turn's end (the queue), the org's off switch
+node starts a turn, a node in a turn gets it at the turn's end (held in the queue with `afterTurn`,
+`queue-after-turn.ts`: never written into the reply it is giving him), the org's off switch
 blocks it and a parked wait comes back with its clock at the turn end
 (`tests/core/wait-words-only-guard.test.ts`, `tests/e2e/thread-audit-wait.test.ts`); a session the
 user stopped is not sent one. Any other note (only stale or thin, repeats within the gap) rides the

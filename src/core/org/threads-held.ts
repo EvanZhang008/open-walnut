@@ -122,7 +122,8 @@ export function threadsHeldText(s: ThreadsHeldState): string | null {
 const keyOf = (s: ThreadsHeldState): string => `held:${s.own.map((r) => r.id).sort().join(',')}|${s.below.map((r) => r.id).sort().join(',')}`;
 
 function parseKey(key: string | undefined): { own: Set<string>; below: Set<string> } | null {
-  const m = /^held:([^|]*)\|(.*)$/.exec(key ?? '');
+  // A third part (`|~ids`, heldIdentity) names threads that ended outside the list: no part of the list.
+  const m = /^held:([^|]*)\|([^|]*)(?:\|.*)?$/.exec(key ?? '');
   if (!m) return null;
   const ids = (x: string) => new Set(x.split(',').filter(Boolean));
   return { own: ids(m[1]!), below: ids(m[2]!) };
@@ -171,7 +172,12 @@ export function heldIdentity(s: ThreadsHeldState | null | undefined, toldHash: s
   const told = parseKey(toldHash);
   if (!told || toldHash === undefined) return now;
   if (sinceTold !== undefined && sinceTold < HELD_MIN_GAP) return toldHash;
-  return changedByOthers(told, s, toldAt) ? now : toldHash;
+  const { added, removed } = foreignChanges(told, s, toldAt);
+  if (!added.length && !removed.length) return toldHash;
+  // A thread it opened after that list and another then ended leaves the open ids as they were told:
+  // name it in the identity, or the change would compare equal and never be told.
+  const outside = removed.filter((id) => !told.own.has(id) && !told.below.has(id)).sort();
+  return outside.length ? `${now}|~${outside.join(',')}` : now;
 }
 
 /**
