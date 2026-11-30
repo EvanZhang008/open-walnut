@@ -109,6 +109,29 @@ async function hostsConnected(w: RemoteWorld, m: Machine, hosts: string[]): Prom
 const iso = (t: number) => (Number.isFinite(t) ? new Date(t).toISOString() : 'open')
 
 /** A machine's home started by hand after its handover: a standby naming the leader, acting on nothing, its home unchanged. */
+/**
+ * `m`'s standby as it answers at m's address, every second until stop(): its last answer as the standby and its pid
+ * (its answer says it), and since when m's console holds the address instead (rehearsal.ts
+ * status: an answer naming the leader), after which the standby, still running, answers there no more.
+ */
+type StandbyAnswer = { standby?: boolean; pid?: number; sessionRuntime?: { held?: string | false; why?: string } | null }
+function watchStandby(w: RemoteWorld, m: Machine): { stop(): Promise<{ answer: StandbyAnswer | null; pid: number | null; consoleSince: number | null }> } {
+  const got = { answer: null as StandbyAnswer | null, pid: null as number | null, consoleSince: null as number | null }
+  let on = true
+  const loop = (async () => {
+    while (on) {
+      const j = (await w.api(m, 'GET', '/api/leader/status').catch(() => null))?.json as (StandbyAnswer & { machine?: string | null }) | null
+      if (j?.standby === true && (!j.machine || j.machine === m.id)) {
+        got.answer = j
+        // Its own pid, as its answer says it (handed-over.ts: what the switch's side checks before a signal).
+        got.pid = typeof j.pid === 'number' ? j.pid : got.pid
+      } else if (j?.machine && j.machine !== m.id && got.consoleSince === null) got.consoleSince = Date.now()
+      await sleep(1_000)
+    }
+  })()
+  return { stop: async () => { on = false; await loop; if (!got.answer) got.answer = (await w.api(m, 'GET', '/api/leader/status').catch(() => null))?.json ?? null; return got } }
+}
+
 async function checkHandedOverByHand(c: Checks, w: RemoteWorld, m: Machine, leader: string, label: string, offline: boolean): Promise<void> {
   // The witnesses out of reach: every door, and this machine's own (its state dir moved away).
   const own = m === w.a ? w.witnessRoot['w-a'] : w.witnessRoot['w-b']
@@ -123,10 +146,23 @@ async function checkHandedOverByHand(c: Checks, w: RemoteWorld, m: Machine, lead
     try {
       const st = s.ok ? await w.api(m, 'GET', '/api/leader/status').catch(() => null) : null
       const j = st?.json
-      c.add(`${label}: starts and stays up as a standby naming ${leader}`, s.ok && st?.status === 200 && j?.standby === true && j?.leader === leader && j?.permit?.mayAct === false,
-        s.ok ? JSON.stringify({ leader: j?.leader, state: j?.permit?.state, message: j?.message }) : (await s.logText()).split('\n').slice(-4).join(' | '))
-      const write = s.ok ? await w.api(m, 'POST', '/api/tasks', { title: 'written on a standby', project: 'Rehearsal' }).catch(() => null) : null
-      c.add(`${label}: a write is answered handed_over`, write?.status === 409 && write.json?.code === 'handed_over', `write ${write?.status} ${JSON.stringify(write?.json)?.slice(0, 160)}`)
+      if (s.ok && j?.machine === leader && leader !== m.id) {
+        // m's console holds its address (its host service of the leader, leader-switch-console.md): a start by hand
+        // says so and stays, holding nothing (as console-rehearsal.ts byHandBesideConsole), and a write there goes to
+        // the leader through the console, never into this home (its home is checked below).
+        const said = await waitFor('the console line', async () => new RegExp(`served by this machine's replica of ${leader}`).test(await s.logText()) || null, 30_000, 500).then(() => true).catch(() => false)
+        c.add(`${label}: starts and stays up beside ${leader}'s console on its address, saying so`, said && await pidAlive(m, s.pid ?? null),
+          `${said ? 'the console line' : 'no console line'}; ${(await s.logText()).split('\n').filter((l) => /listening on|console|standby/.test(l)).slice(-1)[0] ?? ''}`)
+        const write = await w.api(m, 'POST', '/api/tasks', { title: 'written beside the console', project: 'Rehearsal' }).catch(() => null)
+        const on = m === w.a ? w.b : w.a
+        const there = write?.json?.task?.id ? (await w.api(on, 'GET', `/api/tasks/${write.json.task.id}`).catch(() => null))?.status : null
+        c.add(`${label}: a write at its address is ${leader}'s (through the console), never this home's`, !!write && write.status < 300 && there === 200, `write ${write?.status}; on ${on.id} ${there}`)
+      } else {
+        c.add(`${label}: starts and stays up as a standby naming ${leader}`, s.ok && st?.status === 200 && j?.standby === true && j?.leader === leader && j?.permit?.mayAct === false,
+          s.ok ? JSON.stringify({ leader: j?.leader, state: j?.permit?.state, message: j?.message }) : (await s.logText()).split('\n').slice(-4).join(' | '))
+        const write = s.ok ? await w.api(m, 'POST', '/api/tasks', { title: 'written on a standby', project: 'Rehearsal' }).catch(() => null) : null
+        c.add(`${label}: a write is answered handed_over`, write?.status === 409 && write.json?.code === 'handed_over', `write ${write?.status} ${JSON.stringify(write?.json)?.slice(0, 160)}`)
+      }
       await sleep(16_000)
       const doors = (await mayAct(m.home)).filter((l) => l.t >= t0)
       c.add(`${label}: it reaches no outward door and fires nothing (no line in its door log for a routine period)`, s.ok && doors.length === 0, `${doors.length} line(s) since its start`)
@@ -359,6 +395,9 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   c.add('main: the routine fires on A before the switch', firedA)
   const load = startLoad(w, A)
   await waitFor('the load acknowledged on A', async () => load.acked.length > 0, 60_000, 100).catch(() => {})
+  // A's standby as it answers at A's address, from the switch on: once A's console stands (its host service of B,
+  // leader-switch-console.md) it holds that port, and the standby, still running, answers there no more.
+  const standbySeen = watchStandby(w, A)
   const sw = await switchCmd(w, A, ['--to', B.id], JOB_SESSION_ENV)
   const acked = await load.stop()
   log(sw.out)
@@ -391,13 +430,14 @@ async function mainScenario(c: Checks, w: RemoteWorld, roles: Roles, s: Seeded, 
   c.add('main: every host (H, and the old machine A) is connected to B', followed, JSON.stringify((await w.api(B, 'GET', '/api/hosts/status').catch(() => null))?.json?.hosts?.map((x: any) => ({ h: x.host ?? x.alias ?? x.key, c: x.connected ?? x.state ?? x.phase })) ?? null))
   // A's sessions across the switch stop: the standby of A's home holds the machine's runtime again when A's server
   // held it in process (web/standby-service.ts), so the CLI is the same process and is watched again.
-  const standbyA = (await w.api(A, 'GET', '/api/leader/status').catch(() => null))?.json as { standby?: boolean; sessionRuntime?: { held?: string | false; why?: string } | null } | null
+  const seen = await standbySeen.stop()
+  const standbyA = seen.answer
   c.add(`main: A's standby ${inProcess ? 'holds A\'s session runtime in its own process' : 'holds no runtime (A\'s daemon program outlived the server)'}`,
-    standbyA?.standby === true && (inProcess ? standbyA.sessionRuntime?.held === 'in-process' : standbyA.sessionRuntime?.held === false), JSON.stringify(standbyA?.sessionRuntime ?? null))
+    standbyA?.standby === true && (inProcess ? standbyA.sessionRuntime?.held === 'in-process' : standbyA.sessionRuntime?.held === false), `${JSON.stringify(standbyA?.sessionRuntime ?? null)}${seen.consoleSince ? '; A\'s console stood since, its last answer as the standby is read' : ''}`)
   // The standby A's source job started booted with a clean env: the switch command carried an agent's session
   // identity, which the standby's runtime and every CLI it starts must not inherit.
   if (process.platform === 'linux') {
-    const sbPid = await w.side(A).standbyPid()
+    const sbPid = seen.pid ?? await w.side(A).standbyPid()
     const sbEnv = await w.io(A).op('envOfPid', sbPid)
     c.add('main: the standby A\'s source job started boots on a clean env (the switch command\'s session identity is not in it; the machine\'s env is)',
       standbyA?.standby === true && !!sbEnv && jobIdentityIn(sbEnv).length === 0 && sbEnv.WALNUT_DAEMON_DIR === w.daemons.a.dir && sbEnv.WALNUT_CAPABILITIES === A.env?.WALNUT_CAPABILITIES,
