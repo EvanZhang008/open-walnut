@@ -50,17 +50,20 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
   })
 
   // Each reader of a reply's card lines, and what it does with them.
-  const CARD_READERS: Record<string, 'writes threads'> = {
+  const CARD_READERS: Record<string, 'writes threads' | 'shows them'> = {
     'src/core/org/reply-card.ts': 'writes threads',
     'src/core/org/reply-card-stop.ts': 'writes threads',
+    // The developer fold under a reply draws its card lines: it writes nothing, and finds the thread
+    // a merged id is under now from the chat's own threads (threadNow, their `was`).
+    'web/src/components/sessions/hidden-card-lines-model.ts': 'shows them',
   }
 
-  it('every reader of a reply\'s card lines is listed, and reads them through cardsNow', () => {
+  it('every reader of a reply\'s card lines is listed, and finds a merged id\'s thread (cardsNow where it writes, threadNow where it shows)', () => {
     const readers = [...tsFiles('src'), ...tsFiles('web/src')]
       .filter((f) => f !== 'src/lib/card-tag.ts' && read(f).includes('readCardTags('))
       .sort()
     expect(readers).toEqual(Object.keys(CARD_READERS).sort())
-    for (const f of readers) expect(read(f), f).toContain('cardsNow(')
+    for (const f of readers) expect(read(f), f).toContain(CARD_READERS[f] === 'writes threads' ? 'cardsNow(' : 'threadNow(')
   })
 
   // The functions a thread id from outside reaches below the routes.

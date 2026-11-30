@@ -230,8 +230,9 @@ test('off, at a phone\'s width: the older thread line under a message keeps the 
   }
 })
 
-test('on: the fold opens to its thread rows and the raw line, his message says where it was filed, and a click brings a thread into view', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+test('on: the fold opens to its thread rows and the raw line, his message says where it was filed, and a click brings a thread into view', async ({ page, context, browserName }) => {
+  // Chromium only: WebKit knows neither permission name and reads the clipboard only behind a paste gesture.
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const errors = await openPage(page, true)
   const fold = reply(page).getByTestId('hidden-lines-fold')
   await expect(fold).toHaveAttribute('data-open', 'false')
