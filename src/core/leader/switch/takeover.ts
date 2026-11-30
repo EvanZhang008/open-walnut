@@ -98,9 +98,10 @@ export function keptTakeoverReader(): { readForTakeover: TakeoverRead; close(): 
       const ways = permitWays(settings.relayCommit)
       const here = walnutId ? thisMachine(process.env, walnutId) : undefined
       const h = openPermitClient(`${me}-takeover-reader`, settings.witnesses, settings.params, undefined, { ways, ...(walnutId ? { walnutId, here } : {}) })
-      // Wait for the witnesses it has a way to, never for one it has none to (witness-reach.ts).
-      // With no Walnut id the transport finds this machine by itself: a witness that names a machine may be this one's.
-      const expected = settings.witnesses.filter((p) => !isRemoteWitness(p) || (!here && !!p.machine) || waysOf(p, { ...(here ? { here } : {}), direct: () => {}, remote: () => {}, ways }).length > 0).length
+      // Wait for the witnesses it has a way to, never for one it has none to, counted as witness-reach.ts counts them:
+      // ways a and b and the relay (a host link answers a reader only where a reach is registered, never in a watch).
+      const machine = here ?? thisMachine(process.env)
+      const expected = settings.witnesses.filter((p) => !isRemoteWitness(p) || waysOf(p, { here: machine, direct: () => {}, ways }).length > 0).length
       kept = { key, h, expected }
     }
     const mine = kept

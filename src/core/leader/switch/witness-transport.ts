@@ -186,6 +186,12 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
   const answeredRound = new Map<string, number>()
   /** Per witness: which of its ways is tried next (the one that last answered, or the next after one that did not). */
   const turn = new Map<string, number>()
+  /**
+   * Reads still open per witness and way (`<id>:<way index>`). A door that holds a connection answers nothing until the
+   * request's timeout (WITNESS_REQUEST_TIMEOUT_MS), so a read asked again on it would only wait the same, and a witness
+   * reached on a later way (a relay) would not answer within one read (takeover.ts, witness-reach.ts): sendRemote.
+   */
+  const openReads = new Map<string, number>()
   const deliver = (reply: PermitReply): void => { defer(() => opts.deliver(reply)) }
   const missed = (id: string, way: number): void => { if ((turn.get(id) ?? 0) === way) turn.set(id, way + 1) }
 
@@ -195,8 +201,9 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
     const n = open.get(slot) ?? 0
     if (n >= maxOpen) { opts.onDrop?.('too-many-open', { witness: place.id, way }); return }
     open.set(slot, n + 1)
+    const wayKey = `${place.id}:${at}`
     let round: number | undefined
-    if (req.type === 'read') { round = (readRound.get(place.id) ?? 0) + 1; readRound.set(place.id, round) }
+    if (req.type === 'read') { round = (readRound.get(place.id) ?? 0) + 1; readRound.set(place.id, round); openReads.set(wayKey, (openReads.get(wayKey) ?? 0) + 1) }
     let settled = false
     let cancelTimer: (() => void) | null = null
     let abandon: (() => void) | void = undefined
@@ -205,6 +212,7 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
       settled = true
       cancelTimer?.()
       open.set(slot, Math.max(0, (open.get(slot) ?? 1) - 1))
+      if (req.type === 'read') openReads.set(wayKey, Math.max(0, (openReads.get(wayKey) ?? 1) - 1))
       if (late) { abandon?.(); missed(place.id, at); opts.onDrop?.('late-reply', { witness: place.id, way }); return }
       if (!r) { missed(place.id, at); opts.onDrop?.('no-answer', { witness: place.id, way }); return }
       const error = (r.body as { error?: unknown } | null)?.error
@@ -229,7 +237,10 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
   function sendRemote(place: RemoteWitnessPlace, req: PermitRequest): void {
     const ways = waysOf(place, opts)
     if (!ways.length) { opts.onDrop?.('no-way', { witness: place.id }); return }
-    const at = (turn.get(place.id) ?? 0) % ways.length
+    let at = (turn.get(place.id) ?? 0) % ways.length
+    // A read asked again while one is still open on its turn's way: that way counts as missed for now and the next is
+    // tried (one that fails at once moves the turn on by itself). A late answer on it sets the turn back.
+    if (req.type === 'read' && ways.length > 1 && openReads.get(`${place.id}:${at}`)) at = (at + 1) % ways.length
     turn.set(place.id, at)
     const way = ways[at]!
     if (way === 'relay') { sendCall(opts.direct!, way, { ...place, url: place.relayUrl! }, req, at); return }

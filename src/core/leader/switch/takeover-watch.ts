@@ -379,7 +379,11 @@ export function startTakeoverWatch(o: TakeoverWatchOptions): TakeoverWatch | nul
   const schedule = (ms: number) => {
     if (stopped || ms <= 0) return
     timer = setTimeout(() => {
-      void round().catch((err: unknown) => { log('warn', 'leader takeover: a round of the watch failed', { error: err instanceof Error ? err.message : String(err) }); return DEFAULT_EVERY_MS }).then(schedule)
+      // Rounds begin `every` apart, the round's own read counted in it (a gone leader's witness costs a read its whole
+      // wait, TAKEOVER_READ_WAIT_MS), and at least 250 ms after the last one ended.
+      const began = Date.now()
+      void round().catch((err: unknown) => { log('warn', 'leader takeover: a round of the watch failed', { error: err instanceof Error ? err.message : String(err) }); return DEFAULT_EVERY_MS })
+        .then((next) => schedule(next > 0 ? Math.max(250, next - (Date.now() - began)) : next))
     }, ms)
     timer.unref?.()
   }

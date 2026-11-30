@@ -589,11 +589,33 @@ describe('a Mac-shaped standby\'s takeover read (takeover.ts: the watch, the tak
     expect(spy.links).toEqual([])
   }, 20_000)
 
+  it('reads it through the relay in one read when its door holds the connection and never answers (a dev box behind a NAT)', async () => {
+    startParker()
+    await until(() => relayHub().parked(WALNUT, 'w-b') >= 2)
+    // A door that takes the connection and says nothing: its request stays open until the transport's timeout (15 s).
+    const held: net.Socket[] = []
+    const hole = net.createServer((sock) => { held.push(sock) })
+    const holePort = await listen(hole)
+    try {
+      const hung = [places[0]!, { ...places[1]!, url: `http://127.0.0.1:${holePort}/b${WITNESS_DOOR_PATH}` }, places[2]!]
+      const t0 = Date.now()
+      const r = await readForTakeover(asSettings(hung), 'machine-m', WALNUT)
+      // Asked again while its first read is still open on the door, it goes by the relay (witness-transport.ts openReads).
+      expect(r.replies.map((x) => x.witness).sort()).toEqual(['w-b', 'w-k'])
+      expect(Date.now() - t0).toBeLessThan(TAKEOVER_READ_WAIT_MS + 1_000)
+      expect(held.length).toBeGreaterThan(0)
+    } finally {
+      for (const sock of held) sock.destroy()
+      await new Promise<void>((r) => hole.close(() => r()))
+    }
+  }, 30_000)
+
   it('keeps its client between the watch\'s reads: the way that answered is asked first next time', async () => {
     startParker()
     await until(() => relayHub().parked(WALNUT, 'w-b') >= 2)
-    // w-a with no way from this machine (kept by another, no door): the read waits only for the two it can reach.
-    const reachable = [{ id: 'w-a', machine: 'machine-a' } as RemoteWitnessPlace, places[1]!, places[2]!]
+    // w-a kept by another machine and reached only over a host link, which a reader has not (no reach registered): the
+    // read waits only for the two it can reach, as the switch's probe counts them.
+    const reachable = [{ id: 'w-a', machine: 'machine-a', host: 'machine-a' } as RemoteWitnessPlace, places[1]!, places[2]!]
     const reader = keptTakeoverReader()
     try {
       const t0 = Date.now()

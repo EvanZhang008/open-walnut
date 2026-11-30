@@ -2692,7 +2692,9 @@ a service set, a trial or a test's daemon, nor while a handed-over home's standb
 `walnut daemon uninstall` stops one left running. It reads the witnesses read only, as the switch's probe does:
 a read waits up to 5 s for the witnesses it has a way to and asks again, each on its next way, those that did not answer,
 so a witness whose first way is out of reach (in the Mac shape the dev box's door, which nobody reaches) answers on
-its relay; one client serves every round, so the way that answered is asked first next time (`takeover.ts`
+its relay, whether that door refuses or holds the connection (a read asked again while one is still open on a way goes
+by the next, `witness-transport.ts`); one client serves every round, and rounds begin `every` apart, the read's own
+time counted in it, so the way that answered is asked first next time (`takeover.ts`
 `keptTakeoverReader`; the takeover job's check and `walnut leader takeover` read the same way). It
 writes only its standby folder: the ticket and the job's files. One takeover at a time per standby folder and
 per home (one begins at a time, whichever process asks: the daemon's watch, one a person runs, `walnut leader
