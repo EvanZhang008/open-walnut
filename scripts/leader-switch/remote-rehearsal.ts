@@ -39,6 +39,7 @@ import { commitAfterServerGone, mintAfterOwnCommit } from './own-commit.js'
 import { orgNodes, type OrgKit } from './org-follow-rehearsal.js'
 import { orgNodesFaults } from './org-follow-faults.js'
 import { rehearseDoorHost, type DoorKit } from './door-host-rehearsal.js'
+import { forwardedPrepSwitches, type HostRows } from './forwarded-prep.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const last = (out: string, n = 3) => out.trim().split('\n').slice(-n).join(' | ')
@@ -621,11 +622,17 @@ async function forwardNoLink(x: Ctx): Promise<void> {
 /** The command run on the machine that will lead: refused forwards over its host link, then the switch it begins there. */
 async function forwarded(x: Ctx): Promise<void> {
   const { c, w } = x
-  // That machine is a host of the leader once it was the old machine of a switch (its host service follows the new leader).
-  if (!(await exists(relaySocketOf(w, x.roles.other)))) {
-    await writeAndBatch(x, 'fwd-prep')
-    const r = await runSwitch(x, 'forwarded: a switch first')
-    if (!c.add(`forwarded: a switch first, so ${x.roles.other.id} is the new leader's host`, r.code === 0 && r.target?.step === 'done', `exit ${r.code}: ${last(r.out, 3)}`)) return
+  // That machine is a host of the leader once it was the old machine of a switch (its host service follows the new
+  // leader), and stays one only where the leader's config lets its server run (forwarded-prep.ts): under --only, the
+  // world main leaves (A leads, B its host) takes two switches.
+  const hosts = (YAML.parse((await text(path.join(x.roles.leader.home, 'config.yaml'))) ?? '') as { hosts?: HostRows } | null)?.hosts
+  const prep = forwardedPrepSwitches({ hosts, leader: x.roles.leader.id, other: x.roles.other.id, otherServesRelay: await exists(relaySocketOf(w, x.roles.other)) })
+  if (!c.add('forwarded: one of the two machines may keep a host service of this Walnut (its host row does not turn its server off)', prep !== null, JSON.stringify(hosts ?? null))) return
+  for (let n = 1; n <= prep; n++) {
+    await writeAndBatch(x, `fwd-prep-${n}`)
+    const r = await runSwitch(x, `forwarded: a switch first (${n} of ${prep})`)
+    const host = n === prep ? `, so ${x.roles.other.id} is the new leader's host` : ''
+    if (!c.add(`forwarded: a switch first (${n} of ${prep})${host}`, r.code === 0 && r.target?.step === 'done', `exit ${r.code}: ${last(r.out, 3)}`)) return
   }
   const L = x.roles.leader
   const O = x.roles.other
