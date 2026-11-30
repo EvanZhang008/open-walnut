@@ -2027,6 +2027,8 @@ async function loadPlugin(
             storage: manifest.storage,
             taskVisibility: manifest.taskVisibility,
             hubPorts: manifest.hubPorts,
+            // On a host replica that runs it for its leader: the one runner of the plugin, so not a replica of anything.
+            placedBackend: !!loadSourceOf(registry)?.only.has(pluginId),
           })
         : builder.api;
       if (deactivateFn) context.onDispose(deactivateFn);

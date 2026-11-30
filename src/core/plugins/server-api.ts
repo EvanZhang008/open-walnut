@@ -136,6 +136,13 @@ export interface CreateServerPluginApiOptions {
   taskVisibility?: 'plugin'
   /** The manifest's `hubPorts`: the ports its `hosts.allowHubPort` grants may open (hub-port-grants.ts). */
   hubPorts?: HubPortDeclaration[]
+  /**
+   * This plugin is loaded as a backend placed on this machine for its leader (the experiment
+   * plugin_backend_on_host). The handover gate lets one machine run it, so it is the primary of whatever outside
+   * account it owns: its `replica` is false, as on the leader. (Every other call that is a replica's, a write that
+   * goes to the leader, stays one.)
+   */
+  placedBackend?: boolean
 }
 
 interface PluginAgentSpec extends Omit<AgentDefinition, 'id' | 'source' | 'overrides_builtin'> {
@@ -496,7 +503,7 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
     walnutVersion: getVersion(),
     // A plugin that owns an outside account has to know which box it is on: two Walnuts
     // polling one mailbox double every fetch and every write.
-    replica: isFollower(),
+    replica: options.placedBackend ? false : isFollower(),
     // A test run's request (x-walnut-test-run, an automated browser): an op that changes the
     // person's Mac or a timer of the plugin's refuses it (2026-11-02: a test run's focus block).
     testRun: () => ambientTestRun(),
