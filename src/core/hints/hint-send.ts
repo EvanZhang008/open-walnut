@@ -32,7 +32,7 @@ import type { TeamGuidanceState } from '../org/reflection/team-guidance-hint.js'
 import type { ThreadCapture, ThreadHintState, ThreadsTidyState } from '../org/thread-capture.js';
 import type { ThreadsHeldState } from '../org/threads-held.js';
 import type { UserAskCapture } from '../sessions/user-asks.js';
-import { keepsThreads } from '../org/keeps-threads.js';
+import { hearsAway, keepsThreads } from '../org/keeps-threads.js';
 
 type HintRecord = Pick<SessionRecord, 'output_mode' | 'output_mode_injected' | 'hintState' | 'lastCompactUuid' | 'lastCompactAt'>
   & Partial<Pick<SessionRecord, 'claudeSessionId' | 'taskId' | 'threadMeta' | 'asksSent' | 'profile'>>;
@@ -243,7 +243,7 @@ async function targetFor(sessionId: string, record: HintRecord | null | undefine
       if (!(await isOrgEnabled())) return { target, away: null, brief: null, threadsTidy: null, ...(task ? { task } : {}) };
     }
     // Only a task that keeps Threads (Main, a lead, one with Threads on) hears whether the user is in its chat (hint user-away).
-    const wantsAway = keepsThreads(task) && hints.some((h) => h.kind === 'user-away' && h.enabled);
+    const wantsAway = hearsAway(task) && hints.some((h) => h.kind === 'user-away' && h.enabled);
     const away = wantsAway ? await import('../org/user-away.js').then((m) => m.userAwayFrom(task)).catch(() => null) : null;
     const focus = await userFocusFor(target, hints);
     const brief = await briefFor(task, target, hints);
@@ -635,7 +635,7 @@ export async function stateHintsAfterCompaction(
     const target = hintTargetOf(record.claudeSessionId, task);
     // An away note a compaction may have dropped is restated while he is still away.
     const owner = record.taskId ? await import('../task-manager.js').then((m) => m.getTask(record.taskId!)).catch(() => null) : null;
-    const away = owner && keepsThreads(owner) && hints.some((h) => h.kind === 'user-away' && h.enabled)
+    const away = owner && hearsAway(owner) && hints.some((h) => h.kind === 'user-away' && h.enabled)
       ? await import('../org/user-away.js').then((m) => m.userAwayFrom(owner, now)).catch(() => null)
       : null;
     const brief = owner ? await briefFor(owner, target, hints) : null;

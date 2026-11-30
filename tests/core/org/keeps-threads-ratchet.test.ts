@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { keepsThreads } from '../../../src/core/org/keeps-threads.js'
+import { hearsAway, keepsThreads, leaderThreadsOff } from '../../../src/core/org/keeps-threads.js'
 
 const SRC = path.resolve(__dirname, '../../../src')
 
@@ -70,6 +70,17 @@ describe('keepsThreads', () => {
     expect(keepsThreads({ org_role: 'lead' }, false, true)).toBe(true)
     expect(keepsThreads({ org_role: 'main', threads_on: false }, false, false)).toBe(true)
     expect(keepsThreads({ org_role: 'router', threads_on: true }, true, true)).toBe(false)
+  })
+
+  // Review 2026-11-30: a leader turned off keeps its away flow, and its kept threads hold no subject open for its teams.
+  it('a leader turned off still hears the user is away; only its own threads stop', () => {
+    expect(hearsAway({ org_role: 'lead', threads_on: false })).toBe(true)
+    expect(hearsAway({ threads_on: false })).toBe(false)
+    expect(hearsAway({ org_role: 'router' })).toBe(false)
+    expect(leaderThreadsOff({ org_role: 'lead', threads_on: false }, true)).toBe(true)
+    expect(leaderThreadsOff({ org_role: 'lead', threads_on: false }, false)).toBe(false)
+    expect(leaderThreadsOff({ org_role: 'router', threads_on: false }, true)).toBe(false)
+    expect(leaderThreadsOff({ threads_on: false }, true)).toBe(false)
   })
 })
 

@@ -235,7 +235,7 @@ export function strongMatch(candidates: readonly SubjectCandidate[]): SubjectCan
 export async function treeOpenThreads(taskId: string, named: readonly string[] = [], opts: { closedWithinMs?: number; now?: number } = {}): Promise<TreeThreads[]> {
   const { listTasks } = await import('../task-manager.js');
   const { treeAround } = await import('../same-ask-tree.js');
-  const { keepsThreads } = await import('./keeps-threads.js');
+  const { keepsThreads, leaderThreadsOff } = await import('./keeps-threads.js');
   const { readThreads } = await import('./threads-store.js');
   const everything = await listTasks();
   const self = everything.find((t) => t.id === taskId);
@@ -248,7 +248,7 @@ export async function treeOpenThreads(taskId: string, named: readonly string[] =
   const wanted = new Set(named);
   // With closedWithinMs (related threads), a task finished that recently is read for its closed threads too.
   const finishedWithin = (t: Task) => opts.closedWithinMs !== undefined && !!t.completed_at && (opts.now ?? Date.now()) - Date.parse(t.completed_at) <= opts.closedWithinMs;
-  const live = treeAround(taskId, everything, opts.closedWithinMs !== undefined ? { allOpen: true } : {}).filter((a) => (a.task.phase !== 'COMPLETE' || finishedWithin(a.task)) && (keepsThreads(a.task) || !!a.task.org_role));
+  const live = treeAround(taskId, everything, opts.closedWithinMs !== undefined ? { allOpen: true } : {}).filter((a) => (a.task.phase !== 'COMPLETE' || finishedWithin(a.task)) && (keepsThreads(a.task) || (!!a.task.org_role && !leaderThreadsOff(a.task))));
   const around = [
     ...live.filter((a) => wanted.has(a.task.id)),
     ...live.filter((a) => !wanted.has(a.task.id))

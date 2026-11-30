@@ -283,6 +283,10 @@ test('a lead: Threads only and Off from its chat on the Org page', async ({ page
   await (await threadsFlyout(page, panel)).getByRole('menuitemradio', { name: /^On/ }).click()
   await expect.poll(async () => (await taskOf(leadId)).threads_on ?? null).toBe(true)
   await expect(page.getByTestId('org-top-threads')).toBeVisible({ timeout: 15_000 })
+  // Its threads read again (not the refused read of while they were off).
+  await page.getByTestId('org-top-threads').click()
+  await expect(page.getByTestId('org-rail').getByText(`Mulch order ${stamp}`).first()).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('org-rail').getByText('Threads could not be read')).toHaveCount(0)
   const leadSession = (await api<{ task: { session_id?: string } }>('GET', `/api/tasks/${leadId}`)).task.session_id
   if (leadSession) await fetch(`${API}/api/v1/sessions/${leadSession}/terminate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }) }).catch(() => undefined)
   expect(pageErrors).toEqual([])

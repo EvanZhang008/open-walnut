@@ -17,7 +17,7 @@
 import { bus, eventData, EventNames, type BusEvent } from '../event-bus.js';
 import type { TimeBankedEvent } from '../event-types.js';
 import type { SessionRecord, Task } from '../types.js';
-import { keepsThreads } from './keeps-threads.js';
+import { hearsAway } from './keeps-threads.js';
 
 import { awayAfterMs } from './away-after.js';
 
@@ -87,7 +87,7 @@ export function awayStateOf(input: {
 
 /** The node's state now; null for a task that keeps no Threads (keeps-threads.ts), or on any failure. */
 export async function userAwayFrom(task: (Pick<Task, 'id' | 'org_role'> & { threads_on?: boolean }) | null | undefined, now = Date.now()): Promise<AwayState | null> {
-  if (!task || !keepsThreads(task)) return null;
+  if (!task || !hearsAway(task)) return null;
   try {
     // The org is off (org-enabled.ts): no away hint, no away thread, no away report for Main or a
     // lead. A task the user turned Threads on for is no part of the org: its own switch rules it.

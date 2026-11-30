@@ -347,8 +347,10 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   // The user's own requests to this node (core/org/threads-model.ts), read while its view is shown.
   // Read whenever the node keeps them, so the Threads tab can say it has news (2026-11-02, the user:
   // "if this thread has something new, it should show").
-  const threadsId = keepsBrief ? contact?.id ?? row.contactId : undefined;
-  const threads = useOrgThreads(threadsId, keepsBrief);
+  // Not while he has them off (threads_modes): the server refuses the read, and a refused read would stay on the tab once they are back on.
+  const threadsRead = keepsBrief && !(threadsModes && !!contact && threadsModeOf(contact, false, true) === 'off');
+  const threadsId = threadsRead ? contact?.id ?? row.contactId : undefined;
+  const threads = useOrgThreads(threadsId, threadsRead);
   const threadsNews = useMemo(() => (threads.threads ? newsAt(threads.threads, sharedAnswers(threads.threads)) : null), [threads.threads]);
   const threadsShown = !railHidden && topView === 'threads';
   useEffect(() => { if (threadsShown && threadsId && threadsNews) markThreadsSeen(threadsId, threadsNews); }, [threadsShown, threadsId, threadsNews]);

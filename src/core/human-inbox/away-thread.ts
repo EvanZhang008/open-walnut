@@ -20,7 +20,7 @@
  * the user asked for stand alone, as before.
  */
 import type { AwayThreadMark, LetterRecord, LetterSender, NewLetter } from './types.js';
-import { keepsThreads } from '../org/keeps-threads.js';
+import { hearsAway } from '../org/keeps-threads.js';
 
 export const AWAY_THREAD_MAX_MS = 24 * 60 * 60_000;
 export const DECISION_QUIET_MS = 3 * 60 * 60_000;
@@ -108,7 +108,7 @@ export async function sendAway(
   if (!store.checkLetterShape(input as unknown as Record<string, unknown>).ok) return null;
   const { listTasksByIds } = await import('../task-manager.js');
   const [task] = await listTasksByIds([taskId]).catch(() => []);
-  if (!task || !keepsThreads(task)) return null;
+  if (!task || !hearsAway(task)) return null;
   return oneSendPerNode(taskId, async () => {
     const { userAwayFrom } = await import('../org/user-away.js');
     const state = await userAwayFrom(task, now);

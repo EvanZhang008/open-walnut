@@ -233,7 +233,7 @@ export async function namedElsewhere(nodeTaskId: string, by: ThreadWriter, super
   }
   const left = new Set(ids.filter((id) => id.startsWith('th-')));
   if (!left.size) return [];
-  const [{ readThreads }, { listTasks }, { treeAround }, { keepsThreads }] = await Promise.all([
+  const [{ readThreads }, { listTasks }, { treeAround }, { keepsThreads, leaderThreadsOff }] = await Promise.all([
     import('./threads-store.js'), import('../task-manager.js'), import('../same-ask-tree.js'), import('./keeps-threads.js'),
   ]);
   const everything = await listTasks();
@@ -241,7 +241,7 @@ export async function namedElsewhere(nodeTaskId: string, by: ThreadWriter, super
   const self = byId.get(writer);
   const rank = { ancestor: 0, descendant: 1, team: 2 } as Record<string, number>;
   const around = treeAround(writer, everything)
-    .filter((a) => a.task.phase !== 'COMPLETE' && (keepsThreads(a.task) || !!a.task.org_role))
+    .filter((a) => a.task.phase !== 'COMPLETE' && (keepsThreads(a.task) || (!!a.task.org_role && !leaderThreadsOff(a.task))))
     .sort((a, b) => (rank[a.relation] ?? 3) - (rank[b.relation] ?? 3));
   const below = new Map(around.map((a) => [a.task.id, a.relation === 'descendant' || (a.relation === 'team' && !!self?.org_role)] as const));
   const places = [...new Set([nodeTaskId, writer, ...around.map((a) => a.task.id)])].slice(0, NAMED_TREE_MAX);

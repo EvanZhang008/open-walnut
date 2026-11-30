@@ -50,3 +50,17 @@ export function keepsThreads(task: ThreadKeeper | null | undefined, forEveryTask
 export function threadsOnlyFor(task: ThreadKeeper | null | undefined, modes = threadsModes, forEveryTask = everyTask): boolean {
   return modes && task?.threads_only === true && keepsThreads(task, forEveryTask, modes);
 }
+
+/**
+ * Who hears that the user is away and has its letters of one absence threaded (user-away.ts,
+ * away-thread.ts, morning-report.ts): any task that keeps Threads, and Main or a lead even with its
+ * Threads turned off (threads_modes: only its own threads stop, its away flow stays; review 2026-11-30).
+ */
+export function hearsAway(task: ThreadKeeper | null | undefined, forEveryTask = everyTask): boolean {
+  return keepsThreads(task, forEveryTask, false);
+}
+
+/** Main or a lead whose Threads the user turned off (threads_modes): its kept threads hold no subject open for its teams. */
+export function leaderThreadsOff(task: ThreadKeeper | null | undefined, modes = threadsModes): boolean {
+  return !!task?.org_role && !keepsThreads(task, everyTask, modes) && keepsThreads(task, everyTask, false);
+}

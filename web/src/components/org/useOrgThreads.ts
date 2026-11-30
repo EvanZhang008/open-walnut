@@ -269,6 +269,8 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     const d = data as { task?: { id?: string }; taskId?: string } | null;
     const id = d?.task?.id ?? d?.taskId;
     // The node's own status too, when a thread holds its ask (core/org/thread-report-ask.ts): it reads needs only while the task asks it.
+    // A read refused while its task's Threads were off (threads_modes) is tried again once the task changes (turned back on).
+    if (taskId && id === taskId && nodes.get(taskId)?.failed) { ownerReadSoon(taskId); return; }
     if (taskId && id && threads?.some((t) => t.askOwner?.task === id || t.tasks?.includes(id) || (id === taskId && !!(t.reportAsk || t.heldAsk)))) ownerReadSoon(taskId);
   };
   useEvent('task:updated', ownerChanged);
