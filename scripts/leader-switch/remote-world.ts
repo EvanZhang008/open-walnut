@@ -254,6 +254,14 @@ export function localDaemonPort(d: MachineDaemon): () => number {
 
 export type WorldShape = 'dev' | 'mac'
 
+/**
+ * The walnut program of the batches' receive, run with the machine id file of the machine it runs on
+ * (`$HOME/machine-id`: makeMachine's, HOME is the machine's folder). The promotion keeps `standby.walnut` as it is
+ * (home-path-rules.ts config-host-keyed), so after a takeover the same program runs the new leader's batches on the
+ * old one: a path of one machine's file would put the other's pointer there.
+ */
+const receiveBesideMachineId = (walnut: string[]): string[] => ['sh', '-c', 'WALNUT_MACHINE_ID_FILE="$HOME/machine-id" exec "$@"', 'walnut-receive', ...walnut]
+
 export interface WorldOptions {
   portA: number; portB: number; log?: (s: string) => void; inProcessDaemon?: InProcessDaemonSetting
   /** 'mac': B keeps no witness and nobody dials it (the top of this file); rehearsal (a) only. Default 'dev'. */
@@ -271,8 +279,10 @@ export interface WorldOptions {
   doorHost?: boolean
   /**
    * B's own daemon keeps its standby watch (daemon-standby-watch.ts), as on a machine that never led: B's daemon gets
-   * B's machine id file (so the batches' receive writes its pointer beside it, and the daemon's gate opens) and a
-   * `walnut` on its PATH (the rehearsal's program), and the rehearsal starts no watch of its own.
+   * B's machine id file (its watch then runs as machine-b, and the daemon's gate opens) and a `walnut` on its PATH (the
+   * rehearsal's program), the batches' receive there runs with the same file (receiveBesideMachineId: it keeps the
+   * watch pointer beside it, where the daemon looks), and the rehearsal starts no watch of its own. On a real machine
+   * neither names a file: both use the one under HOME.
    */
   watchByDaemon?: boolean
 }
@@ -440,7 +450,7 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       // The default leaves in_process_daemon out (on by default); 'off' pins the daemon program of its own.
       experimental: { switchable_leader: true, ...(inProcessDaemon === 'off' ? { in_process_daemon: false } : {}) },
       // The copy goes to B over A's link to B's daemon (the copy link kind daemon); B's program runs `standby receive` there.
-      standby: { dir: b.standbyDir, host: b.id, walnut: place.walnut, interval_seconds: 5 },
+      standby: { dir: b.standbyDir, host: b.id, walnut: opts.watchByDaemon ? receiveBesideMachineId(place.walnut) : place.walnut, interval_seconds: 5 },
       // Shape 'mac': H's follower is the person's choice (not the default), so the manager, which cannot install it here,
       // never takes down the one host-services.ts keeps. The door world: H's on, B's off (the top of this file).
       // Shape 'dev': no follower by default (B could start one now, followerApp): a check that wants one turns it on.

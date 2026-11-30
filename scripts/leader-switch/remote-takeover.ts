@@ -21,7 +21,7 @@
  * Every machine is reached through its operations (machine-io.ts), so rehearsal (b) runs it with B on another computer.
  */
 import path from 'node:path'
-import { Checks, waitFor, waitForBatch } from './rehearsal.js'
+import { Checks, serverLog, waitFor, waitForBatch } from './rehearsal.js'
 import { makeRemoteWorld, type InProcessDaemonSetting, type RemoteWorld } from './remote-world.js'
 import { answersOn, bootWorld, everyWitnessHoldsLeader, readPermitParams, recordAt, sessionOn, sessionTurn, shortEnough, transcriptIn, turnAnswered, type Held, type MakeWorld } from './remote-rehearsal.js'
 import { TAKEOVER_ON, cutFile, takeoverFault, type TakeoverFault, type TakeoverStage, type WatchOnB } from './takeover-rehearsal.js'
@@ -63,6 +63,7 @@ const lastLines = (t: string, n: number) => t.trim().split('\n').slice(-n).join(
  */
 function daemonWatch(c: Checks, w: RemoteWorld, label: string): { watch: () => Promise<WatchOnB>; ended: () => Promise<void> } {
   const io = w.io(w.b)
+  // Beside the machine id file B's daemon and its batches' receive run with (remote-world.ts watchByDaemon).
   const files = standbyWatchFiles({ HOME: w.b.dir, WALNUT_MACHINE_ID_FILE: w.b.idFile })
   const text = async () => (await io.op('text', files.log)) ?? ''
   const pid = async (): Promise<number | null> => { try { return (JSON.parse((await io.op('text', files.pid)) ?? '') as { pid?: number }).pid ?? null } catch { return null } }
@@ -91,6 +92,22 @@ function daemonWatch(c: Checks, w: RemoteWorld, label: string): { watch: () => P
  * the sessions' records (the carry) reaches B after that. Once B leads: its row on B names B's home, its records
  * placed, its history in the folder Claude Code names there, and a turn on B answers, the turn on A in its history.
  */
+/**
+ * What A's logs say ended session `sid`'s CLI: the taken-over stop of A's server (boot.ts), A's daemon's sweep of a
+ * handed-over home (daemon-handed-over-sweep.ts), or the last lines of A's daemon about it.
+ */
+async function howEnded(w: RemoteWorld, sid: string): Promise<string> {
+  const io = w.io(w.a)
+  const dir = path.join(w.a.dir, 'daemon')
+  const names = ((await io.op('ls', dir).catch(() => null)) ?? []).filter((n) => /^daemon-.*\.log$/.test(n)).sort()
+  const daemon = (await Promise.all(names.map((n) => io.op('text', path.join(dir, n)).catch(() => null)))).flatMap((t) => (t ?? '').split('\n')).filter((l) => l.includes(sid))
+  const swept = daemon.find((l) => /handed-over home: the session is ended/.test(l))
+  if (swept) return `A's daemon's sweep of the handed-over home: ${swept.slice(0, 240)}`
+  const stop = (await serverLog(w.a, /taken over: the sessions in the data home are stopped here/).catch(() => []))[0]
+  if (stop) return `A's server's taken-over stop: ${JSON.stringify(stop).slice(0, 240)}`
+  return daemon.length ? `A's daemon's last lines about it: ${daemon.slice(-3).map((l) => l.slice(0, 200)).join(' | ')}` : 'no line of A names it'
+}
+
 function dataHomeSession(c: Checks, w: RemoteWorld, label: string, fault: TakeoverFault): { before: () => Promise<void>; onB: () => Promise<void>; leftOnA: () => Promise<void> } {
   const said = `ROUND takeover home on A ${fault}`
   let s: { taskId: string; sid: string } | null = null
@@ -124,11 +141,13 @@ function dataHomeSession(c: Checks, w: RemoteWorld, label: string, fault: Takeov
       c.add(`${label}: the session goes on on B, the same id, its turn on A in its history`, a.ok && t.includes(next) && t.includes(said), `${a.why}; ${a.echo.slice(0, 200)}`)
     },
     // At the end, A back as the standby: no process works in its old home (a cut or a sleep: its server stopped the
-    // session's CLI when it learned it was taken over, boot.ts stopTakenOverSessions; a kill: it ended with the server).
+    // session's CLI when it learned it was taken over, boot.ts stopTakenOverSessions; a kill: the CLI outlived the
+    // server, and A's daemon, which the standby keeps, ended it after adopting it, daemon-handed-over-sweep.ts).
     leftOnA: async () => {
       if (!s) return
-      const left = await w.io(w.a).op('processesIn', [w.a.home])
-      c.add(`${label}: at the end no process works in A's old home (the data-home session's CLI ended on A)`, left.length === 0, JSON.stringify(left.slice(0, 5)))
+      let left: unknown[] = []
+      const gone = await waitFor('no process in A\'s old home', async () => (left = await w.io(w.a).op('processesIn', [w.a.home])).length === 0, 90_000, 2_000).then(() => true, () => false)
+      c.add(`${label}: at the end no process works in A's old home (the data-home session's CLI ended on A)`, gone, `${JSON.stringify(left.slice(0, 5))}; how it ended: ${await howEnded(w, s.sid)}`)
     },
   }
 }
