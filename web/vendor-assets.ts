@@ -14,7 +14,7 @@ import type { Plugin } from 'vite';
  * "exports" do not list it (@excalidraw/excalidraw does not), so start from its main entry and
  * walk up to the package.json that names it.
  */
-function packageRoot(require: NodeRequire, pkg: string): string {
+export function packageRoot(require: NodeRequire, pkg: string): string {
   let dir = path.dirname(require.resolve(pkg));
   for (;;) {
     const manifest = path.join(dir, 'package.json');

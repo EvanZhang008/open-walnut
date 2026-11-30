@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import { restateOwnOrigin } from './dev-proxy-origin';
 import { excalidrawAssets, pdfAssets } from './vendor-assets';
+import { excalidrawListWrap } from './excalidraw-list-wrap';
 import { bundleTrim } from './bundle-trim';
 import { ensureBuildHeap } from './build-heap';
 
@@ -11,7 +12,7 @@ ensureBuildHeap();
 
 export default defineConfig({
   // bundleTrim: code of bundled packages Walnut never reaches stays out of the build (see the module).
-  plugins: [bundleTrim(), react(), pdfAssets(), excalidrawAssets()],
+  plugins: [bundleTrim(), excalidrawListWrap(), react(), pdfAssets(), excalidrawAssets()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),

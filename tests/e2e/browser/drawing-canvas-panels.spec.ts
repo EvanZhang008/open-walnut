@@ -1,8 +1,9 @@
 /**
  * A session's Drawing tab at the user's window size (2560x1378): the drawings list folds from its
  * own header, the editor's style panel sits at the bottom left and folds under its Style key (the
- * choice kept), a text box continues lists on Enter, and a text box's side edge wraps the text at
- * the same size while its corner scales it. The real editor and the real Drawing plugin
+ * choice kept), a text box continues lists on Enter (an item put in between counts the ones below
+ * on), a text box's side edge wraps the text at the same size, a list item under its own words,
+ * while its corner scales it. The real editor and the real Drawing plugin
  * (PW_PLUGIN_FIXTURE=drawing), real pointer and keyboard input.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -127,11 +128,12 @@ test('the Drawing tab: lists and style fold away, the style sits bottom left, te
   await page.mouse.click(box.x + 600, box.y + 420);
   const editor = pane.locator('textarea.excalidraw-wysiwyg');
   await expect(editor).toBeVisible();
-  for (const step of ['1. one', 'Enter', 'two', 'Enter', 'Enter', '- abc abc', 'Enter', 'Tab', 'abc abc', 'Enter', 'the next line', 'Enter', 'Enter', 'after']) {
-    if (step === 'Enter' || step === 'Tab') await page.keyboard.press(step);
+  // An item put in between (ArrowUp, End: the end of "1. one") counts the ones below on.
+  for (const step of ['1. one', 'Enter', 'two', 'ArrowUp', 'End', 'Enter', 'mid', 'ArrowDown', 'End', 'Enter', 'Enter', '- abc abc', 'Enter', 'Tab', 'abc abc', 'Enter', 'the next line is here automatically', 'Enter', 'Enter', 'after']) {
+    if (['Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'End'].includes(step)) await page.keyboard.press(step);
     else await page.keyboard.type(step, { delay: 15 });
   }
-  const listed = '1. one\n2. two\n- abc abc\n    - abc abc\n    - the next line\nafter';
+  const listed = '1. one\n2. mid\n3. two\n- abc abc\n    - abc abc\n    - the next line is here automatically\nafter';
   await expect(editor).toHaveValue(listed);
   await shot(page, '03-text-lists');
   await page.keyboard.press('Escape');
@@ -148,6 +150,12 @@ test('the Drawing tab: lists and style fold away, the style sits bottom left, te
   expect(text.autoResize).toBe(false);
   expect(text.text!.split('\n').length).toBeGreaterThan(listed.split('\n').length);
   expect(text.originalText).toBe(listed);
+  // The long item wraps under its own words, past its marker (web/excalidraw-list-wrap.ts).
+  const lines = text.text!.split('\n');
+  const item = lines.findIndex((l) => l.startsWith('    - the next'));
+  expect(item).toBeGreaterThan(-1);
+  expect(lines[item + 1]).toMatch(/^ {5,}\S/);
+  expect(lines[item + 1].trim()).not.toMatch(/^-/);
   await shot(page, '04-text-wrapped');
 
   // The corner: the text itself grows.

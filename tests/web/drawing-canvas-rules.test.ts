@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { continueList } from '../../web/src/components/drawing/text-lists';
+import { continueList, wrapListLine } from '../../web/src/components/drawing/text-lists';
 import { stylePanelWanted } from '../../web/src/components/drawing/style-panel';
 import { drawingToOpen, parseView, viewText } from '../../web/src/components/drawing/drawing-open-rule';
 
@@ -31,7 +31,28 @@ describe('lists in a canvas text box', () => {
 
   it('splits an item at the caret, keeping what follows on the new item', () => {
     expect(enter('- abc| def')).toBe('- abc\n- | def');
-    expect(enter('1. one|\n2. two')).toBe('1. one\n2. |\n2. two');
+    expect(enter('1. one|\n2. two')).toBe('1. one\n2. |\n3. two');
+  });
+
+  // 2026-11-29, the user: "when I type there for the thing like 1. 2. it auto sugges tin next time after I enter".
+  it('counts the items below on when one goes in between', () => {
+    expect(enter('1. a|\n2. b\n3. c')).toBe('1. a\n2. |\n3. b\n4. c');
+    // Their sub-lists are passed over; a line back at the list's indent that is no item ends it.
+    expect(enter('1. a|\n2. b\n    - sub\n3. c\nafter\n4. other')).toBe('1. a\n2. |\n3. b\n    - sub\n4. c\nafter\n4. other');
+    // Another indent or another delimiter is another list; an empty line ends this one.
+    expect(enter('1. a|\n    2. deep\n2) other')).toBe('1. a\n2. |\n    2. deep\n2) other');
+    expect(enter('1. a|\n\n2. b')).toBe('1. a\n2. |\n\n2. b');
+    // A number that grows a digit, and an item split at the caret.
+    expect(enter('8. h\n9. i|\n10. j\n11. k')).toBe('8. h\n9. i\n10. |\n11. j\n12. k');
+    expect(enter('1. on|e\n2. two')).toBe('1. on\n2. |e\n3. two');
+  });
+
+  it('puts the renumber in the same one edit as the new item', () => {
+    const value = '1. a\n2. b\n3. c\ntail';
+    const edit = continueList(value, 4)!;
+    expect(value.slice(0, edit.from) + edit.text + value.slice(edit.to)).toBe(edit.value);
+    expect(edit.value).toBe('1. a\n2. \n3. b\n4. c\ntail');
+    expect(value.slice(edit.to)).toBe('\ntail');
   });
 
   it('leaves a plain line, a marker with no space, or a caret in the marker alone', () => {
@@ -40,6 +61,34 @@ describe('lists in a canvas text box', () => {
     expect(enter('2024. was a year')).not.toBeNull();
     expect(enter('|- item')).toBeNull();
     expect(enter('12345. too long a number')).toBeNull();
+  });
+});
+
+describe('a list item wraps under its own text', () => {
+  // One unit per character; the editor's wrapLine stood in for by a word wrap at that width.
+  const width = (line: string) => line.length;
+  const wrapLine = (line: string, _font: string, max: number) => {
+    const out: string[] = [];
+    let cur = '';
+    for (const word of line.split(' ')) {
+      const next = cur ? `${cur} ${word}` : word;
+      if (next.length > max && cur) { out.push(cur); cur = word; } else cur = next;
+    }
+    return [...out, cur];
+  };
+  const wrap = (line: string, max: number) => wrapListLine(line, '16px x', max, wrapLine, width);
+
+  it('hangs the lines after the first under the text, past the marker', () => {
+    expect(wrap('- one two three four', 10)).toEqual(['- one two', '  three', '  four']);
+    expect(wrap('12. one two three four', 12)).toEqual(['12. one two', '    three', '    four']);
+    expect(wrap('    - sub item that wraps', 14)).toEqual(['    - sub item', '      that', '      wraps']);
+  });
+
+  it('wraps any other line as the editor does', () => {
+    expect(wrap('plain words that wrap', 10)).toEqual(wrapLine('plain words that wrap', '', 10));
+    expect(wrap('-dash words that wrap', 10)).toEqual(wrapLine('-dash words that wrap', '', 10));
+    // A marker wider than half the box: no room to hang.
+    expect(wrap('1234. a b c', 8)).toEqual(wrapLine('1234. a b c', '', 8));
   });
 });
 

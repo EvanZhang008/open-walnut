@@ -31,11 +31,14 @@ import { libraryFingerprint, parseLibraryItems, tabLibrary, takeAddLibrary, type
 import { applyDiagram, boundsOf, diagramSource, type Bounds, type DiagramEditor } from './drawing-diagram';
 import { ActivityTracker, type Activity, type ActivityElement } from './drawing-activity';
 import { pillTop, type SelectionPill } from './canvas-overlay';
-import { attachListContinuation } from './text-lists';
+import { attachListContinuation, installListWrap } from './text-lists';
 import { watchEditorBox } from './editor-box';
 import type { CanvasView } from './drawing-open-rule';
 import { StylePanelToggle, stylePanelWanted } from './style-panel';
 import { isBoolean, usePageView } from '@/utils/view-memory';
+
+// A list item too long for its box wraps under its own text (text-lists.ts).
+installListWrap();
 
 export interface DiagramInput {
   elements: Array<Record<string, unknown>>;
