@@ -43,7 +43,7 @@ function RiskNotice({ engine }: { engine: SignInEngine }) {
   return (
     <SettingsNotice kind="warn" role="note">
       <span data-testid="engine-sign-in-risk">{risk.text}{' '}
-        <a href={risk.url} target="_blank" rel="noopener noreferrer">Google's answer</a></span>
+        <a href={risk.url} target="_blank" rel="noopener noreferrer">Antigravity terms</a></span>
     </SettingsNotice>
   );
 }

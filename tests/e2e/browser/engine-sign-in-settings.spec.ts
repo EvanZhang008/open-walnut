@@ -82,11 +82,11 @@ test('signs this computer in with Google, through a wrong code and the key row, 
   const row = localRow(page)
   await expect(row.getByTestId('engine-sign-in-row')).toContainText(HERE_LABEL)
   await expect(row.locator('.wn-notice-status')).toHaveText('Not signed in', { timeout: 30_000 })
-  // 2026-11-29: Google suspends accounts used through an outside agent harness; the group says so
-  // before any sign-in, with Google's own answer.
+  // Google may suspend Antigravity and Gemini CLI accounts used through an outside agent harness; the group says so
+  // before any sign-in, with Antigravity's terms.
   const risk = group(page).getByTestId('engine-sign-in-risk')
-  await expect(risk).toContainText('Google may suspend a Google account')
-  await expect(risk.getByRole('link', { name: /Google's answer/ })).toHaveAttribute('href', /discuss\.ai\.google\.dev/)
+  await expect(risk).toContainText('Google may suspend your Antigravity and Gemini CLI accounts')
+  await expect(risk.getByRole('link', { name: 'Antigravity terms' })).toHaveAttribute('href', 'https://antigravity.google/terms')
   await group(page).screenshot({ path: `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots/antigravity-risk.png` })
   await expect(row.locator('.wn-notice-status')).toHaveAttribute('data-tone', 'muted')
   await expect(keyRow(page)).toContainText('Not set')
@@ -234,10 +234,10 @@ test("the picker's locked Antigravity on a host without it: Install goes to that
   await video.stop('engine-sign-in-from-picker')
 })
 
-test('its switch off (Google may suspend the account): the picker locks it with no setup, and Settings asks no host', async ({ page }) => {
+test('its switch off (Google may suspend its accounts): the picker locks it with no setup, and Settings asks no host', async ({ page }) => {
   // The off state as the server answers it while "Antigravity engine" is off in Settings > Experimental
   // (src/core/agents/engine-switch-gate.ts). The shared fixture server keeps the switch on for the other specs.
-  const OFF = 'Off in Settings > Experimental: Google may suspend a Google account that uses Antigravity through another app, as Walnut runs it'
+  const OFF = 'Off in Settings > Experimental: Google may suspend your Antigravity and Gemini CLI accounts when Antigravity is used through another app, as Walnut runs it'
   await page.route('**/api/engines', async (route) => {
     const response = await route.fetch()
     const body = await response.json() as { engines: Array<{ id: string; inPicker?: boolean; off?: string | null }> }
@@ -248,7 +248,7 @@ test('its switch off (Google may suspend the account): the picker locks it with 
   await page.route('**/api/engines/antigravity/sign-in**', (route) => { hostsAsked += 1; return route.continue() })
   video = await startProofVideo(page)
   await home(page)
-  await video.caption('Antigravity is off here: Google may suspend an account used through another app')
+  await video.caption('Antigravity is off here: Google may suspend its accounts used through another app')
   const panel = await openDraft(page)
   const button = await draftEngineButton(page, panel, 'antigravity')
   await expect(button).toHaveClass(/provider-rail-item-locked/)
@@ -262,7 +262,7 @@ test('its switch off (Google may suspend the account): the picker locks it with 
   const g = group(page)
   await expect(g.getByTestId('engine-sign-in-off')).toContainText('Antigravity is off')
   await expect(g.getByTestId('engine-sign-in-off')).toContainText('Settings > Experimental')
-  await expect(g.getByTestId('engine-sign-in-risk')).toContainText('Google may suspend a Google account')
+  await expect(g.getByTestId('engine-sign-in-risk')).toContainText('Google may suspend your Antigravity and Gemini CLI accounts')
   await expect(g.getByTestId('engine-sign-in-row')).toHaveCount(0)
   await g.screenshot({ path: `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/shots/antigravity-off.png` })
   expect(hostsAsked).toBe(0)

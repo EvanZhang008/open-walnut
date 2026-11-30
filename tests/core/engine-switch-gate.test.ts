@@ -1,7 +1,7 @@
 /**
  * Engines that run only while their own experimental switch is on (src/core/agents/engine-switch-gate.ts).
  * 2026-11-29: Google's forum staff named "wrapping agy -p / agy acp inside external agent harnesses"
- * as a trigger for Google account suspensions, which is how Walnut runs Antigravity. Every Walnut
+ * as a trigger for Antigravity and Gemini CLI account suspensions, which is how Walnut runs Antigravity. Every Walnut
  * path that starts the engine's CLI must ask the gate; the last test finds each one from the source,
  * so a new path that starts `agy acp` without asking fails here.
  */

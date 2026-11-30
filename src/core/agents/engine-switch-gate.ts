@@ -1,9 +1,11 @@
 /**
  * Engines that run only while their own experimental switch is on (Settings > Experimental).
  *
- * 2026-11-29: Google's forum staff named "wrapping agy -p / agy acp inside external agent
- * harnesses" as a trigger for Google account suspensions (one appeal per account), which is how
- * Walnut runs Antigravity, and people reported whole Google accounts banned that way. The switch
+ * Antigravity's terms (https://antigravity.google/terms) count using it through third-party
+ * software as a breach that "may be grounds for suspension or termination of your Antigravity
+ * and/or Gemini CLI accounts", and Google's forum staff named "wrapping agy -p / agy acp inside
+ * external agent harnesses", which is how Walnut runs it (2026-11-29). Google said on 2026-11-30
+ * that this stops those services, not the whole Google account. The switch
  * is on by default (2026-11-29, the maintainer: wrapping an agent CLI is a common pattern), and a
  * person who turns it off gets a Walnut where no path starts `agy acp` (a session start or resume,
  * an engine switch, a model list, a sign-in, its status check or a sign-out).
@@ -23,7 +25,7 @@ export const ENGINE_SWITCHES: Readonly<Partial<Record<SessionEngine, Experimenta
 export const ENGINE_OFF_PREFIX = 'Off in Settings > Experimental'
 
 const WHY: Readonly<Partial<Record<SessionEngine, string>>> = {
-  antigravity: 'Google may suspend a Google account that uses Antigravity through another app, as Walnut runs it',
+  antigravity: 'Google may suspend your Antigravity and Gemini CLI accounts when Antigravity is used through another app, as Walnut runs it',
 }
 
 /** Why `engine` cannot run on this Walnut now, or null when it can (no switch, or its switch on). */
