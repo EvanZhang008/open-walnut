@@ -62,8 +62,12 @@ export interface PluginWebModuleDescriptor {
   url: string
 }
 
+/** One plugin as the runtime list names it: its lifecycle state here, and `heldElsewhere` when it
+ *  is held here because another machine runs it (plugin_backend_on_host): on, its routes forwarded. */
+export interface RuntimePluginState { id: string; state: string; heldElsewhere?: true }
+
 export interface PluginRuntimeResponse {
-  plugins: Array<{ id: string; state: string }>
+  plugins: RuntimePluginState[]
   tombstones: Array<{ id: string; reason: string }>
   modules: PluginWebModuleDescriptor[]
   moduleErrors: Array<{ id: string; error: string }>

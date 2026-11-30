@@ -74,6 +74,8 @@ export interface PluginLifecycleRecord {
   missingDependencies?: MissingDependency[]
   reason?: string
   error?: string
+  /** Held here because another machine runs it (plugin_backend_on_host): it is on, not off. */
+  heldElsewhere?: true
 }
 
 interface ManagedPlugin {
@@ -765,6 +767,7 @@ export class PluginManager implements Disposable {
         : {}),
       ...(plugin.reason ? { reason: plugin.reason } : {}),
       ...(plugin.error ? { error: plugin.error } : {}),
+      ...(plugin.state === 'disabled' && plugin.definition.enabled !== false && plugin.definition.heldElsewhere ? { heldElsewhere: true as const } : {}),
     }
   }
 

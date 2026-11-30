@@ -73,4 +73,20 @@ describe('a plugin page has one Runs on row', () => {
     expect(group.match(/<SettingsRow\b/g)).toHaveLength(1)
     expect(group.match(/<MachinePicker\b/g)).toHaveLength(1)
   })
+
+  // Review of the Runs on row, blocker 1: a plugin held here because another machine runs it is on.
+  // The class: any view that reads a plugin row's `disabled` as off. Every such read goes through
+  // readsOff (plugin-store-model.ts), and the app gate lets a held plugin's app stay; a new bare read
+  // of a registry row's status in the Apps views fails here.
+  it('every Apps view reads "off" through readsOff, so a plugin another machine runs reads on', () => {
+    const files = walk(WEB_SRC).filter((f) => /\/(components\/apps-page|pages)\/[^/]+\.tsx?$/.test(f))
+    const bare = files.flatMap((f) => {
+      const rel = relative(WEB_SRC, f)
+      if (rel === 'components/apps-page/plugin-store-model.ts') return []
+      return readFileSync(f, 'utf8').split('\n').flatMap((line, i) => (/\.status\s*[!=]==\s*'disabled'/.test(line) ? [`${rel}:${i + 1}`] : []))
+    })
+    expect(bare, "read it with readsOff(row): a held plugin's status is 'disabled' too").toEqual([])
+    expect(read('components/apps-page/plugin-store-model.ts')).toMatch(/export const readsOff = .*row\.status === 'disabled' && !row\.heldElsewhere/)
+    expect(read('apps/registry.ts')).toMatch(/plugin\.state === 'active' \|\| plugin\.heldElsewhere === true/)
+  })
 })

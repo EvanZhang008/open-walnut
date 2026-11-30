@@ -626,13 +626,28 @@ test('a plugin held here because it runs on another machine stays on: its switch
       if (Array.isArray(v)) { v.forEach(walk); return }
       if (!v || typeof v !== 'object') return
       const o = v as Record<string, unknown>
-      if (o.id === 'calendar' && 'status' in o) { o.status = 'disabled'; o.state = 'disabled'; o.reason = heldWhy }
+      if (o.id === 'calendar' && 'status' in o) { o.status = 'disabled'; o.state = 'disabled'; o.reason = heldWhy; o.heldElsewhere = true }
       Object.values(o).forEach(walk)
     }
     walk(body)
     await route.fulfill({ response, json: body })
   })
+  // The runtime list says the same: held, its routes forwarded to the machine that runs it.
+  await page.route((url) => url.pathname === '/api/plugin-runtime', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json() as { plugins?: Array<Record<string, unknown>> }
+    for (const p of body.plugins ?? []) if (p.id === 'calendar') { p.state = 'disabled'; p.heldElsewhere = true }
+    await route.fulfill({ response, json: body })
+  })
   await openApps(page)
+  // Its card on the Apps page reads on, not dimmed, and opens its page; the sidebar keeps Calendar.
+  const card = page.getByTestId('apps-builtin-calendar')
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('apps-builtin-calendar-status')).not.toHaveText('Off')
+  await expect(card).not.toHaveClass(/apps-card-dim/)
+  await expect(page.getByTestId('apps-builtin-card-open-calendar')).toBeVisible()
+  await expect(page.locator('a[href="/calendar"]').first()).toBeVisible()
+  await shot(page, card, 'held-card')
   await openPluginDetail(page, 'calendar')
   const head = page.getByTestId('plugin-row-calendar')
   await expect(page.getByTestId('plugin-machine-calendar')).toBeVisible({ timeout: 30_000 })

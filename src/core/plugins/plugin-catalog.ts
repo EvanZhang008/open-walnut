@@ -163,6 +163,8 @@ export interface InstalledPluginFacts {
   missingDependencies?: MissingDependency[]
   reason?: string
   error?: string
+  /** Held here because another machine runs it (PluginManager): on, not off. */
+  heldElsewhere?: true
   /** True when the manifest declares a configSchema the Configure form can render. */
   configurable?: boolean
   /** `'app'` when the plugin's own App draws that form (manifest settingsIn). */
@@ -233,6 +235,9 @@ export interface PluginRegistryRow {
   /** Installed only: it ships a web entry (an App, a page, a panel), on or off. The Apps page
    *  groups by it. Absent on a replica and from an older server. */
   hasUi?: boolean
+  /** Installed only: its status is `disabled` because another machine runs it (plugin_backend_on_host),
+   *  so it reads On. Absent from an older server, which never holds a plugin so. */
+  heldElsewhere?: true
   /** `/api/plugin-runtime/<id>/icon?v=…`, present only when the manifest's icon exists on this
    *  machine. Added by the registry route (plugin-icon-route.ts), never by the pure merge. */
   iconUrl?: string
@@ -492,6 +497,7 @@ export function mergePluginRegistry(
       ...(plugin.linkedScanSkipped ? { linkedScanSkipped: true } : {}),
       ...(plugin.dir ? { dir: plugin.dir } : {}),
       ...(plugin.hasUi ? { hasUi: true } : {}),
+      ...(plugin.heldElsewhere ? { heldElsewhere: true as const } : {}),
     })
   }
 

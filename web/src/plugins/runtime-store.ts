@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { PluginWebModuleDescriptor } from './types'
+import type { PluginWebModuleDescriptor, RuntimePluginState } from './types'
 
 /**
  * The web plugin runtime snapshot, as a LEAF module.
@@ -15,7 +15,7 @@ import type { PluginWebModuleDescriptor } from './types'
 export interface WebPluginRuntimeSnapshot {
   ready: boolean
   loading: boolean
-  plugins: Array<{ id: string; state: string }>
+  plugins: RuntimePluginState[]
   tombstones: Array<{ id: string; reason: string }>
   modules: PluginWebModuleDescriptor[]
   /** `cause`: the plain reason, when `error` wraps it in loader wording (a skipped build). */

@@ -72,6 +72,8 @@ export interface RegistryRow {
   dir?: string
   /** Installed only: it ships a web entry (an App, a page, a panel), on or off. */
   hasUi?: boolean
+  /** Installed only: held here because another machine runs it (plugin_backend_on_host): it is on. */
+  heldElsewhere?: true
 }
 
 export interface RegistryResponse {
@@ -99,6 +101,11 @@ export const isLinkedRow = (row: RegistryRow): boolean => row.source.kind === 'l
 
 /** A plugin whose files an update replaced runs its old code until a restart, so it reads on. */
 export const isRunning = (row: RegistryRow): boolean => row.status === 'active' || row.state === RESTART_PENDING_STATE
+
+/** Turned off: `disabled`, except a plugin held here because another machine runs it, which is on
+ *  (2026-11-29 review of the Runs on row, blocker 1: "on" is not "where it runs"). Every card, tile
+ *  and page reads off through this. */
+export const readsOff = (row: Pick<RegistryRow, 'status' | 'heldElsewhere'>): boolean => row.status === 'disabled' && !row.heldElsewhere
 
 /**
  * Which installed plugin each installed plugin is a part of. A plugin is a part of another
@@ -129,7 +136,7 @@ export type CardTone = 'on' | 'off' | 'warn' | 'bad' | 'update' | 'get' | 'fixed
 
 /** The one status a card shows: what most needs the user first, then on or off. */
 export function cardStatus(
-  row: Pick<RegistryRow, 'status' | 'state' | 'installed'> & { sourceSlug?: string },
+  row: Pick<RegistryRow, 'status' | 'state' | 'installed' | 'heldElsewhere'> & { sourceSlug?: string },
   opts: { update?: UpdateState; connectionAlert?: string } = {},
 ): { text: string; tone: CardTone } {
   // An optional plugin of an installed source has its Install button on the card already.
@@ -140,7 +147,7 @@ export function cardStatus(
     case 'needs-config': return { text: 'Needs setup', tone: 'warn' }
     case 'needs-dependency': return { text: 'Needs another plugin', tone: 'warn' }
     case 'unsupported': return { text: 'Needs newer Walnut', tone: 'off' }
-    case 'disabled': return { text: 'Off', tone: 'off' }
+    case 'disabled': if (readsOff(row)) return { text: 'Off', tone: 'off' }; break
     default: break
   }
   if (row.state === RESTART_PENDING_STATE || row.status === 'pending-restart') return { text: 'Restart to finish', tone: 'warn' }

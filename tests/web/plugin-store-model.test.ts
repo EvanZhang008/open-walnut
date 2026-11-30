@@ -55,6 +55,8 @@ describe('cardStatus', () => {
     expect(cardStatus(row({ id: 'a', status: 'failed' }))).toEqual({ text: 'Failed', tone: 'bad' })
     expect(cardStatus(row({ id: 'a', status: 'needs-config' }))).toEqual({ text: 'Needs setup', tone: 'warn' })
     expect(cardStatus(row({ id: 'a', status: 'disabled' }))).toEqual({ text: 'Off', tone: 'off' })
+    // Held here because another machine runs it: on (review of the Runs on row, blocker 1).
+    expect(cardStatus(row({ id: 'a', status: 'disabled', heldElsewhere: true }))).toEqual({ text: 'On', tone: 'on' })
     // An optional plugin waiting under its installed source: its card carries the Install button.
     expect(cardStatus({ status: 'available', installed: false, sourceSlug: 'team-store' })).toEqual({ text: 'Not installed', tone: 'off' })
     expect(cardStatus({ status: 'available', installed: false })).toEqual({ text: 'Get', tone: 'get' })

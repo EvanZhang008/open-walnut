@@ -82,6 +82,11 @@ describe('filterAppsByPlugin', () => {
     }
   })
 
+  it('keeps the gated row for a plugin held here because another machine runs it (its routes are forwarded there)', () => {
+    expect(KEYS(gate(CATALOG, runtime(true, [{ id: 'mail', state: 'disabled', heldElsewhere: true }]))))
+      .toEqual(['core:home', 'core:mail', 'core:settings'])
+  })
+
   it('hides the gated row when the plugin is not installed at all', () => {
     expect(KEYS(gate(CATALOG, runtime(true, [{ id: 'calendar', state: 'active' }]))))
       .toEqual(['core:home', 'core:settings'])

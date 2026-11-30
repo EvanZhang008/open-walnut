@@ -409,6 +409,7 @@ export function createPluginRuntimeRouter(deps: PluginRuntimeRouterDeps): Router
           ...(record.missingDependencies?.length ? { missingDependencies: record.missingDependencies } : {}),
           ...(record.reason ? { reason: record.reason } : {}),
           ...(record.error ? { error: record.error } : {}),
+          ...(record.heldElsewhere ? { heldElsewhere: true as const } : {}),
           // "Configure" must open something. A manifest can declare a configSchema
           // whose `properties` is empty (calendar does), and offering Configure for it
           // opens a form that is nothing but a Save button.

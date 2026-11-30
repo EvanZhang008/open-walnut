@@ -26,7 +26,7 @@ import { SettingsButton } from '@/components/settings/inputs/SettingsButton'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsSection'
 import { PART_KIND_LABEL, builtinEntries, partsStatus, type AppPart, type BuiltinEntry, type HeldPlugin } from './builtin-apps'
 import { AppsGrid, SidebarSwitch } from './app-bits'
-import type { RegistryRow } from './plugin-store-model'
+import { readsOff, type RegistryRow } from './plugin-store-model'
 import { categoryOf } from './categories'
 import { setSideBarPane, sideBarPageOf } from '@/components/layout/page-side-bar'
 import { pluginCardFacts, type PluginCardFacts } from './plugin-card-facts'
@@ -183,7 +183,7 @@ export function BuiltinAppsGrid({ entries, folded, facts, onOpen, onOpenPlugin }
             status={status}
             statusGlyph={status.tone === 'fixed' ? <LockGlyph /> : undefined}
             control={one && !one.lock ? partSwitch(one, quietRail, `apps-builtin-card-toggle-${one.id}`, true) : undefined}
-            dim={row ? row.status === 'disabled' || row.status === 'unsupported' || !entry.shown : !entry.shown}
+            dim={row ? readsOff(row) || row.status === 'unsupported' || !entry.shown : !entry.shown}
             onSelect={() => (row ? onOpenPlugin(row.id) : onOpen(entry.key))}
             // Every card opens its app; Apps is this page, and a page whose plugin is off has nothing to show.
             open={entry.id === 'apps' || entry.pluginOff ? undefined : { label: 'Open', onClick: () => navigate(entry.openPath), testId: `apps-builtin-card-open-${entry.id}` }}

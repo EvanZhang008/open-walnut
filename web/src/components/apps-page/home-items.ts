@@ -9,7 +9,7 @@ import type { HomeItem } from './apps-home-model'
 import { partsStatus, type BuiltinEntry, type HeldPlugin } from './builtin-apps'
 import { categoryOf, type PluginCategoryId } from './categories'
 import type { PluginCardFacts } from './plugin-card-facts'
-import type { RegistryRow } from './plugin-store-model'
+import { readsOff, type RegistryRow } from './plugin-store-model'
 
 export interface HomeEntry {
   item: HomeItem
@@ -52,7 +52,7 @@ export function builtinHomeEntry(
       detail: row ? { kind: 'plugin', id: row.id } : { kind: 'app', id: entry.key },
       status,
       background: false,
-      dim: row ? row.status === 'disabled' || row.status === 'unsupported' : false,
+      dim: row ? readsOff(row) || row.status === 'unsupported' : false,
       searchText: [...entry.parts.flatMap((part) => [part.title, part.line ?? '']), ...(held?.text ?? [])],
     },
   }
@@ -84,7 +84,7 @@ export function pluginHomeEntry(
       // No screen now and none when on (the registry names only the plugins with one: hasUi): it
       // works in the background.
       background: apps.length === 0 && !row.hasUi,
-      dim: row.status === 'disabled' || row.status === 'unsupported',
+      dim: readsOff(row) || row.status === 'unsupported',
       searchText: facts.parts.flatMap((part) => [part.name, part.description ?? '']),
     },
   }

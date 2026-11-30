@@ -39,7 +39,7 @@ import { AppBadge, AppGlyph, SidebarSwitch } from './app-bits'
 import { StoreNotices } from './PluginAddFlows'
 import { AppPartsGroup, EntryIcon, entryHoldingPlugin, useBuiltinEntries } from './BuiltinAppsGrid'
 import { PartsSection, SourceSection, VersionSection } from './plugin-detail-sections'
-import { appsOfPlugin, isRemovable, isRunning, originKind, partParents, type RegistryRow } from './plugin-store-model'
+import { appsOfPlugin, isRemovable, isRunning, originKind, partParents, readsOff, type RegistryRow } from './plugin-store-model'
 import type { PluginStore } from './usePluginStore'
 import { ExposeGuide } from './ExposeGuide'
 import { TaskProviderRulesGroup } from '@/components/settings/sections/TaskProviderRulesGroup'
@@ -126,9 +126,10 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
   // it another. A plugin whose backend is placed on another machine is on (a plugin turned off is
   // placed nowhere: backend-placement.ts backendPlaceOf), though this server holds it and reads it
   // "disabled": its switch, its accounts and settings stay; only what must reach that machine rests.
+  // The registry row says so too (`heldElsewhere`), so a failed read of where it runs hides nothing.
   const runsOnRead = usePluginRunsOnRead(row.id)
   const runsOn = runsOnRead.view
-  const placedElsewhere = !!runsOn?.placedElsewhere
+  const placedElsewhere = !!runsOn?.placedElsewhere || !!row.heldElsewhere
   const userOn = on || placedElsewhere
   const asking = store.cascadeAsk?.target.id === row.id
   const switchOn = asking ? true : (store.pendingToggle[row.id] ?? userOn)
@@ -147,7 +148,7 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
   const runsOnShown = runsOnRead.status === 'view' || runsOnRead.status === 'failed'
   // The Machine group shows for every installed plugin but one the person turned off: one that cannot
   // run here keeps it too, so the way to another machine (and back) is never hidden.
-  const machineGroup = runsOnShown && row.installed && (userOn || row.status !== 'disabled')
+  const machineGroup = runsOnShown && row.installed && (userOn || !readsOff(row))
   const [jobsLine, setJobsLine] = useState<string | null>(null)
   // The home screen's Remove... opens this page at its Remove row (`?panel=remove`), lit once.
   useEffect(() => {
@@ -406,7 +407,7 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
           ) : null}
         </div>
       </header>
-      {row.installed && row.status !== 'disabled' && <ExposeGuide pluginIds={[row.id]} />}
+      {row.installed && !readsOff(row) && <ExposeGuide pluginIds={[row.id]} />}
 
       {(asking && store.cascadeAsk) || row.status === 'needs-dependency' || store.pending?.rowId === row.id ? (
         <SettingsGroup className="apps-detail-group">

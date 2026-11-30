@@ -22,7 +22,7 @@ import {
   resetWebPluginRuntime,
   subscribeWebPluginRuntime,
 } from './runtime-store'
-import type { PluginRuntimeResponse, PluginWebModuleDescriptor } from './types'
+import type { PluginRuntimeResponse, PluginWebModuleDescriptor, RuntimePluginState } from './types'
 
 // The snapshot itself lives in the leaf store so a consumer that only needs "which plugins are
 // active" is not forced to import this module's whole view graph. Re-exported here because the
@@ -102,7 +102,7 @@ async function refreshNow(): Promise<void> {
   // list, so an empty publish hides a plugin-gated app and can evict someone standing on its
   // route. Everything that mutates these three is inside the try, after the response replaced
   // them, so a failure leaves the snapshot exactly as the last good refresh left it.
-  let plugins: Array<{ id: string; state: string }> = previous.plugins
+  let plugins: RuntimePluginState[] = previous.plugins
   let tombstones: Array<{ id: string; reason: string }> = previous.tombstones
   let modules: PluginWebModuleDescriptor[] = previous.modules
   let runtimeFailed = false

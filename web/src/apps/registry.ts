@@ -7,6 +7,7 @@ import type {
   PluginAppPlacement,
   PluginAppProps,
   PluginSessionAppProps,
+  RuntimePluginState,
 } from '@/plugins/types'
 
 /** A number is a count (red); `{ text }` is a short muted status such as a countdown. */
@@ -311,7 +312,7 @@ export class AppRegistry {
 /** The part of the web plugin runtime snapshot the gate reads. */
 export interface PluginRuntimeGate {
   ready: boolean
-  plugins: Array<{ id: string; state: string }>
+  plugins: RuntimePluginState[]
 }
 
 /**
@@ -325,13 +326,16 @@ export interface PluginRuntimeGate {
  * NOT READY means the empty key, which means HIDDEN. The snapshot is empty until its first
  * fetch lands, so trusting it early would paint the row and then take it away; a row that
  * arrives a beat late is a delay, a row that flashes and vanishes reads as a bug. Only
- * `active` passes: every other state (disabled, needs-dependency, failed, absent) means the
- * plugin's routes are not answering, so the console could only render an error.
+ * `active` passes, and a plugin held here because another machine runs it (`heldElsewhere`, the
+ * experiment plugin_backend_on_host): it is on and its routes are forwarded there, so its app stays
+ * (2026-11-29 review, blocker 1: "on" is not "where it runs"; the page says when that machine is
+ * away). Every other state (disabled, needs-dependency, failed, absent) means the plugin's routes
+ * are not answering, so the console could only render an error.
  */
 export function activePluginKey(runtime: PluginRuntimeGate): string {
   if (!runtime.ready) return ''
   return runtime.plugins
-    .filter((plugin) => plugin.state === 'active')
+    .filter((plugin) => plugin.state === 'active' || plugin.heldElsewhere === true)
     .map((plugin) => plugin.id)
     .sort()
     .join(',')

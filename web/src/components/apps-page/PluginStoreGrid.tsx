@@ -23,7 +23,7 @@ import { BUNDLED_AVAILABLE_TITLE, STORE_OPTIONAL_TITLE } from '@/components/sett
 import { GET_MORE_TITLE, PLUGIN_CATEGORY_ORDER, categoryOf, pluginMatches, type AppsFilter, type PluginCategoryId } from './categories'
 import { AppBadge, AppsGrid, SidebarSwitch } from './app-bits'
 import { StoreCard, type StoreCardPart } from './StoreCard'
-import { appsOfPlugin, originKind, partParents, type RegistryRow } from './plugin-store-model'
+import { appsOfPlugin, originKind, partParents, readsOff, type RegistryRow } from './plugin-store-model'
 import { pluginCardFacts } from './plugin-card-facts'
 import { updateAppOnSidebar } from '@/apps/store'
 import type { PluginStore } from './usePluginStore'
@@ -129,7 +129,7 @@ export function PluginStoreGrid({ store, filter, query, onSummary, onOpen, folde
         parts={parts}
         status={status}
         kind={originKind(row)}
-        dim={row.installed && (row.status === 'disabled' || row.status === 'unsupported')}
+        dim={row.installed && (readsOff(row) || row.status === 'unsupported')}
         onSelect={() => onOpen(row.id)}
         control={!row.installed && row.sourceSlug ? (
           <button
