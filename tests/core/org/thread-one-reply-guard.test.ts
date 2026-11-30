@@ -61,6 +61,7 @@ const OWN_WRITERS: Record<string, { calls: number; why: string }> = {
   'src/core/org/thread-ended.ts': { calls: 1, why: 'closes threads whose work ended: a closed thread is no card' },
   'src/core/org/thread-ack.ts': { calls: 1, why: 'settles a thread after his Acknowledge or reaction: one he acknowledged never joins' },
   'src/core/org/thread-supersede.ts': { calls: 2, why: 'sets aside or closes a thread a newer ask replaced: pending or closed, never answered' },
+  'src/core/org/thread-for-now.ts': { calls: 1, why: 'writeMarks: takes the filed-for-now mark off a thread and stores why it stays apart; it lands no answer and changes no state' },
   'src/core/org/thread-audit-merge.ts': { calls: 1, why: 'keepState: gives a card Walnut merged back the state it had, when every message on it has its answer; it lands no answer and joins no cards' },
 }
 
@@ -82,9 +83,13 @@ describe('every write that lands an answer or turns a thread answered keeps one 
   it('a thread a split took out of another is marked, and never joins', () => {
     const model = read('src/core/org/threads-model.ts')
     const split = model.slice(model.indexOf('export function splitThreadMessage('), model.indexOf('export function splitMessageInto('))
-    expect(split).toContain('splitOut: at')
-    // Every split makes its thread there: a second place that builds a split-out thread would need the mark too.
-    expect(calls(model.replace(split, ''), 'newThreadId')).toBe(calls(model, 'newThreadId') - 1)
+    // A split makes its thread through the one builder of a thread from his message, which marks it.
+    expect(split).toContain('hisMessageThread(moved,')
+    expect(split).toContain('{ split: at }')
+    const builder = model.slice(model.indexOf('export function hisMessageThread('), model.indexOf('export function newThreadMessageId('))
+    expect(builder).toContain('splitOut: how.split')
+    // No other place in a split names a thread id: a second builder of a split-out thread would need the mark too.
+    expect(calls(split, 'newThreadId')).toBe(0)
     const one = read('src/core/org/thread-one-reply.ts')
     expect(one.slice(one.indexOf('function saysReply('), one.indexOf('export interface OneReplyMerge'))).toContain('if (t.splitOut) return null')
   })

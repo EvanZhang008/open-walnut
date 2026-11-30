@@ -45,7 +45,8 @@ const WRITERS: Record<string, string> = {
   writeThreadsFor: 'a letter\'s one thread, under an id of the letter, written on the node that holds it (human-inbox/letter-threads.ts follows a move first)',
 }
 // openNodeThreadChecks: openNodeThread's refusals alone, nothing written.
-const READERS = ['threadTaskIds', 'readThreads', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks']
+// ThreadChangedError: the refusal of a merge decided on an earlier read (mergeThread's `when`), nothing written.
+const READERS = ['threadTaskIds', 'readThreads', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks', 'ThreadChangedError']
 
 describe('every export of the threads store is classified', () => {
   it('a new export fails until it says how it keeps one record', () => {

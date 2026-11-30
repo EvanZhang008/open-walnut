@@ -135,7 +135,7 @@ export interface ForNowTurn { taskId: string; sessionId: string; reply: string |
  */
 export async function settleForNow(input: ForNowTurn): Promise<void> {
   try {
-    const [store, { readCardTags }] = await Promise.all([import('./threads-store.js'), import('../../lib/card-tag.js')]);
+    const [store, { readCardTags }, { cardsNow }] = await Promise.all([import('./threads-store.js'), import('../../lib/card-tag.js'), import('./reply-card-decision.js')]);
     const file = await store.readThreads(input.taskId);
     // Switched off with marks still on: they go, so the line under his message is drawn again (web hidden-card-lines-model.ts filedRow).
     if (!oneMatterNow()) {
@@ -144,8 +144,10 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
       return;
     }
     const cards = readCardTags(input.reply).cards;
+    // A line that keeps one apart names its thread as it is now (a merged id names the thread it is under).
+    const now = cardsNow(file, cards);
     const row = (provisional: string, more: Record<string, unknown>) => log.task.info('one matter: placed', { taskId: input.taskId, provisional, stopRan: input.stopRan, ...more });
-    // The session's own joins: the thread a merge line moved is a merged record now.
+    // The session's own joins: the thread a merge line moved is a merged record now (the line's own id, as written).
     for (const c of cards) {
       const rec = c.merge ? file.threads.find((t) => t.id === c.thread && t.mergedInto) : undefined;
       if (rec && hisIn(rec, input.sessionId)) row(rec.id, { by: 'session', how: 'joined', kept: rec.mergedInto!.id });
@@ -158,7 +160,7 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     const judged: Judged[] = [];
     for (const t of marked) {
       const candidates = joinCandidates(file.threads, t).slice(0, JUDGE_CANDIDATES);
-      const why = apartOf(cards.find((c) => c.thread === t.id));
+      const why = apartOf(now.find((c) => c.thread === t.id));
       const placedHere = !t.closed && !t.movedTo && !t.mergedInto;
       if (!markedInTurn(t, input.after) || !placedHere) { clear.push(t.id); row(t.id, { by: 'none', how: 'stale', kept: t.id }); }
       else if (why) {
