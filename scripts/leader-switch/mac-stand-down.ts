@@ -35,7 +35,7 @@ export async function macStandDownAfterSwitch(x: { c: Checks; w: RemoteWorld; ti
       const h = await recordAt(w.witnessRoot[id]!, walnutId, id)
       return h ? { witness: id, number: h.number, kind: h.kind, holder: h.holder, ...(h.by ? { by: h.by } : {}), ...(h.progress?.by ? { stampedBy: h.progress.by } : {}) } : null
     })),
-    hostsOff: async ({ label: l, watchText }) => {
+    hostsOff: async ({ label: l, watchText, restartWatch }) => {
       const line = async () => (await watchText()).trim().split('\n').slice(-1)[0] ?? ''
       const readsB = async () => new RegExp(`machine ${w.b.id} still holds the write permission`).test(await line())
       // H's service on: A's watch reads B's record at a majority (w-h through the companion's relay, and w-k).
@@ -45,14 +45,15 @@ export async function macStandDownAfterSwitch(x: { c: Checks; w: RemoteWorld; ti
       x.log(`${l}: H's service to the experiment off`)
       // B's server (it leads) configures H's service again with the experiment off (host-services.ts), its own log says.
       const serverLog = path.join(w.b.home, 'local', 'leader-switch', 'server-leader.log')
-      const said = /REHEARSAL_HOST_SERVICE .*"experiment":"off"/
+      const said = /REHEARSAL_HOST_SERVICE .*"ok":true,"experiment":"off"/
       const off = await waitFor('H\'s service to run with the experiment off', async () => said.test((await w.io(w.b).op('text', serverLog)) ?? ''), 60_000, 1_000).then(() => true, () => false)
       c.add(`${l}: B's server configured H's service with the experiment off`, off, ((await w.io(w.b).op('text', serverLog)) ?? '').split('\n').filter((s) => /REHEARSAL_HOST_SERVICE/.test(s)).slice(-2).join(' | '))
       // Off there, w-h still answers reads, and proposals only from its record's machine ("A witness while the experiment
-      // is off"): once its service parked again, A's watch reads B's record as before.
-      await new Promise((r) => setTimeout(r, 5_000))
-      const again = await waitFor('A\'s watch to read B\'s record again', readsB, 420_000, 2_000).then(() => true, () => false)
-      c.add(`${l}: with the experiment off in H's service, A's watch still reads B's record (w-h answers reads with it off)`, again, await line())
+      // is off"). A watch started now (its log prints a line only when its status changes) reads B's record once H's
+      // service, started again on the new word, parked again.
+      await restartWatch()
+      const again = await waitFor('a new watch on A to read B\'s record', readsB, 420_000, 2_000).then(() => true, () => false)
+      c.add(`${l}: with the experiment off in H's service, a watch started then on A reads B's record (w-h answers reads with it off)`, again, (await watchText()).trim().split('\n').slice(-2).join(' | '))
       // Two renew rounds: B keeps leading on w-h (taking its record's machine's renewals with the experiment off) and w-k.
       await new Promise((r) => setTimeout(r, 2 * 15_000 + 3_000))
       const st = await status(w, w.b)

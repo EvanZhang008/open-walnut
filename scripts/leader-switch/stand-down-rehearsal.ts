@@ -21,6 +21,7 @@
  * two machines never both may act: A's time running with no permit counts as acting, from the first moment its status
  * says it runs with none (`walnut leader status`: no permit, not a standby).
  */
+import path from 'node:path'
 import { Checks, status, waitFor, waitForBatch } from './rehearsal.js'
 import { AFTER_S, cutFile, type TakeoverStage } from './takeover-rehearsal.js'
 import type { MayActLine } from '../../src/core/leader/switch/records.js'
@@ -42,7 +43,7 @@ export interface StandDownStage extends TakeoverStage {
    * witnesses answer their record's machine with the experiment off. Its own checks go to `c`. Absent where no service
    * keeps a witness A needs (the dev shape's leader-cut).
    */
-  hostsOff?(h: { label: string; watchText(): Promise<string> }): Promise<void>
+  hostsOff?(h: { label: string; watchText(): Promise<string>; restartWatch(): Promise<void> }): Promise<void>
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -86,8 +87,11 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
   const since = Date.now()
   let watch: { handle: string; log: string } | null = null
   let aAgain: Awaited<ReturnType<TakeoverStage['byHand']>> | null = null
-  const watchText = async () => (watch ? (await ioB.op('text', watch.log)) ?? '' : '')
+  // The watch's log is appended to by every watch started there: its text is the running watch's lines only.
+  let watchFrom = 0
+  const watchText = async () => (watch ? ((await ioB.op('text', watch.log)) ?? '').slice(watchFrom) : '')
   const startWatch = async () => {
+    watchFrom = ((await ioB.op('text', path.join(B.dir, 'leader-watch.log'))) ?? '').length
     watch = await ioB.op('startWatch', { dir: B.dir, standbyDir: B.standbyDir, env: B.env ?? {} })
     await waitFor('the watch on B to watch', async () => /watching/.test(await watchText()), 60_000)
   }
@@ -126,7 +130,7 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
       c.add(`${label}: A still leads on w-a and w-b alone, w-b's service answering its renewals with the experiment off`, st?.mayAct === true, JSON.stringify(st))
     }
     if (way === 'leader-cut') {
-      if (s.hostsOff) await s.hostsOff({ label, watchText })
+      if (s.hostsOff) await s.hostsOff({ label, watchText, restartWatch: async () => { await stopWatch(); await startWatch() } })
       await stopWatch()
       await ioA.op('write', cutFile(A), `cut at ${new Date().toISOString()}\n`)
       const closed = await waitFor('A to lose its lease', async () => (await status(s, A))?.mayAct === false, s.validMs + 30_000).then(() => true, () => false)
