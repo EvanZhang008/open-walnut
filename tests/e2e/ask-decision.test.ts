@@ -148,13 +148,17 @@ describe('a report set through the writer, answered or withdrawn before (2026-11
     const { askKey } = await import('../../src/core/same-ask.js')
     // Long enough to read on its own (ask-clarity.ts bareCardRefusal refuses a card under 40 characters).
     const ask = 'Approve testing the new build on the shared garden tablet?'
+    // What the card says under its question (ask-card-context.ts refuses a card with nothing there);
+    // plain words with no link, so the decision's facts stay the same (askFactsOf).
+    const ask_more = 'The new build changes how the watering schedule saves, and a test takes the tablet for about an hour. '
+      + 'I recommend approving it for this week, while no one has booked the tablet.'
     const now = Date.now()
-    const prev = stampAskDecision({ state: 'needs', ask, at: new Date(now - 30 * 86_400_000).toISOString(), ask_own: { kind: 'user_own', why: 'Only the user lends the tablet' } } as never, null)
+    const prev = stampAskDecision({ state: 'needs', ask, ask_more, at: new Date(now - 30 * 86_400_000).toISOString(), ask_own: { kind: 'user_own', why: 'Only the user lends the tablet' } } as never, null)
     const d = reportDecision(prev)!
     const t = (await addTask({ title: 'Tablet tests', project: 'Garden' } as never)).task
     const answer = { ask, key: askKey(ask), askId: d.id, decisionKey: d.key, text: 'Not now', by: vpId, byTitle: 'Garden lead', at: prev.at, withdrawn: true }
     await updateTaskRaw(t.id, { phase: 'NEED_ACTION', status_report: prev, asks_answered: [answer] } as never, { source: 'test' })
-    const base = { state: 'needs', ask, user_kind: 'user_own', user_kind_why: 'Only the user lends the tablet' }
+    const base = { state: 'needs', ask, ask_more, user_kind: 'user_own', user_kind_why: 'Only the user lends the tablet' }
     // Nothing new: the withdrawn ask is refused, past the seven-day hold.
     await expect(setTaskReport(t.id, { ...base, ask_id: d.id }, { taskId: t.id } as never, now)).rejects.toMatchObject({ code: 'same_ask' })
     // A new fact named: another revision of the decision, asked again.
@@ -167,8 +171,10 @@ describe('a report set through the writer, answered or withdrawn before (2026-11
     const { stampAskDecision, reportDecision } = await import('../../src/core/ask-decision.js')
     const { askKey } = await import('../../src/core/same-ask.js')
     const ask = 'Approve watering the shared garden beds twice a day?'
+    const ask_more = 'Twice a day keeps the new seedlings alive through the hot week, and it doubles the water bill for the beds. '
+      + 'I recommend twice a day until the end of the month, then back to once.'
     const now = Date.now()
-    const prev = stampAskDecision({ state: 'needs', ask, at: new Date(now - 30 * 86_400_000).toISOString(), ask_own: { kind: 'user_own', why: 'Only the user pays for the water' } } as never, null)
+    const prev = stampAskDecision({ state: 'needs', ask, ask_more, at: new Date(now - 30 * 86_400_000).toISOString(), ask_own: { kind: 'user_own', why: 'Only the user pays for the water' } } as never, null)
     const d = reportDecision(prev)!
     const t = (await addTask({ title: 'Garden watering', project: 'Garden' } as never)).task
     const sid = '00000009-aaaa-4bbb-8ccc-dddddddddddd'
@@ -180,7 +186,7 @@ describe('a report set through the writer, answered or withdrawn before (2026-11
     await updateTaskRaw(t.id, { status_report: { ...prev, at: new Date(Date.now() + 1_000).toISOString() }, asks_answered: [answer] } as never, { source: 'test' })
     for (let i = 0; i < 3; i++) await syncUserStatuses(null, Date.now() + 60_000)
     expect((await getTask(t.id)).user_status?.state).toBe('waiting')
-    const base = { state: 'needs', ask, ask_id: d.id, user_kind: 'user_own', user_kind_why: 'Only the user pays for the water' }
+    const base = { state: 'needs', ask, ask_more, ask_id: d.id, user_kind: 'user_own', user_kind_why: 'Only the user pays for the water' }
     await expect(setTaskReport(t.id, base, { taskId: t.id } as never, now)).rejects.toMatchObject({ code: 'same_ask' })
     // He writes in the task: he brought it up again.
     await updateSessionRecord(sid, { humanInputAt: new Date().toISOString() } as never)

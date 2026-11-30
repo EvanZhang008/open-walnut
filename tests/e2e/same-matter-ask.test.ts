@@ -61,6 +61,13 @@ async function call(method: string, url: string, body: unknown, callerSid?: stri
 }
 const idOf = async (res: Response) => { const b = (await res.json()) as { id?: string; letter?: { id: string } }; return b.letter?.id ?? b.id! }
 const kind = { user_kind: 'cloud_delete', user_kind_why: 'It deletes a production DNS record' }
+/**
+ * What a status ask says under its question (ask-card-context.ts refuses one that says nothing
+ * there). Plain words with no ticket id and none of the letter's subject, so only the ticket ties
+ * the asks, as before.
+ */
+const more = (text: string) => ({ ask_more: text })
+const STALE_ENTRY_WHY = more('The NS entry points at a zone that no longer exists, so anyone could claim the name. I recommend a colleague removes it and you look it over after, which takes you a minute.')
 
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -95,7 +102,7 @@ describe('a decision about one ticket is asked once across teams (2026-11-18, th
     expect(sent1.status, await sent1.clone().text()).toBe(201)
     letter = await idOf(sent1)
     // Not one word of the letter's subject: only the ticket ties them.
-    const again = await call('PUT', `/api/v1/tasks/${finding.id}/report`, { state: 'needs', ask: 'Who removes the stale NS entry: a colleague with your review, or me with write access?', ...kind }, finding.sid)
+    const again = await call('PUT', `/api/v1/tasks/${finding.id}/report`, { state: 'needs', ask: 'Who removes the stale NS entry: a colleague with your review, or me with write access?', ...STALE_ENTRY_WHY, ...kind }, finding.sid)
     expect(again.status).toBe(409)
     const why = JSON.stringify(await again.json())
     expect(why).toContain(letter)
@@ -114,11 +121,12 @@ describe('a decision about one ticket is asked once across teams (2026-11-18, th
 
   it('a Board choice about the ticket is refused the same way; another matter goes as before', async () => {
     const owner = await making('Ops board owner', 'Ops Board')
-    const html = (title: string) => `<html><body><h1>Ops</h1><walnut-choice id="pick1" title="${title}" options="a:Go with plan A,b:Go with plan B"></walnut-choice></body></html>`
-    const refused = await call('PUT', `/api/v1/tasks/${owner.id}/board`, { html: html('Delete the TKT-1101 record now?') }, owner.sid)
+    // Each lettered option says what it is in its own label (a choice is refused when nothing says what A is).
+    const html = (title: string, options: string) => `<html><body><h1>Ops</h1><walnut-choice id="pick1" title="${title}" options="${options}"></walnut-choice></body></html>`
+    const refused = await call('PUT', `/api/v1/tasks/${owner.id}/board`, { html: html('Delete the TKT-1101 record now?', 'a:Go with plan A: delete the record today,b:Go with plan B: keep the record a week') }, owner.sid)
     expect(refused.status).toBe(409)
     expect(JSON.stringify(await refused.json())).toContain(letter)
-    const other = await call('PUT', `/api/v1/tasks/${owner.id}/board`, { html: html('Pick the on-call rotation for December?') }, owner.sid)
+    const other = await call('PUT', `/api/v1/tasks/${owner.id}/board`, { html: html('Pick the on-call rotation for December?', 'a:Go with plan A: the same order as November,b:Go with plan B: a new weekly order') }, owner.sid)
     expect(other.status, await other.clone().text()).toBe(200)
     // A choice added by an edit is checked too.
     const added = await call('POST', `/api/v1/tasks/${owner.id}/board/edits`, { edits: [{ old: '</body>', new: '<walnut-choice id="pick2" title="Remove the TKT-1101 record?" options="a:Remove it now,b:Keep it a week"></walnut-choice></body>' }] }, owner.sid)
@@ -136,7 +144,7 @@ describe('a decision about one ticket is asked once across teams (2026-11-18, th
     await setArchived(letter, true)
     await settle()
     // The lead asks it again later in its own status, naming the ticket: refused, naming the finding's ask.
-    const lead2 = await call('PUT', `/api/v1/tasks/${lead.id}/report`, { state: 'needs', ask: 'Only one thing for you: who deletes the TKT-1101 record? Reply 1 or 2.', ...kind }, lead.sid)
+    const lead2 = await call('PUT', `/api/v1/tasks/${lead.id}/report`, { state: 'needs', ask: 'Only one thing for you: who deletes the TKT-1101 record? Reply 1 or 2.', ...more('Reply 1 for a colleague who removes it while you look it over, or 2 to remove it yourself. I recommend 1: it takes you a minute.'), ...kind }, lead.sid)
     expect(lead2.status).toBe(409)
     expect(JSON.stringify(await lead2.json())).toContain(finding.id)
     // Both statuses written past the check (turn ends): one Needs you.
@@ -150,7 +158,7 @@ describe('a decision about one ticket is asked once across teams (2026-11-18, th
 
   it('an ask given a reason stays apart in the fold too', async () => {
     const second = await making('Second finding on the ticket', 'teammate-import', ['ticket:TKT-1101'])
-    const res = await call('PUT', `/api/v1/tasks/${second.id}/report`, { state: 'needs', ask: 'Approve the zone transfer this ticket also needs?', same_ask_reason: 'A separate change on the same ticket that the user must approve too', ...kind }, second.sid)
+    const res = await call('PUT', `/api/v1/tasks/${second.id}/report`, { state: 'needs', ask: 'Approve the zone transfer this ticket also needs?', ...more('The zone moves to the new name servers in one step and moves back within an hour if it fails. I recommend approving it for tomorrow morning, when the example site is quiet.'), same_ask_reason: 'A separate change on the same ticket that the user must approve too', ...kind }, second.sid)
     expect(res.status, await res.clone().text()).toBe(200)
     await settle()
     expect((await getTask(second.id)).user_status?.state).toBe('needs')
@@ -158,7 +166,7 @@ describe('a decision about one ticket is asked once across teams (2026-11-18, th
 
   it('an ask about an unrelated ticket of another team is not touched', async () => {
     const x = await making('Unrelated finding', 'teammate-import', ['ticket:TKT-1999'])
-    const res = await call('PUT', `/api/v1/tasks/${x.id}/report`, { state: 'needs', ask: 'Who removes the stale NS entry for this other zone?', ...kind }, x.sid)
+    const res = await call('PUT', `/api/v1/tasks/${x.id}/report`, { state: 'needs', ask: 'Who removes the stale NS entry for this other zone?', ...STALE_ENTRY_WHY, ...kind }, x.sid)
     expect(res.status, await res.clone().text()).toBe(200)
   })
 })
@@ -212,7 +220,7 @@ describe('an ask to do what another team reported on (2026-11-18, the switch bac
     const other = await making('Alarm: zone two', 'teammate-import', ['ticket:TKT-1303'])
     await reported(other.id, { state: 'working', now: 'Zone two traffic is back' })
     await settle()
-    const ask = { state: 'needs', ask: 'Confirm the zone two rollback window TKT-1303?', user_kind: 'irreversible', user_kind_why: 'A production write that is hard to undo' }
+    const ask = { state: 'needs', ask: 'Confirm the zone two rollback window TKT-1303?', ...more('The rollback puts zone two back on its old servers and takes about 20 minutes. I recommend tonight, when the example site is quiet.'), user_kind: 'irreversible', user_kind_why: 'A production write that is hard to undo' }
     const first = await call('PUT', `/api/v1/tasks/${lead.id}/report`, ask, lead.sid)
     expect(first.status).toBe(409)
     const reasoned = await call('PUT', `/api/v1/tasks/${lead.id}/report`, { ...ask, same_ask_reason: 'Read the zone two task: the rollback window is still the user\'s call' }, lead.sid)

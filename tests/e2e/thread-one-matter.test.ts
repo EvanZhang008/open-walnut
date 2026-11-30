@@ -42,6 +42,8 @@ let taskId = ''
 let vpId = ''
 let sid = ''
 const KIND = { user_kind: 'permissions', user_kind_why: 'It uses the shared garden key, which needs his approval' }
+/** The new decision's summary: its question, then why (ask-card-context.ts refuses a card that only says its question again). */
+const PANEL_REPLY = 'Turn the sprinkler back on from the garden panel? I recommend it: it moves no water and the timer then re-enables the sprinkler.'
 
 async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {
   const res = await fetch(`http://127.0.0.1:${port}${p.startsWith('/api/') ? '' : '/api/v1'}${p}`, {
@@ -119,7 +121,7 @@ describe('the switch case, replayed', () => {
     const draft = {
       title: 'Turn the sprinkler back on from the garden panel?', from: 'task', ...KIND,
       text: 'Open the valve fully from the garden panel (it is already open, so no water moves) so the timer turns the sprinkler back on? I recommend it.',
-      reply: 'Turn the sprinkler back on from the garden panel? I recommend it: it moves no water and the timer then re-enables the sprinkler.',
+      reply: PANEL_REPLY,
       options: [{ label: 'Open it from the panel (recommended)', recommended: true }, { label: 'Leave the sprinkler off' }],
     }
     const unnamed = await op('thread_create', draft)
@@ -140,7 +142,7 @@ describe('the switch case, replayed', () => {
   it('the same decision again starts from his words', async () => {
     const fresh = (await readThreads(taskId)).threads.find((t) => t.state === 'needs')!
     expect((await api('POST', `/tasks/${taskId}/threads`, { text: 'Did you not answer me already?', thread: fresh.id })).status).toBeLessThan(300)
-    const back = await op('thread_update', { id: fresh.id, state: 'needs', reply: 'Turn the sprinkler back on from the garden panel? I recommend it.', since_you_wrote: 'Yes: it is a bug, answered in the other thread; nothing else changed.', decision: 'same', ...KIND })
+    const back = await op('thread_update', { id: fresh.id, state: 'needs', reply: PANEL_REPLY, since_you_wrote: 'Yes: it is a bug, answered in the other thread; nothing else changed.', decision: 'same', ...KIND })
     expect(back.ok).toBe(true)
     const t = await thread(fresh.id)
     expect(t.state).toBe('needs')

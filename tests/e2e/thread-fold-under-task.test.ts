@@ -43,7 +43,11 @@ const PICK_OF_TEN = '\u65b0\u5efa\u4efb\u52a1\u9762\u677f\uff1a10 \u4e2a\u65b9\u
 const VP_ASKS = '\u65b0\u5efa\u4efb\u52a1\u9762\u677f\uff1a\u65b0\u4e00\u7248 3 \u4e2a\u65b9\u6848\uff0c\u8bf7\u6311\u4e00\u4e2a\uff08\u63a8\u8350 A\uff09'
 const TASK_ASKS = '\u65b0\u5efa\u4efb\u52a1\u9762\u677f\uff1a\u6309\u4f60\u7684\u56de\u7b54\u51fa\u65b0\u4e00\u7248 3 \u4e2a\u65b9\u6848\uff0c\u8bf7\u6311\u4e00\u4e2a'
 const KIND = { user_kind: 'user_own', user_kind_why: 'A look of his own screen that only he picks', design_review: 'sol: function 8/10, experience 8/10, interface 8/10; nothing to change' }
-const PICKS = [{ id: 'a', label: 'Design A (recommended)', recommended: true }, { id: 'b', label: 'Design B' }]
+// Each design says what it is in its own line (a card is refused when nothing on it says what A is).
+const PICKS = [
+  { id: 'a', label: 'Design A (recommended)', recommended: true, detail: 'The wide panel: the title spans the whole card, with the host on the first row.' },
+  { id: 'b', label: 'Design B', detail: 'The narrow panel: the title and the host stacked in one column, as today.' },
+]
 
 async function api<T = Record<string, unknown>>(method: string, p: string, body?: unknown): Promise<{ status: number; json: T }> {
   const res = await fetch(`http://127.0.0.1:${port}${p.startsWith('/api/') ? '' : '/api/v1'}${p}`, {

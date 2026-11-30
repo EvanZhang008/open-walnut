@@ -196,8 +196,11 @@ describe('task_report_set taking an ask off Needs you after the user wrote', () 
     expect(JSON.stringify(refused.json)).toContain('not before the freeze, after')
     expect((await getTask(t.id)).status_report).toMatchObject({ state: 'needs', ask })
 
-    // The same ask written again settles nothing, so it is not gated.
-    const same = await post(`/tasks/${t.id}/report`, 'PUT', { state: 'needs', ask, user_kind: 'user_own', user_kind_why: 'It is his own decision' })
+    // The same ask written again settles nothing, so it is not gated. Its card says what the choice is
+    // about under the question, as every ask a task puts on the user must (ask-card-context.ts).
+    const more = 'The change adds a ripeness column to the pear orders table, and its tests pass. '
+      + 'I recommend merging before the freeze: after it, the next merge window opens in two weeks.'
+    const same = await post(`/tasks/${t.id}/report`, 'PUT', { state: 'needs', ask, ask_more: more, user_kind: 'user_own', user_kind_why: 'It is his own decision' })
     expect(same.status, JSON.stringify(same.json)).toBe(200)
 
     const ok = await post(`/tasks/${t.id}/report`, 'PUT', { state: 'working', next: 'It merges after the freeze.', user_words: 'not before the freeze, after' })
