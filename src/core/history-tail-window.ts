@@ -22,6 +22,8 @@
  * served as held; its first read checks its last line against the file as it is now and moves
  * only what was appended since, exactly as a window grown in memory.
  */
+import { BudgetLru } from './budget-lru.js'
+import { registerMemoryHolder } from './observability/memory-ledger.js'
 import { dropDiskTailWindow, dropDiskTailWindows, newTailLineage, readDiskTailWindow, saveDiskTailWindow, saveDiskTailWindowNow } from './history-tail-window-disk.js'
 
 /** What the reader must answer (DaemonFileReader): bytes [start, EOF), undecoded. */
@@ -64,18 +66,33 @@ export const MAX_TAIL_WINDOWS = 24
  */
 export const MAX_TAIL_WINDOW_BYTES = 192 * 1024 * 1024
 
-const windows = new Map<string, TailWindow>()
-let heldBytes = 0
-let budget = MAX_TAIL_WINDOW_BYTES
+/**
+ * A window nobody read for this long leaves memory (a host's goes to its disk copy first). The
+ * sweep and the history route read every window they still care about within minutes, so a window
+ * idle for half an hour is a session nobody watches; its miss is the disk copy and the appended
+ * bytes (a host's), or one fresh 4 MB read (a local one).
+ */
+export const TAIL_WINDOW_IDLE_MS = 30 * 60_000
 
 const weight = (w: TailWindow): number => w.lines.length * 2
 
-export function _resetTailWindowsForTesting(): void { windows.clear(); heldBytes = 0; budget = MAX_TAIL_WINDOW_BYTES }
+/** A window that leaves for its budget or its age is written first when a save still asked for it: nothing holds its bytes outside the budget. */
+const windows = new BudgetLru<TailWindow>({
+  maxEntries: MAX_TAIL_WINDOWS,
+  onDrop: (key, w) => { if (w.persist && !w.restored) saveDiskTailWindowNow(key, w) },
+})
+let budget = MAX_TAIL_WINDOW_BYTES
+
+registerMemoryHolder({
+  name: 'history-tail-window',
+  budgetBytes: MAX_TAIL_WINDOW_BYTES,
+  // The lines and their parse, as weighed for the budget.
+  read: () => ({ entries: windows.size, bytes: windows.chars }),
+})
+
+export function _resetTailWindowsForTesting(): void { windows.clear(); budget = MAX_TAIL_WINDOW_BYTES }
 
 function drop(key: string): void {
-  const w = windows.get(key)
-  if (!w) return
-  heldBytes -= weight(w)
   windows.delete(key)
 }
 
@@ -94,27 +111,22 @@ function discard(key: string, persist: boolean | undefined): void {
 /** Memory pressure: a quarter of the budget, least recent first; the newest stays. */
 export function setTailWindowShedding(shedding: boolean): void {
   budget = shedding ? Math.floor(MAX_TAIL_WINDOW_BYTES / 4) : MAX_TAIL_WINDOW_BYTES
-  evict()
+  windows.fit(budget, 0, 'shed')
 }
 
-function evict(): void {
-  const keys = [...windows.keys()]
-  const newest = keys[keys.length - 1]
-  for (const k of keys) {
-    if (windows.size <= MAX_TAIL_WINDOWS && heldBytes <= budget) break
-    if (k === newest) continue
-    const w = windows.get(k)
-    drop(k)
-    // A save still asked for it is written now: nothing holds its bytes outside the budget.
-    if (w?.persist && !w.restored) saveDiskTailWindowNow(k, w)
-  }
+/** Drop the windows nobody read for TAIL_WINDOW_IDLE_MS (the newest stays). */
+export function dropIdleTailWindows(now = Date.now()): number {
+  return windows.dropIdle(() => TAIL_WINDOW_IDLE_MS, now)
+}
+
+/** The windows held and how they have been read (the memory sample's note, history-cache-idle.ts). */
+export function tailWindowsUse(): { entries: number; bytes: number; stats: typeof windows.stats } {
+  return { entries: windows.size, bytes: windows.chars, stats: windows.stats }
 }
 
 function hold(key: string, w: TailWindow): void {
-  drop(key)
-  windows.set(key, w)
-  heldBytes += weight(w)
-  evict()
+  windows.set(key, w, weight(w))
+  windows.fit(budget)
 }
 
 /** Hold `w`, and ask for its copy on disk when it is a host's (at most every 30 s, the appended bytes only). */
@@ -123,7 +135,7 @@ function keep(key: string, w: TailWindow): void {
   if (!w.persist) return
   // The write takes the window held then (the newest); one that left memory was saved as it left.
   saveDiskTailWindow(key, () => {
-    const now = windows.get(key)
+    const now = windows.peek(key)
     return now && !now.restored ? now : undefined
   })
 }
@@ -135,7 +147,7 @@ function keep(key: string, w: TailWindow): void {
  */
 async function restore(key: string, path: string, epoch: string | undefined, window: number): Promise<TailWindow | undefined> {
   const kept = await readDiskTailWindow(key, path, epoch, window)
-  const now = windows.get(key)
+  const now = windows.peek(key)
   if (now || !kept) return now
   const w: TailWindow = { ...kept, persist: true, restored: true }
   hold(key, w)
@@ -143,9 +155,8 @@ async function restore(key: string, path: string, epoch: string | undefined, win
 }
 
 /** The window held for `key` moves to most recently used. */
-function touch(key: string, w: TailWindow): void {
-  windows.delete(key)
-  windows.set(key, w)
+function touch(key: string): void {
+  windows.get(key)
 }
 
 /**
@@ -209,13 +220,13 @@ export async function readTailWindowRead<R>(
   parse: WindowParse<R>,
   opts: { keep?: boolean; persist?: boolean } = {},
 ): Promise<TailWindowRead<R> | null> {
-  let held = key === null ? undefined : windows.get(key)
+  let held = key === null ? undefined : windows.peek(key)
   // A one-off reader (keep false) holds no window it did not find held, a copy on disk included.
   if (key !== null && !held && opts.persist && opts.keep !== false) held = await restore(key, path, st.epoch, window)
   if (key !== null && held && held.path === path && held.epoch === st.epoch) {
     const unchanged = held.mtimeMs === st.mtimeMs && held.end === st.size
     if (unchanged && !held.restored) {
-      touch(key, held)
+      touch(key)
       return { value: held.value as R, text: decodeOnce(held.lines), endsWithLine: true, startByte: held.end - held.lines.length, how: 'held', movedBytes: 0 }
     }
     // Equal size is growth only when the last read went past its stat (an append that

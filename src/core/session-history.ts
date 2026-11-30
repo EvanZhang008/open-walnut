@@ -35,6 +35,8 @@ import { findImagePaths, findRelativeImageNames } from '../providers/session-io.
 import { REMOTE_IMAGES_DIR } from '../constants.js';
 import { backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored, startMirrorDownload } from './remote-image-mirror.js';
 import { noteMessageBlockTypes, noteTranscriptLineType } from './transcript-line-types.js';
+import { BudgetLru } from './budget-lru.js';
+import { setParsedWindowsShedding } from './history-window-parsed.js';
 import { _resetTailWindowsForTesting, dropTailWindows, readTailWindowRead, setTailWindowShedding } from './history-tail-window.js';
 import { isByteCeilingError } from './byte-ceiling.js';
 import { clearDeadSets, deadSetKey, dropDeadSets, getDeadSet, setDeadSet, type DisplayDeadSet } from './history-dead-set-memo.js';
@@ -267,13 +269,21 @@ const MAX_HISTORY_CACHE = 30;
 // same figure appears INDEPENDENTLY in session-changes.ts (its own cache, its
 // own budget); they don't share a pool, so tune each on its own evidence.
 const MAX_HISTORY_CACHE_CHARS = 64 * 1024 * 1024;
-const parsedHistoryCache = new Map<string, ParsedHistoryCacheEntry>();
+/**
+ * An entry nobody read for this long goes (dropIdleHistoryCache): a whole parse is also on disk
+ * (history-disk-cache.ts), and its miss costs a stat, an async file read and a JSON.parse of 0.6 ms
+ * (median) to 26 ms (the largest of 1,483 files, 13.9 MB), then an append-only read of what the
+ * transcript grew by. A windowed entry has no whole copy on disk: its miss is a fresh 4 MB window
+ * read, so it waits longer.
+ */
+export const HISTORY_CACHE_IDLE_MS = 30 * 60_000;
+export const HISTORY_CACHE_WINDOWED_IDLE_MS = 2 * 60 * 60_000;
+const parsedHistoryCache = new BudgetLru<ParsedHistoryCacheEntry>({ maxEntries: MAX_HISTORY_CACHE });
 
 /** The entry still answers a stat of the transcript: same mtime, and same size when both are known. */
 function isFresh(entry: ParsedHistoryCacheEntry, mtimeMs: number, size: number | undefined): boolean {
   return entry.mtimeMs === mtimeMs && (entry.size === undefined || size === undefined || entry.size === size);
 }
-let historyCacheChars = 0;
 // One budget for the parsed history this server holds: its own parses, and the answers of the
 // hosts that parse their sessions (sessions/host-history-reads.ts kept answers).
 registerMemoryHolder({
@@ -281,10 +291,10 @@ registerMemoryHolder({
   budgetBytes: MAX_HISTORY_CACHE_CHARS * 2,
   read: () => {
     const host = keptHostHistoryState();
-    return { entries: parsedHistoryCache.size + host.entries, chars: historyCacheChars + host.chars };
+    return { entries: parsedHistoryCache.size + host.entries, chars: parsedHistoryCache.chars + host.chars };
   },
 });
-shareHistoryBudget(() => ({ budget: historyCacheBudgetChars, other: historyCacheChars }));
+shareHistoryBudget(() => ({ budget: historyCacheBudgetChars, other: parsedHistoryCache.chars }));
 
 /**
  * Resolved remote path cache — sessionId@host → full remote path of the JSONL
@@ -406,13 +416,12 @@ function cacheKey(sessionId: string, host?: string): string {
 }
 
 function cacheGet(sessionId: string, host?: string): ParsedHistoryCacheEntry | undefined {
-  const key = cacheKey(sessionId, host);
-  const entry = parsedHistoryCache.get(key);
-  if (entry) {
-    parsedHistoryCache.delete(key);
-    parsedHistoryCache.set(key, entry);
-  }
-  return entry;
+  return parsedHistoryCache.get(cacheKey(sessionId, host));
+}
+
+/** The entry without counting as a read: race re-checks and diagnostics, which a real read follows. */
+function cachePeek(sessionId: string, host?: string): ParsedHistoryCacheEntry | undefined {
+  return parsedHistoryCache.peek(cacheKey(sessionId, host));
 }
 
 /**
@@ -427,16 +436,12 @@ export function getCachedSessionHistory(sessionId: string, host?: string): Sessi
 }
 
 function cacheDelete(key: string): void {
-  const prev = parsedHistoryCache.get(key);
-  if (prev) {
-    historyCacheChars -= prev.approxChars;
-    parsedHistoryCache.delete(key);
-  }
+  parsedHistoryCache.delete(key);
 }
 
 /** Test-only: byte-budget accounting + eviction are otherwise unobservable. */
 export function _historyCacheStateForTesting(): { size: number; chars: number; keys: string[] } {
-  return { size: parsedHistoryCache.size, chars: historyCacheChars, keys: [...parsedHistoryCache.keys()] };
+  return { size: parsedHistoryCache.size, chars: parsedHistoryCache.chars, keys: parsedHistoryCache.keys() };
 }
 export function _historyCacheSetForTesting(sessionId: string, entry: ParsedHistoryCacheEntry, host?: string): void {
   cacheSet(sessionId, entry, host);
@@ -451,7 +456,6 @@ export function _resetHistoryCacheForTesting(): void {
   warmupTimers.clear();
   historyInflightByKey.clear();
   parsedHistoryCache.clear();
-  historyCacheChars = 0;
   historyCacheBudgetChars = MAX_HISTORY_CACHE_CHARS;
   clearDeadSets();
 }
@@ -529,38 +533,31 @@ async function resolveOverCeilingDeadSet(
 // touch it again. The entry read last stays, whatever its size.
 let historyCacheBudgetChars = MAX_HISTORY_CACHE_CHARS;
 
-export function setHistoryCacheShedding(shedding: boolean): { dropped: number; chars: number } {
+export function setHistoryCacheShedding(shedding: boolean): { dropped: number; chars: number; windowsDropped: number } {
   setTailWindowShedding(shedding);
-
   historyCacheBudgetChars = shedding ? Math.floor(MAX_HISTORY_CACHE_CHARS / 4) : MAX_HISTORY_CACHE_CHARS;
-  let dropped = 0;
-  if (shedding) {
-    const keys = [...parsedHistoryCache.keys()];
-    const newest = keys[keys.length - 1];
-    for (const k of keys) {
-      if (historyCacheChars <= historyCacheBudgetChars) break;
-      if (k === newest) continue;
-      cacheDelete(k);
-      dropped += 1;
-    }
-  }
+  const dropped = shedding ? parsedHistoryCache.fit(historyCacheBudgetChars, 0, 'shed') : 0;
   // After the parse cache shed its own: the kept host answers then fit what is left of the shared budget.
   shedKeptHostHistory();
-  return { dropped, chars: historyCacheChars };
+  return { dropped, chars: parsedHistoryCache.chars, windowsDropped: setParsedWindowsShedding(shedding) };
+}
+
+/** Drop the entries nobody read for HISTORY_CACHE_IDLE_MS (a windowed one: HISTORY_CACHE_WINDOWED_IDLE_MS); the newest stays. */
+export function dropIdleHistoryCache(now = Date.now()): number {
+  return parsedHistoryCache.dropIdle((e) => (e.windowed ? HISTORY_CACHE_WINDOWED_IDLE_MS : HISTORY_CACHE_IDLE_MS), now);
+}
+
+/** The parse cache's counters (the memory sample's note, history-cache-idle.ts). */
+export function historyCacheStats(): { entries: number; chars: number; stats: typeof parsedHistoryCache.stats } {
+  return { entries: parsedHistoryCache.size, chars: parsedHistoryCache.chars, stats: parsedHistoryCache.stats };
 }
 
 function cacheSet(sessionId: string, entry: ParsedHistoryCacheEntry, host?: string): void {
   const key = cacheKey(sessionId, host);
-  cacheDelete(key);
-  parsedHistoryCache.set(key, entry);
-  historyCacheChars += entry.approxChars;
+  parsedHistoryCache.set(key, entry, entry.approxChars);
   // Evict LRU until BOTH bounds hold. The just-inserted entry is exempt (it may
   // alone exceed the budget — see MAX_HISTORY_CACHE_CHARS comment).
-  for (const oldest of parsedHistoryCache.keys()) {
-    if (parsedHistoryCache.size <= MAX_HISTORY_CACHE && historyCacheChars + keptHostHistoryState().chars <= historyCacheBudgetChars) break;
-    if (oldest === key) continue;
-    cacheDelete(oldest);
-  }
+  parsedHistoryCache.fit(historyCacheBudgetChars, keptHostHistoryState().chars, 'budget', key);
 }
 
 // Re-export for backward compatibility
@@ -866,7 +863,7 @@ async function tryIncrementalHistoryRead(
     if (cached.windowed && inc.window) markWindowedRead(messages, { byte: inc.window.startByte, ...(inc.window.epoch !== undefined ? { epoch: inc.window.epoch } : {}) });
     // A full parse landed while this window grew (the cold read's warm-up): it stays,
     // or the session would live on in the window regime and never warm up again.
-    const now = cacheGet(sessionId, host);
+    const now = cachePeek(sessionId, host);
     if (cached.windowed && now && now !== cached && !now.windowed) return messages;
     cacheSet(sessionId, {
       mtimeMs: newMtimeMs, ...(newSize !== undefined ? { size: newSize } : {}), messages, approxChars, inc,
@@ -1527,7 +1524,7 @@ async function cacheWindowRead(
   }
   const inc = extra.windowCutsKey ? undefined : await seedWindowIncrementalState(sessionId, read, windowBytes);
   // The seed gave the loop back between its parses: a fresher entry may have landed meanwhile.
-  const landed = cacheGet(sessionId, host);
+  const landed = cachePeek(sessionId, host);
   if (landed && landed !== current && (landed.mtimeMs > mtimeMs || (landed.mtimeMs === mtimeMs && !landed.windowed))) return;
   const orphans = getOrphanFinishedAgentIds(read.messages);
   cacheSet(sessionId, {
@@ -1953,7 +1950,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     const windowAt = Date.now();
     // Why no cached state answered this read (a window read again is the cost the
     // window's incremental state exists to save): what the cache held for the session.
-    const before = cacheGet(sessionId, host);
+    const before = cachePeek(sessionId, host);
     const prior = !before ? 'none' : !before.windowed ? 'full' : !before.inc ? 'window-no-state' : 'window-state-unused';
     const read = await readHistoryWindow(sessionId, cwd, host, options.maxColdReadBytes, {
       known: knownStat, keep: keepsTailWindow(host, options.maxColdReadBytes),
@@ -2238,7 +2235,7 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
     // mark) — charge it to the byte budget: ~40 chars per uuid.
     const deadSetChars = (getChainFilterMark(messages)?.deadUuids?.size ?? 0) * 40;
     // The seed gave the loop back between its parses: a full parse of a newer file may have landed.
-    const landed = cacheGet(sessionId, host);
+    const landed = cachePeek(sessionId, host);
     const newer = !!landed && !landed.windowed && (landed.mtimeMs > mtimeMs
       || (landed.mtimeMs === mtimeMs && landed.size !== undefined && statSize !== undefined && landed.size > statSize));
     if (!newer) cacheSet(sessionId, {

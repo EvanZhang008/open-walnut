@@ -694,6 +694,7 @@ let historyReadyRefresher: import('../core/history-ready-refresh.js').HistoryRea
 let stopSessionGitStatus: (() => void) | null = null
 let stopMissingWalnutTool: (() => void) | null = null
 let unsubscribeMemoryPressure: (() => void) | null = null
+let stopHistoryCacheIdleSweep: (() => void) | null = null
 let sessionReaper: SessionReaper | null = null
 /** Primary box only: warms every configured host's daemon at startup. */
 let hostWarmup: import('../core/hosts/host-warmup.js').HostWarmup | null = null
@@ -1968,6 +1969,13 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     }
   } catch (err) {
     log.web.warn('memory pressure monitor failed to start', { error: err instanceof Error ? err.message : String(err) })
+  }
+  // Parsed-transcript caches also let go of what nobody has read for a while (history-cache-idle.ts).
+  try {
+    const { startHistoryCacheIdleSweep } = await import('../core/history-cache-idle.js')
+    stopHistoryCacheIdleSweep = startHistoryCacheIdleSweep()
+  } catch (err) {
+    log.web.warn('history cache idle sweep failed to start', { error: err instanceof Error ? err.message : String(err) })
   }
 
   // Where the logs and the local session daemon's files are, and which rule chose the daemon's dir.
@@ -8395,6 +8403,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   try {
     unsubscribeMemoryPressure?.()
     unsubscribeMemoryPressure = null
+    stopHistoryCacheIdleSweep?.()
+    stopHistoryCacheIdleSweep = null
     const { stopMemoryPressureMonitor } = await import('../core/memory-pressure.js')
     stopMemoryPressureMonitor()
   } catch { /* never started */ }

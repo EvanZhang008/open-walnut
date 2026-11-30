@@ -41,6 +41,7 @@
  * report, at most BOOT_GRACE_MS) are expected and log at info; only a real outage warns.
  */
 import { inTranscriptReadOf } from '../../providers/line-parse-count.js'
+import { BudgetLru } from '../budget-lru.js'
 import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import { hostHoldsNoneErr } from '../session-channel/host-api.js'
 import type { HistoryReadFailedError, SessionHistoryMessage } from '../session-history.js'
@@ -82,9 +83,25 @@ const reportedSince = new Set<string>()
 /** Each host's current degraded episode: when it began, the reads it answered degraded, and whether it warned. */
 const episodes = new Map<string, { since: number; reads: number; warned: boolean }>()
 
-/** The answers kept here: key (sid, reader, arguments) -> the host's version and the decoded value. Oldest first. */
-const kept = new Map<string, { sid: string; member: HostHistoryRead; version: string; value: unknown; chars: number }>()
-let keptChars = 0
+interface KeptAnswer { sid: string; member: HostHistoryRead; version: string; value: unknown }
+
+/**
+ * How long a kept answer may sit unread. A poll that finds the version unchanged is answered `same`
+ * with no body, so an answer read at all is read often, and one unread for half an hour is a session
+ * nobody watches: its next read pulls the whole answer again over the link (a read the history
+ * route's first paint covers from its disk copy). The readers below are asked once per exact
+ * argument list (a byte range, a tool result, a subagent, an anchor, an indexing body): unless the
+ * same page is asked again within minutes, its answer is never read again.
+ */
+export const KEPT_ANSWER_IDLE_MS = 30 * 60_000
+export const KEPT_ONE_OFF_IDLE_MS = 5 * 60_000
+const ONE_OFF_MEMBERS: ReadonlySet<string> = new Set([
+  'readSessionHistoryRange', 'readSessionRowToolResult', 'readSingleSubagentHistory', 'readHistoryReachingAnchor', 'readSessionBody',
+])
+const keptIdleMs = (e: KeptAnswer): number => (ONE_OFF_MEMBERS.has(e.member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
+
+/** The answers kept here: key (sid, reader, arguments) -> the host's version and the decoded value. Least recently read first. */
+const kept = new BudgetLru<KeptAnswer>()
 const inflight = new Map<string, Promise<unknown>>()
 
 /** Installed by the leader side (session-channel/leader-boot.ts); null when it stops. */
@@ -210,7 +227,7 @@ const READ_HERE_MARK = Symbol('read here')
 async function readOnHost(sid: string, host: string, member: HostHistoryRead, extra: unknown[], key: string): Promise<unknown> {
   const crypto = await import('node:crypto')
   const id = crypto.randomBytes(9).toString('hex')
-  const held = kept.get(key)
+  const held = kept.peek(key)
   const call = (m: string, args: unknown[], read?: HistoryReadTag) =>
     withDeadline(caller!(host, { sid, target: 'history', member: m, args, ...(read ? { read } : {}) }, deadlineMs), deadlineMs) as Promise<HistoryAnswer>
   let answer: HistoryAnswer
@@ -227,14 +244,11 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   }
   if (answer.k === 'same' || answer.k === 'full') void recovered(host)
   if (answer.k === 'same') {
-    const entry = kept.get(key)!
-    kept.delete(key)
-    kept.set(key, entry)
-    return entry.value
+    return kept.get(key)!.value
   }
   if (answer.k !== 'full') return unavailable(host, key, member, `the host ${host} answered ${answer.k}`)
   const value = await fromWire(answer.wire)
-  keep(key, { sid, member, version: answer.version, value, chars: answer.chars })
+  keep(key, { sid, member, version: answer.version, value }, answer.chars)
   // The last whole conversation the host answered: what a later failed read shows after a restart (history-disk-cache.ts).
   if (member === 'readSessionHistory' && answer.wire.k === 'rows' && !answer.wire.meta?.windowed && Array.isArray(value) && value.length > 0) {
     void import('../history-disk-cache.js').then(({ writeHistoryCache }) => writeHistoryCache(sid, value as SessionHistoryMessage[], undefined, answer.wire.k === 'rows' ? answer.wire.meta?.orphans : undefined)).catch(() => {})
@@ -256,23 +270,15 @@ async function takePages(first: Extract<HistoryAnswer, { k: 'paged' }>, call: (m
   return { k: 'full', version: first.version, chars: first.chars, wire }
 }
 
-function keep(key: string, entry: { sid: string; member: HostHistoryRead; version: string; value: unknown; chars: number }): void {
-  const old = kept.get(key)
-  if (old) { kept.delete(key); keptChars -= old.chars }
-  kept.set(key, entry)
-  keptChars += entry.chars
-  evict(key)
+function keep(key: string, entry: KeptAnswer, chars: number): void {
+  kept.set(key, entry, chars)
+  evict('budget', key)
 }
 
-/** Drop the oldest kept answers (never `spare`) until this and the parse cache fit their one budget. */
-function evict(spare?: string): void {
+/** Drop the least recently read kept answers (never `spare`) until this and the parse cache fit their one budget. */
+function evict(why: 'budget' | 'shed', spare?: string): void {
   const { budget, other } = budgetNow()
-  for (const [k, e] of kept) {
-    if (keptChars + other <= budget) break
-    if (k === spare) continue
-    kept.delete(k)
-    keptChars -= e.chars
-  }
+  kept.fit(budget, other, why, spare)
 }
 
 /** session-history.ts: the budget its parse cache and these answers share, and what its cache holds. */
@@ -329,7 +335,7 @@ async function recovered(host: string): Promise<void> {
  */
 async function unavailable(host: string, key: string, member: HostHistoryRead, why: string, unreachable = false): Promise<unknown> {
   await noteDegraded(host, member, why, kept.has(key))
-  if (member !== 'readSessionHistory' && kept.has(key)) return kept.get(key)!.value
+  if (member !== 'readSessionHistory' && kept.has(key)) return kept.peek(key)!.value
   switch (member) {
     case 'readSessionHistoryTailWindow': case 'extractPlanContent': case 'reconstructWorkflowProgress': case 'readHistoryReachingAnchor':
       return null
@@ -358,18 +364,31 @@ async function fromWire(wire: HistoryWire): Promise<unknown> {
 /** The newest whole history the host answered for `sid` (a stale copy for a failed read's caller), if kept. */
 export function keptHostHistoryOf(sid: string): SessionHistoryMessage[] | undefined {
   let found: SessionHistoryMessage[] | undefined
-  for (const e of kept.values()) if (e.sid === sid && e.member === 'readSessionHistory' && Array.isArray(e.value)) found = e.value as SessionHistoryMessage[]
+  for (const k of kept.keys()) {
+    const e = kept.peek(k)!
+    if (e.sid === sid && e.member === 'readSessionHistory' && Array.isArray(e.value)) found = e.value as SessionHistoryMessage[]
+  }
   return found
 }
 
 /** Memory pressure (session-history.ts setHistoryCacheShedding lowered the shared budget): fit it, the newest kept. */
 export function shedKeptHostHistory(): void {
-  evict([...kept.keys()].at(-1))
+  evict('shed', kept.newestKey())
+}
+
+/** Drop the answers nobody read for their idle age (KEPT_ANSWER_IDLE_MS, KEPT_ONE_OFF_IDLE_MS); the newest stays. */
+export function dropIdleKeptHostHistory(now = Date.now()): number {
+  return kept.dropIdle(keptIdleMs, now)
 }
 
 /** What is kept now (the memory ledger reads it). */
 export function keptHostHistoryState(): { entries: number; chars: number } {
-  return { entries: kept.size, chars: keptChars }
+  return { entries: kept.size, chars: kept.chars }
+}
+
+/** What is kept, by reader, and how the cache has been used (the memory sample's note, history-cache-idle.ts). */
+export function keptHostHistoryUse(): { byMember: Map<string, { entries: number; chars: number }>; stats: typeof kept.stats } {
+  return { byMember: kept.tally((e) => e.member), stats: kept.stats }
 }
 
 /** Tests: every read runs here (true) or is routed again (false). */
@@ -391,7 +410,6 @@ export function _setBootGraceForTesting(ms: number | null): void {
 export async function _resetHostHistoryReadsForTesting(): Promise<void> {
   await writing
   kept.clear()
-  keptChars = 0
   inflight.clear()
   answering.clear()
   reportedSince.clear()

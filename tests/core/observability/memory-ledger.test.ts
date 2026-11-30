@@ -324,14 +324,18 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
       import('../../../src/core/session-tracker.js'),
       import('../../../src/core/task-manager.js'),
       import('../../../src/core/org/threads-held.js'),
+      import('../../../src/core/history-tail-window.js'),
     ]);
     expect(memoryHolderNames()).toEqual(expect.arrayContaining([
+      'history-tail-window',
       'session-history.parsed', 'session-changes.diffs', 'acp-history.folds', 'threads.texts',
       'session-tracker.store', 'task-manager.store', 'threads-held.below',
     ]));
     // Raising a cache's cap past this total is a decision, made here, not a side effect.
+    // 1100 since 2026-11-30: the tail windows (192 MB, held all along) joined the ledger, and the
+    // parsed windows (96 MB) load with session-history.ts, which now sheds them.
     const total = readMemoryHolders().filter((r) => !r.name.startsWith('test.')).reduce((n, r) => n + r.budgetBytes, 0);
-    expect(total / 1048576).toBeLessThanOrEqual(800);
+    expect(total / 1048576).toBeLessThanOrEqual(1100);
   });
 });
 
