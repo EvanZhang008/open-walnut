@@ -27,9 +27,13 @@ import { useSessionSend } from '@/hooks/useSessionSend';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons';
 import { DisclosureButton } from '@/components/controls';
-import { LoadingState } from '@/components/common/EmptyState';
+import { EmptyState, LoadingState } from '@/components/common/EmptyState';
+import { OrgListRow } from '@/components/org/OrgListRow';
+import { useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
+import { waitingOn, waitingWords } from '@/components/approvals/thread-approvals';
 import { ThreadItem } from '@/components/org/OrgThreads';
 import { ThreadsEmpty } from '@/components/org/OrgThreadsByState';
+import { Words } from '@/components/org/thread-card-text';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';
 import { dropOnlySend, filedUnder, setOnlyOpenThread, useOnlySends } from './threads-only-sends';
 import { flyInto, flyMerged, sentBubble } from './threads-only-motion';
@@ -44,11 +48,12 @@ const BUBBLE_GIVE_UP_MS = 20_000;
 
 type Fold = 'hidden' | 'snoozed' | 'closed';
 
-/** What the open thread was asked: his own first words on it, or the post the task opened it with. */
-function askedOf(t: OrgThread): string {
-  const text = (t.opener ? t.opener.text : (t.messages[0]?.text ?? '')).trim();
-  // A thread still titled by his own words says them already.
-  return text.replace(/\s+/g, ' ') === t.title.replace(/\s+/g, ' ').trim() ? '' : text;
+/** His first words on the thread, shown above its card as what he asked: none on a thread the task
+ *  opened (the card shows its post), nor while the title is still his words. */
+function askedMessage(t: OrgThread): OrgThread['messages'][number] | null {
+  const m = t.opener ? undefined : t.messages[0];
+  if (!m?.text.trim()) return null;
+  return m.text.replace(/\s+/g, ' ').trim() === t.title.replace(/\s+/g, ' ').trim() ? null : m;
 }
 
 export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowChat, onNarrow }: {
@@ -84,7 +89,7 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
   const [detail, setDetail] = useState(false);
   const [folds, setFolds] = useState<ReadonlySet<Fold>>(new Set());
   const { main, hidden, snoozed, closed, byId } = useMemo(() => {
-    const at = Math.max(now, Date.now());
+    const at = now;
     const list = all ?? [];
     const byId = new Map(list.map((t) => [t.id, t]));
     const forHim = orderedForHim(forHimInList(listedForHim(list, at), at), { needsFirst: true });
@@ -125,12 +130,11 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
   useLayoutEffect(() => {
     for (const s of sends) {
       if (s.sessionId !== sessionId || flying.current.has(s.id) || !s.from) continue;
-      flying.current.set(s.id, sentBubble(s.text, s.from));
+      if (rootRef.current) flying.current.set(s.id, sentBubble(rootRef.current, s.text, s.from));
       window.setTimeout(() => {
         const b = flying.current.get(s.id);
         if (!b) return;
-        b.classList.add('is-fading');
-        window.setTimeout(() => b.remove(), 400);
+        b.remove();
         flying.current.delete(s.id);
         dropOnlySend(s.id);
       }, BUBBLE_GIVE_UP_MS);
@@ -179,7 +183,7 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
       if (ids.has(id)) continue;
       const into = all.find((t) => t.was?.includes(id) && !t.closed);
       const row = into && root.querySelector(`[data-thread-row="${CSS.escape(into.id)}"]`);
-      if (row) flyMerged(was.title, was.rect, row);
+      if (row) flyMerged(root, was.title, was.rect, row);
       if (picked === id && into) setPicked(into.id);
     }
     // Only rows of open threads: a closed one shown in its fold has nothing left to merge.
@@ -210,14 +214,15 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
     next.focus();
     setPicked(next.dataset.threadRow!);
   };
+  // The Org list's own row (OrgListRow): its name and one red dot when it waits on him.
   const row = (t: OrgThread) => (
-    <button key={t.id} type="button" role="option" aria-selected={open?.id === t.id}
-      className={`org-channel threads-only-row${open?.id === t.id ? ' is-selected' : ''}`}
-      data-thread-row={t.id} data-testid="threads-only-row" onClick={() => pick(t.id)}>
-      <span className="org-channel-name threads-only-row-name">{t.title}</span>
-      {t.state === 'needs' && <span className="org-channel-dot" role="img" aria-label="Waits on you" data-testid="threads-only-dot" />}
-    </button>
+    <OrgListRow key={t.id} avatar={null} name={t.title} dot={t.state === 'needs' ? 'Waits on you' : null}
+      selected={open?.id === t.id} className="threads-only-row" title={t.title}
+      data-thread-row={t.id} data-testid="threads-only-row" onClick={() => pick(t.id)} />
   );
+  // A line that would say nothing below is for him says so only while no approval waits there.
+  const waiting = useWaitingApprovals(all, tasks);
+  const waitingHidden = waitingOn(hidden, waiting);
   const group = (f: Fold, list: readonly OrgThread[], label: string) => list.length > 0 && (
     <>
       <DisclosureButton expanded={folds.has(f)} className="org-threads-closed-toggle" data-testid={`threads-only-${f}`} onClick={() => toggle(f)}>{label}</DisclosureButton>
@@ -243,7 +248,7 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
         {showList && (
           <div className="threads-only-list" role="listbox" aria-label="Threads" onKeyDown={onListKey} data-testid="threads-only-list">
             {main.map(row)}
-            {group('hidden', hidden, `${hidden.length} in progress, nothing for you`)}
+            {group('hidden', hidden, `${hidden.length} in progress, ${waitingHidden ? waitingWords(waitingHidden) : 'nothing for you'}`)}
             {group('snoozed', snoozed, `${snoozed.length} snoozed`)}
             {group('closed', closed, `${closed.length} closed this week`)}
           </div>
@@ -256,17 +261,17 @@ export function ThreadsOnlyView({ task, sessionId, threads, chatShown, onShowCha
             {open ? (<>
               {/* What he asked (the thread's description, never written over), or the task's own post
                   for a thread it opened; the card's summary under it is the latest. */}
-              {askedOf(open) && (
+              {askedMessage(open) && (
                 <div className="threads-only-asked" data-testid="threads-only-asked">
-                  <span className="threads-only-asked-label">{open.opener ? 'Opened by the task' : 'Asked'}</span>
-                  <p className="threads-only-asked-text">{askedOf(open)}</p>
+                  <span className="threads-only-asked-label">Asked</span>
+                  <Words m={askedMessage(open)!} />
                 </div>
               )}
               <ul className="org-thread-list threads-only-detail" data-testid="threads-only-detail">
                 <ThreadItem t={open} all={all} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp} name={task.title} now={now}
                   snoozed={snoozedNow(open, now)} owner={task} listed />
               </ul>
-            </>) : <p className="threads-only-none">Pick a thread on the left.</p>}
+            </>) : <EmptyState size="section" title="Nothing waits on you" hint="Pick a thread on the left." testId="threads-only-none" />}
           </div>
         )}
       </>)}

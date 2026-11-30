@@ -241,9 +241,8 @@ import { pathBarHeading, pathBarLevelItems, pathBarSegments } from './tree-path-
 import { createTimelineShare } from './timeline-share';
 import { workspaceOf } from '@/components/workspaces/workspace-text';
 import { ShortcutHint } from '@/keyboard/ShortcutHint';
-import { setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeOf, threadsOffered, useThreadsViewAskTick, type ThreadsMode } from './session-threads-model';
+import { setTaskThreads, setTaskThreadsMode, takeThreadsViewAsk, threadsKeptBy, threadsModeChoice, threadsModeOf, threadsOffered, useThreadsViewAskTick, type ThreadsMode } from './session-threads-model';
 import { noteOnlySend, onlyOpenThread, onlySendTarget } from './threads-only-sends';
-import { THREADS_ICON } from './SessionMenuRow';
 import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadCounts } from '@open-walnut/thread-groups';
@@ -1924,16 +1923,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
     openThreadsOnOn.current = false;
     if (activeView !== 'threads') toggleView('threads');
   }, [threadsMode, threadsSaving, activeView, toggleView]);
-  const plusChoices = useMemo<PlusMenuChoice[] | undefined>(() => (threadsChoice ? [{
-    id: 'threads', label: 'Threads', icon: THREADS_ICON,
-    valueLabel: threadsMode === 'off' ? 'Off' : threadsMode === 'on' ? 'On' : 'Only',
-    options: [
-      { id: 'off', label: 'Off', hint: 'Chat only. Your threads are kept.', picked: threadsMode === 'off' },
-      { id: 'on', label: 'On', hint: 'Chat and threads.', picked: threadsMode === 'on' },
-      { id: 'only', label: 'Threads only', hint: 'Experimental. You talk in threads: the box files each message under its subject.', picked: threadsMode === 'only' },
-    ],
-    onPick: (id: string) => void pickThreadsMode(id as ThreadsMode),
-  }] : undefined), [threadsChoice, threadsMode, pickThreadsMode]);
+  const plusChoices = useMemo<PlusMenuChoice[] | undefined>(() => (threadsChoice ? [threadsModeChoice(threadsMode, pickThreadsMode)] : undefined), [threadsChoice, threadsMode, pickThreadsMode]);
   // The chat's thread lines (reply-thread-line.tsx) open this task's own Threads: the Threads view
   // beside the chat, or for Main and a lead their node on the Org page. Inside that node (the Org
   // page's chat) the node's own host stands.

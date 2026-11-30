@@ -24,7 +24,8 @@ export function markLanded(el: Element | null): void {
   window.setTimeout(() => el.classList.remove('is-landed'), 900);
 }
 
-function ghost(text: string, at: { left: number; top: number; width?: number; height?: number }, className: string): HTMLDivElement {
+/** A ghost drawn inside the view (position: fixed puts it where the window says), gone when it lands. */
+function ghost(host: HTMLElement, text: string, at: { left: number; top: number; width?: number; height?: number }, className: string): HTMLDivElement {
   const g = document.createElement('div');
   g.className = className;
   g.textContent = text;
@@ -33,7 +34,7 @@ function ghost(text: string, at: { left: number; top: number; width?: number; he
   g.style.top = `${at.top}px`;
   if (at.width) g.style.width = `${at.width}px`;
   if (at.height) g.style.height = `${at.height}px`;
-  document.body.appendChild(g);
+  host.appendChild(g);
   return g;
 }
 
@@ -64,14 +65,14 @@ export function flyInto(el: HTMLElement, target: Element, grow = false): Promise
 }
 
 /** A thread merged into another: a copy of its old row flies into the row it joined. */
-export function flyMerged(title: string, from: DOMRect, target: Element): void {
-  const g = ghost(title, { left: from.left, top: from.top, width: from.width, height: from.height }, 'threads-only-ghost-row');
+export function flyMerged(host: HTMLElement, title: string, from: DOMRect, target: Element): void {
+  const g = ghost(host, title, { left: from.left, top: from.top, width: from.width, height: from.height }, 'threads-only-ghost-row');
   void flyInto(g, target);
 }
 
 /** The bubble of a message just sent, over the box it left. */
-export function sentBubble(text: string, from: { left: number; top: number; width: number }): HTMLDivElement {
-  const g = ghost(text, { left: from.left + 16, top: from.top - 44 }, 'threads-only-bubble');
+export function sentBubble(host: HTMLElement, text: string, from: { left: number; top: number; width: number }): HTMLDivElement {
+  const g = ghost(host, text, { left: from.left + 16, top: from.top - 44 }, 'threads-only-bubble');
   g.style.maxWidth = `${Math.max(160, Math.min(360, from.width - 32))}px`;
   return g;
 }

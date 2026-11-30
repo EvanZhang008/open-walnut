@@ -27,7 +27,7 @@ const READERS = new Set([
   'components/layout/ScratchpadHost.tsx', 'components/notes/slash-commands/SlashCommandPortal.tsx',
   'components/org/OrgAlertSnooze.tsx', 'components/org/OrgTaskRail.tsx',
   'components/sessions/AppTaskbar.tsx', 'components/sessions/DraftSessionPanel.tsx', 'components/sessions/EditableSessionTitle.tsx',
-  'components/sessions/SessionThreadsPane.tsx', 'components/sessions/TaskQuickActions.tsx',
+  'components/sessions/SessionThreadsPane.tsx', 'components/sessions/ThreadsOnlyView.tsx', 'components/sessions/TaskQuickActions.tsx',
   'components/settings/sections/TriageRoutingRules.tsx',
   'components/tasks/AdoptWorkerFlyout.tsx', 'components/tasks/AgentSearchResultRows.tsx', 'components/tasks/BulkTaskSettings.tsx',
   'components/tasks/HomeBoardSheet.tsx', 'components/tasks/LeaderPill.tsx', 'components/tasks/PhoneTaskDetailHead.tsx',

@@ -169,7 +169,7 @@ test('Threads off, on and threads only from the + menu', async ({ page }) => {
     { title: 'Rental car', reply: 'Two cars with a child seat are free that week: a compact at 41 a day or an SUV at 58 a day.', state: 'needs', user_kind: 'user_own', user_kind_why: 'He picks the car he pays for' },
     { 'x-walnut-caller-sid': sessionId })
   await expect(rowOf(thread.id)).toContainText('Rental car', { timeout: 15_000 })
-  await expect(rowOf(thread.id).getByTestId('threads-only-dot')).toBeVisible()
+  await expect(rowOf(thread.id).getByTestId('org-channel-dot')).toBeVisible()
   const detail = view.getByTestId('threads-only-detail')
   await expect(detail).toContainText('compact at 41 a day')
   await expect(view.getByTestId('threads-only-asked')).toContainText('Book a rental car with a child seat')

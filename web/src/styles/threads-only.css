@@ -25,14 +25,6 @@
   padding-bottom: 12px;
 }
 .threads-only-list .org-threads-closed-toggle { margin-top: 8px; }
-/* A thread's name is its title: it wraps, never cut (standard.md, Text that does not fit). */
-.threads-only-row .threads-only-row-name {
-  flex: 1 1 auto;
-  font-weight: 500;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.threads-only-row.is-selected .threads-only-row-name { font-weight: 600; }
 
 .threads-only-open {
   min-height: 0;
@@ -45,9 +37,8 @@
 /* What he asked, above the card: in full, wrapped (standard.md, Text that does not fit). */
 .threads-only-asked { margin: 0 2px 10px; }
 .threads-only-asked-label { display: block; color: var(--fg-secondary); font-size: var(--font-size-xs); margin-bottom: 2px; }
-.threads-only-asked-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }
+
 .threads-only-back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; }
-.threads-only-none { color: var(--fg-secondary); padding: 12px 4px; }
 
 /* A row a message just landed in: one small bounce and a short light (alone when motion is reduced). */
 .threads-only-row.is-landed { animation: threads-only-land 700ms ease-out; }
@@ -69,7 +60,7 @@
 .threads-only-bubble,
 .threads-only-ghost-row {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-menu);
   pointer-events: none;
   box-sizing: border-box;
   overflow: hidden;
@@ -81,22 +72,21 @@
 }
 .threads-only-bubble {
   padding: 6px 12px;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--bg-elevated, var(--bg));
   border: 1px solid var(--border);
   box-shadow: var(--shadow-md, 0 4px 14px rgba(0, 0, 0, 0.12));
   animation: threads-only-bubble-in 180ms ease-out;
 }
-.threads-only-bubble.is-fading { opacity: 0; transition: opacity 300ms ease-out; }
 .threads-only-ghost-row {
-  padding: 7px 8px;
+  padding: 6px 8px;
   border-radius: var(--radius-sm); /* shape: the ghost of a thread row flying into another, a row not a key */
   background: color-mix(in srgb, var(--accent) 12%, var(--bg));
   font-weight: 500;
 }
 @keyframes threads-only-bubble-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.96); }
-  to { opacity: 1; transform: none; }
+  from { transform: translateY(8px) scale(0.96); }
+  to { transform: none; }
 }
 
 /* In the panel: the chat column is `display: contents` (its children are the panel's own rows), so
@@ -121,7 +111,7 @@
 /* Show chat, narrow: the chat takes the column; the way back to the threads sits over its top. */
 .threads-only-view.is-bar-only {
   position: absolute;
-  z-index: 41;
+  z-index: 1;
   top: calc(var(--sp-cover, var(--sp-header-h, 76px)) + 4px);
   left: 8px;
   padding: 0;

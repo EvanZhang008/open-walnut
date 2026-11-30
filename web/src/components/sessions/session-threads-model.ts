@@ -9,6 +9,8 @@ import { useSyncExternalStore } from 'react';
 import { apiPatch } from '@/api/client';
 import type { TaskStoreActions } from '@/contexts/TasksContext';
 import { log } from '@/utils/log';
+import type { PlusMenuChoice } from '@/components/chat/plus-menu-actions';
+import { THREADS_ICON } from './SessionMenuRow';
 
 /** A session menu's Threads rows (the desktop Open group, the phone's rows): off, the row turns them on and opens them; on, it opens or closes them, and a second row turns them off.
  *  `only`: the task keeps Threads only (threadsModeOf): the first row shows or hides its chat instead. */
@@ -21,6 +23,20 @@ export type ThreadsMode = 'off' | 'on' | 'only';
 export function threadsModeOf(task: Pick<Task, 'org_role' | 'threads_on' | 'threads_only'> | null | undefined, everyTask = false, modes = false): ThreadsMode {
   if (!threadsKeptBy(task, everyTask)) return 'off';
   return modes && task?.threads_only === true ? 'only' : 'on';
+}
+
+/** The + menu's Threads row (PlusMenuChoiceRow): its value now and the three, each with what it does. */
+export function threadsModeChoice(mode: ThreadsMode, onPick: (mode: ThreadsMode) => void): PlusMenuChoice {
+  return {
+    id: 'threads', label: 'Threads', icon: THREADS_ICON,
+    valueLabel: mode === 'off' ? 'Off' : mode === 'on' ? 'On' : 'Only',
+    options: [
+      { id: 'off', label: 'Off', hint: 'Chat only. Your threads are kept.', picked: mode === 'off' },
+      { id: 'on', label: 'On', hint: 'Chat and threads.', picked: mode === 'on' },
+      { id: 'only', label: 'Threads only', hint: 'Experimental. You talk in threads: the box files each message under its subject.', picked: mode === 'only' },
+    ],
+    onPick: (id) => onPick(id as ThreadsMode),
+  };
 }
 
 /** Set a task's Threads mode: Off and On clear Threads only, Only keeps Threads on. True when it saved. */
