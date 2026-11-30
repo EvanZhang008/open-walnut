@@ -61,9 +61,11 @@ final class TimelineCollectionController: UIViewController {
         collectionView = UICollectionView(frame: view.bounds, collectionViewLayout: layout)
         collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         collectionView.backgroundColor = .clear
-        // The timeline is a chat: anything its cells tint by default (a text selection's
-        // handles, a system control) takes the chat's grey, not the window's brown.
-        collectionView.tintColor = Theme.Chat.accentColor
+        // No tint of its own here, although the timeline is a chat: a tint on this view is paid
+        // by the text views under it on every streaming delta (the storm gate's worst batch
+        // 42.9 -> 53.4 ms, `TimelineTextView`). The chat's grey is set where it is drawn: a
+        // text view's selection (`TimelineTextView`), a rich card's web view
+        // (`TimelineRichHTMLCell`), a hosted cell's SwiftUI palette (`.walnutPalette(.chat)`).
         collectionView.alwaysBounceVertical = true
         // .onDrag, not .interactive: with the composer + tab bar behind the
         // keyboard, "drag all the way down past the keyboard edge" was the

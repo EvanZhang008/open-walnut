@@ -405,4 +405,48 @@ final class TimelineEngineTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         XCTAssertFalse(staleAfterFresh, "stale generation slices applied after the fresh snapshot")
     }
+
+    // MARK: - Tint
+
+    /// The chat's grey reaches a selection, and no view of the timeline carries a tint of
+    /// its own while nothing is selected: a tint on the collection view cost the storm
+    /// gate's worst batch about 10 ms (42.9 -> 53.4, TimelineTextView.syncSelectionTint).
+    func testTheChatGreyTintsOnlyASelectionNeverTheWholeTimeline() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        let marker = UIColor.systemRed
+        window.tintColor = marker
+        let controller = TimelineCollectionController()
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true; window.rootViewController = nil }
+        controller.view.layoutIfNeeded()
+        XCTAssertEqual(controller.collectionView.tintColor, marker,
+                       "the collection view set a tint of its own: the text views under it pay for it on every streaming delta")
+
+        let textView = TimelineTextView()
+        controller.collectionView.addSubview(textView)
+        textView.attributedText = NSAttributedString(string: "Words to select in a chat")
+        XCTAssertFalse(textView.tintsSelection)
+        XCTAssertEqual(textView.tintColor, marker, "with no selection the text view keeps no tint of its own")
+
+        textView.selectedRange = NSRange(location: 0, length: 5)
+        textView.delegate?.textViewDidChangeSelection?(textView)
+        XCTAssertTrue(textView.tintsSelection)
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            XCTAssertEqual(textView.tintColor.resolvedColor(with: traits), Theme.Chat.accentColor.resolvedColor(with: traits),
+                           "a selection's highlight and handles take the chat's grey (\(style == .dark ? "dark" : "light"))")
+        }
+
+        textView.selectedRange = NSRange(location: 0, length: 0)
+        textView.delegate?.textViewDidChangeSelection?(textView)
+        XCTAssertFalse(textView.tintsSelection)
+        XCTAssertEqual(textView.tintColor, marker, "the tint comes off when the selection ends")
+
+        textView.selectedRange = NSRange(location: 0, length: 5)
+        textView.delegate?.textViewDidChangeSelection?(textView)
+        textView.attributedText = NSAttributedString(string: "A new reply")
+        XCTAssertEqual(textView.tintsSelection, textView.selectedRange.length > 0,
+                       "new words keep the tint in step with what is still selected")
+    }
 }

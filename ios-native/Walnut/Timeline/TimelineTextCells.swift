@@ -40,8 +40,33 @@ final class TimelineTextView: UITextView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var attributedText: NSAttributedString! {
-        didSet { setNeedsLayout() }
+        didSet {
+            setNeedsLayout()
+            syncSelectionTint()
+        }
     }
+
+    /// A selection's highlight and handles take the chat's grey, not the window's brown,
+    /// and only while a selection is up: the tint is set on the text view when one begins
+    /// and taken off when it ends.
+    ///
+    /// Why not one tint on the whole timeline (`collectionView.tintColor`, 2026-11-24 to
+    /// 11-30): a tint of its own on an ancestor, dynamic or static, is paid by the text
+    /// views under it on every streaming delta. Measured on the event storm gate
+    /// (TimelinePerfGateTests.testEventStormNoBatchOverBudget, 1,155 applies), worst batch:
+    /// no tint 42.9 / 45.6 ms, the dynamic grey 53.4 / 54.0, a static grey 52.1 / 51.5,
+    /// against a 50 ms budget. Nothing in a text view with no selection draws in its tint
+    /// (`linkTextAttributes` is empty), so this paints the same pixels and pays nothing
+    /// while text streams.
+    private func syncSelectionTint() {
+        let selecting = selectedRange.length > 0
+        guard selecting != tintsSelection else { return }
+        tintsSelection = selecting
+        tintColor = selecting ? Theme.Chat.accentColor : nil
+    }
+
+    /// Whether the text view carries the chat's grey as a tint of its own right now.
+    private(set) var tintsSelection = false
 
     /// One panel per code block, behind the text.
     private var codePanels: [UIView] = []
@@ -91,6 +116,10 @@ final class TimelineTextView: UITextView {
 }
 
 extension TimelineTextView: UITextViewDelegate {
+    func textViewDidChangeSelection(_ textView: UITextView) {
+        syncSelectionTint()
+    }
+
     func textView(_ textView: UITextView, shouldInteractWith URL: URL,
                   in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool {
         guard interaction == .invokeDefaultAction else { return true }

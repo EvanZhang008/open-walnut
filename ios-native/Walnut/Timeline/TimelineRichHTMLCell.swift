@@ -627,6 +627,9 @@ final class TimelineRichHTMLCell: UICollectionViewCell {
         let webView = WKWebView(frame: contentView.bounds,
                                 configuration: Self.configuration(for: kind))
         webView.navigationDelegate = self
+        // A selection in the card takes the chat's grey. Set on the web view, made once per
+        // cell, never on the timeline around it (see TimelineCollectionController.viewDidLoad).
+        webView.tintColor = Theme.Chat.accentColor
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
