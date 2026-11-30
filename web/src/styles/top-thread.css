@@ -51,7 +51,10 @@
    level that fits (lean) hides the summary altogether (2026-11-30, a 1280 x 800 window: a decision
    of a task below showed its question and its choices and none of what the choice is about). */
 .session-top:is([data-room="full"], [data-room="snug"]) .top-thread-list .org-thread .ask-card:has(> .ask-card-detail) { flex: 0 1 auto; min-height: var(--ask-card-floor, auto); }
-.top-thread-list .org-thread .ask-card:has(> .ask-card-detail) > * { flex: none; }
+/* Its other rows keep their height. Said for every such card, with no :has() before the rows: a card
+   with no summary never shrinks, so nothing changes there, and a :has() before a compound that names
+   no element restyles the whole page on every insert (css-has-invalidation-ratchet.test.ts). */
+.top-thread-list .org-thread .ask-card > * { flex: none; }
 .top-thread-list .org-thread .ask-card > .ask-card-detail {
   flex: 0 1 auto; min-height: 1.25em; max-height: max(3em, calc(var(--session-top-room, 300px) * 0.35));
   overflow-y: auto; overscroll-behavior: contain;
