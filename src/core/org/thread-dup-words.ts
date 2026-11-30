@@ -10,7 +10,7 @@
  */
 
 /** What nominated a pair for the judge, best first: a pair found two ways keeps the better one. */
-/** `made`: checked when the card was made (thread-one-matter-check.ts, experiment threads_one_matter). */
+/** `made`: checked when the card was made (thread-one-matter-check.ts, experiment threads_card_check). */
 export const DUP_SOURCES = ['named', 'meaning', 'words', 'task', 'made'] as const;
 export type DupSource = typeof DUP_SOURCES[number];
 
@@ -125,7 +125,7 @@ const CHECK_NO_REASON = 'one matter';
 const quoted = (s: string): string => JSON.stringify(s.length > 60 ? `${s.slice(0, 57)}...` : s);
 
 /**
- * thread_create refused because an open card holds its matter (experiment threads_one_matter,
+ * thread_create refused because an open card holds its matter (experiment threads_card_check,
  * thread-one-matter-check.ts): which card, the check's reason, the one call that writes it there
  * (a decision is asked on that card), and the way to open it apart anyway. The agent reads it.
  */

@@ -1,5 +1,6 @@
 /**
- * One matter, one card on a real server (experiment threads_one_matter; src/core/org/thread-one-matter-check.ts,
+ * One matter, one card on a real server (experiments threads_card_check and threads_merge_lossless,
+ * each its own switch, with threads_one_matter on as production runs it; src/core/org/thread-one-matter-check.ts,
  * threads-store.ts openNodeThreadChecks, thread-audit-merge.ts). A lead holds an answered card on a
  * greenhouse vent motor; it opens another card through the thread_create op as a session would:
  *   - switch on, the check reads the same matter: refused 409 naming that card and the call that
@@ -8,8 +9,9 @@
  *   - switch on, the model gives no answer in time: the card is made as before;
  *   - switch on, a decision about the matter: refused as a new card, asked on the card instead, its
  *     earlier result still on the card under the question;
- *   - switch off: nothing is checked, the card is made as today;
- *   - switch on with threads_auto_merge: a pair that loses nothing as one card is merged with no
+ *   - switch off (threads_one_matter alone on): nothing is checked, the card is made as today;
+ *   - threads_auto_merge on, threads_merge_lossless off: the second read is asked, as today;
+ *   - both on with threads_auto_merge: a pair that loses nothing as one card is merged with no
  *     second read, the moving card's summary carried onto the kept one.
  * Mocked: constants and the model (the check's read seams); no CLI is started.
  */
@@ -48,8 +50,9 @@ async function api<T = Record<string, any>>(method: string, p: string, body?: un
   return { status: res.status, json: await res.json().catch(() => ({})) as T }
 }
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
-const setSwitches = async (on: boolean, autoMerge = false) =>
-  expect((await api('PUT', '/api/config', { experimental: { threads_audit: true, threads_one_matter: on, threads_auto_merge: autoMerge } })).status).toBe(200)
+/** threads_one_matter stays on (as his production runs it); `on` is the card check's own switch, `lossless` the merge's. */
+const setSwitches = async (on: boolean, autoMerge = false, lossless = autoMerge) =>
+  expect((await api('PUT', '/api/config', { experimental: { threads_audit: true, threads_one_matter: true, threads_card_check: on, threads_auto_merge: autoMerge, threads_merge_lossless: lossless } })).status).toBe(200)
 const op = (lead: Lead, name: string, args: Record<string, unknown>) =>
   executeOp(name, args, { apiBase: root, origin: '__local__', callerMode: 'session', callerSid: lead.sid })
 const notes = async (lead: Lead) => (await getQueue(lead.sid)).filter((m) => m.source === THREAD_AUDIT_SOURCE || m.message.includes('outcome="threads-audit"'))
@@ -63,6 +66,15 @@ async function ventCard(lead: Lead, extra: Partial<OrgThread> = {}): Promise<str
     out: undefined,
   }))
   return id
+}
+/** A second answered card on the same motor, all its words answered: a pair that loses nothing as one card. */
+async function lossless2nd(lead: Lead): Promise<string> {
+  const b = (await fileThreadMessage(lead.id, { text: 'is the vent motor under warranty?', via: 'chat', at: ago(30) })).thread.id
+  await writeThreadsFor(lead.id, (cur) => ({
+    file: { ...cur, threads: cur.threads.map((t) => (t.id === b ? { ...t, title: 'Vent motor warranty', titled: true, state: 'answered' as const, reply: 'The vent motor is under warranty until May; the supplier sends a spare.', replyAt: ago(10), messages: t.messages.map((m) => ({ ...m, answer: { text: 'Yes, until May.', at: ago(11) } })) } : t)) },
+    out: undefined,
+  }))
+  return b
 }
 const RESULT = { title: 'Vent motor replaced', text: 'The greenhouse vent motor was replaced this morning.', reply: 'A new vent motor is in; the vents open at noon again.', from: 'node', state: 'answered' }
 
@@ -191,16 +203,24 @@ describe('one matter, one card', () => {
     expect(reads.matter.length).toBe(before)
   })
 
+  it('threads_auto_merge on and threads_merge_lossless off: the pair asks the second read, as today', async () => {
+    await setSwitches(false, true, false)
+    resetOneMatterForTests()
+    const lead = await newLead()
+    await ventCard(lead)
+    await lossless2nd(lead)
+    const merges = reads.merge.length
+    proposal = 'GROUP 1, 2: one greenhouse vent motor'
+    await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
+    expect(reads.merge.length).toBeGreaterThan(merges)
+  })
+
   it('with threads_auto_merge too, a pair that loses nothing is merged with no second read, the summary carried', async () => {
     await setSwitches(true, true)
     resetOneMatterForTests()
     const lead = await newLead()
     const a = await ventCard(lead)
-    const b = (await fileThreadMessage(lead.id, { text: 'is the vent motor under warranty?', via: 'chat', at: ago(30) })).thread.id
-    await writeThreadsFor(lead.id, (cur) => ({
-      file: { ...cur, threads: cur.threads.map((t) => (t.id === b ? { ...t, title: 'Vent motor warranty', titled: true, state: 'answered' as const, reply: 'The vent motor is under warranty until May; the supplier sends a spare.', replyAt: ago(10), messages: t.messages.map((m) => ({ ...m, answer: { text: 'Yes, until May.', at: ago(11) } })) } : t)) },
-      out: undefined,
-    }))
+    const b = await lossless2nd(lead)
     const merges = reads.merge.length
     proposal = 'GROUP 1, 2: one greenhouse vent motor'
     const r = await api('POST', '/api/v1/thread-audit/run', { task: lead.id })

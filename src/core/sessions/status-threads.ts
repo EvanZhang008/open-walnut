@@ -518,7 +518,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
 export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines'): Promise<string[]> {
   // One subject is one thread (org/thread-same-subject.ts): a new subject whose title repeats an open
   // thread of the task is that thread's line; one of another task's opens nothing (that task keeps it).
-  // One matter, one card (threads_one_matter): a new subject the thread check's model reads as an open card's matter is that card's line too.
+  // One matter, one card (threads_card_check): a new subject the thread check's model reads as an open card's matter is that card's line too.
   const sorted = report.threads_new?.length ? await (await import('../org/thread-one-matter-check.js')).sortByMatter(taskId, await newSubjectsOnly(taskId, report.threads_new)) : null;
   const opened = sorted?.fresh ?? [];
   const named = new Set((report.threads ?? []).map((l) => l.id));

@@ -78,7 +78,7 @@ export interface JudgedPair {
   outcome?: DupOutcome;
   /**
    * The node opened the second card apart on purpose after the check refused it (thread_create's
-   * separate_reason, experiment threads_one_matter): the pair is told and merged by no check while
+   * separate_reason, experiment threads_card_check): the pair is told and merged by no check while
    * both cards read as `sig` (sha1 of thread-audit-rules.ts pairSigEither, either side first).
    */
   apart?: { sig: string; at: string; by: string; reason: string };

@@ -17,7 +17,7 @@ import { setThreadsKept } from '../org/threads-kept.js'
 import { setReplyTag } from '../org/reply-card-switch.js'
 import { setBriefOff } from '../org/brief-off.js'
 import { setEachQuestion } from '../org/thread-question.js'
-import { setOneMatter } from '../org/thread-one-matter.js'
+import { setCardCheck, setOneMatter } from '../org/thread-one-matter.js'
 
 /** The switches, from one read of the config. A fallback config (the file unreadable) is no reading of them. */
 async function readSwitches(): Promise<void> {
@@ -32,6 +32,7 @@ async function readSwitches(): Promise<void> {
     setBriefOff(experimentalEnabled(flags, 'brief_off'))
     setEachQuestion(experimentalEnabled(flags, 'threads_each_question'))
     setOneMatter(experimentalEnabled(flags, 'threads_one_matter'))
+    setCardCheck(experimentalEnabled(flags, 'threads_card_check'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }
 }
 

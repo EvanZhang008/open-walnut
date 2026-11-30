@@ -1556,7 +1556,10 @@ async function experimentSwitched(): Promise<boolean> {
   // Each question is its own thread (org/thread-question.ts): read by the filing, every merge, the prompt and the status question.
   (await import('./org/thread-question.js')).setEachQuestion(experimentalEnabled(flags, 'threads_each_question'));
   // One matter, one card (org/thread-one-matter.ts): read by the prompt, the note on his message and every merge.
-  (await import('./org/thread-one-matter.js')).setOneMatter(experimentalEnabled(flags, 'threads_one_matter'));
+  const oneMatter = await import('./org/thread-one-matter.js');
+  oneMatter.setOneMatter(experimentalEnabled(flags, 'threads_one_matter'));
+  oneMatter.setCardCheck(experimentalEnabled(flags, 'threads_card_check'));
+  oneMatter.setMergeLossless(experimentalEnabled(flags, 'threads_merge_lossless'));
   // A thread with nothing left for him closes (org/thread-settle.ts): read by the close check; turned on, the standing cards are swept.
   (await import('./org/thread-settle-run.js')).noteSettleSwitch(experimentalEnabled(flags, 'threads_close_settled'));
   // Decision letters as threads (human-inbox/letter-threads.ts): a switch moves which letters count.

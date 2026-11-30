@@ -52,7 +52,7 @@ import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
 import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded } from './done-read.js';
-import { oneMatterNow } from './thread-one-matter.js';
+import { cardCheckNow } from './thread-one-matter.js';
 
 export const MAX_CARD_NUDGES = 2;
 /** A message of his older than this is not this turn's: its thread is the status question's to ask. */
@@ -95,8 +95,8 @@ const period = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 /** The attributes a returned decision lacks, as the session writes them. */
 const RETURN_ATTRIBUTES = (): Record<CardLack, string> => ({
   since: 'since="what you did about his message"',
-  // threads_one_matter: another decision about this matter is asked on this card (thread-return.ts returnLack).
-  decision: oneMatterNow()
+  // threads_card_check: another decision about this matter is asked on this card (thread-return.ts returnLack).
+  decision: cardCheckNow()
     ? 'decision="same" (this decision again) or "new" (another: asked on this card, its earlier result kept under it)'
     : 'decision="same" (this decision again) or "new" (another: Walnut answers this thread and opens it as its own card)',
 });

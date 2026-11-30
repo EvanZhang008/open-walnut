@@ -29,6 +29,16 @@ export const oneMatterNow = flag.now;
 /** The experiment, read from the config now. */
 export const oneMatterOn = flag.on;
 
+/** threads_card_check: a card a node opens is read against its matter's open cards first (thread-one-matter-check.ts), and a new decision about a card's matter is asked on it. Its own switch. */
+const cardCheck = experimentCache('threads_card_check');
+export const setCardCheck = cardCheck.set;
+export const cardCheckNow = cardCheck.now;
+export const cardCheckOn = cardCheck.on;
+/** threads_merge_lossless: Walnut's merge that loses nothing of his needs no second read (thread-audit-merge.ts losesNothing). Its own switch. */
+const lossless = experimentCache('threads_merge_lossless');
+export const setMergeLossless = lossless.set;
+export const mergeLosslessOn = lossless.on;
+
 /** A thread that waits on his decision: needs, its choices, a decision letter or a Board choice. Pure. */
 export function waitsOnHisDecision(t: Pick<OrgThread, 'state' | 'options' | 'letter' | 'choice'>): boolean {
   return t.state === 'needs' || !!t.options?.length || !!t.letter || !!t.choice;

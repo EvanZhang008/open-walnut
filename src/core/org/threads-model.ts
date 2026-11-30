@@ -55,8 +55,7 @@
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
-import { forNowMark, joinRefusal } from './thread-one-matter.js';
-import { earlierResultOf, oneMatterNow, withEarlier, withoutEarlier } from './thread-one-matter.js';
+import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, withEarlier, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
 import { oneCardNow } from './one-card.js';
@@ -1470,9 +1469,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (handing && by !== 'human' && wroteSinceNeeds(cur) && isStr(patch.since_you_wrote) && patch.since_you_wrote.trim()) {
     patch = { ...patch, reply: returnedReply(cur, patch.since_you_wrote, decisionSummary) };
   }
-  // One matter, one card (threads_one_matter): a decision asked on a card that held a result keeps
+  // One matter, one card (threads_card_check): a decision asked on a card that held a result keeps
   // that result under the new question, unless an answer there still says it (thread-one-matter.ts).
-  if (handing && by !== 'human' && oneMatterNow() && isStr(patch.reply) && patch.reply.trim()) {
+  if (handing && by !== 'human' && cardCheckNow() && isStr(patch.reply) && patch.reply.trim()) {
     const earlier = earlierResultOf(cur);
     if (earlier && earlier !== withoutEarlier(patch.reply)) patch = { ...patch, reply: withEarlier(patch.reply, earlier, THREAD_REPLY_MAX) };
   }
@@ -1663,7 +1662,7 @@ export interface MergeOptions {
   /** False: the merged thread leaves no record (a thread made in the same write only to carry one message on). */
   record?: boolean;
   /**
-   * Walnut's own merge with threads_one_matter on (thread-audit-merge.ts): the moving card's summary
+   * Walnut's own merge with threads_merge_lossless on (thread-audit-merge.ts): the moving card's summary
    * is carried onto the kept card, the newer of the two first and the other under it as an earlier
    * note (thread-one-matter.ts withEarlier), so the merge takes no result out of his sight.
    */

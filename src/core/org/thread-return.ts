@@ -9,14 +9,14 @@
  *     after his own words, so the card opens with his question answered, then the decision;
  *   - say whether this is the decision the thread asked before (`decision`: "same") or another one
  *     ("new"). A new decision is its own card (thread_create), never a rewrite of this one: here he
- *     gets the answer to his message (answered). With threads_one_matter on, a new decision on a
+ *     gets the answer to his message (answered). With threads_card_check on, a new decision on a
  *     card whose last one he already answered (his words since) is asked on this card, its earlier
  *     result kept under it; one still waiting on him stays the rule above.
  * A letter's thread waiting on him carries the letter's buttons, so a new summary there says the
  * same (same or new) too. Pure; threads-model.ts updateThread calls it. Guard tests: tests/core/org/thread-return.test.ts.
  */
 import type { OrgThread, ThreadPatch, ThreadWriter } from './threads-model.js';
-import { oneMatterNow } from './thread-one-matter.js';
+import { cardCheckNow } from './thread-one-matter.js';
 
 /** For a session whose tool list predates these fields: the CLI always takes them. */
 export const OLD_TOOLS = ' (Not in your tool list? walnut tools call thread_update \'{"id":"th-...","state":"needs","since_you_wrote":"...","decision":"same"}\'.)';
@@ -75,11 +75,11 @@ export function returnLack(cur: OrgThread, patch: ThreadPatch, by: ThreadWriter,
   const asked = handsToUser ? wroteSinceNeeds(cur) : askedBefore(cur);
   if (handsToUser && lastHisMessage(cur) && asked && (patch.since_you_wrote ?? '').trim().length < SINCE_MIN) return 'since';
   if (asked && patch.decision !== 'same' && patch.decision !== 'new') return 'decision';
-  // One matter, one card (threads_one_matter): a new decision about this card's matter is asked on it
+  // One matter, one card (threads_card_check): a new decision about this card's matter is asked on it
   // once its last one no longer waits on him (he wrote since: his words answered it); the result it
   // held stays under the new question (threads-model.ts updateThread, thread-one-matter.ts withEarlier).
   // A decision still waiting on him is never written over: the new one is its own card, as before.
-  if (patch.decision === 'new' && asked && handsToUser && oneMatterNow()) return null;
+  if (patch.decision === 'new' && asked && handsToUser && cardCheckNow()) return null;
   return patch.decision === 'new' && asked ? 'new' : null;
 }
 

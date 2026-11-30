@@ -198,7 +198,7 @@ export async function auditNode(taskId: string, opts: { now?: number; tasks?: re
     const unjudged = new Set<string>();
     for (const c of candidates) {
       const j = judged[c.key];
-      // A pair the node kept apart on purpose (threads_one_matter) is neither told nor merged while both cards read so.
+      // A pair the node kept apart on purpose (threads_card_check) is neither told nor merged while both cards read so.
       if (keptApart(j, eitherOf(c))) continue;
       if (verdictHolds(j, sigOf(c), now)) { if (j.verdict === 'same') same.push({ c, f: repeatFinding(c, j.reason ?? '') }); }
       else unjudged.add(c.key);
@@ -349,7 +349,7 @@ export function auditSoon(taskId: string, now: number = Date.now()): boolean {
   return armSoon(taskId, soonWait(readAt.get(taskId), now));
 }
 
-/** A read of `taskId` soon for a card made unchecked (threads_one_matter: the model gave no answer in time): no two-card floor. */
+/** A read of `taskId` soon for a card made unchecked (threads_card_check: the model gave no answer in time): no two-card floor. */
 export function auditSoonUnchecked(taskId: string, now: number = Date.now()): boolean {
   return armSoon(taskId, soonWait(readAt.get(taskId), now), { buffered: true });
 }

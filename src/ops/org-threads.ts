@@ -87,6 +87,8 @@ const ASK_INPUT = {
 /** Every thread op that hands a thread to the user while its task asks him something else (thread-supersede.ts). */
 const SUPERSEDES_ARG = z.array(z.string().regex(/^(th|lt)-[\w-]{4,40}$/)).max(12).optional().describe('The asks (th-, lt-) it replaces: yours, or a card that names your task')
 const SEPARATE_REASON_ARG = z.string().max(300).optional().describe('After 409 other_open_asks or same_subject: why it is apart (10+)')
+/** thread_create is refused other_open_asks only (no open is refused for resembling another thread); an older session's separate_reason still goes through. */
+const CREATE_SEPARATE_REASON_ARG = z.string().max(300).optional().describe('After 409 other_open_asks: why it is apart (10+)')
 
 const THREAD_ID = z.string().regex(/^th-[a-f0-9]{6,32}$/)
 /** A thread's title as thread_update, thread_create and thread_split take it (the store clips to the same). */
@@ -405,7 +407,7 @@ const CREATE_INPUT = {
   options: z.array(OPTION_ARG).max(ASK_OPTIONS_MAX).optional().describe(OPTIONS_WHY),
   ...ASK_INPUT,
   supersedes: SUPERSEDES_ARG,
-  separate_reason: SEPARATE_REASON_ARG,
+  separate_reason: CREATE_SEPARATE_REASON_ARG,
   tasks: z.array(z.string().min(1)).max(12).optional().describe('Tasks it is about'),
   task: TASK_ARG,
 }

@@ -30,7 +30,7 @@ import { firstSentence } from './ask-clarity.js';
 import { isQuestionThread } from './thread-question.js';
 import { cardView, shownToHim, snoozedNow } from './thread-view.js';
 import { mergeThreads, ThreadError, threadIdNow, type OrgThread, type ThreadsFile, type ThreadState } from './threads-model.js';
-import { oneMatterOn, withoutEarlier } from './thread-one-matter.js';
+import { mergeLosslessOn, withoutEarlier } from './thread-one-matter.js';
 import { MAX_PAIRS, cardText, isOpen, notItsWords, readNumbered, type AuditFinding, type RepeatCandidate } from './thread-audit-rules.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 import type { JudgedPair } from './thread-audit-store.js';
@@ -79,7 +79,7 @@ export function sightRefusal(from: OrgThread, into: OrgThread, now: number): Dup
 }
 
 /**
- * The merge loses nothing of his (experiment threads_one_matter): the moving card asks him nothing
+ * The merge loses nothing of his (experiment threads_merge_lossless, its own switch): the moving card asks him nothing
  * (no decision, no choices, no letter: cardRefusal holds those), every word of his there has its
  * answer, and the merged card, with the moving card's summary carried (MergeOptions.carry), still
  * shows him every summary and every unread answer either card showed. Then no second read is asked:
@@ -183,8 +183,8 @@ export async function mergeSamePairs(input: { task: Task; all: readonly Task[]; 
     if (r) step.held.set(p.c.key, { code: r });
     return !r;
   });
-  // threads_one_matter: a merge that loses nothing of his needs no second read, and carries the moving card's summary.
-  const carry = await oneMatterOn();
+  // threads_merge_lossless: a merge that loses nothing of his needs no second read, and carries the moving card's summary.
+  const carry = await mergeLosslessOn();
   const lossless = new Set(carry ? mergeable.filter((p) => losesNothing(...sides(p), input.now)).map((p) => p.c.key) : []);
   // The second read, on the other pairs whose cards changed since it last read them (or never read).
   const unread = mergeable.filter(({ c }) => !lossless.has(c.key) && input.judged[c.key]?.second?.sig !== input.sig(c)).slice(0, MAX_PAIRS);

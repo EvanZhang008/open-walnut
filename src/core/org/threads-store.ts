@@ -352,7 +352,7 @@ async function refuseSameAskThread(taskId: string, text: string | undefined, by:
  * post and summary alone (thread-summary-content.ts); Walnut's own opens (a letter, a topic) do not.
  * No open is refused for resembling another thread by its words (2026-11-29, thread-same-subject.ts):
  * the door's answer lists the node's other open threads instead (threads-held.ts). With
- * threads_one_matter on, the thread check's model reads it against the open cards of its matter
+ * threads_card_check on, the thread check's model reads it against the open cards of its matter
  * first, and only its verdict refuses (thread-one-matter-check.ts).
  */
 export async function openNodeThread(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: { sameSubject?: boolean } & ThreadDoor = {}): Promise<OrgThread> {
@@ -404,7 +404,7 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
     const words = typeof input.reply === 'string' && input.reply.trim() ? input.reply : input.text;
     if (!needs && typeof words === 'string' && asksHimNow(words)) throw new ThreadError('bad_input', 422, ASKS_OUTSIDE_NEEDS);
   }
-  // Last, after every cheap refusal: one matter, one card (threads_one_matter). The model's verdict
+  // Last, after every cheap refusal: one matter, one card (threads_card_check). The model's verdict
   // `same` refuses naming the card to write on; no answer in time makes the card as before.
   const matter = opts.sameSubject && !input.quiet_summary?.trim()
     ? await (await import('./thread-one-matter-check.js')).refuseSameMatter(taskId, { ...input, state: input.state ?? 'needs' }, by)

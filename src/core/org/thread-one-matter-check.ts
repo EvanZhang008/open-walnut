@@ -1,5 +1,5 @@
 /**
- * The one check "is this card's matter already on an open card?" (experiment threads_one_matter),
+ * The one check "is this card's matter already on an open card?" (experiment threads_card_check, its own switch),
  * run at the moment a node makes a card, not ten minutes later (2026-11-30, measured: 19 of 33
  * second cards on one matter were opened by the node while a card on it was open).
  *
@@ -27,7 +27,7 @@ import {
 } from './thread-audit-rules.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 import { candidatesIn, subjectIndex, treeOpenThreads, type TreeThreads } from './thread-same-subject.js';
-import { oneMatterOn, takesNewCard } from './thread-one-matter.js';
+import { cardCheckOn, takesNewCard } from './thread-one-matter.js';
 import { sameMatterWords, type DupSource } from './thread-dup-words.js';
 import { SEPARATE_REASON_MIN } from './thread-supersede.js';
 
@@ -184,7 +184,7 @@ export const apartReason = (r: unknown): string | null => (typeof r === 'string'
  * writes are never checked. Returns what the check read (null: not checked), for recordMadeCard.
  */
 export async function refuseSameMatter(taskId: string, card: NewCard & { separate_reason?: unknown }, by: ThreadWriter): Promise<MatterVerdict | null> {
-  if (by === 'human' || !(await oneMatterOn())) return null;
+  if (by === 'human' || !(await cardCheckOn())) return null;
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return null;
   const v = await sameMatter(taskId, card);
@@ -240,7 +240,7 @@ const SUBJECTS_MAX = 3;
  * no caller to hear one. Never throws.
  */
 export async function sortByMatter<T extends { title: string; progress?: string }>(taskId: string, sorted: { fresh: T[]; own: Array<{ item: T; id: string }>; elsewhere: Array<{ item: T; id: string; taskId: string }> }): Promise<typeof sorted> {
-  if (!sorted.fresh.length || !(await oneMatterOn())) return sorted;
+  if (!sorted.fresh.length || !(await cardCheckOn())) return sorted;
   const tree = await treeOpenThreads(taskId).catch(() => null);
   if (!tree) return sorted;
   const checked = sorted.fresh.slice(0, SUBJECTS_MAX);

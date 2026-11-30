@@ -9,7 +9,7 @@
  *   whole    whether a card that asks him carries everything it refers to (card-whole.ts): at a
  *            write it waits on, so it brings its own budget of a few seconds;
  *   matter   the judge's own read of a card being made against the open cards of its matter
- *            (thread-one-matter-check.ts, experiment threads_one_matter), under a deadline of its own.
+ *            (thread-one-matter-check.ts, experiment threads_card_check), under a deadline of its own.
  * Each read has its own test seam; a read with none makes no call under a test run or while
  * background AI is off (callFastModel refuses there too). A call that fails or times out answers
  * null: the check goes on without it.
