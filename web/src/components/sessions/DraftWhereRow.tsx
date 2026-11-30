@@ -29,7 +29,6 @@ import type { DraftColumn } from './draft-column';
 import { sourceArrayFields } from './draft-project-start';
 import type { DraftWhere } from './useDraftWhere';
 import { hostLine, lastUsedParts, type LinePart } from './draft-work-in';
-import { MachineMenuList } from '@/components/hosts/MachineMenuList';
 
 export type RowMenu = null | { kind: 'where'; query: string } | { kind: 'host' } | { kind: 'project' };
 
@@ -264,15 +263,24 @@ function FolderCrumbs({ path, narrow, offHost, gone, onLevel }: { path: string; 
   );
 }
 
-/** The draft's "Runs on": the same list of machines as a plugin's (hosts/MachineMenuList.tsx). */
 function HostMenu({ where, onDone }: { where: DraftWhere; onDone: () => void }) {
-  const options = where.hosts.map((h) => ({
-    key: h.key, name: h.name, detail: hostLine(h.local, h.connected), enabled: true,
-    picked: h.key === where.hostKey, dot: h.local || h.connected ? 'on' as const : 'off' as const,
-  }));
   return (
-    <MachineMenuList heading="Runs on" headingClassName="draft-v6-menu-title" options={options}
-      rowTestId={(key) => `draft-v6-host-${key}`} onPick={(o) => { where.pickHost(o.key); onDone(); }} />
+    <div role="listbox" aria-label="Runs on">
+      <div className="draft-v6-menu-title">Runs on</div>
+      {where.hosts.map((h) => {
+        const current = h.key === where.hostKey;
+        return (
+          <button key={h.key} type="button" role="option" aria-selected={current} className="draft-v6-option wn-pick-row"
+            data-testid={`draft-v6-host-${h.key}`} title={h.title} onClick={() => { where.pickHost(h.key); onDone(); }}>
+            {h.local ? <span className="draft-v6-dot is-on" aria-hidden="true" /> : <HostStatusDot host={h.key} label={h.name} className="draft-v6-host-dot" />}
+            <span className="draft-v6-option-text">
+              <span className="draft-v6-option-name wn-title wn-pick-name">{h.name}</span>
+              <span className="draft-v6-option-line">{hostLine(h.local, h.connected)}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

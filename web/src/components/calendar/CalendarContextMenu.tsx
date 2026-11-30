@@ -4,8 +4,10 @@
  *   task chip   → Open task · Complete · Unschedule (clear that date) · Delete
  *   event chip  → Hide event · Hide its calendar · Delete event (writable calendars only)
  *   empty slot  → New task… · New event… (seeds the quick-create popover)
- * The shared right-click menu (common/ContextMenu.tsx): its rows, focus look, unavailable rows and
- * the reason under them, its placement at the pointer and its dismissal.
+ * With the experiment plugin_backend_on_host on, the shared right-click menu (common/ContextMenu.tsx):
+ * its rows and icons, focus look, unavailable rows and the one reason under them, its placement at the
+ * pointer and its dismissal; while the calendar's machine is away the rows that need it rest.
+ * Off, the menu of before, unchanged (CalendarContextMenuClassic.tsx), until the experiment ends.
  */
 import { useState } from 'react';
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
@@ -15,7 +17,10 @@ import './visibility.css';
 import type { CreateSeed } from './QuickCreatePopover';
 import { openTaskHere } from '@/utils/open-session';
 import { useNavigate } from 'react-router-dom';
-import { useCalendarAway } from './calendar-away';
+import { useExperimental } from '@/hooks/useExperimental';
+import * as ICONS from '@/components/common/Icons';
+import { hidingRests, useCalendarAway } from './calendar-away';
+import { CalendarContextMenuClassic } from './CalendarContextMenuClassic';
 
 export interface CalendarContextTarget {
   point: { x: number; y: number };
@@ -25,7 +30,7 @@ export interface CalendarContextTarget {
   seed?: CreateSeed;
 }
 
-interface Props {
+export interface CalendarContextMenuProps {
   target: CalendarContextTarget;
   onClose: () => void;
   /** Clear the date the chip stands for (task-start → start_date, task-due → due_date). */
@@ -45,7 +50,11 @@ interface Props {
   canCreateEvent?: boolean;
 }
 
-export function CalendarContextMenu({
+export function CalendarContextMenu(props: CalendarContextMenuProps) {
+  return useExperimental('plugin_backend_on_host') ? <SharedCalendarContextMenu {...props} /> : <CalendarContextMenuClassic {...props} />;
+}
+
+function SharedCalendarContextMenu({
   target,
   onClose,
   onUnscheduleTask,
@@ -56,25 +65,27 @@ export function CalendarContextMenu({
   onHideCalendar,
   onCreate,
   canCreateEvent,
-}: Props) {
+}: CalendarContextMenuProps) {
   const navigate = useNavigate();
   // Deleting an event writes through to the REAL external calendar with no
   // undo, so a single stray right-click+click must not be enough.
   const [confirmDelete, setConfirmDelete] = useState(false);
   // The calendar's machine is away (calendar-away.tsx): every row that writes the calendar rests
-  // (the shared menu's unavailable row, its reason under it); the task rows stay, they are Walnut's.
+  // (the shared menu's unavailable row, its one reason under them); the task rows stay, they are
+  // Walnut's, and so do the hide rows while their setting still saves (hidingRests).
   const away = useCalendarAway();
   const rest = away ? { disabled: true, title: away.needs } : {};
+  const hideRest = hidingRests(away) ? rest : {};
 
   const { item, seed } = target;
   const items: ContextMenuItem[] = [];
   if (item && item.kind !== 'event') {
     items.push(
-      { key: 'open-task', label: 'Open task', onSelect: () => openTaskHere(item.task.id, navigate) },
-      { key: 'complete-task', label: 'Complete task', onSelect: () => onCompleteTask?.(item), when: !!onCompleteTask },
-      { key: 'unschedule', label: item.kind === 'task-due' ? 'Clear due date' : 'Unschedule', onSelect: () => onUnscheduleTask?.(item), when: !!onUnscheduleTask },
+      { key: 'open-task', label: 'Open task', icon: ICONS.ICON_OPEN_APP, onSelect: () => openTaskHere(item.task.id, navigate) },
+      { key: 'complete-task', label: 'Complete task', icon: ICONS.ICON_CHECK, onSelect: () => onCompleteTask?.(item), when: !!onCompleteTask },
+      { key: 'unschedule', label: item.kind === 'task-due' ? 'Clear due date' : 'Unschedule', icon: ICONS.ICON_CALENDAR, onSelect: () => onUnscheduleTask?.(item), when: !!onUnscheduleTask },
       {
-        key: 'delete-task', danger: true, when: !!onDeleteTask, keepOpen: !confirmDelete,
+        key: 'delete-task', danger: true, icon: ICONS.ICON_TRASH, when: !!onDeleteTask, keepOpen: !confirmDelete,
         label: confirmDelete ? 'Delete — are you sure?' : 'Delete task',
         onSelect: confirmDelete ? () => onDeleteTask?.(item) : () => setConfirmDelete(true),
       },
@@ -86,15 +97,15 @@ export function CalendarContextMenu({
     items.push({ key: 'calendar', info: true, title: ev.calendarName, label: `${ev.calendarName} · ${ev.accountName}${ev.readonly ? ' (read-only)' : ''}` });
     if (ev.readonly && ev.readonlyReason) items.push({ key: 'readonly', info: true, label: ev.readonlyReason });
     items.push(
-      // Hiding is the calendar plugin's own write too: it rests with the rest while its machine is away.
-      { key: 'hide-event', label: 'Hide event', onSelect: () => onHideEvent?.(ev.id), when: !!onHideEvent, ...rest },
-      { key: 'hide-calendar', label: 'Hide calendar', onSelect: () => onHideCalendar?.(ev.calendarId), when: !!onHideCalendar, ...rest },
+      // Hiding is Walnut's own setting, never the source's: it works while this server runs the plugin.
+      { key: 'hide-event', label: 'Hide event', icon: ICONS.ICON_EYE_OFF, onSelect: () => onHideEvent?.(ev.id), when: !!onHideEvent, ...hideRest },
+      { key: 'hide-calendar', label: 'Hide calendar', icon: ICONS.ICON_EYE_OFF, onSelect: () => onHideCalendar?.(ev.calendarId), when: !!onHideCalendar, ...hideRest },
     );
     if (writable && calendarEventNeedsApproval(ev) && !away) {
       items.push({ key: 'delete-warning', info: true, label: `${ev.recurring ? 'Recurring series. ' : ''}Delete may notify the organizer${ev.recurring ? ' and affect the whole series' : ''}. Hide leaves the source unchanged.` });
     }
     items.push({
-      key: 'delete-event', danger: true, when: writable && !!onDeleteEvent, keepOpen: !confirmDelete,
+      key: 'delete-event', danger: true, icon: ICONS.ICON_TRASH, when: writable && !!onDeleteEvent, keepOpen: !confirmDelete,
       label: confirmDelete ? 'Delete — are you sure?' : 'Delete event',
       onSelect: confirmDelete ? () => onDeleteEvent?.(item) : () => setConfirmDelete(true),
       ...rest,
@@ -102,8 +113,8 @@ export function CalendarContextMenu({
   }
   if (seed && onCreate) {
     items.push(
-      { key: 'new-task', label: 'New task…', onSelect: () => onCreate(seed, 'task') },
-      { key: 'new-event', label: 'New event…', onSelect: () => onCreate(seed, 'event'), when: !!canCreateEvent, ...rest },
+      { key: 'new-task', label: 'New task…', icon: ICONS.ICON_PLUS, onSelect: () => onCreate(seed, 'task') },
+      { key: 'new-event', label: 'New event…', icon: ICONS.ICON_CALENDAR, onSelect: () => onCreate(seed, 'event'), when: !!canCreateEvent, ...rest },
     );
   }
 

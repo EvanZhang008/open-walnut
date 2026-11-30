@@ -32,15 +32,31 @@ function settingsButtons(src: string): string[] {
   return out
 }
 
+/**
+ * Keys that keep their caret in the label while the experiment plugin_backend_on_host runs, so they
+ * look as before for everyone with it off (2026-11-30 review, blocker 4); they take `caret` when the
+ * experiment ends. The list only shrinks.
+ */
+const KEPT_AS_BEFORE: Record<string, string> = {
+  'components/settings/sections/AddHostMenu.tsx': 'Remote Hosts\' Add host key, as before the experiment',
+  'components/settings/sections/HostProfileDisclosure.tsx': 'a host\'s Kind key, as before the experiment',
+}
+
 describe('a settings key\'s caret has its own slot', () => {
   it('no SettingsButton carries a MenuCaret in its children', () => {
     const bad: string[] = []
+    const kept: string[] = []
     for (const file of walk(WEB_SRC)) {
       const src = readFileSync(file, 'utf8')
       if (!src.includes('<SettingsButton')) continue
-      if (settingsButtons(src).some((b) => b.includes('<MenuCaret'))) bad.push(relative(WEB_SRC, file))
+      if (!settingsButtons(src).some((b) => b.includes('<MenuCaret'))) continue
+      const at = relative(WEB_SRC, file)
+      if (KEPT_AS_BEFORE[at]) kept.push(at)
+      else bad.push(at)
     }
     expect(bad, 'pass `caret` to SettingsButton instead of a MenuCaret child').toEqual([])
+    // A kept key that took `caret` leaves the list.
+    expect(kept.sort(), 'drop a key from KEPT_AS_BEFORE once it passes `caret`').toEqual(Object.keys(KEPT_AS_BEFORE).sort())
   })
 
   it('the key draws it after its label', () => {

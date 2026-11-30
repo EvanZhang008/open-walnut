@@ -25526,6 +25526,9 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   padding: 4px;
   display: flex;
   flex-direction: column;
+  /* useMenuPlacement caps its height for the room at the pointer: it scrolls inside (the hook's contract). */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .cal-ctx-menu button {
@@ -25543,6 +25546,20 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 
 .cal-ctx-menu button:hover {
   background: var(--bg-hover);
+}
+
+.cal-ctx-menu .cal-ctx-danger {
+  color: var(--error);
+}
+
+/* A menu is as wide as its rows, not as its longest note: the note wraps under them
+   (a recurring event's warning had stretched the menu to 577px, off its click). */
+.cal-ctx-menu { max-width: 280px; }
+.cal-ctx-menu .cal-item-warning {
+  padding: 4px 10px 6px;
+  color: var(--fg-muted);
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
 }
 
 /* Code context menu (Files viewer + Changed diff) — rides the cal-ctx base.
@@ -25575,6 +25592,15 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   flex: 0 0 auto;
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
+}
+
+.cal-ctx-label {
+  padding: 5px 10px 3px;
+  font-size: var(--font-size-xs);
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* --- solid drag ghost (chip-in-hand feedback) ----------------------------------- */

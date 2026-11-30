@@ -6,8 +6,9 @@
  * dot, no hover fill; the arrows still reach it so the keyboard reads its reason, and Enter or Space
  * does nothing. A long machine name wraps, never cut.
  *
- * One list for every place that picks a machine: a plugin's "Runs on" row (MachinePicker, its own key
- * and menu) and a new session draft's "Runs on" (DraftWhereRow, inside the draft's flyout).
+ * A plugin's "Runs on" row (MachinePicker, its own key and menu). A new session draft's "Runs on"
+ * (DraftWhereRow) keeps its own list while the experiment plugin_backend_on_host runs, so nothing
+ * changes there for anyone with it off; it takes this list when the experiment ends.
  *
  * The keyboard moves the focus and scrolls the row it lands on into view (a capped menu scrolls
  * inside); a press never scrolls it (utils/menu-press-focus.ts covers a listbox's options too).
@@ -47,15 +48,13 @@ export const MachineMenuList = forwardRef<MachineMenuListHandle, {
   id?: string;
   /** The heading, and the list's accessible name. */
   heading: string;
-  /** The heading as a plain line instead of the menu family's heading (the draft's own menus). */
-  headingClassName?: string;
   options: readonly MachineMenuOption[];
   onPick: (option: MachineMenuOption) => void;
   rowTestId: (key: string) => string;
   /** One quiet line under the rows (what a pick means where it is not plain). */
   note?: string | null;
   testId?: string;
-}>(function MachineMenuList({ id, heading, headingClassName, options, onPick, rowTestId, note, testId }, ref) {
+}>(function MachineMenuList({ id, heading, options, onPick, rowTestId, note, testId }, ref) {
   const listRef = useRef<HTMLDivElement>(null);
   const rows = () => [...(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])];
   useImperativeHandle(ref, () => ({
@@ -72,7 +71,7 @@ export const MachineMenuList = forwardRef<MachineMenuListHandle, {
   };
   return (
     <div ref={listRef} id={id} role="listbox" aria-label={heading} className="machine-menu-list" data-testid={testId} onKeyDown={onKey}>
-      {headingClassName ? <div className={headingClassName}>{heading}</div> : <MenuHeading>{heading}</MenuHeading>}
+      <MenuHeading>{heading}</MenuHeading>
       {options.map((o) => (
         <button
           key={o.key || 'automatic'}

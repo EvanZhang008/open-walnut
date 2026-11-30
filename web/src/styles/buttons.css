@@ -284,6 +284,8 @@
 .btn[aria-expanded='true'] .btn-caret { transform: rotate(180deg); }
 /* On a filled key the muted grey would sink into the fill: the caret takes the label's colour. */
 .btn-primary .btn-caret { color: inherit; }
+/* In a SettingsButton's label (a line of text, not the key's flex row) it sits on the words' middle. */
+.btn-label .btn-caret { vertical-align: middle; }
 /* A SettingsButton's caret (`caret`): its own slot in the key's row, 4px after the label, which may
    shrink (a long machine name) while the caret keeps its place. */
 .btn.btn-with-caret { gap: 4px; max-width: 100%; }
