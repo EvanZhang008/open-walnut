@@ -45,6 +45,8 @@ export const CANDIDATES_SHOWN = 4;
 export const JUDGE_CANDIDATES = 8;
 /** How long the turn end's judge may take (WALNUT_FOR_NOW_JUDGE_MS in tests). */
 export const FOR_NOW_JUDGE_MS = 6_000;
+/** The reason kept on a thread the check left apart when the judge gave none: a record nodes read (thread_get), never drawn on his card. */
+const APART_BY_CHECK = 'Read as another subject by the thread check';
 const judgeMs = (): number => { const n = Number(process.env.WALNUT_FOR_NOW_JUDGE_MS); return Number.isFinite(n) && n > 0 ? n : FOR_NOW_JUDGE_MS; };
 
 /**
@@ -226,10 +228,10 @@ async function joinJudged(input: ForNowTurn, judged: readonly Judged[]): Promise
           continue;
         }
         const { rideLine } = await import('../sessions/status-riding.js');
-        rideLine(input.sessionId, `thread-for-now:${t.id}`, `Walnut put his message in ${t.id} under ${v.into.id} ${JSON.stringify(v.into.title)}, the thread of its subject (${v.reason || 'one subject'}).${splitBackWords(v.into.id, t.messages.map((m) => m.id))}`);
+        rideLine(input.sessionId, `thread-for-now:${t.id}`, `Walnut put his message in ${t.id} under ${v.into.id} ${JSON.stringify(v.into.title)}, the thread of its subject${v.reason ? ` (${v.reason})` : ''}.${splitBackWords(v.into.id, t.messages.map((m) => m.id))}`);
         log.task.info('one matter: placed', { ...base, verdict: 'same', how: 'joined', kept: v.into.id });
       } else if (v.kind === 'different') {
-        const reason = { reason: (v.reason || 'Read as another subject by the thread check').slice(0, 300), at: new Date().toISOString(), by: 'agent' as const, from: candidates.map((c) => c.id) };
+        const reason = { reason: (v.reason || APART_BY_CHECK).slice(0, 300), at: new Date().toISOString(), by: 'agent' as const, from: candidates.map((c) => c.id) };
         const wrote = await writeMarks(input.taskId, [t.id], new Map([[t.id, reason]]), asRead);
         log.task.info('one matter: placed', { ...base, verdict: 'different', how: wrote.length ? 'apart' : 'changed', kept: t.id });
       } else {
