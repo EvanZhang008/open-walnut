@@ -4,8 +4,9 @@
  * host's witness route (tests/helpers/witness-machines.ts), one HTTP request per connection as on a
  * relayed stream. Only the machine whose env names it has the link; nothing in production sets it.
  * Like the daemon link it stands for, it opens only once this server has led (runtime.ts everLed): a
- * server that waits for its first lead reaches no host over it. Shared by rehearsal-server.ts and
- * machine-server.ts.
+ * server that waits for its first lead reaches no host over it. As that link's gate is the runtime's own (runtime.ts
+ * daemonLink), it stays open while the runtime stops (boot.ts clears the current permit first): a stand-down's release,
+ * sent inside stop(), still reaches the host. Shared by rehearsal-server.ts and machine-server.ts.
  */
 export async function linkRehearsalWitnesses(): Promise<void> {
   const links = process.env.WALNUT_REHEARSAL_WITNESS_LINKS
@@ -15,9 +16,11 @@ export async function linkRehearsalWitnesses(): Promise<void> {
     import('../../src/core/leader/switch/witness-transport.js'), import('../../src/core/host-server/request-over.js'), import('node:net'),
     import('../../src/core/leader/switch/boot.js'),
   ])
+  let last: ReturnType<typeof currentLeaderPermit> = null
   addWitnessReach((host, urlPath, body, timeoutMs) => {
     const port = ports[host]
-    const p = currentLeaderPermit()
+    const p = currentLeaderPermit() ?? last
+    last = p
     if (!port || !p || p.trial || !p.runtime.hasLed()) return null
     return new Promise((resolve, reject) => {
       const sock = net.connect(port, '127.0.0.1')
