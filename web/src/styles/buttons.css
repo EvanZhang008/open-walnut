@@ -286,11 +286,12 @@
 .btn-primary .btn-caret { color: inherit; }
 /* In a SettingsButton's label (a line of text, not the key's flex row) it sits on the words' middle. */
 .btn-label .btn-caret { vertical-align: middle; }
-/* A SettingsButton's caret (`caret`): its own slot in the key's row, 4px after the label, which may
-   shrink (a long machine name) while the caret keeps its place. */
+/* A SettingsButton's caret (`caret`): its own slot in the key's row, 4px after the label. A label too
+   long for the line (a machine's name) wraps, so the whole name shows, and the caret keeps its place
+   in the key (2026-11-30 review: two names that differ only at their end were cut alike). */
 .btn.btn-with-caret { gap: 4px; max-width: 100%; }
-.btn.btn-with-caret > .btn-reserve { min-width: 0; overflow: hidden; grid-template-columns: minmax(0, 1fr); }
-.btn.btn-with-caret .btn-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn.btn-with-caret > .btn-reserve { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.btn.btn-with-caret .btn-label { white-space: normal; overflow-wrap: anywhere; }
 
 /* A label that must not change the key's width (Refresh / Refreshing...): the widest of the labels
    it may show (data-r1, data-r2) sits hidden in the same grid cell (SettingsButton's `reserve`). */
