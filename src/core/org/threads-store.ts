@@ -469,8 +469,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
 
 /** `opts`: his words asking to combine them, and the session whose reply carries the merge (threads-model.ts MergeOptions). */
 /** A merge whose `when` found the file changed since its caller read it: nothing was written. */
-export class ThreadChangedError extends Error {
-  constructor(threadId: string) { super(`Thread ${threadId} changed since it was read: nothing merged.`); this.name = 'ThreadChangedError'; }
+export class ThreadChangedError extends ThreadError {
+  constructor(threadId: string) { super('thread_changed', 409, `Thread ${threadId} changed since it was read: nothing merged. Read it again (thread_get) and decide on what it holds now.`); this.name = 'ThreadChangedError'; }
 }
 
 /**
