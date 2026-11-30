@@ -27,6 +27,7 @@ export interface HandoverGateDeps {
   away(pluginId: string): boolean
   /** Look again soon. */
   look(): void
+  log?(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
 }
 
 export type HandoverState = HandoverStep & { target: string | null }
@@ -41,6 +42,8 @@ export function createHandoverGate(d: HandoverGateDeps) {
   /** When `host\0plugin` was named to that machine. */
   const namedAt = new Map<string, number>()
   const asking = new Set<string>()
+  /** What a wait last said, so a log line is written when it changes and not at every look. */
+  const waitSaid = new Map<string, string>()
 
   return {
     /** A host's spec now names `named` (it named `before`). */
@@ -56,7 +59,11 @@ export function createHandoverGate(d: HandoverGateDeps) {
 
     /** The spec that named `named` was delivered: the plugins it dropped are dropped from that moment. */
     sent(host: string, named: ReadonlySet<string>, before: ReadonlySet<string>): void {
-      for (const id of before) if (!named.has(id) && d.strict?.(id)) droppedAt.set(`${host}\0${id}`, d.now())
+      for (const id of before) {
+        if (named.has(id) || !d.strict?.(id)) continue
+        droppedAt.set(`${host}\0${id}`, d.now())
+        d.log?.('info', 'plugin backend: a spec that drops the plugin was delivered', { pluginId: id, host })
+      }
     },
 
     /**
@@ -90,6 +97,12 @@ export function createHandoverGate(d: HandoverGateDeps) {
             void d.respec(host).then(() => { droppedAt.set(key, d.now()); d.look() }, () => {}).finally(() => asking.delete(key))
           }
           unconfirmed.push({ host, label: d.labelOf?.(host) ?? host })
+          const v = d.view(host)
+          const state = `${droppedAt.get(key) ?? 'never'}|${v?.lastReportAt ?? 'none'}|${v?.phase ?? 'no view'}|${v?.program ?? ''}`
+          if (waitSaid.get(key) !== state) {
+            waitSaid.set(key, state)
+            d.log?.('info', 'plugin backend: waiting for a machine to confirm it stopped the plugin', { pluginId: id, host, spec_delivered_at: droppedAt.get(key) ?? null, last_report_at: v?.lastReportAt ?? null, phase: v?.phase ?? null, program: v?.program ?? null })
+          }
         }
         const step = handoverStep({ target, leaderStopped: d.away(id), unconfirmed, ...(target ? { targetLabel: d.labelOf?.(target) ?? target } : {}) })
         handover.set(id, { ...step, target })
@@ -98,6 +111,8 @@ export function createHandoverGate(d: HandoverGateDeps) {
       return out
     },
 
+    /** Whether any handover waits for a machine (as of the last `gate`). */
+    pending: (): boolean => [...handover.values()].some((step) => !step.may),
     stepOf: (id: string): HandoverState | undefined => handover.get(id),
     ids: (): string[] => [...handover.keys()],
     /** Whether `hostKey`'s spec may name `pluginId` now. */

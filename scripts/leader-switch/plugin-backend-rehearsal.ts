@@ -48,6 +48,14 @@ const reportOnB = (cw: ConsoleWorld) => reportOn(cw, HOST_KEY_A)
 // Held because A's report says it runs there (not a boot hold, which waits for that report).
 const heldOnB = (rec: { state?: string; reason?: string } | null) => rec?.state === 'disabled' && /^Its backend runs on machine-a/.test(rec.reason ?? '')
 
+/** What B reads of a host's replica, for a check's words: its phase, program, last report time and what it says it runs. */
+async function viewSummary(cw: ConsoleWorld, hostKey: string): Promise<string> {
+  const r = await cw.api(cw.b, 'GET', '/api/host-servers')
+  const v = ((r.json?.hosts ?? []) as Array<{ hostKey?: string; view?: Record<string, unknown> | null }>).find((h) => h.hostKey === hostKey)?.view
+  const server = v?.server as { pluginBackends?: unknown; pluginBackendsApplied?: unknown } | null | undefined
+  return JSON.stringify({ phase: v?.phase, program: v?.program, lastReportAt: v?.lastReportAt, now: Date.now(), pluginBackends: server?.pluginBackends, applied: server?.pluginBackendsApplied, hasServer: !!server })
+}
+
 export async function rehearsePluginBackend(root: string, print: (c: Check) => void, opts: { portA?: number; portB?: number; log?: (s: string) => void; /** A third machine that never led (default on). */ withHostH?: boolean } = {}): Promise<Checks> {
   const log = opts.log ?? (() => {})
   const c = new Checks(print)
@@ -243,7 +251,7 @@ export async function rehearsePluginBackend(root: string, print: (c: Check) => v
     const twice = ['relay-send-1', 'relay-send-2', 'relay-send-3'].filter((id) => s.sent(id) > 1)
     c.add('flag off: the tracker runs on B again, the relay stays off on B with the words (its credential on A is newer), A\'s replica runs none, nothing is sent twice',
       off.status < 300 && !!home && stillOff?.state === 'disabled' && twice.length === 0 && s.sends().length === sendsBefore,
-      `config ${off.status}; relay on B ${JSON.stringify(relayOnB).slice(0, 260)}; sent twice ${twice.join(',') || 'none'}; sends ${sendsBefore} -> ${s.sends().length}`)
+      `config ${off.status}; relay on B ${JSON.stringify(relayOnB).slice(0, 260)}; sent twice ${twice.join(',') || 'none'}; sends ${sendsBefore} -> ${s.sends().length}; A's view ${await viewSummary(cw, HOST_KEY_A)}`)
 
     // The person signs the relay in here again (the route an agent calls for them): it runs on B with
     // B's own credential, which stays as it was; nothing is copied from A.

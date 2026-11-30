@@ -12,7 +12,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { handoverStep, stopConfirmed } from '../../../src/core/plugins/backend-handover.js'
 import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
 import type { BackendHostView } from '../../../src/core/plugins/backend-placement.js'
-import { _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
+import { _forgetBackendRecordForTesting, noteBackendWroteSecret } from '../../../src/core/plugins/backend-record.js'
 
 const homes: string[] = []
 const freshHome = () => { const h = fs.mkdtempSync(path.join(os.tmpdir(), 'backend-handover-')); homes.push(h); return h }
@@ -64,6 +64,7 @@ function world(strictIds: string[], oldHosts: string[] = []) {
   const named = new Map<string, Set<string>>([['a', new Set()], ['h', new Set()]])
   const applied = new Map<string, Set<string>>([['a', new Set()], ['h', new Set()]])
   const reportedAt = new Map<string, number>([['a', clock], ['h', clock]])
+  const home = freshHome()
   let runner: ReturnType<typeof createLeaderBackendRunner>
   const leaderRuns = new Set<string>(['p'])
   const overlaps: string[] = []
@@ -96,7 +97,7 @@ function world(strictIds: string[], oldHosts: string[] = []) {
     return now
   }
   runner = createLeaderBackendRunner({
-    home: freshHome(),
+    home,
     placed: async () => new Map(placed),
     view: (h) => views().get(h),
     settle: async (id) => { const was = leaderRuns.has(id); leaderRuns[runner.elsewhere(id) ? 'delete' : 'add'](id); if (was !== leaderRuns.has(id)) order.push(`leader ${leaderRuns.has(id) ? 'starts' : 'stops'} ${id}`); check() },
@@ -112,7 +113,7 @@ function world(strictIds: string[], oldHosts: string[] = []) {
     },
   })
   return {
-    runner, placed, applied, leaderRuns, overlaps, order,
+    runner, placed, applied, leaderRuns, overlaps, order, home,
     tick: (ms = 5_000) => { clock += ms; for (const h of reportedAt.keys()) reportedAt.set(h, clock) },
     setSlow: (v: boolean) => { slow = v },
     applyNow: (host: string) => apply(host, named.get(host)!),
@@ -177,6 +178,27 @@ describe('an installed plugin\'s handover never overlaps', () => {
     expect(w.applied.get('h')!.has('p')).toBe(true)
     expect(w.applied.get('a')!.has('p')).toBe(false)
     expect(w.order.slice(-2)).toEqual(['a stops p', 'h starts p'])
+    expect(w.overlaps).toEqual([])
+  })
+
+  it('a plugin whose sign-in changed on its machine, the experiment turned off: it waits for that machine to confirm, then says why it stays off', async () => {
+    const w = world(['p'])
+    w.placed.set('p', 'a')
+    await w.runner.look(); await w.runner.look()
+    expect(w.runner.heldOn('p')).toBe('a')
+    noteBackendWroteSecret('p', 'a', w.home)
+    w.setSlow(true)
+    w.placed.delete('p')
+    await w.runner.look()
+    expect(w.runner.elsewhere('p')).toMatch(/waits for Old Mac to confirm it stopped there/)
+    // The runner is told to stay while a machine owes its confirmation (the experiment turned off keeps it alive for this).
+    expect(w.runner.pending()).toBe(true)
+    w.applyNow('a')
+    w.tick(30_000)
+    await w.runner.look()
+    expect(w.runner.pending()).toBe(false)
+    expect(w.runner.elsewhere('p')).toMatch(/^Its sign-in changed on a while it ran there/)
+    expect(w.leaderRuns.has('p')).toBe(false)
     expect(w.overlaps).toEqual([])
   })
 

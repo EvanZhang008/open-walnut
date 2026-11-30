@@ -22,7 +22,17 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'leader-plugin-backend-e2e-')
 let keep = false
 afterAll(() => {
   // A failed run keeps its machines' folders (their logs) for a look; a passed one leaves nothing.
-  if (keep) { console.log(`plugin backend e2e: evidence kept in ${root}`); return }
+  if (keep) {
+    console.log(`plugin backend e2e: evidence kept in ${root}`)
+    // A run in a container loses its temp dir: WALNUT_PLUGIN_BACKEND_EVIDENCE names a folder to copy the logs to.
+    const to = process.env.WALNUT_PLUGIN_BACKEND_EVIDENCE
+    if (to) {
+      try {
+        fs.cpSync(root, to, { recursive: true, filter: (src) => { try { const st = fs.lstatSync(src); return st.isDirectory() || (st.isFile() && st.size < 2_000_000 && /\.(log|json|jsonl|txt|yaml|md)$/.test(src)) } catch { return false } } })
+      } catch (err) { console.log(`plugin backend e2e: evidence not copied: ${String(err)}`) }
+    }
+    return
+  }
   const open = (p: string) => {
     try { fs.chmodSync(p, 0o700); if (fs.lstatSync(p).isDirectory()) for (const e of fs.readdirSync(p)) open(path.join(p, e)) } catch { /* gone */ }
   }

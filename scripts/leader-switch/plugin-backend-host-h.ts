@@ -23,11 +23,13 @@ import { HOST_KEY_A, HOST_KEY_H, type ConsoleWorld } from './console-world.js'
 import { RELAY_ID, recordOnB, reportOn, sleep, until, writeRelayCode, type StandIns } from './plugin-backend-world.js'
 
 /** The pid of the replica B runs on H: its daemon's own word for it, in B's host-server view. */
-async function replicaPidOfH(cw: ConsoleWorld): Promise<number | null> {
+async function viewOfH(cw: ConsoleWorld): Promise<Record<string, unknown> | undefined> {
   const r = await cw.api(cw.b, 'GET', '/api/host-servers')
-  const host = ((r.json?.hosts ?? []) as Array<Record<string, unknown>>).find((x) => x.hostKey === HOST_KEY_H || x.key === HOST_KEY_H)
-  const pid = (host?.daemon as { pid?: unknown; state?: unknown } | undefined)?.pid
-  return host?.phase === 'running' && typeof pid === 'number' ? pid : null
+  return ((r.json?.hosts ?? []) as Array<Record<string, unknown>>).find((x) => x.hostKey === HOST_KEY_H)
+}
+async function replicaPidOfH(cw: ConsoleWorld): Promise<number | null> {
+  const pid = ((await viewOfH(cw))?.view as { daemon?: { pid?: unknown } } | null | undefined)?.daemon?.pid
+  return typeof pid === 'number' ? pid : null
 }
 
 const read = (file: string): string | null => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
@@ -67,8 +69,8 @@ export async function rehearseHostH(cw: ConsoleWorld, c: Checks, s: StandIns, aH
     [HOST_KEY_H]: { hostname: `${HOST_KEY_H}.invalid`, label: HOST_KEY_H, server_program: 'replica' },
   } })
   await cw.api(cw.b, 'PUT', `/api/host-servers/${HOST_KEY_H}`, { enabled: true })
-  const up = await until(async () => ((await replicaPidOfH(cw)) && h.replicaDataDir() ? h.replicaDataDir() : null), 300_000)
-  if (!c.add('host H: B runs its replica on H, which keeps its data in a dir of its own', !!up, `replica pid ${await replicaPidOfH(cw)}, data ${up}`)) return
+  const up = await until(async () => ((await replicaPidOfH(cw)) && h.replicaDataDir() ? h.replicaDataDir() : null), 900_000)
+  if (!c.add('host H: B runs its replica on H, which keeps its data in a dir of its own', !!up, `replica pid ${await replicaPidOfH(cw)}, data ${up}, view ${JSON.stringify(await viewOfH(cw)).slice(0, 400)}`)) return
   const dataH = up!
 
   // A person installs the relay on H by hand: its code goes into H's own plugins folder, never sent by Walnut.

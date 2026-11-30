@@ -63,6 +63,8 @@ export interface LeaderBackendRunner {
   namesOn(pluginId: string, hostKey: string): boolean
   /** Look again now (serialized: a look while one runs makes it run once more). */
   look(): Promise<void>
+  /** Whether a plugin whose handover must not overlap still waits for a machine to confirm it stopped (as of the last look). */
+  pending(): boolean
 }
 
 /** Its entry in a host's last report, or undefined. */
@@ -87,7 +89,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
   /** What each host's spec was last asked to name (respec): a change asks again. */
   const specNamed = new Map<string, string>()
   const gateState = createHandoverGate({
-    strict: deps.strict, view: deps.view, now, home: deps.home, respec: deps.respec, labelOf: deps.labelOf,
+    strict: deps.strict, view: deps.view, now, home: deps.home, respec: deps.respec, labelOf: deps.labelOf, log: deps.log,
     specNamed: (host) => specNamed.get(host) ?? '', away: (id) => away.has(id), look: () => { void look() },
   })
 
@@ -154,7 +156,11 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     }
   }
 
+  /** What the look in flight waits for, said when it has run for long (a look that never ends stops every move). */
+  let waiting = ''
+
   async function lookOnce(): Promise<void> {
+    waiting = 'where plugins are placed'
     const wanted = await deps.placed()
     const placed = gateState.gate(wanted)
     respecChanged(placed)
@@ -169,14 +175,17 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
         away.set(id, next)
         // Still held, in other words (its boot hold became the host's report): its record says them.
         if (next.why !== was.why) {
+          waiting = `the reason of ${id}`
           try { await deps.settle(id) } catch (err) { deps.log('warn', 'plugin backend: its reason could not be updated', { pluginId: id, error: err instanceof Error ? err.message : String(err) }) }
         }
+        waiting = `the tools of ${id}`
         await forward(id, next.host, view)
         continue
       }
       if (!next && !was) continue
       deps.log('info', next ? 'plugin backend: not run here now, held' : 'plugin backend: runs here again', { pluginId: id, host: next?.host ?? was?.host ?? null, why: next?.why ?? null })
       try {
+        waiting = `${id} to move`
         if (next) away.set(id, next)
         else { away.delete(id); await forward(id, null, undefined) }
         await deps.settle(id)
@@ -194,12 +203,14 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
 
   function look(): Promise<void> {
     if (busy) { again = true; return busy }
+    const watch = setInterval(() => { deps.log('warn', 'plugin backend: a look has run for more than 20 s', { waitingFor: waiting }) }, 20_000)
+    watch.unref?.()
     busy = (async () => {
       do {
         again = false
         try { await lookOnce() } catch (err) { deps.log('warn', 'plugin backend: a look failed', { error: err instanceof Error ? err.message : String(err) }) }
       } while (again)
-    })().finally(() => { busy = null })
+    })().finally(() => { busy = null; clearInterval(watch) })
     return busy
   }
 
@@ -207,6 +218,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
     elsewhere: (id) => away.get(id)?.why ?? null,
     heldOn: (id) => away.get(id)?.host ?? null,
     namesOn: gateState.namesOn,
+    pending: gateState.pending,
     look,
   }
 }
@@ -262,6 +274,8 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
     import('../config-manager.js'), import('../event-bus.js'), import('./backend-elsewhere.js'),
   ])
   let live: Running | null = null
+  /** A runner whose experiment was turned off but that waits for a machine to confirm a stop (it stops itself once none does). */
+  let lingering: Running | null = null
   let lane: Promise<void> = Promise.resolve()
   let stopped = false
   /**
@@ -284,8 +298,8 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
     lane = lane.then(async () => {
       if (stopped) return
       const on = backendExperimentOn(await getConfig())
-      if (on && !live) live = await startRunning(o)
-      else if (!on && live) { const was = live; live = null; await was.giveBack() }
+      if (on && !live) { lingering?.stop(); lingering = null; live = await startRunning(o) }
+      else if (!on && live) { const was = live; live = null; lingering = was; await was.giveBack() }
       // Off at boot: what the loader held at boot runs here (the record's holds stay).
       else if (!on && bootHeld.size) { const ids = [...bootHeld.keys()]; bootHeld = new Map(); setPluginBackendAnswers(null); for (const id of ids) await o.settle(id).catch(() => {}) }
       await keepSettles(on)
@@ -305,6 +319,8 @@ export async function startLeaderBackendRunner(o: Pick<LeaderBackendRunnerDeps, 
     bus.unsubscribe(name)
     live?.stop()
     live = null
+    lingering?.stop()
+    lingering = null
   }
 }
 
@@ -337,7 +353,7 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
     labelOf: (hostKey) => labels[hostKey]?.label?.trim() || hostKey,
   })
   // A boot hold whose host never reports ends at its grace: one look then (the minute clock may be later).
-  const graceEnd = bootHeld.size ? setTimeout(() => { void runner.look() }, BACKEND_BOOT_GRACE_MS + 1_000) : null
+  const graceEnd = bootHeld.size ? setTimeout(() => { void lookThenMaybeStop() }, BACKEND_BOOT_GRACE_MS + 1_000) : null
   graceEnd?.unref?.()
   bootHeld = new Map()
   setPluginBackendAnswers(runner)
@@ -345,14 +361,20 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
   // counted once against this leader's write permission, come to this leader.
   const offWrites = (await import('./backend-leader-writes.js')).installBackendLeaderWrites()
   const offSends = (await import('./backend-leader-sends.js')).installBackendLeaderSends()
-  const fresh = () => { placed = null; void runner.look() }
-  const offView = hosts.onHostServerView(() => { void runner.look() })
+  // After the experiment is turned off the runner stays only while a plugin whose handover must not
+  // overlap waits for its machine to confirm the stop: then it runs here again, and the runner goes.
+  const lookThenMaybeStop = async () => { await runner.look(); if (off && !runner.pending()) stop() }
+  const fresh = () => { placed = null; void lookThenMaybeStop() }
+  const offView = hosts.onHostServerView(() => { void lookThenMaybeStop() })
   const name = 'plugin-backend-runner'
   bus.subscribe(name, fresh, { global: true, interest: [EventNames.CONFIG_CHANGED] })
   const timer = setInterval(fresh, 60_000)
   timer.unref?.()
   void runner.look()
+  let stopped = false
   const stop = () => {
+    if (stopped) return
+    stopped = true
     if (graceEnd) clearTimeout(graceEnd)
     offView()
     bus.unsubscribe(name)
@@ -365,7 +387,7 @@ async function startRunning(o: Pick<LeaderBackendRunnerDeps, 'settle' | 'held' |
     async giveBack() {
       off = true
       await runner.look()
-      stop()
+      if (!runner.pending()) stop()
     },
     stop,
   }
