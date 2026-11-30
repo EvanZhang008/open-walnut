@@ -66,6 +66,12 @@ export interface SwitchTicket {
   targetHostKey?: string
   /** The old machine's host-network id, sent with reverseStandbyHost when it is on one: its host row on the new leader (machine-facts.ts). */
   sourceNetEndpoint?: string
+  /**
+   * The host service the old leader set up on its own machine for the new leader, sent with reverseStandbyHost: the
+   * promotion makes it the new leader's record of that host, so its manager takes it over as it runs (switch-held.ts).
+   * Absent from an older leader's ticket: the manager sets up its own there, as before.
+   */
+  oldMachineService?: import('../../host-server/switch-held.js').SwitchServiceRun
   sourceAccountHome?: string
   targetAccountHome?: string
   /** The program that wrote the data: the new one must not be older. */

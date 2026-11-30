@@ -221,7 +221,7 @@ function newTargetState(standbyDir: string, t: SwitchTicket): TargetState {
   return {
     id: t.switchId, from: t.from, to: t.to, standbyDir, sourceHome: t.sourceHome, targetHome: t.targetHome, reverseStandbyDir: t.reverseStandbyDir,
     ...(t.reverseStandbyHost ? { reverseStandbyHost: t.reverseStandbyHost } : {}), ...(t.targetHostKey ? { targetHostKey: t.targetHostKey } : {}),
-    ...(t.sourceNetEndpoint ? { sourceNetEndpoint: t.sourceNetEndpoint } : {}),
+    ...(t.sourceNetEndpoint ? { sourceNetEndpoint: t.sourceNetEndpoint } : {}), ...(t.oldMachineService ? { oldMachineService: t.oldMachineService } : {}),
     ...(t.sourceAccountHome ? { sourceAccountHome: t.sourceAccountHome } : {}), ...(t.targetAccountHome ? { targetAccountHome: t.targetAccountHome } : {}),
     sourceVersion: t.sourceVersion, ...(t.sourceHomeOnHosts ? { sourceHomeOnHosts: t.sourceHomeOnHosts } : {}),
     handover: t.handover, commitDeadline: t.commitDeadline, step: 'wait-mark', log: [], recordsCommitStart: true, ...(t.test ? { test: t.test } : {}),
@@ -384,7 +384,8 @@ async function runLocked(o: TargetJobOptions, env: NodeJS.ProcessEnv, out: (line
           const promote = (): ReturnType<typeof promoteCopy> => promoteCopy({
             switchId: s.id, standbyDir: o.standbyDir, home: s.targetHome, previousHome: s.sourceHome, reverseStandbyDir: s.reverseStandbyDir,
             ...(s.reverseStandbyHost ? { reverseStandbyHost: s.reverseStandbyHost } : {}), ...(s.targetHostKey ? { ownHostKey: s.targetHostKey } : {}),
-            ...(s.sourceNetEndpoint ? { oldNetEndpoint: s.sourceNetEndpoint } : {}), ...accountHomes(s), skipLedgerRewrite: skipLedger, afterRename: () => diesAt('during-promote'),
+            ...(s.sourceNetEndpoint ? { oldNetEndpoint: s.sourceNetEndpoint } : {}), ...(s.oldMachineService ? { oldMachineService: s.oldMachineService } : {}),
+            ...accountHomes(s), skipLedgerRewrite: skipLedger, afterRename: () => diesAt('during-promote'),
             ...(s.carry ? { homeSessions: { fromMachine: s.from, toMachine: s.to, homeFolder: s.carry.homeFolder, batch: s.carry.batch } } : {}),
             // What the copy held, read on this machine before any rewrite: the trial compares with it (never the old home).
             beforeRewrite: async (home) => {

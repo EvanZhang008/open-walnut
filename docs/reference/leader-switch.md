@@ -1441,6 +1441,17 @@ link and keeps on disk with the spec (a daemon restart says them again):
   `server` field: no refusal. Before this (2026-11-30) a rehearsal world held A's row turned off, and every A to B
   switch lost A's host service 11 s after its commit. Tests: `tests/core/leader/switch/old-machine-service.test.ts`
   and `tests/core/leader/switch/handover-route.test.ts`.
+- **The new leader takes that service over as it runs.** The manager would send its own spec at its first connect
+  (its build, its port), and the daemon restarts a spec that runs differently (`host-server-core.ts` runKey): the
+  relay socket gone a moment, the sessions' link to the new leader's door cut. So the old leader's configure says
+  the program it set up (`host-follow.ts configureOldMachineHostService`, its `service`), the ticket carries it
+  (`oldMachineService`), the promotion writes it as the new leader's record of that machine's row
+  (`host-server/switch-held.ts keepSwitchService`, `host-servers.json`, `fromSwitch`), and the manager sends that
+  program as it is with the switch's own words (`leaderRelay`, `dialLeaderDoor`) in its settings
+  (`manager.ts switchHeld`): the daemon keeps the process and takes only the settings. It stays until this server's
+  own build is due there (a newer build waits for its quiet window as any held build does) or Retry. An older
+  ticket with no `oldMachineService`: as before (the manager's own program, one restart). Tests:
+  `tests/core/host-server-switch-held.test.ts`; rehearsal: `--remote` scenario `old-machine-service`.
 
 **The permit number hosts are told** (`leaderPermitNumberForHosts()`,
 `src/core/session-channel/leader-permit.ts`): the running permit's record number; with the permit

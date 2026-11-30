@@ -124,6 +124,8 @@ export interface TargetState {
   targetHostKey?: string
   /** The old machine's host-network id (the ticket's): its host row on this leader (machine-facts.ts). */
   sourceNetEndpoint?: string
+  /** The host service the old leader set up on its machine (the ticket's): this leader's record of it (switch-held.ts). */
+  oldMachineService?: import('../../host-server/switch-held.js').SwitchServiceRun
   sourceAccountHome?: string
   targetAccountHome?: string
   sourceVersion: string

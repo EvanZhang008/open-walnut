@@ -42,6 +42,8 @@ import { pathRoots, rewriteHomePaths, type PathRoot, type RewriteDone } from './
 import { homePathRules, LEDGER_RULE } from './home-path-rules.js'
 import { moveSessionHosts, type SessionHostsResult } from './session-hosts.js'
 import { moveMachineFacts, type MachineFactsResult } from './machine-facts.js'
+import { keepSwitchService, validSwitchServiceRun } from '../../host-server/switch-held.js'
+import { HOST_SERVERS_FILE } from '../../host-server/own-follower-dirs.js'
 
 export interface PromoteInput {
   switchId: string
@@ -57,6 +59,8 @@ export interface PromoteInput {
   ownHostKey?: string
   /** The old leader machine's host-network id, when it is on one: its host row, when the config has none (machine-facts.ts). */
   oldNetEndpoint?: string
+  /** The host service the old leader set up on its machine for this leader: this home's record of that host (switch-held.ts). */
+  oldMachineService?: unknown
   /**
    * The sessions in the data home (session-hosts.ts, home-sessions.ts): both machines' ids and the old home's engine
    * folder as the final mark names it. Given by the switch's
@@ -228,6 +232,11 @@ export async function promoteCopy(o: PromoteInput): Promise<PromoteResult> {
   const machineFacts = o.reverseStandbyHost
     ? moveMachineFacts(o.home, o.switchId, { oldMachine: o.reverseStandbyHost, ...(o.ownHostKey ? { newMachine: o.ownHostKey } : {}), ...(o.oldNetEndpoint ? { oldEndpoint: o.oldNetEndpoint } : {}) })
     : undefined
+  // The old machine's host service, as the old leader set it up there: this home's manager takes it over as it runs,
+  // under the row this config holds for that machine (switch-held.ts). Machine data: written here, never copied.
+  if (machineFacts && validSwitchServiceRun(o.oldMachineService)) {
+    keepSwitchService(path.join(o.home, HOST_SERVERS_FILE), machineFacts.oldHost, o.switchId, o.oldMachineService)
+  }
   writePromoted(o.home, { switchId: o.switchId, state: 'promoted', from: o.previousHome, at: new Date().toISOString() })
   return { ...(fs.existsSync(before) ? { movedAside: before } : {}), ledgerRows, rewritten, ...(sessionHosts ? { sessionHosts } : {}), ...(machineFacts ? { machineFacts } : {}), alreadyDone: done }
 }

@@ -23,8 +23,11 @@
  * `host_key`: no step runs either, and the handover says why in the log.
  */
 import type { MachinePlace } from './settings.js'
+import type { SwitchServiceRun } from '../../host-server/switch-held.js'
 
 export type HostStepResult = { ok: true } | { ok: false; why: string }
+/** `service`: the host service set up on this machine, as the ticket carries it to the new leader (switch-held.ts). */
+export type BeforeRecordResult = { ok: true; service?: SwitchServiceRun } | { ok: false; why: string }
 
 export interface HandoverHostSteps {
   prepareOldMachineAsHost(o: { walnutId: string; machineId: string; hostKey: string; doors: readonly string[] }): Promise<HostStepResult>
@@ -33,7 +36,7 @@ export interface HandoverHostSteps {
    * `doors`: the new leader's, as prepareOldMachineAsHost got them (none: the service is not told to dial).
    * `leaderHome`: the new leader's data dir as the switch names it (the target's home), the home the service follows.
    */
-  configureOldMachineHostService(o: { home: string; leaderHome: string; walnutId: string; hostKey: string; switchId?: string; doors: readonly string[] }): Promise<HostStepResult>
+  configureOldMachineHostService(o: { home: string; leaderHome: string; walnutId: string; hostKey: string; switchId?: string; doors: readonly string[] }): Promise<BeforeRecordResult>
   /** Before the switch starts (its preflight): why this machine's daemon would refuse that host service, or null (host-follow-ready.ts). */
   oldMachineDaemonRefusal?(o: { home: string; leaderHome: string }): Promise<string | null>
   announceSwitchStop(commitWindowMs: number): Promise<unknown>
@@ -116,14 +119,18 @@ export async function beforeHandoverRefusal(c: HostStepsContext): Promise<HostSt
   return daemon ? { why: daemon, code: 'host_daemon_update' } : null
 }
 
-/** Before the handover record, in order; the first that fails takes back the ones before it and refuses. */
-export async function beforeHandoverRecord(c: HostStepsContext): Promise<HostStepResult> {
+/**
+ * Before the handover record, in order; the first that fails takes back the ones before it and refuses. Done: the host
+ * service set up on this machine, for the ticket (absent when no step runs, or a daemon kept it under another home).
+ */
+export async function beforeHandoverRecord(c: HostStepsContext): Promise<BeforeRecordResult> {
   const h = stepsFor(c)
   if (!h) return { ok: true }
-  const run = async (name: string, step: () => Promise<HostStepResult>): Promise<HostStepResult> => {
+  const run = async (name: string, step: () => Promise<BeforeRecordResult>): Promise<BeforeRecordResult> => {
     const r = await step().catch((err: unknown): HostStepResult => ({ ok: false, why: err instanceof Error ? err.message : String(err) }))
     return r.ok ? r : { ok: false, why: `${name}: ${r.why}` }
   }
+  let service: BeforeRecordResult = { ok: true }
   for (const [name, step] of [
     ['prepareOldMachineAsHost', () => h.s.prepareOldMachineAsHost({ walnutId: c.walnutId, machineId: c.machineId, hostKey: h.hostKey, doors: h.doors })],
     ['pushNewLeaderDoors', () => h.s.pushNewLeaderDoors(h.doors)],
@@ -131,10 +138,11 @@ export async function beforeHandoverRecord(c: HostStepsContext): Promise<HostSte
   ] as const) {
     const r = await run(name, step)
     if (!r.ok) { await undoHostSteps(c); return r }
+    if (name === 'configureOldMachineHostService') service = r
   }
   // Last, right before the record: after it the outward door refuses every heartbeat.
   await h.s.announceSwitchStop(c.commitWindowMs).catch((err: unknown) => c.log('warn', 'leader switch: the switch stop was not announced', { error: String(err) }))
-  return { ok: true }
+  return service.ok && service.service ? { ok: true, service: service.service } : { ok: true }
 }
 
 /**

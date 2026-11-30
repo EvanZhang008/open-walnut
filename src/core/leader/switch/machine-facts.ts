@@ -58,6 +58,8 @@ export interface MachineFactsResult {
   alreadyDone: boolean
   /** Files under the home the step wrote (relative): the trial checks they are there, not their size. */
   files: string[]
+  /** The old machine's row in the promoted config (its network row under any name, else its key). */
+  oldHost: string
   /** The host row it added for the old machine, if any. */
   addedRow?: string
 }
@@ -76,6 +78,8 @@ interface Kept {
   files?: string[]
   /** With `done`: the host row it added for the old machine, if any (never written again for this switch). */
   addedRow?: string
+  /** With `done`: the old machine's row in the promoted config. */
+  oldHost?: string
   done?: true
 }
 
@@ -249,7 +253,7 @@ export function moveMachineFacts(home: string, switchId: string, o: MachineFacts
   const dir = path.join(home, 'hosts')
   const at = (alias: string) => path.join(dir, `${alias}.json`)
   let kept = parsed(readText(record)) as (Kept & { caps?: { localCaps: string[]; newCaps: string[] | null } }) | null
-  if (kept?.done) return { alreadyDone: true, files: kept.files ?? [], ...(typeof kept.addedRow === 'string' ? { addedRow: kept.addedRow } : {}) }
+  if (kept?.done) return { alreadyDone: true, files: kept.files ?? [], oldHost: typeof kept.oldHost === 'string' ? kept.oldHost : o.oldMachine, ...(typeof kept.addedRow === 'string' ? { addedRow: kept.addedRow } : {}) }
   if (!kept) {
     kept = {
       v: 1, oldMachine: o.oldMachine, newMachine: o.newMachine ?? null,
@@ -295,5 +299,5 @@ export function moveMachineFacts(home: string, switchId: string, o: MachineFacts
   }
   // The row it added, if any: a done step never writes it again, so a row the person removes stays removed.
   writeAtomic(record, `${JSON.stringify({ ...kept, files, oldHost, ...(cfg.addedRow ? { addedRow: cfg.addedRow } : {}), done: true }, null, 2)}\n`)
-  return { alreadyDone: false, files, ...(cfg.addedRow ? { addedRow: cfg.addedRow } : {}) }
+  return { alreadyDone: false, files, oldHost, ...(cfg.addedRow ? { addedRow: cfg.addedRow } : {}) }
 }

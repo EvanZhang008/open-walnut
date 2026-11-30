@@ -106,10 +106,13 @@ leaderSwitchRouter.post('/handover', thisMachineOnly, async (req, res) => {
   if (!before.ok) { if (link && !('refused' in link)) link.peer.close(); res.status(409).json({ ok: false, why: before.why }); return }
   // A switch's steps for its hosts and this machine's daemon (handover-host-steps.ts), the last of them right before the record.
   const hostSteps = link && !('refused' in link) && typeof switchId === 'string' ? await hostStepsContext(link.settings, p.machine, to, switchId) : null
+  // The host service set up on this machine: the ticket carries it, and the new leader takes it over as it runs.
+  let oldMachineService: import('../../core/host-server/switch-held.js').SwitchServiceRun | undefined
   if (hostSteps) {
     const { beforeHandoverRecord } = await import('../../core/leader/switch/handover-host-steps.js')
     const h = await beforeHandoverRecord(hostSteps)
     if (!h.ok) { await withdrawConsoleQuietly(p.machine, WALNUT_HOME); link!.peer.close(); res.status(409).json({ ok: false, why: `the hosts could not be readied for ${to}: ${h.why}` }); return }
+    oldMachineService = h.service
   }
   // Too late for what comes after the record: no record, the steps before it taken back.
   if (link && !('refused' in link) && left() < AFTER_RECORD_MS) {
@@ -152,7 +155,7 @@ leaderSwitchRouter.post('/handover', thisMachineOnly, async (req, res) => {
     return
   }
   const started = await withDeadline(
-    startTargetSide({ switchId, to, record: r.record!.number, link, home: WALNUT_HOME, machine: p.machine, test: req.body?.test }),
+    startTargetSide({ switchId, to, record: r.record!.number, link, home: WALNUT_HOME, machine: p.machine, test: req.body?.test, ...(oldMachineService ? { oldMachineService } : {}) }),
     Math.max(1, left()), () => ({ ok: false as const, why: `the ticket and the target job did not start on ${to} within the handover's deadline` }),
   )
   if (!started.ok) {
@@ -316,7 +319,7 @@ async function noteSwitchHandover(o: { switchId: string; to: string; link: { pee
 }
 
 /** After the handover stood: the ticket and the target job over the copy link, and the wait for the switch stop. */
-async function startTargetSide(o: { switchId: string; to: string; record: number; link: { peer: import('../../core/leader/switch/peer.js').SwitchPeer; settings: import('../../core/leader/switch/settings.js').LeaderSwitchSettings }; home: string; machine: string; test?: unknown }): Promise<{ ok: true; commitDeadline: string } | { ok: false; why: string }> {
+async function startTargetSide(o: { switchId: string; to: string; record: number; link: { peer: import('../../core/leader/switch/peer.js').SwitchPeer; settings: import('../../core/leader/switch/settings.js').LeaderSwitchSettings }; home: string; machine: string; test?: unknown; oldMachineService?: import('../../core/host-server/switch-held.js').SwitchServiceRun }): Promise<{ ok: true; commitDeadline: string } | { ok: false; why: string }> {
   const [{ ticketName }, { machineById }, { getVersion }] = await Promise.all([
     import('../../core/leader/switch/ticket.js'), import('../../core/leader/switch/settings.js'), import('../../core/version.js'),
   ])
@@ -336,7 +339,11 @@ async function startTargetSide(o: { switchId: string; to: string; record: number
     // Over a daemon the new leader sends its copy back the same way: to this machine, by the name its config gives it.
     // Its sessions there name this machine by that key, and the new machine's name none (session-hosts.ts): the new
     // machine by its hosts key, or the name this leader's standby gives it (beginRefusal allows its machine id there).
-    ...(peer.kind === 'daemon' && self.hostKey ? { reverseStandbyHost: self.hostKey, ...((target.hostKey ?? peer.host) ? { targetHostKey: target.hostKey ?? peer.host } : {}), ...(netId ? { sourceNetEndpoint: netId } : {}) } : {}),
+    ...(peer.kind === 'daemon' && self.hostKey ? {
+      reverseStandbyHost: self.hostKey, ...((target.hostKey ?? peer.host) ? { targetHostKey: target.hostKey ?? peer.host } : {}), ...(netId ? { sourceNetEndpoint: netId } : {}),
+      // The host service this machine's daemon runs for the new leader now: its manager takes it over as it runs (switch-held.ts).
+      ...(o.oldMachineService ? { oldMachineService: o.oldMachineService } : {}),
+    } : {}),
     ...(self.accountHome ? { sourceAccountHome: self.accountHome } : {}), ...(target.accountHome ? { targetAccountHome: target.accountHome } : {}),
     sourceVersion: process.env.WALNUT_LEADER_SWITCH_FAKE_VERSION || getVersion(),
     ...(onHosts?.home ? { sourceHomeOnHosts: { home: onHosts.home, formerHomes: onHosts.formerHomes ?? [] } } : {}),

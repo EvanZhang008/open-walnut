@@ -74,6 +74,7 @@ import { FOLLOWER_GATEWAY_CAPABILITY } from '../../providers/follower-gateway-co
 import { pluginsKeepingTasks } from '../plugins/plugin-task-visibility.js'
 import { servesThisWalnut, type FollowerFact } from '../../providers/one-service-mode.js'
 import { copylessGate, copylessUnfit, copylessWanted, noteCopyless, programIsCopyless, withCopies } from './copyless.js'
+import { switchWordsFor } from './switch-held.js'
 
 export type {
   HostServerHost, HostServerSettings, HostServerPhase, HostServerView, HostCopyTarget, ManagerDeps,
@@ -582,6 +583,19 @@ export function createHostServerManager(deps: ManagerDeps) {
     else notEligible(hostKey, 'this-computer', message)
   }
 
+  /**
+   * The host service a leader switch left there (its record, switch-held.ts), sent as it runs, so its daemon restarts
+   * nothing: while it is this server's own build, or this server has none to send (none for its system, a test's app
+   * dir). Another build of this server waits for its quiet window as any held build does (heldBuild, next); Retry
+   * installs it at once.
+   */
+  async function switchHeld(host: HostServerHost, replica: boolean, retry: boolean): Promise<{ rec: HostRecord; working: WorkingProgram } | null> {
+    const rec = readState()[host.hostKey]
+    if (retry || !rec?.fromSwitch || !rec.working || !Number.isInteger(rec.publicPort) || isReplica(rec.working) !== replica) return null
+    const mine = deps.appDir ? null : await deps.hostFile.buildId().then((b) => b.id, () => null)
+    return mine === null || mine === rec.working.id ? { rec, working: rec.working } : null
+  }
+
   async function reconcileOnce(hostKey: string, retry = false, soft = false): Promise<void> {
     let host = hosts.get(hostKey)
     if (await deps.frozen?.()) return
@@ -699,7 +713,11 @@ export function createHostServerManager(deps: ManagerDeps) {
           // Read by the server while it runs: a change here restarts nothing. `pluginsKeepTasks`: the
           // plugins that keep their tasks to their own view, which a follower that loads no plugin
           // manifest stamps its away creates by (plugin-task-visibility.ts).
-          settings: { expose: copyless ? null : exposeSettings, exposeRetry: retryCount(hostKey), pluginsKeepTasks: pluginsKeepingTasks(), ...(canRun && settings!.reportInstalledPlugins ? { reportInstalledPlugins: true } : {}), ...(named.length || ownNamed.length ? { ...(named.length ? { pluginBackends: named } : {}), ...(ownNamed.length ? { pluginBackendsOwn: ownNamed } : {}), ...(settings!.pluginBackendSettings ? { pluginBackendSettings: settings!.pluginBackendSettings } : {}) } : {}) },
+          settings: {
+            expose: copyless ? null : exposeSettings, exposeRetry: retryCount(hostKey), pluginsKeepTasks: pluginsKeepingTasks(), ...(canRun && settings!.reportInstalledPlugins ? { reportInstalledPlugins: true } : {}), ...(named.length || ownNamed.length ? { ...(named.length ? { pluginBackends: named } : {}), ...(ownNamed.length ? { pluginBackendsOwn: ownNamed } : {}), ...(settings!.pluginBackendSettings ? { pluginBackendSettings: settings!.pluginBackendSettings } : {}) } : {}),
+            // The switch's own words while its host service runs here as it left it (switch-held.ts).
+            ...switchWordsFor(readState()[hostKey], p),
+          },
         }
       }
       // A newer build of this Mac waits while the program that works there reports (update-hold.ts):
@@ -742,7 +760,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       // A host's one Walnut service is this Walnut's follower itself (one-service-mode.ts): no app of
       // its own is installed there; the spec is still sent (the service starts from it, and a daemon
       // put back starts the follower from it), and its status is read over the same server.status.
-      const held = (replica ? serviceHolds(host) : null) ?? await heldBuild(host, replica, retry)
+      const held = (replica ? serviceHolds(host) : null) ?? await switchHeld(host, replica, retry) ?? await heldBuild(host, replica, retry)
       if (held) {
         const heldRuns = withCopies(held.working, copyless)
         set(hostKey, { phase: 'starting', message: 'Starting the server on the host.', port: held.rec.publicPort, copyless: copyless || undefined })
@@ -790,7 +808,7 @@ export function createHostServerManager(deps: ManagerDeps) {
         // Kept off there for now (the machine still leads this Walnut): no verdict on this build yet; the poll sees it start.
         if (missed === 'held') { startPoll(hostKey); return }
         if (!missed) {
-          updateRecord(hostKey, (r) => { r.working = fresh; delete r.refused; delete r.behindSince })
+          updateRecord(hostKey, (r) => { r.working = fresh; delete r.refused; delete r.behindSince; delete r.fromSwitch })
           if (!deps.appDir) {
             const keep = [...new Set([fresh.id, working?.id, before].filter((k): k is string => !!k && validBuildId(k)))]
             await host.runRemoteScript(pruneScript(keep, install.rootSpec, await deps.walnutId()), 60_000)

@@ -97,7 +97,9 @@ export const hostFollowSteps: HandoverHostSteps = {
   },
   async configureOldMachineHostService(o) {
     const port = await hostServicePort(o.home, o.switchId ? { switchId: o.switchId } : {})
-    return plain(await (await import('./host-follow.js')).configureOldMachineHostService({ ...o, port }))
+    const r = await (await import('./host-follow.js')).configureOldMachineHostService({ ...o, port })
+    // The program it runs goes to the new leader in the ticket, which takes it over as it runs (switch-held.ts).
+    return r.ok ? { ok: true, ...(r.service ? { service: r.service } : {}) } : { ok: false, why: r.why }
   },
   async oldMachineDaemonRefusal(o) {
     return (await import('./host-follow-ready.js')).oldMachineDaemonRefusal(o)

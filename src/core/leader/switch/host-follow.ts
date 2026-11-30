@@ -53,6 +53,7 @@ import { assertOutwardDoor, leaderPermitActive } from './doors.js'
 import { cleanDoorUrls, doorKeyId, doorUrlRefusal } from '../../session-channel/door-wire.js'
 import type { PermitPair } from '../../session-channel/channel.js'
 import { checkHostRoot, HOST_ROOT, walnutDirs, walnutDirsOf, type WalnutHostDirs } from '../../host-server/install.js'
+import type { SwitchServiceRun } from '../../host-server/switch-held.js'
 
 /** What a hook sends to this machine's own daemon (a DaemonConnection does). */
 export interface OwnDaemon {
@@ -256,7 +257,7 @@ export async function oldMachineHostServiceSpec(o: OldMachineHostServiceInput): 
  * is kept under (`specHome`), so a crash after the configure still leaves this home's next lead boot
  * what to take back, and where.
  */
-export async function configureOldMachineHostService(o: OldMachineHostServiceInput): Promise<HookResult<{ status: unknown; specHome: string }>> {
+export async function configureOldMachineHostService(o: OldMachineHostServiceInput): Promise<HookResult<{ status: unknown; specHome: string; service?: SwitchServiceRun }>> {
   if (!Number.isInteger(o.port) || o.port <= 0 || o.port > 65_535) return { ok: false, why: `not a port: ${o.port}` }
   try {
     const daemon = await ownDaemon(o.daemon)
@@ -270,8 +271,19 @@ export async function configureOldMachineHostService(o: OldMachineHostServiceInp
     fs.writeFileSync(file, JSON.stringify({ v: 1, home: path.resolve(o.home), specHome, walnutId: o.walnutId, hostKey: o.hostKey, port: o.port, ...(older ? { olderDaemon: OTHER_HOME_CAPABILITY } : {}), ...(o.switchId ? { switchId: o.switchId } : {}), at: new Date().toISOString() }))
     const reply = await daemon.send('server.configure', { home: specHome, spec }, 15_000)
     if (reply.ok !== true) return { ok: false, why: `this machine's daemon refused the host service: ${String(reply.error ?? 'refused')}` }
-    return { ok: true, status: reply.status, specHome }
+    // What the new leader's manager takes over as it runs (host-server/switch-held.ts): only a spec kept under its home.
+    return { ok: true, status: reply.status, specHome, ...(older ? {} : { service: await serviceRunOf(spec, o.port) }) }
   } catch (err) { return { ok: false, why: why(err) } }
+}
+
+/** The program of `spec` as the new leader's manager keeps it (switch-held.ts), named by this server's own build. */
+async function serviceRunOf(spec: Record<string, unknown>, port: number): Promise<SwitchServiceRun> {
+  const [{ buildIdOf }, { getBuildInfo }] = await Promise.all([import('../../companion-build/wire.js'), import('../../../lib/build-info.js')])
+  const fallback = spec.fallback as SwitchServiceRun['fallback'] | undefined
+  return {
+    id: buildIdOf(getBuildInfo()), command: String(spec.command), args: spec.args as string[], env: spec.env as Record<string, string>,
+    ...(fallback ? { fallback } : {}), cwd: String(spec.cwd), log: String(spec.log), port, settings: spec.settings as Record<string, unknown>,
+  }
 }
 
 /**

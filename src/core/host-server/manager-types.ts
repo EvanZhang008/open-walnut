@@ -210,6 +210,11 @@ export interface HostRecord {
   refused?: { id: string; message: string }
   /** When a newer build of this Mac was first held back from this host (update-hold.ts); gone once one goes out. */
   behindSince?: number
+  /**
+   * `working` is the host service a leader switch left there (switch-held.ts, written at the promotion): sent as it
+   * is, with the switch's own words in its settings, until this server's own build goes out there.
+   */
+  fromSwitch?: { switchId: string; settings: Record<string, unknown> }
 }
 
 /** A host's copy target: `ready` when its server answers, `restarted` when another process answers than last time. */
