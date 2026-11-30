@@ -35,6 +35,26 @@ function hasHostDaemon(env: NodeJS.ProcessEnv): boolean {
 }
 
 /**
+ * A session's host daemon to hand a call to: listening now, or restarting, with no socket for the
+ * moment but a fresh restart mark beside where it was (daemon-restart-mark.ts). The gateway client
+ * then waits for the next daemon (wn-cli.ts requestRidingRestart) and the daemon holds the call for
+ * the server (its waitMs), instead of the call failing at once.
+ *
+ * On the Mac the daemon runs inside the server's process, so a deploy takes the server and the
+ * socket away together for about 6 s. 2026-11-30: a session's wait loop over `host_exec_read` got
+ * hub_unreachable 40 times in 4 s, twice, each call failing in 90 ms with no socket and no server
+ * (81 of the day's 93 such failures). Only on that path: a socket that is gone with no mark (no
+ * daemon there) still answers null, and the caller says the server is not running.
+ */
+export async function hostDaemonToAsk(env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+  if (hasHostDaemon(env)) return true
+  const socket = (env.WALNUT_AGENT_SOCKET ?? '').trim()
+  if (!socket || !(env.WALNUT_SESSION_ID ?? '').trim()) return false
+  const { daemonRestartingAt } = await import('../providers/wn-cli.js')
+  return daemonRestartingAt(socket)
+}
+
+/**
  * A trigger check's call to a task-only host op (lib/task-host-ops.ts), handed to the daemon that
  * runs the check (WALNUT_CHECK_TOKEN and WALNUT_CHECK_SOCKET, trigger-check-core.ts checkCallers):
  * it says which trigger the call came from, so the call acts for that trigger's task. Null outside
@@ -150,7 +170,7 @@ export async function callThroughHostDaemon(
   env: NodeJS.ProcessEnv = process.env,
   opts: { json?: boolean; first?: boolean } = {},
 ): Promise<number | null> {
-  if (!hasHostDaemon(env)) return null
+  if (!(await hostDaemonToAsk(env))) return null
   // A notice for a person at a terminal only: a caller reading stderr as JSON
   // (`2>&1`, tool-call-output.ts) would read this line into the answer.
   if (!opts.json && !opts.first && process.stderr.isTTY === true) {
@@ -170,7 +190,7 @@ export async function callServerOpThroughHostDaemon(
   argv: string[],
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<number | null> {
-  if (!hasHostDaemon(env)) return null
+  if (!(await hostDaemonToAsk(env))) return null
   return relayToDaemon(argv)
 }
 
