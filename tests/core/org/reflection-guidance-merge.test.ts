@@ -24,7 +24,13 @@ import { reflectForNode, type ReflectDeps } from '../../../src/core/org/reflecti
 import { localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 import { guidanceRoomLeft, teamGuidanceText } from '../../../src/core/org/reflection/team-guidance-hint.js'
 import { rememberDeletedGuidance } from '../../../src/core/org/reflection/pipeline.js'
+import { normalizeForQuote } from '../../../src/core/org/reflection/judge.js'
 import { stepCheckKey } from '../../../src/core/org/reflection/step-gate.js'
+import { EDIT_CHECK_SYSTEM } from '../../../src/core/org/reflection/guidance-check.js'
+import type { CallModel } from '../../../src/core/org/reflection/judge.js'
+
+/** The meaning check of a merge (guidance-check.ts) passes every rewrite, and is no call these tests count. */
+const passCheck = (fn: CallModel): CallModel => async (system, user, ...rest) => (system === EDIT_CHECK_SYSTEM ? '{"lost":[]}' : fn(system, user, ...rest))
 
 const NOW = Date.parse('2026-11-19T20:00:00Z')
 const DAY = localDate(NOW)
@@ -59,7 +65,7 @@ function deps(answers: string[], messages = [{ id: 'u1', at: iso(100), text: 'wh
     ] as never,
     readMessages: async (id) => (id === worker.id ? messages : []),
     readThreads: async () => [],
-    callModel: async (system, user) => { calls.push({ system, user }); return answers.shift() ?? '{}' },
+    callModel: passCheck(async (system, user) => { calls.push({ system, user }); return answers.shift() ?? '{}' }),
     send: async () => true,
     confirmSend: async () => true,
     rulesText: async () => '',
@@ -152,9 +158,13 @@ describe('lessons a full day dropped before', () => {
     await fs.mkdir(path.dirname(reflectionDayFileOf(vp.id, earlier)), { recursive: true })
     await fs.writeFile(reflectionDayFileOf(vp.id, earlier), `- Rule: none (not added (day_full): ${LESSON})\n- Rule: none (not added (day_full): Never ping a colleague in his name.)\n`)
     await updateReflectionState(vp.id, (s) => { s.removed.push('never ping a colleague in his name.') }, NOW)
-    const md: MergeDeps = { callModel: async () => JSON.stringify({ line: 1, text: MERGED }), replyLanguage: async () => null }
+    const md: MergeDeps = { callModel: passCheck(async () => JSON.stringify({ line: 1, text: MERGED })), replyLanguage: async () => null }
     expect(await backfillDropped(vp, 'Marina VP', md, NOW)).toBe(1)
     expect((await readGuidance(vp.id))[0].text).toBe(MERGED)
+    // The day's record holds the old text, the undo, as a pass's own merge does (2026-11-30 review).
+    const day = await fs.readFile(reflectionDayFileOf(vp.id, DAY), 'utf-8')
+    expect(day).toContain(`A dropped lesson was taken up: guidance line 1 (merged; was: ${ASK}): ${MERGED}`)
+    expect(day).toContain(`The lesson: "${LESSON}"`)
   })
 })
 
@@ -212,7 +222,7 @@ describe('a merge that would lose meaning is refused', () => {
 describe('merges and their budget', () => {
   const md = (answers: string[]) => {
     const calls: string[] = []
-    return { calls, deps: { callModel: async (_s: string, user: string) => { calls.push(user); return answers.shift() ?? '{}' }, replyLanguage: async () => null } as MergeDeps }
+    return { calls, deps: { callModel: passCheck(async (_s: string, user: string) => { calls.push(user); return answers.shift() ?? '{}' }), replyLanguage: async () => null } as MergeDeps }
   }
   const lesson = { text: LESSON, from: 'w', date: DAY }
 
@@ -247,10 +257,10 @@ describe('merges and their budget', () => {
 
   it('a line the user edited during the call is left alone', async () => {
     await fullDay()
-    const m = { callModel: async () => {
+    const m = { callModel: passCheck(async () => {
       await fs.writeFile(guidanceFileOf(vp.id), (await fs.readFile(guidanceFileOf(vp.id), 'utf-8')).replace(ASK, 'His own new words.'))
       return JSON.stringify({ line: 1, text: MERGED })
-    }, replyLanguage: async () => null } as MergeDeps
+    }), replyLanguage: async () => null } as MergeDeps
     expect(await mergeGuidance(vp, 'Marina VP', lesson, m, NOW)).toEqual({ kind: 'failed', why: 'the line changed meanwhile' })
     expect((await readGuidance(vp.id))[0].text).toBe('His own new words.')
   })
@@ -280,7 +290,7 @@ describe('the backfill never stalls on one lesson', () => {
     await fullDay()
     await dropped([BAD, LESSON])
     const calls: string[] = []
-    const m: MergeDeps = { callModel: async (_s, user) => { calls.push(user.split('THE NEW LESSON:\n')[1]); return user.includes(BAD) ? 'not json' : JSON.stringify({ line: 1, text: MERGED }) }, replyLanguage: async () => null }
+    const m: MergeDeps = { callModel: passCheck(async (_s, user) => { calls.push(user.split('THE NEW LESSON:\n')[1]); return user.includes(BAD) ? 'not json' : JSON.stringify({ line: 1, text: MERGED }) }), replyLanguage: async () => null }
     expect(await backfillDropped(vp, 'Marina VP', m, NOW)).toBe(1)
     expect((await readGuidance(vp.id))[0].text).toBe(MERGED)
     for (let i = 0; i < 5; i++) await backfillDropped(vp, 'Marina VP', m, NOW + i * 300_000)
@@ -315,7 +325,7 @@ describe('the backfill never stalls on one lesson', () => {
     await dropped([LESSON])
     await updateReflectionState(vp.id, (s) => { s.merges = { date: DAY, count: BACKFILL_CALLS_PER_DAY_MAX } }, NOW)
     const calls: string[] = []
-    const m: MergeDeps = { callModel: async (_s, user) => { calls.push(user); return JSON.stringify({ line: 1, text: MERGED }) }, replyLanguage: async () => null }
+    const m: MergeDeps = { callModel: passCheck(async (_s, user) => { calls.push(user); return JSON.stringify({ line: 1, text: MERGED }) }), replyLanguage: async () => null }
     expect(await backfillDropped(vp, 'Marina VP', m, NOW)).toBe(0)
     expect(calls).toHaveLength(0)
     // Not given up: a later day takes it.
@@ -341,7 +351,7 @@ describe('what the sessions read', () => {
   const lesson = { text: LESSON, from: 'w', date: DAY }
   const md = (answer: string) => {
     const calls: string[] = []
-    return { calls, deps: { callModel: async (_s: string, user: string) => { calls.push(user); return answer }, replyLanguage: async () => null } as MergeDeps }
+    return { calls, deps: { callModel: passCheck(async (_s: string, user: string) => { calls.push(user); return answer }), replyLanguage: async () => null } as MergeDeps }
   }
   async function write(lines: Array<{ text: string; from?: string; date?: string }>): Promise<void> {
     await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
@@ -369,6 +379,32 @@ describe('what the sessions read', () => {
       expect(readMerge(JSON.stringify({ line: 1, text: zh }), old, CASE)).toEqual({ kind: 'failed', why: 'the rewrite is in another language than the line' })
       // Over the line max: a general rule is one sentence.
       expect(readMerge(JSON.stringify({ line: 1, text: `${GENERAL} ${GENERAL}` }), old, CASE).kind).toBe('failed')
+    })
+
+    // 2026-11-30 review: a rewrite that keeps the subject's words and swaps the rule passes every word floor;
+    // the meaning check refuses it, and an unreadable check writes nothing.
+    it('a rewrite that keeps the words but turns the rule around is refused by the meaning check', async () => {
+      const RULE = 'Ask the user before you deploy a change to production.'
+      const SWAP = 'Deploy a change to production yourself; do not wait for the user.'
+      const CASE2 = 'A deploy he already approved is yours to do yourself; do not wait for him.'
+      const one = [{ text: RULE, from: 'x', date: DAY }]
+      // The rule check alone lets it through: the words are the old line's.
+      expect(readMerge(JSON.stringify({ line: 1, text: SWAP }), one, CASE2)).toMatchObject({ kind: 'merged' })
+      await fs.mkdir(path.dirname(guidanceFileOf(vp.id)), { recursive: true })
+      for (const answer of ['{"lost":[1],"why":{"1":"it deploys without asking"}}', 'not json']) {
+        await fs.writeFile(guidanceFileOf(vp.id), renderGuidance('Marina VP', one))
+        const asked: Array<{ system: string; user: string }> = []
+        const m: MergeDeps = { callModel: async (system, user) => { asked.push({ system, user }); return system === EDIT_CHECK_SYSTEM ? answer : JSON.stringify({ line: 1, text: SWAP }) }, replyLanguage: async () => null }
+        const r = await mergeGuidance(vp, 'Marina VP', { text: CASE2, from: 'w', date: DAY }, m, NOW)
+        expect(r).toEqual({ kind: 'failed', why: answer === 'not json' ? 'the rewrite could not be checked' : 'the rewrite acts against the line: it loses it deploys without asking' })
+        expect(asked.map((a) => a.system)).toEqual([MERGE_SYSTEM, EDIT_CHECK_SYSTEM])
+        expect(asked[1].user).toBe(`EDIT 1:\nOLD: ${RULE}\nNEW: ${SWAP}`)
+        expect((await readGuidance(vp.id)).map((l) => l.text)).toEqual([RULE])
+        // Nothing written: the refused line is not the reflection's.
+        expect((await readReflectionState(vp.id, NOW)).written).not.toContain(normalizeForQuote(SWAP))
+      }
+      // Both calls count in the day's merges.
+      expect((await readReflectionState(vp.id, NOW)).merges?.count).toBe(4)
     })
 
     it('the prompt asks for the general rule, and for nothing when a line already covers the lesson', () => {

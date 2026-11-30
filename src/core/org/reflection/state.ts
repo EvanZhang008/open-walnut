@@ -42,8 +42,8 @@ export interface ReflectionState {
   backfilled?: string[];
   /** Today's merge calls (guidance-merge.ts): at most MERGE_CALLS_PER_DAY_MAX. */
   merges?: { date: string; count: number };
-  /** Today's calls that merged two guidance lines to make room (guidance-compact.ts), and the lines they freed. */
-  compacts?: { date: string; count: number; freed: number };
+  /** Today's guidance edit calls (guidance-compact.ts), the edits they made, and the refusals the next call is told. */
+  compacts?: { date: string; count: number; freed: number; refused?: string[] };
   /** Lessons merged into a line (guidance-merge.ts), normalized, and the line that holds each now: the same lesson again needs no call. */
   mergedLessons?: Array<{ lesson: string; line: string }>;
   /** Failed tries of a dropped lesson the backfill has not settled yet (normalized lesson: count). */

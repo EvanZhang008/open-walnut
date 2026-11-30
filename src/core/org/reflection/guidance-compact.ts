@@ -6,14 +6,21 @@
  * states. Since 2026-11-30 an edit generalizes instead of keeping everything (the user: "You must
  * generalize it"; one node's list had grown to 41 lines and 15.6 KB, of which sessions read the first
  * 3,600 characters, because each edit had to keep every point, example, name and number): the
- * incident's detail goes, the rule stays. It also runs with no lesson waiting whenever the list is over
- * what the sessions read, so a long file comes down within a few days without a person.
- * Each edit is checked on its own: by rule (it frees room, shares words with each old line above a low
- * floor, same language, the injection screen) and by a second call that names an edit a reader would
- * follow against an old rule, one that drops a distinct rule, or one that joins rules of no common
- * subject (a model rewriting many lines at once changed their meaning, guidance-align.ts); dropped
- * examples and detail are no loss. A refused edit is named with its reason in the next call. The old
- * lines are kept in the day record, the undo; waiting lessons then go in by the backfill. At most
+ * incident's detail and lesser rules go, the rules that matter most stay.
+ *
+ * When it runs: while lessons wait and less than COMPACT_ROOM_MIN is left or the file holds
+ * GUIDANCE_LINES_MAX lines, and with none waiting whenever the list is over what the sessions read (then
+ * until it fits), so a long file comes down within a few days without a person. A pass ends after a call
+ * that made no edit; what was refused is kept for the next pass's call (state.ts compacts.refused). It
+ * makes no call when the user's own lines alone leave the goal out of reach.
+ *
+ * Each edit is checked on its own. By rule: it frees room; most of the new line's words come from the old
+ * lines together (KEEP_COMPACT_MIN), and every old line it names shares at least SHARED_TOKENS_MIN words
+ * with it (so an edit naming six lines that restates one is a deletion, refused); same language; the
+ * injection screen; and the new line reads as no other line of the file. Then by the check call
+ * (guidance-check.ts), which refuses only a new line a reader would follow against an old one, or one that
+ * joins rules of no common subject; dropped examples and lesser rules are no loss. The old lines are kept
+ * in the day record, the undo; waiting lessons then go in by the backfill. At most
  * COMPACT_CALLS_PER_DAY_MAX edit calls a day, each with one check call. A new line passes the step check
  * as any line the reflection writes.
  */
@@ -25,8 +32,9 @@ import { appendDayNote, readGuidance, replaceGuidanceLines, type GuidanceLine } 
 import { localDate, readReflectionState, updateReflectionState } from './state.js';
 import { checkCached, checkStepOf, verdictOf } from './step-gate.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
-import { kept, mostlyCjk, reflectionsOwn, type MergeDeps } from './guidance-merge.js';
-import { GUIDANCE_LINE_MAX } from './guidance-budget.js';
+import { contentTokens, kept, mostlyCjk, reflectionsOwn, type MergeDeps } from './guidance-merge.js';
+import { GUIDANCE_LINE_MAX, GUIDANCE_LINES_MAX } from './guidance-budget.js';
+import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
 
 /**
  * Edit calls a day. 12 since 2026-11-30 (4 before): with each edit call making up to COMPACT_EDITS_MAX
@@ -49,9 +57,17 @@ const FREES_MIN = 12;
 /**
  * The share of the new line's content words found in the old lines together (guidance-merge.ts `kept`).
  * A general rule keeps few of each case's words, so this only refuses a line drawn from somewhere else;
- * the meaning is held by the check call (COMPACT_CHECK_SYSTEM).
+ * the meaning is held by the check call (guidance-check.ts EDIT_CHECK_SYSTEM).
  */
 export const KEEP_COMPACT_MIN = 0.4;
+/**
+ * Content words (Latin words of 4+ letters, CJK character pairs) every old line an edit names shares with
+ * the new line, at least: a count, not a share (a share per line refused real general edits, above), so a
+ * line the new one does not touch at all is not silently deleted.
+ */
+export const SHARED_TOKENS_MIN = 2;
+/** Refusals kept for the next pass's call. */
+const REFUSED_KEPT = COMPACT_EDITS_MAX;
 
 export const COMPACT_SYSTEM = [
   'You keep a team\'s guidance: a short list of general rules, one a line, that every session of the team reads. It is longer than what the sessions read, so the same rules must be said in fewer characters.',
@@ -60,12 +76,6 @@ export const COMPACT_SYSTEM = [
   '- one long line said as the general rule it states.',
   `A line states the general rule its cases share, in one sentence: drop the incident's detail, examples, dates, names and numbers unless the rule cannot be followed without them. Keep the rules that prevent the costliest or most repeated mistakes and let lesser ones go; never reverse what an old line tells a reader to do, and never join rules that share no subject. At most ${GUIDANCE_LINE_MAX} characters, no line breaks, clearly shorter than the old line(s), in the language the lines are written in. Edits listed under REFUSED BEFORE failed for the reason given: fix that or pick other lines.`,
   'Answer only JSON: {"edits": [{"lines": [<number>, ...], "text": "<the new line>"}]}',
-].join('\n');
-
-export const COMPACT_CHECK_SYSTEM = [
-  'Each numbered edit below replaces one or more rules of a team\'s guidance with one shorter, more general line. The list is kept short on purpose: every session reads it, so it holds the few rules that matter most, and the old lines stay in the day\'s record.',
-  'An edit LOSES only when a reader following the new line would act AGAINST what an old line tells them to do, or when it joins rules that share no subject (a reader looking for one would not find the other). A dropped example, detail, name, date or number is no loss; nor is a lesser rule of an old line that the general line no longer states, nor a rule said in more general words.',
-  'Answer only JSON: {"lost": [<edit numbers>], "why": {"<edit number>": "<what the new line contradicts or wrongly joins>"}}',
 ].join('\n');
 
 /** One edit: the line numbers it replaces (one or more) and the new line. */
@@ -85,6 +95,14 @@ function editRefusal(nums: readonly number[], text: string, lines: readonly Guid
   // one general line said for six shares few words with each (2026-11-30 replay on a real 37-line list: a
   // per-line floor refused 6 of 8 edits a round and the list never shrank). Whether they share a subject is the check call's.
   if (kept(text, old.join(' ')) < KEEP_COMPACT_MIN) return 'the rewrite is not drawn from the old lines';
+  // Each named line is touched by the rewrite: naming a line the new one shares nothing with deletes it.
+  const words = contentTokens(text);
+  for (const [i, l] of old.entries()) {
+    const own = contentTokens(l);
+    let n = 0;
+    for (const t of own) if (words.has(t)) n++;
+    if (n < Math.min(SHARED_TOKENS_MIN, own.size)) return `the rewrite says nothing of line ${nums[i]}`;
+  }
   if (screenSkillWrite(text, 'reflection guidance compact')) return 'the rewrite was refused by the injection screen';
   return '';
 }
@@ -124,45 +142,32 @@ export function readCompact(raw: string, lines: readonly GuidanceLine[], targets
   return { kind: 'read', edits, refused };
 }
 
-/** The check call's answer read: the edits (1-based, in `edits`' order) it says lost a point, with why. Null when unreadable. Pure. */
-export function readCompactCheck(raw: string, count: number): Map<number, string> | null {
-  let a: { lost?: unknown; why?: unknown };
-  try { a = JSON.parse(raw.slice(raw.indexOf('{'), raw.lastIndexOf('}') + 1)); } catch { return null; }
-  if (!Array.isArray(a.lost)) return null;
-  const why = a.why && typeof a.why === 'object' ? a.why as Record<string, unknown> : {};
-  const out = new Map<number, string>();
-  for (const n of a.lost) if (Number.isInteger(n) && n >= 1 && n <= count) out.set(n, typeof why[n] === 'string' ? `it loses ${why[n]}` : 'it loses a point of a line');
-  return out;
-}
-
-function checkPrompt(edits: readonly CompactEdit[], lines: readonly GuidanceLine[]): string {
-  return edits.map((e, i) => [`EDIT ${i + 1}:`, ...e.lines.map((n) => `OLD: ${lines[n - 1]!.text}`), `NEW: ${e.text}`].join('\n')).join('\n\n');
-}
-
 /**
- * Make room when little is left and lessons wait, or when the list is over what the sessions read with
- * none waiting (2026-11-30: a 41-line file never came down while no lesson waited), up to today's calls.
- * `waiting` says how many lessons wait (guidance-merge.ts backfillDropped counts them). Answers the edits made.
+ * Make room when lessons wait and little room is left or the file is at its line cap, or when the list is
+ * over what the sessions read with none waiting (2026-11-30: a 41-line file never came down while no lesson
+ * waited), up to today's calls. `waiting` says how many lessons wait (guidance-merge.ts backfillDropped
+ * counts them). Answers the edits made.
  */
 export async function compactGuidance(node: Task, nodeName: string, waiting: number, deps: Pick<MergeDeps, 'callModel' | 'checkStep'>, nowMs: number): Promise<number> {
   const check = checkStepOf(deps);
   const date = localDate(nowMs);
+  // A waiting lesson needs headroom and a free line; with none waiting, the list need only fit.
+  const roomGoal = waiting ? COMPACT_ROOM_MIN : 0;
   let made = 0;
-  let refusedBefore: string[] = [];
-  let over = false;
   for (;;) {
     const lines = await readGuidance(node.id);
     const room = guidanceRoomLeft(nodeName, lines.map((l) => l.text));
-    // Over the room, the pass makes the same headroom a waiting lesson would: the next lesson then fits.
-    over ||= room < 0;
-    if (room >= COMPACT_ROOM_MIN || (!waiting && !over)) break;
+    const fewer = waiting && lines.length >= GUIDANCE_LINES_MAX ? lines.length - GUIDANCE_LINES_MAX + 1 : 0;
+    if (room >= roomGoal && !fewer) break;
     const state = await readReflectionState(node.id, nowMs);
     // A line with its source note, or one the reflection remembers writing, is the reflection's; the rest are the user's.
     const written = new Set(state.written);
     const targets = new Set(lines.flatMap((l, i) => (reflectionsOwn(l, written) ? [i + 1] : [])));
     if (!targets.size) break;
-    // The user's own lines alone fill the room: no edit of the reflection's can make it (no call spent on it).
-    if (guidanceRoomLeft(nodeName, lines.filter((_, i) => !targets.has(i + 1)).map((l) => l.text)) < COMPACT_ROOM_MIN) break;
+    // Out of reach even with the reflection's lines said as one: the user's own lines alone fill the room or
+    // the line cap. No call is spent on it.
+    const own = lines.filter((_, i) => !targets.has(i + 1)).map((l) => l.text);
+    if (guidanceRoomLeft(nodeName, own) < roomGoal || (fewer && own.length + 1 >= GUIDANCE_LINES_MAX)) break;
     const took = await updateReflectionState(node.id, (s) => {
       const c = s.compacts?.date === date ? s.compacts : { date, count: 0, freed: 0 };
       if (c.count >= COMPACT_CALLS_PER_DAY_MAX) return false;
@@ -170,8 +175,14 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       return true;
     }, nowMs);
     if (!took) break;
+    const told = state.compacts?.date === date ? state.compacts.refused : undefined;
+    const refusedBefore = Array.isArray(told) ? told.filter((x): x is string => typeof x === 'string') : [];
+    const needed = [
+      ...(room < roomGoal ? [`at least ${roomGoal - room} characters fewer in all`] : []),
+      ...(fewer ? [`at least ${fewer} line${fewer === 1 ? '' : 's'} fewer`] : []),
+    ];
     const prompt = [
-      `NEEDED: at least ${COMPACT_ROOM_MIN - room} characters fewer in all (at most ${GUIDANCE_LINE_MAX} characters a line).`, '',
+      `NEEDED: ${needed.join(', and ')} (at most ${GUIDANCE_LINE_MAX} characters a line).`, '',
       'THE LINES:', ...lines.map((l, i) => `${i + 1}. ${l.text}${targets.has(i + 1) ? '' : ' (the user\'s own)'}`),
       ...(refusedBefore.length ? ['', 'REFUSED BEFORE:', ...refusedBefore] : []),
     ].join('\n');
@@ -188,24 +199,26 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
     const r = readCompact(raw, lines, targets);
     if (r.kind === 'failed') {
       log.task.warn('reflection: no guidance edit to make room', { nodeId: node.id, why: r.why, answer: raw.slice(0, 200) });
-      continue;
+      break;
     }
     const refused = [...r.refused];
     let edits = r.edits;
     if (edits.length) {
       // The meaning check: an unreadable answer takes no edit (a lost rule costs more than a day's wait).
       let checked: string;
-      try { checked = await deps.callModel(COMPACT_CHECK_SYSTEM, checkPrompt(edits, lines), node.id); } catch (err) { await failedCall(err); break; }
-      const lost = readCompactCheck(checked, edits.length);
+      try { checked = await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt(edits.map((e) => ({ old: e.lines.map((n) => lines[n - 1]!.text), text: e.text }))), node.id); } catch (err) { await failedCall(err); break; }
+      const lost = readEditCheck(checked, edits.length);
       if (!lost) {
         log.task.warn('reflection: the guidance edits could not be checked', { nodeId: node.id, answer: checked.slice(0, 200) });
-        continue;
+        break;
       }
       refused.push(...edits.flatMap((e, i) => (lost.has(i + 1) ? [{ lines: e.lines, why: lost.get(i + 1)! }] : [])));
       edits = edits.filter((_, i) => !lost.has(i + 1));
     }
     // Named by their words, so the next call (with new numbers) can be told what failed.
-    refusedBefore = refused.slice(0, COMPACT_EDITS_MAX).map((x) => `- ${x.lines.map((n) => `"${lines[n - 1]?.text.slice(0, 60) ?? n}..."`).join(' with ')}: ${x.why}`);
+    const named = (old: readonly GuidanceLine[], why: string) => `- ${old.map((l) => `"${l.text.slice(0, 60)}..."`).join(' with ')}: ${why}`;
+    const nextRefused = refused.map((x) => named(x.lines.map((n) => lines[n - 1] ?? { text: String(n) }), x.why));
+    let applied = 0;
     for (const e of edits) {
       const old = e.lines.map((n) => lines[n - 1]!);
       // The first line's source and date stay: an edit is no new line of today (records.ts day cap counts dates).
@@ -213,7 +226,7 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       // The new line is checked for a step as any line the reflection writes (review of 57063edbcd).
       const g = await checkCached(node.id, e.text, check, nowMs);
       if (verdictOf(g) !== 'pass') {
-        refusedBefore.push(`- ${old.map((l) => `"${l.text.slice(0, 60)}..."`).join(' with ')}: the new line was held by the step check`);
+        nextRefused.push(named(old, 'the new line was held by the step check'));
         // Said where the audit reads it (2026-11-28 audit: held edits left no reason anywhere).
         log.task.info('reflection: a guidance edit was held by the step check', { nodeId: node.id, verdict: verdictOf(g), steps: g.steps, why: g.why.slice(0, 200), text: e.text.slice(0, 200) });
         continue;
@@ -222,9 +235,15 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       const into = normalizeForQuote(e.text);
       // The new line is the reflection's before it is in the file: cut off between the two, the old lines
       // are still in `written` and the file, never read as deleted by the user (review of 57063edbcd).
-      await updateReflectionState(node.id, (s) => { if (!s.written.includes(into)) s.written.push(into); }, nowMs);
-      const done = await replaceGuidanceLines(node.id, nodeName, old.map((l) => l.text), next);
-      if (done === 'gone') continue;
+      const had = (await readReflectionState(node.id, nowMs)).written.includes(into);
+      if (!had) await updateReflectionState(node.id, (s) => { if (!s.written.includes(into)) s.written.push(into); }, nowMs);
+      const done = await replaceGuidanceLines(node.id, nodeName, old, next);
+      if (done !== 'replaced') {
+        // Not written: the new line is not the reflection's after all, and the next call hears why.
+        if (!had) await updateReflectionState(node.id, (s) => { s.written = s.written.filter((k) => k !== into); }, nowMs);
+        nextRefused.push(named(old, done === 'gone' ? 'a line changed in the file meanwhile' : 'the new line reads as another line already in the list'));
+        continue;
+      }
       await updateReflectionState(node.id, (s) => {
         // The old lines leave `written`, and say they live on in the new one: a user who deletes it later
         // deletes them too, and they never come back as lessons (review of 57063edbcd).
@@ -237,9 +256,13 @@ export async function compactGuidance(node: Task, nodeName: string, waiting: num
       const why = waiting ? 'for waiting lessons' : 'to fit what the sessions read';
       await appendDayNote(node.id, nodeName, date, `Guidance made room ${why}: ${old.length > 1 ? `${old.length} lines said as one rule` : 'a line said as its general rule'}, "${e.text}" (was ${was}).`, nowMs).catch(() => {});
       made++;
+      applied++;
     }
+    await updateReflectionState(node.id, (s) => { if (s.compacts?.date === date) s.compacts = { ...s.compacts, refused: nextRefused.slice(0, REFUSED_KEPT) }; }, nowMs);
     if (refused.length) log.task.warn('reflection: guidance edits refused', { nodeId: node.id, refused: refused.map((x) => x.why) });
+    // A call that made no edit ends the pass: the next one, with these refusals named, is a later pass's.
+    if (!applied) break;
   }
-  if (made) log.task.info('reflection: guidance said shorter to make room', { nodeId: node.id, made, waiting, over });
+  if (made) log.task.info('reflection: guidance said shorter to make room', { nodeId: node.id, made, waiting });
   return made;
 }

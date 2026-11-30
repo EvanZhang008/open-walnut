@@ -7,12 +7,14 @@
  * longer and longer. You must generalize it"; it had grown to 41 lines and 15.6 KB, of which sessions
  * read the first 3,600 characters, because every merge had to keep every point, example and number of
  * the old line). The incident's detail, examples, names and numbers go; a lesson a line already covers
- * in general changes nothing. The rewrite is checked before it is written by a low floor only: it
- * shares words with the old line and the lesson (an unrelated line is refused, a more general one
- * passes), it is not the old line again, it is in the line's language and at most GUIDANCE_LINE_MAX
- * characters, and it stays inside the hint the sessions read. Only a line the reflection wrote is
- * rewritten, never one the user wrote himself; the old text is kept in the day record (`was`), the
- * undo. A lesson merged once is known after that without another call.
+ * in general changes nothing. The rewrite is checked before it is written: by rule, a low floor only
+ * (it shares words with the old line and the lesson, so an unrelated line is refused and a more general
+ * one passes; it is not the old line again, it is in the line's language and at most GUIDANCE_LINE_MAX
+ * characters, and it stays inside the hint the sessions read), and by a second call that refuses a
+ * rewrite a reader would follow against the old line (guidance-check.ts; an unreadable answer writes
+ * nothing). Only a line the reflection wrote is rewritten, never one the user wrote himself; the old
+ * text is kept in the day record (`was`, or a note for a backfilled lesson), the undo. A lesson merged
+ * once is known after that without another call.
  *
  * When a merge cannot be made, the day record says why. The lessons a full day dropped (before this
  * existed, or when a merge failed) are taken up again from the day records (backfillDropped), a few
@@ -25,7 +27,8 @@ import type { Task } from '../../types.js';
 import { log } from '../../../logging/index.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
 import { screenSkillWrite } from '../../memory-safety.js';
-import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, type GuidanceLine } from './records.js';
+import { addGuidance, appendDayNote, dayNoteSaid, readDayEntries, readGuidance, reflectionDayFileOf, replaceGuidanceLines, ruleLine, type GuidanceLine } from './records.js';
+import { EDIT_CHECK_SYSTEM, editCheckPrompt, readEditCheck } from './guidance-check.js';
 import { GUIDANCE_LINE_MAX } from './guidance-budget.js';
 import { localDate, readReflectionState, updateReflectionState, type ReflectionState } from './state.js';
 import { guidanceRoomLeft } from './team-guidance-hint.js';
@@ -34,6 +37,8 @@ import { ASK_FIRST_CONFLICTS, askFirstLesson, checkCached, checkStepOf, stepChec
 /** Merge calls a node may spend a day (apart from the judge's budget), and the backfill's share of them. */
 export const MERGE_CALLS_PER_DAY_MAX = 12;
 export const BACKFILL_CALLS_PER_DAY_MAX = 6;
+/** Calls one merge takes from them: the rewrite and its meaning check (one given back when no check is needed). */
+export const MERGE_CALLS_EACH = 2;
 /** Days of records the backfill reads, lessons it takes up a pass, and tries one lesson gets. */
 export const BACKFILL_DAYS = 7;
 /**
@@ -176,8 +181,11 @@ function mergedLineOf(s: ReflectionState, key: string, lines: readonly GuidanceL
 }
 
 /**
- * Merge one lesson into the closest line the reflection wrote: one model call, while today's merge
- * calls are under `budget` (the backfill passes its smaller share, so fresh lessons keep the rest).
+ * Merge one lesson into the closest line the reflection wrote: one model call for the rewrite and one for
+ * its meaning check (guidance-check.ts: the rewrite must not tell a reader to act against the old line;
+ * 2026-11-30 review: "ask the user before you deploy" became "deploy yourself" past every rule check),
+ * both counted in today's merge calls under `budget` (the backfill passes its smaller share, so fresh
+ * lessons keep the rest). An unreadable check writes nothing.
  */
 export async function mergeGuidance(
   node: Task, nodeName: string, lesson: GuidanceLine, deps: MergeDeps, nowMs: number, budget = MERGE_CALLS_PER_DAY_MAX,
@@ -198,29 +206,44 @@ export async function mergeGuidance(
   const roomLeft = guidanceRoomLeft(nodeName, lines.map((l) => l.text));
   if (roomLeft <= 0) return { kind: 'failed', why: ROOM_SPENT };
   const date = localDate(nowMs);
+  // Both calls are taken at once (the rewrite and its check), so a rewrite never waits for a check the day has no call for.
   const took = await updateReflectionState(node.id, (s) => {
     const m = s.merges?.date === date ? s.merges : { date, count: 0 };
-    if (m.count >= budget) return false;
-    s.merges = { date, count: m.count + 1 };
+    if (m.count + MERGE_CALLS_EACH > budget) return false;
+    s.merges = { date, count: m.count + MERGE_CALLS_EACH };
     return true;
   }, nowMs);
   if (!took) return { kind: 'failed', why: MERGES_SPENT };
   const raw = await deps.callModel(MERGE_SYSTEM, mergePrompt(lines, lesson.text, await deps.replyLanguage(), own, roomLeft), node.id).catch((err) => `${err}`);
   const r = readMerge(raw, lines, lesson.text, targets);
-  if (r.kind === 'failed') return r;
+  if (r.kind !== 'merged') {
+    // No check call is needed: it goes back to the day.
+    await updateReflectionState(node.id, (s) => { if (s.merges?.date === date && s.merges.count > 0) s.merges = { date, count: s.merges.count - 1 }; }, nowMs);
+    if (r.kind === 'failed') return r;
+  }
+  const into = normalizeForQuote(r.text);
   if (r.kind === 'merged') {
     const old = lines[r.line - 1];
     if (r.text.length - old.text.length > roomLeft) return { kind: 'failed', why: 'the rewrite would push a line out of the sessions\' hint' };
+    const checked = readEditCheck(await deps.callModel(EDIT_CHECK_SYSTEM, editCheckPrompt([{ old: [old.text], text: r.text }]), node.id).catch(() => ''), 1);
+    if (!checked) return { kind: 'failed', why: 'the rewrite could not be checked' };
+    if (checked.has(1)) return { kind: 'failed', why: `the rewrite acts against the line: ${checked.get(1)}` };
+    // The new line is the reflection's before it is in the file: cut off between the two, it is never read
+    // as a line the user wrote (guidance-compact.ts does the same).
+    const had = state.written.includes(into);
+    if (!had) await updateReflectionState(node.id, (s) => { if (!s.written.includes(into)) s.written.push(into); }, nowMs);
     // The old line's source and date stay: a merge is no new line of today (records.ts day cap counts dates).
-    const done = await replaceGuidanceLines(node.id, nodeName, [old.text], { text: r.text, from: old.from, date: old.date });
-    if (done === 'gone') return { kind: 'failed', why: 'the line changed meanwhile' };
+    const done = await replaceGuidanceLines(node.id, nodeName, [old], { text: r.text, from: old.from, date: old.date });
+    if (done !== 'replaced') {
+      if (!had) await updateReflectionState(node.id, (s) => { s.written = s.written.filter((k) => k !== into); }, nowMs);
+      return { kind: 'failed', why: done === 'gone' ? 'the line changed meanwhile' : 'the rewrite reads as another line already' };
+    }
   }
-  const into = normalizeForQuote(r.text);
   await updateReflectionState(node.id, (s) => {
     if (r.kind === 'merged') {
       // The merged line is the reflection's own now: a user who deletes it later is remembered (state.ts written).
       const was = normalizeForQuote(r.was);
-      s.written = [...s.written.filter((k) => k !== was), into];
+      s.written = [...s.written.filter((k) => k !== was && k !== into), into];
       s.mergedLessons = (s.mergedLessons ?? []).map((m) => (m.line === was ? { ...m, line: into } : m));
     }
     s.mergedLessons = [...(s.mergedLessons ?? []).filter((m) => m.lesson !== key), { lesson: key, line: into }].slice(-500);
@@ -365,6 +388,8 @@ export async function backfillDropped(node: Task, nodeName: string, deps: MergeD
     const merged = added === 'day_full' || added === 'file_full' ? await mergeGuidance(node, nodeName, line, deps, nowMs, BACKFILL_CALLS_PER_DAY_MAX) : null;
     // No call was made: the lesson waits for a later pass (a new day, or room the user freed), no try spent.
     if (merged?.kind === 'failed' && (merged.why === MERGES_SPENT || merged.why === ROOM_SPENT)) break;
+    // A line rewritten by a backfill has no day entry of its own: the day's record says it, with the old text (the undo), as keepRule's entry does.
+    if (merged?.kind === 'merged') await appendDayNote(node.id, nodeName, date, `A dropped lesson was taken up: ${ruleLine({ kind: 'guidance', text: merged.text, line: merged.line, was: merged.was })}. The lesson: "${l.text.slice(0, 300)}".`, nowMs).catch(() => {});
     const tries = merged?.kind === 'failed' ? (state.backfillTries?.[key] ?? 0) + 1 : 0;
     const settled = merged?.kind !== 'failed' || tries >= BACKFILL_TRIES_MAX;
     if (merged?.kind === 'failed') log.task.warn('reflection: a dropped lesson was not merged', { nodeId: node.id, tries, gaveUp: settled, why: merged.why });

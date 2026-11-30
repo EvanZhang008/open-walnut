@@ -120,20 +120,31 @@ export function nearlySame(a: string, b: string): boolean {
 }
 
 /**
- * Replace the lines whose texts are `oldTexts` with the one line `next`, put where the first of them is
- * (guidance-merge.ts: a lesson merged into one line; guidance-compact.ts: lines on one subject said as one
- * general rule). 'gone' when any of them is no longer in the file (the user edited or deleted it
- * meanwhile): nothing is written then. Everything else in the file stays as it is.
+ * Replace the lines `old` (as readGuidance gave them) with the one line `next`, put where the first of
+ * them is (guidance-merge.ts: a lesson merged into one line; guidance-compact.ts: lines on one subject
+ * said as one general rule). Each old line is matched to its own row by its text AND its source note, so
+ * two lines that read the same are two rows, and a line the user wrote (no note) is never taken for a
+ * reflection line of the same text. 'gone' when any of them is no longer in the file (the user edited or
+ * deleted it meanwhile); 'exists' when another line already reads as `next` (two equal lines would match
+ * one key ever after). Nothing is written then. Everything else in the file stays as it is.
  */
-export async function replaceGuidanceLines(nodeId: string, nodeName: string, oldTexts: readonly string[], next: GuidanceLine): Promise<'replaced' | 'gone'> {
+export async function replaceGuidanceLines(nodeId: string, nodeName: string, old: readonly GuidanceLine[], next: GuidanceLine): Promise<'replaced' | 'gone' | 'exists'> {
   const file = guidanceFileOf(nodeId);
-  const keys = oldTexts.map(normalizeForQuote);
   return withFileLock(file, async () => {
     const had = await fsp.readFile(file, 'utf-8').catch(() => null);
-    if (had === null || !keys.length) return 'gone';
+    if (had === null || !old.length) return 'gone';
     const rows = had.split('\n');
-    const at = keys.map((k) => rows.findIndex((raw) => { const m = LINE_RE.exec(raw.trimEnd()); return !!m && normalizeForQuote(m[1]) === k; }));
-    if (at.some((i) => i < 0) || new Set(at).size !== at.length) return 'gone';
+    const parsed = rows.map((raw) => LINE_RE.exec(raw.trimEnd()));
+    const used = new Set<number>();
+    for (const l of old) {
+      const key = normalizeForQuote(l.text);
+      const i = parsed.findIndex((m, j) => !!m && !used.has(j) && normalizeForQuote(m[1]) === key && m[2] === l.from && m[3] === l.date);
+      if (i < 0) return 'gone';
+      used.add(i);
+    }
+    const into = normalizeForQuote(next.text);
+    if (parsed.some((m, j) => !!m && !used.has(j) && normalizeForQuote(m[1]) === into)) return 'exists';
+    const at = [...used];
     rows[at[0]!] = renderGuidance(nodeName, [next]).split('\n').find((l) => l.startsWith('- '))!;
     // The others leave from the bottom up, so each index still points at its row.
     for (const i of at.slice(1).sort((a, b) => b - a)) rows.splice(i, 1);
