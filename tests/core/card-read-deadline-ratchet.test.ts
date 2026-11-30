@@ -13,6 +13,13 @@
  * than one step), and a handler of a listed file that its wrapper does not cover. A read made
  * outside any scope (a turn-end check, a background job) has no caller to outlast, so it is not
  * checked here; the one read built to outlive its request says so (`outlivesCaller`).
+ *
+ * The other half: only a read something waits on is cut to its caller. Such a read carries a cap
+ * (`capMs`); a read with none is background work that keeps its budget whichever request started
+ * it (2026-11-30 review: a thread check started beside a write was cut to the caller's last
+ * seconds, and that work was lost). Every file that makes a read is listed as WAITED_ON (each of
+ * its reads carries a cap) or BACKGROUND (none does, with what bounds it): a new read fails here
+ * until it is put in one.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -48,6 +55,26 @@ const EXEMPT: Record<string, string> = {
   'src/web/routes/human-inbox-takeover.ts': 'buildLetterDeliveryText only formats a letter for delivery; no model read',
 }
 
+/** The helpers every read goes through: they pass a cap on, they make no read of their own. */
+const READ_HELPERS = ['src/core/fast-model-call.ts', 'src/core/org/thread-audit-call.ts']
+/** Files whose reads a write or an answer waits on: each carries a cap, so its caller's deadline cuts it. */
+const WAITED_ON = [
+  'src/core/org/card-whole.ts', // the whole-card read, before a card that asks him is written
+  'src/core/org/done-has-result.ts', // the Done check's read (it opts out: outlivesCaller)
+  'src/core/org/thread-seen-check.ts', // a known mark or a close waits on it
+  'src/core/same-ask-meaning.ts', // the same-ask read, before a card that asks him is written
+]
+/** Files whose reads nothing waits on past their own bound, and what that bound is. */
+const BACKGROUND: Record<string, string> = {
+  'src/core/org/thread-audit.ts': 'the thread check, on its own clock or soon after a change',
+  'src/core/org/thread-audit-meaning.ts': 'the thread check\'s meaning pass',
+  'src/core/org/thread-audit-merge.ts': 'the thread check\'s merge read',
+  'src/core/org/thread-answered-check.ts': 'started at the turn\'s end, never awaited by it',
+  'src/core/org/thread-join-check.ts': 'started beside a filed message, never awaited by it',
+  'src/core/org/thread-for-now.ts': 'races its own timer (judgeMs) at the turn\'s end',
+  'src/core/org/thread-one-matter-check.ts': 'held by its own deadline (withDeadline)',
+}
+
 function routeFiles(dir = 'src/web'): string[] {
   return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
     const rel = `${dir}/${e.name}`
@@ -66,8 +93,17 @@ describe('a route that waits on a card read runs under its caller\'s deadline', 
   it('the executor sends its own deadline on every call, and the reads honour it', () => {
     expect(code('src/ops/executor.ts')).toMatch(/\.\.\.answerByHeader\(Date\.now\(\) \+ timeoutMs\)/)
     const fast = code('src/core/fast-model-call.ts')
-    expect(fast).toMatch(/const budget = c\.outlivesCaller \? channel : fitToCaller\(channel\);\s*if \(budget === null\) throw new FastCallTimeoutError\(\);/)
-    expect(code('src/core/org/thread-audit-call.ts')).toMatch(/const cap = fitToCaller\(c\.capMs \?\? Infinity\);\s*if \(cap === null\)/)
+    expect(fast).toMatch(/const budget = c\.capMs && !c\.outlivesCaller \? fitToCaller\(channel\) : channel;\s*if \(budget === null\) throw new FastCallTimeoutError\(\);/)
+    expect(code('src/core/org/thread-audit-call.ts')).toMatch(/const cap = c\.capMs \? fitToCaller\(c\.capMs\) : Infinity;\s*if \(cap === null\)/)
+  })
+
+  it('every read is one something waits on (capped) or background work (no cap), never a mix', () => {
+    const calls = (rel: string) => [...code(rel).matchAll(/\b(?:callFastModel\(\{|auditRead\(')[\s\S]{0,400}?\}\)/g)].map((m) => m[0])
+    const makers = routeFiles('src').filter((f) => !READ_HELPERS.includes(f) && calls(f).length > 0).sort()
+    expect(makers, 'a new model read: give it a capMs and list its file in WAITED_ON when a write or an answer waits on it, else list it in BACKGROUND with what bounds it')
+      .toEqual([...WAITED_ON, ...Object.keys(BACKGROUND)].sort())
+    for (const f of WAITED_ON) for (const c of calls(f)) expect(c, `${f}: a read something waits on carries a cap`).toMatch(/\bcapMs\b/)
+    for (const f of Object.keys(BACKGROUND)) for (const c of calls(f)) expect(c, `${f}: a capped read is cut to its caller; move the file to WAITED_ON`).not.toMatch(/\bcapMs\b/)
   })
 
   it('only the Done check\'s read outlives its caller', () => {

@@ -48,8 +48,9 @@ export async function auditRead(read: AuditRead, c: { system: string; input: str
     if (ambientTestRun() || backgroundAiDisabled()) return { text: null, called: false, ms: 0 };
   }
   const { callFastModel, fitToCaller } = await import('../fast-model-call.js');
-  // A read never outlasts its caller (fitToCaller): with no time left for an answer it makes no call.
-  const cap = fitToCaller(c.capMs ?? Infinity);
+  // A read a write waits on (it carries a cap) never outlasts its caller (fitToCaller): with no time
+  // left for an answer it makes no call. A read with no cap is background work and keeps its budget.
+  const cap = c.capMs ? fitToCaller(c.capMs) : Infinity;
   if (cap === null) {
     log.task.debug('thread audit: no time left before the caller stops waiting, the check goes on without the read', { taskId: c.taskId, read });
     return { text: null, called: false, ms: 0 };

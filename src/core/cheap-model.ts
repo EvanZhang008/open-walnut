@@ -129,17 +129,46 @@ export function directFastRoute(config: Config): { provider: string; model: stri
  * background call before its CLI answer.
  */
 export const DIRECT_ROUTE_RETRY_MS = 5 * 60_000;
+/** This many direct calls in a row out of their own time, and the route is left alone too: one slow
+ *  answer says nothing, a route that hangs costs every read its whole budget. */
+export const DIRECT_TIMEOUTS_TO_SKIP = 2;
 /** The direct route's last failure: one provider name and a time, never more. */
 let directFailed: { provider: string; at: number } | undefined;
+let directTimeouts = 0;
 
-/** A call on `provider`'s direct route failed for a reason other than its own timeout. */
+/**
+ * A direct call's failure that says the ROUTE does not work here: no credentials, a provider not
+ * set up, no way to reach it, a refused login. An answer of the API itself (a throttle, an
+ * overload, a request it refused: any status but 401 and 403) is that one call's, and the route
+ * stays: leaving it for minutes over one 429 sent every read back to the slow CLI.
+ */
+export function directRouteBroken(err: unknown): boolean {
+  const status = (err as { status?: unknown } | null | undefined)?.status;
+  return typeof status !== 'number' || status === 401 || status === 403;
+}
+
+/** A call on `provider`'s direct route failed in a way that says the route is broken (directRouteBroken). */
 export function noteDirectRouteFailed(provider: string, now = Date.now()): void {
+  directTimeouts = 0;
   directFailed = { provider, at: now };
+}
+
+/** A direct call ran out of its own time; true when that made the route skipped (DIRECT_TIMEOUTS_TO_SKIP in a row). */
+export function noteDirectRouteTimedOut(provider: string, now = Date.now()): boolean {
+  if (++directTimeouts < DIRECT_TIMEOUTS_TO_SKIP) return false;
+  noteDirectRouteFailed(provider, now);
+  return true;
+}
+
+/** A direct call answered: its timeouts so far were not a hanging route. */
+export function noteDirectRouteAnswered(): void {
+  directTimeouts = 0;
 }
 
 /** Test seam: forget the direct route's last failure. */
 export function resetDirectRouteMemory(): void {
   directFailed = undefined;
+  directTimeouts = 0;
 }
 
 /**

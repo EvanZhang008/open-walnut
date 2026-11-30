@@ -1,9 +1,11 @@
 /**
- * A fast-model read never outlasts its caller (src/core/fast-model-call.ts fitToCaller,
- * src/lib/answer-by.ts): inside a request that says when its caller stops waiting, the read's budget
- * is cut to what is left less ANSWER_RETURN_MS; with less than MIN_READ_MS left it throws its
- * timeout at once; a read built to outlive its request (outlivesCaller, the Done check's) keeps its
- * own cap; the thread check's reads (auditRead) answer null with no call when no time is left.
+ * A fast-model read something waits on (it carries a cap) never outlasts its caller
+ * (src/core/fast-model-call.ts fitToCaller, src/lib/answer-by.ts): inside a request that says when
+ * its caller stops waiting, the read's budget is cut to what is left less ANSWER_RETURN_MS; with
+ * less than MIN_READ_MS left it throws its timeout at once; a read built to outlive its request
+ * (outlivesCaller, the Done check's) keeps its own cap; a read with no cap is background work and
+ * keeps its budget whichever request started it; the thread check's capped reads (auditRead)
+ * answer null with no call when no time is left.
  * Fake: sendMessage, getConfig. Real: the budgets and the deadline scope.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -69,9 +71,18 @@ describe('callFastModel under its caller\'s deadline', () => {
   });
 
   it('throws its timeout at once, with no call, when less than MIN_READ_MS is left', async () => {
-    await expect(withAnswerBy(Date.now() + ANSWER_RETURN_MS + 500, () => callFastModel({ system: 's', input: 'i', source: 'thread-audit', directMs: 8_000 })))
+    await expect(withAnswerBy(Date.now() + ANSWER_RETURN_MS + 500, () => callFastModel({ system: 's', input: 'i', source: 'thread-audit', directMs: 8_000, capMs: 8_000 })))
       .rejects.toBeInstanceOf(FastCallTimeoutError);
     expect(sendMessageMock).not.toHaveBeenCalled();
+  });
+
+  it('a read with no cap is background work: started inside a request, it keeps its whole budget', async () => {
+    // 2026-11-30 review: a thread check or a join check started beside a write, while the write's
+    // handler still ran, was cut to the caller's last seconds or skipped, and that work was lost.
+    sendMessageMock.mockResolvedValue(text('ok'));
+    const out = await withAnswerBy(Date.now() + ANSWER_RETURN_MS + 500, () => callFastModel({ system: 's', input: 'i', source: 'thread-audit', directMs: 30_000 }));
+    expect(out.text).toBe('ok');
+    expect(timers).toContain(30_000);
   });
 
   it('outlivesCaller keeps its own cap inside a live scope', async () => {
@@ -100,5 +111,12 @@ describe('auditRead under its caller\'s deadline', () => {
     const none = await withAnswerBy(Date.now() + ANSWER_RETURN_MS + 500, () => auditRead('whole', { system: 's', input: 'i', taskId: 't', capMs: 8_000 }));
     expect(none).toEqual({ text: null, called: false, ms: 0 });
     expect(calls).toBe(1);
+  });
+
+  it('a read with no cap is made whatever is left of the request that started it', async () => {
+    setAuditReadOverride('judge', async () => 'NONE');
+    const r = await withAnswerBy(Date.now() + ANSWER_RETURN_MS + 500, () => auditRead('judge', { system: 's', input: 'i', taskId: 't' }));
+    expect(r).toMatchObject({ text: 'NONE', called: true });
+    setAuditReadOverride('judge', null);
   });
 });

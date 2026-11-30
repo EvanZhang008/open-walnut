@@ -5,14 +5,18 @@
  * (fastCallBudgetMs), `purpose: 'background'`, its usage recorded under the caller's `source`.
  * When the main provider is the Claude Code CLI and a direct API route exists (fastCallRoute), the
  * call takes that route instead of spawning `claude -p` (5 to 9 s before any answer); a direct call
- * that fails for another reason than its own timeout goes on through the CLI with the time left.
+ * that fails or runs out of its own time goes on through the CLI when enough time is left for one
+ * (CLI_FALLBACK_MIN_MS), and a route that is broken or keeps hanging is left alone for some minutes.
  * It is never called under a test run or while the machine policy turns background AI off
  * (backgroundAiDisabled): it throws, and the caller keeps its cheap path. A timeout throws too
  * (fastCallText). Returns the answer's text and how long the call took.
- * A read never outlasts its caller: inside a request that says when its caller stops waiting
- * (lib/answer-by.ts, the op executor sends it on every call), the budget is cut to what is left of
- * it less the way back, and with almost nothing left the read throws its timeout at once
- * (fitToCaller). Only a read built to outlive its request opts out (`outlivesCaller`).
+ * A read something waits on never outlasts its caller: such a read carries a cap (`capMs`), and
+ * inside a request that says when its caller stops waiting (lib/answer-by.ts, the op executor sends
+ * it on every call) its budget is cut to what is left of that less the way back; with almost
+ * nothing left it throws its timeout at once (fitToCaller). A read with no cap is background work
+ * nothing waits on (the thread check, a join check started beside a write): it keeps its budget
+ * whichever request it was started in. A capped read built to outlive its request opts out
+ * (`outlivesCaller`).
  */
 import { ambientAnswerBy } from '../lib/answer-by.js';
 import type { UsageSource } from './usage/types.js';
@@ -28,7 +32,8 @@ export interface FastModelCall {
   /** Room for the model's own thinking before its answer (a 5-token cap answered nothing). */
   maxTokens?: number;
   /** A hard cap on every channel, a CLI or a local model included: a check a write waits on
-   *  (same-ask-meaning.ts) gives up rather than hold the write for a minute. */
+   *  (same-ask-meaning.ts) gives up rather than hold the write for a minute. It also marks the read
+   *  as one its caller waits on, so the caller's own deadline cuts it too (fitToCaller). */
   capMs?: number;
   /** The read is built to run past the request it starts in (the Done check's, told at the turn's
    *  end: done-has-result.ts): no caller's deadline cuts it. */
@@ -39,6 +44,12 @@ export interface FastModelCall {
 export const ANSWER_RETURN_MS = 1_500;
 /** Below this much time left, a read starts nothing: no answer could come back from it. */
 export const MIN_READ_MS = 1_000;
+/** Below this much time left, a failed direct call does not go on through the CLI: a `claude -p`
+ *  turn is a process spawn, 5 s at best before any answer (cheap-model.ts fastCallBudgetMs). */
+export const CLI_FALLBACK_MIN_MS = 5_000;
+/** A direct call that ran out of less than this was cut short by its caller or its cap: its
+ *  timeout says nothing about the route. */
+export const FAIR_DIRECT_TRY_MS = 5_000;
 
 /**
  * `budget` cut to what the caller of this request still waits, less ANSWER_RETURN_MS; `budget`
@@ -53,13 +64,13 @@ export function fitToCaller(budget: number, now = Date.now()): number | null {
 
 export async function callFastModel(c: FastModelCall): Promise<{ text: string; ms: number }> {
   const [{ ambientTestRun }, cheap] = await Promise.all([import('./test-run.js'), import('./cheap-model.js')]);
-  const { backgroundAiDisabled, fastModelFor, fastCallBudgetMs, fastCallText, fastCallRoute, noteDirectRouteFailed, FastCallTimeoutError } = cheap;
+  const { backgroundAiDisabled, fastModelFor, fastCallBudgetMs, fastCallText, fastCallRoute, directRouteBroken, noteDirectRouteFailed, noteDirectRouteTimedOut, noteDirectRouteAnswered, FastCallTimeoutError } = cheap;
   if (ambientTestRun() || backgroundAiDisabled()) throw new Error('the fast model is not available here');
   const [{ sendMessage }, { getConfig }] = await Promise.all([import('../model/model.js'), import('./config-manager.js')]);
   const config = await getConfig();
   const model = fastModelFor(config);
   const channel = Math.min(fastCallBudgetMs(config, c.directMs), c.capMs ?? Infinity);
-  const budget = c.outlivesCaller ? channel : fitToCaller(channel);
+  const budget = c.capMs && !c.outlivesCaller ? fitToCaller(channel) : channel;
   if (budget === null) throw new FastCallTimeoutError();
   const started = Date.now();
   const attempt = async (ms: number, route?: { provider: string; model: string }): Promise<string> => {
@@ -80,18 +91,26 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
   };
   const direct = fastCallRoute(config);
   if (!direct) return { text: await attempt(budget), ms: Date.now() - started };
+  const directMs = Math.min(budget, fastCallBudgetMs(config, c.directMs, direct.provider));
   try {
-    return { text: await attempt(Math.min(budget, fastCallBudgetMs(config, c.directMs, direct.provider)), direct), ms: Date.now() - started };
+    const text = await attempt(directMs, direct);
+    noteDirectRouteAnswered();
+    return { text, ms: Date.now() - started };
   } catch (err) {
-    // Out of its own time: the CLI could not answer in what is left either.
-    if (err instanceof FastCallTimeoutError) throw err;
-    noteDirectRouteFailed(direct.provider);
-    const { log } = await import('../logging/index.js');
-    log.task.info('fast model: the direct route failed, this call and the next minutes ride the CLI', {
-      source: c.source, provider: direct.provider, error: err instanceof Error ? err.message : String(err),
-    });
+    const timedOut = err instanceof FastCallTimeoutError;
+    // What the failure says about the route: broken (no credentials, not set up), hanging (out of a
+    // fair budget, twice in a row), or nothing (the API's own refusal of this one call, a cut-short try).
+    const skipped = timedOut
+      ? directMs >= FAIR_DIRECT_TRY_MS && noteDirectRouteTimedOut(direct.provider)
+      : directRouteBroken(err) && (noteDirectRouteFailed(direct.provider), true);
     const left = budget - (Date.now() - started);
-    if (left < MIN_READ_MS) throw new FastCallTimeoutError(budget);
+    const { log } = await import('../logging/index.js');
+    log.task.info('fast model: the direct route gave no answer', {
+      source: c.source, provider: direct.provider, timedOut, routeSkipped: skipped, leftMs: left,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    // The CLI only with time for one of its turns; else the direct call's own failure stands.
+    if (left < CLI_FALLBACK_MIN_MS) throw err;
     return { text: await attempt(left), ms: Date.now() - started };
   }
 }

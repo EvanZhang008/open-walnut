@@ -4,11 +4,14 @@
  *     never a `claude -p` spawn;
  *   - the direct call failing (no credentials) goes on through the CLI with the time left, and the
  *     next calls skip the direct route for DIRECT_ROUTE_RETRY_MS;
- *   - the direct call running out of its own time throws (no CLI after it);
+ *   - the API's own refusal of one call (a throttle) goes on through the CLI too, and the route stays;
+ *   - the direct call running out of its own time goes on through the CLI when time for a CLI turn
+ *     is left, else throws; two such timeouts in a row of a fair budget leave the route alone, a
+ *     cut-short one or one before an answer never does;
  *   - a CLI-only setup, a direct-API main provider and a local model server are unchanged.
  * Fake: sendMessage, getConfig. Real: the routing and budgets.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 const sendMessageMock = vi.fn();
 vi.mock('../../src/model/model.js', () => ({
@@ -24,15 +27,26 @@ vi.mock('../../src/core/cheap-model.js', async (orig) => ({
   backgroundAiDisabled: () => false,
 }));
 
-import { callFastModel } from '../../src/core/fast-model-call.js';
-import { DIRECT_ROUTE_RETRY_MS, FastCallTimeoutError, directFastRoute, fastCallRoute, noteDirectRouteFailed, resetDirectRouteMemory } from '../../src/core/cheap-model.js';
+import { callFastModel, CLI_FALLBACK_MIN_MS, FAIR_DIRECT_TRY_MS } from '../../src/core/fast-model-call.js';
+import { DIRECT_ROUTE_RETRY_MS, DIRECT_TIMEOUTS_TO_SKIP, FastCallTimeoutError, directFastRoute, directRouteBroken, fastCallRoute, noteDirectRouteFailed, resetDirectRouteMemory } from '../../src/core/cheap-model.js';
 import type { Config } from '../../src/core/types.js';
 
 const text = (t: string) => ({ content: [{ type: 'text', text: t }], stopReason: 'end_turn' });
 const call = () => callFastModel({ system: 's', input: 'i', source: 'thread-audit', directMs: 4_000, capMs: 6_000 });
 const providerOf = (n: number) => (sendMessageMock.mock.calls[n]![0] as { config: { provider?: string } }).config.provider;
+/** A background read with no cap: 20 s on the direct route, a minute on the CLI. */
+const uncapped = () => callFastModel({ system: 's', input: 'i', source: 'thread-audit', directMs: 20_000 });
+const timedOut = { content: [], aborted: true };
+const routeOn = () => fastCallRoute(config as unknown as Config)?.provider === 'bedrock';
+/** The clock moved on by this much, so a call that "took" time needs no real wait. */
+let skew = 0;
+let clock: { mockRestore: () => void } | undefined;
+afterEach(() => { clock?.mockRestore(); });
 
 beforeEach(() => {
+  skew = 0;
+  const realNow = Date.now.bind(Date);
+  clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
   sendMessageMock.mockReset();
   resetDirectRouteMemory();
   config.agent = { main_provider: 'claude_cli' };
@@ -72,11 +86,72 @@ describe('callFastModel takes the direct route when the CLI is the main provider
     expect(fastCallRoute(config as unknown as Config, now)?.provider).toBe('bedrock');
   });
 
-  it('a direct call out of its own time throws, with no CLI attempt after it', async () => {
-    sendMessageMock.mockResolvedValue({ content: [], aborted: true });
+  it('the API\'s own refusal of one call goes on through the CLI, and the route stays', async () => {
+    sendMessageMock.mockRejectedValueOnce(Object.assign(new Error('throttled'), { status: 429 })).mockResolvedValue(text('NONE'));
+    expect((await call()).text).toBe('NONE');
+    expect(providerOf(0)).toBe('bedrock');
+    expect(providerOf(1)).toBeUndefined();
+    expect(routeOn()).toBe(true);
+  });
+
+  it('only a failure that says the route does not work here is remembered', () => {
+    expect(directRouteBroken(new Error('Could not load credentials from any providers'))).toBe(true);
+    expect(directRouteBroken(Object.assign(new Error('forbidden'), { status: 403 }))).toBe(true);
+    expect(directRouteBroken(Object.assign(new Error('unauthorized'), { status: 401 }))).toBe(true);
+    for (const status of [400, 404, 429, 500, 503, 529]) expect(directRouteBroken(Object.assign(new Error('x'), { status }))).toBe(false);
+  });
+
+  it('a direct call out of its own time goes on through the CLI when time for a CLI turn is left', async () => {
+    sendMessageMock.mockImplementationOnce(async () => { skew += 20_000; return timedOut; }).mockResolvedValue(text('NONE'));
+    expect((await uncapped()).text).toBe('NONE');
+    expect(sendMessageMock).toHaveBeenCalledTimes(2);
+    expect(providerOf(0)).toBe('bedrock');
+    expect(providerOf(1)).toBeUndefined();
+    // One slow answer says nothing about the route.
+    expect(routeOn()).toBe(true);
+  });
+
+  it('a direct call out of its own time throws when no time for a CLI turn is left', async () => {
+    // The capped read: 4 s of its 6 s went to the direct call, under CLI_FALLBACK_MIN_MS is left.
+    expect(6_000 - 4_000).toBeLessThan(CLI_FALLBACK_MIN_MS);
+    sendMessageMock.mockImplementation(async () => { skew += 4_000; return timedOut; });
     await expect(call()).rejects.toBeInstanceOf(FastCallTimeoutError);
     expect(sendMessageMock).toHaveBeenCalledTimes(1);
-    expect(fastCallRoute(config as unknown as Config)?.provider).toBe('bedrock');
+  });
+
+  it('timeouts in a row of a fair budget leave the route alone; the next call rides the CLI only', async () => {
+    sendMessageMock.mockImplementation(async (m: { config: { provider?: string } }) => {
+      if (m.config.provider) { skew += 20_000; return timedOut; }
+      return text('NONE');
+    });
+    for (let i = 0; i < DIRECT_TIMEOUTS_TO_SKIP; i += 1) {
+      expect(routeOn()).toBe(true);
+      await uncapped();
+    }
+    expect(routeOn()).toBe(false);
+    sendMessageMock.mockClear();
+    await uncapped();
+    expect(sendMessageMock).toHaveBeenCalledTimes(1);
+    expect(providerOf(0)).toBeUndefined();
+  });
+
+  it('an answer between two timeouts keeps the route', async () => {
+    const slow = async () => { skew += 20_000; return timedOut; };
+    sendMessageMock.mockImplementationOnce(slow).mockResolvedValueOnce(text('NONE'))   // times out, the CLI answers
+      .mockResolvedValueOnce(text('SAME: 1'))                                            // the direct route answers
+      .mockImplementationOnce(slow).mockResolvedValueOnce(text('NONE'));                 // times out again
+    await uncapped();
+    await uncapped();
+    await uncapped();
+    expect(routeOn()).toBe(true);
+  });
+
+  it('a timeout of a cut-short try says nothing about the route', async () => {
+    // The capped read's direct try is 4 s: under FAIR_DIRECT_TRY_MS, however often it runs out.
+    expect(4_000).toBeLessThan(FAIR_DIRECT_TRY_MS);
+    sendMessageMock.mockImplementation(async () => { skew += 4_000; return timedOut; });
+    for (let i = 0; i < DIRECT_TIMEOUTS_TO_SKIP + 1; i += 1) await expect(call()).rejects.toBeInstanceOf(FastCallTimeoutError);
+    expect(routeOn()).toBe(true);
   });
 });
 
