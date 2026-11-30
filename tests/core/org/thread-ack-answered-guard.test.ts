@@ -66,14 +66,19 @@ describe('every group has its place on each surface, in his words', () => {
   const read = (p: string) => fs.readFileSync(path.join(root, p), 'utf8')
 
   it('the web draws each group by the shared labels', () => {
-    expect(read('web/src/components/org/OrgThreadsByState.tsx')).toContain('THREAD_GROUP_LABELS[g]')
+    // groupLabel is THREAD_GROUP_LABELS but Done reading To review under threads_done_group.
+    expect(read('web/src/components/org/OrgThreadsByState.tsx')).toContain('groupLabel(g)')
+    expect(read('src/core/org/thread-groups.ts')).toMatch(/export function groupLabel[^\n]*\n[^\n]*THREAD_GROUP_LABELS\[g\]/)
     for (const g of THREAD_GROUPS) expect(THREAD_GROUP_LABELS[g], g).toBeTruthy()
   })
 
   it('the phone has the same groups, ids and words', () => {
     const model = read('ios-native/Walnut/Views/Org/OrgThreadModel.swift')
-    expect(model).toContain(`case ${THREAD_GROUPS.join(', ')}`)
-    for (const g of THREAD_GROUPS) expect(model, g).toContain(`case .${g}: return "${THREAD_GROUP_LABELS[g]}"`)
+    // `finished` (a done thread's own group) is the web's only: the phone groups by the stored
+    // state, where a done thread reads answered (tests/web/thread-folds-guard.test.ts).
+    const phone = THREAD_GROUPS.filter((g) => g !== 'finished')
+    expect(model).toContain(`case ${phone.join(', ')}`)
+    for (const g of phone) expect(model, g).toContain(`case .${g}: return "${THREAD_GROUP_LABELS[g]}"`)
     // Its folds' ids, in the server's order: tests/web/thread-folds-guard.test.ts.
   })
 })

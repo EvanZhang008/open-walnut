@@ -7,7 +7,7 @@
 import type { OrgThread } from '@/api/org-threads';
 
 /** The reason of a close Walnut made because nothing was left on the thread for him. */
-export const SETTLED_REASON = { chat: 'Answered in the chat' } as const;
+export const SETTLED_REASON = { chat: 'Answered in the chat', day: 'Done, a day passed' } as const;
 
 /** Who could have made a change on this node's threads: the node (its id and name) and the tasks the page knows. */
 export interface Writers { name: string; node?: string; tasks?: ReadonlyArray<{ id: string; title: string }> }
@@ -28,7 +28,7 @@ export function closedReason(t: Pick<OrgThread, 'closed' | 'movedTo' | 'mergedIn
   if (t.mergedInto) return `Merged into \u201c${t.mergedInto.title}\u201d by ${whoDid(t.mergedInto.by, w)}`;
   if (t.movedTo) return `Moved to ${t.movedTo.title}`;
   // Walnut closed it, nothing being left on it for him (src/core/org/thread-settle.ts).
-  if (c.settled === 'chat') return SETTLED_REASON.chat;
+  if (c.settled === 'chat' || c.settled === 'day') return SETTLED_REASON[c.settled];
   // A node's own close reads Closed: Acknowledged names only the group a card waits in (tests/web/thread-state-word-guard.test.ts).
   if (c.how === 'acked') return c.by === 'human' ? 'You acknowledged it' : `Closed by ${whoDid(c.by, w)}`;
   return c.by === 'human' ? 'You dropped it' : `Dropped by ${whoDid(c.by, w)}`;

@@ -88,7 +88,8 @@ related ones), `threads_one_id` (a hand-off keeps one thread id), `threads_remin
 and then in place of the question after every turn), `threads_audit` (a small model reads the open
 threads on a schedule and reports). `threads_auto_merge` (2026-11-29, its own switch too) lets the
 check merge a pair it read as one matter twice (below, under threads_audit). One more, measured
-alone the same way: `threads_done_has_result` (a Done card holds something for him; below).
+alone the same way: `threads_done_has_result` (a Done card holds something for him; below), and
+`threads_done_group` (finished threads in their own folded group; below, under threads_close_settled).
 `threads_one_matter` (2026-11-30, its own switch too): the reply that answers his message joins it
 to the thread of its subject (below).
 `threads_card_whole` (2026-11-30, its own switch too): a card that asks him carries what it names,
@@ -524,6 +525,29 @@ that meets all four is no longer refused for want of his reaction (`closeSettles
 `tests/core/org/thread-settle.test.ts`, `tests/core/org/thread-settle-ratchet.test.ts` (every path
 that closes a thread or marks it known without his reaction is listed), `tests/core/org/thread-settle-release.test.ts`,
 `tests/e2e/thread-settle.test.ts`.
+
+**Two kinds of finished thread** (2026-11-30, the user, paraphrased: one still needs him to review
+or verify the result, the other only tells him it is finished, matters less, belongs in a group
+folded by default, and should be acknowledged by itself after about a day;
+`src/core/org/thread-done-kind.ts`). The node's line names which: `answered` (the result is in and
+he has something to read or verify) and `done` (finished, nothing for him to look at). A `done`
+line on his own request records `doneAt` on the thread, which stays answered on disk (no new state
+an older release would not know; it keeps the field unread). Such a thread, while nothing came to
+it since, is the finished kind: its own group (`finished` in `thread-groups.ts`), never in
+`FOR_HIM_GROUPS`, so no count, badge or Needs you anywhere holds it; and it closes a day after its
+newest answer (`DONE_DAY_MS`, `thread-settle.ts` `doneDayFile`), checked on the overdue reminder's
+pass (`thread-recheck.ts`, `thread-settle-run.ts` `closeDoneDays`), as `closed.settled: "day"`,
+"Done, a day passed" on its row. His message in it, or a newer answer, makes it the ordinary kind
+again and its day counts from that answer. An `answered` thread never closes by a clock. All of
+that is this switch. How it looks is a second switch of its own, `threads_done_group`
+(`ownSwitchOnly`, like `threads_auto_merge`): on, the finished threads are drawn in a Done group
+folded by default above Closed (its fold kept with `usePageView`, `org` `threads.showDone`), and
+the group the answered ones keep reads "To review"; off, the finished threads are drawn inside Done
+with the answered ones, the list as it looks today (`drawnGroups`). The phone groups by the
+`/api/v1` state, so it draws a finished thread in Done with the answered ones; its counts come from
+the route's `shown_count`, which leaves it out. Tests:
+`tests/core/org/thread-done-kind.test.ts`, `tests/e2e/thread-done-kind.test.ts`,
+`tests/e2e/browser/thread-done-group.spec.ts`.
 
 ### threads_done_has_result
 

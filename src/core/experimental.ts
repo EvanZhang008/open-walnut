@@ -324,9 +324,17 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_close_settled',
     name: 'Threads with nothing left for you close',
-    description: 'A thread of yours closes by itself, reading "Answered in the chat", once its answer was the chat reply to your own message while you were there and you wrote again in that chat since, nothing on it waits on you (no decision, no question, no reply of yours unanswered, no work still running) and you do not watch or snooze it. An answer that came any other way (a summary written later, a team\'s result, an answer while you were away) still waits for you. Off: every thread waits for your click, as before.',
-    summary: 'A thread whose answer you plainly read in the chat, and moved on from, closes by itself.',
+    description: 'A thread of yours closes by itself, reading "Answered in the chat", once its answer was the chat reply to your own message while you were there and you wrote again in that chat since, nothing on it waits on you (no decision, no question, no reply of yours unanswered, no work still running) and you do not watch or snooze it. An answer that came any other way (a summary written later, a team\'s result, an answer while you were away) still waits for you. A thread its agent marked done (finished, nothing for you to review) stops counting as waiting for you, and closes by itself a day after its newest answer, reading "Done, a day passed". Off: every thread waits for your click, as before.',
+    summary: 'A thread you plainly read and moved on from closes by itself; a done one closes a day later.',
     default: false,
+  },
+  {
+    id: 'threads_done_group',
+    name: 'Done threads in a folded group',
+    description: 'With "Threads with nothing left for you close" on, a thread its agent marked done (nothing for you to review) leaves the main list for a Done group of its own, folded until you open it, above Closed; a thread whose result you still have to review reads "To review". Off: a done thread stays in the main list, as before, until it closes. "Every experiment on" does not turn this on: it changes how your Threads look, so it keeps its own switch.',
+    summary: 'Done threads move to a folded Done group; results to look at read To review.',
+    default: false,
+    ownSwitchOnly: true,
   },
   {
     id: 'threads_dup_record',

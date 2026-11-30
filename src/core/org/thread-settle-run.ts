@@ -10,7 +10,7 @@
  * Each close is logged with its node and count. Nothing runs on a replica, which keeps no Threads.
  */
 import { log } from '../../logging/index.js';
-import { settleFile, settleOn, setSettle, type SettleOpts } from './thread-settle.js';
+import { doneDayFile, settleFile, settleOn, setSettle, type SettleOpts } from './thread-settle.js';
 import type { EndedTask } from './thread-ended.js';
 import type { ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
@@ -25,14 +25,14 @@ async function tasksNow(): Promise<ReadonlyMap<string, EndedTask>> {
 }
 
 /** One node's settled threads closed (but `except`); their ids. A read first: no write when none settles. Never throws. */
-export async function settleNode(taskId: string, why: 'turn' | 'start' | 'switch', except?: ReadonlySet<string>, tasks?: ReadonlyMap<string, EndedTask>): Promise<string[]> {
+export async function settleNode(taskId: string, why: 'turn' | 'start' | 'switch', except?: ReadonlySet<string>, tasks?: ReadonlyMap<string, EndedTask>, upTo?: string): Promise<string[]> {
   try {
     const { isFollower } = await import('../server-role.js');
     if (isFollower()) return [];
     const store = await import('./threads-store.js');
     const read = await store.readThreads(taskId);
     const known = tasks ?? await tasksNow();
-    const opts = (): SettleOpts & { except?: ReadonlySet<string> } => ({ now: Date.now(), tasks: known, ...(except ? { except } : {}) });
+    const opts = (): SettleOpts & { except?: ReadonlySet<string> } => ({ now: Date.now(), tasks: known, ...(except ? { except } : {}), ...(upTo ? { upTo } : {}) });
     if (!settleFile(read, opts()).closed.length) return [];
     const closed = await store.writeThreadsFor(taskId, (cur) => {
       const r = settleFile(cur, opts());
@@ -89,9 +89,32 @@ export async function settleAtTurnEnd(task: Pick<Task, 'id' | 'org_role'> & { th
     const { cardsWritten } = await import('../sessions/status-thread-carded.js');
     await cardsWritten(sessionId, CARDS_WAIT_MS);
     const except = new Set([...touchedSince(before, since), ...touchedSince(await store.readThreads(task.id), since)]);
-    await settleNode(task.id, 'turn', except);
+    // Only his words up to this turn's end: a message sent since starts the next turn, settled at its end.
+    await settleNode(task.id, 'turn', except, undefined, end);
   } catch (err) {
     log.task.warn('org threads: settled threads not read at the turn end', { taskId: task.id, sessionId, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/**
+ * The done threads of node `taskId` a day after their newest answer close (thread-settle.ts
+ * doneDayFile), checked on the overdue reminder's pass over the nodes (thread-recheck.ts), never a
+ * timer per thread. `file`: the node's threads as that pass read them: no write when none is due.
+ * Never throws.
+ */
+export async function closeDoneDays(taskId: string, file: ThreadsFile, now: number): Promise<string[]> {
+  try {
+    if (!(await settleOn()) || !doneDayFile(file, now).closed.length) return [];
+    const store = await import('./threads-store.js');
+    const closed = await store.writeThreadsFor(taskId, (cur) => {
+      const r = doneDayFile(cur, now);
+      return { file: r.file, out: r.closed, ...(r.closed.length ? { changed: { kind: 'swept' as const } } : {}) };
+    });
+    if (closed.length) log.task.info('org threads: done threads closed a day after their answer', { taskId, closed: closed.length, threads: closed });
+    return closed;
+  } catch (err) {
+    log.task.warn('org threads: done threads not closed', { taskId, error: err instanceof Error ? err.message : String(err) });
+    return [];
   }
 }
 

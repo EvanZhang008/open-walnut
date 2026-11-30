@@ -43,8 +43,9 @@ describe('a card says the group it is drawn in', () => {
       expect(badge.dot === GROUP_DOT.needs, name).toBe(g === 'needs')
       seen.add(g)
     }
-    // The shapes reach every group, so the check covers every word.
-    expect([...seen].sort()).toEqual([...THREAD_GROUPS].sort())
+    // The shapes reach every group, so the check covers every word; `finished` only with
+    // threads_close_settled on (tests/core/org/thread-done-kind.test.ts).
+    expect([...seen].sort()).toEqual(THREAD_GROUPS.filter((g) => g !== 'finished').sort())
   })
 
   it('the group a card says is the group groupThreads draws it under', () => {

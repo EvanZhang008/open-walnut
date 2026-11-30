@@ -31,6 +31,8 @@ import { THREAD_TITLE_MAX, type OrgThread, type ThreadPatch, type ThreadsFile } 
 import type { OwnThreadOpen, OwnThreadWrite } from '../org/threads-store.js';
 import { exchangesOf, hasThreadNews } from '../org/thread-view.js';
 import { ackHoldsResult, lineMay } from '../org/thread-known.js';
+import { settleNow } from '../org/thread-settle.js';
+import { doneKind } from '../org/thread-done-kind.js';
 import { lastUserAt, linesNow, reactedSince } from '../org/threads-model.js';
 import { oneCardNow } from '../org/one-card.js';
 import { linesAreCards, threadsKeptNow } from '../org/threads-kept.js';
@@ -371,7 +373,10 @@ export function patchForLine(t: OrgThread, line: StatusThreadLine): ThreadPatch 
   if (line.state === 'done') {
     // A subject the task opened itself ends closed; his own request is answered, and he closes it.
     if (nodeOpened(t)) return { close: 'dropped', ...(reply ? { reply } : {}) };
-    return same(t, 'answered', reply) ? null : { state: 'answered', ...(reply ? { reply } : {}) };
+    // threads_close_settled: it is the finished kind, nothing for him to review (org/thread-done-kind.ts).
+    const done = settleNow() && !doneKind(t) ? { line_done: true as const } : {};
+    if (same(t, 'answered', reply)) return Object.keys(done).length ? done : null;
+    return { state: 'answered', ...(reply ? { reply } : {}), ...done };
   }
   let state = TARGET[line.state];
   // An answer he has not read yet keeps the thread in his sight (2026-10-31, the user: "I have not

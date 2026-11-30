@@ -11,11 +11,14 @@
 import { changedForHimAt, listedForHim, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck } from './thread-known.js';
+import { doneGroupShown, doneKind, doneKindCounts } from './thread-done-kind.js';
 
 // The web reads a thread he acknowledged at work (isKnown) through this module (@open-walnut/thread-groups), the one it groups by.
 // It reads which items a thread holds here too (thread-holds.ts), the server's rule for the same.
 export { HELD_BY_THREAD, holderOf, type HoldingThread } from './thread-holds.js';
 export { ACK_DECIDING_LINE, ackCardLine, backFromKnown, inAcknowledged, isKnown, placedSinceAck, type AckPlaced, type AckWaits } from './thread-known.js';
+// The finished kind's rule and the reader of its switches, for the web through this module too (thread-done-kind.ts).
+export { DONE_DAY_MS, doneGroupShown, doneKind, doneKindCounts, setDoneKindRead } from './thread-done-kind.js';
 
 /**
  * The group a thread is drawn in, in his own words (2026-11-20, the user: "No Need you, Done,
@@ -30,16 +33,27 @@ export { ACK_DECIDING_LINE, ackCardLine, backFromKnown, inAcknowledged, isKnown,
  *             result he already read, or placed in Waiting from Acknowledged), or he snoozed it
  *   known     Acknowledged: he acknowledged it and the node's AI is deciding where it goes, at most
  *             KNOWN_CLOSE_MS before Walnut's rule places it (thread-known.ts)
+ *   finished  Done, folded: the node said done on it, nothing for him to review (thread-done-kind.ts,
+ *             only with threads_close_settled on; drawn inside Done unless threads_done_group is on:
+ *             drawnGroups)
  *   done      Closed: really over (acknowledged, dropped, moved on)
  *   archived  Archived: closed ARCHIVE_AFTER_MS ago or more
  * The ids are the wire's (GET /api/v1/thread-states, kept view choices), so older clients read them;
  * THREAD_GROUP_LABELS are the words he reads. `listed`: his view lists it now (listedForHim). Pure.
  */
-export type ThreadGroup = 'needs' | 'read' | 'working' | 'waiting' | 'known' | 'done' | 'archived';
-export const THREAD_GROUPS: readonly ThreadGroup[] = ['needs', 'read', 'working', 'waiting', 'known', 'done', 'archived'];
+export type ThreadGroup = 'needs' | 'read' | 'working' | 'waiting' | 'known' | 'finished' | 'done' | 'archived';
+export const THREAD_GROUPS: readonly ThreadGroup[] = ['needs', 'read', 'working', 'waiting', 'known', 'finished', 'done', 'archived'];
 export const THREAD_GROUP_LABELS: Record<ThreadGroup, string> = {
-  needs: USER_STATE_LABELS.needs, read: 'Done', working: USER_STATE_LABELS.working, waiting: 'Waiting', known: 'Acknowledged', done: 'Closed', archived: 'Archived',
+  needs: USER_STATE_LABELS.needs, read: 'Done', working: USER_STATE_LABELS.working, waiting: 'Waiting', known: 'Acknowledged', finished: 'Done', done: 'Closed', archived: 'Archived',
 };
+
+/** Done's word once the finished kind has a group of its own (threads_done_group): the result is his to review. */
+export const TO_REVIEW_LABEL = 'To review';
+
+/** The word a group's head and its cards' tag read now (THREAD_GROUP_LABELS, Done reading "To review" beside its own folded Done). */
+export function groupLabel(g: ThreadGroup): string {
+  return g === 'read' && doneGroupShown() ? TO_REVIEW_LABEL : THREAD_GROUP_LABELS[g];
+}
 
 /**
  * A closed thread is Archived a day after it closed (the server deletes it a week after,
@@ -67,7 +81,8 @@ export function threadGroupOf(t: GroupedThread, listed: boolean, now: number = D
   // Its decision is asked in a task: he answers it there, so it waits here (thread-task-ask.ts).
   if (t.askedIn && !t.askedIn.answered) return 'waiting';
   if (t.state === 'needs') return 'needs';
-  if (t.state === 'answered') return listed ? 'read' : 'waiting';
+  // The finished kind waits on nothing of his (thread-done-kind.ts): never counted.
+  if (t.state === 'answered') return !listed ? 'waiting' : doneKindCounts() && doneKind(t) ? 'finished' : 'read';
   if (inAcknowledged(t)) return 'known';
   if (isKnown(t)) return placedSinceAck(t)?.to === 'working' ? 'working' : 'waiting';
   if (t.state === 'pending') return 'waiting';
@@ -77,9 +92,19 @@ export function threadGroupOf(t: GroupedThread, listed: boolean, now: number = D
 /** Every thread in its group, each group in his Threads' order (newest change first). A watched thread is in its group as well as in Watching (thread-view.ts watchingOf). Pure. */
 export function groupThreads<T extends GroupedThread & { id: string; updatedAt: string }>(threads: readonly T[], now: number = Date.now()): Record<ThreadGroup, T[]> {
   const listed = new Set(listedForHim(threads, now));
-  const out: Record<ThreadGroup, T[]> = { needs: [], read: [], working: [], waiting: [], known: [], done: [], archived: [] };
+  const out: Record<ThreadGroup, T[]> = { needs: [], read: [], working: [], waiting: [], known: [], finished: [], done: [], archived: [] };
   for (const t of orderedForHim(threads)) out[threadGroupOf(t, listed.has(t), now)].push(t);
   return out;
+}
+
+/**
+ * The groups as his Threads draw them: the finished ones in a group of their own with
+ * threads_done_group on, else inside Done in its order (the list looks as it did; they still count
+ * for nothing). Pure but for the switch.
+ */
+export function drawnGroups<T extends { state: string; updatedAt: string }>(groups: Record<ThreadGroup, T[]>): Record<ThreadGroup, T[]> {
+  if (doneGroupShown() || !groups.finished.length) return groups;
+  return { ...groups, read: orderedForHim([...groups.read, ...groups.finished]), finished: [] };
 }
 
 /** What a task's own threads say: the group and its newest thread (a Board card's chip reads it). */
@@ -110,7 +135,7 @@ export const FOR_HIM_GROUPS: readonly ThreadGroup[] = ['needs', 'read'];
  * is the view you need: Needs you first, then Done, and the rest auto collapsed", no row of tabs).
  * Every group is in FOR_HIM_GROUPS or here (tests/web/thread-folds-guard.test.ts).
  */
-export const FOLDED_GROUPS: readonly ThreadGroup[] = ['working', 'waiting', 'known', 'done', 'archived'];
+export const FOLDED_GROUPS: readonly ThreadGroup[] = ['working', 'waiting', 'known', 'finished', 'done', 'archived'];
 
 type Counted = ViewThread & { id: string; state: string; updatedAt: string };
 

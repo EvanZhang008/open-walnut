@@ -16,6 +16,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { FOLDED_GROUPS, FOR_HIM_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
+import './done-kind-switch';
 
 /** Where a card stood: its group and its place in that group's list, and his last Acknowledge of it. */
 export interface ThreadPlace { group: ThreadGroup; index: number; title: string; acked?: string }

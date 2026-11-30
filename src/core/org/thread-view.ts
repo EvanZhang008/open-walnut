@@ -116,6 +116,8 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   /** When a status line last moved its state, and wrote its summary (threads-model.ts updateThread `line`). */
   lineState?: string;
   lineReplyAt?: string;
+  /** The node's status line said done on it: finished, nothing for him to review (thread-done-kind.ts). */
+  doneAt?: string;
 }
 
 /** Where a thread he acknowledged went, who placed it there (the node's AI or Walnut's rule) and why (thread-known.ts). */

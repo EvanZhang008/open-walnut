@@ -5,6 +5,7 @@
 import type { ActionItem } from '@open-walnut/user-status';
 import { orderedForHim, threadCountLabel } from '@open-walnut/thread-view';
 import { HELD_BY_THREAD, groupThreads, threadsForHim } from '@open-walnut/thread-groups';
+import './done-kind-switch';
 import type { OrgThread } from '@/api/org-threads';
 
 /** Where the top's Hide is kept (utils/view-memory.ts): one choice for every chat, kept over a reload and across devices. */

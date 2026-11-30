@@ -16,7 +16,7 @@ const WRITES = /closed: \{ (?:\.\.\.[A-Za-z.]+, )?how|known: \{ through|readAt: 
 
 /** File -> [how many such writes, why each may stand without the settled rule]. */
 const LISTED: Record<string, [number, string]> = {
-  'src/core/org/thread-settle.ts': [1, 'the settled rule itself: closed by Walnut with its reason'],
+  'src/core/org/thread-settle.ts': [1, 'the settled rule itself, and a done thread a day on: closed by Walnut with its reason'],
   'src/core/org/threads-model.ts': [7, 'his own reaction (recordReaction, preserveReaction, his known mark), a split-off source he reacted to (ackReaction), a node\'s close or known mark behind checkClose / knownThrough or the settled rule, and markSeen (the answers the settled rule found he read)'],
   'src/core/org/held-thread-model.ts': [3, 'a thread holding a letter or a Board choice: his own answer there, or the item it held is gone'],
   'src/core/org/thread-ended.ts': [1, 'pending threads only, out of his sight, whose work ended or that a newer card replaced: no answer of his unread'],
@@ -53,7 +53,7 @@ describe('every way a thread closes or reads as known without his reaction', () 
     expect(model).toMatch(/!closeSettles\(file, cur, at\)\) checkClose\(/)
     for (const rel of [...sources('src'), ...sources('web/src')]) {
       if (rel === 'src/core/org/thread-settle.ts') continue
-      expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/settled: 'chat'/)
+      expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/settled: (?:why|'chat'|'day')\b/)
     }
   })
 })

@@ -45,6 +45,8 @@ export interface OrgThread {
   reply?: string;
   /** When the node last wrote the summary (an older answer leaves the card: core/org/thread-view.ts supersededBySummary). */
   replyAt?: string;
+  /** The node's status line said done on it: finished, nothing for him to review (core/org/thread-done-kind.ts). */
+  doneAt?: string;
   /** Who wrote `reply` and from which session; none of them on an older summary (unknown). */
   reply_by?: string;
   reply_sid?: string;
@@ -58,7 +60,7 @@ export interface OrgThread {
   updatedAt: string;
   by?: string;
   /** `settled`: Walnut closed it, nothing being left on it for him (src/core/org/thread-settle.ts). */
-  closed?: { how: 'acked' | 'dropped'; at: string; by: string; settled?: 'chat' };
+  closed?: { how: 'acked' | 'dropped'; at: string; by: string; settled?: 'chat' | 'day' };
   /** Closed here because it moved to another node with its work (core/org/thread-follow.ts): the node it lives at now. */
   movedTo?: OrgThreadMove;
   /** It came from this node with its work. */

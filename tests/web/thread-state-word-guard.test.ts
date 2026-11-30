@@ -50,7 +50,7 @@ const RETIRED = /\b(Answered|To read|Known|Acknowledged)\b/;
 /** An "Acknowledged" a thread file may hold: the Acknowledged group's own label on the phone; and a closed row's reason, never a state (closed-reason.ts). */
 const ACK_ALLOWED = [/case \.known: return "Acknowledged"/g, /chat: 'Answered in the chat'/g];
 /** A "Done" a thread file may hold: the Done group's own label on the phone, the phone sheet's dismiss. */
-const DONE_ALLOWED = [/case \.read: return "Done"/g, /Button\("Done"\) \{ dismiss\(\) \}/g];
+const DONE_ALLOWED = [/case \.read: return "Done"/g, /Button\("Done"\) \{ dismiss\(\) \}/g, /day: 'Done, a day passed'/g];
 
 /** A word right after an opening quote, so a literal inside a Swift interpolation ("\\(x ? "Known" : y)") is seen too. */
 const quoted = (code: string, word: RegExp): string[] => [...code.matchAll(new RegExp(`['"\`](?:${word.source})\\b`, 'g'))].map((m) => m[0]);
@@ -86,8 +86,9 @@ describe('Threads show only his own group words', () => {
     ]) expect(rel).toContain(f);
   });
 
-  it('the groups are exactly Needs you, Done, Working, Waiting, Acknowledged, Closed and Archived', () => {
-    expect(THREAD_GROUPS.map((g) => THREAD_GROUP_LABELS[g])).toEqual(['Needs you', 'Done', 'Working', 'Waiting', 'Acknowledged', 'Closed', 'Archived']);
+  it('the groups are exactly Needs you, Done, Working, Waiting, Acknowledged, Done (the finished kind), Closed and Archived', () => {
+    // `finished` (thread-done-kind.ts): the node's done, folded under its own Done with threads_done_group on.
+    expect(THREAD_GROUPS.map((g) => THREAD_GROUP_LABELS[g])).toEqual(['Needs you', 'Done', 'Working', 'Waiting', 'Acknowledged', 'Done', 'Closed', 'Archived']);
   });
 
   it('no file that renders a thread has Answered, To read or Known in a string, nor Acknowledged but its group label', () => {
@@ -101,7 +102,7 @@ describe('Threads show only his own group words', () => {
     // Every card's word is its group's, whatever its state (web/src/components/org/thread-badge.ts,
     // guarded shape by shape in tests/web/thread-badge.test.ts), on the phone too.
     const web = stripComments(readFileSync(join(ROOT, 'web/src/components/org/thread-badge.ts'), 'utf8'));
-    expect(web).toMatch(/return \{ group, label: THREAD_GROUP_LABELS\[group\], dot: GROUP_DOT\[group\] \};/);
+    expect(web).toMatch(/return \{ group, label: groupLabel\(group\), dot: GROUP_DOT\[group\] \};/);
     const swift = stripComments(readFileSync(join(ROOT, 'ios-native/Walnut/Views/Org/OrgThreadModel.swift'), 'utf8'));
     expect(swift).toMatch(/static func stateLabel\(_ t: OrgThread, inView: Bool = true, now: Date = Date\(\)\) -> String \{\s*group\(t, inView: inView, now: now\)\.label\s*\}/);
   });

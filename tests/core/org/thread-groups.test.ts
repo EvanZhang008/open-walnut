@@ -38,9 +38,9 @@ const OLD_TO_NEW: Record<string, readonly ThreadGroup[]> = {
 }
 
 describe('the groups of his Threads', () => {
-  it('are exactly Needs you, Done, Working, Waiting, Acknowledged, Closed and Archived, in that order', () => {
-    expect(THREAD_GROUPS).toEqual(['needs', 'read', 'working', 'waiting', 'known', 'done', 'archived'])
-    expect(THREAD_GROUPS.map((g) => THREAD_GROUP_LABELS[g])).toEqual(['Needs you', 'Done', 'Working', 'Waiting', 'Acknowledged', 'Closed', 'Archived'])
+  it('are exactly Needs you, Done, Working, Waiting, Acknowledged, Done (the finished kind), Closed and Archived, in that order', () => {
+    expect(THREAD_GROUPS).toEqual(['needs', 'read', 'working', 'waiting', 'known', 'finished', 'done', 'archived'])
+    expect(THREAD_GROUPS.map((g) => THREAD_GROUP_LABELS[g])).toEqual(['Needs you', 'Done', 'Working', 'Waiting', 'Acknowledged', 'Done', 'Closed', 'Archived'])
     // Needs you and Done open, the rest folded below them, in that order.
     expect([...FOR_HIM_GROUPS, ...FOLDED_GROUPS]).toEqual(THREAD_GROUPS)
   })

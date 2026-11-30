@@ -242,6 +242,7 @@ export const GROUPS_ABOVE: Record<string, string> = {
   working: 'a folded group above gets its first card',
   waiting: 'a folded group above gets its first card',
   known: 'a folded group above gets its first card',
+  finished: 'a folded group above gets its first card',
   done: 'a folded group above gets its first card',
   archived: 'a folded group above gets its first card',
 }

@@ -88,7 +88,8 @@ import { closedReason, type Writers } from './closed-reason';
 import { MergedThreadRow } from './MergedThreadRow';
 import { Answer, CardWords, Words } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './thread-card-answer';
-import { FOLDED_GROUPS, THREAD_GROUPS, ackCardLine, backFromKnown, groupThreads, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
+import { FOLDED_GROUPS, THREAD_GROUPS, ackCardLine, backFromKnown, drawnGroups, groupThreads, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
+import { useDoneKindSwitches } from './done-kind-switch';
 import { TaskChips } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
 import { quietTitle, waitingOn, waitingWords } from '@/components/approvals/thread-approvals';
@@ -452,14 +453,21 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   const [folds, setFolds] = useState<{ node: string; opened: ReadonlySet<ThreadGroup> }>({ node: foldNode, opened: NO_FOLDS });
   // Another node shown in this same view: its folds start folded (and A, B, A folds A again).
   if (folds.node !== foldNode) setFolds({ node: foldNode, opened: NO_FOLDS });
-  const opened = folds.node === foldNode ? folds.opened : NO_FOLDS;
-  const openFold = useLeanCallback((g: ThreadGroup, open: boolean) => setFolds((f) => {
-    const was = f.node === foldNode ? f.opened : NO_FOLDS;
-    if (f.node === foldNode && was.has(g) === open) return f;
-    const next = new Set(was);
-    if (open) next.add(g); else next.delete(g);
-    return { node: foldNode, opened: next };
-  }), [foldNode]);
+  // The finished threads' own Done group (threads_done_group) keeps whether he opened it, folded at first.
+  const [doneOpen, setDoneOpen] = usePageView('org', 'threads.showDone', false, isBoolean);
+  const doneKinds = useDoneKindSwitches();
+  const shownFolds = folds.node === foldNode ? folds.opened : NO_FOLDS;
+  const opened = useMemo(() => (doneOpen ? new Set([...shownFolds, 'finished' as const]) : shownFolds), [doneOpen, shownFolds]);
+  const openFold = useLeanCallback((g: ThreadGroup, open: boolean) => {
+    if (g === 'finished') { setDoneOpen(open); return; }
+    setFolds((f) => {
+      const was = f.node === foldNode ? f.opened : NO_FOLDS;
+      if (f.node === foldNode && was.has(g) === open) return f;
+      const next = new Set(was);
+      if (open) next.add(g); else next.delete(g);
+      return { node: foldNode, opened: next };
+    });
+  }, [foldNode, setDoneOpen]);
   const all = state.threads;
   const needsFirst = useExperimental('top_thread');
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
@@ -500,7 +508,8 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
   // A chat message's thread line asked for one of these (thread-focus.ts): its section opens, and
   // it is brought into view and marked a moment.
   const rootRef = useRef<HTMLDivElement>(null);
-  const allGroups = useMemo(() => (byState ? groupThreads(all ?? [], clock) : null), [byState, all, clock]);
+  // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
+  const allGroups = useMemo(() => (byState ? drawnGroups(groupThreads(all ?? [], clock)) : null), [byState, all, clock, doneKinds.counts, doneKinds.group]);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   // While he reads, the cards hold their order and the one he reads its place (useThreadsHold.ts).
   const hold = useThreadsHold(rootRef, open, groups);

@@ -7,7 +7,8 @@
  * A thread state never outranks the card's own status either (a waiting thread does not hide a
  * Needs you), and a task with no open thread keeps its status. Pure.
  */
-import { THREAD_GROUP_LABELS, type TaskThreadState } from '@open-walnut/thread-groups';
+import { groupLabel, type TaskThreadState } from '@open-walnut/thread-groups';
+import '@/components/org/done-kind-switch';
 import type { KanbanStatus, KanbanTone } from './kanban-card-model';
 
 const TONE: Record<TaskThreadState['state'], KanbanTone> = { needs: 'red', read: 'red', working: 'green', waiting: 'grey' };
@@ -26,6 +27,6 @@ function ownRank(s: KanbanStatus): number {
 
 export function threadCardStatus(own: KanbanStatus, thread: TaskThreadState | undefined): KanbanStatus {
   if (!thread || FACT_KINDS.has(own.kind) || THREAD_RANK[thread.state] < ownRank(own)) return own;
-  const text = `${THREAD_GROUP_LABELS[thread.state]}: ${thread.title}`;
+  const text = `${groupLabel(thread.state)}: ${thread.title}`;
   return { text, tone: TONE[thread.state], kind: thread.state === 'read' ? 'to-read' : 'thread', tooltip: `${text}\nFrom its thread` };
 }

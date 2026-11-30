@@ -278,7 +278,8 @@ export interface ThreadClosed {
   settled?: ThreadSettled;
 }
 
-export type ThreadSettled = 'chat';
+/** `chat`: he read its answer in the chat and went on (thread-settle.ts); `day`: a done thread a day after its newest answer (thread-done-kind.ts). */
+export type ThreadSettled = 'chat' | 'day';
 
 /** He put the thread aside until `until` (the node may too); it comes back then, or on news. */
 export interface ThreadSnoozed {
@@ -363,6 +364,12 @@ export interface OrgThread {
    * from news by it). Absent on summaries written before 2026-11-23.
    */
   lineReplyAt?: string;
+  /**
+   * When a status line said done on his own request (thread-done-kind.ts): finished, nothing for him
+   * to review. It stays answered; any later write of its state or summary, or a word of his, ends
+   * it. Written only with threads_close_settled on; an older build keeps it unread.
+   */
+  doneAt?: string;
   /**
    * A title a status line gave this untitled thread that clearly repeats open thread `like`: held, not
    * written, until the node's next status answer says merge or names it again (sessions/status-thread-title.ts).
@@ -674,6 +681,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.askOwner && !(typeof next.askOwner === 'object' && isStr(next.askOwner.task) && next.askOwner.task && isStr(next.askOwner.at))) delete next.askOwner;
   if (next.ackedResult !== undefined && typeof next.ackedResult !== 'boolean') delete next.ackedResult;
   if (next.lineReplyAt !== undefined && !isStr(next.lineReplyAt)) delete next.lineReplyAt;
+  if (next.doneAt !== undefined && !(isStr(next.doneAt) && Number.isFinite(Date.parse(next.doneAt)))) delete next.doneAt;
   // A titled thread holds nothing (an older build titled it without clearing the hold: review).
   if (next.titleHeld !== undefined && (next.titled || !(typeof next.titleHeld === 'object' && isStr(next.titleHeld.title) && THREAD_ID_RE.test(String(next.titleHeld.like)) && isStr(next.titleHeld.at)))) delete next.titleHeld;
   for (const k of ['ackedAt', 'ackDone'] as const) if (next[k] !== undefined && !(isStr(next[k]) && Number.isFinite(Date.parse(next[k]!)))) delete next[k];
@@ -1137,6 +1145,8 @@ export interface ThreadPatch {
   options?: unknown;
   /** A message of his (tm-...) whose answer Walnut put there wrongly: it comes off and its question waits again (thread-answer-off.ts). */
   answer_off?: string;
+  /** A status line's done on his own request (sessions/status-threads.ts): stored as `doneAt`, only with `line` (never an op's). */
+  line_done?: true;
 }
 
 /**
@@ -1511,6 +1521,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   else if (patch.answer_off !== undefined) next.state = 'working';
   // A new summary on a thread out of his sight is news: it shows (answered), unless the same write names a state.
   else if (HIDDEN_STATES.has(cur.state) && next.reply !== undefined && next.reply !== cur.reply) next.state = 'answered';
+  // The node's done (thread-done-kind.ts): only a status line says it; any other move of its state or words ends it.
+  if (opts.line && patch.line_done) next.doneAt = at;
+  else if (next.doneAt && (patch.state !== undefined || (patch.reply !== undefined && next.reply !== cur.reply) || patch.reopen)) delete next.doneAt;
   // The status answer's mark (lineState): a state it moves is its own, one it leaves keeps whose it
   // was; a state anyone else sets (or a close, a reopen) is no longer the answer's.
   if (opts.line && patch.state !== undefined) { if (patch.state !== cur.state) next.lineState = at; }

@@ -57,6 +57,13 @@ describe('a thread with nothing left for him closes', () => {
     expect(r.file.threads.find((x) => x.id === f.next)!.closed).toBeUndefined()
   })
 
+  it('3. at a turn\'s end only his words up to that end count: his next message is the next turn\'s', () => {
+    const f = asked()
+    // The turn that answered the compost question ended at minute 2; his fence question came at 10.
+    expect(stays(f, { now: NOW, upTo: at(2) })).toBe('not_seen_since')
+    expect(stays(f, { now: NOW, upTo: at(11) })).toBe('closes')
+  })
+
   it('1. a message of his still unanswered keeps it', () => {
     const f = asked({ thread: {} })
     const t = f.file.threads.find((x) => x.id === f.id)!

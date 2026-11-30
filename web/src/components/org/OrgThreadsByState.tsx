@@ -23,7 +23,7 @@ import { NoticeClose } from '@/components/common/NoticeClose';
 import { DisclosureButton } from '@/components/controls';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
-import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, THREAD_GROUP_LABELS, type ThreadGroup } from '@open-walnut/thread-groups';
+import { FOLDED_GROUPS, FOR_HIM_GROUPS, THREAD_GROUPS, groupLabel, type ThreadGroup } from '@open-walnut/thread-groups';
 import { MOVE_NOTE_MS, shownGroups, useThreadMoves, type ThreadMove } from './thread-moves';
 import { EmptyState } from '@/components/common/EmptyState';
 
@@ -94,7 +94,7 @@ function MoveNote({ m, onShow, onDone }: { m: ThreadMove; onShow: (m: ThreadMove
   return (
     <li ref={ref} className="org-thread-move-note" data-testid="org-thread-move-note" data-moved-id={m.id} data-to={m.to} role="status">
       {/* Where it is now first: a long title gives way, never the group. */}
-      <span className="org-thread-move-to">{`Moved to ${THREAD_GROUP_LABELS[m.to]}`}</span>
+      <span className="org-thread-move-to">{`Moved to ${groupLabel(m.to)}`}</span>
       <span className="org-thread-move-words">{`\u201c${m.title}\u201d`}</span>
       <button type="button" className="org-thread-link" data-testid="org-thread-move-show" onClick={() => onShow(m)}>Show</button>
       <NoticeClose onClose={leave} label="Remove this note" testId="org-thread-move-close" className="org-thread-move-close" />
@@ -178,7 +178,7 @@ export function OrgThreadsByState({ groups, opened, onOpen, card, name, owner, o
         // Each line stands where its card stood, among the cards still there.
         const items: ReactNode[] = open ? list.map(card) : [];
         for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} />);
-        const label = <span className="org-thread-group-label">{THREAD_GROUP_LABELS[g]}</span>;
+        const label = <span className="org-thread-group-label">{groupLabel(g)}</span>;
         const count = <span className="org-thread-group-count" data-testid="org-thread-group-count">{list.length}</span>;
         return (
           <section

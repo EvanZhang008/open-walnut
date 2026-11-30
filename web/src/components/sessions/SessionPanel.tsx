@@ -243,6 +243,7 @@ import { ShortcutHint } from '@/keyboard/ShortcutHint';
 import { setTaskThreads, takeThreadsViewAsk, threadsKeptBy, threadsOffered, useThreadsViewAskTick } from './session-threads-model';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import { threadCounts } from '@open-walnut/thread-groups';
+import '@/components/org/done-kind-switch';
 import '@/styles/session-threads.css';
 import { recordVisit } from '@/api/page-visits';
 

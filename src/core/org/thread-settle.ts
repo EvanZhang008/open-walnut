@@ -36,13 +36,16 @@ import { heldWhy, type EndedTask } from './thread-ended.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
 import { exchangesOf, readAfter, summaryAt, threadReactionAt, uncheckedJoin } from './thread-view.js';
-import { markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
+import { markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
+import { doneDayPassed, setDoneKindRead } from './thread-done-kind.js';
 
 const flag = experimentCache('threads_close_settled');
 /** The switch as last read (sync, for the model's close check); `settleOn` reads the config now. */
 export const settleNow = flag.now;
 export const settleOn = flag.on;
 export const setSettle = flag.set;
+// The finished kind of thread follows the same switch on the server (thread-done-kind.ts); its look is the web's.
+setDoneKindRead(() => ({ counts: flag.now(), group: false }));
 
 /** A summary written this soon after a seen chat answer was written in that same turn (its card line, or the status answer right after). */
 export const SUMMARY_TURN_MS = 2 * 60_000;
@@ -61,6 +64,11 @@ export interface SettleOpts {
   /** The tasks by id (thread-ended.ts EndedTask): a listed task not complete keeps it open. Absent: not checked. */
   tasks?: ReadonlyMap<string, EndedTask>;
   awayMs?: number;
+  /**
+   * Only his messages up to this time count (the end of the turn being settled): a message he sent
+   * after it belongs to the next turn, which settles at its own end, after its reply joined it.
+   */
+  upTo?: string;
 }
 
 /** A message he typed into the node's chat (or its Follow up there): sent to a node session, never a card reply above or a letter's note. */
@@ -69,8 +77,8 @@ function typedInChat(m: ThreadMessage): boolean {
 }
 
 /** Every message he typed into this node's chat, any thread, oldest first. */
-function hisChatMessages(file: ThreadsFile): ThreadMessage[] {
-  return file.threads.flatMap((t) => t.messages.filter(typedInChat)).sort((a, b) => a.at.localeCompare(b.at));
+function hisChatMessages(file: ThreadsFile, upTo?: string): ThreadMessage[] {
+  return file.threads.flatMap((t) => t.messages.filter((m) => typedInChat(m) && (!upTo || m.at <= upTo))).sort((a, b) => a.at.localeCompare(b.at));
 }
 
 /** The first message he typed in session `sid` after he could read `word`, or null. */
@@ -118,7 +126,7 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   const newest = [...t.messages].reverse().find((m) => m.answer)?.answer;
   if (asksHimNow(t.reply) || (newest && (asksHimNow(newest.text) || endsAsking(newest.text)))) return stay('asks');
   // 3. He saw every answer not known yet.
-  const his = hisChatMessages(file);
+  const his = hisChatMessages(file, opts.upTo);
   const awayMs = opts.awayMs ?? awayAfterMs();
   let seenAt = '';
   const turns: Array<{ asked: string; answered: string; sid: string }> = [];
@@ -149,10 +157,26 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   return { closes: true, seenAt: seenAt || new Date(opts.now).toISOString() };
 }
 
-/** `t` closed as settled at `at`: by Walnut, its reason on the row, every answer marked known. Pure. */
-export function settledThread(t: OrgThread, seenAt: string, at: string): OrgThread {
+/** `t` closed as settled at `at`: by Walnut, its reason on the row (`why`), every answer marked known. Pure. */
+export function settledThread(t: OrgThread, seenAt: string, at: string, why: ThreadSettled = 'chat'): OrgThread {
   const { snoozed: _s, options: _o, ...rest } = markSeen(t, seenAt, 'agent', at);
-  return { ...rest, updatedAt: at, by: 'agent', closed: { how: 'acked', at, by: 'agent', settled: 'chat' } };
+  return { ...rest, updatedAt: at, by: 'agent', closed: { how: 'acked', at, by: 'agent', settled: why } };
+}
+
+/**
+ * Every done thread of `file` (thread-done-kind.ts) a day after its newest answer, he having done
+ * nothing: closed, "Done, a day passed". One he watches or snoozed, or one that holds anything of
+ * his (thread-ended.ts heldWhy), stays. Pure.
+ */
+export function doneDayFile(file: ThreadsFile, now: number): { file: ThreadsFile; closed: string[] } {
+  const at = new Date(now).toISOString();
+  const closed: string[] = [];
+  const threads = file.threads.map((t) => {
+    if (t.opener || t.movedTo || !doneDayPassed(t, now) || heldWhy(t, now)) return t;
+    closed.push(t.id);
+    return settledThread(t, at, at, 'day');
+  });
+  return closed.length ? { file: { ...file, threads }, closed } : { file, closed };
 }
 
 /** Every thread of `file` that settles now but those in `except` (the ones that took a message or a join in the turn just ended), closed. Pure. */

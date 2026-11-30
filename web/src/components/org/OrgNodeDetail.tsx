@@ -60,6 +60,7 @@ import { log } from '@/utils/log';
 import { ORG_TOP_DEFAULT, ORG_TOP_VIEWS, briefUnread, markBriefSeen, markThreadsSeen, readBriefFolded, seenVersion, subscribeSeen, threadsUnread, type OrgTopView } from './org-brief-model';
 import { newsAt, sharedAnswers, threadCountLabel, type ThreadCounts } from '@open-walnut/thread-view';
 import { threadCounts } from '@open-walnut/thread-groups';
+import '@/components/org/done-kind-switch';
 import { briefUpdating } from '@open-walnut/brief-fresh';
 import { useBriefRefresh } from './useBriefRefresh';
 import { ORG_TASK_TAB_LABELS, allTasksSections, headerPillWords, headerPills, isSectionFlips, doneInWindow, nodeKeepsThreads, orgTaskTabs, ownAskFirst, sectionFor, sectionOpen, type OrgRailTab, type OrgTaskTab, type OrgTaskTabs } from './org-task-tabs';
