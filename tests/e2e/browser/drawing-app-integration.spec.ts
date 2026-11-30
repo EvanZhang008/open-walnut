@@ -168,7 +168,10 @@ test.describe('Drawing real plugin acceptance', () => {
     const open = await openKebabGroup(menu, 'session-kebab-open')
     await open.getByTestId('session-menu-apps').click()
     await expect(page.getByTestId('session-app-pane')).toHaveAttribute('data-app-key', APP_KEY)
-    await workspace(page).getByRole('button', { name: 'New drawing', exact: true }).first().click()
+    // Nothing drawn in this project yet: the pane opens a new drawing by itself (its rule: the
+    // project's last used drawing, else its newest, else a new one), a sketch with no file yet.
+    await expect(workspace(page).locator('canvas.excalidraw__canvas.interactive')).toBeVisible({ timeout: 60_000 })
+    await expect(workspace(page)).not.toHaveAttribute('data-drawing-path', /./)
     await addText(page, 'Order\nreview\nuser', 150, 210)
     await expect.poll(() => titleOnScreen(page), { timeout: 30_000 }).toMatch(/^Order/)
     const before = await documentOnScreen(page)
