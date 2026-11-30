@@ -16,6 +16,7 @@
 import crypto from 'node:crypto';
 import { experimentalEnabled } from '../experimental.js';
 import { log } from '../../logging/index.js';
+import { setAwakeTimeout } from '../../lib/awake-deadline.js';
 
 export const DONE_KINDS = ['result', 'handed', 'merged', 'ack', 'asks', 'unsure'] as const;
 export type DoneKind = (typeof DONE_KINDS)[number];
@@ -99,7 +100,7 @@ export async function judgeDoneCards(taskId: string, cards: readonly DoneCard[])
   const started = Date.now();
   try {
     const text = override
-      ? await Promise.race([override(input), new Promise<never>((_, no) => { const t = setTimeout(() => no(new Error('timed out')), DONE_READ_MS); t.unref?.(); })])
+      ? await Promise.race([override(input), new Promise<never>((_, no) => { setAwakeTimeout(() => no(new Error('timed out')), DONE_READ_MS).unref(); })])
       : (await (await import('../fast-model-call.js')).callFastModel({
         system: DONE_JUDGE_SYSTEM, input, source: DONE_CHECK_SOURCE, taskId, directMs: DONE_READ_MS, capMs: DONE_READ_MS, maxTokens: 1024,
       })).text;

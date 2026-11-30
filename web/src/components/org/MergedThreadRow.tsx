@@ -23,7 +23,7 @@ export function MergedThreadRow({ t, node, name, tasks, now, listed = true, fold
   const into = t.mergedInto!;
   const where = into.task ?? node;
   return (
-    <li className={`org-thread is-closed is-merged${foldable ? ' has-close' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-state="closed" data-merged-into={into.id}>
+    <li className={`org-thread is-closed is-merged${foldable ? ' has-close' : ''}`} data-testid="org-thread" data-peek-row="" data-thread-id={t.id} data-state="closed" data-merged-into={into.id}>
       {foldable && <NoticeClose onClose={fold.fold} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       <span className="org-thread-title wn-title" data-testid="org-thread-title">{t.title}</span>
       <p className="org-thread-merged" data-testid="org-thread-closed">
