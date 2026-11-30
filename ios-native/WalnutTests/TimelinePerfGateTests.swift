@@ -99,14 +99,8 @@ final class TimelinePerfGateTests: XCTestCase {
     }
 
     /// Apply a snapshot fully (drains budgeter continuations) and return the
-    /// WORST single main-thread batch from the MainWork ledger.
-    @discardableResult
-    private func applyFully(_ controller: TimelineCollectionController,
-                            _ snapshot: TimelineSnapshot) -> Double {
-        applyFullyMeasured(controller, snapshot).worstMs
-    }
-
-    /// Same apply, plus how many ledger entries the window actually saw.
+    /// ledger of its main-thread batches.
+    ///
     ///
     /// Windowed by TIMESTAMP and sampled on EVERY drain turn, which the previous
     /// version was not: it read `MainWork.recent(64)` once and returned
@@ -118,9 +112,11 @@ final class TimelinePerfGateTests: XCTestCase {
     /// missed if a SINGLE run-loop turn emits 64 of them, and the returned count
     /// is what makes "how close is this fixture to the ring" an observed number
     /// instead of an assumption (`testGiantReconcileFrameSplits` prints it for
-    /// the largest fixture in the file).
-    private func applyFullyMeasured(_ controller: TimelineCollectionController,
-                                    _ snapshot: TimelineSnapshot) -> (worstMs: Double, batches: Int) {
+    /// the largest fixture in the file). Every gate below reads its batches here,
+    /// never from `MainWork.recent` directly.
+    @discardableResult
+    private func applyFully(_ controller: TimelineCollectionController,
+                            _ snapshot: TimelineSnapshot) -> LedgerSink {
         let sink = LedgerSink()
         controller.apply(snapshot)
         sink.drain()
@@ -131,7 +127,7 @@ final class TimelinePerfGateTests: XCTestCase {
             if controller.rows.count == snapshot.rows.count { break }
         }
         sink.drain()
-        return (sink.worstMs, sink.count)
+        return sink
     }
 
     // MARK: - Gate 1: first frame
@@ -146,16 +142,13 @@ final class TimelinePerfGateTests: XCTestCase {
             let actor = TimelineLayoutActor()
             let snapshot = await build(actor, input(messages))
             XCTAssertGreaterThan(snapshot.rows.count, messages.count / 2, "fixture must produce rows")
+            var ledger = LedgerSink()
             let totalMs = ms {
-                _ = applyFully(controller, snapshot)
+                ledger = applyFully(controller, snapshot)
             }
-            let batches = MainWork.recent(64).filter { $0.label.hasPrefix("timeline") }
-            let worst = batches.map(\.ms).max() ?? 0
-            print(String(format: "[timeline-gate] first-frame %@: rows=%d batches=%d worstBatch=%.1fms total=%.1fms (gates: 50/500)",
-                         name, snapshot.rows.count, batches.count, worst, totalMs))
-            XCTAssertFalse(batches.isEmpty, "apply must be ledgered")
-            XCTAssertLessThan(worst, 50.0,
-                "\(name): a single first-frame batch exceeded 50ms (n=\(batches.count) batches)")
+            print(String(format: "[timeline-gate] first-frame %@: rows=%d batches=%d %@ total=%.1fms (gates: 50/500)",
+                         name, snapshot.rows.count, ledger.count, ledger.worstSummary, totalMs))
+            ledger.assertWorstBatch(under: 50.0, "\(name): a single first-frame batch")
             XCTAssertLessThan(totalMs, 500.0,
                 "\(name): total first-frame main-thread work exceeded 500ms")
             XCTAssertGreaterThan(controller.collectionView.visibleCells.count, 0,
@@ -202,13 +195,11 @@ final class TimelinePerfGateTests: XCTestCase {
         }
         RunLoop.current.run(until: Date().addingTimeInterval(0.1))
         sink.drain(labelPrefix: "timeline")
-        let worst = sink.worstMs
-        print(String(format: "[timeline-gate] storm: events=%d applies=%d ledgeredBatches=%d p50=%.2fms worst=%.1fms (gate 50)",
-                     1_155, applied, sink.count, sink.p50Ms, worst))
+        print(String(format: "[timeline-gate] storm: events=%d applies=%d ledgeredBatches=%d p50=%.2fms %@ (gate 50)",
+                     1_155, applied, sink.count, sink.p50Ms, sink.worstSummary))
         XCTAssertGreaterThan(sink.count, 64,
             "the storm ledgered only \(sink.count) batches — fewer than the ring holds, so this accumulating read is measuring less than the old single read did")
-        XCTAssertLessThan(worst, 50.0,
-            "storm produced a main-thread batch over 50ms (n=\(sink.count) ledgered batches across all \(applied) applies)")
+        sink.assertWorstBatch(under: 50.0, "storm: a main-thread batch across all \(applied) applies")
     }
 
     /// 500 ev/s microburst shape: 500 activity flips + live growth delivered
@@ -238,12 +229,11 @@ final class TimelinePerfGateTests: XCTestCase {
         }
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         sink.drain(labelPrefix: "timeline")
-        let worst = sink.worstMs
         // Diff-batch change counts must be live-row sized, never page sized.
         let worstCount = sink.worstCount(label: "timeline.diff")
-        print(String(format: "[timeline-gate] microburst: 500 events ledgeredBatches=%d worstBatch=%.1fms worstDiffCount=%d (historyRows=%d)",
-                     sink.count, worst, worstCount, historyRowCount))
-        XCTAssertLessThan(worst, 50.0, "microburst batch over 50ms")
+        print(String(format: "[timeline-gate] microburst: 500 events ledgeredBatches=%d %@ worstDiffCount=%d (historyRows=%d)",
+                     sink.count, sink.worstSummary, worstCount, historyRowCount))
+        sink.assertWorstBatch(under: 50.0, "microburst batch")
         XCTAssertLessThan(worstCount, 20,
             "a streaming diff touched \(worstCount) rows — history invalidation is back (page=\(historyRowCount), n=\(sink.count) ledgered batches across 500 applies)")
     }
@@ -405,27 +395,31 @@ final class TimelinePerfGateTests: XCTestCase {
     // MARK: - Gate 4: background-restore reopen
 
     /// Scene-active reopen with caches invalidated (the r4b scenario): a COLD
-    /// actor (no row cache) + cold parse cache building the same page again.
-    /// Same first-frame gates.
+    /// actor (no row cache) + cold parse cache building the same page again,
+    /// into the page that is opened again. Same first-frame gates.
+    ///
+    /// The page is a NEW controller. Applying the cold snapshot into the
+    /// controller that already showed it measured nothing: the cold actor's
+    /// first snapshot is generation 1, which that controller drops as stale
+    /// (and its rows would diff empty anyway), so this gate printed
+    /// "worstBatch=0.0ms (n=0 batches)" on every run and could not fail.
     func testColdReopenAfterCacheInvalidation() async {
-        let controller = hostController()
         let warmActor = TimelineLayoutActor()
-        _ = applyFully(controller, await build(warmActor, input(fieldRows109())))
+        _ = applyFully(hostController(), await build(warmActor, input(fieldRows109())))
 
         // Invalidate everything the way a jetsam-adjacent resume would find it.
         MarkdownParser.resetCacheForTesting()
         MainWork.resetForTesting()
         let coldActor = TimelineLayoutActor()
-        let totalMs = ms {}
-        _ = totalMs
         let snapshot = await build(coldActor, input(fieldRows109()))
-        let total = ms { _ = applyFully(controller, snapshot) }
-        let batches = MainWork.recent(64).filter { $0.label.hasPrefix("timeline") }
-        let worst = batches.map(\.ms).max() ?? 0
-        print(String(format: "[timeline-gate] cold reopen: rows=%d worstBatch=%.1fms total=%.1fms (gates 50/500, n=%d batches)",
-                     snapshot.rows.count, worst, total, batches.count))
-        XCTAssertLessThan(worst, 50.0, "cold-reopen batch over 50ms")
+        let reopened = hostController()
+        var ledger = LedgerSink()
+        let total = ms { ledger = applyFully(reopened, snapshot) }
+        print(String(format: "[timeline-gate] cold reopen: rows=%d %@ total=%.1fms (gates 50/500, n=%d batches)",
+                     snapshot.rows.count, ledger.worstSummary, total, ledger.count))
+        ledger.assertWorstBatch(under: 50.0, "cold-reopen batch")
         XCTAssertLessThan(total, 500.0, "cold-reopen total over 500ms")
+        XCTAssertEqual(reopened.rows.count, snapshot.rows.count, "the reopened page must show every row")
     }
 
     // MARK: - Gate 5: giant diff through the budgeter (1000 rows)
@@ -441,13 +435,12 @@ final class TimelinePerfGateTests: XCTestCase {
         let giant = chatMessages(TranscriptFixtures.transcript(count: 1_000, profile: .mixed))
         let snapshot = await build(actor, input(giant))
         XCTAssertGreaterThan(snapshot.rows.count, 900)
-        var windowBatches = 0
-        let total = ms { windowBatches = applyFullyMeasured(controller, snapshot).batches }
-        let batches = MainWork.recent(64).filter { $0.label.hasPrefix("timeline") }
-        let worst = batches.map(\.ms).max() ?? 0
-        let accounted = batches.reduce(0) { $0 + $1.count }
-        print(String(format: "[timeline-gate] 1000-row reconcile: rows=%d batches=%d worstBatch=%.1fms total=%.1fms accountedRows=%d ledgerWindow=%d/64",
-                     snapshot.rows.count, batches.count, worst, total, accounted, windowBatches))
+        var ledger = LedgerSink()
+        let total = ms { ledger = applyFully(controller, snapshot) }
+        let windowBatches = ledger.count
+        let accounted = ledger.counts.values.joined().reduce(0, +)
+        print(String(format: "[timeline-gate] 1000-row reconcile: rows=%d batches=%d %@ total=%.1fms accountedRows=%d ledgerWindow=%d/64",
+                     snapshot.rows.count, ledger.count, ledger.worstSummary, total, accounted, windowBatches))
         // The ring question, answered by measurement rather than by assumption:
         // `MainWork` keeps 64 entries, and every gate in this file reads a WINDOW
         // of it. If the largest fixture here can fill the ring, those windows are
@@ -456,10 +449,9 @@ final class TimelinePerfGateTests: XCTestCase {
         // headroom for all of them.
         XCTAssertLessThan(windowBatches, 64,
             "the biggest apply in this file emitted \(windowBatches) ledger entries and the ring holds 64 — every windowed read in this file is now truncated, and their worst-batch numbers cannot be trusted")
-        XCTAssertGreaterThanOrEqual(batches.count, 2,
-            "giant apply must frame-split into multiple batches (n=\(batches.count))")
-        XCTAssertLessThan(worst, 50.0,
-            "a giant-reconcile batch exceeded 50ms (n=\(batches.count) batches)")
+        XCTAssertGreaterThanOrEqual(ledger.count, 2,
+            "giant apply must frame-split into multiple batches (n=\(ledger.count))")
+        ledger.assertWorstBatch(under: 50.0, "a giant-reconcile batch")
         XCTAssertEqual(controller.rows.count, snapshot.rows.count, "all rows must land")
     }
 }
@@ -494,7 +486,13 @@ final class TimelinePerfGateTests: XCTestCase {
 private final class LedgerSink {
     private var watermark = FreezeContext.uptimeNow()
     private(set) var samples: [Double] = []
-    private(set) var worstMs = 0.0
+    /// The slowest batch by wall clock, and the thread CPU that batch burned: the
+    /// two are equal when the time was the engine's, and wall runs ahead of CPU
+    /// when the machine took the thread away (2026-11-29: the storm's 53 to 60 ms
+    /// batches each burned the same in CPU, so that red was the engine's).
+    private(set) var worstBatchMs = 0.0
+    private(set) var worstBatchCPUMs = 0.0
+    private(set) var worstLabel = ""
     /// Change counts for one label, e.g. the diff-size series.
     private(set) var counts: [String: [Int]] = [:]
 
@@ -508,7 +506,11 @@ private final class LedgerSink {
             watermark = entry.at
             guard entry.label.hasPrefix(labelPrefix) else { continue }
             samples.append(entry.ms)
-            worstMs = max(worstMs, entry.ms)
+            if entry.ms > worstBatchMs {
+                worstBatchMs = entry.ms
+                worstBatchCPUMs = entry.cpuMs
+                worstLabel = entry.label
+            }
             counts[entry.label, default: []].append(entry.count)
         }
     }
@@ -521,6 +523,23 @@ private final class LedgerSink {
     }
 
     func worstCount(label: String) -> Int { counts[label]?.max() ?? 0 }
+
+    /// "worstBatch=57.0ms (cpu 57.1ms, timeline.diff)" for a gate's log line.
+    var worstSummary: String {
+        String(format: "worstBatch=%.1fms (cpu %.1fms, %@)", worstBatchMs, worstBatchCPUMs, worstLabel)
+    }
+
+    /// The one bound every gate in this file puts on a batch: no batch over
+    /// `budgetMs` of wall clock, and at least one batch seen, so a gate whose
+    /// apply did nothing fails instead of passing on 0.0ms.
+    func assertWorstBatch(under budgetMs: Double, _ what: String,
+                          file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertGreaterThan(count, 0, "\(what): no main-thread batch was ledgered, so this gate measured nothing",
+                             file: file, line: line)
+        XCTAssertLessThan(worstBatchMs, budgetMs,
+            "\(what) took \(String(format: "%.1f", worstBatchMs))ms against \(Int(budgetMs))ms (thread CPU \(String(format: "%.1f", worstBatchCPUMs))ms: equal means the engine's own work; n=\(count) ledgered batches)",
+            file: file, line: line)
+    }
 }
 
 private final class CountingDataSource: NSObject, UICollectionViewDataSource {

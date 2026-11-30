@@ -260,13 +260,41 @@ describe('the iOS job in ci.yml', () => {
   // worst step but one), never on one timed pass or the worst of several: a shared runner
   // stalls one pass now and then, and run 41505408126 charged a 1.37 s stall in one 0.5 s
   // drain to the page (FirstPaintFreezeTests, mount ~60 ms in all three passes).
+  const unitSkipList = skips(job.env?.IOS_CI_SKIP_UNIT, 'WalnutTests')
+  const leftToTheMac = (cls: string, method: string) => unitSkipList.some((s) => s.cls === cls && (!s.method || s.method === method))
   it('judges no CI-run wall-clock gate on one pass or its worst', () => {
-    const skipList = skips(job.env?.IOS_CI_SKIP_UNIT, 'WalnutTests')
-    const isSkipped = (cls: string, method: string) => skipList.some((s) => s.cls === cls && (!s.method || s.method === method))
     const offenders = testClasses('WalnutTests').flatMap((c) => wallClockGates(c.body)
-      .filter((g) => !isSkipped(c.name, g.method))
+      .filter((g) => !leftToTheMac(c.name, g.method))
       .map((g) => `${c.file} ${c.name}/${g.method}: ${g.assert}`))
     expect(offenders, 'judge the gate with PerfGate.median of 3+ passes (or PerfGate.worstButOne for one long loop of like steps), check it without the clock, or skip it in IOS_CI_SKIP_UNIT').toEqual([])
+  })
+
+  // The gates CI leaves to the Mac run on a shared machine too (2026-11-29: the load watchdog
+  // stopped a test run for four minutes at load 284), so a new one is judged the CI way:
+  // PerfGate.median of its passes, thread CPU, or a count. The ones below predate this guard,
+  // and the list only shrinks. TimelinePerfGateTests keeps one worst batch per gate on
+  // purpose: its storm gate's worst batch read 53 to 60 ms in five passes and the same in
+  // thread CPU, so the single worst was the engine's own cost (a regression), not the
+  // machine's, and its log lines print that CPU beside the wall time for the next red.
+  const MAC_ONLY_SINGLE_PASS_GATES = [
+    'MarkdownPerfTests/testColdParseBudget',
+    'MarkdownPerfTests/testLiveTurnWindowedTickBudgetAndRatio',
+    'TasksDerivedPerfTests/testABoardSearchDoesNotPayToSortRowsItDiscards',
+    'TasksDerivedPerfTests/testBoardSearchKeystrokeBudget',
+    'TasksDerivedPerfTests/testDerivedPassBudgetAtScale',
+    'TasksDerivedPerfTests/testSearchKeystrokeBudget',
+    'TasksDerivedPerfTests/testTheBoardPassScalesLinearlyWithTheSessionList',
+    'TasksDerivedPerfTests/testTheBoardPassScalesLinearlyWithTheTaskList',
+    'TimelinePerfGateTests/assertWorstBatch',
+    'TimelinePerfGateTests/testColdReopenAfterCacheInvalidation',
+    'TimelinePerfGateTests/testFirstFrameBudget',
+    'TimelinePerfGateTests/testScrollRoundTripMaterializesBoundedWork',
+  ]
+  it('adds no Mac-only wall-clock gate judged on one pass or its worst', () => {
+    const found = testClasses('WalnutTests').flatMap((c) => wallClockGates(c.body)
+      .filter((g) => leftToTheMac(c.name, g.method))
+      .map((g) => `${c.name}/${g.method}`))
+    expect([...new Set(found)].sort(), 'a new Mac-only timing gate: judge it with PerfGate.median of 3+ passes, thread CPU or a count; a gate fixed here leaves the list').toEqual(MAC_ONLY_SINGLE_PASS_GATES)
   })
 
   it('catches every shape of a timed bound, and lets PerfGate, counts, indices, waits and lower bounds through', () => {
@@ -310,6 +338,9 @@ describe('the iOS job in ci.yml', () => {
       '    private var runMs = 0.0\n    private func run() { runMs = ms { work() } }\n' + method('testBarePropertyDuration', ['run()', 'XCTAssertLessThan(runMs, 100)']),
       '    private func assertFast(_ v: Double, line: UInt = #line) { XCTAssertLessThan(v, 100, line: line) }\n' + method('testAssertHelper', ['let e = ms { work() }', 'assertFast(e)']),
       method('testOneLineNestedHelper', ['func timeOnce() -> Double { let t0 = Date(); work(); return Date().timeIntervalSince(t0) }', 'XCTAssertLessThan(timeOnce(), 0.1)']),
+      // The main-work ledger: each entry is one batch's wall-clock time.
+      method('testLedgerWorstBatch', ['apply()', 'let worst = MainWork.recent(64).map(\\.ms).max() ?? 0', 'XCTAssertLessThan(worst, 50.0)']),
+      method('testLedgerSinkWorst', ['let sink = LedgerSink()', 'storm(sink)', 'XCTAssertLessThan(sink.worstBatchMs, 50.0)']),
     ]
     const through = [
       method('testMedian', ['let passes = PerfGate.passes(3) { _ in ms { work() } }', 'XCTAssertLessThan(PerfGate.median(passes), 1, "slow: \\(PerfGate.summary(passes))")']),
@@ -326,6 +357,7 @@ describe('the iOS job in ci.yml', () => {
       method('testTupleIndex', ['let passes = PerfGate.passes(3) { _ in ms { work() } }', 'for (i, p) in passes.enumerated() { XCTAssertLessThan(i, 3); print(p) }', 'passes.enumerated().forEach { XCTAssertLessThan($0.offset, 3) }', 'for i in passes.indices { XCTAssertLessThan(i, 3) }', 'for (p, b) in zip(passes, budgets) { XCTAssertLessThan(b, 200); print(p) }']),
       method('testCountOfSlowPasses', ['let passes = PerfGate.passes(3) { _ in ms { work() } }', 'XCTAssertLessThan(passes.filter { $0 > 100 }.count, 2)', 'if passes.isEmpty { XCTFail("no passes") }']),
       method('testPollWait', ['let deadline = Date().addingTimeInterval(5)', 'while !done() { guard Date() < deadline else { return XCTFail("timed out") }; try await Task.sleep(for: .milliseconds(5)) }', 'repeat {', '    if Date() > deadline { XCTFail("timed out"); break }', '    await Task.yield()', '} while !done()']),
+      method('testLedgerMedian', ['var passWorsts: [Double] = []', 'for _ in 0..<3 { let sink = LedgerSink(); storm(sink); passWorsts.append(sink.worstBatchMs) }', 'XCTAssertLessThan(PerfGate.median(passWorsts), 50.0)', 'XCTAssertGreaterThan(sink.count, 64)', 'XCTAssertLessThan(MainWork.recent(64).filter { $0.count > 20 }.count, 1)']),
       method('testInAComment', ['// XCTAssertLessThan(Date().timeIntervalSince(started), 0.1)', 'XCTAssertEqual(name, "XCTAssertLessThan(Date().timeIntervalSince(started), 0.1)")']),
     ]
     const body = [...caught, ...through].join('')

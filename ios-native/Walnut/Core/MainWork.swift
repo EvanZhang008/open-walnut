@@ -38,7 +38,12 @@ enum MainWork {
         let at: TimeInterval
         let label: String
         let count: Int
+        /// Wall-clock time of the batch.
         let ms: Double
+        /// CPU time the calling thread spent in the batch. Beside `ms` it tells a
+        /// batch that did the work from one whose thread was descheduled (a busy
+        /// machine, a stopped process): the two are equal when the time was ours.
+        let cpuMs: Double
     }
 
     /// A single main-thread batch apply above this logs its own warn line —
@@ -64,16 +69,18 @@ enum MainWork {
     @discardableResult
     static func track<T>(_ label: String, count: Int, _ body: () throws -> T) rethrows -> T {
         let startedAt = FreezeContext.shared.beginWork(label, count: count)
+        let cpuStart = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         defer {
+            let cpuMs = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpuStart) / 1_000_000
             let ms = FreezeContext.shared.endWork(startedAt: startedAt)
-            record(label: label, count: count, ms: ms)
+            record(label: label, count: count, ms: ms, cpuMs: cpuMs)
         }
         return try body()
     }
 
-    private static func record(label: String, count: Int, ms: Double) {
+    private static func record(label: String, count: Int, ms: Double, cpuMs: Double) {
         lock.lock()
-        ring.append(Entry(at: FreezeContext.uptimeNow(), label: label, count: count, ms: ms))
+        ring.append(Entry(at: FreezeContext.uptimeNow(), label: label, count: count, ms: ms, cpuMs: cpuMs))
         if ring.count > ringLimit { ring.removeFirst(ring.count - ringLimit) }
         lock.unlock()
         if ms >= crumbThresholdMs {

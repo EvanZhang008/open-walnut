@@ -10,7 +10,8 @@
  * It reads the source with patterns, it does not parse or run it, so it is best effort: it
  * follows only what a test writes on the page, in the shapes listed here. A duration comes
  * from a timing expression: the `ms { }` helper, PerfGate.ms or PerfGate.passes, a
- * `uptimeNanoseconds` or CFAbsoluteTimeGetCurrent difference, a clock's `measure`, or a
+ * `uptimeNanoseconds` or CFAbsoluteTimeGetCurrent difference, a clock's `measure`, a read
+ * of the main-work ledger (`MainWork.recent`, a ledger sink's `worstBatchMs`), or a
  * `timeIntervalSince` / `timeIntervalSinceNow` / `distance(to:)` / subtraction between two
  * readings of the machine clock (`Date()`, `DispatchTime.now()`, a ContinuousClock's `now`,
  * or a name holding one). A date worked out from a reading (`now.addingTimeInterval(3600)`,
@@ -134,8 +135,11 @@ function withoutJudgedCalls(text: string): string {
 }
 
 // Always a duration: the `ms { }` helper, PerfGate's timed passes, a nanosecond or
-// CFAbsoluteTime difference, a clock's measure.
-const TIMED = /\bms\s*\{|\bms\s*\(\s*\{|PerfGate\s*\.\s*(?:ms|passes)\b|uptimeNanoseconds|CFAbsoluteTimeGetCurrent\s*\(\s*\)\s*-|\.measure\s*\{/
+// CFAbsoluteTime difference, a clock's measure, and the main-work ledger, whose every
+// entry is one batch's wall-clock time (`MainWork.recent`, a ledger's `worstBatchMs`):
+// TimelinePerfGateTests bounds the worst of ~1,150 such batches, and this scan read
+// none of them as a duration until 2026-11-29.
+const TIMED = /\bms\s*\{|\bms\s*\(\s*\{|PerfGate\s*\.\s*(?:ms|passes)\b|uptimeNanoseconds|CFAbsoluteTimeGetCurrent\s*\(\s*\)\s*-|\.measure\s*\{|MainWork\s*\.\s*recent\b|\.worstBatchMs\b/
 // A reading of the machine's own clock (never the app's AppClock or a test's fake clock).
 const NOW_SRC = String.raw`\bDate\s*\(\s*\)|\bDate\.now\b|DispatchTime\.now\s*\(\s*\)|CFAbsoluteTimeGetCurrent\s*\(\s*\)|\.systemUptime\b|CACurrentMediaTime\s*\(\s*\)|(?:Continuous|Suspending)Clock\s*(?:\(\s*\))?\s*\.now\b`
 const NOW = new RegExp(NOW_SRC)
