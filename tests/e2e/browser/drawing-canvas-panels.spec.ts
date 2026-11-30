@@ -226,5 +226,18 @@ test('a session opens its project\'s last used drawing, else its newest, where i
   await expect(again).toHaveAttribute('data-scroll-y', left.y!);
   await expect(again).toHaveAttribute('data-zoom', left.zoom!);
   await shot(page, '06-draw-opens-last-used');
+
+  // A text box opens where it is clicked in the dialog (the editor measured the dialog's box before
+  // it finished sliding in, so a typed text sat out of sight above).
+  const dbox = (await canvasOf(dialog).boundingBox())!;
+  const at = { x: dbox.x + dbox.width * 0.5, y: dbox.y + dbox.height * 0.6 };
+  await page.mouse.move(at.x - 40, at.y - 40, { steps: 6 });
+  await page.keyboard.press('t');
+  await page.mouse.click(at.x, at.y);
+  const typing = dialog.locator('textarea.excalidraw-wysiwyg');
+  await page.keyboard.type('Here');
+  const tb = (await typing.boundingBox())!;
+  expect(Math.abs(tb.y - at.y)).toBeLessThan(40);
+  expect(Math.abs(tb.x - at.x)).toBeLessThan(40);
   expect(errors).toEqual([]);
 });

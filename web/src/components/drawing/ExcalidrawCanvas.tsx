@@ -286,6 +286,33 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
   // Enter in a list item starts the next item (text-lists.ts).
   useEffect(() => (host.current ? attachListContinuation(host.current) : undefined), []);
 
+  // The editor measures where its box is on the page only when it mounts, the window resizes or the
+  // page scrolls. A box that moved since (the Draw dialog sliding in, a pane opening beside a
+  // session) put every click and a new text box off by that much: a text typed in the dialog sat
+  // 350 px above where it was clicked, out of sight. Measured again as the pointer comes over it.
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return undefined;
+    let checked = 0;
+    const check = () => {
+      const now = performance.now();
+      if (now - checked < 150) return;
+      checked = now;
+      const editor = api.current;
+      const box = el.querySelector('.excalidraw-container');
+      if (!editor || !box) return;
+      const { left, top } = box.getBoundingClientRect();
+      const s = editor.getAppState();
+      if (Math.abs(left - s.offsetLeft) > 0.5 || Math.abs(top - s.offsetTop) > 0.5) editor.refresh();
+    };
+    el.addEventListener('pointerover', check, true);
+    el.addEventListener('pointermove', check, true);
+    return () => {
+      el.removeEventListener('pointerover', check, true);
+      el.removeEventListener('pointermove', check, true);
+    };
+  }, []);
+
   useEffect(() => {
     const el = host.current;
     if (!el) return undefined;
