@@ -15,10 +15,10 @@
  */
 
 /**
- * The transcript read, one awk pass after one `grep -F` (a long transcript costs one fast pass
- * each). It walks the lines in order and keeps, per thread id, the place of its latest ask (a
- * person's line or a queued one, never a tool result: a session that reads Walnut's own source
- * quotes the tag) and of its latest answer (an assistant line holding text, never thinking or a
+ * The transcript read, one awk pass after one `grep -F` over the transcript's last ASK_SCAN_BYTES
+ * (askIdsScript; the whole file once outgrew the hook's time). It walks the lines in order and
+ * keeps, per thread id, the place of its latest ask (a person's line or a queued one, never a tool
+ * result: a session that reads Walnut's own source quotes the tag) and of its latest answer (an assistant line holding text, never thinking or a
  * tool call). A thread is answered only when its latest answer comes after its latest ask, so a
  * follow-up in an answered thread counts again, and only when the answer repeats the ask's name
  * (spaces, case and a trailing ellipsis aside). Attributes are read in any order. JSON escapes
@@ -46,19 +46,67 @@ index($0, "\"type\":\"user\"") && index($0, "\"[Request interrupted by user") { 
 END { a = ""; d = ""; na = 0; nd = 0; for (id in q) { if ((id in at) && at[id] > q[id] && (qn[id] == "" || an[id] == qn[id])) { if (nd < 60) d = d (nd++ ? "," : "") id } else if (na < 60) a = a (na++ ? "," : "") id } print a " " d }`
 
 /**
- * Sets `$q` to `,"asked":"7","answered":"6.1"` (the open thread ids, then the answered ones)
- * from the transcript named by the hook input's `transcript_path`, or to nothing when it names
- * no open question (the server then names none, and an older server that knows no lists is
- * never sent them while nothing is open).
+ * The bytes at the end of the transcript the scan reads. The transcript is the session's whole
+ * life and compaction never shrinks it: a scan of all of it grew with the session's age, and from
+ * about 250 MB it outran the hook's five seconds, so the CLI cancelled the hook before it asked
+ * Walnut anything (2026-11-29: a lead's 1.2 GB transcript timed out on every one of 189 stops,
+ * and with it every check below). An ask matters only at the next two turn ends after it arrived
+ * (MAX_ASK_NUDGES, core/sessions/ask-unanswered.ts), and two consecutive turns of long-lived
+ * sessions measured at most about 27 MB (about 11,000 turns), so 32 MiB keeps every recent ask and
+ * its answer. An ask further back that is still unanswered is no longer named: the server reads
+ * it as not delivered, the same quiet as a hook that sends no lists.
  */
-export const ASK_IDS_SCRIPT =
-  't=$(printf \'%s\' "$in" | sed -n \'s/.*"transcript_path"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1); q=; '
-  + 'if [ -n "$t" ] && [ -r "$t" ]; then '
-  // The transcript's lines, then the hook input on one line (JSON keeps no raw newline inside a
-  // string, so joining its lines changes no value).
-  + `r=$({ grep -F -e 'walnut-ask' -e 'stop_hook_summary' -e 'Request interrupted by user' "$t" 2>/dev/null; printf 'walnut-stop-input %s\\n' "$(printf '%s' "$in" | tr '\\n' ' ')"; } | LC_ALL=C awk '${ASK_SCAN_AWK}' 2>/dev/null); `
-  + 'a=${r% *}; d=${r#* }; '
-  + 'if [ -n "$a" ]; then q=",\\"asked\\":\\"$a\\",\\"answered\\":\\"$d\\""; fi; fi; '
+export const ASK_SCAN_BYTES = 32 * 1024 * 1024
+
+/** Seconds the scan may take before the hook asks Walnut without its lists (a slow disk, a host
+ *  under load): the call with the last lines and the request check always goes out. With the
+ *  server's card check (CHECK_MS, 3 s, core/org/reply-card-stop.ts) and the `walnut` CLI's start it
+ *  stays under the CLI's five seconds; the 32 MiB window takes about 0.8 s on macOS. */
+export const ASK_SCAN_SECS = 1.5
+
+/**
+ * Sets `$q` to `,"asked":"7","answered":"6.1"` (the open thread ids, then the answered ones)
+ * from the last `bytes` of the transcript named by the hook input's `transcript_path`, or to
+ * nothing when it names no open question, or the scan failed or ran past `secs` (the server then
+ * names none, and an older server that knows no lists is never sent them while nothing is open).
+ *
+ * The scan runs in the background into a temp file, beside a watchdog that sleeps `secs`; the
+ * hook waits for the watchdog alone (a shell's `wait` on a pipeline waits for every stage of it,
+ * so the scan itself is never waited on). A scan that ends stops the watchdog, which then exits 0
+ * and its output is read; a watchdog that wakes exits 1, the scan is left to end by itself, and
+ * nothing of it is read, so a cut-off scan sends no half list. A scan that fails leaves an empty
+ * file; a scan cut off removes its file when it ends (the hook removes it when it read it, or
+ * when the scan was gone already). A cut-off scan still runs to its end (a shell runs a TERM
+ * trap only after its foreground pipeline), bounded by the window. Both trap TERM to exit quietly
+ * (a shell reports a job a signal ended), and every stage's
+ * input and output are files or /dev/null, so nothing left behind holds the hook's own stdout
+ * open (the CLI waits for that). Only a regular file is read (a pipe's reader could wait forever).
+ *
+ * The window is read with `dd`, which seeks: the file's size (`wc -c` on a file is a stat), then
+ * whole blocks from the last `bytes` on, so it reads between `bytes` and one block more. macOS's
+ * `tail -c` and `tail -n +2` read a pipe's 32 MiB in about 0.9 s each where `dd` takes 0.17 s
+ * (2026-11-30, a 1.2 GB transcript). A read that starts mid-file starts mid-line: that first line
+ * is dropped.
+ */
+export function askIdsScript(bytes: number = ASK_SCAN_BYTES, secs: number = ASK_SCAN_SECS): string {
+  const n = Math.max(1, Math.floor(bytes))
+  const b = Math.min(65536, n)
+  // Tenths of a second: dash runs the system's sleep, and GNU, BSD and macOS sleep all take them.
+  const s = Math.max(0.1, Math.round(secs * 10) / 10)
+  return 't=$(printf \'%s\' "$in" | sed -n \'s/.*"transcript_path"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p\' | head -n 1); q=; r=; '
+    + 'if [ -n "$t" ] && [ -f "$t" ] && [ -r "$t" ] && o=$(mktemp "${TMPDIR:-/tmp}/walnut-stop-XXXXXX" 2>/dev/null); then '
+    + `z=$(wc -c < "$t" 2>/dev/null | tr -d ' '); k=0; j=1; [ "\${z:-0}" -gt ${n} ] 2>/dev/null && k=$(( (z - ${n}) / ${b} )); [ "$k" -gt 0 ] && j=2; `
+    + `( trap 'exit 0' TERM; sleep ${s} & wait $!; exit 1 ) </dev/null >/dev/null 2>&1 & wd=$!; `
+    // The window's lines, then the hook input on one line (JSON keeps no raw newline inside a
+    // string, so joining its lines changes no value).
+    + `( trap 'rm -f "$o"; exit 0' TERM; { dd if="$t" bs=${b} skip=$k 2>/dev/null | sed -n "$j,\\$p" | grep -F -e 'walnut-ask' -e 'stop_hook_summary' -e 'Request interrupted by user'; printf 'walnut-stop-input %s\\n' "$(printf '%s' "$in" | tr '\\n' ' ')"; } 2>/dev/null | LC_ALL=C awk '${ASK_SCAN_AWK}' >"$o" 2>/dev/null || : >"$o"; kill $wd ) </dev/null >/dev/null 2>&1 & sc=$!; `
+    // Exit 1 is the watchdog waking; any other end (0, or a TERM that came before its trap was set) is
+    // the scan's. The scan's `kill $wd` after a wake names a pid reaped microseconds before: pids are
+    // handed out in turn, so none is reused that soon.
+    + 'wait $wd 2>/dev/null; if [ $? -ne 1 ]; then r=$(cat "$o" 2>/dev/null); rm -f "$o"; else kill $sc 2>/dev/null || rm -f "$o"; fi; '
+    + 'a=${r% *}; d=${r#* }; '
+    + 'if [ -n "$a" ]; then q=",\\"asked\\":\\"$a\\",\\"answered\\":\\"$d\\""; fi; fi; '
+}
 
 /**
  * Adds `,"tmp_paths":"<a>|<b>"` to `$q`: the paths in /tmp or /var/folders that the turn's final
@@ -150,13 +198,16 @@ export const REPLY_LANG_SCRIPT =
   + `| LC_ALL=C awk '${REPLY_LANG_AWK}' 2>/dev/null); `
   + 'case "$rl" in [0-9]*:[0-9]*) r=",\\"reply_lang\\":\\"$rl\\"";; esac; ;; esac; fi; '
 
-/** The Stop hook's command; `tmpPaths` false (WALNUT_TMP_WRITE_NOTE=0 on the server) leaves the temp paths out. */
-export function stopHookCommand(tmpPaths: boolean): string {
+/**
+ * The Stop hook's command; `tmpPaths` false (WALNUT_TMP_WRITE_NOTE=0 on the server) leaves the temp
+ * paths out. `scan`: the transcript scan's window and time box (tests use small ones).
+ */
+export function stopHookCommand(tmpPaths: boolean, scan: { bytes?: number; secs?: number } = {}): string {
   return 'in=$(cat); case "$in" in *\'"stop_hook_active":true\'*|*\'"stop_hook_active": true\'*) exit 0;; esac; '
   // The Ask here thread ids the transcript was asked (a user line's `<walnut-ask thread=`) and
   // answered inside their tag (an assistant line's `<walnut-ask-answer thread=`), read here, on
   // the session's own host, from the CLI's own transcript (sessions/ask-unanswered.ts).
-  + ASK_IDS_SCRIPT
+  + askIdsScript(scan.bytes, scan.secs)
   // The temp paths the turn's final text names, for the note on a draft kept there.
   + (tmpPaths ? TMP_PATHS_SCRIPT : '')
   // Only a block answer is printed: an older walnut, server or host copy that answers with
