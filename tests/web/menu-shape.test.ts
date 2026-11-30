@@ -175,7 +175,10 @@ const SHORT_OR_ONE_KIND = new Set([
   'components/common/MicButton.tsx', 'components/notes/NotesChatSwitcher.tsx',
   'components/passwords/PasswordsPopover.tsx',
   'components/board/kanban/KanbanCardMenu.tsx', 'components/board/kanban/KanbanChanges.tsx',
-  'components/board/kanban/KanbanLaneMenu.tsx', 'components/calendar/CalendarContextMenu.tsx',
+  'components/board/kanban/KanbanLaneMenu.tsx',
+  // The calendar's right-click menu with plugin_backend_on_host off (at most four rows); with it on,
+  // CalendarContextMenu.tsx draws the shared ContextMenu instead. The Runs on machine list: one kind.
+  'components/calendar/CalendarContextMenuClassic.tsx', 'components/hosts/MachinePicker.tsx',
   'components/calendar/CalendarsPopover.tsx', 'components/calendar/EventCreateForm.tsx',
   'components/calendar/MonthView.tsx', 'components/chat/ComposerControlsBar.tsx',
   'components/chat/ComposerMoreMenu.tsx', 'components/common/CodeContextMenu.tsx',
