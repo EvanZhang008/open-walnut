@@ -506,7 +506,9 @@ taskV1Router.put('/tasks/:id/report', async (req: Request, res: Response, next: 
       setter = { unknown: true }
     }
     try {
-      res.json(await setTaskReport(paramStr(req.params.id), req.body, setter))
+      // Under the request's deadline (lib/answer-by.ts): the report's ask waits on the same-ask and whole-card reads.
+      const { withCallerAnswerBy } = await import('../../lib/answer-by.js')
+      res.json(await withCallerAnswerBy(req.headers, () => setTaskReport(paramStr(req.params.id), req.body, setter)))
     } catch (err) {
       if (err instanceof ReportChangeError) { sendError(res, err.status, err.code, err.message); return }
       if (sendTaskManagerError(res, err)) return

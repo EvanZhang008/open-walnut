@@ -124,7 +124,8 @@ export async function judgeDoneCards(taskId: string, cards: readonly DoneCard[])
     const text = override
       ? await Promise.race([override(input), new Promise<never>((_, no) => { setAwakeTimeout(() => { capped = true; no(new Error('timed out')); }, capMs).unref(); })])
       : (await (await import('../fast-model-call.js')).callFastModel({
-        system: DONE_JUDGE_SYSTEM, input, source: DONE_CHECK_SOURCE, taskId, directMs: capMs, capMs, maxTokens: 1024,
+        // Built to outlive the request it starts in: started from the Stop check, told at the turn's end.
+        system: DONE_JUDGE_SYSTEM, input, source: DONE_CHECK_SOURCE, taskId, directMs: capMs, capMs, maxTokens: 1024, outlivesCaller: true,
       })).text;
     return { verdicts: readDoneKinds(text, cards.map((c) => c.id)), called: true, ms: Date.now() - started };
   } catch (err) {

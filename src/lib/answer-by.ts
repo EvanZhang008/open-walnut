@@ -77,8 +77,23 @@ export function parseAnswerBy(raw: unknown, now = Date.now()): number | undefine
   return at >= now - MAX_BEHIND_MS && at <= now + MAX_AHEAD_MS ? at : undefined
 }
 
-/** The header a self-call carries, so the route it reaches knows the deadline too. */
-export function answerByHeader(): Record<string, string> {
-  const at = ambientAnswerBy()
-  return at !== undefined ? { [ANSWER_BY_HEADER]: String(Math.floor(at)) } : {}
+/**
+ * The header a self-call carries, so the route it reaches knows the deadline too: the earlier of
+ * the ambient one and `own`, the moment this call itself stops waiting (the op executor's
+ * `now + timeoutMs`). 2026-11-30: a card write waited on model reads whose caps added up past the
+ * op call's 10 s, so the caller gave up on a write that went on; with its own deadline sent on
+ * every call, every route knows when its caller stops waiting.
+ */
+export function answerByHeader(own?: number): Record<string, string> {
+  const ambientAt = ambientAnswerBy()
+  const at = ambientAt === undefined ? own : own === undefined ? ambientAt : Math.min(ambientAt, own)
+  return at !== undefined && Number.isFinite(at) ? { [ANSWER_BY_HEADER]: String(Math.floor(at)) } : {}
+}
+
+/**
+ * Run a route's handler under the deadline its request carries (ANSWER_BY_HEADER), answered by that
+ * deadline only (`fresh`). Return the handler's promise from `fn`: the scope is live while it runs.
+ */
+export function withCallerAnswerBy<T>(headers: Record<string, string | string[] | undefined>, fn: () => T): T {
+  return withAnswerBy(parseAnswerBy(headers[ANSWER_BY_HEADER]), fn, { fresh: true })
 }

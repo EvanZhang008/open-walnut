@@ -9,7 +9,12 @@
  * It is never called under a test run or while the machine policy turns background AI off
  * (backgroundAiDisabled): it throws, and the caller keeps its cheap path. A timeout throws too
  * (fastCallText). Returns the answer's text and how long the call took.
+ * A read never outlasts its caller: inside a request that says when its caller stops waiting
+ * (lib/answer-by.ts, the op executor sends it on every call), the budget is cut to what is left of
+ * it less the way back, and with almost nothing left the read throws its timeout at once
+ * (fitToCaller). Only a read built to outlive its request opts out (`outlivesCaller`).
  */
+import { ambientAnswerBy } from '../lib/answer-by.js';
 import type { UsageSource } from './usage/types.js';
 
 export interface FastModelCall {
@@ -25,6 +30,25 @@ export interface FastModelCall {
   /** A hard cap on every channel, a CLI or a local model included: a check a write waits on
    *  (same-ask-meaning.ts) gives up rather than hold the write for a minute. */
   capMs?: number;
+  /** The read is built to run past the request it starts in (the Done check's, told at the turn's
+   *  end: done-has-result.ts): no caller's deadline cuts it. */
+  outlivesCaller?: boolean;
+}
+
+/** Left for the answer's way back to the caller after a read ends (the route's reply, the op's return). */
+export const ANSWER_RETURN_MS = 1_500;
+/** Below this much time left, a read starts nothing: no answer could come back from it. */
+export const MIN_READ_MS = 1_000;
+
+/**
+ * `budget` cut to what the caller of this request still waits, less ANSWER_RETURN_MS; `budget`
+ * itself outside any such request; null when less than MIN_READ_MS would be left.
+ */
+export function fitToCaller(budget: number, now = Date.now()): number | null {
+  const by = ambientAnswerBy();
+  if (by === undefined) return budget;
+  const left = by - now - ANSWER_RETURN_MS;
+  return left < MIN_READ_MS ? null : Math.min(budget, left);
 }
 
 export async function callFastModel(c: FastModelCall): Promise<{ text: string; ms: number }> {
@@ -34,7 +58,9 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
   const [{ sendMessage }, { getConfig }] = await Promise.all([import('../model/model.js'), import('./config-manager.js')]);
   const config = await getConfig();
   const model = fastModelFor(config);
-  const budget = Math.min(fastCallBudgetMs(config, c.directMs), c.capMs ?? Infinity);
+  const channel = Math.min(fastCallBudgetMs(config, c.directMs), c.capMs ?? Infinity);
+  const budget = c.outlivesCaller ? channel : fitToCaller(channel);
+  if (budget === null) throw new FastCallTimeoutError();
   const started = Date.now();
   const attempt = async (ms: number, route?: { provider: string; model: string }): Promise<string> => {
     const controller = new AbortController();
@@ -69,6 +95,3 @@ export async function callFastModel(c: FastModelCall): Promise<{ text: string; m
     return { text: await attempt(left), ms: Date.now() - started };
   }
 }
-
-/** Below this much time left, a read starts nothing: no answer could come back from it. */
-export const MIN_READ_MS = 1_000;

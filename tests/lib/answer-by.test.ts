@@ -21,7 +21,7 @@ import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { gatewayHubTimeoutMs } from '../../src/providers/gateway-core.js'
 import * as router from '../../src/core/peers/capability-router.js'
-import '../../src/ops/index.js'
+import { getOp } from '../../src/ops/index.js'
 
 afterEach(() => { vi.restoreAllMocks() })
 
@@ -82,7 +82,10 @@ describe('the deadline scope', () => {
     expect(seen).toEqual([a + 15_000, undefined, a])
   })
 
-  it('the op executor\'s self-call carries it, and only inside the scope', async () => {
+  // 2026-11-30: a card write's model reads added up past the op call's 10 s and the caller gave up on
+  // a write that went on; the header rode only a relayed call. Now every call says when its caller
+  // stops waiting: its own `now + timeoutMs`, or inside a scope the earlier of the two.
+  it('the op executor\'s self-call carries its own deadline, and inside a scope the earlier one', async () => {
     const seen: Array<string | undefined> = []
     const server = http.createServer((req, res) => {
       const v = req.headers[ANSWER_BY_HEADER]
@@ -93,11 +96,21 @@ describe('the deadline scope', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()))
     const port = (server.address() as { port: number }).port
     try {
+      const own = getOp('host_exec_list')!.timeoutMs as number
+      expect(own).toBeGreaterThan(20_000)
       const by = Date.now() + 20_000
       const opts = { apiBase: `http://127.0.0.1:${port}`, origin: LOCAL_ORIGIN, callerSid: 'sid-1' }
       expect((await withAnswerBy(by, () => executeOp('host_exec_list', { host: 'devbox' }, opts))).ok).toBe(true)
+      const before = Date.now()
       expect((await executeOp('host_exec_list', { host: 'devbox' }, opts)).ok).toBe(true)
-      expect(seen).toEqual([String(by), undefined])
+      const after = Date.now()
+      expect((await withAnswerBy(Date.now() + 14 * 60_000, () => executeOp('host_exec_list', { host: 'devbox' }, opts))).ok).toBe(true)
+      expect(seen[0]).toBe(String(by))
+      for (const v of seen.slice(1)) {
+        expect(Number(v)).toBeGreaterThanOrEqual(before + own - 1)
+        expect(Number(v)).toBeLessThanOrEqual(Date.now() + own)
+      }
+      expect(Number(seen[1])).toBeLessThanOrEqual(after + own)
     } finally {
       server.close()
     }

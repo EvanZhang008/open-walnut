@@ -42,6 +42,7 @@ import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
 import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
 import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
+import { withAnswerBy } from '../../src/lib/answer-by.js'
 import type { Task } from '../../src/core/types.js'
 import { ridingLine } from '../../src/core/sessions/status-riding.js'
 import '../../src/ops/index.js'
@@ -180,6 +181,22 @@ describe('a thread handed to him', () => {
     expect(none.status, none.text).toBe(201)
     await drop(lead.id, none.json.thread.id)
   })
+
+  // 2026-11-30: three thread_create calls in a row were given up by their caller at 10 s while the
+  // reads they waited on ran to their own caps. The read lets go before its caller does.
+  it('a model that answers slowly never outlasts the caller: the call answers before its deadline, the card written', async () => {
+    let asked = 0
+    setAuditReadOverride('whole', () => { asked += 1; return new Promise<string>(() => {}) })
+    const started = Date.now()
+    const by = started + 4_000
+    const out = await withAnswerBy(by, () => executeOp('thread_create', { task: lead.id, title: 'Pond cleaning day', text: 'The pond needs a clean', from: 'task', reply: POINTING, ...KIND, ...SEPARATE }, { apiBase: `${base}/api/v1`, callerSid: lead.sid, origin: LOCAL_ORIGIN }))
+    expect(Date.now()).toBeLessThan(by)
+    expect(out.ok, JSON.stringify(out)).toBe(true)
+    expect(asked).toBe(1)
+    const card = (await readThreads(lead.id)).threads.find((t) => t.title === 'Pond cleaning day' && !t.closed)
+    expect(card?.state).toBe('needs')
+    await drop(lead.id, card!.id)
+  }, 15_000)
 })
 
 describe('who is read, and the switch', () => {

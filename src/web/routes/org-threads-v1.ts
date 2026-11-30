@@ -67,12 +67,18 @@ import { withKnownAwaits } from '../../core/org/thread-ack.js'
 import { callerSidOrOutside } from './changed-by.js'
 import type { ReplyTurn } from '../../core/org/thread-question.js'
 import { fileRefusal } from '../../core/org/thread-one-matter.js'
+import { withCallerAnswerBy } from '../../lib/answer-by.js'
 
 export const orgThreadsV1Router = Router()
 
+/**
+ * Every handler runs under the deadline its request carries (lib/answer-by.ts): a card write waits
+ * on model reads (the same-ask meaning read, the whole-card read), and none of them may run past
+ * the moment its caller stops waiting (2026-11-30: three thread_create calls given up at 10 s).
+ */
 function route(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response) => {
-    fn(req, res).catch((err: unknown) => {
+    withCallerAnswerBy(req.headers, () => fn(req, res)).catch((err: unknown) => {
       if (err instanceof RouteError) return sendError(res, err.status, err.code, err.message, err.extra)
       if (err instanceof ThreadError) return sendError(res, err.status, err.code, err.message)
       if (sendOwnAnswer(req, res, err)) return

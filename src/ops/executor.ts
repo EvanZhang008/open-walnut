@@ -276,8 +276,9 @@ async function rawRequest(
         ...(opId ? { [OP_ID_HEADER]: opId } : {}),
         ...testRunHeader(),
         ...demoApiHeaders(url),
-        // A relayed call's deadline (src/lib/answer-by.ts), so a route that holds an answer lets go in time.
-        ...answerByHeader(),
+        // When this call's caller stops waiting (src/lib/answer-by.ts): the earlier of a relayed call's
+        // deadline and this call's own, so a route that holds an answer or waits on a read lets go in time.
+        ...answerByHeader(Date.now() + timeoutMs),
         // Always sent, so no self-call can reach a loopback-trusting route unlabelled.
         [ORIGIN_HEADER]: prov.origin,
         [OP_CALL_HEADER]: '1',

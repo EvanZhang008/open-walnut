@@ -101,6 +101,7 @@ import { sendV1Error as sendError } from './v1-control-relay.js'
 import { isImageAttachError } from './images.js'
 import { picturesHeader, saveAnswerPictures } from '../../core/answer-pictures.js'
 import { callerSidOrOutside } from './changed-by.js'
+import { withCallerAnswerBy } from '../../lib/answer-by.js'
 
 export { buildBoardThreadPrompt }
 
@@ -218,11 +219,15 @@ function publicBoard(b: BoardFile): Pick<BoardFile, 'html' | 'version' | 'update
 
 type Handler = (req: Request, res: Response) => Promise<void>
 
-/** BoardError / RouteError → their status in the v1 error shape; anything else → the error handler. */
+/**
+ * BoardError / RouteError → their status in the v1 error shape; anything else → the error handler.
+ * The handler runs under its request's deadline (lib/answer-by.ts): a new choice waits on the
+ * same-ask and whole-card reads, which let go before the caller stops waiting.
+ */
 export function route(fn: Handler) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      await fn(req, res)
+      await withCallerAnswerBy(req.headers, () => fn(req, res))
     } catch (err) {
       if (err instanceof BoardError) {
         sendError(res, err.statusCode, err.code, err.message, err.details)

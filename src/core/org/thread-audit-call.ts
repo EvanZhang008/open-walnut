@@ -47,15 +47,22 @@ export async function auditRead(read: AuditRead, c: { system: string; input: str
     const [{ ambientTestRun }, { backgroundAiDisabled }] = await Promise.all([import('../test-run.js'), import('../cheap-model.js')]);
     if (ambientTestRun() || backgroundAiDisabled()) return { text: null, called: false, ms: 0 };
   }
+  const { callFastModel, fitToCaller } = await import('../fast-model-call.js');
+  // A read never outlasts its caller (fitToCaller): with no time left for an answer it makes no call.
+  const cap = fitToCaller(c.capMs ?? Infinity);
+  if (cap === null) {
+    log.task.debug('thread audit: no time left before the caller stops waiting, the check goes on without the read', { taskId: c.taskId, read });
+    return { text: null, called: false, ms: 0 };
+  }
   const started = Date.now();
   let timer: AwakeTimer | undefined;
   try {
-    const call = seam ? seam(c.input) : (async () => (await (await import('../fast-model-call.js')).callFastModel({
+    const call = seam ? seam(c.input) : (async () => (await callFastModel({
       system: c.system, input: c.input, source: THREAD_AUDIT_SOURCE, taskId: c.taskId, directMs: c.directMs ?? DIRECT_MS, maxTokens: c.maxTokens ?? 2048,
       ...(c.capMs ? { capMs: c.capMs } : {}),
     })).text)();
-    // A read a write waits on gives up at its cap on every channel, a test's seam included.
-    const text = c.capMs ? await Promise.race([call, new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(new Error('the read timed out')), c.capMs!).unref(); })]) : await call;
+    // A read a write waits on gives up at its cap (or its caller's deadline) on every channel, a test's seam included.
+    const text = Number.isFinite(cap) ? await Promise.race([call, new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(new Error('the read timed out')), cap).unref(); })]) : await call;
     return { text, called: true, ms: Date.now() - started };
   } catch (err) {
     log.task.debug('thread audit: no answer from the model, the check goes on without it', { taskId: c.taskId, read, error: err instanceof Error ? err.message : String(err) });

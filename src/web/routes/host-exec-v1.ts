@@ -52,7 +52,7 @@ function leaderOnly(res: Response): boolean {
  * whose gateway gives up at 20 s), so a hold lets go in time for the answer to get back.
  */
 async function answer(req: Request, res: Response, next: NextFunction, work: () => Promise<unknown>, hostAsked?: string): Promise<void> {
-  const [{ HostExecError, sameMachineNote }, { ANSWER_BY_HEADER, parseAnswerBy, withAnswerBy }] = await Promise.all([
+  const [{ HostExecError, sameMachineNote }, { withCallerAnswerBy }] = await Promise.all([
     import('../../core/hosts/host-exec.js'), import('../../lib/answer-by.js'),
   ])
   const asked = hostAsked ?? param(req.params.host)
@@ -65,7 +65,7 @@ async function answer(req: Request, res: Response, next: NextFunction, work: () 
     // The header is this request's whole deadline: nothing ambient from another request counts.
     // A trigger check's call acts for its trigger's task (trigger-caller.ts): its token rides along.
     const { CALLER_TRIGGER_HEADER, withTriggerCaller } = await import('../../core/hosts/trigger-caller.js')
-    const body = await withAnswerBy(parseAnswerBy(req.headers[ANSWER_BY_HEADER]), () => withTriggerCaller(req.headers[CALLER_TRIGGER_HEADER], work), { fresh: true })
+    const body = await withCallerAnswerBy(req.headers, () => withTriggerCaller(req.headers[CALLER_TRIGGER_HEADER], work))
     const said = await note(false)
     res.json(said && body && typeof body === 'object' && !Array.isArray(body) ? { note: said, ...body } : body)
   } catch (err) {

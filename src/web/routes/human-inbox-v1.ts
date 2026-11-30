@@ -46,6 +46,7 @@ import { log } from '../../logging/index.js'
 import { relayControlAction, sendV1Error as sendError } from './v1-control-relay.js'
 import { isImageAttachError } from './images.js'
 import { callerSidHeader, wordsCallerSid } from './changed-by.js'
+import { withCallerAnswerBy } from '../../lib/answer-by.js'
 import {
   LETTER_HTML_MAX_BYTES, letterFieldMaxBytes,
   type AgentReplyInput, type NewLetter,
@@ -127,9 +128,12 @@ function asLetterError(err: unknown): LetterErrorLike | null {
 
 /**
  * Run one handler under the route deadline, translating store errors into the
- * frozen shape. `next` still funnels genuinely unexpected failures.
+ * frozen shape. `next` still funnels genuinely unexpected failures. The handler
+ * runs under its request's own deadline too (lib/answer-by.ts): a decision letter
+ * waits on the same-ask and whole-card reads, which let go before the caller stops waiting.
  */
 async function guard(
+  req: Request,
   res: Response,
   next: NextFunction,
   label: string,
@@ -141,7 +145,7 @@ async function guard(
     timer.unref?.()
   })
   try {
-    const outcome = await Promise.race([fn().then(() => 'done' as const), deadline])
+    const outcome = await Promise.race([withCallerAnswerBy(req.headers, fn).then(() => 'done' as const), deadline])
     if (outcome === 'timeout' && !res.headersSent) {
       log.notif.warn('human-inbox: route deadline exceeded', { route: label })
       // Only a route that recorded nothing yet gets here with a delivering
@@ -237,7 +241,7 @@ function readBool(res: Response, value: unknown, field: string): boolean | null 
 // -> { id, outcome: 'letter' } a letter, { threadId, filedToThread, outcome: 'thread' } an update filed to a thread
 //    (letter-to-thread.ts), or { outcome: 'notice', notice } a caller's info letter nobody asked for (info-letter-rule.ts)
 humanInboxV1Router.post('/human-inbox', async (req: Request, res: Response, next: NextFunction) => {
-  await guard(res, next, 'POST /human-inbox', async () => {
+  await guard(req, res, next, 'POST /human-inbox', async () => {
     const b = body(req)
     const over = oversizeField({ html: b.html, markdown: b.markdown, text: b.text })
     if (over) {
@@ -308,7 +312,7 @@ humanInboxV1Router.post('/human-inbox/body', async (req: Request, res: Response,
 
 // GET /api/v1/human-inbox?archived=1 — envelopes only (no body content).
 humanInboxV1Router.get('/human-inbox', async (req: Request, res: Response, next: NextFunction) => {
-  await guard(res, next, 'GET /human-inbox', async () => {
+  await guard(req, res, next, 'GET /human-inbox', async () => {
     const archived = req.query.archived === '1' || req.query.archived === 'true'
     if (CLOUD_MODE) {
       const { replicaListLetters } = await import('./human-inbox-replica.js')
@@ -324,7 +328,7 @@ humanInboxV1Router.get('/human-inbox', async (req: Request, res: Response, next:
 
 // GET /api/v1/human-inbox/:id — record + body + thread bodies.
 humanInboxV1Router.get('/human-inbox/:id', async (req: Request, res: Response, next: NextFunction) => {
-  await guard(res, next, 'GET /human-inbox/:id', async () => {
+  await guard(req, res, next, 'GET /human-inbox/:id', async () => {
     const id = letterId(req)
     if (CLOUD_MODE) {
       const { replicaGetLetter } = await import('./human-inbox-replica.js')
@@ -366,7 +370,7 @@ humanInboxV1Router.get('/human-inbox/:id/body', async (req: Request, res: Respon
 
 // POST /api/v1/human-inbox/:id/reply { text, html?|markdown? } — flips unread.
 humanInboxV1Router.post('/human-inbox/:id/reply', async (req: Request, res: Response, next: NextFunction) => {
-  await guard(res, next, 'POST /human-inbox/:id/reply', async () => {
+  await guard(req, res, next, 'POST /human-inbox/:id/reply', async () => {
     const id = letterId(req)
     const b = body(req)
     const over = oversizeField({ html: b.html, markdown: b.markdown, text: b.text })
@@ -396,7 +400,7 @@ humanInboxV1Router.post('/human-inbox/:id/reply', async (req: Request, res: Resp
 
 // POST /api/v1/human-inbox/:id/read { read }
 humanInboxV1Router.post('/human-inbox/:id/read', async (req: Request, res: Response, next: NextFunction) => {
-  await guard(res, next, 'POST /human-inbox/:id/read', async () => {
+  await guard(req, res, next, 'POST /human-inbox/:id/read', async () => {
     const read = readBool(res, body(req).read, 'read')
     if (read === null) return
     const id = letterId(req)
@@ -412,7 +416,7 @@ humanInboxV1Router.post('/human-inbox/:id/read', async (req: Request, res: Respo
 
 // POST /api/v1/human-inbox/:id/pin { pinned }
 humanInboxV1Router.post('/human-inbox/:id/pin', async (req: Request, res: Response, next: NextFunction) => {
-  await guard(res, next, 'POST /human-inbox/:id/pin', async () => {
+  await guard(req, res, next, 'POST /human-inbox/:id/pin', async () => {
     const pinned = readBool(res, body(req).pinned, 'pinned')
     if (pinned === null) return
     const id = letterId(req)
@@ -428,7 +432,7 @@ humanInboxV1Router.post('/human-inbox/:id/pin', async (req: Request, res: Respon
 
 // POST /api/v1/human-inbox/:id/archive { archived }
 humanInboxV1Router.post('/human-inbox/:id/archive', async (req: Request, res: Response, next: NextFunction) => {
-  await guard(res, next, 'POST /human-inbox/:id/archive', async () => {
+  await guard(req, res, next, 'POST /human-inbox/:id/archive', async () => {
     const archived = readBool(res, body(req).archived, 'archived')
     if (archived === null) return
     const id = letterId(req)
@@ -446,7 +450,7 @@ humanInboxV1Router.post('/human-inbox/:id/archive', async (req: Request, res: Re
 // A decision letter nobody needs to answer any more leaves the inbox with its one-line reason
 // (core/human-inbox/store.ts settleLetter). Recorded as the calling task's, like an answer.
 humanInboxV1Router.post('/human-inbox/:id/settle', async (req: Request, res: Response, next: NextFunction) => {
-  await guard(res, next, 'POST /human-inbox/:id/settle', async () => {
+  await guard(req, res, next, 'POST /human-inbox/:id/settle', async () => {
     const b = body(req)
     const id = letterId(req)
     const sid = answererSid(req)
@@ -466,7 +470,7 @@ humanInboxV1Router.post('/human-inbox/:id/settle', async (req: Request, res: Res
 // A letter written before the credential check: each line the sync's scan flags is replaced,
 // so the file syncs again (core/human-inbox/store.ts redactLetterCredentials). It only takes out.
 humanInboxV1Router.post('/human-inbox/:id/redact-credentials', async (req: Request, res: Response, next: NextFunction) => {
-  await guard(res, next, 'POST /human-inbox/:id/redact-credentials', async () => {
+  await guard(req, res, next, 'POST /human-inbox/:id/redact-credentials', async () => {
     const id = letterId(req)
     // Letters live on the leader: a replica relays. (A host replica's front forwards every
     // write, or answers needs_leader, before this handler; only the companion gets here.)
@@ -487,7 +491,7 @@ humanInboxV1Router.post('/human-inbox/:id/redact-credentials', async (req: Reque
 // delivery when the delivery outlasts the route's budget (see DELIVERY_ANSWER_MARGIN_MS).
 humanInboxV1Router.post('/human-inbox/:id/answer', async (req: Request, res: Response, next: NextFunction) => {
   const answerBy = Date.now() + deliveryWaitMs
-  await guard(res, next, 'POST /human-inbox/:id/answer', async () => {
+  await guard(req, res, next, 'POST /human-inbox/:id/answer', async () => {
     const b = body(req)
     const id = letterId(req)
     const sid = answererSid(req)
@@ -529,7 +533,7 @@ async function withInlinePictures(b: Record<string, unknown>): Promise<Record<st
 // recorded turn and a pending delivery when the delivery outlasts the budget.
 humanInboxV1Router.post('/human-inbox/:id/human-reply', async (req: Request, res: Response, next: NextFunction) => {
   const answerBy = Date.now() + deliveryWaitMs
-  await guard(res, next, 'POST /human-inbox/:id/human-reply', async () => {
+  await guard(req, res, next, 'POST /human-inbox/:id/human-reply', async () => {
     const b = body(req)
     const id = letterId(req)
     const over = oversizeField({ text: b.text })
