@@ -54,12 +54,17 @@ export function planSnapshot(o: {
   return { remove, orphan }
 }
 
-/** The row a kept, unnamed host row becomes: stopped, its pid gone, the reason said. */
+/**
+ * The row a kept, unnamed host row becomes: stopped, its pid gone, its prompt gone, the reason
+ * said. The host's own full list of rows does not name the session, so its CLI is not there to
+ * answer: this stop is final, and the card of the prompt it dropped is expired by the caller.
+ */
 export function orphanedRow(row: SessionRecord, now: string): SessionRecord {
   return {
     ...row,
     process_status: 'stopped',
     pid: undefined,
+    pendingPermission: undefined,
     status_reason: HOST_ROW_MISSING,
     status_changed_by: 'system',
     last_status_change: now,

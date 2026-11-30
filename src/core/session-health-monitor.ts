@@ -21,7 +21,7 @@ import { bus, EventNames } from './event-bus.js'
 import { runPeriodic, slowTickWarnMs, type PeriodicHandle, type TickContext } from './periodic-task.js'
 import type { ProcessStatus, SessionRecord, Task, TaskPhase } from './types.js'
 import type { SessionWillReapEvent } from './event-types.js'
-import { emitSessionStatusChanged } from './session-tracker.js'
+import { emitSessionStatusChanged, settleStoppedPrompt } from './session-tracker.js'
 import { LIVENESS_PROBE_CONCURRENCY } from './sessions/liveness-concurrency.js'
 import {
   classifySessionError,
@@ -831,6 +831,9 @@ export class SessionHealthMonitor {
           }
 
           const updated = await updateSessionRecord(session.claudeSessionId, updates)
+          // This pid was seen dead right here: the stop is final, so a prompt it
+          // kept for the rescue goes now (settleStoppedPrompt).
+          if (updates.process_status === 'stopped') await settleStoppedPrompt(session.claudeSessionId).catch(() => false)
 
           log.session.info('health monitor: process status updated', {
             sessionId: session.claudeSessionId,
@@ -2219,8 +2222,11 @@ export class SessionHealthMonitor {
               })
             } else if (wasStopped) {
               // The record already said 'stopped' and the daemon agrees the
-              // process is gone — the record was right. No writes, no
+              // process is gone — the record was right. No status write, no
               // auto-resume, no phase sync: probing must cost nothing here.
+              // The one thing it settles is the prompt the stop kept while a
+              // rescue was possible: the stop is final now.
+              await settleStoppedPrompt(s.claudeSessionId).catch(() => false)
               continue
             } else {
               // Process dead — mark stopped (resumable).

@@ -44,12 +44,12 @@ import {
 } from './session-snapshot-gate.js';
 // Also a zero-import leaf — see the file header for why classification cannot
 // live in a prose match.
-import { classifyStatusReasonKind } from './session-error-kind.js';
+import { classifyStatusReasonKind, isRescuableStoppedRecord } from './session-error-kind.js';
 import { SELF_COMPLETE_STOP_MAX_MS, stopWhenTurnEnds } from './sessions/self-complete-stop.js';
 import { completionAskPending, hostCompleteStopState, stopHostRunForCompletion, type HostCompletionStop } from './sessions/host-judged-complete.js';
 import { liveAcpSessionIds, noteStopUndelivered, recheckUndeliveredHosts, undeliveredHolds, unreachableOwnerHosts } from './sessions/task-complete-stop.js';
 import { assertTaskSessionFree, otherTaskSessionId } from './sessions/one-session-per-task.js';
-import { isAcpEngine, resolveEngine } from './agents/engine-registry.js';
+import { engineCaps, isAcpEngine, resolveEngine } from './agents/engine-registry.js';
 import { CLOUD_BOX_DEFAULT_IDLE_LIMIT, CLOUD_BOX_DEFAULT_LIMIT, CLOUD_BOX_HOST_ALIAS } from './hosts/cloud-box-host.js';
 import { NeedsLeaderError } from './replication/needs-leader.js';
 import { foldTurnSpeed } from './sessions/speed-totals.js';
@@ -1067,13 +1067,45 @@ export async function querySessions(options: SessionQueryOptions = {}): Promise<
 }
 
 /**
- * A session that can no longer answer a prompt it asked: its CLI is gone (stopped) or died
- * (error). A prompt never outlives its CLI, so a session moving here drops its pending one,
+ * A session that can no longer answer a prompt it asked: its CLI died (error) or was stopped
+ * for good. A prompt never outlives its CLI, so a session moving here drops its pending one,
  * the record's copy and the feed's alike. The boot heal (healStalePendingPermissions) and the
  * feed's startup sweep (notifications/permission-expiry.ts) read the same two statuses.
+ *
+ * A stop drops its prompt only when the stop is final. A stop the rescue may still undo is a
+ * claim about process death the host can refute (a liveness check on a host whose daemon was
+ * away, a daemon's exit report, a stop with no stated cause): the CLI may be alive under its
+ * daemon and still waiting, and when the rescue finds it the prompt comes back from the daemon
+ * but a card expired meanwhile never reopens. So such a stop keeps its prompt, and the rescue's
+ * own probe drops it once the host confirms the process gone (settleStoppedPrompt). Which stops
+ * the rescue may undo is isRescuableStoppedRecord's rule, read here and not copied; an engine
+ * the rescue cannot probe (its liveness is not read by session id) has no rescue to wait for.
  */
-export function cannotAnswerPrompts(s: { process_status?: string }): boolean {
-  return s.process_status === 'stopped' || s.process_status === 'error';
+export function cannotAnswerPrompts(
+  s: Pick<SessionRecord, 'process_status' | 'engine' | 'errorKind' | 'status_reason' | 'errorMessage' | 'status_changed_by' | 'last_status_change'>,
+  nowMs: number = Date.now(),
+): boolean {
+  if (s.process_status === 'error') return true;
+  if (s.process_status !== 'stopped') return false;
+  return !(engineCaps(s.engine).sidLivenessProbe && isRescuableStoppedRecord(s, nowMs));
+}
+
+/**
+ * The host confirmed a stopped session's process gone (the rescue probe found nothing, or the
+ * local check saw the pid dead): the stop is final, so the prompt it kept goes now, the
+ * record's copy and the feed's card. Does nothing for a record that moved on (rescued, resumed)
+ * or holds no prompt.
+ */
+export async function settleStoppedPrompt(claudeSessionId: string): Promise<boolean> {
+  let ended: { taskId?: string; requestId: string } | undefined;
+  await updateSessionRecordConditionally(claudeSessionId, { pendingPermission: undefined } as never, (current) => {
+    if (current.process_status !== 'stopped' || !current.pendingPermission) return false;
+    ended = { taskId: current.taskId, requestId: current.pendingPermission.requestId };
+    return true;
+  });
+  if (!ended) return false;
+  expirePermissionNotificationOnDeath(claudeSessionId, ended.taskId, ended.requestId);
+  return true;
 }
 
 /** A session is terminal if process_status is 'error' OR the task's phase is 'COMPLETE'. */
@@ -2760,7 +2792,8 @@ function applyUpdateToSession(
   if (
     updates.process_status
     && updates.process_status !== prevStatus
-    && cannotAnswerPrompts(session)
+    // The stop being written is fresh by definition, whatever stamp the writer left on the record.
+    && cannotAnswerPrompts({ ...session, last_status_change: now })
     && session.pendingPermission
     && session.status_reason !== 'remote_unreachable'
   ) {
@@ -3885,6 +3918,8 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
   const resync = new Set<string>();
   const removed: string[] = [];
   const orphaned: string[] = [];
+  // The prompts of orphaned rows: the host does not name the session, so nothing can answer them.
+  const endedPrompts: { sid: string; taskId?: string; requestId: string }[] = [];
   const handOversEnded: string[] = [];
   const refused: string[] = [];
   const taskKept: string[] = [];
@@ -4005,6 +4040,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
           const before = read(id)!;
           const next = orphanedRow(before, at);
           writeSessionRowSqlite(handle, next, {});
+          if (before.pendingPermission) endedPrompts.push({ sid: id, taskId: before.taskId, requestId: before.pendingPermission.requestId });
           orphaned.push(id);
           announce.push({ record: next, status: true, content: false });
         }
@@ -4024,6 +4060,7 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
     if (lockWait instanceof Promise) await lockWait;
     if (batch.snapshot && !stale) noteSnapshotApplied(hostId, batch.cursor.logId, batch.snapshot.at ?? batch.cursor.seq);
   });
+  for (const ended of endedPrompts) expirePermissionNotificationOnDeath(ended.sid, ended.taskId, ended.requestId);
   if (stale) log.session.info('host channel: a rows frame older than what is applied was skipped', { hostId, at: batch.snapshot?.at });
   if (orphaned.length > 0) log.session.warn('host channel: rows the host does not name were kept and marked stopped', { hostId, sessionIds: orphaned.slice(0, 20), count: orphaned.length });
   if (skipped.length > 0) log.session.warn('host channel: changes skipped (not this host\'s rows)', { hostId, sessionIds: skipped.slice(0, 20), count: skipped.length });

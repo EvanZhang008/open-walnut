@@ -10,9 +10,8 @@
  * instead of All (30 failures in one CI run). A stop through updateSessionRecord kept them too:
  * only 'error' dropped the prompt.
  *
- * Each way a session stops is a row below; the ratchet at the end lists every direct write of
- * 'stopped' that does not go through applyUpdateToSession, so a new one has to say how its
- * prompt goes.
+ * Each way a session stops is a row below; the ratchet at the end lists every write of
+ * 'stopped', so a new one has to say how its prompt goes.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs';
@@ -26,10 +25,11 @@ import { WALNUT_HOME } from '../../../src/constants.js';
 import { addNotification, listNotifications } from '../../../src/core/notifications/store.js';
 import { _resetForTesting as _resetTasksForTesting } from '../../../src/core/task-manager.js';
 import {
-  createSessionRecord, updateSessionRecord, getSessionByClaudeId, completeTaskSessions,
+  createSessionRecord, updateSessionRecord, getSessionByClaudeId, completeTaskSessions, settleStoppedPrompt,
   _resetSessionTrackerForTesting,
 } from '../../../src/core/session-tracker.js';
 import { closeDb } from '../../../src/core/session-db.js';
+import { orphanedRow } from '../../../src/core/session-channel/rows-snapshot.js';
 
 const ASK = { toolName: 'Bash', subtype: 'can_use_tool', receivedAt: '2026-11-30T00:00:00.000Z' };
 
@@ -70,7 +70,6 @@ async function expectPromptGone(sid: string, requestId: string): Promise<void> {
 
 const STOPS: Array<{ name: string; stop: (sid: string) => Promise<unknown> }> = [
   { name: 'a person stops it', stop: (sid) => updateSessionRecord(sid, { process_status: 'stopped', pid: undefined, status_reason: 'user_terminated', status_changed_by: 'user' } as never) },
-  { name: 'the liveness check finds it gone', stop: (sid) => updateSessionRecord(sid, { process_status: 'stopped', status_reason: 'liveness_check_failed', status_changed_by: 'system' } as never) },
   { name: 'an idle eviction ends it', stop: (sid) => updateSessionRecord(sid, { process_status: 'stopped', status_reason: 'idle_eviction', status_changed_by: 'system' } as never) },
   { name: 'it dies', stop: (sid) => updateSessionRecord(sid, { process_status: 'error', status_reason: 'process_died', status_changed_by: 'health-monitor' } as never) },
   { name: 'its task is completed or force-deleted', stop: (sid) => completeTaskSessions([sid]) },
@@ -93,6 +92,37 @@ describe('a session that stops drops the prompt it was asking', () => {
     expect(await cardOf('req-idle')).toBeUndefined();
   });
 
+  it('a remote session written stopped by the liveness check keeps its prompt and its card: the rescue may still find its CLI alive', async () => {
+    await asking('sess-remote-stale', 'req-remote-stale');
+    await updateSessionRecord('sess-remote-stale', { host: 'remote-box' } as never);
+    // What fixStaleRecords writes for a host whose daemon has been away for minutes.
+    await updateSessionRecord('sess-remote-stale', {
+      process_status: 'stopped', last_status_change: new Date().toISOString(),
+      status_reason: 'liveness_check_failed', status_changed_by: 'system',
+    } as never);
+    expect((await getSessionByClaudeId('sess-remote-stale'))?.pendingPermission?.requestId).toBe('req-remote-stale');
+    expect(await cardOf('req-remote-stale')).toBeUndefined();
+  });
+
+  it('a stop the rescue may still undo keeps its prompt until the host says the process is gone', async () => {
+    await asking('sess-settle', 'req-settle');
+    await updateSessionRecord('sess-settle', {
+      process_status: 'stopped', last_status_change: new Date().toISOString(),
+      status_reason: 'daemon_reported_exit', status_changed_by: 'daemon',
+    } as never);
+    expect((await getSessionByClaudeId('sess-settle'))?.pendingPermission?.requestId).toBe('req-settle');
+    await settleStoppedPrompt('sess-settle');
+    await expectPromptGone('sess-settle', 'req-settle');
+  });
+
+  it('a row its host does not name is written stopped without its prompt', async () => {
+    await asking('sess-orphan', 'req-orphan');
+    const row = (await getSessionByClaudeId('sess-orphan'))!;
+    const next = orphanedRow(row, new Date().toISOString());
+    expect(next.process_status).toBe('stopped');
+    expect(next.pendingPermission).toBeUndefined();
+  });
+
   it('a stop for a lost connection keeps it: the remote CLI may still be asking', async () => {
     await asking('sess-unreachable', 'req-unreachable');
     await updateSessionRecord('sess-unreachable', { process_status: 'stopped', status_reason: 'remote_unreachable', status_changed_by: 'system' } as never);
@@ -101,13 +131,26 @@ describe('a session that stops drops the prompt it was asking', () => {
   });
 });
 
+const PATCH = 'a patch handed to updateSessionRecord (applyUpdateToSession drops the prompt of a final stop)';
+
 /**
- * Every write of 'stopped' outside applyUpdateToSession (which drops the prompt), with how its
- * prompt goes. A new one fails here until it drops the prompt and is listed.
+ * Every place that writes 'stopped', as an assignment (`x.process_status = 'stopped'`) or an
+ * object literal (`process_status: 'stopped'`), with how its prompt goes. Most are patches that
+ * go through applyUpdateToSession; the others write a row directly and drop the prompt
+ * themselves or say why it is safe. A new one fails here until it is listed.
  */
-const DIRECT_STOPPED_WRITES: Record<string, { count: number; why: string }> = {
-  'src/core/session-tracker.ts': { count: 1, why: 'completeTaskSessions drops the prompt of each row it stops' },
-  'src/core/session-health-monitor.ts': { count: 2, why: 'builds the patch it hands to updateSessionRecord' },
+const STOPPED_WRITES: Record<string, { count: number; why: string }> = {
+  'src/core/session-tracker.ts': { count: 4, why: `completeTaskSessions drops the prompt of each row it stops; fixStaleRecords and the idle eviction are patches; an imported record is born stopped with no prompt` },
+  'src/core/session-channel/rows-snapshot.ts': { count: 1, why: 'orphanedRow: the host does not name the row, so its prompt goes with it and its card is expired by the writer' },
+  'src/core/session-channel/host-stale-repair.ts': { count: 1, why: PATCH },
+  'src/core/session-health-monitor.ts': { count: 6, why: PATCH },
+  'src/core/session-reconciler.ts': { count: 1, why: PATCH },
+  'src/core/sessions/session-lifecycle.ts': { count: 3, why: PATCH },
+  'src/core/sessions/session-enrich.ts': { count: 1, why: PATCH },
+  'src/core/sessions/session-stop.ts': { count: 2, why: PATCH },
+  'src/core/sessions/folder-gone.ts': { count: 1, why: PATCH },
+  'src/providers/daemon-connection.ts': { count: 1, why: PATCH },
+  'src/providers/claude-code-session.ts': { count: 1, why: PATCH },
   'src/core/session-db-migration.ts': { count: 1, why: 'a legacy row at migration, before boot; the boot heal drops its prompt' },
   'src/hooks/session-status-store.ts': { count: 1, why: "raw SQL from the hooks process, which cannot write the feed; the boot heal drops its prompt" },
 };
@@ -119,7 +162,7 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-describe('ratchet: direct writes of a stopped status', () => {
+describe('ratchet: writes of a stopped status', () => {
   it('each one is listed with how its prompt goes', () => {
     const root = path.resolve(import.meta.dirname, '../../..');
     const found: Record<string, number> = {};
@@ -128,10 +171,10 @@ describe('ratchet: direct writes of a stopped status', () => {
       for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
         const code = line.trim();
         if (code.startsWith('*') || code.startsWith('//')) continue;
-        if (/process_status\s*=\s*['"]stopped['"]/.test(code)) found[rel] = (found[rel] ?? 0) + 1;
+        if (/process_status\s*[:=]\s*['"]stopped['"]/.test(code)) found[rel] = (found[rel] ?? 0) + 1;
       }
     }
-    const listed = Object.fromEntries(Object.entries(DIRECT_STOPPED_WRITES).map(([f, v]) => [f, v.count]));
-    expect(found, "a new direct write of 'stopped' bypasses applyUpdateToSession's prompt drop: drop the session's pending prompt there too (completeTaskSessions shows how) and list it in DIRECT_STOPPED_WRITES").toEqual(listed);
+    const listed = Object.fromEntries(Object.entries(STOPPED_WRITES).map(([f, v]) => [f, v.count]));
+    expect(found, "a new write of 'stopped' may bypass applyUpdateToSession's prompt drop: send it through updateSessionRecord, or drop the session's pending prompt there too (completeTaskSessions shows how), and list it in STOPPED_WRITES").toEqual(listed);
   });
 });
