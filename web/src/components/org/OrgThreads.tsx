@@ -89,7 +89,7 @@ import { AskedIn, FollowUp, NeedsAnswer, ThreadTools, type OnFollowUp } from './
 import { FOLDED_GROUPS, THREAD_GROUPS, THREAD_GROUP_LABELS, ackCardLine, backFromKnown, groupThreads, inAcknowledged, isKnown, type ThreadGroup } from '@open-walnut/thread-groups';
 import { TaskChips } from './ThreadTaskChips';
 import { ThreadApprovals, useRevealApprovalThreads, useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
-import { waitingOn, waitingWords } from '@/components/approvals/thread-approvals';
+import { quietTitle, waitingOn, waitingWords } from '@/components/approvals/thread-approvals';
 import { KnownBlock } from './ThreadKnown';
 import { OrgThreadsByState, ThreadsEmpty } from './OrgThreadsByState';
 import { useThreadsHold } from './useThreadsHold';
@@ -545,7 +545,7 @@ export function OrgThreads({ name, owner, state, tasks, onFollowUp, now: nowGive
       {!groups && (<>
       {watchingList}
       {all !== null && !open.length && (hidden.length || snoozed.length
-        ? <EmptyState size="section" title={waitingBelow ? `${waitingWords(waitingBelow)} below` : 'Nothing for you now'} hint={`${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
+        ? <EmptyState size="section" title={quietTitle(waitingBelow)} hint={`${hidden.length ? `${name} is on the ones below; each` : 'Each snoozed one below'} comes back here when there is news.`} testId="org-threads-empty" />
             : <ThreadsEmpty />)}
       {!!open.length && <ul className="org-thread-list" data-testid="org-thread-list" data-show="open">{hold.open.map((t) => card(t))}</ul>}
       {snoozed.length > 0 && (

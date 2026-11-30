@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Approval } from '../../web/src/api/approvals';
 import type { OrgThread } from '../../web/src/api/org-threads';
-import { threadApprovals, threadsToReveal, waitingOn, waitingWords } from '../../web/src/components/approvals/thread-approvals';
+import { quietTitle, threadApprovals, threadsToReveal, waitingOn, waitingWords } from '../../web/src/components/approvals/thread-approvals';
 
 const ROOT = path.resolve(__dirname, '../..');
 const thread = (id: string, over: Partial<OrgThread> = {}): OrgThread => ({
@@ -91,6 +91,8 @@ describe('a line never says nothing is for him while an approval waits there', (
     const waiting = new Map([['th-a', 2], ['th-b', 1]]);
     expect(waitingOn([thread('th-a'), thread('th-c')], waiting)).toBe(2);
     expect(waitingOn([], waiting)).toBe(0);
+    expect(quietTitle(2)).toBe('2 approvals wait for you below');
+    expect(quietTitle(0)).toBe('Nothing for you now');
   });
 
   // 2026-11-29: the default flat list opened its "1 in progress, nothing for you" list for an

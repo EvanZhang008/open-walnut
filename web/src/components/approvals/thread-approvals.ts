@@ -75,3 +75,8 @@ export function waitingOn(list: readonly OrgThread[], waiting: ReadonlyMap<strin
 export function waitingWords(n: number): string {
   return n === 1 ? '1 approval waits for you' : `${n} approvals wait for you`;
 }
+
+/** The empty list's title: approvals waiting on the cards below it, else that nothing is for him. */
+export function quietTitle(waiting: number): string {
+  return waiting ? `${waitingWords(waiting)} below` : 'Nothing for you now';
+}
