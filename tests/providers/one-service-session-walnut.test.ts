@@ -6,7 +6,8 @@
  * socket), so a rule that counted only those put the shim last, the session ran the older CLI, and it
  * answered 401 not_paired from the service's own root. Pinned on the real runtime, in one process
  * (tests/providers/fixtures/one-service-session-walnut.ts):
- *   - the follower service's own session, its settings naming the service's root: the shim first;
+ *   - the follower service's own session, its settings naming the service's root: the shim first
+ *     after the app-launch shims (src/providers/session-env.ts);
  *   - the Mac's leading service (`leads`), its own session naming its root: the installed CLI first.
  */
 import { afterAll, describe, expect, it } from 'vitest'
@@ -40,7 +41,8 @@ describe.skipIf(!BUN)('a host\'s one Walnut service: its own session\'s bare `wa
     const s = await run('follower')
     expect(s.ok, s.error ?? '').toBe(true)
     expect(s.walnut).toBe(s.shim)
-    expect(s.path?.split(':')[0]).toBe(path.dirname(s.shim))
+    // The app-launch shims (src/providers/session-env.ts) lead, then the walnut shim.
+    expect(s.path?.split(':').slice(0, 2)).toEqual([path.join(path.dirname(path.dirname(s.shim)), 'launch-bin'), path.dirname(s.shim)])
   }, 120_000)
 
   it('the Mac\'s leading service keeps the installed CLI first for its own session', async () => {
