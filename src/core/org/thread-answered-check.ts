@@ -112,11 +112,15 @@ export const CONFIRM_MAX = 4;
 const QUOTE_MIN = 12;
 const PIECE_MIN = 4;
 
-/** The reply as the model reads it: the prose only, or null when it says nothing worth judging (an agent acknowledgement, empty, short). Pure. */
+/**
+ * The reply as the model reads it: the prose only, or null when it says nothing worth judging (only
+ * an agent acknowledgement, empty, short). Words before an agent-ack line are a reply like any other,
+ * as every chat shows them (lib/turn-end-marker.ts; 2026-11-30, four agents ended an answer with the
+ * line). Pure.
+ */
 export function replyProse(text: string): string | null {
-  // The marker read takes the card lines and the tasks line off too.
+  // The marker read takes the ack line, the card lines and the tasks line off.
   const marker = readTurnMarker(text);
-  if (marker.noAction) return null;
   const prose = withoutWalnutControl(marker.text).replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (Array.from(prose).length < REPLY_MIN) return null;
   return prose.length > REPLY_MAX ? `${prose.slice(0, REPLY_MAX - 1)}…` : prose;

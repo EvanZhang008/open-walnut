@@ -160,9 +160,10 @@ describe('the bounds', () => {
     expect(replyKey({ text: REAL, timestamp: at(9) })).not.toBe(replyKey({ text: REAL, timestamp: at(10) }))
   })
 
-  it('an agent acknowledgement, an empty or a short reply is never judged; a long one is cut', () => {
+  it('an agent acknowledgement alone, an empty or a short reply is never judged; a long one is cut', () => {
     expect(replyProse('<walnut-turn status="agent-ack"/>')).toBeNull()
-    expect(replyProse(`${REAL}\n\n<walnut-turn status="agent-ack"/>`)).toBeNull()
+    // Words before the line are a reply, as the chat shows them (2026-11-30).
+    expect(replyProse(`${REAL}\n\n<walnut-turn status="agent-ack"/>`)).toBe(REAL)
     expect(replyProse('   ')).toBeNull()
     expect(replyProse('On it, back soon.')).toBeNull()
     expect(replyProse(`${REAL}\n\n<walnut-about tasks="t-1"/>`)).toBe(REAL)
