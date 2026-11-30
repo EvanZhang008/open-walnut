@@ -249,7 +249,6 @@ describe.skipIf(!BUN)('one daemon, two Walnuts: a command naming another Walnut 
       { cmd: 'offline.drain', home: HOME_B },
       { cmd: 'offline.ack', home: HOME_B, upTo: 0 },
       { cmd: 'replica.status', home: HOME_B },
-      { cmd: 'server.status', home: HOME_B },
       { cmd: 'leader.claim', home: HOME_B },
       { cmd: 'leader.configure', home: HOME_B, walnutId: 'walnutb' },
       { cmd: 'host.slice', home: HOME_B, hash: 'x' },
@@ -260,6 +259,16 @@ describe.skipIf(!BUN)('one daemon, two Walnuts: a command naming another Walnut 
       expect(r, c.cmd).toMatchObject({ ok: false, errorKind: 'not_owner' })
       expect(String(r.error), c.cmd).toMatch(/speaks for another Walnut/)
     }
+    // server.status names a follower's home, which may be another home of this socket's own Walnut
+    // (host-server-other-home-v1: a leader switch's old machine reads the new leader's follower,
+    // daemon-standalone.ts otherHomeRefusal): a home no other Walnut registered here is answered,
+    // and the same home once Walnut B registered it is refused.
+    expect(await rpc(a, { cmd: 'server.status', home: HOME_B })).toMatchObject({ ok: true })
+    const b = await client(d)
+    expect(await rpc(b, { cmd: 'leader.configure', home: HOME_B, walnutId: 'walnutb' })).toMatchObject({ ok: true })
+    const theirs = await rpc(a, { cmd: 'server.status', home: HOME_B })
+    expect(theirs).toMatchObject({ ok: false, errorKind: 'not_owner' })
+    expect(String(theirs.error)).toMatch(/another Walnut/)
     // Its own Walnut's commands still work.
     expect(await rpc(a, { cmd: 'offline.drain', home: HOME_A })).toMatchObject({ ok: true })
     expect(await rpc(a, { cmd: 'replica.status', home: HOME_A })).toMatchObject({ ok: true })
