@@ -1,0 +1,121 @@
+/**
+ * The leader's state for a plugin whose handover must never overlap (the experiment
+ * `plugin_backend_on_host`; backend-handover.ts has the rule): which machines each such plugin was
+ * named to, when the spec that dropped it was delivered, and where each handover stands. The runner
+ * (backend-runner.ts) asks `gate` for the placements it may act on now, and `stepOf` for what a
+ * plugin waits for.
+ */
+import { BACKEND_REPORT_FRESH_MS, backendReportStands, type BackendHostView } from './backend-placement.js'
+import { backendRecordOf } from './backend-record.js'
+import { handoverStep, stopConfirmed, type HandoverStep } from './backend-handover.js'
+
+/** A host's view that is a fresh report of its replica (whatever it says of each plugin). */
+export function reported(view: BackendHostView | undefined, now: number): boolean {
+  return !!view && backendReportStands(view, now) && view.program === 'replica'
+}
+
+export interface HandoverGateDeps {
+  strict?(pluginId: string): boolean
+  view(hostKey: string): BackendHostView | undefined
+  now(): number
+  home?: string
+  respec?(hostKey: string): Promise<void>
+  labelOf?(hostKey: string): string
+  /** The ids `hostKey`'s spec was last asked to name, comma separated. */
+  specNamed(hostKey: string): string
+  /** Whether the leader no longer runs the plugin (held here, settled). */
+  away(pluginId: string): boolean
+  /** Look again soon. */
+  look(): void
+}
+
+export type HandoverState = HandoverStep & { target: string | null }
+
+export function createHandoverGate(d: HandoverGateDeps) {
+  const handover = new Map<string, HandoverState>()
+  /** The machines each plugin was named to that have not confirmed it stopped. */
+  const told = new Map<string, Set<string>>()
+  const toldSeeded = new Set<string>()
+  /** When the spec that dropped `host\0plugin` was delivered (the leader's clock). */
+  const droppedAt = new Map<string, number>()
+  /** When `host\0plugin` was named to that machine. */
+  const namedAt = new Map<string, number>()
+  const asking = new Set<string>()
+
+  return {
+    /** A host's spec now names `named` (it named `before`). */
+    named(host: string, named: ReadonlySet<string>, _before: ReadonlySet<string>): void {
+      for (const id of named) {
+        if (!d.strict?.(id)) continue
+        told.set(id, (told.get(id) ?? new Set()).add(host))
+        droppedAt.delete(`${host}\0${id}`)
+        if (!namedAt.has(`${host}\0${id}`)) namedAt.set(`${host}\0${id}`, d.now())
+      }
+      for (const id of _before) if (!named.has(id)) namedAt.delete(`${host}\0${id}`)
+    },
+
+    /** The spec that named `named` was delivered: the plugins it dropped are dropped from that moment. */
+    sent(host: string, named: ReadonlySet<string>, before: ReadonlySet<string>): void {
+      for (const id of before) if (!named.has(id) && d.strict?.(id)) droppedAt.set(`${host}\0${id}`, d.now())
+    },
+
+    /**
+     * The handover rule applied to where plugins are told to run (`raw`): a plugin placed on a host is
+     * named in that host's spec only once the leader stopped running it and every other machine it was
+     * named to confirmed it stopped; one placed here runs here only once every machine confirmed. What
+     * it may name now is the returned set.
+     */
+    gate(raw: ReadonlyMap<string, string>): Map<string, string> {
+      handover.clear()
+      if (!d.strict) return new Map(raw)
+      const out = new Map(raw)
+      for (const id of new Set([...raw.keys(), ...told.keys()])) {
+        if (!d.strict(id)) continue
+        const target = raw.get(id) ?? null
+        if (!toldSeeded.has(id)) {
+          toldSeeded.add(id)
+          // After a restart: the machine its record says ran it may still run it.
+          const ran = backendRecordOf(id, d.home)?.host
+          if (ran && ran !== '__local__') told.set(id, (told.get(id) ?? new Set()).add(ran))
+        }
+        const unconfirmed: Array<{ host: string; label: string }> = []
+        for (const host of [...(told.get(id) ?? [])]) {
+          if (host === target) continue
+          const key = `${host}\0${id}`
+          if (stopConfirmed(d.view(host), id, droppedAt.get(key), (v) => reported(v, d.now()))) { told.get(id)!.delete(host); continue }
+          // Told once (before a restart), and its spec was never dropped by this runner: send it again
+          // (it no longer names the plugin), and a report after that confirms.
+          if (!droppedAt.has(key) && !asking.has(key) && d.respec && !d.specNamed(host).split(',').includes(id)) {
+            asking.add(key)
+            void d.respec(host).then(() => { droppedAt.set(key, d.now()); d.look() }, () => {}).finally(() => asking.delete(key))
+          }
+          unconfirmed.push({ host, label: d.labelOf?.(host) ?? host })
+        }
+        const step = handoverStep({ target, leaderStopped: d.away(id), unconfirmed, ...(target ? { targetLabel: d.labelOf?.(target) ?? target } : {}) })
+        handover.set(id, { ...step, target })
+        if (target && !step.may) out.delete(id)
+      }
+      return out
+    },
+
+    stepOf: (id: string): HandoverState | undefined => handover.get(id),
+    ids: (): string[] => [...handover.keys()],
+    /** Whether `hostKey`'s spec may name `pluginId` now. */
+    namesOn: (id: string, host: string): boolean => { const step = handover.get(id); return !step || (step.may && step.target === host) },
+
+    /**
+     * The words for a plugin named to `host` that does not run it yet. A machine whose Walnut is too old
+     * to run a plugin with its own sign-in (it reports, sends no applied list, a while after it was
+     * named) never will: say so, and the plugin stays stopped here (nothing counts what it sends).
+     */
+    waitWords(id: string, host: string, view: BackendHostView | undefined): string {
+      const label = d.labelOf?.(host) ?? host
+      const at = namedAt.get(`${host}\0${id}`)
+      const applied = (view as { server?: { pluginBackendsApplied?: unknown } | null } | undefined)?.server?.pluginBackendsApplied
+      if (reported(view, d.now()) && !Array.isArray(applied) && at !== undefined && d.now() - at > BACKEND_REPORT_FRESH_MS) {
+        return `Placed on ${label}, but Walnut there is too old to run a plugin with its own sign-in: update Walnut on ${label}. It is not run here meanwhile (nothing counts what it sends).`
+      }
+      return `Placed on ${label}: it waits for that machine to start it, and is not run here meanwhile (nothing counts what it sends).`
+    },
+  }
+}

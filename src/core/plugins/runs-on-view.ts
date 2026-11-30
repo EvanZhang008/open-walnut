@@ -52,9 +52,9 @@ export interface RunsOnInput {
   placedOwn?: boolean
   /** Nothing counts what it sends (a plugin the person installed): its handover stops it on one machine before it starts on the other. */
   strict?: boolean
-  /** The host its backend is placed on now (backend-runner.ts whereBackendRuns), or null: Walnut's own machine. */
+  /** The host its backend is placed on now (backend-places.ts whereBackendRuns), or null: Walnut's own machine. */
   placedOn: string | null
-  /** Where Automatic places its backend (backend-runner.ts automaticBackendHosts): the machine that led before, or null: here. */
+  /** Where Automatic places its backend (backend-places.ts automaticBackendHosts): the machine that led before, or null: here. */
   automaticOn: string | null
   /** That host runs it now (whereBackendRuns `runsOn` is that host). */
   liveThere: boolean

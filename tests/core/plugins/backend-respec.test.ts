@@ -19,7 +19,8 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('backend-respec-test'))
 
 import { CONFIG_FILE, WALNUT_HOME } from '../../../src/constants.js'
-import { createLeaderBackendRunner, readPlacedBackends, type AutomaticDeps } from '../../../src/core/plugins/backend-runner.js'
+import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
+import { readPlacedBackends, type AutomaticDeps } from '../../../src/core/plugins/backend-places.js'
 import { recordProbedFacts } from '../../../src/core/hosts/host-profile.js'
 import { getConfig } from '../../../src/core/config-manager.js'
 import type { BackendHostView } from '../../../src/core/plugins/backend-placement.js'

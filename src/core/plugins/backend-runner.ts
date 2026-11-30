@@ -13,218 +13,10 @@
  * a host than before asks for that host's spec again (respec), so the spec follows what is placed
  * there also with no config change (Automatic, once that machine's facts arrive).
  */
-import fs from 'node:fs'
-import path from 'node:path'
-import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
-import { formerLeaderHost } from './plugins-on-hosts.js'
-import { BACKEND_BOOT_GRACE_MS, backendPlaceOf, backendReportStands, leaderRunsBackend, type BackendHostView, type BackendPlace } from './backend-placement.js'
-import { placePlugin, type PlacementHost } from './plugin-placement.js'
+import { BACKEND_BOOT_GRACE_MS, backendReportStands, leaderRunsBackend, type BackendHostView } from './backend-placement.js'
 import { backendRecordNamesAny, backendRecordOf, noteBackendHeld, noteBackendWroteSecret, recordHold } from './backend-record.js'
-import { withoutConfigKeys } from './credential-places.js'
-import { handoverStep, stopConfirmed, type HandoverStep } from './backend-handover.js'
-
-/** The parts of the config the placement reads. */
-export interface BackendPlacementConfig {
-  experimental?: ExperimentalFlags
-  plugin_jobs?: Record<string, { run_on?: unknown } | undefined>
-  plugins?: Record<string, { enabled?: unknown } | undefined>
-  /** Walnut's machines (config.hosts): a pick of a machine that is not one of them places nothing. */
-  hosts?: Record<string, unknown>
-}
-
-/** What decides whether a plugin may be placed: on the machine that led before (`home`), and on any other (`own`). */
-export interface Placeability {
-  placeable: (pluginId: string) => boolean
-  placeableOwn?: (pluginId: string) => boolean
-}
-
-export function backendExperimentOn(config: BackendPlacementConfig): boolean {
-  return experimentalEnabled(config.experimental, 'plugin_backend_on_host')
-}
-
-/**
- * Every placed plugin and the host it is placed on: picked there, or on the machine that led before by
- * Automatic (`automatic`, automaticBackendHosts). Any machine of Walnut's can be picked. Empty with the
- * experiment off: then nothing is read from disk.
- */
-export function placedBackends(config: BackendPlacementConfig, o: Placeability & { formerLeader?: () => string | null; automatic?: ReadonlyMap<string, string> }): Map<string, string> {
-  return new Map([...placesOf(config, o)].flatMap(([id, p]) => (p.host ? [[id, p.host] as const] : [])))
-}
-
-/** backendPlaceOf for every plugin the config or Automatic names: each placement with how it signs in there. */
-export function placesOf(config: BackendPlacementConfig, o: Placeability & { formerLeader?: () => string | null; automatic?: ReadonlyMap<string, string> }): Map<string, BackendPlace> {
-  const out = new Map<string, BackendPlace>()
-  if (!backendExperimentOn(config)) return out
-  const former = (o.formerLeader ?? (() => formerLeaderHost()))()
-  const hosts = config.hosts
-  for (const id of new Set([...Object.keys(config.plugin_jobs ?? {}), ...(o.automatic?.keys() ?? [])])) {
-    const place = backendPlaceOf(id, {
-      experimentOn: true, formerLeader: former, runOn: config.plugin_jobs?.[id]?.run_on, enabled: config.plugins?.[id]?.enabled,
-      placeable: o.placeable(id), ...(o.placeableOwn ? { placeableOwn: o.placeableOwn(id) } : {}), automatic: o.automatic?.get(id) ?? null,
-      ...(hosts ? { knownHost: (h: string) => Object.prototype.hasOwnProperty.call(hosts, h) } : {}),
-    })
-    if (place.host) out.set(id, place)
-  }
-  return out
-}
-
-/** What Automatic reads (tests hand their own). */
-export interface AutomaticDeps {
-  /** Each built-in plugin that needs something of its machine (its manifest's `requires`). */
-  needs?: () => Promise<ReadonlyArray<{ id: string; requires: readonly string[] }>>
-  /** A machine's capability words from its durable facts (core/hosts/capability-reader.ts). */
-  capabilities?: (host: string) => Promise<{ tags: readonly string[]; unknown?: readonly string[] } | null>
-  /** This machine's system as a capability word: the process's (tests name another). */
-  system?: string
-}
-
-let builtinNeeds: Promise<Array<{ id: string; requires: string[] }>> | null = null
-
-/** The built-in plugins whose manifest says what they need of their machine, read once from the build's folder. */
-function builtinPluginNeeds(): Promise<Array<{ id: string; requires: string[] }>> {
-  return builtinNeeds ??= (async () => {
-    const [{ getBuiltinPluginDir }, { parseManifestRequires }] = await Promise.all([import('../integration-loader.js'), import('./plugin-requires.js')])
-    const dir = getBuiltinPluginDir()
-    const out: Array<{ id: string; requires: string[] }> = []
-    for (const name of (await fs.promises.readdir(dir).catch(() => [] as string[])).sort()) {
-      try {
-        const m = JSON.parse(await fs.promises.readFile(path.join(dir, name, 'manifest.json'), 'utf8')) as { id?: unknown; requires?: unknown }
-        const requires = parseManifestRequires(m.requires).requires
-        if (typeof m.id === 'string' && requires?.length) out.push({ id: m.id, requires })
-      } catch { /* no manifest: not a plugin */ }
-    }
-    return out
-  })().catch((err) => { builtinNeeds = null; throw err })
-}
-
-/** This machine's system as a capability word: the process it runs in says it (ownCapabilityWords). */
-const OWN_SYSTEM = process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux'
-const SYSTEM_WORDS = ['macos', 'linux', 'windows']
-
-/**
- * This machine's capability words for Automatic, with its system taken from this process, never from
- * its stored facts or declared tags: a `__local__` profile carried over from the machine that led
- * before (probed there before probes were stamped with a machine id) or that machine's declared tags
- * may name macOS on a Linux leader (review of the Automatic commit, A3). iOS needs macOS, so it goes
- * with it; the system is known, so it is no unreported word.
- */
-export function ownCapabilityWords(facts: { tags: readonly string[]; unknown?: readonly string[] } | null, system: string = OWN_SYSTEM): { tags: string[]; unknown?: string[] } {
-  const tags = (facts?.tags ?? []).filter((t) => !SYSTEM_WORDS.includes(t) && (system === 'macos' || t !== 'ios'))
-  const unknown = facts?.unknown?.filter((u) => u !== 'system' && (system === 'macos' || u !== 'ios'))
-  return { tags: [...tags, system], ...(unknown ? { unknown } : {}) }
-}
-
-/**
- * Automatic (no "Runs on" pick): each built-in plugin that belongs on the machine that led before by
- * what it needs, where plugin-placement.ts placePlugin puts it with nothing chosen (rule 4: this
- * machine lacks a word, that one has them all). Read from each machine's durable facts, never a
- * network read, so it answers the same at boot. Empty with the experiment off or no such machine.
- */
-export async function automaticBackendHosts(config: BackendPlacementConfig, former: string | null, deps: AutomaticDeps = {}): Promise<Map<string, string>> {
-  const out = new Map<string, string>()
-  if (!backendExperimentOn(config) || !former || former === '__local__') return out
-  const needs = await (deps.needs ?? builtinPluginNeeds)()
-  if (needs.length === 0) return out
-  const capabilities = deps.capabilities ?? (async (host: string) => (await import('../hosts/capability-reader.js')).readHostCapabilities(host))
-  const [here, there] = await Promise.all([capabilities('__local__').catch(() => null), capabilities(former).catch(() => null)])
-  const hosts: PlacementHost[] = [
-    { host: '__local__', local: true, ...ownCapabilityWords(here, deps.system) },
-    { host: former, local: false, tags: there?.tags ?? [], unknown: there?.unknown ?? ['*'] },
-  ]
-  for (const p of needs) {
-    if (placePlugin({ id: p.id, requires: p.requires }, null, hosts, { formerLeader: former }).placeOn === former) out.set(p.id, former)
-  }
-  return out
-}
-
-/** placedBackends with Automatic read first: what the runner, a host's spec and the boot hold use. */
-export async function readPlacedBackends(config: BackendPlacementConfig, o: Placeability & { formerLeader?: () => string | null; deps?: AutomaticDeps }): Promise<Map<string, string>> {
-  if (!backendExperimentOn(config)) return new Map()
-  const former = (o.formerLeader ?? (() => formerLeaderHost()))()
-  const automatic = await automaticBackendHosts(config, former, o.deps)
-  return placedBackends(config, { ...o, formerLeader: () => former, automatic })
-}
-
-/** Where a plugin's backend is placed and where it really runs now (whereBackendRuns). */
-export interface BackendWhere {
-  pluginId: string
-  /** The machine it is placed on (the machine that led before), or null: the leader runs it. */
-  placedOn: string | null
-  /** Placed by Automatic, with no pick of the person's ("Home Mac (automatic)"). */
-  automatic: boolean
-  /** Where it runs now: `placedOn` once that machine reports it live (held here), else `__local__`, the leader. */
-  runsOn: string
-  /** Placed on a machine other than the one that led before: it signs in there with that machine's own sign-in. */
-  own?: true
-}
-
-/**
- * Where `pluginId`'s backend really runs, for a page or an agent: the same rule the runner and a
- * host's spec use (backendPlaceOf, with Automatic read as readPlacedBackends reads it), and whether
- * that machine runs it now (the runner's hold). The experiment off: the leader, as before.
- */
-export async function whereBackendRuns(pluginId: string, deps: AutomaticDeps & { placeable?: (pluginId: string) => boolean; placeableOwn?: (pluginId: string) => boolean; formerLeader?: string | null } = {}): Promise<BackendWhere> {
-  const [{ getConfig }, { registry }, { pluginBackendPlaceable }, { pluginBackendHeldOn }] = await Promise.all([
-    import('../config-manager.js'), import('../integration-registry.js'), import('../integration-loader.js'), import('./backend-elsewhere.js'),
-  ])
-  const config = await getConfig() as BackendPlacementConfig
-  const here: BackendWhere = { pluginId, placedOn: null, automatic: false, runsOn: '__local__' }
-  if (!backendExperimentOn(config)) return here
-  const former = deps.formerLeader !== undefined ? deps.formerLeader : formerLeaderHost()
-  const place = (await placesOf(config, {
-    placeable: deps.placeable ?? ((id: string) => pluginBackendPlaceable(registry, id, 'home')),
-    placeableOwn: deps.placeableOwn ?? ((id: string) => pluginBackendPlaceable(registry, id, 'own')),
-    formerLeader: () => former, automatic: await automaticBackendHosts(config, former, deps),
-  })).get(pluginId)
-  if (!place?.host) return here
-  return { pluginId, placedOn: place.host, automatic: place.automatic, runsOn: pluginBackendHeldOn(pluginId) === place.host ? place.host : '__local__', ...(place.mode === 'own' ? { own: true as const } : {}) }
-}
-
-/** The placeability the loader answers for every plugin: on the machine that led before, and on any other. */
-async function loaderPlaceability(): Promise<Placeability & { strict: (pluginId: string) => boolean }> {
-  const [{ registry }, { pluginBackendPlaceable, pluginBackendHandoverStrict }] = await Promise.all([import('../integration-registry.js'), import('../integration-loader.js')])
-  return {
-    placeable: (id) => pluginBackendPlaceable(registry, id, 'home'),
-    placeableOwn: (id) => pluginBackendPlaceable(registry, id, 'own'),
-    strict: (id) => pluginBackendHandoverStrict(registry, id),
-  }
-}
-
-/**
- * The plugins `hostKey`'s replica is told to run: `home` (the machine that led before: its sign-in is read
- * from its handed-over home, settings.pluginBackends) and `own` (any other machine: its own sign-in,
- * settings.pluginBackendsOwn). Both sorted; empty for none. A plugin whose handover must not overlap
- * (an installed one) is named only once its other runner is confirmed stopped (backend-handover.ts).
- */
-export async function pluginBackendsOnHost(hostKey: string, config: BackendPlacementConfig): Promise<{ home: string[]; own: string[] }> {
-  if (!backendExperimentOn(config)) return { home: [], own: [] }
-  const placeability = await loaderPlaceability()
-  const places = await placesOf(config, { ...placeability, formerLeader: () => formerLeaderHost(), automatic: await automaticBackendHosts(config, formerLeaderHost()) })
-  const { pluginBackendNamedOn } = await import('./backend-elsewhere.js')
-  const pick = (mode: 'home' | 'own') => [...places].filter(([id, p]) => p.host === hostKey && p.mode === mode && (!placeability.strict(id) || pluginBackendNamedOn(id, hostKey))).map(([id]) => id).sort()
-  return { home: pick('home'), own: pick('own') }
-}
-
-/** The plugins `hostKey`'s replica runs from its handed-over home (its spec's settings.pluginBackends); [] for none. */
-export async function pluginBackendsForHost(hostKey: string, config: BackendPlacementConfig): Promise<string[]> {
-  return (await pluginBackendsOnHost(hostKey, config)).home
-}
-
-/**
- * The leader's own settings of each plugin placed on a host, for that host's spec
- * (`settings.pluginBackendSettings`): the leader is the source of a placed plugin's settings, and the
- * handed-over home gives only its credentials. `enabled` is left out (a plugin turned off is placed
- * nowhere), and so is every key that holds a credential (`credentialKeys`, dot paths): nothing secret is sent.
- */
-export function pluginBackendSettingsFor(ids: readonly string[], config: { plugins?: Record<string, unknown> }, credentialKeys: (pluginId: string) => readonly string[]): Record<string, Record<string, unknown>> {
-  const out: Record<string, Record<string, unknown>> = {}
-  for (const id of ids) {
-    const entry = config.plugins?.[id]
-    const { enabled: _on, ...rest } = entry && typeof entry === 'object' && !Array.isArray(entry) ? entry as Record<string, unknown> : {}
-    out[id] = withoutConfigKeys(rest, credentialKeys(id))
-  }
-  return out
-}
+import { backendExperimentOn, loaderPlaceability, placesOf, readPlacedBackends, type BackendPlacementConfig } from './backend-places.js'
+import { createHandoverGate, reported } from './backend-handover-gate.js'
 
 export interface LeaderBackendRunnerDeps {
   /** Every placed plugin and its host, now. */
@@ -279,11 +71,6 @@ function reportOf(view: BackendHostView | undefined, pluginId: string): { wroteS
   return reports && typeof reports === 'object' ? (reports as Record<string, { wroteSecret?: unknown; loadedAt?: unknown } | undefined>)[pluginId] : undefined
 }
 
-/** A host's view that is a fresh report of its replica (whatever it says of each plugin). */
-function reported(view: BackendHostView | undefined, now: number): boolean {
-  return !!view && backendReportStands(view, now) && view.program === 'replica'
-}
-
 const SPEC_UNSENT = '\u0000'
 
 export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): LeaderBackendRunner {
@@ -299,15 +86,10 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
   let again = false
   /** What each host's spec was last asked to name (respec): a change asks again. */
   const specNamed = new Map<string, string>()
-  /**
-   * A plugin whose handover must not overlap (deps.strict): where the handover stands, the hosts it was
-   * named to that have not confirmed it stopped, and when each spec that dropped it was delivered.
-   */
-  const handover = new Map<string, HandoverStep & { target: string | null }>()
-  const told = new Map<string, Set<string>>()
-  const toldSeeded = new Set<string>()
-  const droppedAt = new Map<string, number>()
-  const asking = new Set<string>()
+  const gateState = createHandoverGate({
+    strict: deps.strict, view: deps.view, now, home: deps.home, respec: deps.respec, labelOf: deps.labelOf,
+    specNamed: (host) => specNamed.get(host) ?? '', away: (id) => away.has(id), look: () => { void look() },
+  })
 
   /** Ask for the spec of each host whose placed set changed since the last look (the first look: every host it names). */
   function respecChanged(placed: ReadonlyMap<string, string>): void {
@@ -321,70 +103,26 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
       if (ids) specNamed.set(host, ids)
       else specNamed.delete(host)
       const named = new Set(ids.split(',').filter(Boolean))
-      for (const id of named) {
-        if (!deps.strict?.(id)) continue
-        told.set(id, (told.get(id) ?? new Set()).add(host))
-        droppedAt.delete(`${host}\0${id}`)
-      }
-      const dropped = [...before].filter((id) => !named.has(id) && deps.strict?.(id))
+      gateState.named(host, named, before)
       // Not awaited: a host's setup can take long, and the look goes on. A failure asks again at the
       // next look (unless a newer change asked already): no id list is ever SPEC_UNSENT.
-      void deps.respec(host).then(() => { for (const id of dropped) droppedAt.set(`${host}\0${id}`, now()); void look() }).catch((err) => {
+      void deps.respec(host).then(() => { gateState.sent(host, named, before); void look() }).catch((err) => {
         if ((specNamed.get(host) ?? '') === ids) specNamed.set(host, SPEC_UNSENT)
         deps.log('warn', 'plugin backend: the host\'s spec was not sent again; the next look tries again', { host, error: err instanceof Error ? err.message : String(err) })
       })
     }
   }
 
-  /**
-   * The handover rule for plugins whose sends nothing counts (deps.strict), applied to where they are
-   * told to run (`raw`): a plugin placed on a host is named in that host's spec only once the leader
-   * stopped running it and every other machine it was named to confirmed it stopped; one placed here
-   * runs here only once every machine confirmed. What it may name now is the returned set.
-   */
-  function gate(raw: ReadonlyMap<string, string>): Map<string, string> {
-    handover.clear()
-    if (!deps.strict) return new Map(raw)
-    const out = new Map(raw)
-    for (const id of new Set([...raw.keys(), ...told.keys()])) {
-      if (!deps.strict(id)) continue
-      const target = raw.get(id) ?? null
-      if (!toldSeeded.has(id)) {
-        toldSeeded.add(id)
-        // After a restart: the machine its record says ran it may still run it.
-        const ran = backendRecordOf(id, deps.home)?.host
-        if (ran && ran !== '__local__') told.set(id, (told.get(id) ?? new Set()).add(ran))
-      }
-      const unconfirmed: Array<{ host: string; label: string }> = []
-      for (const host of [...(told.get(id) ?? [])]) {
-        if (host === target) continue
-        const key = `${host}\0${id}`
-        if (stopConfirmed(deps.view(host), id, droppedAt.get(key), (v) => reported(v, now()))) { told.get(id)!.delete(host); continue }
-        // Told once (before a restart), and its spec was never dropped by this runner: send it again
-        // (it no longer names the plugin), and a report after that confirms.
-        if (!droppedAt.has(key) && !asking.has(key) && deps.respec && !(specNamed.get(host) ?? '').split(',').includes(id)) {
-          asking.add(key)
-          void deps.respec(host).then(() => { droppedAt.set(key, now()); void look() }, () => {}).finally(() => asking.delete(key))
-        }
-        unconfirmed.push({ host, label: deps.labelOf?.(host) ?? host })
-      }
-      const step = handoverStep({ target, leaderStopped: away.has(id), unconfirmed, ...(target ? { targetLabel: deps.labelOf?.(target) ?? target } : {}) })
-      handover.set(id, { ...step, target })
-      if (target && !step.may) out.delete(id)
-    }
-    return out
-  }
-
   /** Where `id` runs now: here (null), or held with why and the host that runs it. */
   function decide(id: string, host: string | null, view: BackendHostView | undefined): { why: string; host: string | null } | null {
-    const step = handover.get(id)
+    const step = gateState.stepOf(id)
     if (step) {
       // Never two at once: waiting, or placed on a machine that is not yet running it, it is never run here.
       if (!step.may) return { why: step.why, host: null }
       if (step.target) {
         const held = leaderRunsBackend(id, host, view, now())
         if (!held.runs) return { why: held.why, host: step.target }
-        return { why: `Placed on ${deps.labelOf?.(step.target) ?? step.target}: it waits for that machine to start it, and is not run here meanwhile (nothing counts what it sends).`, host: null }
+        return { why: gateState.waitWords(id, step.target, view), host: null }
       }
       return recordHold(id, deps.home) ? { why: recordHold(id, deps.home)!.why, host: null } : null
     }
@@ -418,9 +156,9 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
 
   async function lookOnce(): Promise<void> {
     const wanted = await deps.placed()
-    const placed = gate(wanted)
+    const placed = gateState.gate(wanted)
     respecChanged(placed)
-    for (const id of new Set([...wanted.keys(), ...away.keys(), ...handover.keys()])) {
+    for (const id of new Set([...wanted.keys(), ...away.keys(), ...gateState.ids()])) {
       const host = placed.get(id) ?? null
       const view = host ? deps.view(host) : undefined
       if (host && reported(view, now()) && reportOf(view, id)?.wroteSecret === true) noteBackendWroteSecret(id, host, deps.home)
@@ -443,7 +181,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
         else { away.delete(id); await forward(id, null, undefined) }
         await deps.settle(id)
         // Stopped here for a handover: the machine it goes to may be named now, so look again at once.
-        if (next && handover.get(id)?.stopLeader) again = true
+        if (next && gateState.stepOf(id)?.stopLeader) again = true
         if (next) await forward(id, next.host, view)
       } catch (err) {
         // It stays as it ran: the next look tries again.
@@ -468,7 +206,7 @@ export function createLeaderBackendRunner(deps: LeaderBackendRunnerDeps): Leader
   return {
     elsewhere: (id) => away.get(id)?.why ?? null,
     heldOn: (id) => away.get(id)?.host ?? null,
-    namesOn: (id, host) => { const step = handover.get(id); return !step || (step.may && step.target === host) },
+    namesOn: gateState.namesOn,
     look,
   }
 }

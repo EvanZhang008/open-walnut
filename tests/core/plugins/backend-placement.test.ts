@@ -11,7 +11,8 @@ import {
   BACKEND_BOOT_GRACE_MS, BACKEND_REPORT_FRESH_MS, backendIdList, backendsOwnPlacedOn, backendsPlacedOn, checkBackendPlacement, placementModeOn, placementReceipt, placedNowOf, signedInHereWords, leaderRunsBackend, type BackendHostView,
 } from '../../../src/core/plugins/backend-placement.js'
 import { hostMisfit } from '../../../src/core/plugins/backend-fit.js'
-import { createLeaderBackendRunner, placedBackends, pluginBackendSettingsFor } from '../../../src/core/plugins/backend-runner.js'
+import { createLeaderBackendRunner } from '../../../src/core/plugins/backend-runner.js'
+import { placedBackends, pluginBackendSettingsFor } from '../../../src/core/plugins/backend-places.js'
 import { backendRecordFile, backendRecordOf, noteBackendSignedInHere, _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
 
 /** Each runner keeps its durable record in a home of its own. */

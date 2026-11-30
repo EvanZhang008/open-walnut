@@ -7,7 +7,7 @@
  * Read only from what this server holds (the config, the plugins it found, each host's link and
  * durable facts, the host-server views): no host is dialled, and the whole read has a deadline, so a
  * slow file never pins the page's request. Where the backend is placed and runs is the runner's own
- * answer (backend-runner.ts whereBackendRuns), and each machine's capabilities are the ones Automatic
+ * answer (backend-places.ts whereBackendRuns), and each machine's capabilities are the ones Automatic
  * reads (hosts/capability-reader.ts), so the row never says another thing than what runs. A replica
  * answers that the row does not apply: only the leader says what runs where.
  */
@@ -15,7 +15,7 @@ import type { Router } from 'express'
 import { validatePluginId } from '../../core/plugins/ids.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { RUNS_ON_LOCAL, runsOnView, type RunsOnHost, type RunsOnInput, type RunsOnView } from '../../core/plugins/runs-on-view.js'
-import type { BackendPlacementConfig } from '../../core/plugins/backend-runner.js'
+import type { BackendPlacementConfig } from '../../core/plugins/backend-places.js'
 import { isFollower } from '../../core/server-role.js'
 import { thisMachineLabel } from '../../core/own-machine.js'
 
@@ -24,14 +24,14 @@ const READ_DEADLINE_MS = 4_000
 /** Every machine a plugin may run on, as this server knows it now: never the cloud box, no host asked. */
 async function runsOnHosts(): Promise<RunsOnHost[]> {
   const [fleet, { getConfig }, { readHostCapabilities }, { ownCapabilityWords }] = await Promise.all([
-    import('../../core/hosts/fleet.js'), import('../../core/config-manager.js'), import('../../core/hosts/capability-reader.js'), import('../../core/plugins/backend-runner.js'),
+    import('../../core/hosts/fleet.js'), import('../../core/config-manager.js'), import('../../core/hosts/capability-reader.js'), import('../../core/plugins/backend-places.js'),
   ])
   const config = await getConfig()
   const conns = await fleet.fleetConnections()
   const entries = fleet.fleetEntries(config).filter((e) => e.kind !== 'bridge')
   return Promise.all(entries.map(async (e) => {
     const caps = await readHostCapabilities(e.local ? RUNS_ON_LOCAL : e.host).catch(() => null)
-    // This machine's system is its process's, as Automatic reads it (backend-runner.ts ownCapabilityWords).
+    // This machine's system is its process's, as Automatic reads it (backend-places.ts ownCapabilityWords).
     const own = e.local ? ownCapabilityWords(caps) : null
     const tags = own ? own.tags : caps?.tags ?? []
     return {
@@ -55,7 +55,7 @@ const SYSTEMS = ['macos', 'linux', 'windows'] as const
 export async function runsOnInputOf(pluginId: string): Promise<RunsOnInput | null> {
   const [{ registry }, loader, { getConfig }, runner, { placedNowOf }, { readFormerLeaderHost }, { pluginBackendWroteSecretOn }, hostServer] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'), import('../../core/config-manager.js'),
-    import('../../core/plugins/backend-runner.js'), import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'),
+    import('../../core/plugins/backend-places.js'), import('../../core/plugins/backend-placement.js'), import('../../core/plugins/plugins-on-hosts.js'),
     import('../../core/plugins/backend-elsewhere.js'), import('../../core/host-server/index.js'),
   ])
   const facts = loader.pluginRunsOnFacts(registry, pluginId)

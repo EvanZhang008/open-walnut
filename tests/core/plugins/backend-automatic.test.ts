@@ -15,7 +15,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('backend-automati
 
 import { CONFIG_FILE, WALNUT_HOME } from '../../../src/constants.js'
 import { backendPlaceOf, backendsPlacedOn } from '../../../src/core/plugins/backend-placement.js'
-import { automaticBackendHosts, ownCapabilityWords, readPlacedBackends, whereBackendRuns, type AutomaticDeps } from '../../../src/core/plugins/backend-runner.js'
+import { automaticBackendHosts, ownCapabilityWords, readPlacedBackends, whereBackendRuns, type AutomaticDeps } from '../../../src/core/plugins/backend-places.js'
 import { setPluginBackendAnswers } from '../../../src/core/plugins/backend-elsewhere.js'
 
 const on = { experimental: { plugin_backend_on_host: true } }

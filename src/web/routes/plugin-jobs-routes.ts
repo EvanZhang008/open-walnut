@@ -16,7 +16,7 @@
 import type { Request, Response, Router } from 'express'
 import { validatePluginId } from '../../core/plugins/ids.js'
 import { linkFailureAnswer } from '../middleware/link-failure-answer.js'
-import type { BackendPlacementConfig } from '../../core/plugins/backend-runner.js'
+import type { BackendPlacementConfig } from '../../core/plugins/backend-places.js'
 import type { BackendReceipt } from '../../core/plugins/backend-placement.js'
 
 function idOf(value: string | string[] | undefined): string {
@@ -51,7 +51,7 @@ function answerError(req: Request, res: Response, error: unknown): void {
  * is copied either way. `group`: the plugins that move with it (a plugin and what it depends on).
  */
 async function backendPlacement(pluginId: string, runOn: string, config: { hosts?: Record<string, { label?: string }> } & BackendPlacementConfig): Promise<{ ok: true; receipt?: BackendReceipt; group?: string[] } | { ok: false; why: string } | null> {
-  const { backendExperimentOn } = await import('../../core/plugins/backend-runner.js')
+  const { backendExperimentOn } = await import('../../core/plugins/backend-places.js')
   if (!backendExperimentOn(config) || pluginId === 'local') return null
   const [{ registry }, loader, { checkBackendPlacement, moveBackRefusal, placementModeOn }, { formerLeaderHost }, { pluginBackendWroteSecretOn }] = await Promise.all([
     import('../../core/integration-registry.js'), import('../../core/integration-loader.js'),
@@ -83,7 +83,7 @@ async function backendPlacement(pluginId: string, runOn: string, config: { hosts
   // the machine that led before by what it needs: it goes there, as a pick of it would
   // (backend-placement.ts backendPlaceOf), and the words say so.
   if (check.where === 'leader' && !refusal) {
-    const { automaticBackendHosts } = await import('../../core/plugins/backend-runner.js')
+    const { automaticBackendHosts } = await import('../../core/plugins/backend-places.js')
     const auto = (await automaticBackendHosts(config, former)).get(pluginId)
     if (auto) return { ok: true, receipt: await receiptOf(name, pluginId, auto, config, { runsHere, automatic: runOn === '__local__' ? 'this-machine' : 'none' }) }
   }
@@ -227,7 +227,7 @@ export function mountPluginJobsRoutes(router: Router, opts: { cloudMode: boolean
       emitConfigChanged(await getConfig(), ['web-ui'], { source: 'api' })
       await settleBackendHere(pluginId)
       // Automatic may still place it there (it needs what this machine lacks): then it says so.
-      const { whereBackendRuns } = await import('../../core/plugins/backend-runner.js')
+      const { whereBackendRuns } = await import('../../core/plugins/backend-places.js')
       const where = await whereBackendRuns(pluginId)
       const receipt = signedInHereWords(name, label, { stays: where.placedOn === host })
       res.json({ pluginId, runOn: '__local__', backend: receipt.words, backendMore: receipt.more })

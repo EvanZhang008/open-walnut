@@ -53,7 +53,7 @@ describe('the rule', () => {
 })
 
 /** A world of one leader and two hosts: what each runs, by its own records. */
-function world(strictIds: string[]) {
+function world(strictIds: string[], oldHosts: string[] = []) {
   _forgetBackendRecordForTesting()
   let clock = 1_000_000
   const placed = new Map<string, string>()
@@ -64,6 +64,8 @@ function world(strictIds: string[]) {
   let runner: ReturnType<typeof createLeaderBackendRunner>
   const leaderRuns = new Set<string>(['p'])
   const overlaps: string[] = []
+  /** What happened to the plugins, in order: the leader stopping or starting one, a host applying a spec that names one. */
+  const order: string[] = []
   const check = () => {
     for (const id of strictIds) {
       const where = [...(leaderRuns.has(id) ? ['leader'] : []), ...[...applied].filter(([, ids]) => ids.has(id)).map(([h]) => h)]
@@ -71,9 +73,10 @@ function world(strictIds: string[]) {
     }
   }
   let slow = false
+  // An older build (oldHosts) ignores the own list and sends no applied list.
   const views = () => new Map<string, BackendHostView>([...applied].map(([h, ids]) => [h, {
     phase: 'running', program: 'replica', lastReportAt: reportedAt.get(h)!,
-    server: {
+    server: oldHosts.includes(h) ? { pluginBackends: {} } : {
       pluginBackends: Object.fromEntries([...ids].map((id) => [id, { state: 'live' as const, loadedAt: 'x' }])),
       pluginBackendsApplied: [...ids].sort(),
     },
@@ -87,20 +90,22 @@ function world(strictIds: string[]) {
     home: freshHome(),
     placed: async () => new Map(placed),
     view: (h) => views().get(h),
-    settle: async (id) => { leaderRuns[runner.elsewhere(id) ? 'delete' : 'add'](id); check() },
+    settle: async (id) => { const was = leaderRuns.has(id); leaderRuns[runner.elsewhere(id) ? 'delete' : 'add'](id); if (was !== leaderRuns.has(id)) order.push(`leader ${leaderRuns.has(id) ? 'starts' : 'stops'} ${id}`); check() },
     log: () => {},
     now: () => clock,
     strict: (id) => strictIds.includes(id),
     labelOf: (h) => (h === 'a' ? 'Old Mac' : 'Home Mac'),
     respec: async (host) => {
       const now = respecNames(host)
-      if (slow) return
+      if (slow || oldHosts.includes(host)) return
       // The replica applies the spec it was sent, and reports a moment later.
+      for (const id of now) if (!applied.get(host)!.has(id)) order.push(`${host} starts ${id}`)
+      for (const id of applied.get(host)!) if (!now.has(id)) order.push(`${host} stops ${id}`)
       applied.set(host, new Set(now)); reportedAt.set(host, clock + 1); clock += 2; check()
     },
   })
   return {
-    runner, placed, applied, leaderRuns, overlaps,
+    runner, placed, applied, leaderRuns, overlaps, order,
     tick: (ms = 5_000) => { clock += ms; for (const h of reportedAt.keys()) reportedAt.set(h, clock) },
     setSlow: (v: boolean) => { slow = v },
     applyNow: (host: string) => { applied.set(host, new Set(named.get(host))); reportedAt.set(host, clock + 1); clock += 2; check() },
@@ -114,10 +119,9 @@ describe('an installed plugin\'s handover never overlaps', () => {
     expect(w.leaderRuns.has('p')).toBe(true)
     w.placed.set('p', 'h')
     await w.runner.look()
-    // Stopped here (held with its reason), and Home Mac's spec names it only now: the look that stopped it asked again.
+    // Stopped here first (held with its reason), and Home Mac's spec names it only after: the look that stopped it asked again.
     expect(w.leaderRuns.has('p')).toBe(false)
-    expect(w.runner.elsewhere('p')).toMatch(/stopping here first|Placed on Home Mac/)
-    await w.runner.look()
+    expect(w.order).toEqual(['leader stops p', 'h starts p'])
     expect(w.applied.get('h')!.has('p')).toBe(true)
     expect(w.runner.heldOn('p')).toBe('h')
     expect(w.overlaps).toEqual([])
@@ -165,7 +169,33 @@ describe('an installed plugin\'s handover never overlaps', () => {
     await w.runner.look()
     expect(w.applied.get('h')!.has('p')).toBe(true)
     expect(w.applied.get('a')!.has('p')).toBe(false)
+    expect(w.order.slice(-2)).toEqual(['a stops p', 'h starts p'])
     expect(w.overlaps).toEqual([])
+  })
+
+  it('a machine whose Walnut is too old to run it: the plugin stays stopped here (never two runners) and the words say to update', async () => {
+    const w = world(['p'], ['h'])
+    w.placed.set('p', 'h')
+    await w.runner.look(); await w.runner.look()
+    expect(w.leaderRuns.has('p')).toBe(false)
+    expect(w.runner.elsewhere('p')).toMatch(/^Placed on Home Mac: it waits for that machine to start it/)
+    w.tick(120_000)
+    await w.runner.look()
+    expect(w.runner.elsewhere('p')).toMatch(/Walnut there is too old to run a plugin with its own sign-in: update Walnut on Home Mac/)
+    expect(w.leaderRuns.has('p')).toBe(false)
+    expect(w.overlaps).toEqual([])
+    // Picked back on the leader: it runs here again once the old machine is not told to run it (it never ran it).
+    w.placed.delete('p')
+    await w.runner.look()
+    expect(w.overlaps).toEqual([])
+  })
+
+  it('a built-in plugin on a machine too old to run it keeps running on the leader, as in phase 1', async () => {
+    const w = world([], ['h'])
+    w.placed.set('p', 'h')
+    await w.runner.look(); await w.runner.look()
+    expect(w.leaderRuns.has('p')).toBe(true)
+    expect(w.runner.heldOn('p')).toBeNull()
   })
 
   it('a built-in plugin is not held back: the leader runs it as soon as its host no longer names it, as before', async () => {
