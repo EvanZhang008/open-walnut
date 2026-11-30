@@ -28,7 +28,8 @@
  * so I haven't marked any of them as read": thread bookkeeping in his chat.
  * tests/core/org/stop-checks-guard.test.ts lists every check the Stop hook runs.
  */
-import { hasThreadNews, snoozedNow, summaryAt, summaryBehindHim } from './thread-view.js';
+import { hasThreadNews, snoozedNow, summaryAt } from './thread-view.js';
+import { hisLastAt, summaryBehindHim } from './thread-reply-standing.js';
 import type { OrgThread } from './threads-model.js';
 import { keepsThreads } from './keeps-threads.js';
 import { isQuestionThread } from './thread-question.js';
@@ -44,8 +45,6 @@ export function resetSummaryNudges(): void { nudged.clear(); }
 export function staleSummaries(threads: readonly OrgThread[], nowMs: number): OrgThread[] {
   return threads.filter((t) => !t.closed && t.state !== 'pending' && !snoozedNow(t, nowMs) && summaryBehindHim(t));
 }
-
-const lastHisAt = (t: OrgThread) => t.messages.reduce((a, m) => (m.at > a ? m.at : a), '');
 
 /** The node's newest word in a thread: its first post, an answer, its summary. */
 function nodeWordAt(t: OrgThread): string {
@@ -95,7 +94,7 @@ export function answeredBeforeHimReason(threads: readonly OrgThread[], his: { at
 }
 
 export function staleSummaryReason(threads: readonly OrgThread[]): string {
-  const lines = threads.map((t) => `- ${t.id} ${JSON.stringify(t.title)}: ${t.reply?.trim() ? 'its summary is older than his message' : 'no summary yet'} (his message ${lastHisAt(t)})`);
+  const lines = threads.map((t) => `- ${t.id} ${JSON.stringify(t.title)}: ${t.reply?.trim() ? 'its summary is older than his message' : 'no summary yet'} (his message ${hisLastAt(t)})`);
   return 'Walnut: before this turn ends, these Threads do not say where they stand after his latest message:\n'
     + `${lines.join('\n')}\n`
     + 'Rewrite each summary now (thread_update reply, latest first, with its state), or set pending for one that only went to a team.';
@@ -122,10 +121,10 @@ export async function staleSummariesAtStop(callerSid: string | undefined, nowMs 
     const { readThreads } = await import('./threads-store.js');
     const threads = (await readThreads(taskId)).threads;
     const stale = staleSummaries(threads, nowMs)
-      .filter((t) => (nudged.get(`${taskId}:${t.id}:${lastHisAt(t)}`) ?? 0) < MAX_SUMMARY_NUDGES)
+      .filter((t) => (nudged.get(`${taskId}:${t.id}:${hisLastAt(t)}`) ?? 0) < MAX_SUMMARY_NUDGES)
       .slice(0, 8);
     for (const t of stale) {
-      const key = `${taskId}:${t.id}:${lastHisAt(t)}`;
+      const key = `${taskId}:${t.id}:${hisLastAt(t)}`;
       nudged.set(key, (nudged.get(key) ?? 0) + 1);
     }
     const his = newestOfHis(threads);

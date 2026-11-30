@@ -25,6 +25,7 @@
  */
 import { sameTaskArea, type AreaScoped } from '../router/same-area.js';
 import { shownToHim, threadReactionAt, type ThreadAskedIn } from './thread-view.js';
+import { hisLastAt } from './thread-reply-standing.js';
 import type { OrgThread } from './threads-model.js';
 import { candidatesIn, sharedPlaces, subjectIndex, type SubjectIndex } from './thread-same-subject.js';
 import type { AskPointerFacts, AskTask, OwnThread } from './thread-task-ask.js';
@@ -84,9 +85,6 @@ export function ownThreadTaskIds(node: AreaScoped, threads: readonly Pick<OrgThr
   return ids;
 }
 
-/** When he last wrote on a thread. */
-const hisLastAt = (x: OwnThread): string => x.messages.reduce((last, m) => (m.at > last ? m.at : last), '');
-
 /** When the node last wrote a thread for him: handed it to him (`needsAt`) or wrote its summary (`replyAt`). */
 const lastWrittenAt = (t: Partial<Pick<OrgThread, 'needsAt' | 'replyAt' | 'createdAt'>>): string =>
   [t.needsAt, t.replyAt].filter((x): x is string => !!x).sort().pop() ?? t.createdAt ?? '';
@@ -112,7 +110,7 @@ const readThere = (x: OwnThread): boolean => !!x.reply?.trim() && seenThereAt(x)
  * A card he sees stays, beside the result (review 2: an overdue card's unanswered question was hidden
  * behind a result of the same task on another subject, and its reminder stopped).
  */
-const waitsBehind = (t: OrgThread, after: string, now: number): boolean => !shownToHim(t, undefined, now) && hisLastAt(t as OwnThread) < after;
+const waitsBehind = (t: OrgThread, after: string, now: number): boolean => !shownToHim(t, undefined, now) && hisLastAt(t) < after;
 
 /** A result is paired on this many shared telling words with the task's thread, standing in this many places of its title. */
 const RESULT_SHARED = 3;

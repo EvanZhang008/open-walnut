@@ -18,6 +18,10 @@
  *
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
+import { replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
+
+// Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
+export { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
 
 /**
  * Could his message sent at `hisAt` come after reading the node's words (an answer, its first
@@ -80,6 +84,8 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   ask?: string;
   title?: string;
   replyAt?: string;
+  /** Who wrote the summary (threads-model.ts OrgThread.reply_by): one he wrote never answers him (thread-reply-standing.ts). */
+  reply_by?: string;
   /** The last change and who made it (his writes are `human`). */
   updatedAt?: string;
   by?: string;
@@ -392,22 +398,6 @@ export function summaryOwed(t: ViewThread): boolean {
   return said.some((x) => !!x.answer && x.answer.at > s && !supersededBySummary(t, x));
 }
 
-/**
- * He wrote in the thread after its summary was written (2026-11-08, the user, on a card that kept
- * the node's old summary after he had answered it: "I already replied, but this thread is not
- * updated at all ... Walnut needs to make sure it doesn't happen"): the summary no longer says where
- * it stands, whatever the node then said in its chat. A thread with no summary he wrote in owes one
- * too. A summary written before replyAt existed gets its time stamped at the first write after
- * (threads-model.ts stampLegacyReplyAt), so a state-only write never makes it current.
- */
-export function summaryBehindHim(t: ViewThread): boolean {
-  const lastHis = t.messages.reduce((a, m) => (m.at > a ? m.at : a), '');
-  if (!lastHis) return false;
-  if (!t.reply?.trim()) return true;
-  const s = summaryAt(t);
-  return !s || s < lastHis;
-}
-
 const NONE: ReadonlySet<string> = new Set();
 
 /**
@@ -415,17 +405,6 @@ const NONE: ReadonlySet<string> = new Set();
  * summary's background: within this of the summary it was covered by it.
  */
 export const SUMMARY_COVERS_MS = 10 * 60_000;
-
-/**
- * When the node last rewrote the thread's summary. A thread written before `replyAt` existed reads
- * its last change when the node made it, which may be later than the summary itself (a state-only
- * write), so supersededBySummary trusts it only against the thread's first post.
- */
-export function summaryAt(t: Pick<ViewThread, 'reply' | 'replyAt' | 'updatedAt' | 'by'>): string | undefined {
-  if (!t.reply?.trim()) return undefined;
-  if (t.replyAt) return t.replyAt;
-  return t.by && t.by !== 'human' ? t.updatedAt : undefined;
-}
 
 /**
  * The card shows the newest of the node's words, never an older answer under a newer summary
@@ -575,8 +554,10 @@ export interface ThreadOverdue {
   /** When Walnut wakes the node; `showAt`: when his view says so. */
   dueAt: string;
   showAt: string;
-  /** He wrote and no answer of the node's came after it. */
+  /** His last message has no reply: no answer filed after it and no summary of the node's since (thread-reply-standing.ts). */
   unanswered: boolean;
+  /** With `unanswered`: when he wrote that message (the notice's age is his message's, never the node's last write). */
+  hisAt?: string;
   /** A linked task is due within a day: one check before it, even after a prior quiet check. */
   deadline?: string;
 }
@@ -600,10 +581,8 @@ export function threadOverdue(t: ViewThread & { state: string }, now: number = D
   const why = t.state === 'new' || t.state === 'working' || joinedWaits ? 'reply' : t.state === 'needs' ? 'needs' : null;
   // A thread waiting on him for a decision letter: the letter's own 4-hour check asks its task (sessions/letter-recheck.ts).
   if (!why || (why === 'needs' && t.letter && !t.letter.done && !t.letter.off)) return null;
-  let lastHis = '';
   let last = t.opener?.at ?? '';
   for (const m of t.messages) {
-    if (m.at > lastHis) lastHis = m.at;
     if (m.at > last) last = m.at;
     if (m.answer && m.answer.at > last) last = m.answer.at;
   }
@@ -623,8 +602,8 @@ export function threadOverdue(t: ViewThread & { state: string }, now: number = D
   const checked = why === 'needs' && t.recheck && t.recheck.since !== last && !t.recheck.pending ? Date.parse(t.recheck.at) : NaN;
   const due = Math.max(at, Number.isFinite(checked) ? checked : at) + (why === 'reply' ? REPLY_DUE_MS : NEEDS_QUIET_MS);
   if (!Number.isFinite(at) || now < due) return null;
-  const unanswered = !!lastHis && !t.messages.some((m) => !!m.answer && m.answer.at > lastHis);
-  return { why, since: last, dueAt: new Date(due).toISOString(), showAt: new Date(due + OVERDUE_SHOW_MS).toISOString(), unanswered };
+  const standing = replyStanding(t);
+  return { why, since: last, dueAt: new Date(due).toISOString(), showAt: new Date(due + OVERDUE_SHOW_MS).toISOString(), unanswered: standing.unanswered, ...(standing.unanswered ? { hisAt: standing.hisAt } : {}) };
 }
 
 /**

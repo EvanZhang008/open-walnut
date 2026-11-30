@@ -1,0 +1,131 @@
+/**
+ * The one rule for "his last message has no reply" (src/core/org/thread-reply-standing.ts).
+ * 2026-11-30: a working thread whose node rewrote its summary hours after his five follow-ups (in
+ * turns he did not start, so no answer was filed under any of them) was still read as unanswered:
+ * reminded every 30 minutes for good, the notice aging "his last message" by the node's own last
+ * write, and thread_get counting all five as having no answer.
+ */
+import { describe, it, expect } from 'vitest'
+import { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryBehindHim } from '../../../src/core/org/thread-reply-standing.js'
+import { overdueLine, REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/thread-view.js'
+import { nextRepeats, quietWorking, repeatGapMs, threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
+import type { OrgThread } from '../../../src/core/org/threads-model.js'
+
+const T0 = Date.parse('2026-11-30T04:00:00Z')
+const MIN = 60_000
+const HOUR = 60 * MIN
+const iso = (ms: number) => new Date(T0 + ms).toISOString()
+const NONE: ReadonlySet<string> = new Set()
+
+const msg = (i: number, at: number, extra: Record<string, unknown> = {}) => ({
+  id: `tm-00000000000${i}`, at: iso(at), text: `and the seedlings, part ${i}?`, via: 'follow-up', ...extra,
+})
+
+/** The reported shape: five follow-ups with no filed answer, the node's summary written four hours after the last. */
+function reported(over: Partial<OrgThread> = {}): OrgThread {
+  return {
+    id: 'th-0a0a0a0a0a01', title: 'Repot the seedlings', state: 'working', createdAt: iso(-5 * HOUR),
+    messages: [msg(1, -4 * HOUR), msg(2, -3 * HOUR), msg(3, -2 * HOUR), msg(4, -HOUR), msg(5, 0)],
+    reply: 'Repotting is half done; the trays wait for the compost delivery.', replyAt: iso(4 * HOUR), reply_by: 'task:gardener',
+    updatedAt: iso(4 * HOUR), by: 'task:gardener',
+    ...over,
+  } as OrgThread
+}
+
+describe('his last message answered by a summary written after it (the reported shape)', () => {
+  it('is answered, and no message counts as having no answer', () => {
+    const t = reported()
+    expect(replyStanding(t)).toEqual({ hisAt: iso(0), repliedAt: iso(4 * HOUR), summaryBehind: false, unanswered: false })
+    expect(hisLastUnanswered(t)).toBe(false)
+    expect(summaryBehindHim(t)).toBe(false)
+    expect(messagesAwaitingReply(t)).toBe(0)
+  })
+
+  it('is quiet: overdue without "no reply", not shown to him, and its card line says nothing new', () => {
+    const t = reported()
+    const now = T0 + 4 * HOUR + REPLY_DUE_MS + 31 * MIN
+    const o = threadOverdue(t, now)!
+    expect(o).toMatchObject({ why: 'reply', unanswered: false, since: iso(4 * HOUR) })
+    expect(o.hisAt).toBeUndefined()
+    expect(quietWorking({ thread: t, overdue: o }, NONE)).toBe(true)
+    expect(shownToHim(t, NONE, now)).toBe(false)
+    expect(overdueLine(t, 'Gardener', now)).toMatch(/^Nothing new from Gardener/)
+    const body = threadRecheckBody([{ thread: t, overdue: o }], now)
+    expect(body).not.toContain('has no reply')
+    expect(body).toContain('still working')
+  })
+
+  it('its reminder gap doubles when the node only rewrites its summary after each one', () => {
+    let t = reported()
+    let reminded = T0 + 4 * HOUR + REPLY_DUE_MS
+    expect(threadsDueRecheck([t], reminded)).toHaveLength(1)
+    let repeats = 0
+    for (const gap of [repeatGapMs(1), repeatGapMs(2), repeatGapMs(3)]) {
+      const o = threadOverdue(t, reminded)!
+      repeats = nextRepeats(t, o, NONE)
+      t = { ...t, recheck: { since: o.since, at: new Date(reminded).toISOString(), why: 'reply', ...(repeats ? { repeats } : {}) } }
+      // The node answers the reminder with a new summary five minutes later: a new stretch.
+      const wrote = new Date(reminded + 5 * MIN).toISOString()
+      t = { ...t, reply: `${t.reply} Still waiting.`, replyAt: wrote, updatedAt: wrote }
+      expect(threadsDueRecheck([t], reminded + REPLY_DUE_MS + 6 * MIN)).toEqual([])
+      expect(threadsDueRecheck([t], reminded + gap - MIN)).toEqual([])
+      expect(threadsDueRecheck([t], reminded + gap)).toHaveLength(1)
+      reminded += gap
+    }
+    expect(nextRepeats(t, threadOverdue(t, reminded)!, NONE)).toBe(repeats + 1)
+  })
+})
+
+describe('his last message with no reply', () => {
+  it('a summary older than his message: unanswered, the plain clock, the notice ages his message', () => {
+    // His last message at T0; the summary 10 minutes before it; a title write of the node's at T0+3h20m.
+    const t = reported({ replyAt: iso(-10 * MIN), updatedAt: iso(3 * HOUR + 20 * MIN), title: 'Repot the seedlings (trays)' })
+    expect(replyStanding(t)).toMatchObject({ hisAt: iso(0), unanswered: true, summaryBehind: true })
+    expect(messagesAwaitingReply(t)).toBe(1)
+    const now = T0 + 4 * HOUR
+    const o = threadOverdue(t, now)!
+    expect(o).toMatchObject({ unanswered: true, hisAt: iso(0), since: iso(3 * HOUR + 20 * MIN) })
+    expect(quietWorking({ thread: t, overdue: o }, NONE)).toBe(false)
+    expect(nextRepeats({ ...t, recheck: { since: iso(0), at: iso(HOUR), why: 'reply', repeats: 2 } }, o, NONE)).toBe(0)
+    const body = threadRecheckBody([{ thread: t, overdue: o }], now)
+    expect(body).toContain('his last message (4 hours ago) has no reply on this thread')
+    expect(body).not.toContain('40 minutes ago')
+    expect(overdueLine(t, 'Gardener', now + REPLY_DUE_MS)).toMatch(/^No reply from Gardener/)
+    expect(shownToHim(t, NONE, now + REPLY_DUE_MS)).toBe(true)
+  })
+
+  it('a thread with no summary at all: unanswered on the plain 30 minute clock', () => {
+    const t = reported({ reply: undefined, replyAt: undefined, reply_by: undefined, updatedAt: iso(0), by: 'human' })
+    expect(hisLastUnanswered(t)).toBe(true)
+    expect(messagesAwaitingReply(t)).toBe(5)
+    expect(threadOverdue(t, T0 + REPLY_DUE_MS - MIN)).toBeNull()
+    expect(threadOverdue(t, T0 + REPLY_DUE_MS)).toMatchObject({ unanswered: true, hisAt: iso(0) })
+  })
+
+  it('a filed answer newer than his message answers it', () => {
+    const messages = [msg(1, -HOUR), msg(2, 0, { answer: { at: iso(2 * MIN), text: 'The trays are in.' } })]
+    const t = reported({ messages, reply: undefined, replyAt: undefined, reply_by: undefined } as Partial<OrgThread>)
+    expect(replyStanding(t)).toMatchObject({ unanswered: false, repliedAt: iso(2 * MIN), summaryBehind: true })
+    expect(messagesAwaitingReply(t)).toBe(0)
+  })
+
+  it('a node write that did not touch the summary after his message leaves it unanswered', () => {
+    // Its state and title moved at T0+2h (updatedAt); the summary kept its time from before him.
+    const t = reported({ replyAt: iso(-2 * HOUR), updatedAt: iso(2 * HOUR), state: 'working' })
+    expect(hisLastUnanswered(t)).toBe(true)
+    expect(threadOverdue(t, T0 + 2 * HOUR + REPLY_DUE_MS)).toMatchObject({ unanswered: true, hisAt: iso(0) })
+  })
+
+  it('his own edit never counts: a summary he wrote, or a write of his', () => {
+    expect(hisLastUnanswered(reported({ reply_by: 'human', by: 'human' }))).toBe(true)
+    expect(summaryBehindHim(reported({ reply_by: 'human' }))).toBe(true)
+    // A summary from before `replyAt` existed whose last change was his: no time for it at all.
+    expect(hisLastUnanswered(reported({ replyAt: undefined, reply_by: undefined, by: 'human' }))).toBe(true)
+  })
+
+  it('a thread he never wrote in has no message of his to answer', () => {
+    const t = reported({ messages: [] })
+    expect(replyStanding(t)).toMatchObject({ hisAt: '', unanswered: false, summaryBehind: false })
+    expect(messagesAwaitingReply(t)).toBe(0)
+  })
+})

@@ -22,6 +22,7 @@ import type { SessionRecord, Task } from '../types.js';
 import { agoWords } from '../user-status.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { REPLY_DUE_MS, hasUnseenAnswer, sharedAnswers, threadDeadline, threadOverdue, type ThreadOverdue } from './thread-view.js';
+import { hisLastAt } from './thread-reply-standing.js';
 import type { OrgThread, ThreadRecheck } from './threads-model.js';
 import { keepsThreads } from './keeps-threads.js';
 import { threadsKeptNow } from './threads-kept.js';
@@ -58,10 +59,6 @@ export function repeatGapMs(repeats: number): number {
   return Math.min(REPLY_DUE_MS * 2 ** Math.max(0, repeats), MAX_REPEAT_GAP_MS);
 }
 
-function lastHisAt(t: OrgThread): string {
-  return t.messages.reduce((last, m) => (m.at > last ? m.at : last), '');
-}
-
 /**
  * The `repeats` the reminder of this stretch records: one more than the last reply reminder's when
  * the thread is quiet (quietWorking), the last one went in and nothing came from him since; a retry
@@ -73,12 +70,13 @@ export function nextRepeats(t: OrgThread, o: ThreadOverdue, shared: ReadonlySet<
   const r = t.recheck;
   if (!r || r.why !== 'reply' || !quietWorking({ thread: t, overdue: o }, shared)) return 0;
   if (r.pending || r.since === o.since) return r.repeats ?? 0;
-  return lastHisAt(t) > r.at ? 0 : (r.repeats ?? 0) + 1;
+  return hisLastAt(t) > r.at ? 0 : (r.repeats ?? 0) + 1;
 }
 
 /**
- * A working thread with nothing for him on it: no message of his without a reply and no answer he
- * has not seen, so he does not see it (thread-view.ts shownToHim). While the node's own work runs on
+ * A working thread with nothing for him on it: no message of his without a reply (a summary written
+ * after it is its reply, thread-reply-standing.ts) and no answer he has not seen, so he does not see
+ * it (thread-view.ts shownToHim). While the node's own work runs on
  * and wakes it (nodeCarriesOn), its next turn's status line says where such a thread stands. Pure.
  */
 export function quietWorking(d: DueThread, shared: ReadonlySet<string>): boolean {
@@ -134,21 +132,25 @@ export function nodeCarriesOn(
 
 function q(s: string): string { return JSON.stringify(s); }
 
-/** The note: each thread, what is wrong with it, and what the node does about it. Pure. */
+/**
+ * The note: each thread, what is wrong with it, and what the node does about it. His message with no
+ * reply is aged from when he wrote it (`hisAt`), never from the node's last write on the thread. Pure.
+ */
 export function threadRecheckBody(due: readonly DueThread[], nowMs: number): string {
   const lines = due.map(({ thread: t, overdue: o }) => {
     const ago = agoWords(nowMs - Date.parse(o.since));
+    const hisAgo = agoWords(nowMs - Date.parse(o.hisAt ?? o.since));
     if (o.why === 'needs') {
       return `- ${t.id} ${q(t.title)}: waits on him with nothing new since ${ago}${o.deadline ? `; a linked task is due ${o.deadline}` : ''}. Check it still stands without asking him again. If nothing changed, leave the thread unchanged; do not rewrite its summary just to change a checked time. Only update it for real news, or close it when evidence shows it no longer needs him.`;
     }
     // Walnut keeps the threads from the status answer (threads-kept.ts): the line is the write.
     if (threadsKeptNow()) {
       return o.unanswered
-        ? `- ${t.id} ${q(t.title)}: his last message (${ago}) has no reply on this thread (state ${t.state}). Answer it now; its line (in ${STATUS_QUESTION}) sets its summary and state (waiting if a team has it); a decision for him is thread_update into needs.`
+        ? `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now; its line (in ${STATUS_QUESTION}) sets its summary and state (waiting if a team has it); a decision for him is thread_update into needs.`
         : `- ${t.id} ${q(t.title)}: still ${t.state}, unchanged since ${ago}; he does not see it. Give it a line in ${STATUS_QUESTION}: answered with the result, waiting if a team has it, or done.`;
     }
     return o.unanswered
-      ? `- ${t.id} ${q(t.title)}: his last message (${ago}) has no reply on this thread (state ${t.state}). Answer it now: thread_update with the summary and answered or needs, or pending if it only went to a team.`
+      ? `- ${t.id} ${q(t.title)}: his last message (${hisAgo}) has no reply on this thread (state ${t.state}). Answer it now: thread_update with the summary and answered or needs, or pending if it only went to a team.`
       : `- ${t.id} ${q(t.title)}: still ${t.state} with nothing new since ${ago}; he does not see it. Give it its state: answered or needs with the summary, pending if a team has it, or close it if he reacted to it as finished.`;
   });
   const head = 'These threads are due a check. Answer missing replies; an unchanged ask is not a reason to remind him again.';

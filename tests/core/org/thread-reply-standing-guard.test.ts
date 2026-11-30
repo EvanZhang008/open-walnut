@@ -1,0 +1,81 @@
+/**
+ * The class of the 2026-11-30 report (a working thread whose node answered his follow-ups by its
+ * summary alone was read as "his last message has no reply" for hours): every reader that decides
+ * whether a message of his on a thread has its reply asks ONE rule,
+ * src/core/org/thread-reply-standing.ts (replyStanding and the functions over it).
+ *
+ * Enumerated from the source: a new file that decides it by hand (counts messages with no filed
+ * answer, compares a filed answer with his last message, or finds his last message itself), or that
+ * reads the overdue verdict's `unanswered` without taking it from threadOverdue, fails here.
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const ROOT = path.resolve(__dirname, '../../..')
+const RULE = 'src/core/org/thread-reply-standing.ts'
+const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+
+function srcFiles(dir: string): string[] {
+  return fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => {
+    const rel = path.join(dir, e.name)
+    if (e.isDirectory()) return e.name === 'node_modules' ? [] : srcFiles(rel)
+    return /\.(ts|tsx)$/.test(e.name) && !/\.d\.ts$/.test(e.name) ? [rel] : []
+  })
+}
+const code = (src: string) => src.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
+const FILES = [...srcFiles('src'), ...srcFiles('web/src')]
+
+/** Ways to decide "no reply" by hand: each belongs to the rule alone. */
+const BY_HAND: Array<{ what: string; re: RegExp }> = [
+  { what: 'counts messages with no filed answer', re: /\.filter\(\(?\w+\)?\s*=>\s*!\w+\.answer\)\.length/ },
+  { what: 'compares a filed answer with his last message', re: /\.answer\.at\s*>\s*lastHis\b|\blastHis\w*\s*<\s*\w+\.answer\.at/ },
+  { what: 'finds his last message itself', re: /messages\.reduce\(\((\w+),\s*(\w+)\)\s*=>\s*\(\2\.at\s*>\s*\1\s*\?\s*\2\.at\s*:\s*\1\),\s*''\)/ },
+]
+
+/** The readers of the verdict, each with the call that takes it from the rule. */
+const READERS: Record<string, { fn: string; via: RegExp }> = {
+  'src/core/org/thread-view.ts': { fn: 'threadOverdue (its unanswered and hisAt; overdueShown, overdueLine, shownToHim read them)', via: /\breplyStanding\(t\)/ },
+  'src/core/org/thread-recheck.ts': { fn: 'quietWorking, nextRepeats, threadRecheckBody (the overdue verdict; his message\'s age)', via: /\bthreadOverdue\(/ },
+  'src/core/org/thread-summary-stop.ts': { fn: 'staleSummaries (the Stop hold that makes the node rewrite an outdated summary)', via: /\bsummaryBehindHim\(t\)/ },
+  'src/core/sessions/status-thread-pick.ts': { fn: 'needName (behind, overdue)', via: /\bsummaryBehindHim\(t\)/ },
+  'src/core/org/thread-capture.ts': { fn: 'the tidy check (summary)', via: /\bsummaryBehindHim\(t\)/ },
+  'src/ops/org-threads.ts': { fn: 'thread_get ("with no answer yet")', via: /\bmessagesAwaitingReply\(/ },
+  'src/ops/org-answer-shapes.ts': { fn: 'threadRow (thread_list\'s unanswered)', via: /\bmessagesAwaitingReply\(/ },
+  'web/src/components/org/OrgThreads.tsx': { fn: 'the card\'s "No reply" line', via: /\boverdueLine\(/ },
+}
+
+describe('one rule for "his last message has no reply"', () => {
+  it('no file but the rule decides it by hand', () => {
+    const offenders = FILES.filter((f) => f !== RULE).flatMap((f) => {
+      const src = code(read(f))
+      return BY_HAND.filter((p) => p.re.test(src)).map((p) => `${f}: ${p.what} (use ${RULE})`)
+    })
+    expect(offenders).toEqual([])
+  })
+
+  it('the rule reads a summary written after his message as its reply', () => {
+    const src = code(read(RULE))
+    expect(src).toMatch(/const unanswered = !!hisAt && summaryBehind && !\(answeredAt > hisAt\)/)
+    expect(src).toMatch(/reply_by === 'human'/)
+  })
+
+  it('every reader of the verdict takes it from the rule', () => {
+    for (const [f, r] of Object.entries(READERS)) expect(code(read(f)), `${f} ${r.fn}`).toMatch(r.via)
+    const view = code(read('src/core/org/thread-view.ts'))
+    const overdue = view.slice(view.indexOf('export function threadOverdue('), view.indexOf('function overdueShown'))
+    expect(overdue).toMatch(/unanswered: standing\.unanswered/)
+    expect(overdue).not.toMatch(/m\.answer\.at > lastHis/)
+  })
+
+  it('every file reading the overdue verdict\'s `unanswered` gets it from threadOverdue, and is listed', () => {
+    const readers = FILES.filter((f) => /\b(?:o|overdue|\w+\.overdue)\.unanswered\b/.test(code(read(f))))
+    for (const f of readers) expect(code(read(f)), f).toMatch(/\bthreadOverdue\(/)
+    expect(readers.filter((f) => !READERS[f]), 'a new reader of overdue.unanswered: list it in READERS').toEqual([])
+  })
+
+  it('every file that asks the rule directly is listed as a reader', () => {
+    const direct = FILES.filter((f) => f !== RULE && /\b(?:replyStanding|hisLastUnanswered|summaryBehindHim|messagesAwaitingReply)\(/.test(code(read(f))))
+    expect(direct.filter((f) => !READERS[f]), 'a new reader of the rule: list it in READERS with what it decides').toEqual([])
+  })
+})

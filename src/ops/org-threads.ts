@@ -16,6 +16,7 @@ import { WORD_TO_USER_RULE, THREADS_OPTIONS_RULE, THREADS_MOVE_RULE } from '../c
 import { ASK_OPTIONS_MAX } from '../core/user-status.js'
 import { READ_REFUSAL, THREAD_STATES, THREAD_TITLE_MAX } from '../core/org/threads-model.js'
 import { ACK_PLACES, PLACE_WHY_MAX } from '../core/org/thread-view.js'
+import { messagesAwaitingReply, type StandingThread } from '../core/org/thread-reply-standing.js'
 import { USER_KINDS, USER_KIND_WHY_MIN } from '../core/org/user-kind.js'
 import { OwnRefusalError, badInput, reworded } from './own-refusal.js'
 
@@ -64,7 +65,7 @@ const OPTIONS_WHY = 'With needs: the choices, your pick first; [] takes them off
 
 const TASK_ARG = z.string().min(1).optional().describe('Main, a lead or a task with Threads on (id or unique prefix); default: your own task')
 
-interface ThreadView { id: string; title: string; titled?: boolean; state: string; closed?: { how: string } | null; messages?: unknown[]; snoozed?: { until: string }; watched?: { by: string }; askedIn?: { task: string; title: string }; ackPlaced?: { to: string } }
+interface ThreadView extends Omit<Partial<StandingThread>, 'messages'> { id: string; title: string; titled?: boolean; state: string; closed?: { how: string } | null; messages?: unknown[]; snoozed?: { until: string }; watched?: { by: string }; askedIn?: { task: string; title: string }; ackPlaced?: { to: string } }
 
 /**
  * The asking arguments of thread_update and thread_create, each cut to what it means and its
@@ -286,11 +287,12 @@ defineOp({
     const id = await ownTask(args, call)
     const body = await call('GET', `/tasks/${encodeURIComponent(id)}/threads/${encodeURIComponent(String(args.id))}`) as { task_id?: string; thread: ThreadView; merged_from?: { words?: string } }
     const t = body.thread
-    const messages = (t.messages ?? []) as Array<{ id: string; answer?: unknown }>
+    const messages = (t.messages ?? []) as Array<{ id: string; at: string; answer?: { at: string } }>
     if (typeof args.message === 'string' && !messages.some((m) => m.id === args.message)) {
       throw new OwnRefusalError('no_message', `No message ${args.message} in thread ${t.id}: thread_get {"id":"${t.id}"} lists its message ids.`, { status: 404 })
     }
-    const open = messages.filter((m) => !m.answer).length
+    // His messages after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts).
+    const open = messagesAwaitingReply({ ...t, messages })
     return withOutcome(
       body,
       // A merged thread's id: what happened to it, then the thread it went into (core/org/thread-merged-record.ts).

@@ -1,0 +1,91 @@
+/**
+ * Has his last message on a thread had its reply? The one rule every reader of "no reply" asks
+ * (tests/core/org/thread-reply-standing-guard.test.ts lists them): the overdue clock and its card
+ * line (thread-view.ts threadOverdue, overdueLine, shownToHim), the reminder's quiet gap and its
+ * words (thread-recheck.ts), the summary a Stop hold makes the node rewrite (summaryBehindHim), and
+ * thread_get's and thread_list's "with no answer yet" count.
+ *
+ * His last message is answered when an answer filed under a message came after it, OR the node's
+ * summary was written after it: by the Threads rules that summary IS the reply on the card (his
+ * message outdates it, and the node rewrites it). 2026-11-30: a working thread whose node rewrote
+ * its summary four hours after his last message, in turns he did not start (so no answer was filed
+ * under any of his five messages), was still read as "his last message has no reply", reminded
+ * every 30 minutes for good, with the age of the node's own last write printed as his message's.
+ *
+ * The summary's time is `replyAt` (moved only by a write that changed its words, threads-model.ts
+ * updateThread), so a title, state or link write never makes it a reply; one he wrote himself
+ * (`reply_by: "human"`) never answers him. Pure, shared by the web view through thread-view.ts.
+ */
+
+/** What the rule reads of a thread (threads-model.ts OrgThread, or the web's copy of it). */
+export interface StandingThread {
+  messages: ReadonlyArray<{ at: string; answer?: { at: string } }>;
+  reply?: string;
+  replyAt?: string;
+  /** Who wrote `reply` (threads-model.ts OrgThread.reply_by); absent on summaries written before 2026-11-07. */
+  reply_by?: string;
+  updatedAt?: string;
+  by?: string;
+}
+
+/**
+ * When the node last rewrote the thread's summary. A thread written before `replyAt` existed reads
+ * its last change when the node made it, which may be later than the summary itself (a state-only
+ * write), so supersededBySummary trusts it only against the thread's first post.
+ */
+export function summaryAt(t: Pick<StandingThread, 'reply' | 'replyAt' | 'updatedAt' | 'by'>): string | undefined {
+  if (!t.reply?.trim()) return undefined;
+  if (t.replyAt) return t.replyAt;
+  return t.by && t.by !== 'human' ? t.updatedAt : undefined;
+}
+
+/** When he last wrote on the thread, '' when never. */
+export function hisLastAt(t: Pick<StandingThread, 'messages'>): string {
+  return t.messages.reduce((a, m) => (m.at > a ? m.at : a), '');
+}
+
+export interface ReplyStanding {
+  /** His last message on the thread, '' when none. */
+  hisAt: string;
+  /** The node's newest reply: an answer filed under a message, or its summary ('' when none). */
+  repliedAt: string;
+  /** He wrote after the summary (or there is none, or he wrote it): the node owes a new one. */
+  summaryBehind: boolean;
+  /** His last message has no reply: no answer filed after it, no summary of the node's written after it. */
+  unanswered: boolean;
+}
+
+/** Where his last message stands: the one rule (see the head of this file). Pure. */
+export function replyStanding(t: StandingThread): ReplyStanding {
+  const hisAt = hisLastAt(t);
+  let answeredAt = '';
+  for (const m of t.messages) if (m.answer && m.answer.at > answeredAt) answeredAt = m.answer.at;
+  const s = t.reply_by === 'human' ? undefined : summaryAt(t);
+  const repliedAt = s && s > answeredAt ? s : answeredAt;
+  const summaryBehind = !!hisAt && (!s || s < hisAt);
+  const unanswered = !!hisAt && summaryBehind && !(answeredAt > hisAt);
+  return { hisAt, repliedAt, summaryBehind, unanswered };
+}
+
+/** His last message on the thread has no reply yet. Pure. */
+export function hisLastUnanswered(t: StandingThread): boolean {
+  return replyStanding(t).unanswered;
+}
+
+/**
+ * He wrote in the thread after its summary was written (2026-11-08, the user, on a card that kept
+ * the node's old summary after he had answered it: "I already replied, but this thread is not
+ * updated at all ... Walnut needs to make sure it doesn't happen"): the summary no longer says where
+ * it stands, whatever the node then said in its chat. A thread with no summary he wrote in owes one
+ * too. A summary written before replyAt existed gets its time stamped at the first write after
+ * (threads-model.ts stampLegacyReplyAt), so a state-only write never makes it current.
+ */
+export function summaryBehindHim(t: StandingThread): boolean {
+  return replyStanding(t).summaryBehind;
+}
+
+/** His messages with no answer yet: the ones after the node's newest reply (thread_get, thread_list). Pure. */
+export function messagesAwaitingReply(t: StandingThread): number {
+  const { repliedAt } = replyStanding(t);
+  return t.messages.filter((m) => m.at > repliedAt).length;
+}

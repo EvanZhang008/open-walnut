@@ -63,6 +63,7 @@ import { storedOptions } from '../ask-options.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { PICTURE_TITLE_WORDS } from '../human-inbox/walnut-letters/receipt-words.js';
 import { ACK_PLACES, hasThreadNews, readAfter, readsAsReaction, threadReactionAt, type AckPlaced } from './thread-view.js';
+import { hisLastAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
 import { threadsPopUpNow } from './thread-popup-rules.js';
@@ -702,7 +703,7 @@ export function stampLegacyReplyAt(file: ThreadsFile): ThreadsFile {
 
 function legacySummaryAt(t: OrgThread): string {
   if (t.by && t.by !== 'human' && t.updatedAt) return t.updatedAt;
-  const lastHis = t.messages.reduce((a, m) => (m.at > a ? m.at : a), '');
+  const lastHis = hisLastAt(t);
   const said = [t.opener?.at, ...t.messages.map((m) => m.answer?.at)]
     .filter((at): at is string => !!at && (!lastHis || at < lastHis));
   return said.reduce((a, at) => (at > a ? at : a), '') || t.createdAt;
