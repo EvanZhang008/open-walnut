@@ -12,6 +12,7 @@ import { nextRepeats, quietWorking, repeatGapMs, threadRecheckBody, threadsDueRe
 import { mergeThreads, normalizeThreads, stampLegacyReplyAt, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
 import { listForQuestion } from '../../../src/core/sessions/status-thread-question.js'
+import { releaseThreadsReader } from '../../helpers/release-threads-reader.js'
 
 const T0 = Date.parse('2026-11-30T04:00:00Z')
 const MIN = 60_000
@@ -192,5 +193,30 @@ describe('the status question lists a thread whose newest message is still in th
     const f = { version: 1, taskId: 'task-garden', threads: [t] } as never
     expect(listForQuestion(f, [t]).listed[0].upTo).toBe('tm-000000000002')
     expect(listForQuestion(f, [t], new Map(), new Set(), new Set([t.id])).listed[0].upTo).toBe('tm-000000000001')
+  })
+})
+
+describe('arrivedAt, back and forth with the last release', () => {
+  const reader = releaseThreadsReader('arrivedAt')
+  /** A thread whose second message a merge brought in an hour after he wrote it. */
+  const written = () => ({ version: 1, taskId: 'task-garden', threads: [reported({ messages: [msg(1, -HOUR), msg(2, 0, { arrivedAt: iso(HOUR) })] } as Partial<OrgThread>)] })
+
+  it('the new reader keeps it and drops a malformed one', () => {
+    const back = normalizeThreads(JSON.parse(JSON.stringify(written())), 'task-garden')
+    expect(back.threads[0].messages[1].arrivedAt).toBe(iso(HOUR))
+    const bad = written()
+    ;(bad.threads[0].messages[1] as { arrivedAt?: unknown }).arrivedAt = 5
+    expect(normalizeThreads(JSON.parse(JSON.stringify(bad)), 'task-garden').threads[0].messages[1].arrivedAt).toBeUndefined()
+  })
+
+  it.skipIf(!reader)('the release opens the new file with every message as it was, and what it writes back reads the same', async () => {
+    const old = await import(reader!) as { normalizeThreads: (raw: unknown, taskId: string) => { threads: OrgThread[] } }
+    const f = written()
+    const read = old.normalizeThreads(JSON.parse(JSON.stringify(f)), 'task-garden')
+    expect(read.threads[0].messages.map((m) => m.id)).toEqual(f.threads[0].messages.map((m) => m.id))
+    expect(read.threads[0].reply).toBe(f.threads[0].reply)
+    const again = normalizeThreads(JSON.parse(JSON.stringify(read)), 'task-garden')
+    expect(again.threads[0].messages[1].arrivedAt).toBe(iso(HOUR))
+    expect(hisLastUnanswered(again.threads[0])).toBe(hisLastUnanswered(f.threads[0] as OrgThread))
   })
 })
