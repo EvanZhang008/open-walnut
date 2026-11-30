@@ -16,7 +16,8 @@ import { startServer, stopServer } from '../../src/web/server.js';
 import { addTask } from '../../src/core/task-manager.js';
 import { createSessionRecord } from '../../src/core/session-tracker.js';
 import { executeOp } from '../../src/ops/index.js';
-import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js';
+import { fileThreadMessage, mergeThread, readThreads } from '../../src/core/org/threads-store.js';
+import { hisLastUnanswered } from '../../src/core/org/thread-reply-standing.js';
 import { getQueue } from '../../src/core/session-message-queue.js';
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js';
 import { runThreadRecheck, THREAD_RECHECK_SOURCE } from '../../src/core/org/thread-recheck.js';
@@ -97,4 +98,26 @@ describe('his follow-ups answered by the node\'s summary alone', () => {
     expect(note).toContain('his last message (4 hours ago) has no reply on this thread');
     expect((await run(lead, 'thread_get', { id })).outcome).toContain('with no answer yet');
   });
+
+  it('a message of his merged under a summary written before it came is still unanswered: reminded, counted, aged from his message', async () => {
+    const lead = await newLead();
+    // His message on a second thread, written before the node's summary on the first.
+    const into = (await fileThreadMessage(lead.id, { text: 'open the greenhouse vents at noon', via: 'chat', at: ago(240) })).thread.id;
+    const from = (await fileThreadMessage(lead.id, { text: 'the vent motor squeaks, oil it', via: 'chat', at: ago(120), newThreadId: 'th-0e2e0bbbb002' })).thread.id;
+    expect(from).not.toBe(into);
+    await run(lead, 'thread_update', { id: into, state: 'working', reply: 'The vents open at noon from tomorrow.' });
+    // The store merges it under that thread later (a merge no reply of the turn carries).
+    await mergeThread(lead.id, from, into, `task:${lead.id}`);
+    const t = (await readThreads(lead.id)).threads.find((x) => x.id === into)!;
+    const moved = t.messages.find((m) => m.text.startsWith('the vent motor'))!;
+    expect(moved.at < t.replyAt!).toBe(true);
+    expect(moved.arrivedAt).toBe(t.updatedAt);
+    expect(hisLastUnanswered(t)).toBe(true);
+    expect((await run(lead, 'thread_get', { id: into })).outcome).toContain('1 with no answer yet');
+    expect(await runThreadRecheck(Date.parse(t.updatedAt) + 31 * 60_000)).toContain(lead.id);
+    const note = (await notes(lead))[0].message.split('<system-reminder>')[0];
+    // His message was written about two and a half hours before this pass, not when the merge wrote the thread.
+    expect(note).toContain('his last message (3 hours ago) has no reply on this thread');
+  });
 });
+

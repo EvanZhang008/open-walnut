@@ -73,7 +73,7 @@ import { normalizeThreadChoice, type ThreadChoice } from './choice-thread-model.
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
-import { asksQuestion, eachQuestionNow, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
+import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged } from './thread-merged-record.js';
 import { answerMayAttach, carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff } from './thread-answer-off.js';
 
@@ -148,6 +148,12 @@ export interface ThreadMessage {
    * Additive: an older release keeps it and may put the answer back.
    */
   answerOff?: ThreadAnswerOff;
+  /**
+   * When a merge brought it under this thread's summary, written before it came (mergeThreads): the
+   * reply rule reads it from then (thread-reply-standing.ts reachedAt). Absent: it reached the thread
+   * when he wrote it. Optional, so an older file reads the same and an older release ignores it.
+   */
+  arrivedAt?: string;
 }
 
 /**
@@ -583,6 +589,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   const next = { ...x, via: isStr(x.via) ? x.via : 'chat', ...(Array.isArray(x.images) ? { images: x.images.filter(isStr) } : {}) } as ThreadMessage;
   if (next.readAt !== undefined && !(isStr(next.readAt) && Number.isFinite(Date.parse(next.readAt)))) delete next.readAt;
   if (next.joined !== undefined && next.joined !== 'recent') delete next.joined;
+  if (next.arrivedAt !== undefined && !(isStr(next.arrivedAt) && Number.isFinite(Date.parse(next.arrivedAt)))) delete next.arrivedAt;
   if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
     const { earlierRows: _bad, ...delivery } = next.delivery;
     next.delivery = delivery;
@@ -701,9 +708,15 @@ export function stampLegacyReplyAt(file: ThreadsFile): ThreadsFile {
   return changed ? { ...file, threads } : file;
 }
 
+/**
+ * The best time Walnut can still tell for a summary written before `replyAt` existed. The node's last
+ * change stands in only while it is older than his last message: one after it may have been only a
+ * state or a title, and stamped it would read as the reply to him (thread-reply-standing.ts), so the
+ * node's newest word before his message stands in then (he is reminded once more at worst).
+ */
 function legacySummaryAt(t: OrgThread): string {
-  if (t.by && t.by !== 'human' && t.updatedAt) return t.updatedAt;
   const lastHis = hisLastAt(t);
+  if (t.by && t.by !== 'human' && t.updatedAt && (!lastHis || t.updatedAt < lastHis)) return t.updatedAt;
   const said = [t.opener?.at, ...t.messages.map((m) => m.answer?.at)]
     .filter((at): at is string => !!at && (!lastHis || at < lastHis));
   return said.reduce((a, at) => (at > a ? at : a), '') || t.createdAt;
@@ -1654,7 +1667,9 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const intoWordAt = into.reply ? into.replyAt ?? '' : into.opener?.at ?? '';
   // A watch goes with the messages: the thread he watches is the one they are in now (his watch wins).
   const watched = into.watched?.by === 'human' ? into.watched : from.watched?.by === 'human' ? from.watched : into.watched ?? from.watched;
-  const messages = [...into.messages, ...from.messages].sort((a, b) => a.at.localeCompare(b.at));
+  // His words reach `into` now; under a summary carried from `from` they are where they were.
+  const moved = carried && carried.at > intoWordAt ? from.messages : arrived(from, into, at, opts.replyTurn);
+  const messages = [...into.messages, ...moved].sort((a, b) => a.at.localeCompare(b.at));
   const wasIds = [...new Set([fromId, ...(from.was ?? []), ...(into.was ?? [])])].filter((id) => id !== intoId).slice(0, THREAD_WAS_MAX);
   // The phone buzz either one gave this absence stays with the merged thread (push/thread-push.ts).
   const needsBuzzedAt = [into.needsBuzzedAt, from.needsBuzzedAt].filter((x): x is string => !!x).sort().pop();
@@ -1678,6 +1693,19 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   }
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
   return { file: { ...file, threads: threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false) }, thread: next };
+}
+
+/**
+ * The messages of `from` as they reach `into`: one with no answer of its own, older than the
+ * summary `into` already has, reached it now (`arrivedAt`), so that summary, written before it
+ * came, is not read as its reply (thread-reply-standing.ts). One that carries its own answer, or
+ * came in the turn of the reply that writes this merge (`turn`: that reply answers it, mergedState),
+ * is left as it is.
+ */
+function arrived(from: OrgThread, into: OrgThread, at: string, turn?: ReplyTurn): ThreadMessage[] {
+  const s = into.reply?.trim() ? into.replyAt : undefined;
+  if (!s) return from.messages;
+  return from.messages.map((m) => (m.answer || m.at >= s || (m.arrivedAt ?? '') >= at || inReplyTurn(m, turn) ? m : { ...m, arrivedAt: at }));
 }
 
 export interface MoveEnd { task: string; title: string }

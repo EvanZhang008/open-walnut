@@ -93,8 +93,16 @@ export function answeredBeforeHimReason(threads: readonly OrgThread[], his: { at
     + 'His words did not touch it: leave it as it is.';
 }
 
+/** Why the thread's summary does not answer his message, as it is (thread-reply-standing.ts). */
+function staleWhy(t: OrgThread): string {
+  if (!t.reply?.trim()) return 'no summary yet';
+  // His own words on the card (he edited the summary): they are not the node's answer.
+  if (t.reply_by === 'human') return 'the summary on it is his own words: write yours';
+  return 'its summary is older than his message';
+}
+
 export function staleSummaryReason(threads: readonly OrgThread[]): string {
-  const lines = threads.map((t) => `- ${t.id} ${JSON.stringify(t.title)}: ${t.reply?.trim() ? 'its summary is older than his message' : 'no summary yet'} (his message ${hisLastAt(t)})`);
+  const lines = threads.map((t) => `- ${t.id} ${JSON.stringify(t.title)}: ${staleWhy(t)} (his message ${hisLastAt(t)})`);
   return 'Walnut: before this turn ends, these Threads do not say where they stand after his latest message:\n'
     + `${lines.join('\n')}\n`
     + 'Rewrite each summary now (thread_update reply, latest first, with its state), or set pending for one that only went to a team.';

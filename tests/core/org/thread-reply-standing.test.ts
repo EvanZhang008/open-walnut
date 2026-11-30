@@ -9,7 +9,9 @@ import { describe, it, expect } from 'vitest'
 import { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryBehindHim } from '../../../src/core/org/thread-reply-standing.js'
 import { overdueLine, REPLY_DUE_MS, shownToHim, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { nextRepeats, quietWorking, repeatGapMs, threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
-import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { mergeThreads, normalizeThreads, stampLegacyReplyAt, type OrgThread } from '../../../src/core/org/threads-model.js'
+import { staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
+import { listForQuestion } from '../../../src/core/sessions/status-thread-question.js'
 
 const T0 = Date.parse('2026-11-30T04:00:00Z')
 const MIN = 60_000
@@ -127,5 +129,68 @@ describe('his last message with no reply', () => {
     const t = reported({ messages: [] })
     expect(replyStanding(t)).toMatchObject({ hisAt: '', unanswered: false, summaryBehind: false })
     expect(messagesAwaitingReply(t)).toBe(0)
+  })
+})
+
+describe('a message a merge brought under a summary written before it came (review of 2026-11-30)', () => {
+  const file = (fromMsg: Record<string, unknown>) => normalizeThreads({
+    version: 1, taskId: 'task-garden', threads: [
+      { id: 'th-0b0b0b0b0b01', title: 'Greenhouse vents', titled: true, state: 'working', createdAt: iso(-3 * HOUR), updatedAt: iso(HOUR), by: 'task:gardener',
+        messages: [{ id: 'tm-0b0b0b0b0b01', at: iso(-3 * HOUR), text: 'are the vents open?', via: 'chat', sid: 'sid-garden' }],
+        reply: 'Both vents open at 25 degrees.', replyAt: iso(HOUR), reply_by: 'task:gardener' },
+      { id: 'th-0b0b0b0b0b02', title: 'Vent motor', titled: true, state: 'working', createdAt: iso(0), updatedAt: iso(0), by: 'human',
+        messages: [{ id: 'tm-0b0b0b0b0b02', at: iso(0), text: 'which motor do the vents use?', via: 'chat', sid: 'sid-garden', ...fromMsg }] },
+    ],
+  }, 'task-garden')
+  const merged = (f: ReturnType<typeof file>, opts: Parameters<typeof mergeThreads>[5] = {}) =>
+    mergeThreads(f, 'th-0b0b0b0b0b02', 'th-0b0b0b0b0b01', 'task:gardener', iso(2 * HOUR), opts).thread
+
+  it('reads unanswered: the summary was written before the message reached the thread', () => {
+    const t = merged(file({}))
+    expect(t.messages.find((m) => m.id === 'tm-0b0b0b0b0b02')?.arrivedAt).toBe(iso(2 * HOUR))
+    expect(replyStanding(t)).toMatchObject({ unanswered: true, summaryBehind: true, hisAt: iso(0) })
+    expect(messagesAwaitingReply(t)).toBe(1)
+  })
+
+  it('a message that carried its own filed answer in is unchanged', () => {
+    const t = merged(file({ answer: { at: iso(10 * MIN), text: 'The small one.' } }))
+    expect(t.messages.find((m) => m.id === 'tm-0b0b0b0b0b02')?.arrivedAt).toBeUndefined()
+    expect(hisLastUnanswered(t)).toBe(false)
+  })
+
+  it('a merge written by the reply that answers it (its turn) leaves it answered', () => {
+    const turn = { sid: 'sid-garden', upTo: iso(2 * HOUR), after: iso(-MIN) }
+    const t = merged(file({}), { replyTurn: turn })
+    expect(t.messages.find((m) => m.id === 'tm-0b0b0b0b0b02')?.arrivedAt).toBeUndefined()
+    expect(hisLastUnanswered(t)).toBe(false)
+  })
+})
+
+describe('a summary from before replyAt existed', () => {
+  it('is never his reply, and the stamp does not fix a later state write in as one', () => {
+    const raw = reported({ replyAt: undefined, reply_by: undefined, updatedAt: iso(HOUR), by: 'task:gardener' })
+    expect(hisLastUnanswered(raw)).toBe(true)
+    const stamped = stampLegacyReplyAt({ version: 1, taskId: 'task-garden', threads: [raw] } as never).threads[0]
+    expect(stamped.replyAt! < iso(0)).toBe(true)
+    expect(hisLastUnanswered(stamped)).toBe(true)
+    // Older than his last message, the node's last change still stands in.
+    const before = reported({ replyAt: undefined, reply_by: undefined, updatedAt: iso(-30 * MIN), by: 'task:gardener' })
+    expect(stampLegacyReplyAt({ version: 1, taskId: 'task-garden', threads: [before] } as never).threads[0].replyAt).toBe(iso(-30 * MIN))
+  })
+})
+
+describe('the Stop hold\'s words', () => {
+  it('say a summary he wrote himself is his own words, not an older summary', () => {
+    expect(staleSummaryReason([reported({ reply_by: 'human' })])).toContain('the summary on it is his own words: write yours')
+    expect(staleSummaryReason([reported({ replyAt: iso(-10 * MIN) })])).toContain('its summary is older than his message')
+  })
+})
+
+describe('the status question lists a thread whose newest message is still in the session\'s queue', () => {
+  it('fenced at the newest message the turn read, so its line writes no summary over the unread one', () => {
+    const t = reported({ messages: [msg(1, -HOUR, { answer: { at: iso(-50 * MIN), text: 'Soon.' } }), msg(2, 0)] } as Partial<OrgThread>)
+    const f = { version: 1, taskId: 'task-garden', threads: [t] } as never
+    expect(listForQuestion(f, [t]).listed[0].upTo).toBe('tm-000000000002')
+    expect(listForQuestion(f, [t], new Map(), new Set(), new Set([t.id])).listed[0].upTo).toBe('tm-000000000001')
   })
 })

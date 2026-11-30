@@ -18,7 +18,7 @@
  *
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
-import { replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
+import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
 
 // Whether his last message has its reply is one rule of its own (thread-reply-standing.ts).
 export { hisLastUnanswered, messagesAwaitingReply, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
@@ -61,6 +61,8 @@ export interface ViewMessage {
   readAt?: string;
   /** Filed here only for coming right after his last message, not yet checked by the node (threads-model.ts ThreadMessage.joined). */
   joined?: string;
+  /** When a merge brought it under a summary written before it came (threads-model.ts ThreadMessage.arrivedAt). */
+  arrivedAt?: string;
   /** His reply to a thread of a task below, on its way to that task (threads-model.ts ThreadDelivery). */
   delivery?: { state: string };
 }
@@ -288,8 +290,8 @@ export function unreactedAnswers(t: ViewThread): number {
 
 /**
  * What a card shows: its summary line on top, the answers he has not reacted to, and his messages
- * after the last answer still waiting for one (an older message no reply was ever found for is
- * history, not news).
+ * after the node's newest reply still waiting for one (an older message no reply was ever found for
+ * is history, not news; one the node's summary came after has that summary as its reply).
  */
 export interface CardView<M extends ViewMessage = ViewMessage> {
   summary: SummaryLine<M>;
@@ -327,7 +329,9 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   let lastSaid = -1;
   exchanges.forEach((x, i) => { if (x.answer || x.opener) lastSaid = i; });
   const unread = unreadOf(t, exchanges, shared);
-  const waiting = exchanges.slice(lastSaid + 1).filter((x) => !x.answer && !x.opener);
+  // His words after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts).
+  const { repliedAt } = replyStanding(t);
+  const waiting = exchanges.slice(lastSaid + 1).filter((x) => !x.answer && !x.opener && x.messages.some((m) => reachedAt(m) > repliedAt));
   let summary: SummaryLine<M>;
   if (t.reply?.trim()) summary = { text: t.reply.trim(), by: 'node', ...(summaryBehindHim(t) ? { stale: true } : {}) };
   else {

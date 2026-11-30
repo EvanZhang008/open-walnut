@@ -33,6 +33,21 @@ const BY_HAND: Array<{ what: string; re: RegExp }> = [
   { what: 'finds his last message itself', re: /messages\.reduce\(\((\w+),\s*(\w+)\)\s*=>\s*\(\2\.at\s*>\s*\1\s*\?\s*\2\.at\s*:\s*\1\),\s*''\)/ },
 ]
 
+/**
+ * Every place that decides something from whether a message has its own filed answer
+ * (`.some/.filter/.find((m) => !m.answer`, `.every((m) => !!m.answer`): each goes through the rule,
+ * or asks another question than "has his last message a reply", said here. A new one fails until listed.
+ */
+const OWN_ANSWER = [/\.(?:some|filter|find)\(\(?(\w+)\)?\s*=>\s*!\1\.answer\b/, /\.every\(\(?(\w+)\)?\s*=>\s*!!\1\.answer\b/]
+const OWN_ANSWER_READERS: Record<string, string> = {
+  'src/core/org/thread-view.ts': 'cardView `waiting`: through the rule (his words after replyStanding\'s repliedAt)',
+  'src/core/org/thread-one-reply.ts': 'one reply as one card: every message carries the same filed answer, none read yet; a summary is no filed answer',
+  'src/core/org/thread-audit-merge.ts': 'keepState: the kept card keeps its state only when every moved message had its own filed answer',
+  'src/core/org/thread-question.ts': 'mergedState: every word that joined has its own filed answer, or came in the merging reply\'s turn',
+  'src/core/org/threads-model.ts': 'ackReaction: a split source closes as acknowledged only when every message has its own filed answer',
+  'src/core/org/thread-answers.ts': 'which messages still wait for their answer to be read from the node\'s chat (filing, not the verdict)',
+}
+
 /** The readers of the verdict, each with the call that takes it from the rule. */
 const READERS: Record<string, { fn: string; via: RegExp }> = {
   'src/core/org/thread-view.ts': { fn: 'threadOverdue (its unanswered and hisAt; overdueShown, overdueLine, shownToHim read them)', via: /\breplyStanding\(t\)/ },
@@ -54,10 +69,18 @@ describe('one rule for "his last message has no reply"', () => {
     expect(offenders).toEqual([])
   })
 
-  it('the rule reads a summary written after his message as its reply', () => {
+  it('every decision from a message\'s own filed answer goes through the rule or is listed with the question it asks', () => {
+    const found = FILES.filter((f) => f !== RULE && OWN_ANSWER.some((re) => re.test(code(read(f)))))
+    expect(found.filter((f) => !OWN_ANSWER_READERS[f]), 'a new decision from m.answer alone: route it through thread-reply-standing.ts, or list it with why it is another question').toEqual([])
+    expect(Object.keys(OWN_ANSWER_READERS).filter((f) => !found.includes(f)), 'listed but no longer reads it: take it off').toEqual([])
+    expect(code(read('src/core/org/thread-view.ts'))).toMatch(/const \{ repliedAt \} = replyStanding\(t\)/)
+  })
+
+  it('the rule reads a summary written after his message as its reply, and when a message reached its thread', () => {
     const src = code(read(RULE))
-    expect(src).toMatch(/const unanswered = !!hisAt && summaryBehind && !\(answeredAt > hisAt\)/)
-    expect(src).toMatch(/reply_by === 'human'/)
+    expect(src).toMatch(/const unanswered = !!reached && summaryBehind && !\(answeredAt > reached\)/)
+    expect(src).toMatch(/reply_by !== 'human'/)
+    expect(src).toMatch(/const r = reachedAt\(m\)/)
   })
 
   it('every reader of the verdict takes it from the rule', () => {

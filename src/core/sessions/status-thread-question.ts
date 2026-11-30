@@ -26,8 +26,12 @@ import { answersHeWroteAfter, asksThreads, HIS_SHOWN_MAX, staleAskTitle, threadQ
  * (newest first). `near`: each untitled thread's possible subjects (nearAll); `besideOnly`: the ones
  * listed only beside such a thread, never for a need of their own (status-thread-pick.ts byNeed). Pure.
  */
-export function listForQuestion(file: ThreadsFile, open: readonly OrgThread[], near: ReadonlyMap<string, string[]> = new Map(), besideOnly: ReadonlySet<string> = new Set()): { listed: Array<OrgThread & ListedThread>; his: HisWords[] } {
-  const upTo = (t: OrgThread) => t.messages[t.messages.length - 1]?.id ?? '';
+export function listForQuestion(file: ThreadsFile, open: readonly OrgThread[], near: ReadonlyMap<string, string[]> = new Map(), besideOnly: ReadonlySet<string> = new Set(), queued: ReadonlySet<string> = new Set()): { listed: Array<OrgThread & ListedThread>; his: HisWords[] } {
+  // The newest message the session read: a thread with a line of his still in its queue holds words
+  // its turn never read (only an answered one was), so a line for it is fenced (status-threads.ts
+  // movedSince) and writes no summary that would read as the reply to them (thread-reply-standing.ts;
+  // the card lines' own fence: org/reply-card.ts seenUpTo).
+  const upTo = (t: OrgThread) => (queued.has(t.id) ? [...t.messages].reverse().find((m) => !!m.answer)?.id ?? '' : t.messages[t.messages.length - 1]?.id ?? '');
   const hisAt = lastUserAt(file) ?? '';
   const hasOf = (t: OrgThread) => {
     const joined = joinedToAsk(t);
@@ -64,6 +68,8 @@ export interface QuestionMemory {
   refused?: ReadonlyMap<string, string>;
   last: ReadonlyMap<string, number>;
   remind?: { rec: Reminded | undefined; sid?: string; compactedAt?: string };
+  /** The threads with a line of his still in the session's queue, unread by the turn that ended (org/reply-card.ts queuedThreads). */
+  queued?: ReadonlySet<string>;
 }
 
 /**
@@ -89,7 +95,7 @@ export function threadQuestionOf(file: ThreadsFile, task: Pick<Task, 'org_role'>
   const near = linesAreCards() ? nearAll(file, open, now) : new Map<string, string[]>();
   const beside = new Set([...near.values()].flat());
   for (const t of open) beside.delete(t.id);
-  const { listed, his } = listForQuestion(file, [...open, ...sorted.filter((t) => beside.has(t.id))], near, beside);
+  const { listed, his } = listForQuestion(file, [...open, ...sorted.filter((t) => beside.has(t.id))], near, beside, mem.queued);
   const marked = markAsks(listed, mem.dropped, mem.refused);
   const org = !!task.org_role;
   // Listed by need first, so the 12 the question names are the ones that need a line (status-thread-pick.ts).
@@ -127,7 +133,8 @@ export async function threadQuestionFor(task: Pick<Task, 'id' | 'org_role' | 'th
     const carded = replyTagNow() && written ? cardedNow(task.id, file.threads) : new Set<string>();
     // The card lines this session's turn end did not write, said on their rows (org/reply-card-told.ts).
     const refused = refusedRowsFor(task.id, at.sessionId, readAt);
-    const out = threadQuestionOf(file, task, { carded, dropped: linesThatAsked(task.id, readAt, file.threads), refused, last: lastListed(task.id), ...(remind ? { remind } : {}) }, langName, readAt);
+    const queued = at.sessionId ? await (await import('../org/reply-card.js')).queuedThreads(at.sessionId) : new Set<string>();
+    const out = threadQuestionOf(file, task, { carded, dropped: linesThatAsked(task.id, readAt, file.threads), refused, last: lastListed(task.id), ...(remind ? { remind } : {}), ...(queued.size ? { queued } : {}) }, langName, readAt);
     // The rows that say a refusal: told only once the question reached the session (status-question.ts askStatus).
     const toldRows = refused.size ? [...out.refs.values()].map((r) => r.id).filter((id) => refused.has(id)) : [];
     // Which threads the reply's own lines spoke for, so the log shows what this question did not ask.

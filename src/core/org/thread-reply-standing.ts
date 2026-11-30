@@ -14,12 +14,18 @@
  *
  * The summary's time is `replyAt` (moved only by a write that changed its words, threads-model.ts
  * updateThread), so a title, state or link write never makes it a reply; one he wrote himself
- * (`reply_by: "human"`) never answers him. Pure, shared by the web view through thread-view.ts.
+ * (`reply_by: "human"`) never answers him, nor does a summary from before `replyAt` existed (its
+ * last change may have been a state or a title: he is reminded once more at worst). A message is
+ * compared by when it reached the thread it is in (`arrivedAt`, stamped by a merge that brought it
+ * under a summary written before it came), never by when he wrote it. A summary written at a turn's
+ * end by a turn that had not read his newest message is never written at all (the status line is
+ * fenced, sessions/status-thread-question.ts listForQuestion; a card line, org/reply-card.ts
+ * seenUpTo). Pure, shared by the web view through thread-view.ts.
  */
 
 /** What the rule reads of a thread (threads-model.ts OrgThread, or the web's copy of it). */
 export interface StandingThread {
-  messages: ReadonlyArray<{ at: string; answer?: { at: string } }>;
+  messages: ReadonlyArray<{ at: string; answer?: { at: string }; arrivedAt?: string }>;
   reply?: string;
   replyAt?: string;
   /** Who wrote `reply` (threads-model.ts OrgThread.reply_by); absent on summaries written before 2026-11-07. */
@@ -39,6 +45,11 @@ export function summaryAt(t: Pick<StandingThread, 'reply' | 'replyAt' | 'updated
   return t.by && t.by !== 'human' ? t.updatedAt : undefined;
 }
 
+/** When a message reached the thread it is in: when he wrote it, or when a merge brought it under a summary written before (threads-model.ts mergeThreads). */
+export function reachedAt(m: { at: string; arrivedAt?: string }): string {
+  return m.arrivedAt && m.arrivedAt > m.at ? m.arrivedAt : m.at;
+}
+
 /** When he last wrote on the thread, '' when never. */
 export function hisLastAt(t: Pick<StandingThread, 'messages'>): string {
   return t.messages.reduce((a, m) => (m.at > a ? m.at : a), '');
@@ -55,15 +66,26 @@ export interface ReplyStanding {
   unanswered: boolean;
 }
 
+/** The node's summary as a reply: its own time, written by the node (not him), stamped since `replyAt` existed. */
+function summaryReplyAt(t: StandingThread): string | undefined {
+  return t.reply?.trim() && t.replyAt && t.reply_by !== 'human' ? t.replyAt : undefined;
+}
+
 /** Where his last message stands: the one rule (see the head of this file). Pure. */
 export function replyStanding(t: StandingThread): ReplyStanding {
-  const hisAt = hisLastAt(t);
+  let hisAt = '';
+  let reached = '';
   let answeredAt = '';
-  for (const m of t.messages) if (m.answer && m.answer.at > answeredAt) answeredAt = m.answer.at;
-  const s = t.reply_by === 'human' ? undefined : summaryAt(t);
+  for (const m of t.messages) {
+    if (m.at > hisAt) hisAt = m.at;
+    const r = reachedAt(m);
+    if (r > reached) reached = r;
+    if (m.answer && m.answer.at > answeredAt) answeredAt = m.answer.at;
+  }
+  const s = summaryReplyAt(t);
   const repliedAt = s && s > answeredAt ? s : answeredAt;
-  const summaryBehind = !!hisAt && (!s || s < hisAt);
-  const unanswered = !!hisAt && summaryBehind && !(answeredAt > hisAt);
+  const summaryBehind = !!reached && (!s || s < reached);
+  const unanswered = !!reached && summaryBehind && !(answeredAt > reached);
   return { hisAt, repliedAt, summaryBehind, unanswered };
 }
 
@@ -87,5 +109,5 @@ export function summaryBehindHim(t: StandingThread): boolean {
 /** His messages with no answer yet: the ones after the node's newest reply (thread_get, thread_list). Pure. */
 export function messagesAwaitingReply(t: StandingThread): number {
   const { repliedAt } = replyStanding(t);
-  return t.messages.filter((m) => m.at > repliedAt).length;
+  return t.messages.filter((m) => reachedAt(m) > repliedAt).length;
 }
