@@ -62,7 +62,7 @@ async function followUps(request: APIRequestContext, id: string): Promise<string
 
 async function openThread(request: APIRequestContext, title: string): Promise<string> {
   const res = await request.post(`/api/v1/tasks/${ids.lead}/threads/open`, {
-    data: { title, text: `Please decide: ${title}`, from: 'mail', ref: title, user_kind: 'user_own', user_kind_why: 'It is his own decision' },
+    data: { title, text: `Please decide: ${title}. The seedlings outgrew their trays this week and the bed by the fence is free: moving them now gives the roots a month before the frost, so I would move them now.`, from: 'mail', ref: title, user_kind: 'user_own', user_kind_why: 'It is his own decision' },
     headers: { 'x-walnut-caller-sid': ids.leadSid },
   })
   expect(res.status(), await res.text()).toBe(201)
