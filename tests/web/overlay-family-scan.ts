@@ -56,6 +56,7 @@ export const NOT_OVERLAY: Record<string, string> = {
   'components/sessions/SessionTerminalPane.tsx': 'portals the terminal strip into the pane',
   'components/common/PageFind.tsx': 'the find bar, docked to the page like a toolbar',
   'hooks/useFullscreen.tsx': 'the full-screen view of a pane, not a dialog',
+  'components/sessions/SheetWidthEdges.tsx': 'the full-screen sheet\'s two drag edges, placed in the page body beside the sheet (a fixed child would square its corners in the Mac app), not a popover',
   'components/tasks/HomeBoardSheet.tsx': 'the board as a full-screen view (useFullscreen), not a dialog',
   'components/common/PhoneConfirmSheet.tsx': 'a phone action sheet (phone-layout.css owns its look)',
   'components/tasks/PhonePhaseSheet.tsx': 'a phone action sheet (phone-layout.css owns its look)',
