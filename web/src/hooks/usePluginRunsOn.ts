@@ -7,7 +7,7 @@
  * link changes, and after a pick (`refreshPluginRunsOn`). Off (the experiment): null, and nothing is
  * asked; an older server that has no such read is asked once.
  */
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { wsClient } from '@/api/ws';
 import { fetchRunsOn, type RunsOnView } from '@/api/plugin-runs-on';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -125,6 +125,17 @@ function subscribe(pluginId: string, fn: () => void): () => void {
   return () => { set!.delete(fn); };
 }
 
+/** One stable subscribe function per plugin, made at module level so it keeps no render alive
+    (tests/web/lean-callback-ratchet.test.ts); a new plugin id is a new function, so React subscribes again. */
+const subscribers = new Map<string, (fn: () => void) => () => void>();
+const subscribeNone = (): (() => void) => () => {};
+function subscriberOf(pluginId: string | null | undefined): (fn: () => void) => () => void {
+  if (!pluginId) return subscribeNone;
+  let s = subscribers.get(pluginId);
+  if (!s) { s = (fn) => subscribe(pluginId, fn); subscribers.set(pluginId, s); }
+  return s;
+}
+
 const OFF: RunsOnRead = { view: null, status: 'none', stale: false, readAt: null };
 
 /** How the plugin's "Runs on" read stands while the experiment is on (asked while mounted); off: no row. */
@@ -132,8 +143,7 @@ export function usePluginRunsOnRead(pluginId: string | null | undefined): RunsOn
   const on = useExperimental('plugin_backend_on_host') && !!pluginId;
   useEffect(() => (on && pluginId ? start(pluginId) : undefined), [on, pluginId]);
   const read = () => (on && pluginId ? entries.get(pluginId)?.read ?? PENDING : OFF);
-  const sub = useCallback((fn: () => void) => (pluginId ? subscribe(pluginId, fn) : () => {}), [pluginId]);
-  return useSyncExternalStore(sub, read, read);
+  return useSyncExternalStore(subscriberOf(pluginId), read, read);
 }
 
 /** The plugin's "Runs on" view while the experiment is on, else null (a failed read keeps the last one). */

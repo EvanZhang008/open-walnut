@@ -8,7 +8,8 @@
  * A plugin that is a part of another (`slack-mcp` of Slack) has a page too, reached from
  * its parent's Parts, and says whose part it is.
  */
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { useLeanCallback } from '@/hooks/useLeanCallback'
 import { ICON_CHEVRON_LEFT } from '@/components/common/Icons'
 import { useNavigate } from 'react-router-dom'
 import type { Config } from '@open-walnut/core'
@@ -106,7 +107,7 @@ function PluginDetailBody({ store, row, config, onSave, onBack, onOpen, back, fo
   // The server's words about this page's last save. This body is keyed by the plugin, so a save that
   // ends after the page moved on lands nowhere (never on another plugin's page).
   const [saveNotices, setSaveNotices] = useState<string[]>([])
-  const save = useCallback(async (partial: Partial<Config>) => {
+  const save = useLeanCallback(async (partial: Partial<Config>) => {
     setSaveNotices(saveNoticesOf(await onSave(partial)))
   }, [onSave])
   // The switch reads the catalogue's own Sidebar list, so it can never disagree with the rail.

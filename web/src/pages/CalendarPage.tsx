@@ -7,6 +7,7 @@
  * stays local to the views.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useSearchParamsNow } from '@/hooks/useSearchParamsNow';
 import {
   DndContext,
@@ -249,7 +250,7 @@ export function CalendarPage() {
   const calendarAlert = away ? null : calendarAlertOf(calendar);
   // Away with nothing read: one unavailable line, never the status too, and never "no events".
   const nothingRead = awayWithNothingRead(away, calendar);
-  const retryAway = useCallback(() => { void refreshPluginRunsOn('calendar'); calendar.refetch(); }, [calendar]);
+  const retryAway = useLeanCallback(() => { void refreshPluginRunsOn('calendar'); calendar.refetch(); }, [calendar]);
 
   const openContextMenu = useCallback(
     (point: { x: number; y: number }, target: { item?: CalendarItem; seed?: CreateSeed }) =>
