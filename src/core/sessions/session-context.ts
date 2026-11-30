@@ -322,6 +322,20 @@ function taskThreadLines(each: boolean) {
   }
 }
 const TASK_LINES = [taskThreadLines(false), taskThreadLines(true)] as const
+/**
+ * A task the user turned Threads off for (Task.threads_on false; 2026-11-30, the user: "even if it
+ * has them, I turned it off ... give enough instruction and error message: this session has no
+ * threads any more, the traditional Claude Code kind"). The same block kind as the rules above, so a
+ * running session is told this whole the moment he turns them off, and the rules whole again when
+ * he turns them back on (instruction-diff.ts `task-threads`).
+ */
+export const TASK_THREADS_OFF_LINE = (() => {
+  const rules = 'Threads are off for this task: the user turned them off for it. Work as a plain '
+    + 'Claude Code session: answer him in the chat, write no <walnut-card> lines and call no thread tools (they answer '
+    + '409 threads_off). His earlier threads are kept, not deleted, and come back when he turns Threads on.'
+  const version = `v${createHash('sha1').update(rules).digest('hex').slice(0, 8)}`
+  return versionedBlock(`Threads, the user's setting for your task (${version}): he turned Threads off for it.`, version, rules)
+})()
 export const TASK_THREADS_LINE = TASK_LINES[0].plain
 export const TASK_THREADS_KEPT_LINE = TASK_LINES[0].kept
 export const TASK_THREADS_TAG_LINE = TASK_LINES[0].tag
@@ -490,6 +504,8 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
   // With threads_reply_tag on, its line for a thread is the card line at the end of its reply: the status question asks such a task either way (status-threads.ts asksThreads).
   const lines = TASK_LINES[eachQuestionNow() ? 1 : 0]
   if (keepsThreads(task)) return [['org-role', replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain]]
+  // Only a task he turned off on purpose hears it; one that never had Threads pays nothing.
+  if (task.threads_on === false) return [['org-role', TASK_THREADS_OFF_LINE]]
   return []
 }
 

@@ -37,7 +37,7 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { handOffThread } from '../../src/core/org/thread-follow.js'
-import { TASK_THREADS_LINE, defaultInstructions } from '../../src/core/sessions/session-context.js'
+import { TASK_THREADS_LINE, TASK_THREADS_OFF_LINE, defaultInstructions } from '../../src/core/sessions/session-context.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { readUserAsks } from '../../src/core/sessions/user-asks.js'
 import { patchThread } from '../../src/core/org/threads-store.js'
@@ -99,6 +99,8 @@ describe('Threads on a leader task', () => {
     expect(hintOf(await typeIntoChat('how are the seedlings doing?'))).toBe('')
     expect((await threadsRes()).status).toBe(409)
     expect(defaultInstructions(leader)).not.toContain(TASK_THREADS_LINE.trim())
+    // A task that never had Threads pays nothing for them being off.
+    expect(defaultInstructions(leader)).not.toContain(TASK_THREADS_OFF_LINE.trim())
   })
 
   it('the switch stores it, and refuses a value that is no boolean', async () => {
@@ -204,8 +206,13 @@ describe('Threads on a leader task', () => {
     // Kept as said (2026-11-19): off stays off when the experiment task_threads gives every task Threads.
     expect(leader.threads_on).toBe(false)
     expect(hintOf(await typeIntoChat('and the compost bin order?'))).toBe('')
-    expect((await threadsRes()).status).toBe(409)
+    const refused = await threadsRes()
+    expect(refused.status).toBe(409)
+    // Told plainly that he turned them off and what to do instead (2026-11-30, the user: "give enough
+    // instruction and error message ... the traditional Claude Code kind").
+    expect(((await refused.json()) as { error: { code: string; message: string } }).error).toMatchObject({ code: 'threads_off', message: expect.stringContaining('Answer him in the chat') })
     expect(defaultInstructions(leader)).not.toContain(TASK_THREADS_LINE.trim())
+    expect(defaultInstructions(leader)).toContain(TASK_THREADS_OFF_LINE.trim())
     // Its thread is on no screen now: it holds the worker no more, asks him nothing, buzzes nothing.
     expect((await statusNow()).source).not.toBe('thread')
     expect(await userAwayFrom(leader)).toBeNull()
@@ -213,6 +220,7 @@ describe('Threads on a leader task', () => {
     // A session spawned while on hears they are gone.
     const gone = instructionNoticeFor({ appliedAppendSystemPrompt: spawnedOn, engine: 'claude-code' } as never, leader, { ignoreTold: false })
     expect(gone).not.toBeNull()
+    expect(gone).toContain('he turned Threads off for it')
     expect(spawnedOff).not.toContain('thread_update')
   })
 
