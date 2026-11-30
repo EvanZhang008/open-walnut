@@ -15,6 +15,7 @@
  *
  * Every sentence the row, its menu and the plugin's own rows (Calendar's Accounts) show is here.
  */
+import { clause } from '../../utils/format.js'
 import { missingRequires } from './plugin-requires.js'
 import { noPermitReason, type PlacedNow } from './backend-placement.js'
 import { LEASE_WORDS, handoverWords } from './backend-handover.js'
@@ -437,7 +438,7 @@ export function runsOnView(input: RunsOnInput): RunsOnView {
     const parts: string[] = []
     if (fellBack) {
       const kind = kindOf(fellBack)
-      if (kind === 'load' && fellBack.detail) parts.push(`${fellLabel} said: ${fellBack.detail}.`)
+      if (kind === 'load' && fellBack.detail) parts.push(`${fellLabel} said: ${clause(fellBack.detail)}.`)
       if (kind === 'silent') parts.push(`Walnut waits ${LEASE_WORDS} for a machine that does not answer, then runs ${name} here. Try again once ${fellLabel} is back.`)
     }
     if (placesBackend && placedElsewhere && !fellBack) {

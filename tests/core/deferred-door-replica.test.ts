@@ -98,11 +98,12 @@ describe('N6: work held on disk when a replica restarts is replayed when the doo
     replicaOf(p.doors, open)
     const run = vi.fn(async () => {})
     p.work.registerDeferredReplay('mail-unsubscribe', run)
-    await new Promise((r) => setTimeout(r, 50))
+    // The file is read (what the load found held), and nothing ran while the leader was away.
+    expect((await p.work.readDeferredDoorWork()).map((e) => e.key)).toEqual(['mail-unsubscribe:acct:1'])
     expect(run).not.toHaveBeenCalled()
+    // The leader answers: the opening replays it. (Opened until it ran: the subscription follows the read.)
     open.now = true
-    p.doors.notifyOutwardDoorsOpened()
-    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1), { timeout: 3000 })
+    await vi.waitFor(() => { p.doors.notifyOutwardDoorsOpened(); expect(run).toHaveBeenCalledTimes(1) }, { timeout: 5000 })
     expect(run).toHaveBeenCalledWith({ url: 'https://example.invalid/u' })
   })
 

@@ -29,6 +29,19 @@ const answer = {
   needs: null,
 }
 
+describe('readRunsOnView: the retry key and the row\'s Details (Sol round 2)', () => {
+  it('reads the retry key and the details as the server wrote them, and an older server that sends none reads as none', () => {
+    const v = readRunsOnView({ ...answer, retry: { host: 'home-pc', label: 'home-pc', action: 'Try home-pc again', title: 'Tries home-pc once more.' }, details: 'home-pc said: the manifest is not valid.' })!
+    expect(v.retry).toEqual({ host: 'home-pc', label: 'home-pc', action: 'Try home-pc again', title: 'Tries home-pc once more.' })
+    expect(v.details).toBe('home-pc said: the manifest is not valid.')
+    const old = readRunsOnView(answer)!
+    expect(old.retry).toBeUndefined()
+    expect(old.details).toBeNull()
+    // A key with no action word is no key.
+    expect(readRunsOnView({ ...answer, retry: { host: 'home-pc' } })!.retry).toBeUndefined()
+  })
+})
+
 describe('readRunsOnView', () => {
   it('reads the answer as the server wrote it', () => {
     const v = readRunsOnView(answer)!
