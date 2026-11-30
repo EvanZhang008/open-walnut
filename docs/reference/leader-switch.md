@@ -2075,6 +2075,10 @@ about 1.2 GB of new leader data just before a switch over a 20 Mbit/s copy link:
 it, and the old leader never stopped (its permission sampled every second, its mayAct and door lines, its server
 process, the witnesses' record). `measure` switches with the copy link unslowed, then back at 20 Mbit/s, prints each
 catch-up's batches, and checks the old leader's log: no git line writes the data repo once its switch stop began.
+`forwarded` needs the machine that does not lead to be a lasting host of the leader. The full run's `main` leaves B so;
+under `--only` it switches first, twice when B is no host yet (to B and back), because the one-box world's host row for A
+turns A's server off and the new leader takes down the host service a switch left on A seconds after its commit, its
+relay socket with it (`scripts/leader-switch/forwarded-prep.ts`).
 
 `mac-shaped` (step 5's accept test, [The witness relay](#the-witness-relay)) runs in a world of its own after the others
 (`--only mac-shaped`: that world alone; rehearsal (a) only). B is the Mac: it keeps no witness, and nothing dials it but A's
