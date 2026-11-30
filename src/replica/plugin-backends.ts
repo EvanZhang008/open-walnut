@@ -287,17 +287,34 @@ export function startHostPluginBackends(deps: HostPluginBackendsDeps): HostPlugi
     installedIds = new Set(dirs.keys())
     if (ok.length > 0) {
       loaded = true
+      const loading = deps.load({ configs, only: new Set(ok), ...(dirs.size ? { dirs } : {}) })
+      let gaveUp = false
       try {
-        await withDeadline(deps.load({ configs, only: new Set(ok), ...(dirs.size ? { dirs } : {}) }), BACKEND_STEP_MS, () => { throw new Error(`it did not finish in ${BACKEND_STEP_MS / 1000} s`) })
+        await withDeadline(loading, BACKEND_STEP_MS, () => { gaveUp = true; throw new Error(`it did not finish in ${BACKEND_STEP_MS / 1000} s`) })
         loadedAt = new Date().toISOString()
       } catch (err) {
         for (const id of ok) refused[id] = `${LOAD_FAILED} (${err instanceof Error ? err.message : String(err)})`
       }
+      // A load given up keeps going. Finishing later it would leave plugins running that the report says do not run
+      // (and the leader runs them too): so when it ends, it is unloaded at once (review round 3, N7).
+      if (gaveUp) void loading.then(() => lateLoadEnded(), () => {})
       const known = new Set(deps.records().map((r) => r.id))
       for (const id of ok) if (!known.has(id) && !refused[id]) refused[id] = NOT_FOUND
     }
     appliedList = [...wanted].sort()
     deps.log('info', 'plugin backends: loaded', { ids, own, refused })
+  }
+
+  /**
+   * A load that was given up has ended. Stopped: unload at once. Otherwise the next look (forced, now) unloads it, as every
+   * apply begins with an unload, and loads again only what is still wanted.
+   */
+  function lateLoadEnded(): void {
+    if (stopped) { void withDeadline(deps.unload(), BACKEND_STEP_MS, () => { throw new Error('unload timed out') }).catch((err) => deps.log('warn', 'plugin backends: a late load could not be unloaded', { error: String(err) })); return }
+    deps.log('warn', 'plugin backends: a load given up has finished: unloading it', {})
+    loaded = true
+    lastKey = null
+    void look()
   }
 
   /** What a plugin that signs in here runs with: the leader's settings only (none from an older leader: none). */

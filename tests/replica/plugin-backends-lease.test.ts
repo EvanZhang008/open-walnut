@@ -175,3 +175,62 @@ describe('an unload that fails or hangs', () => {
     } finally { vi.useRealTimers() }
   })
 })
+
+// Review round 3, N7: a load that outlives BACKEND_STEP_MS is reported blocked, but it keeps going. When it
+// finishes after that, nothing may be left running that this machine's report says it does not run.
+describe('a load that finishes after it was given up', () => {
+  function slowLoad() {
+    const s = { active: [] as string[], finishLoad: null as null | (() => void), loads: 0 }
+    const r = startHostPluginBackends({
+      walnutId: 'wmac01',
+      named: () => undefined,
+      ownNamed: () => ['acme-relay'],
+      settings: () => undefined,
+      credentialKeys: () => [],
+      load: (req) => new Promise<void>((resolve) => { s.loads += 1; const first = s.loads === 1; const done = () => { s.active = [...req.only]; resolve() }; if (first) s.finishLoad = done; else done() }),
+      unload: async () => { s.active = [] },
+      records: () => s.active.map((id) => ({ id, state: 'active' })),
+      seed: () => {},
+      wroteSecret: async () => false,
+      findHome: async () => { throw new Error('no home is read') },
+      builtin: async () => false,
+      ownCodeDir: async (id) => path.join(root, id),
+      ownHome: () => root,
+      log: () => {},
+      tickMs: 3_600_000,
+    })
+    return { r, s }
+  }
+
+  it('is unloaded at once when it finishes late, and what the machine says it runs is what runs', async () => {
+    vi.useFakeTimers()
+    try {
+      const m = slowLoad()
+      const look = m.r.look()
+      await vi.advanceTimersByTimeAsync(BACKEND_STEP_MS + 1_000)
+      await look
+      // Given up: reported blocked, and not running.
+      expect(m.r.report()['acme-relay']).toMatchObject({ state: 'not-loaded', blocked: true })
+      expect(m.s.active).toEqual([])
+      // The load finishes now: it would leave the plugin running with nothing tracking it.
+      m.s.finishLoad!()
+      await vi.advanceTimersByTimeAsync(1_000)
+      await m.r.look()
+      // Whatever runs is what the report says: never a plugin running that is reported not loaded.
+      for (const [id, rep] of Object.entries(m.r.report() ?? {})) expect(m.s.active.includes(id)).toBe(rep.state === 'live')
+    } finally { vi.useRealTimers() }
+  })
+
+  it('stopping the module after a late finish leaves nothing running', async () => {
+    vi.useFakeTimers()
+    try {
+      const m = slowLoad()
+      const look = m.r.look()
+      await vi.advanceTimersByTimeAsync(BACKEND_STEP_MS + 1_000)
+      await look
+      m.s.finishLoad!()
+      await m.r.stop()
+      expect(m.s.active).toEqual([])
+    } finally { vi.useRealTimers() }
+  })
+})
