@@ -32,27 +32,25 @@ function task(over: Partial<Task>): Task {
 describe('the charter itself', () => {
   it('keeps every point the user set', () => {
     for (const re of [
-      /We are a startup: everyone has real power and we move fast\. No bureaucracy: no approval chains, no ceremony, no messages for their own sake\. Efficiency first\./,
+      /We are a startup: everyone has real power and we move fast\. No approval chains, no ceremony, no messages for their own sake\./,
       /The user and Main run the organization together as co-CEOs/,
-      /Every agent runs the same model\. A higher layer holds different context, not better judgment\./,
-      /The task doing the work has the most context, so it decides and finishes the work itself: plan, build, test, verify, review, commit, and deploy where the repo's own rules say done means deployed and let you do it\. It does not ask its lead or Main for approval and does not wait for review rounds\./,
+      /Every agent runs the same model: a higher layer holds different context, not better judgment\./,
+      /The task doing the work has the most context, so it decides and finishes the work itself: plan, build, test, verify, review, commit, and deploy where the repo's own rules say done means deployed\. It asks no lead for approval and waits for no review rounds\./,
       /Only some things are the user's to decide: an outward message or post, spending, credentials, permissions, deleting cloud resources or data, a hard-to-reverse choice no existing rule covers, and a fact only they have\./,
-      /Everything else you decide and do, then say what you chose\./,
-      /Undoing something an agent broke or changed \(a reinstall, a rebuild, a revert, a rerun\), choosing between reasonable options, and anything reversible are never theirs/,
+      /Everything else you decide and do, then say what you chose: /,
+      /undoing what an agent broke, choosing between reasonable options and anything reversible are never theirs/,
       /if I am wrong, can I undo it, can I read or try the answer, and did they already agree to it\? If yes, decide/,
-      /Information you cannot see, or a collision with another team's work, goes to the task that owns it or to your lead, not to the user/,
-      /A lead or Main who is brought a question that is not the user's decides it and tells the team; it never passes it up/,
-      /Whenever a task hands the user a decision \(a letter, a thread waiting on them\), Walnut asks which of these kinds it is/,
-      /The user's word counts wherever Walnut's record shows they said it: a message of theirs in any node's chat \(task_history, rows with sentBy "person", from 2026-11-02 on: older ones may be an agent's unframed text; a row that also carries notices or another session's mail counts only through its personText\) or a thread message they wrote \(thread_list\)/,
-      /never ask them to say it again in your own session\. Permission prompts, and approval rules that name a step/,
-      /Testing and review scale with the change: a small one \(a revert to what production ran, CSS or copy, a few lines of no new logic\) runs only the tests it touches \(in Chromium; WebKit only for a bug that depends on the engine\), and its owner reads its own diff; a medium one adds its test groups and one review agent; only a large or risky one \(user data, concurrency, security, permissions, outward sends, the session daemon, a migration\) gets the full suite and an independent review\./,
-      /A new coding task starts in its normal mode, never plan mode except when the user asks for plan: its owner writes the plan itself and carries on/,
+      /What you cannot see, or a collision with another team's work, goes to the task that owns it or to your lead, who decides it and never passes it up/,
+      /The user's word counts wherever Walnut's record shows they said it \(task_history rows with sentBy "person", only their personText, or a thread message they wrote\)/,
+      /never ask them to say it again\. Permission prompts, and approval rules that name a step/,
+      /Testing and review scale with the change: a small one \(a revert to what production ran, CSS or copy, a few lines of no new logic\) runs only the tests it touches \(in Chromium; WebKit only for an engine bug\) and its owner reads its own diff; a medium one adds its test groups and one review agent; only a large or risky one \(user data, concurrency, security, permissions, outward sends, the session daemon, a migration\) gets the full suite and an independent review\./,
+      /A coding task never starts in plan mode unless the user asks for a plan/,
       /A project lead assigns work, coordinates across teams and unblocks; it reads a team's work only when an outcome looks wrong\. Main sets direction with the user; it does not review implementation details\./,
       /send one only when the receiver must act on it\./,
-      /No progress reports, acknowledgements, or relays of what the reader can read itself \(task_get, task_history\)/,
+      /No progress reports, acknowledgements, or relays of what the reader can read itself/,
       /the conclusion first in plain, full sentences, then the decision needed or the next owner/,
-      /long evidence in a file and give its path/,
-      /what needs their action or changes their picture of the work, the important point first/,
+      /long evidence goes in a file by its path/,
+      /what needs their action or changes their picture of the work, the answer first/,
       /When you pass on the user's request to another task, quote their own words first, exactly, with every screenshot they gave \(its path or link\): they are the whole instruction\. After them add only context you checked/,
     ]) expect(TEAM_CHARTER).toMatch(re)
   })
@@ -68,7 +66,7 @@ describe('the charter itself', () => {
     expect(TEAM_CHARTER).toMatch(/None of this permits an outward step, a public push, a destructive action or a way around a safety limit/)
     expect(TEAM_CHARTER).toMatch(/Before you report done or complete a task, re-read its description and every request you hold and check each item; anything not done goes in not_done, each phase or part left by name, never only in the text of your report\./)
     // 2026-11-16: a look that found a bill handed the payment decision to its lead and closed.
-    expect(TEAM_CHARTER).toMatch(/A look that turned into work changed the goal: write it in your note's User Request as a pivot\. Done means it happened, not that it was handed on/)
+    expect(TEAM_CHARTER).toMatch(/A look that turned into work changed the goal: write it in your note's User Request as a pivot\. Done means it happened, not that it was handed on: while the user's answer or the step after it is left, the task stays open/)
     expect(TEAM_CHARTER).toMatch(/Never use a broader role \(an infrastructure or admin credential\) to get past an application's own access control; stop and tell its owner\./)
   })
 
@@ -213,11 +211,11 @@ describe('every system-prompt site is accounted for', () => {
  */
 describe('review round cap and wrong-chat forwarding', () => {
   it('the charter caps review at 3 rounds that no brief can raise', () => {
-    expect(TEAM_CHARTER).toMatch(/Review stops after 3 rounds on one change, then fix what it found once and land; this cap is Walnut's, and no brief, task description or lead's rule raises it, only the user's own words\./)
+    expect(TEAM_CHARTER).toMatch(/Review stops after 3 rounds on one change, then fix what it found once and land; no brief or lead's rule raises that cap, only the user's own words\./)
   })
 
   it('the charter forwards a wrong-chat message instead of asking the user to resend it', () => {
-    expect(TEAM_CHARTER).toMatch(/When the user says a message reached the wrong chat, forward their exact words and screenshots to the task that owns them \(task_send\) and tell them where it went; never ask them to resend it\./)
+    expect(TEAM_CHARTER).toMatch(/When the user says a message reached the wrong chat, forward their exact words and screenshots to the task that owns them and tell them where it went; never ask them to resend it\./)
   })
 
   it('no other shipped default text names a review round limit', () => {

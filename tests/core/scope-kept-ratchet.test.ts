@@ -44,7 +44,7 @@ function task(over: Partial<Task>): Task {
 describe('the three rules', () => {
   it('(a) a cut is the user\'s decision, asked in needs, and silence is not a yes', () => {
     for (const mark of SCOPE_KEPT_MARKS) expect(SCOPE_KEPT_RULE).toContain(mark)
-    expect(SCOPE_KEPT_RULE).toMatch(/Doing less than the user asked \(a phase, part or platform of what they set\) is their decision, never yours, however reasonable and even if it could be done later \(the self-check below never decides it\)/)
+    expect(SCOPE_KEPT_RULE).toMatch(/Doing less than the user asked \(a phase, part or platform of what they set\) is their decision, never yours, however reasonable and even if it could be done later: ask it in needs/)
     expect(SCOPE_KEPT_RULE).toMatch(/ask it in needs \(user_kind user_own\) with your pick/)
     expect(SCOPE_KEPT_RULE).toMatch(/or as a subtask ask your lead, who puts it to them and never decides it/)
     expect(SCOPE_KEPT_RULE).toMatch(/keep doing every part you can meanwhile; no answer is not a yes/)
@@ -54,7 +54,7 @@ describe('the three rules', () => {
 
   it('(b) a compaction\'s summary keeps the User Request verbatim and marks the agent\'s own cuts', () => {
     expect(SCOPE_KEPT_RULE).toMatch(/A compaction's summary copies your note's User Request word for word/)
-    expect(SCOPE_KEPT_RULE).toMatch(/each cut you made yourself as your own call they have not agreed to, never as the goal or a fact/)
+    expect(SCOPE_KEPT_RULE).toMatch(/each cut you made as your own call they have not agreed to, never as the goal/)
   })
 
   it('(c) a report of done lists every part left in not_done, by name, never only in its text', () => {

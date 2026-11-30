@@ -17,13 +17,7 @@
  */
 
 /** The charter bullet. */
-export const DELEGATE_WORDS_RULE = 'When you pass on the user\'s request to another task, quote their own words first, exactly, with '
-  + 'every screenshot they gave (its path or link): they are the whole instruction. After them add only context you checked, each '
-  + 'fact with its source (else say whose word it is), and never steer: no instruction, plan, fix, checklist, options or pick of '
-  + 'your own, because the task holds more context '
-  + 'and decides; the discussion with the user comes at the end. Steps the user named (design first, ask him before building) pass '
-  + 'on exactly. When their words are clear, add no reading of your own; when they can be read more than one way, name the '
-  + 'readings and pick none. A summary can narrow what they asked; their words cannot.'
+export const DELEGATE_WORDS_RULE = 'When you pass on the user\'s request to another task, quote their own words first, exactly, with every screenshot they gave (its path or link): they are the whole instruction. After them add only context you checked, each fact with its source (else whose word it is), and never steer: no instruction, plan, fix, checklist, options or pick of your own, because the task holds more context and decides; the discussion with the user comes at the end. Steps the user named pass on exactly. When their words are clear, add no reading of your own; when they can be read more than one way, name the readings and pick none.'
 
 /** The same in one sentence, for op help and the hints that ride a message. */
 export const DELEGATE_WORDS_SHORT = 'Passing on the user\'s request: their exact words and screenshots first, then only context you '

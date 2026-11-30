@@ -30,8 +30,8 @@ describe('the answered-there rule', () => {
     expect(ANSWERED_THERE_RULE).toMatch(/Ask the user each thing once/)
     expect(ANSWERED_THERE_RULE).toMatch(/A question reads on its own/)
     expect(ANSWERED_THERE_RULE).toMatch(/reviewer subagent on another model/)
-    expect(ANSWERED_THERE_RULE).toMatch(/first sentence says what they decide and what you recommend/)
-    expect(ANSWERED_THERE_RULE).toMatch(/follows from what they already agreed to .* is yours: do it, then tell them/)
+    expect(ANSWERED_THERE_RULE).toMatch(/says first what they decide and what you recommend/)
+    expect(ANSWERED_THERE_RULE).toMatch(/follows from what they already agreed to is yours: do it, then tell them/)
     expect(ANSWERED_THERE_RECHECK).toMatch(/close the thread or set it answered/)
   })
 
@@ -63,7 +63,7 @@ describe('the answered-there rule', () => {
 
 describe('what the user reads is short (2026-11-20: "no one wants to read this much ... use pictures and GIFs")', () => {
   it('the charter says it', () => {
-    expect(TEAM_CHARTER).toMatch(/Keep what they read short: the answer first, a few lines, a picture, table or GIF over a block of text/)
+    expect(TEAM_CHARTER).toMatch(/What the user reads is short: .* the answer first, a few lines, a picture, table or GIF over a block of text, long detail in a file by its path/)
   })
 
   it('a long thread summary with no picture gets told to cut it; a short one or one with a picture does not', async () => {

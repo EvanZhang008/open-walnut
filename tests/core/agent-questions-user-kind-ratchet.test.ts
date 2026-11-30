@@ -25,7 +25,7 @@ describe('every task keeps agent questions off the user', () => {
     });
   }
   it('keeps owner escalation in the bootstrap and action details in the on-demand guide', () => {
-    expect(TEAM_CHARTER).toContain('goes to the task that owns it or to your lead, not to the user');
+    expect(TEAM_CHARTER).toContain('goes to the task that owns it or to your lead, who decides it and never passes it up');
     expect(TEAM_CHARTER).not.toContain('security_alert_check');
     const guide = readFileSync(new URL('../../src/data/skills/walnut-session-messaging/SKILL.md', import.meta.url), 'utf8');
     expect(guide).toContain('Missing tools never mean the user runs commands or pastes logs');
