@@ -11,6 +11,9 @@ import { hiddenLinesOf, splitInternalLines } from '../../src/lib/internal-lines.
 import { stripTurnMarker, NO_ACTION_TAG } from '../../src/lib/turn-end-marker.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { shownAcpMessages } from '../../src/providers/acp-journal-projector.js'
+import { collectRequestedRevisions } from '../../src/core/history-delta.js'
+import { applyRevisedMessages, collectUnsettledIds } from '../../web/src/hooks/history-anchor'
+import { hiddenPieces } from '../../web/src/components/sessions/hidden-card-lines-model'
 
 const REPORT = ['Done, the fix is live.', '', 'FOR_USER_STATE: working', 'FOR_USER_NOW: tests run'].join('\n')
 
@@ -137,5 +140,50 @@ describe('a message of only card lines hands its lines to the reply before it', 
     const later = parse([user('u-1', 0, null, 'hi'), reply('a-1', 1, 'u-1', 'msg_1', 'Hello.'), user('u-2', 2, 'a-1', 'and now?'), reply('a-2', 3, 'u-2', 'msg_2', SECOND)])
     expect(later.filter((m) => m.role === 'assistant').map((m) => m.hidden)).toEqual([undefined])
     expect(later.map((m) => m.role)).toEqual(['user', 'assistant', 'user'])
+  })
+})
+
+// A message of only card lines that lands AFTER a client holds the turn's reply reaches its fold
+// through the delta's revision path (history-delta.ts): the parse serves the newest turn's reply
+// unsettled, the client asks for it by id, the server hands back its fresh copy, and the client
+// takes a copy whose hidden lines changed. Each layer is the real one, chained.
+describe('a later message of only card lines reaches a reply the client already holds', () => {
+  const base = { sessionId: 's-3', cwd: '/w', version: '2.1.0' }
+  const FIRST = '<walnut-card thread="th-a1b2c3d4e5f6" state="answered"/>'
+  const SECOND = '<walnut-card thread="th-0f9e8d7c6b5a" state="done"/>'
+  const head = [
+    { type: 'user', uuid: 'u-1', parentUuid: null, timestamp: '2026-11-29T02:00:00.000Z', ...base, message: { role: 'user', content: 'how are the beds?' } },
+    { type: 'assistant', uuid: 'a-1', parentUuid: 'u-1', timestamp: '2026-11-29T02:00:01.000Z', ...base, message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: `Both settled.\n${FIRST}` }] } },
+  ]
+  // Walnut's Stop hook sent a missing line back (an injected line of the same turn), and the session answered with it alone.
+  const later = [
+    { type: 'user', uuid: 'u-2', parentUuid: 'a-1', timestamp: '2026-11-29T02:00:02.000Z', isMeta: true, ...base, message: { role: 'user', content: 'Stop hook feedback:\nWalnut: end your reply with the card line for th-0f9e8d7c6b5a.' } },
+    { type: 'assistant', uuid: 'a-2', parentUuid: 'u-2', timestamp: '2026-11-29T02:00:03.000Z', ...base, message: { id: 'msg_2', role: 'assistant', content: [{ type: 'text', text: SECOND }] } },
+  ]
+  const parse = (lines: object[]) => parseSessionMessages(lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+
+  it('the client asks for the reply again, and its fold then shows both card rows, no reload', () => {
+    const held = parse(head)
+    const reply = held.find((m) => m.role === 'assistant')!
+    expect(reply.hidden).toBe(FIRST)
+    // Served unsettled: the client's next delta names it.
+    const ask = collectUnsettledIds(held)
+    expect(ask).toContain('msg_1')
+    // The session writes the later message; the server answers the delta's revision request.
+    const now = parse([...head, ...later])
+    expect(now.filter((m) => m.role === 'assistant')).toHaveLength(1)
+    const { revised, ambiguous } = collectRequestedRevisions(now, ask.filter((id) => now.some((m) => m.msgId === id)))
+    expect(ambiguous).toBe(false)
+    const after = applyRevisedMessages(held, revised)
+    expect(after).not.toBe(held)
+    const shown = after.find((m) => m.msgId === 'msg_1')!
+    expect(shown.hidden).toBe(`${FIRST}\n\n${SECOND}`)
+    expect(hiddenPieces(shown.hidden!).filter((p) => p.kind === 'card')).toHaveLength(2)
+  })
+
+  it('once his next message starts a turn, the reply before it is settled', () => {
+    const next = { type: 'user', uuid: 'u-3', parentUuid: 'a-2', timestamp: '2026-11-29T02:00:04.000Z', ...base, message: { role: 'user', content: 'thanks' } }
+    const rows = parse([...head, ...later, next])
+    expect(rows.find((m) => m.msgId === 'msg_1')!.unsettled).toBeUndefined()
   })
 })

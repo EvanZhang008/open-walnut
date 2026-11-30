@@ -5,8 +5,8 @@
  * was long, because an end-aligned grid item took its full text width. The pieces must never
  * overlap or leave the card at any width the Org side bar takes (its 300px floor, wider drags, the
  * stacked layout of a narrow window, full screen): the node's name gives way, the state and the
- * time stay whole, and so does the thread's id the developer switch shows (ThreadIdMark; the
- * fixture runs from its source checkout, so the switch is on).
+ * time stay whole. The thread's id the developer switch shows (ThreadIdMark) is outside the head,
+ * on its own line, so it takes nothing from it.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
@@ -47,7 +47,7 @@ async function headBoxes(page: Page): Promise<Array<{ id: string; head: Box; pie
   return page.locator('[data-testid="org-thread"]').evaluateAll((cards) => cards.map((c) => {
     const rect = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height } }
     const head = c.querySelector('[data-testid="org-thread-head"]')!
-    const pieces = ['org-thread-state', 'org-thread-watched', 'org-thread-from', 'org-thread-time', 'org-thread-id']
+    const pieces = ['org-thread-state', 'org-thread-watched', 'org-thread-from', 'org-thread-time']
       .map((name) => ({ name, el: head.querySelector(`[data-testid="${name}"]`) }))
       .filter((p): p is { name: string; el: Element } => !!p.el)
       .map((p) => ({ name: p.name, box: rect(p.el), text: p.el.textContent ?? '' }))

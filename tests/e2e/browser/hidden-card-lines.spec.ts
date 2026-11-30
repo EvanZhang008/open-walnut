@@ -38,6 +38,10 @@ const ANSWER = `CL_ANSWER both bed threads are settled ${STAMP}`
 const ASK = `CL_ASK how are the bed threads? ${STAMP}`
 const made: string[] = []
 const ids = { lead: '', sid: '', beds: '', soil: '', shelf: '' }
+const REPLY_ID = `cl-${STAMP}`
+/** What the page's history reads were: full reads, whether the later message landed, revisions served. */
+const reads = { full: 0, later: false, revised: 0 }
+const SUFFIX = process.env.CARDLINK_SHOT_SUFFIX ?? ''
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -96,24 +100,59 @@ async function withReply(page: Page): Promise<void> {
     `<walnut-card thread="${ids.beds}" state="answered" title="${BEDS}" summary="Rows along the fence, drawn in the plan"/>`,
     `<walnut-card thread="${ids.soil}" merge="${ids.beds}"/>`,
     'FOR_USER_STATE: answered',
-    // A second message of the turn that was only a card line: the parse hands its line to this
-    // reply's hidden lines, after a blank line (history-parse.ts, tests/lib/hidden-lines.test.ts).
-    '',
-    `<walnut-card thread="${ids.shelf}" state="done"/>`,
   ].join('\n')
+  // A later message of the turn that was only a card line: the parse hands its line to this reply's
+  // hidden lines, after a blank line (history-parse.ts, tests/lib/hidden-lines.test.ts).
+  const later = `${hidden}\n\n<walnut-card thread="${ids.shelf}" state="done"/>`
+  const at = new Date().toISOString()
+  // The newest turn's reply is served unsettled, as the parse serves it (markTurnReplyUnsettled).
+  const row = (h: string) => ({ role: 'assistant', text: ANSWER, hidden: h, timestamp: at, msgId: REPLY_ID, unsettled: true })
+  reads.full = 0
+  reads.later = false
+  reads.revised = 0
+  // The socket the page opens, so the spec can say a batch completed, as the server does at a turn's end.
+  await page.addInitScript(() => {
+    const Orig = window.WebSocket
+    window.WebSocket = class extends Orig {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols)
+        if (new URL(String(url), window.location.href).pathname === '/ws') (window as unknown as { __cardWs?: WebSocket }).__cardWs = this
+      }
+    } as typeof WebSocket
+  })
   await page.route(`**/api/sessions/${ids.sid}/history**`, async (route) => {
     const url = new URL(route.request().url())
-    if (url.searchParams.has('since') || url.searchParams.has('before')) return route.fallback()
+    if (url.searchParams.has('before')) return route.fallback()
+    const since = url.searchParams.get('since')
+    if (since !== null) {
+      // A delta: nothing new after the rows it holds, and a fresh copy of each row it names that
+      // the server has (history-delta.ts collectRequestedRevisions), the reply once the later message landed.
+      const asked = (url.searchParams.get('revise') ?? '').split(',')
+      const revised = reads.later && asked.includes(REPLY_ID) ? [row(later)] : []
+      reads.revised += revised.length
+      await route.fulfill({ json: { messages: [], ...(revised.length ? { revisedMessages: revised } : {}), cursor: Number(since), total: Number(since), delta: true } })
+      return
+    }
+    reads.full += 1
     const res = await route.fetch()
     const body = await res.json() as { messages: Array<Record<string, unknown>> }
-    const at = new Date().toISOString()
     body.messages = [...body.messages,
       // Words he only typed: Walnut filed them as a new thread (the row's `threads` hint).
       { role: 'user', text: ASK, timestamp: at, hints: [{ kind: 'threads', text: `filed as new thread ${ids.shelf}.` }] },
-      { role: 'assistant', text: ANSWER, hidden, timestamp: at, msgId: `cl-${STAMP}` },
+      row(reads.later ? later : hidden),
     ]
     await route.fulfill({ response: res, json: body })
   })
+}
+
+/** The session writes its later message of only a card line, and its turn ends (the server's batch-completed). */
+async function landLaterMessage(page: Page): Promise<void> {
+  reads.later = true
+  await page.evaluate((sid) => {
+    const ws = (window as unknown as { __cardWs?: WebSocket }).__cardWs
+    if (!ws) throw new Error('no socket')
+    ws.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'session:batch-completed', data: { sessionId: sid, count: 1, messageIds: [] }, seq: Date.now() }) }))
+  }, ids.sid)
 }
 
 const chat = (page: Page) => page.locator(`[data-testid="org-chat"] .session-panel[data-session-id="${ids.sid}"]`)
@@ -123,7 +162,7 @@ const listCards = (page: Page) => page.getByTestId('org-rail').locator('[data-te
 
 async function shot(page: Page, name: string, what = page.getByTestId('org-detail')): Promise<void> {
   fs.mkdirSync(PROOF, { recursive: true })
-  await what.screenshot({ path: `${PROOF}/${name}.png` })
+  await what.screenshot({ path: `${PROOF}/${name}${SUFFIX}.png` })
 }
 
 async function openPage(page: Page, on: boolean): Promise<string[]> {
@@ -161,7 +200,15 @@ test('on: the fold opens to its thread rows and the raw line, his message says w
   await expect(fold).toHaveAttribute('data-open', 'true')
   const body = fold.getByTestId('hidden-lines-text')
   const rows = body.getByTestId('hidden-card-line')
-  await expect(rows).toHaveCount(3)
+  await expect(rows).toHaveCount(2)
+  // The later message of only a card line lands while the chat is open: the reply it joins is
+  // asked for again on the delta (it was served unsettled), and its fold shows the new row, no reload.
+  const fullReads = reads.full
+  await landLaterMessage(page)
+  await expect(rows).toHaveCount(3, { timeout: 15_000 })
+  expect(reads.revised, 'the reply came back through the delta\'s revision').toBeGreaterThan(0)
+  expect(reads.full, 'no full history read').toBe(fullReads)
+  await expect(fold).toHaveAttribute('data-open', 'true')
   await expect(body).toContainText('FOR_USER_STATE: answered')
   await expect(body).not.toContainText('<walnut-card')
 
@@ -216,14 +263,33 @@ test('on: the fold opens to its thread rows and the raw line, his message says w
   const beds = card(page, ids.beds)
   const head = beds.getByTestId('org-thread-head')
   const expanded = await head.getAttribute('aria-expanded')
-  await beds.getByTestId('org-thread-id').locator('.copyable-id-value').click()
-  await expect(beds.getByTestId('org-thread-id').locator('.copyable-id-status')).toHaveText('Copied')
+  const idValue = beds.getByTestId('org-thread-id').locator('.copyable-id-value')
+  const status = beds.getByTestId('org-thread-id').locator('.copyable-id-status')
+  // Copy and open are two controls side by side: the id is never inside the head's button.
+  await expect(beds.locator('[data-testid="org-thread-head"] [data-testid="org-thread-id"]')).toHaveCount(0)
+  const before = (await idValue.boundingBox())!
+  await idValue.click()
+  await expect(status).toHaveText('Copied')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ids.beds)
+  // The id stays where it was while it says Copied.
+  const during = (await idValue.boundingBox())!
+  expect(Math.abs(during.x - before.x), 'the id\'s left edge while it says Copied').toBeLessThan(0.5)
   await expect(head).toHaveAttribute('aria-expanded', expanded!)
   await expect(beds.getByTestId('org-thread-messages')).toHaveCount(0)
   await shot(page, '3-threads-ids-1280x800')
   await shot(page, '3-threads-ids-copied', beds)
   await expectNoTextOverlap(page.getByTestId('org-rail'), 'Threads at 1280 x 800')
+  // From the keys: Tab from the head reaches the id, Enter copies it and folds or opens nothing.
+  await expect(status).toHaveText('', { timeout: 5_000 })
+  await page.evaluate(() => navigator.clipboard.writeText('-'))
+  await head.focus()
+  await page.keyboard.press('Tab')
+  await expect(idValue).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(status).toHaveText('Copied')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ids.beds)
+  await expect(head).toHaveAttribute('aria-expanded', expanded!)
+  await expect(beds.getByTestId('org-thread-messages')).toHaveCount(0)
 
   // 4. A 320 px Threads pane: the card lines and the cards, nothing over anything, nothing cut off.
   await page.getByTestId('org-rail').evaluate((e) => { (e as HTMLElement).style.width = '320px' })
@@ -242,27 +308,33 @@ test('on: the fold opens to its thread rows and the raw line, his message says w
     await expectNoTextOverlap(body, 'the fold at 390 px')
     await expectRowsInside(body)
   }
-  await page.screenshot({ path: `${PROOF}/5-phone-390.png` })
+  await page.screenshot({ path: `${PROOF}/5-phone-390${SUFFIX}.png` })
   if (await listCards(page).first().isVisible().catch(() => false)) {
     await expectIdWhole(page)
     await expectNoTextOverlap(page.getByTestId('org-rail'), 'Threads at 390 px')
   }
+  // A finger's target: every thread link of the fold, the filed line's link and every id's copy
+  // are 44 x 44 px boxes, none over a neighbour of its own place (the fold, the filed line, the
+  // cards: on a phone the Threads sheet lies over the chat, a layer of its own).
+  await expectFingerTargets([
+    [body.getByTestId('hidden-card-line-open'), body.locator('[data-testid="org-thread-id"] .copyable-id-value')],
+    [filed(page).getByTestId('msg-filed-thread-open'), filed(page).locator('[data-testid="org-thread-id"] .copyable-id-value')],
+    [listCards(page).locator('[data-testid="org-thread-id"] .copyable-id-value')],
+  ])
   expect(errors).toEqual([])
   // The video of the whole walk, next to the pictures.
   const video = page.video()
   await page.close()
-  if (video) await video.saveAs(`${PROOF}/hidden-card-lines.webm`)
+  if (video) await video.saveAs(`${PROOF}/hidden-card-lines${SUFFIX}.webm`)
 })
 
-/** Every id shown on a card is whole: inside its card, not clipped by its line. */
+/** Every id shown on a card is whole: inside its card, not clipped. */
 async function expectIdWhole(page: Page): Promise<void> {
   const marks = await listCards(page).evaluateAll((cards) => cards.filter((c) => (c as HTMLElement).offsetParent).map((c) => {
     const mark = c.querySelector('[data-testid="org-thread-id"] .copyable-id-value')
-    const line = mark?.closest('.org-thread-meta, .ask-card-title')
     const r = mark?.getBoundingClientRect()
-    const l = line?.getBoundingClientRect()
     const box = c.getBoundingClientRect()
-    return { id: c.getAttribute('data-thread-id'), text: mark?.textContent, inside: !!r && !!l && r.left >= l.left - 0.5 && r.right <= l.right + 0.5 && r.left >= box.left && r.right <= box.right, cut: mark ? (mark as HTMLElement).scrollWidth > (mark as HTMLElement).clientWidth + 1 : true }
+    return { id: c.getAttribute('data-thread-id'), text: mark?.textContent, inside: !!r && r.left >= box.left - 0.5 && r.right <= box.right + 0.5, cut: mark ? (mark as HTMLElement).scrollWidth > (mark as HTMLElement).clientWidth + 1 : true }
   }))
   expect(marks.length).toBeGreaterThan(0)
   for (const m of marks) {
@@ -278,4 +350,34 @@ async function expectRowsInside(body: ReturnType<Page['locator']>): Promise<void
     return [...root.querySelectorAll('[data-testid="hidden-card-line"] *')].map((el) => el.getBoundingClientRect()).filter((b) => b.width > 0 && (b.right > r.right + 0.5 || b.left < r.left - 0.5)).length
   })
   expect(out, 'pieces of a card row past the fold\'s edge').toBe(0)
+}
+
+/** Each of these controls is at least 44 x 44 px, and no two of one place cover each other. */
+async function expectFingerTargets(places: Array<Array<ReturnType<Page['locator']>>>): Promise<void> {
+  let measured = 0
+  for (const place of places) {
+    const boxes: Array<{ what: string; x: number; y: number; width: number; height: number }> = []
+    for (const g of place) {
+      for (const el of await g.all()) {
+        const b = await el.boundingBox()
+        if (!b) continue
+        boxes.push({ what: `${await el.getAttribute('data-testid') ?? 'id'} "${(await el.textContent())?.slice(0, 30)}"`, ...b })
+      }
+    }
+    measured += boxes.length
+    for (const b of boxes) {
+      expect(b.width, `${b.what} is 44 px wide`).toBeGreaterThanOrEqual(43.5)
+      expect(b.height, `${b.what} is 44 px tall`).toBeGreaterThanOrEqual(43.5)
+    }
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i]!, b = boxes[j]!
+        const w = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)
+        const h = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y)
+        expect(w > 0.5 && h > 0.5, `${a.what} covers ${b.what}`).toBe(false)
+      }
+    }
+  }
+  // The fold's 3 links and 4 ids, the filed line's link and id, and the cards' ids.
+  expect(measured, 'controls measured').toBeGreaterThanOrEqual(10)
 }

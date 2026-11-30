@@ -61,17 +61,18 @@
 .org-thread-from, .org-thread-watch-who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .org-thread-watch-who { min-width: 0; }
 .org-thread-time { flex: none; }
-/* Its id after the time with the developer switch on (ThreadIdMark), whole like the time. Where the
-   line has no room for the id beside a readable "from", the id takes a line of its own under them, at
-   the right: the from and watch words share the room first (from nothing up to their own width), as
-   they give way today. Off, none of this applies and the line is as it was. */
-.org-thread-meta:has(> .org-thread-id) { flex-wrap: wrap; row-gap: 2px; }
-.org-thread-meta:has(> .org-thread-id) > :is(.org-thread-from, .org-thread-watch) { flex: 1 1 0; max-width: max-content; }
-.org-thread-meta:has(> .org-thread-id) > .org-thread-from { min-width: 9em; text-align: right; }
+/* Its id with the developer switch on (ThreadIdMark): on a line of its own under the head, at the
+   right, outside the head's button (a control of its own); whole, never cut. Its "Copied" shows to
+   its left, so the id never moves. */
+.org-thread > .org-thread-id { align-self: flex-end; margin-top: -4px; }
 .org-thread-id { flex: none; }
-.org-thread-meta > .org-thread-id { margin-left: 8px; }
+.org-thread .org-thread-id .copyable-id { flex-direction: row-reverse; }
 /* No trailing gap of the id chip's own (CopyableId). */
 .org-thread-id .copyable-id { margin-right: 0; }
+/* A finger on a phone: the id's copy takes a 44 px target, a real box (standard.md "A finger on a phone"). */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread-id .copyable-id-value { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+}
 .org-thread-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-xs); }
 .org-thread-follows { margin: 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
 /* A thread holding its task's own ask: the ask card, then the thread's own summary under it. They

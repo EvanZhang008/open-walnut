@@ -518,18 +518,38 @@ export interface ParseSessionMessagesOptions {
 }
 
 /**
- * Lines a dropped message of the turn hid, added to the `hidden` of the turn's latest assistant row
- * (after a blank line, the earlier lines first). No assistant row since the turn's last user row:
- * nothing to carry them, so nothing changes.
+ * The row a later message of the turn that is only card lines hands its lines to: the turn's latest
+ * assistant row (injected rows, a Stop hook's feedback among them, belong to the turn; his next
+ * message starts another). -1 when the turn has none.
  */
-function appendHiddenToTurnReply(result: SessionHistoryMessage[], hidden: string): void {
+function turnReplyIndex(result: readonly SessionHistoryMessage[]): number {
   for (let i = result.length - 1; i >= 0; i--) {
     const row = result[i]!;
-    if (row.role === 'user') return;
-    if (row.role !== 'assistant') continue;
-    row.hidden = row.hidden ? `${row.hidden}\n\n${hidden}` : hidden;
-    return;
+    if (row.role === 'user' && !row.injected) return -1;
+    if (row.role === 'assistant') return i;
   }
+  return -1;
+}
+
+/**
+ * Lines a dropped message of the turn hid, added to the `hidden` of the turn's reply (after a blank
+ * line, the earlier lines first). No reply in the turn: nothing to carry them, so nothing changes.
+ */
+function appendHiddenToTurnReply(result: SessionHistoryMessage[], hidden: string): void {
+  const i = turnReplyIndex(result);
+  if (i < 0) return;
+  const row = result[i]!;
+  row.hidden = row.hidden ? `${row.hidden}\n\n${hidden}` : hidden;
+}
+
+/**
+ * The newest turn's reply can still gain lines that way, after a client holds it: it is served
+ * `unsettled`, so the client asks for it again by id on its next delta (history-delta.ts) and the
+ * fold under it shows them without a reload. Once his next message starts a turn it is settled.
+ */
+function markTurnReplyUnsettled(result: SessionHistoryMessage[]): void {
+  const i = turnReplyIndex(result);
+  if (i >= 0 && result[i]!.msgId) result[i]!.unsettled = true;
 }
 
 /** `result` (cut to `max`) plus `resultChars` when there WAS more — see
@@ -1748,6 +1768,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
   floatCompactCommands(result, resultParentIds);
   floatQueuedRows(result, resultParentIds);
   markMessageAbout(result, resultParentIds);
+  markTurnReplyUnsettled(result);
 
   // Group inline subagent children (e.g. Agent tool calls from Claude Code).
   // Unlike Task tools (which have separate JSONL files), Agent children are inline

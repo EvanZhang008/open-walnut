@@ -293,10 +293,11 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
           {known
             ? <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(t.ackedAt)}>You acknowledged {'\u00b7'} {timeAgo(t.ackedAt!, { now })}</span>
             : <span className="org-thread-time" data-testid="org-thread-time" title={fullTime(last?.at ?? t.updatedAt)}>{timeAgo(last?.at ?? t.updatedAt, { now })}</span>}
-          <ThreadIdMark id={t.id} />
         </span>
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
       </button>
+      {/* Its id (developer switch), beside the head, never inside it: the copy is its own control. */}
+      <ThreadIdMark id={t.id} />
       {/* In Watching a card is one line (its state, title and time) until a click opens it in place. */}
       {!folded && (<>
       <TopicThreadBadge threadId={t.id} />

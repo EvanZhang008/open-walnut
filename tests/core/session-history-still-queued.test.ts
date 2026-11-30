@@ -94,13 +94,16 @@ describe('a message the CLI still holds in its queue', () => {
   })
 
   it('a written or removed enqueue is settled', () => {
-    expect(parse(LINES.length).every((m) => !m.unsettled)).toBe(true)
+    // The user rows: the newest turn's reply is served unsettled for another reason (it can still
+    // gain the lines of a later message of only card lines, history-parse.ts markTurnReplyUnsettled).
+    const users = (rows: Array<{ role: string; unsettled?: boolean }>) => rows.filter((m) => m.role === 'user')
+    expect(users(parse(LINES.length)).every((m) => !m.unsettled)).toBe(true)
     const dropped = parseSessionMessages([
       user('u1', null, FIRST, 0),
       enqueue(TYPED, 1),
       remove(TYPED, 2),
       assistant('a1', 'u1', 'msg_after', [{ type: 'text', text: 'Done.' }], 3),
     ].map((l) => JSON.stringify(l)).join('\n'))
-    expect(dropped.some((m) => m.unsettled)).toBe(false)
+    expect(users(dropped).some((m) => m.unsettled)).toBe(false)
   })
 })

@@ -10553,7 +10553,8 @@ body.walnut-dragging {
 
 .copyable-id-status {
   font-size: var(--font-size-xs);
-  color: var(--success);
+  /* Readable in both themes (4.5:1 on a card): the success green read at about 2.2:1. */
+  color: var(--fg-secondary);
 }
 .copyable-id-status:empty { display: none; }
 

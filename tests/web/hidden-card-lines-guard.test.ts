@@ -72,6 +72,12 @@ describe('every kind of thread card shows its id with the switch on', () => {
     expect(files.find((f) => f.file === file)!.text).toMatch(/<ThreadIdMark id=\{t\.id\}/)
   })
 
+  it('the id is a control of its own, never inside the card head\'s button', () => {
+    const threads = files.find((f) => f.file === 'web/src/components/org/OrgThreads.tsx')!.text
+    const head = threads.slice(threads.indexOf('className="org-thread-head"'))
+    expect(head.slice(0, head.indexOf('</button>'))).not.toMatch(/ThreadIdMark/)
+  })
+
   it('the mark renders nothing unless the switch is on, or its place shows only with it', () => {
     const mark = files.find((f) => f.file === 'web/src/components/org/ThreadIdMark.tsx')!.text
     expect(mark).toMatch(/useShowHiddenLines\(\)/)

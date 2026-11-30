@@ -101,6 +101,8 @@ interface RevisableLike {
   role?: string;
   text?: string;
   thinking?: string;
+  /** The lines Walnut hid from a reply: the newest turn's reply gains a later message's card lines (history-parse.ts). */
+  hidden?: string;
   systemVariant?: string;
   systemDetail?: string;
   tools?: { toolUseId?: string; result?: string; bgTaskFinished?: boolean }[];
@@ -112,8 +114,9 @@ interface RevisableLike {
  * predicate reads — so this stays O(tools) instead of deep-comparing 5 KB tool results.
  */
 function revisionChangesRow(held: RevisableLike, next: RevisableLike): boolean {
-  // ACP text can grow while unsettled or become a system notice after an explicit retry.
-  if (held.role !== next.role || held.text !== next.text || held.thinking !== next.thinking
+  // ACP text can grow while unsettled or become a system notice after an explicit retry; the newest
+  // turn's reply gains the hidden lines of a later message of only card lines.
+  if (held.role !== next.role || held.text !== next.text || held.thinking !== next.thinking || held.hidden !== next.hidden
     || held.systemVariant !== next.systemVariant || held.systemDetail !== next.systemDetail) return true;
   if (!!held.unsettled !== !!next.unsettled) return true;
   const a = held.tools ?? [];
