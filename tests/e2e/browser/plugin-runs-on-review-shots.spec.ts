@@ -277,6 +277,6 @@ test('7 the experiment off: the same plugin page as today', async ({ page }) => 
   await openPluginDetail(page, 'calendar')
   await expect(page.getByTestId('plugin-jobs-run-on-calendar')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByTestId('plugin-machine-calendar')).toHaveCount(0)
-  await shots(page, () => page.getByTestId('plugin-detail'), '7-flag-off-calendar-page')
+  // The whole pages, flag off, are compared with main's in shots-r3/flag-off-* (a crop of the page cuts it off).
   await shots(page, () => page.getByTestId('plugin-jobs-calendar'), '7-flag-off-jobs-row')
 })
