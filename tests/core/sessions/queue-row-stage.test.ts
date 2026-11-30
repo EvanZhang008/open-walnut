@@ -47,6 +47,9 @@ function harness() {
     stopTail: () => {},
     flushTail: () => {},
     kill: () => {},
+    // A delivery's 30 s stall diagnostic asks it (startStallDiagTimer): a run slowed past that by a
+    // loaded host must not end in an unhandled rejection from a stand-in that lacked it.
+    isAlive: async () => true,
     stop: async () => {},
     interrupt: async () => {},
     hasPipe: true,

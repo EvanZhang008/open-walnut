@@ -1,0 +1,68 @@
+diff --git a/dist/client.cjs b/dist/client.cjs
+index 451a75c95cba357d53a5c01372672a42647e5648..4aaf3f045faa9cb488d1d48c0bbcf300261978d1 100644
+--- a/dist/client.cjs
++++ b/dist/client.cjs
+@@ -175,7 +175,10 @@ class ViteNodeRunner {
+ 		if (importee) importers.add(importee);
+ 		const getStack = () => `stack:\n${[...callstack, fsPath].reverse().map((p) => `  - ${p}`).join("\n")}`;
+ 		// check circular dependency
+-		if (callstack.includes(fsPath) || Array.from(imports.values()).some((i) => importers.has(i))) {
++		// open-walnut patch: also a module still being evaluated (by another import) that is among
++		// the importers of this module's importers, as Vite's module runner does (isCircularImport).
++		// Two imports that enter one cycle at different modules otherwise wait for each other forever.
++		if (callstack.includes(fsPath) || Array.from(imports.values()).some((i) => importers.has(i)) || mod.promise && !mod.evaluated && this.isCircularImport(importers, fsPath)) {
+ 			if (mod.exports) return mod.exports;
+ 		}
+ 		let debugTimer;
+@@ -194,6 +197,17 @@ class ViteNodeRunner {
+ 			if (debugTimer) clearTimeout(debugTimer);
+ 		}
+ 	}
++	/** open-walnut patch: is `fsPath` among the importers of `importers`, at any depth. */
++	isCircularImport(importers, fsPath, visited = new Set()) {
++		for (const importer of importers) {
++			if (visited.has(importer)) continue;
++			visited.add(importer);
++			if (importer === fsPath) return true;
++			const mod = this.moduleCache.has(importer) ? this.moduleCache.getByModuleId(importer) : void 0;
++			if (mod && mod.importers && mod.importers.size && this.isCircularImport(mod.importers, fsPath, visited)) return true;
++		}
++		return false;
++	}
+ 	shouldResolveId(id, _importee) {
+ 		return !utils.isInternalRequest(id) && !utils.isNodeBuiltin(id) && !id.startsWith("data:");
+ 	}
+diff --git a/dist/client.mjs b/dist/client.mjs
+index 8f2bc623dba855f95bc728f60aa08b82d1d0e167..7e39bd54c07a39e551d55d4791fddd279f349f7b 100644
+--- a/dist/client.mjs
++++ b/dist/client.mjs
+@@ -173,7 +173,10 @@ class ViteNodeRunner {
+ 		if (importee) importers.add(importee);
+ 		const getStack = () => `stack:\n${[...callstack, fsPath].reverse().map((p) => `  - ${p}`).join("\n")}`;
+ 		// check circular dependency
+-		if (callstack.includes(fsPath) || Array.from(imports.values()).some((i) => importers.has(i))) {
++		// open-walnut patch: also a module still being evaluated (by another import) that is among
++		// the importers of this module's importers, as Vite's module runner does (isCircularImport).
++		// Two imports that enter one cycle at different modules otherwise wait for each other forever.
++		if (callstack.includes(fsPath) || Array.from(imports.values()).some((i) => importers.has(i)) || mod.promise && !mod.evaluated && this.isCircularImport(importers, fsPath)) {
+ 			if (mod.exports) return mod.exports;
+ 		}
+ 		let debugTimer;
+@@ -192,6 +195,17 @@ class ViteNodeRunner {
+ 			if (debugTimer) clearTimeout(debugTimer);
+ 		}
+ 	}
++	/** open-walnut patch: is `fsPath` among the importers of `importers`, at any depth. */
++	isCircularImport(importers, fsPath, visited = new Set()) {
++		for (const importer of importers) {
++			if (visited.has(importer)) continue;
++			visited.add(importer);
++			if (importer === fsPath) return true;
++			const mod = this.moduleCache.has(importer) ? this.moduleCache.getByModuleId(importer) : void 0;
++			if (mod && mod.importers && mod.importers.size && this.isCircularImport(mod.importers, fsPath, visited)) return true;
++		}
++		return false;
++	}
+ 	shouldResolveId(id, _importee) {
+ 		return !isInternalRequest(id) && !isNodeBuiltin(id) && !id.startsWith("data:");
+ 	}
