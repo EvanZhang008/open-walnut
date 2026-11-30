@@ -87,10 +87,11 @@ describe('plugin jobs routes', () => {
         code: 'backend_placement_refused',
         error: 'Jira cannot run on Dev box: jira keeps its sign-in (auth.token) in its settings, which stay on this machine and are never sent, so it cannot sign in on another one. Nothing was copied.',
       })
-      // A built-in whose writes to the person's accounts the leader does not count yet stays here.
+      // A built-in whose writes to the person's accounts go through the leader's count (mail) can be placed too;
+      // it is put back at once so the rest of this test starts from the same config.
       const mail = await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: 'oldmac' })
-      expect(mail.status).toBe(400)
-      expect(mail.data).toEqual({ code: 'backend_placement_refused', error: expect.stringMatching(/ cannot run on oldmac: Its writes to your accounts cannot run on another machine yet: .*\. Nothing was copied\.$/) })
+      expect(mail.status).toBe(200)
+      expect((await api('PUT', '/api/plugin-runtime/mail/jobs/run-on', { runOn: '' })).status).toBe(200)
       expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toMatch(/mail:\s*\n\s*run_on: oldmac/)
       // The placement says, at once, what a sign-in there does (review round 2, N1). Jira does not run
       // in this test server (nothing set up for it), so nothing runs it until oldmac does: the words
