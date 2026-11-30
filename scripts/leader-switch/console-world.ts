@@ -33,9 +33,6 @@ export interface HostMachine {
   /** Its HOME. */
   dir: string
   hostDaemon: { proc: ChildProcess; dir: string; pid(): number | null }
-  consoleDir: string
-  /** The pid of the replica its daemon runs, or null. */
-  replicaPid(): number | null
   /** The data dir of B's replica there (`<HOME>/host-root/walnuts/<id>/data`), or null before it exists. */
   replicaDataDir(): string | null
 }
@@ -118,11 +115,9 @@ export async function makeConsoleWorld(root: string, opts: { portA: number; port
     fs.mkdirSync(hDir, { recursive: true, mode: 0o700 })
     const hd = await startHostDaemon('source', path.join(hDir, 'host-daemon'), hDir, bin, false, { asInstalled: false })
     routes[HOST_KEY_H] = { port: hd.port, home: hDir, eager: true }
-    const hConsole = path.join(hDir, '.local', 'state', 'open-walnut', 'console')
     h = {
-      key: HOST_KEY_H, dir: hDir, consoleDir: hConsole,
+      key: HOST_KEY_H, dir: hDir,
       hostDaemon: { proc: hd.proc, dir: path.join(hDir, 'host-daemon'), pid: () => hd.proc.pid ?? null },
-      replicaPid: () => pidIn(hConsole, /\.holder\.json$/),
       replicaDataDir: () => {
         const walnuts = path.join(hDir, 'host-root', 'walnuts')
         try { for (const e of fs.readdirSync(walnuts)) { const dd = path.join(walnuts, e, 'data'); if (fs.existsSync(dd)) return dd } } catch { /* none yet */ }

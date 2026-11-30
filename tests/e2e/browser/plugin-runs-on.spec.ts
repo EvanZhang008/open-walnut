@@ -78,6 +78,8 @@ const STATES = {
   longName: () => viewOf({ chosen: 'home-mac', hosts: [cloudBox, { ...homeMac, label: LONG_LEFT }, { ...homeMac, key: 'office-mac', label: LONG_RIGHT }, homePc] }),
   /** 1d (phase 2): IMAP Mail picked on home-pc, a machine that never led: it signs in there alone. */
   imapOwn: () => viewOf({ plugin: { id: 'mail-imap', name: 'IMAP Mail', requires: [], hasBackend: true, hasJobs: false }, chosen: 'home-pc', placedOn: 'home-pc', automaticOn: null, placedOwn: true }),
+  /** Calendar on Home Mac when Walnut did not run there before: Home Mac's calendars are read with a sign-in of its own. */
+  calendarOwn: () => viewOf({ chosen: 'home-mac', formerLeader: null, placedOn: 'home-mac', automaticOn: null, placedOwn: true }),
   /** A plugin the server refuses to place (a credential that stays on the leader). */
   imap: () => viewOf({ plugin: { id: 'mail-imap', name: 'IMAP Mail', requires: [], hasBackend: true, hasJobs: false }, refusal: 'Its writes to your accounts cannot run on another machine yet', placedOn: null, automaticOn: null }),
 } satisfies Record<string, () => RunsOnView>
@@ -683,6 +685,18 @@ test('a plugin the server refuses to place: the other machines are greyed with t
   await page.getByTestId('plugin-runs-on-key-mail-imap-menu').screenshot({ path: path.join(SHOTS, '1d-imap-menu-1512.png') })
   await page.keyboard.press('Escape')
   await shot(page, page.getByTestId('plugin-machine-mail-imap'), '1d-imap')
+})
+
+test('Calendar on a machine that never led: the Runs on row and the Accounts row both say to sign in there', async ({ page }) => {
+  await experiment(page, true)
+  await fakeRunsOn(page, 'calendar', STATES.calendarOwn())
+  await openApps(page)
+  await openPluginDetail(page, 'calendar')
+  await expect(page.getByTestId('plugin-runs-on-key-calendar')).toHaveText('Home Mac', { timeout: 30_000 })
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toContainText('Sign in on Home Mac')
+  await expect(page.getByTestId('calendar-enabled-row')).toContainText('Sign in on Home Mac')
+  await shot(page, page.getByTestId('plugin-machine-calendar'), '1c-own-row')
+  await shot(page, page.getByTestId('plugin-core-sections-calendar'), '1c-own-accounts')
 })
 
 test('IMAP Mail picked on a machine that never led says to sign in there, and offers every fitting machine', async ({ page }) => {

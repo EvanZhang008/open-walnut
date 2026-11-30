@@ -60,7 +60,7 @@ export function stopConfirmed(view: (BackendHostView & { server?: { pluginBacken
   if (!view || droppedAt === undefined || !fresh(view) || view.program !== 'replica') return false
   if (typeof view.lastReportAt !== 'number' || view.lastReportAt < droppedAt) return false
   const applied = view.server?.pluginBackendsApplied
-  if (!Array.isArray(applied) || applied.includes(pluginId)) return false
+  if (Array.isArray(applied) && applied.includes(pluginId)) return false
   const entry = (view.server?.pluginBackends as Record<string, { state?: unknown } | undefined> | undefined)?.[pluginId]
   return !entry || entry.state !== 'live'
 }

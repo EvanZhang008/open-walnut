@@ -33,7 +33,7 @@ describe('the rule', () => {
     expect(handoverStep({ target: null, leaderStopped: false, unconfirmed: [] })).toEqual({ may: true, stopLeader: false, why: '' })
   })
 
-  it('a stop is confirmed only by a fresh report, newer than the spec that dropped the plugin, whose applied list no longer holds it', () => {
+  it('a stop is confirmed only by a fresh report, newer than the spec that dropped the plugin, whose applied list no longer holds it, or a replica that runs no plugin backend', () => {
     const view = (over: Partial<BackendHostView & { server: unknown }> = {}): BackendHostView => ({
       phase: 'running', program: 'replica', lastReportAt: 2_000,
       server: { pluginBackends: {}, pluginBackendsApplied: [] }, ...over,
@@ -44,10 +44,13 @@ describe('the rule', () => {
     expect(stopConfirmed(view(), 'p', 1_000, () => false)).toBe(false)
     expect(stopConfirmed(undefined, 'p', 1_000, fresh)).toBe(false)
     expect(stopConfirmed(view({ program: 'fallback' }), 'p', 1_000, fresh)).toBe(false)
-    // Still applied, or still live, or an older build that reports no applied list: not confirmed.
+    // Still applied, or still live: not confirmed.
     expect(stopConfirmed(view({ server: { pluginBackends: {}, pluginBackendsApplied: ['p'] } } as never), 'p', 1_000, fresh)).toBe(false)
     expect(stopConfirmed(view({ server: { pluginBackends: { p: { state: 'live' } }, pluginBackendsApplied: [] } } as never), 'p', 1_000, fresh)).toBe(false)
-    expect(stopConfirmed(view({ server: { pluginBackends: {} } } as never), 'p', 1_000, fresh)).toBe(false)
+    expect(stopConfirmed(view({ server: { pluginBackends: { p: { state: 'live' } } } } as never), 'p', 1_000, fresh)).toBe(false)
+    // No applied list and no entry: a replica that runs no plugin backend (restarted without the capability): it stopped.
+    expect(stopConfirmed(view({ server: { pluginBackends: {} } } as never), 'p', 1_000, fresh)).toBe(true)
+    expect(stopConfirmed(view({ server: {} } as never), 'p', 1_000, fresh)).toBe(true)
     expect(stopConfirmed(view({ server: { pluginBackends: { p: { state: 'not-loaded' } }, pluginBackendsApplied: [] } } as never), 'p', 1_000, fresh)).toBe(true)
   })
 })
@@ -71,6 +74,12 @@ function world(strictIds: string[], oldHosts: string[] = []) {
       const where = [...(leaderRuns.has(id) ? ['leader'] : []), ...[...applied].filter(([, ids]) => ids.has(id)).map(([h]) => h)]
       if (where.length > 1) overlaps.push(`${id} on ${where.join(' and ')}`)
     }
+  }
+  /** A host's replica applies the spec it holds: what it starts and stops, in order, then reports. */
+  const apply = (host: string, now: ReadonlySet<string>) => {
+    for (const id of now) if (!applied.get(host)!.has(id)) order.push(`${host} starts ${id}`)
+    for (const id of applied.get(host)!) if (!now.has(id)) order.push(`${host} stops ${id}`)
+    applied.set(host, new Set(now)); reportedAt.set(host, clock + 1); clock += 2; check()
   }
   let slow = false
   // An older build (oldHosts) ignores the own list and sends no applied list.
@@ -99,16 +108,14 @@ function world(strictIds: string[], oldHosts: string[] = []) {
       const now = respecNames(host)
       if (slow || oldHosts.includes(host)) return
       // The replica applies the spec it was sent, and reports a moment later.
-      for (const id of now) if (!applied.get(host)!.has(id)) order.push(`${host} starts ${id}`)
-      for (const id of applied.get(host)!) if (!now.has(id)) order.push(`${host} stops ${id}`)
-      applied.set(host, new Set(now)); reportedAt.set(host, clock + 1); clock += 2; check()
+      apply(host, now)
     },
   })
   return {
     runner, placed, applied, leaderRuns, overlaps, order,
     tick: (ms = 5_000) => { clock += ms; for (const h of reportedAt.keys()) reportedAt.set(h, clock) },
     setSlow: (v: boolean) => { slow = v },
-    applyNow: (host: string) => { applied.set(host, new Set(named.get(host))); reportedAt.set(host, clock + 1); clock += 2; check() },
+    applyNow: (host: string) => apply(host, named.get(host)!),
   }
 }
 

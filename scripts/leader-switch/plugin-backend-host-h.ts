@@ -22,6 +22,14 @@ import type { Checks } from './rehearsal.js'
 import { HOST_KEY_A, HOST_KEY_H, type ConsoleWorld } from './console-world.js'
 import { RELAY_ID, recordOnB, reportOn, sleep, until, writeRelayCode, type StandIns } from './plugin-backend-world.js'
 
+/** The pid of the replica B runs on H: its daemon's own word for it, in B's host-server view. */
+async function replicaPidOfH(cw: ConsoleWorld): Promise<number | null> {
+  const r = await cw.api(cw.b, 'GET', '/api/host-servers')
+  const host = ((r.json?.hosts ?? []) as Array<Record<string, unknown>>).find((x) => x.hostKey === HOST_KEY_H || x.key === HOST_KEY_H)
+  const pid = (host?.daemon as { pid?: unknown; state?: unknown } | undefined)?.pid
+  return host?.phase === 'running' && typeof pid === 'number' ? pid : null
+}
+
 const read = (file: string): string | null => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null)
 const stateOf = (r: { state?: string } | null | undefined) => r?.state ?? 'none'
 
@@ -59,8 +67,8 @@ export async function rehearseHostH(cw: ConsoleWorld, c: Checks, s: StandIns, aH
     [HOST_KEY_H]: { hostname: `${HOST_KEY_H}.invalid`, label: HOST_KEY_H, server_program: 'replica' },
   } })
   await cw.api(cw.b, 'PUT', `/api/host-servers/${HOST_KEY_H}`, { enabled: true })
-  const up = await until(async () => (h.replicaPid() && h.replicaDataDir() ? h.replicaDataDir() : null), 300_000)
-  if (!c.add('host H: B runs its replica on H, which keeps its data in a dir of its own', !!up && !!h.replicaPid(), `replica pid ${h.replicaPid()}, data ${up}`)) return
+  const up = await until(async () => ((await replicaPidOfH(cw)) && h.replicaDataDir() ? h.replicaDataDir() : null), 300_000)
+  if (!c.add('host H: B runs its replica on H, which keeps its data in a dir of its own', !!up, `replica pid ${await replicaPidOfH(cw)}, data ${up}`)) return
   const dataH = up!
 
   // A person installs the relay on H by hand: its code goes into H's own plugins folder, never sent by Walnut.
@@ -85,7 +93,7 @@ export async function rehearseHostH(cw: ConsoleWorld, c: Checks, s: StandIns, aH
   if (!live) return
 
   const who = await relay('GET', '/whoami')
-  c.add('H: B forwards the relay\'s route to H and answers with H\'s answer', who.status === 200 && who.json?.pid === h.replicaPid() && who.json?.pid !== cw.replicaPid(), `${who.status} pid ${who.json?.pid}; H's replica ${h.replicaPid()}, A's ${cw.replicaPid()}`)
+  c.add('H: B forwards the relay\'s route to H and answers with H\'s answer', who.status === 200 && who.json?.pid === (await replicaPidOfH(cw)) && who.json?.pid !== cw.replicaPid() && who.json?.pid !== cw.leaderPid(), `${who.status} pid ${who.json?.pid}; H's replica ${await replicaPidOfH(cw)}, A's ${cw.replicaPid()}, B ${cw.leaderPid()}`)
 
   // H's own sign-in starts empty: nothing is sent from B or A.
   const first = await relay('POST', '/send', { id: 'relay-h-1' })
@@ -132,7 +140,7 @@ export async function rehearseHostH(cw: ConsoleWorld, c: Checks, s: StandIns, aH
     const restedB = stateOf(await recordOnB(cw, RELAY_ID))
     process.kill(daemon, 'SIGCONT')
     resumed = true
-    const back2 = await until(async () => { const r = await relay('GET', '/whoami'); return r.status === 200 && r.json?.pid === h.replicaPid() ? r : null }, 180_000, 1_000)
+    const back2 = await until(async () => { const r = await relay('GET', '/whoami'); return r.status === 200 && r.json?.pid === (await replicaPidOfH(cw)) ? r : null }, 180_000, 1_000)
     const during = await cut.stop()
     c.add('H cut off: B answers 503 naming H in time and runs the relay nowhere meanwhile; H back, it runs there again, never on two machines',
       answer.status === 503 && /machine-h/.test(JSON.stringify(answer.json)) && tookMs <= 15_000 && restedB !== 'active' && !!back2 && during.overlap === 0,
