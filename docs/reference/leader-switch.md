@@ -1635,7 +1635,7 @@ nobody allowed did before. Either way every tool answers as it did (`link(host)`
 | the handover does not reach a majority | the old leader's server cancels what part stood and leads on | `Rolled back: ...`, exit 3, old leader running |
 | a void final batch six times, a home that still changes, a copy that fails its self-check, a trial start that fails, a version too old | rolled back, old leader started again; it acts once its handover ran out (up to a minute) | `Rolled back: <the step and why>`, exit 3 |
 | the command killed anywhere | the next `--resume` finishes or rolls back | the step it resumes at, then the outcome |
-| the cancel cannot reach a majority, or no majority answers whether the new leader committed | both sides stay stopped; the new leader's job keeps its new home in place (never moved aside once its commit's server ran) | "rerun with --cancel (no witness majority, no leader)", exit 1; on the new leader "stopped with its new home in place ... `--resume` decides again" |
+| the cancel cannot reach a majority, or no majority answers whether the new leader committed | both sides stay stopped; the new leader's job keeps its new home in place (never moved aside once its commit's server ran) | "rerun with --cancel (no witness majority, no leader)", exit 1; on the new leader "stopped with its new home in place ... `--resume` decides again"; the old leader's rerun once a majority answers leads again there (`commit-unseen.test.ts`) |
 | the witnesses answer but disagree (the new leader's commit stood, then its renews reached only some) | the new leader's job goes forward on its server's own record of the commit; the old leader's `--cancel` stays stopped and never leads over it | on the old leader "the witnesses answer (3 of 3) but no record stands at a majority ...", exit 1 |
 | a second switch command on the same home | refused | "another `walnut leader switch` runs on this home" |
 | the new leader does not start after the commit | it cannot roll back; the old home stays handed over | "committed, but the new leader did not start ... rerun with --resume", exit 1 |
@@ -2667,7 +2667,8 @@ first, whether its standby can reach it or not:
   most), and the runner's batches themselves end with one when the experiment goes off while they run. Its copy then
   says the experiment is off and holds the home as it runs from then on (no note, no stamp), and the standby's
   receiver looks at its watch pointer after each apply as well as at each init (`receive.ts`), so the pointer goes with
-  that batch and the standby's daemon ends its watch. Best effort: a standby out of reach keeps its watch, which reads
+  that batch and the standby's daemon ends its watch (also one a daemon runtime that died left running: the pid file
+  names it by its start time, `daemon-standby-watch.ts`). Best effort: a standby out of reach keeps its watch, which reads
   the stand-down and never takes over, until a batch with the experiment off arrives;
 - another machine took over first: the leader learns it from the witnesses as with the takeover on (its home is
   marked, it runs as the standby).
@@ -2757,7 +2758,9 @@ after its batch (a transcript may also hold a turn more than the copy: the two b
 a session the carry never held (one begun after its last batch) is ended with why (a session of the data home cannot
 stay on the old machine: its CLI would write into a home that never leads again). The carry stays fenced past the
 commit, for ten minutes after the takeover led (`takeover-settle.ts`), so no late batch of the old leader changes what
-the new leader places. No carry here, none complete, one more than five minutes older than the copy (its batches
+the new leader places; past that hold (a placement retried after the new leader crashed) it places only from the batch
+the promotion took, which the moved rows name (`leaderSwitch.moved.carry.batch`): a carry at another batch was written
+after the takeover, so those sessions end with why and the carry stays (`session-carry.ts placeCarriedRecords`). No carry here, none complete, one more than five minutes older than the copy (its batches
 stopped), or one that does not show the home's folder: those sessions stay on the old machine's host key, and the new
 leader's log says why. They do not run there again either (the old home is handed over, and its guards refuse a
 session start): their transcripts stay on the old machine, in its engine folder of the home, for a person to read.
@@ -2776,8 +2779,11 @@ nodes stay where they ran.
 
 **The old leader.** It never leads again. A running one whose witnesses name another machine (a cut that
 heals, a sleep that ends) marks its home (`handed-over.json` with `takeover: true`: every guard of a
-handed-over home holds, git and daemon starts included) and ends with exit 75 for its launcher; one that
-boots to find another machine took over marks it the same way. Either then runs as that marker's standby,
+handed-over home holds, git and daemon starts included), stops the CLIs of the sessions in its data home through
+its own session runtime as a switch stop does (reason `leader_switch`, their cron supervision off; 30 s at most, a
+CLI that does not end is named in its log and never killed: `boot.ts stopTakenOverSessions`, `home-sessions.ts
+stopHomeSessionsTakenOver`), since those sessions go on on the new leader from the carry, and ends with exit 75 for
+its launcher; one that boots to find another machine took over marks it the same way. Either then runs as that marker's standby,
 which stays one when the witnesses cannot be reached later. With the takeover on a server sends a standby batch
 only while it may act (`boot.ts batchRefusal`), whether or not it led yet: a leader back from a sleep, or one
 started again after a crash and still asking, never writes into a copy being promoted. The receiving side holds
@@ -2965,12 +2971,10 @@ Tests: `tests/core/leader/switch/takeover.test.ts`, `takeover-tail.test.ts`,
   follow with the last periodic carry, so their turns after it are lost, and the org nodes come without Claude Code's
   own records (only Walnut's copy of the conversation); the old home's writes after the copy are saved apart and listed,
   never merged; a trigger's fire the old leader claimed and did not ack is replayed by its daemon to the new
-  leader as after any crash (at least once); no Settings screen for it. After a cut that heals (the old machine was
-  alive all along), the data home's CLIs that still ran there are not stopped by the takeover: the old home only
-  refuses new starts. The new leader places the carried records from the carry as it is then, without checking its
-  batch against the one the promotion took: inside the ten-minute fence hold nothing can change it; a placement
-  retried after that (the new leader crashed before its rows read placed) could read a later carry. The rehearsals
-  cover the lead itself (kill, cut, sleep), not the data home's sessions following it nor a watch the daemon started.
+  leader as after any crash (at least once); no Settings screen for it. The data home's CLIs on the old machine stop
+  when its running server learns it was taken over (a cut that heals, a sleep that ends); a server that was killed
+  alone, its CLIs left to the machine's daemon, boots straight into the standby, which runs no session runtime, so
+  those it does not stop.
 - **The standby takes no data**: it answers who leads and nothing else. The old machine's
   console is served by its host replica of the new leader instead
   ([The old leader's console](./leader-switch-console.md), whose own list of what is not built
