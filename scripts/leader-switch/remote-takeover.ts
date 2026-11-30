@@ -102,6 +102,14 @@ export async function rehearseRemoteStandDown(root: string, c: Checks, way: Stan
     const stage: StandDownStage = {
       a: w.a, b: w.b, api: (...a) => w.api(...a), io: (m) => w.io(m), validMs, byHand: (m, l) => w.byHand(m, l),
       cutStandby: (cut) => { for (const l of [w.links.copy, w.links.bToA]) l.setMode(cut ? 'severed' : 'pass') },
+      // host-off: w-b's service runs with the experiment off in its config copy; 'cut' also takes w-b's direct door and
+      // w-k out of reach (for everyone: a door is one proxy), so A's stand-down needs w-b's answer over way c; 'mend'
+      // brings the doors back (the experiment stays off there).
+      hostOff: (step) => {
+        if (step === 'cut' && !w.wayCExperiment(false)) return false
+        for (const l of [w.links.doorB, w.links.doorK]) l.setMode(step === 'cut' ? 'drop-hold' : 'pass')
+        return true
+      },
       witnessRecords: async () => Promise.all(w.witnessIds.map(async (id) => {
         const h = await recordAt(w.witnessRoot[id]!, walnutId, id)
         return h ? { witness: id, number: h.number, kind: h.kind, holder: h.holder, ...(h.by ? { by: h.by } : {}), ...(h.progress?.by ? { stampedBy: h.progress.by } : {}) } : null

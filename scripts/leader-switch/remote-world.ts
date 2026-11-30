@@ -155,6 +155,12 @@ export interface RemoteWorld {
   cutMachine(m: 'a' | 'b', mode: 'drop-hold' | 'severed' | 'pass'): void
   /** One witness out of reach (its door, and in (a) its way c link), and back. */
   witnessDown(id: 'w-a' | 'w-b' | 'w-h' | 'w-k', down: boolean): void
+  /**
+   * The experiment `switchable_leader` in the config copy of the service that serves w-b over way c (its leader door,
+   * replica/leader-door.ts, on B's witness root), on or off. False, and nothing changes, in a world with no way c to w-b
+   * (rehearsal (b), shape 'mac').
+   */
+  wayCExperiment(on: boolean): boolean
   /** Start the witness machines' services once the Walnut id is known (after A's first boot): B's host replica (shape 'dev'); in shape 'mac' A's server keeps H's (host-services.ts). */
   startWitnessServices(walnutId: string): Promise<void>
   /**
@@ -523,6 +529,11 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
         return { ok: false, log: r.log, logText, stop }
       },
       cutMachine(k, mode) { for (const p of ofMachine[k]()) p.setMode(mode) },
+      wayCExperiment(on) {
+        if (!wmB) return false
+        wmB.enabled = on
+        return true
+      },
       witnessDown(id, down) {
         const mode = down ? 'drop-hold' : 'pass'
         if (id === 'w-a') links.doorA.setMode(mode)

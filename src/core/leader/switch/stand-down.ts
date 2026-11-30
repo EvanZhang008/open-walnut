@@ -69,16 +69,29 @@ export function ranTakeoverHere(home: string, env: NodeJS.ProcessEnv = process.e
 type Log = (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 
 const health = () => import('../../notifications/health-items.js')
+/**
+ * What Walnut Health says the stand-down waits on: the runtime's reason, and each witness that answers but refuses this
+ * machine because the experiment is off on its machine and its record is another machine's (a split's leftover, or a
+ * takeover the experiment came off under): it is not missing, so it is named with whom it answers.
+ */
+export function standDownDetail(runtime: Pick<PermitRuntime, 'status' | 'holderOnlyRefusals'>): string {
+  const why = runtime.status().why ?? 'no majority of the witnesses took the stand-down yet'
+  const refusing = runtime.holderOnlyRefusals?.() ?? []
+  if (!refusing.length) return why
+  const each = refusing.map((r) => `${r.witness} takes proposals only from ${r.onlyFor.join(' and ')}`).join('; ')
+  return `${clause(why)}. ${refusing.length === 1 ? 'One witness answers' : `${refusing.length} witnesses answer`} but refuse${refusing.length === 1 ? 's' : ''} this machine (the experiment switchable_leader is off on ${refusing.length === 1 ? 'its machine' : 'their machines'} and ${refusing.length === 1 ? 'its record is' : 'their records are'} another machine's): ${each}. Turn the experiment on there, or let that machine lead and stand down.`
+}
+
 function sayClosed(why: string): void {
   void health().then((h) => h.raiseHealthItem({
     kind: 'operation-error', severity: 'warning', category: 'Leader switch',
     title: 'Outward doors stay closed until the leader stands down',
     body: 'The experiment switchable_leader is off on a home that ran with the automatic takeover. Before it acts with no '
       + 'write permission, it must record that at a majority of its witnesses (else its standby could take over beside it), '
-      + 'and they do not answer: mail, routines and other outward work wait. Once they answer it stands down by itself. '
+      + 'and not enough of them take it: mail, routines and other outward work wait. Once they do it stands down by itself. '
       + 'A witness kept by a host service answers with the experiment off only while it holds a record of this Walnut, '
-      + 'and one on an older Walnut not at all: if those are the ones missing, turn the experiment on again, let Walnut '
-      + 'lead, then turn it off in Settings while it runs.',
+      + 'one on an older Walnut not at all, and one whose record is another machine\'s answers but refuses (named below): '
+      + 'if those are the ones missing, turn the experiment on again, let Walnut lead, then turn it off in Settings while it runs.',
     detail: why, dedupKey: STAND_DOWN_HEALTH_KEY, recoveryKey: STAND_DOWN_HEALTH_KEY,
   }, 'leader-switch')).catch(() => {})
 }
@@ -93,7 +106,7 @@ export async function standDownHere(o: { runtime: PermitRuntime; home: string; m
   state = { state: 'standing-down', since }
   log('warn', 'leader switch: the experiment switchable_leader is off on a home that ran with the automatic takeover: this server stands down through the witnesses first, its doors as the permit has them until a majority took that')
   let said = false
-  const slow = setTimeout(() => { said = true; sayClosed(o.runtime.status().why ?? 'no majority of the witnesses took the stand-down yet') }, o.sayAfterMs ?? STAND_DOWN_SAY_MS)
+  const slow = setTimeout(() => { said = true; sayClosed(standDownDetail(o.runtime)) }, o.sayAfterMs ?? STAND_DOWN_SAY_MS)
   slow.unref?.()
   const r = await o.runtime.standDown()
   clearTimeout(slow)

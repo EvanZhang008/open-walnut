@@ -79,12 +79,14 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 async function witnessMode(own: WitnessDoorOptions): Promise<{ mode: 'on' | 'holder-only'; root: string } | null> {
   // A config that cannot be read counts as the experiment off: never a 500.
   const on = await own.enabled().catch(() => false)
-  const root = own.root?.() ?? (await import('../core/leader/switch/machine-id.js')).witnessRoot()
+  // Off: the Walnut first, then a file under the witness root (src/core/machine-id.ts, not the switch's), and only
+  // with a record file there anything of the switch.
+  const walnutId = on ? null : own.walnutId()
+  if (!on && !walnutId) return null
+  const root = own.root?.() ?? (await import('../core/machine-id.js')).witnessRoot()
   if (on) return { mode: 'on', root }
-  const walnutId = own.walnutId()
-  if (!walnutId) return null
   const { witnessRecordFilesHere } = await import('../lib/witness-record-files.js')
-  return witnessRecordFilesHere(root, walnutId).length ? { mode: 'holder-only', root } : null
+  return witnessRecordFilesHere(root, walnutId!).length ? { mode: 'holder-only', root } : null
 }
 
 /** A witness call, answered as witnessMode says. Off: the path falls through to the same 404 it has always had. */

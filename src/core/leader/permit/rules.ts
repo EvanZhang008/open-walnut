@@ -289,6 +289,8 @@ export const HOLDER_ONLY_REFUSAL = 'holder-only'
 /**
  * The machines `held` is about: the one it keeps the permission for (for a release, the one that gave it back), and
  * for a handover also the one that wrote it (it may cancel it, or ask again once it ran out: runtime.ts wantFor).
+ * The handover's receiver (`to`, its holder) counts whether it committed or not: once the handover ran out its grant
+ * is taken (judge), as a committed receiver's catch-up of a lagging witness is, which this witness cannot tell apart.
  */
 export function machinesOfRecord(held: PermitRecord): string[] {
   if (held.kind === 'release') return [held.from ?? held.by]

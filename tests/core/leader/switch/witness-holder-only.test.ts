@@ -8,15 +8,16 @@
  *     majority of the witnesses on host services with the experiment off, a leader that must stand down does;
  *   - another machine's grant at those witnesses is refused (taken once the experiment is on there: the control), and a
  *     standby does not count their ran-out record as free (no takeover that could not stand);
- *   - a host service with no record answers as it always did and loads nothing of the permit.
+ *   - a host service with no record answers as it always did and loads nothing of the permit;
+ *   - Walnut Health names the witnesses that answer but refuse the stand-down (their record another machine's).
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { duplexPair } from 'node:stream'
 import { DEFAULT_PERMIT_PARAMS, HOLDER_ONLY_REFUSAL, PermitWitness, bootstrapWitnessStore, createFilePermitStore, genesisConfigId, oldPermissionRanOut, type PermitRecord } from '../../../../src/core/leader/permit/index.js'
-import { forgetLocalWitnesses, setUpLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
+import { forgetLocalWitnesses, serveLocalWitness, setUpLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
 import { startPermitRuntime, type PermitRuntime } from '../../../../src/core/leader/switch/runtime.js'
 import { openPermitClient, proposeAndWait, readStanding } from '../../../../src/core/leader/switch/permit-ops.js'
 import { witnessDir } from '../../../../src/core/leader/switch/witness-route.js'
@@ -27,6 +28,16 @@ import { requestOver } from '../../../../src/core/host-server/request-over.js'
 import type { DeviceCopy } from '../../../../src/host-server/device-copy.js'
 import { loopbackCall, startWitnessMachine, type WitnessMachine } from '../../../helpers/witness-machines.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
+import { resetStandDownForTest, standDownDetail, standDownHere, STAND_DOWN_HEALTH_KEY } from '../../../../src/core/leader/switch/stand-down.js'
+import { raiseHealthItem } from '../../../../src/core/notifications/health-items.js'
+
+// Walnut Health is seen, never written.
+vi.mock('../../../../src/core/notifications/health-items.js', async (orig) => ({
+  ...(await orig<typeof import('../../../../src/core/notifications/health-items.js')>()),
+  raiseHealthItem: vi.fn(async () => false as const),
+  recoverHealthItems: vi.fn(async () => true),
+}))
+const raised = () => vi.mocked(raiseHealthItem).mock.calls.filter(([item]) => item.dedupKey === STAND_DOWN_HEALTH_KEY)
 
 const WALNUT = 'walnut-holder-only-1'
 const LIST = ['w1', 'w2', 'w3']
@@ -35,7 +46,16 @@ const CFG = genesisConfigId(LIST)
 
 let root = ''
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'witness-holder-only-')) })
-afterEach(async () => { forgetLocalWitnesses(); await removeTree(root) })
+afterEach(async () => { forgetLocalWitnesses(); resetStandDownForTest(); vi.mocked(raiseHealthItem).mockClear(); await removeTree(root) })
+
+describe('what Walnut Health says the stand-down waits on', () => {
+  const rt = (why: string | undefined, refusing: Array<{ witness: string; onlyFor: string[] }>) => ({ status: () => ({ state: 'waiting', mayAct: false, remainingMs: 0, record: null, ...(why ? { why } : {}) }) as never, holderOnlyRefusals: () => refusing })
+  it('the reason alone when every witness that answers takes it; each refusing witness named with whom it answers otherwise', () => {
+    expect(standDownDetail(rt('no majority yet', []))).toBe('no majority yet')
+    expect(standDownDetail(rt(undefined, [{ witness: 'w-b', onlyFor: ['machine-b', 'machine-a2'] }])))
+      .toBe('no majority of the witnesses took the stand-down yet. One witness answers but refuses this machine (the experiment switchable_leader is off on its machine and its record is another machine\'s): w-b takes proposals only from machine-b and machine-a2. Turn the experiment on there, or let that machine lead and stand down.')
+  })
+})
 
 const rec = (n: number, kind: PermitRecord['kind'], by: string, nonce: string, more: Partial<PermitRecord> = {}): PermitRecord => ({
   number: n, kind, holder: kind === 'release' ? '' : by, by, nonce, validMs: P.validMs, list: LIST, cfg: CFG, epoch: 0,
@@ -129,6 +149,21 @@ describe('the rule, on one witness with its own clock', () => {
     expect(oldPermissionRanOut({ list: LIST, reads, me: 'A' }).ok).toBe(true)
     // With the experiment on at all three it is free for anyone (the control).
     expect(oldPermissionRanOut({ list: LIST, reads: replies.map((w) => w.handle({ type: 'read' })), me: 'B' }).ok).toBe(true)
+  })
+
+  // Pinned on purpose (review of 31aad8088c, R1): the handover's receiver counts as a machine of that record whether it
+  // committed or not. A committed receiver catching up a lagging witness sends this very grant on this very record, and
+  // the witness cannot tell the two apart; two leaders stay out by the judge and the majority. Change it deliberately.
+  it('a handover\'s receiver that never committed: once the handover ran out its grant is taken (the same grant as a committed one\'s catch-up)', () => {
+    const { w } = witness()
+    expect(w().handle(propose(rec(1, 'grant', 'A', 'a1'))).ok).toBe(true)
+    expect(w().handle(propose(rec(2, 'handover', 'A', 'a1', { holder: 'B', from: 'A', to: 'B' }))).ok).toBe(true)
+    // Live: B's grant is refused by the judge (a live handover is renewed, never granted over), not by the rule.
+    expect(w().handleHolderOnly(propose(rec(3, 'grant', 'B', 'b1')))).toMatchObject({ ok: false, reason: 'held' })
+    t += P.validMs + P.witnessMarginMs + 1
+    expect(w().handleHolderOnly(propose(rec(3, 'grant', 'B', 'b1')))).toMatchObject({ ok: true, held: { number: 3, kind: 'grant', holder: 'B' }, onlyFor: ['B'] })
+    // A third machine is never one of them.
+    expect(w().handleHolderOnly(propose(rec(4, 'grant', 'C', 'c1')))).toMatchObject({ ok: false, reason: HOLDER_ONLY_REFUSAL })
   })
 
   it('a record file that is not readable: no answer, not the broken witness\'s refusal', () => {
@@ -225,6 +260,28 @@ describe('the Mac-shaped layout: the majority of the witnesses on host services 
     expect(r).toMatchObject({ ok: true })
     expect((await standing())!.progress).toBeUndefined()
   }, 40_000)
+
+  it('a split\'s leftover: a witness that answers but refuses it (its record another machine\'s) is named in Walnut Health with whom it answers', async () => {
+    // machine-a leads on w1 and w3 while w2's host is down; meanwhile a split left machine-b's grant at w2.
+    machines[0]!.setUp(false)
+    const a = await start('machine-a')
+    await until('machine-a leads on w1 and w3', () => a.mayAct())
+    const w2 = { id: 'w2', dir: witnessDir(path.join(root, 'olddev', 'leader-witness'), WALNUT, 'w2') }
+    expect((await serveLocalWitness(w2, propose(rec(1, 'grant', 'machine-b', 'b0')), P))?.ok).toBe(true)
+    // w2's host is back with the experiment off: it answers machine-a's renewals, and refuses them by the rule.
+    machines[0]!.setUp(true)
+    offEverywhere()
+    await until('w2 to refuse machine-a by the rule', () => a.holderOnlyRefusals().length > 0, 40_000)
+    expect(a.holderOnlyRefusals()).toEqual([{ witness: 'w2', onlyFor: ['machine-b'] }])
+    // Now w3 goes too: the stand-down reaches w1 alone, and Walnut Health says why, naming w2.
+    machines[1]!.setUp(false)
+    void standDownHere({ runtime: a, home: home('machine-a'), me: 'machine-a', sayAfterMs: 1_000 })
+    await until('Walnut Health says it', () => raised().length > 0, 10_000)
+    const detail = raised().at(-1)![0].detail ?? ''
+    expect(detail).toContain('One witness answers but refuses this machine')
+    expect(detail).toContain('w2 takes proposals only from machine-b')
+    expect(a.holderOnlyRefusals()).toEqual([{ witness: 'w2', onlyFor: ['machine-b'] }])
+  }, 90_000)
 
   it('another machine\'s grant there is refused (holder-only), after the leader\'s release too; with the experiment on there it is taken', async () => {
     const a = await start('machine-a')

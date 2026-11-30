@@ -18,15 +18,8 @@ export function machineIdFile(env: NodeJS.ProcessEnv = process.env): string {
 /** Where it lives: src/core/machine-id.ts, so a reader outside the switch (the session channel's leader side) loads none of this file. */
 export { permitHolderId } from '../../machine-id.js'
 
-/**
- * Where this machine keeps the records of the witnesses it serves for other machines' write
- * permission (witness-route.ts): `<root>/<walnut id>/<witness id>/permit-record.json`. Beside the
- * machine-id file, outside every data home: a witness's record belongs to the machine, and a
- * copy of a data home never carries it.
- */
-export function witnessRoot(env: NodeJS.ProcessEnv = process.env): string {
-  return path.join(path.dirname(machineIdFile(env)), 'leader-witness')
-}
+/** Where this machine keeps the witness records it serves: src/core/machine-id.ts, so a host's service finds them with nothing of the switch loaded. */
+export { witnessRoot } from '../../machine-id.js'
 
 /**
  * The instance lock of this machine's leader process (permit/instance-lock.ts): one server per

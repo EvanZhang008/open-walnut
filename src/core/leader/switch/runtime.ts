@@ -118,6 +118,8 @@ export interface PermitRuntime {
    * lead first (onSuperseded was told). Called again, the same answer.
    */
   standDown(): Promise<StandDownResult>
+  /** The witnesses that answer this process but refuse it by the experiment-off rule (permit/client.ts holderOnlyRefusals). */
+  holderOnlyRefusals(): Array<{ witness: string; onlyFor: string[] }>
 }
 
 export type StandDownResult = { ok: true; record: number } | { ok: false; why: string; superseded?: true }
@@ -845,6 +847,7 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       return true
     },
     mayAct: () => h.client.mayAct(),
+    holderOnlyRefusals: () => h.client.holderOnlyRefusals(),
     status: () => ({ state, mayAct: h.client.mayAct(), remainingMs: h.client.remainingMs(), record: summarize(lastRecord), ...(why ? { why } : {}), ...(handoverRecord ? { handover: handoverRecord.number } : {}) }),
     handover,
     cancel,

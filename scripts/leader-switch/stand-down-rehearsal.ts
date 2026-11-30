@@ -2,7 +2,7 @@
  * The experiment turned off on a leader that ran with the automatic takeover (docs/reference/leader-switch.md,
  * "Turning the takeover off"). The old leader stands down through the witnesses, never through its standby: until a
  * majority took a record of it with no progress stamp, its doors stay governed by the permit, and a standby that
- * reads that record never takes over. One scenario, three ways (`STAND_DOWN_WAYS`), each in a world of its own with
+ * reads that record never takes over. One scenario, four ways (`STAND_DOWN_WAYS`), each in a world of its own with
  * the takeover on (remote-takeover.ts):
  *
  *   reachable     B reaches A (the copy link up) and the witnesses;
@@ -10,6 +10,10 @@
  *   leader-cut    A reaches no witness (its cut file) when the experiment goes off, and again later. B's watch is
  *                 paused meanwhile, so A's own path is what is measured (B taking over a leader cut off from the
  *                 witnesses is the takeover's own `cut` scenario).
+ *   host-off      the service that keeps w-b runs with the experiment off in its copy of the config too, and A reaches
+ *                 w-b only over it (way c; w-b's direct door and w-k out of reach until A stood down): A's stand-down
+ *                 stands only if that witness answers its record's machine with the experiment off
+ *                 (docs/reference/leader-switch.md, "A witness while the experiment is off"). Rehearsal (a) only.
  *
  * Each turns the experiment off as Settings does (PUT /api/config on A), and later restarts A with it still off (a
  * deploy). It checks that A stands down through the witnesses (in leader-cut: its doors closed until it reaches them
@@ -21,13 +25,15 @@ import { Checks, status, waitFor, waitForBatch } from './rehearsal.js'
 import { AFTER_S, cutFile, type TakeoverStage } from './takeover-rehearsal.js'
 import type { MayActLine } from '../../src/core/leader/switch/records.js'
 
-export const STAND_DOWN_WAYS = ['reachable', 'standby-cut', 'leader-cut'] as const
+export const STAND_DOWN_WAYS = ['reachable', 'standby-cut', 'leader-cut', 'host-off'] as const
 export type StandDownWay = typeof STAND_DOWN_WAYS[number]
 
 /** What the scenario needs beyond the takeover's stage: the cut between B and A, and each witness's record. */
 export interface StandDownStage extends TakeoverStage {
   /** B reaches no link of A's (true), or every one again (false). */
   cutStandby?(cut: boolean): void
+  /** host-off: w-b's service with the experiment off and the other doors cut ('cut'), the doors back ('mend'); false when the world cannot. */
+  hostOff?(step: 'cut' | 'mend'): boolean
   /** The record each witness holds, read where it is kept. */
   witnessRecords?(): Promise<Array<{ witness: string; number?: number; kind?: string; holder?: string; by?: string; stampedBy?: string } | null>>
 }
@@ -100,6 +106,16 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
     await startWatch()
     c.add(`${label}: B's watch watches A, which leads with the takeover on`, (await status(s, A))?.mayAct === true, lastLines(await watchText(), 1))
     if (way === 'standby-cut') { s.cutStandby!(true); log(`${label}: B cut from A's links`) }
+    if (way === 'host-off') {
+      const can = s.hostOff?.('cut') ?? false
+      c.add(`${label}: w-b's service runs with the experiment off in its config copy, and A reaches w-b only over it (w-b's door and w-k out of reach)`, can, can ? '' : 'this world has no way c to w-b')
+      if (!can) return
+      log(`${label}: w-b's service off, w-b's door and w-k cut`)
+      // Two renew rounds: A keeps leading on w-a and w-b alone, w-b answering its renewals with the experiment off there.
+      await sleep(2 * 15_000 + 3_000)
+      const st = await status(s, A)
+      c.add(`${label}: A still leads on w-a and w-b alone, w-b's service answering its renewals with the experiment off`, st?.mayAct === true, JSON.stringify(st))
+    }
     if (way === 'leader-cut') {
       await stopWatch()
       await ioA.op('write', cutFile(A), `cut at ${new Date().toISOString()}\n`)
@@ -131,9 +147,16 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
     c.add(`${label}: A stands down through the witnesses, then runs with no permit`, !!stood && !stood.permit && Number.isFinite(stoodAt),
       JSON.stringify(stood ? { standDown: stood.standDown, permit: stood.permit } : await statusOf()))
     const held = s.witnessRecords ? await s.witnessRecords() : null
+    const standDownOfA = (h: (typeof held & {})[number]) => !!h && (h.kind === 'release' ? h.by : h.holder) === A.id && h.stampedBy !== A.id
     if (held) {
-      const ofA = held.filter((h) => h && (h.kind === 'release' ? h.by : h.holder) === A.id && h.stampedBy !== A.id)
+      const ofA = held.filter(standDownOfA)
       c.add(`${label}: a majority of the witnesses holds A's record with no progress stamp (its stand-down)`, ofA.length * 2 > held.length, JSON.stringify(held))
+    }
+    if (way === 'host-off') {
+      const wb = held?.find((h) => h?.witness === 'w-b') ?? null
+      c.add(`${label}: w-b, kept by a service with the experiment off, took A's stand-down (A's record with no stamp of its own)`, standDownOfA(wb), JSON.stringify(wb))
+      s.hostOff!('mend')
+      log(`${label}: w-b's door and w-k back (w-b's service still off)`)
     }
     if (way === 'leader-cut') await startWatch()
     const read = await waitFor('B\'s watch to read the stand-down', async () => /stood down/.test(lastLines(await watchText(), 1)), 30_000, 1_000).then(() => true, () => false)
@@ -169,6 +192,7 @@ export async function standDown(c: Checks, s: StandDownStage, way: StandDownWay,
     polling = false
     await poll.catch(() => {})
     if (way === 'standby-cut') s.cutStandby?.(false)
+    if (way === 'host-off') s.hostOff?.('mend')
     await ioA.op('rm', cutFile(A)).catch(() => {})
     await stopWatch()
     await aAgain?.stop().catch(() => {})

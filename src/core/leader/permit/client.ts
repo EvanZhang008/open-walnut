@@ -12,7 +12,7 @@
 import type { ElapsedClock, OpEntry, PermitParams, PermitRecord, PermitReply, PermitTransport } from './types.js'
 import { NO_HOLDER, genesisConfigId, majorityOf, nextConfigId, recordKey, sameList, sameRecord } from './types.js'
 import { randomBytes } from 'node:crypto'
-import { backoffDelayMs, holderLeaseMs } from './rules.js'
+import { HOLDER_ONLY_REFUSAL, backoffDelayMs, holderLeaseMs } from './rules.js'
 import { OpBook, type OpStatus } from './ops.js'
 import { PairEvidence, planRepair, type PairView, type RepairPlan } from './repair.js'
 
@@ -107,6 +107,8 @@ export class PermitClient {
   private ownSeen = new Map<string, number>()
   /** Per witness: why it refused this process's last proposal it answered ('no answer' when it never did). */
   private refusedWhy = new Map<string, string>()
+  /** Per witness whose last answer to a proposal refused it by the experiment-off rule (rules.ts holderOnlyAnswer): whom it takes proposals from. */
+  private holderOnlyFor = new Map<string, string[]>()
 
   constructor(private readonly opts: ClientOptions) {
     if (!opts.id) throw new Error('permit client: a machine id cannot be empty (the empty holder means nobody)')
@@ -284,6 +286,15 @@ export class PermitClient {
       const firstMissed = counted.find((x) => x.number > seen)
       return !!firstMissed && now - firstMissed.at >= windowMs
     }).map((w) => ({ witness: w, why: this.refusedWhy.get(w) ?? 'no answer' }))
+  }
+
+  /**
+   * The witnesses that answered this process's last proposal to them with a refusal by the experiment-off rule (their
+   * machine has the experiment off, and their record is another machine's: rules.ts holderOnlyAnswer), with the
+   * machines they take proposals from. They answer, so they are not missing: Walnut Health names them (stand-down.ts).
+   */
+  holderOnlyRefusals(): Array<{ witness: string; onlyFor: string[] }> {
+    return [...this.holderOnlyFor].map(([witness, onlyFor]) => ({ witness, onlyFor })).sort((a, b) => a.witness.localeCompare(b.witness))
   }
 
   /** The witnesses of the list (or of the pair's new list) that last answered holding nothing live for anyone (see `behind`). */
@@ -510,6 +521,8 @@ export class PermitClient {
     if (reply.re !== 'read') {
       if (h && sameRecordOf(h, reply.re, this)) this.refusedWhy.delete(reply.witness)
       else this.refusedWhy.set(reply.witness, reply.reason ?? 'refused')
+      if (!reply.ok && reply.reason === HOLDER_ONLY_REFUSAL && reply.onlyFor) this.holderOnlyFor.set(reply.witness, [...reply.onlyFor])
+      else this.holderOnlyFor.delete(reply.witness)
     }
     this.ops.learn(reply.ops)
     if (reply.re === 'read') {

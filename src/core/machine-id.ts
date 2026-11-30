@@ -35,6 +35,17 @@ export function machineIdFile(home: string = accountHome()): string {
   return path.join(home, '.local', 'state', 'open-walnut', 'machine-id')
 }
 
+/**
+ * Where this machine keeps the records of the witnesses it serves for other machines' write permission
+ * (src/core/leader/switch/witness-route.ts): `<root>/<walnut id>/<witness id>/permit-record.json`, beside the machine-id
+ * file (`WALNUT_MACHINE_ID_FILE`'s when set: two "machines" on one computer), outside every data home: a witness's
+ * record belongs to the machine, and a copy of a data home never carries it. Here, not in the switch: a host's service
+ * with the experiment off looks for a record with nothing of the switch loaded (replica/leader-door.ts).
+ */
+export function witnessRoot(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(path.dirname(env.WALNUT_MACHINE_ID_FILE || machineIdFile()), 'leader-witness')
+}
+
 /** The id an older build kept in the data dir: read only, as the seed of a missing file. */
 export function legacyMachineIdFile(): string {
   return path.join(WALNUT_HOME, 'local', 'machine-id')

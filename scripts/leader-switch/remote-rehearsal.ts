@@ -225,6 +225,7 @@ export async function rehearseRemote(root: string, print: (c: Check) => void, op
     // The experiment turned off on the leader, each way in a world of its own (stand-down-rehearsal.ts).
     for (const [i, [name, way]] of Object.entries(STAND_DOWN_SCENARIOS).entries()) {
       if (!want(name) || (opts.world && !only?.includes(name))) continue
+      if (way === 'host-off' && opts.world) { notes.push('stand-down (host-off) runs in rehearsal (a) only: it needs the way c link to w-b\'s service'); continue }
       const { rehearseRemoteStandDown } = await import('./remote-takeover.js')
       await rehearseRemoteStandDown(path.join(root, `sd-${i}`), c, way, { portA: opts.portA + 50 + 2 * i, portB: opts.portB + 50 + 2 * i, inProcessDaemon: setting, log, ...(opts.world ? { world: opts.world } : {}) }, times, notes)
     }
@@ -290,7 +291,7 @@ const OWN_WORLDS = ['mac-shaped', 'door-host']
 
 /** The takeover's faults between machines (remote-takeover.ts), each a world of its own; `--only takeover` names all three. */
 const TAKEOVER_SCENARIOS = { 'takeover-kill': 'kill', 'takeover-cut': 'cut', 'takeover-sleep': 'sleep' } as const
-const STAND_DOWN_SCENARIOS = { 'stand-down-reachable': 'reachable', 'stand-down-standby-cut': 'standby-cut', 'stand-down-leader-cut': 'leader-cut' } as const
+const STAND_DOWN_SCENARIOS = { 'stand-down-reachable': 'reachable', 'stand-down-standby-cut': 'standby-cut', 'stand-down-leader-cut': 'leader-cut', 'stand-down-host-off': 'host-off' } as const
 
 /** The work dir is short enough for every machine's leader relay socket (a check of its own). */
 export function shortEnough(c: Checks, w: RemoteWorld): boolean {

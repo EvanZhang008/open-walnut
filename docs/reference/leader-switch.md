@@ -2188,8 +2188,11 @@ record ran out at a leader restarted with the experiment off, then its release. 
 release: the stand-down of a running leader is a renew (its witnesses' copies of the config may turn off before it
 arrives), a restarted one needs a grant of its own machine before it may release, and the holder's renew or grant
 never gives the permission to anyone else; a handover's writer may cancel it, or ask again once it ran out, as with
-the experiment on (`runtime.ts wantFor`). No grant to another machine is taken, so a standby never takes over through
-such a witness: each reply names the machines it takes proposals from (`onlyFor`), and the takeover rule counts its
+the experiment on (`runtime.ts wantFor`). The handover's receiver is a machine of that record too: once the handover
+ran out, its grant is taken there even when it never committed (a committed receiver catching up a lagging witness
+sends the same grant on the same handover record, and the witness cannot tell the two apart; product code sends it
+only after the commit, and two leaders stay out by the judge and the majority, as with the experiment on). Beyond
+the record's machines no grant is taken, so a standby never takes over through such a witness: each reply names the machines it takes proposals from (`onlyFor`), and the takeover rule counts its
 ran-out record as free only for them (`takeover-rule.ts oldPermissionRanOut`), so no takeover starts that could not
 stand. `grantable` in its replies stays what the judge says (the holder counts a witness behind by it). Not covered: a
 witness that holds another candidate's stale grant (a split) refuses the real holder's repair grant until the
@@ -2627,9 +2630,11 @@ its old note and stamp as another machine's, so it does not stand down for the o
 with the experiment off in their copy of the config still answer the machine their record is about ("A witness while
 the experiment is off", above), so a boot that must stand down reaches them where they are the majority (the
 Mac-shaped layout) too. The rehearsal
-runs the three ways (`scripts/leader-switch/stand-down-rehearsal.ts`, `--remote --only stand-down`): the standby
-reaching the leader, cut from it but reaching the witnesses, and the leader cut from the witnesses when the
-experiment goes off; each checks that the two machines never both may act, the leader's time with no permit
+runs four ways (`scripts/leader-switch/stand-down-rehearsal.ts`, `--remote --only stand-down`): the standby
+reaching the leader, cut from it but reaching the witnesses, the leader cut from the witnesses when the
+experiment goes off, and (`host-off`, rehearsal (a) only) the service that keeps w-b with the experiment off in its
+config copy too, the leader reaching w-b only over that service's leader door (w-b's direct door and w-k out of
+reach until it stood down), so its stand-down stands only through that witness's experiment-off answer; each checks that the two machines never both may act, the leader's time with no permit
 counted as acting.
 
 **Where the watch runs.** In the standby of a handed-over home (`serveHandedOverHome`, by itself), and on a
