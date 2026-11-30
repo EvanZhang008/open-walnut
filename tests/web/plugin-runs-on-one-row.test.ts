@@ -56,7 +56,8 @@ describe('a plugin page has one Runs on row', () => {
     expect(jobs.match(new RegExp(RUNS_ON_CONTROL.source, 'g'))).toHaveLength(1)
 
     const page = read('components/apps-page/PluginDetail.tsx')
-    expect(page).toMatch(/const runsOnShown = usePluginRunsOnRowShown\(row\.id\)/)
+    // The new row replaces the old one only once it can show something (a view, or a failing read).
+    expect(page).toMatch(/const runsOnShown = runsOnRead\.status === 'view' \|\| runsOnRead\.status === 'failed'/)
     expect(page).toMatch(/<PluginJobsControls pluginId=\{row\.id\} \{\.\.\.\(runsOnShown \? \{ runsOnElsewhere: true,/)
     expect(page).toMatch(/const machineGroup = runsOnShown && row\.installed && /)
     expect(page).toMatch(/\{machineGroup && <PluginRunsOnGroup /)

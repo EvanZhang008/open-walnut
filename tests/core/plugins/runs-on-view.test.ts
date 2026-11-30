@@ -18,7 +18,7 @@ function input(over: Partial<RunsOnInput> = {}): RunsOnInput {
   return {
     plugin: calendar, chosen: null, hosts: [cloudBox, homeMac, homePc], formerLeader: 'home-mac',
     experimentOn: true, movesBackend: true, refusal: null,
-    placedOn: 'home-mac', automaticOn: 'home-mac', liveThere: true, reportStands: true, heldBy: null,
+    placedOn: 'home-mac', automaticOn: 'home-mac', liveThere: true, reportStands: true, heldBy: null, runsHereNow: false,
     ...over,
   }
 }
@@ -35,6 +35,13 @@ describe('the Runs on row', () => {
     expect(v.runsOnLabel).toBe('Home Mac')
     expect(v.away).toBeNull()
     expect(v.needs).toBeNull()
+    expect(v.placedElsewhere).toBe(true)
+  })
+
+  it('1c: the menu says a pick of this machine counts as Automatic, and how to keep it off Home Mac (backend-placement.ts placementReceipt)', () => {
+    expect(runsOnView(input()).menuNote).toBe('Choosing cloud-box counts as Automatic: it lacks macOS. To keep it off Home Mac, turn Calendar off.')
+    // A plugin this machine can run: Automatic is here, so no such line.
+    expect(runsOnView(input({ plugin: imap, placedOn: null, automaticOn: null })).menuNote).toBeNull()
   })
 
   it('1c: the menu: Automatic in use, Home Mac to pin it there, home-pc greyed with its reason and no dot', () => {
@@ -141,27 +148,35 @@ describe('the Runs on row', () => {
     expect(v.away).toEqual({ host: 'home-mac', label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering' })
   })
 
+  it('away while this server runs it meanwhile: nothing rests, and the line says it runs here for now', () => {
+    const jira = { ...imap, id: 'jira', name: 'Jira' }
+    const v = runsOnView(input({ plugin: jira, chosen: 'home-mac', automaticOn: null, liveThere: false, reportStands: false, runsHereNow: true }))
+    expect(v.away).toBeNull()
+    expect(v.help.text).toBe('Home Mac is not answering, so Jira runs here for now.')
+    expect(v.placedElsewhere).toBe(true)
+  })
+
   it('away while it answers but does not run it: its own reason', () => {
     const v = runsOnView(input({ liveThere: false, reportStands: true, notLiveWhy: 'its handed-over home has no settings for it.' }))
     expect(v.away?.words).toBe('Home Mac does not run it: its handed-over home has no settings for it.')
   })
 
-  it('the hold of a plugin Automatic would bring back here: the line offers Sign in here, and Automatic waits for it', () => {
+  it('the hold of a plugin Automatic would bring back here: the line says it stays there until, and the key is named by what it does', () => {
     const v = runsOnView(input({ plugin: { ...imap, id: 'jira', name: 'Jira' }, chosen: 'home-mac', heldBy: 'home-mac', automaticOn: null }))
     expect(v.hold).toEqual({
       host: 'home-mac', label: 'Home Mac',
-      words: 'Its sign-in changed on Home Mac, so it runs only there. Sign in here to run it on cloud-box.',
-      action: 'Sign in here',
-      actionTitle: 'Runs Jira on cloud-box with this machine\'s own sign-in, which is older than the one on Home Mac; Jira asks you to sign in if it no longer works. Nothing is copied.',
+      words: 'Its sign-in changed on Home Mac, so Jira stays there until you use this machine\'s own sign-in.',
+      action: 'Use this machine\'s sign-in',
+      actionTitle: 'Runs Jira on cloud-box again with this machine\'s own sign-in, older than the one on Home Mac. Nothing is copied; if it no longer works, Jira asks you to sign in.',
     })
     expect(v.help).toEqual({ text: v.hold!.words, tone: 'warning' })
-    expect(option(v, '')).toMatchObject({ enabled: false, detail: 'Sign in here first: its sign-in changed on Home Mac' })
+    expect(option(v, '')).toMatchObject({ enabled: false, detail: 'Use this machine\'s sign-in first: its sign-in changed on Home Mac' })
   })
 
-  it('the hold of a plugin that needs what this machine lacks: it stays on Home Mac, and the key says so', () => {
+  it('the hold of a plugin that needs what this machine lacks: it stays on Home Mac either way, so no key, only why', () => {
     const v = runsOnView(input({ chosen: 'home-mac', heldBy: 'home-mac' }))
-    expect(v.hold?.words).toBe('Its sign-in changed on Home Mac, so it runs only there.')
-    expect(v.hold?.actionTitle).toBe('Lets Calendar use this machine\'s own sign-in, older than the one on Home Mac, when it runs here: it keeps running on Home Mac, which has macOS, and runs here only while Home Mac does not. Nothing is copied.')
+    expect(v.hold?.words).toBe('Its sign-in changed on Home Mac, and Calendar stays there: cloud-box lacks macOS.')
+    expect(v.hold?.action).toBeNull()
     // Automatic keeps it on Home Mac, so the write takes it (plugin-jobs-routes.ts backendPlacement).
     expect(option(v, '')).toMatchObject({ enabled: true, detail: 'Uses Home Mac, because cloud-box lacks macOS' })
   })

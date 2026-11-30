@@ -7,7 +7,7 @@
  * The guard that matters: the menu never offers a pick the server refuses. Every row the view
  * offers is taken by PUT /jobs/run-on, and every row it greys is refused (2026-11-29, the lead).
  */
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import type { Server as HttpServer } from 'node:http'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -64,13 +64,16 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     expect(v.options.map((o) => [o.key, o.enabled])).toEqual([['', true], ['home-mac', true], ['home-pc', false]])
     expect(v.options.find((o) => o.key === 'home-pc')?.detail).toBe('Windows: needs macOS')
     // This machine (Linux in the test container) lacks macOS, so Automatic places it on Home Mac, the
-    // machine that led before (backend-runner.ts whereBackendRuns), which does not answer here.
+    // machine that led before (backend-runner.ts whereBackendRuns), which does not answer here. No
+    // runner holds it in this test server, so it still runs here: nothing rests, and the line says so.
     if (process.platform !== 'darwin') {
       expect(v.state).toBe('automatic')
       expect(v.button.label).toBe('Home Mac (automatic)')
       expect(v.options[0]?.detail).toMatch(/^In use: Home Mac, because \S+ lacks macOS$/)
-      expect(v.away?.words).toBe('Home Mac is not answering.')
-      expect(v.help.text).toBe('Home Mac is not answering.')
+      expect(v.placedElsewhere).toBe(true)
+      expect(v.away).toBeNull()
+      expect(v.help.text).toBe('Home Mac is not answering, so Calendar runs here for now.')
+      expect(v.menuNote).toMatch(/^Choosing \S+ counts as Automatic: it lacks macOS\. To keep it off Home Mac, turn Calendar off\.$/)
     }
   })
 
@@ -98,13 +101,14 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     expect(v.state).toBe('automatic')
   })
 
-  it('chosen: Home Mac, which is not answering (no host here answers): the row and the writes say so', async () => {
+  it('chosen: Home Mac, which is not answering (no host here answers): the row says this server runs it meanwhile', async () => {
     await writeConfig({ on: true, extra: 'plugin_jobs:\n  calendar:\n    run_on: home-mac\n' })
     const v = await view('calendar')
     expect(v.state).toBe('chosen')
     expect(v.button.label).toBe('Home Mac')
-    expect(v.away).toEqual({ host: 'home-mac', label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering' })
-    expect(v.help.text).toBe('Home Mac is not answering.')
+    // Not held here (no runner in this test server), it runs here meanwhile: nothing rests.
+    expect(v.away).toBeNull()
+    expect(v.help.text).toBe('Home Mac is not answering, so Calendar runs here for now.')
   })
 
   it('the hold: its sign-in changed on Home Mac, the row offers Sign in here, and that route clears it', async () => {
@@ -113,7 +117,7 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     record.noteBackendWroteSecret('jira', 'home-mac')
     try {
       const v = await view('jira')
-      expect(v.hold?.action).toBe('Sign in here')
+      expect(v.hold?.action).toBe('Use this machine\'s sign-in')
       expect(v.help).toEqual({ text: v.hold!.words, tone: 'warning' })
       expect(v.options.find((o) => o.key === '')?.enabled).toBe(false)
       // The greyed Automatic is one the server refuses too.
@@ -125,7 +129,11 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
       await writeConfig({ on: true, extra: 'plugin_jobs:\n  calendar:\n    run_on: home-mac\n' })
       record.noteBackendWroteSecret('calendar', 'home-mac')
       const held = await view('calendar')
-      expect(held.hold?.words).toBe('Its sign-in changed on Home Mac, so it runs only there.')
+      // It stays on Home Mac either way: the line says why, and there is no key (it would change nothing).
+      if (process.platform !== 'darwin') {
+        expect(held.hold?.words).toMatch(/^Its sign-in changed on Home Mac, and Calendar stays there: \S+ lacks macOS\.$/)
+        expect(held.hold?.action).toBeNull()
+      }
       const automatic = held.options.find((o) => o.key === '')!
       expect((await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '' })).status).toBe(automatic.enabled ? 200 : 400)
       if (process.platform !== 'darwin') expect(automatic.enabled).toBe(true)
@@ -141,6 +149,35 @@ describe('GET /api/plugin-runtime/:id/runs-on', () => {
     expect(v.elsewhere).toBe(false)
     expect(v.away).toBeNull()
   })
+
+  it('a replica (a host\'s own server, the companion) says nothing about where a plugin runs (review, M3)', async () => {
+    await writeConfig({ on: true })
+    const was = process.env.WALNUT_ROLE
+    process.env.WALNUT_ROLE = 'replica'
+    try {
+      expect(await view('calendar')).toMatchObject({ applies: false, reason: 'only the leader says where a plugin runs' })
+    } finally {
+      if (was === undefined) delete process.env.WALNUT_ROLE
+      else process.env.WALNUT_ROLE = was
+    }
+    expect((await view('calendar')).applies).toBe(true)
+  })
+
+  it('a read past its 4 s deadline answers 503 and pins nothing; the next read answers again (L7)', async () => {
+    await writeConfig({ on: true })
+    const hosts = await import('../../src/core/plugins/plugins-on-hosts.js')
+    const slow = vi.spyOn(hosts, 'readFormerLeaderHost').mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(null), 6_000)))
+    try {
+      const at = Date.now()
+      const res = await api('GET', '/api/plugin-runtime/calendar/runs-on')
+      expect(res.status).toBe(503)
+      expect(res.data.error).toBe('Walnut could not read where this plugin runs in time; it tries again')
+      expect(Date.now() - at).toBeLessThan(5_500)
+    } finally {
+      slow.mockRestore()
+    }
+    expect((await view('calendar')).applies).toBe(true)
+  }, 20_000)
 
   it('a plugin this server did not find has no row; an id that is no plugin id is refused', async () => {
     expect(await view('acme-none')).toMatchObject({ applies: false })

@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import {
-  BACKEND_BOOT_GRACE_MS, BACKEND_REPORT_FRESH_MS, backendIdList, backendsPlacedOn, checkBackendPlacement, formerLeaderPlacementWords, leaderRunsBackend, type BackendHostView,
+  BACKEND_BOOT_GRACE_MS, BACKEND_REPORT_FRESH_MS, backendIdList, backendsPlacedOn, checkBackendPlacement, placementReceipt, placedNowOf, signedInHereWords, leaderRunsBackend, type BackendHostView,
 } from '../../../src/core/plugins/backend-placement.js'
 import { createLeaderBackendRunner, placedBackends, pluginBackendSettingsFor } from '../../../src/core/plugins/backend-runner.js'
 import { backendRecordFile, backendRecordOf, noteBackendSignedInHere, _forgetBackendRecordForTesting } from '../../../src/core/plugins/backend-record.js'
@@ -45,12 +45,30 @@ describe('placement check', () => {
     })
     // With no switch behind this leader, no other machine holds the plugin's settings.
     expect(checkBackendPlacement({ pluginName: 'Calendar', host: 'oldmac', formerLeader: null }).ok).toBe(false)
-    // At placement the person is told what a sign-in there does (review round 2, N1).
-    expect(formerLeaderPlacementWords('Calendar', 'Old Mac')).toBe('Calendar moves to Old Mac once that machine says its handed-over home holds the plugin\'s settings; until then it runs here. Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on Old Mac, and Calendar then runs only there until you sign it in here again.')
-    // Placed there by Automatic: it says so; a pick of this machine counts as Automatic, and the way
-    // to keep it here is named (design 1b; review of the Automatic commit, A2).
-    expect(formerLeaderPlacementWords('Calendar', 'Old Mac', { automatic: 'none' })).toMatch(/^Automatic: Calendar needs what this machine lacks, so it runs on Old Mac \(automatic\), where Walnut ran before the switch\. Calendar moves to Old Mac once /)
-    expect(formerLeaderPlacementWords('Calendar', 'Old Mac', { automatic: 'this-machine' })).toMatch(/^Calendar needs what this machine lacks, so choosing this machine counts as Automatic while plugin backends run on hosts: it runs on Old Mac \(automatic\), where Walnut ran before the switch\. To keep it off Old Mac, turn Calendar off\. Calendar moves to Old Mac once /)
+    // At placement the person is told, in one short line, where it really stands; the detail is what
+    // a sign-in there does (review round 2, N1; review of the Runs on row, 2).
+    const sign = 'Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on Old Mac, and Calendar then runs only there until you sign it in here again.'
+    expect(placementReceipt('Calendar', 'Old Mac', { now: 'away', runsHere: true })).toEqual({ words: 'Saved. Waiting for Old Mac, which is not answering; until then it runs here.', more: sign })
+    expect(placementReceipt('Calendar', 'Old Mac', { now: 'away', runsHere: false, automatic: 'none' }).words).toBe('Saved. Waiting for Old Mac, which is not answering; until then nothing runs Calendar.')
+    expect(placementReceipt('Calendar', 'Old Mac', { now: 'starting', runsHere: false }).words).toBe('Saved. Waiting for Old Mac to start Calendar; until then nothing runs Calendar.')
+    expect(placementReceipt('Calendar', 'Old Mac', { now: 'running', runsHere: false }).words).toBe('Saved. Calendar runs on Old Mac.')
+    // A pick of this machine counts as Automatic, and the way to keep it off there is named (A2).
+    const mine = placementReceipt('Calendar', 'Old Mac', { now: 'away', runsHere: false, automatic: 'this-machine' })
+    expect(mine.words).toBe('Saved as Automatic: this machine lacks what it needs. Waiting for Old Mac, which is not answering; until then nothing runs Calendar.')
+    expect(mine.more).toBe(`${sign} To keep it off Old Mac, turn Calendar off.`)
+    for (const r of [mine, placementReceipt('Calendar', 'Old Mac', { now: 'starting', runsHere: true })]) expect(r.words).not.toMatch(/handed-over home/)
+    // Signed in here again: what changes, in one line.
+    expect(signedInHereWords('Jira', 'Old Mac').words).toBe('Jira runs here again with this machine\'s own sign-in.')
+    expect(signedInHereWords('Calendar', 'Old Mac', { stays: true }).words).toBe('Saved. Calendar still runs on Old Mac: this machine lacks what it needs.')
+  })
+
+  it('where a placed plugin stands, from its host\'s report', () => {
+    const now = 1_000_000
+    expect(placedNowOf(undefined, 'calendar', now)).toBe('away')
+    expect(placedNowOf({ phase: 'running', program: 'replica', server: { pluginBackends: { calendar: { state: 'live' } } } }, 'calendar', now)).toBe('running')
+    expect(placedNowOf({ phase: 'running', program: 'replica', server: { pluginBackends: {} } }, 'calendar', now)).toBe('starting')
+    expect(placedNowOf({ phase: 'running', program: 'daemon', server: { pluginBackends: {} } }, 'calendar', now)).toBe('away')
+    expect(placedNowOf({ phase: 'stopped', program: 'replica', server: {} }, 'calendar', now)).toBe('away')
   })
 })
 

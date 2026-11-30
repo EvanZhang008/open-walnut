@@ -3,12 +3,18 @@
  * and the calendar's status while its machine is away (web/src/components/calendar/calendar-away.tsx).
  * Fake machines only (Home Mac, home-pc).
  */
-import { describe, it, expect } from 'vitest'
-import { readRunsOnView } from '../../web/src/api/plugin-runs-on'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const apiGet = vi.fn()
+vi.mock('../../web/src/api/client', () => ({ apiGet: (...a: unknown[]) => apiGet(...a), apiPost: vi.fn(), apiPut: vi.fn() }))
+
+import { fetchRunsOn, readRunsOnView } from '../../web/src/api/plugin-runs-on'
+import { ApiError } from '../../web/src/api/api-error'
+import { nextRunsOnRead, type RunsOnRead } from '../../web/src/hooks/usePluginRunsOn'
 import { awayStatusWords, eventsReadAt } from '../../web/src/components/calendar/calendar-away'
 
 const answer = {
-  pluginId: 'calendar', applies: true, state: 'chosen', chosen: 'home-mac', runsOn: 'home-mac', runsOnLabel: 'Home Mac', elsewhere: true,
+  pluginId: 'calendar', applies: true, state: 'chosen', chosen: 'home-mac', runsOn: 'home-mac', runsOnLabel: 'Home Mac', elsewhere: true, placedElsewhere: true,
   button: { label: 'Home Mac', disabled: false },
   help: { text: 'Home Mac is not answering.', tone: null },
   options: [
@@ -18,6 +24,7 @@ const answer = {
   ],
   away: { host: 'home-mac', label: 'Home Mac', words: 'Home Mac is not answering.', needs: 'Needs Home Mac, which is not answering' },
   hold: null,
+  menuNote: 'Choosing cloud-box counts as Automatic: it lacks macOS. To keep it off Home Mac, turn Calendar off.',
   needs: null,
 }
 
@@ -28,6 +35,13 @@ describe('readRunsOnView', () => {
     expect(v.options.map((o) => [o.key, o.enabled, o.picked, o.dot])).toEqual([['', true, false, null], ['home-mac', true, true, 'off'], ['home-pc', false, false, 'on']])
     expect(v.away?.needs).toBe('Needs Home Mac, which is not answering')
     expect(v.hold).toBeNull()
+    expect(v.placedElsewhere).toBe(true)
+    expect(v.menuNote).toBe(answer.menuNote)
+  })
+
+  it('a hold with no key (it stays there anyway) reads as one', () => {
+    const v = readRunsOnView({ ...answer, hold: { host: 'home-mac', label: 'Home Mac', words: 'Its sign-in changed on Home Mac, and Calendar stays there: cloud-box lacks macOS.', action: null, actionTitle: '' } })!
+    expect(v.hold?.action).toBeNull()
   })
 
   it('an answer that does not apply, or one this page cannot read, is no row', () => {
@@ -50,7 +64,8 @@ describe('the calendar while its machine is away', () => {
     const read = new Date(2026, 10, 29, 8, 2).toISOString()
     const words = awayStatusWords(away, read, now)
     expect(words.line).toBe('Home Mac is not answering. Events as of 8:02 AM.')
-    expect(words.tip).toBe('Home Mac is not answering: these are the events Walnut read at 8:02 AM. Adding, moving and deleting events wait until it answers; hiding events still works.')
+    // Nothing runs the plugin while its machine is away, so hiding waits too (review, M4 b).
+    expect(words.tip).toBe('Home Mac is not answering: these are the events Walnut read at 8:02 AM. Adding, moving, hiding and deleting events wait until it answers.')
   })
 
   it('with nothing read, only the machine', () => {
@@ -62,5 +77,40 @@ describe('the calendar while its machine is away', () => {
       { lastRefresh: '2026-11-29T08:00:00Z' }, { lastRefresh: null }, { lastRefresh: '2026-11-29T08:02:00Z' },
     ] as never)).toBe('2026-11-29T08:02:00Z')
     expect(eventsReadAt([])).toBeNull()
+  })
+})
+
+describe('one read of the row, and how the page keeps it (review, 3)', () => {
+  beforeEach(() => apiGet.mockReset())
+
+  it('an older server (no such route, or a page where JSON was due) is absent; a row that does not apply is none', async () => {
+    apiGet.mockRejectedValueOnce(new ApiError(404, 'Not Found'))
+    expect(await fetchRunsOn('calendar')).toEqual({ kind: 'absent' })
+    apiGet.mockRejectedValueOnce(new ApiError(200, 'Response body is not valid JSON'))
+    expect(await fetchRunsOn('calendar')).toEqual({ kind: 'absent' })
+    apiGet.mockResolvedValueOnce({ pluginId: 'calendar', applies: false, reason: 'only the leader says where a plugin runs' })
+    expect(await fetchRunsOn('calendar')).toEqual({ kind: 'none' })
+    apiGet.mockResolvedValueOnce(answer)
+    expect((await fetchRunsOn('calendar')).kind).toBe('view')
+  })
+
+  it('a deadline (the route\'s 4 s 503) or a lost link throws, for the page to say so', async () => {
+    apiGet.mockRejectedValueOnce(new ApiError(503, 'Walnut could not read where this plugin runs in time; it tries again'))
+    await expect(fetchRunsOn('calendar')).rejects.toBeInstanceOf(ApiError)
+    apiGet.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await expect(fetchRunsOn('calendar')).rejects.toThrow('Failed to fetch')
+  })
+
+  it('a first read that fails is failed; one after a view keeps it, stale, with its read time; the next answer clears it', () => {
+    const pending: RunsOnRead = { view: null, status: 'pending', stale: false, readAt: null }
+    expect(nextRunsOnRead(pending, null, 1)).toEqual({ view: null, status: 'failed', stale: false, readAt: null })
+    const view = readRunsOnView(answer)!
+    const shown = nextRunsOnRead(pending, { kind: 'view', view }, 10)
+    expect(shown).toEqual({ view, status: 'view', stale: false, readAt: 10 })
+    const stale = nextRunsOnRead(shown, null, 20)
+    expect(stale).toEqual({ view, status: 'view', stale: true, readAt: 10 })
+    expect(nextRunsOnRead(stale, { kind: 'view', view: readRunsOnView(answer)! }, 30)).toEqual({ view, status: 'view', stale: false, readAt: 30 })
+    // An older server: the old control stays (the store stops asking).
+    expect(nextRunsOnRead(pending, { kind: 'absent' }, 1).status).toBe('absent')
   })
 })

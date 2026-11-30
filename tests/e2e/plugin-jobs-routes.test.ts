@@ -94,7 +94,7 @@ describe('plugin jobs routes', () => {
       expect(await fs.readFile(path.join(WALNUT_HOME, 'config.yaml'), 'utf8')).not.toMatch(/mail:\s*\n\s*run_on: oldmac/)
       // The placement says, at once, what a sign-in there does (review round 2, N1).
       const taken = await api('PUT', '/api/plugin-runtime/jira/jobs/run-on', { runOn: 'oldmac' })
-      expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: expect.stringMatching(/^Jira moves to oldmac once that machine says.* Its sign-in renews there as usual; if its sign-in changes there \(another account, a new password, or signed out\), the new one is only on oldmac, and Jira then runs only there until you sign it in here again\.$/) } })
+      expect(taken).toEqual({ status: 200, data: { pluginId: 'jira', runOn: 'oldmac', backend: 'Saved. Waiting for oldmac, which is not answering; until then it runs here.', backendMore: expect.stringMatching(/^Its sign-in renews there as usual; if its sign-in changes there \(another account, a new password, or signed out\), the new one is only on oldmac, and Jira then runs only there until you sign it in here again\.$/) } })
       // Its sign-in changed on the old machine (that machine's report said so): moving it back here
       // is refused, and nothing is copied.
       const record = await import('../../src/core/plugins/backend-record.js')
@@ -108,7 +108,7 @@ describe('plugin jobs routes', () => {
       // The person signs it in here again, through the route an agent calls for them: the hold goes,
       // it is placed here again, and it runs with this machine's own sign-in.
       const signIn = await api('POST', '/api/plugin-runtime/jira/backend/sign-in-here')
-      expect(signIn).toEqual({ status: 200, data: { pluginId: 'jira', runOn: '__local__', backend: 'Jira runs here again with this machine\'s own sign-in, which is older than the one on oldmac; if it no longer works, Jira asks you to sign in here. Nothing was copied.' } })
+      expect(signIn).toEqual({ status: 200, data: { pluginId: 'jira', runOn: '__local__', backend: 'Jira runs here again with this machine\'s own sign-in.', backendMore: 'That sign-in is older than the one on oldmac; if it no longer works, Jira asks you to sign in here. Nothing was copied.' } })
       expect(record.backendRecordOf('jira')?.wroteSecretAt).toBeUndefined()
       // Who lifted the hold is kept with it (review round 3, R3): here the person at this machine.
       expect(record.backendRecordOf('jira')).toMatchObject({ signedInHereBy: 'human', signedInHereAt: expect.any(String) })
@@ -148,11 +148,13 @@ describe('plugin jobs routes', () => {
       await fs.writeFile(path.join(WALNUT_HOME, 'config.yaml'), `version: 1\nuser:\n  name: Tester\nexperimental:\n  plugin_backend_on_host: true\n${hosts}`)
       const automatic = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '' })
       expect(automatic.status).toBe(200)
-      expect(automatic.data.backend).toMatch(/^Automatic: \S.* needs what this machine lacks, so it runs on Old Mac \(automatic\), where Walnut ran before the switch\. .* moves to Old Mac once that machine says/)
+      // One short line by where it stands: Old Mac does not answer here, and this machine cannot run it.
+      expect(automatic.data.backend).toMatch(/^Saved\. Waiting for Old Mac, which is not answering; until then nothing runs \S.*\.$/)
       const here = await api('PUT', '/api/plugin-runtime/calendar/jobs/run-on', { runOn: '__local__' })
       expect(here.status).toBe(200)
       expect(here.data).toMatchObject({ pluginId: 'calendar', runOn: '__local__' })
-      expect(here.data.backend).toMatch(/needs what this machine lacks, so choosing this machine counts as Automatic while plugin backends run on hosts: it runs on Old Mac \(automatic\).* To keep it off Old Mac, turn \S.* off\./)
+      expect(here.data.backend).toMatch(/^Saved as Automatic: this machine lacks what it needs\. Waiting for Old Mac, which is not answering; until then nothing runs \S.*\.$/)
+      expect(here.data.backendMore).toMatch(/ To keep it off Old Mac, turn \S.* off\.$/)
     } finally {
       await fs.rm(facts, { force: true })
       await fs.rm(path.join(HOST_PROFILES_DIR, 'oldmac.json'), { force: true })

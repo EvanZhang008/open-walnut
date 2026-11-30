@@ -12,11 +12,16 @@
  * Nothing is saved: the picks and the sign-in are answered here too, and the calendar's own
  * events are only read (any write to them fails the test).
  *
+ * Also: a read of the row that fails or an older server with no such read (the old row stays), a
+ * plugin held here because it runs on another machine (it stays on, with its accounts), the
+ * calendar's every write resting while its machine is away (an Undo included), the phone width with
+ * its drawer, and a long machine name.
+ *
  * Screenshots of each state, at 1512x920 and at 1280x800, go to $WALNUT_TASK_DIR/runson/shots.
  */
 import path from 'node:path'
 import fs from 'node:fs'
-import { test, expect, type Locator, type Page, type Route } from '@playwright/test'
+import { test, expect, type Locator, type Page, type Route, type WebSocketRoute } from '@playwright/test'
 import { openPluginDetail } from './apps-store-helpers'
 import { runsOnView, type RunsOnHost, type RunsOnInput, type RunsOnView } from '../../../src/core/plugins/runs-on-view'
 
@@ -35,10 +40,13 @@ function viewOf(over: Partial<RunsOnInput> = {}): RunsOnView {
   return runsOnView({
     plugin: calendar, chosen: null, hosts: [cloudBox, homeMac, homePc], formerLeader: 'home-mac',
     experimentOn: true, movesBackend: true, refusal: null,
-    placedOn: 'home-mac', automaticOn: 'home-mac', liveThere: true, reportStands: true, heldBy: null,
+    placedOn: 'home-mac', automaticOn: 'home-mac', liveThere: true, reportStands: true, heldBy: null, runsHereNow: false,
     ...over,
   })
 }
+
+/** A machine for the long lists (a menu capped by the window's height). */
+const macNamed = (i: number): RunsOnHost => ({ key: `mac-${i}`, label: `Studio Mac ${i}`, local: false, os: 'macos', tags: ['macos'], unknown: [], connected: i % 2 === 0 })
 
 const STATES = {
   /** 1b: Automatic, placed on Home Mac, where Walnut ran before it moved. */
@@ -51,16 +59,24 @@ const STATES = {
   none: () => viewOf({ hosts: [cloudBox, homePc], formerLeader: null, placedOn: null, automaticOn: null }),
   /** 2d: chosen, and Home Mac does not answer. */
   away: () => viewOf({ chosen: 'home-mac', liveThere: false, reportStands: false }),
-  /** The hold: its sign-in changed on Home Mac, where it was picked. */
+  /** The hold of a plugin that needs macOS: it stays on Home Mac either way (no key, only why). */
   hold: () => viewOf({ chosen: 'home-mac', heldBy: 'home-mac' }),
-  /** After "Sign in here": the pick is cleared, and Automatic keeps it on Home Mac (it needs macOS). */
-  signedIn: () => viewOf(),
+  /** The hold of a plugin this machine can run: the key that uses this machine's own sign-in. */
+  holdHere: () => viewOf({ plugin: { ...calendar, requires: [] }, chosen: 'home-mac', heldBy: 'home-mac', automaticOn: null }),
+  /** After that key: the pick is cleared, and it runs here. */
+  signedIn: () => viewOf({ plugin: { ...calendar, requires: [] }, placedOn: null, automaticOn: null }),
+  /** A long list: Automatic and twelve Macs. */
+  many: () => viewOf({ hosts: [cloudBox, homeMac, ...Array.from({ length: 12 }, (_, i) => macNamed(i + 1)), homePc] }),
+  /** A machine whose name is long. */
+  longName: () => viewOf({ chosen: 'home-mac', hosts: [cloudBox, { ...homeMac, label: 'The Mac mini in the back office upstairs' }, homePc] }),
   /** 1d: IMAP Mail, which cannot be placed in this version. */
   imap: () => viewOf({ plugin: { id: 'mail-imap', name: 'IMAP Mail', requires: [], hasBackend: true, hasJobs: false }, refusal: 'Its writes to your accounts cannot run on another machine yet', placedOn: null, automaticOn: null }),
 } satisfies Record<string, () => RunsOnView>
 
-/** The route's answer for Calendar (backend-placement.ts signedInHereWords with `stays`). */
-const SIGNED_IN_WORDS = 'Calendar may run here again with this machine\'s own sign-in, but it needs what this machine lacks, so it keeps running on Home Mac (automatic) and runs here only while Home Mac does not. Nothing was copied.'
+/** The route's answer to that key (backend-placement.ts signedInHereWords). */
+const SIGNED_IN = { backend: 'Calendar runs here again with this machine\'s own sign-in.', backendMore: 'That sign-in is older than the one on Home Mac; if it no longer works, Calendar asks you to sign in here. Nothing was copied.' }
+/** A pick's receipt (backend-placement.ts placementReceipt), Home Mac away and this machine lacking macOS. */
+const PICKED = { backend: 'Saved. Waiting for Home Mac, which is not answering; until then nothing runs Calendar.', backendMore: 'Its sign-in renews there as usual; if its sign-in changes there (another account, a new password, or signed out), the new one is only on Home Mac, and Calendar then runs only there until you sign it in here again.' }
 
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
 
@@ -77,21 +93,47 @@ async function experiment(page: Page, on: boolean): Promise<void> {
 
 /** The row's answers for one plugin: `state.view` is what the next read gets; picks are recorded. */
 async function fakeRunsOn(page: Page, pluginId: string, first: RunsOnView) {
-  const state = { view: first, puts: [] as string[], signIns: 0, onPut: null as null | ((runOn: string) => { view: RunsOnView; backend?: string }) }
-  await page.route(`**/api/plugin-runtime/${pluginId}/runs-on`, (route) => json(route, state.view))
+  const state = {
+    view: first, puts: [] as string[], signIns: 0, reads: 0,
+    /** The next reads' answer instead of the view: a status (404: an older server, 503: the deadline). */
+    fail: null as number | null,
+    onPut: null as null | ((runOn: string) => { view: RunsOnView; backend?: string; backendMore?: string }),
+  }
+  await page.route(`**/api/plugin-runtime/${pluginId}/runs-on`, (route) => {
+    state.reads += 1
+    return state.fail ? json(route, { error: state.fail === 503 ? 'Walnut could not read where this plugin runs in time; it tries again' : 'Not Found' }, state.fail) : json(route, state.view)
+  })
   await page.route(`**/api/plugin-runtime/${pluginId}/jobs/run-on`, async (route) => {
     const { runOn } = route.request().postDataJSON() as { runOn: string }
     state.puts.push(runOn)
     const next = state.onPut?.(runOn)
     if (next) state.view = next.view
-    await json(route, { pluginId, runOn: runOn || '__local__', ...(next?.backend ? { backend: next.backend } : {}) })
+    await json(route, { pluginId, runOn: runOn || '__local__', ...(next?.backend ? { backend: next.backend, backendMore: next.backendMore } : {}) })
   })
   await page.route(`**/api/plugin-runtime/${pluginId}/backend/sign-in-here`, async (route) => {
     state.signIns += 1
     state.view = STATES.signedIn()
-    await json(route, { pluginId, runOn: '__local__', backend: SIGNED_IN_WORDS })
+    await json(route, { pluginId, runOn: '__local__', ...SIGNED_IN })
   })
   return state
+}
+
+/** Every element at `points` of `what` is `what` or inside it: nothing covers it there. */
+async function uncovered(what: Locator, points: Array<[number, number]>): Promise<string[]> {
+  return what.evaluate((el, pts) => {
+    const r = el.getBoundingClientRect()
+    return pts.map(([fx, fy]) => {
+      const x = r.left + Math.min(r.width - 1, Math.max(1, fx < 1 ? r.width * fx : fx))
+      const y = r.top + r.height * fy
+      const hit = document.elementFromPoint(x, y)
+      return hit && (hit === el || el.contains(hit)) ? 'ok' : `covered at ${Math.round(x)},${Math.round(y)} by ${hit?.tagName ?? 'nothing'}.${(hit as HTMLElement | null)?.className ?? ''}`
+    })
+  }, points)
+}
+
+/** Every running animation and transition of the page has ended. */
+async function settled(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length), { timeout: 10_000 }).toBe(0)
 }
 
 /** Every write to the calendar's events: none may leave while its machine is away. */
@@ -142,9 +184,7 @@ async function tabToKey(page: Page, key: Locator): Promise<void> {
 test('the Runs on row: Automatic, the menu by keyboard, a pick, and every state it can be in', async ({ page }) => {
   await experiment(page, true)
   const fake = await fakeRunsOn(page, 'calendar', STATES.automatic())
-  fake.onPut = (runOn) => runOn === 'home-mac'
-    ? { view: STATES.chosen(), backend: 'Calendar moves to Home Mac once that machine says it runs it. Its sign-in renews there as usual.' }
-    : { view: STATES.automatic() }
+  fake.onPut = (runOn) => runOn === 'home-mac' ? { view: STATES.chosen(), ...PICKED } : { view: STATES.automatic() }
   await openApps(page)
   await openPluginDetail(page, 'calendar')
 
@@ -158,6 +198,14 @@ test('the Runs on row: Automatic, the menu by keyboard, a pick, and every state 
   await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Needs macOS, which cloud-box lacks. Runs on Home Mac, where Walnut ran before it moved.')
   await expect(row).toHaveAttribute('data-state-of', 'automatic')
   await expect(row).not.toHaveAttribute('data-state', 'warning')
+  // The key's caret has its own slot, 4px after the words (review, 12).
+  const gap = await key.evaluate((el) => {
+    const label = el.querySelector('.btn-label')!.getBoundingClientRect()
+    const caret = el.querySelector('.btn-caret')!.getBoundingClientRect()
+    return caret.left - label.right
+  })
+  expect(gap).toBeGreaterThanOrEqual(3.5)
+  expect(gap).toBeLessThanOrEqual(6)
   await shot(page, group, '1b-automatic')
 
   // 1c: Tab to the key, Enter opens the menu on the current choice.
@@ -178,6 +226,8 @@ test('the Runs on row: Automatic, the menu by keyboard, a pick, and every state 
   // No check marks: the picked row is told by its name's colour and weight alone.
   await expect(menu.locator('svg.check, [data-check], .wn-check')).toHaveCount(0)
   await expect(pc.locator('.host-status-dot, [class*="status-dot"]')).toHaveCount(0)
+  // A pick of this machine counts as Automatic: the menu says so, and how to keep it off Home Mac.
+  await expect(menu.locator('.machine-menu-note')).toHaveText('Choosing cloud-box counts as Automatic: it lacks macOS. To keep it off Home Mac, turn Calendar off.')
   await shot(page, page.locator('body'), '1c-menu-page')
   await menu.screenshot({ path: path.join(SHOTS, '1c-menu-1512.png') })
 
@@ -210,7 +260,16 @@ test('the Runs on row: Automatic, the menu by keyboard, a pick, and every state 
   await expect.poll(() => fake.puts).toEqual(['home-mac'])
   await expect(key).toHaveText('Home Mac')
   await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Runs on Home Mac, as you chose. It stays there if Walnut moves.')
-  await expect(page.getByTestId('plugin-runs-on-said-calendar')).toContainText('Calendar moves to Home Mac once that machine says it runs it.')
+  // The receipt: one short line by where it stands now, read out, its detail on request (review, 2).
+  const said = page.getByTestId('plugin-runs-on-said-calendar')
+  await expect(said).toHaveText(PICKED.backend)
+  await expect(page.locator('.settings-notice[role="status"]', { has: said })).toBeVisible()
+  expect((await said.boundingBox())!.height).toBeLessThanOrEqual(24)
+  await expect(page.getByTestId('plugin-runs-on-said-detail-calendar')).toHaveCount(0)
+  await page.getByTestId('plugin-runs-on-said-more-calendar').click()
+  await expect(page.getByTestId('plugin-runs-on-said-detail-calendar')).toHaveText(PICKED.backendMore)
+  await page.getByTestId('plugin-runs-on-said-more-calendar').click()
+  await expect(page.getByTestId('plugin-runs-on-said-detail-calendar')).toHaveCount(0)
   await shot(page, group, '1f-chosen')
 
   // The mouse: open, back to Automatic.
@@ -267,6 +326,23 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   await expect(refresh).toBeFocused()
   await expect(page.getByTestId('hover-tip')).toHaveText('Needs Home Mac, which is not answering')
   await refresh.click({ force: true })
+  // The default calendar keeps its value and rests, focusable, its reason read with it (review, 8).
+  const select = page.getByTestId('calendar-default-select')
+  await expect(select).toHaveAttribute('aria-disabled', 'true')
+  // Not the native disabled (Playwright's toBeEnabled reads aria-disabled too): Tab still reaches it.
+  expect(await select.evaluate((el) => (el as HTMLSelectElement).disabled)).toBe(false)
+  const before = await select.inputValue()
+  await select.focus()
+  await expect(select).toBeFocused()
+  await expect(page.getByTestId('hover-tip')).toHaveText('Needs Home Mac, which is not answering')
+  await page.keyboard.press('ArrowDown')
+  await expect(select).toHaveValue(before)
+  const describedBy = await select.getAttribute('aria-describedby')
+  expect(describedBy).toBeTruthy()
+  await expect(page.locator(`[id="${describedBy}"]`)).toHaveText('Needs Home Mac, which is not answering')
+  // Every key of the mail calendars rests too: adding or removing one, a sign-in (review, M4 a).
+  const mailKeys = page.getByTestId('calendar-mail-accounts').locator('button.btn')
+  for (const k of await mailKeys.all()) await expect(k).toHaveAttribute('aria-disabled', 'true')
   await shot(page, page.getByTestId('plugin-core-sections-calendar'), '2d-away-accounts')
 
   // 2b: the Calendar page: the status on the toolbar, one sentence with a dot.
@@ -282,16 +358,32 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   await expect(line.getByTestId('cal-away-status')).toBeVisible()
   await expect(line).toContainText('Home Mac is not answering.')
   await page.locator('.cal-page').screenshot({ path: path.join(SHOTS, '2b-toolbar-900.png') })
+  // 900 to 390, settled: nothing covers the status (its first letter and its middle) or the first
+  // toolbar key; then the drawer opens over it and, closed again, uncovers it (review, 4).
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByTestId('cal-away-status')).toBeVisible()
-  const box = (await page.getByTestId('cal-away-status').boundingBox())!
-  expect(box.x).toBeGreaterThanOrEqual(0)
-  expect(box.x + box.width).toBeLessThanOrEqual(390)
+  await settled(page)
+  const firstKey = page.locator('.cal-toolbar-left > *').first()
+  const clear = async (when: string) => {
+    expect(await uncovered(page.getByTestId('cal-away-status'), [[4, 0.5], [0.5, 0.5]]), `${when}: the status`).toEqual(['ok', 'ok'])
+    expect(await uncovered(firstKey, [[0.5, 0.5]]), `${when}: the first toolbar key`).toEqual(['ok'])
+  }
+  await clear('900 to 390')
   await page.screenshot({ path: path.join(SHOTS, '2b-toolbar-390.png') })
+  const menuKey = page.getByRole('button', { name: 'Menu', exact: true })
+  await menuKey.click()
+  await expect(page.locator('#primary-sidebar')).toHaveClass(/\bopen\b/)
+  await settled(page)
+  await page.screenshot({ path: path.join(SHOTS, '2b-toolbar-390-drawer-open.png') })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#primary-sidebar')).not.toHaveClass(/\bopen\b/)
+  await settled(page)
+  await clear('the drawer closed again')
+  await page.screenshot({ path: path.join(SHOTS, '2b-toolbar-390-drawer-closed.png') })
   await page.setViewportSize({ width: 1512, height: 920 })
   await expect(line).toHaveCount(0)
   await status.hover()
-  await expect(page.getByTestId('hover-tip')).toContainText('Adding, moving and deleting events wait until it answers; hiding events still works.')
+  await expect(page.getByTestId('hover-tip')).toContainText('Adding, moving, hiding and deleting events wait until it answers.')
 
   // The event popover: what was read shows, Save and Delete rest and say why on hover and focus.
   const chip = page.locator('.cal-day-col .cal-chip[data-item-id="event:ev-e2e-brief"]').first()
@@ -302,6 +394,11 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   await expect(popover.getByTestId('cal-item-away')).toHaveText('Home Mac is not answering.')
   const del = popover.getByTestId('cal-item-delete')
   await expect(del).toHaveAttribute('aria-disabled', 'true')
+  // Hiding is the plugin's write too: it rests with the rest (review, M4 b).
+  const hide = popover.getByTestId('cal-item-hide')
+  await expect(hide).toHaveAttribute('aria-disabled', 'true')
+  await hide.click({ force: true })
+  await expect(popover).toBeVisible()
   await del.hover()
   await expect(page.getByTestId('hover-tip')).toHaveText('Needs Home Mac, which is not answering')
   await del.click({ force: true })
@@ -310,35 +407,36 @@ test('Home Mac away: the row says so once, and the Calendar page rests what need
   await page.keyboard.press('Escape')
   await expect(popover).toHaveCount(0)
 
-  // The right-click menu: Delete event and New event rest; Hide still works.
+  // The right-click menu is the shared one (review, 14): Hide event, Hide calendar and Delete event
+  // are its unavailable rows, the arrows reach them, and the reason is its own row under them.
   await chip.click({ button: 'right' })
   const ctx = page.getByTestId('cal-ctx-menu')
   await expect(ctx).toBeVisible()
-  await expect(ctx.getByTestId('cal-ctx-delete-event')).toHaveAttribute('aria-disabled', 'true')
-  await expect(ctx.getByRole('menuitem', { name: /^Hide/ }).first()).not.toHaveAttribute('aria-disabled', 'true')
-  await ctx.getByTestId('cal-ctx-delete-event').click({ force: true })
+  for (const k of ['hide-event', 'hide-calendar', 'delete-event']) await expect(ctx.locator(`[data-menu-key="${k}"]`)).toBeDisabled()
+  await expect(ctx.getByTestId('wn-context-menu-reason').first()).toHaveText('Needs Home Mac, which is not answering')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
   await expect(ctx).toBeVisible()
   await ctx.screenshot({ path: path.join(SHOTS, '2b-context-menu-1512.png') })
   await page.keyboard.press('Escape')
+  await expect(ctx).toHaveCount(0)
 
   // No write reached the calendar.
   expect(writes).toEqual([])
 })
 
-test('the hold: Sign in here, its hover and focus say what happens, and the answer shows as the page notices do', async ({ page }) => {
+test('the hold: the line says where it stays and until when, and the key is named by what it does', async ({ page }) => {
   await experiment(page, true)
   const fake = await fakeRunsOn(page, 'calendar', STATES.hold())
   await openApps(page)
   await openPluginDetail(page, 'calendar')
   const group = page.getByTestId('plugin-machine-calendar')
   const signIn = page.getByTestId('plugin-runs-on-sign-in-calendar')
-  await expect(signIn).toHaveText('Sign in here', { timeout: 30_000 })
-  // Calendar needs macOS, which cloud-box lacks: signed in here again it still runs on Home Mac, and
-  // the line and the key's hover say so (a plugin that would come back here: runs-on-view.test.ts).
-  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Its sign-in changed on Home Mac, so it runs only there.')
+  // Calendar needs macOS, which cloud-box lacks: it stays on Home Mac either way, so the line says
+  // why and there is no key that would change nothing (review, 13).
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Its sign-in changed on Home Mac, and Calendar stays there: cloud-box lacks macOS.', { timeout: 30_000 })
   await expect(page.getByTestId('plugin-runs-on-calendar')).toHaveAttribute('data-state', 'warning')
-  await signIn.hover()
-  await expect(page.getByTestId('hover-tip')).toHaveText(/^Lets Calendar use this machine's own sign-in, .* it keeps running on Home Mac, which has macOS, .* Nothing is copied\.$/)
+  await expect(signIn).toHaveCount(0)
   // Automatic keeps it on Home Mac, so it stays offered.
   await page.getByTestId('plugin-runs-on-key-calendar').click()
   const automatic = page.getByTestId('plugin-runs-on-key-calendar-option-automatic')
@@ -346,16 +444,30 @@ test('the hold: Sign in here, its hover and focus say what happens, and the answ
   await expect(automatic).toContainText('Uses Home Mac, because cloud-box lacks macOS')
   await page.keyboard.press('Escape')
   await shot(page, group, '1h-hold')
-  // By keyboard: Tab reaches it first, Enter signs in.
+
+  // A plugin this machine can run: before any click the line says it stays there until this
+  // machine's own sign-in is used, and the key is named by that.
+  fake.view = STATES.holdHere()
+  await reopen(page, 'calendar')
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Its sign-in changed on Home Mac, so Calendar stays there until you use this machine\'s own sign-in.', { timeout: 30_000 })
+  await expect(signIn).toHaveText('Use this machine\'s sign-in')
+  await signIn.hover()
+  await expect(page.getByTestId('hover-tip')).toHaveText(/^Runs Calendar on cloud-box again with this machine's own sign-in, older than the one on Home Mac\. Nothing is copied; .*\.$/)
+  const why = await signIn.getAttribute('aria-describedby')
+  await expect(page.locator(`[id="${why}"]`)).toHaveText(/^Runs Calendar on cloud-box again/)
+  await shot(page, group, '1h-hold-here')
+  // By keyboard: Tab reaches it first, Enter uses it; the receipt is one line, the rest on request.
   await group.getByText('Machine', { exact: true }).click()
   await page.keyboard.press('Tab')
   await expect(signIn).toBeFocused()
-  await expect(page.getByTestId('hover-tip')).toHaveText(/Nothing is copied\.$/)
+  await expect(page.getByTestId('hover-tip')).toHaveText(/Nothing is copied; /)
   await page.keyboard.press('Enter')
   await expect.poll(() => fake.signIns).toBe(1)
-  await expect(page.getByTestId('plugin-runs-on-said-calendar')).toHaveText(SIGNED_IN_WORDS)
+  await expect(page.getByTestId('plugin-runs-on-said-calendar')).toHaveText(SIGNED_IN.backend)
+  await page.getByTestId('plugin-runs-on-said-more-calendar').click()
+  await expect(page.getByTestId('plugin-runs-on-said-detail-calendar')).toHaveText(SIGNED_IN.backendMore)
   await expect(signIn).toHaveCount(0)
-  await expect(page.getByTestId('plugin-runs-on-key-calendar')).toHaveText('Home Mac (automatic)')
+  await expect(page.getByTestId('plugin-runs-on-key-calendar')).toHaveText('cloud-box (automatic)')
   await shot(page, group, '1h-signed-in')
 })
 
@@ -407,13 +519,15 @@ test('with the experiment off the page is as today: the jobs keep their own row,
   await expect(runsOnRows(page)).toHaveCount(1)
 })
 
-test('a save the server has words about: they show on the plugin page as its notices do, close, and stay on that page', async ({ page }) => {
+test('a save the server has words about: one sentence beside the save, read out, and only on the page of the plugin that saved', async ({ page }) => {
   await experiment(page, true)
   await fakeRunsOn(page, 'calendar', STATES.chosen())
-  const words = 'Calendar runs on Home Mac now, which keeps using the credential it has there: the one you saved here does not reach that machine.'
-  // Answered here, so nothing is written to the fixture's config.
+  const words = 'Saved here. Home Mac still uses its own sign-in for Calendar.'
+  // Answered here, so nothing is written to the fixture's config; `slow` holds the answer back.
+  let slow = 0
   await page.route((url) => url.pathname === '/api/config', async (route) => {
     if (route.request().method() !== 'PUT') return route.fallback()
+    if (slow) await new Promise((resolve) => setTimeout(resolve, slow))
     await json(route, { ok: true, notices: [words] })
   })
   await openApps(page)
@@ -423,13 +537,234 @@ test('a save the server has words about: they show on the plugin page as its not
   await save.click()
   const notice = page.getByTestId('plugin-save-notice')
   await expect(notice).toHaveText(words)
+  // Beside the save, in the settings group, and announced (review, 11).
+  await expect(page.getByTestId('plugin-settings-calendar').getByTestId('plugin-save-notice')).toHaveCount(1)
+  await expect(page.locator('.settings-notice[role="status"]', { has: notice })).toBeVisible()
   await shot(page, page.locator('.settings-notice', { has: notice }), 'save-notice')
   await page.locator('.settings-notice', { has: notice }).getByRole('button', { name: 'Hide this notice' }).click()
   await expect(notice).toHaveCount(0)
-  // Saved again, then another plugin's page: the words were about Calendar and stay with it.
+  // A save whose answer comes after its page was left lands nowhere: not on another plugin's page,
+  // and not on its own when it is opened again.
+  slow = 2_500
   await save.click()
-  await expect(notice).toHaveText(words)
   await page.getByTestId('plugin-detail-back').click()
   await openPluginDetail(page, 'mail')
+  await page.waitForTimeout(3_500)
   await expect(page.getByTestId('plugin-save-notice')).toHaveCount(0)
+  await page.getByTestId('plugin-detail-back').click()
+  await openPluginDetail(page, 'calendar')
+  await expect(page.getByTestId('plugin-save-notice')).toHaveCount(0)
+})
+
+/** The jobs' own row of today: a plugin with a job, so the old control has something to show. */
+async function jobsFixture(page: Page): Promise<void> {
+  await page.route('**/api/plugin-runtime/calendar/jobs', (route) => json(route, {
+    pluginId: 'calendar', declared: [{ name: 'sync', kind: 'long-running' }], runOn: '__local__', runOnLabel: 'cloud-box',
+    placement: { state: 'pending', message: 'waiting for the host' }, jobs: [], live: true, elsewhere: [],
+    hosts: [{ key: '__local__', label: 'cloud-box', connected: true, supported: true }, { key: 'home-mac', label: 'Home Mac', connected: true, supported: true }],
+  }))
+}
+
+test('an older server with no such read: the old row stays, and nothing is asked again (review, 3)', async ({ page }) => {
+  await jobsFixture(page)
+  await experiment(page, true)
+  const fake = await fakeRunsOn(page, 'calendar', STATES.automatic())
+  fake.fail = 404
+  await openApps(page)
+  await openPluginDetail(page, 'calendar')
+  await expect(page.getByTestId('plugin-jobs-run-on-calendar')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('plugin-machine-calendar')).toHaveCount(0)
+  await expect(runsOnRows(page)).toHaveCount(1)
+  await expect.poll(() => fake.reads).toBeGreaterThan(0)
+  const reads = fake.reads
+  // Past the 10 s refresh: no new read.
+  await page.waitForTimeout(12_000)
+  expect(fake.reads).toBe(reads)
+  await expect(runsOnRows(page)).toHaveCount(1)
+})
+
+test('a first read past its deadline says so and tries again; a later failure keeps what was read, marked (review, 3)', async ({ page }) => {
+  await jobsFixture(page)
+  await experiment(page, true)
+  const fake = await fakeRunsOn(page, 'calendar', STATES.automatic())
+  fake.fail = 503
+  await openApps(page)
+  await openPluginDetail(page, 'calendar')
+  const row = page.getByTestId('plugin-runs-on-calendar')
+  await expect(row).toHaveAttribute('data-state-of', 'failed', { timeout: 30_000 })
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Walnut could not read where Calendar runs. It tries again.')
+  // The one row: the jobs' row stepped aside for it, and it is the way to the machine.
+  await expect(runsOnRows(page)).toHaveCount(1)
+  await expect(page.getByTestId('plugin-jobs-run-on-calendar')).toHaveCount(0)
+  await shot(page, page.getByTestId('plugin-machine-calendar'), 'read-failed')
+  // Recovery: Try again reads at once.
+  fake.fail = null
+  const retry = page.getByTestId('plugin-runs-on-retry-calendar')
+  await retry.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('plugin-runs-on-key-calendar')).toHaveText('Home Mac (automatic)')
+  await expect(row).not.toHaveAttribute('data-stale', 'true')
+  // A read that fails after one that answered: what was read stays, and says since when.
+  fake.fail = 503
+  await expect(row).toHaveAttribute('data-stale', 'true', { timeout: 20_000 })
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toContainText('Could not check just now; as of ')
+  await expect(page.getByTestId('plugin-runs-on-key-calendar')).toHaveText('Home Mac (automatic)')
+  await shot(page, page.getByTestId('plugin-machine-calendar'), 'read-stale')
+  fake.fail = null
+  await expect(row).not.toHaveAttribute('data-stale', 'true', { timeout: 20_000 })
+})
+
+test('a plugin held here because it runs on another machine stays on: its switch, its accounts, Open, and the Machine group (review, 1)', async ({ page }) => {
+  await experiment(page, true)
+  await fakeRunsOn(page, 'calendar', STATES.away())
+  const heldWhy = 'Calendar does not run on this machine now: Placed on home-mac, the machine that led before the switch.'
+  // The server reads a held plugin "disabled" with its hold as the reason (plugin-manager.ts).
+  await page.route('**/api/plugin-runtime/registry', async (route) => {
+    const response = await route.fetch()
+    const body = await response.json() as unknown
+    const walk = (v: unknown): void => {
+      if (Array.isArray(v)) { v.forEach(walk); return }
+      if (!v || typeof v !== 'object') return
+      const o = v as Record<string, unknown>
+      if (o.id === 'calendar' && 'status' in o) { o.status = 'disabled'; o.state = 'disabled'; o.reason = heldWhy }
+      Object.values(o).forEach(walk)
+    }
+    walk(body)
+    await route.fulfill({ response, json: body })
+  })
+  await openApps(page)
+  await openPluginDetail(page, 'calendar')
+  const head = page.getByTestId('plugin-row-calendar')
+  await expect(page.getByTestId('plugin-machine-calendar')).toBeVisible({ timeout: 30_000 })
+  await expect(head).toHaveAttribute('data-plugin-status', 'disabled')
+  // On, as the person left it: the switch, and no warning with the hold's words.
+  await expect(head.locator('.apps-onoff > span').first()).toHaveText('On')
+  await expect(page.locator('#plugin-toggle-calendar')).toBeChecked()
+  await expect(page.getByText(heldWhy)).toHaveCount(0)
+  // Its accounts and settings stay; only what reaches Home Mac rests.
+  await expect(page.getByTestId('plugin-core-sections-calendar')).toBeVisible()
+  await expect(page.getByTestId('calendar-refresh-now')).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByTestId('plugin-runs-on-help-calendar')).toHaveText('Home Mac is not answering.')
+  await shot(page, page.getByTestId('plugin-detail'), 'held-page')
+})
+
+test('an Undo of a change made before Home Mac went away waits for it and says why (review, M4 c)', async ({ page }) => {
+  await experiment(page, true)
+  const fake = await fakeRunsOn(page, 'calendar', STATES.automatic())
+  // The app's own socket, passed through, so the test can say a host's link changed as the server does.
+  let socket: WebSocketRoute | null = null
+  await page.routeWebSocket(/\/ws(?:\?|$)/, (route) => { socket = route; route.connectToServer() })
+  // The change itself is answered here: nothing reaches the fixture's calendar.
+  const patches: string[] = []
+  await page.route('**/api/calendar/events/ev-e2e-brief', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback()
+    const patch = route.request().postDataJSON() as { start: string; end: string; title?: string }
+    patches.push(JSON.stringify(patch))
+    await json(route, { event: {
+      id: 'ev-e2e-brief', walnutCreated: true, hasAttendees: false, writeSafetyVersion: 1, source: 'eventkit', calendarId: 'cal-work',
+      calendarName: 'Work', accountName: 'Google', title: patch.title ?? 'Morning brief', start: patch.start, end: patch.end, allDay: false, color: '#4285f4',
+    } })
+  })
+  await openApps(page)
+  await page.click('a[href="/calendar"]')
+  await expect(page.locator('.cal-toolbar')).toBeVisible({ timeout: 30_000 })
+  const chip = page.locator('.cal-day-col .cal-chip[data-item-id="event:ev-e2e-brief"]').first()
+  await chip.scrollIntoViewIfNeeded()
+  await chip.click()
+  const popover = page.getByTestId('cal-item-popover')
+  await popover.locator('input.cal-item-title').fill('Morning brief, earlier')
+  await popover.getByTestId('cal-item-save').click()
+  await expect.poll(() => patches.length).toBe(1)
+  await expect(popover).toHaveCount(0)
+  // Home Mac goes away within the Undo's 5 s: its link's change reaches the page (host:status), which
+  // reads where Calendar runs again at once (usePluginRunsOn.ts). The payload names no host, so the
+  // host list itself takes nothing from it (useHostStatus.ts upsert).
+  fake.view = STATES.away()
+  await expect.poll(() => socket !== null).toBe(true)
+  socket!.send(JSON.stringify({ type: 'event', name: 'host:status', data: {}, seq: -1 }))
+  await expect(page.getByTestId('cal-away-status')).toBeVisible({ timeout: 3_000 })
+  await page.locator('.cal-toolbar').click({ position: { x: 4, y: 4 } })
+  await page.keyboard.press('ControlOrMeta+z')
+  // One line, which says why (TaskUndoContext notNow), never "it changed since".
+  await expect(page.getByText('Not undone', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText(/Event changed\s+\u00b7\s+Needs Home Mac, which is not answering/).first()).toBeVisible()
+  await expect(page.getByText('Not undone: it changed since')).toHaveCount(0)
+  await page.waitForTimeout(1_000)
+  expect(patches).toHaveLength(1)
+  // The title edit stays as it was made: nothing was taken back.
+  await expect(chip).toContainText('Morning brief, earlier')
+})
+
+test('a long list scrolls with the keyboard, fades while more is below, and a long name keeps its caret (review, 10 and 12)', async ({ page }) => {
+  await experiment(page, true)
+  const fake = await fakeRunsOn(page, 'calendar', STATES.many())
+  await page.setViewportSize({ width: 1280, height: 560 })
+  await openApps(page)
+  await openPluginDetail(page, 'calendar')
+  const key = page.getByTestId('plugin-runs-on-key-calendar')
+  await expect(key).toHaveText('Home Mac (automatic)', { timeout: 30_000 })
+  await tabToKey(page, key)
+  await page.keyboard.press('Enter')
+  const menu = page.getByTestId('plugin-runs-on-key-calendar-menu')
+  await expect(menu).toBeVisible()
+  // Capped by the window: it scrolls, and its foot fades while rows are below.
+  expect(await menu.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
+  await expect(menu).toHaveAttribute('data-more', 'true')
+  const inView = (row: Locator) => row.evaluate((el) => {
+    const box = el.closest('.machine-picker-menu')!.getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    return r.top >= box.top - 1 && r.bottom <= box.bottom + 1
+  })
+  await page.keyboard.press('End')
+  const last = page.getByTestId('plugin-runs-on-key-calendar-option-home-pc')
+  await expect(last).toBeFocused()
+  expect(await inView(last)).toBe(true)
+  await expect(menu).not.toHaveAttribute('data-more', 'true')
+  await page.keyboard.press('Home')
+  const first = page.getByTestId('plugin-runs-on-key-calendar-option-automatic')
+  await expect(first).toBeFocused()
+  expect(await inView(first)).toBe(true)
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown')
+  expect(await inView(page.locator(':focus'))).toBe(true)
+  // A press on a row cut by the menu's foot does not scroll the menu (menu-press-focus.ts).
+  await page.keyboard.press('Home')
+  const top = await menu.evaluate((el) => el.scrollTop)
+  const cut = await menu.evaluate((el) => {
+    const box = el.getBoundingClientRect()
+    const rows = [...el.querySelectorAll<HTMLElement>('[role="option"]')]
+    const row = rows.find((r) => { const b = r.getBoundingClientRect(); return b.top < box.bottom - 4 && b.bottom > box.bottom })
+    return row?.dataset.testid ?? null
+  })
+  if (cut) {
+    const b = (await page.getByTestId(cut).boundingBox())!
+    const menuBox = (await menu.boundingBox())!
+    await page.mouse.move(b.x + 20, Math.min(b.y + 4, menuBox.y + menuBox.height - 3))
+    await page.mouse.down()
+    expect(await menu.evaluate((el) => el.scrollTop)).toBe(top)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+  } else {
+    await page.keyboard.press('Escape')
+  }
+  await page.screenshot({ path: path.join(SHOTS, 'many-menu-1280.png') })
+
+  // A long machine name: the caret stays in the key, after the words, at 1280 and at 390.
+  fake.view = STATES.longName()
+  await page.keyboard.press('Escape')
+  await reopen(page, 'calendar')
+  await expect(key).toHaveText('The Mac mini in the back office upstairs', { timeout: 30_000 })
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 })
+    await key.scrollIntoViewIfNeeded()
+    const fit = await key.evaluate((el) => {
+      const k = el.getBoundingClientRect()
+      const caret = el.querySelector('.btn-caret')!.getBoundingClientRect()
+      const label = el.querySelector('.btn-label')!.getBoundingClientRect()
+      return { inside: caret.right <= k.right + 0.5 && caret.left >= k.left, after: caret.left - label.right, onScreen: k.right <= window.innerWidth }
+    })
+    expect(fit.inside, `${width}: the caret is inside the key`).toBe(true)
+    expect(fit.after, `${width}: the caret is after the words`).toBeGreaterThanOrEqual(3.5)
+    expect(fit.onScreen, `${width}: the key is on the screen`).toBe(true)
+    await page.getByTestId('plugin-machine-calendar').screenshot({ path: path.join(SHOTS, `long-name-${width}.png`) })
+  }
 })
