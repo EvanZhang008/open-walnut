@@ -120,6 +120,27 @@ const foldTimers = new Map<string, ReturnType<typeof setTimeout>>()
 /** Whether a command of the owner's runs now (agent.ts says): a group never folds under one. */
 let busyOwner: (owner: string) => boolean = () => false
 export function setGroupBusy(fn: (owner: string) => boolean): void { busyOwner = fn }
+/** Whether a command of the owner's runs now, or the person watches its tab (agent-group-sweep.ts asks). */
+export const groupBusy = (owner: string): boolean => busyOwner(owner)
+/**
+ * When a task last took a step in its tabs (agent.ts after every command, and a tab's mark):
+ * storage.session, so the sweep (agent-group-sweep.ts) still knows after the background slept
+ * between alarms, and in memory, so a step that just ended counts before its write lands. Only the
+ * task's own steps: the person looking at the agent window or the Browser view never keeps a
+ * quiet group alive (they may close its tab by hand there, which is what the sweep heads off).
+ */
+export const GROUP_USED_KEY = 'agentGroupUsed'
+const stepAt = new Map<string, number>()
+export const lastTaskStep = (owner: string): number | undefined => stepAt.get(owner)
+export function noteTaskStep(api: GroupApi, owner: string): void {
+  const now = Date.now()
+  stepAt.set(owner, now)
+  void inGroupChain(async () => {
+    const used = ((await api.storage.session.get(GROUP_USED_KEY))[GROUP_USED_KEY] ?? {}) as Record<string, number>
+    if ((used[owner] ?? 0) >= now) return
+    await api.storage.session.set({ [GROUP_USED_KEY]: { ...used, [owner]: now } })
+  }, undefined)
+}
 
 /** An agent used the owner's tabs just now: its group folds FOLD_IDLE_MS after the last use. */
 export function noteGroupUse(api: GroupApi, owner: string): void {
@@ -182,4 +203,5 @@ export function _resetGroupsForTesting(): void {
   for (const t of foldTimers.values()) clearTimeout(t)
   foldTimers.clear()
   usedAt.clear()
+  stepAt.clear()
 }

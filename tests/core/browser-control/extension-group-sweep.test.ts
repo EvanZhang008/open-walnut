@@ -8,7 +8,10 @@
  *     it and stays open (tabs close on their own clocks, out of their group first: closeTab);
  *   - the clock survives a background that slept between alarms (storage.session);
  *   - closeTab ends only a Walnut group, never one of the person's;
- *   - a group with a held tab is never touched, and its clock starts again once one is held;
+ *   - a group with a held tab ends once its task has been quiet for QUIET_END_MS (none of its
+ *     commands running, none watched; only the task's own steps count, never the person looking),
+ *     never while busy; a handed tab goes back where it was, a refusal keeps its place; the task's
+ *     next step regroups only what the sweep took out;
  *   - a task group in the person's own window ends the same way;
  *   - the retired relay's orange `Walnut` groups are ungrouped at once, nothing closed;
  *   - a group the person made (any other title, or `Walnut` in another colour) is never touched;
@@ -47,7 +50,7 @@ const fake = {
   windows: { get: async (id: number) => ({ id, focused: fake.focused.has(id) }), onRemoved: ev() },
 }
 
-const { sweepGroups, SWEEP_GRACE_MS } = await import('../../../packages/browser-extension/src/agent-group-sweep')
+const { sweepGroups, SWEEP_GRACE_MS, QUIET_END_MS } = await import('../../../packages/browser-extension/src/agent-group-sweep')
 const { groupAgentTab, GROUP_COLOR } = await import('../../../packages/browser-extension/src/agent-groups')
 const { forgetAgentMade } = await import('../../../packages/browser-extension/src/agent-tidy')
 
@@ -56,7 +59,21 @@ const PERSON_WIN = 5
 let held = new Set<number>()
 
 const api = () => (globalThis as any).chrome
-const deps = () => ({ held: async (id: number) => held.has(id) })
+let owners = new Map<number, string>()
+let busy = new Set<string>()
+let restored: number[] = []
+let refusing: number[] = []
+let stepped = new Map<string, number>()
+const deps = () => ({
+  holder: async (id: number) => held.has(id) ? owners.get(id) ?? 'task:t' : undefined,
+  busy: (o: string) => busy.has(o),
+  lastStep: (o: string) => stepped.get(o),
+  restore: async (id: number) => {
+    if (refusing.includes(id)) return 'refused' as const
+    if (!restored.includes(id)) return 'none' as const
+    fake.tabs.get(id)!.groupId = -1; fake.log.push(`restore ${id}`); return 'restored' as const
+  },
+})
 const tab = (id: number, windowId: number, groupId: number, extra: Partial<T> = {}) => fake.tabs.set(id, { id, windowId, groupId, ...extra })
 const group = (id: number, windowId: number, title: string, color = GROUP_COLOR) => fake.groups.set(id, { id, windowId, title, color })
 
@@ -67,6 +84,11 @@ beforeEach(() => {
   fake.log = []
   fake.focused = new Set()
   held = new Set()
+  owners = new Map()
+  busy = new Set()
+  restored = []
+  refusing = []
+  stepped = new Map()
 })
 
 describe('task groups end once no agent holds them', () => {
@@ -101,22 +123,104 @@ describe('task groups end once no agent holds them', () => {
     expect(await sweepGroups(refusing, deps(), SWEEP_GRACE_MS)).toEqual({ ended: [100], ungrouped: [11], refused: [10] })
   })
 
-  it('a group with a held tab is never touched, and its clock starts again once a tab is held', async () => {
+  it('a group with a held tab waits for its task to be quiet, then ends: held is not forever', async () => {
+    group(100, AGENT_WIN, 'walnut-task')
+    tab(10, AGENT_WIN, 100); tab(11, AGENT_WIN, 100)
+    held = new Set([11]); owners = new Map([[11, 'task:a']])
+    const t0 = 1_000_000
+    fake.session.agentGroupUsed = { 'task:a': t0 }
+    expect((await sweepGroups(api(), deps(), t0 + QUIET_END_MS - 1)).ended).toEqual([])
+    // A step of the task's meanwhile (noteGroupUse) moves its clock.
+    fake.session.agentGroupUsed = { 'task:a': t0 + QUIET_END_MS - 1 }
+    expect((await sweepGroups(api(), deps(), t0 + QUIET_END_MS + 1)).ended).toEqual([])
+    expect(await sweepGroups(api(), deps(), t0 + 2 * QUIET_END_MS)).toEqual({ ended: [100], ungrouped: [10, 11], refused: [] })
+    expect([...fake.tabs.keys()]).toEqual([10, 11])
+  })
+
+  it('a held group never ends while its task runs a command or the person watches it', async () => {
     group(100, AGENT_WIN, 'walnut-task')
     tab(10, AGENT_WIN, 100)
-    tab(11, AGENT_WIN, 100)
-    held = new Set([11])
-    const t0 = 1_000_000
-    await sweepGroups(api(), deps(), t0)
-    expect((await sweepGroups(api(), deps(), t0 + 10 * SWEEP_GRACE_MS)).ended).toEqual([])
-    held = new Set()
-    await sweepGroups(api(), deps(), t0 + 11 * SWEEP_GRACE_MS)
-    held = new Set([10])
-    await sweepGroups(api(), deps(), t0 + 12 * SWEEP_GRACE_MS)
-    held = new Set()
-    // Free again from here: a whole grace before it ends.
-    expect((await sweepGroups(api(), deps(), t0 + 13 * SWEEP_GRACE_MS)).ended).toEqual([])
-    expect((await sweepGroups(api(), deps(), t0 + 14 * SWEEP_GRACE_MS)).ended).toEqual([100])
+    held = new Set([10]); owners = new Map([[10, 'task:a']]); busy = new Set(['task:a'])
+    fake.session.agentGroupUsed = { 'task:a': 0 }
+    expect((await sweepGroups(api(), deps(), 10 * QUIET_END_MS)).ended).toEqual([])
+  })
+
+  it('two tasks in one group: it ends only once both are quiet', async () => {
+    group(100, AGENT_WIN, 'walnut-task')
+    tab(10, AGENT_WIN, 100); tab(11, AGENT_WIN, 100)
+    held = new Set([10, 11]); owners = new Map([[10, 'task:a'], [11, 'task:b']])
+    fake.session.agentGroupUsed = { 'task:a': 0, 'task:b': QUIET_END_MS }
+    expect((await sweepGroups(api(), deps(), QUIET_END_MS + 1)).ended).toEqual([])
+    expect((await sweepGroups(api(), deps(), 2 * QUIET_END_MS)).ended).toEqual([100])
+  })
+
+  it('a task never seen used (a background that started after its last step) starts its clock at the sweep', async () => {
+    group(100, AGENT_WIN, 'walnut-task')
+    tab(10, AGENT_WIN, 100)
+    held = new Set([10]); owners = new Map([[10, 'task:a']])
+    expect((await sweepGroups(api(), deps(), 5_000)).ended).toEqual([])
+    expect(fake.session.agentGroupUsed).toEqual({ 'task:a': 5_000 })
+    expect((await sweepGroups(api(), deps(), 5_000 + QUIET_END_MS)).ended).toEqual([100])
+  })
+
+  it('a quiet held tab the person handed over goes back where it was, not only out of the group', async () => {
+    group(200, PERSON_WIN, 'walnut-task')
+    tab(20, PERSON_WIN, 200)
+    held = new Set([20]); owners = new Map([[20, 'task:a']]); restored = [20]
+    fake.session.agentGroupUsed = { 'task:a': 0 }
+    expect(await sweepGroups(api(), deps(), QUIET_END_MS)).toEqual({ ended: [200], ungrouped: [20], refused: [] })
+    expect(fake.log).toEqual(['restore 20'])
+  })
+
+  it('a step that just ended counts before its storage write lands (the in-memory clock)', async () => {
+    group(100, AGENT_WIN, 'walnut-task')
+    tab(10, AGENT_WIN, 100)
+    held = new Set([10]); owners = new Map([[10, 'task:a']])
+    fake.session.agentGroupUsed = { 'task:a': 0 }
+    stepped = new Map([['task:a', QUIET_END_MS]])
+    expect((await sweepGroups(api(), deps(), QUIET_END_MS + 1)).ended).toEqual([])
+  })
+
+  it('a refused restore keeps the handed tab in the group, its place kept for the next sweep', async () => {
+    group(200, PERSON_WIN, 'walnut-task')
+    tab(20, PERSON_WIN, 200)
+    held = new Set([20]); owners = new Map([[20, 'task:a']]); refusing = [20]
+    fake.session.agentGroupUsed = { 'task:a': 0 }
+    expect(await sweepGroups(api(), deps(), QUIET_END_MS)).toEqual({ ended: [200], ungrouped: [], refused: [20] })
+    expect(fake.tabs.get(20)!.groupId).toBe(200)
+  })
+
+  it('held agent-window tabs it takes out are listed for their next step; handed ones and relay ones are not', async () => {
+    group(100, AGENT_WIN, 'walnut-task'); group(200, PERSON_WIN, 'walnut-other'); group(300, AGENT_WIN, 'Walnut')
+    tab(10, AGENT_WIN, 100); tab(20, PERSON_WIN, 200); tab(30, AGENT_WIN, 300)
+    held = new Set([10, 20]); owners = new Map([[10, 'task:a'], [20, 'task:b']]); restored = [20]
+    fake.session.agentGroupUsed = { 'task:a': 0, 'task:b': 0 }
+    await sweepGroups(api(), deps(), QUIET_END_MS)
+    expect(fake.session.agentGroupQuiet).toEqual({ 10: 'task:a' })
+  })
+
+  it('the clock it starts for an unseen task never overwrites a step written meanwhile', async () => {
+    group(100, AGENT_WIN, 'walnut-task')
+    tab(10, AGENT_WIN, 100)
+    held = new Set([10]); owners = new Map([[10, 'task:a']])
+    const a = api()
+    let first = true
+    const racing = { ...a, storage: { session: { ...a.storage.session, get: async (k: string) => {
+      if (k === 'agentGroupUsed' && first) { first = false; fake.session.agentGroupUsed = { 'task:a': 4_000 }; return {} }
+      return a.storage.session.get(k)
+    } } } }
+    await sweepGroups(racing, deps(), 5_000)
+    expect(fake.session.agentGroupUsed).toEqual({ 'task:a': 4_000 })
+  })
+
+  it('a group with no held tab still waits its grace: a held one becoming free starts the clock', async () => {
+    group(100, AGENT_WIN, 'walnut-task')
+    tab(10, AGENT_WIN, 100)
+    held = new Set([10]); fake.session.agentGroupUsed = { 'task:t': 0 }; busy = new Set(['task:t'])
+    await sweepGroups(api(), deps(), 0)
+    held = new Set(); busy = new Set()
+    expect((await sweepGroups(api(), deps(), 1_000)).ended).toEqual([])
+    expect((await sweepGroups(api(), deps(), 1_000 + SWEEP_GRACE_MS)).ended).toEqual([100])
   })
 
   it('a task group in the person\'s own window ends the same way: ungrouped, never closed', async () => {
@@ -177,6 +281,36 @@ describe('grouping an agent\'s tab', () => {
     expect(grouped).toBe(0)
     await groupAgentTab(gapi, 61, 'task:t1', 'ios share', AGENT_WIN, async () => true)
     expect(grouped).toBe(1)
+  })
+})
+
+describe('a task working again after its group ended', () => {
+  it('its next step puts a tab the sweep took out back in its group, once; a tab the person dragged out stays out', async () => {
+    const { regroupQuietTab } = await import('../../../packages/browser-extension/src/agent-group-sweep')
+    tab(62, AGENT_WIN, -1); tab(63, AGENT_WIN, -1)
+    fake.session.agentTabs = { 62: { owner: 'task:t1', who: 'ios share', grant: 'g1' }, 63: { owner: 'task:t1', who: 'ios share', grant: 'g2' } }
+    fake.session.agentGroupQuiet = { 62: 'task:t1' }
+    const a = api()
+    const grouped: number[] = []
+    a.tabs.group = async (o: { tabIds: number[] }) => { grouped.push(...o.tabIds); for (const id of o.tabIds) fake.tabs.get(id)!.groupId = 900; return 900 }
+    a.tabGroups.update = async () => undefined
+    await regroupQuietTab(62); await regroupQuietTab(63); await regroupQuietTab(62)
+    expect(grouped).toEqual([62])
+    expect(fake.session.agentGroupQuiet).toEqual({})
+    delete a.tabs.group; delete a.tabGroups.update
+  })
+})
+
+describe('the step clock', () => {
+  it('a task step writes it; the person looking at the group (a fold that waits) never does', async () => {
+    const g = await import('../../../packages/browser-extension/src/agent-groups')
+    g.noteGroupUse(api(), 'task:look')
+    g.noteTaskStep(api(), 'task:step')
+    await g.inGroupChain(async () => undefined, undefined)
+    expect(Object.keys((fake.session.agentGroupUsed ?? {}) as object)).toEqual(['task:step'])
+    expect(g.lastTaskStep('task:step')).toBeTypeOf('number')
+    expect(g.lastTaskStep('task:look')).toBeUndefined()
+    g._resetGroupsForTesting()
   })
 })
 

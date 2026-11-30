@@ -41,9 +41,9 @@ import { reveal } from './agent-reveal'
 import { openGrant, watchGrantClose } from './grant-open'
 import { NET_OPS, netAct, startRecording, stopRecording } from './agent-net'
 import { watchMedia } from './agent-media'
-import { noteGroupUse, setGroupBusy, type GroupApi } from './agent-groups'
+import { noteGroupUse, noteTaskStep, setGroupBusy, type GroupApi } from './agent-groups'
 import { forgetAgentMade, noteAgentMade, tidyLeftovers } from './agent-tidy'
-import { sweepTaskGroups } from './agent-group-sweep'
+import { regroupQuietTab, sweepTaskGroups } from './agent-group-sweep'
 import { restoreLeftPersonTabs } from './agent-groups-person'
 import { keptReady, startKeep } from './agent-keep'
 import { refuseWhileDialog } from './agent-dialog'
@@ -434,6 +434,9 @@ async function run(c: WireCommand): Promise<void> {
         const n = (ownerRuns.get(groupOwner) ?? 1) - 1
         if (n > 0) ownerRuns.set(groupOwner, n); else ownerRuns.delete(groupOwner)
         noteGroupUse(ext as unknown as GroupApi, groupOwner)
+        noteTaskStep(ext as unknown as GroupApi, groupOwner)
+        // Its group again, if the sweep ended it while the task was quiet.
+        if (typeof c.args.tab === 'number') void regroupQuietTab(c.args.tab).catch(() => undefined)
       }
     }
   } catch (err) {

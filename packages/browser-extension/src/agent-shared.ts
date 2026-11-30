@@ -3,7 +3,7 @@
  * agent-downloads.ts and agent-trusted.ts do their parts): the agent tabs and who holds each,
  * the checks every page goes through, and reaching a frame's script.
  */
-import { groupAgentTab, noteGroupUse, type GroupApi } from './agent-groups'
+import { groupAgentTab, noteGroupUse, noteTaskStep, type GroupApi } from './agent-groups'
 import { groupPersonTab, restorePersonTab } from './agent-groups-person'
 import { ext, type Tab } from './ext'
 import { siteKey } from '../../../src/core/vault/url-match'
@@ -229,12 +229,27 @@ export async function mark(tabId: number, on: boolean, who?: string, mode?: 'dri
   const driving = mode === 'driving' || typeof rec?.driving === 'number'
   await toPage(tabId, { type: 'agent-mark', on, ...(who ? { who } : {}), ...(driving ? { mode: 'driving' } : {}) }, 4000)
   // Grouped, then folded once the agent is quiet (a new group opens unfolded: review 2026-11-08).
-  if (rec && !personsTab(rec)) void groupAgentTab(ext as unknown as GroupApi, tabId, rec.owner, rec.who, await agentWindowId(), async () => (await agentTabs.get(tabId))?.grant === rec.grant).then(() => noteGroupUse(ext as unknown as GroupApi, rec.owner))
+  if (rec && !personsTab(rec)) void groupHeldTab(tabId, rec)
+  // Every new holding starts the task's step clock (a hand-over too), so the sweep never ends a
+  // group a stale clock calls quiet before the agent's first step (agent-group-sweep.ts).
+  else if (rec) noteTaskStep(ext as unknown as GroupApi, rec.owner)
   // A hand-over, outside the agent window (groupPersonTab leaves that one alone): the task's group
   // of the person's window, once for this holding (recorded with its grant before it is grouped).
   if (rec?.handed && rec.grant && rec.grouped !== rec.grant && await firstGrouping(tabId, rec.grant)) {
     void groupPersonTab(ext as unknown as GroupApi, tabId, rec.owner, rec.who, async () => (await agentTabs.get(tabId))?.grant === rec.grant)
   }
+}
+
+/**
+ * An agent's tab of the agent window, into its task's group: at its mark, and once more after the
+ * sweep ended its group while the task was quiet (agent-group-sweep.ts regroupQuietTab).
+ */
+export async function groupHeldTab(tabId: number, held?: AgentTab): Promise<void> {
+  const rec = held ?? await agentTabs.get(tabId)
+  if (!rec || personsTab(rec)) return
+  await groupAgentTab(ext as unknown as GroupApi, tabId, rec.owner, rec.who, await agentWindowId(), async () => (await agentTabs.get(tabId))?.grant === rec.grant)
+  noteGroupUse(ext as unknown as GroupApi, rec.owner)
+  noteTaskStep(ext as unknown as GroupApi, rec.owner)
 }
 
 /** Records that this holding's tab is grouped now: true for the one mark that recorded it (a second at once finds it done). */

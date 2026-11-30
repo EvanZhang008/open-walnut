@@ -102,6 +102,26 @@ export function restorePersonTab(api: GroupApi, tabId: number, retry = true): Pr
   return inGroupChain(() => restoreNow(api, tabId, retry), undefined)
 }
 
+/**
+ * The same, for a caller already in the line of group changes (the sweep): `none` when the tab
+ * has no place of the person's to go back to, `refused` when Chrome refused for now (the place is
+ * kept for the next try).
+ */
+export async function restorePersonTabNow(api: GroupApi, tabId: number): Promise<'restored' | 'none' | 'refused'> {
+  const b = (await readPlaces(api))[String(tabId)]
+  if (!b) return 'none'
+  const tab = await api.tabs.get(tabId).catch(() => null)
+  if (!tab || tab.groupId !== b.ours) { await forgetPlace(api, tabId); return 'none' }
+  try {
+    await api.tabs.ungroup?.(tabId)
+  } catch {
+    return 'refused'
+  }
+  await forgetPlace(api, tabId)
+  if (tab.windowId === b.windowId) await putBack(api, tabId, b, b.windowId, false)
+  return 'restored'
+}
+
 const forgetPlace = async (api: GroupApi, tabId: number) => {
   const now = await readPlaces(api)
   if (!(String(tabId) in now)) return

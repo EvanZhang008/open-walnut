@@ -14,17 +14,26 @@
  *     agent holds after LEFT_MS (agent-tidy.ts), each out of its group first (tab-close.ts). This
  *     sweep ends the groups those leave behind (a browser restart, an extension reload, a window
  *     given up, a tab the person took), and never closes a tab itself.
+ *   - a `walnut-<task>` group whose tabs are still held but quiet: no step of any of their tasks for
+ *     QUIET_END_MS, none running now and none watched (2026-11-30: a sign-in tab handed to the
+ *     person sat held in its group for an hour and was closed there, so Chrome kept the group). It
+ *     ends the same way; a tab the person handed over from a window of theirs goes back where it
+ *     was (agent-groups-person.ts). The task's next step in a tab the sweep took out puts it back
+ *     in its group (regroupQuietTab); a tab the person dragged out stays where they put it.
  *   - `Walnut` in orange: the groups of the browser relay retired on 2026-11-17. Ungrouped only:
  *     the relay put the person's own tabs in them too, so none is closed.
  * Never a group the person made: only these two titles.
  */
 import { ext, type Tab } from './ext'
-import { inGroupChain, isRelayGroup, isTaskGroup } from './agent-groups'
-import { agentTabs } from './agent-shared'
+import { groupBusy, inGroupChain, isRelayGroup, isTaskGroup, lastTaskStep, type GroupApi } from './agent-groups'
+import { restorePersonTabNow } from './agent-groups-person'
+import { agentTabs, groupHeldTab } from './agent-shared'
 import { keptReady } from './agent-keep'
 
 /** A group with no held tab this long ends (long enough for a reload to bring its holdings back). */
 export const SWEEP_GRACE_MS = 2 * 60_000
+/** A group whose held tabs no agent used this long ends too (a task waiting on the person, a stalled one). */
+export const QUIET_END_MS = 2 * 60_000
 /** When each open task group was first seen with no held tab: storage.session, so a background that slept between alarms keeps the clock. */
 const FREE_KEY = 'agentGroupFree'
 
@@ -42,8 +51,14 @@ export interface SweepApi {
 }
 
 export interface SweepDeps {
-  /** Whether an agent holds the tab now. */
-  held: (tabId: number) => Promise<boolean>
+  /** The task that holds the tab now, if any. */
+  holder: (tabId: number) => Promise<string | undefined>
+  /** Whether a command of the task runs now, or the person watches its tab. */
+  busy: (owner: string) => boolean
+  /** When the task last took a step, as this background saw it (a step whose write has not landed yet). */
+  lastStep: (owner: string) => number | undefined
+  /** A tab the person handed over: back where it was; `none`: it has no such place (only ungrouped). */
+  restore: (tabId: number) => Promise<'restored' | 'none' | 'refused'>
 }
 
 export interface SweepResult { ended: number[]; ungrouped: number[]; refused: number[] }
@@ -54,21 +69,56 @@ export async function sweepGroups(api: SweepApi, deps: SweepDeps, now = Date.now
   const groups = await api.tabGroups.query({}).catch(() => [] as Group[])
   const kept = ((await api.storage.session.get(FREE_KEY).catch(() => ({} as Record<string, unknown>)))[FREE_KEY] ?? {}) as Record<string, number>
   const free: Record<string, number> = {}
+  const used = ((await api.storage.session.get('agentGroupUsed').catch(() => ({} as Record<string, unknown>))).agentGroupUsed ?? {}) as Record<string, number>
+  // Written by noteGroupUse (agent-groups.ts GROUP_USED_KEY) after every step of a task's.
+  let usedChanged = false
+  const quietOut: Record<string, string> = {}
   for (const g of groups) {
     const relay = isRelayGroup(g)
     if (!relay && !isTaskGroup(g)) continue
     const members = (await api.tabs.query({ groupId: g.id }).catch(() => [] as GTab[])).filter((t) => t.id !== undefined && t.groupId === g.id)
     if (!members.length) continue
     if (!relay) {
-      let anyHeld = false
-      for (const t of members) if (await deps.held(t.id!)) { anyHeld = true; break }
-      if (anyHeld) continue
-      const since = kept[String(g.id)] ?? now
-      if (now - since < SWEEP_GRACE_MS) { free[String(g.id)] = since; continue }
+      const owners = new Set<string>()
+      for (const t of members) { const o = await deps.holder(t.id!); if (o) owners.add(o) }
+      if (owners.size) {
+        // Held: it ends only once every task holding it has been quiet for QUIET_END_MS.
+        let quiet = true
+        for (const o of owners) {
+          if (deps.busy(o)) { quiet = false; continue }
+          // Never seen used (a background that started after the last step): its clock starts now.
+          const seen = [used[o], deps.lastStep(o)].filter((x): x is number => typeof x === 'number')
+          if (!seen.length) { used[o] = now; usedChanged = true; quiet = false; continue }
+          const step = Math.max(...seen)
+          if (now - step < QUIET_END_MS) quiet = false
+        }
+        if (!quiet) continue
+      } else {
+        const since = kept[String(g.id)] ?? now
+        if (now - since < SWEEP_GRACE_MS) { free[String(g.id)] = since; continue }
+      }
     }
     out.ended.push(g.id)
     // One tab at a time: one refusal (the person dragging a tab) never keeps the others in it.
-    for (const t of members) (await api.tabs.ungroup(t.id!).then(() => true, () => false) ? out.ungrouped : out.refused).push(t.id!)
+    for (const t of members) {
+      const back = relay ? 'none' : await deps.restore(t.id!).catch(() => 'none' as const)
+      if (back === 'refused') { out.refused.push(t.id!); continue }
+      const ok = back === 'restored' || await api.tabs.ungroup(t.id!).then(() => true, () => false)
+      ;(ok ? out.ungrouped : out.refused).push(t.id!)
+      // A held tab of the agent window the sweep took out: the task's next step puts it back (regroupQuietTab).
+      if (ok && !relay && back === 'none') { const o = await deps.holder(t.id!); if (o) quietOut[String(t.id)] = o }
+    }
+  }
+  if (usedChanged) {
+    // Merged with what is there now: a step's write (noteTaskStep) is never lost to this one.
+    const fresh = ((await api.storage.session.get('agentGroupUsed').catch(() => ({} as Record<string, unknown>))).agentGroupUsed ?? {}) as Record<string, number>
+    const merged = { ...fresh }
+    for (const [o, at] of Object.entries(used)) if (!(o in fresh)) merged[o] = at
+    await api.storage.session.set({ agentGroupUsed: merged }).catch(() => undefined)
+  }
+  if (Object.keys(quietOut).length) {
+    const was = ((await api.storage.session.get('agentGroupQuiet').catch(() => ({} as Record<string, unknown>))).agentGroupQuiet ?? {}) as Record<string, string>
+    await api.storage.session.set({ agentGroupQuiet: { ...was, ...quietOut } }).catch(() => undefined)
   }
   // Only the groups still waiting keep a clock: one that ended, closed or was held again is forgotten.
   await api.storage.session.set({ [FREE_KEY]: free }).catch(() => undefined)
@@ -78,5 +128,31 @@ export async function sweepGroups(api: SweepApi, deps: SweepDeps, now = Date.now
 /** One sweep of this browser (the agent alarm, and the background's start), in the line of group changes. */
 export async function sweepTaskGroups(now = Date.now()): Promise<SweepResult> {
   await keptReady()
-  return inGroupChain(() => sweepGroups(ext as unknown as SweepApi, { held: async (tabId) => !!(await agentTabs.get(tabId)) }, now), { ended: [], ungrouped: [], refused: [] })
+  const deps: SweepDeps = {
+    holder: async (tabId) => (await agentTabs.get(tabId))?.owner,
+    busy: groupBusy,
+    lastStep: lastTaskStep,
+    restore: (tabId) => restorePersonTabNow(ext as unknown as GroupApi, tabId),
+  }
+  return inGroupChain(() => sweepGroups(ext as unknown as SweepApi, deps, now), { ended: [], ungrouped: [], refused: [] })
+}
+
+
+/**
+ * After a step in a tab the sweep took out of its group while its task was quiet: back in its
+ * group (once; a tab the person dragged out was never in the list, so it stays where they put it).
+ */
+export async function regroupQuietTab(tabId: number): Promise<void> {
+  const k = String(tabId)
+  // In the line of group changes, so a sweep's write of the list (it runs there) never brings an entry back.
+  const owner = await inGroupChain(async () => {
+    const was = ((await ext.storage.session.get('agentGroupQuiet').catch(() => ({} as Record<string, unknown>))).agentGroupQuiet ?? {}) as Record<string, string>
+    if (!(k in was)) return undefined
+    const { [k]: o, ...rest } = was
+    await ext.storage.session.set({ agentGroupQuiet: rest })
+    return o
+  }, undefined)
+  if (owner === undefined) return
+  const rec = await agentTabs.get(tabId)
+  if (rec?.owner === owner) await groupHeldTab(tabId, rec)
 }
