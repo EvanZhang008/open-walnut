@@ -4535,7 +4535,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ sessionId, viewPlace, 
         )}
         <ThreadToastBridge apiRef={threads.toastRef} />
         {/* Full screen on a desktop window: its side edges drag it wider or narrower, with or without a split open (a phone-width window keeps its own width). */}
-        {shownFullscreen && !phoneWidth && !(phoneLayer || phoneHostSlot) && <SheetWidthEdges panelRef={panelRef} holdMargin={!splitOpen && !reader.shown && !treeGrid} />}
+        {shownFullscreen && !phoneWidth && !(phoneLayer || phoneHostSlot) && <SheetWidthEdges panelRef={panelRef} holdMargin={!splitOpen && !reader.shown && !treeGrid} wide={activeView === 'app'} />}
       </div>
       </ThreadToastProvider>
     </SessionPanelErrorBoundary>

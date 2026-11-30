@@ -40,6 +40,12 @@
 html body .open-walnut-fullscreen.session-panel[data-sheet-width] {
   --fullscreen-side: var(--sheet-drag-side);
 }
+/* An App open beside the chat (Drawing: data-sheet-wide) takes the whole page area by default,
+   less the backdrop's gutter, which still leaves full screen on a click (the user: "the drawing
+   default 100% or 99% so drawing really need a lot of sc pae"); a drag gives it a width of its own. */
+html body .open-walnut-fullscreen.session-panel[data-sheet-wide]:not([data-sheet-width]) {
+  --fullscreen-side: var(--fullscreen-gutter);
+}
 /* The chat's margin at a dragged width is the one it had at the default width (the user:
    "this margin stays the same"), read when the drag began (--sheet-chat-margin); a history
    that names more room on its left (--history-left) keeps it. At the default width nothing

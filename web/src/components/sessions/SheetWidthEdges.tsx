@@ -13,24 +13,30 @@ import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 
 import { useDragGesture } from '@/hooks/useDragGesture';
 import '@/styles/sheet-width.css';
 
+/**
+ * The width kept for the next full screen, one per kind of sheet: the chat (alone or with a
+ * view beside it), and an App open beside the chat (Drawing), whose default is the whole page area
+ * (the user, 2026-11-30: "the drawing default 100% or 99% so drawing really need a lot of sc pae").
+ */
 const KEY = 'walnut:session-sheet-width';
+const APP_KEY = 'walnut:session-sheet-width:app';
 /** The narrowest a dragged sheet gets, and the room it leaves the window on each side. */
 export const SHEET_MIN_WIDTH = 640;
 export const SHEET_WINDOW_GAP = 12;
 /** One arrow-key step on a focused edge. */
 const KEY_STEP = 32;
 
-function stored(): number | null {
+function stored(key: string): number | null {
   try {
-    const n = Number(localStorage.getItem(KEY));
+    const n = Number(localStorage.getItem(key));
     return Number.isFinite(n) && n >= SHEET_MIN_WIDTH ? n : null;
   } catch { return null; }
 }
 
-function keep(width: number | null): void {
+function keep(key: string, width: number | null): void {
   try {
-    if (width === null) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, String(Math.round(width)));
+    if (width === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, String(Math.round(width)));
   } catch { /* private browsing: kept for this sheet only */ }
 }
 
@@ -109,10 +115,11 @@ function rangeOf(panel: HTMLElement): Range {
   };
 }
 
-function Edge({ side, panelRef, range }: {
+function Edge({ side, panelRef, range, widthKey }: {
   side: 'left' | 'right';
   panelRef: RefObject<HTMLElement | null>;
   range: Range | null;
+  widthKey: string;
 }) {
   const start = useRef(0);
   const before = useRef<number | null>(null);
@@ -141,11 +148,11 @@ function Edge({ side, panelRef, range }: {
         apply(panel, before.current);
         return;
       }
-      keep(now.current);
+      keep(widthKey, now.current);
     },
   });
   const reset = () => {
-    keep(null);
+    keep(widthKey, null);
     if (panelRef.current) apply(panelRef.current, null);
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -158,7 +165,7 @@ function Edge({ side, panelRef, range }: {
     e.preventDefault();
     const to = clamp(panel, widthOf(panel) + (e.key === outward ? 2 * KEY_STEP : -2 * KEY_STEP));
     apply(panel, to);
-    keep(to);
+    keep(widthKey, to);
   };
   return (
     <div
@@ -186,9 +193,11 @@ function Edge({ side, panelRef, range }: {
  * "I said there shoudl be adjsut drag for the full scnen but why not?"); it sets the panel's
  * width while it is shown. `holdMargin`: the chat alone fills the sheet, so its margin stays the
  * default one at any width (sheet-width.css, data-sheet-margin); a split or Tree Mode's panes
- * keep their own.
+ * keep their own. `wide`: an App is open beside the chat (Drawing): its sheet takes the whole page
+ * area (sheet-width.css, data-sheet-wide) until the user drags it, and keeps a width of its own.
  */
-export function SheetWidthEdges({ panelRef, holdMargin }: { panelRef: RefObject<HTMLElement | null>; holdMargin: boolean }) {
+export function SheetWidthEdges({ panelRef, holdMargin, wide }: { panelRef: RefObject<HTMLElement | null>; holdMargin: boolean; wide: boolean }) {
+  const widthKey = wide ? APP_KEY : KEY;
   const [range, setRange] = useState<Range | null>(null);
   useEffect(() => {
     const panel = panelRef.current;
@@ -199,7 +208,8 @@ export function SheetWidthEdges({ panelRef, holdMargin }: { panelRef: RefObject<
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel) return;
-    apply(panel, stored());
+    panel.toggleAttribute('data-sheet-wide', wide);
+    apply(panel, stored(widthKey));
     // The sheet's size is the one source: a drag, a key, a window resize, the review column.
     const measure = () => setRange((r) => {
       const n = rangeOf(panel);
@@ -209,12 +219,12 @@ export function SheetWidthEdges({ panelRef, holdMargin }: { panelRef: RefObject<
     const ro = new ResizeObserver(measure);
     ro.observe(panel);
     window.addEventListener('resize', measure);
-    return () => { ro.disconnect(); window.removeEventListener('resize', measure); apply(panel, null); };
-  }, [panelRef]);
+    return () => { ro.disconnect(); window.removeEventListener('resize', measure); apply(panel, null); panel.removeAttribute('data-sheet-wide'); };
+  }, [panelRef, wide, widthKey]);
   return (
     <>
-      <Edge side="left" panelRef={panelRef} range={range} />
-      <Edge side="right" panelRef={panelRef} range={range} />
+      <Edge side="left" panelRef={panelRef} range={range} widthKey={widthKey} />
+      <Edge side="right" panelRef={panelRef} range={range} widthKey={widthKey} />
     </>
   );
 }

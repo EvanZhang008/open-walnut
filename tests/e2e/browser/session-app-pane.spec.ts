@@ -168,3 +168,52 @@ test('a pane that throws stays in its box, closes, and reopens fresh; navigate o
   await expect.poll(() => new URL(page.url()).pathname).toBe(SKETCH_PATH)
   await expect(page.getByTestId('pane-fixture-sketch-page')).toBeVisible({ timeout: 30_000 })
 })
+
+test('in full screen an App beside the chat takes the whole page area by default and keeps a width of its own', async ({ page }) => {
+  // 2026-11-30, the user, on full screen with Drawing open: "the drawing default 100% or 99% so
+  // drawing really need a lot of sc pae". components/sessions/SheetWidthEdges.tsx.
+  await page.setViewportSize({ width: 2560, height: 1400 })
+  const { panel } = await openSession(page)
+  await page.evaluate(() => { localStorage.removeItem('walnut:session-sheet-width'); localStorage.removeItem('walnut:session-sheet-width:app') })
+  await panel.getByRole('button', { name: 'Expand session to full screen' }).click()
+  const sheet = page.locator('.session-panel.open-walnut-fullscreen[data-session-id="pw-home-session"]')
+  await expect(sheet).toBeVisible()
+  const geo = () => sheet.evaluate((p) => {
+    const r = p.getBoundingClientRect()
+    return { left: r.left, right: r.right, width: r.width, view: window.innerWidth, area: window.innerWidth - parseFloat(getComputedStyle(p).getPropertyValue('--fullscreen-left') || '0') }
+  })
+  const chat = await geo()
+  const row = (await openViewsMenu(sheet)).getByTestId('session-menu-apps')
+  await expect(row).toHaveText(/Apps/, { timeout: 60_000 })
+  await row.click()
+  await expect(pane(page)).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(300)
+  const app = await geo()
+  expect(app.width, 'the App opens the sheet to the page area, less the gutter').toBeGreaterThan(app.area - 2 * 12 - 2)
+  expect(app.view - app.right, 'the backdrop strip stays on the right').toBeGreaterThanOrEqual(11)
+  expect(app.width).toBeGreaterThan(chat.width + 200)
+  // A drag gives the App sheet its own width; the chat's is untouched.
+  const right = sheet.getByTestId('sheet-width-edge-right')
+  const b = (await right.boundingBox())!
+  await page.mouse.move(b.x + b.width / 2, b.y + 300)
+  await page.mouse.down()
+  await page.mouse.move(b.x + b.width / 2 - 150, b.y + 300, { steps: 8 })
+  await page.mouse.up()
+  await page.waitForTimeout(200)
+  const dragged = await geo()
+  expect(dragged.width, 'dragging the edge in narrows the App sheet').toBeLessThan(app.width - 200)
+  expect(await page.evaluate(() => localStorage.getItem('walnut:session-sheet-width'))).toBeNull()
+  // Back to the chat alone: its own default width.
+  await page.getByTestId('session-app-chip').click()
+  await expect(pane(page)).toHaveCount(0)
+  await page.waitForTimeout(200)
+  expect(Math.abs((await geo()).width - chat.width), 'the chat keeps its own width').toBeLessThanOrEqual(1)
+  // The App again: the width it was dragged to; a double-click puts back the whole area.
+  await page.getByTestId('session-app-chip').click()
+  await expect(pane(page)).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(200)
+  expect(Math.abs((await geo()).width - dragged.width), 'the App sheet keeps its dragged width').toBeLessThanOrEqual(1)
+  await sheet.getByTestId('sheet-width-edge-left').dblclick()
+  await page.waitForTimeout(200)
+  expect(Math.abs((await geo()).width - app.width), 'a double-click puts back the whole page area').toBeLessThanOrEqual(1)
+})
