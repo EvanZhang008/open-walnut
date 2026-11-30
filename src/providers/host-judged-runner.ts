@@ -367,6 +367,7 @@ const ASYNC_LOOKUPS: Record<string, 'native' | 'acp'> = { getOrAttachLiveSession
 /** Answered from the mirrored state (the rest of Table B goes through findSessionByClaudeId). */
 const MIRRORED: Record<string, (p: RemoteJudgedSession, args: unknown[]) => unknown> = {
   isTurnRunning: (p) => p.turnRunning || p.activity === 'processing',
+  onlyBackgroundRuns: (p) => p.onlyBackgroundRuns(),
   deliveryWait: (p) => p.deliveryWait,
 }
 /** Forwarded to the host's runner, its answer awaited. */

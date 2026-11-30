@@ -103,6 +103,15 @@ export class RemoteJudgedSession {
     if (payload) bus.emit(EventNames.SESSION_BACKGROUND_TASKS, payload as never, ['main-ai', 'web-ui'], { source: 'light-subagents' })
   }
   hasActiveBackgroundWork(): boolean { return (this.state.outliving ?? []).includes('background') }
+  /**
+   * Its host's ledger says the CLI's turn is over while background work runs on
+   * (ClaudeCodeSession.onlyBackgroundRuns). Never from a ledger the link no longer vouches for.
+   */
+  onlyBackgroundRuns(): boolean {
+    if (this.liveUnknown) return false
+    const bg = this.state.backgroundTasks as { foregroundActive?: unknown; inFlight?: unknown } | null | undefined
+    return bg?.foregroundActive === false && ((typeof bg.inFlight === 'number' && bg.inFlight > 0) || this.hasActiveBackgroundWork())
+  }
   hasPendingBackgroundTasks(): boolean { return false }
   /** A callback cannot cross to the host: callers on the leader use bashCallMatchingOp. */
   bashCallMatching(): string | undefined { return undefined }

@@ -1908,6 +1908,16 @@ export class ClaudeCodeSession {
     return this._runningBgCount() > 0
   }
 
+  /**
+   * The CLI's own turn is over and only background work it started keeps this session Running
+   * (a background command, subagent or workflow whose end the runner waits for before it settles
+   * the session): the CLI waits for input and takes a line as a new turn. The panel shows this
+   * as background work, not as a turn (SessionWorkingIndicator's foregroundActive === false).
+   */
+  onlyBackgroundRuns(): boolean {
+    return this._foregroundActive === false && (this._runningBgCount() > 0 || this._detachedBgCount() > 0)
+  }
+
   /** Work this session started that runs on after its turn, by source (core/sessions/outliving-work.ts):
    *  a detached background command or subagent still in flight, its agent team, an armed
    *  ScheduleWakeup, an armed /loop. Turn-over gating ignores it on purpose, but the session is on
@@ -4797,6 +4807,17 @@ export class ClaudeCodeSession {
       const isMidTurnInjection = this._processStatus === 'running'
         && (!this._turnResultEmitted || this._teamActive)
       if (isMidTurnInjection) {
+        // The CLI's own turn is over and only background work keeps the session Running: this
+        // line starts its next turn, so its foreground runs from the write, not from the CLI's
+        // first output. Read as background-only until then, a second line held for the turn's
+        // end went out into this one (sessions/queue-after-turn.ts, review of 2026-11-30).
+        if (this._foregroundActive === false) {
+          const gen = this._turnGen
+          this.setForegroundActive(true)
+          undoDispatch = () => {
+            if (this._transport === transport && this._turnGen === gen && this._foregroundActive === true) this._foregroundActive = false
+          }
+        }
         // Input after a held failure's own result starts the user's next turn: that
         // failure is no longer its verdict (daemon-fold clears it on the same line).
         // A failure already settled is never the verdict of what the user sends next.
@@ -4813,7 +4834,9 @@ export class ClaudeCodeSession {
             this._commandFailureHeld = false
           }
           this._settledCommandFailure = false
+          const undoForeground = undoDispatch
           undoDispatch = () => {
+            undoForeground?.()
             if (this._transport === transport && this._turnGen === gen && !this._settledCommandFailure && !this._commandFailureHeld) Object.assign(this, held)
           }
         }
@@ -14240,6 +14263,13 @@ export class SessionRunner {
   isTurnRunning(sessionId: string): boolean {
     if (this.activeProcessing.has(sessionId)) return true
     return this.findAcpSession(sessionId)?.activity === 'processing'
+  }
+
+  /** The session's CLI is between turns and only its background work runs (ClaudeCodeSession.onlyBackgroundRuns). */
+  onlyBackgroundRuns(sessionId: string): boolean {
+    // A host-judged session's proxy answers too (host-judged-runner.ts MIRRORED); any other object, no.
+    const s = this.findByClaudeId(sessionId) as { onlyBackgroundRuns?: () => boolean } | undefined
+    return typeof s?.onlyBackgroundRuns === 'function' ? s.onlyBackgroundRuns() : false
   }
 
   /** Find a live ACP session or lazily attach it from its durable record. */
