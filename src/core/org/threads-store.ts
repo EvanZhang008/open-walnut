@@ -515,22 +515,22 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   return thread;
 }
 
-/** `opts`: his words asking to combine them, and the session whose reply carries the merge (threads-model.ts MergeOptions). */
 /** A merge whose `when` found the file changed since its caller read it: nothing was written. */
 export class ThreadChangedError extends ThreadError {
   constructor(threadId: string) { super('thread_changed', 409, `Thread ${threadId} changed since it was read: nothing merged. Read it again (thread_get) and decide on what it holds now.`); this.name = 'ThreadChangedError'; }
 }
 
 /**
+ * `opts`: his words asking to combine them, and the session whose reply carries the merge (threads-model.ts MergeOptions).
  * `when`: read inside the lock before the merge; false leaves the file as it is and throws
  * ThreadChangedError (a merge decided on an earlier read, thread-for-now.ts).
  */
-export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'record'> & { when?: (cur: ThreadsFile) => boolean } = {}): Promise<OrgThread> {
+export async function mergeThread(taskId: string, fromId: string, intoId: string, by: ThreadWriter, opts: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'record' | 'carry'> & { when?: (cur: ThreadsFile) => boolean } = {}): Promise<OrgThread> {
   const at = new Date().toISOString();
   const lang = opts.userWords ? await letterLang() : undefined;
   const thread = await mutateThreads(taskId, (cur) => {
     if (opts.when && !opts.when(cur)) throw new ThreadChangedError(fromId);
-    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.record === false ? { record: false } : {}) });
+    const r = mergeThreads(cur, fromId, intoId, by, at, { ...(opts.userWords ? { userWords: opts.userWords } : {}), ...(opts.replyTurn ? { replyTurn: opts.replyTurn } : {}), ...(opts.record === false ? { record: false } : {}), ...(opts.carry ? { carry: true } : {}) });
     // His words asking to combine them, filed on a third thread, go under the one that keeps (carryHisWords).
     const file = opts.userWords ? carryHisWords(r.file, intoId, opts.userWords, by, at, lang, undefined, opts.replyTurn) : r.file;
     return { file, out: file.threads.find((t) => t.id === intoId) ?? r.thread };

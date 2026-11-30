@@ -28,8 +28,9 @@ import { experimentalEnabled } from '../experimental.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { firstSentence } from './ask-clarity.js';
 import { isQuestionThread } from './thread-question.js';
-import { shownToHim, snoozedNow } from './thread-view.js';
-import { ThreadError, threadIdNow, type OrgThread, type ThreadState } from './threads-model.js';
+import { cardView, shownToHim, snoozedNow } from './thread-view.js';
+import { mergeThreads, ThreadError, threadIdNow, type OrgThread, type ThreadsFile, type ThreadState } from './threads-model.js';
+import { oneMatterOn, withoutEarlier } from './thread-one-matter.js';
 import { MAX_PAIRS, cardText, isOpen, notItsWords, readNumbered, type AuditFinding, type RepeatCandidate } from './thread-audit-rules.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 import type { JudgedPair } from './thread-audit-store.js';
@@ -77,6 +78,34 @@ export function sightRefusal(from: OrgThread, into: OrgThread, now: number): Dup
   return null;
 }
 
+/**
+ * The merge loses nothing of his (experiment threads_one_matter): the moving card asks him nothing
+ * (no decision, no choices, no letter: cardRefusal holds those), every word of his there has its
+ * answer, and the merged card, with the moving card's summary carried (MergeOptions.carry), still
+ * shows him every summary and every unread answer either card showed. Then no second read is asked:
+ * the judge's `same` is enough, and thread_split takes a message back out. A merge that would cut a
+ * summary short, or read an unread answer as known, still asks the second read. Pure.
+ */
+export function losesNothing(from: OrgThread, into: OrgThread, now: number): boolean {
+  if (from.state === 'needs' || from.options?.length || notItsWords(from) || from.messages.some((m) => !m.answer)) return false;
+  const at = new Date(now).toISOString();
+  let merged: OrgThread;
+  try {
+    merged = mergeThreads({ taskId: '', threads: [from, into] } as unknown as ThreadsFile, from.id, into.id, 'agent', at, { carry: true }).thread;
+  } catch {
+    return false;
+  }
+  const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+  const shownNow = flat(merged.reply);
+  for (const t of [from, into]) {
+    const own = flat(withoutEarlier(t.reply ?? ''));
+    if (own && !shownNow.includes(own)) return false;
+  }
+  const unreadOf = (t: OrgThread) => cardView(t).unread.flatMap((x) => (x.answer ? [`${x.answer.at}\n${x.answer.text}`] : []));
+  const after = new Set(unreadOf(merged));
+  return [...unreadOf(from), ...unreadOf(into)].every((k) => after.has(k));
+}
+
 export const MERGE_READ_SYSTEM = 'You decide whether two cards a user reads can become one card without him losing anything. Answer one line per pair.';
 const MERGE_RULES = [
   'An assistant keeps cards for a user, one card per matter. A first reader judged each numbered pair below to be one matter told twice.',
@@ -101,6 +130,8 @@ const q = (s: string): string => JSON.stringify(s.length > 48 ? `${s.slice(0, 45
 /** What the note says for a read that gave no reason (the agent reads it, never the user: no title and no letter carries it). */
 const NO_FIRST_REASON = 'one subject';
 const NO_SECOND_REASON = 'nothing lost as one card';
+/** The second read's place in the note when the merge lost nothing by rule (losesNothing). */
+const LOSSLESS = 'not asked: nothing of his is lost as one card';
 const DETAIL_MAX = 160;
 const SPLIT_IDS_MAX = 3;
 
@@ -145,14 +176,18 @@ export async function mergeSamePairs(input: { task: Task; all: readonly Task[]; 
   const step: MergeStep = { merged: new Map(), held: new Map(), called: false, ms: 0 };
   if (!input.same.length || !(await autoMergeOn())) return step;
   const at = new Date(input.now).toISOString();
-  const mergeable = input.same.filter(({ c, f }) => {
-    const [from, into] = c.a.thread.id === f.thread.id ? [c.a.thread, c.b.thread] : [c.b.thread, c.a.thread];
-    const r = pairRefusal(c.a.thread, c.b.thread, input.now) ?? sightRefusal(from, into, input.now);
-    if (r) step.held.set(c.key, { code: r });
+  const sides = ({ c, f }: SamePair) => (c.a.thread.id === f.thread.id ? [c.a.thread, c.b.thread] : [c.b.thread, c.a.thread]) as [OrgThread, OrgThread];
+  const mergeable = input.same.filter((p) => {
+    const [from, into] = sides(p);
+    const r = pairRefusal(p.c.a.thread, p.c.b.thread, input.now) ?? sightRefusal(from, into, input.now);
+    if (r) step.held.set(p.c.key, { code: r });
     return !r;
   });
-  // The second read, on the pairs whose cards changed since it last read them (or never read).
-  const unread = mergeable.filter(({ c }) => input.judged[c.key]?.second?.sig !== input.sig(c)).slice(0, MAX_PAIRS);
+  // threads_one_matter: a merge that loses nothing of his needs no second read, and carries the moving card's summary.
+  const carry = await oneMatterOn();
+  const lossless = new Set(carry ? mergeable.filter((p) => losesNothing(...sides(p), input.now)).map((p) => p.c.key) : []);
+  // The second read, on the other pairs whose cards changed since it last read them (or never read).
+  const unread = mergeable.filter(({ c }) => !lossless.has(c.key) && input.judged[c.key]?.second?.sig !== input.sig(c)).slice(0, MAX_PAIRS);
   if (unread.length && input.canCall) {
     const r = await auditRead('merge', { system: MERGE_READ_SYSTEM, input: mergeReadInput(unread.map((p) => p.c), newMarker()), taskId: input.task.id });
     step.called = r.called;
@@ -165,15 +200,16 @@ export async function mergeSamePairs(input: { task: Task; all: readonly Task[]; 
   }
   for (const { c, f } of mergeable) {
     const second = input.judged[c.key]?.second;
-    if (!second || second.sig !== input.sig(c)) { step.held.set(c.key, { code: 'second_unread' }); continue; }
-    if (second.verdict === 'keep') { step.held.set(c.key, { code: 'second_keep', ...(second.reason ? { detail: second.reason } : {}) }); continue; }
+    const byRule = lossless.has(c.key);
+    if (!byRule && (!second || second.sig !== input.sig(c))) { step.held.set(c.key, { code: 'second_unread' }); continue; }
+    if (!byRule && second!.verdict === 'keep') { step.held.set(c.key, { code: 'second_keep', ...(second!.reason ? { detail: second!.reason } : {}) }); continue; }
     // A leader switch's stop: no more writes of this pass (lib/leader-clocks.ts).
     if (homeWritesStopped()) break;
     try {
-      const done = await mergePair(f, input.all, Date.now());
+      const done = await mergePair(f, input.all, Date.now(), { carry, byRule });
       if ('refused' in done) { step.held.set(c.key, { code: done.refused }); continue; }
       step.merged.set(c.key, done.into);
-      await tellMerged(f, { first: input.judged[c.key]?.reason ?? f.why, second: second.reason ?? '' }, done.messageIds, done.holder);
+      await tellMerged(f, { first: input.judged[c.key]?.reason ?? f.why, second: byRule ? LOSSLESS : second!.reason ?? '' }, done.messageIds, done.holder);
     } catch (err) {
       const code: DupReason = err instanceof ThreadError && err.code === 'no_thread' ? 'across_tasks' : 'refused';
       step.held.set(c.key, { code, detail: firstOf(err) });
@@ -185,7 +221,7 @@ export async function mergeSamePairs(input: { task: Task; all: readonly Task[]; 
 }
 
 /** One merge, on the threads as they are now: the kept thread's id, the task that holds it and the moved card's message ids; or why not. */
-async function mergePair(f: AuditFinding, all: readonly Task[], now: number): Promise<{ into: string; holder: string; messageIds: string[] } | { refused: DupReason }> {
+async function mergePair(f: AuditFinding, all: readonly Task[], now: number, how: { carry: boolean; byRule: boolean }): Promise<{ into: string; holder: string; messageIds: string[] } | { refused: DupReason }> {
   const store = await import('./threads-store.js');
   const from = f.thread;
   const into = f.other!;
@@ -196,16 +232,19 @@ async function mergePair(f: AuditFinding, all: readonly Task[], now: number): Pr
   // Read again: a card that changed since the pass read it is held to the rules as it is now.
   const r = pairRefusal(a, b, now) ?? sightRefusal(a, b, now);
   if (r) return { refused: r };
+  // Merged by rule with no second read: it must still lose nothing as the cards are now.
+  if (how.byRule && !losesNothing(a, b, now)) return { refused: 'second_unread' };
+  const opts = how.carry ? { carry: true } : {};
   const kept = { state: b.state, answered: a.messages.every((m) => !!m.answer) };
   let holder = into.taskId;
-  if (from.taskId === into.taskId) await store.mergeThread(from.taskId, from.id, into.id, 'agent');
+  if (from.taskId === into.taskId) await store.mergeThread(from.taskId, from.id, into.id, 'agent', opts);
   else {
     const fromTask = all.find((t) => t.id === from.taskId);
     if (!fromTask) throw new ThreadError('no_thread', 404, `The task ${from.taskId} of thread ${from.id} is gone.`);
     const { mergeAcrossTree } = await import('./thread-tree-merge.js');
-    const moved = await mergeAcrossTree({ from: fromTask, threadId: from.id, intoId: into.id, by: 'agent' });
+    const moved = await mergeAcrossTree({ from: fromTask, threadId: from.id, intoId: into.id, by: 'agent', opts });
     if (moved) holder = moved.on.task;
-    else await store.mergeThread(from.taskId, from.id, into.id, 'agent');
+    else await store.mergeThread(from.taskId, from.id, into.id, 'agent', opts);
   }
   await keepState(holder, into.id, kept);
   return { into: into.id, holder, messageIds: a.messages.map((m) => m.id) };

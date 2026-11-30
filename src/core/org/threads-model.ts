@@ -1662,6 +1662,12 @@ export interface MergeOptions {
   replyTurn?: ReplyTurn;
   /** False: the merged thread leaves no record (a thread made in the same write only to carry one message on). */
   record?: boolean;
+  /**
+   * Walnut's own merge with threads_one_matter on (thread-audit-merge.ts): the moving card's summary
+   * is carried onto the kept card, the newer of the two first and the other under it as an earlier
+   * note (thread-one-matter.ts withEarlier), so the merge takes no result out of his sight.
+   */
+  carry?: boolean;
 }
 
 /**
@@ -1735,7 +1741,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     // Its writer as recorded with it (none recorded stays unknown, never guessed).
     setReply(next, clip(carried.text, THREAD_REPLY_MAX), carried.by ?? null, carried.sid ? { sid: carried.sid, ...(carried.host ? { host: carried.host } : {}) } : undefined);
     next.replyAt = carried.at;
-  }
+  } else if (opts.carry) carrySummary(next, from, into);
   // It stays as a closed record pointing at the thread it went into (thread-merged-record.ts).
   return { file: { ...file, threads: threadsAfterMerge(file.threads, from, next, by, at, opts.record !== false) }, thread: next };
 }
@@ -1751,6 +1757,28 @@ function arrived(from: OrgThread, into: OrgThread, at: string, turn?: ReplyTurn)
   const s = into.reply?.trim() ? into.replyAt : undefined;
   if (!s) return from.messages;
   return from.messages.map((m) => (m.answer || m.at >= s || (m.arrivedAt ?? '') >= at || inReplyTurn(m, turn) ? m : { ...m, arrivedAt: at }));
+}
+
+/**
+ * Walnut's own merge carries the moving card's summary (MergeOptions.carry): the newer summary is
+ * the kept card's, written by its own writer at its own time (so an answer it did not cover still
+ * shows under it, thread-view.ts supersededBySummary), and the older stays under it as one earlier
+ * note. A moving card with no summary of its own changes nothing. Mutates `next` (the kept card).
+ */
+function carrySummary(next: OrgThread, from: OrgThread, into: OrgThread): void {
+  const moving = withoutEarlier(from.reply ?? '');
+  if (!moving) return;
+  const kept = withoutEarlier(into.reply ?? '');
+  const fromAt = from.replyAt ?? from.updatedAt;
+  const intoAt = into.replyAt ?? into.updatedAt;
+  if (!kept || fromAt > intoAt) {
+    setReply(next, withEarlier(moving, kept, THREAD_REPLY_MAX), from.reply_by ?? null, from.reply_sid ? { sid: from.reply_sid, ...(from.reply_host ? { host: from.reply_host } : {}) } : undefined);
+    next.replyAt = fromAt;
+    if (from.lineReplyAt) next.lineReplyAt = from.lineReplyAt; else delete next.lineReplyAt;
+  } else {
+    // The kept card's own summary stays on top, by its writer; only the note under it is new.
+    next.reply = withEarlier(kept, moving, THREAD_REPLY_MAX);
+  }
 }
 
 export interface MoveEnd { task: string; title: string }

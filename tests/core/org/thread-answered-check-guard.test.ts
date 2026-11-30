@@ -151,7 +151,7 @@ describe('the node\'s own line wins over the answered check for its reply', () =
 const JUDGES: Record<string, { does: 'writes a card' | 'refuses a claim' | 'tells the node' | 'files his words' | 'merges two cards'; why: string }> = {
   'src/core/org/thread-answered-check.ts': { does: 'writes a card', why: 'marks his question answered with the reply: two reads, the second quoting the reply' },
   'src/core/org/thread-seen-check.ts': { does: 'refuses a claim', why: 'a node says he saw an answer; the judge can only refuse it, on the words of his it quotes' },
-  'src/core/org/thread-audit-call.ts': { does: 'merges two cards', why: 'the thread check\'s reads: pairs proposed and judged one subject are told to the node; with threads_auto_merge a pair merges only after a second, independent read (MERGE), and thread_split undoes it' },
+  'src/core/org/thread-audit-call.ts': { does: 'merges two cards', why: 'the thread check\'s reads: pairs proposed and judged one subject are told to the node; with threads_auto_merge a pair merges only after a second, independent read (MERGE), or with threads_one_matter when the merge loses nothing of his by rule; thread_split undoes it. Its matter read only refuses a node\'s new card' },
   'src/core/org/thread-join-check.ts': { does: 'files his words', why: 'which thread his own new message goes under; no answer and no state is written on its word' },
   'src/core/same-ask-meaning.ts': { does: 'refuses a claim', why: 'a node asks him what another card already asks; the judge can only refuse the new ask' },
   'src/core/org/done-has-result.ts': { does: 'tells the node', why: 'a Done card that holds nothing for him goes back to the session once; its next line is written as given' },
@@ -169,7 +169,10 @@ describe('a small model\'s word alone never changes what his card shows', () => 
     // The pair judge said the same (the caller passes only those), then the second read said MERGE.
     expect(read('src/core/org/thread-audit.ts')).toMatch(/if \(j\.verdict === 'same'\) same\.push[\s\S]*mergeSamePairs\(\{ task, all, same,/)
     expect(merge).toMatch(/if \(!input\.same\.length \|\| !\(await autoMergeOn\(\)\)\) return step;/)
-    expect(merge).toMatch(/if \(second\.verdict === 'keep'\)[\s\S]*await mergePair\(/)
+    expect(merge).toMatch(/if \(!byRule && second!\.verdict === 'keep'\)[\s\S]*await mergePair\(/)
+    // threads_one_matter: the one exception, a merge that loses nothing of his by rule, checked again on the cards as they are at the write.
+    expect(merge).toMatch(/const lossless = new Set\(carry \? mergeable\.filter\(\(p\) => losesNothing\(/)
+    expect(merge).toMatch(/if \(how\.byRule && !losesNothing\(a, b, now\)\) return \{ refused: 'second_unread' \};/)
     expect(merge).toContain("experimentalEnabled((await getConfig()).experimental, 'threads_auto_merge')")
   })
 

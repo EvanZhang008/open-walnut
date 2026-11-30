@@ -190,4 +190,26 @@ describe('one matter, one card', () => {
     expect(await open(lead)).toHaveLength(2)
     expect(reads.matter.length).toBe(before)
   })
+
+  it('with threads_auto_merge too, a pair that loses nothing is merged with no second read, the summary carried', async () => {
+    await setSwitches(true, true)
+    resetOneMatterForTests()
+    const lead = await newLead()
+    const a = await ventCard(lead)
+    const b = (await fileThreadMessage(lead.id, { text: 'is the vent motor under warranty?', via: 'chat', at: ago(30) })).thread.id
+    await writeThreadsFor(lead.id, (cur) => ({
+      file: { ...cur, threads: cur.threads.map((t) => (t.id === b ? { ...t, title: 'Vent motor warranty', titled: true, state: 'answered' as const, reply: 'The vent motor is under warranty until May; the supplier sends a spare.', replyAt: ago(10), messages: t.messages.map((m) => ({ ...m, answer: { text: 'Yes, until May.', at: ago(11) } })) } : t)) },
+      out: undefined,
+    }))
+    const merges = reads.merge.length
+    proposal = 'GROUP 1, 2: one greenhouse vent motor'
+    const r = await api('POST', '/api/v1/thread-audit/run', { task: lead.id })
+    expect(r.json).toMatchObject({ ran: true, merged: 1 })
+    expect(reads.merge.length).toBe(merges)
+    const [kept] = await open(lead)
+    expect([a, b]).toContain(kept.id)
+    expect(kept.reply).toContain('under warranty until May')
+    expect(kept.reply).toContain('The vent motor burned out')
+    expect(kept.state).toBe('answered')
+  })
 })

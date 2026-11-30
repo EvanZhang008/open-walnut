@@ -28,7 +28,7 @@ export interface TreeMergeResult {
  * on the caller's own Threads answers (the target is there, or the caller has no such thread: its
  * own refusals apply). Throws no_thread, saying why, when no task of the tree holds the target.
  */
-export async function mergeAcrossTree(input: { from: Task; threadId: string; intoId: string; by: ThreadWriter; opts?: Pick<MergeOptions, 'userWords' | 'replyTurn'> }): Promise<TreeMergeResult | null> {
+export async function mergeAcrossTree(input: { from: Task; threadId: string; intoId: string; by: ThreadWriter; opts?: Pick<MergeOptions, 'userWords' | 'replyTurn' | 'carry'> }): Promise<TreeMergeResult | null> {
   const { from, threadId, by } = input;
   if (threadId === input.intoId) return null;
   const store = await import('./threads-store.js');
