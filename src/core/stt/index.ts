@@ -409,7 +409,12 @@ export async function transcribeAudio(config: Config, req: SttRequest, opts: Tra
         const chinese = chineseHearingWins(result.text, zh.text);
         // A comparison hearing is not the speaker talking now: it leaves the live memory alone.
         if (!opts.comparison) englishPreviewsUntil = chinese ? 0 : req.preview ? Date.now() + ENGLISH_PREVIEW_PAUSE_MS : englishPreviewsUntil;
-        log.stt.warn(`Transcription came back (partly) in English for a speaker who writes Chinese; heard as Chinese it ${chinese ? 'came back in Chinese, kept that' : 'stayed English, kept the first'}`);
+        // Info, not warn: both outcomes are this check working. A take or a
+        // ~10 s take-ahead piece spoken in English logs it every time (2026-11-30:
+        // 31 in an hour of an English interview raised a log-spike alarm).
+        log.stt.info(chinese
+          ? 'Language recheck: an English answer for a speaker who writes Chinese came back in Chinese, kept that'
+          : 'Language recheck: an English answer for a speaker who writes Chinese stayed English, kept the first');
         result = chinese
           ? { ...zh, durationMs: result.durationMs + zh.durationMs }
           : { ...result, durationMs: result.durationMs + zh.durationMs };

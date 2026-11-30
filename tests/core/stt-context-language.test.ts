@@ -43,6 +43,7 @@ import { chineseHearingWins, cjkShare, longestEnglishRun, mayBeTranslated, readA
 import { _setTitleTermsForTest } from '../../src/core/stt/user-terms.js'
 import { editPairs, termShaped } from '../../src/core/stt/learn-from-sends.js'
 import type { Config } from '../../src/core/types.js'
+import { log } from '../../src/logging/index.js'
 
 const CONTEXT = 'Marina, Acme, Walnut, cloud companion, daemon, bun, custom, UI, AI'
 const config = { stt: { engine: 'mlx', mlx_python_path: '/nonexistent/python' } } as unknown as Config
@@ -211,6 +212,33 @@ describe('transcribeAudio for a speaker who writes Chinese', () => {
     const r = await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT })
     expect(calls).toEqual(['auto'])
     expect(r.text).toBe(EN)
+  })
+
+  // 2026-11-30: an English interview's take-ahead pieces (one every ~10 s) each
+  // logged the recheck at warn, 31 in an hour, and raised a log-spike alarm.
+  // Every outcome of a recheck that ran is the check working; only a recheck
+  // that failed is worth a warning. A new warn on any healthy path fails here.
+  it('a recheck that ran logs no warning, whatever it found; only a failed one warns', async () => {
+    const warn = vi.spyOn(log.stt, 'warn')
+    try {
+      const healthy: Array<[string, string]> = [[EN_REAL, EN_REAL], [EN, ZH], [PART, ZH], [ZH, ZH]]
+      for (const [first, zh] of healthy) {
+        withContext = first
+        asChinese = zh
+        _resetLanguageMemoryForTest()
+        await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT })
+        await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT, preview: true })
+        await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT, preview: true })
+      }
+      expect(warn).not.toHaveBeenCalled()
+      withContext = EN
+      plainFails = true
+      await transcribeAudio(config, { audio: 'AAAA', format: 'wav', prompt: CONTEXT })
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0][0])).toMatch(/^Language recheck failed/)
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
 
