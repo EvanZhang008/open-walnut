@@ -154,7 +154,7 @@ export function NotesTabStrip({
           </Tab>
         );
       })}
-      <button className="notes-tab-new" aria-label="New tab" title="New tab" onClick={onNewTab}>
+      <button type="button" className="btn btn-icon btn-ghost notes-tab-new" aria-label="New tab" title="New tab" onClick={onNewTab}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
           <line x1="8" y1="3" x2="8" y2="13" />
           <line x1="3" y1="8" x2="13" y2="8" />

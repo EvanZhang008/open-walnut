@@ -682,22 +682,11 @@ mark.notes-search-mark {
 .notes-tab[aria-selected='true'] .notes-tab-close { opacity: 1; }
 .notes-tab-close:hover { background: var(--bg-tertiary); color: var(--fg); }
 
+/* "+" is the shared icon key (.btn.btn-icon.btn-ghost): placement only. */
 .notes-tab-new {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
   margin: 0 2px;
-  border: none;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-muted);
-  cursor: pointer;
   flex: 0 0 auto;
 }
-.notes-tab-new:hover { background: var(--bg-hover); color: var(--fg); }
 
 /* ══ Note bookmarks (#5) ═══════════════════════════════════════════════════ */
 

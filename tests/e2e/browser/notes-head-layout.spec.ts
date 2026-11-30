@@ -152,8 +152,8 @@ test('a hidden note under its cover keeps Open in new window, in a header row of
   }
 })
 
-test('in a narrow note pane the header row stays one line: the breadcrumb cuts, the keys and the time keep their room', async ({ page }) => {
-  await page.setViewportSize({ width: 900, height: 768 })
+for (const [vw, target, oneLine] of [[1024, 560, true], [800, 300, false]] as const) test(`in a ${target}px note pane ${oneLine ? 'the header row stays one line: the breadcrumb cuts' : 'the keys move under the breadcrumb'}, the keys and the time keep their room`, async ({ page }) => {
+  await page.setViewportSize({ width: vw, height: 768 })
   await openNotes(page)
   await openNote(page, LONG)
   // Widen the tree with its handle until the note pane is about 440 px, as beside the Scratchpad.
@@ -162,10 +162,10 @@ test('in a narrow note pane the header row stays one line: the breadcrumb cuts, 
   const pane0 = (await page.locator('.notes-editor-pane').first().boundingBox())!
   await page.mouse.move(hb.x + hb.width / 2, hb.y + 200)
   await page.mouse.down()
-  await page.mouse.move(hb.x + hb.width / 2 + (pane0.width - 440), hb.y + 200, { steps: 10 })
+  await page.mouse.move(hb.x + hb.width / 2 + (pane0.width - target), hb.y + 200, { steps: 10 })
   await page.mouse.up()
   const pane = (await page.locator('.notes-editor-pane').first().boundingBox())!
-  expect(pane.width, 'the pane narrowed').toBeLessThan(520)
+  expect(pane.width, 'the pane narrowed').toBeLessThan(oneLine ? target + 80 : 440)
   const m = await measure(page)
   const line = (what: string) => m.leaves.filter((l) => l.what.includes(what))
   const time = line('notes-editor-updated')[0]
@@ -173,6 +173,11 @@ test('in a narrow note pane the header row stays one line: the breadcrumb cuts, 
   expect(time.b - time.y, 'the time on one line').toBeLessThanOrEqual(20)
   const crumb = await page.locator('.notes-editor-pane .notes-editor-breadcrumb').first().boundingBox()
   expect(crumb!.height, 'the breadcrumb on one line').toBeLessThanOrEqual(24)
+  const head = (await page.locator('.notes-editor-pane .notes-editor-header').first().boundingBox())!
+  const metaBox = (await page.locator('.notes-editor-pane .notes-editor-meta').first().boundingBox())!
+  if (oneLine) expect(head.height, `one row (pane ${pane.width}, keys and time ${metaBox.width})`).toBeLessThanOrEqual(56)
+  else expect(time.y, 'the keys and the time on a line under the path').toBeGreaterThan(crumb!.y + crumb!.height - 1)
+  expect(await page.locator('.notes-editor-pane .notes-editor-breadcrumb').first().getAttribute('title'), 'the full path on hover').toContain('rather long note name')
   for (const l of m.leaves) expect(l.r, `${l.what} inside the pane`).toBeLessThanOrEqual(pane.x + pane.width)
   const hits: string[] = []
   for (let i = 0; i < m.leaves.length; i++) for (let j = i + 1; j < m.leaves.length; j++) {

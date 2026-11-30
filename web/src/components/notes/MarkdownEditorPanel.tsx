@@ -515,7 +515,8 @@ export function MarkdownEditorPanel({
       {(breadcrumb || hasToolbar) && (
         <div className="notes-editor-header">
           {breadcrumb ? (
-            <div className="notes-editor-breadcrumb">
+            // The path's full text on hover, for a pane too narrow for all of it (it cuts at the end).
+            <div className="notes-editor-breadcrumb" title={breadcrumb.join(' / ')}>
               {breadcrumb.map((part, i) => {
                 const isLast = i === breadcrumb.length - 1;
                 // Cumulative vault path for this segment. Folder segments have no
