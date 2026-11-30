@@ -364,6 +364,19 @@ export function plainLine(text: string): string {
 }
 
 /**
+ * What the thread asks, as the node wrote it: its ask; with none, its summary's first sentence.
+ * Never its title: a topic ("Talos node image") names no decision. The store judges a change of the
+ * owner's thread by the same words (threads-store.ts patchThread), and a task's Needs you that is
+ * its thread's says them (user-status.ts taskThreadNeeds, through ThreadCounts.ask). Pure.
+ */
+export function threadAskText(t: { ask?: string; reply?: string }): string | null {
+  if (t.ask?.trim()) return t.ask;
+  // A label in front of it ("Needs you:", "Decision:") is not what it asks.
+  const head = (t.reply ? plainLine(t.reply) : '').replace(/^[^:.!?\n]{1,24}:\s+/u, '').trim();
+  return head || null;
+}
+
+/**
  * The node owes this thread a summary: it has none while its own words are on the thread, or an
  * answer came after the summary that the summary does not cover (supersededBySummary). Pure; the
  * `threads-tidy` reminder asks for it.
@@ -671,9 +684,13 @@ export interface ThreadCounts {
   needs: number;
   /** Of those, the ones he (or the node) watches. Absent when none. */
   watched?: number;
-  /** The newest waiting on him, else the newest watched, else the newest shown. */
+  /** The newest waiting on him, else the newest watched, else the newest shown: the first card of
+   *  his Needs you (newest change first, orderedForHim) when one waits on him. */
   title?: string;
   id?: string;
+  /** What that thread asks him in its own words (threadAskText, cut), only when it waits on him:
+   *  what a task's Needs you that stands for its thread says (user-status.ts taskThreadNeeds). */
+  ask?: string;
   /** The thread `title` names is watched (a surface marks it with the eye). */
   titleWatched?: boolean;
   /** Of `shown`, the threads of tasks below listed above them (thread-popup.ts): never in `needs`. Absent when none. */

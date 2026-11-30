@@ -236,3 +236,9 @@
 .org-thread.has-close { position: relative; }
 .org-thread > .org-thread-close { position: absolute; top: 4px; right: 4px; z-index: 1; }
 .org-thread.has-close > .org-thread-head .org-thread-meta { padding-right: 24px; }
+
+/* A task's Needs you that is its thread's (ThreadAskCard): the thread's card, its task named above
+   it in the card list's own muted title line, or one line of its words while the thread is read. */
+.thread-ask-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.thread-ask-card-head { padding: 0 2px; }
+.thread-ask-card-more { align-self: flex-start; }

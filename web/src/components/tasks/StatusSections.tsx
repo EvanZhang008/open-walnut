@@ -65,8 +65,8 @@ import { TaskFallbackTag } from './fallback-row';
 import { FoldBackButton, FoldSummaryLine, FoldTree, type WorkerFoldCtl } from './WorkerFoldTree';
 import { stateSectionKey } from './worker-fold';
 import '@/styles/status-sections.css';
-import { ActionNeeded } from '@/components/actions/ActionNeeded';
-import { ownLineIsItem } from '@open-walnut/user-status';
+import { RowAsks, rowHasAsks } from '@/components/actions/RowAsks';
+import { askThreadOf, ownLineIsItem } from '@open-walnut/user-status';
 import { projectGroupKey } from '@/utils/project-display';
 import { FilterOverrideReasons, type FilterOverrideReasonsProps } from './TodoFilterEmpty';
 
@@ -303,11 +303,11 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
       <span>{parkClockWords(taskUserState(task) === 'working', twoLine ? formatWaitUntil(task.wait_until) : formatWaitUntil(task.wait_until).replace(/^today /, ''))}</span>
     </span>
   ) : null;
-  // What it asks, line by line with its answers (ActionNeeded): its Needs you line would say the same.
-  const asks = !isDone && !!task.user_status?.actions?.length;
-  // Its Needs you line is one of those items: the block says it. A failure or a person's own mark
-  // is no item, so its line stays.
-  const shownReason = asks && need && ownLineIsItem(task.user_status) ? null : reason;
+  // What it asks, line by line with its answers (RowAsks): its Needs you line would say the same.
+  const asks = rowHasAsks(task, isDone);
+  // Its Needs you line is one of those items, or its own thread's card: the block says it. A failure
+  // or a person's own mark is no item, so its line stays.
+  const shownReason = asks && need && (ownLineIsItem(task.user_status) || !!askThreadOf(task.user_status)) ? null : reason;
   const alsoWorking = !isDone && task.user_status?.working ? <span className="status-card-also-working" data-testid="status-card-also-working">Working</span> : null;
   const inlineReason = twoLine || (wake && !need && reasonText !== 'Snoozed') ? null : shownReason;
   const agoEl = ago ? (
@@ -425,7 +425,7 @@ const SectionCard = memo(function SectionCard({ task, sectionKey: drawnIn, handl
   );
   // The asks go right under the row, never inside it: the row is a button, and a box to type in or
   // its own buttons cannot live in one (a screen reader reads a button's insides as its name only).
-  const below = asks ? <div className="status-card-actions-below" data-asks-for={task.id}><ActionNeeded task={task} /></div> : null;
+  const below = asks ? <div className="status-card-actions-below" data-asks-for={task.id}><RowAsks task={task} /></div> : null;
   if (!team || !fold || !fold.isOpen(task.id)) return below ? <>{card}{below}</> : card;
   return (
     <>

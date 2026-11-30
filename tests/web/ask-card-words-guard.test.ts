@@ -32,10 +32,14 @@ describe('an ask card never sits inside a row that is a button', () => {
   // its name alone, so a box to type in or a card's own buttons inside one are lost. Every place that
   // draws the cards on a task's row puts them under the row, in its "...-actions-below" holder.
   it('every row that draws the cards draws them under it', () => {
-    const out = execFileSync('git', ['grep', '-n', '--untracked', '<ActionNeeded\\b', '--', 'web/src'], { cwd: ROOT, encoding: 'utf8' })
-    const uses = out.split('\n').filter(Boolean).filter((l) => !/variant="strip"/.test(l))
+    // A row draws them through RowAsks (its thread's card, then its items), which only RowAsks mounts.
+    const grep = (what: string) => execFileSync('git', ['grep', '-n', '--untracked', what, '--', 'web/src'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)
+    const uses = [
+      ...grep('<ActionNeeded\\b').filter((l) => !/variant="strip"/.test(l) && !l.startsWith('web/src/components/actions/RowAsks.tsx:')),
+      ...grep('<RowAsks\\b'),
+    ]
     expect(uses.length, 'rows that draw the cards').toBeGreaterThan(0)
-    for (const line of uses) expect(line, 'drawn in an "...-actions-below" holder under its row').toMatch(/className="[a-z-]*-actions-below" data-asks-for=\{task\.id\}><ActionNeeded\b/)
+    for (const line of uses) expect(line, 'drawn in an "...-actions-below" holder under its row').toMatch(/className="[a-z-]*-actions-below" data-asks-for=\{task\.id\}><(ActionNeeded|RowAsks)\b/)
   })
 })
 

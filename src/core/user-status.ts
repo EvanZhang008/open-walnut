@@ -1288,8 +1288,34 @@ function taskThreadNeeds(s: UserStatus, input: UserStatusInput): UserStatus {
   if (input.isMain || input.isLead || !th || th.needs <= 0) return s;
   // Its own ask speaks first; Walnut's generic "its turn ended" is no ask, the thread's is.
   if (s.state === 'done' || s.state === 'working' || (s.state === 'needs' && clean(s.ask) !== HANDED_BACK_ASK)) return s;
-  const ask = clean(th.title ? `Answer the thread "${th.title}"` : 'Answer its thread waiting on you').slice(0, 300);
+  // What the thread asks, in its own words (thread-view.ts threadAskText), never a pointer to it
+  // (2026-11-30: a list of what needed him read 'Answer the thread "<title>"' and nothing else);
+  // its title when it says nothing more. `threads.id` names the thread (askThreadOf).
+  const ask = clean(th.ask || th.title || 'Its thread waiting on you').slice(0, 300);
   return strip<UserStatus>({ state: 'needs', source: 'thread', ask, threads: th, ...(s.at ? { at: s.at } : {}) });
+}
+
+/** The thread a task's Needs you stands for (askThreadOf). */
+export interface AskThread {
+  /** The thread: the first card of the task's Needs you threads. */
+  id: string;
+  title: string;
+  /** What it asks, in its own words (the status's ask). */
+  ask: string;
+  /** How many more of its threads wait on him. */
+  more: number;
+}
+
+/**
+ * The thread a task's Needs you is, when it is its own thread's (source thread, taskThreadNeeds):
+ * every surface that draws the status draws that thread's card (web ThreadAskCard), or its words
+ * where only a line fits. Null for any other status, and for a status that names no thread (it reads
+ * as its line). Pure.
+ */
+export function askThreadOf(s: Pick<UserStatus, 'state' | 'source' | 'ask' | 'threads'> | null | undefined): AskThread | null {
+  const th = s?.state === 'needs' && s.source === 'thread' ? s.threads : undefined;
+  if (!th?.id) return null;
+  return { id: th.id, title: th.title ?? '', ask: clean(s?.ask) || th.title || '', more: Math.max(0, th.needs - 1) };
 }
 
 function asOrgNode(s: UserStatus): UserStatus {

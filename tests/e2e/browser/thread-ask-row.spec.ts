@@ -1,0 +1,165 @@
+/**
+ * A task's Needs you that is its own thread's is drawn as that thread's card in a node's Needs you
+ * list (2026-11-30: the user, on a VP's Tasks list with Watching above it, found such a row read
+ * 'Answer the thread "<title>"' with a box and nothing else, while the task's Threads drew the same
+ * ask as a full card; web/src/components/org/ThreadAskCard.tsx).
+ *
+ *   1. Home: the task's row holds the same thread card under it (RowAsks).
+ *   2. The VP's Tasks > Needs you: the row is the thread's card, the task named on it, its summary
+ *      and both choices as buttons, never the pointer line.
+ *   3. A click on a choice is his answer filed in the thread (the card's own write): the card leaves
+ *      the list at once, the thread is the task's move (out of its Threads' Needs you), the task's
+ *      Needs you is gone, and Home's row holds no card either.
+ * Screenshots before and after at 1280 x 800, and the click's video, go to the task's proof folder.
+ * The fixture is shared: this file makes its own project and tasks and removes them.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { loadHome } from './draft-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { showTasks } from './org-view-helpers'
+import { presetPanelDesign } from './status-section-helpers'
+import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Garden beds ${STAMP}`
+const made: string[] = []
+let oneCardWas: OneCardWas | null = null
+const ids = { owner: '', ownerSid: '', thread: '' }
+const PROOF = `${process.env.WALNUT_TASK_DIR ?? 'test-results'}/proof/askrow`
+const SUMMARY = `Raise the north beds this spring or wait for the dry season? They drain slowly after every rain, and the tulips went soft last year. ${STAMP}`
+const PICK = `Raise them this spring ${STAMP}`
+const OTHER = `Wait for the dry season ${STAMP}`
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(240_000)
+test.use({ video: { mode: 'on', size: { width: 1280, height: 800 } }, viewport: { width: 1280, height: 800 } })
+
+const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
+
+async function post<T>(request: APIRequestContext, url: string, data: unknown, sid?: string): Promise<T> {
+  const res = await request.post(url, { data, ...(sid ? { headers: { 'x-walnut-caller-sid': sid } } : {}) })
+  expect(res.ok(), `${url}: ${await res.text()}`).toBe(true)
+  return (await res.json()) as T
+}
+
+async function removeTask(request: APIRequestContext, id: string): Promise<void> {
+  const task = (await (await request.get(`/api/tasks/${id}`)).json()).task as { session_id?: string } | undefined
+  if (task?.session_id) await request.post(`/api/v1/sessions/${task.session_id}/terminate`, { data: { force: true } })
+  for (let i = 0; i < 10; i++) {
+    const res = await request.delete(`/api/tasks/${id}?force=true`)
+    if (res.ok() || res.status() === 404) return
+    await new Promise((r) => setTimeout(r, 500))
+  }
+}
+
+async function statusOf(request: APIRequestContext): Promise<{ state?: string; source?: string; ask?: string; threads?: { id?: string } }> {
+  return ((await (await request.get(`/api/tasks/${ids.owner}`)).json()).task?.user_status ?? {}) as never
+}
+
+async function openLeadTasks(page: Page): Promise<void> {
+  await page.getByTestId('sidebar-org').click()
+  await expect(page.getByTestId('org-page')).toBeVisible()
+  await page.getByTestId('org-search').fill(PROJECT)
+  await page.locator(`[data-testid="org-channel"][data-key="${rowKey(PROJECT)}"]`).click()
+  await expect(page.getByTestId('org-detail')).toHaveAttribute('data-key', rowKey(PROJECT))
+  await showTasks(page)
+}
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(180_000)
+  fs.mkdirSync(PROOF, { recursive: true })
+  oneCardWas = await setOneCard(request, true)
+  // A project with two or more teams gets a lead (org_contact): its rail lists the project's asks.
+  for (const title of [`Compost ${STAMP}`, `Hedges ${STAMP}`]) {
+    made.push((await post<{ task: { id: string } }>(request, '/api/tasks', { title, project: PROJECT, source: 'local' })).task.id)
+  }
+  const lead = (await post<{ task: { id: string } }>(request, '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead)
+  ids.owner = (await post<{ task: { id: string } }>(request, '/api/tasks', { title: `North beds ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: lead })).task.id
+  made.push(ids.owner)
+  const on = await request.patch(`/api/tasks/${ids.owner}`, { data: { threads_on: true } })
+  expect(on.ok(), await on.text()).toBe(true)
+  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  await post(request, '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.owner })
+  await expect.poll(async () => (ids.ownerSid = (await (await request.get(`/api/tasks/${ids.owner}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  // Its session asks him on a thread of its own, with a summary and two choices (thread_create).
+  const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.owner}/threads/open`, {
+    title: `North beds ${STAMP}`, text: SUMMARY, reply: SUMMARY, state: 'needs', from: 'node',
+    user_kind: 'user_own', user_kind_why: 'It is his own garden and his own weekend.',
+    options: [{ id: 'raise', label: PICK, detail: 'Two days of work', recommended: true }, { id: 'wait', label: OTHER }],
+  }, ids.ownerSid)
+  ids.thread = opened.thread.id
+  // Its first turn's own report lands a moment after the turn (its result to read would speak
+  // first): once it has, the task waits on something outside, so the thread is what it asks of him.
+  await expect.poll(async () => ((await (await request.get(`/api/tasks/${ids.owner}`)).json()).task?.status_report?.state ?? '') as string, { timeout: 60_000 }).not.toBe('')
+  const waits = await request.put(`/api/v1/tasks/${ids.owner}/report`, { data: { state: 'waiting', waiting_on: `The soil test from the garden centre ${STAMP}`, waiting_kind: 'outside' } })
+  expect(waits.ok(), await waits.text()).toBe(true)
+  await expect.poll(async () => { const s = await statusOf(request); return `${s.source}|${s.threads?.id}` }, { timeout: 60_000 }).toBe(`thread|${ids.thread}`)
+})
+
+test.afterAll(async ({ request }) => {
+  await restoreOneCard(request, oneCardWas)
+  for (const id of made) await removeTask(request, id)
+})
+
+test('the thread is the row: its card in the VP\'s Needs you and on Home, and one click answers it everywhere', async ({ page, request }) => {
+  const pageErrors: string[] = []
+  page.on('pageerror', (err) => pageErrors.push(err.message))
+  // The status says what the thread asks, in its own words.
+  const s = await statusOf(request)
+  expect(s.ask).toMatch(/^Raise the north beds this spring or wait for the dry season\?/)
+  expect(s.ask).not.toMatch(/Answer the thread/)
+
+  await isolateUiPrefs(page)
+  // Home by state (Needs you, Waiting...): its rows hold their asks under them (the Flat tiers draw none).
+  await presetPanelDesign(page, 'status')
+  await loadHome(page)
+  // 1. Home: the task's row holds the thread card under it.
+  const home = page.locator('.todo-panel').locator(`[data-testid="thread-ask-card"][data-task-id="${ids.owner}"]`)
+  await expect(home).toBeVisible({ timeout: 30_000 })
+  await expect(home.getByTestId('org-answer-option')).toHaveText([PICK, OTHER])
+  await home.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${PROOF}/home-before.png` })
+
+  // 2. The VP's Tasks > Needs you: the thread's card, named for its task.
+  await openLeadTasks(page)
+  const rail = page.getByTestId('org-rail')
+  const card = rail.locator(`[data-testid="thread-ask-card"][data-task-id="${ids.owner}"]`)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card).toHaveAttribute('data-thread-id', ids.thread)
+  await expect(card.getByTestId('org-alert-link')).toHaveText(`North beds ${STAMP}`)
+  await expect(card.getByTestId('org-thread-title')).toHaveText(`North beds ${STAMP}`)
+  await expect(card.getByTestId('org-thread-reply')).toContainText('They drain slowly after every rain')
+  const buttons = card.getByTestId('org-answer-option')
+  await expect(buttons).toHaveText([PICK, OTHER])
+  await expect(card.getByTestId('org-thread-follow-input')).toBeVisible()
+  // Never the pointer line, and no second, plain ask card for the same task.
+  await expect(rail.getByText('Answer the thread', { exact: false })).toHaveCount(0)
+  await expect(rail.locator(`[data-testid="org-alert"][data-task-id="${ids.owner}"]`)).toHaveCount(0)
+  await card.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${PROOF}/before.png` })
+
+  // 3. One click: his answer filed in the thread; the card goes from the list at once.
+  await buttons.first().click()
+  await expect(card).toHaveCount(0, { timeout: 15_000 })
+  await expect.poll(async () => {
+    const file = await (await request.get(`/api/v1/tasks/${ids.owner}/threads`)).json() as { threads: Array<{ id: string; state: string; messages: Array<{ text: string }> }> }
+    const t = file.threads.find((x) => x.id === ids.thread)
+    return t ? `${t.state}|${t.messages.some((m) => m.text === PICK)}` : 'gone'
+  }, { timeout: 30_000 }).not.toMatch(/^needs|false$/)
+  await expect.poll(async () => (await statusOf(request)).source ?? '', { timeout: 60_000 }).not.toBe('thread')
+  await page.waitForTimeout(800)
+  await page.screenshot({ path: `${PROOF}/after.png` })
+  await expect(rail.locator(`[data-task-id="${ids.owner}"][data-testid="thread-ask-card"]`)).toHaveCount(0)
+
+  // Home's row holds no card for it either.
+  await page.locator('.sidebar-home-group a').first().click()
+  await expect(page.locator('.todo-panel').locator(`[data-testid="thread-ask-card"][data-task-id="${ids.owner}"]`)).toHaveCount(0, { timeout: 30_000 })
+  expect(pageErrors).toEqual([])
+  const video = page.video()
+  await page.close()
+  if (video) await video.saveAs(`${PROOF}/click.webm`)
+})

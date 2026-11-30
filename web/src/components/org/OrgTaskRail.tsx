@@ -54,9 +54,10 @@ import { useTaskCircle } from '@/hooks/useSessionStatus';
 import { taskUserState } from '@/utils/session-status';
 import { useWatchToggle } from '@/components/tasks/WatchToggle';
 import * as ICONS from '@/components/common/Icons';
-import { snoozeTakesOff } from '@open-walnut/user-status';
+import { askThreadOf, snoozeTakesOff } from '@open-walnut/user-status';
 import { askSummary } from './org-ask-form';
 import { isAsk, type ChannelRow, type OrgAlertView } from './org-channels-model';
+import { ThreadAskCard } from './ThreadAskCard';
 import { taskPath } from '@/utils/task-path';
 import type { Approval } from '@/api/approvals';
 import { ApprovalRows } from '@/components/approvals/ApprovalRow';
@@ -202,17 +203,7 @@ function AskRow({ a, task, vp, own, onOpen, onQuote, canQuote, answers }: {
     if (!failedFor) { setFailedFor(askKey); return; }
     if (failedFor !== askKey) { setFailedFor(''); answers.seen(a.taskId); }
   }, [failure, failedFor, askKey, answers, a.taskId]);
-  // Its × folds it to one line in this list, kept per task until it asks something new (AskFold.tsx):
-  // it never answers or snoozes it.
-  const fold = useAskFold('org-alert', a.taskId, askKey);
-  if (fold.folded) {
-    return (
-      <AskFoldLine testId="org-alert-folded" showTestId="org-alert-show" onShow={fold.show} lead={isAsk(a) ? 'Waits on you' : 'To look at'} className="org-alert-folded"
-        words={<span className={FOLD_WORDS}>{a.title}<span aria-hidden="true">{' · '}</span><AgentText compact inline {...askSource} text={summary} shortLinks /></span>} />
-    );
-  }
-  // The one ask card (AskCard.tsx): which task, what it asks, a line of why, the box to type in, its
-  // buttons and the card's tools (2026-11-20, the user: "this is too complcaited, just thread").
+  // Which task it is, named as every row is: a link that opens it (its top-level task first).
   const link = (
     <a
       className="org-alert-link"
@@ -222,22 +213,36 @@ function AskRow({ a, task, vp, own, onOpen, onQuote, canQuote, answers }: {
       onClick={(e) => { e.preventDefault(); onOpen(a); }}
     >{a.title}</a>
   );
+  const named = (<>{a.via ? (<>
+    {/* The top-level task itself, opened as a task: the subtask's letter or Board choice is not its. */}
+    <a
+      className="org-ask-via"
+      data-testid="org-ask-via"
+      href={taskPath(a.via.id)}
+      aria-label={`Part of ${a.via.title}`}
+      onClick={(e) => { e.preventDefault(); onOpen({ ...a, taskId: a.via!.id, title: a.via!.title, source: undefined }); }}
+    >{a.via.title}<span className="wn-dir-mark" aria-hidden="true">{ICONS.ICON_CHEVRON_RIGHT}</span></a>{' '}{link}
+  </>) : own ? <>{link} <span className="org-ask-own" data-testid="org-ask-own">asks you</span></> : link}</>);
+  const title = <><span className="org-ask-mark" data-tone="error" aria-hidden="true"><span className="wn-dot" /></span>{named}</>;
+  // Its × folds it to one line in this list, kept per task until it asks something new (AskFold.tsx):
+  // it never answers or snoozes it.
+  const fold = useAskFold('org-alert', a.taskId, askKey);
+  // Its own thread's ask is that thread: its card (ThreadAskCard), whose state line has the dot.
+  if (task && askThreadOf(task.user_status)) return <ThreadAskCard task={task} head={named} />;
+  if (fold.folded) {
+    return (
+      <AskFoldLine testId="org-alert-folded" showTestId="org-alert-show" onShow={fold.show} lead={isAsk(a) ? 'Waits on you' : 'To look at'} className="org-alert-folded"
+        words={<span className={FOLD_WORDS}>{a.title}<span aria-hidden="true">{' · '}</span><AgentText compact inline {...askSource} text={summary} shortLinks /></span>} />
+    );
+  }
+  // The one ask card (AskCard.tsx): which task, what it asks, why, the box, its buttons and tools.
   return (
     <AskCardFrame
       testId="org-alert"
       className={`org-alert org-ask${own ? ' is-own' : ''}`}
       onClose={fold.fold} closeLabel="Fold it to one line: it still waits on you" closeTestId="org-alert-close"
       data={{ 'data-task-id': a.taskId, 'data-kind': a.kind, 'data-own': own ? '1' : undefined, 'data-source': a.source, 'data-category': a.category, 'data-vp': vp }}
-      title={<><span className="org-ask-mark" data-tone="error" aria-hidden="true"><span className="wn-dot" /></span>{a.via ? (<>
-        {/* The top-level task itself, opened as a task: the subtask's letter or Board choice is not its. */}
-        <a
-          className="org-ask-via"
-          data-testid="org-ask-via"
-          href={taskPath(a.via.id)}
-          aria-label={`Part of ${a.via.title}`}
-          onClick={(e) => { e.preventDefault(); onOpen({ ...a, taskId: a.via!.id, title: a.via!.title, source: undefined }); }}
-        >{a.via.title}<span className="wn-dir-mark" aria-hidden="true">{ICONS.ICON_CHEVRON_RIGHT}</span></a>{' '}{link}
-      </>) : own ? <>{link} <span className="org-ask-own" data-testid="org-ask-own">asks you</span></> : link}</>}
+      title={title}
       question={<AgentText compact inline {...askSource} text={summary} shortLinks testId="org-ask-summary" />}
       detail={more ? <AgentText compact inline {...askSource} text={more} shortLinks testId="org-ask-more" /> : undefined}
       status={failure?.of === 'snooze' ? <div className="org-answer-error" role="alert" data-testid="org-answer-error">{failure.message}</div> : null}

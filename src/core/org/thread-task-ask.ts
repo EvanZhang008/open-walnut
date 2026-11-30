@@ -38,7 +38,7 @@ import type { Task } from '../types.js';
 import { sameTaskArea, type AreaScoped } from '../router/same-area.js';
 import { answerFor, answersOf, askWords, FOLDABLE_SOURCES, sameAskReworded, sameAskText, withdrawnAtOf } from '../same-ask.js';
 import { memoryOf, statusDecision } from '../ask-decision.js';
-import { plainLine, type ThreadAskedIn } from './thread-view.js';
+import { threadAskText, type ThreadAskedIn } from './thread-view.js';
 import type { OrgThread, ThreadAskOwner } from './threads-model.js';
 import { asksOnThread, heldCandidate, subjectPairs, type CarriedResult } from './thread-subject-pairs.js';
 import { matchIdRef } from '../../lib/id-ref.js';
@@ -100,17 +100,8 @@ function ownerHolds(owner: ThreadAskOwner, task: AskTask, ask: string): boolean 
   return false;
 }
 
-/**
- * What the thread asks, as the node wrote it: its ask; with none, its summary's first sentence.
- * Never its title: a topic ("Talos node image") names no decision. The store judges a change of the
- * owner's thread by the same words (threads-store.ts patchThread).
- */
-export function threadAskText(t: Pick<OrgThread, 'ask' | 'reply'>): string | null {
-  if (t.ask?.trim()) return t.ask;
-  // A label in front of it ("Needs you:", "Decision:") is not what it asks.
-  const head = (t.reply ? plainLine(t.reply) : '').replace(/^[^:.!?\n]{1,24}:\s+/u, '').trim();
-  return head || null;
-}
+/** What the thread asks, as the node wrote it (thread-view.ts, where every reader takes it from). */
+export { threadAskText };
 
 /**
  * The decision the task's report asks while its shown status is a live prompt or a failure for a

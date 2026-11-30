@@ -101,8 +101,10 @@ describe('Action needed covers every kind of ask', () => {
   })
 
   it('both kinds of task row mount the block', () => {
-    expect(read('web/src/components/tasks/StatusSections.tsx')).toMatch(/<ActionNeeded task=\{task\} \/>/)
-    expect(read('web/src/components/tasks/TodoPanel.tsx')).toMatch(/<ActionNeeded task=\{task\} \/>/)
+    // Both mount it through RowAsks, which draws the task's own thread's card before it.
+    expect(read('web/src/components/tasks/StatusSections.tsx')).toMatch(/<RowAsks task=\{task\} \/>/)
+    expect(read('web/src/components/tasks/TodoPanel.tsx')).toMatch(/<RowAsks task=\{task\} \/>/)
+    expect(read('web/src/components/actions/RowAsks.tsx')).toMatch(/<ActionNeeded task=\{task\} \/>/)
     expect(read('ios-native/Walnut/Views/Tasks/TaskBoardRow.swift')).toMatch(/ActionNeededView\(task: task, items: actionItems/)
   })
 

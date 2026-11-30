@@ -8,7 +8,7 @@
  * number, badge and red line counts only the threads drawn in Needs you or Done (the result waits
  * on the card for him).
  */
-import { changedForHimAt, listedForHim, orderedForHim, snoozedNow, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
+import { changedForHimAt, listedForHim, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck } from './thread-known.js';
 
@@ -114,6 +114,9 @@ export const FOLDED_GROUPS: readonly ThreadGroup[] = ['working', 'waiting', 'kno
 
 type Counted = ViewThread & { id: string; state: string; updatedAt: string };
 
+/** How much of the first waiting thread's ask the counts carry (a task's status says it, cut as its ask is). */
+const THREAD_ASK_MAX = 300;
+
 /**
  * The threads that wait on him now, in the order given: the ones his Threads draw in Needs you or
  * Done, the result waiting on the card (threadGroupOf). The one rule behind every count of a node's
@@ -144,10 +147,13 @@ export function threadCounts<T extends Counted & { title: string }>(threads: rea
   // Newest watch first: the one he watched last names the row when nothing waits on him.
   const watched = watchingOf(shown).reverse();
   const newest = (list: readonly T[]) => list.reduce<T | undefined>((a, t) => (!a || changedForHimAt(t) > changedForHimAt(a) ? t : a), undefined);
-  const top = newest(needs) ?? watched[0] ?? newest(shown) ?? newest(below);
+  const asking = newest(needs);
+  const top = asking ?? watched[0] ?? newest(shown) ?? newest(below);
+  const ask = asking ? Array.from(threadAskText(asking)?.replace(/\s+/g, ' ').trim() ?? '').slice(0, THREAD_ASK_MAX).join('') : undefined;
   return {
     shown: lit.length, needs: needs.length, ...(watched.length ? { watched: watched.length } : {}),
     ...(top ? { title: top.title, id: top.id, ...(watchedNow(top) ? { titleWatched: true } : {}) } : {}),
+    ...(ask ? { ask } : {}),
     ...(below.length ? { below: below.length } : {}),
   };
 }

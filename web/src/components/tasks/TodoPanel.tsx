@@ -147,7 +147,7 @@ import { buildFilterEvalContext, dimPasses, hiddenByReasons, hiddenByText, passe
 import { useHomeFilters, useArchiveFetch, useCreatedOutsideToast } from './useHomeFilters';
 import { archiveNarrowed, footerScope } from './TodoFilterFooter';
 import { LimitedSummary, StatusSectionGroup, sectionRowsOf, type SectionRowHandlers } from './StatusSections';
-import { ActionNeeded } from '@/components/actions/ActionNeeded';
+import { RowAsks, rowHasAsks } from '@/components/actions/RowAsks';
 import { SearchAskLine } from './SearchAskLine';
 import { ProjectStatusFolds, useProjectFolds } from './PanelDesignParts';
 import { bottomStatusSections, foldTasksByProject, leftoverFoldProjects, projectFoldKey, usePanelDesign, type ProjectFoldTasks } from './panel-design';
@@ -1392,12 +1392,13 @@ const TaskRowBody = memo(function TaskRowBody({ task, isFocused, isDetailOpen, i
         {filterOverrideReason}
       </div>
     </div>
-    {/* What it asks of the user, each with its answer and its own Snooze (ActionNeeded): under the
-        row, never inside it, as the row is a button and a box to type in cannot live in one. */}
-    {/* A search list folds it to one line (SearchAskLine), so the results still scan. */}
-    {!isDone && task.user_status?.actions?.length ? (foldAsks
-      ? <div className="todo-row-actions-below" data-asks-for={task.id}><SearchAskLine task={task} /></div>
-      : <div className="todo-row-actions-below" data-asks-for={task.id}><ActionNeeded task={task} /></div>) : null}
+    {/* What it asks of the user, its own thread's card and each item with its answer and its own
+        Snooze (RowAsks): under the row, never inside it, as the row is a button and a box to type in
+        cannot live in one. A search list folds the items to one line (SearchAskLine), so the
+        results still scan; there a thread's ask is the row's own line. */}
+    {foldAsks
+      ? (!isDone && task.user_status?.actions?.length ? <div className="todo-row-actions-below" data-asks-for={task.id}><SearchAskLine task={task} /></div> : null)
+      : (rowHasAsks(task, isDone) ? <div className="todo-row-actions-below" data-asks-for={task.id}><RowAsks task={task} /></div> : null)}
     </>
   );
 });
