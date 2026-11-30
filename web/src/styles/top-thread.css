@@ -68,6 +68,10 @@
    alone, when even that is too much. */
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list :is(.org-thread-summary, .org-thread-unread, .org-thread-conversation),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list > .org-thread > :not(.ask-card, .org-thread-follow, .org-thread-held-ask, .org-thread-head, .org-thread-actions),
+/* Its id (ThreadIdMark, the developer switch) takes a line of its own under the head: the first thing to
+   give way, from snug down, so that line never costs the card's words their room (2026-11-30, a
+   1280 x 800 window: with the id shown, an open conversation fell to lean and was hidden). */
+.session-top[data-room="snug"] .top-thread-list > .org-thread > .org-thread-id,
 /* A thread card's answer row (ask-card.css) keeps only its box there: not its Acknowledge or Reopen. */
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .org-thread-actions > :is(.btn, .org-thread-closed),
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .ask-card-answer::before,

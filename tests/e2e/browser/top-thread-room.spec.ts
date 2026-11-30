@@ -233,6 +233,10 @@ test('a 1280 x 800 window: the summary keeps its lines within a half, and the co
   await card.getByTestId('org-thread-history').click()
   const list = card.getByTestId('org-thread-messages')
   await expect(list).toBeVisible()
+  // The card's id (shown here: a source checkout is a developer's) is on the card and gave way first:
+  // its line never costs the conversation its room.
+  await expect(card.getByTestId('org-thread-id')).toHaveCount(1)
+  await expect(card.getByTestId('org-thread-id')).toBeHidden()
   await page.waitForTimeout(400)
   const top = panel.getByTestId('session-top')
   const [t, b, l] = [await box(top), await box(panel.locator('.session-panel-body')), await box(list)]
