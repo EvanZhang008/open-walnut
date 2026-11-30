@@ -65,15 +65,18 @@ DQ_PREBUILD="${WALNUT_DEPLOY_PREBUILD_SECS:-420}"
 # and five compiled files, took this Mac's load to 200 to 400 with an iOS build and a test run, and
 # messages to sessions waited on the server's queue lock): once the gap is over, a deploy waits
 # while the Mac's 1-minute load stays over WALNUT_DEPLOY_BUSY_LOAD per CPU (4), until
-# WALNUT_DEPLOY_BUSY_GAP_SECS (1200) after the last restart; then it goes whatever the load, so
-# the commits waiting go out together in one build.
-DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-1200}"
-[[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=1200
+# WALNUT_DEPLOY_BUSY_GAP_SECS (2400) after the last restart; then it goes whatever the load, so
+# the commits waiting go out together in one build. Both stretches reach past DQ_GAP: when the gap
+# went to 1200 (2026-11-26) they stayed at 1200 and 600, so a busy Mac or tight memory stretched
+# nothing, and 11-30 counted 24 restarts by 17:40 UTC, each refilling the server's caches (0.96 to
+# 1.2-1.8 GB) beside the deploy's own build (tests/scripts/deploy-queue-gaps.test.ts).
+DQ_BUSY_GAP="${WALNUT_DEPLOY_BUSY_GAP_SECS:-2400}"
+[[ "$DQ_BUSY_GAP" =~ ^[0-9]+$ ]] || DQ_BUSY_GAP=2400
 # Tight memory alone (critical pressure, dq_busy_mem) waits less, up to WALNUT_DEPLOY_MEM_GAP_SECS
-# (600) after the last restart: with the web/ type check off the Mac a deploy adds far less. Why
+# (1800) after the last restart: with the web/ type check off the Mac a deploy adds far less. Why
 # warn and a full swap hold nothing: dq_busy_mem.
-DQ_MEM_GAP="${WALNUT_DEPLOY_MEM_GAP_SECS:-600}"
-[[ "$DQ_MEM_GAP" =~ ^[0-9]+$ ]] || DQ_MEM_GAP=600
+DQ_MEM_GAP="${WALNUT_DEPLOY_MEM_GAP_SECS:-1800}"
+[[ "$DQ_MEM_GAP" =~ ^[0-9]+$ ]] || DQ_MEM_GAP=1800
 (( DQ_MEM_GAP <= DQ_BUSY_GAP )) || DQ_MEM_GAP=$DQ_BUSY_GAP
 DQ_BUSY_LOAD="${WALNUT_DEPLOY_BUSY_LOAD:-4}"
 [[ "$DQ_BUSY_LOAD" =~ ^[0-9]+(\.[0-9]+)?$ ]] || DQ_BUSY_LOAD=4
