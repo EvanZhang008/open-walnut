@@ -40,6 +40,7 @@ const FAMILY: Record<string, string> = {
 /** Modules that ask judgedHere* and are not members: why each is right as it is. */
 const NOT_MEMBERS: Record<string, string> = {
   'src/core/sessions/judge-of': 'the predicate itself',
+  'src/core/sessions/handed-holds-back': 'no clock of a session: the host answers its leader\'s ask for the held lines of sessions it does not judge, the leader asks at a take-back and a link',
   'src/core/session-channel/host-judged-lines': 'the host\'s own attach before a line into its CLI: host side only by what it is',
   'src/core/sessions/session-stop': 'the stop coordinator\'s pending stops, read where the stop is carried out: a host carries out its own sessions\' stops (sessions/session-lifecycle.ts terminateSession)',
   'src/core/sessions/held-notices-sweep': 'a read inside the quiet-turn check, not a job of its own',

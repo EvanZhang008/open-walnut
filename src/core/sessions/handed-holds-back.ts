@@ -216,9 +216,9 @@ export async function settleHandBackFor(sid: string, host: string): Promise<bool
  */
 async function takeIn(host: string, handed: HandedBack[]): Promise<{ taken: Record<string, string[]>; again?: string }> {
   if (handed.length === 0) return { taken: {} }
-  const [{ judgingHostOf }, { handOverPending }, { getQueue, enqueueMessage }, { wentOutAsLine }, { getSessionByClaudeId }, { noteAfterTurnHold }, { handHeldRowsToHost }] = await Promise.all([
+  const [{ judgingHostOf }, { handOverPending }, { getQueue, enqueueMessage }, { wentOutAsLine }, { getSessionByClaudeId }, { noteAfterTurnHold }, { handHeldRowsToHost }, { frameQueuedRow }] = await Promise.all([
     import('./judge-of.js'), import('../../providers/host-handover.js'), import('../session-message-queue.js'), import('../session-queue-lines.js'),
-    import('../session-tracker.js'), import('./queue-after-turn.js'), import('./handed-holds.js'),
+    import('../session-tracker.js'), import('./queue-after-turn.js'), import('./handed-holds.js'), import('./send-frame.js'),
   ])
   const taken: Record<string, string[]> = {}
   let again: string | undefined
@@ -244,7 +244,10 @@ async function takeIn(host: string, handed: HandedBack[]): Promise<{ taken: Reco
         if (!l || typeof l.id !== 'string' || !l.id || typeof l.message !== 'string') continue
         if (!recorded.has(l.id)) {
           if (!queued.has(l.id) && !(await wentOutAsLine(l.id))) {
-            await enqueueMessage(sid, l.message, {
+            // The host's row as it held it: a person's words as typed, an agent's framed there already
+            // (frameQueuedRow leaves its envelopes byte for byte), as the host queued it (handed-holds.ts).
+            const text = l.sentBy === 'person' ? l.message : frameQueuedRow(l.message, 'api-agent')
+            await enqueueMessage(sid, text, {
               id: l.id, heldReason: AFTER_TURN_REASON,
               ...(l.userUuid ? { userUuid: l.userUuid } : {}), ...(l.lineUuid ? { lineUuid: l.lineUuid } : {}),
               ...(l.closesPrompt ? { closesPrompt: true } : {}), ...(l.sentBy ? { sentBy: l.sentBy } : {}),

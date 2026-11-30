@@ -139,7 +139,9 @@ describe('the ledger hands every step to the teller', () => {
 describe('a way out of the queue that says nothing of a row is known', () => {
   it('only a host giving back a line its leader delivers itself is `silent`', () => {
     const found = sites(`noteQueueExit\\([^)]*'silent'`)
-    expect(found.map((s) => s.file), 'a new silent exit tells no sender and writes no step: say why its row is not undelivered').toEqual(['src/core/session-message-queue.ts'])
+    // session-message-queue.ts withdrawQueuedLines: a host gives back lines a failed resume's leader delivers;
+    // sessions/handed-holds-back.ts dropLinesHandedBack: a host removes lines its leader took back and delivers.
+    expect(found.map((s) => s.file).sort(), 'a new silent exit tells no sender and writes no step: say why its row is not undelivered').toEqual(['src/core/session-message-queue.ts', 'src/core/sessions/handed-holds-back.ts'])
     const queue = read('src/core/session-message-queue.ts')
     expect(queue.slice(queue.indexOf('export async function withdrawQueuedLines('), queue.indexOf('export async function withdrawQueuedLines(') + 2500)).toContain("noteQueueExit(m.id, 'silent')")
   })

@@ -164,6 +164,7 @@ const CALLERS: Record<string, { kind: 'resend' | 'unique' | 'event' | 'forward';
   'src/providers/daemon-connection.ts': { kind: 'resend', why: 'a phone message the companion relayed' },
   'src/providers/claude-code-session.ts': { kind: 'resend', why: "a session's carried first line" },
   'src/providers/follower-trigger-delivery-core.ts': { kind: 'forward', why: "a trigger fire's own message id (fireMessageId), handed to the host's server that delivers it" },
+  'src/core/sessions/handed-holds-back.ts': { kind: 'forward', why: "a leader queues the held lines its host kept for a session it took back under the row ids they had (QueuedLine.id), once: an id it recorded or holds is not queued again" },
   'src/core/sessions/handed-holds.ts': { kind: 'forward', why: "a host that runs its sessions queues the lines its leader queued under the leader's own row ids (host-api.ts SendBody.queued), held ones under their hold" },
 }
 
