@@ -152,7 +152,7 @@ export async function makeConsoleWorld(root: string, opts: { portA: number; port
       }
       if (h) {
         const hp = h.hostDaemon.pid()
-        if (hp) { try { process.kill(hp, 'SIGTERM') } catch { /* gone */ } }
+        if (hp && hp > 1) { try { process.kill(hp, 'SIGTERM') } catch { /* gone */ } }
       }
       // The console replica the daemon started outlives it: every process left whose HOME is in this world.
       await stopLeftovers(root)
