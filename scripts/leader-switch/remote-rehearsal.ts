@@ -1071,12 +1071,14 @@ async function trialFails(x: Ctx): Promise<void> {
   await oneLeader(x, 'failed trial', L)
   // The old leader leads again within its bound (runtime.ts retakeAfterRestartMs), counted from its restarted server's
   // boot: its handover runs out at the two witnesses it reaches (its own counts it from that boot; the failed machine's
-  // is out of reach, its door closed with its server), then one round. Before the grant rule took a grant on its own
+  // is out of reach when its door closed with its server), then one round. Before the grant rule took a grant on its own
   // process's live record, the two could stay on two grants of that process for many minutes (review round 3, B2b step 4).
+  // A boot that leads at once counts too (0 s): the failed machine's witness door is up when its console's host service
+  // serves it (old-machine-service.ts withMachineWitnessDoor), and the boot then takes a grant on its first round.
   const startedAt = Date.parse(r.state?.log.find((l) => l.step === 'start-source')?.at ?? '')
   const lines = (await mayAct(L.home)).filter((l) => l.t >= startedAt)
   const boot = lines.find((l) => l.event === 'boot')
-  const led = boot ? lines.find((l) => l.event === 'lease' && l.mayAct && l.t >= boot.t) : undefined
+  const led = boot?.mayAct ? boot : boot ? lines.find((l) => l.event === 'lease' && l.mayAct && l.t >= boot.t) : undefined
   const bound = retakeAfterRestartMs(await readPermitParams(L))
   const took = boot && led ? led.t - boot.t : NaN
   x.times['failed trial: the old leader leads again after its server booted'] = Number.isFinite(took) ? `${(took / 1000).toFixed(1)} s (bound ${(bound / 1000).toFixed(1)} s)` : `not seen (boot ${boot?.at ?? 'none'})`
