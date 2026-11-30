@@ -1749,7 +1749,10 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             })
           }
         }
-        res.json({ messages: rows, reachedStart: page.reachedStart, ...(forkBoundary != null ? { forkBoundaryIndex: forkBoundary } : {}) })
+        // The join with a fork's ancestors marks the newest reply of the joined rows again: an older
+        // page is never the transcript's end, so nothing in it is served unsettled (settledRows).
+        const { settledRows } = await import('../../core/history-parse.js')
+        res.json({ messages: settledRows(rows), reachedStart: page.reachedStart, ...(forkBoundary != null ? { forkBoundaryIndex: forkBoundary } : {}) })
       } catch (err) {
         if (err instanceof HostReconnectingError) { sendControlError(res, err); return }
         const msg = err instanceof Error ? err.message : String(err)

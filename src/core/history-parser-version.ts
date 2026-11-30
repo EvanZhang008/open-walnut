@@ -5,4 +5,4 @@
  * (history-ready-view.ts), so a daemon on an older parser never paints this server's history.
  * Generated: run `bun scripts/history-parser-version.mjs --write` after editing a file it lists.
  */
-export const HISTORY_PARSER_VERSION = 'be8a8c2cb177466d';
+export const HISTORY_PARSER_VERSION = 'a5ee161c51d38827';

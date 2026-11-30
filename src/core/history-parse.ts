@@ -562,6 +562,20 @@ export function getHeadHiddenLines(rows: object): string | undefined {
 }
 
 /**
+ * Rows that can no longer change, for a part of a transcript that is not its end (an older page,
+ * read from windows): none is served `unsettled`. The parser marks the newest reply of whatever
+ * it parsed, a window included, and a client asks again for every unsettled id on each delta,
+ * which a tail parse cannot answer. Copies the rows it changes: window parses are cached.
+ */
+export function settledRows(rows: readonly SessionHistoryMessage[]): SessionHistoryMessage[] {
+  return rows.map((row) => {
+    if (!row.unsettled) return row;
+    const { unsettled: _settled, ...rest } = row;
+    return rest;
+  });
+}
+
+/**
  * The newest turn's reply can still gain lines that way, after a client holds it: it is served
  * `unsettled`, so the client asks for it again by id on its next delta (history-delta.ts) and the
  * fold under it shows them without a reload. Once his next message starts a turn it is settled.

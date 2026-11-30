@@ -10,6 +10,7 @@
  * window's first timestamp is remembered: the next page jumps straight to the
  * window it needs.
  */
+import { settledRows } from './history-parse.js';
 import { readSessionHistoryRange, type HistoryWindowStart, type SessionHistoryMessage } from './session-history.js';
 import { rowPlace } from './transcript-row-place.js';
 
@@ -230,5 +231,6 @@ export async function readSessionHistoryBefore(
     // kept windows cost nothing and go on, one more read over the tunnel may not.
     if (collected.length > 0 && Date.now() - startedAt + slowest >= budgetMs) break;
   }
-  return { messages: collected, reachedStart, windowsRead };
+  // Every row here is older than a row the client holds: none can still change (settledRows).
+  return { messages: settledRows(collected), reachedStart, windowsRead };
 }
