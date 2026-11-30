@@ -252,7 +252,52 @@ describe('class guard: every door that hands agent words to the user as an ask r
       const body = store.slice(at, store.indexOf('\nexport ', at + head.length))
       expect(body, head).toMatch(/mutateThreads\([\s\S]*stillWhole\(/)
     }
-    expect(store).toMatch(/function stillWhole\([\s\S]{0,200}knownNotWhole\(/)
+    expect(store).toMatch(/function stillWhole\([\s\S]{0,300}wholeUnderLock\(/)
+    // Under the store lock, every write that can put a thread in needs is one of these: the two
+    // doors above (dry run outside the lock, stillWhole inside it) or one that drops a needs write.
+    // writeOwnThreads may still reword the summary of a card already waiting on him (a status line):
+    // its plan reads the file under the lock, so no dry run can see that write first; the thread
+    // check reads that card later (thread-audit-whole.ts), as docs/reference/threads.md says.
+    const fnOf = (at: number) => { const head = store.lastIndexOf('\nexport ', at); return /\nexport (?:async )?function (\w+)/.exec(store.slice(head, head + 200))?.[1] ?? '?' }
+    const lockedWrites = [...store.matchAll(/\b(?:openThread|updateThread)\((?!await readThreads\()/g)].map((m) => fnOf(m.index!))
+    expect([...new Set(lockedWrites)].sort(), 'a new locked thread write: run its dry run with refuseNotWhole outside the lock and stillWhole inside it, or drop its needs writes, and name it here').toEqual(['openNodeThread', 'patchThread', 'writeOwnThreads'])
+    const own = store.slice(store.indexOf('export async function writeOwnThreads('), store.indexOf('export async function placeTaskAsk('))
+    expect(own).toMatch(/const handsToUser = \(p: ThreadPatch\) => p\.state === 'needs'/)
+    expect(own).toMatch(/if \(o\.state === 'needs' \|\| /)
+    // Only a card's author is read (2026-11-30 review): each caller of the store's thread doors is the
+    // author handing him a card (`author: true`), or Walnut's own write, which hands him no new card.
+    const AUTHOR_CALLS: Record<string, { author: number; own: number; why: string }> = {
+      'web/routes/org-threads-v1.ts': { author: 3, own: 0, why: 'thread_create and thread_update: a node or a task writes its own card' },
+      'core/org/reply-card-decision.ts': { author: 3, own: 2, why: 'a decision line is its task\'s own card; a close on his words and the old thread answered beside a new decision hand him nothing' },
+      'core/human-inbox/letter-to-thread.ts': { author: 0, own: 3, why: 'Walnut files a letter as an update of a thread: a decision letter is read at its own door (user-kind-letter.ts)' },
+      'core/topics/topic-host.ts': { author: 0, own: 1, why: 'a topic\'s quiet thread, out of his sight' },
+      'core/sessions/owed-waits.ts': { author: 0, own: 1, why: 'a wait set aside (pending)' },
+      'core/org/thread-follow.ts': { author: 0, own: 2, why: 'a task listed on a thread' },
+      'core/org/thread-supersede.ts': { author: 0, own: 1, why: 'a superseded thread set aside (pending)' },
+    }
+    const calls: Record<string, { author: number; own: number }> = {}
+    for (const { f, s } of all.filter((a) => a.f !== 'core/org/threads-store.ts')) {
+      for (const m of s.matchAll(/(?<!function )\b(?:patchThread|openNodeThread|openNodeThreadChecks)\(/g)) {
+        if (/import\s*\{[^}]*$/.test(s.slice(Math.max(0, m.index! - 200), m.index!))) continue
+        const c = (calls[f] ??= { author: 0, own: 0 })
+        if (/\bauthor: true\b/.test(argsAt(s, m.index! + m[0].length))) c.author++; else c.own++
+      }
+    }
+    expect(calls, 'a new caller of the store\'s thread doors: pass { author: true } when it hands him its own card, else name why here').toEqual(Object.fromEntries(Object.entries(AUTHOR_CALLS).map(([f, { author, own }]) => [f, { author, own }])))
+    // Every file that writes a needs state, enumerated: a thread's card is read at the door its author used.
+    const NEEDS_WRITERS: Record<string, string> = {
+      'core/org/reply-card-decision.ts': 'a decision line: the store\'s doors with author: true',
+      'core/org/thread-report-ask.ts': 'a task\'s own ask on its thread: read at task_report_set (report-set.ts)',
+      'core/org/held-thread-model.ts': 'a decision letter or a Board choice held by a thread: read at its own door',
+      'core/org/letter-thread-model.ts': 'a decision letter held by a thread: read at user-kind-letter.ts',
+      'core/org/choice-thread-model.ts': 'a Board choice held by a thread: read at board-v1.ts (notWholeNewChoice)',
+      'core/task-lines.ts': 'a task\'s line for a letter or choice: no card text of its own',
+      'core/user-status.ts': 'the status he reads, derived from the cards above',
+      'core/user-status-sync.ts': 'the status he reads, derived from the cards above',
+      'core/action-needed.ts': 'the status he reads, derived from an action item',
+    }
+    const writers = all.filter(({ s }) => s.split('\n').some((l) => /\bstate: 'needs'(?: as const)?[,}]/.test(l) && !/^\s*(?:\/\/|\*)/.test(l))).map((a) => a.f).sort()
+    expect(writers, 'a new writer of a needs state: read its card at the door its author uses, and name it here').toEqual(Object.keys(NEEDS_WRITERS).sort())
     // A new Board choice: every caller of the word check reads it by meaning too.
     for (const { f, s } of all.filter(({ s }) => /(?<!function )\bunclearNewChoice\(/.test(s) && !/export function unclearNewChoice/.test(s))) expect(s, f).toMatch(/\bnotWholeNewChoice\(/)
     expect(src('core/boards/choice-same-ask.ts')).toMatch(/export async function notWholeNewChoice[\s\S]*cardNotWholeRefusal\(/)

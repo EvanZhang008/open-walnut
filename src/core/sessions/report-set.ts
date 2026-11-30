@@ -181,14 +181,16 @@ export async function setTaskReport(
  */
 async function refuseReportNotWhole(taskId: string, raw: unknown, nowMs: number): Promise<void> {
   if ((raw as ReportChange | null)?.state !== 'needs') return;
+  const { cardNotWholeRefusal, cardWholeOn } = await import('../org/card-whole.js');
+  // Off (experiment threads_card_whole): nothing is read, as before.
+  if (!(await cardWholeOn())) return;
   let shown: StatusReport;
   try { shown = reportOfChange(raw, 'unknown', undefined, nowMs); } catch { return; }
   const { getTask } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
   if (!task) return;
-  const { cardNotWholeRefusal } = await import('../org/card-whole.js');
   const buttons = choiceShapes(shown.ask_options, shown.ask_kind);
-  const why = await cardNotWholeRefusal({ title: task.title, question: shown.ask, summary: shown.ask_more, buttons }, 'report', task.id);
+  const why = await cardNotWholeRefusal({ title: task.title, question: shown.ask, summary: shown.ask_more, buttons }, 'report', task.id, task.id);
   if (why) throw new ReportChangeError(why, 'not_on_card', 409);
 }
 

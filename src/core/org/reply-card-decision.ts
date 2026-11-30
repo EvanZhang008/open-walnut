@@ -182,7 +182,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
     opened = await openNewDecision(taskId, before, card, patch, source);
     target = opened;
   } else {
-    await store.patchThread(taskId, card.thread, patch, by, source);
+    await store.patchThread(taskId, card.thread, patch, by, source, { author: true });
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
   noteLineAsks(taskId, [], [card.thread, ...(opened ? [opened] : [])]);
@@ -211,8 +211,8 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   };
   // Every refusal of the new thread first: a refused decision leaves his message unanswered here,
   // never an answered card with no decision behind it (review 2026-11-25).
-  await store.openNodeThreadChecks(taskId, input, by, source, { sameSubject: true });
+  await store.openNodeThreadChecks(taskId, input, by, source, { sameSubject: true, author: true });
   if (wroteSinceNeeds(before)) await store.patchThread(taskId, before.id, { state: 'answered', reply: card.since ?? '' }, by, source);
-  const opened = await store.openNodeThread(taskId, input, by, source, { sameSubject: true });
+  const opened = await store.openNodeThread(taskId, input, by, source, { sameSubject: true, author: true });
   return opened.id;
 }

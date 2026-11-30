@@ -446,7 +446,7 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     ...(str(b, 'same_ask_reason') ? { same_ask_reason: str(b, 'same_ask_reason') } : {}),
     ...(ids(b, 'supersedes') ? { supersedes: ids(b, 'supersedes') } : {}),
     ...(str(b, 'separate_reason') ? { separate_reason: str(b, 'separate_reason') } : {}),
-  }, by, source, { sameSubject: true })
+  }, by, source, { sameSubject: true, author: true })
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const { createdAnswerFor } = await import('../../core/org/threads-held.js')
@@ -497,14 +497,14 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   // A task's thread below: changed on its one record, where it lives.
   const there = Object.keys(patch).length && !mergeInto ? await elsewhereThread(task.id, id) : null
   if (there) {
-    thread = await patchThread(there.node, id, patch, by, source)
+    thread = await patchThread(there.node, id, patch, by, source, { author: true })
     log.task.info('org thread updated on its owner', { taskId: task.id, owner: there.node, threadId: id, by, fields: Object.keys(patch) })
     // Still a result carried here: its card keeps `carries` (its Acknowledge), as the list reads it.
     const carries = (await nodeView(task.id, (await readThreads(task.id)).threads)).carried.find((c) => c.thread.id === id)?.carries ?? (there.handed ? id : undefined)
     res.json({ task_id: task.id, thread: { ...await poppedOne({ node: there.node, thread: await projected(there.node, thread) }), ...(carries ? { carries } : {}) } })
     return
   }
-  if (Object.keys(patch).length) thread = await patchThread(task.id, id, patch, by, source)
+  if (Object.keys(patch).length) thread = await patchThread(task.id, id, patch, by, source, { author: true })
   let mergedOn: { task: string; title: string } | undefined
   if (mergeInto) {
     if (!THREAD_ID_RE.test(mergeInto)) throw new RouteError(400, 'bad_request', `Not a thread id: ${mergeInto}`)

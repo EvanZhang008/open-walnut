@@ -8,15 +8,22 @@
  * (thread_create), one moved to needs and one reworded while it waits (thread_update), a task's
  * Needs you set by a call (task_report_set), a decision letter, a new Board choice. No answer from
  * the model lets the card go. A card already up that points elsewhere is told to its node by the
- * thread check once, with the call that rewrites it.
- * Mocked: constants and the model (the thread check's read seam `whole`); no CLI is started. The data is invented.
+ * thread check once, with the call that rewrites it. Only the card's author is read: Walnut filing a
+ * letter onto a card waiting on him asks no model. With the experiment threads_card_whole off,
+ * nothing is read. A decision line read when the turn ends: one read for the Stop check and the
+ * turn's end together, at most one card, and a refusal that came after the Stop check gave up is
+ * named in the turn end's refused list and told to the session once.
+ * Mocked: constants, the daemon's file reads and the model (the thread check's read seam `whole`);
+ * no CLI is started. The data is invented.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-card-whole-e2e'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 // Passes here run by hand: the buffer of new threads must not start one of its own.
 process.env.WALNUT_THREAD_BUFFER_COUNT = '100000'
 
@@ -28,7 +35,16 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { setAuditReadOverride, THREAD_AUDIT_SOURCE } from '../../src/core/org/thread-audit.js'
-import { clearWholeVerdicts } from '../../src/core/org/card-whole.js'
+import { clearWholeVerdicts, cardWholeOn } from '../../src/core/org/card-whole.js'
+import { applyReplyCards, resetHeldCards } from '../../src/core/org/reply-card.js'
+import { resetCardNudges } from '../../src/core/org/reply-card-stop.js'
+import { threadsKeptNow } from '../../src/core/org/threads-kept.js'
+import { replyTagNow } from '../../src/core/org/reply-card-switch.js'
+import { executeOp } from '../../src/ops/executor.js'
+import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
+import type { Task } from '../../src/core/types.js'
+import { ridingLine } from '../../src/core/sessions/status-riding.js'
+import '../../src/ops/index.js'
 
 const QUESTIONS = '1. Which bed gets the new tulip bulbs?\n2. Water the seedlings by hand or by drip line?\n3. Keep the old compost bin or replace it?'
 const BACKGROUND = 'The spring planting is ready to start: the beds are dug and the bulbs came on Monday.'
@@ -76,12 +92,18 @@ function refusedNotWhole(r: { status: number; text: string; json: any }, into: R
   expect(message).toMatch(into)
 }
 const drop = async (lead: string, tid: string) => expect((await call('PATCH', `/api/v1/tasks/${lead}/threads/${tid}`, { close: 'dropped' })).status).toBe(200)
+/** The experiment threads_card_whole, set as Settings sets it. */
+async function setWhole(on: boolean): Promise<void> {
+  expect((await call('PUT', '/api/config', { experimental: { threads_card_whole: on } })).status).toBe(200)
+  await vi.waitFor(async () => expect(await cardWholeOn()).toBe(on), { timeout: 5000 })
+}
 
 beforeAll(async () => {
   _resetOrgEnabledForTesting(true)
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   const server = await startServer({ port: 0, dev: true })
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  await setWhole(true)
 }, 60_000)
 afterAll(async () => {
   setAuditReadOverride('whole', null)
@@ -136,6 +158,38 @@ describe('a thread handed to him', () => {
     const none = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Lawn mowing day', text: 'The lawn needs a mow', from: 'task', reply: POINTING, ...KIND, ...SEPARATE }, lead.sid)
     expect(none.status, none.text).toBe(201)
     await drop(lead.id, none.json.thread.id)
+  })
+})
+
+describe('who is read, and the switch', () => {
+  it('Walnut filing a letter onto a card waiting on him asks no model: only the card\'s author is read', async () => {
+    const lead = await node('Herb garden lead', 'lead')
+    const up = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Herb bed order', text: 'Which herb bed comes first?', from: 'task', reply: WHOLE, ...KIND, ...SEPARATE }, lead.sid)
+    expect(up.status, up.text).toBe(201)
+    const tid = up.json.thread.id as string
+    reads.length = 0
+    // An update that points at the questions, sent as a letter: Walnut files it as the card's summary.
+    const sent = await call('POST', '/api/v1/human-inbox', { type: 'info', subject: 'Herb bed order', markdown: POINTING, thread: tid }, lead.sid)
+    expect(sent.status, sent.text).toBeLessThan(300)
+    const after = (await readThreads(lead.id)).threads.find((t) => t.id === tid)!
+    expect(after.reply).toContain('one of the three questions')
+    expect(after.state).toBe('needs')
+    expect(reads).toHaveLength(0)
+    await drop(lead.id, tid)
+  })
+
+  it('the experiment off: every door takes the card as before, and no model is asked', async () => {
+    const lead = await node('Rose garden lead', 'lead')
+    await setWhole(false)
+    try {
+      const opened = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Rose pruning order', text: `Three questions on the roses:\n${QUESTIONS}`, from: 'task', reply: POINTING, ...KIND, ...SEPARATE }, lead.sid)
+      expect(opened.status, opened.text).toBe(201)
+      const t = await node('Rose bed spring work')
+      const ok = await call('PUT', `/api/v1/tasks/${t.id}/report`, { state: 'needs', ask: 'Which part of the rose bed work should I start with?', ask_more: POINTING, ...KIND }, t.sid)
+      expect(ok.status, ok.text).toBe(200)
+      expect(reads).toHaveLength(0)
+      await drop(lead.id, opened.json.thread.id)
+    } finally { await setWhole(true) }
   })
 })
 
@@ -197,4 +251,63 @@ describe('a card already up that points elsewhere', () => {
     expect(reads).toHaveLength(calls)
     expect((await getQueue(lead.sid)).filter((m) => m.source === THREAD_AUDIT_SOURCE || m.message.includes('outcome="threads-audit"'))).toHaveLength(1)
   })
+})
+
+describe('a decision line when the turn ends, with a slow model', () => {
+  const LINE_KIND = 'kind="user_own" why="He asked to plan the garden beds himself"'
+  let vp: { id: string; sid: string }
+  let reads0 = 0
+  beforeAll(async () => {
+    vp = await node('Kitchen garden lead', 'lead')
+    await updateTaskRaw(vp.id, { phase: 'IN_PROGRESS' } as never, { source: 'test' })
+    expect((await call('PUT', '/api/config', { experimental: { threads_kept_by_walnut: true, threads_reply_tag: true } })).status).toBe(200)
+    await vi.waitFor(() => { expect(threadsKeptNow()).toBe(true); expect(replyTagNow()).toBe(true) }, { timeout: 5000 })
+  })
+  /** The model answers `answer` after four seconds: after the Stop check gave up (three seconds). */
+  function slow(answer: string): void {
+    setAuditReadOverride('whole', async (input) => {
+      reads.push(cardOf(input))
+      await new Promise((r) => setTimeout(r, 4000))
+      return answer
+    })
+  }
+  async function turn(title: string, answer: string) {
+    resetHeldCards(); resetCardNudges()
+    const up = await call('POST', `/api/v1/tasks/${vp.id}/threads/open`, { title, text: `${title}: three questions came in.`, from: 'task', state: 'answered' }, vp.sid)
+    expect(up.status, up.text).toBe(201)
+    const tid = up.json.thread.id as string
+    const line = `<walnut-card thread="${tid}" state="needs" ask="Which part of the ${title.toLowerCase()} should I start with?" summary="${POINTING}" options="Start with the first question; Hold the planting a week" ${LINE_KIND}/>`
+    slow(answer)
+    reads0 = reads.length
+    // The Stop hook's call, as the hook makes it; it answers once its three seconds ran out.
+    const stop = await executeOp('open_items', { hook: 'stop', last_lines: `x\n${line}` }, { apiBase: `${base}/api/v1`, callerSid: vp.sid, origin: LOCAL_ORIGIN })
+    expect(stop.ok, JSON.stringify(stop)).toBe(true)
+    expect(reads.length - reads0).toBe(1)
+    // The turn ends with the same reply right away, while the check's read is still under way.
+    const end = await applyReplyCards({ task: await getTask(vp.id) as Task, sessionId: vp.sid, reply: `Three questions came in.\n\n${line}` })
+    const threads = (await readThreads(vp.id)).threads
+    return { tid, end, threads, calls: reads.length - reads0 }
+  }
+
+  it('refused after the Stop check gave up: one read, no card, the refusal named in the turn end\'s refused list', async () => {
+    const r = await turn('Herb spiral planting', 'MISSING: the three questions')
+    expect(r.calls).toBe(1)
+    expect(r.threads.filter((t) => t.state === 'needs' && !t.closed)).toHaveLength(0)
+    expect(r.end.refused).toEqual([{ thread: r.tid, reason: expect.stringContaining('the card refers to the three questions, which is not written on it') }])
+    expect(r.end.applied).not.toContain(r.tid)
+    // Told to the session once, through the turn end's own path (reply-card-told.ts tellRefusals): the riding line.
+    const told = ridingLine(vp.sid, `card-line:${r.tid}:needs`)
+    expect(told).toContain(`On the card lines of your last reply: the decision on ${r.tid} was not put to him.`)
+    expect(told).toContain('the card refers to the three questions, which is not written on it')
+  }, 40_000)
+
+  it('read whole after the Stop check gave up: one read, the card written once', async () => {
+    const r = await turn('Berry patch planting', 'WHOLE')
+    expect(r.calls).toBe(1)
+    const asked = r.threads.filter((t) => t.state === 'needs' && !t.closed)
+    expect(asked.map((t) => t.id)).toEqual([r.tid])
+    expect(r.end.refused).toEqual([])
+    expect(r.end.applied).toContain(r.tid)
+    await drop(vp.id, r.tid)
+  }, 40_000)
 })

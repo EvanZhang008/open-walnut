@@ -314,6 +314,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_card_whole',
+    name: 'A card that asks you carries what it names',
+    description: 'Before an agent puts a question before you (a card on its Threads, a Needs you set by a call, a decision letter, a Board choice), a fast model reads exactly what the card will show and checks that everything it refers to is on it: the questions it asks you to answer one of, the list or options it names, a page with its path or link. When something is only in the agent\'s chat or the message that started its work, the agent is told what is missing and writes it on the card first. The thread check tells an agent about such a card already up. The model can be wrong: an agent that checked its card hands it in again, and after two refusals of the same card it goes as written. "Every experiment on" does not turn this on: it changes what agents may put before you, so it keeps its own switch. Off: cards are checked by their words only, as before.',
+    summary: 'A fast model checks that a card asking you carries what it names (the questions, the list), not only the agent\'s chat.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_dup_record',
     name: 'Duplicate checks under Threads',
     description: 'At the end of a Threads list, one quiet line, "Duplicate checks", opens the pairs of cards the thread check judged in the last 7 days: both cards (a click opens either one), what the check read them as and why, what flagged the pair, and what came of it: made one card (by Walnut or by the agent), or still two cards, told to the agent or with the reason. It shows only while the thread check is on and has judged a pair there. Off: nothing shows and nothing is read.',

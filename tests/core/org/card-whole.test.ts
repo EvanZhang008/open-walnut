@@ -6,11 +6,13 @@
  * read, the refusal's words, and that no answer lets the card go. The thread check's read of cards
  * already up (thread-audit-whole.ts) is held here too.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  cardFaceText, cardNotWholeRefusal, clearWholeVerdicts, htmlText, judgeCardWhole, knownNotWhole, notWholeRefusal, readWholeAnswer, threadFace,
-  WHOLE_CAP_MS, wholeSig, type CardFace,
+  cardFaceText, cardNotWholeRefusal, clearWholeVerdicts, htmlText, judgeCardWhole, LET_THROUGH_AFTER, notWholeRefusal, readWholeAnswer, threadFace,
+  WHOLE_CAP_MS, wholeSig, wholeUnderLock, type CardFace,
 } from '../../../src/core/org/card-whole.js'
+import { setExperimentConfigReader } from '../../../src/core/experimental-cache.js'
+import { log } from '../../../src/logging/index.js'
 import { setAuditReadOverride } from '../../../src/core/org/thread-audit-call.js'
 import { wholeFindings, WHOLE_PER_PASS } from '../../../src/core/org/thread-audit-whole.js'
 import { findingLine, AUDIT_KINDS } from '../../../src/core/org/thread-audit-rules.js'
@@ -35,7 +37,10 @@ function stubJudge(): void {
   })
 }
 
-afterEach(() => { setAuditReadOverride('whole', null); clearWholeVerdicts(); reads = []; vi.useRealTimers() })
+/** The experiment threads_card_whole, as each test sets it (on unless a test turns it off). */
+let switchOn = true
+beforeEach(() => { switchOn = true; setExperimentConfigReader(async () => ({ experimental: { threads_card_whole: switchOn } })) })
+afterEach(() => { setAuditReadOverride('whole', null); clearWholeVerdicts(); reads = []; vi.useRealTimers(); vi.restoreAllMocks() })
 
 const face = (summary: string, buttons: CardFace['buttons'] = []): CardFace => ({ title: 'Spring planting in the garden', question: 'Which part of the spring planting should I start with?', summary, buttons })
 
@@ -115,15 +120,73 @@ describe('the verdict', () => {
     for (const a of ['', 'PASS', 'MISSING:', 'It is whole', 'WHOLE\nbut maybe not', 'a\nb\nc\nWHOLE']) expect(readWholeAnswer(a), a).toBeNull()
   })
 
-  it('a verdict is kept by the card\'s signature: the same card asks no second call, and a lock reads it alone', async () => {
+  it('the refusal says the same card handed in again goes after two refusals', () => {
+    expect(notWholeRefusal('thread', 'the list')).toMatch(/hand the same card in again: refused twice, it goes as written\)\.$/)
+  })
+})
+
+describe('what is kept, and what is read again', () => {
+  it('a card read WHOLE is kept by its signature: the same card asks no second call', async () => {
     stubJudge()
-    const f = face(POINTING)
-    expect(await cardNotWholeRefusal(f, 'thread', 't1')).not.toBeNull()
-    expect(await cardNotWholeRefusal(f, 'thread', 't1')).not.toBeNull()
+    const f = face(`Pick one:\n${QUESTIONS}`)
+    expect(await cardNotWholeRefusal(f, 'thread', 't1')).toBeNull()
+    expect(await cardNotWholeRefusal({ ...f }, 'report', 't1')).toBeNull()
     expect(reads).toHaveLength(1)
-    expect(knownNotWhole(f, 'thread')).toMatch(/the three questions/)
-    expect(knownNotWhole(face(`Pick one:\n${QUESTIONS}`), 'thread')).toBeNull()
     expect(wholeSig(f)).toBe(wholeSig({ ...f }))
+  })
+
+  it('a MISSING is never kept: the same card is read again, and goes as written on its third hand-in, logged', async () => {
+    stubJudge()
+    const info = vi.spyOn(log.task, 'info')
+    const f = face(POINTING)
+    for (let i = 0; i < LET_THROUGH_AFTER; i++) expect(await cardNotWholeRefusal(f, 'thread', 't1', 'th-a')).toMatch(/the three questions/)
+    expect(reads).toHaveLength(LET_THROUGH_AFTER)
+    expect(await cardNotWholeRefusal(f, 'thread', 't1', 'th-a')).toBeNull()
+    // No call for the let-through: one row naming the card and the reasons.
+    expect(reads).toHaveLength(LET_THROUGH_AFTER)
+    const rows = info.mock.calls.filter((c) => c[0] === 'card whole: let through after refusals')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]![1]).toMatchObject({ taskId: 't1', ref: 'th-a', door: 'thread', refusals: LET_THROUGH_AFTER, reasons: ['the three questions', 'the three questions'] })
+    // A changed card is a new card: read, and refused on its own count.
+    expect(await cardNotWholeRefusal(face(`${POINTING} Thanks.`), 'thread', 't1', 'th-a')).toMatch(/the three questions/)
+  })
+
+  it('a read under way is shared: two callers of one card make one call', async () => {
+    let answer: (s: string) => void = () => {}
+    let calls = 0
+    setAuditReadOverride('whole', () => { calls++; return new Promise<string>((r) => { answer = r }) })
+    const f = face(POINTING)
+    const a = cardNotWholeRefusal(f, 'thread', 't1')
+    const b = cardNotWholeRefusal(f, 'thread', 't1')
+    await vi.waitFor(() => expect(calls).toBe(1))
+    answer('MISSING: the three questions')
+    expect(await a).toMatch(/the three questions/)
+    expect(await b).toMatch(/the three questions/)
+    expect(calls).toBe(1)
+    // The shared read counts once toward the let-through: one more refusal, then it goes.
+    setAuditReadOverride('whole', async () => { calls++; return 'MISSING: the three questions' })
+    expect(await cardNotWholeRefusal(f, 'thread', 't1')).not.toBeNull()
+    expect(await cardNotWholeRefusal(f, 'thread', 't1')).toBeNull()
+    expect(calls).toBe(2)
+  })
+
+  it('the experiment off: no door reads a card, no call is made', async () => {
+    stubJudge()
+    switchOn = false
+    expect(await cardNotWholeRefusal(face(POINTING), 'thread', 't1')).toBeNull()
+    expect(reads).toHaveLength(0)
+    const r = await wholeFindings([{ id: 'th-a', title: 'Garden', state: 'needs', reply: POINTING, createdAt: '2026-11-30T08:00:00.000Z', updatedAt: '2026-11-30T08:00:00.000Z', messages: [] } as OrgThread], 'lead-1', undefined, Date.now())
+    expect(r).toMatchObject({ findings: [], calls: 0 })
+    expect(reads).toHaveLength(0)
+  })
+
+  it('under the lock no model is asked: a card changed since its read goes as written, logged', () => {
+    const info = vi.spyOn(log.task, 'info')
+    const f = face(POINTING)
+    wholeUnderLock(f, wholeSig(f), 't1', 'th-a')
+    expect(info).not.toHaveBeenCalled()
+    wholeUnderLock(face(`${POINTING} Changed.`), wholeSig(f), 't1', 'th-a')
+    expect(info).toHaveBeenCalledWith('card whole: changed under the lock, let through', { taskId: 't1', ref: 'th-a' })
   })
 })
 

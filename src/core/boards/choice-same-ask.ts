@@ -61,7 +61,7 @@ export async function notWholeNewChoice(boardTaskId: string, before: string | un
   const { cardNotWholeRefusal } = await import('../org/card-whole.js');
   for (const [id, spec] of Object.entries(choiceSpecs(after))) {
     if (Object.hasOwn(old, id) || !spec.title?.trim()) continue;
-    const why = await cardNotWholeRefusal({ title: spec.title, buttons: spec.options.map((o) => ({ label: o.label })) }, 'choice', boardTaskId);
+    const why = await cardNotWholeRefusal({ title: spec.title, buttons: spec.options.map((o) => ({ label: o.label })) }, 'choice', boardTaskId, `choice:${boardTaskId}/${id}`);
     if (why) return `Choice "${id}": ${why}`;
   }
   return null;

@@ -16,15 +16,21 @@
  * (user-kind-letter.ts) and a new Board choice (board-v1.ts). Anything else, a timeout, no model, a
  * test run or background AI off lets the write through as before, logged: it never blocks on the model.
  *
+ * Only while the experiment threads_card_whole is on (off, no door reads a card), and only a card's
+ * author is read: a node's or a task's own write (threads-store.ts ThreadDoor), never Walnut's own.
  * No word pre-step skips the call: every card handed to him is judged (a few a day, a few seconds
- * each), since a word list that skips is the word judge again, missing the cards this is for. Only
- * a verdict kept for the same card (by its signature) skips a second call; a door that runs inside a
- * store lock reads that verdict alone (knownNotWhole), never the model. The thread check finds the
- * cards already up (thread-audit-whole.ts) with the same function. Guard: tests/core/org/ask-clarity-doors.test.ts.
+ * each), since a word list that skips is the word judge again, missing the cards this is for. A
+ * card read WHOLE is not read again, and a read under way is shared by every caller of the same card
+ * (one call, never two: the Stop check and the turn's end read one line once). A MISSING is never
+ * kept: the model can be wrong, so the same card handed in again is read again, and one refused
+ * LET_THROUGH_AFTER times goes as written. A door that runs inside a store lock asks no model
+ * (wholeUnderLock). The thread check finds the cards already up (thread-audit-whole.ts) with the
+ * same function. Guard: tests/core/org/ask-clarity-doors.test.ts.
  */
 import { createHash } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import { registerMemoryHolder } from '../observability/memory-ledger.js';
+import { experimentCache } from '../experimental-cache.js';
 import { choiceShapes, type ChoiceShape } from './ask-clarity.js';
 import { auditRead, newMarker } from './thread-audit-call.js';
 
@@ -131,51 +137,79 @@ export function wholeSig(face: CardFace): string {
   return createHash('sha256').update(cardFaceText(face)).digest('hex').slice(0, 32);
 }
 
-/** Verdicts by signature: '' is whole, any other text what is missing. */
-const verdicts = new Map<string, { missing: string; at: number }>();
+/**
+ * What is kept per card signature, all bounded and forgotten after WHOLE_CACHE_MS:
+ *   whole     the cards read WHOLE: no second call for the same card;
+ *   inflight  a read under way: every caller of the same card awaits it (one call, never two);
+ *   refused   how often a hand-in of the same card was read MISSING, and why. A MISSING is never
+ *             kept as a verdict (the model can be wrong): the same card handed in again is read
+ *             again, and once it was refused LET_THROUGH_AFTER times it goes as written, logged, so
+ *             no writer is ever stuck; the thread check's `offcard` finding still tells its node.
+ */
+const whole = new Map<string, number>();
+const inflight = new Map<string, Promise<WholeJudgement>>();
+const refused = new Map<string, { count: number; at: number; reasons: string[] }>();
 const CACHE_MAX = 300;
 export const WHOLE_CACHE_MS = 24 * 3_600_000;
-// At most CACHE_MAX verdicts, each a 32-character key and a few words (memory-ledger.test.ts).
-registerMemoryHolder({ name: 'card-whole.verdicts', budgetBytes: CACHE_MAX * (32 + MISSING_MAX + 32) * 2, read: () => ({ entries: verdicts.size, chars: [...verdicts.values()].reduce((n, v) => n + 32 + v.missing.length, 0) }) });
+/** Refusals of one unchanged card after which its next hand-in goes as written. */
+export const LET_THROUGH_AFTER = 2;
+const REASONS_KEPT = 3;
+// Each map at most CACHE_MAX rows of a 32-character key; refused rows keep a few reasons (memory-ledger.test.ts).
+registerMemoryHolder({
+  name: 'card-whole.verdicts',
+  budgetBytes: CACHE_MAX * (32 * 3 + REASONS_KEPT * MISSING_MAX + 64) * 2,
+  read: () => ({ entries: whole.size + inflight.size + refused.size, chars: (whole.size + inflight.size) * 32 + [...refused.values()].reduce((n, r) => n + 32 + r.reasons.join('').length, 0) }),
+});
 
-function cachedVerdict(sig: string, now: number): string | undefined {
-  const hit = verdicts.get(sig);
-  if (!hit) return undefined;
-  if (now - hit.at > WHOLE_CACHE_MS) { verdicts.delete(sig); return undefined; }
-  return hit.missing;
+const fresh = (at: number | undefined, now: number): boolean => at !== undefined && now - at <= WHOLE_CACHE_MS;
+function bounded<V>(m: Map<string, V>, key: string, value: V): void {
+  m.delete(key);
+  if (m.size >= CACHE_MAX) m.delete(m.keys().next().value!);
+  m.set(key, value);
 }
-function remember(sig: string, missing: string, now: number): void {
-  verdicts.delete(sig);
-  if (verdicts.size >= CACHE_MAX) verdicts.delete(verdicts.keys().next().value!);
-  verdicts.set(sig, { missing, at: now });
-}
-/** Test seam: forget every kept verdict. */
-export function clearWholeVerdicts(): void { verdicts.clear(); }
+/** Test seam: forget every kept verdict, read and refusal. */
+export function clearWholeVerdicts(): void { whole.clear(); inflight.clear(); refused.clear(); }
+
+/** The experiment threads_card_whole (experimental.ts): off, no door reads a card and the thread check finds no `offcard`. */
+const flag = experimentCache('threads_card_whole');
+export const cardWholeOn = flag.on;
 
 export interface WholeJudgement {
   verdict: 'whole' | 'missing' | 'unknown';
   missing?: string;
   sig: string;
-  /** A model call was made (a kept verdict or no model makes none), and how long it took. */
+  /** This caller's own model call was made (a kept verdict, a read it shared or no model makes none), and how long it took. */
   called: boolean;
   ms: number;
 }
 
 /**
- * The verdict on one card: kept for its signature, else one call. `unknown` when the model gave no
- * answer it could read (none set up, a timeout, a test run, background AI off). Never throws.
+ * The verdict on one card: WHOLE kept for its signature, a read under way shared, else one call.
+ * `unknown` when the model gave no answer it could read (none set up, a timeout, a test run,
+ * background AI off). `handIn`: a door's read, whose MISSING counts toward LET_THROUGH_AFTER (once
+ * per read, however many callers share it). Never throws.
  */
-export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now()): Promise<WholeJudgement> {
+export async function judgeCardWhole(face: CardFace, taskId: string, now = Date.now(), opts: { handIn?: boolean } = {}): Promise<WholeJudgement> {
   const sig = wholeSig(face);
-  const kept = cachedVerdict(sig, now);
-  if (kept !== undefined) return { verdict: kept ? 'missing' : 'whole', ...(kept ? { missing: kept } : {}), sig, called: false, ms: 0 };
+  if (fresh(whole.get(sig), now)) return { verdict: 'whole', sig, called: false, ms: 0 };
+  const pending = inflight.get(sig);
+  if (pending) return { ...(await pending), called: false, ms: 0 };
   const text = cardFaceText(face);
   if (!text.trim()) return { verdict: 'unknown', sig, called: false, ms: 0 };
-  const r = await auditRead('whole', { system: WHOLE_SYSTEM, input: wholeInput(text, newMarker()), taskId, directMs: WHOLE_DIRECT_MS, capMs: WHOLE_CAP_MS, maxTokens: WHOLE_MAX_TOKENS });
-  const answer = readWholeAnswer(r.text);
-  if (!answer) return { verdict: 'unknown', sig, called: r.called, ms: r.ms };
-  remember(sig, answer.whole ? '' : answer.missing, now);
-  return answer.whole ? { verdict: 'whole', sig, called: r.called, ms: r.ms } : { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms };
+  const read = (async (): Promise<WholeJudgement> => {
+    const r = await auditRead('whole', { system: WHOLE_SYSTEM, input: wholeInput(text, newMarker()), taskId, directMs: WHOLE_DIRECT_MS, capMs: WHOLE_CAP_MS, maxTokens: WHOLE_MAX_TOKENS });
+    const answer = readWholeAnswer(r.text);
+    if (!answer) return { verdict: 'unknown', sig, called: r.called, ms: r.ms };
+    if (answer.whole) { bounded(whole, sig, now); refused.delete(sig); return { verdict: 'whole', sig, called: r.called, ms: r.ms }; }
+    if (opts.handIn) {
+      const had = refused.get(sig);
+      const prior = had && fresh(had.at, now) ? had : { count: 0, reasons: [] };
+      bounded(refused, sig, { count: prior.count + 1, at: now, reasons: [...prior.reasons, answer.missing].slice(-REASONS_KEPT) });
+    }
+    return { verdict: 'missing', missing: answer.missing, sig, called: r.called, ms: r.ms };
+  })().catch((): WholeJudgement => ({ verdict: 'unknown', sig, called: false, ms: 0 }));
+  inflight.set(sig, read);
+  try { return await read; } finally { if (inflight.get(sig) === read) inflight.delete(sig); }
 }
 
 /** Where each door's writer puts the content, and how its refusal opens. */
@@ -191,21 +225,36 @@ const DOOR: Record<WholeDoor, { lead: string; into: string; shows: string }> = {
 export function notWholeRefusal(door: WholeDoor, missing: string): string {
   const d = DOOR[door];
   return `${d.lead}: the card refers to ${missing.replace(/[.\s]+$/, '')}, which is not written on it. He sees only this card (${d.shows}); `
-    + `the opener, your chat and other cards are not on it. Write that content into ${d.into}, each item on its own line, and send it again.`;
+    + `the opener, your chat and other cards are not on it. Write that content into ${d.into}, each item on its own line, and send it again `
+    + '(if you checked that everything it names is on it, hand the same card in again: refused twice, it goes as written).';
 }
 
 /**
- * The refusal for a card handed to him whose content it refers to is not on it, or null (whole, or
- * no answer: the write goes as before). One log line per judged card, counts only. Never throws.
+ * The refusal for a card its author hands him whose content it refers to is not on it, or null
+ * (the experiment off, whole, no answer, or the same card refused LET_THROUGH_AFTER times already:
+ * the write goes as before). `ref`: the thread or task the card is on, for the log. Never throws.
  */
-export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskId: string): Promise<string | null> {
-  const j = await judgeCardWhole(face, taskId);
-  if (j.called || j.verdict === 'missing') log.task.info('card whole: judged', { taskId, door, verdict: j.verdict, called: j.called, ms: j.ms });
+export async function cardNotWholeRefusal(face: CardFace, door: WholeDoor, taskId: string, ref?: string): Promise<string | null> {
+  if (!(await cardWholeOn())) return null;
+  const now = Date.now();
+  const sig = wholeSig(face);
+  const before = refused.get(sig);
+  if (before && fresh(before.at, now) && before.count >= LET_THROUGH_AFTER) {
+    log.task.info('card whole: let through after refusals', { taskId, ...(ref ? { ref } : {}), door, refusals: before.count, reasons: before.reasons });
+    return null;
+  }
+  const j = await judgeCardWhole(face, taskId, now, { handIn: true });
+  if (j.called || j.verdict === 'missing') log.task.info('card whole: judged', { taskId, ...(ref ? { ref } : {}), door, verdict: j.verdict, called: j.called, ms: j.ms });
   return j.verdict === 'missing' ? notWholeRefusal(door, j.missing!) : null;
 }
 
-/** Inside a store lock: the refusal kept for the card as it is now, never a call (the write checked it outside). Pure but for the cache. */
-export function knownNotWhole(face: CardFace, door: WholeDoor, now = Date.now()): string | null {
-  const kept = cachedVerdict(wholeSig(face), now);
-  return kept ? notWholeRefusal(door, kept) : null;
+/**
+ * Under a store lock no model is asked: the card as written there is compared with the one read
+ * outside it (`judged`, its signature). Changed meanwhile (another write in between) and not known
+ * whole, it goes as written, logged; the thread check reads it later. Never throws.
+ */
+export function wholeUnderLock(face: CardFace, judged: string, taskId: string, ref: string): void {
+  const sig = wholeSig(face);
+  if (sig === judged || fresh(whole.get(sig), Date.now())) return;
+  log.task.info('card whole: changed under the lock, let through', { taskId, ref });
 }

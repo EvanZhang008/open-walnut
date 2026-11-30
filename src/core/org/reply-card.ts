@@ -25,6 +25,7 @@
  * says running for a moment after every turn's end, which fenced every line out.
  */
 import { log } from '../../logging/index.js';
+import { WHOLE_CAP_MS } from './card-whole.js';
 import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
@@ -203,38 +204,64 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
  * The lines a session's reply held when its turn end was checked (the Stop hook, reply-card-stop.ts),
  * kept until the turn ends: the words it adds after being sent back are the turn's last message, and
  * the lines of the reply before them still count. `asked`: the decision lines already written then.
+ * `refused`: the decision lines the store refused then, with why, by needsKey: when the check gave up
+ * before its answer (the Stop hook had stopped waiting), the session never heard them, so the turn's
+ * end names them in its refused list and writes none of them a second time.
  */
-const held = new Map<string, { at: number; cards: CardTag[]; asked: Set<string> }>();
+const held = new Map<string, { at: number; cards: CardTag[]; asked: Set<string>; refused: Map<string, LineRefusal>; turn?: { gaveUp?: boolean } }>();
 const HELD_MS = 60 * 60_000;
 const HELD_MAX = 500;
 
 /**
  * The check still running for a session (reply-card-stop.ts): it goes on after its three seconds ran
- * out, and may still be writing a decision line. The turn's end waits a moment for it, then forgets
- * it, so what it holds later is dropped rather than read as the next turn's.
+ * out, and may still be writing a decision line. The turn's end waits a moment for it; while it is
+ * writing a line (`writing`, by needsKey or closeKey: a decision's whole-card read takes up to
+ * card-whole.ts WHOLE_CAP_MS) it waits for that write, up to STOP_WRITE_WAIT_MS. Then it forgets the
+ * check: a write the check has not begun is never begun (stopCheckLive), and a line still being
+ * written then is not written a second time.
  */
-const checking = new Map<string, { turn: object; run: Promise<unknown> }>();
+const checking = new Map<string, { turn: object; run: Promise<unknown>; writing: Set<string> }>();
 const CHECK_WAIT_MS = 800;
+export const STOP_WRITE_WAIT_MS = 2 * WHOLE_CAP_MS;
 
 export function noteStopCheck(sessionId: string, turn: object, run: Promise<unknown>): void {
-  checking.set(sessionId, { turn, run });
+  checking.set(sessionId, { turn, run, writing: new Set() });
   void run.then(() => {}, () => {}).then(() => { if (checking.get(sessionId)?.turn === turn) checking.delete(sessionId); });
 }
 
-async function stopCheckDone(sessionId: string): Promise<void> {
+/** Whether the turn's end still waits for this check: one it forgot writes nothing more. */
+export function stopCheckLive(sessionId: string, turn: object): boolean {
+  return checking.get(sessionId)?.turn === turn;
+}
+
+/** The check begins (`on`) or ends writing one line. */
+export function noteStopWrite(sessionId: string, turn: object, key: string, on: boolean): void {
   const cur = checking.get(sessionId);
-  if (!cur) return;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([cur.run.then(() => {}, () => {}), new Promise<void>((r) => { timer = setTimeout(r, CHECK_WAIT_MS); timer.unref?.(); })]);
-  if (timer) clearTimeout(timer);
+  if (cur?.turn !== turn) return;
+  if (on) cur.writing.add(key); else cur.writing.delete(key);
+}
+
+/** Waits for the check as above; answers the lines it was still writing when the wait ended (none: it finished). */
+async function stopCheckDone(sessionId: string): Promise<Set<string>> {
+  const cur = checking.get(sessionId);
+  if (!cur) return new Set();
+  const done = cur.run.then(() => true, () => true);
+  const within = (ms: number) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([done, new Promise<false>((r) => { timer = setTimeout(() => r(false), ms); timer.unref?.(); })]).finally(() => { if (timer) clearTimeout(timer); });
+  };
+  let finished = await within(CHECK_WAIT_MS);
+  if (!finished && cur.writing.size) finished = await within(STOP_WRITE_WAIT_MS);
+  const still = finished ? new Set<string>() : new Set(cur.writing);
   if (checking.get(sessionId)?.turn === cur.turn) checking.delete(sessionId);
+  return still;
 }
 
 /** `turn`: the check that holds them (reply-card-stop.ts); one the turn's end no longer waits for holds nothing. */
-export function holdCards(sessionId: string, cards: readonly CardTag[], asked: Iterable<string> = [], now = Date.now(), turn?: object): void {
+export function holdCards(sessionId: string, cards: readonly CardTag[], asked: Iterable<string> = [], now = Date.now(), turn?: object, refused: ReadonlyMap<string, LineRefusal> = new Map()): void {
   if (turn && checking.get(sessionId)?.turn !== turn) return;
   held.delete(sessionId);
-  held.set(sessionId, { at: now, cards: [...cards], asked: new Set(asked) });
+  held.set(sessionId, { at: now, cards: [...cards], asked: new Set(asked), refused: new Map(refused), ...(turn ? { turn: turn as { gaveUp?: boolean } } : {}) });
   if (held.size > HELD_MAX) held.delete(held.keys().next().value!);
 }
 
@@ -243,10 +270,12 @@ function holdsCards(sessionId: string): boolean {
   return held.has(sessionId) || checking.has(sessionId);
 }
 
-function takeHeld(sessionId: string, now: number): { cards: CardTag[]; asked: Set<string> } {
+/** What the check left: its lines, the decisions it wrote, and (only when its answer never reached the session) the ones it refused. */
+function takeHeld(sessionId: string, now: number): { cards: CardTag[]; asked: Set<string>; refused: Map<string, LineRefusal> } {
   const h = held.get(sessionId);
   held.delete(sessionId);
-  return h && now - h.at <= HELD_MS ? h : { cards: [], asked: new Set() };
+  if (!h || now - h.at > HELD_MS) return { cards: [], asked: new Set(), refused: new Map() };
+  return { cards: h.cards, asked: h.asked, refused: h.turn?.gaveUp ? h.refused : new Map() };
 }
 
 /** Tests only. */
@@ -283,7 +312,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (isFollower() || !(await replyTagOn()) || !asksThreads(task)) return { applied: [], refused: [], opened: [] };
     // Whether a Stop check of this turn reached Walnut (it holds lines, or still reads them): taken before the wait forgets it.
     const checked = holdsCards(sessionId);
-    await stopCheckDone(sessionId);
+    const stillWriting = await stopCheckDone(sessionId);
     const mine = takeHeld(sessionId, input.now ?? Date.now());
     read = readCardTags(input.reply);
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
@@ -309,7 +338,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (!input.wordless) noteRead(sessionId, await store.readThreads(task.id), saw);
     // Two lines of the reply named one thread, one of them by an id merged into it: one was written.
     refuse(...saidNow.dropped.map((d) => refusal.unread(`${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`, d.thread)));
-    if (cards.length) await writeCards({ task, sessionId, cards, mine, saw, turn, refuse, out: wrote, ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}) });
+    if (cards.length) await writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, out: wrote, ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}) });
     if (!cards.length && !input.wordless) noteCarded(task.id, []);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
@@ -333,8 +362,8 @@ interface CardsWritten { applied: string[]; opened: Array<{ from: string; thread
  * The writes of applyReplyCards for the lines it read: each line that is not written goes to
  * `refuse`, and what is written goes into `out` as it is written, so a throw part way keeps it.
  */
-async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string> }; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; out: CardsWritten; prevEndedAt?: string }): Promise<void> {
-  const { task, sessionId, cards, mine, refuse } = x;
+async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; mine: { asked: Set<string>; refused: ReadonlyMap<string, LineRefusal> }; stillWriting: ReadonlySet<string>; saw: ReplySaw; turn: ReplyTurn; refuse: (...rs: LineRefusal[]) => void; out: CardsWritten; prevEndedAt?: string }): Promise<void> {
+  const { task, sessionId, cards, mine, refuse, stillWriting } = x;
   const { applied, opened } = x.out;
   const store = await import('./threads-store.js');
   // The node spoke for these threads now, whatever each line comes to: Walnut's own judges leave them alone for this reply (lines-spoken.ts).
@@ -353,6 +382,15 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   const needs = cards.filter((y) => y.state === 'needs');
   const current = needs.length ? (await store.readThreads(task.id)).threads : [];
   for (const c of needs) {
+    // One write per line: refused by the check before the turn's end after its answer was given up
+    // on (the session never heard it), or still being written by it: named here, never written again.
+    // Built as the Stop check builds the same refusal (its key), so it is told once, like every other.
+    const atStop = mine.refused.get(needsKey(c)) ?? (stillWriting.has(needsKey(c)) ? refusal.needs(c, new Error(`the decision on ${c.thread} was still being written by the check before the turn's end: it is not written twice`)) : null);
+    if (atStop) {
+      refuse(atStop);
+      noteLineAsks(task.id, [c.thread], []);
+      continue;
+    }
     if (mine.asked.has(needsKey(c)) || upAlready(current, c)) {
       // Up already (the check before the turn's end wrote it): no mark of a refusal stays.
       noteLineAsks(task.id, [], [c.thread]);
@@ -374,6 +412,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
   for (const c of cards.filter(closesNow)) {
     // Closed already by the check before the turn's end.
     if (mine.asked.has(closeKey(c)) || (await store.readThreads(task.id)).threads.find((t) => t.id === c.thread)?.closed) { applied.push(c.thread); continue; }
+    if (stillWriting.has(closeKey(c))) { refuse(refusal.close(c, new Error(`the close of ${c.thread} was still being written by the check before the turn's end: it is not written twice`))); continue; }
     try {
       await applyCloseCard(task.id, sessionId, c);
       applied.push(c.thread);

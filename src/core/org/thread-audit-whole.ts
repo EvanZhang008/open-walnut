@@ -5,11 +5,11 @@
  * needs is judged by the same function, its verdict kept by the card's signature in the node's
  * record (`NodeAudit.whole`), so an unchanged card costs no second call; at most WHOLE_PER_PASS
  * calls a pass, the rest wait for the next. The node is told with the call that rewrites the card;
- * the check never rewrites it itself.
+ * the check never rewrites it itself. Only while the experiment threads_card_whole is on.
  */
 import type { OrgThread } from './threads-model.js';
 import { snoozedNow } from './thread-view.js';
-import { judgeCardWhole, threadFace, wholeSig } from './card-whole.js';
+import { cardWholeOn, judgeCardWhole, threadFace, wholeSig } from './card-whole.js';
 import { isOpen, notItsWords, TELL_AGAIN_MS, type AuditFinding } from './thread-audit-rules.js';
 
 /** Model calls one pass makes for this read. */
@@ -42,6 +42,8 @@ export async function wholeFindings(own: readonly OrgThread[], taskId: string, k
   let calls = 0;
   let ms = 0;
   const at = new Date(now).toISOString();
+  // Off (experiment threads_card_whole): no card is read and nothing is found.
+  if (!(await cardWholeOn())) return { findings, marks, unjudged, calls, ms };
   for (const t of waitingCards(own, now)) {
     const face = threadFace(t);
     const sig = wholeSig(face);
