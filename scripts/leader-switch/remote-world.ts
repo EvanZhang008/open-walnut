@@ -122,7 +122,9 @@ export interface RemoteWorld {
   /**
    * The app B's host-server manager runs on a host in place of an install (WALNUT_HOST_SERVER_APP_DIR: this tree,
    * replica-cluster.ts writeAppDir), so B can run a follower on A once it leads (the old leader's console stands on
-   * it). Shape 'dev' on one computer only; null elsewhere. Every host's follower is off until a check turns it on.
+   * it). Shape 'dev' on one computer only; null elsewhere. H's follower is off until a check turns it on; A's row is
+   * on by default, as a carried config holds the old machine, and B takes over the host service a switch leaves on A
+   * (core/host-server/switch-held.ts), installing nothing.
    */
   followerApp: string | null
   a: Machine
@@ -453,8 +455,10 @@ export async function buildRemoteWorld(root: string, opts: WorldOptions, place: 
       standby: { dir: b.standbyDir, host: b.id, walnut: opts.watchByDaemon ? receiveBesideMachineId(place.walnut) : place.walnut, interval_seconds: 5 },
       // Shape 'mac': H's follower is the person's choice (not the default), so the manager, which cannot install it here,
       // never takes down the one host-services.ts keeps. The door world: H's on, B's off (the top of this file).
-      // Shape 'dev': no follower by default (B could start one now, followerApp): a check that wants one turns it on.
-      hosts: { [a.id]: { hostname: a.id, ...(followerApp ? { server: { enabled: false } } : {}) }, [b.id]: { hostname: b.id, ...(doorWorld ? { server: { enabled: false } } : {}) }, [h.id]: { hostname: h.id, ...(mac || doorWorld ? { server: { enabled: true } } : followerApp ? { server: { enabled: false } } : {}) } },
+      // Shape 'dev': H has no follower by default (B could start one now, followerApp): a check that wants one turns it
+      // on. A's row has no server switch, as a real config holds the old machine: on by default, so the host service a
+      // switch leaves on A stays up under B (its own leader skips it: the row is that machine, by its machine id).
+      hosts: { [a.id]: { hostname: a.id }, [b.id]: { hostname: b.id, ...(doorWorld ? { server: { enabled: false } } : {}) }, [h.id]: { hostname: h.id, ...(mac || doorWorld ? { server: { enabled: true } } : followerApp ? { server: { enabled: false } } : {}) } },
       // The door world: A's door for hosts, which H's service dials once A issued it its door credential (leader-issue.ts).
       ...(doorWorld ? { session: { host_door_urls: [`ws://127.0.0.1:${a.port}/host-door`] } } : {}),
       cloud_bridge: { url: `wss://127.0.0.1:${fronts.k.port}/bridge` },

@@ -2,13 +2,15 @@
  * The switches the scenario `forwarded` (remote-rehearsal.ts) makes first, so that the machine that does not lead is a
  * lasting host of the leader: its host service of this Walnut runs and serves the leader relay. A machine is a host of
  * the leader once it was the old machine of a switch (host-follow.ts configureOldMachineHostService), and it stays one
- * only while the leader's config lets a follower server run there: a host row whose server switch is off (the person's;
- * the one-box world turns A's off, remote-world.ts `hosts`) has the new leader take the switch's host service down
- * seconds after its commit (core/host-server/manager.ts offNow, takeDown 'off'), its relay socket with it.
+ * only while the leader's config lets a follower server run there: a host row whose server switch is off (the person's)
+ * has the new leader take the switch's host service down seconds after its commit (core/host-server/manager.ts offNow,
+ * takeDown 'off'), its relay socket with it; the switch's preflight now refuses such a switch first
+ * (core/leader/switch/old-machine-service.ts).
  *
  * The full run's main scenario ends with A leading and B its host, so `forwarded` needs no switch there. Under `--only`
- * (main skipped) the same state takes two switches (to B and back); one switch would leave A, whose server is off, as
- * the host, and every request over its relay socket after the takedown fails (connect ENOENT).
+ * (main skipped) the same state takes two switches (to B and back). One switch leaves A as the host: only when B's row
+ * turns its server off (2026-11-29: the one-box world turned A's off, and every request over A's relay socket after
+ * the takedown failed, connect ENOENT).
  */
 
 /** What the leader's config.yaml says of its hosts' servers (only the switch is read). */

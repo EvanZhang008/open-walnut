@@ -40,6 +40,7 @@ import { orgNodes, type OrgKit } from './org-follow-rehearsal.js'
 import { orgNodesFaults } from './org-follow-faults.js'
 import { rehearseDoorHost, type DoorKit } from './door-host-rehearsal.js'
 import { forwardedPrepSwitches, type HostRows } from './forwarded-prep.js'
+import { oldMachineService, type ServiceKit } from './old-machine-service-rehearsal.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const last = (out: string, n = 3) => out.trim().split('\n').slice(-n).join(' | ')
@@ -1741,6 +1742,16 @@ function orgKit(x: Ctx): OrgKit {
   }
 }
 
+/** The old machine's host service scenario's helpers (old-machine-service-rehearsal.ts): this file's own, passed in. */
+function serviceKit(x: Ctx): ServiceKit {
+  return {
+    c: x.c, w: x.w, roles: x.roles, switchCmd: (from, args) => switchCmd(x.w, from, args),
+    writeAndBatch: (label) => writeAndBatch(x, label), runSwitch: (label) => runSwitch(x, label),
+    text, write, ls, exists, marker, switchState,
+    daemonDir: (m) => x.w.daemons[keyOf(x.w, m)].dir, relaySocket: (m) => relaySocketOf(x.w, m), oneLeader: (label, m) => oneLeader(x, label, m),
+  }
+}
+
 const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['forwarded', forwarded],
   ['net-miss', netMiss],
@@ -1758,4 +1769,6 @@ const SCENARIOS: Array<[string, (x: Ctx) => Promise<void>]> = [
   ['org-nodes-faults', (x) => orgNodesFaults(orgKit(x))],
   ['standby-behind', standbyBehind],
   ['measure', measure],
+  // Last: it turns the host-runs-sessions switch on for the leader's own row while it runs.
+  ['old-machine-service', (x) => oldMachineService(serviceKit(x))],
 ]

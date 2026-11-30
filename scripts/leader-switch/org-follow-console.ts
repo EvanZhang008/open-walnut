@@ -8,9 +8,10 @@
  * the session that runs there now.
  *
  * The follower: a leader runs one on each host by default, from the build it sends there. Here the new leader runs
- * from source with no build to send, so the world gives it this tree instead (remote-world.ts followerApp) and keeps
- * every host's follower off until this check turns the old machine's on (PUT /api/host-servers/<old>, Settings' switch),
- * and off again at its end, so the switch back finds what it found before.
+ * from source with no build to send, so the world gives it this tree instead (remote-world.ts followerApp). The old
+ * machine's row is on by default, as a carried config holds it, and the new leader takes over the host service the
+ * switch left there as its follower (host-server/switch-held.ts). A row turned off is turned on for this check
+ * (PUT /api/host-servers/<old>, Settings' switch) and off again at its end, so the switch back finds what it found before.
  */
 import path from 'node:path'
 import { machineIdFile } from '../../src/core/machine-id.js'
@@ -52,12 +53,20 @@ export async function consoleLandsOnLeader(k: OrgKit, old: Machine, leader: Mach
     k.times[`${label}: not run`] = `this world cannot run ${leader.id}'s follower on ${old.id} (shape ${w.shape}, ${w.kind}: no tree for its manager to run there)`
     return
   }
+  // A row on already (by default, as a carried config holds the old machine): the host service the switch left there is
+  // its follower (host-server/switch-held.ts), and the check leaves the row as it is. Off: turned on, then off again.
+  const row = ((await w.api(leader, 'GET', '/api/host-servers').catch(() => null))?.json?.hosts ?? []).find((x: { hostKey?: string }) => x.hostKey === old.id) as { settings?: { enabled?: boolean } } | undefined
+  if (row?.settings?.enabled === true) {
+    c.add(`${label}: ${leader.id} runs its follower on ${old.id} (its host replica: the host service the switch left there)`, true, 'the row is on')
+    await throughConsole(k, old, leader, t, h, label)
+    return
+  }
   const on = await w.api(leader, 'PUT', `/api/host-servers/${old.id}`, { enabled: true }).catch((err: Error) => ({ status: 0, json: { error: err.message } }))
   c.add(`${label}: ${leader.id} runs its follower on ${old.id} (its host replica, as by default where it has a build to send)`, on.status < 300, `${on.status} ${JSON.stringify(on.json)?.slice(0, 200)}`)
   try {
     await throughConsole(k, old, leader, t, h, label)
   } finally {
-    // Off again: the standby there takes its port back, as before this check.
+    // Off again, as the row was: the standby there takes its port back, as before this check.
     const off = await w.api(leader, 'PUT', `/api/host-servers/${old.id}`, { enabled: false }).catch((err: Error) => ({ status: 0, json: { error: err.message } }))
     const back = await k.waitFor(`${old.id}'s standby to take its port back`, async () => {
       const r = await w.api(old, 'GET', '/api/leader/status', undefined, undefined, h).catch(() => null)

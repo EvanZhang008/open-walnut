@@ -2112,9 +2112,18 @@ it, and the old leader never stopped (its permission sampled every second, its m
 process, the witnesses' record). `measure` switches with the copy link unslowed, then back at 20 Mbit/s, prints each
 catch-up's batches, and checks the old leader's log: no git line writes the data repo once its switch stop began.
 `forwarded` needs the machine that does not lead to be a lasting host of the leader. The full run's `main` leaves B so;
-under `--only` it switches first, twice when B is no host yet (to B and back), because the one-box world's host row for A
-turns A's server off and the new leader takes down the host service a switch left on A seconds after its commit, its
-relay socket with it (`scripts/leader-switch/forwarded-prep.ts`).
+under `--only` it switches first, twice when B is no host yet (to B and back), so B ends as the host as main leaves it;
+once when B's row turns its server off and the leader's does not (`scripts/leader-switch/forwarded-prep.ts`). The
+one-box world holds A's row as a carried config holds the old machine (no server switch: on by default; until
+2026-11-30 it turned A's server off, and the new leader took the switch's host service on A down seconds after the
+commit). `old-machine-service` (last of the shared world's) turns the leader's own row off in its config and checks
+the preflight refuses with the sentence and changes nothing; then, with the row on by default, switches and checks,
+from the commit to 30 s after it and until the old machine's console stands, that the host service it left there is
+one process (its pid file, sampled every half second), its relay socket there, the new leader reads it running, and
+the old machine's address answers as the new leader's console. That service is a daemon program's child there, so it
+runs no session side and dials no door (`host-boot.ts hostCanRunSessions`); the door link of a machine whose one
+service it is, is `tests/core/host-server-switch-held.test.ts`. The runner's `status` reads an answer that names
+another machine as that machine's console, never as a second leader.
 
 `mac-shaped` (step 5's accept test, [The witness relay](#the-witness-relay)) runs in a world of its own after the others
 (`--only mac-shaped`: that world alone; rehearsal (a) only). B is the Mac: it keeps no witness, and nothing dials it but A's

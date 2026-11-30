@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { forwardedPrepSwitches, keepsHostService } from '../../scripts/leader-switch/forwarded-prep.js'
 
-// The one-box world's rows (scripts/leader-switch/remote-world.ts): A's and H's servers off, B's left to the default.
+// Rows with A's and H's servers off and B's left to the default (the one-box world's until 2026-11-30, remote-world.ts).
 const oneBox = { 'machine-a': { server: { enabled: false } }, 'machine-b': {}, 'machine-h': { server: { enabled: false } } }
 
 describe('the switches forwarded makes first', () => {
